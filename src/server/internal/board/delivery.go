@@ -216,25 +216,45 @@ func (b *Board) Opening(ctx context.Context, tx *store.Tx, author, recipient, ta
 	return b.transition(ctx, tx, p, a, target, row, "launch/"+start, brief, linkv1.PostKind_POST_KIND_HANDOFF)
 }
 
-// ArchitectureReady handles the import service job. Its details remain in
-// discovery history. Resume definition only when this was the last input.
+// ArchitectureReady tells the lead about the architecture map of an import. In Define the lead may
+// ask the owner's import choices from now on, so it hears about the map while scouts still read.
 func (b *Board) ArchitectureReady(ctx context.Context, tx *store.Tx, projectID string) error {
 	p, ok, err := readProject(ctx, tx, projectID)
 	if err != nil || !ok {
-		return err
-	}
-	var ready bool
-	if err = tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM import_discovery WHERE project_id=$1 AND state IN ('pending','working'))
- AND NOT EXISTS(SELECT 1 FROM agent_waiting_notices WHERE lead_id=$2)
- AND NOT EXISTS(SELECT 1 FROM requests WHERE project_id=$1 AND open)`, projectID, p.LeadID).Scan(&ready); err != nil || !ready {
 		return err
 	}
 	stage, ok, err := readStage(ctx, tx, projectID)
 	if err != nil || !ok {
 		return err
 	}
+	var state string
+	var reading, asked bool
+	if err = tx.QueryRow(ctx, `SELECT coalesce((SELECT state FROM import_discovery WHERE project_id=$1 AND part='architecture'),''),
+ EXISTS(SELECT 1 FROM import_discovery WHERE project_id=$1 AND state IN ('pending','working')),
+ EXISTS(SELECT 1 FROM requests WHERE project_id=$1 AND open)`, projectID).Scan(&state, &reading, &asked); err != nil {
+		return err
+	}
 	if stage.PhaseID != "define" {
+		var noticed bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM agent_waiting_notices WHERE lead_id=$1)", p.LeadID).Scan(&noticed); err != nil || noticed || reading || asked {
+			return err
+		}
 		return b.tellProjectLead(ctx, tx, p, "Studio finished checking the architecture map. Report its recorded result and continue only the outstanding import work. The owner decides when the import ends.")
 	}
-	return b.tellProjectLead(ctx, tx, p, "The final discovery input is available. Review the recorded evidence and complete the definition.")
+	text := "The architecture map did not complete."
+	switch state {
+	case "mapped", "reused":
+		text = "The architecture map is ready."
+	case "skipped":
+		text = "The owner goes on without the architecture map. Record it as a gap."
+	}
+	switch {
+	case asked:
+		text += " The open question stays with the owner."
+	case reading:
+		text += " The import choices can be asked as soon as their evidence is reported. The remaining discovery continues."
+	default:
+		text += " The final discovery input is available. Review the recorded evidence, resolve the import choices and complete the definition."
+	}
+	return b.tellProjectLead(ctx, tx, p, text)
 }

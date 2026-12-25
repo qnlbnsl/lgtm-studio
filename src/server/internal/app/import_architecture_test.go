@@ -418,3 +418,78 @@ func TestImportTakesTheMapOfARetry(t *testing.T) {
 		}
 	})
 }
+
+// tool sends one tool call of the import lead.
+func (r *importRunner) tool(lead *linkv1.Command, call *linkv1.CallToolRequest) *linkv1.CallToolResponse {
+	r.t.Helper()
+	call.AgentId, call.StartId, call.RunId, call.CallId = lead.GetStartAgent().AgentId, lead.Id, r.machine.RunID, projectTestID(r.t)
+	request := connect.NewRequest(call)
+	request.Header().Set("Lgtm-Link-Token", r.token)
+	reply, err := r.f.link.CallTool(r.t.Context(), request)
+	sqliteCheck(r.t, err)
+	return reply.Msg
+}
+
+// An import asks nothing before its map. The map fails, the lead's question and Extras are refused, the
+// owner goes on without the map, the lead hears it and may ask. A retry of the map closes the way again.
+func TestImportAsksNothingBeforeItsMap(t *testing.T) {
+	t.Parallel()
+	wholeServers(t, func(t *testing.T, w wholeServer) {
+		r, repo := startImportRunner(t, w)
+		// The account offers no read-only level, so the agent of the map cannot start.
+		r.describe(func(d *webv1.HarnessDescription) { d.Levels = d.Levels[1:] })
+		project, lead := r.startImport(repo)
+		if state, detail := r.mapAgent(project); state != "partial" {
+			t.Fatalf("The map is %q and says %q.", state, detail)
+		}
+		inventory := func(head string) {
+			r.write("UPDATE projects SET import_extras_inventory=$2 WHERE id=$1", project, `{"head":"`+head+`","components":[{"name":"web"},{"name":"legacy"}]}`)
+		}
+		inventory("other")
+		ask := func() *linkv1.CallToolResponse {
+			return r.tool(lead, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_AskOwner{AskOwner: &linkv1.AskOwnerRequest{
+				Question: "Which products are active?", ImportChoice: "products", Options: []*linkv1.QuestionOption{
+					{Label: "Site", Description: "Current.", ComponentPaths: []string{"web"}}, {Label: "Legacy", Description: "Retired.", ComponentPaths: []string{"legacy"}}},
+			}}})
+		}
+		if reply := ask(); !strings.Contains(reply.GetRefusal().GetSentence(), "architecture map") {
+			t.Fatalf("The lead asked before the map: %v", reply)
+		}
+		requests := lgtmv1connect.NewRequestServiceClient(w.http, w.cfg.PublicURL)
+		if _, err := requests.FinishImportExtras(t.Context(), projectRequest(&webv1.FinishImportExtrasRequest{ProjectId: project, Extras: &webv1.ImportExtras{}}, "extras")); err == nil {
+			t.Fatal("Extras closed before the map.")
+		}
+		maps := lgtmv1connect.NewArchitectureServiceClient(w.http, w.cfg.PublicURL)
+		decide := func(decision webv1.ImportMapDecision, key string) {
+			t.Helper()
+			_, err := maps.DecideImportMap(t.Context(), projectRequest(&webv1.DecideImportMapRequest{ProjectId: project, Decision: decision}, key))
+			sqliteCheck(t, err)
+		}
+		decide(webv1.ImportMapDecision_IMPORT_MAP_DECISION_WITHOUT_MAP, "without-map")
+		var told int
+		r.read(`SELECT (SELECT count(*) FROM agent_waiting_notices WHERE lead_id=$1 AND text LIKE '%without the architecture map%')
+ + (SELECT count(*) FROM thread_items WHERE agent_id=$1 AND text LIKE '%without the architecture map%')`, []any{lead.GetStartAgent().AgentId}, &told)
+		if told != 1 {
+			t.Fatalf("The lead heard about the decision %d times.", told)
+		}
+		r.describe(nil)
+		decide(webv1.ImportMapDecision_IMPORT_MAP_DECISION_RETRY, "retry")
+		if state, detail := r.mapAgent(project); state != "working" {
+			t.Fatalf("The retry ended as %q: %s", state, detail)
+		}
+		if start := r.start().GetStartAgent(); start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE {
+			t.Fatalf("The retry started another agent: %v", start)
+		}
+		if reply := ask(); !strings.Contains(reply.GetRefusal().GetSentence(), "architecture map") {
+			t.Fatalf("The lead asked during the retry: %v", reply)
+		}
+		r.write("UPDATE import_discovery SET state='mapped' WHERE project_id=$1 AND part='architecture'", project)
+		if reply := ask(); !strings.Contains(reply.GetRefusal().GetSentence(), "inventory") {
+			t.Fatalf("The lead asked without the inventory of the starting commit: %v", reply)
+		}
+		inventory(r.head)
+		if reply := ask(); reply.GetAskOwner().GetRequestId() == "" {
+			t.Fatalf("The lead cannot ask after the map: %v", reply)
+		}
+	})
+}

@@ -11,8 +11,8 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 )
 
 // Import questions share the ordinary request and answer records. A suggestion
@@ -34,6 +34,18 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	if extras != "" && req.ImportChoice != "environment" {
 		return askInvalid("The owner confirmed Extras. Reuse read_import_extras for tests, coverage, design and previews. Ask a separate question only for a new decision.")
 	}
+	if extras == "" {
+		settled, err := importscope.MapSettled(ctx, tx, project)
+		if err != nil {
+			return err
+		}
+		if !settled {
+			return askInvalid("The architecture map comes before the owner's import choices. Continue independent discovery, then end the turn. Studio sends a message when the map is ready or the owner goes on without it.")
+		}
+		if req.ImportChoice == "environment" {
+			return askInvalid("Wait for Finish in Extras. Its interface paths decide whether this question is needed.")
+		}
+	}
 	if req.ImportChoice != "products" {
 		single, err := singleProductRecorded(ctx, tx, project)
 		if err != nil {
@@ -51,8 +63,7 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	}
 	if parts != "" && req.ImportChoice != "products" {
 		selected := strings.Split(parts, ",")
-		permitted := map[string]string{"testing": "tests", "environment": "dependencies", "design_source": "interface", "coverage": "interface", "previews": "interface"}
-		if !slices.Contains(selected, permitted[req.ImportChoice]) && !(req.ImportChoice == "environment" && slices.Contains(selected, "interface")) {
+		if !slices.Contains(selected, "dependencies") && !slices.Contains(selected, "interface") {
 			return askInvalid("Continue only the parts selected for this import. Reuse the other saved decisions.")
 		}
 	}
@@ -63,6 +74,9 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	if errors.Is(err, pgx.ErrNoRows) {
 		if req.ImportChoice == "products" {
 			inv, err := readPinnedInventory(ctx, tx, project)
+			if errors.Is(err, errNotWaiting) {
+				return askInvalid("The inventory of the starting commit is not ready. Call read_import_extras and ask again when it lists the components.")
+			}
 			if err != nil {
 				return err
 			}
@@ -79,17 +93,6 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 			if tag.RowsAffected() != 0 {
 				return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
 			}
-		}
-		if req.ImportChoice == "testing" {
-			text, detail, e := testruns.StageQuestion(ctx, tx, project)
-			if e != nil {
-				return e
-			}
-			if text == "" {
-				return askInvalid("No valid committed definition or supported preset is available. Document discovered commands in the repository guide and leave the runner unchanged.")
-			}
-			form.Questions[0].Text = text
-			form.Questions[0].Options[1].Description += "\n" + detail
 		}
 		return nil
 	}
@@ -169,21 +172,12 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 	q := form.Questions[0]
 	form.ImportChoice = req.ImportChoice
 	switch req.ImportChoice {
-	case "products", "previews":
+	case "products":
 		if len(req.Options) < 2 {
-			if req.ImportChoice == "products" {
-				return askInvalid("Give at least two products with reasons and component_paths. For a single product use set_read_up with single_product true.")
-			}
-			return askInvalid("Give at least two distinct options with a short reason for each.")
+			return askInvalid("Give at least two products with reasons and component_paths. For a single product use set_read_up with single_product true.")
 		}
-		q.Multiple = req.ImportChoice == "products"
+		q.Multiple = true
 		q.Header = "Which products should Studio import?"
-		if !q.Multiple {
-			if req.Multiple {
-				return askInvalid("Choose one preview strategy.")
-			}
-			q.Header = "How should Studio build the previews?"
-		}
 		labels := map[string]bool{}
 		for _, option := range req.Options {
 			key := strings.ToLower(strings.TrimSpace(option.GetLabel()))
@@ -209,50 +203,21 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 				return askInvalid("Each active product must match one option label exactly and appear only once.")
 			}
 		}
-	case "testing", "environment":
+	case "environment":
 		if len(req.Options) != 0 || req.Multiple {
 			return askInvalid("Omit options and multiple. Studio supplies the choices.")
 		}
 		q.OwnText = false
-		if req.ImportChoice == "testing" {
-			q.Header = "What should Studio do with these test suites?"
-			q.Options = []*linkv1.QuestionOption{
-				{Label: "Discover only", Description: "Document commands and leave runner settings unchanged."},
-				{Label: "Configure testing", Description: "Apply the reviewed settings after merge. No tests run."},
-				{Label: "Configure and run", Description: "The selected suites run once in isolated test environments. Only their settings are applied after merge."},
-			}
-			form.SuggestedOptions = []uint32{1}
-		} else {
-			q.Header = "Preview permissions for this import"
-			q.Options = []*linkv1.QuestionOption{
-				{Label: "Prepare when needed", Description: "Studio runs the selected previews and installs missing project packages in the isolated workspace. System tools stay unchanged."},
-				{Label: "Run with existing packages", Description: "Studio runs the selected previews without installing packages. I handle any preparation."},
-				{Label: "Skip previews", Description: "The app stays off. Studio installs no packages and continues independent work."},
-			}
+		q.Header = "Preview permissions for this import"
+		q.Options = []*linkv1.QuestionOption{
+			{Label: "Prepare when needed", Description: "Studio runs the selected previews and installs missing project packages in the isolated workspace. System tools stay unchanged."},
+			{Label: "Run with existing packages", Description: "Studio runs the selected previews without installing packages. I handle any preparation."},
+			{Label: "Skip previews", Description: "The app stays off. Studio installs no packages and continues independent work."},
 		}
-	case "coverage", "design_source":
-		if len(req.Options) > 0 || req.Multiple {
-			return askInvalid("Studio supplies these choices. Omit options and multiple.")
-		}
-		if req.ImportChoice == "coverage" {
-			q.Header = "How much of the interface should Studio import?"
-			q.Options = []*linkv1.QuestionOption{
-				{Label: "Complete", Description: "Include all screens and their states for the selected products."},
-				{Label: "Essential", Description: "Focus on the main user journeys."},
-				{Label: "Custom", Description: "Choose specific screens and states with the import lead."},
-				{Label: "Skip UI", Description: "Leave design and interactive previews out of this import."},
-			}
-			form.SuggestedOptions = []uint32{0}
-		} else {
-			q.Header = "Is there an existing design source?"
-			q.Options = []*linkv1.QuestionOption{
-				{Label: "I have a Figma file or link", Description: "Use the original design and compare it with the application."},
-				{Label: "Recreate from the app", Description: "Build the design from the running interface."},
-				{Label: "Decide later", Description: "Continue other work and leave the design source open."},
-			}
-		}
+	case "testing", "coverage", "design_source", "previews":
+		return askInvalid("The owner decides about tests, coverage, design and previews in Extras. Ask no question about them. Record the findings and wait for Finish.")
 	default:
-		return askInvalid("Choose products, coverage, design_source, testing, environment or previews for import_choice.")
+		return askInvalid("Choose products or environment for import_choice.")
 	}
 	return nil
 }

@@ -119,19 +119,15 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 	if !defining || testing != "" {
 		return nil, errNotWaiting
 	}
-	// Finish closes the open Extras question and prevents the lead from asking another.
-	// A cancelled or missing one must be replaced first or final confirmation would be impossible.
-	var needsReplacement bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (
- SELECT 1 FROM import_choices c LEFT JOIN requests r ON r.project_id=c.project_id AND r.id=c.request_id
- WHERE c.project_id=$1 AND c.kind IN ('coverage','design_source','testing','previews')
- AND (r.id IS NULL OR (NOT r.open AND (r.outcome IS NULL OR r.outcome<>$2))))`,
-		id, int16(web.RequestOutcome_REQUEST_OUTCOME_ANSWERED)).Scan(&needsReplacement); err != nil {
+	settled, err := importscope.MapSettled(ctx, tx, id)
+	if err != nil {
 		return nil, err
 	}
-	if needsReplacement {
+	if !settled {
 		return nil, errNotWaiting
 	}
+	// An import that asked before Extras owned the decision can still hold an open question of its
+	// scope. Finish answers it.
 	var kind, request string
 	err = tx.QueryRow(ctx, `SELECT c.kind,r.id FROM import_choices c JOIN requests r ON r.id=c.request_id AND r.project_id=c.project_id WHERE c.project_id=$1 AND r.open`, id).Scan(&kind, &request)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {

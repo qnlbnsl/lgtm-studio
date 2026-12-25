@@ -8,7 +8,8 @@ import (
 )
 
 // Readiness is shared by the project snapshot, the lead's final draft and owner approval.
-// Only the latest request for each choice counts. A cancelled question needs a replacement.
+// Only the latest request for each choice counts. A cancelled question needs a replacement, unless
+// Extras decides about it.
 type Readiness struct {
 	Direct, Confirmed, ExtrasPending, Waiting, EnvironmentPending bool
 }
@@ -44,6 +45,16 @@ func Scope(ctx context.Context, q interface {
 	}
 	err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM import_discovery WHERE project_id=$1 AND state IN ('pending','working'))
  OR EXISTS (SELECT 1 FROM import_choices c LEFT JOIN requests r ON r.project_id=c.project_id AND r.id=c.request_id
-  WHERE c.project_id=$1 AND (r.id IS NULL OR r.open OR r.outcome IS NULL OR r.outcome<>$2))`, project, int16(web.RequestOutcome_REQUEST_OUTCOME_ANSWERED)).Scan(&r.Waiting)
+  WHERE c.project_id=$1 AND (r.open OR c.kind IN ('products','environment') AND (r.id IS NULL OR r.outcome IS NULL OR r.outcome<>$2)))`, project, int16(web.RequestOutcome_REQUEST_OUTCOME_ANSWERED)).Scan(&r.Waiting)
 	return r, err
+}
+
+// MapSettled reports whether the architecture map of an import is complete, or the owner went on
+// without it. The owner's import choices come after that. An import without the map has nothing to wait for.
+func MapSettled(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, project string) (settled bool, err error) {
+	err = q.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM import_discovery
+ WHERE project_id=$1 AND part='architecture' AND state NOT IN ('mapped','reused','skipped'))`, project).Scan(&settled)
+	return settled, err
 }

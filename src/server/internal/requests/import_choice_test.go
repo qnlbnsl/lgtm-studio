@@ -2,6 +2,7 @@ package requests
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -24,10 +26,7 @@ func TestImportScopeChoices(t *testing.T) {
 	}
 	for _, r := range []*linkv1.AskOwnerRequest{
 		{ImportChoice: "products", Options: products, ActiveProducts: []string{"Site"}},
-		{ImportChoice: "coverage"},
-		{ImportChoice: "environment"}, {ImportChoice: "testing"},
-		{ImportChoice: "design_source"},
-		{ImportChoice: "previews", Options: options},
+		{ImportChoice: "environment"},
 	} {
 		form := makeForm(r)
 		if err := shapeImportForm(r, form); err != nil {
@@ -59,18 +58,6 @@ func TestImportScopeChoices(t *testing.T) {
 				!strings.Contains(choices[0].Description, "installs") || !strings.Contains(choices[1].Description, "without installing") || !strings.Contains(choices[2].Description, "stays off") {
 				t.Fatalf("preview and installation permissions are unclear: %v", choices)
 			}
-		case "testing":
-			if view.Questions[0].OwnText || len(view.SuggestedOptions) != 1 || view.SuggestedOptions[0] != 1 || len(view.Questions[0].Options) != 3 {
-				t.Fatal("testing must default to configuration without execution")
-			}
-		case "coverage":
-			if len(view.SuggestedOptions) != 1 || view.SuggestedOptions[0] != 0 || len(view.Questions[0].Options) != 4 {
-				t.Fatal("missing coverage options")
-			}
-		default:
-			if len(view.SuggestedOptions) != 0 {
-				t.Fatal("unexpected default")
-			}
 		}
 	}
 	for _, r := range []*linkv1.AskOwnerRequest{
@@ -84,18 +71,72 @@ func TestImportScopeChoices(t *testing.T) {
 		{ImportChoice: "products", Options: []*linkv1.QuestionOption{{Label: "A", Description: "Site", ComponentPaths: []string{"/abs"}}, products[1]}},
 		{ImportChoice: "products", Options: []*linkv1.QuestionOption{{Label: "A", Description: "Site", ComponentPaths: []string{"web/.git/index"}}, products[1]}},
 		{ImportChoice: "products", Options: []*linkv1.QuestionOption{{Label: "A", Description: "Site", ComponentPaths: []string{"a", "a/"}}, products[1]}},
-		{ImportChoice: "previews", Options: products},
-		{ImportChoice: "previews", Options: options[:1]},
-		{ImportChoice: "previews", Options: options, Multiple: true},
-		{ImportChoice: "coverage", Options: options},
-		{ImportChoice: "coverage", Recommendation: proto.String("Complete")},
-		{ImportChoice: "coverage", Grant: 1},
-		{ImportChoice: "design_source", ActiveProducts: []string{"Site"}},
+		{ImportChoice: "environment", Options: options},
+		{ImportChoice: "environment", Recommendation: proto.String("Prepare")},
+		{ImportChoice: "environment", Grant: 1},
+		{ImportChoice: "environment", ActiveProducts: []string{"Site"}},
 		{ImportChoice: "unsupported"},
 	} {
 		if shapeImportForm(r, makeForm(r)) == nil {
 			t.Fatalf("accepted invalid scope request: %s", r)
 		}
+	}
+}
+
+// Extras records the decisions about tests, coverage, design and previews. A question about one of them
+// would wait beside Extras without an answer of its own.
+func TestLeadAsksNothingThatExtrasDecides(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"testing", "coverage", "design_source", "previews"} {
+		req := &linkv1.AskOwnerRequest{ImportChoice: kind}
+		form := &linkv1.QuestionAsked{Questions: []*linkv1.Question{{Text: "Which suites?"}}}
+		if err := shapeImportForm(req, form); err == nil || !strings.Contains(err.Error(), "in Extras") {
+			t.Errorf("The choice %s got %v.", kind, err)
+		}
+	}
+}
+
+// The owner's import choices come after the architecture map. Only a complete map or the owner's own
+// decision to go on without it opens them.
+func TestImportChoicesWaitForTheMap(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	lead := f.agent(t, "", levelAsk)
+	storetest.Exec(t, f.observer, `CREATE TABLE project_stages(project_id text PRIMARY KEY, phase_id text NOT NULL)`)
+	storetest.Exec(t, f.observer, `INSERT INTO project_stages VALUES($1,'define')`, f.project)
+	storetest.Exec(t, f.observer, `UPDATE projects SET kind='import',branch='import',merge_target='main',import_start_commit='head',import_extras_inventory='{"head":"head","components":[{"name":"web"},{"name":"legacy"}]}' WHERE id=$1`, f.project)
+	storetest.Exec(t, f.observer, `CREATE TABLE test_definitions(repository_id text PRIMARY KEY,definition text,sha256 bytea)`)
+	storetest.Exec(t, f.observer, `INSERT INTO import_options(project_id) VALUES($1)`, f.project)
+	storetest.Exec(t, f.observer, `INSERT INTO import_discovery(project_id,part,state,single_product) VALUES($1,'architecture','pending',false),($1,'products','reported',true)`, f.project)
+	products := func() error {
+		_, err := f.askOwner(t, lead, &linkv1.AskOwnerRequest{ImportChoice: "products", Question: "Which products are active?", Options: []*linkv1.QuestionOption{
+			{Label: "Site", Description: "Current.", ComponentPaths: []string{"web"}}, {Label: "Legacy", Description: "Retired.", ComponentPaths: []string{"legacy"}}}})
+		return err
+	}
+	finish := func() error {
+		return f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			_, err := f.service.finishExtras(ctx, tx, &webv1.FinishImportExtrasRequest{ProjectId: f.project, Extras: &webv1.ImportExtras{}})
+			return err
+		})
+	}
+	for _, state := range []string{"pending", "working", "partial", "failed", "interrupted", "blocked"} {
+		storetest.Exec(t, f.observer, `UPDATE import_discovery SET state=$2 WHERE project_id=$1 AND part='architecture'`, f.project, state)
+		if err := products(); err == nil || !strings.Contains(err.Error(), "architecture map") {
+			t.Fatalf("The lead asked while the map was %s: %v", state, err)
+		}
+		if err := finish(); !errors.Is(err, errNotWaiting) {
+			t.Fatalf("Extras closed while the map was %s: %v", state, err)
+		}
+	}
+	for _, state := range []string{"mapped", "reused", "skipped"} {
+		storetest.Exec(t, f.observer, `UPDATE import_discovery SET state=$2 WHERE project_id=$1 AND part='architecture'`, f.project, state)
+		if err := products(); err != nil {
+			t.Fatalf("The map is %s and the lead got %v.", state, err)
+		}
+		storetest.Exec(t, f.observer, `DELETE FROM import_choices WHERE project_id=$1`, f.project)
+	}
+	if _, err := f.askOwner(t, lead, &linkv1.AskOwnerRequest{ImportChoice: "environment", Question: "May the site run?"}); err == nil || !strings.Contains(err.Error(), "Finish in Extras") {
+		t.Fatalf("The preview permission came before Extras: %v", err)
 	}
 }
 
@@ -125,12 +166,12 @@ func TestProductsChecklistRevisesSingleProduct(t *testing.T) {
 		if _, err := tx.Exec(ctx, `CREATE TABLE projects(id text,lead_agent_id text,import_start_commit text,deleted boolean,archived boolean,import_extras text,kind text,import_extras_inventory text);
 CREATE TABLE project_stages(project_id text,phase_id text);
 CREATE TABLE import_options(project_id text,parts text);
-CREATE TABLE import_discovery(project_id text,part text,single_product boolean);
+CREATE TABLE import_discovery(project_id text,part text,single_product boolean,state text DEFAULT 'reported');
 CREATE TABLE import_choices(project_id text,kind text,request_id text);
 CREATE TABLE requests(id text,project_id text,open boolean,outcome integer);
 INSERT INTO projects VALUES('p','lead','head',false,false,'{}','import','{"head":"head","components":[{"name":"clients","subpaths":[{"name":"clients/web","tests":2},{"name":"clients/mobile","tests":1}]}]}');
 INSERT INTO project_stages VALUES('p','define');
-INSERT INTO import_discovery VALUES('p','products',true);`); err != nil {
+INSERT INTO import_discovery(project_id,part,single_product) VALUES('p','products',true);`); err != nil {
 			return err
 		}
 		req := &linkv1.AskOwnerRequest{ImportChoice: "products", Options: []*linkv1.QuestionOption{

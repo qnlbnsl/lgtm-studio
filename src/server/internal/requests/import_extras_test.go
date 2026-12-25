@@ -84,6 +84,21 @@ func TestFinishImportExtrasRollsBackAndSettlesSerialQuestions(t *testing.T) {
 	ask := func(kind string) (string, error) {
 		return f.askOwner(t, lead, &link.AskOwnerRequest{ImportChoice: kind, Question: "What should this import include?"})
 	}
+	// An import that asked about its suites before Extras owned that decision still holds the question.
+	earlier := func() string {
+		id, err := f.askOwner(t, lead, &link.AskOwnerRequest{Question: "What should Studio do with these test suites?"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := proto.Marshal(&link.QuestionAsked{ImportChoice: "testing", SuggestedOptions: []uint32{1}, Questions: []*link.Question{{Text: "Which suites?",
+			Options: []*link.QuestionOption{{Label: "Discover only"}, {Label: "Configure testing"}, {Label: "Configure and run"}}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		storetest.Exec(t, f.observer, `UPDATE requests SET body=$2 WHERE id=$1`, id, body)
+		storetest.Exec(t, f.observer, `INSERT INTO import_choices(project_id,kind,request_id) VALUES($1,'testing',$2)`, f.project, id)
+		return id
+	}
 	msg := &web.FinishImportExtrasRequest{ProjectId: f.project, Extras: &web.ImportExtras{}}
 	finish := func() error {
 		return f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -97,9 +112,6 @@ func TestFinishImportExtrasRollsBackAndSettlesSerialQuestions(t *testing.T) {
 	if err := finish(); err == nil {
 		t.Fatal("accepted Extras before product discovery")
 	}
-	if _, err := ask("coverage"); err == nil {
-		t.Fatal("asked about scope before products")
-	}
 	product, err := f.askOwner(t, lead, &link.AskOwnerRequest{Question: "Which product is active?", ImportChoice: "products", Options: []*link.QuestionOption{{Label: "Site", Description: "Current build.", ComponentPaths: []string{"apps/web"}}, {Label: "Legacy", Description: "Retired.", ComponentPaths: []string{"legacy"}}}})
 	if err != nil {
 		t.Fatal(err)
@@ -111,15 +123,8 @@ func TestFinishImportExtrasRollsBackAndSettlesSerialQuestions(t *testing.T) {
 		return &web.AnswerRequestRequest{Answer: &web.AnswerRequestRequest_Answers{Answers: &web.QuestionAnswers{Answers: []*web.QuestionAnswer{{Options: []uint32{0}}}}}}
 	}
 	f.answer(t, "products", product, choose())
-	storetest.Exec(t, f.observer, `INSERT INTO import_choices(project_id,kind,request_id) VALUES($1,'testing',$2)`, f.project, newID(t))
-	if err := finish(); !errors.Is(err, errNotWaiting) {
-		t.Fatal("Finish must wait for a replacement for the missing testing question", err)
-	}
 	sent = 0
-	id, err := ask("testing")
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := earlier()
 	for i := range uint32(3) {
 		standalone := choose()
 		standalone.GetAnswers().Answers[0].Options[0] = i
@@ -140,8 +145,8 @@ func TestFinishImportExtrasRollsBackAndSettlesSerialQuestions(t *testing.T) {
 		t.Fatal("repeat changed the outcome", sent, err)
 	}
 	f.requireClosed(t, id, web.RequestOutcome_REQUEST_OUTCOME_ANSWERED)
-	if _, err := ask("testing"); err == nil || !strings.Contains(err.Error(), "read_import_extras") {
-		t.Fatal("lead did not get saved decision", err)
+	if _, err := ask("testing"); err == nil || !strings.Contains(err.Error(), "in Extras") {
+		t.Fatal("The lead asked about the suites twice", err)
 	}
 	msg.Extras.Cells = []*web.ImportExtraChoice{{Component: "apps/web", Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_NOW}}
 	if err := finish(); err == nil {
@@ -159,10 +164,12 @@ func TestSingleProductExtrasInventory(t *testing.T) {
 	import_extras_inventory='{"head":"head","components":[{"name":"apps/web","tests":2},{"name":"packages/ui","screens":1}]}' WHERE id=$1`, f.project)
 	storetest.Exec(t, f.observer, `INSERT INTO import_options(project_id) VALUES($1)`, f.project)
 	storetest.Exec(t, f.observer, `INSERT INTO import_discovery(project_id,part,single_product) VALUES($1,'products',true)`, f.project)
-	if _, err := f.askOwner(t, lead, &link.AskOwnerRequest{Question: "Which screens?", ImportChoice: "coverage"}); err != nil {
+	open, err := f.askOwner(t, lead, &link.AskOwnerRequest{Question: "Which screens?"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	_, err := f.askOwner(t, lead, &link.AskOwnerRequest{Question: "Which products?", ImportChoice: "products", Options: []*link.QuestionOption{
+	storetest.Exec(t, f.observer, `INSERT INTO import_choices(project_id,kind,request_id) VALUES($1,'coverage',$2)`, f.project, open)
+	_, err = f.askOwner(t, lead, &link.AskOwnerRequest{Question: "Which products?", ImportChoice: "products", Options: []*link.QuestionOption{
 		{Label: "Site", Description: "Current build.", ComponentPaths: []string{"apps/web"}},
 		{Label: "Kit", Description: "Shared components.", ComponentPaths: []string{"packages/ui"}},
 	}})
@@ -314,12 +321,12 @@ CREATE TABLE projects(id text, machine_id text, lead_agent_id text, kind text, d
 CREATE TABLE project_stages(project_id text,phase_id text);
 CREATE TABLE import_options(project_id text,parts text,testing text,test_definition text,prior_definition text);
 CREATE TABLE test_definitions(repository_id text,definition text,sha256 blob);
-CREATE TABLE import_discovery(project_id text,part text,single_product boolean);
+CREATE TABLE import_discovery(project_id text,part text,single_product boolean,state text DEFAULT 'reported');
 CREATE TABLE import_choices(project_id text,kind text,request_id text);
 CREATE TABLE requests(id text,project_id text,open boolean,outcome integer);
 INSERT INTO project_stages VALUES('p','define');
 INSERT INTO import_options VALUES('p','','','','');
-INSERT INTO import_discovery VALUES('p','products',true);`); err != nil {
+INSERT INTO import_discovery(project_id,part,single_product) VALUES('p','products',true);`); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO projects VALUES('p',$1,'lead','import',false,false,'head',
@@ -376,7 +383,7 @@ INSERT INTO import_discovery VALUES('p','products',true);`); err != nil {
 INSERT INTO projects SELECT 'mix',machine_id,lead_agent_id,kind,deleted,archived,import_start_commit,
  '{"head":"head","components":[{"name":"web","tests":2,"screens":1},{"name":"api","tests":1},{"name":"kit","tests":2}]}','',repository_id FROM projects WHERE id='p';
 INSERT INTO project_stages VALUES('mix','define');
-INSERT INTO import_discovery VALUES('mix','products',true);
+INSERT INTO import_discovery(project_id,part,single_product) VALUES('mix','products',true);
 INSERT INTO import_options VALUES('mix','','','{"suites":[
  {"key":"web","kind":"go","go":{"packages":["./web"]}},
  {"key":"api","kind":"go","go":{"packages":["./api"]}},
