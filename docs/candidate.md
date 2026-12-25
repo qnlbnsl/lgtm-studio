@@ -47,6 +47,7 @@ Run `scripts/candidate remove FOLDER` to stop the installation and delete its fi
 The supervisor also cleans up when the caller exits.
 After an interruption, `scripts/candidate list` shows marked folders and whether they are active.
 The same removal command accepts a leftover folder with its original mark.
+A failed removal can leave a hidden folder whose name begins with `.lgtm-remove-`, and the list does not show it.
 The mark guards only against accidental removal.
 Anyone who can write as the same user can reproduce it.
 

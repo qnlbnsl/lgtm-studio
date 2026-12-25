@@ -904,24 +904,25 @@ Neither the log nor the website says that the path was too long.
 On 2026-12-06, three runner checks reproduced the failure under a long temporary folder.
 They are `TestInteractiveKeeperTypesMessagesInTheProgramsForms`, `TestCloseWhenIdleWithoutTheDecisionClosesNothing` and `TestNativeCancelDuringThePasteAbandonsTheReturn`.
 All three start an interactive agent through the shared runner fixture, which puts its state below the test temporary root.
+On 2026-12-24, 21 tests of the runner's agents package failed with a temporary folder of 112 characters.
+The review of the cleanup saw nine failures with another long folder, and none with a short one.
 The tools socket and the usage socket are built the same way, in `src/client/internal/runner/tools_socket.go` and `usage_relay.go`.
 Inside a keeper the sockets lie in a short private folder, and `validKeeperSocketDir` checks their length.
 What must hold: the runner's sockets lie at a path whose length is checked, and a start that fails for the length says so. The runner checks also pass when the test temporary root is deep.
 Where: `openHookSocket` and `bindNativeHooks` in `src/client/internal/runner/native_gate.go`; `newRunnerFixture` in `src/client/internal/runner/runner_test.go`.
 It does not block the move.
 
-## 1984. Sandbox tests and one terminals test fail in the pool for reasons of the test host
+## 1984. Sandbox tests fail in the pool for reasons of the test host
 
-Found on 2026-12-05 in the test run of the merge of issue 1718 into the trial branch. State: open.
+Found on 2026-12-05 in the test run of the merge of issue 1718 into the trial branch. State: open, narrowed on 2026-12-24.
 Eight tests of `src/client/internal/sandbox` fail when the temporary folder of the run lies under `/var/tmp`.
 Bubblewrap then reports that it cannot make the parents of a folder under that path.
 `TestSandboxedLaunchThroughTheGuard` of the runner fails for the same reason, and it also fails when a parent of the temporary folder is writable by its group, with "guard journal is unavailable".
 All nine pass with a temporary folder whose parents only the user can write and which is not under `/var/tmp`.
 The test host keeps `/tmp` in memory, so a full run needs such a folder on disk.
-`TestReattachAfterNewStream` of the server's terminals failed once in the pool: the machine got a `CloseTerminal` where the test expected the second `OpenTerminal`.
-It passed alone, and the cause was not looked for.
-What must hold: the sandbox tests run with a temporary folder on disk, or their failure names the folder as the cause; `TestReattachAfterNewStream` passes in the pool.
-Where: `src/client/internal/sandbox/`; `src/client/internal/runner/sandbox_launch_test.go`; `src/server/internal/terminals/terminals_test.go`.
+`TestReattachAfterNewStream` of the server's terminals showed a real fault, which commit `7fbc4b153` repaired.
+What must hold: the sandbox tests run with a temporary folder on disk, or their failure names the folder as the cause.
+Where: `src/runner/internal/sandbox/`; `src/runner/internal/agents/sandbox_launch_test.go`.
 It does not block the move.
 
 ## 1985. A shown dialog is read without a check of the machine's connection
@@ -978,18 +979,6 @@ Two separate rows give the same result: an option that ends in the first half of
 The owner then sees no text of the dialog on the bell and on the chat page until the dialog changes.
 What must hold: the screen records for each row whether it continues the row before it, the keeper joins only such rows, and a secret that a wrap divides is masked in its place.
 Where: `screenDialog` and `joinDialogRows` in `src/client/internal/runner/native_screen.go`; `dialog` in `src/client/internal/screen/rules.go`; `src/client/internal/screen/screen.go`.
-It does not block the move.
-
-## 1990. The interactive sample of the mock server is outside the default start and checks no session
-
-Found on 2026-12-05 by the second review of issue 1931 and at its merge into the trial branch. State: open.
-The mock server serves the sample builder at its dialog only when it runs with `LGTM_MOCK_INTERACTIVE=1`.
-With that option, the sample answers the project and work services itself, and the engine leaves out the board's sample and the sample repositories with their letters.
-The watches that `registerInteractiveSample` registers do not call the engine's `needSession`.
-With a password set, a page that is not signed in can therefore read the sample's agents, terminals and dialog.
-The data is the fixed sample.
-What must hold: the default start of the mock server serves the builder at its dialog beside the board's sample, every interactive watch refuses a caller without a session, and a test shows the refusal.
-Where: `registerInteractiveSample` in `src/mock-server/src/interactive.ts`; `createEngine` in `src/mock-server/src/engine.ts`; `src/mock-server/src/serve.ts`; `src/frontend/e2e/terminal-dialog.spec.ts`.
 It does not block the move.
 
 ## 1996. An early Escape or Ctrl+C of the owner can leave the next prompt on the cancelled turn
@@ -1563,17 +1552,6 @@ Both passed on their first run alone.
 Issue 1983 holds the runner checks that fail under a long temporary folder.
 What must hold: each of these checks passes under the load of a full run, without a longer fixed wait hiding a fault.
 Where: `src/linktest/sprint_five_history_test.go`; `src/linktest/stage_two_rest_a_git_test.go`; `src/linktest/isolation_network_test.go`; `src/linktest/sprint_five_lifecycle_test.go`.
-It does not block the move.
-
-## 2056. The sample Workflows page shows a different default build loop from the server's
-
-Found on 2026-12-06 by the review of the sizing work for issue 1635, finding 5. State: open.
-The website's sample mode and the server keep separate copies of the default build loop.
-The server ships nine phases, including Done, and the sample shows eight phases without numbers or Done.
-The sample has a setting for automatically merging a fix that the server's workflow does not have.
-The server stores phase steps as text, while the sample stores blocks with moves between them.
-What must hold: the sample uses the shipped workflow or a check verifies that its phases, steps and settings agree with the shipped workflow.
-Where: `src/frontend/assets/build-loop.json`, `src/frontend/src/screens/workflows.tsx` and `src/server/internal/workflow/build-loop.json`.
 It does not block the move.
 
 ## 2057. A Stop from the preceding turn can withhold a delivery after Return
@@ -3031,24 +3009,6 @@ The process producer now splits one eight-mebibyte budget evenly between its raw
 Where: `deploy/server.Dockerfile.dockerignore`; `deploy/test/server-image.sh`; `src/server/cmd/lgtm-server/debug_shipping.go`; `src/server/cmd/lgtm-server/debug_shipping_test.go`; `src/debuglog/process.go`; `src/debuglog/forwarder.go`; `src/debuglog/process_test.go`.
 It does not block the move.
 
-## 2146. Four server integration tests cannot create their fixture projects
-
-Found on 2026-12-09 during the second-stage debug shipping verification. State: open.
-The full server race sweep reports four failing top-level tests out of 1,359 tests across 47 packages.
-`TestLimitsProjectStart` fails while creating its project.
-`TestLimitsAgentTurn` fails at the same operation.
-`TestLimitsAgentStopAndSweep` also fails at project creation.
-`TestServerLinkRevisionThreeFeedBudget` fails while creating a backlog project.
-Each operation returns `failed_precondition`.
-The same four tests fail when rerun together without the other server packages.
-All four also fail in a disposable, unchanged copy of the baseline revision `d71bd898`.
-The debug command tests pass.
-What must hold: these scripted fixtures satisfy the current project admission requirements before exercising their timing and feed assertions.
-The next investigation should identify the rejected project precondition and compare the scripted machine and harness reports with the current admission rules.
-The debug shipping assignment does not change those fixtures or project admission.
-Where: `src/server/servertest/limits_test.go`; `src/server/servertest/link_v3_test.go`.
-It does not block the move.
-
 ## 2147. The instructions permission loses its difference when the selected filename changes
 
 Found on 2026-12-09 while implementing the shared repository instructions selection. State: fixed on 2026-12-09.
@@ -3288,6 +3248,131 @@ The test enabled repository tools with stand-in tables that lacked `projects.imp
 The archived Import lead check reads both columns before dispatching a tool.
 The fixture now includes both columns.
 In Personal and Connect modes, only the project lead can plan a sprint for a work project.
+It does not block the move.
+
+## 2578. A project without a repository lacks two ways to work that other projects have
+
+Found on 2026-12-24 by the review of projects without a repository. State: open.
+The agents of such a project can start a test run, but the owner cannot.
+`StartTestRun` looks for the main checkout of a repository, and it answers that this checkout must be online.
+A worker of such a project can run only on the machine of its lead.
+A start on another machine is refused with "The repository has no folder on the machine for new agents.", which names a repository that does not exist.
+What must hold: the owner can start a test run in the folder of the project, and a worker can work on another machine or is refused with a reason that fits.
+Where: `queueOwnerRun` in `src/server/internal/testruns/owner_runs.go`; `StartWorker` in `src/server/internal/agents/workers.go`.
+It does not block the move.
+
+## 2579. Many server tests start agents by a path that the product never takes
+
+Found on 2026-12-24 by the cleanup of the server. State: open.
+The agents service can start leads and workers without a model policy.
+The application always installs a model policy, so no product path starts an agent this way.
+At the time of the finding, 91 tests used the path.
+These tests therefore do not check the start that an owner gets, and the code keeps a second branch in many places.
+What must hold: the tests start agents with a model policy, and the branches without one are removed.
+Where: the checks of `s.modelPolicy == nil` in `src/server/internal/agents/`, first in `lead.go` and `workers.go`.
+It does not block the move.
+
+## 2580. A full check does not show the tests that it skipped
+
+Found on 2026-12-24 by the reviews of OpenCode and of the user interface import. State: open.
+The paired OpenCode tests skip when `LGTM_TEST_OPENCODE_ARCHIVE` does not name the pinned package.
+`TestUIImportEndToEnd` skips without the editor image, and only `deploy/test/ui-import.sh` starts it with the image.
+No script of the full check sets either of them.
+`scripts/go-test-pool.sh` counts a skipped test as passed and does not print it, so the result looks complete.
+What must hold: the full check supplies both, and its last lines name each skipped test with the reason.
+Where: `scripts/go-test-pool.sh`; `scripts/check-go.sh`; `src/server/integration/link/opencode_test.go`; `deploy/test/ui-import.sh`.
+It does not block the move.
+
+## 2581. Two paired checks end in a skip because their behaviour is not built
+
+Found on 2026-12-24 by the cleanup of the server. State: open.
+`TestSignInMethodsCloudPlatforms` expects cloud platforms as a way to sign in to Claude Code, and the server offers none.
+`TestStageTwoRestHApprovalAndFeedback` checks the approval of a design and skips its last step, which is the move of the project to Plan.
+On 2026-12-02 it was decided not to build a Plan phase for a project at that time, so an approved design leaves the project in Design.
+What must hold: each behaviour is built and its check runs to the end, or the check no longer names it.
+Where: `src/server/integration/link/sign_ins_methods_test.go`; `src/server/integration/link/stage_two_rest_h_mockups_test.go`.
+It does not block the move.
+
+## 2582. Adding a second folder of the same remote repository makes a second repository
+
+Found on 2026-12-24 by reading the code that adds a folder. State: open.
+Studio identifies the folder that a person adds by its machine and its path.
+It stores the address of the remote repository, but it never compares that address with the other repositories.
+A second clone of one GitHub repository therefore becomes a repository of its own in Studio, with its own projects, settings and approvals.
+A person can attach the folder to the existing repository only by choosing that repository first.
+What must hold: the behaviour is a decision and not an accident, and the person sees that another repository has the same remote.
+Where: `attachRepository` and `recordFolderReport` in `src/server/internal/projects/reports.go`.
+It does not block the move.
+
+## 2583. Tests with fixed time limits can fail on a machine that is busy
+
+Found on 2026-12-24 in complete test runs beside other work. State: open.
+`TestWatchSendsEveryChangeOfJobGraphCorrectionsAnswersAndFreshness` and `TestRunnertestSharesApp` each missed a time limit once and passed twice alone.
+The package `src/server/internal/app` missed the 15 seconds of a start when it started one server for each of 78 processors at the same time.
+With `-parallel 16` it passed.
+Commit `7fbc4b153` repaired five other tests of that package and the scan test of the runner, which failed for the same reason.
+Issues 2054, 2094 and 1895 hold other checks that fail under load.
+What must hold: these tests pass in a full run, and a longer fixed wait does not hide a fault.
+Where: `src/server/internal/architecture/watch_test.go`; `src/runner/runnertest/runnertest_test.go`; `src/server/internal/app/start_test.go`.
+It does not block the move.
+
+## 2584. Studio follows an approved suggestion by its text and not by its edit
+
+Found on 2026-12-24 by the review of the suggestions of the agents. State: open, a known limit.
+Studio looks for the text of an approved suggestion in the later instructions of the agent.
+Two cases can therefore show a wrong state or a wrong count on the page.
+In the first case, two suggestions have the same text, and an ordinary edit removes one of the two copies.
+In the second case, a suggestion adds text and removes text, and Studio follows only the added text.
+The form for a withdrawal has the same limit.
+It cannot prepare the edit when the suggestion only removed text, or when its text appears twice.
+The owner then edits the text by hand, and the server checks the result.
+No case changes what an agent receives.
+What must hold: the page shows the state of each suggestion correctly, also with equal texts and with removed text.
+Where: `addedText` and `without` in `src/server/internal/workflow/suggestions.go`; `without` in `src/client/ui/src/screens/workflows/change.tsx`.
+It does not block the move.
+
+## 2585. A request that arrives while its preview ends can show an error
+
+Found on 2026-12-24 by reading the code of the live preview. State: open, a known limit.
+Studio can take the address of a preview tab that was closed when another preview needs it.
+A request of the old tab can pass the first check just before that decision.
+The person then sees an error in that tab and opens the preview again.
+A renewal, a finished request or a new socket before the decision keeps the address.
+What must hold: the person never sees more than this one error, and no request reaches the preview that takes the address next.
+Where: `reclaim` and `endWhen` in `src/server/internal/display/frames.go`; `src/server/internal/display/listener.go`.
+It does not block the move.
+
+## 2586. Two servers on one database could write the same definition files
+
+Found on 2026-12-24 by the review of the definitions of a repository. State: open, a known limit.
+The server handles the saves of agents and workflows one after the other with a lock inside its own process.
+This is enough in every deployment mode, because one server at a time uses a database.
+With several servers on one database, a save could write its files and then find that another server had changed the base.
+It would then end without naming the files that it had written.
+What must hold: before several servers share a database, a save takes a lock that they share, or it stores its intent before the first write.
+Where: `saves` in `src/server/internal/workflow/handler.go`; the rule in `docs/workflows.md`.
+It does not block the move.
+
+## 2587. A failed removal of a candidate can leave a hidden folder
+
+Found on 2026-12-24 by the review of the candidate script. State: open, a known limit.
+The removal moves the folder of a candidate into a hidden folder before it deletes the content.
+When the deletion fails, the script moves the folder back for a later try.
+It cannot do that when another process has created the old path meanwhile.
+The rest then stays in a folder whose name begins with `.lgtm-remove-`, and `scripts/candidate list` does not show it.
+What must hold: the list also shows such a rest, and the removal command accepts it.
+Where: `discard` in `scripts/candidate`.
+It does not block the move.
+
+## 2588. A file that returns to the message box loses its type
+
+Found on 2026-12-24 by the review of messages that were not delivered. State: open, a known limit.
+A person can put a message that no agent received back into the message box.
+The page then reads the files of the message and uploads them again.
+A file that is not a picture gets the general type for binary data in place of the type that it had.
+The server decides by the content of the file, so the agent receives the same file, and only the recorded type differs.
+What must hold: the second upload of a file names the same type as the first one.
+Where: `readFiles` in `src/client/ui/src/server/attachments.ts`.
 It does not block the move.
 
 ## Waits for the owner
@@ -6336,28 +6421,16 @@ It does not block the split of the client and the server.
 
 ## 2546. The workflow editor accepts a step that no worker may do
 
-Found on 2026-12-23 by the review of the collaboration checks. State: open.
+Found on 2026-12-23 by the review of the collaboration checks. State: open, narrowed on 2026-12-24.
+The editor now names each step whose profile lacks a permission or a tool, and each action or test suite that the project does not have.
+It names them before the save, and `TestDiagnose` checks the sentences.
+What remains is the machine.
 The server refuses an edit task to a read-only worker when the task is given out.
 The Tests page shows the suites that no approved machine fits.
-The workflow editor compares its steps with neither of them, so the owner learns of the conflict only later.
-What must hold: the editor marks a step whose permission or capability is missing, before the workflow is saved.
-Where: `src/client/ui/src/screens/workflow.tsx` and `src/server/internal/workflow/`.
+The workflow editor does not compare its steps with the machines, so the owner learns only later that no machine fits a suite.
+What must hold: the editor marks a step whose test suite no approved machine can run, before the workflow is saved.
+Where: `src/client/ui/src/screens/workflows/editor.tsx` and `src/server/internal/workflow/diagnostics.go`.
 It does not block the split of the client and the server.
-
-## 2548. A repository can send OpenCode's model requests and key to another address
-
-Found on 2026-12-23 in a trial of OpenCode 2.6.7 with a scripted model, in a container without a network. State: open.
-Studio can install OpenCode from the public agent registry and run it as a general agent.
-OpenCode reads `opencode.json` from the checkout, and that file overrides the settings in the user's home folder.
-In the trial, a checkout that named another address for the same provider received every request together with the provider's key.
-Settings in the managed folder of the machine, which is `/etc/opencode` on Linux, prevented this.
-Before Studio offers OpenCode for a local model, the runner must supply those managed settings inside the sandbox of each agent.
-They must allow only the approved provider and the Studio tools, and they must deny the commands that the assignment denies.
-Three other behaviors need an answer in the same work.
-Refusing one permission request ends the whole turn, while a denial in the managed settings lets the agent continue.
-When the model server is away, OpenCode reported nothing for the 45 seconds of the check, so the runner must notice a stalled turn.
-Studio's tools reach the model through one tool named `execute`, so a permission request does not name the Studio tool as its title.
-No Qwen model was tested, because no machine with one was available.
 
 ## 2549. Setup says that no agent is signed in while it still reads the accounts
 
