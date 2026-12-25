@@ -318,14 +318,15 @@ func (s *Service) StopAgent(ctx context.Context, req *connect.Request[webv1.Stop
 		return nil, err
 	}
 	response := new(webv1.StopAgentResponse)
-	err := s.writeAgentAction(ctx, req.Header(), lgtmv1connect.AgentServiceStopAgentProcedure, agentID, response, s.stopAgent)
+	err := s.writeAgentAction(ctx, req.Header(), lgtmv1connect.AgentServiceStopAgentProcedure, agentID, response, s.ownerStopAgent)
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(response), nil
 }
 
-func (s *Service) stopAgent(ctx context.Context, tx *store.Tx, machine machines.Machine, lead actionLead) error {
+// Internal stops can replace the lead without stopping the import.
+func (s *Service) ownerStopAgent(ctx context.Context, tx *store.Tx, machine machines.Machine, lead actionLead) error {
 	if s.CancelImportMap != nil {
 		var project string
 		if err := tx.QueryRow(ctx, "SELECT coalesce((SELECT id FROM projects WHERE lead_agent_id=$1 AND kind='import'),'')", lead.agentID).Scan(&project); err != nil {
@@ -337,6 +338,10 @@ func (s *Service) stopAgent(ctx context.Context, tx *store.Tx, machine machines.
 			}
 		}
 	}
+	return s.stopAgent(ctx, tx, machine, lead)
+}
+
+func (s *Service) stopAgent(ctx context.Context, tx *store.Tx, machine machines.Machine, lead actionLead) error {
 	if lead.final() {
 		if waited, err := s.cancelWaitingRenewal(ctx, tx, lead.agentID, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED); err != nil || waited {
 			return err

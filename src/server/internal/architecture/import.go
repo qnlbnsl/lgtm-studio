@@ -333,8 +333,8 @@ func importJobActive(ctx context.Context, q querier, id string) (bool, error) {
 		return true, nil
 	}
 	var active bool
-	err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects p JOIN agents a ON a.id=p.lead_agent_id JOIN import_discovery d ON d.project_id=p.id
+	err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects p JOIN import_discovery d ON d.project_id=p.id
  WHERE p.id=$1 AND NOT p.archived AND NOT p.deleted AND p.import_status=1 AND NOT p.import_end_requested
- AND a.state IN ('working','idle') AND d.part='architecture' AND d.state='working' AND d.job_id=$2)`, project, id).Scan(&active)
+ AND d.part='architecture' AND d.state='working' AND d.job_id=$2)`, project, id).Scan(&active)
 	return active, err
 }
