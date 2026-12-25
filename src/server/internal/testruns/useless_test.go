@@ -246,7 +246,7 @@ func askBelow(t *testing.T, f *fixture, proof, own bool) uselessWork {
 	flows := workflow.NewService(f.store)
 	f.part.workflows = flows
 	workflowtest.RoleTexts(t, f.store)
-	workflowtest.Exec(t, f.store, "CREATE TABLE action_runs (id text PRIMARY KEY, state smallint NOT NULL, starter_agent_id text, created_at timestamptz)")
+	workflowtest.Exec(t, f.store, "CREATE TABLE action_runs (id text PRIMARY KEY, state smallint NOT NULL, starter_agent_id text, created_at timestamptz, attempt integer, retry_of text)")
 	workflowtest.Exec(t, f.store, "CREATE TABLE action_listings (scope text NOT NULL)")
 	workflowtest.Exec(t, f.store, "CREATE TABLE action_files (scope text NOT NULL, path text NOT NULL, name text NOT NULL)")
 	profile, err := protojson.Marshal(&lgtmv1.AgentProfile{Id: "writer", Name: "Writer", Purpose: "Writes", Label: "Builder", Prompt: "Write.",

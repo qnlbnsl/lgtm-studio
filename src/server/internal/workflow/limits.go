@@ -335,18 +335,21 @@ type Asked struct {
 
 // Ask stores the run, the attempt and the profile with which an agent asks for a test run or an action run. The
 // work has its authority from there, also when the agent has another run before the work ends. The work of an
-// agent without a run has no row, and no rule of a run reaches it.
+// agent without a run gets no run, and no rule of a run reaches it.
 func (s *Service) Ask(ctx context.Context, tx *store.Tx, resource, holder, agentID string) error {
 	a, err := lockedAssignment(ctx, tx, agentID)
-	if err != nil || a == nil || a.RunID == "" {
-		return err
-	}
-	step, attempt, err := a.workedFor(ctx, tx)
 	if err != nil {
 		return err
 	}
+	step, attempt := "", 0
+	if a != nil && a.RunID != "" {
+		if step, attempt, err = a.workedFor(ctx, tx); err != nil {
+			return err
+		}
+	}
 	_, err = tx.Exec(ctx, `INSERT INTO workflow_work (resource, holder, run_id, step_id, attempt, profile_id, profile_scope, profile_repository_id, profile_version)
-SELECT $1, $2, run_id, $4, $5, profile_id, profile_scope, profile_repository_id, profile_version FROM workflow_assignments WHERE agent_id = $3`,
+SELECT $1, $2, v.run_id, $4, $5, coalesce(v.profile_id, ''), coalesce(v.profile_scope, ''), coalesce(v.profile_repository_id, ''), coalesce(v.profile_version, 0)
+FROM (SELECT 1) AS one LEFT JOIN workflow_assignments v ON v.agent_id = $3`,
 		resource, holder, agentID, step, attempt)
 	return err
 }
@@ -364,15 +367,21 @@ SELECT resource, $2, run_id, step_id, attempt, profile_id, profile_scope, profil
 func readAsked(ctx context.Context, q Querier, w Asked) (*Assignment, error) {
 	a := &Assignment{}
 	var revoked string
-	err := q.QueryRow(ctx, `SELECT w.run_id, w.step_id, w.attempt, coalesce(d.name, '') FROM workflow_work w
+	var lost bool
+	err := q.QueryRow(ctx, `SELECT coalesce(w.run_id, ''), w.step_id, w.attempt, w.lost, coalesce(d.name, '') FROM workflow_work w
 LEFT JOIN definitions d ON d.kind = 'agent' AND d.scope = w.profile_scope AND d.repository_id = w.profile_repository_id AND d.id = w.profile_id
     AND d.version = w.profile_version AND d.state = 'revoked'
-WHERE w.resource = $1 AND w.holder = $2`, w.Resource, w.Holder).Scan(&a.RunID, &a.StepID, &a.Attempt, &revoked)
-	if errors.Is(err, pgx.ErrNoRows) {
+WHERE w.resource = $1 AND w.holder = $2`, w.Resource, w.Holder).Scan(&a.RunID, &a.StepID, &a.Attempt, &lost, &revoked)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
 		return nil, nil
-	}
-	if err != nil {
+	case err != nil:
 		return nil, err
+	case lost:
+		a.revoked = "Studio was updated, and nothing says for which run the agent asked for it."
+		return a, nil
+	case a.RunID == "":
+		return nil, nil
 	}
 	var found bool
 	if a.run, found, err = readRun(ctx, q, a.RunID); err != nil || !found {
@@ -384,14 +393,14 @@ WHERE w.resource = $1 AND w.holder = $2`, w.Resource, w.Holder).Scan(&a.RunID, &
 	return a, nil
 }
 
-// lockAsked locks the tree of the run that the work belongs to, and returns that run. It is empty for work of
-// an agent without a run.
+// lockAsked locks the tree of the run that the work belongs to, and returns that run. It is empty for work
+// without one.
 func lockAsked(ctx context.Context, tx *store.Tx, w Asked) (runID string, err error) {
-	err = tx.QueryRow(ctx, "SELECT run_id FROM workflow_work WHERE resource = $1 AND holder = $2", w.Resource, w.Holder).Scan(&runID)
+	err = tx.QueryRow(ctx, "SELECT coalesce(run_id, '') FROM workflow_work WHERE resource = $1 AND holder = $2", w.Resource, w.Holder).Scan(&runID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
-	if err != nil {
+	if err != nil || runID == "" {
 		return "", err
 	}
 	return runID, lockRun(ctx, tx, runID)

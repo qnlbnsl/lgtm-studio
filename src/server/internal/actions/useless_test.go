@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -35,7 +36,8 @@ func askAction(t *testing.T, db *store.Store, owner bool) *askedAction {
 		`projects (id text PRIMARY KEY, repository_id text NOT NULL, lead_agent_id text NOT NULL, machine_id text, folder_id text, merge_target text, check_action text, full_run_action text, nightly_full_run boolean NOT NULL DEFAULT false, archived boolean NOT NULL DEFAULT false, deleted boolean NOT NULL DEFAULT false, import_request_id text, kind text, goal text, name text)`,
 		`agents (id text PRIMARY KEY, project_id text, machine_id text, checkout_folder_id text, worktree_path text, branch text, state text NOT NULL DEFAULT 'working', holds_folder boolean NOT NULL DEFAULT true, started_by_agent_id text, resume_mark text)`,
 		`project_merges (project_id text PRIMARY KEY, state text NOT NULL, target text NOT NULL, merge_commit text, requested_at timestamptz NOT NULL, merged_at timestamptz)`,
-		`test_runs (id text PRIMARY KEY, finished_at timestamptz)`,
+		`test_runs (id text PRIMARY KEY, finished_at timestamptz, agent_id text, created_at timestamptz)`,
+		`test_mutations (run_id text, parent_id text)`,
 		`test_jobs (id text PRIMARY KEY, run_id text, state text NOT NULL, stop_requested boolean NOT NULL, stop_sent boolean NOT NULL, left_running boolean NOT NULL)`,
 		`test_definitions (repository_id text NOT NULL, definition text)`,
 		`test_repository_presets (repository_id text NOT NULL, definition text)`,
@@ -104,6 +106,19 @@ func (a *askedAction) open(workflowID string) {
 		}
 		return err
 	})
+}
+
+// again replaces the action, which failed, by its second attempt.
+func (a *askedAction) again() {
+	a.t.Helper()
+	const again = "01930000-0000-7000-8000-0000000000a2"
+	workflowtest.Exec(a.t, a.db, `INSERT INTO action_runs (id, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, starter, starter_agent_id, workflow_sha256, attempt, retry_of)
+SELECT $2, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, starter, starter_agent_id, workflow_sha256, 2, id FROM action_runs WHERE id = $1`, a.id, again)
+	workflowtest.Exec(a.t, a.db, "UPDATE action_runs SET state = 4, ended_at = transaction_timestamp() WHERE id = $1", a.id)
+	write(a.t, a.db, func(ctx context.Context, tx *store.Tx) error {
+		return a.flows.AskAgain(ctx, tx, workflow.ResourceAction, again, a.id)
+	})
+	a.id = again
 }
 
 // restart gives the part to a server that started just now.
@@ -287,14 +302,7 @@ func TestActionEndsWithTheRunThatAskedForIt(t *testing.T) {
 					workflowtest.Exec(t, db, "UPDATE workflow_runs SET state = 'finished', ended_at = transaction_timestamp()")
 					a.open("later")
 					if work == "second attempt" {
-						const again = "01930000-0000-7000-8000-0000000000a2"
-						workflowtest.Exec(t, db, `INSERT INTO action_runs (id, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, starter, starter_agent_id, workflow_sha256, attempt, retry_of)
-SELECT $2, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, starter, starter_agent_id, workflow_sha256, 2, id FROM action_runs WHERE id = $1`, a.id, again)
-						workflowtest.Exec(t, db, "UPDATE action_runs SET state = 4, ended_at = transaction_timestamp() WHERE id = $1", a.id)
-						write(t, db, func(ctx context.Context, tx *store.Tx) error {
-							return a.flows.AskAgain(ctx, tx, workflow.ResourceAction, again, a.id)
-						})
-						a.id = again
+						a.again()
 					}
 					workflowtest.Exec(t, db, c.change)
 					sent := a.pass()
@@ -316,6 +324,89 @@ SELECT $2, project_id, repository_id, path, name, commit, branch, machine_id, ch
 						if len(sent) != 0 || state != lgtmv1.RunState_RUN_STATE_CANCELLED || !strings.Contains(reason, c.reason) {
 							t.Errorf("The machine got %v. The action is %v and says %q.", sent, state, reason)
 						}
+					}
+				})
+			})
+		}
+	}
+}
+
+// An earlier server kept no authority with an action. An action is cancelled at the upgrade when its agent got
+// another profile after it asked, because nothing says for certain what the action belongs to. The second attempt
+// of an action counts from the first one. A helper works for the step of its lead, so its action also needs the
+// earlier assignment of the lead. An action of an agent that still has its assignment goes on, and it ends
+// with the profile of that assignment and no other one.
+func TestUpgradeWithActionsOfAnAgent(t *testing.T) {
+	t.Parallel()
+	const update = "Studio was updated"
+	for name, c := range map[string]struct {
+		later           bool
+		revoked, reason string
+	}{
+		"another workflow since":                      {true, "", update},
+		"another workflow since, new profile revoked": {true, "other", update},
+		"same assignment, its profile revoked":        {false, "writer", "revoked this version of the profile Writer"},
+		"same assignment, other profile revoked":      {false, "other", ""},
+	} {
+		for _, work := range []string{"waits", "sent", "second attempt", "of a helper"} {
+			t.Run(name+", "+work, func(t *testing.T) {
+				t.Parallel()
+				onBothDatabases(t, func(t *testing.T, db *store.Store) {
+					a := askAction(t, db, false)
+					if work == "sent" {
+						if sent := a.pass(); len(sent) != 1 {
+							t.Fatalf("The machine got %v, want the action.", sent)
+						}
+					}
+					if work == "of a helper" {
+						workflowtest.Exec(t, db, "INSERT INTO agents (id, project_id, machine_id, started_by_agent_id) VALUES ('helper', 'p1', $1, $2)", desk, lead)
+						write(t, db, func(ctx context.Context, tx *store.Tx) error {
+							var run string
+							if err := tx.QueryRow(ctx, "SELECT run_id FROM workflow_assignments WHERE agent_id = $1", lead).Scan(&run); err != nil {
+								return err
+							}
+							_, err := a.flows.Assign(ctx, tx, run, "helper", "main", "", 0)
+							return err
+						})
+						time.Sleep(2 * time.Millisecond)
+						workflowtest.Exec(t, db, "UPDATE action_runs SET starter_agent_id = 'helper', created_at = clock_timestamp() WHERE id = $1", a.id)
+					}
+					if c.later {
+						workflowtest.Exec(t, db, "UPDATE workflow_runs SET state = 'finished', ended_at = clock_timestamp()")
+						time.Sleep(2 * time.Millisecond)
+						a.open("later")
+					}
+					if work == "second attempt" {
+						time.Sleep(2 * time.Millisecond)
+						a.again()
+					}
+					for _, change := range []string{"DROP TABLE workflow_work", "ALTER TABLE definitions DROP COLUMN revoked_at", "UPDATE schema_migrations SET version = 5 WHERE part = 'workflow'"} {
+						workflowtest.Exec(t, db, change)
+					}
+					if err := db.Migrate(t.Context(), Migrations(), workflow.Migrations()); err != nil {
+						t.Fatal(err)
+					}
+					write(t, db, a.flows.AdoptWork)
+					workflowtest.Exec(t, db, "UPDATE definitions SET state = 'revoked', revoked_at = clock_timestamp() WHERE id = $1", c.revoked)
+					sent := a.pass()
+					state, reason := a.state()
+					switch {
+					case !strings.Contains(reason, c.reason) || c.reason == "" && reason != "":
+						t.Errorf("The action is %v and says %q, want %q.", state, reason, c.reason)
+					case work == "sent" && c.reason == "":
+						if len(sent) != 0 || !open(state) {
+							t.Errorf("The machine got %v. The action is %v.", sent, state)
+						}
+					case work == "sent":
+						if len(sent) != 1 || sent[0].command.GetCancelActionRun().GetRunId() != a.id {
+							t.Errorf("The machine got %v, want the cancellation.", sent)
+						}
+					case c.reason == "":
+						if len(sent) != 1 || sent[0].command.GetRunAction().GetRunId() != a.id {
+							t.Errorf("The machine got %v, want the action.", sent)
+						}
+					case len(sent) != 0 || state != lgtmv1.RunState_RUN_STATE_CANCELLED:
+						t.Errorf("The machine got %v. The action is %v.", sent, state)
 					}
 				})
 			})

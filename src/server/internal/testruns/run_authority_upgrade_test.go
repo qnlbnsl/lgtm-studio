@@ -142,27 +142,67 @@ func TestUpgradeAfterARevocation(t *testing.T) {
 	})
 }
 
-// The owner chose another workflow before the upgrade, and tests of the old run still wait. They belong to the
-// old run after the upgrade too, because the agent asked for them before the new run began.
-func TestUpgradeWithWorkOfAnEarlierRun(t *testing.T) {
+// An agent asked for tests before the upgrade. When the owner chose another workflow after that, the agent has
+// another profile now, and nothing says for certain what the tests belong to. They are cancelled at the upgrade
+// with a reason. When the agent still has the assignment with which it asked, its tests go on, and they end with
+// that profile and no other one. The proof that a test can fail follows the same rule.
+func TestUpgradeWithTestsOfAnAgent(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct{ name, revoked, reason string }{
-		{"old workflow revoked", "outer", "revoked version 1 of the workflow outer"}, {"new workflow revoked", "later", ""},
-	} {
-		onBothDatabases(t, c.name, func(t *testing.T, f *fixture) {
-			work := askBelow(t, f, false, false)
-			chooseLater(t, f, work.flows)
-			before(t, f)
-			upgraded(t, f, work.flows)
-			workflowtest.Exec(t, f.store, "UPDATE definitions SET state = 'revoked', revoked_at = clock_timestamp() WHERE id = $1", c.revoked)
-			if commands := work.pass(); (len(commands) == 0) != (c.reason != "") {
-				t.Errorf("The runner got %v.", commands)
-			}
-			if got := f.run(t, work.id).GetProofStatus(); !strings.Contains(got, c.reason) {
-				t.Errorf("The test run says %q.", got)
-			}
+	for _, w := range []struct {
+		name        string
+		proof, sent bool
+	}{{"tests wait", false, false}, {"tests run", false, true}, {"proof waits", true, false}, {"proof runs", true, true}} {
+		onBothDatabases(t, "another workflow since, "+w.name, func(t *testing.T, f *fixture) {
+			testStoppedRunBelow(t, f, w.proof, w.sent, func(work uselessWork) {
+				chooseLater(t, f, work.flows)
+				before(t, f)
+				upgraded(t, f, work.flows)
+			}, "Studio was updated")
 		})
+		for _, c := range []struct{ revoked, reason string }{{"writer", "revoked this version of the profile Writer"}, {"other", ""}} {
+			onBothDatabases(t, "same assignment, "+w.name+", revoked "+c.revoked, func(t *testing.T, f *fixture) {
+				change := func(work uselessWork) {
+					before(t, f)
+					upgraded(t, f, work.flows)
+					workflowtest.Exec(t, f.store, "UPDATE definitions SET state = 'revoked', revoked_at = clock_timestamp() WHERE id = $1", c.revoked)
+				}
+				if c.reason != "" {
+					testStoppedRunBelow(t, f, w.proof, w.sent, change, c.reason)
+					return
+				}
+				work := askBelow(t, f, w.proof, false)
+				if w.sent {
+					if commands := work.pass(); len(commands) != 1 {
+						t.Fatalf("The runner got %v, want one job.", commands)
+					}
+				}
+				change(work)
+				commands := work.pass()
+				if w.sent && len(commands) != 0 || !w.sent && (len(commands) != 1 || commands[0].GetStopTestJob() != nil) {
+					t.Errorf("The runner got %v. The test run says %q.", commands, f.run(t, work.id).GetProofStatus())
+				}
+			})
+		}
 	}
+}
+
+// Work that an agent without a run asked for has no authority to lose. A later start of the same server does not
+// take it for work from before the upgrade, also when the agent has a run by then.
+func TestSecondStartKeepsTheWorkOfAnAgentWithoutARun(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, "tests wait", func(t *testing.T, f *fixture) {
+		work := askBelow(t, f, false, false)
+		workflowtest.Exec(t, f.store, "DELETE FROM workflow_work")
+		workflowtest.Exec(t, f.store, "DELETE FROM workflow_assignments")
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			return work.flows.Ask(ctx, tx, workflow.ResourceTest, work.id, f.agent)
+		})
+		chooseLater(t, f, work.flows)
+		f.write(t, work.flows.AdoptWork)
+		if commands := work.pass(); len(commands) != 1 || commands[0].GetRunTestPart() == nil {
+			t.Errorf("The runner got %v, want the job. The test run says %q.", commands, f.run(t, work.id).GetProofStatus())
+		}
+	})
 }
 
 // The runner is away with a job that the earlier server stopped or moved. That server sent the stop once and

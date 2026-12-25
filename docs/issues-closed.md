@@ -27470,8 +27470,9 @@ Found on 2026-12-24 by the review of workflows that start workflows. State: clos
 Studio stores the run, the attempt and the profile version with an action and a test run when the agent asks for it, in the table `workflow_work`.
 A proof takes them from the test run that it checks, and the second attempt of an action takes them from the first one.
 The revocations, the end of the run and the limits are read from there, and a later run of the same agent changes nothing.
-Work that was open before the upgrade gets the run in which its agent asked for it.
-The checks are `TestActionEndsWithTheRunThatAskedForIt`, `TestTestsEndWithTheRunThatAskedForThem`, `TestUpgradeWithWorkOfAnEarlierRun` and `TestRunningActionEndsWithItsWorkflow`.
+Work that was open before the upgrade goes on when the assignment of its agent is older than the work.
+In every other case nothing says for certain which run the work was for, so it is cancelled at the upgrade with a reason.
+The checks are `TestActionEndsWithTheRunThatAskedForIt`, `TestTestsEndWithTheRunThatAskedForThem`, `TestUpgradeWithTestsOfAnAgent`, `TestUpgradeWithActionsOfAnAgent` and `TestRunningActionEndsWithItsWorkflow`.
 An agent asks for an action in one run, and then the owner chooses another workflow for its project.
 The agent now belongs to the new run, and Studio keeps no link from the action to the old one.
 A later revocation of the old workflow, or of a profile that a run above the old one keeps, therefore does not reach that action.

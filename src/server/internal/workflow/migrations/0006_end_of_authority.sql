@@ -13,16 +13,18 @@ WHERE state = 'revoked';
 
 -- The run in which an agent asked for a test run or an action run, with the version of its profile then. The
 -- agent can get another run before that work ends, and the work still ends with the run that it belongs to. An
--- empty step is work of an agent that has no step above it.
+-- empty step is work of an agent that has no step above it, and no run is work of an agent without one. The run
+-- is lost when an earlier server took the work and nothing says for certain which run it was for.
 CREATE TABLE workflow_work (
     resource text NOT NULL CHECK (resource IN ('test', 'action')),
     holder text NOT NULL,
-    run_id text NOT NULL REFERENCES workflow_runs (id) ON DELETE CASCADE,
+    run_id text REFERENCES workflow_runs (id) ON DELETE CASCADE,
     step_id text NOT NULL,
     attempt integer NOT NULL,
     profile_id text NOT NULL,
     profile_scope text NOT NULL,
     profile_repository_id text NOT NULL,
     profile_version integer NOT NULL,
+    lost boolean NOT NULL DEFAULT false,
     PRIMARY KEY (resource, holder)
 );
