@@ -27669,3 +27669,15 @@ The server corrects a dot folder and a repeated slash. It refuses a backslash, a
 The rule applies the same check to tasks that were stored before.
 Where: `File` in `src/contracts/importpaths/files.go`, and `repositoryFiles` in `src/server/internal/board/tasks.go`.
 The checks are `TestTaskFilesHaveOneSpelling` and `TestClaimOfANewScreen`.
+
+## 2636. A builder that waited for a place was refused because of a new screen
+
+Found on 2026-12-25 in the fourth review of the order of an import. State: closed on 2026-12-25 as fixed.
+A start of a builder waits in the queue while the machine is full.
+The task of the builder could need the answer of a machine about a new screen.
+The queue could not ask, so it refused the start as soon as there was room, and the lead had to start the builder again.
+The queue now asks the question itself. No lock is held during the question, and the rules are read again after it.
+The start keeps its place meanwhile, and the younger starts of the same place stay behind it.
+Without an answer the start waits on with the reason, and the next round asks again. It then holds back no other start.
+A round of the queue waits for all answers together, for at most 15 seconds.
+Where: `TryQueue` in `src/server/internal/teams/queue.go`. The check is `TestQueuedStartAsksAboutItsScreen`.

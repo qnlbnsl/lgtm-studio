@@ -24,7 +24,12 @@ type Questions struct {
 // WithQuestions lets the handlers under the context ask.
 func WithQuestions(ctx context.Context) (context.Context, *Questions) {
 	q := &Questions{open: map[string]func(context.Context) any{}}
-	return context.WithValue(ctx, questionsKey{}, q), q
+	return q.In(ctx), q
+}
+
+// In lets the handlers under the context read the answers.
+func (q *Questions) In(ctx context.Context) context.Context {
+	return context.WithValue(ctx, questionsKey{}, q)
 }
 
 // Ask returns the answer to a question, or nil while it has none. The question must not capture a

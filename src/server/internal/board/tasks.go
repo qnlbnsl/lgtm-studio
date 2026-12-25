@@ -20,6 +20,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -970,6 +971,9 @@ func (b *Board) checkOriginals(ctx context.Context, q querier, task taskRow, fil
 		return nil
 	}
 	reason, err := b.beforeEdit(ctx, q, task.ProjectID, files)
+	if unanswered := (*importscope.Unanswered)(nil); errors.As(err, &unanswered) {
+		return &Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: unanswered.Sentence, Passes: true}
+	}
 	if err != nil {
 		return err
 	}
