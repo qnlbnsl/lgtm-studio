@@ -21,8 +21,12 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link/machinetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // importRunner plays the runner of an import against the whole server. The link of the server carries
@@ -558,5 +562,97 @@ func TestImportDiscoveryEndsEachWait(t *testing.T) {
 				t.Errorf("The lead heard %q %d times.", text, told)
 			}
 		}
+	})
+}
+
+// A part never waits for an explorer that works no longer. A stall settles it, the server settles the
+// parts that nobody works on, and the owner's retry of a running explorer replaces that explorer.
+func TestImportDiscoverySettlesItsExplorers(t *testing.T) {
+	t.Parallel()
+	wholeServers(t, func(t *testing.T, w wholeServer) {
+		r, repo := startImportRunner(t, w)
+		project, lead := r.startImport(repo)
+		leadID := lead.GetStartAgent().AgentId
+		part := func(name string) (state, detail, worker string) {
+			t.Helper()
+			r.read("SELECT state,detail,worker_id FROM import_discovery WHERE project_id=$1 AND part=$2", []any{project, name}, &state, &detail, &worker)
+			return state, detail, worker
+		}
+		reaches := func(name, want, reason string) {
+			t.Helper()
+			deadline := time.Now().Add(testtime.Wait(t, 15*time.Second))
+			for {
+				state, detail, _ := part(name)
+				if state == want && strings.Contains(detail, reason) {
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("The explorer of %s is %q and says %q.", name, state, detail)
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+		}
+		explore := func(name string) string {
+			t.Helper()
+			r.write("UPDATE agents SET state='working',active_turn=last_turn WHERE id=$1", leadID)
+			reply := r.tool(lead, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_StartWorker{StartWorker: &linkv1.StartWorkerRequest{
+				Role: linkv1.WorkerRole_WORKER_ROLE_EXPLORER, InLeadCheckout: true, ReadOnlyBoundary: true, PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY.Enum(),
+				DiscoveryPart: name, WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, Task: "Read the repository.", ComplexityReason: "It reads one part.", RequiredCapabilities: []webv1.ModelCapability{webv1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING},
+			}}})
+			worker := reply.GetStartWorker().GetWorkerId()
+			if worker == "" {
+				t.Fatalf("The explorer did not start: %v", reply)
+			}
+			r.started(r.next(func(c *linkv1.Command) bool { return c.GetStartAgent().GetAgentId() == worker }), nil)
+			return worker
+		}
+		// The lead is idle, and nothing waits for it.
+		rests := func() {
+			t.Helper()
+			r.write("DELETE FROM agent_waiting_notices WHERE lead_id=$1", leadID)
+			r.write("UPDATE agents SET state='idle',active_turn=NULL WHERE id=$1", leadID)
+		}
+
+		first := explore("tests")
+		notices := teams.NewNotices(new(agents.Service))
+		notices.SetImportBoard(board.New(r.db, nil, workflow.NewService(r.db)))
+		sqliteCheck(t, r.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			return notices.WorkerChanged(ctx, tx, agents.WorkerChange{Kind: agents.WorkerStalled, WorkerID: first, LeadID: leadID, Turn: 1})
+		}))
+		reaches("tests", "interrupted", "gives no output")
+
+		// A stalled explorer can be started again. The start stops the former one.
+		second := explore("tests")
+		if stop := r.next(func(c *linkv1.Command) bool { return c.GetStopAgent() != nil }); stop.GetStopAgent().GetAgentId() != first {
+			t.Fatalf("The new explorer stopped %v, not %s.", stop, first)
+		}
+
+		// The owner replaces an explorer that still runs, and its report no longer counts.
+		maps := lgtmv1connect.NewArchitectureServiceClient(w.http, w.cfg.PublicURL)
+		for _, key := range []string{"replace", "replace-again"} {
+			_, err := maps.DecideImportDiscovery(t.Context(), projectRequest(&webv1.DecideImportDiscoveryRequest{ProjectId: project, Part: "tests", Attempt: second,
+				Decision: webv1.ImportDiscoveryDecision_IMPORT_DISCOVERY_DECISION_RETRY}, key))
+			sqliteCheck(t, err)
+		}
+		reaches("tests", "pending", "")
+		var told int
+		r.read(`SELECT (SELECT count(*) FROM agent_waiting_notices WHERE lead_id=$1 AND text LIKE '%another try%')+(SELECT count(*) FROM thread_items WHERE agent_id=$1 AND text LIKE '%another try%')`, []any{leadID}, &told)
+		if told != 1 {
+			t.Errorf("The lead heard about the retry %d times.", told)
+		}
+		sqliteCheck(t, r.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			return notices.WorkerChanged(ctx, tx, agents.WorkerChange{Kind: agents.WorkerTurnEnded, WorkerID: second, LeadID: leadID, Turn: 1, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED})
+		}))
+		reaches("tests", "pending", "")
+
+		// While an explorer works, the parts that the lead has not started stay open for it.
+		third := explore("tests")
+		rests()
+		time.Sleep(2500 * time.Millisecond)
+		reaches("products", "pending", "")
+		// The explorer is gone without a word, as after a restart of the server.
+		r.write("UPDATE agents SET state='stopped',active_turn=NULL WHERE id=$1", third)
+		reaches("tests", "interrupted", "stopped before its report")
+		reaches("products", "blocked", "ended its turn before it started this explorer")
 	})
 }

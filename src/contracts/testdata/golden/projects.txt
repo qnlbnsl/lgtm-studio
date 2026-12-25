@@ -416,6 +416,7 @@ message lgtm.v1.ListSessionBackupsResponse
 message lgtm.v1.ImportExtras
   2 cells lgtm.v1.ImportExtraChoice repeated
   3 suites string repeated
+  260 test_definition_sha256 string
 message lgtm.v1.ImportExtraChoice
   1 component string
   2 part lgtm.v1.ImportPart

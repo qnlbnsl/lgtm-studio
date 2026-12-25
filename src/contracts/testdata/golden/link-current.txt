@@ -186,6 +186,7 @@ message lgtm.link.v1.StartImportPreviewRequest
   2 command string
   3 port uint32
   4 retry_failed bool
+  260 component string
 message lgtm.link.v1.StartImportPreviewResult
   1 preview_id string
   2 state string

@@ -210,6 +210,13 @@ func (s *Service) archiveProject(ctx context.Context, tx *store.Tx, id string) (
 	if _, err := s.registry.Lock(ctx, tx, machineID); err != nil && !errors.Is(err, machines.ErrNoMachine) {
 		return nil, err
 	}
+	// The map of an import comes before the project, because its writes lock the repository first. A
+	// refusal below takes this back.
+	if s.CancelImportMap != nil {
+		if err := s.CancelImportMap(ctx, tx, id); err != nil {
+			return nil, err
+		}
+	}
 	// No start waits for a place in an archived project, and a lead whose first start waits ends here. A
 	// refusal below takes this back.
 	if s.stages != nil {
@@ -241,11 +248,6 @@ SELECT EXISTS (SELECT FROM agents WHERE project_id = $1 AND state NOT IN ('faile
 			return nil, err
 		}
 		if kind != nil && *kind == projectKindImport {
-			if s.CancelImportMap != nil {
-				if err := s.CancelImportMap(ctx, tx, id); err != nil {
-					return nil, err
-				}
-			}
 			if err := releaseImport(ctx, tx, id); err != nil {
 				return nil, err
 			}

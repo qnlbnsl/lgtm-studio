@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"path"
 	"slices"
 	"strings"
 
@@ -69,8 +71,14 @@ func BeforeEdit(ctx context.Context, q machines.Querier, project string, files [
 	if len(selected) == 0 {
 		return "", nil
 	}
+	// Only a finished map tells which files are screens. Without one, each file that can draw a screen counts.
 	var paths string
-	if err := q.QueryRow(ctx, `SELECT coalesce((SELECT screen_paths FROM import_discovery WHERE project_id=$1 AND part='architecture'),'[]')`, d.Import).Scan(&paths); err != nil {
+	var known bool
+	err = q.QueryRow(ctx, `SELECT screen_paths,state IN ('mapped','reused') FROM import_discovery WHERE project_id=$1 AND part='architecture'`, d.Import).Scan(&paths, &known)
+	if errors.Is(err, pgx.ErrNoRows) {
+		paths, err = "[]", nil
+	}
+	if err != nil {
 		return "", err
 	}
 	var screens []string
@@ -92,7 +100,7 @@ func BeforeEdit(ctx context.Context, q machines.Querier, project string, files [
 	}
 	defer rows.Close()
 	saved := map[Original]bool{}
-	covered := map[string]bool{}
+	covered, captured := map[string]bool{}, map[string]bool{}
 	for rows.Next() {
 		var o Original
 		if err := rows.Scan(&o.Source, &o.Entry, &o.State, &o.Page); err != nil {
@@ -102,8 +110,9 @@ func BeforeEdit(ctx context.Context, q machines.Querier, project string, files [
 			continue
 		}
 		saved[o] = true
-		if o.State == "" && strings.HasPrefix(o.Entry, "screen:") {
-			covered[o.Source] = true
+		if o.State == "" {
+			captured[o.Source] = true
+			covered[o.Source] = covered[o.Source] || strings.HasPrefix(o.Entry, "screen:")
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -115,10 +124,38 @@ func BeforeEdit(ctx context.Context, q machines.Querier, project string, files [
 			return fmt.Sprintf("Before editing %q, the lead must use read_design_record kind preview with screenshot true, %s_id %q, state %q (omit an empty state), on desktop without clicks or style changes. Keep the original in the work's design.", o.Source, kind, id, o.State), nil
 		}
 	}
+	const record = "Before editing %q, the lead must record the original sample-data page with record_mocks, linking source_path to screen_ids. Capture it with read_design_record kind preview and screenshot true."
 	for _, file := range screens {
 		if selected[file] && !covered[file] {
-			return fmt.Sprintf("Before editing %q, the lead must record the original sample-data page with record_mocks, linking source_path to screen_ids. Capture it with read_design_record kind preview and screenshot true.", file), nil
+			return fmt.Sprintf(record, file), nil
+		}
+	}
+	if known {
+		return "", nil
+	}
+	for _, file := range slices.Sorted(maps.Keys(selected)) {
+		if drawsScreens(file) && !captured[file] {
+			return fmt.Sprintf(record+" The import has no finished map, so Studio cannot tell whether this file is a screen. Link it to the screen that shows it.", file), nil
 		}
 	}
 	return "", nil
+}
+
+// drawsScreens says whether a source file can hold a screen, by its name alone.
+func drawsScreens(file string) bool {
+	name := strings.ToLower(path.Base(file))
+	ext := path.Ext(name)
+	switch path.Ext(strings.TrimSuffix(name, ext)) {
+	case ".test", ".spec", ".stories", ".story":
+		return false
+	}
+	// Plain JavaScript draws screens too. Its folder tells it apart from the other scripts.
+	if ext == ".js" && slices.ContainsFunc(strings.Split(path.Dir(file), "/"), func(folder string) bool {
+		return slices.Contains([]string{"screens", "pages", "views", "routes", "components"}, folder)
+	}) {
+		return true
+	}
+	return slices.Contains([]string{".tsx", ".jsx", ".vue", ".svelte", ".astro", ".html", ".htm", ".xhtml", ".hbs", ".ejs", ".erb", ".cshtml", ".razor",
+		".tmpl", ".gohtml", ".templ", ".twig", ".jinja", ".jinja2", ".j2", ".liquid", ".pug", ".mdx"}, ext) ||
+		strings.HasSuffix(name, ".component.ts") || strings.HasSuffix(name, ".blade.php")
 }

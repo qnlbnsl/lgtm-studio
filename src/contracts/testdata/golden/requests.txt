@@ -202,14 +202,27 @@ message lgtm.v1.ReopenImportChoiceResponse
 message lgtm.v1.FinishImportExtrasRequest
   1 project_id string
   2 extras lgtm.v1.ImportExtras
+  260 test_definition_sha256 string
   280 reconsider_previews bool
 message lgtm.v1.FinishImportExtrasResponse
   1 extras lgtm.v1.ImportExtras
 message lgtm.v1.GetImportExtrasInventoryRequest
   1 project_id string
+message lgtm.v1.ImportTestSuite
+  1 key string
+  2 components string repeated
+  3 prepare string repeated
+  4 commands string repeated
+  5 needs string repeated
+  6 environment string repeated
+  7 loopback bool
+  8 platforms string repeated
+  9 settings string
 message lgtm.v1.GetImportExtrasInventoryResponse
   1 inventory lgtm.v1.RepositoryInventory
   2 component_paths string repeated
   3 shared_paths string repeated
   4 products_pending bool
   5 allowed_parts lgtm.v1.ImportPart repeated
+  260 test_suites lgtm.v1.ImportTestSuite repeated
+  261 test_definition_sha256 string

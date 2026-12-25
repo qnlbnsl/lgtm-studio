@@ -6,6 +6,7 @@ import type { StepProps } from './index';
 import { Icon, cx, href } from '../../lib';
 import { t } from '../../texts';
 import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
+import type { ImportTestSuite } from '@lgtm/api/requests';
 import { importExtrasInventory } from '../../server/settings';
 import {
   allowedCaps, partOf, combine, offeredComponents, eligible, estimateOf, rowsOf, keyOf, type ExtraRow, duration, type Cap, type ExtrasComponent,
@@ -16,7 +17,8 @@ import { CellPanel, Complexity, Time, capName, firstUse, timingClass, timingIcon
 import { ExtrasGrid } from './extras-grid';
 import '../../css/import-extras.css';
 
-type Scan = { status: 'ready' | 'pending' | 'failed' | 'loading'; components: ExtrasComponent[]; caps: Cap[]; guide: boolean };
+type Scan = { status: 'ready' | 'pending' | 'failed' | 'loading'; components: ExtrasComponent[]; caps: Cap[]; guide: boolean; suites: ImportTestSuite[]; definition: string };
+const nothing = { components: [], caps: [], guide: false, suites: [], definition: '' };
 
 /** Live request changes trigger a refresh, but never decide which paths are in scope. */
 function useExtras({ s, project }: StepProps) {
@@ -26,17 +28,18 @@ function useExtras({ s, project }: StepProps) {
   const [response, setResponse] = useState<{ key: typeof key; scan: Scan }>();
   useEffect(() => {
     let current = true;
-    const publish = (status: Scan['status'], components: ExtrasComponent[] = [], caps: Cap[] = [], guide = false) => {
-      if (current) setResponse({ key, scan: { status, components, caps, guide } });
+    const publish = (status: Scan['status'], found: Partial<Scan> = {}) => {
+      if (current) setResponse({ key, scan: { ...nothing, ...found, status } });
     };
     importExtrasInventory(key.id).then(result => {
       const components = offeredComponents(result);
       if (!components) return publish(result.productsPending ? 'pending' : 'failed');
-      publish('ready', components, allowedCaps(result.allowedParts), !!result.inventory?.repositoryGuide);
+      publish('ready', { components, caps: allowedCaps(result.allowedParts), guide: !!result.inventory?.repositoryGuide,
+        suites: result.testSuites, definition: result.testDefinitionSha256 });
     }).catch(() => publish('failed'));
     return () => { current = false; };
   }, [key]);
-  const scan = response?.key === key ? response.scan : { status: 'loading' as const, components: [], caps: [], guide: false };
+  const scan = response?.key === key ? response.scan : { ...nothing, status: 'loading' as const };
   return { ...scan, refresh: () => retry(n => n + 1) };
 }
 
@@ -60,7 +63,7 @@ function BasicImport({ s, project, guide }: Pick<StepProps, 's' | 'project'> & {
 export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: boolean }) {
   const { s, project, next, settled } = props;
   const repoName = s.repos.find(r => r.id === project.repo)?.name ?? '';
-  const { components, caps, guide, status, refresh } = useExtras(props);
+  const { components, caps, guide, status, suites, definition, refresh } = useExtras(props);
   const unavailable = status !== 'ready';
   const saved = project.importExtras;
   const [draft, setDraft] = useState(() => new Map<string, Timing>());
@@ -74,6 +77,8 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
   // A later refusal opens the interface choices once more.
   useEffect(() => { if (!props.reconsider) setConfirmed(false); }, [props.reconsider]);
   const [failed, setFailed] = useState(false);
+  // The definition that a refused save confirmed. The refresh shows the one that replaced it.
+  const [refused, setRefused] = useState<string>();
 
   // After a refusal of previews the owner can choose the interface again. Every other saved choice stays.
   const reconsider = !!props.reconsider && !!saved && !confirmed;
@@ -87,7 +92,12 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
   const total = combine(items);
   const later = matching(Timing.AS_YOU_GO);
   const skipped = matching(Timing.SKIP);
-  const shown = rows.find(r => r.key === focus) ?? available.find(r => r.cap === 'ui') ?? available[0];
+  const now = new Set(matching(Timing.NOW).filter(r => r.cap === 'tests').map(r => r.component.path));
+  const runs = (suite: ImportTestSuite) => saved ? saved.suites.includes(suite.key)
+    : suite.components.length > 0 && suite.components.every(path => now.has(path));
+  const running = suites.filter(runs);
+  const firstTests = available.find(r => r.cap === 'tests' && running.some(suite => suite.components.includes(r.component.path)));
+  const shown = rows.find(r => r.key === focus) ?? firstTests ?? available.find(r => r.cap === 'ui') ?? available[0];
   const choose = (targets: ExtraRow[], value: Timing) => {
     setDraft(previous => {
       const next = new Map(previous);
@@ -97,13 +107,13 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
   };
   const finish = async () => {
     if (unavailable || locked) return;
-    setBusy(true); setFailed(false);
+    setBusy(true); setFailed(false); setRefused(undefined);
     // A changed selection keeps exactly the cells of the saved one.
     const cells = reconsider
       ? saved!.cells.map(c => ({ ...c, timing: available.find(r => r.component.path === c.component && partOf(r.cap) === c.part)?.timing ?? c.timing }))
       : available.map(r => ({ component: r.component.path, part: partOf(r.cap), timing: r.timing }));
-    const stored = await storeChoice(s, project, { cells, suites: [] }, reconsider);
-    if (!stored) { setBusy(false); setFailed(true); return; }
+    const stored = await storeChoice(s, project, { cells, suites: [] }, definition, reconsider);
+    if (!stored) { setBusy(false); setFailed(true); setRefused(definition); refresh(); return; }
     setConfirmed(true);
   };
   const chip = (value: Timing) => <span class={cx('ex-chip', timingClass(value))}>
@@ -113,14 +123,14 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
 
   const architecture = project.importDiscovery?.find(part => part.part === 'architecture');
   const stopped = !settled && discoveryStopped(s, project);
-  const running = discoveryRunning(project);
-  const complete = !stopped && !running && project.importDiscovery?.every(hasResult);
+  const discovering = discoveryRunning(project);
+  const complete = !stopped && !discovering && project.importDiscovery?.every(hasResult);
   return <section class="ic-extras ex-wrap" aria-label={t('import_center.extras.title')}><div class="ex">
     <div class="ex-main">
       {complete && architecture && <BasicImport s={s} project={project} guide={guide} />}
       {complete && !architecture && <div class="ex-done"><Icon name="circle-check" size={18} /><b>{t('import_center.extras.discovery_complete')}</b></div>}
       {!complete && <p class="ex-note" role="status">
-        {stopped ? t('import_center.discover.stopped', { name: repoName }) : running ? t('import_center.extras.discovery_pending')
+        {stopped ? t('import_center.discover.stopped', { name: repoName }) : discovering ? t('import_center.extras.discovery_pending')
           : architecture && !['mapped', 'reused'].includes(architecture.state)
             ? t('import_center.discover.incomplete', { name: repoName }) : t('import_center.extras.discovery_incomplete')}
       </p>}
@@ -150,7 +160,7 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
     <aside class="ex-side" aria-label={t('import_center.extras.panel')}>
       {shown && <div class="ex-side-body" key={shown.key}>
         <CellPanel component={shown.component} cap={shown.cap} timing={shown.timing} repo={repoName}
-          locked={fixed(shown)} choose={value => choose([shown], value)} />
+          locked={fixed(shown)} choose={value => choose([shown], value)} suites={suites} runs={runs} />
       </div>}
       <footer class="ex-foot">
         {!unavailable && <>
@@ -161,7 +171,9 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
           </div>
           <div class="ex-foot-sum">{chip(Timing.AS_YOU_GO)}{chip(Timing.SKIP)}</div>
         </>}
-        {failed && <p class="ex-error" role="alert">{t('import_center.extras.failed')}</p>}
+        {!unavailable && running.length > 0 && <p class="ex-foot-sum">{t('import_center.extras.suites_run', { count: running.length, suites: running.map(suite => suite.key).join(', ') })}</p>}
+        {failed && <p class="ex-error" role="alert">{t(status === 'ready' && refused !== undefined && refused !== definition
+          ? 'import_center.extras.definition_changed' : 'import_center.extras.failed')}</p>}
         {saved && !settled && !reconsider && <p role="status">{t(project.importScopeReady ? 'import_center.extras.ready' : 'import_center.extras.waiting')}</p>}
         <div class="ex-actions">
           {saved && !settled && !reconsider ? <a class="btn primary" href={href(`/p/${project.id}/end-result`)}>{t('import_center.extras.requirements')}</a>

@@ -2,6 +2,7 @@ package testruns
 
 import (
 	"io/fs"
+	"maps"
 	"slices"
 	"strings"
 
@@ -29,44 +30,75 @@ func SelectedSuites(suites []Suite, cells []*web.ImportExtraChoice) []string {
 	return keys
 }
 
-func selectedPackages(patterns []string, paths map[string]bool) bool {
-	for _, pattern := range patterns {
-		if !selectedPackage(pattern, paths) {
-			return false
-		}
+// suiteComponents names the components whose tests a suite runs. It is empty when Studio cannot
+// limit the suite to components with tests, so the suite never belongs to a selection.
+func suiteComponents(suite Suite, components []string) []string {
+	if suite.Kind != "go" {
+		return nil
 	}
-	return len(patterns) > 0
+	return packageComponents(suite.GoPackages, components)
 }
 
-func selectedPackage(pattern string, paths map[string]bool) bool {
+func packageComponents(patterns, components []string) []string {
+	var owners []string
+	for _, pattern := range patterns {
+		found := patternComponents(pattern, components)
+		if len(found) == 0 {
+			return nil
+		}
+		owners = append(owners, found...)
+	}
+	slices.Sort(owners)
+	return slices.Compact(owners)
+}
+
+// patternComponents names the owner of a package pattern and every component below a recursive one.
+func patternComponents(pattern string, components []string) []string {
 	if pattern == "." {
-		return paths["Root"]
+		if slices.Contains(components, "Root") {
+			return []string{"Root"}
+		}
+		return nil
 	}
 	dir, local := strings.CutPrefix(pattern, "./")
 	dir, recursive := strings.CutSuffix(dir, "/...")
 	if !local || !fs.ValidPath(dir) || dir == "." || strings.Contains(dir, "...") || strings.ContainsAny(dir, `\:*?[]`) {
-		return false
+		return nil
 	}
 	// A recursive pattern crosses group boundaries even if other products have no cells.
 	if recursive && importpaths.DirectOnly(dir) {
-		return false
+		return nil
 	}
 	owner := ""
-	for component, selected := range paths {
-		if recursive && !selected && strings.HasPrefix(component, dir+"/") {
-			return false
+	var found []string
+	for _, component := range components {
+		if recursive && strings.HasPrefix(component, dir+"/") {
+			found = append(found, component)
 		}
 		if importpaths.OwnsDirectory(component, dir) && len(component) > len(owner) {
 			owner = component
 		}
 	}
-	return paths[owner]
+	if owner == "" {
+		return nil
+	}
+	return append(found, owner)
 }
 
-func matchingBaseline(raw string, suites []string) bool {
+func selectedPackages(patterns []string, paths map[string]bool) bool {
+	owners := packageComponents(patterns, slices.Collect(maps.Keys(paths)))
+	return len(owners) > 0 && !slices.ContainsFunc(owners, func(c string) bool { return !paths[c] })
+}
+
+// matchingBaseline reports whether the owner confirmed these suites of this exact definition.
+func matchingBaseline(raw string, suites []string, definition string) bool {
 	e, err := importscope.DecodeExtras(raw)
-	if err != nil || e == nil || len(e.Suites) == 0 || len(suites) != len(e.Suites) {
+	if err != nil || e == nil || len(e.Suites) == 0 || len(suites) != len(e.Suites) || !confirmedDefinition(e, definition) {
 		return false
 	}
 	return slices.Equal(slices.Sorted(slices.Values(e.Suites)), slices.Sorted(slices.Values(suites)))
+}
+
+func confirmedDefinition(e *web.ImportExtras, definition string) bool {
+	return definition != "" && e.GetTestDefinitionSha256() == DefinitionDigest(definition)
 }

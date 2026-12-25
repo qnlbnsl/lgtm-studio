@@ -35,7 +35,7 @@ it('moves the refused interface to later and keeps the other choices', async () 
   expect(root.textContent).toContain('web');
   expect(root.querySelector('a')?.getAttribute('href')).toContain('/p/p/center/extras');
   root.querySelector('button')!.click();
-  await vi.waitFor(() => expect(finish).toHaveBeenCalledWith('p', later, true));
+  await vi.waitFor(() => expect(finish).toHaveBeenCalledWith('p', later, '', true));
   expect(later.cells.map(c => c.timing)).toEqual([Timing.NOW, Timing.AS_YOU_GO, Timing.SKIP]);
 });
 
@@ -54,7 +54,7 @@ it('opens only the interface choices of the saved selection again', async () => 
   await vi.waitFor(() => expect(radios('web:ui')[0].checked).toBe(false));
   root.querySelector<HTMLButtonElement>('.ex-actions .btn.primary')!.click();
   await vi.waitFor(() => expect(finish).toHaveBeenCalled());
-  const [, sent, reconsider] = finish.mock.calls[0];
+  const [, sent, , reconsider] = finish.mock.calls[0];
   expect(reconsider).toBe(true);
   expect(sent.cells.map(c => [c.component, c.part])).toEqual(cells.map(c => [c.component, c.part]));
   expect(sent.cells[0].timing).toBe(Timing.NOW);

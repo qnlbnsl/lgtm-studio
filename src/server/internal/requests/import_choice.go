@@ -266,6 +266,19 @@ func saveImportAnswer(ctx context.Context, tx *store.Tx, request stored, questio
 		if len(answers) != 1 || len(answers[0].Options) != 1 || answers[0].Options[0] > 2 || answers[0].GetText() != "" {
 			return nil
 		}
+		// The permission belongs to the saved selection and to the question about it.
+		permission, err := importscope.ReadPermission(ctx, tx, request.projectID)
+		if err != nil {
+			return err
+		}
+		var current bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_choices WHERE project_id=$1 AND kind='environment' AND request_id=$2)",
+			request.projectID, request.id).Scan(&current); err != nil {
+			return err
+		}
+		if !current || len(permission.Components) == 0 {
+			return askInvalid("This import decision changed. Refresh the project.")
+		}
 		part, title = "dependencies", "Preview permissions"
 		tag, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy=$2 WHERE project_id=$1 AND setup_policy=''",
 			request.projectID, []string{"prepare", "manual", "skip"}[answers[0].Options[0]])

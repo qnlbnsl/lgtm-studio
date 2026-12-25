@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"slices"
@@ -328,15 +329,18 @@ func localImport(ctx context.Context, tx *store.Tx, id string) (bool, error) {
 	return local, err
 }
 
-// A refresh needs an explicit delivery move once the new map is available.
+// A refresh needs an explicit delivery move once the new map is settled, by the same rule as the
+// discovery: it has its result, or the owner goes on without it.
 func pendingImportRefresh(ctx context.Context, q querier, id string) (base string, waiting bool, err error) {
-	err = q.QueryRow(ctx, `SELECT refresh_base, EXISTS(SELECT 1 FROM import_discovery
- WHERE project_id=$1 AND part='architecture' AND state IN ('pending','working'))
- FROM import_options WHERE project_id=$1 AND refresh_base<>''`, id).Scan(&base, &waiting)
-	if err == pgx.ErrNoRows {
+	err = q.QueryRow(ctx, "SELECT refresh_base FROM import_options WHERE project_id=$1 AND refresh_base<>''", id).Scan(&base)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return "", false, nil
 	}
-	return base, waiting, err
+	if err != nil {
+		return "", false, err
+	}
+	d, err := importscope.ReadDiscovery(ctx, q, id)
+	return base, !d.Mapped, err
 }
 
 func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stage stageRow, next string, out *output) error {
@@ -361,7 +365,7 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 			return err
 		}
 		if waiting {
-			return refuse("The refreshed Architecture map is still pending.")
+			return refuse("The refreshed Architecture map has no result yet. The owner can try it again or go on without it in Discover.")
 		}
 		_, problem, err := staleImport(ctx, tx, p.ID)
 		if err != nil {

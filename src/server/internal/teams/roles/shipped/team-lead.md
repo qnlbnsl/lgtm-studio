@@ -14,7 +14,7 @@ Only Now cells are assigned during import. As you go defers test proposals until
 
 For runtime design and interaction checks during import, use Studio’s isolated browser even before recording a page.
 When the owner chose Prepare when needed or Run with existing packages, call `start_import_preview` from your team worktree.
-Supply a unique name, a project start command without installation steps and an unused loopback port. Only Prepare when needed allows Studio to install packages. Report missing prerequisites to the import lead. Skip previews forbids launches and installation. Disable hot reload and use sample data.
+Supply a unique name, a project start command without installation steps and an unused loopback port. Set `component` to the path of the interface cell on Now that the command runs. The permission covers no other component. Repeat a call with the same component. Only Prepare when needed allows Studio to install packages. Report missing prerequisites to the import lead. Skip previews forbids launches and installation. Disable hot reload and use sample data.
 Call `read_design_record` with kind `preview`, the returned `preview_id`, a root-relative `route`, `viewport` desktop or phone and optional `clicks` or `screenshot`.
 Studio waits briefly for startup. If still starting, check again with identical start arguments.
 Share the running preview’s identifier and routes with assigned workers and include them in your submission for independent review.

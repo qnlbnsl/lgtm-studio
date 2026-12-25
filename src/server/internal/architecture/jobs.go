@@ -11,6 +11,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -277,7 +278,6 @@ func (s *Service) CancelArchitectureAnalysis(ctx context.Context, req *connect.R
 	_, err := s.writeOnce(ctx, req.Header(), lgtmv1connect.ArchitectureServiceCancelArchitectureAnalysisProcedure, req.Msg,
 		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 			return []byte{}, s.cancelJob(ctx, tx, id)
-
 		})
 	if err != nil {
 		return nil, publicError(err)
@@ -343,9 +343,9 @@ func (s *Service) release(job jobRow) {
 }
 
 // checkAvailable prevents switching the tool context of a turn that still has work to do.
-func (s *Service) checkAvailable(ctx context.Context, tx *store.Tx, repo repoRow) error {
+func (s *Service) checkAvailable(ctx context.Context, q machines.Querier, repo repoRow) error {
 	if chats := s.chats(); chats != nil && repo.chatID != "" {
-		busy, err := chats.Busy(ctx, tx, repo.chatID)
+		busy, err := chats.Busy(ctx, q, repo.chatID)
 		if err != nil {
 			return err
 		}

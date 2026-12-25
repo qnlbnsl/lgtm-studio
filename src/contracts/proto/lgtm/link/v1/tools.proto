@@ -368,6 +368,9 @@ message StartImportPreviewRequest {
   uint32 port = 3;
   // Explicitly retry a failed launch after addressing its cause. A status check never restarts it.
   bool retry_failed = 4;
+  // The path of the interface cell set to Now that this command runs, exactly as ImportExtras has
+  // it. The owner's permission covers only these components, so every other path is refused.
+  string component = 260;
 }
 
 // StartImportPreviewResult identifies the preview in the project.

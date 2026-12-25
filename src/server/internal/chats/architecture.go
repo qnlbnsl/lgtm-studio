@@ -9,6 +9,7 @@ import (
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/architecture"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -144,9 +145,9 @@ WHERE c.id = $1 AND NOT r.removed`, chatID).Scan(&agentID)
 
 // Busy checks the live agent before a job or a different graph takes over its tools.
 // The caller holds the repository lock shared with question delivery.
-func (c *ArchitectureConversations) Busy(ctx context.Context, tx *store.Tx, chatID string) (bool, error) {
+func (c *ArchitectureConversations) Busy(ctx context.Context, q machines.Querier, chatID string) (bool, error) {
 	var busy bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (
+	err := q.QueryRow(ctx, `SELECT EXISTS (
  SELECT 1 FROM chats c JOIN agents a ON a.id = c.agent_id
  WHERE c.id = $1 AND c.architecture_repository_id IS NOT NULL AND a.state IN ('starting','working')
 )`, chatID).Scan(&busy)

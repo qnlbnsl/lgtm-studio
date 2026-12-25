@@ -79,6 +79,7 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 			return err
 		}
 	}
+	again := ""
 	if a.Role == "explorer" || a.Role == "builder" {
 		var discovery bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_discovery WHERE worker_id=$1 AND state IN ('working','interrupted'))", a.ID).Scan(&discovery); err != nil {
@@ -97,6 +98,9 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 			}
 			if finished && strings.TrimSpace(report) != "" {
 				return b.WorkerEvent(ctx, tx, a.ID, c.LeadID, "", "discovery/"+a.ID, "Discovery is ready. Use read_worker for "+a.ID+" to review the evidence and unresolved questions.", linkv1.PostKind_POST_KIND_HANDOFF)
+			}
+			if c.Kind == agents.WorkerStalled {
+				again = " Its discovery is open again. A new explorer for the same discovery_part replaces it."
 			}
 			if finished {
 				return b.WorkerEvent(ctx, tx, a.ID, c.LeadID, "", "empty/"+a.ID, "Discovery returned no evidence. Recover assignment "+a.ID+".", linkv1.PostKind_POST_KIND_BLOCKED)
@@ -133,7 +137,7 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 	reason := ""
 	switch c.Kind {
 	case agents.WorkerStalled:
-		reason = stallNotice(a.Name, n.stall.WorkerStall())
+		reason = stallNotice(a.Name, n.stall.WorkerStall()) + again
 	case agents.WorkerTurnEnded:
 		switch c.Outcome {
 		case linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED, linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT:

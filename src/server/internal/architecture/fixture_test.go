@@ -345,7 +345,7 @@ func (c *fakeChats) Start(_ context.Context, _ *store.Tx, repositoryID string, c
 	return conversation, nil
 }
 
-func (c *fakeChats) Busy(context.Context, *store.Tx, string) (bool, error) {
+func (c *fakeChats) Busy(context.Context, machines.Querier, string) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.busy, nil

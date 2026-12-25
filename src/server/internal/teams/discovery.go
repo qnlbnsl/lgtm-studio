@@ -72,17 +72,26 @@ func prepareDiscovery(ctx context.Context, tx *store.Tx, lead string, r *linkv1.
 	return project, nil
 }
 
-func bindDiscovery(ctx context.Context, tx *store.Tx, project, part, worker string) error {
-	_, err := tx.Exec(ctx, `UPDATE import_discovery SET worker_id=$3,state='working',
+// bindDiscovery gives the part to its new explorer. It returns the former one when that still runs,
+// because the part no longer takes its report.
+func bindDiscovery(ctx context.Context, tx *store.Tx, project, part, worker string) (former string, err error) {
+	err = tx.QueryRow(ctx, `SELECT a.id FROM import_discovery d JOIN agents a ON a.id=d.worker_id
+ WHERE d.project_id=$1 AND d.part=$2 AND a.state IN ('starting','working')`, project, part).Scan(&former)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	_, err = tx.Exec(ctx, `UPDATE import_discovery SET worker_id=$3,state='working',
  detail=CASE WHEN state='reported' THEN detail ELSE '' END WHERE project_id=$1 AND part=$2`, project, part, worker)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
+	return former, tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
 }
 
 // A worker can be stopped after reporting. Keep the report and ignore late
 // events from an earlier worker after the assignment has been transferred.
+// A stall leaves the part recoverable: its explorer can still report, and the
+// lead or the owner can replace it.
 func discoveryChanged(ctx context.Context, tx *store.Tx, change agents.WorkerChange, answer string) error {
 	state, reason := "interrupted", ""
 	switch change.Kind {
@@ -100,6 +109,8 @@ func discoveryChanged(ctx context.Context, tx *store.Tx, change agents.WorkerCha
 		if change.State == "failed" {
 			reason = "The explorer errored before its report. " + FailureSentence(change.FailureReason)
 		}
+	case agents.WorkerStalled:
+		reason = "The explorer gives no output."
 	default:
 		return nil
 	}
@@ -135,46 +146,135 @@ func discoveryWaits(ctx context.Context, tx *store.Tx, lead string, start *linkv
 	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
 }
 
+const (
+	leadLeftOut = "The import lead ended its turn before it started this explorer."
+	leadStopped = "The import lead stopped before it started this explorer."
+)
+
 // discoveryNotStarted ends the wait for the explorers that the import lead left out. The lead ended
 // its turn or stopped, and neither a running explorer nor a waiting start or message brings it back.
 func discoveryNotStarted(ctx context.Context, tx *store.Tx, change agents.WorkerChange) error {
-	lead, reason := change.WorkerID, "The import lead ended its turn before it started this explorer."
+	lead, reason := change.WorkerID, leadLeftOut
 	switch {
 	case change.Kind == agents.WorkerEnded:
-		reason = "The import lead stopped before it started this explorer."
+		reason = leadStopped
 	case change.Kind != agents.WorkerTurnEnded:
 		return nil
 	case change.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT, change.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_SIGNED_OUT:
 		// The turn continues after the reset or the sign-in, and starts the explorers then.
 		return nil
 	}
+	return blockUnstarted(ctx, tx, lead, reason)
+}
+
+// unstartedParts finds the import whose lead rests while explorers of the discovery have not started, and
+// nothing brings the lead back: no explorer works, and no start or message waits.
+func unstartedParts(ctx context.Context, q workflow.Querier, lead, lock string) (string, error) {
 	var project string
-	err := tx.QueryRow(ctx, `SELECT p.id FROM projects p JOIN project_stages s ON s.project_id=p.id
+	err := q.QueryRow(ctx, `SELECT p.id FROM projects p JOIN project_stages s ON s.project_id=p.id
  WHERE p.lead_agent_id=$1 AND p.kind='import' AND s.phase_id='define' AND NOT p.deleted AND NOT p.archived
  AND EXISTS(SELECT 1 FROM import_discovery WHERE project_id=p.id AND part<>'architecture' AND state='pending')
  AND NOT EXISTS(SELECT 1 FROM import_discovery WHERE project_id=p.id AND part<>'architecture' AND state='working')
- AND NOT EXISTS(SELECT 1 FROM agents WHERE id=$1 AND state='working')
- AND NOT EXISTS(SELECT 1 FROM agent_waiting_notices WHERE lead_id=$1) FOR UPDATE`, lead).Scan(&project)
+ AND NOT EXISTS(SELECT 1 FROM agents WHERE id=$1 AND state IN ('starting','working'))
+ AND NOT EXISTS(SELECT 1 FROM agent_waiting_notices WHERE lead_id=$1)`+lock, lead).Scan(&project)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return "", nil
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
-	waiting, err := workflow.Waiting(ctx, tx, "")
+	waiting, err := workflow.Waiting(ctx, q, "")
 	if err != nil {
-		return err
+		return "", err
 	}
 	for _, w := range waiting {
 		if w.LeadID == lead && !w.First() {
-			return nil
+			return "", nil
 		}
+	}
+	return project, nil
+}
+
+func blockUnstarted(ctx context.Context, tx *store.Tx, lead, reason string) error {
+	project, err := unstartedParts(ctx, tx, lead, " FOR UPDATE")
+	if err != nil || project == "" {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE import_discovery SET state='blocked',detail=CASE WHEN detail='' THEN $2 ELSE detail END
  WHERE project_id=$1 AND part<>'architecture' AND state='pending'`, project, reason); err != nil {
 		return err
 	}
 	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
+}
+
+// SettleDiscovery ends the waits of the discovery that no event of an agent ends, also after a restart of
+// the server: an explorer that works no longer, and explorers that a resting lead never started. A lead
+// whose last turn ended at a usage limit or without its sign-in goes on with that turn later. It writes
+// only for an import that has such a part.
+func SettleDiscovery(ctx context.Context, db *store.Store) error {
+	const abandoned = ` FROM import_discovery d JOIN projects p ON p.id=d.project_id JOIN project_stages s ON s.project_id=p.id
+ WHERE d.part<>'architecture' AND d.state='working' AND p.kind='import' AND s.phase_id='define' AND NOT p.deleted AND NOT p.archived
+ AND NOT EXISTS(SELECT 1 FROM agents a WHERE a.id=d.worker_id AND a.state IN ('starting','working'))`
+	type rest struct{ Lead, State string }
+	var workers []string
+	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		rows, err := tx.Query(ctx, "SELECT d.worker_id"+abandoned)
+		if err != nil {
+			return err
+		}
+		workers, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
+	}); err != nil {
+		return err
+	}
+	for _, worker := range workers {
+		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			var still bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1"+abandoned+" AND d.worker_id=$1)", worker).Scan(&still); err != nil || !still {
+				return err
+			}
+			return discoveryChanged(ctx, tx, agents.WorkerChange{Kind: agents.WorkerEnded, WorkerID: worker}, "")
+		}); err != nil {
+			return err
+		}
+	}
+	var resting []rest
+	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		rows, err := tx.Query(ctx, `SELECT a.id,a.state FROM projects p JOIN project_stages s ON s.project_id=p.id JOIN agents a ON a.id=p.lead_agent_id
+ WHERE p.kind='import' AND s.phase_id='define' AND NOT p.deleted AND NOT p.archived AND a.state IN ('idle','failed','stopped') AND a.sign_in_renewal IS NULL
+ AND EXISTS(SELECT 1 FROM import_discovery d WHERE d.project_id=p.id AND d.part<>'architecture' AND d.state='pending')
+ AND NOT EXISTS(SELECT 1 FROM thread_items i WHERE i.agent_id=a.id AND i.turn=a.last_turn AND i.kind='note' AND i.note_kind IN ($1,$2))`,
+			int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_NO_USAGE_LEFT), int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_SIGNED_OUT))
+		if err != nil {
+			return err
+		}
+		all, err := pgx.CollectRows(rows, pgx.RowToStructByPos[rest])
+		if err != nil {
+			return err
+		}
+		for _, lead := range all {
+			project, err := unstartedParts(ctx, tx, lead.Lead, "")
+			if err != nil {
+				return err
+			}
+			if project != "" {
+				resting = append(resting, lead)
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	for _, lead := range resting {
+		reason := leadLeftOut
+		if lead.State != "idle" {
+			reason = leadStopped
+		}
+		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error { return blockUnstarted(ctx, tx, lead.Lead, reason) }); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Serialize the lead's determination with importForm on the same project and stage.

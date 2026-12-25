@@ -218,8 +218,8 @@ export function importExtrasInventory(projectId: string) {
 }
 
 /** A retry of an identical Finish reuses its request key. */
-export function finishImportExtras(projectId: string, extras: NonNullable<Project['importExtras']>, reconsiderPreviews = false) {
-  const decision = { projectId, extras, reconsiderPreviews };
+export function finishImportExtras(projectId: string, extras: NonNullable<Project['importExtras']>, testDefinitionSha256: string, reconsiderPreviews = false) {
+  const decision = { projectId, extras, testDefinitionSha256, reconsiderPreviews };
   return change('import-extras:' + JSON.stringify(decision), (scope, options) => scope.clients.requests.finishImportExtras(decision, options));
 }
 

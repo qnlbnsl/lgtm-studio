@@ -73,6 +73,13 @@ func (b *Board) endImport(ctx context.Context, tx *store.Tx, req *web.EndImportR
 	if !found {
 		return nil, importProblem("The import project was not found.")
 	}
+	// The map comes first, because its writes lock the repository before the project. A refusal below
+	// takes this back.
+	if req.Confirmation != "" && b.CancelImportMap != nil {
+		if err := b.CancelImportMap(ctx, tx, p.ID); err != nil {
+			return nil, err
+		}
+	}
 	end, err := inspectImportEnd(ctx, tx, p.ID)
 	var refused *Refusal
 	if errors.As(err, &refused) {
@@ -90,11 +97,6 @@ func (b *Board) endImport(ctx context.Context, tx *store.Tx, req *web.EndImportR
 	}
 	if req.Confirmation != preview.Confirmation {
 		return nil, importProblem("The import changed. Check the remaining work again.")
-	}
-	if b.CancelImportMap != nil {
-		if err := b.CancelImportMap(ctx, tx, p.ID); err != nil {
-			return nil, err
-		}
 	}
 	// If the lead never answered, a second confirmed end can still settle
 	// the session. The original confirmation cannot be spent twice.

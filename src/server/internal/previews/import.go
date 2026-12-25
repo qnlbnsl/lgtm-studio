@@ -29,8 +29,8 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 	if msg.Port < 1 || msg.Port > 65535 {
 		return refuse(errPort.Error())
 	}
-	var project, path, reason, policy string
-	err := tx.QueryRow(ctx, `SELECT p.id,coalesce(a.worktree_path,''),o.setup_policy, CASE
+	var project, path, reason string
+	err := tx.QueryRow(ctx, `SELECT p.id,coalesce(a.worktree_path,''), CASE
  WHEN NOT (p.import_start_commit IS NOT NULL AND p.import_request_id IS NOT NULL) THEN 'Managed previews require an import started from repository setup.'
  WHEN (NOT p.archived AND NOT p.deleted AND ps.phase_id IN ('define','import')) IS NOT TRUE THEN 'Preview launch requires an active import in Define or Import.'
  WHEN (a.state='working' AND p.machine_id=$2) IS NOT TRUE THEN 'Start a preview from a working session on the import machine.'
@@ -39,11 +39,10 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
           OR (a.role='team_lead' AND a.started_by_agent_id=p.lead_agent_id AND ps.phase_id='import'
               AND EXISTS (SELECT 1 FROM teams t JOIN sprints sp ON sp.id=ANY(t.sprint_ids)
                   WHERE t.id=a.id AND t.project_id=p.id AND NOT t.deleted AND sp.project_id=p.id AND sp.phase_id <> 'done'))) IS NOT TRUE THEN 'Only the active import lead or a team lead with an unfinished deliverable can launch this preview.'
- WHEN (o.setup_policy IN ('prepare','manual')) IS NOT TRUE THEN 'The owner has not authorized preview launches for this import. The environment decision belongs in Define.'
  ELSE '' END
  FROM projects p JOIN import_options o ON p.id=o.project_id JOIN project_stages ps ON p.id=ps.project_id
  JOIN agents a ON a.project_id=p.id WHERE a.id=$1 AND a.machine_id=$2 FOR UPDATE`,
-		req.AgentId, machine, int32(web.PermissionLevel_PERMISSION_LEVEL_READ_ONLY)).Scan(&project, &path, &policy, &reason)
+		req.AgentId, machine, int32(web.PermissionLevel_PERMISSION_LEVEL_READ_ONLY)).Scan(&project, &path, &reason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return refuse(denied)
 	}
@@ -51,6 +50,13 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 		return nil, err
 	}
 	if reason != "" {
+		return refuse(reason)
+	}
+	permission, err := importscope.ReadPermission(ctx, tx, project)
+	if err != nil {
+		return nil, err
+	}
+	if reason := permission.Refusal(msg.Component); reason != "" {
 		return refuse(reason)
 	}
 	if !s.options.ImportSetup {
@@ -126,6 +132,14 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 			}
 		}
 	}
+	// The launches of one preview run one component. Another component needs its own preview.
+	var component string
+	if err := tx.QueryRow(ctx, "SELECT coalesce((SELECT component FROM import_preview_launches WHERE preview_id=$1),$2)", r.id, msg.Component).Scan(&component); err != nil {
+		return nil, err
+	}
+	if component != msg.Component {
+		return refuse(errNameTaken.Error())
+	}
 	source, err := sourceCommit(ctx, tx, project)
 	if err != nil {
 		return nil, err
@@ -151,8 +165,8 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,sprint_id,source_commit) VALUES ($1,$2,$3,$4,$5,$6)
-          ON CONFLICT(preview_id) DO UPDATE SET checkout=excluded.checkout,launch_id=excluded.launch_id,sprint_id=excluded.sprint_id,source_commit=excluded.source_commit,superseded=false`, r.id, req.AgentId, path, launch, sprint, source); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,sprint_id,source_commit,component) VALUES ($1,$2,$3,$4,$5,$6,$7)
+          ON CONFLICT(preview_id) DO UPDATE SET checkout=excluded.checkout,launch_id=excluded.launch_id,sprint_id=excluded.sprint_id,source_commit=excluded.source_commit,superseded=false`, r.id, req.AgentId, path, launch, sprint, source, msg.Component); err != nil {
 		return nil, err
 	}
 	r.sprint = sprint
@@ -163,7 +177,7 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 			return nil, err
 		}
 	} else {
-		if err := s.enqueuePreview(ctx, tx, r, path, target, source, policy == "prepare"); err != nil {
+		if err := s.enqueuePreview(ctx, tx, r, path, target, source, permission.Policy == "prepare"); err != nil {
 			return nil, err
 		}
 		r.state, r.error = stateStarting, ""
@@ -187,8 +201,8 @@ func importStatus(r record) *link.CallToolResponse {
 // A manual restart of an unchanged managed command must use the same
 // current assignment. Editing the preview separately removes the grant.
 func (s *Service) restartCheckout(ctx context.Context, tx *store.Tx, r record) (string, string, error) {
-	var checkout, agent string
-	err := tx.QueryRow(ctx, "SELECT checkout,agent_id FROM import_preview_launches WHERE preview_id=$1", r.id).Scan(&checkout, &agent)
+	var checkout, agent, component string
+	err := tx.QueryRow(ctx, "SELECT checkout,agent_id,component FROM import_preview_launches WHERE preview_id=$1", r.id).Scan(&checkout, &agent, &component)
 	if errors.Is(err, pgx.ErrNoRows) {
 		path, err := checkoutPath(ctx, tx, r)
 		return path, "", err
@@ -199,23 +213,30 @@ func (s *Service) restartCheckout(ctx context.Context, tx *store.Tx, r record) (
 	if !s.options.ImportSetup {
 		return "", "", errNoCheckout
 	}
-	var policy string
-	err = tx.QueryRow(ctx, `SELECT o.setup_policy FROM projects p
+	permission, err := importscope.ReadPermission(ctx, tx, r.place.projectID)
+	if err != nil {
+		return "", "", err
+	}
+	if permission.Refusal(component) != "" {
+		return "", "", errNotPermitted
+	}
+	var assigned bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects p
  JOIN agents a ON a.project_id=p.id
  JOIN import_options o ON o.project_id=p.id
  JOIN project_stages ps ON ps.project_id=p.id
  WHERE p.id=$1 AND a.id=$2 AND a.machine_id=$3 AND p.machine_id=$3 AND a.worktree_path=$4
  AND p.import_request_id IS NOT NULL AND NOT p.archived AND NOT p.deleted
- AND a.state IN ('idle','working') AND o.setup_policy IN ('prepare','manual')
+ AND a.state IN ('idle','working')
  AND ((a.id=p.lead_agent_id AND ps.phase_id IN ('define','import')) OR
  (a.role='team_lead' AND a.started_by_agent_id=p.lead_agent_id AND ps.phase_id='import'
- AND EXISTS(SELECT 1 FROM teams t JOIN sprints sp ON sp.id=ANY(t.sprint_ids) WHERE t.id=a.id AND t.project_id=p.id AND NOT t.deleted AND sp.project_id=p.id AND sp.phase_id<>'done')))`,
-		r.place.projectID, agent, r.machineID, checkout).Scan(&policy)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", "", errNoCheckout
-	}
+ AND EXISTS(SELECT 1 FROM teams t JOIN sprints sp ON sp.id=ANY(t.sprint_ids) WHERE t.id=a.id AND t.project_id=p.id AND NOT t.deleted AND sp.project_id=p.id AND sp.phase_id<>'done'))))`,
+		r.place.projectID, agent, r.machineID, checkout).Scan(&assigned)
 	if err != nil {
 		return "", "", err
 	}
-	return checkout, policy, nil
+	if !assigned {
+		return "", "", errNoCheckout
+	}
+	return checkout, permission.Policy, nil
 }

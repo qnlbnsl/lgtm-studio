@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -119,7 +120,9 @@ func (i *wholeImport) ask(question *linkv1.AskOwnerRequest, options ...uint32) {
 func (i *wholeImport) extras(ui webv1.ImportExtraChoice_Timing, reconsider bool) *webv1.ImportExtras {
 	i.t.Helper()
 	const tests, now = webv1.ImportPart_IMPORT_PART_TESTS, webv1.ImportExtraChoice_TIMING_NOW
-	reply, err := i.requests.FinishImportExtras(i.t.Context(), projectRequest(&webv1.FinishImportExtrasRequest{ProjectId: i.project, ReconsiderPreviews: reconsider,
+	shown, err := i.requests.GetImportExtrasInventory(i.t.Context(), connect.NewRequest(&webv1.GetImportExtrasInventoryRequest{ProjectId: i.project}))
+	sqliteCheck(i.t, err)
+	reply, err := i.requests.FinishImportExtras(i.t.Context(), projectRequest(&webv1.FinishImportExtrasRequest{ProjectId: i.project, ReconsiderPreviews: reconsider, TestDefinitionSha256: shown.Msg.TestDefinitionSha256,
 		Extras: &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Timing: ui},
 			{Component: "web", Part: tests, Timing: now}, {Component: "api", Part: tests, Timing: now}, {Component: "worker", Part: tests, Timing: now}}}}, i.key()))
 	sqliteCheck(i.t, err)

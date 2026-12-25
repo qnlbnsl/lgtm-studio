@@ -1724,6 +1724,15 @@ export declare type DecideImportDiscoveryRequest = Message<"lgtm.v1.DecideImport
    * @generated from field: lgtm.v1.ImportDiscoveryDecision decision = 3;
    */
   decision: ImportDiscoveryDecision;
+
+  /**
+   * The run of the part that the owner decides about: ImportDiscoveryPart.job_id for the
+   * architecture map and worker_id for every other part. A retry of a part that still runs replaces
+   * only this run, so a second click never ends the new one. A decision to go on ignores it.
+   *
+   * @generated from field: string attempt = 260;
+   */
+  attempt: string;
 };
 
 /**

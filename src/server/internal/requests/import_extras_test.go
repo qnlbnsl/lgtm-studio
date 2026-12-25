@@ -48,6 +48,11 @@ func TestExtrasPaths(t *testing.T) {
 		t.Fatal("caller set server-owned suite keys")
 	}
 	e.Suites = nil
+	e.TestDefinitionSha256 = "untrusted"
+	if validExtras(msg) {
+		t.Fatal("caller set the server-owned digest")
+	}
+	e.TestDefinitionSha256 = ""
 	e.Cells = append(e.Cells, e.Cells[0])
 	if validExtras(msg) {
 		t.Fatal("duplicate cell accepted")
@@ -119,6 +124,57 @@ func TestFinishImportExtrasRollsBackAndRepeats(t *testing.T) {
 	msg.Extras.Cells = []*web.ImportExtraChoice{{Component: "apps/web", Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_NOW}}
 	if err := finish(); err == nil {
 		t.Fatal("a conflicting retry changed the decision")
+	}
+}
+
+func TestFinishConfirmsTheShownTestDefinition(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.agent(t, "", levelAsk)
+	storetest.Exec(t, f.observer, `CREATE TABLE project_stages(project_id text PRIMARY KEY, phase_id text NOT NULL)`)
+	storetest.Exec(t, f.observer, `INSERT INTO project_stages VALUES($1,'define')`, f.project)
+	storetest.Exec(t, f.observer, `CREATE TABLE test_definitions(repository_id text PRIMARY KEY,definition text,sha256 bytea)`)
+	storetest.Exec(t, f.observer, `UPDATE projects SET kind='import',branch='import',merge_target='main',import_start_commit='head',
+	import_extras_inventory='{"head":"head","components":[{"name":"apps/web","tests":2}]}' WHERE id=$1`, f.project)
+	storetest.Exec(t, f.observer, `INSERT INTO import_options(project_id,test_definition) VALUES($1,'')`, f.project)
+	storetest.Exec(t, f.observer, `INSERT INTO import_discovery(project_id,part,state,single_product) VALUES($1,'products','reported',true)`, f.project)
+	inventory := func() (shown *web.GetImportExtrasInventoryResponse) {
+		if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) (err error) {
+			shown, err = readExtrasInventory(ctx, tx, f.project)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return shown
+	}
+	finish := func(digest string) (*web.FinishImportExtrasResponse, error) {
+		var result *web.FinishImportExtrasResponse
+		err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) (err error) {
+			result, err = f.service.finishExtras(ctx, tx, &web.FinishImportExtrasRequest{ProjectId: f.project, TestDefinitionSha256: digest,
+				Extras: &web.ImportExtras{Cells: []*web.ImportExtraChoice{{Component: "apps/web", Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_NOW}}}})
+			return err
+		})
+		return result, err
+	}
+	empty := inventory()
+	if len(empty.TestSuites) != 0 || empty.TestDefinitionSha256 != "" {
+		t.Fatal("suites without a definition", empty)
+	}
+	// A definition that arrives after the page loaded was never on the screen.
+	storetest.Exec(t, f.observer, `UPDATE import_options SET test_definition='{"suites":[{"key":"web","kind":"go","go":{"packages":["./apps/web/..."]}}]}' WHERE project_id=$1`, f.project)
+	if _, err := finish(empty.TestDefinitionSha256); !errors.Is(err, errDefinitionChanged) {
+		t.Fatal("confirmed unseen commands", err)
+	}
+	shown := inventory()
+	if len(shown.TestSuites) != 1 || !slices.Equal(shown.TestSuites[0].Components, []string{"apps/web"}) || !slices.Equal(shown.TestSuites[0].Commands, []string{"go test ./apps/web/..."}) {
+		t.Fatal("wrong suites on the screen", shown)
+	}
+	result, err := finish(shown.TestDefinitionSha256)
+	if err != nil || !slices.Equal(result.Extras.Suites, []string{"web"}) || result.Extras.TestDefinitionSha256 != shown.TestDefinitionSha256 {
+		t.Fatal(result, err)
+	}
+	if _, err := finish(empty.TestDefinitionSha256); !errors.Is(err, errNotWaiting) {
+		t.Fatal("a retry with another definition returned the decision", err)
 	}
 }
 
@@ -354,6 +410,28 @@ INSERT INTO import_options VALUES('mix','','','{"suites":[
 			{Component: "api", Part: tests, Timing: web.ImportExtraChoice_TIMING_AS_YOU_GO},
 			{Component: "kit", Part: tests, Timing: web.ImportExtraChoice_TIMING_SKIP},
 		}}}
+		shown, err := readExtrasInventory(ctx, tx, "mix")
+		if err != nil || len(shown.TestSuites) != 3 || shown.TestDefinitionSha256 == "" {
+			t.Fatal("the owner did not see the suites", shown, err)
+		}
+		// Finish confirms the definition on the screen and no other one.
+		for _, digest := range []string{"", strings.Repeat("0", 64)} {
+			msg.TestDefinitionSha256 = digest
+			if _, err := s.finishExtras(ctx, tx, msg); !errors.Is(err, errDefinitionChanged) {
+				t.Fatalf("confirmed another definition %q: %v", digest, err)
+			}
+		}
+		msg.TestDefinitionSha256 = shown.TestDefinitionSha256
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET test_definition=test_definition || ' ' WHERE project_id='mix'"); err != nil {
+			return err
+		}
+		if _, err := s.finishExtras(ctx, tx, msg); !errors.Is(err, errDefinitionChanged) {
+			t.Fatal("a changed definition kept its confirmation", err)
+		}
+		if shown, err = readExtrasInventory(ctx, tx, "mix"); err != nil {
+			return err
+		}
+		msg.TestDefinitionSha256 = shown.TestDefinitionSha256
 		for range 2 {
 			result, err := s.finishExtras(ctx, tx, msg)
 			if err != nil || !slices.Equal(result.GetExtras().GetSuites(), []string{"web"}) {
@@ -364,7 +442,7 @@ INSERT INTO import_options VALUES('mix','','','{"suites":[
 				return err
 			}
 			saved, err := importscope.DecodeExtras(raw)
-			if err != nil || !proto.Equal(saved, result.Extras) || len(saved.Cells) != 4 {
+			if err != nil || !proto.Equal(saved, result.Extras) || len(saved.Cells) != 4 || saved.TestDefinitionSha256 != shown.TestDefinitionSha256 {
 				t.Fatal("saved choices", saved, err)
 			}
 		}

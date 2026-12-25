@@ -1,6 +1,7 @@
 // The pieces of the Extras step that only draw: the complexity bar and the side panel of a cell.
 import type { ComponentChildren } from 'preact';
 import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
+import type { ImportTestSuite } from '@lgtm/api/requests';
 import { Icon } from '../../lib';
 import { t } from '../../texts';
 import { duration, eligible, estimateOf, type Cap, type Estimate, type ExtrasComponent, type Level } from './extras-model';
@@ -49,9 +50,33 @@ export const timingClass = (value: Timing) => value === Timing.NOW ? 'ex-now' : 
 export const timingIcon = (value: Timing) => value === Timing.NOW ? 'download' : value === Timing.AS_YOU_GO ? 'refresh-cw' : 'x';
 export const firstUse = (cap: Cap) => t(cap === 'tests' ? 'import_center.extras.go_tests_cost' : 'import_center.extras.go_ui_cost');
 
+// A line breaks between two words only, so a flag never loses its dash to the line before.
+const Commands = ({ lines }: { lines: string[] }) => <pre class="ex-code">{lines.join('\n').split(/(\s+)/)
+  .map((word, i) => i % 2 ? word : <span key={i}>{word}</span>)}</pre>;
+
+/** One suite of the test definition with the exact commands and settings that the owner confirms. */
+function Suite({ suite, runs }: { suite: ImportTestSuite; runs: boolean }) {
+  const facts: [string, ComponentChildren][] = [
+    [t('import_center.extras.suite_prepare'), suite.prepare.length > 0 && <Commands lines={suite.prepare} />],
+    [t('import_center.extras.suite_commands'), <Commands lines={suite.commands} />],
+    [t('import_center.extras.suite_needs'), suite.needs.join(', ')],
+    [t('import_center.extras.suite_environment'), suite.environment.length > 0 && <Commands lines={suite.environment} />],
+    [t('import_center.extras.suite_writes'), t('import_center.extras.suite_folder')],
+    [t('import_center.extras.suite_network'), t(!suite.loopback ? 'import_center.extras.suite_any'
+      : suite.prepare.length ? 'import_center.extras.suite_loopback_tests' : 'import_center.extras.suite_loopback')],
+    [t('import_center.extras.suite_platforms'), suite.platforms.map(os => os === 'macos' ? 'macOS' : 'Linux').join(', ')],
+  ];
+  return <details class="ex-suite" open={runs} data-suite={suite.key}>
+    <summary><b>{suite.key}</b><span class={runs ? 'ex-tag info' : 'ex-tag outline'}>{t(runs ? 'import_center.extras.suite_runs' : 'import_center.extras.suite_rests')}</span></summary>
+    <dl>{facts.map(([name, value]) => value && <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+    <details><summary>{t('import_center.extras.suite_settings')}</summary><pre class="ex-code">{suite.settings}</pre></details>
+  </details>;
+}
+
 /** The panel of a cell: what the extra does for one component. */
-export function CellPanel({ component, cap, timing, repo, locked, choose }: {
+export function CellPanel({ component, cap, timing, repo, locked, choose, suites, runs }: {
   component: ExtrasComponent; cap: Cap; timing: Timing; repo: string; locked: boolean; choose: (value: Timing) => void;
+  suites: ImportTestSuite[]; runs: (suite: ImportTestSuite) => boolean;
 }) {
   const head = <Head icon={component.shared ? 'layers' : 'component'} title={component.name} sub={capName(cap)} path={component.path} />;
   const estimate = estimateOf(component[cap]);
@@ -60,6 +85,8 @@ export function CellPanel({ component, cap, timing, repo, locked, choose }: {
     return <div class="ex-detail">{head}<p class="ex-none"><Icon name="minus" size={14} />{absentText(cap, 'absent' in cell ? cell.absent : 'none')}</p></div>;
   }
   const tests = cap === 'tests';
+  // The suites of this component come first. The others stay in view, because they are in the same definition.
+  const own = (suite: ImportTestSuite) => suite.components.includes(component.path);
   const values = { component: component.name, count: estimate?.count ?? 0, repo };
   return <div class="ex-detail">{head}
     <div class="ex-options" role="radiogroup" aria-label={t('import_center.extras.pick', { component: component.name, kind: capName(cap) })}>
@@ -74,6 +101,10 @@ export function CellPanel({ component, cap, timing, repo, locked, choose }: {
     {component.shared && <div><span class="ex-tag info"><Icon name="layers" size={11} />{t('import_center.extras.shared')}</span></div>}
     {timing === Timing.AS_YOU_GO && <Section icon="refresh-cw" title={timingName(timing)}>
       <p>{t(tests ? 'import_center.extras.go_tests_when' : 'import_center.extras.go_ui_when')}</p>
+    </Section>}
+    {tests && timing === Timing.NOW && <Section icon="terminal" title={t('import_center.extras.suites')}>
+      {suites.length ? [...suites.filter(own), ...suites.filter(suite => !own(suite))].map(suite => <Suite key={suite.key} suite={suite} runs={runs(suite)} />)
+        : <p>{t('import_center.extras.no_definition')}</p>}
     </Section>}
     {estimate ? <div class="ex-est"><Complexity level={estimate.level} /><Time low={estimate.low} high={estimate.high} /><span class="ex-muted">{countText(cap, estimate)}</span></div>
       : <p>{t('import_center.extras.unknown')}</p>}

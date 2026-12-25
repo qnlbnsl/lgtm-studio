@@ -91,9 +91,12 @@ func (l Limits) withDefaults() Limits {
 type Options struct {
 	ImportModels  ImportModels
 	ImportNotices ImportNotices
-	Store         *store.Store
-	Sessions      *auth.Sessions
-	Follower      *store.Follower
+	// SettleDiscovery ends the waits for explorers of imports. The loop calls it with its own look at
+	// the maps. It may be nil.
+	SettleDiscovery func(context.Context) error
+	Store           *store.Store
+	Sessions        *auth.Sessions
+	Follower        *store.Follower
 	// Shutdown ends every watch and every driver of a job when it ends.
 	Shutdown context.Context
 	// Machines may be nil until SetMachines installs the hub.
@@ -113,6 +116,7 @@ type Options struct {
 type Service struct {
 	importModels  ImportModels
 	importNotices ImportNotices
+	settleImports func(context.Context) error
 	lgtmv1connect.UnimplementedArchitectureServiceHandler
 	store    *store.Store
 	sessions *auth.Sessions
@@ -157,7 +161,7 @@ func New(options Options) (*Service, error) {
 		shutdown = context.Background()
 	}
 	s := &Service{
-		importModels: options.ImportModels, importNotices: options.ImportNotices,
+		importModels: options.ImportModels, importNotices: options.ImportNotices, settleImports: options.SettleDiscovery,
 		store: options.Store, sessions: options.Sessions, follower: options.Follower, shutdown: shutdown,
 		engine: options.Engine.withDefaults(), limits: options.Limits.withDefaults(), log: logger, instance: instance,
 		machines: options.Machines, conversations: options.Conversations, teamWork: options.TeamWork,
@@ -247,6 +251,11 @@ func (s *Service) Run(ctx context.Context) {
 			}
 			if err := s.reconcileImports(ctx); err != nil && ctx.Err() == nil {
 				s.log.WarnContext(ctx, "Could not update import discovery.", "error", err)
+			}
+			if s.settleImports != nil {
+				if err := s.settleImports(ctx); err != nil && ctx.Err() == nil {
+					s.log.WarnContext(ctx, "Could not settle import discovery.", "error", err)
+				}
 			}
 		}
 		s.sweepOnline(ctx)

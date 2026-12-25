@@ -371,7 +371,11 @@ func retryOfTheDescriptionsKeepsTheScan(t *testing.T, f *fixture) {
 
 // decide sends the owner's decision about one part of the discovery of an import.
 func (f *fixture) decide(project, part string, decision lgtmv1.ImportDiscoveryDecision) error {
-	_, err := f.svc.DecideImportDiscovery(f.t.Context(), connect.NewRequest(&lgtmv1.DecideImportDiscoveryRequest{ProjectId: project, Part: part, Decision: decision}))
+	return f.decideAttempt(project, part, decision, "")
+}
+
+func (f *fixture) decideAttempt(project, part string, decision lgtmv1.ImportDiscoveryDecision, attempt string) error {
+	_, err := f.svc.DecideImportDiscovery(f.t.Context(), connect.NewRequest(&lgtmv1.DecideImportDiscoveryRequest{ProjectId: project, Part: part, Decision: decision, Attempt: attempt}))
 	return err
 }
 
@@ -486,10 +490,8 @@ func ownerDecidesAboutAPart(t *testing.T, f *fixture) {
 	// The lead starts every explorer, so a retry of one goes to the lead.
 	for _, state := range []string{"failed", "interrupted", "blocked"} {
 		set("tests", state, "define", "idle")
-		for range 2 {
-			if err := f.decide(project, "tests", tryAgain); err != nil {
-				t.Fatal(err)
-			}
+		if err := f.decide(project, "tests", tryAgain); err != nil {
+			t.Fatal(err)
 		}
 		if now, detail, _ := read("tests"); now != "pending" || detail != "" || !slices.Equal(notices.told, []string{"tests retry=true"}) {
 			t.Fatalf("The explorer that was %s is %s, says %q and the lead heard %q.", state, now, detail, notices.told)
@@ -511,6 +513,13 @@ func ownerDecidesAboutAPart(t *testing.T, f *fixture) {
 				if err := f.decide(project, part, goOn); err != nil {
 					t.Fatalf("The import with %s that is %s got %v.", part, state, err)
 				}
+			}
+			var revision string
+			f.write(func(ctx context.Context, tx *store.Tx) error {
+				return tx.QueryRow(ctx, "SELECT waived_commit FROM import_discovery WHERE project_id=$1 AND part=$2", project, part).Scan(&revision)
+			})
+			if revision != "rev1" {
+				t.Fatalf("The decision about %s belongs to the revision %q.", part, revision)
 			}
 			if now, detail, waived := read(part); now != state || !waived || detail != "The reason." || !slices.Equal(notices.told, []string{part + " retry=false"}) {
 				t.Fatalf("The part %s that was %s is %s, says %q and the lead heard %q.", part, state, now, detail, notices.told)
@@ -575,7 +584,7 @@ func TestEndedImportCannotStartMap(t *testing.T) {
 			if _, err := tx.Exec(ctx, "INSERT INTO import_discovery(project_id,part) VALUES ($1,'architecture')", id); err != nil {
 				return err
 			}
-			if err := f.svc.reconcileImport(ctx, tx, id, false); err != nil {
+			if err := f.svc.reconcileImport(ctx, tx, f.repo, id, false); err != nil {
 				return err
 			}
 			var state string

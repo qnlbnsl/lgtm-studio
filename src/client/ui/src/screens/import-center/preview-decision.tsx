@@ -37,7 +37,7 @@ export function PreviewDecision({ s, project, cells, selecting }: { s: State; pr
   if (!cells.length || !saved) return null;
   const later = async () => {
     setBusy(true); setFailed(false);
-    setFailed(!await storeChoice(s, project, interfaceLater(saved), true));
+    setFailed(!await storeChoice(s, project, interfaceLater(saved), '', true));
     setBusy(false);
   };
   return <div class="ic-preview-failures ic-preview-decision" role="group" aria-label={t('import_center.previews.refused')}>

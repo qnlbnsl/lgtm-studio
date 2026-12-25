@@ -78,7 +78,7 @@ If a requested preview requires product refactoring, record a recommendation for
 ## Check the running interface before saving mockups
 
 For Prepare when needed or Run with existing packages, have the team lead call `start_import_preview` in the team worktree.
-Supply a name, a project start command without installation steps and an unused loopback port.
+Supply a name, a project start command without installation steps and an unused loopback port. Set `component` to the path of the interface cell on Now that the command runs. The permission covers no other component. Repeat a call with the same component.
 Use the same tool for your import checkout when authorized.
 The reviewer needs the preview from the team worktree.
 Have each team share its own `preview_id` and root-relative `route` with assigned workers and include them in the submission for the reviewer.

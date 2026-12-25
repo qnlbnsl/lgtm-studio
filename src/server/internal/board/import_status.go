@@ -289,6 +289,11 @@ var ErrImportArchived = store.NewDomainError("The Import lead is archived.")
 // only the verified assignments whose recorded paths changed, and drop their evidence.
 func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.ImportRemainder, extras *web.ImportExtras) error {
 	if left.GetArchitecture() {
+		// The owner went on without the map of one commit. A map of another commit needs a new decision.
+		if _, err := tx.Exec(ctx, `UPDATE import_discovery SET waived=false,waived_commit='' WHERE project_id=$1 AND part='architecture' AND waived
+ AND waived_commit<>(SELECT coalesce(nullif(import_checked_commit,''),import_start_commit,'') FROM projects WHERE id=$1)`, id); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE import_discovery SET state='pending',job_id='',detail='' WHERE project_id=$1 AND part='architecture' AND state NOT IN ('pending','working')`, id); err != nil {
 			return err
 		}

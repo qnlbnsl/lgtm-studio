@@ -551,8 +551,18 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			return nil, err
 		}
 		if discoveryProject != "" {
-			if err = bindDiscovery(ctx, tx, discoveryProject, request.DiscoveryPart, started.ID); err != nil {
+			former, err := bindDiscovery(ctx, tx, discoveryProject, request.DiscoveryPart, started.ID)
+			if err != nil {
 				return nil, err
+			}
+			if former != "" {
+				err := tx.Savepoint(ctx, func(tx *store.Tx) error {
+					_, err := p.workers.StopWorker(ctx, tx, machineID, leadID, former)
+					return err
+				})
+				if refusal := new(agents.WorkerRefusal); err != nil && !errors.As(err, &refusal) {
+					return nil, err
+				}
 			}
 		}
 		if verification.Sprint != "" {

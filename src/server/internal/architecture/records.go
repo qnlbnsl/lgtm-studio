@@ -700,13 +700,16 @@ UPDATE architecture_graphs SET scan = (SELECT scan FROM architecture_graphs WHER
 	return err
 }
 
-// A discovery assignment keeps its board for the full history window.
-// A redraw moves the scan to the newer graph with the same job identifier.
+// A graph that an import refers to stays with its scan, because a refresh compares with that scan.
+// A redraw moves the scan to the newer graph with the same job identifier. A job that only describes
+// the parts of an earlier graph names that graph instead.
 func (s *Service) pruneGraphs(ctx context.Context, tx *store.Tx, repositoryID string) error {
 	keepImports := ""
 	if s.importModels != nil {
-		keepImports = ` AND NOT EXISTS (SELECT 1 FROM import_discovery d
-           WHERE d.part='architecture' AND d.job_id<>'' AND d.job_id=architecture_graphs.job_id)`
+		keepImports = ` AND NOT (scan IS NOT NULL AND (EXISTS (SELECT 1 FROM import_discovery d
+           WHERE d.part='architecture' AND d.job_id<>'' AND d.job_id=architecture_graphs.job_id)
+        OR EXISTS (SELECT 1 FROM import_discovery d JOIN architecture_jobs j ON j.id=d.job_id
+           WHERE d.part='architecture' AND architecture_graphs.id IN (j.graph_id, j.scan_graph_id))))`
 	}
 	if _, err := tx.Exec(ctx, `
 UPDATE architecture_graphs SET scan = NULL WHERE repository_id = $1 AND scan IS NOT NULL AND seq NOT IN (
@@ -716,7 +719,7 @@ UPDATE architecture_graphs SET scan = NULL WHERE repository_id = $1 AND scan IS 
 	}
 	if _, err := tx.Exec(ctx, `
 DELETE FROM architecture_graphs WHERE repository_id = $1 AND seq NOT IN (
-    SELECT seq FROM architecture_graphs WHERE repository_id = $1 ORDER BY seq DESC LIMIT $2)`,
+    SELECT seq FROM architecture_graphs WHERE repository_id = $1 ORDER BY seq DESC LIMIT $2)`+keepImports,
 		repositoryID, int64(keptHistory+1)); err != nil {
 		return err
 	}
