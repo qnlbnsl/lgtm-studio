@@ -11,7 +11,11 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-const selectedUnitExtras = `{"cells":[{"component":"apps/web","part":"IMPORT_PART_TESTS","timing":"TIMING_NOW"}],"suites":["unit"]}`
+// unitExtras is a saved Extras decision for the suite unit of the definition that the owner confirmed.
+func unitExtras(definition string) string {
+	return `{"cells":[{"component":"apps/web","part":"IMPORT_PART_TESTS","timing":"TIMING_NOW"}],"suites":["unit"],"testDefinitionSha256":"` + DefinitionDigest(definition) + `"}`
+}
+
 const selectedUnitDefinition = `{"suites":[{"key":"unit","kind":"go","go":{"packages":["./apps/web/..."]},"needs":{"tools":["go>=1.22"]}}]}`
 
 func TestImportBaselineIsPrivateAndPinned(t *testing.T) {
@@ -36,18 +40,14 @@ func testImportBaselineIsPrivateAndPinned(t *testing.T, f *fixture) {
 	}
 	definition := selectedUnitDefinition
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, "UPDATE projects SET import_deliverables='[\"Verify configured test suites\"]', import_request_id=$2,import_start_commit=$3, import_extras=$4 WHERE id=$1", f.project, newID(t), head, selectedUnitExtras); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_deliverables='[\"Verify configured test suites\"]', import_request_id=$2,import_start_commit=$3, import_extras=$4 WHERE id=$1", f.project, newID(t), head, unitExtras(selectedUnitDefinition)); err != nil {
 			return err
 		}
 		if err := StageImport(ctx, tx, f.project, &definition, nil, nil, ""); err != nil {
 			return err
 		}
-		text, detail, err := StageQuestion(ctx, tx, f.project)
-		if err != nil {
+		if err := KeepPriorSettings(ctx, tx, f.project); err != nil {
 			return err
-		}
-		if text == "" || !strings.Contains(detail, definition) {
-			t.Fatal("owner did not see exact definition")
 		}
 		source := &link.TestSource{TreeId: head, Commit: &head, Definition: &definition}
 		req := &link.RunTestsRequest{Source: source, Suites: []string{"unit"}, Scope: link.TestScope_TEST_SCOPE_ALL}
@@ -82,6 +82,26 @@ VALUES ($1,$2,$3,'Builder','claude',3,'idle',$4,$5,1,false,1,1,1,'builder',$6,'R
 		if _, err := run(); err == nil {
 			t.Fatal("stale settings accepted")
 		}
+		// Even an exact copy of a staged definition needs the owner's confirmation of that definition.
+		replace := func(text string) {
+			if _, err := tx.Exec(ctx, "UPDATE import_options SET test_definition=$2 WHERE project_id=$1", f.project, text); err != nil {
+				t.Fatal(err)
+			}
+		}
+		replace(stale)
+		if _, err := run(); err == nil {
+			t.Fatal("a definition ran that the owner never confirmed")
+		}
+		if msg, err := CheckImportSettings(ctx, tx, f.project, &stale, nil); err != nil || !strings.Contains(msg, "did not confirm") {
+			t.Fatalf("delivery of an unconfirmed definition: %q %v", msg, err)
+		}
+		// Without a definition there is nothing that the owner confirmed.
+		replace("")
+		source.Definition = nil
+		if _, err := run(); err == nil {
+			t.Fatal("tests ran without a definition")
+		}
+		replace(definition)
 		source.Definition = &definition
 		result, err := run()
 		if err != nil {
@@ -157,7 +177,7 @@ func TestImportBaselinePreparationRecovery(t *testing.T) {
 			deferReq := &link.CallToolRequest{AgentId: f.agent, Tool: &link.CallToolRequest_DeferImportBaseline{DeferImportBaseline: &link.DeferImportBaselineRequest{Commit: head}}}
 			failedReq := &link.CallToolRequest{AgentId: f.agent, Tool: &link.CallToolRequest_RunTests{RunTests: &link.RunTestsRequest{Suites: []string{"unit"}, Scope: link.TestScope_TEST_SCOPE_ALL, Commit: &head, SourcePreparationFailure: "too_large"}}}
 			f.write(t, func(ctx context.Context, tx *store.Tx) error {
-				if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=$2,import_start_commit=$3, import_extras=$4 WHERE id=$1", f.project, newID(t), head, selectedUnitExtras); err != nil {
+				if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=$2,import_start_commit=$3, import_extras=$4 WHERE id=$1", f.project, newID(t), head, unitExtras(selectedUnitDefinition)); err != nil {
 					return err
 				}
 				if _, err := tx.Exec(ctx, "INSERT INTO import_discovery(project_id,part) VALUES($1,'tests')", f.project); err != nil {
@@ -253,13 +273,13 @@ func checkImportPromotion(t *testing.T, f *fixture) {
 		if err := RegisterDefinition(ctx, tx, f.repository, candidate); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=$2,import_start_commit=$3,import_extras=$4 WHERE id=$1", f.project, newID(t), head, selectedUnitExtras); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=$2,import_start_commit=$3,import_extras=$4 WHERE id=$1", f.project, newID(t), head, unitExtras(candidate)); err != nil {
 			return err
 		}
 		if err := StageImport(ctx, tx, f.project, &candidate, nil, nil, ""); err != nil {
 			return err
 		}
-		if _, _, err := StageQuestion(ctx, tx, f.project); err != nil {
+		if err := KeepPriorSettings(ctx, tx, f.project); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "UPDATE import_options SET testing='baseline' WHERE project_id=$1", f.project); err != nil {
@@ -305,5 +325,48 @@ func TestImportSuiteMergeWithoutPriorSettings(t *testing.T) {
 	}
 	if _, err := mergeImportSuites("", candidate, []string{"missing"}); err == nil {
 		t.Fatal("unmatched key accepted")
+	}
+}
+
+// A definition that the owner did not confirm in Extras reaches Tests as a proposal.
+func TestImportPromotionNeedsTheConfirmedDefinition(t *testing.T) {
+	t.Parallel()
+	for _, engine := range []string{"SQLite", "PostgreSQL"} {
+		t.Run(engine, func(t *testing.T) {
+			t.Parallel()
+			var f *fixture
+			if engine == "SQLite" {
+				db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "confirmed.sqlite"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				f = newFixtureFromStore(t, db)
+			} else {
+				f = newFixture(t, "confirmed")
+			}
+			changed := selectedUnitDefinition + " "
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=$2,import_start_commit=$3,import_extras=$4 WHERE id=$1", f.project, newID(t), strings.Repeat("a", 40), unitExtras(selectedUnitDefinition)); err != nil {
+					return err
+				}
+				if err := StageImport(ctx, tx, f.project, &changed, nil, nil, ""); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, "UPDATE import_options SET testing='baseline' WHERE project_id=$1", f.project); err != nil {
+					return err
+				}
+				if err := PromoteImport(ctx, tx, f.project); err != nil {
+					return err
+				}
+				if _, found, err := readApproved(ctx, tx, f.repository); err != nil || found {
+					t.Fatal("an unconfirmed definition was approved", err)
+				}
+				var waiting bool
+				if err := tx.QueryRow(ctx, "SELECT decision IS NULL FROM test_proposals WHERE repository_id=$1 AND definition=$2", f.repository, changed).Scan(&waiting); err != nil || !waiting {
+					t.Fatal("the owner cannot decide about the changed definition", err)
+				}
+				return nil
+			})
+		})
 	}
 }

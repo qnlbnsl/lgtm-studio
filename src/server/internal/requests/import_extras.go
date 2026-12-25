@@ -22,7 +22,7 @@ func (s *Service) SetExtrasNotice(notify AgentMessageFunc) { s.notifyExtras = no
 
 func validExtras(msg *web.FinishImportExtrasRequest) bool {
 	e := msg.GetExtras()
-	if e == nil || len(e.Suites) > 0 || len(e.Cells) > 1024 {
+	if e == nil || len(e.Suites) > 0 || e.TestDefinitionSha256 != "" || len(e.Cells) > 1024 {
 		return false
 	}
 	seen := map[web.ImportPart]map[string]bool{web.ImportPart_IMPORT_PART_TESTS: {}, web.ImportPart_IMPORT_PART_INTERFACE: {}}
@@ -104,8 +104,8 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 		if err != nil {
 			return nil, err
 		}
-		e.Suites = saved.Suites
-		if !proto.Equal(e, saved) {
+		e.Suites, e.TestDefinitionSha256 = saved.Suites, saved.TestDefinitionSha256
+		if !proto.Equal(e, saved) || saved.TestDefinitionSha256 != "" && msg.TestDefinitionSha256 != saved.TestDefinitionSha256 {
 			return nil, errNotWaiting
 		}
 		return result, nil
@@ -142,6 +142,9 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 		return nil, errNotOffered
 	}
 	hasTests := len(importscope.NowPaths(e, web.ImportPart_IMPORT_PART_TESTS)) > 0
+	if hasTests && msg.TestDefinitionSha256 != inventory.TestDefinitionSha256 {
+		return nil, errDefinitionChanged
+	}
 	if definition != "" && hasTests {
 		d, err := testruns.ParseDefinition(definition)
 		if err != nil {
@@ -151,9 +154,10 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 	}
 	policy := "discover"
 	if len(e.Suites) > 0 {
-		if _, _, err := testruns.StageQuestion(ctx, tx, id); err != nil {
+		if err := testruns.KeepPriorSettings(ctx, tx, id); err != nil {
 			return nil, err
 		}
+		e.TestDefinitionSha256 = inventory.TestDefinitionSha256
 		policy = "baseline"
 	}
 	if _, err := tx.Exec(ctx, "UPDATE import_options SET testing=$2 WHERE project_id=$1", id, policy); err != nil {

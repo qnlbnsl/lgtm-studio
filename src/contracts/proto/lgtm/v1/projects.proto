@@ -1238,6 +1238,9 @@ message ImportExtras {
   repeated ImportExtraChoice cells = 2;
   // Server-resolved suite keys. Empty means no baseline is authorized.
   repeated string suites = 3;
+  // Server-resolved. The SHA-256 in hexadecimal of the test definition that the owner confirmed for
+  // these suites. Another definition never runs in the import.
+  string test_definition_sha256 = 260;
 }
 
 // ImportExtraChoice is the owner's choice for one cell of the Extras step: a component and a kind of extra.

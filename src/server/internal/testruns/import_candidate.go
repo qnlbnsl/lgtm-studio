@@ -32,39 +32,19 @@ func StageImport(ctx context.Context, tx *store.Tx, project string, file *string
 	return err
 }
 
-// StageQuestion freezes the old settings at presentation, not at merge.
+// KeepPriorSettings freezes the approved settings when the owner confirms Extras, not at merge.
 // An intervening edit must never be lost to a delayed import.
-func StageQuestion(ctx context.Context, tx *store.Tx, project string) (string, string, error) {
-	var def, repo, head string
-	err := tx.QueryRow(ctx, `SELECT o.test_definition,p.repository_id,p.import_start_commit FROM projects p JOIN import_options o ON o.project_id=p.id WHERE p.id=$1 AND o.testing=''`, project).Scan(&def, &repo, &head)
-	if err != nil {
-		return "", "", err
-	}
-	if def == "" {
-		return "", "", nil
+func KeepPriorSettings(ctx context.Context, tx *store.Tx, project string) error {
+	var repo string
+	if err := tx.QueryRow(ctx, "SELECT repository_id FROM projects WHERE id=$1", project).Scan(&repo); err != nil {
+		return err
 	}
 	current, _, err := readApproved(ctx, tx, repo)
 	if err != nil {
-		return "", "", err
+		return err
 	}
-	if _, err = tx.Exec(ctx, "UPDATE import_options SET prior_definition=$2 WHERE project_id=$1", project, current.Text); err != nil {
-		return "", "", err
-	}
-	d, err := ParseDefinition(def)
-	if err != nil {
-		return "", "", err
-	}
-	var suites []string
-	for _, s := range d.Suites {
-		suites = append(suites, s.Key+" ("+strings.Join(s.OS, ", ")+")")
-	}
-	detail := "Proposed settings\n" + def
-	if current.Text == def {
-		detail = "Already configured\n" + def
-	} else if current.Text != "" {
-		detail += "\nCurrent settings\n" + current.Text
-	}
-	return fmt.Sprintf("Source %.10s · %s", head, strings.Join(suites, ", ")), detail, nil
+	_, err = tx.Exec(ctx, "UPDATE import_options SET prior_definition=$2 WHERE project_id=$1", project, current.Text)
+	return err
 }
 
 func importBaseline(ctx context.Context, tx *store.Tx, project, agent, machine string, req *link.RunTestsRequest) (approvedDefinition, string, error) {
@@ -88,7 +68,7 @@ func importBaseline(ctx context.Context, tx *store.Tx, project, agent, machine s
 		return approvedDefinition{}, run, nil
 	}
 	s := req.Source
-	if def == "" || s.GetWithChanges() || s.GetCommit() != head || !matchingBaseline(extras, req.Suites) || req.Scope != link.TestScope_TEST_SCOPE_ALL || (!preset && (s.Definition == nil || s.GetDefinition() != def)) || (preset && s.Definition != nil) {
+	if def == "" || s.GetWithChanges() || s.GetCommit() != head || !matchingBaseline(extras, req.Suites, def) || req.Scope != link.TestScope_TEST_SCOPE_ALL || (!preset && (s.Definition == nil || s.GetDefinition() != def)) || (preset && s.Definition != nil) {
 		return fail("Use scope all on the clean baseline commit for this session with the exact settings and suite keys from read_import_extras. Do not substitute another revision.")
 	}
 	digest := sha256.Sum256([]byte(def))
@@ -100,13 +80,21 @@ func importBaseline(ctx context.Context, tx *store.Tx, project, agent, machine s
 func CheckImportSettings(ctx context.Context, tx *store.Tx, project string, file *string, markers []string) (string, error) {
 	var def, mode, run string
 	var preset, deferred bool
-	var failed string
-	err := tx.QueryRow(ctx, "SELECT testing,test_definition,test_preset,run_id,failed_baseline_commit,baseline_deferred FROM import_options WHERE project_id=$1 AND testing IN ('configure','baseline')", project).Scan(&mode, &def, &preset, &run, &failed, &deferred)
+	var failed, raw string
+	err := tx.QueryRow(ctx, `SELECT o.testing,o.test_definition,o.test_preset,o.run_id,o.failed_baseline_commit,o.baseline_deferred,p.import_extras
+ FROM import_options o JOIN projects p ON p.id=o.project_id WHERE o.project_id=$1 AND o.testing IN ('configure','baseline')`, project).Scan(&mode, &def, &preset, &run, &failed, &deferred, &raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
 	if err != nil {
 		return "", err
+	}
+	extras, err := importscope.DecodeExtras(raw)
+	if err != nil {
+		return "", err
+	}
+	if extras != nil && !confirmedDefinition(extras, def) {
+		return "The owner did not confirm these test settings in Extras. Restore the reviewed settings before delivery.", nil
 	}
 	matches := file != nil && !preset && *file == def
 	if preset && file == nil {
@@ -231,7 +219,8 @@ func PromoteImport(ctx context.Context, tx *store.Tx, project string) error {
 	}
 	// A separate, explicit whole-definition decision has no Extras filter.
 	// A conflicting edit or an oversized union needs owner review in Tests.
-	review := current.Text != def && current.Text != old
+	// So does a definition that the owner did not confirm in Extras.
+	review := current.Text != def && current.Text != old || extras != nil && !confirmedDefinition(extras, def)
 	if !review && extras != nil && current.Text != def {
 		merged, mergeErr := mergeImportSuites(old, def, extras.Suites)
 		if mergeErr != nil {

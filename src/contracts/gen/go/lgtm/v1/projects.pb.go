@@ -5149,9 +5149,12 @@ type ImportExtras struct {
 	// One choice for every offered component and part, including skipped cells.
 	Cells []*ImportExtraChoice `protobuf:"bytes,2,rep,name=cells,proto3" json:"cells,omitempty"`
 	// Server-resolved suite keys. Empty means no baseline is authorized.
-	Suites        []string `protobuf:"bytes,3,rep,name=suites,proto3" json:"suites,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Suites []string `protobuf:"bytes,3,rep,name=suites,proto3" json:"suites,omitempty"`
+	// Server-resolved. The SHA-256 in hexadecimal of the test definition that the owner confirmed for
+	// these suites. Another definition never runs in the import.
+	TestDefinitionSha256 string `protobuf:"bytes,260,opt,name=test_definition_sha256,json=testDefinitionSha256,proto3" json:"test_definition_sha256,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *ImportExtras) Reset() {
@@ -5196,6 +5199,13 @@ func (x *ImportExtras) GetSuites() []string {
 		return x.Suites
 	}
 	return nil
+}
+
+func (x *ImportExtras) GetTestDefinitionSha256() string {
+	if x != nil {
+		return x.TestDefinitionSha256
+	}
+	return ""
 }
 
 // ImportExtraChoice is the owner's choice for one cell of the Extras step: a component and a kind of extra.
@@ -6155,10 +6165,11 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"_github_asB\x0f\n" +
 	"\r_check_actionB\x12\n" +
 	"\x10_full_run_actionB\x17\n" +
-	"\x15_new_agents_runner_idJ\x04\b\x04\x10\x05R\x0flead_cap_points\"X\n" +
+	"\x15_new_agents_runner_idJ\x04\b\x04\x10\x05R\x0flead_cap_points\"\x8f\x01\n" +
 	"\fImportExtras\x120\n" +
 	"\x05cells\x18\x02 \x03(\v2\x1a.lgtm.v1.ImportExtraChoiceR\x05cells\x12\x16\n" +
-	"\x06suites\x18\x03 \x03(\tR\x06suites\"\xee\x01\n" +
+	"\x06suites\x18\x03 \x03(\tR\x06suites\x125\n" +
+	"\x16test_definition_sha256\x18\x84\x02 \x01(\tR\x14testDefinitionSha256\"\xee\x01\n" +
 	"\x11ImportExtraChoice\x12\x1c\n" +
 	"\tcomponent\x18\x01 \x01(\tR\tcomponent\x12'\n" +
 	"\x04part\x18\x02 \x01(\x0e2\x13.lgtm.v1.ImportPartR\x04part\x129\n" +

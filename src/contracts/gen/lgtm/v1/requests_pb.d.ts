@@ -1383,6 +1383,14 @@ export declare type FinishImportExtrasRequest = Message<"lgtm.v1.FinishImportExt
    * @generated from field: lgtm.v1.ImportExtras extras = 2;
    */
   extras?: ImportExtras | undefined;
+
+  /**
+   * The GetImportExtrasInventoryResponse.test_definition_sha256 that the owner saw. A tests cell
+   * set to Now is refused when the staged definition has another digest.
+   *
+   * @generated from field: string test_definition_sha256 = 260;
+   */
+  testDefinitionSha256: string;
 };
 
 /**
@@ -1472,6 +1480,20 @@ export declare type GetImportExtrasInventoryResponse = Message<"lgtm.v1.GetImpor
    * @generated from field: repeated lgtm.v1.ImportPart allowed_parts = 5;
    */
   allowedParts: ImportPart[];
+
+  /**
+   * Every suite of the staged test definition, in its order. Empty without a definition.
+   *
+   * @generated from field: repeated lgtm.v1.ImportTestSuite test_suites = 260;
+   */
+  testSuites: ImportTestSuite[];
+
+  /**
+   * The SHA-256 of the staged definition in hexadecimal. Empty without a definition.
+   *
+   * @generated from field: string test_definition_sha256 = 261;
+   */
+  testDefinitionSha256: string;
 };
 
 /**
@@ -1479,6 +1501,84 @@ export declare type GetImportExtrasInventoryResponse = Message<"lgtm.v1.GetImpor
  * Use `create(GetImportExtrasInventoryResponseSchema)` to create a new message.
  */
 export declare const GetImportExtrasInventoryResponseSchema: GenMessage<GetImportExtrasInventoryResponse>;
+
+/**
+ * One suite of the definition that an import would run, as the owner confirms it in Extras.
+ *
+ * @generated from message lgtm.v1.ImportTestSuite
+ */
+export declare type ImportTestSuite = Message<"lgtm.v1.ImportTestSuite"> & {
+  /**
+   * The key of the suite in the definition.
+   *
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * The suite runs in this import when the tests cell of each of these components is Now. Empty
+   * when Studio cannot limit the suite to components, and the suite then never runs in the import.
+   *
+   * @generated from field: repeated string components = 2;
+   */
+  components: string[];
+
+  /**
+   * The shell commands that run first, in order.
+   *
+   * @generated from field: repeated string prepare = 3;
+   */
+  prepare: string[];
+
+  /**
+   * The test commands. {item} stands for one listed test.
+   *
+   * @generated from field: repeated string commands = 4;
+   */
+  commands: string[];
+
+  /**
+   * The tools with their lowest version, and the PostgreSQL service with its variable.
+   *
+   * @generated from field: repeated string needs = 5;
+   */
+  needs: string[];
+
+  /**
+   * The environment variables of the suite as NAME=value, sorted by name.
+   *
+   * @generated from field: repeated string environment = 6;
+   */
+  environment: string[];
+
+  /**
+   * True when the commands reach only the machine itself. False allows the network. The prepare
+   * commands always have the network.
+   *
+   * @generated from field: bool loopback = 7;
+   */
+  loopback: boolean;
+
+  /**
+   * linux, macos, or both.
+   *
+   * @generated from field: repeated string platforms = 8;
+   */
+  platforms: string[];
+
+  /**
+   * The complete entry of the suite in the definition.
+   *
+   * @generated from field: string settings = 9;
+   */
+  settings: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportTestSuite.
+ * Use `create(ImportTestSuiteSchema)` to create a new message.
+ */
+export declare const ImportTestSuiteSchema: GenMessage<ImportTestSuite>;
 
 /**
  * LeadGrantKind names one grant of a project's lead. Stage 2, part 9, sprint I.

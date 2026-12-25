@@ -37,21 +37,21 @@ func baselinePreparation(ctx context.Context, tx *store.Tx, machine string, req 
 	if commit == "" {
 		return nil, denied
 	}
-	var project, failed, extras string
+	var project, failed, extras, definition string
 	var deferred bool
-	err := tx.QueryRow(ctx, `SELECT o.project_id,o.failed_baseline_commit,o.baseline_deferred,p.import_extras FROM import_options o
+	err := tx.QueryRow(ctx, `SELECT o.project_id,o.failed_baseline_commit,o.baseline_deferred,p.import_extras,o.test_definition FROM import_options o
         JOIN projects p ON p.id=o.project_id JOIN agents a ON a.id=p.lead_agent_id AND a.project_id=p.id
         WHERE a.id=$1 AND p.machine_id=$2 AND a.machine_id=$2 AND coalesce(nullif(o.baseline_commit,''),p.import_start_commit)=$3
           AND p.import_request_id IS NOT NULL AND NOT p.archived AND NOT p.deleted
           AND o.testing='baseline' AND o.run_id='' AND NOT o.promoted FOR UPDATE OF o`,
-		req.AgentId, machine, commit).Scan(&project, &failed, &deferred, &extras)
+		req.AgentId, machine, commit).Scan(&project, &failed, &deferred, &extras, &definition)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, denied
 	}
 	if err != nil {
 		return nil, err
 	}
-	if deferred || tests == nil && failed != commit || tests != nil && !matchingBaseline(extras, tests.Suites) {
+	if deferred || tests == nil && failed != commit || tests != nil && !matchingBaseline(extras, tests.Suites, definition) {
 		return nil, denied
 	}
 

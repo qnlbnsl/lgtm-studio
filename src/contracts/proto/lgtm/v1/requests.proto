@@ -564,6 +564,9 @@ message FinishImportExtrasRequest {
   string project_id = 1;
   // The individual component choices.
   ImportExtras extras = 2;
+  // The GetImportExtrasInventoryResponse.test_definition_sha256 that the owner saw. A tests cell
+  // set to Now is refused when the staged definition has another digest.
+  string test_definition_sha256 = 260;
 }
 
 // The committed decision, including the selected suites.
@@ -591,4 +594,32 @@ message GetImportExtrasInventoryResponse {
   // The parts available in Extras. A full import allows both tests and
   // interface. An update can allow either, both or neither.
   repeated ImportPart allowed_parts = 5;
+  // Every suite of the staged test definition, in its order. Empty without a definition.
+  repeated ImportTestSuite test_suites = 260;
+  // The SHA-256 of the staged definition in hexadecimal. Empty without a definition.
+  string test_definition_sha256 = 261;
+}
+
+// One suite of the definition that an import would run, as the owner confirms it in Extras.
+message ImportTestSuite {
+  // The key of the suite in the definition.
+  string key = 1;
+  // The suite runs in this import when the tests cell of each of these components is Now. Empty
+  // when Studio cannot limit the suite to components, and the suite then never runs in the import.
+  repeated string components = 2;
+  // The shell commands that run first, in order.
+  repeated string prepare = 3;
+  // The test commands. {item} stands for one listed test.
+  repeated string commands = 4;
+  // The tools with their lowest version, and the PostgreSQL service with its variable.
+  repeated string needs = 5;
+  // The environment variables of the suite as NAME=value, sorted by name.
+  repeated string environment = 6;
+  // True when the commands reach only the machine itself. False allows the network. The prepare
+  // commands always have the network.
+  bool loopback = 7;
+  // linux, macos, or both.
+  repeated string platforms = 8;
+  // The complete entry of the suite in the definition.
+  string settings = 9;
 }

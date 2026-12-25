@@ -14,6 +14,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 )
 
 // GetImportExtrasInventory never consults a live checkout. Both the website
@@ -54,7 +55,29 @@ func readPinnedInventory(ctx context.Context, q machines.Querier, project string
 	return inv, nil
 }
 
+// readExtrasInventory is all that Extras offers: the cells, and the suites that they run.
 func readExtrasInventory(ctx context.Context, q machines.Querier, project string) (*web.GetImportExtrasInventoryResponse, error) {
+	result, err := readExtrasCells(ctx, q, project)
+	if err != nil || result.Inventory == nil || !slices.Contains(result.AllowedParts, web.ImportPart_IMPORT_PART_TESTS) {
+		return result, err
+	}
+	var definition string
+	if err := q.QueryRow(ctx, `SELECT test_definition FROM import_options WHERE project_id=$1`, project).Scan(&definition); err != nil {
+		return nil, err
+	}
+	var components []string
+	for _, c := range result.Inventory.Components {
+		if hasTestsCell(c) {
+			components = append(components, c.Name)
+		}
+	}
+	result.TestSuites, result.TestDefinitionSha256, err = testruns.ImportSuites(definition, components)
+	return result, err
+}
+
+func hasTestsCell(c *web.ArchitectureComponent) bool { return c.CountsPartial || c.Tests > 0 }
+
+func readExtrasCells(ctx context.Context, q machines.Querier, project string) (*web.GetImportExtrasInventoryResponse, error) {
 	inv, err := readPinnedInventory(ctx, q, project)
 	if err != nil {
 		return nil, err
@@ -210,7 +233,7 @@ func matchesInventory(offer *web.GetImportExtrasInventoryResponse, msg *web.Fini
 	}
 	expected := map[key]bool{}
 	for _, c := range offer.Inventory.Components {
-		if tests && (c.CountsPartial || c.Tests > 0) {
+		if tests && hasTestsCell(c) {
 			expected[key{c.Name, web.ImportPart_IMPORT_PART_TESTS}] = true
 		}
 		if ui && (c.CountsPartial || c.Screens > 0 || c.HasInterfaceComponents) {

@@ -2587,6 +2587,14 @@ export declare type ImportExtras = Message<"lgtm.v1.ImportExtras"> & {
    * @generated from field: repeated string suites = 3;
    */
   suites: string[];
+
+  /**
+   * Server-resolved. The SHA-256 in hexadecimal of the test definition that the owner confirmed for
+   * these suites. Another definition never runs in the import.
+   *
+   * @generated from field: string test_definition_sha256 = 260;
+   */
+  testDefinitionSha256: string;
 };
 
 /**
