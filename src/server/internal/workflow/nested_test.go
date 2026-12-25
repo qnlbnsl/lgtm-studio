@@ -514,8 +514,9 @@ func TestWorkOfARefusedAttemptIsUseless(t *testing.T) {
 }
 
 // An agent holds its places until it stopped on its machine. The end of its step does not give them back, and
-// neither does the end of the step of the agent that started it. An agent of a step that is over counts
-// again when the owner starts it again, and no limit refuses that.
+// neither does the end of the step of the agent that started it. An agent of a step that is over needs
+// a place again when the owner starts it again, and a full run refuses that. An agent that has its place
+// already is never refused.
 func TestPlacesStayUntilTheAgentStopped(t *testing.T) {
 	t.Parallel()
 	onBothDatabases(t, func(t *testing.T, db *store.Store) {
@@ -564,10 +565,25 @@ func TestPlacesStayUntilTheAgentStopped(t *testing.T) {
 		}
 		workflowtest.Exec(t, db, "UPDATE agents SET state = 'stopped', holds_folder = false WHERE id = 'lead'")
 		held("The lead stopped", 2)
+		// The machine restarts under the agent, and Studio starts it again by itself.
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'failed', holds_folder = false, resume_mark = 'with_turn' WHERE id = 'one'")
+		held("The agent waits for its automatic resume", 2)
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'working', holds_folder = true, resume_mark = NULL WHERE id = 'one'")
 		workflowtest.Exec(t, db, "UPDATE workflow_run_limits SET amount = 1 WHERE resource = 'agent'")
 		workflowtest.Exec(t, db, "UPDATE agents SET state = 'starting', holds_folder = true WHERE id = 'lead'")
-		f.write(func(ctx context.Context, tx *store.Tx) error { return service.KeepPlace(ctx, tx, "lead") })
-		held("The owner started the lead again", 3)
+		again := func(agent string) error {
+			return f.attempt(func(ctx context.Context, tx *store.Tx) error { return service.KeepPlace(ctx, tx, agent) })
+		}
+		refusedFor(t, "The lead of the finished step", again("lead"), "The run has 1 agent, which is its limit.")
+		held("The lead was refused", 2)
+		if err := again("one"); err != nil {
+			t.Errorf("The agent that holds its place was refused: %v", err)
+		}
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'stopped', holds_folder = false WHERE id = 'one'")
+		if err := again("lead"); err != nil {
+			t.Fatalf("The lead was refused with a free place: %v", err)
+		}
+		held("The owner started the lead again", 1)
 	})
 }
 

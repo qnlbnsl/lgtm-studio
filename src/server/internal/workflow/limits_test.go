@@ -20,7 +20,7 @@ func onBothDatabases(t *testing.T, run func(t *testing.T, db *store.Store)) {
 	t.Helper()
 	prepare := func(t *testing.T, db *store.Store) {
 		workflowtest.Exec(t, db, `CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, archived boolean NOT NULL DEFAULT false, import_request_id text, kind text)`)
-		workflowtest.Exec(t, db, `CREATE TABLE agents (id text PRIMARY KEY, holds_folder boolean NOT NULL, state text NOT NULL DEFAULT 'working', started_by_agent_id text, created_at timestamptz)`)
+		workflowtest.Exec(t, db, `CREATE TABLE agents (id text PRIMARY KEY, holds_folder boolean NOT NULL, state text NOT NULL DEFAULT 'working', started_by_agent_id text, created_at timestamptz, resume_mark text)`)
 		workflowtest.Exec(t, db, `CREATE TABLE repositories (id text PRIMARY KEY, scratch boolean NOT NULL DEFAULT false)`)
 		workflowtest.Exec(t, db, `CREATE TABLE action_files (scope text NOT NULL, path text NOT NULL, name text NOT NULL)`)
 		workflowtest.Exec(t, db, `CREATE TABLE action_listings (scope text NOT NULL)`)

@@ -178,7 +178,9 @@ A job on another machine is a test job on a runner that is not the agent's own.
 An agent on another machine is one that does not work on the machine of the project, or not on the machine of the agent that started it.
 Such an agent takes a place of both kinds, for agents and for other machines.
 An agent keeps its places until it stopped on its machine, also when its step or the step of its lead is over.
-An agent of a finished step that the owner starts again counts too, and no limit of the run refuses that start.
+An agent that starts again by itself after a restart of its machine keeps its places until then.
+An agent of a finished step that the owner starts again needs a place too.
+When the run is full, that start is refused with the limit before anything begins, and the agent keeps its session and its folder.
 Everything counts against its own run and against every run above it, on every machine.
 Work over a limit waits in the queue of its kind, and its page names the limit.
 The server gives a place back from the state of the work that held it, so a crash neither loses nor doubles one.

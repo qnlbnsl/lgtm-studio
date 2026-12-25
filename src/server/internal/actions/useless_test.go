@@ -34,7 +34,7 @@ func askAction(t *testing.T, db *store.Store, owner bool) *askedAction {
 		`repositories (id text PRIMARY KEY, main_branch text NOT NULL, name text NOT NULL, remote text, scratch boolean NOT NULL DEFAULT false)`,
 		`repository_folders (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, resolved_path text NOT NULL, first_commit text, root_commits text)`,
 		`projects (id text PRIMARY KEY, repository_id text NOT NULL, lead_agent_id text NOT NULL, machine_id text, folder_id text, merge_target text, check_action text, full_run_action text, nightly_full_run boolean NOT NULL DEFAULT false, archived boolean NOT NULL DEFAULT false, deleted boolean NOT NULL DEFAULT false, import_request_id text, kind text, goal text, name text)`,
-		`agents (id text PRIMARY KEY, project_id text, machine_id text, checkout_folder_id text, worktree_path text, branch text, state text NOT NULL DEFAULT 'working', holds_folder boolean NOT NULL DEFAULT true, started_by_agent_id text)`,
+		`agents (id text PRIMARY KEY, project_id text, machine_id text, checkout_folder_id text, worktree_path text, branch text, state text NOT NULL DEFAULT 'working', holds_folder boolean NOT NULL DEFAULT true, started_by_agent_id text, resume_mark text)`,
 		`project_merges (project_id text PRIMARY KEY, state text NOT NULL, target text NOT NULL, merge_commit text, requested_at timestamptz NOT NULL, merged_at timestamptz)`,
 		`test_runs (id text PRIMARY KEY, finished_at timestamptz)`,
 		`test_jobs (id text PRIMARY KEY, run_id text, state text NOT NULL, stop_requested boolean NOT NULL, stop_sent boolean NOT NULL, left_running boolean NOT NULL)`,

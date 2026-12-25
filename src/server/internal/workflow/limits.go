@@ -133,8 +133,9 @@ const done = `v.released_at IS NULL AND (v.resource = 'agent' AND ` + agentDone 
     OR v.resource = 'runner_request' AND NOT EXISTS (SELECT 1 FROM test_jobs j WHERE j.id = v.holder AND (j.state = 'sent' OR j.stop_requested AND NOT j.stop_sent OR j.left_running)) AND ` + agentDone + `)`
 
 // agentDone is true for the reservation v when its agent stopped on its machine or can never start there. The
-// end of its step says nothing about that, because the agent can still work in its folder.
-const agentDone = `NOT EXISTS (SELECT 1 FROM agents a WHERE a.id = v.holder AND a.holds_folder)`
+// end of its step says nothing about that, because the agent can still work in its folder. An agent that
+// starts again by itself after a restart of its machine keeps its place for that.
+const agentDone = `NOT EXISTS (SELECT 1 FROM agents a WHERE a.id = v.holder AND (a.holds_folder OR a.resume_mark IS NOT NULL))`
 
 // Release gives back the places of agents that stopped and of the other work that ended. Each tree of runs
 // has a write of its own, because a write that holds one tree never waits for another one.
@@ -286,8 +287,8 @@ ON CONFLICT (resource, holder) DO UPDATE SET run_id = EXCLUDED.run_id, place = E
 }
 
 // KeepPlace takes the places of an agent that starts again. When the run is full the start is refused with
-// the reason. The owner can start an agent whose step is over at any time, and it counts all the same. An
-// agent whose run is over needs no place.
+// the reason, also when the step of the agent is over. An agent that holds its place already fits. An agent
+// whose run is over needs no place.
 func (s *Service) KeepPlace(ctx context.Context, tx *store.Tx, agentID string) error {
 	a, err := lockedAssignment(ctx, tx, agentID)
 	if err != nil || a == nil || a.RunID == "" || a.run.state != "open" {
@@ -303,15 +304,15 @@ FROM agents a JOIN projects p ON p.id = a.project_id LEFT JOIN agents l ON l.id 
 	if err != nil {
 		return err
 	}
-	if a.step.over {
-		return s.takePlaces(ctx, tx, a.RunID, a.PlaceID, agentID, away)
-	}
 	reason, err := s.Reserve(ctx, tx, a.RunID, a.PlaceID, agentID, away)
 	if err != nil {
 		return err
 	}
 	if reason != "" {
 		return &Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL, Sentence: reason}
+	}
+	if a.step.over {
+		return nil
 	}
 	// The first start of the agent was cancelled before it began, and the agent does the same attempt now. A
 	// note about an earlier start is over too.

@@ -707,7 +707,7 @@ func (s *Service) Adopt(ctx context.Context, tx *store.Tx) error {
 		holds                         bool
 	}
 	rows, err = tx.Query(ctx, `
-SELECT a.id, a.role, a.architecture_chat, a.holds_folder, coalesce(a.project_id, ''), coalesce(p.repository_id, c.repository_id, '') FROM agents a
+SELECT a.id, a.role, a.architecture_chat, a.holds_folder OR a.resume_mark IS NOT NULL, coalesce(a.project_id, ''), coalesce(p.repository_id, c.repository_id, '') FROM agents a
 LEFT JOIN projects p ON p.id = a.project_id LEFT JOIN chats c ON c.id = a.chat_id
 WHERE NOT EXISTS (SELECT 1 FROM workflow_assignments w WHERE w.agent_id = a.id) AND NOT coalesce(p.deleted, false) ORDER BY a.id`)
 	if err != nil {
