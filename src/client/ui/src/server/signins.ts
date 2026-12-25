@@ -113,7 +113,9 @@ export function ofHarness(list: readonly SignIn[], harness: string): SignIn[] {
  */
 export function preferredOn(list: readonly SignIn[], harness: string, runnerId: string): SignIn | undefined {
   const own = ofHarness(list, harness).filter((x) => x.enabled && usableOn(x, runnerId));
-  return own.find((x) => machineEntry(x, runnerId)?.preferred) ?? own[0];
+  // The server refuses a start with a sign-in that is known to be refused there, so one that is not goes first.
+  const open = own.filter((x) => stateOn(x, runnerId) !== SignInMachineState.REFUSED);
+  return open.find((x) => machineEntry(x, runnerId)?.preferred) ?? open[0] ?? own.find((x) => machineEntry(x, runnerId)?.preferred) ?? own[0];
 }
 /** How many sign-ins of a harness work on a machine. */
 export const workingOn = (list: readonly SignIn[], harness: string, runnerId: string): number =>
@@ -338,9 +340,10 @@ export async function removeSignIn(scope: SessionScope, signInId: string): Promi
   await keyed(scope, JSON.stringify(['remove', signInId]), (options) => scope.clients.signIns.removeSignIn({ signInId }, options));
 }
 
-/** Describes the harness with the sign-in on each machine. The outcomes arrive through the watch. */
-export async function checkSignIn(scope: SessionScope, signInId: string): Promise<void> {
-  await keyed(scope, JSON.stringify(['check', signInId, Date.now()]), (options) => scope.clients.signIns.checkSignIn({ signInId }, options));
+/** Describes the harness with the sign-in on each machine, or on one of them. The outcomes arrive through the watch. */
+export async function checkSignIn(scope: SessionScope, signInId: string, runnerId?: string): Promise<void> {
+  await keyed(scope, JSON.stringify(['check', signInId, runnerId ?? '', Date.now()]), (options) =>
+    scope.clients.signIns.checkSignIn({ signInId, ...(runnerId !== undefined && { runnerId }) }, options));
 }
 
 /** Removes the secret of a sign-in, or the session of one machine. The record stays. */

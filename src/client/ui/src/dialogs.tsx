@@ -17,6 +17,8 @@ import { ProjectKind, type SessionBackupSummary } from '@lgtm/api/projects';
 import { verifiedOn } from './server/signins';
 import { realLeadChoiceOptions, resolveRealLeadChoice } from './project-lead';
 import { LeadSignInMenu, useLeadSignIn } from './signins';
+import { StandingNotice, standingWord, useHarnessesInNeed } from './sign-in-notice';
+import { useStanding } from './server/sign-in-standing';
 import { Dialog, registerDialog, Avatar, Menu, type MenuItem } from './ui';
 import { defaultFolderMachine, folderRejected } from './server/folders';
 import { workflowsOffered } from './server/workflows';
@@ -211,9 +213,11 @@ function sameLead(a: LeadPick, b: LeadPick): boolean {
   return a.harness === b.harness && a.modelId === b.modelId && a.effortId === b.effortId && a.permissionLevel === b.permissionLevel && a.signInId === b.signInId;
 }
 // The lead's harness is the one the person chose. Without a choice it is Claude Code when the machine offers it,
-// and otherwise the first harness that the machine offers.
-function leadHarness(lead: LeadPick, options: readonly { harness: string }[]): string {
+// and otherwise the first harness that the machine offers. `needy` holds the harnesses whose sign-in does not work there,
+// and one of them is shown only when the machine offers none.
+function leadHarness(lead: LeadPick, offered: readonly { harness: string }[], needy: readonly { harness: string }[] = []): string {
   if (lead.harness !== undefined) return lead.harness;
+  const options = offered.length ? offered : needy;
   return options.some((c) => c.harness === DEFAULT_LEAD_HARNESS) ? DEFAULT_LEAD_HARNESS : options[0]?.harness ?? DEFAULT_LEAD_HARNESS;
 }
 // The time left before a retained request may no longer replay its key, by wall time and by elapsed time.
@@ -321,7 +325,7 @@ function RealNewProject({ s, d }: DialogProps) {
   const runModeFor = (harness: string, support: InteractiveSupport | undefined, picked?: RunMode) =>
     leadRunMode(support, defaults?.harnesses.find((item) => item.harness === harness)?.runMode, picked);
   const freshChoice = (f: CreationForm) => {
-    if (!scope || currentMachine(scope, f.runnerId)?.state !== RunnerState.ONLINE) return undefined;
+    if (!scope || currentMachine(scope, f.runnerId)?.state !== RunnerState.ONLINE || standing?.held) return undefined;
     const pick = f.lead;
     const { modelId, effortId, permissionLevel } = pick;
     const harness = leadHarness(pick, realLeadChoiceOptions(scope, f.runnerId));
@@ -507,8 +511,11 @@ function RealNewProject({ s, d }: DialogProps) {
   const without = repo === NO_REPOSITORY;
   const hasRepo = isNew || without || !!r?.folders[runnerId];
   const options = scope ? realLeadChoiceOptions(scope, runnerId) : [];
-  const harness = leadHarness(lead, options);
+  // A harness whose sign-in does not work on the machine stays in the menu with its state.
+  const needy = useHarnessesInNeed(scope, s, runnerId, options.map((c) => c.harness));
+  const harness = leadHarness(lead, options, needy);
   const leadSignIn = useLeadSignIn(harness, runnerId, lead.signInId);
+  const standing = useStanding(scope, s, harness, runnerId, lead.signInId ?? leadSignIn.id);
   const recovery = form.current.recovery;
   const account = leadSignIn.rows.find((row) => row.id === leadSignIn.id);
   const verified = account && verifiedOn(account, runnerId);
@@ -543,7 +550,9 @@ function RealNewProject({ s, d }: DialogProps) {
   const canChooseModel = !!description;
   const busy = !!progress;
   const canCreate = !busy && !!nextStep(form.current);
-  const why = feedback || (!m ? null : m.status !== 'online' ? tx('dialogs.real_new_project.name_is_offline', { name: m.name })
+  // Without a sign-in of the harness in Studio, the form says that no harness is signed in, as before.
+  const notice = m?.status === 'online' && standing && (standing.signIn || lead.harness !== undefined) ? standing : undefined;
+  const why = feedback || (notice && notice.kind !== 'works' && !description ? null : !m ? null : m.status !== 'online' ? tx('dialogs.real_new_project.name_is_offline', { name: m.name })
     : !description ? tx('dialogs.real_new_project.no_signed_in_subscription_is_available') : null);
   const harnessLabel = (id: string) => HARNESSES[id]?.name ?? id;
   const harnessName = harnessLabel(harness);
@@ -634,8 +643,8 @@ function RealNewProject({ s, d }: DialogProps) {
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); create(); } }} />
       <div class="np-tools">
         <div class="np-lead" role="group" aria-label={tx('dialogs.real_new_project.project_lead')}>
-          <Menu class="pick" label={tx('dialogs.real_new_project.harness')} disabled={!options.length} trigger={trigger(harnessName, 'bot')} items={options.map((c) => (
-            { label: harnessLabel(c.harness), checked: c.harness === harness, onSelect: () => { pickLead({ harness: c.harness }, true); } }
+          <Menu class="pick" label={tx('dialogs.real_new_project.harness')} disabled={!options.length && !needy.length} trigger={trigger(harnessName, 'bot')} items={[...options.map((c) => ({ id: c.harness })), ...needy.map(({ harness, kind }) => ({ id: harness, hint: standingWord(kind) }))].map(({ id, ...more }) => (
+            { ...more, label: harnessLabel(id), checked: id === harness, onSelect: () => { pickLead({ harness: id }, true); } }
           ))} />
           <Menu class="pick" label={tx('dialogs.real_new_project.model')} disabled={!canChooseModel} trigger={trigger(shown(models, lead.modelId, lead.modelLabel, tx('dialogs.lead_setup.model')))} items={[
             { label: tx('dialogs.real_new_project.harness_default'), checked: lead.modelId === undefined, onSelect: () => pickLead(sameHarness) },
@@ -674,7 +683,11 @@ function RealNewProject({ s, d }: DialogProps) {
         if (id !== leadSignIn.id) pickLead({ harness, signInId: id }, true);
       }} />}
     </div>
-    {(recoveryNote || why || (!hasRepo && r && m)) && <div class="np-notes">
+    {(recoveryNote || why || (notice && notice.kind !== 'works') || (!hasRepo && r && m)) && <div class="np-notes">
+      <StandingNotice s={s} scope={scope} standing={notice} returnTo={() => {
+        const draft: CreationDraft = { form: form.current!, scope, repository: repository.current, project: project.current };
+        return { type: 'new-project', machine: runnerId, draft };
+      }} />
       {recoveryNote}
       {!hasRepo && r && m && <div class="callout warn" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
         <Icon name="triangle-alert" size={15} />

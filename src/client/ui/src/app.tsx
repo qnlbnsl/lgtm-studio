@@ -43,6 +43,7 @@ import { AgentFilesPage, agentFilesOffered, useRepositoryFileBellEntries } from 
 import { MachineWorktrees, ProjectCenter, ProjectWidgets, resetFilter } from './screens/center';
 import { ImportCenter, ImportSteps, ImportTreeState, importNavigation, isImportProject } from './screens/import-center';
 import { discoveryStopped } from './screens/import-center/discover';
+import { useRefusedSignIns } from './sign-in-notice';
 import { MessagesTab, AgentsTab } from './screens/messages';
 import { WorkflowSettings, ActionsTab, isFinishedPhase, ServerFinished, ServerStatusNav, ServerOverview, ServerReviews, useReviewBellEntries, useFailedFullRun } from './screens/workflow';
 import { actionsOffered } from './server/actions';
@@ -501,6 +502,8 @@ function Bell({ s }: { s: State }) {
   const testBell = useTestBellEntries(s);
   // One entry for each repository file that waits for the owner's approval (stage 2, part 10, rule 34b).
   const repositoryFiles = useRepositoryFileBellEntries(s);
+  // One entry for each sign-in that the provider refused. It opens the sign-in in Harnesses and goes when it works again.
+  const signIns = useRefusedSignIns(s);
   // One entry for each agent whose program waits at a dialog in its terminal, beside the open requests, longest wait
   // first. It opens the agent's terminal in the place that shows it. An agent with an open request shows by the request
   // (issue 1931). The requests keep their cap and Home lists the rest; every dialog stays selectable here, because Home
@@ -515,7 +518,7 @@ function Bell({ s }: { s: State }) {
   });
   const waits = [...requestWaits, ...dialogWaits].sort((x, y) => x.at - y.at).map((w) => w.entry);
   const shownWaits = [...requestWaits.slice(0, 6), ...dialogWaits].sort((x, y) => x.at - y.at).map((w) => w.entry);
-  const count = lost.length + waits.length + failed.length + usage.length + reviews.entries.length + testBell.entries.length + repositoryFiles.length;
+  const count = lost.length + waits.length + failed.length + usage.length + reviews.entries.length + testBell.entries.length + repositoryFiles.length + signIns.length;
   const openLabel = waits.length ? tx('app.bell.count_open_requests', { count: waits.length }) : tx('app.bell.no_open_requests');
   const label = [
     lost.length && tx('app.bell.agents_lost_in_count_projects', { count: lost.length }),
@@ -526,12 +529,14 @@ function Bell({ s }: { s: State }) {
     testBell.proposals && tx('tests.bell.proposals_count', { count: testBell.proposals }),
     testBell.failed && tx('tests.bell.failed_count', { count: testBell.failed }),
     repositoryFiles.length && tx('agent_files.bell.count', { count: repositoryFiles.length }),
+    signIns.length && tx('signins.bell.count', { count: signIns.length }),
     openLabel,
   ].filter(Boolean).join(', ');
   return <Menu class="icon-btn bell" label={count > 0 ? count + ' · ' + label : label} align="end" width={360}
-    trigger={<><Icon name="bell" size={16} />{count > 0 && <span class={cx('count', lost.length || failed.length ? 'error' : 'warn')}>{count}</span>}</>}
+    trigger={<><Icon name="bell" size={16} />{count > 0 && <span class={cx('count', lost.length || failed.length || signIns.length ? 'error' : 'warn')}>{count}</span>}</>}
     items={[
       ...lost,
+      ...signIns.map(({ id, label, hint, onSelect }) => ({ id, label, hint, onSelect })),
       ...failed,
       ...usage,
       ...reviews.entries,

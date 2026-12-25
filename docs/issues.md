@@ -3410,11 +3410,12 @@ Where: `deploy/lgtm-stack.service`; `deploy/up.sh`; `deploy/compose.yaml`.
 ## 2594. An import whose lead cannot start does not offer another harness
 
 Found on 2026-12-25 when the saved sign-in of an import's harness was no longer accepted. State: open.
-The import center now says that the import stopped, opens the lead's conversation with the reason, and offers the sign-in and Resume there.
+The start of an import now offers the harness of its lead, and a start whose sign-in is known to be refused creates nothing.
+An import that stops later names the reason and the machine in its status, with the sign-in and Resume beside it.
 A lead keeps its harness, so an owner who cannot sign in again archives the import project and starts the import with another harness.
 The import center does not name this way, and the repository page still reads as importing until the project is archived.
 What must hold: the import center starts the lead again with another harness and keeps the import and what it found.
-Where: `src/client/ui/src/screens/import-center/`; `src/server/internal/agents/resume.go`.
+Where: `src/client/ui/src/screens/import-center/stopped.tsx`; `src/server/internal/agents/resume.go`.
 
 ## 2595. How the earlier desktop app came to a white window is not proven
 
@@ -3457,6 +3458,33 @@ Found on 2026-12-25 with `GOOS=windows go build ./src/runner/...`. State: open.
 The build stops at `syscall.Stat_t`, which Windows does not have.
 What must hold: the runner builds for Windows, and a check of each pull request builds it.
 Where: `src/runner/internal/agents/project_folder.go`.
+
+## 2610. A team or a workflow step that finds no working sign-in names the models and not the sign-in
+
+Found on 2026-12-25 by reading, while the starts of the owner learned to name a refused sign-in. State: open.
+The owner does not choose a harness for a team or a step, because the model order chooses it.
+When every sign-in of the order is refused, the refused start lists the models that were rejected.
+The bell and Home name the refused sign-in, but the board and the workflow page do not.
+What must hold: a team or a step that waits for a sign-in names the harness and the machine and offers the sign-in there.
+Where: `src/server/internal/teams/queue.go`; `src/server/internal/agents/workers.go`; `src/client/ui/src/screens/workflows/run.tsx`.
+
+## 2611. The server starts an architecture scan without asking for the standing of its sign-in
+
+Found on 2026-12-25 by reading. State: open.
+The architecture pages hold a scan, a blueprint and a question whose sign-in is refused on the machine.
+The server saves such a job when another caller sends it, and the job then errors on the machine.
+New project, the repository agent, a chat and an import have the check on the server.
+What must hold: the server refuses the job with the same reason, and saves nothing.
+Where: `src/server/internal/architecture/`; `Refusal` in `src/server/internal/signins/choice.go`.
+
+## 2612. An account that its machine never checked cannot lead an import, also when the check gets no answer
+
+Found on 2026-12-25 while a check without an answer was covered. State: open.
+The list of models of a registry account comes from the check on the machine.
+Without that list the server cannot choose a model, so it refuses the start and says that the sign-in is not checked there yet.
+An account that worked there before keeps its list, so it can start when a new check gets no answer.
+What must hold: an account without a list can start with the default model of its harness, or the page says before the start that it cannot.
+Where: `src/server/internal/modelpolicy/resolve.go`; `src/client/ui/src/server/sign-in-standing.ts`.
 
 ## Waits for the owner
 

@@ -67,7 +67,8 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
     : running ? (architecture ? 'import_center.discover.running' : 'import_center.discover.reading')
     : mapped ? 'import_center.discover.done' : 'import_center.discover.ended';
   const machine = machineOf(s, project.machine)?.name ?? project.machine;
-  const sub = stopped ? t('import_center.discover.lead_stopped') : incomplete ||
+  // The status of the import above names the reason of a stop.
+  const sub = stopped ? '' : incomplete ||
     (mapped ? t('import_center.discover.done_sub') : t('import_center.discover.sub', { machine, branch: project.branch }));
   const share = job && jobRunning(job) ? scanShare(job) : null;
   const uncertain = [...map.uncertain, ...parts.filter(p => UNCERTAIN.has(p.state)).map(p => ({ label: partName(p.part), detail: p.detail }))];
@@ -76,7 +77,7 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
     <header class="dc-head">
       <div class="dc-title">
         <h2>{t(title, { name })}</h2>
-        <p class="muted">{sub}</p>
+        {sub && <p class="muted">{sub}</p>}
       </div>
       {running && job && jobRunning(job) && <div class="dc-progress">
         <span class="muted num">{job.filesTotal

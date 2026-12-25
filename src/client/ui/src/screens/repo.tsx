@@ -19,6 +19,8 @@ import { byId, mainOf, PERMISSION_MODES, permissionModesOf, offeredLevel, HARNES
 import * as act from '../actions';
 import { Dialog, Empty, NotConnected, registerDialog, Tabs, type TabItem } from '../ui';
 import { useLeadSignIn } from '../signins';
+import { StandingNotice, standingWord, useHarnessesInNeed } from '../sign-in-notice';
+import { useStanding } from '../server/sign-in-standing';
 import { TalkToggle } from './mission';
 import { browserAvailable, browserTabs, designPage } from './browser';
 import { mapsOffered } from './map';
@@ -278,11 +280,14 @@ function StartRepositoryAgent({ s, r, state }: { s: State; r: Repo; state: Start
 
   const options = scope ? realLeadChoiceOptions(scope, runnerId) : [];
   const initial = options.find(c => c.harness === DEFAULT_HARNESS) ?? options[0];
-  const harness = pick.harness ?? initial?.harness;
+  // A harness whose sign-in does not work on the machine stays in the list with its state.
+  const needy = useHarnessesInNeed(scope, s, runnerId, options.map((c) => c.harness));
+  const harness = pick.harness ?? initial?.harness ?? needy[0]?.harness;
   // Registry accounts distinguish an explicit owner selection from the automatic model policy.
   const separateDefault = scope && initial && registrySignIn(scope, initial.signInId);
-  const unavailable = harness && !options.some(c => c.harness === harness);
+  const unavailable = harness && !options.some(c => c.harness === harness) && !needy.some(c => c.harness === harness);
   const account = useLeadSignIn(harness ?? "", runnerId, pick.signInId);
+  const standing = useStanding(scope, s, harness, runnerId, pick.signInId ?? account.id);
   const report = scope && realLeadChoiceOptions(scope, runnerId, account.id).find((c) => c.harness === harness);
   const offered = report?.result;
   const runMode = leadRunMode(report?.interactiveSupport, settings?.harnesses.find((item) => item.harness === harness)?.runMode, pickedMode) ?? (pick.harness ? RunMode.ACP : undefined);
@@ -292,14 +297,14 @@ function StartRepositoryAgent({ s, r, state }: { s: State; r: Repo; state: Start
   const machine = byId(s.machines, runnerId);
   // A level that the harness does not offer gives way to Automatic review, or the next lower offered level (second review m1).
   const level = offeredLevel(description?.levels, pick.permissionLevel, PermissionLevel.AUTOMATIC_REVIEW);
-  const choice = scope && harness && machine?.status === 'online' ? resolveRealLeadChoice(scope, runnerId, {
+  const choice = scope && harness && machine?.status === 'online' && !standing?.held ? resolveRealLeadChoice(scope, runnerId, {
     harness, signInId: account.id, ...(pick.modelId !== undefined && { modelId: pick.modelId }), ...(pick.effortId !== undefined && { effortId: pick.effortId }),
     permissionLevel: pick.permissionLevel,
   }) : undefined;
   const [goal, setGoal] = useState('');
   const canStart = !!goal.trim() && (!!intent.current || !!choice);
   const why = feedback || (machine && machine.status !== 'online' ? t('repositories.page.machine_offline', { name: machine.name })
-    : machine && !description ? t('repositories.page.no_signed_in_harness') : '');
+    : machine && !description && !(standing && standing.kind !== 'works') ? t('repositories.page.no_signed_in_harness') : '');
   // A set-up whose clone was stored and whose agent was refused keeps its reason until an agent starts on the folder.
   const { setup } = repoTracking(r);
   const setupFailure = setup?.state === 'failed'
@@ -337,12 +342,13 @@ function StartRepositoryAgent({ s, r, state }: { s: State; r: Repo; state: Start
     {control}
   </div>;
   const leadFields = (id: string, chat: boolean) => <>
-      {field(id + '-harness', t('repositories.page.harness'), <select id={id + '-harness'} class="select" value={(separateDefault ? pick.harness : harness) ?? ''} disabled={!options.length}
+      {field(id + '-harness', t('repositories.page.harness'), <select id={id + '-harness'} class="select" value={(separateDefault ? pick.harness : harness) ?? ''} disabled={!options.length && !needy.length}
         onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ harness: value || undefined, permissionLevel: pick.permissionLevel })); }}>
         {!harness && <option value="" disabled>{t('auth.first_run.no_harness_signed_in')}</option>}
         {unavailable && <option value={harness} disabled>{t('repo.start_repository_agent.harness_unavailable', { harness: HARNESSES[harness]?.name ?? harness })}</option>}
         {initial && separateDefault && <option value="">{t('repo.start_repository_agent.harness_automatic', { harness: HARNESSES[initial.harness]?.name ?? initial.harness })}</option>}
         {options.map((c) => <option key={c.harness} value={c.harness}>{HARNESSES[c.harness]?.name ?? c.harness}</option>)}
+        {needy.map((c) => <option key={c.harness} value={c.harness}>{(HARNESSES[c.harness]?.name ?? c.harness) + ' · ' + standingWord(c.kind)}</option>)}
       </select>)}
       {chat && <LeadRunModeField id={id + '-run-mode'} support={report?.interactiveSupport} value={runMode}
         onChange={(mode) => edit(() => setPickedMode(mode))} />}
@@ -383,6 +389,7 @@ function StartRepositoryAgent({ s, r, state }: { s: State; r: Repo; state: Start
     </>}
     notes={<>
       {setupFailure && <p class="error-text" data-setup-failure>{setupFailure}</p>}
+      {machine?.status === 'online' && <StandingNotice s={s} scope={scope} standing={standing} />}
       {why && <p class={feedback ? 'error-text' : 'muted'} role={feedback ? 'alert' : undefined}>{why}</p>}
     </>} />;
 }

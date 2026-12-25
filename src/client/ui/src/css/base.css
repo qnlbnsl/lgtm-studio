@@ -215,6 +215,11 @@ kbd, .kbd {
 .callout.error { background: var(--color-error-soft); color: var(--color-error); }
 .callout.info { background: var(--color-info-soft); color: var(--color-info); }
 .callout > .icon { margin-top: 1px; }
+.sign-in-notice { flex-wrap: wrap; align-items: center; }
+.sign-in-notice > .grow { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.sign-in-notice-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); }
+form > .sign-in-notice { margin-bottom: var(--space-2); }
+.sign-in-notice-actions:empty { display: none; }
 pre.code { font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.55; background: var(--color-sunken); border-radius: var(--radius-sm); padding: 8px 10px; overflow: auto; white-space: pre; font-feature-settings: 'liga' 0; margin: 0; }
 code { font-family: var(--font-mono); font-size: .92em; background: var(--color-raised); border-radius: 4px; padding: 1px 4px; font-feature-settings: 'liga' 0; }
 /* Markdown remains within its message, even on a narrow conversation rail. */

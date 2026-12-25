@@ -291,12 +291,18 @@ function replayable(intent: LeadIntent | undefined): intent is LeadIntent {
   return !!intent && !intent.pending && withinReplayWindow(intent);
 }
 
+/**
+ * Binds the actions of a lead to a view of it. A view without the conversation passes no thread: it shares the draft and
+ * the actions of the lead, and leaves the conversation that another view shows in place.
+ */
 export function bindRealLeadActions(
-  scope: SessionScope, agentId: string, thread: () => LeadThreadView, isVisible: () => boolean,
+  scope: SessionScope, agentId: string, thread: (() => LeadThreadView) | undefined, isVisible: () => boolean,
 ): () => LeadActions {
   const state = leadActionState(scope, agentId);
-  state.thread = thread;
-  state.binding++;
+  if (thread) {
+    state.thread = thread;
+    state.binding++;
+  }
   const isCurrent = () => scope.isCurrent() && !scope.signal.aborted;
   const visible = () => isCurrent() && isVisible();
   // A reply can arrive after another view of the lead was opened. The latch then belongs to the thread shown now,
@@ -308,8 +314,8 @@ export function bindRealLeadActions(
   });
 
   function readiness() {
-    const view = thread();
-    const shown = view.eligibleAgent;
+    const view = thread?.();
+    const shown = view?.eligibleAgent;
     const current = currentLead(scope, agentId);
     const agent = current?.agent;
     // While the agents watch reconnects there is no current record. Stop agent then follows the last record that
@@ -321,7 +327,7 @@ export function bindRealLeadActions(
     const final = record?.state === AgentState.STOPPED || record?.state === AgentState.FAILED;
     const showStop = record?.state === AgentState.STARTING || record?.state === AgentState.WORKING || record?.state === AgentState.IDLE;
     const active = visible();
-    const exactTurnReady = active && view.ready && !!agent && shown === agent &&
+    const exactTurnReady = active && !!view?.ready && !!agent && shown === agent &&
       currentMachine(scope, agent.runnerId)?.state === RunnerState.ONLINE;
     const cancelTurn = active && (shown?.activeTurn ?? 0n) > 0n ? shown?.activeTurn : undefined;
     const localStop = state.stop?.pending || replayable(state.stop) || state.stopAcknowledged;
