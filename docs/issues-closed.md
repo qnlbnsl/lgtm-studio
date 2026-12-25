@@ -27545,3 +27545,20 @@ The products need a selection or the explicit none, and a checklist that closed 
 The permission to run the app belongs to one selection of interface cells, so another selection ends it.
 The lead asks nothing that Extras decides.
 The checks are `TestImportChoicesWaitForTheDiscovery`, `TestImportDiscoveryEndsEachWait`, `TestTheOwnerDecidesAboutAPartWithoutAResult`, `TestProductsNeedASelection`, `TestPreviewPermissionBelongsToItsSelection` and `src/client/ui/e2e/import-discovery.spec.ts`.
+
+## 2641. Two import changes reserve the same projects migration number
+
+State: fixed on 2026-12-25. The end of an import is projects migration 0046, and the version checks of both databases expect 46.
+
+The review on 2026-12-25 reported that the import order and import session branches both reserve projects migration 0045.
+The builder joining them must give one migration the next free number before running the combined server.
+The migration checks must match the combined sequence.
+
+## 2642. A map retry must retain the import that owns it
+
+State: fixed on 2026-12-25. Both retries record the import in `architecture_jobs.import_project`, and a test stops the import after each of them.
+
+The review on 2026-12-25 flagged the retry path in the separate import order change.
+When the changes are joined, a retry that creates or adopts a job for the import must record the owner in `architecture_jobs.import_project`.
+Otherwise, a stop can leave the job and its chat running.
+A reused finished map must remain independent.

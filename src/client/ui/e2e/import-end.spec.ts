@@ -1,6 +1,7 @@
 // An import ends when nothing is open, or when the owner ends it.
 //
 // - After a refusal of previews the interface stays open. The decision card and End import name the same paths.
+// - A pending end offers no preview decision.
 // - Extras opens only its interface choices again.
 // - After the move to later, End import names the interface no longer.
 import { clone } from '@bufbuild/protobuf';
@@ -60,6 +61,15 @@ for (const width of [1440, 900]) test(`the owner ends an import or moves a refus
   await expect(dialog.getByRole('listitem')).toHaveText(['User interface · apps/web']);
   await shoot(page, `end-import-${width}`);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
+  // The server refuses the decision while the lead owes the report of an end.
+  const pending = (importEndRequested: boolean) => server.change(ProjectService.method.watchProjects, id, { importEndRequested });
+  pending(true);
+  await expect(page.locator('.ic-header')).toContainText('Waiting for the import report');
+  await expect(card).toHaveCount(0);
+  // A second confirmed end settles the import without a lead that never answers.
+  await expect(end).toBeEnabled();
+  await shoot(page, `import-ending-${width}`);
+  pending(false);
 
   await card.getByRole('link').click();
   const grid = page.getByRole('table', { name: 'Extras for each component' });

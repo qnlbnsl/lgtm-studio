@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
 )
@@ -428,7 +429,13 @@ func (s *Service) CancelImport(ctx context.Context, tx *store.Tx, project string
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE import_discovery SET state='interrupted',detail='The import stopped.' WHERE project_id=$1 AND part='architecture'`, project); err != nil {
+	// The job can finish while cancelJob waits for the repository lock.
+	// Leave a finished result attached for reconciliation.
+	changed, err := tx.Exec(ctx, `UPDATE import_discovery SET state='interrupted',detail=$2
+ WHERE project_id=$1 AND part='architecture' AND (state='pending' OR EXISTS(
+ SELECT 1 FROM architecture_jobs j WHERE j.id=import_discovery.job_id AND j.state=$3))`,
+		project, importscope.MapStopped, int32(lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_CANCELLED))
+	if err != nil || changed.RowsAffected() == 0 {
 		return err
 	}
 	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})

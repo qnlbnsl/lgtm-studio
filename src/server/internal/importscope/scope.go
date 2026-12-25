@@ -6,6 +6,10 @@ import (
 	"strings"
 )
 
+// MapStopped identifies the persisted interruption that an accepted
+// lead start may retry. Other interruptions need their own decisions.
+const MapStopped = "The import stopped."
+
 const Correction = "Studio creates and commits .lgtm/studio.json automatically after verification. Omit setup from the deliverables and retry with only the actual work. Test suites stay in .lgtm/tests.json. Studio handles delivery to the selected destination. Keep publishing out of the requirements."
 
 // Match explicit setup references and short task titles. A match returns

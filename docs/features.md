@@ -4038,10 +4038,15 @@ The owner approves work before builders can take tasks or agents can change regi
 A reviewer needs a review subject.
 The owner can use **End import** in the Import center to see the remaining work before confirming.
 Only that confirmation lets the lead report a Partial result for the current session.
+The Import center shows when Studio is waiting for the report.
+A quota refusal cannot restart a lead that the owner stopped or whose import the owner ended.
 Studio records a report if the lead is unavailable.
 The lead can report Complete once Studio verifies every selected part.
 
 Stopping, archiving or ending the import cancels its own map job and chat.
+The map keeps running through a lead restart, a change of mode or a sign-in renewal.
+When the runner accepts a resume after a stop, Studio queues the interrupted map again.
+Studio keeps a finished map.
 Archiving or deleting the last unfinished import allows another import when there is no delivered setup.
 Work on earlier branches stays in place.
 A declined or blocked publication returns to Delivery with the verified commit.

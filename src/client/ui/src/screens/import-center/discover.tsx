@@ -116,7 +116,7 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
   const without = parts.filter(p => !hasResult(p) && !held.includes(p) && (p.waived || UNCERTAIN.has(p.state)));
   const uncertain = map.uncertain.length + without.length;
   // Studio repeats the map also after Define. The explorers belong to Define.
-  const decides = (part: Part) => !settled || part.part === 'architecture' && project.importStatus === ImportStatus.IN_PROGRESS;
+  const decides = (part: Part) => !project.importEndRequested && (!settled || part.part === 'architecture' && project.importStatus === ImportStatus.IN_PROGRESS);
   const retries = (part: Part) => UNCERTAIN.has(part.state) && decides(part);
 
   return <section class="dc" aria-label={t('import_center.discover.title')} data-running={running ? 'true' : 'false'}>

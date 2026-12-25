@@ -617,6 +617,17 @@ func TestOnlyOwnedImportMapStopsItsChat(t *testing.T) {
 			if _, err := tx.Exec(ctx, "UPDATE architecture_jobs SET import_project=$1 WHERE id=$2", project, job.Id); err != nil {
 				return err
 			}
+			if _, err := tx.Exec(ctx, "CREATE TABLE agents(id text,state text); INSERT INTO agents VALUES('lead','working')"); err != nil {
+				return err
+			}
+			for _, state := range []string{"working", "starting", "failed", "stopped", "idle"} {
+				if _, err := tx.Exec(ctx, "UPDATE agents SET state=$1", state); err != nil {
+					return err
+				}
+				if active, err := importJobActive(ctx, tx, job.Id); err != nil || !active {
+					t.Errorf("A temporary lead state %s cancelled the map: %v", state, err)
+				}
+			}
 			return f.svc.CancelImport(ctx, tx, project)
 		})
 		if f.job(job.Id).state != jobCancelled || len(f.chats.interrupted()) != 1 {

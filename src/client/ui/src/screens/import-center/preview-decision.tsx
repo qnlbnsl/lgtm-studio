@@ -22,7 +22,7 @@ export function refusedCells(project: Pick<Project, 'importExtras'>, leftOut: re
 export function useRefusedCells(s: State, project: Project): Cell[] {
   const { leftOut } = useServerProgress(s, project);
   // A delivery in flight holds the selection.
-  return projectStage(project.id)?.phaseId === 'publishing' ? [] : refusedCells(project, leftOut);
+  return project.importEndRequested || projectStage(project.id)?.phaseId === 'publishing' ? [] : refusedCells(project, leftOut);
 }
 
 /** The saved selection with every interface cell on Now moved to later. */

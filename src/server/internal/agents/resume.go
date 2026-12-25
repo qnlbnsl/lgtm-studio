@@ -312,7 +312,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 
 	var importReport string
 	if role == "lead" && chatID == "" {
-		report, err := board.ResumeImport(ctx, tx, lead.projectID, agentID, req.automatic || req.crash || handoff)
+		report, err := board.ResumeImport(ctx, tx, lead.projectID, agentID, req.automatic || req.crash || handoff || req.modelRetry != nil)
 		if err != nil {
 			return 0, err
 		}

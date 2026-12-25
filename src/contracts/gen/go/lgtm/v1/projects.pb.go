@@ -1923,9 +1923,11 @@ type Project struct {
 	WorkflowId string `protobuf:"bytes,101,opt,name=workflow_id,json=workflowId,proto3" json:"workflow_id,omitempty"`
 	// Where the newest run of a workflow of steps is. Absent for a workflow of phases, whose stage says
 	// where the project is.
-	Run           *ProjectRun `protobuf:"bytes,102,opt,name=run,proto3" json:"run,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Run *ProjectRun `protobuf:"bytes,102,opt,name=run,proto3" json:"run,omitempty"`
+	// True while the owner has ended the current import and the lead owes a report.
+	ImportEndRequested bool `protobuf:"varint,276,opt,name=import_end_requested,json=importEndRequested,proto3" json:"import_end_requested,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Project) Reset() {
@@ -2180,6 +2182,13 @@ func (x *Project) GetRun() *ProjectRun {
 		return x.Run
 	}
 	return nil
+}
+
+func (x *Project) GetImportEndRequested() bool {
+	if x != nil {
+		return x.ImportEndRequested
+	}
+	return false
 }
 
 // ProjectRun says where a project is whose workflow has steps and no phases.
@@ -5837,7 +5846,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\";\n" +
 	"\vProjectList\x12,\n" +
-	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\xdf\v\n" +
+	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\x92\f\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1b\n" +
@@ -5873,7 +5882,8 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x12without_repository\x18d \x01(\bR\x11withoutRepository\x12\x1f\n" +
 	"\vworkflow_id\x18e \x01(\tR\n" +
 	"workflowId\x12%\n" +
-	"\x03run\x18f \x01(\v2\x13.lgtm.v1.ProjectRunR\x03runB\t\n" +
+	"\x03run\x18f \x01(\v2\x13.lgtm.v1.ProjectRunR\x03run\x121\n" +
+	"\x14import_end_requested\x18\x94\x02 \x01(\bR\x12importEndRequestedB\t\n" +
 	"\a_branchB\b\n" +
 	"\x06_mergeB\x16\n" +
 	"\x14_started_by_agent_idB\x0f\n" +

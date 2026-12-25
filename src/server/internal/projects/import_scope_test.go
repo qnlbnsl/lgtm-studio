@@ -53,8 +53,8 @@ func TestImportDiscoveryUsesKindAndRetainsScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, `CREATE TABLE projects(id text, import_start_commit text, import_scope_ready boolean, import_extras text, import_status smallint);
-INSERT INTO projects VALUES('p','original',true,'{}',3);
+		if _, err := tx.Exec(ctx, `CREATE TABLE projects(id text, import_start_commit text, import_scope_ready boolean, import_extras text, import_status smallint, import_end_requested boolean);
+INSERT INTO projects VALUES('p','original',true,'{}',3,false);
 CREATE TABLE import_local_delivery(project_id text, base_branch text);
 CREATE TABLE import_github_delivery(project_id text, repository text);
 CREATE TABLE import_discovery(project_id text, part text, state text, worker_id text, detail text, job_id text, single_product boolean DEFAULT false, waived boolean DEFAULT false);
@@ -116,5 +116,16 @@ INSERT INTO requests VALUES('p','replacement',9,NULL), ('p','old',7,NULL);`); er
 	}
 	if again := read(); again.ImportScopeReady || again.ImportDiscoverySettled {
 		t.Fatal("A failed explorer passed the discovery.")
+	}
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE projects SET import_status=1,import_end_requested=true WHERE id='p'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		return attachDiscovery(ctx, tx, project)
+	}); err != nil || !project.ImportEndRequested || project.ImportStatus != webv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS {
+		t.Fatal("Missing pending end in the project watch", err, project)
 	}
 }

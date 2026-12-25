@@ -137,6 +137,7 @@ const leadEnded = (s: State, project: Project) => discoveryStopped(s, project)
 
 /** Revisiting an earlier step leaves the project's actual state in the tree. */
 export function ImportTreeState({ s, project }: Pick<StepProps, 's' | 'project'>) {
+  if (project.importEndRequested) return <>{t('import_center.status.ending')}</>;
   const status = project.importStatus;
   if (status && status !== ImportStatus.IN_PROGRESS) return <>{t(statusText[status])}</>;
   if (leadEnded(s, project)) return <StopWord s={s} project={project} />;
@@ -186,7 +187,8 @@ export function ImportCenter({ s, project, navigation }: { s: State; project: Pr
   const props: StepProps = { s, project, next };
   return <div class="ic" data-main>
     <div class="ic-header">
-      {leadEnded(s, project) ? <ImportStopped s={s} project={project} />
+      {project.importEndRequested ? <div class="ic-status" role="status">{t('import_center.status.ending')}</div>
+        : leadEnded(s, project) ? <ImportStopped s={s} project={project} />
         : <ImportState s={s} project={project} />}
       {project.importStatus === ImportStatus.IN_PROGRESS && !project.archived &&
         <button type="button" class="btn sm" disabled={workBusy('project:' + project.id) || projectStage(project.id)?.phaseId === 'publishing'}

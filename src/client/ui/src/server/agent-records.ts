@@ -219,7 +219,7 @@ export function projectAgentRecords(s: State): void {
     projects.push({
       id: project.id, repo: project.repositoryId, lead: lead.id, machine: project.runnerId, name: project.name,
       ...(project.importRequestId && { importRequestId: project.importRequestId }),
-      ...(project.kind === ProjectKind.IMPORT && { kind: 'import', importStatus: project.importStatus, importScopeReady: project.importScopeReady, importChoices: project.importChoices,
+      ...(project.kind === ProjectKind.IMPORT && { kind: 'import', importStatus: project.importStatus, importEndRequested: project.importEndRequested, importScopeReady: project.importScopeReady, importChoices: project.importChoices,
         importDeliverables: project.importDeliverables, importDiscovery: project.importDiscovery, importDiscoverySettled: project.importDiscoverySettled, localImportBase: project.localImportBase,
         importGithubRepository: project.importGithubRepository, importExtras: project.settings?.importExtras }),
       goal: project.goal, branch: project.branch ?? '', stage: project.run ? runStage(project.run) : 'Define',
