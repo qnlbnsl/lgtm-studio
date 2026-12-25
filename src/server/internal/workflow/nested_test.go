@@ -54,7 +54,7 @@ func newTreeFixture(t *testing.T, db *store.Store) *treeFixture {
 	}
 	workflowtest.Exec(t, db, "CREATE TABLE repository_folders (id text PRIMARY KEY, repository_id text NOT NULL)")
 	workflowtest.Exec(t, db, "CREATE TABLE model_policy_assignments (id text PRIMARY KEY, agent_id text NOT NULL, task_id text NOT NULL, created_at timestamptz)")
-	workflowtest.Exec(t, db, "CREATE TABLE agent_stop_intents (agent_id text NOT NULL, start_id text NOT NULL, keep_checkout boolean NOT NULL)")
+	workflowtest.Exec(t, db, "CREATE TABLE agent_stop_intents (agent_id text NOT NULL, start_id text NOT NULL, owner_requested_by text, keep_checkout boolean NOT NULL)")
 	workflowtest.Exec(t, db, "UPDATE projects SET lead_agent_id = 'lead', machine_id = 'desk', goal = 'Reach the goal.', name = 'Project'")
 	return f
 }
@@ -786,6 +786,19 @@ func TestRevocationReachesTheRunsBelow(t *testing.T) {
 			}
 			return err
 		})
+		// The step of the agent was over, so a stop that its runner may refuse is on its way. The revocation
+		// still selects the agent. A stop that nobody can refuse is enough.
+		workflowtest.Exec(t, db, "INSERT INTO agent_stop_intents (agent_id, start_id, owner_requested_by, keep_checkout) SELECT id, start_id, 'finished', true FROM agents WHERE id = 'one'")
+		for _, c := range []struct{ by, want string }{{"finished", "one"}, {"owner", ""}} {
+			workflowtest.Exec(t, db, "UPDATE agent_stop_intents SET owner_requested_by = '"+c.by+"'")
+			f.write(func(ctx context.Context, tx *store.Tx) error {
+				list, err := workflow.RevokedAgents(ctx, tx)
+				if err == nil && strings.Join(list, " ") != c.want {
+					t.Errorf("With a stop by %q the revocation stops the agents %q, want %q.", c.by, list, c.want)
+				}
+				return err
+			})
+		}
 		if make := at(f.view(), "make"); make.GetState() != webv1.WorkflowStepState_WORKFLOW_STEP_STATE_BLOCKED || !strings.Contains(make.GetWaitsFor(), "revoked version 1 of the workflow Outer") ||
 			make.GetResolver() == "" {
 			t.Errorf("The step above says %q to %q.", make.GetWaitsFor(), make.GetResolver())

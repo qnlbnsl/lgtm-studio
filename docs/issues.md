@@ -3408,6 +3408,17 @@ The server then needs a place for the reason and for the time of the next look, 
 Where: `stopIdleChat` in `src/server/internal/agents/chat_idle.go`; `stopClosed` in `src/server/internal/agents/closing.go`.
 It does not block the move.
 
+## 2603. An update can cancel a test or an action whose run is certain
+
+Found on 2026-12-25 in the review of issue 2590. State: open.
+An update from a version before link revision 9 looks at the assignment of the agent and of the agents above it.
+When the lead of a workflow with phases began a new conversation, its assignment has a newer time, although nothing changed in it.
+The test, the proof or the action that one of its agents asked for before that is then cancelled with a reason.
+This happens once, at that update, and the work can be asked for again.
+It is accepted, because the other choice is to guess a run.
+Where: `AdoptWork` in `src/server/internal/workflow/runs.go`; `RenewProfiles` in `src/server/internal/workflow/shipped.go`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load

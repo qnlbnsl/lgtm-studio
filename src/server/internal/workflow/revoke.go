@@ -41,10 +41,11 @@ func Revoked(ctx context.Context, q Querier, agentID string) (bool, error) {
 
 // RevokedAgents returns every agent that lost its work from above, as Revoked says it, still works or
 // holds its folder, and whose stop does not keep the checkout yet.
+// The stop of a finished agent does not count, because its runner may refuse it.
 // The stop of an agent is stored, so a machine that is away gets it when it connects.
 func RevokedAgents(ctx context.Context, q RowsQuerier) ([]string, error) {
 	rows, err := q.Query(ctx, "SELECT a.id FROM agents a WHERE a.id IN (SELECT a.id FROM "+under+" WHERE d.state = 'revoked' UNION "+cutOff+`) AND NOT EXISTS (
-    SELECT 1 FROM agent_stop_intents i WHERE i.agent_id = a.id AND i.start_id = a.start_id AND i.keep_checkout)
+    SELECT 1 FROM agent_stop_intents i WHERE i.agent_id = a.id AND i.start_id = a.start_id AND i.keep_checkout AND coalesce(i.owner_requested_by, '') <> 'finished')
 ORDER BY a.id`)
 	if err != nil {
 		return nil, err
