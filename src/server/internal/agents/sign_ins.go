@@ -119,6 +119,14 @@ SELECT machine_id, harness, coalesce(sign_in_id, ''), chat_id IS NOT NULL OR own
 FROM agents WHERE id = $1`, agentID).Scan(&machineID, &harness, &signIn, &fixed, &selection); err != nil {
 		return nil, err
 	}
+	// The record of an agent outlives its machine, and the page still lists it.
+	var present bool
+	if err := q.QueryRow(ctx, "SELECT EXISTS (SELECT FROM machines WHERE id = $1)", machineID).Scan(&present); err != nil {
+		return nil, err
+	}
+	if !present {
+		return errResumeMachineRemoved, nil
+	}
 	if !fixed {
 		if signIn, limit, err = s.ownerPick(ctx, q, selection); err != nil {
 			return nil, err

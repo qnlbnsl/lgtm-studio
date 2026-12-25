@@ -512,3 +512,29 @@ func connectMessage(err error) string {
 	}
 	return ""
 }
+
+// A lead whose machine was removed keeps its place on the page, without Resume, and it ends no watch.
+func TestLeadOfARemovedMachineStaysOnThePage(t *testing.T) {
+	t.Parallel()
+	signInWaits(t, 8, func(t *testing.T, w *signInWait) {
+		w.account(workSignIn, "Work", 1)
+		w.state(workSignIn, "works", 0, w.models)
+		pick := func(m *webv1.CreateProjectRequest) { m.SignInId = proto.String(workSignIn) }
+		leads := []string{w.create(t, "picked", pick).LeadAgentId, w.create(t, "any", func(*webv1.CreateProjectRequest) {}).LeadAgentId}
+		for range leads {
+			w.peer.receive(t)
+		}
+		w.exec("UPDATE agents SET state='stopped', holds_folder=false, active_turn=NULL")
+		if _, err := w.machines.RemoveRunner(t.Context(), projectRequest(&webv1.RemoveRunnerRequest{Id: w.machine}, "remove")); err != nil {
+			t.Fatal(err)
+		}
+		for i, lead := range leads {
+			if w.canResume(t, lead) {
+				t.Error("The page offers Resume on a machine that was removed.")
+			}
+			if err := w.resume(t, lead, fmt.Sprintf("gone-%d", i)); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+				t.Errorf("Resume on a removed machine: %v", err)
+			}
+		}
+	})
+}
