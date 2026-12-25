@@ -110,8 +110,24 @@ func (s *Service) retryForImport(ctx context.Context, tx *store.Tx, job *jobRow)
 	if s.importModels == nil {
 		return nil
 	}
+	// The import can still wait for the job that this retry repeats. No job of the repository runs
+	// here, so the import first takes the end of that job.
+	var waiting []string
+	rows, err := tx.Query(ctx, `SELECT p.id FROM import_discovery d JOIN projects p ON p.id=d.project_id
+ WHERE p.repository_id=$1 AND d.part='architecture' AND d.state='working' AND NOT p.archived AND NOT p.deleted ORDER BY p.id`, job.repositoryID)
+	if err != nil {
+		return err
+	}
+	if waiting, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+		return err
+	}
+	for _, id := range waiting {
+		if err := s.reconcileImport(ctx, tx, id); err != nil {
+			return err
+		}
+	}
 	var project, path string
-	err := tx.QueryRow(ctx, `SELECT p.id,CASE WHEN ps.phase_id='define' THEN coalesce(a.worktree_path,'') ELSE '' END FROM import_discovery d
+	err = tx.QueryRow(ctx, `SELECT p.id,CASE WHEN ps.phase_id='define' THEN coalesce(a.worktree_path,'') ELSE '' END FROM import_discovery d
  JOIN projects p ON p.id=d.project_id JOIN project_stages ps ON ps.project_id=p.id LEFT JOIN agents a ON a.id=p.lead_agent_id
  WHERE p.repository_id=$1 AND p.folder_id=$2 AND p.machine_id=$3 AND p.kind='import' AND p.import_status=$4 AND NOT p.archived AND NOT p.deleted
  AND d.part='architecture' AND d.state NOT IN ('pending','working','mapped','reused') ORDER BY p.id DESC LIMIT 1`,
@@ -185,8 +201,14 @@ func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project str
 	}
 	save := func(next, detail string) error {
 		if next == "mapped" || next == "reused" || next == "partial" {
-			if err := s.keepScreenPaths(ctx, tx, project, repoID, id, head); err != nil {
+			kept, err := s.keepScreenPaths(ctx, tx, project, repoID, id, head)
+			if err != nil {
 				return err
+			}
+			if !kept && next != "partial" {
+				// The screens of the scan guard the original pages, and a refresh compares its files. A
+				// map without them would pass both checks unseen.
+				next, detail = "partial", "The map holds no scan of the starting commit."
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE import_discovery SET state=$2,detail=$3,job_id=$4 WHERE project_id=$1 AND part='architecture'`, project, next, detail, id); err != nil {
@@ -217,6 +239,12 @@ func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project str
 		case lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_SUCCEEDED:
 			next, detail, err := importJobOutcome(ctx, tx, id, head)
 			if err != nil {
+				return err
+			}
+			// A retry of the descriptions finishes the graph of an earlier job, and that graph holds
+			// the scan. The import names the job of its map.
+			if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT g.job_id FROM architecture_jobs j
+ JOIN architecture_graphs g ON g.id=j.graph_id AND g.repository_id=j.repository_id WHERE j.id=$1),$1)`, id).Scan(&id); err != nil {
 				return err
 			}
 			return save(next, detail)
@@ -291,23 +319,24 @@ func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project str
 }
 
 // Keep only paths from the import's own clean scan. This also handles a
-// reused map, and keeps later assignments independent of graph retention.
-func (s *Service) keepScreenPaths(ctx context.Context, tx *store.Tx, project, repository, job, head string) error {
+// reused map, and keeps later assignments independent of graph retention. It
+// reports whether the import has such a scan.
+func (s *Service) keepScreenPaths(ctx context.Context, tx *store.Tx, project, repository, job, head string) (bool, error) {
 	var data []byte
 	err := tx.QueryRow(ctx, `SELECT scan FROM architecture_graphs WHERE repository_id=$1 AND job_id=$2
  AND revision=$3 AND scan IS NOT NULL ORDER BY seq DESC LIMIT 1`, repository, job, head).Scan(&data)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	scan, err := decodeScan(data, s.limits.MaxScanBytes)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !matchesImport(head, scan) {
-		return nil
+		return false, nil
 	}
 	paths := make([]string, 0, len(scan.Screens))
 	for _, screen := range scan.Screens {
@@ -315,8 +344,8 @@ func (s *Service) keepScreenPaths(ctx context.Context, tx *store.Tx, project, re
 	}
 	encoded, err := json.Marshal(paths)
 	if err != nil {
-		return err
+		return false, err
 	}
 	_, err = tx.Exec(ctx, "UPDATE import_discovery SET screen_paths=$2 WHERE project_id=$1 AND part='architecture'", project, string(encoded))
-	return err
+	return err == nil, err
 }

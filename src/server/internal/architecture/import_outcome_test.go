@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
@@ -202,63 +202,86 @@ func blueprintNeverCountsAsTheMapOfAnImport(t *testing.T, f *fixture) {
 	}
 }
 
+// addImport saves an import in Define whose Architecture part has a state and a job. The parts of the
+// agents and of the board own two of the tables. An import reads only these columns of them.
+func (f *fixture) addImport(state string, job jobRow) (project string) {
+	f.t.Helper()
+	project = newID(f.t)
+	lead := newID(f.t)
+	f.write(func(ctx context.Context, tx *store.Tx) error {
+		for _, step := range []struct {
+			sql  string
+			args []any
+		}{
+			{`CREATE TABLE IF NOT EXISTS agents (id text PRIMARY KEY, worktree_path text, state text)`, nil},
+			{`CREATE TABLE IF NOT EXISTS project_stages (project_id text PRIMARY KEY, phase_id text)`, nil},
+			{`INSERT INTO agents VALUES ($1, '/work/import', 'starting')`, []any{lead}},
+			{`INSERT INTO project_stages VALUES ($1, 'define')`, []any{project}},
+			{`INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, kind, merge_target, branch)
+ VALUES ($1, $2, $3, $4, $5, 'Import', 'goal', 'import', 'main', 'import')`, []any{project, f.repo, f.folder, f.machine, lead}},
+			{`UPDATE projects SET import_start_commit = $2, import_status = 1 WHERE id = $1`, []any{project, job.revision}},
+			{`INSERT INTO import_discovery (project_id, part, state, job_id) VALUES ($1, 'architecture', $2, $3)`, []any{project, state, job.id}},
+		} {
+			if _, err := tx.Exec(ctx, step.sql, step.args...); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return project
+}
+
+// importPart reads the Architecture part of an import.
+func (f *fixture) importPart(project string) (state, job, screens string) {
+	f.t.Helper()
+	f.write(func(ctx context.Context, tx *store.Tx) error {
+		return tx.QueryRow(ctx, `SELECT state, job_id, screen_paths FROM import_discovery WHERE project_id = $1`, project).Scan(&state, &job, &screens)
+	})
+	return state, job, screens
+}
+
+// withImports restarts the service with the part of the imports.
+func (f *fixture) withImports() {
+	f.stop()
+	f.importModels = stubImportModels{}
+	f.restart()
+}
+
 // TestARetryCompletesTheMapOfAnImport checks on SQLite and PostgreSQL that an import whose agent could
 // not start takes the map of a retry. An analysis that is no retry stays apart from the import.
 func TestARetryCompletesTheMapOfAnImport(t *testing.T) {
 	t.Parallel()
-	onBothStores(t, retryCompletesTheMapOfAnImport)
+	onBothStores(t, func(t *testing.T, f *fixture) {
+		f.withImports()
+		retryCompletesTheMapOfAnImport(t, f, "partial")
+	})
 }
 
-func retryCompletesTheMapOfAnImport(t *testing.T, f *fixture) {
-	f.stop()
-	f.importModels = stubImportModels{}
-	f.restart()
+// TestAQuickRetryReachesTheImport checks a retry that comes before the import has read the end of its
+// first job. The import must wait for the retry, and must not keep the first failure.
+func TestAQuickRetryReachesTheImport(t *testing.T) {
+	t.Parallel()
+	onBothStores(t, func(t *testing.T, f *fixture) {
+		// The service reads the imports once at its start and then not again in this test.
+		f.limits.Tick = time.Hour
+		f.withImports()
+		retryCompletesTheMapOfAnImport(t, f, "working")
+	})
+}
+
+func retryCompletesTheMapOfAnImport(t *testing.T, f *fixture, before string) {
 	f.chats.startErr = store.NewDomainError("The account has no session.")
 	failed := f.ended(f.startJob(true, false).GetId())
-	project, lead := newID(t), newID(t)
-	f.write(func(ctx context.Context, tx *store.Tx) error {
-		// The parts of the agents and of the board own these tables. An import reads only these columns.
-		for _, sql := range []string{
-			`CREATE TABLE agents (id text PRIMARY KEY, worktree_path text, state text)`,
-			`CREATE TABLE project_stages (project_id text PRIMARY KEY, phase_id text)`,
-		} {
-			if _, err := tx.Exec(ctx, sql); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO agents VALUES ($1, '/work/import', 'starting')`, lead); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO project_stages VALUES ($1, 'define')`, project); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, kind, merge_target, branch)
- VALUES ($1, $2, $3, $4, $5, 'Import', 'goal', 'import', 'main', 'import')`, project, f.repo, f.folder, f.machine, lead); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE projects SET import_start_commit = $2, import_status = 1 WHERE id = $1`, project, failed.revision); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, `INSERT INTO import_discovery (project_id, part, state, job_id) VALUES ($1, 'architecture', 'partial', $2)`, project, failed.id)
-		return err
-	})
-	part := func() (state, job string) {
-		f.write(func(ctx context.Context, tx *store.Tx) error {
-			return tx.QueryRow(ctx, `SELECT state, job_id FROM import_discovery WHERE project_id = $1`, project).Scan(&state, &job)
-		})
-		return state, job
-	}
+	project := f.addImport(before, failed)
 	f.chats.mu.Lock()
 	f.chats.startErr = nil
 	f.chats.mu.Unlock()
-	request := f.startRequest(true, false)
-	request.Retry = true
-	reply, err := f.svc.StartArchitectureAnalysis(t.Context(), connect.NewRequest(request))
+	reply, err := f.retry()
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := reply.Msg.GetJob().GetId()
-	if state, job := part(); state != "working" || job != id || f.job(id).checkoutPath != "/work/import" {
+	id := reply.GetJob().GetId()
+	if state, job, _ := f.importPart(project); state != "working" || job != id || f.job(id).checkoutPath != "/work/import" {
 		t.Fatalf("The import is %s with the job %s, and the retry %s reads %s.", state, job, id, f.job(id).checkoutPath)
 	}
 	f.planning(id)
@@ -266,11 +289,79 @@ func retryCompletesTheMapOfAnImport(t *testing.T, f *fixture) {
 		t.Fatalf("The plan was refused: %v", result)
 	}
 	f.ended(id)
-	f.until("the import has its map", func() bool { state, _ := part(); return state == "mapped" })
+	f.reconciled()
+	if state, job, _ := f.importPart(project); state != "mapped" || job != id {
+		t.Fatalf("The import is %s with the job %s after the retry %s.", state, job, id)
+	}
 	// The map is settled, so a later analysis does not take it back.
 	f.idle()
 	later := f.startJob(true, false)
-	if state, job := part(); state != "mapped" || job != id {
+	if state, job, _ := f.importPart(project); state != "mapped" || job != id {
 		t.Fatalf("A later analysis %s left the import %s with the job %s.", later.GetId(), state, job)
+	}
+}
+
+// reconciled lets the service read the imports once.
+func (f *fixture) reconciled() {
+	f.t.Helper()
+	if err := f.svc.reconcileImports(f.t.Context()); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// TestARetryOfTheDescriptionsKeepsTheScanOfAnImport checks a map whose first job was cancelled while
+// it described the parts. The retry finishes the graph of the first job. The import must find that
+// graph's scan, because its screens guard the original pages.
+func TestARetryOfTheDescriptionsKeepsTheScanOfAnImport(t *testing.T) {
+	t.Parallel()
+	onBothStores(t, retryOfTheDescriptionsKeepsTheScan)
+}
+
+func retryOfTheDescriptionsKeepsTheScan(t *testing.T, f *fixture) {
+	f.withImports()
+	scan, paths := largeScan(3)
+	f.engine.mu.Lock()
+	f.engine.described = paths
+	f.engine.mu.Unlock()
+	scan.Screens = []*linkv1.ArchitectureScanScreen{{Path: paths[0]}}
+	f.hub.set(func(h *fakeHub) { h.next = scan })
+	first := f.startJob(true, false).GetId()
+	f.planning(first)
+	if result := f.submit(f.agentNow(), goodPlan()); !result.GetAccepted() {
+		t.Fatalf("The plan was refused: %v", result)
+	}
+	f.until("the job describes", func() bool { return f.job(first).describing() })
+	f.cancel(first)
+	cancelled := f.ended(first)
+	project := f.addImport("interrupted", cancelled)
+	reply, err := f.retry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := reply.GetJob().GetId()
+	if state, job, _ := f.importPart(project); state != "working" || job != id {
+		t.Fatalf("The import is %s with the job %s.", state, job)
+	}
+	f.until("the agent is reached", func() bool { return f.job(id).describingStartedAt != nil })
+	f.describe(f.agentNow(), batch(paths)...)
+	f.turnEnds(f.agentNow(), f.machine)
+	if ended := f.ended(id); ended.graphID != cancelled.graphID {
+		t.Fatalf("The retry saved the graph %s and not %s.", ended.graphID, cancelled.graphID)
+	}
+	f.reconciled()
+	if state, job, screens := f.importPart(project); state != "mapped" || job != first || !strings.Contains(screens, paths[0]) {
+		t.Fatalf("The import is %s with the job %s and the screens %s.", state, job, screens)
+	}
+	// A map without its scan guards no page, so it never completes an import.
+	f.write(func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE import_discovery SET state = 'working', job_id = $2 WHERE project_id = $1`, project, id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE architecture_graphs SET scan = NULL WHERE id = $1`, cancelled.graphID)
+		return err
+	})
+	f.reconciled()
+	if state, _, _ := f.importPart(project); state != "partial" {
+		t.Fatalf("A map without its scan is %s.", state)
 	}
 }
