@@ -1132,7 +1132,11 @@ VALUES ('agent', 'global', '', $1, $2, $1, $3, $4, 'approved', CURRENT_TIMESTAMP
 			assign := func(id, place, step string, attempt int) {
 				t.Helper()
 				f.write(func(ctx context.Context, tx *store.Tx) error {
-					_, err := workflow.NewService(f.db).Assign(ctx, tx, "project", id, place, step, attempt)
+					run, err := workflowtest.RunOf(ctx, tx, "project")
+					if err != nil {
+						return err
+					}
+					_, err = workflow.NewService(f.db).Assign(ctx, tx, run, id, place, step, attempt)
 					return err
 				})
 			}

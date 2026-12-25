@@ -148,8 +148,13 @@ func OpeningStep(ctx context.Context, q RowsQuerier, agentID string) (*webv1.Pha
 	if err != nil || a == nil || a.StepID == "" || a.Current() != nil || a.step.over {
 		return nil, err
 	}
-	step := Step(a.run.workflow, a.StepID)
-	return &webv1.PhaseSteps{PhaseName: step.GetName(), Text: strings.TrimSpace(stepHeading(step))}, nil
+	return openingStep(ctx, q, a.run, Step(a.run.workflow, a.StepID))
+}
+
+// openingStep is the message of a step for an agent that knows the goal already.
+func openingStep(ctx context.Context, q RowsQuerier, r run, step *webv1.WorkflowStep) (*webv1.PhaseSteps, error) {
+	above, err := asked(ctx, q, r, len(step.GetAfter()) == 0)
+	return &webv1.PhaseSteps{PhaseName: step.GetName(), Text: strings.TrimSpace(stepHeading(step)) + above}, err
 }
 
 // Public returns the refusal of this part inside an error as the error of a website call, or nil.

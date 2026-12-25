@@ -405,8 +405,17 @@ func stepProblems(w *webv1.Workflow, scopes map[string]webv1.PhaseScope, blocks 
 			add("The step %q has more than %d attempts.", id, maxStepAttempts)
 		}
 		switch {
+		case step.GetWorkflow() != "":
+			switch {
+			case !definitionID.MatchString(step.GetWorkflow()):
+				add("The step %q starts a workflow whose identifier is not valid.", id)
+			case step.GetWorkflow() == w.GetId():
+				add("The step %q starts its own workflow.", id)
+			case step.GetAgent() != "" || step.GetDecision() || len(step.GetRequires()) > 0:
+				add("The step %q starts a workflow, so it has no agent, no decision and no action.", id)
+			}
 		case step.GetAgent() == "" && !step.GetDecision():
-			add("The step %q names no agent.", id)
+			add("The step %q names no agent and no workflow.", id)
 		case step.GetAgent() != "" && !agents[step.GetAgent()]:
 			add("The step %q names an agent that the workflow does not have.", id)
 		case step.GetDecision() && step.GetAgent() != "" && !slices.Contains(Place(w, step.GetAgent()).GetApproves(), id):

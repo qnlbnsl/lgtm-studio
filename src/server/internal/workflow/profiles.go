@@ -92,6 +92,9 @@ func ProfileProblems(p *webv1.AgentProfile) []string {
 			add("The profile repeats the tool %q.", tool)
 		}
 	}
+	if len(p.GetWithheldPermissions()) > 0 {
+		add("Only a run withholds permissions of a profile.")
+	}
 	for i, permission := range p.GetPermissions() {
 		if !agentactions.Known(permission) {
 			add("The profile names the unknown permission %q.", permission)

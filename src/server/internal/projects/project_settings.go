@@ -501,7 +501,7 @@ func (s *Service) SetProjectRuleRemovals(record func(context.Context, *store.Tx,
 }
 
 // DeleteProject hides an archived work or import project for good. The project leaves the projects watch
-// through its removed arm. Nothing on a machine is removed, and a deleted project cannot be
+// through its removed arm, and every run of its workflows ends. Nothing on a machine is removed, and a deleted project cannot be
 // restored.
 func (s *Service) DeleteProject(ctx context.Context, req *connect.Request[webv1.DeleteProjectRequest]) (*connect.Response[webv1.DeleteProjectResponse], error) {
 	msg := req.Msg
@@ -528,6 +528,11 @@ func (s *Service) deleteProject(ctx context.Context, tx *store.Tx, id string) ([
 	}
 	if kind != projectKindWork && kind != projectKindImport || !archived {
 		return nil, errProjectNotArchived
+	}
+	if s.stages != nil {
+		if err := s.stages.EndProject(ctx, tx, id); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := tx.Exec(ctx, "UPDATE projects SET deleted = true WHERE id = $1", id); err != nil {
 		return nil, err

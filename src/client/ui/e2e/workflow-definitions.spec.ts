@@ -1,7 +1,7 @@
 // Agent profiles, the versions of definitions and the owner's decisions about them, and the run of a project.
 import { create } from '@bufbuild/protobuf';
 import { WorkflowSchema, type Workflow } from '@lgtm/api/work';
-import { AgentProfileSchema, DefinitionCauseSchema, DefinitionDecision, DefinitionKind, DefinitionScope, DefinitionState, WorkflowRunState, WorkflowStepState, type AgentProfile } from '@lgtm/api/workflows';
+import { AgentProfileSchema, DefinitionCauseSchema, DefinitionDecision, DefinitionKind, DefinitionScope, DefinitionState, WorkflowLimitKind, WorkflowRunState, WorkflowStepState, type AgentProfile } from '@lgtm/api/workflows';
 import { expect, type Page } from '@playwright/test';
 import type { Kept } from './support/studio/workflows';
 import { repository, workflowTest as test } from './support/workflow-server';
@@ -116,13 +116,14 @@ test('A save in a repository waits for its commit and the approval, and another 
 test('A workflow and its agent of one commit are approved together', async ({ page, site }, info) => {
   const flow = create(WorkflowSchema, { version: 1, id: 'pages', name: 'Pages', agents: [{ id: 'main', profile: 'writer' }], steps: [{ id: 'do', name: 'Do', agent: 'main', instructions: 'Write.' }] });
   site.server.state.overrides.set(`1/${repository.id}/writer`, [{ version: 1, savedAt: Date.now(), profile: profile('Write one page.'), state: DefinitionState.PROPOSED, sourceCommit: commit }]);
-  site.server.state.overrides.set(`2/${repository.id}/pages`, [{ version: 1, savedAt: Date.now(), workflow: flow, state: DefinitionState.PROPOSED, sourceCommit: commit }]);
+  site.server.state.overrides.set(`2/${repository.id}/pages`, [{ version: 1, savedAt: Date.now(), workflow: flow, state: DefinitionState.PROPOSED, sourceCommit: commit, starts: [{ ref: { kind: DefinitionKind.WORKFLOW, scope: DefinitionScope.GLOBAL, repositoryId: '', id: 'check' }, version: 4 }] }]);
   await page.goto(`${site.origin}/#/workflows`);
   const waiting = page.getByRole('region', { name: 'Waiting for you', ...exact });
   await expect(waiting.getByRole('button', { name: 'Approve 2 versions', ...exact })).toHaveCount(2);
   for (const button of await waiting.getByRole('button').all()) await expect(button).toBeInViewport({ ratio: 1 });
   await waiting.getByRole('link', { name: 'Pages', ...exact }).click();
   const proposal = page.locator('.wfb-proposal');
+  await expect(proposal).toContainText('Can start check v4');
   await expect(proposal).toContainText('None active');
   await expect(proposal.getByRole('link', { name: 'writer v1' })).toHaveAttribute('href', `#/workflows/agent/repo:${repository.id}/writer?version=1`);
   for (const button of await proposal.getByRole('button').all()) await expect(button).toBeInViewport({ ratio: 1 });
@@ -368,6 +369,58 @@ test('The run of a project shows its steps and its queue, and takes the owner\'s
   await expect(page.locator('main')).toContainText('The text of run-1 for writer.');
   expect(site.server.callsOf('getRunProfile')[0]?.body).toEqual({ runId: 'run-1', agent: 'writer' });
   await expect(page.getByRole('button', { name: 'Save', ...exact })).toHaveCount(0);
+});
+
+test('A step starts another workflow, and the limits of a run are set', async ({ page, site }, info) => {
+  test.skip(info.project.name === 'phone', 'A phone shows the text of a workflow only.');
+  const flow = (id: string, name: string, more: object) => create(WorkflowSchema, { version: 1, id, name, agents: [{ id: 'main', profile: 'writer', folder: 1, work: 1, workArea: 3 }], ...more });
+  const { overrides } = site.server.state;
+  overrides.set('2//release', [{ version: 1, savedAt: Date.now(), workflow: flow('release', 'Release', { steps: [{ id: 'write', name: 'Write', agent: 'main', maxAttempts: 3 }, { id: 'check', name: 'Check', agent: 'main', maxAttempts: 3, after: ['write'], requires: [{ action: 'run_tests' }] }] }) }]);
+  overrides.set('2//check', [{ version: 1, savedAt: Date.now(), workflow: flow('check', 'Check the page', { steps: [{ id: 'read', name: 'Read', agent: 'main', maxAttempts: 3 }] }) }]);
+  overrides.set('2//phased', [{ version: 1, savedAt: Date.now(), workflow: flow('phased', 'With phases', { phases: [{ id: 'one', name: 'One' }] }) }]);
+  await page.goto(`${site.origin}/#/workflows/flow/global/release/steps`);
+  const step = page.getByRole('region', { name: 'Check', ...exact }), by = step.getByRole('combobox', { name: 'Done by', ...exact });
+  // Neither the workflow itself nor one with phases can be started by a step.
+  await expect(by.locator('optgroup option')).toHaveText(['Check the page']);
+  await by.selectOption({ label: 'Check the page' });
+  await expect(step.getByRole('button', { name: 'Require an action', ...exact })).toHaveCount(0);
+  await expect(step.getByRole('switch', { name: 'Needs a decision', ...exact })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Agents', ...exact }).click();
+  await page.getByRole('spinbutton', { name: 'Test runs at one time', ...exact }).fill('2');
+  await page.getByRole('spinbutton', { name: 'Agents and jobs on other machines at one time', ...exact }).fill('1');
+  for (const width of [1000, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await page.getByRole('button', { name: 'Save as version 2', ...exact }).filter({ visible: true }).click();
+  await expect.poll(() => site.server.callsOf('saveDefinition').length).toBe(1);
+  const saved = site.server.callsOf('saveDefinition')[0]!.body.workflow as Workflow;
+  expect(saved.steps[1]).toMatchObject({ id: 'check', agent: '', workflow: 'check', after: ['write'], requires: [] });
+  expect(saved).toMatchObject({ testLimit: 2, actionLimit: 0, runnerRequestLimit: 1 });
+});
+
+test('The run of a project shows the workflows that its steps started, and what each step waits for', async ({ page, site }) => {
+  const workflow = (id: string) => ({ kind: DefinitionKind.WORKFLOW, scope: DefinitionScope.GLOBAL, repositoryId: '', id });
+  const agent = (id: string, now: number) => ({ id, profile: { kind: DefinitionKind.AGENT, scope: DefinitionScope.GLOBAL, repositoryId: '', id }, profileVersion: 1, profileName: id, limit: 1, now, revoked: false });
+  site.server.state.run = { id: 'run-1', number: 1, workflowName: 'Release', workflow: workflow('release'), workflowVersion: 3, state: WorkflowRunState.OPEN, agentLimit: 2, agentsNow: 1, agents: [agent('writer', 0)],
+    limits: [{ kind: WorkflowLimitKind.TEST, limit: 2, now: 1 }, { kind: WorkflowLimitKind.RUNNER_REQUEST, limit: 1, now: 0 }],
+    steps: [{ id: 'check', name: 'Check', state: WorkflowStepState.WORKING, attempt: 1, workflowName: 'Check the page', waitsFor: 'The step Accept of the workflow Check the page. The owner\'s decision.', resolver: 'the owner',
+      run: { id: 'run-2', workflowName: 'Check the page', workflow: workflow('check'), workflowVersion: 7, state: WorkflowRunState.OPEN, agentLimit: 1, agentsNow: 1, agents: [agent('reader', 1)],
+        steps: [{ id: 'accept', name: 'Accept', state: WorkflowStepState.DECISION, attempt: 2, ownerDecides: true, waitsFor: 'The owner\'s decision.', resolver: 'the owner' }] } },
+      { id: 'send', name: 'Send', state: WorkflowStepState.WAITING, workflowName: 'Send the page', waitsFor: 'The step Check.' }] } as never;
+  await page.goto(`${site.origin}/#/p/wf-project/status`);
+  const run = page.getByRole('region', { name: 'Workflow run', ...exact }), below = run.getByRole('region', { name: 'Check the page', ...exact });
+  await expect(run.locator('header').first()).toContainText('1 of 2 agents · 1 of 2 test runs · 0 of 1 agents and jobs on other machines');
+  await expect(run).toContainText('Waits for: The step Accept of the workflow Check the page. The owner\'s decision.Needs the owner');
+  await expect(run.getByRole('listitem', { name: 'Send', ...exact })).toContainText('Send the page');
+  await expect(run.getByRole('listitem', { name: 'Send', ...exact })).toContainText('Waits for: The step Check.');
+  await expect(below.locator('header')).toContainText('v7');
+  await expect(below.locator('header')).toContainText('1 of 1 agents');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await run.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  // The decision goes to the run that asks for it.
+  await below.getByRole('button', { name: 'Accept', ...exact }).click();
+  await expect.poll(() => site.server.callsOf('decideStep')[0]?.body).toEqual({ runId: 'run-2', stepId: 'accept', attempt: 2, approved: true, reason: '' });
 });
 
 for (const [name, run, stage, status] of [

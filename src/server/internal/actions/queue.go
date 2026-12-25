@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // RunLoop runs the part's loop until the context ends. Each pass sends the next queued run of each
@@ -153,8 +154,9 @@ func (s *studioPass) dispatchStudio(ctx context.Context) error {
 	return nil
 }
 
-// sendNext stores RunAction for the machine's oldest queued run, in a write that holds the
-// machine's lock. A machine that the server no longer knows errors every queued run of it.
+// sendNext stores RunAction for the machine's oldest queued run whose agent has room for it in its
+// workflow run, in a write that holds the machine's lock. A machine that the server no longer knows errors
+// every queued run of it.
 func (p *Part) sendNext(ctx context.Context, tx *store.Tx, machineID string, check studioCheck) error {
 	if err := p.lock(ctx, tx, machineID); err != nil {
 		return err
@@ -164,12 +166,25 @@ func (p *Part) sendNext(ctx context.Context, tx *store.Tx, machineID string, che
 			return err
 		}
 	}
+	limited := []string{}
+	for {
+		id, err := p.sendOne(ctx, tx, machineID, check, limited)
+		if err != nil || id == "" {
+			return err
+		}
+		limited = append(limited, id)
+	}
+}
+
+// sendOne is sendNext for the oldest run that is not in limited. It returns the run when a limit of the
+// agent's workflow run holds it back.
+func (p *Part) sendOne(ctx context.Context, tx *store.Tx, machineID string, check studioCheck, limited []string) (heldBack string, err error) {
 	var r runRecord
-	var folderID, eventName, repositoryName, remote, digest, subscription string
+	var folderID, eventName, repositoryName, remote, digest, subscription, agentID string
 	var payload []byte
 	var attempt int16
-	err := tx.QueryRow(ctx, `
-SELECT r.id, coalesce(r.project_id, ''), r.repository_id, r.checkout_path, r.commit, r.path, r.branch,
+	err = tx.QueryRow(ctx, `
+SELECT r.id, coalesce(r.project_id, ''), r.repository_id, r.checkout_path, r.commit, r.path, r.branch, coalesce(r.starter_agent_id, ''),
     r.event_name, r.event_payload, r.attempt, r.workflow_sha256, r.subscription_id,
     coalesce((SELECT f.id FROM repository_folders f WHERE f.repository_id = r.repository_id AND f.machine_id = r.machine_id
         ORDER BY (f.resolved_path = r.checkout_path) DESC, f.id LIMIT 1), ''),
@@ -177,18 +192,18 @@ SELECT r.id, coalesce(r.project_id, ''), r.repository_id, r.checkout_path, r.com
     coalesce((SELECT remote FROM repositories WHERE id = r.repository_id), '')
 FROM action_runs r
 WHERE r.machine_id = $1 AND r.state = 1 AND NOT r.sent
- AND (($2='' AND r.subscription_id='') OR r.id=$2)
+ AND (($2='' AND r.subscription_id='') OR r.id=$2) AND r.id <> ALL($3)
   AND (r.concurrency_group = '' OR (r.cancel_in_progress AND r.id=$2) OR NOT EXISTS (
     SELECT FROM action_runs older WHERE older.repository_id = r.repository_id AND older.concurrency_group = r.concurrency_group
       AND older.state <= 2 AND (older.sent OR older.subscription_id='') AND (older.created_at, older.id) < (r.created_at, r.id)))
-ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID, check.id).Scan(
-		&r.id, &r.place.projectID, &r.repositoryID, &r.checkoutPath, &r.commit, &r.path, &r.branch,
+ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID, check.id, limited).Scan(
+		&r.id, &r.place.projectID, &r.repositoryID, &r.checkoutPath, &r.commit, &r.path, &r.branch, &agentID,
 		&eventName, &payload, &attempt, &digest, &subscription, &folderID, &repositoryName, &remote)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return "", nil
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	r.place.repositoryID = r.repositoryID
 	if r.place.projectID != "" {
@@ -196,60 +211,79 @@ ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID, check.id).Scan(
 	}
 	ok, err := approved(ctx, tx, r.repositoryID, r.path, digest)
 	if err != nil {
-		return err
+		return "", err
 	}
 	var setupObject, studioEvent string
 	var source studioFolder
 	if ok && subscription != "" {
 		var fresh bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM action_runs r JOIN action_triggers e ON e.key=r.studio_event_key WHERE r.id=$1 AND e.handled_at>$2)`, r.id, p.limits.Now().Add(-triggerHorizon)).Scan(&fresh); err != nil {
-			return err
+			return "", err
 		}
 		if !fresh {
-			return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_SKIPPED, studioLifetime, nil)
+			return "", p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_SKIPPED, studioLifetime, nil)
 		}
 		err := tx.QueryRow(ctx, `SELECT t.setup_object,t.event,f.id,f.machine_id,f.resolved_path
  FROM studio_action_triggers t JOIN repository_folders f ON f.id=t.folder_id AND f.repository_id=t.repository_id
  JOIN repositories repo ON repo.id=t.repository_id AND repo.main_branch=t.branch
  WHERE t.id=$1`, subscription).Scan(&setupObject, &studioEvent, &source.ID, &source.Machine, &source.Checkout)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
+			return "", err
 		}
 		if setupObject != "" {
 			if check.source != source || check.main == nil {
-				return nil
+				return "", nil
 			}
 			if !studioevents.Matches(check.main, setupObject, studioEvent, r.path, digest) {
 				if mappingPresent(check.main, setupObject, studioEvent, r.path) {
-					return nil
+					return "", nil
 				}
 				if _, err := tx.Exec(ctx, "DELETE FROM studio_action_triggers WHERE id=$1", subscription); err != nil {
-					return err
+					return "", err
 				}
 				setupObject = ""
 			}
 		}
 		if setupObject == "" {
-			return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, "The Studio trigger was withdrawn.", nil)
+			return "", p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, "The Studio trigger was withdrawn.", nil)
 		}
 	}
 	if !ok {
-		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, errApproval.Error(), nil)
+		return "", p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, errApproval.Error(), nil)
 	}
 	// A Studio run can supersede another run only after verification.
 	if check.id != "" {
 		if err := p.cancelSuperseded(ctx, tx, machineID, r.id); err != nil {
-			return err
+			return "", err
 		}
 	}
 	var busy bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM action_runs WHERE machine_id = $1 AND sent AND state <= 2)`, machineID).Scan(&busy); err != nil || busy {
-		return err
+		return "", err
+	}
+	work := workflow.Work{Resource: workflow.ResourceAction, Holder: r.id, AgentID: agentID}
+	if p.workflows != nil && agentID != "" {
+		if reason, err := p.workflows.StillUseless(ctx, tx, agentID, false); err != nil {
+			return "", err
+		} else if reason != "" {
+			return "", p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_CANCELLED, reason, nil)
+		}
+		reason, err := p.workflows.RoomForWork(ctx, tx, work)
+		if err != nil {
+			return "", err
+		}
+		if reason != "" {
+			tag, err := tx.Exec(ctx, `UPDATE action_runs SET reason = $2 WHERE id = $1 AND reason <> $2`, r.id, clip(reason, maxReasonBytes))
+			if err != nil || tag.RowsAffected() == 0 {
+				return r.id, err
+			}
+			return r.id, recordRun(tx, r.place, r.id)
+		}
 	}
 	// The run names its folder, which the machine checks before it makes the run's worktree (issue 1718).
 	target, err := foldertarget.ForPath(ctx, tx, machineID, r.checkoutPath)
 	if err != nil {
-		return err
+		return "", err
 	}
 	_, err = p.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: &linkv1.RunAction{
 		RunId: r.id, WorkflowSha256: digest, StudioSetupObject: setupObject, StudioSetupElsewhere: subscription != "" && source.ID != folderID,
@@ -258,15 +292,20 @@ ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID, check.id).Scan(
 		Repository: runRepository(repositoryName, remote), FolderTarget: target,
 	}}}, commandLife)
 	if errors.Is(err, link.ErrUnknownMachine) {
-		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, sentenceMachineRemoved, nil)
+		return "", p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, sentenceMachineRemoved, nil)
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE action_runs SET sent = true WHERE id = $1`, r.id); err != nil {
-		return err
+	if _, err := tx.Exec(ctx, `UPDATE action_runs SET sent = true, reason = '' WHERE id = $1`, r.id); err != nil {
+		return "", err
 	}
-	return recordRun(tx, r.place, r.id)
+	if p.workflows != nil && agentID != "" {
+		if err := p.workflows.HoldWork(ctx, tx, work); err != nil {
+			return "", err
+		}
+	}
+	return "", recordRun(tx, r.place, r.id)
 }
 
 // cancelSuperseded processes older runs under each affected machine's lock.

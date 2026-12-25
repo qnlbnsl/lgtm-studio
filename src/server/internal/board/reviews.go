@@ -377,8 +377,8 @@ func markReviewVendor(ctx context.Context, tx *store.Tx, task taskRow, worker Ag
 type ReviewStart struct {
 	// SubjectID is the task under review.
 	SubjectID string
-	// SubjectVendor is the vendor of the subject's holder, or of its last holder.
-	SubjectVendor string
+	// SubjectAgent is the subject's holder, or its last holder, and SubjectVendor is the vendor of that agent.
+	SubjectAgent, SubjectVendor string
 	// Rule is the review_vendor setting of the sprint's workflow.
 	Rule webv1.ReviewVendorRule
 	// StartPoint is the reviewed commit: the one that the subject names, or else the head of its
@@ -411,6 +411,7 @@ func ReviewOf(ctx context.Context, q querier, taskID string) (ReviewStart, bool,
 		if err != nil {
 			return ReviewStart{}, false, err
 		}
+		review.SubjectAgent = holder
 		review.SubjectVendor = selection.ShippedVendor(agent.Harness, agent.ModelID)
 	}
 	return review, true, nil

@@ -2506,6 +2506,30 @@ export declare type Workflow = Message<"lgtm.v1.Workflow"> & {
    * @generated from field: uint32 agent_limit = 103;
    */
   agentLimit: number;
+
+  /**
+   * The most test runs that the agents of a run have at one time. Zero sets no limit. This limit and the
+   * two below hold over the run and every run that its steps started.
+   *
+   * @generated from field: uint32 test_limit = 200;
+   */
+  testLimit: number;
+
+  /**
+   * The most action runs that the agents of a run have at one time. Zero sets no limit.
+   *
+   * @generated from field: uint32 action_limit = 201;
+   */
+  actionLimit: number;
+
+  /**
+   * The most places that a run has at one time on other machines: its agents beside the machine of the
+   * project or of the agent that started them, and the test jobs of agents beside their own machine. Zero
+   * sets no limit.
+   *
+   * @generated from field: uint32 runner_request_limit = 202;
+   */
+  runnerRequestLimit: number;
 };
 
 /**
@@ -2648,7 +2672,8 @@ export declare type WorkflowStep = Message<"lgtm.v1.WorkflowStep"> & {
   name: string;
 
   /**
-   * The place whose agent does the step. Empty for a step that the owner decides.
+   * The place whose agent does the step. Empty for a step that the owner decides, and for a step that
+   * starts a workflow.
    *
    * @generated from field: string agent = 3;
    */
@@ -2689,6 +2714,15 @@ export declare type WorkflowStep = Message<"lgtm.v1.WorkflowStep"> & {
    * @generated from field: uint32 max_attempts = 8;
    */
   maxAttempts: number;
+
+  /**
+   * The identifier of the workflow that the step starts. It is found in the order repository, global,
+   * shipped when the step begins. Its run works for the same project, and its result is the result of
+   * the step. Empty for a step of an agent or of the owner.
+   *
+   * @generated from field: string workflow = 200;
+   */
+  workflow: string;
 };
 
 /**

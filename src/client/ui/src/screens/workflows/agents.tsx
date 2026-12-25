@@ -66,13 +66,22 @@ function AgentIdentifier({ value, rename }: { value: string; rename: (next: stri
     onBlur={() => { const next = wf.idFrom(text); if (next === value || !rename(next)) setText(value); }} />;
 }
 
+/** The most of one kind at one time in a run, over every workflow that the run starts. Zero is the standard. */
+function Limit({ label, standard, value, readOnly, change }: { label: string; standard: string; value: number; readOnly: boolean; change: (n: number) => void }) {
+  return <label class="row wfb-limit"><span>{label}</span>{readOnly ? <span>{value || standard}</span> : <input class="input num" type="number" min={0} max={256} placeholder={standard} value={value || ''} onInput={(e) => change(Number(e.currentTarget.value) || 0)} />}</label>;
+}
+
 export function WorkflowAgents({ draft, profiles, edit, readOnly }: { draft: wf.Workflow; profiles: wf.DefinitionEntry[]; edit: Edit; readOnly: boolean }) {
   // One profile per identifier: the repository's comes before the global one and the shipped one.
   const byId = new Map([...profiles].sort((a, b) => a.ref!.scope - b.ref!.scope).map((e) => [e.ref!.id, e]));
   const approvable: [string, string][] = [...draft.phases.map((p): [string, string] => [p.id, p.name]), ...draft.steps.filter((x) => x.decision).map((x): [string, string] => [x.id, x.name])];
   const set = (id: string, change: (a: wf.WorkflowAgent) => void) => edit((d) => change(d.agents.find((a) => a.id === id)!));
   return <div class="wfb-pane wfb-agents">
-    <div class="wfb-section-head"><h2>{t('workflows.editor.agents')}</h2><label class="row wfb-limit"><span>{t('workflows.agents.run_limit')}</span>{readOnly ? <span>{draft.agentLimit || t('workflows.agents.default_limit')}</span> : <input class="input num" type="number" min={0} max={256} placeholder={t('workflows.agents.default_limit')} value={draft.agentLimit || ''} onInput={(e) => { const n = Number(e.currentTarget.value) || 0; edit((d) => { d.agentLimit = n; }); }} />}</label></div>
+    <div class="wfb-section-head"><h2>{t('workflows.editor.agents')}</h2></div>
+    <div class="wfb-limits"><Limit label={t('workflows.agents.run_limit')} standard={t('workflows.agents.default_limit')} value={draft.agentLimit} readOnly={readOnly} change={(n) => edit((d) => { d.agentLimit = n; })} />
+      <Limit label={t('workflows.agents.test_limit')} standard={t('workflows.agents.no_limit')} value={draft.testLimit} readOnly={readOnly} change={(n) => edit((d) => { d.testLimit = n; })} />
+      <Limit label={t('workflows.agents.action_limit')} standard={t('workflows.agents.no_limit')} value={draft.actionLimit} readOnly={readOnly} change={(n) => edit((d) => { d.actionLimit = n; })} />
+      <Limit label={t('workflows.agents.request_limit')} standard={t('workflows.agents.no_limit')} value={draft.runnerRequestLimit} readOnly={readOnly} change={(n) => edit((d) => { d.runnerRequestLimit = n; })} /></div>
     {draft.agents.map((a, index) => { const others = draft.agents.filter((x) => x.id !== draft.agents[0]!.id).map((x): [string, string] => [x.id, x.id]); const all = draft.agents.filter((x) => x.id !== a.id).map((x): [string, string] => [x.id, x.id]);
       const field = (label: string, value: string, control: preact.JSX.Element) => <label class="field"><span>{label}</span>{readOnly ? <span>{value}</span> : control}</label>;
       return <section class="wfb-agent" key={index} aria-label={a.id}>
@@ -97,7 +106,22 @@ export function WorkflowAgents({ draft, profiles, edit, readOnly }: { draft: wf.
   </div>;
 }
 
-export function WorkflowSteps({ draft, edit, readOnly }: { draft: wf.Workflow; edit: Edit; readOnly: boolean }) {
+/** Who does a step: an agent of the workflow, the owner for a decision, or another workflow that the step starts. */
+function DoneBy({ draft, step, startable, readOnly, change }: { draft: wf.Workflow; step: wf.WorkflowStep; startable: wf.DefinitionEntry[]; readOnly: boolean; change: (change: (x: wf.WorkflowStep) => void) => void }) {
+  const nameOf = (id: string) => startable.find((e) => e.ref!.id === id)?.name || id;
+  if (readOnly) return <span>{step.workflow ? <><Icon name="workflow" size={14} /> {nameOf(step.workflow)}</> : step.agent || t('workflows.moves.owner')}</span>;
+  const others = startable.map((e) => e.ref!.id).filter((id) => id !== draft.id);
+  if (step.workflow && !others.includes(step.workflow)) others.unshift(step.workflow);
+  return <select class="input" aria-label={t('workflows.steps.agent')} value={(step.workflow ? 'flow:' : 'agent:') + (step.workflow || step.agent)} onChange={(e) => { const [kind, id] = e.currentTarget.value.split(':') as [string, string];
+    change((x) => { x.agent = kind === 'agent' ? id : ''; x.workflow = kind === 'flow' ? id : ''; if (x.workflow) { x.decision = false; x.requires = []; } }); }}>
+    {step.decision && <option value="agent:">{t('workflows.moves.owner')}</option>}
+    {step.agent && !draft.agents.some((a) => a.id === step.agent) && <option value={'agent:' + step.agent}>{step.agent}</option>}
+    {draft.agents.map((a) => <option value={'agent:' + a.id} key={a.id}>{a.id}</option>)}
+    {others.length > 0 && <optgroup label={t('workflows.steps.starts')}>{others.map((id) => <option value={'flow:' + id} key={id}>{nameOf(id)}</option>)}</optgroup>}
+  </select>;
+}
+
+export function WorkflowSteps({ draft, startable, edit, readOnly }: { draft: wf.Workflow; startable: wf.DefinitionEntry[]; edit: Edit; readOnly: boolean }) {
   const set = (id: string, change: (x: wf.WorkflowStep) => void) => edit((d) => change(d.steps.find((x) => x.id === id)!));
   return <div class="wfb-pane wfb-steps-pane">
     <div class="wfb-section-head"><h2>{t('workflows.editor.steps')}</h2></div>
@@ -106,14 +130,14 @@ export function WorkflowSteps({ draft, edit, readOnly }: { draft: wf.Workflow; e
       <header><span class="badge num">{index + 1}</span>{readOnly ? <h3>{step.name}</h3> : <input class="input" aria-label={t('workflows.steps.name')} value={step.name} onInput={(e) => { const v = e.currentTarget.value; set(step.id, (x) => { x.name = v; }); }} />}<span class="grow" />
         {!readOnly && <button type="button" class="btn icon" aria-label={t('workflows.steps.remove', { name: step.name })} title={t('workflows.steps.remove', { name: step.name })} onClick={() => edit((d) => { d.steps = d.steps.filter((x) => x.id !== step.id); for (const x of d.steps) x.after = none(step.id)(x.after); for (const a of d.agents) a.approves = none(step.id)(a.approves); })}><Icon name="trash-2" size={14} /></button>}</header>
       <div class="wfb-agent-fields">
-        <label class="field"><span>{t('workflows.steps.agent')}</span>{readOnly ? <span>{step.agent || t('workflows.moves.owner')}</span> : <AgentSelect draft={draft} label={t('workflows.steps.agent')} value={step.agent} {...(step.decision ? { empty: t('workflows.moves.owner') } : {})} onChange={(id) => set(step.id, (x) => { x.agent = id; })} />}</label>
+        <label class="field"><span>{t('workflows.steps.agent')}</span><DoneBy draft={draft} step={step} startable={startable} readOnly={readOnly} change={(c) => set(step.id, c)} /></label>
         <label class="field"><span>{t('workflows.steps.attempts')}</span>{readOnly ? <span>{step.maxAttempts || 3}</span> : <input class="input num" type="number" min={1} max={20} value={step.maxAttempts || 3} onInput={(e) => { const n = Number(e.currentTarget.value) || 0; set(step.id, (x) => { x.maxAttempts = n; }); }} />}</label>
-        <div class="field"><span>{t('workflows.steps.decision')}</span>{readOnly ? <span>{step.decision ? t('workflows.common.yes') : t('workflows.common.no')}</span> : <Switch label={t('workflows.steps.decision')} on={step.decision} onChange={(on) => set(step.id, (x) => { x.decision = on; if (!on && !x.agent) x.agent = draft.agents[0]?.id ?? ''; })} />}</div>
+        {!step.workflow && <div class="field"><span>{t('workflows.steps.decision')}</span>{readOnly ? <span>{step.decision ? t('workflows.common.yes') : t('workflows.common.no')}</span> : <Switch label={t('workflows.steps.decision')} on={step.decision} onChange={(on) => set(step.id, (x) => { x.decision = on; if (!on && !x.agent) x.agent = draft.agents[0]?.id ?? ''; })} />}</div>}
       </div>
       <label class="field"><span>{t('workflows.agents.instructions')}</span>{readOnly ? <p class="wfb-step-text">{step.instructions}</p> : <textarea class="input" rows={4} value={step.instructions} onInput={(e) => { const v = e.currentTarget.value; set(step.id, (x) => { x.instructions = v; }); }} />}</label>
       <div class="wfb-agent-rights">
         <Checks label={t('workflows.steps.after')} options={draft.steps.filter((x) => x.id !== step.id).map((x): [string, string] => [x.id, x.name])} chosen={step.after} readOnly={readOnly} change={(next) => set(step.id, (x) => { x.after = next; })} />
-        <div class="field"><span>{t('workflows.requires.title')}</span><Requirements requires={step.requires} readOnly={readOnly} change={(next) => set(step.id, (x) => { x.requires = next; })} /></div>
+        {!step.workflow && <div class="field"><span>{t('workflows.requires.title')}</span><Requirements requires={step.requires} readOnly={readOnly} change={(next) => set(step.id, (x) => { x.requires = next; })} /></div>}
       </div>
     </section>)}
     {!readOnly && <button type="button" class="btn" disabled={draft.steps.length >= 32} onClick={() => edit((d) => { d.steps.push(wf.newStep(d, t('workflows.steps.new'))); })}><Icon name="plus" size={14} />{t('workflows.steps.add')}</button>}

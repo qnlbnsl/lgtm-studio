@@ -344,8 +344,10 @@ func requireSprintFiveBarrier(t *testing.T, frames <-chan []byte, directory, mar
 // the Hello, command outcomes, watermarks and the separate send order.
 type sprintFiveRelayObservation struct {
 	welcomeRevision uint32
-	commands        []sprintFiveRelayCommand
-	reports         []sprintFiveRelayReport
+	// token is the connection token of the stream.
+	token    string
+	commands []sprintFiveRelayCommand
+	reports  []sprintFiveRelayReport
 }
 
 type sprintFiveRelayCommand struct {
@@ -434,7 +436,7 @@ func (l *relayLeg) recordSprintFiveRequest(frame *linkv1.OpenRequest, stage stri
 // recordSprintFiveReply is a stub of the test writer.
 func (l *relayLeg) recordSprintFiveReply(frame *linkv1.OpenResponse) {
 	if welcome := frame.GetWelcome(); welcome != nil {
-		l.sprintFiveTrace.welcomeRevision = welcome.GetLinkRevision()
+		l.sprintFiveTrace.welcomeRevision, l.sprintFiveTrace.token = welcome.GetLinkRevision(), welcome.GetConnectionToken()
 		return
 	}
 	command := frame.GetCommand()

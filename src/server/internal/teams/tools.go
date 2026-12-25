@@ -1344,7 +1344,7 @@ func (p *Part) reviewChoice(ctx context.Context, tx *store.Tx, request *linkv1.S
 	if review.StartPoint == "" && !request.GetInLeadCheckout() {
 		return nil, errReviewRevision
 	}
-	return &agents.ReviewChoice{SubjectVendor: review.SubjectVendor, Rule: review.Rule, StartPoint: review.StartPoint}, nil
+	return &agents.ReviewChoice{SubjectVendor: review.SubjectVendor, Rule: review.Rule, StartPoint: review.StartPoint, SubjectAgent: review.SubjectAgent}, nil
 }
 
 // storedRole maps a role of the tools to the stored role of a worker, which the Board reads.

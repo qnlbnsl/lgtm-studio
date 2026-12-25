@@ -83,6 +83,8 @@ The page names that profile and its state, and a later commit without a change o
 When the commit has no file for a profile, the workflow goes on with the version in force, and the page names that version.
 A rejected first version opens in the editor as the start of a new proposal.
 
+When a step of the workflow starts another workflow, the page names each workflow that the version can start, over every level.
+
 Every version with a cause keeps that cause, the version that it is based on and the profile before it.
 
 ## Which workflow a project uses
@@ -116,23 +118,103 @@ Their branches and checkouts stay.
 Nobody can accept a result or a decision for a run whose workflow is revoked.
 A stop that was already on its way to the machine without that decision may have removed a clean worktree first.
 
+## A step that starts another workflow
+
+A step names an agent, a decision of the owner, or another workflow, since 2026-12-24.
+A step that names a workflow starts a run of that workflow in the same project.
+The started run keeps the version that is in force at the start, with its own agents and its own profiles.
+The first step of a workflow can start a workflow too, and the project's lead then does the first step below it.
+The step above waits without an agent, so it takes no place of the machine.
+A tree of runs therefore finishes on a machine with one place.
+
+The result of the last step below becomes the result of the step above.
+The first agent below starts from the committed work of the step before, and the step after continues from the last work below.
+The started run belongs to one attempt of its step.
+A repeated request for the same attempt finds the same run, also after a restart of the server.
+A result that arrives for an earlier attempt is refused.
+
+No line of workflows may contain the same workflow twice, and a line has at most four levels.
+The server checks both when a definition is saved, when a repository's version is approved, and again when the step starts.
+A save for all repositories looks only at the definitions for all repositories.
+It can therefore close a circle through the definition that one repository has of its own.
+The step that would close the circle then starts nothing, and it says why, also at the step above.
+
+The authority of a started run comes from the workflow above it, which the owner approved, with the profiles that it names.
+It does not come from the agent that finished the step before.
+The server starts the run, and no Studio tool lets an agent start one.
+A permission that no profile of the run above has is withheld from the profiles below.
+A step that needs such a permission is blocked, and its message names the step and the permission.
+The owner's level for the project is the most for every level of the tree.
+A read-only project refuses a workflow at once when any step of the tree writes to the repository.
+
+One rule holds for the end of a run: a started run is open only while the step above works on the attempt that started it.
+A started run rests on the workflow of every run above it and on every profile that those runs keep.
+When the owner revokes one of them, the runs below end, also when no agent below uses that profile itself.
+The step above is blocked with that reason, and the owner can begin it again.
+The new run then has the permissions of the profiles that are left.
+A revocation, the end of the project, another workflow for the project and a new attempt of the step above end every run below in the same write.
+Their waiting starts are cancelled, and the server stores a stop for each of their agents.
+A machine that is offline receives the stop when it connects, and every Studio call of such an agent is refused before that.
+The checkouts stay with the files that nobody committed.
+The number of agents that the page shows before a revocation includes the agents of every run below.
+
+The Status page of a project shows the tree of runs.
+Each step that waits says what it waits for, and names the owner when only the owner can end the wait.
+
+These parts are limits of the present implementation, not rules of the product:
+
+- A step cannot start a workflow with phases. Such a workflow needs its own lead, its own board and its own decisions of the owner, and a project has one of each.
+- A step cannot start the import or the workflow of the starter files. Both are bound to what Studio itself gives to a project.
+- A workflow has at least one agent of its own, also when all of its steps start other workflows.
+
 ## Limits and waiting starts
 
 A workflow can set the number of agents of a run and of each of its places.
 Without a number, the server's defaults apply.
+It can also set the number of test runs, of action runs, and of agents and jobs on other machines at one time.
+Without a number, these three have no limit in the run.
+A job on another machine is a test job on a runner that is not the agent's own.
+An agent on another machine is one that does not work on the machine of the project, or not on the machine of the agent that started it.
+Such an agent takes a place of both kinds, for agents and for other machines.
+An agent keeps its places until it stopped on its machine, also when its step or the step of its lead is over.
+An agent of a finished step that the owner starts again counts too, and no limit of the run refuses that start.
+Everything counts against its own run and against every run above it, on every machine.
+Work over a limit waits in the queue of its kind, and its page names the limit.
+The server gives a place back from the state of the work that held it, so a crash neither loses nor doubles one.
+A proof that a test can fail counts only as jobs on other machines, because it belongs to a test run that is already counted.
+When a run is stopped or loses its approval, the test runs of its agents and their proofs end too.
+A test job that still waits is cancelled, and the test run shows the reason.
+A test job that a machine has is stopped, and it keeps its place until the machine reports its end.
+A test run or an action run of an attempt that was refused or replaced is cancelled with the reason while no machine has any of it.
+One that a machine already has runs to its end.
+One of an accepted step still runs, because its result belongs to the project.
+The write that sends a test, a proof or an action to a machine checks this again, also when no limit counts the work.
 The machine has its own limit.
 A start that finds no free place waits, shows its reason on the project's Status page, and begins by itself when a place is free.
 The first start of a new project waits in the same way.
 A start that waits for one machine does not hold back a start on another machine.
-Archiving a project ends all of its waiting starts.
+A start that continues from the work of another agent goes to the machine of that agent, because only that machine has the branch.
+This holds for a step that continues from an earlier step, for an agent of a step that shares a folder, and for the reviewer of a finished task.
+The owner's choice of a machine for new agents holds for every other start.
+Studio does not copy a branch from one machine to another.
+While the machine with the branch is away, the start waits, and its reason names that machine.
+When that machine was removed, the step is blocked with that reason.
+A step that started a workflow shows why a start below it waits.
+Archiving a project is a pause.
+It cancels every waiting start, and the step of such a start is blocked with the reason, also at the step above.
+When an agent of a step asked for the start, that step names the cancelled start beside the agent that stopped.
+Nothing starts and no decision is taken in an archived project.
+After a restore, the owner can take an open decision, and begins a blocked step again.
+Nothing continues by itself.
+A run that a step started behaves in the same way as every other run.
 When a run ends, the server stops its idle agents, so their places are free.
 The server also stops the idle agent of a finished step, and the idle helpers that worked for that step.
 A helper that still works finishes its turn first.
 Their branches and their checkouts stay until the run ends, with the files that Git ignores.
 After the run, each kept checkout is given back when it has no uncommitted work.
-A deleted project counts as ended, also when its run was still open.
+Deleting a project ends its run and all runs below in the same write.
 An agent that the owner starts again after the end of its run stays until the owner stops it.
-The lead of the project is stopped only when a start of the run could begin now and the full machine is the only thing that holds it back.
+The lead of the project is stopped only when a start of the run could begin now and needs the lead's place, on a full machine or in a full limit of the run.
 A decision of the owner, or a start that is no longer allowed, does not stop the lead.
 An agent that waits for the owner's answer is not stopped.
 It also stays while it has a message of the owner to answer.

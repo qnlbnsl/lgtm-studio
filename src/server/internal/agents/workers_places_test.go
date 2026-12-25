@@ -73,6 +73,7 @@ func TestExplorerGetsItsPinnedPromptAndItsScope(t *testing.T) {
 	f := newWorkersFixture(t, 6)
 	setupImportInstructions(t, f.actionsFixture)
 	workflowtest.Exec(t, f.db, actionTables)
+	workflowtest.OtherWork(t, f.db)
 	workflowtest.Exec(t, f.db, "UPDATE projects SET import_request_id = 'import' WHERE id = $1", f.leadReport.project)
 	profile := func(version int, prompt string) {
 		t.Helper()

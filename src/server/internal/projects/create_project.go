@@ -110,6 +110,8 @@ type ProjectStages interface {
 	FirstStartQueued(ctx context.Context, tx *store.Tx, projectID, agentID, startID string, turn int64) error
 	// CancelWaiting ends every start of a project that waits for a place.
 	CancelWaiting(ctx context.Context, tx *store.Tx, projectID string) error
+	// EndProject ends the runs of the workflows of a project that the owner deletes.
+	EndProject(ctx context.Context, tx *store.Tx, projectID string) error
 	// FirstStartWaits puts the first start into the queue of the run, because the machine is full.
 	FirstStartWaits(ctx context.Context, tx *store.Tx, projectID, agentID, machineID string, start []byte, reason string) error
 }

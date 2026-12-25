@@ -37,6 +37,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // commandLife is the lifetime of RunAction and CancelActionRun.
@@ -116,6 +117,8 @@ type Options struct {
 	Commands Commands
 	Lock     LockFunc
 	Limits   Limits
+	// Workflows holds the limits of the workflow runs. Without it no run has a limit.
+	Workflows *workflow.Service
 }
 
 // Part keeps the action runs and answers ActionService.
@@ -131,6 +134,8 @@ type Part struct {
 	commands Commands
 	lockFn   LockFunc
 	limits   Limits
+	// workflows is nil in an installation without workflow runs.
+	workflows *workflow.Service
 	// machines is set after the hub of service streams exists.
 	machines            Machines
 	notice              NoticeFunc
@@ -149,7 +154,7 @@ func New(options Options) *Part {
 	return &Part{
 		started: time.Now(),
 		store:   options.Store, sessions: options.Sessions, follower: options.Follower, shutdown: options.Shutdown,
-		commands: options.Commands, lockFn: options.Lock, limits: options.Limits.withDefaults(),
+		commands: options.Commands, workflows: options.Workflows, lockFn: options.Lock, limits: options.Limits.withDefaults(),
 		wake: make(chan struct{}, 1),
 	}
 }

@@ -62,6 +62,7 @@ func TestAdoptCountsTheAgentsAtWork(t *testing.T) {
 		if err := db.Migrate(t.Context(), all); err != nil {
 			t.Fatal(err)
 		}
+		workflowtest.OtherWork(t, db)
 		workflowtest.Adopt(t, db)
 
 		room := func() (assigned, held int, reason string) {
@@ -72,8 +73,8 @@ func TestAdoptCountsTheAgentsAtWork(t *testing.T) {
 (SELECT count(*) FROM workflow_reservations WHERE run_id = r.id AND released_at IS NULL) FROM workflow_runs r`).Scan(&run, &assigned, &held); err != nil {
 					return err
 				}
-				var err error
-				reason, err = workflow.NewService(db).Room(ctx, tx, run, "builder", "new")
+				full, err := workflow.NewService(db).Room(ctx, tx, run, "builder", "new", false)
+				reason = full.Reason
 				return err
 			}); err != nil {
 				t.Fatal(err)

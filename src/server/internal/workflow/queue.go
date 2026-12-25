@@ -83,7 +83,7 @@ func (s *Service) EnqueueFirst(ctx context.Context, tx *store.Tx, projectID, lea
 	if _, err := tx.Exec(ctx, "UPDATE workflow_run_steps SET state = 'queued' WHERE run_id = $1 AND agent_id = $2 AND state = 'working'", a.RunID, leadID); err != nil {
 		return err
 	}
-	if err := s.release(ctx, tx); err != nil {
+	if err := s.release(ctx, tx, a.RunID); err != nil {
 		return err
 	}
 	_, _, err = s.Enqueue(ctx, tx, QueuedStart{RunID: a.RunID, MachineID: machineID, LeadID: leadID, Place: a.PlaceID, Work: firstWork, Request: start, Reason: reason})
@@ -162,7 +162,7 @@ func (s *Service) EndWaiting(ctx context.Context, tx *store.Tx, w QueuedStart, s
 			return err
 		}
 		if state == "started" {
-			if err := s.takePlace(ctx, tx, w.RunID, w.Place, w.LeadID); err != nil {
+			if err := s.takePlaces(ctx, tx, w.RunID, w.Place, w.LeadID, false); err != nil {
 				return err
 			}
 		} else if s.FirstCancelled != nil {
@@ -188,6 +188,8 @@ type StepStart struct {
 	// Branch holds the work that the step goes on from: the earlier attempt of the step, or the step
 	// before it. It is empty when neither has a branch.
 	Branch string
+	// BranchAgent is the agent whose machine has that branch.
+	BranchAgent string
 }
 
 // PrepareStep returns the first message of the agent of a waiting step.
@@ -211,17 +213,19 @@ func PrepareStep(ctx context.Context, q RowsQuerier, w QueuedStart) (StepStart, 
 	if start.Message, err = stepMessage(ctx, q, r, step); err != nil {
 		return start, err
 	}
-	if start.Branch, err = stepBranch(ctx, q, r, step); err != nil || KindOf(r.workflow, w.Place) != webv1.AgentRole_AGENT_ROLE_REVIEWER {
+	from, err := stepBranch(ctx, q, r, step)
+	start.Branch, start.BranchAgent = from.name, from.agent
+	if err != nil || kindOfWorker(Place(r.workflow, w.Place)) != webv1.AgentRole_AGENT_ROLE_REVIEWER {
 		return start, err
 	}
 	// The model of a reviewer depends on the model of the agent whose work it reads.
-	attempts, err := readAttempts(ctx, q, r.id)
+	subjects, err := agentsBefore(ctx, q, r, step.GetAfter())
 	if err != nil {
 		return start, err
 	}
-	for _, before := range step.GetAfter() {
+	for _, agent := range subjects {
 		err := q.QueryRow(ctx, "SELECT id FROM model_policy_assignments WHERE agent_id = $1 AND task_id = '' ORDER BY created_at DESC, id DESC LIMIT 1",
-			attempts[before].agent).Scan(&start.Subject)
+			agent).Scan(&start.Subject)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return start, err
 		}
@@ -229,18 +233,66 @@ func PrepareStep(ctx context.Context, q RowsQuerier, w QueuedStart) (StepStart, 
 	return start, nil
 }
 
+// agentsBefore returns the agents whose results a step reads that follows the given steps. The result of a
+// started workflow is the work of its last steps, and the first step of such a workflow reads what the
+// step above follows. The owner's decision passes on what it accepted.
+func agentsBefore(ctx context.Context, q RowsQuerier, r run, after []string) ([]string, error) {
+	if len(after) == 0 {
+		if r.parentRun == "" {
+			return nil, nil
+		}
+		parent, _, err := readRun(ctx, q, r.parentRun)
+		if err != nil {
+			return nil, err
+		}
+		return agentsBefore(ctx, q, parent, Step(parent.workflow, r.parentStep).GetAfter())
+	}
+	attempts, err := readAttempts(ctx, q, r.id)
+	if err != nil {
+		return nil, err
+	}
+	var list []string
+	for _, id := range after {
+		step, more := Step(r.workflow, id), []string{attempts[id].agent}
+		switch {
+		case step.GetWorkflow() != "":
+			c, _, err := childAt(ctx, q, r.id, id, attempts[id].number)
+			if err != nil {
+				return nil, err
+			}
+			var last []string
+			for _, step := range lastSteps(c.workflow) {
+				last = append(last, step.GetId())
+			}
+			if more, err = agentsBefore(ctx, q, c, last); err != nil {
+				return nil, err
+			}
+		case step.GetAgent() == "":
+			if more, err = agentsBefore(ctx, q, r, step.GetAfter()); err != nil {
+				return nil, err
+			}
+		}
+		list = append(list, more...)
+	}
+	return list, nil
+}
+
+// branch is a branch with work of a run, and the agent whose checkout has it. Only the machine of that agent
+// has the branch.
+type branch struct{ name, agent string }
+
 // stepBranch returns the branch that the agent of a step starts from: its own earlier one, or that of a
-// step whose result the workflow gives it.
-func stepBranch(ctx context.Context, q RowsQuerier, r run, step *webv1.WorkflowStep) (string, error) {
-	branches, err := stepBranches(ctx, q, r.id)
-	if err != nil || branches[step.GetId()] != "" {
+// step whose result the workflow gives it. Without one it is the branch that the step above the run starts from.
+func stepBranch(ctx context.Context, q RowsQuerier, r run, step *webv1.WorkflowStep) (branch, error) {
+	branches, err := stepBranches(ctx, q, r)
+	if err != nil || branches[step.GetId()].name != "" {
 		return branches[step.GetId()], err
 	}
 	// A step that decides has no branch, so the search goes on to the steps before it.
 	for before, seen := step.GetAfter(), map[string]bool{}; len(before) > 0; {
 		var earlier []string
 		for _, id := range before {
-			if branches[id] != "" && givesResult(r.workflow, Step(r.workflow, id), step) {
+			if branches[id].name != "" && givesResult(r.workflow, Step(r.workflow, id), step) {
 				return branches[id], nil
 			}
 			if !seen[id] {
@@ -250,7 +302,14 @@ func stepBranch(ctx context.Context, q RowsQuerier, r run, step *webv1.WorkflowS
 		}
 		before = earlier
 	}
-	return "", nil
+	if r.parentRun == "" {
+		return branch{}, nil
+	}
+	parent, _, err := readRun(ctx, q, r.parentRun)
+	if err != nil {
+		return branch{}, err
+	}
+	return stepBranch(ctx, q, parent, Step(parent.workflow, r.parentStep))
 }
 
 // InPrivateFolder is true for the agent a that works in an empty folder of its own. The folder is
@@ -259,21 +318,78 @@ const InPrivateFolder = `EXISTS (SELECT 1 FROM repository_folders f JOIN reposit
     WHERE f.id = a.checkout_folder_id AND r.scratch AND f.id <> p.folder_id)`
 
 // stepBranches returns the branch of the newest agent of each step of a run. An agent in a private
-// folder has none that another agent can use.
-func stepBranches(ctx context.Context, q RowsQuerier, runID string) (map[string]string, error) {
-	rows, err := q.Query(ctx, `SELECT s.step_id, a.branch FROM workflow_run_steps s JOIN agents a ON a.id = s.agent_id
+// folder has none that another agent can use. A step that starts a workflow has the branch of the last work
+// in the newest run that it started.
+func stepBranches(ctx context.Context, q RowsQuerier, r run) (map[string]branch, error) {
+	list, err := agentBranches(ctx, q, r.id)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.Query(ctx, "SELECT parent_step_id, id FROM workflow_runs WHERE parent_run_id = $1 ORDER BY parent_attempt, started_at, id", r.id)
+	if err != nil {
+		return nil, err
+	}
+	children, err := pgx.CollectRows(rows, pgx.RowToStructByPos[struct{ Step, Run string }])
+	if err != nil {
+		return nil, err
+	}
+	for _, child := range children {
+		c, _, err := readRun(ctx, q, child.Run)
+		if err != nil {
+			return nil, err
+		}
+		last, err := lastBranch(ctx, q, c)
+		if err != nil {
+			return nil, err
+		}
+		if last.name != "" {
+			list[child.Step] = last
+		}
+	}
+	return list, nil
+}
+
+// lastBranch returns the branch of the last work of a run: that of a step that no other follows, or else
+// of the nearest step before it that has one.
+func lastBranch(ctx context.Context, q RowsQuerier, r run) (branch, error) {
+	branches, err := stepBranches(ctx, q, r)
+	if err != nil {
+		return branch{}, err
+	}
+	seen := map[string]bool{}
+	for steps := lastSteps(r.workflow); len(steps) > 0; {
+		var earlier []*webv1.WorkflowStep
+		for _, step := range steps {
+			if branches[step.GetId()].name != "" {
+				return branches[step.GetId()], nil
+			}
+			for _, id := range step.GetAfter() {
+				if !seen[id] {
+					seen[id] = true
+					earlier = append(earlier, Step(r.workflow, id))
+				}
+			}
+		}
+		steps = earlier
+	}
+	return branch{}, nil
+}
+
+func agentBranches(ctx context.Context, q RowsQuerier, runID string) (map[string]branch, error) {
+	rows, err := q.Query(ctx, `SELECT s.step_id, a.branch, a.id FROM workflow_run_steps s JOIN agents a ON a.id = s.agent_id
 WHERE s.run_id = $1 AND a.branch IS NOT NULL AND NOT `+InPrivateFolder+` ORDER BY s.attempt`, runID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	list := map[string]string{}
+	list := map[string]branch{}
 	for rows.Next() {
-		var id, branch string
-		if err := rows.Scan(&id, &branch); err != nil {
+		var id string
+		var b branch
+		if err := rows.Scan(&id, &b.name, &b.agent); err != nil {
 			return nil, err
 		}
-		list[id] = branch
+		list[id] = b
 	}
 	return list, rows.Err()
 }
@@ -292,9 +408,10 @@ const workOver = `EXISTS (WITH RECURSIVE above (agent_id, step_id, attempt) AS (
     ) SELECT 1 FROM above JOIN workflow_run_steps s ON s.run_id = w.run_id AND s.step_id = above.step_id AND s.attempt = above.attempt
     WHERE s.state IN ('done', 'failed', 'void') OR EXISTS (SELECT 1 FROM workflow_runs e WHERE e.id = w.run_id AND e.state <> 'open'))`
 
-// runGoesOn is true for the run r of the project p while its agents can still use its folders. A project
-// that is deleted has no more work, also when its run never ended.
-const runGoesOn = `(r.state = 'open' AND NOT p.deleted)`
+// runGoesOn is true for a run of the project p while its agents can still use its folders. That is as long
+// as the top run t of its tree is open, because a later step above can go on from any branch below. A
+// project that is deleted has no more work, also when its run never ended.
+const runGoesOn = `(t.state = 'open' AND NOT p.deleted)`
 
 // Finished returns the agents that the server ends because their work in a run is over: the idle agents
 // of steps that are over, and the idle agents that those started. An agent that the owner started again
@@ -303,18 +420,19 @@ const runGoesOn = `(r.state = 'open' AND NOT p.deleted)`
 // folder.
 //
 // The project's lead stays while its run goes on, because the owner talks to it. For a run and a machine,
-// the list has the idle agents of that run there, the lead included. The lead of a workflow with phases
+// the list has the idle agents of that run's whole tree there, the lead included. The lead of a workflow with phases
 // has no step and stays. With an agent, the list has at most that one.
 func Finished(ctx context.Context, q RowsQuerier, runID, machineID, agentID string) ([]string, error) {
 	rows, err := q.Query(ctx, `
 SELECT a.id FROM workflow_assignments w JOIN agents a ON a.id = w.agent_id JOIN workflow_runs r ON r.id = w.run_id
-    JOIN projects p ON p.id = r.project_id
+    JOIN workflow_runs t ON t.id = r.root_run_id JOIN projects p ON p.id = r.project_id
 WHERE ($3 = '' OR a.id = $3) AND (
-    a.state = 'idle' AND ($1 = '' OR r.id = $1 AND a.machine_id = $2)
-        AND (r.state = 'open' AND (p.lead_agent_id <> a.id OR $1 <> '') OR a.created_at <= r.ended_at) AND `+workOver+`
+    a.state = 'idle' AND ($1 = '' OR r.root_run_id = (SELECT root_run_id FROM workflow_runs WHERE id = $1) AND a.machine_id = $2)
+        AND (p.lead_agent_id <> a.id OR t.state <> 'open' OR $1 <> '') AND (r.state = 'open' OR a.created_at <= r.ended_at) AND `+workOver+`
     OR $1 = '' AND w.folder_kept AND NOT `+runGoesOn+` AND a.state IN ('stopped', 'failed') AND NOT a.holds_folder
         AND a.worktree_path IS NOT NULL AND NOT EXISTS (
-        SELECT 1 FROM workflow_assignments v JOIN agents b ON b.id = v.agent_id WHERE v.run_id = w.run_id AND b.holds_folder))
+        SELECT 1 FROM workflow_assignments v JOIN agents b ON b.id = v.agent_id JOIN workflow_runs o ON o.id = v.run_id
+            WHERE o.root_run_id = r.root_run_id AND b.holds_folder))
 ORDER BY a.id`, runID, machineID, agentID)
 	if err != nil {
 		return nil, err
@@ -326,7 +444,7 @@ ORDER BY a.id`, runID, machineID, agentID)
 // folder stays while the run goes on, for the next steps. It is given back after the run.
 func KeepFolder(ctx context.Context, tx *store.Tx, agentID string) (keep bool, err error) {
 	err = tx.QueryRow(ctx, `
-UPDATE workflow_assignments SET folder_kept = EXISTS (SELECT 1 FROM workflow_runs r JOIN projects p ON p.id = r.project_id
+UPDATE workflow_assignments SET folder_kept = EXISTS (SELECT 1 FROM workflow_runs r JOIN workflow_runs t ON t.id = r.root_run_id JOIN projects p ON p.id = r.project_id
     WHERE r.id = workflow_assignments.run_id AND `+runGoesOn+`)
 WHERE agent_id = $1 RETURNING folder_kept`, agentID).Scan(&keep)
 	return keep, err
@@ -389,8 +507,31 @@ func (s *Service) cancelWhere(ctx context.Context, tx *store.Tx, where, value, r
 		if err := s.EndWaiting(ctx, tx, w, "cancelled", reason, ""); err != nil {
 			return err
 		}
+		if err := s.noteCancelled(ctx, tx, w, reason); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// noteCancelled keeps the reason of a cancelled start at the step that asked for the agent. The step shows
+// it once its own agent ended. The start of a step and the first start of a project have the reason already.
+func (s *Service) noteCancelled(ctx context.Context, tx *store.Tx, w QueuedStart, reason string) error {
+	if _, _, isStep := w.StepOf(); isStep || w.First() {
+		return nil
+	}
+	lead, err := ReadAssignment(ctx, tx, w.LeadID)
+	if err != nil || lead == nil || lead.RunID != w.RunID {
+		return err
+	}
+	step, attempt, err := lead.workedFor(ctx, tx)
+	if err != nil || step == "" {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE workflow_run_steps SET result = CASE WHEN result = '' THEN $4 ELSE result || ' ' || $4 END
+WHERE run_id = $1 AND step_id = $2 AND attempt = $3 AND state = 'working' AND result NOT LIKE '%' || $4`, w.RunID, step, attempt,
+		"The start of the agent "+w.Place+" was cancelled. "+reason)
+	return err
 }
 
 // StartedNow ends the waiting start for work that a lead's own call began.

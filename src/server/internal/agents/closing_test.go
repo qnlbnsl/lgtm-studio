@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -561,7 +562,7 @@ func TestStoppedWorkerReportsAndFreesItsPlace(t *testing.T) {
 					storetest.Exec(t, f.observer, "UPDATE agents SET state='working', active_turn=1 WHERE id=$1", lead.agent)
 					_, err := f.start(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude"})
 					requireWorkerRefusal(t, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL)
-					refusal := err.(*WorkerRefusal)
+					refusal := refusalOf(err)
 					if refusal.MachineID != worker.machine {
 						t.Fatalf("The refusal names machine %q.", refusal.MachineID)
 					}
@@ -776,7 +777,7 @@ func TestRefusedStartNeverMissesAFreePlace(t *testing.T) {
 					kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_BRANCH_HELD
 				}
 				requireWorkerRefusal(t, err, kind)
-				refusal := err.(*WorkerRefusal)
+				refusal := refusalOf(err)
 				if refusal.MachineID != worker.machine || (refusal.HolderID == worker.agent) != held {
 					t.Fatalf("The refusal names %q on %q.", refusal.HolderID, refusal.MachineID)
 				}
@@ -846,7 +847,7 @@ func TestEveryWaitEnds(t *testing.T) {
 			_, err := f.start(t, request)
 			requireWorkerRefusal(t, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL)
 			f.apply(t, f.leadReport.machine, func(ctx context.Context, tx *store.Tx) error {
-				return f.service.AwaitPlace(ctx, tx, err.(*WorkerRefusal), f.leadReport.agent)
+				return f.service.AwaitPlace(ctx, tx, refusalOf(err), f.leadReport.agent)
 			})
 			f.sweepAt(t, time.Now())
 			f.told(t, 0)
@@ -877,7 +878,7 @@ func TestRemovalDuringARequest(t *testing.T) {
 			_, err := f.start(t, request)
 			requireWorkerRefusal(t, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL)
 			f.apply(t, f.leadReport.machine, func(ctx context.Context, tx *store.Tx) error {
-				return f.service.AwaitPlace(ctx, tx, err.(*WorkerRefusal), f.leadReport.agent)
+				return f.service.AwaitPlace(ctx, tx, refusalOf(err), f.leadReport.agent)
 			})
 			storetest.Exec(t, f.observer, "UPDATE agents SET state='idle', active_turn=NULL WHERE id=$1", f.leadReport.agent)
 			f.removeMachine(t, worker.machine)
@@ -1046,6 +1047,12 @@ SELECT $1, repository_id, $2, '/workspace/selected' FROM projects WHERE id = $3`
 		return f.service.ApplyAgentStarted(ctx, tx, target, worker.started(worker.run))
 	})
 	return f, worker, request
+}
+
+// refusalOf returns the refusal of a start, or nil.
+func refusalOf(err error) (refusal *WorkerRefusal) {
+	errors.As(err, &refusal)
+	return refusal
 }
 
 func (f *workersFixture) setLimit(t *testing.T, machine string, limit uint32) {

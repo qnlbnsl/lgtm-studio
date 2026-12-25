@@ -443,6 +443,12 @@ The older counts and their history are in Git.
       Where: Workflows → Agents tab. Since 2026-12-24.
 - [x] Set the steps of a workflow and the actions that each needs, and see which step its agent cannot do.
       Where: Workflows → Steps tab. Since 2026-12-24.
+- [x] Let a step start another workflow.
+      Where: Workflows → Steps tab. Since 2026-12-24.
+- [x] Limit the test runs, the action runs and the jobs on other machines of a workflow.
+      Where: Workflows → Agents tab. Since 2026-12-24.
+- [x] See the runs that the steps of a run started, what each step waits for and who can end the wait.
+      Where: Project → Status. Since 2026-12-24.
 - [x] See a project's run: its steps, its agents against their limits, and the starts that wait with their reasons.
       Where: Project → Status. Since 2026-12-24.
 - [x] Accept or refuse a step, start it again, and cancel a waiting start.

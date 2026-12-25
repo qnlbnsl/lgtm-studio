@@ -1249,6 +1249,8 @@ func (d *createStagesDouble) FirstStartQueued(ctx context.Context, tx *store.Tx,
 
 func (d *createStagesDouble) CancelWaiting(context.Context, *store.Tx, string) error { return nil }
 
+func (d *createStagesDouble) EndProject(context.Context, *store.Tx, string) error { return nil }
+
 func (d *createStagesDouble) FirstStartWaits(ctx context.Context, tx *store.Tx, projectID, agentID, machineID string, start []byte, reason string) error {
 	d.calls = append(d.calls, "waits")
 	return d.workflows.EnqueueFirst(ctx, tx, projectID, agentID, machineID, start, reason)
@@ -1269,6 +1271,7 @@ func firstPhaseFixture(t *testing.T, steps string) (*createProjectFixture, *proj
 		t.Fatal(err)
 	}
 	workflowtest.RoleTexts(t, f.db)
+	workflowtest.OtherWork(t, f.db)
 	workflowtest.Exec(t, f.db, `CREATE TABLE sprints (id text PRIMARY KEY, phase_id text);
 CREATE TABLE project_stages (project_id text PRIMARY KEY, phase_id text);
 CREATE TABLE agents (id text PRIMARY KEY, holds_folder boolean NOT NULL, started_by_agent_id text)`)

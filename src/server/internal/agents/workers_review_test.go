@@ -7,6 +7,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
 // LB5 and LB6 in the Agents part: a reviewer started without a harness runs on the first harness of
@@ -84,5 +85,27 @@ func TestStartReviewerOfOtherVendor(t *testing.T) {
 	worker, err = f.start(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask})
 	if err != nil || worker.Harness != f.record(t, lead.agent).GetHarness() || worker.SameVendor {
 		t.Fatalf("The builder without a harness runs on %q (%v), want the lead's %q.", worker.Harness, err, f.record(t, lead.agent).GetHarness())
+	}
+}
+
+// Only the machine of the builder has the reviewed commit, so the reviewer starts there, whatever machine the
+// owner chose for new agents.
+func TestReviewerStartsWhereTheReviewedCommitIs(t *testing.T) {
+	t.Parallel()
+	f, builder, request := newRemoteWorker(t, 4, "")
+	storetest.Exec(t, f.observer, "UPDATE projects SET new_agents_machine_id = NULL WHERE id = $1", f.leadReport.project)
+	request.Role = webv1.AgentRole_AGENT_ROLE_REVIEWER
+	request.Review = &ReviewChoice{SubjectVendor: "openai", StartPoint: strings.Repeat("b", 40), SubjectAgent: builder.agent}
+	reviewer, err := f.start(t, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if machine := storetest.Scalar[string](t, f.observer, "SELECT machine_id FROM agents WHERE id = $1", reviewer.ID); machine != builder.machine {
+		t.Errorf("The reviewer works on the machine %s, and the commit is on %s.", machine, builder.machine)
+	}
+	// Nobody has the commit after that machine was removed.
+	storetest.Exec(t, f.observer, "DELETE FROM machines WHERE id = $1", builder.machine)
+	if _, err := f.start(t, request); !errors.Is(err, errWorkerWorkGone) {
+		t.Errorf("The start without the machine was answered with %v.", err)
 	}
 }

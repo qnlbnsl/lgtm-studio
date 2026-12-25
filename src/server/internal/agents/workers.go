@@ -59,6 +59,22 @@ func refuseWorker(kind linkv1.ToolRefusalKind, sentence string) error {
 	return &WorkerRefusal{Kind: kind, Sentence: sentence}
 }
 
+// refusedElsewhere is a refusal of a start on another machine than the lead's.
+type refusedElsewhere struct {
+	error
+	machineID string
+}
+
+func (r *refusedElsewhere) Unwrap() error { return r.error }
+
+// RefusedMachine returns the machine that refused a start, or lead when it was the lead's own.
+func RefusedMachine(err error, lead string) string {
+	if r := (*refusedElsewhere)(nil); errors.As(err, &r) {
+		return r.machineID
+	}
+	return lead
+}
+
 // refusedOn adds the machine, and the agent that holds the branch, to a refusal of refuseWorker.
 func refusedOn(refusal error, machineID, holderID string) error {
 	r := *refusal.(*WorkerRefusal)
@@ -108,6 +124,7 @@ var (
 		"changed after the owner allowed it. Ask the owner again with ask_owner and same_vendor_review true.")
 	errWorkerPlacement       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The machine for new agents is not available.")
 	errWorkerPlacementFolder = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The repository has no folder on the machine for new agents.")
+	errWorkerWorkGone        = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED, "The machine with the work that this start continues was removed.")
 	errWorkerPlacementShared = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A worker in the lead's checkout must run on the lead's machine.")
 	errWorkerReviewFallbacks = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A reviewer without a harness "+
 		"gets the harness that LGTM Studio chooses, so it takes no fallback harnesses.")
@@ -133,11 +150,13 @@ type WorkerStart struct {
 	// Agent is the place of the new agent in the workflow. When it is empty, the workflow must have
 	// one place of the role that the caller can start.
 	Agent string
-	// Step and Attempt name the step of the workflow that the server starts the agent for.
-	Step    string
-	Attempt int
-	// StartPoint is the branch that the new branch of a step's agent starts from.
-	StartPoint string
+	// RunID, Step and Attempt name the step of a workflow run that the server starts the agent for. The run
+	// is the one of the project, or one that a step started.
+	RunID, Step string
+	Attempt     int
+	// StartPoint is the branch that the new branch of a step's agent starts from, and StartPointAgent is the
+	// agent whose machine has it.
+	StartPoint, StartPointAgent string
 	// Queued marks a start that waited for a place, so its lead can be idle now.
 	Queued bool
 	// Role is explorer, builder, test writer, reviewer or team lead.
@@ -173,8 +192,24 @@ type ReviewChoice struct {
 	// Rule is the workflow's rule for the vendor of a reviewer. Unspecified means other preferred.
 	Rule webv1.ReviewVendorRule
 	// StartPoint is the commit from which the reviewer's new worktree branch is made, or
-	// empty for the lead's commit.
-	StartPoint string
+	// empty for the lead's commit. SubjectAgent is the agent whose machine has it.
+	StartPoint, SubjectAgent string
+}
+
+// continues returns the agent whose work a start goes on from, or an empty text. folderLead is the agent
+// whose checkout an agent of a step shares.
+func (r WorkerStart) continues(folderLead string) string {
+	switch {
+	case r.InLeadCheckout && r.Step != "":
+		return folderLead
+	case r.InLeadCheckout:
+		return ""
+	case r.StartPoint != "":
+		return r.StartPointAgent
+	case r.Review != nil && r.Review.StartPoint != "":
+		return r.Review.SubjectAgent
+	}
+	return ""
 }
 
 // StartedWorker names the worker that StartWorker stored and the start it queued.
@@ -223,7 +258,7 @@ func (s *Service) StartWorker(ctx context.Context, tx *store.Tx, machineID strin
 	return out, err
 }
 
-func (s *Service) startWorker(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart) (StartedWorker, error) {
+func (s *Service) startWorker(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart) (_ StartedWorker, err error) {
 	caller, place, err := s.startPlace(ctx, tx, &request)
 	if err != nil {
 		return StartedWorker{}, err
@@ -321,49 +356,86 @@ SELECT folder_id, repository_id, new_agents_machine_id, import_request_id IS NOT
 		Scan(&projectFolder, &repositoryID, &selected, &importing); err != nil {
 		return StartedWorker{}, err
 	}
+	// An agent that gets no checkout needs no folder of the repository. Its own folder follows below.
+	private := place != nil && place.Folder == webv1.AgentFolder_AGENT_FOLDER_NONE
+	folderLead := request.LeadID
+	if request.Step != "" && !private {
+		if folderLead, err = workflow.FolderLead(ctx, tx, request.RunID, request.Step, request.LeadID); err != nil {
+			return StartedWorker{}, err
+		}
+	}
 	target := projectMachine
 	if selected != nil {
 		target = *selected
 	}
+	// Only one machine has the work that the agent continues, so the choice of a machine for new agents does
+	// not count for this start.
+	var workFolder *string
+	continued := request.continues(folderLead)
+	if private {
+		continued = ""
+	}
+	if continued != "" {
+		if err := tx.QueryRow(ctx, "SELECT machine_id, checkout_folder_id FROM agents WHERE id = $1", continued).Scan(&target, &workFolder); err != nil {
+			return StartedWorker{}, err
+		}
+	}
 	onLeadMachine := target == machineID
+	// The agent occupies a machine beside the one where the project or its lead works.
+	away := !onLeadMachine || target != projectMachine
 	if !onLeadMachine {
-		if request.InLeadCheckout {
+		if request.InLeadCheckout && continued == "" {
 			return StartedWorker{}, errWorkerPlacementShared
 		}
 		machine, err = s.registry.TryLock(ctx, tx, target)
 		if errors.Is(err, machines.ErrNoMachine) {
+			if continued != "" {
+				return StartedWorker{}, errWorkerWorkGone
+			}
 			return StartedWorker{}, errWorkerPlacement
 		}
 		if err != nil {
 			return StartedWorker{}, err
 		}
+		closed := ""
 		if machine.Approval != machines.ApprovalApproved || !machine.RunsAgents {
-			return StartedWorker{}, errWorkerPlacement
-		}
-		presence, err := s.commands.Presence(ctx, tx, []string{target})
-		if err != nil {
+			closed = "runs no agents"
+		} else if presence, err := s.commands.Presence(ctx, tx, []string{target}); err != nil {
 			return StartedWorker{}, err
+		} else if !presence[target].Held {
+			closed = "is not connected"
 		}
-		if !presence[target].Held {
+		switch {
+		case closed == "":
+		case continued != "" && caller != nil:
+			return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Alone: true,
+				Reason: "The machine " + machine.Name + " has the work that this start continues, and it " + closed + "."}
+		default:
 			return StartedWorker{}, errWorkerPlacement
 		}
 		machineID = target
+		defer func() {
+			if refusal := (*WorkerRefusal)(nil); errors.As(err, &refusal) || modelpolicy.Refusal(err) {
+				err = &refusedElsewhere{err, target}
+			}
+		}()
 	}
 
-	// An agent that gets no checkout needs no folder of the repository. Its own folder follows below.
-	private := place != nil && place.Folder == webv1.AgentFolder_AGENT_FOLDER_NONE
 	var from leadCheckout
 	var folderID, resolvedPath string
 	var firstCommit *string
 	var roots []string
 	if !private {
-		if from, err = readLeadCheckout(ctx, tx, request.LeadID, machineID); err != nil {
+		if from, err = readLeadCheckout(ctx, tx, folderLead, machineID); err != nil {
 			return StartedWorker{}, err
 		}
-		if from.agentID != request.LeadID && request.InLeadCheckout {
+		if from.agentID != folderLead && request.InLeadCheckout {
 			return StartedWorker{}, errWorkerLeadPrivate
 		}
 		checkoutID := from.folderID
+		if checkoutID == nil {
+			checkoutID = workFolder
+		}
 		if checkoutID == nil && target == projectMachine {
 			checkoutID = &projectFolder
 		}
@@ -656,16 +728,16 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 		Resolution: resolution, ID: workerID, Name: name, ProjectID: lead.projectID, Branch: request.Branch,
 		ModelID: launch.Model, EffortID: launch.Effort, Harness: launch.Harness, SameVendor: sameVendor,
 	}
-	wait := ""
+	var wait workflow.Full
 	if held >= facts.GetAgentLimit() {
-		wait = errWorkerMachineFull.Error()
+		wait.Reason = workflow.MachineFull
 	}
 	if caller != nil {
-		full, err := s.Workflows.Room(ctx, tx, caller.RunID, request.Agent, "")
+		full, err := s.Workflows.Room(ctx, tx, caller.RunID, request.Agent, "", away)
 		if err != nil {
 			return StartedWorker{}, err
 		}
-		if full != "" {
+		if full.Reason != "" {
 			wait = full
 		}
 	}
@@ -678,7 +750,7 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 		}
 		var reused StartedWorker
 		if same {
-			reused, e = s.reopenReviewer(ctx, tx, machineID, request, worker, launch, wait == "")
+			reused, e = s.reopenReviewer(ctx, tx, machineID, request, worker, launch, wait.Reason == "")
 		}
 		if e != nil {
 			return StartedWorker{}, e
@@ -687,9 +759,14 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 			return reused, nil
 		}
 	}
-	if wait != "" {
+	if wait.Reason != "" {
 		if caller != nil {
-			return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Reason: wait}
+			full := wait
+			if full.Reason == workflow.MachineFull && !onLeadMachine {
+				// The end of an agent on the lead's machine frees nothing on this one.
+				full = workflow.Full{}
+			}
+			return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Reason: wait.Reason, Full: full, Alone: continued != ""}
 		}
 		return StartedWorker{}, refusedOn(errWorkerMachineFull, machineID, "")
 	}
@@ -756,13 +833,13 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 			start.WorktreeStartPoint = proto.String(request.StartPoint)
 		}
 	} else {
-		start.SharedClaimAgentId = proto.String(request.LeadID)
+		start.SharedClaimAgentId = proto.String(folderLead)
 	}
 	if caller != nil {
-		if _, err := s.Workflows.Reserve(ctx, tx, caller.RunID, request.Agent, workerID); err != nil {
+		if _, err := s.Workflows.Reserve(ctx, tx, caller.RunID, request.Agent, workerID, away); err != nil {
 			return StartedWorker{}, err
 		}
-		if _, err := s.Workflows.Assign(ctx, tx, lead.projectID, workerID, request.Agent, request.Step, request.Attempt); err != nil {
+		if _, err := s.Workflows.Assign(ctx, tx, caller.RunID, workerID, request.Agent, request.Step, request.Attempt); err != nil {
 			return StartedWorker{}, workflowRefusal(err)
 		}
 		if _, err := workflow.FitLevel(ctx, tx, workerID, max(permission, granted)); err != nil {
@@ -1683,7 +1760,16 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 		return folder, nil
 	}
 	if folder.worker {
-		start.SharedClaimAgentId = proto.String(*startedBy)
+		folderLead, err := workflow.FolderLeadOf(ctx, tx, agentID, *startedBy)
+		if err != nil {
+			return resumedFolder{}, err
+		}
+		if folderLead != *startedBy {
+			if err := tx.QueryRow(ctx, "SELECT branch, worktree_path FROM agents WHERE id = $1", folderLead).Scan(&leadBranch, &leadWorktree); err != nil {
+				return resumedFolder{}, err
+			}
+		}
+		start.SharedClaimAgentId = proto.String(folderLead)
 		if leadBranch != nil {
 			if leadWorktree == nil {
 				return resumedFolder{}, errResumeLeadWorktree
@@ -1796,7 +1882,13 @@ func workerRejectedFor(r *webv1.ModelResolution, code webv1.ModelRejectionCode) 
 
 // NoPlace reports a start that the rules allow and that finds no free place now, in the run or on
 // the machine. The caller queues it.
-type NoPlace struct{ RunID, Agent, Reason string }
+type NoPlace struct {
+	RunID, Agent, Reason string
+	// Full is set when the start needs the place of an agent that ends.
+	Full workflow.Full
+	// Alone is true when the reason holds back this start and no other one of its place.
+	Alone bool
+}
 
 func (e *NoPlace) Error() string { return e.Reason }
 
@@ -1842,7 +1934,13 @@ func (s *Service) startPlace(ctx context.Context, tx *store.Tx, request *WorkerS
 	if s.Workflows == nil {
 		return nil, nil, nil
 	}
-	caller, err := workflow.ReadAssignment(ctx, tx, request.LeadID)
+	var caller *workflow.Assignment
+	var err error
+	if request.Step != "" {
+		caller, err = workflow.RunOfStep(ctx, tx, request.RunID)
+	} else {
+		caller, err = workflow.ReadAssignment(ctx, tx, request.LeadID)
+	}
 	if err != nil {
 		return nil, nil, err
 	}

@@ -1544,7 +1544,9 @@ A user can also make a workflow from nothing.
 The definition store, typed API, terminal commands, and visual clone editor are implemented.
 The format and storage rules are in [the workflow document](workflows.md).
 The visual editor can add and remove every phase and block in a copy.
-A separate creation action and project workflow selection remain planned.
+A separate creation action remains planned.
+A step can start another workflow, and the limits of a run hold for every run below it (since 2026-12-24).
+An action that starts another action, and a runner that asks another runner by itself, are not built.
 
 ## Model choices before an agent starts
 

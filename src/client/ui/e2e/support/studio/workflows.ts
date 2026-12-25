@@ -90,7 +90,7 @@ function problemsOf(w: Workflow | undefined): string[] {
 
 export interface Kept { version: number; savedAt: number; workflow?: Workflow; profile?: AgentProfile; state?: DefinitionState; sourceCommit?: string; runningAgents?: number; cause?: DefinitionCause; before?: AgentProfile; received?: Partial<SuggestedChangeReceiver>[];
   /** What a commit has beside the content, such as a comment: another form is another file. */
-  form?: string; uses?: { ref: Pick<DefinitionRef, 'kind' | 'scope' | 'repositoryId' | 'id'>; version: number }[];
+  form?: string; uses?: { ref: Pick<DefinitionRef, 'kind' | 'scope' | 'repositoryId' | 'id'>; version: number }[]; starts?: { ref: Pick<DefinitionRef, 'kind' | 'scope' | 'repositoryId' | 'id'>; version: number }[];
   blockers?: { version: { ref: Pick<DefinitionRef, 'kind' | 'scope' | 'repositoryId' | 'id'>; version: number }; state?: DefinitionState; problem?: string }[] }
 type Content = Pick<Kept, 'profile' | 'workflow'>;
 /** The owner's version of the build loop. A repository's own is kept under the repository's identifier. */
@@ -242,7 +242,7 @@ export function definitionRoutes(store: DefinitionStore) {
       return other !== key && ref.repositoryId === mine.repositoryId && o.state === DefinitionState.PROPOSED && o.sourceCommit === k.sourceCommit && (names(k, ref.id) || names(o, mine.id));
     }).map((o) => ({ ref: refOf(other), version: o.version }))) : [];
     return { ...wire(k), replaces: [{ ref: mine, version: k.version }, ...others].map((version) => { const now = inForce(version.ref); const kept = places.get(definitionKey(version.ref))!.find((o) => o.version === version.version)!;
-      return { version, ...(now && { active: { ref: now.ref, version: now.version }, activeSha256: mark(now) }), sourceCommit: kept.sourceCommit ?? '', filesSha256: digest([textsOf(version.ref, kept), kept.form ?? '']), uses: kept.uses ?? [] }; }), blockers: k.blockers ?? [] };
+      return { version, ...(now && { active: { ref: now.ref, version: now.version }, activeSha256: mark(now) }), sourceCommit: kept.sourceCommit ?? '', filesSha256: digest([textsOf(version.ref, kept), kept.form ?? '']), uses: kept.uses ?? [] }; }), blockers: k.blockers ?? [], starts: k.starts ?? [] };
   };
   const refOf = (key: string): Pick<DefinitionRef, 'kind' | 'scope' | 'repositoryId' | 'id'> => {
     const [kind, repositoryId, id] = key === SERVICE ? [2, '', 'build-loop'] : key.includes('/') ? key.split('/') as [string, string, string] : [2, key, 'build-loop'];
@@ -270,7 +270,7 @@ export function definitionRoutes(store: DefinitionStore) {
           entries: [shippedEntry(DefinitionKind.WORKFLOW, 'build-loop', store.shipped().name), ...sampleProfiles.map((p) => shippedEntry(DefinitionKind.AGENT, p.id, p.name, p.purpose)),
             ...[...places].flatMap(([key, kept]) => {
               const current = latest(key), proposed = [...kept].reverse().find((k) => k.state === DefinitionState.PROPOSED);
-              return current || proposed ? [{ ref: refOf(key), name: nameOf((current ?? proposed)!), purpose: current?.profile?.purpose ?? '', runs: 0, ...(current && { current: wire(current) }), ...(proposed && { proposed: wireAt(key, proposed) }) }] : [];
+              return current || proposed ? [{ ref: refOf(key), name: nameOf((current ?? proposed)!), purpose: current?.profile?.purpose ?? '', runs: 0, ...(current && { current: wire(current), canBeStarted: !!current.workflow?.steps.length }), ...(proposed && { proposed: wireAt(key, proposed) }) }] : [];
             })],
           choices: [...store.choices ?? []].map(([repositoryId, workflowId]) => ({ repositoryId, workflowId })),
         };

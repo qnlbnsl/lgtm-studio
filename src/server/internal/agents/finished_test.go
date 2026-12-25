@@ -2,12 +2,14 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -98,7 +100,7 @@ VALUES ('agent', 'project', 'desk', 'Lead', 'claude', 1, 'idle', false, 'start',
 				{"UPDATE agents SET name = 'Lead'", ""},
 				{"UPDATE agents SET handoff_mode = 2", workflow.MachineFull},
 				{"INSERT INTO agent_waiting_notices (machine_id, lead_id, origin, text) VALUES ('desk', 'agent', 'owner', 'Yes.')",
-					"The machine is full, and Lead has a message of the owner to answer."},
+					"No place is free, and Lead has a message of the owner to answer."},
 			} {
 				if _, err := tx.Exec(ctx, c.change); err != nil {
 					return err
@@ -141,6 +143,7 @@ func TestStopFinishedLooksAgainOnBothDatabases(t *testing.T) {
 			mapStartStores(t, func(t *testing.T, db *store.Store) {
 				service := NewService(db, nil, machines.NewRegistry(), awayLink{}, nil, nil, t.Context())
 				service.Workflows = workflow.NewService(db)
+				workflowtest.OtherWork(t, db)
 				change := func(statements []string) {
 					t.Helper()
 					for _, statement := range statements {
@@ -163,9 +166,9 @@ VALUES ('%[1]s', 'project', '01930000-0000-7000-8000-000000000001', '%[1]s', 'cl
 VALUES ('project', 'repo', 'folder', '01930000-0000-7000-8000-000000000001', 'agent', 'Project', 'Goal', false, false)`,
 					fmt.Sprintf(agent, "agent", "idle", true, "lead", "NULL", "NULL"), fmt.Sprintf(agent, "other", "stopped", false, "builder", "'agent'", "'Do it.'"),
 					"INSERT INTO workflow_copies (sha256, body) VALUES ($1, $1)",
-					`INSERT INTO workflow_runs (id, project_id, number, workflow_id, workflow_scope, workflow_repository_id, workflow_version, workflow_sha256, state, started_at, ended_at)
-VALUES ('run', 'project', 1, 'one', 'global', '', 1, $1, 'finished', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z'),
-    ('next', 'project', 2, 'one', 'global', '', 1, $1, 'open', '2026-01-02T00:00:00Z', NULL)`,
+					`INSERT INTO workflow_runs (id, project_id, number, workflow_id, workflow_scope, workflow_repository_id, workflow_version, workflow_sha256, state, started_at, ended_at, root_run_id)
+VALUES ('run', 'project', 1, 'one', 'global', '', 1, $1, 'finished', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z', 'run'),
+    ('next', 'project', 2, 'one', 'global', '', 1, $1, 'open', '2026-01-02T00:00:00Z', NULL, 'next')`,
 					"INSERT INTO workflow_run_steps (run_id, step_id, attempt, state, started_at) VALUES ('run', 'do', 1, 'done', '2026-01-01T00:00:00Z'), ('next', 'do', 1, 'working', '2026-01-02T00:00:00Z')",
 					fmt.Sprintf(assignment, "agent"), fmt.Sprintf(assignment, "other"),
 				})
@@ -192,5 +195,36 @@ VALUES ('run', 'project', 1, 'one', 'global', '', 1, $1, 'finished', '2026-01-01
 				}
 			})
 		})
+	}
+}
+
+// A start on another machine finds that machine full. The end of a finished agent beside the lead would free
+// nothing there, so the start names no agent's place and the lead stays.
+func TestFullOtherMachineEndsNoAgentHere(t *testing.T) {
+	t.Parallel()
+	f, _, request := newRemoteWorker(t, 1, "")
+	workflowtest.OtherWork(t, f.db)
+	f.service.Workflows = workflow.NewService(f.db)
+	var err error
+	_ = f.write(t, f.connected, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+		_, err = f.service.StartWorker(ctx, tx, f.connected, request)
+		return err
+	})
+	var full *NoPlace
+	if !errors.As(err, &full) || full.Reason != workflow.MachineFull || full.Full != (workflow.Full{}) {
+		t.Fatalf("The start on the full machine was answered with %+v, %v.", full, err)
+	}
+}
+
+// A start on another machine is refused for a choice that this machine does not have. The refusal names
+// that machine, because the owner has to change its models or accounts and not those of the lead's machine.
+func TestRefusalNamesTheMachineOfTheNewAgent(t *testing.T) {
+	t.Parallel()
+	f, builder, request := newRemoteWorker(t, 4, "")
+	model := "no-such-model"
+	request.ModelID = &model
+	_, err := f.start(t, request)
+	if err == nil || RefusedMachine(err, f.connected) != builder.machine {
+		t.Fatalf("The refusal %v names the machine %s.", err, RefusedMachine(err, f.connected))
 	}
 }

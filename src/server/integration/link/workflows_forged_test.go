@@ -11,19 +11,17 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 )
 
-// forge sends a call of an agent to the server past the runner, with the runner's own token, and
+// forge sends a call of an agent to the server past the runner, with the token of its stream, and
 // returns the server's refusal. The runner would not offer the tool to the agent.
 func (f *workflowsFixture) forge(t *testing.T, agentID string, request *linkv1.CallToolRequest) *linkv1.ToolRefusal {
 	t.Helper()
-	calls := f.relay.sideCalls()
-	if len(calls) == 0 {
-		t.Fatal("The runner made no call whose token a forged call can use.")
-	}
 	request.AgentId, request.CallId = agentID, newPairedID()
-	request.StartId = scalar[string](t, f.db, "SELECT start_id FROM agents WHERE id = $1", agentID)
-	request.RunId = scalar[string](t, f.db, "SELECT run_id FROM agents WHERE id = $1", agentID)
+	if request.StartId == "" {
+		request.StartId = scalar[string](t, f.db, "SELECT start_id FROM agents WHERE id = $1", agentID)
+		request.RunId = scalar[string](t, f.db, "SELECT run_id FROM agents WHERE id = $1", agentID)
+	}
 	call := connect.NewRequest(request)
-	call.Header().Set(sprintSevenTokenHeader, calls[len(calls)-1].token)
+	call.Header().Set(sprintSevenTokenHeader, f.leg.observeSprintFive().token)
 	reply, err := f.server.Link().CallTool(t.Context(), call)
 	if err != nil {
 		t.Fatalf("The forged call failed before the server answered it: %v", err)

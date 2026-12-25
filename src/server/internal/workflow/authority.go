@@ -64,7 +64,7 @@ func (a *Assignment) permit(tools ...string) (string, error) {
 	}
 	for _, tool := range tools {
 		if permission, known := agentactions.Of(tool); known && slices.Contains(a.Profile.GetTools(), tool) {
-			return "", notAssigned("The profile " + a.Profile.GetName() + " has the tool " + tool + " and lacks its permission " + permission + ". The owner can add it to the profile.")
+			return "", notAssigned("The profile " + a.Profile.GetName() + " has the tool " + tool + " and lacks its permission" + lacksPermission(a.Profile, permission, ""))
 		}
 	}
 	if len(tools) == 0 {

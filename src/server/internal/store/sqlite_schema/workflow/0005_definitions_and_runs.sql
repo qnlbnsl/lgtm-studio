@@ -55,7 +55,11 @@ CREATE TABLE workflow_choices (
 CREATE TABLE workflow_runs (
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL,
+    -- A child has the number of the run that the project started.
     number INT NOT NULL CHECK (number >= 1),
+    -- The run that the project started, which is the run itself without a parent. A lock of it locks
+    -- every run under it.
+    root_run_id TEXT NOT NULL REFERENCES workflow_runs (id) ON DELETE CASCADE,
     parent_run_id TEXT REFERENCES workflow_runs (id) ON DELETE CASCADE,
     parent_step_id TEXT,
     parent_attempt INT CHECK (parent_attempt >= 1),
@@ -68,13 +72,16 @@ CREATE TABLE workflow_runs (
     state TEXT NOT NULL CHECK (state IN ('open', 'finished', 'stopped')),
     started_at TEXT NOT NULL,
     ended_at TEXT,
-    UNIQUE (project_id, number),
+    -- True when the attempt or the run above ended this run before its own end.
+    ended_above INT NOT NULL DEFAULT 0 CHECK (ended_above IN (0, 1)),
     CONSTRAINT workflow_runs_parent CHECK (
         (parent_run_id IS NULL AND parent_step_id IS NULL AND parent_attempt IS NULL AND parent_request IS NULL)
         OR (parent_run_id IS NOT NULL AND parent_step_id IS NOT NULL AND parent_attempt IS NOT NULL AND parent_request IS NOT NULL)
     )
 ) STRICT;
 CREATE UNIQUE INDEX workflow_runs_open ON workflow_runs (project_id) WHERE state = 'open' AND parent_run_id IS NULL;
+CREATE UNIQUE INDEX workflow_runs_number ON workflow_runs (project_id, number) WHERE parent_run_id IS NULL;
+CREATE INDEX workflow_runs_root ON workflow_runs (root_run_id);
 CREATE UNIQUE INDEX workflow_runs_child ON workflow_runs (parent_run_id, parent_step_id, parent_attempt, parent_request);
 
 -- The profile that each place of a run keeps.
