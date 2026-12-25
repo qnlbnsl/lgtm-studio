@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
@@ -43,10 +44,10 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 	if stage.PhaseID == "define" {
 		b.WriteString(goal + "\nReuse the reports and choices below. Start only outstanding discovery assignments.\n")
 	}
-	var head, source, testing, setup, run, failed, parts, baseline string
+	var head, source, raw, testing, setup, run, failed, parts, baseline string
 	var deferred bool
-	err := q.QueryRow(ctx, `SELECT p.import_start_commit,coalesce(nullif(p.import_checked_commit,''),p.import_start_commit),o.testing,o.setup_policy,o.run_id,o.failed_baseline_commit,o.baseline_deferred,o.parts,o.baseline_commit
- FROM import_options o JOIN projects p ON p.id=o.project_id WHERE p.id=$1`, stage.ProjectID).Scan(&head, &source, &testing, &setup, &run, &failed, &deferred, &parts, &baseline)
+	err := q.QueryRow(ctx, `SELECT p.import_start_commit,coalesce(nullif(p.import_checked_commit,''),p.import_start_commit),coalesce(p.import_extras,''),o.testing,o.setup_policy,o.run_id,o.failed_baseline_commit,o.baseline_deferred,o.parts,o.baseline_commit
+ FROM import_options o JOIN projects p ON p.id=o.project_id WHERE p.id=$1`, stage.ProjectID).Scan(&head, &source, &raw, &testing, &setup, &run, &failed, &deferred, &parts, &baseline)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
@@ -83,6 +84,18 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 		}
 		if setup != "" {
 			fmt.Fprintf(&b, "Saved environment decision: %s (prepare permits launch and installation, manual permits launch only, skip permits neither).\n", setup)
+		}
+		extras, err := importscope.DecodeExtras(raw)
+		if err != nil {
+			return "", err
+		}
+		if len(nowInterface(extras)) > 0 {
+			switch setup {
+			case "skip":
+				b.WriteString("The owner refused previews for the interface cells marked Now. The owner decides in the Import center whether these cells follow later or the selection changes. Studio sends a message then. Keep every other result.\n")
+			case "":
+				b.WriteString("The interface cells marked Now have no preview permission. Ask for it with ask_owner and import_choice environment before any preview.\n")
+			}
 		}
 		switch {
 		case deferred:

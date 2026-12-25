@@ -107,10 +107,16 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 			return nil, err
 		}
 		e.Suites = saved.Suites
+		if msg.ReconsiderPreviews {
+			return result, s.reconsiderPreviews(ctx, tx, id, machine, lead, saved, e)
+		}
 		if !proto.Equal(e, saved) {
 			return nil, errNotWaiting
 		}
 		return result, nil
+	}
+	if msg.ReconsiderPreviews {
+		return nil, errNotWaiting
 	}
 	var defining bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM project_stages WHERE project_id=$1 AND phase_id='define')`, id).Scan(&defining); err != nil {

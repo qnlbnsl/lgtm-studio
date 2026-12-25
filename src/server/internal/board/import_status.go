@@ -226,9 +226,17 @@ func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.Im
 			return err
 		}
 	}
+	refused, err := previewsRefused(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	pending := slices.DeleteFunc(slices.Clone(left.GetCells()), func(c *web.ImportExtraChoice) bool {
+		return refused && c.Part == web.ImportPart_IMPORT_PART_INTERFACE
+	})
 	// Even a map-only refresh can change the repository guide. Its setup
 	// must be verified and delivered from the same revision as the map.
-	if len(left.GetCells()) == 0 && left.GetRevision() == "" {
+	// Refused interface cells wait for the owner alone, so the accepted stages stay as they are.
+	if len(pending) == 0 && left.GetRevision() == "" {
 		return nil
 	}
 	if left.Revision != "" {
@@ -244,15 +252,8 @@ func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.Im
 		}
 		left.Delivery = true
 	}
-	tag, err := tx.Exec(ctx, `UPDATE project_stages SET phase_id='import',phase_entered_at=transaction_timestamp()
- WHERE project_id=$1 AND phase_id IN ('delivery','handover') AND end_result_agreed`, id)
-	if err != nil {
+	if err = returnToImport(ctx, tx, id); err != nil {
 		return err
-	}
-	if tag.RowsAffected() > 0 {
-		if err = recordStage(tx, id); err != nil {
-			return err
-		}
 	}
 	if slices.ContainsFunc(left.Cells, func(cell *web.ImportExtraChoice) bool { return cell.Part == web.ImportPart_IMPORT_PART_TESTS }) {
 		// A run for the old source cannot satisfy this session. Keep historical
@@ -278,6 +279,10 @@ func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.Im
 	reopened, err := releaseInterface(ctx, tx, id, changed)
 	if err != nil {
 		return err
+	}
+	if refused {
+		// No capture can follow a refusal. The old evidence is gone all the same.
+		reopened = nil
 	}
 	for _, part := range progress.Parts {
 		if part.SprintId != "" && slices.ContainsFunc(changed, func(c *web.ImportExtraChoice) bool { return matchesCell(part, c) }) {

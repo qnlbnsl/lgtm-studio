@@ -121,8 +121,7 @@ func uiDeliveryGap(ctx context.Context, q querier, project string) (string, erro
 	if len(missing) == 0 {
 		return "", nil
 	}
-	var skipped bool
-	if err = q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_options WHERE project_id=$1 AND setup_policy='skip')", project).Scan(&skipped); err != nil || skipped {
+	if skipped, err := previewsRefused(ctx, q, project); err != nil || skipped {
 		return "", err
 	}
 	file, digest, err := registeredUIDrawing(ctx, q, project)
