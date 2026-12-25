@@ -91,6 +91,17 @@
 .ex-sec h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: var(--text-xs); color: var(--color-muted); }
 .ex-sec p { margin: 0; font-size: var(--text-sm); }
 .ex-steps { margin: 0; padding-left: 18px; font-size: var(--text-sm); display: flex; flex-direction: column; gap: 4px; }
+.ex-suite { border: 1px solid var(--color-line); border-radius: var(--radius-sm); padding: 7px 10px; font-size: var(--text-sm); min-width: 0; }
+.ex-suite + .ex-suite { margin-top: 6px; }
+.ex-suite summary { cursor: pointer; overflow-wrap: anywhere; }
+.ex-suite > summary .ex-tag { margin-left: 8px; }
+.ex-suite dl { display: grid; gap: 6px; margin: 8px 0; }
+.ex-suite dl > div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; }
+.ex-suite dt { color: var(--color-muted); }
+.ex-suite dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ex-code { margin: 0; font-family: var(--font-mono, monospace); font-size: var(--text-xs); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ex-code span { display: inline-block; max-width: 100%; }
+.ex-suite details .ex-code { margin-top: 6px; }
 .ex-none { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--color-muted); font-size: var(--text-sm); }
 .ex-foot { margin-top: auto; display: grid; gap: 8px; padding: 12px 16px 14px; border-top: 1px solid var(--color-line); }
 .ex-foot-sum { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: var(--text-sm); }

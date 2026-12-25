@@ -1,0 +1,109 @@
+// The tests cells of Extras show what an import runs.
+//
+// - A tests cell on Now lists each suite with its commands, and names the suites that do not run.
+// - Finish confirms the definition on the screen. Another definition comes back for a new confirmation.
+// - Without a definition the cell says so.
+import { ImportPart, type ArchitectureComponent } from '@lgtm/api/checkouts';
+import { RequestService } from '@lgtm/api/requests';
+import { ProjectService } from '@lgtm/api/projects';
+import { Code, ConnectError } from '@connectrpc/connect';
+import { expect, type Page } from '@playwright/test';
+import { goTo, openStudio, studioTest } from './support/studio/server';
+import { importWorkspace } from './support/studio/import-projects';
+
+const shots = process.env.LGTM_IMPORT_SCREENSHOTS;
+const wizard = studioTest(importWorkspace);
+wizard.use({ ignoreHTTPSErrors: true });
+
+const components = [
+  { name: 'services/api', tests: 162 }, { name: 'packages/sdk', tests: 88 }, { name: 'apps/web', tests: 232, screens: 38 },
+] as ArchitectureComponent[];
+const folders = (root: string) => Array.from({ length: 40 }, (_, i) => `${root}/internal/area-${String(i + 1).padStart(2, '0')}`);
+/** Three suites whose definition has five kilobytes. The browser suite has no fixed components. */
+const suites = (timeout: string) => {
+  const entries = [
+    { key: 'api', kind: 'go', os: ['linux', 'macos'], needs: { tools: ['go>=1.26', 'git'] }, services: { postgres: { variable: 'API_DATABASE' } },
+      prepare: ['go mod download', 'go generate ./services/api/...'], env: { API_MODE: 'test' }, paths: folders('services/api'),
+      go: { packages: ['./services/api/...'], race: true, tags: ['integration'], flags: ['-test.timeout=' + timeout] } },
+    { key: 'sdk', kind: 'go', needs: { tools: ['go>=1.26'] }, network: 'loopback', paths: folders('packages/sdk'), go: { packages: ['./packages/sdk/...'] } },
+    { key: 'browser', kind: 'playwright', needs: { tools: ['node>=26', 'pnpm>=12'] }, prepare: ['pnpm install --frozen-lockfile', 'pnpm exec playwright install chromium'],
+      paths: folders('apps/web') },
+  ];
+  const settings = entries.map((entry) => JSON.stringify(entry, null, 2));
+  return { bytes: settings.join('').length, list: [
+    { key: 'api', components: ['services/api'], prepare: entries[0]!.prepare, needs: ['go>=1.26', 'git', 'PostgreSQL (API_DATABASE)'], environment: ['API_MODE=test'],
+      commands: [`go test -race -tags=integration ./services/api/... -test.timeout=${timeout}`], platforms: ['linux', 'macos'], settings: settings[0]! },
+    { key: 'sdk', components: ['packages/sdk'], needs: ['go>=1.26'], commands: ['go test ./packages/sdk/...'], loopback: true, platforms: ['linux'], settings: settings[1]! },
+    { key: 'browser', prepare: entries[2]!.prepare, needs: ['node>=26', 'pnpm>=12'], commands: ['playwright test'], platforms: ['linux'], settings: settings[2]! },
+  ] };
+};
+const suite = (page: Page, key: string) => page.locator(`.ex-side [data-suite="${key}"]`);
+const inventory = (testSuites: ReturnType<typeof suites>['list'], testDefinitionSha256: string) => ({
+  inventory: { components }, componentPaths: components.map((c) => c.name), allowedParts: [ImportPart.TESTS, ImportPart.INTERFACE], testSuites, testDefinitionSha256,
+});
+const tests = (page: Page, component: string, choice: string) => page.getByRole('radio', { name: `${choice} for Tests of ${component}`, exact: true });
+
+for (const width of [1440, 900]) wizard(`a tests cell shows the commands that Save extras confirms at ${width} pixels`, async ({ page, studio }, info) => {
+  wizard.skip(info.project.name !== 'desktop', 'The case sets its own widths.');
+  await page.setViewportSize({ width, height: 900 });
+  const { server } = studio;
+  let timeout = '10m';
+  const confirmed: string[] = [];
+  expect(suites(timeout).bytes).toBeGreaterThan(5000);
+  server.answer(RequestService.method.getImportExtrasInventory, () => inventory(suites(timeout).list, timeout));
+  server.answer(RequestService.method.finishImportExtras, ({ projectId, extras, testDefinitionSha256 }) => {
+    confirmed.push(testDefinitionSha256);
+    if (testDefinitionSha256 !== timeout) throw new ConnectError('The test settings differ from the ones on the screen.', Code.FailedPrecondition);
+    const saved = { ...extras!, suites: ['api'] };
+    server.change(ProjectService.method.watchProjects, projectId, { settings: { importExtras: saved } });
+    return { extras: saved };
+  });
+  await openStudio(page, studio);
+  await goTo(page, '/p/importlgtm/center/extras');
+  await tests(page, 'services/api', 'Now').check();
+  await expect(suite(page, 'api')).toHaveAttribute('open', '');
+  for (const text of ['Runs in this import', 'go mod download', 'go generate ./services/api/...', 'go test -race -tags=integration ./services/api/... -test.timeout=10m',
+    'PostgreSQL (API_DATABASE)', 'API_MODE=test', 'Linux, macOS']) await expect(suite(page, 'api')).toContainText(text);
+  await tests(page, 'packages/sdk', 'Now').check();
+  await expect(page.locator('.ex-foot')).toContainText('2 suites run: api, sdk');
+  await expect(suite(page, 'sdk')).toContainText('Runs in this import');
+  await expect(suite(page, 'browser')).toContainText('Does not run');
+  await expect(suite(page, 'browser')).not.toHaveAttribute('open');
+  await expect(page.locator('.ex-side [data-suite]')).toHaveCount(3);
+  if (shots) {
+    await suite(page, 'sdk').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${shots}/extras-suites-${width}.png` });
+    await page.locator('.ex-side').screenshot({ path: `${shots}/extras-suites-panel-${width}.png` });
+  }
+  await suite(page, 'browser').locator('> summary').click();
+  await expect(suite(page, 'browser')).toContainText('playwright test');
+  await suite(page, 'browser').locator('details summary').click();
+  await expect(suite(page, 'browser')).toContainText('"kind": "playwright"');
+  // No command widens the panel.
+  expect(await page.locator('.ex-side').evaluate((side) => side.scrollWidth <= side.clientWidth)).toBe(true);
+
+  await tests(page, 'packages/sdk', 'Skip').check();
+  await expect(page.locator('.ex-foot')).toContainText('1 suite runs: api');
+  // The settings change after the page loaded them.
+  timeout = '90m';
+  const save = page.getByRole('button', { name: 'Save extras', exact: true });
+  await save.click();
+  await expect(page.locator('.ex-foot').getByRole('alert')).toHaveText('The test settings changed. The new commands are not confirmed yet.');
+  await page.locator('.ex-table').getByRole('button', { name: 'Tests of services/api', exact: true }).click();
+  await expect(suite(page, 'api')).toContainText('-test.timeout=90m');
+  await expect(tests(page, 'packages/sdk', 'Skip')).toBeChecked();
+  await save.click();
+  await expect(tests(page, 'services/api', 'Now')).toBeDisabled();
+  expect(confirmed).toEqual(['10m', '90m']);
+});
+
+wizard('a tests cell without a definition says that no test runs', async ({ page, studio }, info) => {
+  wizard.skip(info.project.name !== 'desktop', 'One width is enough.');
+  studio.server.answer(RequestService.method.getImportExtrasInventory, () => inventory([], ''));
+  await openStudio(page, studio);
+  await goTo(page, '/p/importlgtm/center/extras');
+  await tests(page, 'services/api', 'Now').check();
+  await expect(page.locator('.ex-side')).toContainText('No test definition. No test runs in this import.');
+  await expect(page.locator('.ex-foot')).not.toContainText('suite');
+  if (shots) await page.screenshot({ path: `${shots}/extras-no-definition.png` });
+});

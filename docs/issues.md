@@ -6723,12 +6723,3 @@ That range now has more room.
 `scripts/go-test-pool.sh` waits while less than a quarter of the memory is free, but it starts the test after two minutes anyway.
 It also does not count the tests that already run and still grow.
 The tests should be the first processes that the kernel stops, and the pool should start fewer tests when little memory is free.
-
-## 2623. Extras does not show the commands of the test suites that it configures
-
-Found on 2026-12-25 while the separate question about the test suites was removed. State: open.
-That question listed the settings and the setup commands of each suite in a folded section.
-Extras decides about the suites now, and it shows the number of tests and an estimate, but no command.
-The owner therefore confirms a Now cell for tests without a view of what runs.
-The panel of a tests cell should show the settings and the setup commands of its suites.
-The server already stages them for the import, so the reply of the inventory needs one more field.

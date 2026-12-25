@@ -27545,3 +27545,15 @@ The products need a selection or the explicit none, and a checklist that closed 
 The permission to run the app belongs to one selection of interface cells, so another selection ends it.
 The lead asks nothing that Extras decides.
 The checks are `TestImportChoicesWaitForTheDiscovery`, `TestImportDiscoveryEndsEachWait`, `TestTheOwnerDecidesAboutAPartWithoutAResult`, `TestProductsNeedASelection`, `TestPreviewPermissionBelongsToItsSelection` and `src/client/ui/e2e/import-discovery.spec.ts`.
+
+## 2623. Extras did not show the commands of the test suites that it configures
+
+Found on 2026-12-25 while the separate question about the test suites was removed. State: closed on 2026-12-25 as fixed.
+Extras decided about the suites, but it showed only the number of tests and an estimate.
+The owner therefore confirmed a Now cell for tests without a view of what runs.
+A tests cell on Now lists each suite of the staged definition with its commands, its needs, its network access and all its settings.
+It also names the suites that do not run in the import.
+Finish names the digest of the definition on the screen, and the server refuses it when the staged definition is another one.
+The import keeps this digest, so another definition never runs in the import and never becomes the approved one through it.
+A cell without a definition says that no test runs, and the server refuses each run of that import.
+The checks are `TestFinishConfirmsTheShownTestDefinition`, `TestTargetedExtrasFinish`, `TestImportBaselineIsPrivateAndPinned`, `TestImportPromotionNeedsTheConfirmedDefinition`, `TestImportSuiteComponentsMatchTheSelection` and `src/client/ui/e2e/import-suites.spec.ts`.
