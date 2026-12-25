@@ -1,0 +1,127 @@
+package board
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+func TestImportComparesAgreedScreens(t *testing.T) {
+	t.Parallel()
+	t.Run("SQLite", func(t *testing.T) { testImportComparesAgreedScreens(t, personalWorkflow(t)) })
+	t.Run("PostgreSQL", func(t *testing.T) { testImportComparesAgreedScreens(t, newFixture(t)) })
+}
+
+func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
+	sprint := f.plan(lead, "- [screens:66] Import the screens.")
+	f.write("finish with 65 of 66 agreed screens", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+ ALTER TABLE projects ADD COLUMN import_session bytea;
+ ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
+ ALTER TABLE agents ADD COLUMN start_id text DEFAULT 'start';
+ ALTER TABLE agents ADD COLUMN session_id text DEFAULT 'old';
+ ALTER TABLE agents ADD COLUMN run_id text DEFAULT 'run';
+ CREATE TABLE import_local_delivery(project_id text,base_commit text,delivered_commit text);
+ CREATE TABLE import_github_delivery(project_id text,base_commit text,verified_commit text,previous_basic text);
+ CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text);
+ CREATE TABLE repository_imports(repository_id text,state text);
+ CREATE TABLE requests(id text,project_id text,open boolean,outcome smallint,body bytea,answer bytea);
+ CREATE TABLE import_choices(project_id text,kind text,request_id text);
+ CREATE TABLE mockup_revisions(scope text,revision bigint,record bytea);
+ CREATE TABLE design_file_revisions(repository_id text,revision integer,record bytea,content_digest bytea,design_path text);
+ INSERT INTO import_options(project_id,setup_policy) VALUES('p1','manual');
+ INSERT INTO import_discovery(project_id,part,state) VALUES('p1','architecture','mapped');
+ UPDATE agents SET state='working';
+ UPDATE project_stages SET phase_id='handover',end_result_agreed=true WHERE project_id='p1';
+ UPDATE projects SET kind='import',import_extras='{"cells":[
+ {"component":"web","part":"IMPORT_PART_INTERFACE","timing":1},
+ {"component":"later","part":"IMPORT_PART_INTERFACE","timing":2}]}' WHERE id='p1';`+progressItems); err != nil {
+			return err
+		}
+		digest := make([]byte, 32)
+		registered, err := proto.Marshal(&link.RecordDesignRequest{File: "design.fig", Commit: "commit"})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',1,$1,$2,'design.fig')", registered, digest); err != nil {
+			return err
+		}
+		var ids []string
+		add := func(i int) {
+			t.Helper()
+			if _, err := tx.Exec(ctx, `INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest,route,screen_ids)
+ VALUES('r1','web',$1,'web/router.ts','design.fig',$1,'snapshot',$2,true,true,true,true,$2,$3,$1)`, ids[i], digest, "/"+ids[i]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i := range 66 {
+			ids = append(ids, fmt.Sprintf("page-%d", i))
+			if i != 7 {
+				add(i)
+			}
+		}
+		inventory := "Screens: " + strings.Join(ids, ",") + ",deferred\nScreen path: " + strings.Join(ids, ",") + " = web\nScreen path: deferred = later"
+		if _, err := tx.Exec(ctx, "INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES ($1,1,'inventory',$2,false)", sprint.SprintId, inventory); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id='done',accepted_sha256=$2 WHERE id=$1", sprint.SprintId, digest); err != nil {
+			return err
+		}
+		finish := func(want web.ImportStatus) *link.ImportRemainder {
+			t.Helper()
+			if _, err := tx.Exec(ctx, "UPDATE projects SET import_status=1,import_end_requested=true WHERE id='p1'"); err != nil {
+				t.Fatal(err)
+			}
+			_, got, err := FinishImport(ctx, tx, "m1", &link.CallToolRequest{AgentId: lead, StartId: "start", RunId: "run", Tool: &link.CallToolRequest_FinishImport{FinishImport: &link.FinishImportRequest{SessionReport: "The screens are imported."}}})
+			if err != nil || got != want {
+				t.Fatal(got, want, err)
+			}
+			var data []byte
+			if err := tx.QueryRow(ctx, "SELECT import_session FROM projects WHERE id='p1'").Scan(&data); err != nil {
+				t.Fatal(err)
+			}
+			var session link.ImportSession
+			if err := proto.Unmarshal(data, &session); err != nil {
+				t.Fatal(err)
+			}
+			return session.Remaining
+		}
+		if gap, err := uiDeliveryGap(ctx, tx, "p1"); err != nil || !strings.Contains(gap, "page-7.") || strings.Contains(gap, "deferred") {
+			t.Fatal("the delivery accepts 65 of 66 agreed screens", gap, err)
+		}
+		checks := acceptance.Checks("sprint/"+sprint.SprintId, "- [screens:66] Import the screens.", "")
+		if gap, err := lastInterfaceGap(ctx, tx, "p1", sprint.SprintId, checks); err != nil || !strings.Contains(gap, "page-7.") {
+			t.Fatal("the last review passes without the screen", gap, err)
+		}
+		left := finish(web.ImportStatus_IMPORT_STATUS_PARTIAL)
+		if len(left.Cells) != 1 || left.Cells[0].Component != "web" || left.MissingScreenCount != 1 || len(left.MissingScreens) != 1 || left.MissingScreens[0] != "page-7" {
+			t.Fatal("the remainder does not name the missing screen", left)
+		}
+		// A route that no agent captured is no capture of its screen.
+		add(7)
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET capture=NULL WHERE item_key='page-7'"); err != nil {
+			return err
+		}
+		if left := finish(web.ImportStatus_IMPORT_STATUS_PARTIAL); left.MissingScreenCount != 1 {
+			t.Fatal("an uncaptured route counts as its screen", left)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET capture=checked_digest WHERE item_key='page-7'"); err != nil {
+			return err
+		}
+		if gap, err := uiDeliveryGap(ctx, tx, "p1"); err != nil || gap != "" {
+			t.Fatal("refused all agreed screens", gap, err)
+		}
+		if left := finish(web.ImportStatus_IMPORT_STATUS_COMPLETE); left.MissingScreenCount != 0 {
+			t.Fatal(left)
+		}
+		return nil
+	})
+}

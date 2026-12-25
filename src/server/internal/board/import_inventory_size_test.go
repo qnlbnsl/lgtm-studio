@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"strconv"
 	"strings"
@@ -176,8 +177,91 @@ func testFullImportInventory(t *testing.T, f *fixture, width int) {
 		if err != nil || !strings.Contains(review.Brief, inventory) {
 			t.Fatal("reviewer lost the original inventory", err)
 		}
+		testReviewedInterface(t, ctx, tx, ids, inventory)
 		return nil
 	})
+}
+
+// A review of 66 screens with six states each has to start, and the reviewer has to see all of them.
+func testReviewedInterface(t *testing.T, ctx context.Context, tx *store.Tx, ids []string, inventory string) {
+	t.Helper()
+	start, refreshed := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	if _, err := tx.Exec(ctx, `CREATE TABLE ui_items(repository_id text,inventory_project text,inventory_team text,cell text,source_path text,component_name text,route text,state text,source_commit text,screen_ids text);
+ INSERT INTO import_options(project_id,setup_policy) VALUES('p1','manual');
+ UPDATE projects SET import_start_commit='`+start+`' WHERE id='p1'`); err != nil {
+		t.Fatal(err)
+	}
+	states := []string{"Loading", "Ready", "Empty", "Errored", "Read only", "Offline after a change"}
+	for i, id := range ids {
+		commit := start
+		if i%2 == 0 {
+			commit = refreshed
+		}
+		for _, state := range states {
+			if _, err := tx.Exec(ctx, "INSERT INTO ui_items VALUES('r1','p1','','apps/web','apps/web/src/routes/index.tsx','',$1,$2,$3,$4)", "/workspace/"+id, state, commit, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// One line per state, as the freshness hash holds them, is longer than a whole brief.
+	if rows, err := reviewUIInventory(ctx, tx, "p1", ""); err != nil || len(rows) <= reviewBriefBytes {
+		t.Fatal(len(rows), err)
+	}
+	review, err := PrepareImportReview(ctx, tx, lead, builder1)
+	if err != nil {
+		t.Fatal("the reviewer cannot start", err)
+	}
+	if len(review.Brief) > reviewBriefBytes || strings.Count(review.Brief, `"Offline after a change"`) != len(ids) && !strings.Contains(review.Brief, "kind interface") {
+		t.Fatal("the brief hides a part of the interface", len(review.Brief))
+	}
+	// Longer names do not fit any brief. The reviewer reads them in pages.
+	states[5] += strings.Repeat(" with unsaved work", 20)
+	if _, err := tx.Exec(ctx, "UPDATE ui_items SET state=$1 WHERE state='Offline after a change'", states[5]); err != nil {
+		t.Fatal(err)
+	}
+	if review, err = PrepareImportReview(ctx, tx, lead, builder1); err != nil {
+		t.Fatal("the reviewer cannot start", err)
+	}
+	if len(review.Brief) > reviewBriefBytes || !strings.Contains(review.Brief, inventory) || !strings.Contains(review.Brief, "66 routes with 396 states") {
+		t.Fatal("the brief lost a part of the assignment", len(review.Brief))
+	}
+	if !strings.Contains(review.Brief, "kind interface") {
+		t.Fatal("the brief does not say where the whole inventory is")
+	}
+	if err := review.Bind(ctx, tx, "interface-reviewer"); err != nil {
+		t.Fatal(err)
+	}
+	text, err := ReviewedInterface(ctx, tx, "p1", "interface-reviewer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if digest := fmt.Sprintf("%x", sha256.Sum256([]byte(text))); !strings.Contains(review.Brief, digest) {
+		t.Fatal("the brief is not bound to the whole inventory")
+	}
+	for _, id := range ids {
+		want := fmt.Sprintf("route %q shows %s: ", "/workspace/"+id, id)
+		_, rest, found := strings.Cut(text, want)
+		line, _, _ := strings.Cut(rest, "\n")
+		if !found || strings.Count(line, `"`) != 2*len(states) {
+			t.Fatal("the inventory lost states of", id, line)
+		}
+	}
+	if strings.Count(text, start) != 1 || strings.Count(text, refreshed) != 1 {
+		t.Fatal("the inventory repeats its commits")
+	}
+	if other, err := ReviewedInterface(ctx, tx, "p1", "someone-else"); err != nil || other != "" {
+		t.Fatal("an agent without this review read its inventory", err)
+	}
+	// A small inventory stands in the brief itself.
+	if _, err := tx.Exec(ctx, "DELETE FROM import_reviews; DELETE FROM ui_items WHERE screen_ids<>'"+ids[0]+"'"); err != nil {
+		t.Fatal(err)
+	}
+	if review, err = PrepareImportReview(ctx, tx, lead, builder1); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(review.Brief, "kind interface") || !strings.Contains(review.Brief, states[5]) {
+		t.Fatal("a small inventory is not in the brief")
+	}
 }
 
 func TestScreenInventoryByteBudget(t *testing.T) {

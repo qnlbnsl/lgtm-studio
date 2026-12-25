@@ -124,6 +124,85 @@ func checkUIRecords(t *testing.T, db *store.Store) {
 	}
 }
 
+func TestUIRetirement(t *testing.T) {
+	t.Parallel()
+	parts := []store.Migrations{agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()}
+	t.Run("PostgreSQL", func(t *testing.T) {
+		t.Parallel()
+		checkUIRetirement(t, migrated.NewStore(t, "ui_retirement", parts...))
+	})
+	t.Run("SQLite", func(t *testing.T) {
+		t.Parallel()
+		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "retirement.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(db.Close)
+		if err := db.Migrate(t.Context(), parts...); err != nil {
+			t.Fatal(err)
+		}
+		checkUIRetirement(t, db)
+	})
+}
+
+// A retired master or click target takes the checks of its own screens only.
+func checkUIRetirement(t *testing.T, db *store.Store) {
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "INSERT INTO repositories (id,name,main_branch,remote_omitted) VALUES ('r','Repo','main',true)"); err != nil {
+			return err
+		}
+		items := []*link.UiItem{{Key: "master", SourcePath: "web/kit.ts", Name: "Legacy", State: "Default"}}
+		for _, key := range []string{"instance", "click", "target", "unrelated"} {
+			items = append(items, &link.UiItem{Key: key, SourcePath: "web/routes.ts", Route: "/" + key, State: "Ready"})
+		}
+		if err := saveUIItems(ctx, tx, "r", "p", "web", "", "commit", items, nil); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked=true"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET capture=$1 WHERE item_key='instance'", []byte(`{"script":{"instances":[{"key":"master"}]}}`)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO ui_flows(repository_id,screen_key,instance_id,destination_key) VALUES ('r','click','1:2','target')"); err != nil {
+			return err
+		}
+		checked := func() string {
+			t.Helper()
+			rows, err := tx.Query(ctx, "SELECT item_key FROM ui_items WHERE checked ORDER BY item_key")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rows.Close()
+			var keys []string
+			for rows.Next() {
+				var key string
+				if err := rows.Scan(&key); err != nil {
+					t.Fatal(err)
+				}
+				keys = append(keys, key)
+			}
+			return strings.Join(keys, " ")
+		}
+		if err := saveUIItems(ctx, tx, "r", "p", "web", "", "commit", nil, []*link.UiItem{{SourcePath: "web/kit.ts", Name: "Legacy"}}); err != nil {
+			return err
+		}
+		if got := checked(); got != "click target unrelated" {
+			t.Fatal("after the master left:", got)
+		}
+		if err := saveUIItems(ctx, tx, "r", "p", "web", "", "commit", nil, []*link.UiItem{{SourcePath: "web/routes.ts", Route: "/target"}}); err != nil {
+			return err
+		}
+		if got := checked(); got != "unrelated" {
+			t.Fatal("after the click target left:", got)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("%#v", err)
+	}
+}
+
 func TestUIInventoryKeys(t *testing.T) {
 	extras := &web.ImportExtras{Cells: []*web.ImportExtraChoice{
 		{Part: web.ImportPart_IMPORT_PART_INTERFACE, Component: "web", Timing: web.ImportExtraChoice_TIMING_NOW},

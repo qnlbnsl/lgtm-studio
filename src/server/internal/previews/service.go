@@ -343,7 +343,7 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 				return nil, err
 			}
 			if r.command == "" {
-				return []byte{}, s.enqueuePreview(ctx, tx, r, "", nil, false)
+				return []byte{}, s.enqueuePreview(ctx, tx, r, "", nil, "", false)
 			}
 			path, policy, err := s.restartCheckout(ctx, tx, r)
 			if err != nil {
@@ -356,6 +356,7 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 				return nil, err
 			}
 			var prepare bool
+			var source string
 			if policy != "" {
 				if target.GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE {
 					return nil, errNoCheckout
@@ -365,7 +366,10 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 				if err != nil {
 					return nil, err
 				}
-				if _, err = tx.Exec(ctx, "UPDATE import_preview_launches SET launch_id=$1 WHERE preview_id=$2", id, r.id); err != nil {
+				if source, err = sourceCommit(ctx, tx, r.place.projectID); err != nil {
+					return nil, err
+				}
+				if _, err = tx.Exec(ctx, "UPDATE import_preview_launches SET launch_id=$1,source_commit=$3 WHERE preview_id=$2", id, r.id, source); err != nil {
 					return nil, err
 				}
 			} else if s.options.ImportSetup && r.place.projectID != "" {
@@ -378,7 +382,7 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 				}
 			}
 
-			return []byte{}, s.enqueuePreview(ctx, tx, r, path, target, prepare)
+			return []byte{}, s.enqueuePreview(ctx, tx, r, path, target, source, prepare)
 		})
 	if err != nil {
 		return nil, publicError(err)
@@ -386,10 +390,10 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 	return connect.NewResponse(&lgtmv1.StartPreviewResponse{}), nil
 }
 
-func (s *Service) enqueuePreview(ctx context.Context, tx *store.Tx, r record, path string, target *linkv1.FolderTarget, prepare bool) error {
+func (s *Service) enqueuePreview(ctx context.Context, tx *store.Tx, r record, path string, target *linkv1.FolderTarget, source string, prepare bool) error {
 	if _, err := s.options.Commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{
 		Action: &linkv1.Command_RunPreview{RunPreview: &linkv1.RunPreview{
-			UseRunningSite: r.command == "", PreparePackages: prepare, PreviewId: r.id, CheckoutPath: path, Command: r.command, Port: uint32(r.port), FolderTarget: target,
+			UseRunningSite: r.command == "", PreparePackages: prepare, PreviewId: r.id, CheckoutPath: path, Command: r.command, Port: uint32(r.port), FolderTarget: target, SourceCommit: source,
 		}},
 	}, commandLife); err != nil {
 		return err

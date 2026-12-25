@@ -113,10 +113,8 @@ func SaveExtras(ctx context.Context, tx *store.Tx, project string, extras *web.I
 		return err
 	}
 	const ui = web.ImportPart_IMPORT_PART_INTERFACE
-	if raw == "" || !samePaths(NowPaths(saved, ui), NowPaths(extras, ui)) {
-		if _, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy='' WHERE project_id=$1", project); err != nil {
-			return err
-		}
+	now := NowPaths(extras, ui)
+	if raw == "" || !samePaths(NowPaths(saved, ui), now) {
 		// An open question asks about the former selection.
 		var question string
 		err := tx.QueryRow(ctx, `UPDATE requests SET open=false,outcome=$2,closed_at=transaction_timestamp() WHERE open AND project_id=$1
@@ -130,7 +128,13 @@ func SaveExtras(ctx context.Context, tx *store.Tx, project string, extras *web.I
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "DELETE FROM import_choices WHERE project_id=$1 AND kind='environment'", project); err != nil {
+		// Another selection ends a permission. A refusal stands until an interface is on Now again,
+		// because nothing asks for a permission before that.
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy='' WHERE project_id=$1 AND (setup_policy<>'skip' OR $2)", project, len(now) > 0); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM import_choices WHERE project_id=$1 AND kind='environment'
+ AND NOT EXISTS(SELECT 1 FROM import_options WHERE project_id=$1 AND setup_policy='skip')`, project); err != nil {
 			return err
 		}
 	}

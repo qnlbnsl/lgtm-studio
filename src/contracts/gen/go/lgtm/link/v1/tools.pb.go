@@ -4548,7 +4548,8 @@ func (*DeferImportBaselineResult) Descriptor() ([]byte, []int) {
 // ReadDesignRecordRequest takes its scope from the authenticated caller.
 type ReadDesignRecordRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Use design for the repository design or mockups for the current scope.
+	// Use design for the repository design or mockups for the current scope. An import reviewer uses
+	// interface for the declared components, routes and states of its assignment.
 	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	// Pass the previous page's next_cursor without modification.
 	Cursor *string `protobuf:"bytes,2,opt,name=cursor,proto3,oneof" json:"cursor,omitempty"`
@@ -14568,7 +14569,10 @@ type UiScreen struct {
 	// Distinct named states to draw and check. Empty when the route left the product.
 	States []string `protobuf:"bytes,2,rep,name=states,proto3" json:"states,omitempty"`
 	// The router or page file at the commit that the import covers.
-	SourcePath    string `protobuf:"bytes,3,opt,name=source_path,json=sourcePath,proto3" json:"source_path,omitempty"`
+	SourcePath string `protobuf:"bytes,3,opt,name=source_path,json=sourcePath,proto3" json:"source_path,omitempty"`
+	// The identifiers of the agreed screens that this route shows, as the assignment's Screens: line
+	// gives them. An agreed screen without a captured route stays open.
+	ScreenIds     []string `protobuf:"bytes,280,rep,name=screen_ids,json=screenIds,proto3" json:"screen_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -14622,6 +14626,13 @@ func (x *UiScreen) GetSourcePath() string {
 		return x.SourcePath
 	}
 	return ""
+}
+
+func (x *UiScreen) GetScreenIds() []string {
+	if x != nil {
+		return x.ScreenIds
+	}
+	return nil
 }
 
 // A stable inventory entry in this repository.
@@ -15833,8 +15844,12 @@ type ImportRemainder struct {
 	Revision string `protobuf:"bytes,5,opt,name=revision,proto3" json:"revision,omitempty"`
 	// The entries of cells that the changed paths do not touch. They keep their evidence.
 	UnaffectedCells []*v1.ImportExtraChoice `protobuf:"bytes,280,rep,name=unaffected_cells,json=unaffectedCells,proto3" json:"unaffected_cells,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The first agreed screens without a captured route, at most 64.
+	MissingScreens []string `protobuf:"bytes,281,rep,name=missing_screens,json=missingScreens,proto3" json:"missing_screens,omitempty"`
+	// The number of agreed screens without a captured route.
+	MissingScreenCount uint32 `protobuf:"varint,282,opt,name=missing_screen_count,json=missingScreenCount,proto3" json:"missing_screen_count,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ImportRemainder) Reset() {
@@ -15907,6 +15922,20 @@ func (x *ImportRemainder) GetUnaffectedCells() []*v1.ImportExtraChoice {
 		return x.UnaffectedCells
 	}
 	return nil
+}
+
+func (x *ImportRemainder) GetMissingScreens() []string {
+	if x != nil {
+		return x.MissingScreens
+	}
+	return nil
+}
+
+func (x *ImportRemainder) GetMissingScreenCount() uint32 {
+	if x != nil {
+		return x.MissingScreenCount
+	}
+	return 0
 }
 
 // SaveHandoffRequest answers the owner's last request of a handoff. It is valid for the turn that
@@ -17458,12 +17487,14 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\vsource_path\x18\x01 \x01(\tR\n" +
 	"sourcePath\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
-	"\x06states\x18\x03 \x03(\tR\x06states\"Y\n" +
+	"\x06states\x18\x03 \x03(\tR\x06states\"y\n" +
 	"\bUiScreen\x12\x14\n" +
 	"\x05route\x18\x01 \x01(\tR\x05route\x12\x16\n" +
 	"\x06states\x18\x02 \x03(\tR\x06states\x12\x1f\n" +
 	"\vsource_path\x18\x03 \x01(\tR\n" +
-	"sourcePath\"\x94\x01\n" +
+	"sourcePath\x12\x1e\n" +
+	"\n" +
+	"screen_ids\x18\x98\x02 \x03(\tR\tscreenIds\"\x94\x01\n" +
 	"\x06UiItem\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1f\n" +
 	"\vsource_path\x18\x02 \x01(\tR\n" +
@@ -17558,14 +17589,16 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\rImportSession\x12\x16\n" +
 	"\x06report\x18\x01 \x01(\tR\x06report\x12;\n" +
 	"\tremaining\x18\x02 \x01(\v2\x1d.lgtm.link.v1.ImportRemainderR\tremaining\x12\x1a\n" +
-	"\barchived\x18\x03 \x01(\bR\barchived\"\x8c\x02\n" +
+	"\barchived\x18\x03 \x01(\bR\barchived\"\xe9\x02\n" +
 	"\x0fImportRemainder\x12\"\n" +
 	"\farchitecture\x18\x01 \x01(\bR\farchitecture\x120\n" +
 	"\x05cells\x18\x02 \x03(\v2\x1a.lgtm.v1.ImportExtraChoiceR\x05cells\x12#\n" +
 	"\rchanged_paths\x18\x03 \x03(\tR\fchangedPaths\x12\x1a\n" +
 	"\bdelivery\x18\x04 \x01(\bR\bdelivery\x12\x1a\n" +
 	"\brevision\x18\x05 \x01(\tR\brevision\x12F\n" +
-	"\x10unaffected_cells\x18\x98\x02 \x03(\v2\x1a.lgtm.v1.ImportExtraChoiceR\x0funaffectedCells\"(\n" +
+	"\x10unaffected_cells\x18\x98\x02 \x03(\v2\x1a.lgtm.v1.ImportExtraChoiceR\x0funaffectedCells\x12(\n" +
+	"\x0fmissing_screens\x18\x99\x02 \x03(\tR\x0emissingScreens\x121\n" +
+	"\x14missing_screen_count\x18\x9a\x02 \x01(\rR\x12missingScreenCount\"(\n" +
 	"\x12SaveHandoffRequest\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\"\x13\n" +
 	"\x11SaveHandoffResult\"-\n" +

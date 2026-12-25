@@ -72,6 +72,14 @@ export declare type RunPreview = Message<"lgtm.link.v1.RunPreview"> & {
    * @generated from field: bool use_running_site = 120;
    */
   useRunningSite: boolean;
+
+  /**
+   * The commit whose sources a preview of an import shows. The runner starts the command only in a
+   * checkout whose branch contains it. Empty for every other preview.
+   *
+   * @generated from field: string source_commit = 280;
+   */
+  sourceCommit: string;
 };
 
 /**

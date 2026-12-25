@@ -8,6 +8,7 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -125,15 +126,33 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 			}
 		}
 	}
-	if r.state == stateFailed && !msg.RetryFailed || active(r.state) {
+	source, err := sourceCommit(ctx, tx, project)
+	if err != nil {
+		return nil, err
+	}
+	if active(r.state) {
+		var shown string
+		if err := tx.QueryRow(ctx, "SELECT source_commit FROM import_preview_launches WHERE preview_id=$1", r.id).Scan(&shown); err != nil {
+			return nil, err
+		}
+		if shown != source {
+			// The application still runs the code before the last refresh.
+			if err := s.stopOnMachine(ctx, tx, r); err != nil {
+				return nil, err
+			}
+			r.error = "This application was started before the import moved to commit " + source + ". Studio is stopping it. Repeat this call to start it from the updated worktree."
+		}
+		return importStatus(r), nil
+	}
+	if r.state == stateFailed && !msg.RetryFailed {
 		return importStatus(r), nil
 	}
 	launch, err := store.NewID()
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,sprint_id) VALUES ($1,$2,$3,$4,$5)
-          ON CONFLICT(preview_id) DO UPDATE SET checkout=excluded.checkout,launch_id=excluded.launch_id,sprint_id=excluded.sprint_id,superseded=false`, r.id, req.AgentId, path, launch, sprint); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,sprint_id,source_commit) VALUES ($1,$2,$3,$4,$5,$6)
+          ON CONFLICT(preview_id) DO UPDATE SET checkout=excluded.checkout,launch_id=excluded.launch_id,sprint_id=excluded.sprint_id,source_commit=excluded.source_commit,superseded=false`, r.id, req.AgentId, path, launch, sprint, source); err != nil {
 		return nil, err
 	}
 	r.sprint = sprint
@@ -144,12 +163,17 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 			return nil, err
 		}
 	} else {
-		if err := s.enqueuePreview(ctx, tx, r, path, target, policy == "prepare"); err != nil {
+		if err := s.enqueuePreview(ctx, tx, r, path, target, source, policy == "prepare"); err != nil {
 			return nil, err
 		}
 		r.state, r.error = stateStarting, ""
 	}
 	return importStatus(r), nil
+}
+
+func sourceCommit(ctx context.Context, tx *store.Tx, project string) (commit string, err error) {
+	err = tx.QueryRow(ctx, "SELECT "+importscope.SourceCommit+" FROM projects p WHERE p.id=$1", project).Scan(&commit)
+	return commit, err
 }
 
 func importStatus(r record) *link.CallToolResponse {

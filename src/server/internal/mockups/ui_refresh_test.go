@@ -36,6 +36,8 @@ func TestSQLiteInterfaceInventoryAcrossCommits(t *testing.T) {
 	checkInventoryAcrossCommits(t, db)
 }
 
+const runningPreview = "01900000-0000-7000-8000-000000000001"
+
 func checkInventoryAcrossCommits(t *testing.T, db *store.Store) {
 	started, refreshed := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	sources := map[string]string{
@@ -115,6 +117,17 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 		if _, why := declare("first", &link.RecordUiInventoryRequest{Components: []*link.UiComponent{component("Legacy")}}); !strings.Contains(why, "still in its source") {
 			t.Fatal("retired a component that is still there", why)
 		}
+		for name, gone := range map[string]*link.RecordUiInventoryRequest{
+			"a mistyped router":    {Screens: []*link.UiScreen{{SourcePath: "web/route.ts", Route: "/old"}}},
+			"a mistyped component": {Components: []*link.UiComponent{{SourcePath: "web/kti.ts", Name: "Legacy"}}},
+		} {
+			if _, why := declare("first", gone); !strings.Contains(why, "recorded at web/") {
+				t.Fatal(name, "was taken as a disappearance", why)
+			}
+		}
+		if _, why := declare("first", &link.RecordUiInventoryRequest{Screens: []*link.UiScreen{screen("/typo")}}); !strings.Contains(why, "/typo is not recorded") {
+			t.Fatal("retired a route that was never recorded", why)
+		}
 
 		// The base branch moved, and the refresh released the items.
 		if _, err := tx.Exec(ctx, "UPDATE projects SET import_checked_commit=$1 WHERE id='import'", refreshed); err != nil {
@@ -134,8 +147,102 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 		if len(second.GetItems()) != 3 {
 			t.Fatal("another team could not take over the released items", why)
 		}
+		if _, why := declare("second", &link.RecordUiInventoryRequest{Screens: []*link.UiScreen{screen("/old")}}); why != "" {
+			t.Fatal("a repeated retirement was refused", why)
+		}
+		// The application of the first start still answers. It shows the code before the refresh.
+		if _, err := tx.Exec(ctx, `INSERT INTO previews(id,project_id,name,command,port,machine_id,state) VALUES ('`+runningPreview+`','import','App','npm run dev',3100,'machine','running');
+ INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,source_commit) VALUES ('`+runningPreview+`','lead','/import','launch','`+started+`');
+ UPDATE agents SET permission_level=3`); err != nil {
+			return err
+		}
+		c, err := toolCaller(ctx, tx, "machine", "lead")
+		if err != nil {
+			return err
+		}
+		capture := func() error {
+			t.Helper()
+			_, err := uiPlan(ctx, tx, c, "lead", &link.CallToolRequest{AgentId: "lead", StartId: "start", RunId: "run", Tool: &link.CallToolRequest_CaptureUiPage{
+				CaptureUiPage: &link.CaptureUiPageRequest{PreviewId: runningPreview, Key: button, Script: &link.UiPageScript{Route: "/", Selector: "button"}}}})
+			return err
+		}
+		if err := capture(); err != errUIPreview {
+			t.Fatal("captured an application that runs the code before the refresh", err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_preview_launches SET source_commit=$1", refreshed); err != nil {
+			return err
+		}
+		if err := capture(); err != nil {
+			t.Fatal("refused the application of the declared commit", err)
+		}
+		// Evidence of one commit is none for the next, even when nothing released the item.
+		evidence := func() (captured, checked bool) {
+			t.Helper()
+			if err := tx.QueryRow(ctx, "SELECT capture IS NOT NULL,checked FROM ui_items WHERE item_key=$1", button).Scan(&captured, &checked); err != nil {
+				t.Fatal(err)
+			}
+			return captured, checked
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET capture=$1,checked=true WHERE item_key=$2", []byte("{}"), button); err != nil {
+			return err
+		}
+		same := &link.RecordUiInventoryRequest{Components: []*link.UiComponent{component("Button", "Default")}}
+		if _, why := declare("second", same); why != "" {
+			t.Fatal(why)
+		}
+		if captured, checked := evidence(); !captured || !checked {
+			t.Fatal("a repeated declaration lost its evidence")
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET source_commit=$1 WHERE item_key=$2", started, button); err != nil {
+			return err
+		}
+		if _, why := declare("second", same); why != "" {
+			t.Fatal(why)
+		}
+		if captured, checked := evidence(); captured || checked {
+			t.Fatal("the evidence of the earlier commit counts for the new one", captured, checked)
+		}
 		if second.Items[0].Key != button || second.Items[0].NodeId != "1:2" || commitOf(button) != refreshed {
 			t.Fatal("the new declaration lost the drawing or its commit", second)
+		}
+		// A route names the agreed screens that it shows, and the reviewer reads the whole declaration.
+		home := screen("/", "Ready")
+		home.ScreenIds = []string{"Home page"}
+		if got, _ := declare("second", &link.RecordUiInventoryRequest{Screens: []*link.UiScreen{home}}); got != nil {
+			t.Fatal("accepted an invalid screen identifier")
+		}
+		home.ScreenIds = []string{"home", "start"}
+		if _, why := declare("second", &link.RecordUiInventoryRequest{Screens: []*link.UiScreen{home}}); why != "" {
+			t.Fatal(why)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,holds_folder,start_id,run_id,active_turn,last_turn,last_item_number,thread_revision,state_thread_revision,role,started_by_agent_id,task)
+ VALUES ('check','import','machine','Check','codex',1,'working',false,'check-start','run',1,1,1,1,1,'reviewer','lead','Review');
+ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) VALUES ('check',1,1,transaction_timestamp(),1,'user','Review.')`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES ('sprint',1,'collect','Drawn.',false)"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO import_reviews(sprint_id,worker_id,submission,scope_sha256) VALUES ('sprint','check',1,$1)", make([]byte, 32)); err != nil {
+			return err
+		}
+		read := func(agent, cursor string) *link.ReadDesignRecordResult {
+			t.Helper()
+			req := &link.ReadDesignRecordRequest{Kind: "interface"}
+			if cursor != "" {
+				req.Cursor = &cursor
+			}
+			reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_ReadDesignRecord{ReadDesignRecord: req}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return reply.GetReadDesignRecord()
+		}
+		if got := read("check", "").GetFragment(); !strings.Contains(got, `route "/" shows home,start: "Ready"`) || !strings.Contains(got, refreshed) || !strings.Contains(got, `route "/new"`) {
+			t.Fatal("the reviewer cannot read the declared interface", got)
+		}
+		if got := read("first", ""); got.GetFragment() != "" {
+			t.Fatal("another agent read the inventory of a review", got)
 		}
 		var left int
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE inventory_project='import'").Scan(&left); err != nil || left != 3 {
@@ -171,6 +278,24 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 		}
 		if len(keys) != 150 {
 			t.Fatalf("read %d of 150 states", len(keys))
+		}
+		// The pages of a review belong to one version of the inventory.
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET state=state || $1 WHERE inventory_project='import'", strings.Repeat(" and more", 12)); err != nil {
+			return err
+		}
+		whole, page := "", read("check", "")
+		for page.NextCursor != nil {
+			whole, page = whole+page.Fragment, read("check", *page.NextCursor)
+		}
+		if whole += page.Fragment; strings.Count(whole, "State ") != 150 {
+			t.Fatal("the reviewer read an incomplete inventory", strings.Count(whole, "State "))
+		}
+		cursor := read("check", "").GetNextCursor()
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET state=state || '.' WHERE inventory_project='import' AND route='/'"); err != nil {
+			return err
+		}
+		if got := read("check", cursor); got != nil {
+			t.Fatal("joined the pages of two inventories")
 		}
 		large.Offset = 7
 		if got, _ := declare("lead", large); got != nil {

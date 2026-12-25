@@ -14,7 +14,7 @@ import (
 func failureSentence(reason web.PreviewFailureReason, port int) string {
 	switch reason {
 	case web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT:
-		return "The import worktree is unavailable on the repository machine."
+		return "The import worktree is unavailable on the repository machine, or it lacks the commit that the import covers."
 	case web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES:
 		return "Studio could not prepare the preview dependencies."
 	case web.PreviewFailureReason_PREVIEW_FAILURE_REASON_TOOLS:

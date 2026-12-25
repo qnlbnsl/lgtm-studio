@@ -146,8 +146,19 @@ func inspectImportEnd(ctx context.Context, tx *store.Tx, id string) (importEnd, 
 		Cells:        remainingCells(extras, progress),
 		Delivery:     !agreed || !verified || !delivered || extras == nil || (phase != "delivery" && phase != "handover"),
 	}
+	refused, err := previewsRefused(ctx, tx, id)
+	if err != nil {
+		return end, err
+	}
+	if !refused && len(nowInterface(extras)) > 0 {
+		missing, err := missingScreens(ctx, tx, id, extras)
+		if err != nil {
+			return end, err
+		}
+		addMissingScreens(left, missing)
+	}
 	status := web.ImportStatus_IMPORT_STATUS_COMPLETE
-	if left.Architecture || left.Delivery || len(left.Cells) > 0 {
+	if left.Architecture || left.Delivery || len(left.Cells) > 0 || left.MissingScreenCount > 0 {
 		status = web.ImportStatus_IMPORT_STATUS_PARTIAL
 	}
 	end.left, end.status = left, status

@@ -393,7 +393,8 @@ message DeferImportBaselineResult {}
 
 // ReadDesignRecordRequest takes its scope from the authenticated caller.
 message ReadDesignRecordRequest {
-  // Use design for the repository design or mockups for the current scope.
+  // Use design for the repository design or mockups for the current scope. An import reviewer uses
+  // interface for the declared components, routes and states of its assignment.
   string kind = 1;
   // Pass the previous page's next_cursor without modification.
   optional string cursor = 2;
@@ -2571,6 +2572,9 @@ message UiScreen {
   repeated string states = 2;
   // The router or page file at the commit that the import covers.
   string source_path = 3;
+  // The identifiers of the agreed screens that this route shows, as the assignment's Screens: line
+  // gives them. An agreed screen without a captured route stays open.
+  repeated string screen_ids = 280;
 }
 // A stable inventory entry in this repository.
 message UiItem {
@@ -2783,6 +2787,10 @@ message ImportRemainder {
   string revision = 5;
   // The entries of cells that the changed paths do not touch. They keep their evidence.
   repeated lgtm.v1.ImportExtraChoice unaffected_cells = 280;
+  // The first agreed screens without a captured route, at most 64.
+  repeated string missing_screens = 281;
+  // The number of agreed screens without a captured route.
+  uint32 missing_screen_count = 282;
 }
 
 // SaveHandoffRequest answers the owner's last request of a handoff. It is valid for the turn that

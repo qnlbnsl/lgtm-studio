@@ -100,8 +100,23 @@ func checkReconsiderPreviews(t *testing.T, db *store.Store) {
 		if err := send(now, later, true); err != nil || notices != 2 {
 			t.Fatal("a repeated decision changed the outcome", notices, err)
 		}
-		if err := send(now, now, true); !errors.Is(err, errNotWaiting) {
+		if err := ask(); err == nil {
+			t.Fatal("moving the interface to later allowed the question about previews again")
+		}
+		if err := send(now, now, true); err != nil || notices != 3 {
+			t.Fatal("the owner could not select the interface again", notices, err)
+		}
+		if err := ask(); err != nil {
+			t.Fatal("the permission for the new selection cannot be asked", err)
+		}
+		if err := send(now, later, true); !errors.Is(err, errNotWaiting) {
 			t.Fatal("changed the selection without a refusal", err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy='skip'"); err != nil {
+			return err
+		}
+		if err := send(now, later, true); err != nil {
+			return err
 		}
 		var raw string
 		var ready bool

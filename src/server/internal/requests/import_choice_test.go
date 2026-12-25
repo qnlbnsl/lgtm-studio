@@ -278,6 +278,17 @@ func TestPreviewPermissionBelongsToItsSelection(t *testing.T) {
 	if got := policy(); got != "prepare" {
 		t.Fatalf("The new permission is %q.", got)
 	}
+	// Without an interface on Now nothing asks again, so the owner's refusal stands until the next selection.
+	save("web")
+	f.answer(t, "fourth", ask(), &webv1.AnswerRequestRequest{Answer: &webv1.AnswerRequestRequest_Answers{Answers: &webv1.QuestionAnswers{Answers: []*webv1.QuestionAnswer{{Options: []uint32{2}}}}}})
+	save()
+	if got := policy(); got != "skip" {
+		t.Fatalf("Moving the interface to later turned the refusal into %q.", got)
+	}
+	save("web")
+	if got := policy(); got != "" {
+		t.Fatalf("The new selection kept the refusal %q.", got)
+	}
 }
 
 func TestOrdinaryQuestionRejectsComponentPaths(t *testing.T) {
