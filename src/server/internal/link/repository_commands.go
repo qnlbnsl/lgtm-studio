@@ -133,7 +133,7 @@ func cleanMergeBranch(merge *linkv1.MergeBranch) *linkv1.MergeBranch {
 			!validRequiredReportText(sync.GetRepository(), 201) {
 			return nil
 		}
-		savedSync = &linkv1.GitHubMergeSync{FolderId: sync.GetFolderId(), Commit: sync.GetCommit(), Repository: sync.GetRepository()}
+		savedSync = &linkv1.GitHubMergeSync{FolderId: sync.GetFolderId(), Commit: sync.GetCommit(), Repository: sync.GetRepository(), FetchOnly: sync.GetFetchOnly()}
 	}
 	return &linkv1.MergeBranch{
 		OperationId: merge.OperationId, ResolvedPath: merge.ResolvedPath, FirstCommit: copyOptionalString(merge.FirstCommit),

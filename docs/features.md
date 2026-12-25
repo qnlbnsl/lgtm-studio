@@ -4064,3 +4064,5 @@ Change the selection opens the interface choices in Extras again, and Studio ask
 The confirmed choices about tests stay as they are.
 A partial import that is resumed for this decision alone keeps its finished stages.
 When an interface is selected again after a delivery, the next delivery starts from the delivered commit and writes a new setup file.
+After a merge on GitHub it starts from the merge commit, which Studio fetches into the repository without changing a branch or a file of the owner.
+The Import lead merges this commit into the import branch, and the import is verified only when the branch contains it.

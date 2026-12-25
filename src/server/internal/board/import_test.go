@@ -106,7 +106,8 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
  DELETE FROM project_stages WHERE project_id='p1';
  CREATE TABLE agent_waiting_notices(lead_id text);
  CREATE TABLE requests(project_id text,open boolean);
- CREATE TABLE import_github_delivery(project_id text PRIMARY KEY,verified_commit text);
+ CREATE TABLE import_github_delivery(project_id text PRIMARY KEY,verified_commit text,base_commit text);
+ CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text,delivery_phase text DEFAULT '',delivery_error text DEFAULT '',delivery_next timestamptz);
  CREATE TABLE import_local_delivery(project_id text PRIMARY KEY);
  ALTER TABLE projects ADD COLUMN folder_id text DEFAULT 'original';
  CREATE TABLE repository_imports(repository_id text PRIMARY KEY,state text,folder_id text,commit_id text DEFAULT '');
@@ -352,6 +353,27 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='mapped' WHERE part='architecture'"); err != nil {
 						return err
 					}
+					// GitHub merged the last delivery, and the machine still fetches the merge commit.
+					if _, err := tx.Exec(ctx, `INSERT INTO import_github_delivery(project_id,base_commit) VALUES('p1','refreshed');
+ INSERT INTO project_merges(project_id,state,github_merge_commit,delivery_phase,delivery_error) VALUES('p1','merged','refreshed','fetching','The machine is away.')`); err != nil {
+						return err
+					}
+					if _, err := b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err == nil || !strings.Contains(err.Error(), "fetching the merge commit refreshed from GitHub. The machine is away.") {
+						t.Fatal("delivered before the merge commit arrived", err)
+					}
+					if err := b.ContinueImport(ctx, tx, lead); err != nil || len(f.told) != before {
+						t.Fatal("prompted for delivery before the merge commit arrived", err)
+					}
+					if _, err := tx.Exec(ctx, "UPDATE project_merges SET delivery_phase='',delivery_error=''"); err != nil {
+						return err
+					}
+					if err := b.ContinueImport(ctx, tx, lead); err != nil || len(f.told) != before+1 || !strings.Contains(f.told[before], "merge the commit refreshed into the import branch") {
+						t.Fatal("the lead does not know which commit to integrate", err, f.told[before:])
+					}
+					if _, err := tx.Exec(ctx, "DELETE FROM import_github_delivery; DELETE FROM project_merges"); err != nil {
+						return err
+					}
+					before = len(f.told)
 					if err := b.ContinueImport(ctx, tx, lead); err != nil || len(f.told) != before+1 || !strings.Contains(f.told[before], "move_project") {
 						t.Fatal("the idle lead needs a reminder to reconcile the guide", err, f.told[before:])
 					}

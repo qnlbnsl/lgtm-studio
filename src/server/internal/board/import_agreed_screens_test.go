@@ -31,7 +31,7 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
  ALTER TABLE agents ADD COLUMN run_id text DEFAULT 'run';
  CREATE TABLE import_local_delivery(project_id text,base_commit text,delivered_commit text);
  CREATE TABLE import_github_delivery(project_id text,base_commit text,verified_commit text,previous_basic text);
- CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text);
+ CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text,delivery_phase text DEFAULT '',delivery_error text DEFAULT '',delivery_next timestamptz);
  CREATE TABLE repository_imports(repository_id text,state text);
  CREATE TABLE requests(id text,project_id text,open boolean,outcome smallint,body bytea,answer bytea);
  CREATE TABLE import_choices(project_id text,kind text,request_id text);

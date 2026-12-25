@@ -3573,15 +3573,6 @@ The list of source files names supporting files, so an import with many screens 
 A larger design system must leave out some of its files, and its record does not say so.
 Where: `designPaths` in `src/server/internal/mockups/design.go`.
 
-## 2663. A second delivery after a merge on GitHub needs the merge commit on the machine
-
-Found on 2026-12-25 by reading, while the next delivery of an import learned to start from the last one. State: open.
-When an interface is selected again after GitHub merged the import, the next delivery starts from the merge commit.
-Studio tells the Import lead to reconcile the guide at this commit, but it does not fetch the commit first.
-A lead whose checkout has not fetched the base branch cannot integrate the commit, and the publication is then refused.
-What must hold: Studio makes the merge commit available in the import checkout before it asks for it.
-Where: `returnToImport` in `src/server/internal/board/import_previews.go`; `src/runner/internal/publish/import.go`.
-
 ## 2664. The states of an agreed screen are not compared with its captured states
 
 Found on 2026-12-25 while the delivery learned to compare the agreed screens with the captures. State: open.

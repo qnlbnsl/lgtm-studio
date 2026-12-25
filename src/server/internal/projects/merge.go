@@ -618,6 +618,9 @@ func (s *Service) ApplyBranchMerged(ctx context.Context, tx *store.Tx, machineID
 		return nil
 	}
 
+	if fetch, err := s.settleMergeFetch(ctx, tx, machineID, report.GetCommandId(), done != nil); err != nil || fetch {
+		return err
+	}
 	var id, githubCommit string
 	err := tx.QueryRow(ctx, `
 SELECT project_id, github_merge_commit FROM project_merges
@@ -712,6 +715,9 @@ func (s *Service) settleMerge(ctx context.Context, tx *store.Tx, settlement link
 		reason = webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_MACHINE_REMOVED
 	default:
 		return nil
+	}
+	if fetch, err := s.settleMergeFetch(ctx, tx, settlement.MachineID, settlement.Command.GetId(), false); err != nil || fetch {
+		return err
 	}
 	var id, githubCommit string
 	err := tx.QueryRow(ctx, `
@@ -838,7 +844,8 @@ func scanProjectMerge(row pgx.Row) (string, *webv1.ProjectMerge, error) {
 	case localReason != "":
 		merge.Delivery = &webv1.ProjectMerge_Delivery{Method: &webv1.ProjectMerge_Delivery_LocalReason{LocalReason: localReason}}
 	}
-	merge.DeliveryPending = phase != "" && phase != deliveryReady
+	// A fetch after the merge belongs to the next delivery.
+	merge.DeliveryPending = phase != "" && phase != deliveryReady && state != mergeStateMerged
 	switch state {
 	case mergeStateWaiting:
 		merge.State = webv1.ProjectMergeState_PROJECT_MERGE_STATE_WAITING_FOR_OWNER

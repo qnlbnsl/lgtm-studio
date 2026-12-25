@@ -22,7 +22,7 @@ func TestImportStatusSQLite(t *testing.T) {
  ALTER TABLE agents ADD COLUMN session_id text DEFAULT 'old';
  CREATE TABLE import_local_delivery(project_id text,base_commit text,delivered_commit text);
  CREATE TABLE import_github_delivery(project_id text,base_commit text,verified_commit text,previous_basic text);
- CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text);
+ CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text,delivery_phase text DEFAULT '',delivery_error text DEFAULT '',delivery_next timestamptz);
  ALTER TABLE import_options ADD COLUMN previous_source text;
  ALTER TABLE import_options ADD COLUMN verified_source text;
  CREATE TABLE repository_imports(repository_id text,state text);
@@ -145,7 +145,7 @@ func TestImportStatusSQLite(t *testing.T) {
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM import_local_delivery;
         INSERT INTO import_github_delivery VALUES('p1','new','current','');
-        INSERT INTO project_merges VALUES('p1','old','merged','prior')`); err != nil {
+        INSERT INTO project_merges(project_id,published_head,state,github_merge_commit) VALUES('p1','old','merged','prior')`); err != nil {
 			return err
 		}
 		if err := finish(web.ImportStatus_IMPORT_STATUS_PARTIAL); err != nil {
@@ -206,7 +206,7 @@ func TestRefreshSharedSuiteSQLite(t *testing.T) {
  CREATE TABLE test_runs(id text,project_id text,repository_id text,definition text,"commit" text,with_changes boolean,scope integer,class text,selection_error text,test_files text,state text,finished_at text);
  CREATE TABLE import_local_delivery(project_id text,base_commit text,delivered_commit text);
  CREATE TABLE import_github_delivery(project_id text,base_commit text,verified_commit text,previous_basic text);
- CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text);
+ CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text,delivery_phase text DEFAULT '',delivery_error text DEFAULT '',delivery_next timestamptz);
  INSERT INTO import_github_delivery VALUES('p1','first','verified','');
  INSERT INTO import_options(project_id,testing,run_id,test_definition) VALUES('p1','baseline','old','{"suites":[{"key":"shared","kind":"go","go":{"packages":["./api/...","./web/..."]}}]}');
  UPDATE projects SET import_request_id='req',import_start_commit='first' WHERE id='p1';

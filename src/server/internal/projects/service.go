@@ -44,14 +44,16 @@ type Service struct {
 	// roles composes the role instructions of each start. Without it a start carries none.
 	roles *roles.Library
 	// mergeNotices tells the repository agent of each change of a merge. Without it there is none.
-	mergeNotices      MergeNotices
-	mergeTests        MergeTests
-	mergeGitHub       mergeGitHub
-	CreationHost      CreationHost
-	mergeHead         func(context.Context, string) (string, error)
-	importBlocked     func(context.Context, *store.Tx, string) error
-	importPublished   func(context.Context, *store.Tx, string, string) error
-	mergeDeliveryBell func(context.Context, *store.Tx, string) error
+	mergeNotices    MergeNotices
+	mergeTests      MergeTests
+	mergeGitHub     mergeGitHub
+	CreationHost    CreationHost
+	mergeHead       func(context.Context, string) (string, error)
+	importBlocked   func(context.Context, *store.Tx, string) error
+	importPublished func(context.Context, *store.Tx, string, string) error
+	// importMergeFetched tells the Import lead that its machine has the merge commit.
+	importMergeFetched func(context.Context, *store.Tx, string) error
+	mergeDeliveryBell  func(context.Context, *store.Tx, string) error
 	// signingFailures records the bell entry of a merge that failed on a locked signing key.
 	signingFailures func(ctx context.Context, tx *store.Tx, machine string) error
 	savedReadUp     func(context.Context, *store.Tx, string) (string, error)

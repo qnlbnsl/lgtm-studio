@@ -27543,3 +27543,16 @@ After a refresh, the next call of `start_import_preview` stops the application o
 A capture and a check are refused when the preview was started for another commit than the item and the import name.
 A new declaration at another commit drops the capture and the check of the item.
 The checks are `TestManagedImportPreview`, `TestPreviewRunsOnlyWithTheSourceCommit` and `TestInterfaceInventoryAcrossCommits`.
+
+## 2663. A second delivery after a merge on GitHub needs the merge commit on the machine
+
+Found on 2026-12-25 by reading, while the next delivery of an import learned to start from the last one. State: fixed on 2026-12-25.
+When an interface is selected again after GitHub merged the import, the next delivery starts from the merge commit.
+Studio asked the Import lead to reconcile the guide at this commit, but it did not fetch the commit first.
+A lead whose checkout had not fetched the base branch could not integrate the commit, and the publication was then refused.
+Where: `returnToImport` in `src/server/internal/board/import_previews.go`; `src/runner/internal/publish/import.go`.
+Fixed: the runner fetches exactly the confirmed merge commit with the repository's GitHub account, and it moves no branch and no file.
+A fetch that fails is repeated every minute, and the delivery names the commit and the reason while it waits.
+Studio then tells the Import lead which commit to merge into the import branch.
+The verification refuses an import branch that does not contain the commit, before it writes a setup file.
+The checks are `TestSecondImportDeliveryAfterAMergeOnGitHub`, `TestMergedImportIsFetchedForItsNextDelivery`, `TestScanRefusesABranchWithoutItsBase` and `TestDeliveryAfterSelectingTheInterfaceAgain`.

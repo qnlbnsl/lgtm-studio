@@ -114,12 +114,17 @@ func returnToImport(ctx context.Context, tx *store.Tx, id string) error {
 		return err
 	}
 	// The runner accepts only a base that the import branch contains. GitHub made the merge commit,
-	// so the lead has to integrate it, as it integrates a refreshed base.
+	// so the machine fetches it, and the lead integrates it before the next verification.
 	var merged string
 	err = tx.QueryRow(ctx, `SELECT m.github_merge_commit FROM project_merges m JOIN import_github_delivery d ON d.project_id=m.project_id
  WHERE m.project_id=$1 AND m.state='merged' AND d.verified_commit<>'' AND m.published_head=d.verified_commit AND m.github_merge_commit<>''`, id).Scan(&merged)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
+	}
+	if merged != "" {
+		if _, err = tx.Exec(ctx, "UPDATE project_merges SET delivery_phase='fetch',delivery_error='',delivery_next=transaction_timestamp() WHERE project_id=$1", id); err != nil {
+			return err
+		}
 	}
 	if _, err = tx.Exec(ctx, "UPDATE import_local_delivery SET base_commit=coalesce(nullif(delivered_commit,''),base_commit),delivered_commit='' WHERE project_id=$1", id); err != nil {
 		return err

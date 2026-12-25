@@ -49,11 +49,15 @@ type importBranch struct {
 	inventory *web.RepositoryInventory
 	setups    int
 	bases     []string
+	// holds is the base that the branch contains. Every other base refuses the scan.
+	holds string
 }
 
 func (b *importBranch) Call(_ context.Context, _ string, req machinecalls.Request) (machinecalls.Result, error) {
 	reply := new(link.CallReply)
 	switch {
+	case req.Call.GetRepositoryScan() != nil && req.Call.GetRepositoryScan().ContainsCommit != b.holds:
+		reply.Result = &link.CallReply_Error{Error: &link.CallError{Kind: link.CallErrorKind_CALL_ERROR_KIND_CHANGED}}
 	case req.Call.GetRepositoryScan() != nil:
 		reply.Result = &link.CallReply_RepositoryScan{RepositoryScan: b.inventory}
 	case req.Call.GetResolveObjects() != nil:
@@ -138,6 +142,24 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) VALUE
 		}
 		if len(branch.bases) != 2 || branch.bases[0] != start || branch.bases[1] != first {
 			t.Fatal("the second delivery does not start from the first", branch.bases)
+		}
+
+		// GitHub merged a delivery. Its merge commit has to be in the branch before the setup is written.
+		merged := strings.Repeat("9", 40)
+		if _, err := tx.Exec(ctx, "INSERT INTO import_github_delivery(project_id,repository,base_branch,base_commit) VALUES ('import','octo/shop','main',$1)", merged); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO project_merges(project_id,state,target,requested_at,merged_at,github_merge_commit)
+ VALUES ('import','merged','main',transaction_timestamp(),transaction_timestamp(),$1)`, merged); err != nil {
+			return err
+		}
+		setups := branch.setups
+		if head, problem, err := s.CheckImport(ctx, tx, "import", true); err != nil || head != "" || !strings.Contains(problem, "GitHub merged the last delivery at "+merged) || branch.setups != setups {
+			t.Fatal("verified an import that does not contain its base", head, problem, err)
+		}
+		branch.holds = merged
+		if head, problem, err := s.CheckImport(ctx, tx, "import", true); err != nil || problem != "" || head == "" {
+			t.Fatal("refused the integrated import", problem, err)
 		}
 		return nil
 	})

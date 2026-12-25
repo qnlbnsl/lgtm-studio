@@ -1486,7 +1486,10 @@ type GitHubMergeSync struct {
 	// The full object identifier of the merge commit from GitHub.
 	Commit string `protobuf:"bytes,2,opt,name=commit,proto3" json:"commit,omitempty"`
 	// The GitHub owner and repository separated by a slash.
-	Repository    string `protobuf:"bytes,3,opt,name=repository,proto3" json:"repository,omitempty"`
+	Repository string `protobuf:"bytes,3,opt,name=repository,proto3" json:"repository,omitempty"`
+	// Only fetch the commit into the repository. No branch, index or working file changes. An import
+	// continues from its merged delivery this way.
+	FetchOnly     bool `protobuf:"varint,283,opt,name=fetch_only,json=fetchOnly,proto3" json:"fetch_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1540,6 +1543,13 @@ func (x *GitHubMergeSync) GetRepository() string {
 		return x.Repository
 	}
 	return ""
+}
+
+func (x *GitHubMergeSync) GetFetchOnly() bool {
+	if x != nil {
+		return x.FetchOnly
+	}
+	return false
 }
 
 // BranchMerged reports the result of one merge command. The server checks the machine, operation
@@ -3177,13 +3187,15 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\rexpected_head\x18\v \x01(\tR\fexpectedHead\x12#\n" +
 	"\rtested_branch\x18\f \x01(\tR\ftestedBranchB\x0f\n" +
 	"\r_first_commitB\v\n" +
-	"\t_identity\"f\n" +
+	"\t_identity\"\x86\x01\n" +
 	"\x0fGitHubMergeSync\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12\x16\n" +
 	"\x06commit\x18\x02 \x01(\tR\x06commit\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x03 \x01(\tR\n" +
-	"repository\"\xd4\x02\n" +
+	"repository\x12\x1e\n" +
+	"\n" +
+	"fetch_only\x18\x9b\x02 \x01(\bR\tfetchOnly\"\xd4\x02\n" +
 	"\fBranchMerged\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1d\n" +
 	"\n" +

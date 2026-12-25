@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"slices"
@@ -339,6 +340,38 @@ func pendingImportRefresh(ctx context.Context, q querier, id string) (base strin
 	return base, waiting, err
 }
 
+// mergedImportBase returns the merge commit on GitHub from which the next delivery starts. The reason
+// is present while the machine does not have the commit yet.
+func mergedImportBase(ctx context.Context, q querier, id string) (commit, waiting string, err error) {
+	var phase, problem string
+	err = q.QueryRow(ctx, `SELECT m.github_merge_commit,m.delivery_phase,m.delivery_error FROM project_merges m JOIN import_github_delivery d ON d.project_id=m.project_id
+ WHERE m.project_id=$1 AND m.state='merged' AND m.github_merge_commit<>'' AND m.github_merge_commit=d.base_commit`, id).Scan(&commit, &phase, &problem)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", nil
+	}
+	if phase != "" {
+		waiting = strings.TrimSpace("Studio is fetching the merge commit " + commit + " from GitHub. " + problem)
+	}
+	return commit, waiting, err
+}
+
+// ImportMergeFetched tells the lead to integrate the merge commit of the last delivery.
+func (b *Board) ImportMergeFetched(ctx context.Context, tx *store.Tx, id string) error {
+	p, found, err := readProject(ctx, tx, id)
+	if err != nil || !found || !p.Import {
+		return err
+	}
+	commit, waiting, err := mergedImportBase(ctx, tx, id)
+	if err != nil || commit == "" || waiting != "" {
+		return err
+	}
+	return b.tellProjectLead(ctx, tx, p, "GitHub merged the last delivery. The next one starts from its merge commit, which is now in this repository. In the import worktree, "+integrateMerge(commit)+" Keep the work of both sides.")
+}
+
+func integrateMerge(commit string) string {
+	return "merge the commit " + commit + " into the import branch."
+}
+
 func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stage stageRow, next string, out *output) error {
 	refuse := func(reason string) error {
 		if out.byOwner {
@@ -356,9 +389,16 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 		return refuse("The owner chooses how to deliver the verified import.")
 	}
 	if next == "delivery" {
-		_, waiting, err := pendingImportRefresh(ctx, tx, p.ID)
+		base, waiting, err := pendingImportRefresh(ctx, tx, p.ID)
 		if err != nil {
 			return err
+		}
+		if base != "" {
+			if _, problem, err := mergedImportBase(ctx, tx, p.ID); err != nil {
+				return err
+			} else if problem != "" {
+				return refuse(problem)
+			}
 		}
 		if waiting {
 			return refuse("The refreshed Architecture map is still pending.")

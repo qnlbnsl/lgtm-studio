@@ -1146,6 +1146,7 @@ message lgtm.link.v1.RepositoryScan
   131 trigger_commit string
   1 setup_only bool
   2 import_snapshot bool
+  283 contains_commit string
 message lgtm.link.v1.CommitSetup
   130 action_triggers lgtm.v1.StudioActionTrigger repeated
   131 trigger_branch string

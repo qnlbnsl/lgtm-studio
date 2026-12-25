@@ -28,14 +28,26 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 	if err != nil {
 		return "", "", err
 	}
+	// The next delivery of a merged import starts from the merge commit on GitHub.
+	var merged string
+	err = tx.QueryRow(ctx, `SELECT d.base_commit FROM import_github_delivery d JOIN project_merges m ON m.project_id=d.project_id
+ WHERE d.project_id=$1 AND m.state='merged' AND m.github_merge_commit=d.base_commit`, project).Scan(&merged)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", "", err
+	}
+	apart := false
 	scan := func() *webv1.RepositoryInventory {
-		result, err := s.call(ctx, p, machinecalls.Request{Call: &linkv1.MachineCall{Kind: &linkv1.MachineCall_RepositoryScan{RepositoryScan: &linkv1.RepositoryScan{}}}})
+		result, err := s.call(ctx, p, machinecalls.Request{Call: &linkv1.MachineCall{Kind: &linkv1.MachineCall_RepositoryScan{RepositoryScan: &linkv1.RepositoryScan{ContainsCommit: merged}}}})
 		if err != nil {
 			return nil
 		}
+		apart = merged != "" && result.Reply.GetError().GetKind() == linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED
 		return result.Reply.GetRepositoryScan()
 	}
 	inv := scan()
+	if apart {
+		return "", "GitHub merged the last delivery at " + merged + ". Merge this commit into the import branch in the import worktree, then call move_project to delivery again.", nil
+	}
 	if inv == nil {
 		return "", "Studio could not scan the import checkout. Reconnect the runner and retry.", nil
 	}

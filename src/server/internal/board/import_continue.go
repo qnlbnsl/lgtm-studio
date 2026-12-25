@@ -119,6 +119,14 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 			return err
 		}
 		if base != "" {
+			merged, missing, err := mergedImportBase(ctx, tx, p.ID)
+			if err != nil || missing != "" {
+				return err
+			}
+			if merged != "" {
+				next = "In the import worktree, " + integrateMerge(merged) + " Then call move_project to delivery. Do not ask the owner for Git work."
+				break
+			}
 			next = "Reconcile the guide with the refreshed map at " + base + ", then call move_project to delivery. Do not ask the owner for Git work."
 			break
 		}

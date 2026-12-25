@@ -7998,6 +7998,8 @@ type RepositoryScan struct {
 	SetupOnly bool `protobuf:"varint,1,opt,name=setup_only,json=setupOnly,proto3" json:"setup_only,omitempty"`
 	// Scan the committed tree of the import source, independently of the index and working files.
 	ImportSnapshot bool `protobuf:"varint,2,opt,name=import_snapshot,json=importSnapshot,proto3" json:"import_snapshot,omitempty"`
+	// Refuse the scan as changed when the checkout's branch does not contain this commit.
+	ContainsCommit string `protobuf:"bytes,283,opt,name=contains_commit,json=containsCommit,proto3" json:"contains_commit,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -8058,6 +8060,13 @@ func (x *RepositoryScan) GetImportSnapshot() bool {
 		return x.ImportSnapshot
 	}
 	return false
+}
+
+func (x *RepositoryScan) GetContainsCommit() string {
+	if x != nil {
+		return x.ContainsCommit
+	}
+	return ""
 }
 
 // CommitSetup is limited to the versioned Studio document.
@@ -9124,13 +9133,14 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\rtemplate_kind\x18\x02 \x01(\tR\ftemplateKind\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\"&\n" +
 	"\x10AddonFolderReply\x12\x12\n" +
-	"\x04size\x18\x01 \x01(\x04R\x04size\"\xa8\x01\n" +
+	"\x04size\x18\x01 \x01(\x04R\x04size\"\xd2\x01\n" +
 	"\x0eRepositoryScan\x12&\n" +
 	"\x0etrigger_branch\x18\x82\x01 \x01(\tR\rtriggerBranch\x12&\n" +
 	"\x0etrigger_commit\x18\x83\x01 \x01(\tR\rtriggerCommit\x12\x1d\n" +
 	"\n" +
 	"setup_only\x18\x01 \x01(\bR\tsetupOnly\x12'\n" +
-	"\x0fimport_snapshot\x18\x02 \x01(\bR\x0eimportSnapshot\"\xa8\x05\n" +
+	"\x0fimport_snapshot\x18\x02 \x01(\bR\x0eimportSnapshot\x12(\n" +
+	"\x0fcontains_commit\x18\x9b\x02 \x01(\tR\x0econtainsCommit\"\xa8\x05\n" +
 	"\vCommitSetup\x12F\n" +
 	"\x0faction_triggers\x18\x82\x01 \x03(\v2\x1c.lgtm.v1.StudioActionTriggerR\x0eactionTriggers\x12&\n" +
 	"\x0etrigger_branch\x18\x83\x01 \x01(\tR\rtriggerBranch\x12\x12\n" +

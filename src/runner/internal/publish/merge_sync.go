@@ -8,7 +8,18 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// FastForwardGitHubMerge updates a clean main checkout to the exact commit GitHub merged.
+// fetchCommit adds one commit of the remote to the repository. It moves no ref and no file.
+func (r remote) fetchCommit(ctx context.Context, commit string) error {
+	if _, err := r.repo.networkOutput(ctx, "fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--refmap=",
+		"--", r.destination, commit); err != nil {
+		return err
+	}
+	_, err := r.repo.output(ctx, "cat-file", "-e", commit+"^{commit}")
+	return err
+}
+
+// FastForwardGitHubMerge updates a clean main checkout to the exact commit GitHub merged. A sync
+// that only fetches ends as soon as the repository has the commit.
 func FastForwardGitHubMerge(ctx context.Context, dir, target string, sync *linkv1.GitHubMergeSync, credentials *linkv1.GetPushTokenResponse) linkv1.MergeRefusal {
 	const failed = linkv1.MergeRefusal_MERGE_REFUSAL_FAILED
 	commit := sync.GetCommit()
@@ -28,9 +39,11 @@ func FastForwardGitHubMerge(ctx context.Context, dir, target string, sync *linkv
 	if err != nil {
 		return failed
 	}
-	if _, err := remote.repo.networkOutput(ctx, "fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
-		"--", remote.destination, commit); err != nil {
+	if err := remote.fetchCommit(ctx, commit); err != nil {
 		return failed
+	}
+	if sync.GetFetchOnly() {
+		return linkv1.MergeRefusal_MERGE_REFUSAL_UNSPECIFIED
 	}
 	branch, err := repo.output(ctx, "symbolic-ref", "--quiet", "HEAD")
 	if err != nil || branch != "refs/heads/"+target {

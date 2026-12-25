@@ -69,3 +69,8 @@ func (s *Service) SetImportBlocked(notify func(context.Context, *store.Tx, strin
 func (s *Service) SetImportPublished(notify func(context.Context, *store.Tx, string, string) error) {
 	s.importPublished = notify
 }
+
+// SetImportMergeFetched reports when the machine of an import has the commit of its last merge.
+func (s *Service) SetImportMergeFetched(notify func(context.Context, *store.Tx, string) error) {
+	s.importMergeFetched = notify
+}
