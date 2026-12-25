@@ -924,7 +924,7 @@ func (k *keeper) command(command *keeperv1.AgentCommand) {
 	case *keeperv1.AgentCommand_StopAgent:
 		cmd.Action = &linkv1.Command_StopAgent{StopAgent: c.StopAgent}
 		k.mu.Lock()
-		k.ending = true
+		k.ending = k.ending || !c.StopAgent.GetMayRefuse()
 		k.mu.Unlock()
 	case *keeperv1.AgentCommand_AnswerRequest:
 		cmd.Action = &linkv1.Command_AnswerRequest{AnswerRequest: c.AnswerRequest}

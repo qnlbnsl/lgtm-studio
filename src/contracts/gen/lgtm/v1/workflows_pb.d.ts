@@ -1833,7 +1833,8 @@ export declare type WorkflowRunStep = Message<"lgtm.v1.WorkflowRunStep"> & {
   run?: WorkflowRun | undefined;
 
   /**
-   * What the step waits for, or what blocks it. Empty for a step that works or is over.
+   * What the step waits for, or what blocks it. For a step that is over it names an agent that still keeps
+   * its place, with what its terminal holds. Empty for another step that is over, and for one that works.
    *
    * @generated from field: string waits_for = 202;
    */

@@ -217,13 +217,13 @@ func (s *Service) StopSignInAgents(ctx context.Context, tx *store.Tx, signInID s
 
 // stopForSignIn records a stop of the agent's current start for a reason of its sign-in, and sends
 // it when the machine can receive it, as the owner's Stop does. A stop that the owner already asked
-// for stays the owner's.
+// for stays the owner's. The stop of a finished agent gives way.
 func (s *Service) stopForSignIn(ctx context.Context, tx *store.Tx, machine machines.Machine, agent signInAgent, owner string) error {
 	intent, err := readStopIntent(ctx, tx, machine.ID, agent.ID, agent.StartID)
 	if err != nil {
 		return err
 	}
-	if intent != nil && intent.ownerRequestedBy != nil {
+	if intent != nil && intent.ownerRequestedBy != nil && !intent.mayRefuse() {
 		return nil
 	}
 	requestedAt, err := stopRequestTime(ctx, tx)
@@ -233,7 +233,10 @@ func (s *Service) stopForSignIn(ctx context.Context, tx *store.Tx, machine machi
 	if err := s.putStopIntent(ctx, tx, machine.ID, agent.ID, agent.StartID, false, &owner, requestedAt); err != nil {
 		return err
 	}
-	if intent == nil || intent.commandID == nil {
+	if intent, err = readStopIntent(ctx, tx, machine.ID, agent.ID, agent.StartID); err != nil {
+		return err
+	}
+	if intent.commandID == nil {
 		held, err := s.actionMachineHeld(ctx, tx, machine)
 		if err != nil {
 			return err

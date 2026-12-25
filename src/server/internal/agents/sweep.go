@@ -706,8 +706,12 @@ func (s *Service) queueStopAttempt(ctx context.Context, tx *store.Tx, machineID 
 	if err != nil {
 		return err
 	}
+	intent, err := readStopIntent(ctx, tx, machineID, stop.AgentID, stop.StartID)
+	if err != nil {
+		return err
+	}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
-		Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{AgentId: stop.AgentID, StartId: stop.StartID, KeepCheckout: keep}},
+		Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{AgentId: stop.AgentID, StartId: stop.StartID, KeepCheckout: keep, MayRefuse: intent.mayRefuse()}},
 	}, s.limits.Stop)
 	if err != nil {
 		return err

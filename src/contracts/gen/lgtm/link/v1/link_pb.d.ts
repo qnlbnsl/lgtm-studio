@@ -731,7 +731,7 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
   machineNonce: Uint8Array;
 
   /**
-   * The revision of this package that the runner speaks, which is 8. A server refuses a
+   * The revision of this package that the runner speaks, which is 9. A server refuses a
    * revision it does not speak with `failed_precondition`.
    *
    * @generated from field: uint32 link_revision = 3;
@@ -903,7 +903,7 @@ export declare type Welcome = Message<"lgtm.link.v1.Welcome"> & {
   serverTime?: Timestamp | undefined;
 
   /**
-   * The revision of this package that the server speaks, which is 8.
+   * The revision of this package that the server speaks, which is 9.
    *
    * @generated from field: uint32 link_revision = 5;
    */

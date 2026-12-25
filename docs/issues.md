@@ -3468,6 +3468,39 @@ On Linux, the runner sends the signal through a file descriptor that stays bound
 What must hold: cleanup on macOS can end only processes of this capture.
 Where: `src/runner/internal/serve/ui_capture_darwin.go`.
 
+## 2601. A runner test of the secure connection can stop with a sleeping lock
+
+Found on 2026-12-25 in one of two complete runs of the package. State: open.
+`TestRetryWaitsForCanceledHTTPSDial` runs with a simulated clock, and the runner's database waits for its file lock with a sleep.
+A process that another test starts at that moment can hold the lock for a short time.
+The simulated clock then stops the whole package.
+Sixty runs of the test alone passed.
+What must hold: the test does not depend on what other tests start.
+Where: `src/runner/internal/link/https_dial_retirement_test.go`.
+It does not block the move.
+
+## 2602. The stop of an idle chat or an idle team does not look at unsent text
+
+Found on 2026-12-25 while issue 2600 was repaired, by reading. State: open.
+Studio stops a chat and a team that were idle for a long time.
+That stop looks at the turns, the messages and the reported state of the terminal, and not at text that the owner typed and did not send.
+Such text is lost, as it was with an agent of a finished step.
+The runner can already refuse a stop that nobody asked for, so these two stops can use the same field `may_refuse`.
+The server then needs a place for the reason and for the time of the next look, because a chat has no step of a workflow.
+Where: `stopIdleChat` in `src/server/internal/agents/chat_idle.go`; `stopClosed` in `src/server/internal/agents/closing.go`.
+It does not block the move.
+
+## 2603. An update can cancel a test or an action whose run is certain
+
+Found on 2026-12-25 in the review of issue 2590. State: open.
+An update from a version before link revision 9 looks at the assignment of the agent and of the agents above it.
+When the lead of a workflow with phases began a new conversation, its assignment has a newer time, although nothing changed in it.
+The test, the proof or the action that one of its agents asked for before that is then cancelled with a reason.
+This happens once, at that update, and the work can be asked for again.
+It is accepted, because the other choice is to guess a run.
+Where: `AdoptWork` in `src/server/internal/workflow/runs.go`; `RenewProfiles` in `src/server/internal/workflow/shipped.go`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load

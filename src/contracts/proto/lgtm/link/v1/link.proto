@@ -563,7 +563,7 @@ message Hello {
   string machine_id = 1;
   // 32 random bytes, new for each stream.
   bytes machine_nonce = 2;
-  // The revision of this package that the runner speaks, which is 8. A server refuses a
+  // The revision of this package that the runner speaks, which is 9. A server refuses a
   // revision it does not speak with `failed_precondition`.
   uint32 link_revision = 3;
   // The runner chooses a canonical version 7 UUID once per process and repeats it on reconnect.
@@ -623,7 +623,7 @@ message Welcome {
   // The server's clock, read after Proof verified and before Welcome was sent. Commands.proto
   // says how the machine uses it.
   google.protobuf.Timestamp server_time = 4;
-  // The revision of this package that the server speaks, which is 8.
+  // The revision of this package that the server speaks, which is 9.
   uint32 link_revision = 5;
   // True when this server accepts FOLDER_REFUSAL_NOT_FOUND in folder reports. Added on
   // 2026-12-08. An absent or false value requires the runner to send the older

@@ -397,7 +397,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 ON CONFLICT (agent_id) DO UPDATE SET run_id = EXCLUDED.run_id, place = EXCLUDED.place, profile_id = EXCLUDED.profile_id,
     profile_scope = EXCLUDED.profile_scope, profile_repository_id = EXCLUDED.profile_repository_id,
     profile_version = EXCLUDED.profile_version, body = EXCLUDED.body, step_id = EXCLUDED.step_id, attempt = EXCLUDED.attempt,
-    read_only = EXCLUDED.read_only, assigned_at = EXCLUDED.assigned_at`, agentID, r.id, placeID, profileID, scope, repositoryID, version, body, stepID, attempt,
+    read_only = EXCLUDED.read_only, assigned_at = EXCLUDED.assigned_at, stop_refused = ''`, agentID, r.id, placeID, profileID, scope, repositoryID, version, body, stepID, attempt,
 		startedPlace(r.workflow, placeID, profile).ReadOnly() != "", s.now()); err != nil {
 		return nil, err
 	}
@@ -707,7 +707,7 @@ func (s *Service) Adopt(ctx context.Context, tx *store.Tx) error {
 		holds                         bool
 	}
 	rows, err = tx.Query(ctx, `
-SELECT a.id, a.role, a.architecture_chat, a.holds_folder, coalesce(a.project_id, ''), coalesce(p.repository_id, c.repository_id, '') FROM agents a
+SELECT a.id, a.role, a.architecture_chat, a.holds_folder OR a.resume_mark IS NOT NULL, coalesce(a.project_id, ''), coalesce(p.repository_id, c.repository_id, '') FROM agents a
 LEFT JOIN projects p ON p.id = a.project_id LEFT JOIN chats c ON c.id = a.chat_id
 WHERE NOT EXISTS (SELECT 1 FROM workflow_assignments w WHERE w.agent_id = a.id) AND NOT coalesce(p.deleted, false) ORDER BY a.id`)
 	if err != nil {
@@ -765,6 +765,55 @@ WHERE NOT EXISTS (SELECT 1 FROM workflow_assignments w WHERE w.agent_id = a.id) 
 			continue
 		}
 		if _, err := s.AssignConversation(ctx, tx, a.id, a.repository, a.role); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// AdoptWork takes over the work that an earlier server left open. That server gave the place of a test job back
+// when it sent the stop to a runner that was away. The runner can still run the job, so the job has its place
+// again. It also kept no run with the tests and the actions that agents asked for. Work goes on when the
+// assignment of its agent is older than the work, and so are those of the agents above it as far as a step. In
+// every other case the run is lost, and the work is cancelled. Later work always has its run, so a later start of
+// the server finds nothing here. The server calls it at its start, after the migrations of every part.
+func (s *Service) AdoptWork(ctx context.Context, tx *store.Tx) error {
+	if _, err := tx.Exec(ctx, `UPDATE workflow_reservations AS v SET released_at = NULL WHERE v.released_at IS NOT NULL
+    AND EXISTS (SELECT 1 FROM test_jobs j WHERE j.left_running AND (v.resource = 'runner_request' AND j.id = v.holder OR v.resource = 'test' AND j.run_id = v.holder))`); err != nil {
+		return err
+	}
+	// The second attempt of an action has the authority of the first one, so it counts from that one.
+	rows, err := tx.Query(ctx, `WITH RECURSIVE asked (resource, holder, agent_id, at) AS (
+    SELECT 'test', t.id, t.agent_id, t.created_at FROM test_runs t WHERE t.agent_id IS NOT NULL
+        AND (t.finished_at IS NULL OR EXISTS (SELECT 1 FROM test_mutations m JOIN test_runs p ON p.id = m.run_id WHERE m.parent_id = t.id AND p.finished_at IS NULL))
+    UNION ALL SELECT 'action', x.id, x.starter_agent_id, CASE WHEN x.attempt = 1 THEN x.created_at ELSE o.created_at END
+    FROM action_runs x LEFT JOIN action_runs o ON o.id = x.retry_of WHERE x.starter_agent_id IS NOT NULL AND x.state <= 2
+), line (resource, holder, agent_id, step_id, assigned_at) AS (
+    SELECT k.resource, k.holder, v.agent_id, v.step_id, v.assigned_at FROM asked k JOIN workflow_assignments v ON v.agent_id = k.agent_id
+    UNION ALL SELECT l.resource, l.holder, v.agent_id, v.step_id, v.assigned_at FROM line l JOIN agents c ON c.id = l.agent_id
+    JOIN workflow_assignments v ON v.agent_id = c.started_by_agent_id WHERE l.step_id = '')
+SELECT k.resource, k.holder, k.agent_id,
+    k.at IS NULL OR EXISTS (SELECT 1 FROM line l WHERE l.resource = k.resource AND l.holder = k.holder AND l.assigned_at > k.at)
+FROM asked k WHERE NOT EXISTS (SELECT 1 FROM workflow_work w WHERE w.resource = k.resource AND w.holder = k.holder)`)
+	if err != nil {
+		return err
+	}
+	type asked struct {
+		Resource, Holder, AgentID string
+		Lost                      bool
+	}
+	open, err := pgx.CollectRows(rows, pgx.RowToStructByPos[asked])
+	if err != nil {
+		return err
+	}
+	for _, w := range open {
+		if !w.Lost {
+			err = s.Ask(ctx, tx, w.Resource, w.Holder, w.AgentID)
+		} else {
+			_, err = tx.Exec(ctx, `INSERT INTO workflow_work (resource, holder, step_id, attempt, profile_id, profile_scope, profile_repository_id, profile_version, lost)
+VALUES ($1, $2, '', 0, '', '', '', 0, true)`, w.Resource, w.Holder)
+		}
+		if err != nil {
 			return err
 		}
 	}

@@ -2,12 +2,16 @@ package agents
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/screen"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/terminal"
 )
 
 // TestStopOfAChangeKeepsTheCheckout checks rule 5 of the interactive parity design: the stop of a
@@ -247,5 +251,149 @@ func TestStopOfAStartIsAnEnd(t *testing.T) {
 	}
 	if job.event.GetAgentEnded().GetReason() != reasonStopped {
 		t.Fatalf("The stopped start was reported as %v.", job.event)
+	}
+}
+
+// The stop of a finished agent is not the owner's. While the terminal has unsent text, an open dialog or a
+// turn, the keeper refuses it with that reason, and nothing changes for the owner: the text stays, and the
+// program takes keys. Once the terminal is empty, the same stop ends the agent.
+func TestStopOfAFinishedAgentWaitsForTheTerminal(t *testing.T) {
+	// Serial. This case changes the shared nativeInputSettle setting.
+	settle := nativeInputSettle
+	nativeInputSettle = 300 * time.Millisecond
+	t.Cleanup(func() { nativeInputSettle = settle })
+	f, _ := newNativeCloseFixture(t)
+	l, _ := f.runner.natives.Load(runnerStart)
+	f.runner.mu.Lock()
+	s := l.(*lead).native
+	f.runner.mu.Unlock()
+	refusals := 0
+	stop := func(want linkv1.CommandOutcome) {
+		t.Helper()
+		f.admit(t, &linkv1.Command{Id: fmt.Sprintf("finished-%d", f.commands.Add(1)), Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{
+			AgentId: runnerAgent, StartId: runnerStart, KeepCheckout: true, MayRefuse: true}}}, nil).require(t, want)
+	}
+	refused := func(holds string) {
+		t.Helper()
+		stop(runnerFail)
+		refusals++
+		var rows []*linkv1.AgentIdleClose
+		for _, row := range f.reports.snapshot() {
+			if row.GetAgentEnded() != nil {
+				t.Fatal("The refused stop ended the agent.")
+			}
+			if row := row.GetAgentIdleClose(); row != nil {
+				rows = append(rows, row)
+			}
+		}
+		if len(rows) != refusals || rows[refusals-1].GetOutcome() != linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE || rows[refusals-1].GetCause() != holds {
+			t.Fatalf("The keeper reported %v, want %d refusals and the last one with %q.", rows, refusals, holds)
+		}
+		if s.host.InputRefused() || f.runner.keepsCheckout(runnerStart) {
+			t.Fatal("The refused stop left the terminal closed to keys, or a decision about the checkout.")
+		}
+	}
+	screenIs := func(what string, ready func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); !ready(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("The program did not show %s.", what)
+			}
+		}
+	}
+	refused("It has a turn in its terminal.")
+	f.admit(t, &linkv1.Command{Id: "cancel-1", Action: &linkv1.Command_CancelTurn{CancelTurn: &linkv1.CancelTurn{AgentId: runnerAgent, StartId: runnerStart, Turn: 1}}}, nil).require(t, runnerDone)
+	waitRow(t, f, "IDLE", terminalState(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_IDLE))
+
+	attachment, err := terminal.NewManager(terminal.Options{StateDir: f.root}).Attach(f.ctx, interactiveRequest().GetTerminalId(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer attachment.Close()
+	keys := func(text string) {
+		t.Helper()
+		if err := attachment.Write([]byte(text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys("DIALOG")
+	screenIs("the dialog", func() bool { return s.host.Screen().State == screen.Waiting })
+	refused("Its terminal shows an open dialog.")
+	keys("\r")
+	screenIs("its empty input", func() bool { return s.host.Screen().State == screen.Idle && s.host.EmptyInput() })
+
+	keys("owner draft")
+	screenIs("the draft", func() bool { return !s.host.EmptyInput() })
+	time.Sleep(2 * nativeInputSettle)
+	for range 3 {
+		refused("Its terminal has unsent text.")
+	}
+	keys(" goes on\r")
+	waitRow(t, f, "the turn of the whole draft", func(e *linkv1.Event) bool {
+		return strings.Contains(e.String(), "owner draft goes on")
+	})
+	screenIs("its empty input", func() bool { return s.host.Screen().State == screen.Idle && s.host.EmptyInput() })
+	screenIs("the end of the turn", func() bool {
+		f.runner.mu.Lock()
+		defer f.runner.mu.Unlock()
+		return s.idleLocked()
+	})
+	time.Sleep(2 * nativeInputSettle)
+	stop(runnerDone)
+	if ended := waitRow(t, f, "AgentEnded", func(e *linkv1.Event) bool { return e.GetAgentEnded() != nil }).GetAgentEnded(); ended.GetReason() != runnerStop {
+		t.Fatalf("The agent ended with %v.", ended.GetReason())
+	}
+}
+
+// A stop of the owner, or one for an authority that ended, ends the agent although its terminal has unsent text.
+func TestStopThatMayNotBeRefusedEndsTheAgentOverUnsentText(t *testing.T) {
+	t.Parallel()
+	f, _ := newNativeCloseFixture(t)
+	l, _ := f.runner.natives.Load(runnerStart)
+	f.runner.mu.Lock()
+	s := l.(*lead).native
+	f.runner.mu.Unlock()
+	attachment, err := terminal.NewManager(terminal.Options{StateDir: f.root}).Attach(f.ctx, interactiveRequest().GetTerminalId(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer attachment.Close()
+	if err := attachment.Write([]byte("owner draft")); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); s.host.EmptyInput(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("The program did not show the draft.")
+		}
+	}
+	f.stop(t, runnerAgent, runnerStart).require(t, runnerDone)
+	if ended := waitRow(t, f, "AgentEnded", func(e *linkv1.Event) bool { return e.GetAgentEnded() != nil }).GetAgentEnded(); ended.GetReason() != runnerStop {
+		t.Fatalf("The agent ended with %v.", ended.GetReason())
+	}
+}
+
+// The runner hands the stop of a finished agent to the keeper and decides nothing before the keeper took it.
+// A keeper of an earlier build would end the agent over the owner's text, so it does not get such a stop.
+func TestRefusableStopDecidesNothingBeforeTheKeeper(t *testing.T) {
+	t.Parallel()
+	for name, older := range map[string]bool{"this build": false, "an earlier build": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, link := keptRunner(t, "agent-stop", "start-stop")
+			r.dir, link.older = t.TempDir(), older
+			run, kept := r.admitKept(&linkv1.Command{Id: "stop-1", Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{
+				AgentId: "agent-stop", StartId: "start-stop", KeepCheckout: true, MayRefuse: true}}}, nil)
+			if !kept || r.keepsCheckout("start-stop") || r.leads["start-stop"].endReason != 0 {
+				t.Fatal("The runner took the end of the agent for certain.")
+			}
+			if sent := len(pushedCommands(link)); older && sent != 0 || !older && sent != 1 {
+				t.Fatalf("The keeper got %d commands.", sent)
+			}
+			if older {
+				if outcome, err := run(t.Context()); outcome != actionFailed || err != nil {
+					t.Fatalf("The stop was answered with %v, %v.", outcome, err)
+				}
+			}
+		})
 	}
 }

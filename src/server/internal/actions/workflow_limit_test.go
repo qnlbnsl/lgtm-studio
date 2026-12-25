@@ -38,9 +38,9 @@ func TestWorkflowLimitHoldsAnActionBack(t *testing.T) {
 				exec(`CREATE TABLE repositories (id text PRIMARY KEY, main_branch text NOT NULL, name text NOT NULL, remote text, scratch boolean NOT NULL DEFAULT false)`)
 				exec(`CREATE TABLE repository_folders (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, resolved_path text NOT NULL, first_commit text, root_commits text)`)
 				exec(`CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, lead_agent_id text NOT NULL, archived boolean NOT NULL DEFAULT false, import_request_id text, kind text)`)
-				exec(`CREATE TABLE agents (id text PRIMARY KEY, project_id text, machine_id text, worktree_path text, branch text, state text NOT NULL DEFAULT 'working', holds_folder boolean NOT NULL DEFAULT false, started_by_agent_id text)`)
+				exec(`CREATE TABLE agents (id text PRIMARY KEY, project_id text, machine_id text, worktree_path text, branch text, state text NOT NULL DEFAULT 'working', holds_folder boolean NOT NULL DEFAULT false, started_by_agent_id text, resume_mark text)`)
 				exec(`CREATE TABLE test_runs (id text PRIMARY KEY, finished_at timestamptz)`)
-				exec(`CREATE TABLE test_jobs (id text PRIMARY KEY, state text NOT NULL, stop_requested boolean NOT NULL, stop_sent boolean NOT NULL)`)
+				exec(`CREATE TABLE test_jobs (id text PRIMARY KEY, run_id text, state text NOT NULL, stop_requested boolean NOT NULL, stop_sent boolean NOT NULL, left_running boolean NOT NULL)`)
 				if err := db.Migrate(t.Context(), Migrations(), workflow.Migrations()); err != nil {
 					t.Fatal(err)
 				}
@@ -67,6 +67,11 @@ func TestWorkflowLimitHoldsAnActionBack(t *testing.T) {
 				insert := func(id, machine, starter string, agent any) {
 					exec(`INSERT INTO action_runs (id, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, starter, starter_agent_id, workflow_sha256)
 VALUES ($1, 'p1', 'r1', $2, 'Build', $3, 'main', $4, '/work', $5, $6, $7)`, id, buildYml, headOne, machine, starter, agent, fixtureDigest)
+					if asker, ok := agent.(string); ok {
+						write(t, db, func(ctx context.Context, tx *store.Tx) error {
+							return workflows.Ask(ctx, tx, workflow.ResourceAction, id, asker)
+						})
+					}
 				}
 				insert(first, desk, "agent", lead)
 				insert(second, laptop, "agent", worker)

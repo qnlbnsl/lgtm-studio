@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -928,11 +929,15 @@ WHERE kind = $1 AND scope = $2 AND repository_id = $3 AND id = $4 AND state <> '
 	default:
 		return refuse(connect.CodeInvalidArgument, sentenceInvalidRequest)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE definitions SET state = $6 WHERE kind = $1 AND scope = $2 AND repository_id = $3 AND id = $4 AND version = $5`,
-		k.kind, k.scope, k.repositoryID, k.id, int32(version), next); err != nil {
+	var revokedAt *time.Time
+	if next == stateRevoked {
+		revokedAt = new(s.now())
+	}
+	if _, err := tx.Exec(ctx, `UPDATE definitions SET state = $6, revoked_at = $7 WHERE kind = $1 AND scope = $2 AND repository_id = $3 AND id = $4 AND version = $5`,
+		k.kind, k.scope, k.repositoryID, k.id, int32(version), next, revokedAt); err != nil {
 		return err
 	}
-	if next != stateRevoked {
+	if revokedAt == nil {
 		return nil
 	}
 	// The agents are told to stop in this write, so no stop that would remove a checkout is delivered

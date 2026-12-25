@@ -3669,7 +3669,8 @@ type WorkflowRunStep struct {
 	WorkflowName string `protobuf:"bytes,200,opt,name=workflow_name,json=workflowName,proto3" json:"workflow_name,omitempty"`
 	// The run that this attempt started. Its steps can start runs too.
 	Run *WorkflowRun `protobuf:"bytes,201,opt,name=run,proto3" json:"run,omitempty"`
-	// What the step waits for, or what blocks it. Empty for a step that works or is over.
+	// What the step waits for, or what blocks it. For a step that is over it names an agent that still keeps
+	// its place, with what its terminal holds. Empty for another step that is over, and for one that works.
 	WaitsFor string `protobuf:"bytes,202,opt,name=waits_for,json=waitsFor,proto3" json:"waits_for,omitempty"`
 	// Who can end the wait. Empty when it ends without a person.
 	Resolver      string `protobuf:"bytes,203,opt,name=resolver,proto3" json:"resolver,omitempty"`

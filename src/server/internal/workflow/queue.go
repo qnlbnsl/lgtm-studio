@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strconv"
@@ -415,9 +416,9 @@ const runGoesOn = `(t.state = 'open' AND NOT p.deleted)`
 
 // Finished returns the agents that the server ends because their work in a run is over: the idle agents
 // of steps that are over, and the idle agents that those started. An agent that the owner started again
-// after the end of its run stays for the owner. The list also has each ended agent whose folder was kept
-// for its run, when the run is over and all of its agents ended, because one of them can work in that
-// folder.
+// after the end of its run stays for the owner, who can be typing in its terminal. It keeps its place in the
+// runs above, and a later step waits for that place. The list also has each ended agent whose folder was kept
+// for its run, when the run is over and all of its agents ended, because one of them can work in that folder.
 //
 // The project's lead stays while its run goes on, because the owner talks to it. For a run and a machine,
 // the list has the idle agents of that run's whole tree there, the lead included. The lead of a workflow with phases
@@ -444,10 +445,32 @@ ORDER BY a.id`, runID, machineID, agentID)
 // folder stays while the run goes on, for the next steps. It is given back after the run.
 func KeepFolder(ctx context.Context, tx *store.Tx, agentID string) (keep bool, err error) {
 	err = tx.QueryRow(ctx, `
-UPDATE workflow_assignments SET folder_kept = EXISTS (SELECT 1 FROM workflow_runs r JOIN workflow_runs t ON t.id = r.root_run_id JOIN projects p ON p.id = r.project_id
+UPDATE workflow_assignments SET stop_refused = '', folder_kept = EXISTS (SELECT 1 FROM workflow_runs r JOIN workflow_runs t ON t.id = r.root_run_id JOIN projects p ON p.id = r.project_id
     WHERE r.id = workflow_assignments.run_id AND `+runGoesOn+`)
 WHERE agent_id = $1 RETURNING folder_kept`, agentID).Scan(&keep)
 	return keep, err
+}
+
+// RefuseStop stores that the runner of a finished agent refused its stop, with what the terminal holds.
+func RefuseStop(ctx context.Context, tx *store.Tx, agentID, holds string, at time.Time) error {
+	var project string
+	err := tx.QueryRow(ctx, `UPDATE workflow_assignments SET stop_refused = $2, stop_refused_at = $3 WHERE agent_id = $1
+RETURNING coalesce((SELECT r.project_id FROM workflow_runs r WHERE r.id = workflow_assignments.run_id), '')`, agentID, cmp.Or(holds, "Its terminal is in use."), at).Scan(&project)
+	if err != nil || project == "" {
+		return err
+	}
+	return record(tx, project)
+}
+
+// RefusedStop returns the name of an agent and what its terminal held when its runner refused the stop after a
+// time, or two empty texts.
+func RefusedStop(ctx context.Context, q Querier, agentID string, after time.Time) (name, holds string, err error) {
+	err = q.QueryRow(ctx, `SELECT a.name, w.stop_refused FROM workflow_assignments w JOIN agents a ON a.id = w.agent_id
+WHERE w.agent_id = $1 AND w.stop_refused <> '' AND w.stop_refused_at > $2`, agentID, after).Scan(&name, &holds)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", nil
+	}
+	return name, holds, err
 }
 
 // CancelWaiting ends every waiting start of a project that the owner stops or archives. The steps among

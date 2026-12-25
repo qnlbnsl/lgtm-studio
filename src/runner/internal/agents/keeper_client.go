@@ -1315,7 +1315,9 @@ func (r *Runner) answerKeeperInstructions(l *lead, link *keeperLink) {
 func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, bool) {
 	command := &keeperv1.AgentCommand{CommandId: cmd.GetId()}
 	var start string
-	stop := false
+	// A stop that the keeper may refuse ends nothing before the keeper took it. Its supervisor then saves the
+	// decision to keep the checkout, as it does for CloseWhenIdle.
+	stop, sure := false, !cmd.GetStopAgent().GetMayRefuse()
 	switch action := cmd.GetAction().(type) {
 	case *linkv1.Command_Prompt:
 		start, command.Command = action.Prompt.GetStartId(), &keeperv1.AgentCommand_Prompt{Prompt: action.Prompt}
@@ -1345,7 +1347,7 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 	if l == nil || l.keeper == nil || r.closing || l.agent != agentOf(cmd) {
 		return nil, false
 	}
-	if cmd.GetStopAgent().GetKeepCheckout() {
+	if cmd.GetStopAgent().GetKeepCheckout() && sure {
 		// The client releases a kept start, so it keeps the checkout itself (native_close.go).
 		if err := r.saveKeepCheckout(l.id); err != nil {
 			return r.action(func(context.Context) (linkv1.CommandOutcome, error) { return actionFailed, err }), true
@@ -1354,7 +1356,7 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 	}
 	link := l.keeper
 	if wait := link.waitHandover(); wait != nil {
-		accepted := stop && link.handed != nil && allowed(canStart)
+		accepted := stop && sure && link.handed != nil && allowed(canStart)
 		if accepted {
 			// The old keeper is gone and no new one started. The agent ends here, so that it never
 			// launches again, for example with a sign-in that the owner just removed.
@@ -1407,7 +1409,12 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 		}
 		return r.action(func(context.Context) (linkv1.CommandOutcome, error) { return actionExpired, nil }), true
 	}
-	if stop && l.endReason == 0 {
+	if !sure && link.older && !link.took(cmd.GetId()) {
+		// A keeper of an earlier build does not know that it may refuse. The server asks again, and by then
+		// this keeper handed its session over.
+		return r.action(func(context.Context) (linkv1.CommandOutcome, error) { return actionFailed, nil }), true
+	}
+	if stop && sure && l.endReason == 0 {
 		l.endReason = reasonStopped
 		l.beforeStart = l.preparing
 	}

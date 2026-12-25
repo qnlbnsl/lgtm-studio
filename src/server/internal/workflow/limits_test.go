@@ -20,7 +20,7 @@ func onBothDatabases(t *testing.T, run func(t *testing.T, db *store.Store)) {
 	t.Helper()
 	prepare := func(t *testing.T, db *store.Store) {
 		workflowtest.Exec(t, db, `CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, archived boolean NOT NULL DEFAULT false, import_request_id text, kind text)`)
-		workflowtest.Exec(t, db, `CREATE TABLE agents (id text PRIMARY KEY, holds_folder boolean NOT NULL, state text NOT NULL DEFAULT 'working', started_by_agent_id text)`)
+		workflowtest.Exec(t, db, `CREATE TABLE agents (id text PRIMARY KEY, holds_folder boolean NOT NULL, state text NOT NULL DEFAULT 'working', started_by_agent_id text, created_at timestamptz, resume_mark text)`)
 		workflowtest.Exec(t, db, `CREATE TABLE repositories (id text PRIMARY KEY, scratch boolean NOT NULL DEFAULT false)`)
 		workflowtest.Exec(t, db, `CREATE TABLE action_files (scope text NOT NULL, path text NOT NULL, name text NOT NULL)`)
 		workflowtest.Exec(t, db, `CREATE TABLE action_listings (scope text NOT NULL)`)
@@ -99,7 +99,7 @@ func TestReadOnlyLeadOnBothDatabases(t *testing.T) {
 	t.Parallel()
 	onBothDatabases(t, func(t *testing.T, db *store.Store) {
 		const read, given, lower = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY, webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS, webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
-		for _, column := range []string{"created_at timestamptz", "project_id text", "machine_id text", "checkout_folder_id text", "permission_level integer", "requested_level integer", "worktree_path text"} {
+		for _, column := range []string{"project_id text", "machine_id text", "checkout_folder_id text", "permission_level integer", "requested_level integer", "worktree_path text"} {
 			workflowtest.Exec(t, db, "ALTER TABLE agents ADD COLUMN "+column)
 		}
 		workflowtest.Exec(t, db, "ALTER TABLE projects ADD COLUMN lead_agent_id text")

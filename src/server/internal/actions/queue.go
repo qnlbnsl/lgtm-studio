@@ -60,12 +60,75 @@ func (p *Part) RunLoop(ctx context.Context) {
 	}
 }
 
+// cancelUseless cancels the open runs that agents asked for and that their workflow run does not need any
+// more, also when a machine works on them. Such a run keeps its place until the machine reports its end. It
+// also sends each cancellation again that did not reach its machine.
+func (p *Part) cancelUseless(ctx context.Context) error {
+	type asked struct {
+		ID, Machine string
+		Sent        bool
+		Reason      string
+	}
+	var runs []asked
+	if err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		rows, err := tx.Query(ctx, `SELECT id, machine_id, sent, reason FROM action_runs
+WHERE state <= 2 AND NOT cancel_sent AND (starter_agent_id IS NOT NULL OR sent AND reason <> '') ORDER BY machine_id, created_at, id`)
+		if err != nil {
+			return err
+		}
+		all, err := pgx.CollectRows(rows, pgx.RowToStructByPos[asked])
+		if err != nil {
+			return err
+		}
+		for _, r := range all {
+			cancel := r.Sent && r.Reason != ""
+			if !cancel && p.workflows != nil {
+				reason, err := workflow.Useless(ctx, tx, workflow.Asked{Resource: workflow.ResourceAction, Holder: r.ID, Sent: r.Sent})
+				if err != nil {
+					return err
+				}
+				cancel = reason != ""
+			}
+			if cancel {
+				runs = append(runs, r)
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	for _, a := range runs {
+		if err := p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			if err := p.lock(ctx, tx, a.Machine); err != nil {
+				return err
+			}
+			r, err := readRunRecord(ctx, tx, a.ID, true)
+			if err != nil {
+				return err
+			}
+			reason := r.cancelled()
+			if reason == "" {
+				if p.workflows == nil {
+					return nil
+				}
+				if reason, err = p.workflows.StillUseless(ctx, tx, workflow.Asked{Resource: workflow.ResourceAction, Holder: r.id, Sent: r.sent}); err != nil || reason == "" {
+					return err
+				}
+			}
+			return p.cancelRun(ctx, tx, r, reason)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // pass runs every duty of the loop once. Each duty runs even when an earlier one failed, and the
 // first failure is returned.
 func (p *Part) pass(ctx context.Context) error {
 	var first error
 	for _, duty := range []func(context.Context) error{
-		p.dispatch, p.listAsked, p.refreshListings, p.fireMerges, p.fireSchedules, p.fireNightly, p.deliverNotices,
+		p.cancelUseless, p.dispatch, p.listAsked, p.refreshListings, p.fireMerges, p.fireSchedules, p.fireNightly, p.deliverNotices,
 	} {
 		if err := duty(ctx); err != nil && first == nil {
 			first = err
@@ -180,11 +243,11 @@ func (p *Part) sendNext(ctx context.Context, tx *store.Tx, machineID string, che
 // agent's workflow run holds it back.
 func (p *Part) sendOne(ctx context.Context, tx *store.Tx, machineID string, check studioCheck, limited []string) (heldBack string, err error) {
 	var r runRecord
-	var folderID, eventName, repositoryName, remote, digest, subscription, agentID string
+	var folderID, eventName, repositoryName, remote, digest, subscription string
 	var payload []byte
 	var attempt int16
 	err = tx.QueryRow(ctx, `
-SELECT r.id, coalesce(r.project_id, ''), r.repository_id, r.checkout_path, r.commit, r.path, r.branch, coalesce(r.starter_agent_id, ''),
+SELECT r.id, coalesce(r.project_id, ''), r.repository_id, r.checkout_path, r.commit, r.path, r.branch,
     r.event_name, r.event_payload, r.attempt, r.workflow_sha256, r.subscription_id,
     coalesce((SELECT f.id FROM repository_folders f WHERE f.repository_id = r.repository_id AND f.machine_id = r.machine_id
         ORDER BY (f.resolved_path = r.checkout_path) DESC, f.id LIMIT 1), ''),
@@ -197,7 +260,7 @@ WHERE r.machine_id = $1 AND r.state = 1 AND NOT r.sent
     SELECT FROM action_runs older WHERE older.repository_id = r.repository_id AND older.concurrency_group = r.concurrency_group
       AND older.state <= 2 AND (older.sent OR older.subscription_id='') AND (older.created_at, older.id) < (r.created_at, r.id)))
 ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID, check.id, limited).Scan(
-		&r.id, &r.place.projectID, &r.repositoryID, &r.checkoutPath, &r.commit, &r.path, &r.branch, &agentID,
+		&r.id, &r.place.projectID, &r.repositoryID, &r.checkoutPath, &r.commit, &r.path, &r.branch,
 		&eventName, &payload, &attempt, &digest, &subscription, &folderID, &repositoryName, &remote)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
@@ -261,9 +324,9 @@ ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID, check.id, limited).S
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM action_runs WHERE machine_id = $1 AND sent AND state <= 2)`, machineID).Scan(&busy); err != nil || busy {
 		return "", err
 	}
-	work := workflow.Work{Resource: workflow.ResourceAction, Holder: r.id, AgentID: agentID}
-	if p.workflows != nil && agentID != "" {
-		if reason, err := p.workflows.StillUseless(ctx, tx, agentID, false); err != nil {
+	work := workflow.Work{Resource: workflow.ResourceAction, Holder: r.id, Asked: workflow.Asked{Resource: workflow.ResourceAction, Holder: r.id}}
+	if p.workflows != nil {
+		if reason, err := p.workflows.StillUseless(ctx, tx, work.Asked); err != nil {
 			return "", err
 		} else if reason != "" {
 			return "", p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_CANCELLED, reason, nil)
@@ -300,7 +363,7 @@ ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID, check.id, limited).S
 	if _, err := tx.Exec(ctx, `UPDATE action_runs SET sent = true, reason = '' WHERE id = $1`, r.id); err != nil {
 		return "", err
 	}
-	if p.workflows != nil && agentID != "" {
+	if p.workflows != nil {
 		if err := p.workflows.HoldWork(ctx, tx, work); err != nil {
 			return "", err
 		}

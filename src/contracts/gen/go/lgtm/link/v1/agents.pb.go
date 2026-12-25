@@ -2539,7 +2539,12 @@ type StopAgent struct {
 	// checkout as it is, a clean linked worktree with ignored files included, and AgentEnded reports
 	// no removed worktree. A later stop of the same start without this field releases the checkout as
 	// an ordinary stop does, and AgentEnded is reported again.
-	KeepCheckout  bool `protobuf:"varint,3,opt,name=keep_checkout,json=keepCheckout,proto3" json:"keep_checkout,omitempty"`
+	KeepCheckout bool `protobuf:"varint,3,opt,name=keep_checkout,json=keepCheckout,proto3" json:"keep_checkout,omitempty"`
+	// True for a stop that nobody asked for: the work of the agent is over and its place can be used. The
+	// runner refuses it while an interactive start has a turn, unsent text or an open dialog in its
+	// terminal. It then changes nothing, reports AgentIdleClose with IDLE_CLOSE_OUTCOME_NOT_IDLE and the
+	// cause, and answers failed. Without this field a stop is never refused for what the terminal holds.
+	MayRefuse     bool `protobuf:"varint,200,opt,name=may_refuse,json=mayRefuse,proto3" json:"may_refuse,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2591,6 +2596,13 @@ func (x *StopAgent) GetStartId() string {
 func (x *StopAgent) GetKeepCheckout() bool {
 	if x != nil {
 		return x.KeepCheckout
+	}
+	return false
+}
+
+func (x *StopAgent) GetMayRefuse() bool {
+	if x != nil {
+		return x.MayRefuse
 	}
 	return false
 }
@@ -2658,7 +2670,8 @@ func (x *CloseWhenIdle) GetStartId() string {
 }
 
 // AgentIdleClose is the keeper's answer to CloseWhenIdle. It is ordered before the start's
-// AgentEnded. The interactive parity design, rule 4.
+// AgentEnded. The interactive parity design, rule 4. With NOT_IDLE and a cause it is also the keeper's
+// refusal of a StopAgent with may_refuse, whose command then ends as failed.
 type AgentIdleClose struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the agent.
@@ -4786,11 +4799,13 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"CancelTurn\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x12\n" +
-	"\x04turn\x18\x03 \x01(\x04R\x04turn\"f\n" +
+	"\x04turn\x18\x03 \x01(\x04R\x04turn\"\x86\x01\n" +
 	"\tStopAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12#\n" +
-	"\rkeep_checkout\x18\x03 \x01(\bR\fkeepCheckout\"E\n" +
+	"\rkeep_checkout\x18\x03 \x01(\bR\fkeepCheckout\x12\x1e\n" +
+	"\n" +
+	"may_refuse\x18\xc8\x01 \x01(\bR\tmayRefuse\"E\n" +
 	"\rCloseWhenIdle\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\"\xd0\x01\n" +

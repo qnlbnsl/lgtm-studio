@@ -27446,3 +27446,59 @@ When the model server is away, OpenCode reported nothing for the 45 seconds of t
 Studio's tools reach the model through one tool named `execute`, so a permission request does not name the Studio tool as its title.
 No Qwen model was tested, because no machine with one was available.
 Issue 2589 keeps the check with a real local model.
+
+## 2591. A stopped test gives its place back before its process has ended
+
+Found on 2026-12-24 by the review of workflows that start workflows. State: closed on 2026-12-25 as fixed.
+A job that was stopped or moved keeps its place until its runner reports the end of the job.
+The runner sends that report after every stop, also for a job that it does not have.
+A runner that never comes back holds the place until the owner removes the machine.
+The checks are `TestJobOfARunnerThatIsAwayHoldsTheLimit`, `TestStopOfAJobOnAMachineThatIsAway` and `TestStopOfAJobThatTheRunnerDoesNotHave`.
+The entry said that two jobs never run in one place, which was wrong: a run with a limit of one could send the next job to a second runner.
+A test job on a machine that was away is stopped, and it keeps its place in the limits of its run.
+The runner takes the stop when it connects again, and the server then gives the place back.
+The process of the test can still need a moment to end.
+A new test job can be sent to the runner in that moment.
+The runner refuses it until the old process has ended, so two jobs never run in one place.
+What must hold: the place is free only after the runner reported the end of the job.
+Where: `stopSettled` in `src/server/internal/testruns/results.go`; `run` in `src/runner/internal/testrun/job.go`.
+It does not block the move.
+
+## 2590. An action goes on after a revocation when its agent has another workflow by then
+
+Found on 2026-12-24 by the review of workflows that start workflows. State: closed on 2026-12-25 as fixed.
+Studio stores the run, the attempt and the profile version with an action and a test run when the agent asks for it, in the table `workflow_work`.
+A proof takes them from the test run that it checks, and the second attempt of an action takes them from the first one.
+The revocations, the end of the run and the limits are read from there, and a later run of the same agent changes nothing.
+Work that was open before the upgrade goes on when the assignment of its agent is older than the work.
+In every other case nothing says for certain which run the work was for, so it is cancelled at the upgrade with a reason.
+The checks are `TestActionEndsWithTheRunThatAskedForIt`, `TestTestsEndWithTheRunThatAskedForThem`, `TestUpgradeWithTestsOfAnAgent`, `TestUpgradeWithActionsOfAnAgent` and `TestRunningActionEndsWithItsWorkflow`.
+An agent asks for an action in one run, and then the owner chooses another workflow for its project.
+The agent now belongs to the new run, and Studio keeps no link from the action to the old one.
+A later revocation of the old workflow, or of a profile that a run above the old one keeps, therefore does not reach that action.
+A running action goes on to its end, and a waiting one still starts.
+The same holds for tests and proofs, because they ask the same question.
+An action of a run that was stopped does end, because the server compares the times.
+What must hold: an action, a test and a proof end with the run in which the agent asked for them.
+Store that run with the work when the agent asks for it, and read the revocations from there.
+Where: `Useless` and `lostAbove` in `src/server/internal/workflow/limits.go`; `Assign` in `src/server/internal/workflow/runs.go`.
+It does not block the move.
+
+## 2600. The server can end an agent of a finished step while the owner types in its terminal
+
+Found on 2026-12-25 in the repair of the rule for agents of finished runs. State: closed on 2026-12-25 as fixed.
+The stop of an agent that is only finished names itself as one that the runner may refuse.
+The runner refuses it while the terminal shows unsent text, an open dialog or a turn, and it reports the reason.
+The server then keeps the agent and its place, shows the reason on the step, and asks again after one minute.
+A stop by the owner, a revocation and a removed sign-in take the place of such a stop, and the runner cannot refuse them.
+`TestFinishedAgentStaysWhileTheOwnerTypes` checks it with a real runner.
+The text below describes the state before the repair.
+The step of an agent is over, and its own run goes on.
+The owner starts the agent again and types the next message in its terminal while a turn still runs.
+The server ends the agent when that turn is over, because its step is over, and the unsent text is lost.
+An agent whose own run is over is not ended after the owner started it again, so its text is safe.
+The server cannot use the same rule here, because an agent also starts again by itself after a restart of its machine, and it would then hold its place until the owner stops it.
+What must hold: the server never ends an agent whose terminal holds unsent text.
+The runner knows of such text, so it should refuse this kind of stop, and the server should try again later.
+Where: `Finished` in `src/server/internal/workflow/queue.go`; `StopFinished` in `src/server/internal/agents/queued_starts.go`; `admitNative` and `typeExit` in `src/runner/internal/agents/interactive_session.go`.
+It does not block the move.

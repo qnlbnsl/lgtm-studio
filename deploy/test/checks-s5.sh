@@ -365,9 +365,9 @@ s5_driver() (
                 <<<"$certificate_observation" >/dev/null 2>&1 ||
                 s5_certificate_refused 'The certificate observation names another candidate commit.'
             printf '%s\n' \
-                'The initial trusted key received an authenticated revision 8 Welcome.' \
+                'The initial trusted key received an authenticated revision 9 Welcome.' \
                 'The wrong key was refused before any application call was forwarded.' \
-                'The restored trusted key received an authenticated revision 8 Welcome.'
+                'The restored trusted key received an authenticated revision 9 Welcome.'
             test_name=$(jq -er '.test' "$cutover_shape" 2>/dev/null) &&
                 receipt_prefix=$(jq -er '.output_prefix' "$cutover_shape" 2>/dev/null) || exit 1
             required=("$test_name")

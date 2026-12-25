@@ -406,13 +406,18 @@ UPDATE agents SET writer_closed = true, state = 'idle', active_turn = NULL, chat
 }
 
 // ApplyAgentIdleClose applies the keeper's answer to CloseWhenIdle. A program that did not become
-// idle keeps the agent in the interactive mode, and the change fails (rule 6).
+// idle keeps the agent in the interactive mode, and the change fails (rule 6). Without a change it is the
+// keeper's refusal of the stop of a finished agent.
 func (s *Service) ApplyAgentIdleClose(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentIdleClose) error {
 	lead, err := readLeadForReport(ctx, tx, machineID, report.GetAgentId(), report.GetStartId())
 	if err != nil || lead == nil || lead.final() || lead.runID == nil || *lead.runID != report.GetRunId() {
 		return err
 	}
 	c, err := readModeState(ctx, tx, report.AgentId)
+	if err == nil && c.change != changeChanging && uint64(c.writerFence) == report.GetWriterFence() &&
+		report.GetOutcome() == linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE {
+		return s.stopRefused(ctx, tx, machineID, report)
+	}
 	if err != nil || c.change != changeChanging || c.closed || c.replacement || c.startMode != modeInteractive ||
 		uint64(c.writerFence) != report.GetWriterFence() {
 		return err

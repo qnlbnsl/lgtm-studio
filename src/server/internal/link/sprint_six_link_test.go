@@ -189,7 +189,7 @@ func TestRevisionFourUnaryCalls(t *testing.T) {
 		challenge := requireChallenge(t, peer, f.serverKey, hello.GetHello())
 		sendHandshake(t, peer, proofFrame(key, hello.GetHello(), challenge))
 		welcome := requireWelcome(t, peer)
-		if welcome.GetLinkRevision() != 8 {
+		if welcome.GetLinkRevision() != 9 {
 			t.Errorf("Welcome announced revision %d. Want 6.", welcome.GetLinkRevision())
 		}
 		if !validConnectionToken(welcome.GetConnectionToken()) {

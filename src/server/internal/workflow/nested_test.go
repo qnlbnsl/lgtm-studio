@@ -3,6 +3,7 @@ package workflow_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,11 +21,29 @@ import (
 // goes through a new service, as after a restart of the server: all that it needs is in the database.
 type treeFixture struct {
 	*suggestionsFixture
+	// The work that agents asked for, by the agent.
+	work map[string]workflow.Asked
+}
+
+// asked is the test run that an agent asked for when the test named it first. Everything later in the test
+// reaches that work.
+func (f *treeFixture) asked(agent string, sent bool) workflow.Asked {
+	f.t.Helper()
+	w, ok := f.work[agent]
+	if !ok {
+		w = workflow.Asked{Resource: workflow.ResourceTest, Holder: "asked-by-" + agent}
+		f.write(func(ctx context.Context, tx *store.Tx) error {
+			return workflow.NewService(f.db).Ask(ctx, tx, w.Resource, w.Holder, agent)
+		})
+		f.work[agent] = w
+	}
+	w.Sent = sent
+	return w
 }
 
 func newTreeFixture(t *testing.T, db *store.Store) *treeFixture {
-	f := &treeFixture{newSuggestionsFixtureOn(t, db, nil)}
-	for _, column := range []string{"created_at timestamptz", "project_id text", "machine_id text", "checkout_folder_id text", "start_id text", "branch text",
+	f := &treeFixture{newSuggestionsFixtureOn(t, db, nil), map[string]workflow.Asked{}}
+	for _, column := range []string{"project_id text", "machine_id text", "checkout_folder_id text", "start_id text", "branch text",
 		"worktree_path text", "permission_level integer", "requested_level integer"} {
 		workflowtest.Exec(t, db, "ALTER TABLE agents ADD COLUMN "+column)
 	}
@@ -35,7 +54,7 @@ func newTreeFixture(t *testing.T, db *store.Store) *treeFixture {
 	}
 	workflowtest.Exec(t, db, "CREATE TABLE repository_folders (id text PRIMARY KEY, repository_id text NOT NULL)")
 	workflowtest.Exec(t, db, "CREATE TABLE model_policy_assignments (id text PRIMARY KEY, agent_id text NOT NULL, task_id text NOT NULL, created_at timestamptz)")
-	workflowtest.Exec(t, db, "CREATE TABLE agent_stop_intents (agent_id text NOT NULL, start_id text NOT NULL, keep_checkout boolean NOT NULL)")
+	workflowtest.Exec(t, db, "CREATE TABLE agent_stop_intents (agent_id text NOT NULL, start_id text NOT NULL, owner_requested_by text, keep_checkout boolean NOT NULL)")
 	workflowtest.Exec(t, db, "UPDATE projects SET lead_agent_id = 'lead', machine_id = 'desk', goal = 'Reach the goal.', name = 'Project'")
 	return f
 }
@@ -394,8 +413,9 @@ func TestLimitsHoldOverTheTree(t *testing.T) {
 
 		room := func(resource, holder, agent string) (reason string) {
 			t.Helper()
+			asked := f.asked(agent, false)
 			f.write(func(ctx context.Context, tx *store.Tx) (err error) {
-				service, work := workflow.NewService(db), workflow.Work{Resource: resource, Holder: holder, AgentID: agent}
+				service, work := workflow.NewService(db), workflow.Work{Resource: resource, Holder: holder, Asked: asked}
 				if reason, err = service.RoomForWork(ctx, tx, work); err != nil || reason != "" {
 					return err
 				}
@@ -475,13 +495,15 @@ func TestWorkOfARefusedAttemptIsUseless(t *testing.T) {
 		})
 		check := func(what, agent, waiting, sent string) {
 			t.Helper()
+			asked := f.asked(agent, false)
 			f.write(func(ctx context.Context, tx *store.Tx) error {
 				for begun, want := range map[bool]string{false: waiting, true: sent} {
-					last, err := workflow.NewService(db).StillUseless(ctx, tx, agent, begun)
+					asked.Sent = begun
+					last, err := workflow.NewService(db).StillUseless(ctx, tx, asked)
 					if err != nil {
 						return err
 					}
-					if first, err := workflow.Useless(ctx, tx, agent, begun); err != nil || first != last || (want == "") != (last == "") || !strings.Contains(last, want) {
+					if first, err := workflow.Useless(ctx, tx, asked); err != nil || first != last || (want == "") != (last == "") || !strings.Contains(last, want) {
 						t.Errorf("%s: the work of %s, sent %t, was answered with %q and %q, %v.", what, agent, begun, first, last, err)
 					}
 				}
@@ -512,8 +534,9 @@ func TestWorkOfARefusedAttemptIsUseless(t *testing.T) {
 }
 
 // An agent holds its places until it stopped on its machine. The end of its step does not give them back, and
-// neither does the end of the step of the agent that started it. An agent of a step that is over counts
-// again when the owner starts it again, and no limit refuses that.
+// neither does the end of the step of the agent that started it. An agent of a step that is over needs
+// a place again when the owner starts it again, and a full run refuses that. An agent that has its place
+// already is never refused.
 func TestPlacesStayUntilTheAgentStopped(t *testing.T) {
 	t.Parallel()
 	onBothDatabases(t, func(t *testing.T, db *store.Store) {
@@ -562,10 +585,103 @@ func TestPlacesStayUntilTheAgentStopped(t *testing.T) {
 		}
 		workflowtest.Exec(t, db, "UPDATE agents SET state = 'stopped', holds_folder = false WHERE id = 'lead'")
 		held("The lead stopped", 2)
+		// The machine restarts under the agent, and Studio starts it again by itself.
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'failed', holds_folder = false, resume_mark = 'with_turn' WHERE id = 'one'")
+		held("The agent waits for its automatic resume", 2)
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'working', holds_folder = true, resume_mark = NULL WHERE id = 'one'")
 		workflowtest.Exec(t, db, "UPDATE workflow_run_limits SET amount = 1 WHERE resource = 'agent'")
 		workflowtest.Exec(t, db, "UPDATE agents SET state = 'starting', holds_folder = true WHERE id = 'lead'")
-		f.write(func(ctx context.Context, tx *store.Tx) error { return service.KeepPlace(ctx, tx, "lead") })
-		held("The owner started the lead again", 3)
+		again := func(agent string) error {
+			return f.attempt(func(ctx context.Context, tx *store.Tx) error { return service.KeepPlace(ctx, tx, agent) })
+		}
+		refusedFor(t, "The lead of the finished step", again("lead"), "The run has 1 agent, which is its limit.")
+		held("The lead was refused", 2)
+		if err := again("one"); err != nil {
+			t.Errorf("The agent that holds its place was refused: %v", err)
+		}
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'stopped', holds_folder = false WHERE id = 'one'")
+		if err := again("lead"); err != nil {
+			t.Fatalf("The lead was refused with a free place: %v", err)
+		}
+		held("The owner started the lead again", 1)
+	})
+}
+
+// The run below finished, and a later step of the run above has its only place. The owner starts the agent of
+// the finished run again. The run above is open, so the start needs a place of it like every other one. The
+// server does not end the agent when it is idle, because the owner can be typing in its terminal, and the next
+// step waits with the reason. After the end of the top run nothing limits the agent.
+func TestAgentOfAFinishedRunNeedsAPlaceAbove(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(t *testing.T, db *store.Store) {
+		f := newTreeFixture(t, db)
+		workflowtest.Save(t, db, builds("inner", 9, works("build")))
+		workflowtest.Save(t, db, builds("outer", 1, starts("make", "inner"), works("more", "make"), works("last", "more")))
+		f.open("outer")
+		f.returns("lead", "The work.")
+		service := workflow.NewService(db)
+		again := func() error {
+			return f.attempt(func(ctx context.Context, tx *store.Tx) error { return service.KeepPlace(ctx, tx, "lead") })
+		}
+		held := func(what string, want int) {
+			t.Helper()
+			if n := f.count("SELECT count(*) FROM workflow_reservations WHERE released_at IS NULL"); n != want {
+				t.Errorf("%s: %d places are held, want %d.", what, n, want)
+			}
+		}
+		ended := func(what string, want bool) {
+			t.Helper()
+			f.write(func(ctx context.Context, tx *store.Tx) error {
+				list, err := workflow.Finished(ctx, tx, "", "", "")
+				if err == nil && slices.Contains(list, "lead") != want {
+					t.Errorf("%s: the server ends the agents %q.", what, list)
+				}
+				return err
+			})
+		}
+		workflowtest.Exec(t, db, "UPDATE projects SET lead_agent_id = 'two'")
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'stopped', holds_folder = false WHERE id = 'lead'")
+		if _, reason := f.begin("more", "two"); reason != "" {
+			t.Fatal(reason)
+		}
+		if n := f.count("SELECT count(*) FROM workflow_runs WHERE state = 'finished'"); n != 1 {
+			t.Fatalf("%d runs finished, want the one below.", n)
+		}
+		refusedFor(t, "The agent of the finished run", again(), "The run above this run has 1 agent, which is its limit.")
+		held("The agent was refused", 1)
+
+		f.returns("two", "More work.")
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'stopped', holds_folder = false WHERE id = 'two'")
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'idle', holds_folder = true, created_at = $1 WHERE id = 'lead'", time.Now().Add(time.Minute))
+		if err := again(); err != nil {
+			t.Fatalf("The agent was refused with a free place: %v", err)
+		}
+		held("The owner started the agent again", 1)
+		if n := f.count("SELECT count(*) FROM workflow_run_steps WHERE step_id = 'build' AND state = 'done'"); n != 1 {
+			t.Error("The step of the finished run changed.")
+		}
+		ended("The run above goes on", false)
+		f.write(func(ctx context.Context, tx *store.Tx) error {
+			var top string
+			if err := tx.QueryRow(ctx, "SELECT id FROM workflow_runs WHERE parent_run_id IS NULL").Scan(&top); err != nil {
+				return err
+			}
+			list, err := workflow.Finished(ctx, tx, top, "desk", "")
+			if err == nil && slices.Contains(list, "lead") {
+				t.Errorf("A start that needs a place ends the agents %q.", list)
+			}
+			return err
+		})
+		if _, reason := f.begin("last", "three"); reason != "The run has 1 agent, which is its limit." {
+			t.Errorf("The next step waits for %q.", reason)
+		}
+
+		workflowtest.Exec(t, db, "UPDATE workflow_runs SET state = 'stopped', ended_at = started_at WHERE parent_run_id IS NULL")
+		workflowtest.Exec(t, db, "UPDATE agents SET holds_folder = id = 'two'")
+		if err := again(); err != nil {
+			t.Errorf("The agent was refused after the end of the top run: %v", err)
+		}
+		ended("The top run ended before the start", false)
 	})
 }
 
@@ -670,6 +786,19 @@ func TestRevocationReachesTheRunsBelow(t *testing.T) {
 			}
 			return err
 		})
+		// The step of the agent was over, so a stop that its runner may refuse is on its way. The revocation
+		// still selects the agent. A stop that nobody can refuse is enough.
+		workflowtest.Exec(t, db, "INSERT INTO agent_stop_intents (agent_id, start_id, owner_requested_by, keep_checkout) SELECT id, start_id, 'finished', true FROM agents WHERE id = 'one'")
+		for _, c := range []struct{ by, want string }{{"finished", "one"}, {"owner", ""}} {
+			workflowtest.Exec(t, db, "UPDATE agent_stop_intents SET owner_requested_by = '"+c.by+"'")
+			f.write(func(ctx context.Context, tx *store.Tx) error {
+				list, err := workflow.RevokedAgents(ctx, tx)
+				if err == nil && strings.Join(list, " ") != c.want {
+					t.Errorf("With a stop by %q the revocation stops the agents %q, want %q.", c.by, list, c.want)
+				}
+				return err
+			})
+		}
 		if make := at(f.view(), "make"); make.GetState() != webv1.WorkflowStepState_WORKFLOW_STEP_STATE_BLOCKED || !strings.Contains(make.GetWaitsFor(), "revoked version 1 of the workflow Outer") ||
 			make.GetResolver() == "" {
 			t.Errorf("The step above says %q to %q.", make.GetWaitsFor(), make.GetResolver())
@@ -761,6 +890,80 @@ func TestRevokedProfileAboveEndsTheRunsBelow(t *testing.T) {
 			t.Errorf("The agents %q of the new run are stopped.", list)
 		}
 	})
+}
+
+// Two runs below finished while their agents still have work on the way. The owner revokes a definition of a
+// run above, of any state: the work of both ends with the reason, also what a machine has, and an agent that
+// still works is stopped. A run that began after the revocation has nothing from that version, so its work
+// goes on. A definition that no run above keeps changes nothing.
+func TestRevocationAboveAFinishedRun(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		ref  *webv1.DefinitionRef
+		says string
+	}{
+		"a profile of the top run":       {globalAgent("granter"), "revoked version 1 of the profile granter"},
+		"the workflow of the top run":    {globalWorkflow("outer"), "revoked version 1 of the workflow Outer"},
+		"a profile of a finished run":    {globalAgent("middle"), "revoked version 1 of the profile middle"},
+		"the workflow of a finished run": {globalWorkflow("inner"), "revoked version 1 of the workflow Inner"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			onBothDatabases(t, func(t *testing.T, db *store.Store) {
+				f := newTreeFixture(t, db)
+				for _, profile := range []string{"granter", "middle", "stranger"} {
+					f.profile(profile, []string{"return_result"}, "repository.read", "repository.write", "result.return")
+				}
+				place := func(w *webv1.Workflow, profile string) *webv1.Workflow {
+					w.Agents = append(w.Agents, &webv1.WorkflowAgent{Id: "idle", Profile: profile, Folder: webv1.AgentFolder_AGENT_FOLDER_OWN, Work: webv1.AgentWork_AGENT_WORK_BUILD,
+						WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND})
+					return w
+				}
+				workflowtest.Save(t, db, builds("deepest", 9, works("polish")))
+				workflowtest.Save(t, db, place(builds("inner", 9, starts("deep", "deepest")), "middle"))
+				workflowtest.Save(t, db, place(builds("outer", 9, works("draft"), starts("make", "inner", "draft"), works("after", "make")), "granter"))
+				f.open("outer")
+				f.returns("lead", "The draft.")
+				f.begin("polish", "one")
+				if err := f.result("one", "The work."); err != nil {
+					t.Fatal(err)
+				}
+				if n := f.count("SELECT count(*) FROM workflow_runs WHERE state = 'finished'"); n != 2 {
+					t.Fatalf("%d runs finished, want the two below.", n)
+				}
+				check := func(what, want string) {
+					t.Helper()
+					asked := f.asked("one", false)
+					f.write(func(ctx context.Context, tx *store.Tx) error {
+						for _, sent := range []bool{false, true} {
+							asked.Sent = sent
+							last, err := workflow.NewService(db).StillUseless(ctx, tx, asked)
+							if err != nil {
+								return err
+							}
+							if first, err := workflow.Useless(ctx, tx, asked); err != nil || first != last || (want == "") != (last == "") || !strings.Contains(last, want) {
+								t.Errorf("%s: the work, sent %t, was answered with %q and %q, %v.", what, sent, first, last, err)
+							}
+						}
+						list, err := workflow.RevokedAgents(ctx, tx)
+						if stopped := slices.Contains(list, "one"); err == nil && stopped != (want != "") {
+							t.Errorf("%s: the agents %q are stopped.", what, list)
+						}
+						return err
+					})
+				}
+				f.decide(webv1.DefinitionDecision_DEFINITION_DECISION_REVOKE, globalAgent("stranger"), 1)
+				check("Another profile was revoked", "")
+				f.decide(webv1.DefinitionDecision_DEFINITION_DECISION_REVOKE, c.ref, 1)
+				check("A definition above was revoked", c.says)
+				if c.ref.GetKind() == webv1.DefinitionKind_DEFINITION_KIND_AGENT {
+					workflowtest.Exec(t, db, "UPDATE definitions SET revoked_at = (SELECT min(started_at) FROM workflow_runs) WHERE id = $1", c.ref.GetId())
+					workflowtest.Exec(t, db, "UPDATE workflow_runs SET started_at = $1 WHERE parent_run_id IS NOT NULL", time.Now())
+					check("The run below began after the revocation", "")
+				}
+			})
+		})
+	}
 }
 
 // The owner revokes the workflow below. Its run ends, and the step above names the workflow and the owner.

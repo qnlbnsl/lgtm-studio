@@ -20,6 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // The topics of the part's watches.
@@ -224,6 +225,11 @@ VALUES ($1, $2, $3, $4, $5, 'check', $6, $7, $8, $9, $10, $11, $12, $13, $14, $1
 		changedPathsForRun(source), usedPreset)
 	if err != nil {
 		return nil, err
+	}
+	if p.workflows != nil {
+		if err := p.workflows.Ask(ctx, tx, workflow.ResourceTest, runID, agentID); err != nil {
+			return nil, err
+		}
 	}
 	if importing {
 		if _, err = tx.Exec(ctx, "UPDATE import_options SET run_id=$2,failed_baseline_commit='' WHERE project_id=$1", projectID, runID); err != nil {

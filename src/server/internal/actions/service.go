@@ -539,6 +539,11 @@ FROM agents a JOIN projects p ON p.id = a.project_id WHERE a.id = $1 AND NOT p.d
 	if err != nil {
 		return nil, err
 	}
+	if p.workflows != nil {
+		if err := p.workflows.Ask(ctx, tx, workflow.ResourceAction, id, agentID); err != nil {
+			return nil, err
+		}
+	}
 	runs, err := readRuns(ctx, tx, runFilter{runID: id})
 	if err != nil || len(runs) != 1 {
 		return nil, errors.Join(err, errInternal)
@@ -587,6 +592,14 @@ func (p *Part) cancelRun(ctx context.Context, tx *store.Tx, r runRecord, reason 
 		return nil
 	case !r.sent:
 		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_CANCELLED, reason, nil)
+	}
+	// A run that a machine has shows a reason only for its cancellation. The reason also keeps the
+	// cancellation wanted until the machine got it.
+	if _, err := tx.Exec(ctx, `UPDATE action_runs SET reason = $2 WHERE id = $1`, r.id, clip(reason, maxReasonBytes)); err != nil {
+		return err
+	}
+	if err := recordRun(tx, r.place, r.id); err != nil {
+		return err
 	}
 	err := p.enqueueCancel(ctx, tx, r)
 	if errors.Is(err, link.ErrUnknownMachine) {

@@ -147,7 +147,7 @@ func RunOf(ctx context.Context, q workflow.Querier, projectID string) (id string
 func OtherWork(t testing.TB, db *store.Store) {
 	t.Helper()
 	Exec(t, db, "CREATE TABLE test_runs (id text PRIMARY KEY, finished_at timestamptz)")
-	Exec(t, db, "CREATE TABLE test_jobs (id text PRIMARY KEY, state text NOT NULL, stop_requested boolean NOT NULL DEFAULT false, stop_sent boolean NOT NULL DEFAULT false)")
+	Exec(t, db, "CREATE TABLE test_jobs (id text PRIMARY KEY, run_id text, state text NOT NULL, stop_requested boolean NOT NULL DEFAULT false, stop_sent boolean NOT NULL DEFAULT false, left_running boolean NOT NULL DEFAULT false)")
 	Exec(t, db, "CREATE TABLE action_runs (id text PRIMARY KEY, state smallint NOT NULL)")
 }
 

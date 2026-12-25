@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -188,6 +189,10 @@ FROM workflow_run_agents p WHERE p.run_id = $1`, r.id)
 	if err != nil {
 		return nil, err
 	}
+	staying, err := stayingAgents(ctx, tx, r.id)
+	if err != nil {
+		return nil, err
+	}
 	for _, step := range r.workflow.GetSteps() {
 		now := attempts[step.GetId()]
 		state, agent, result := now.shown()
@@ -219,6 +224,9 @@ FROM workflow_run_agents p WHERE p.run_id = $1`, r.id)
 		if r.state == "open" {
 			shown.WaitsFor, shown.Resolver = waitOf(r, step, attempts, shown, waiting)
 		}
+		if why := staying[numberedStep{step.GetId(), now.number}]; why != "" && shown.WaitsFor == "" {
+			shown.WaitsFor, shown.Resolver = why, resolverOwner
+		}
 		view.Steps = append(view.Steps, shown)
 	}
 	for _, w := range waiting {
@@ -241,6 +249,41 @@ FROM workflow_run_agents p WHERE p.run_id = $1`, r.id)
 	return view, nil
 }
 
+// numberedStep is one attempt of a step.
+type numberedStep struct {
+	step    string
+	attempt int
+}
+
+// stayingAgents returns the finished agents of a run that keep their place, because their runner refused the
+// stop for what the terminal holds. An agent without a step of its own counts for the step that it works for.
+func stayingAgents(ctx context.Context, q RowsQuerier, runID string) (map[numberedStep]string, error) {
+	rows, err := q.Query(ctx, `SELECT w.agent_id, w.step_id, w.attempt, a.name, w.stop_refused FROM workflow_assignments w JOIN agents a ON a.id = w.agent_id
+WHERE w.run_id = $1 AND w.stop_refused <> '' AND a.state = 'idle' ORDER BY w.agent_id`, runID)
+	if err != nil {
+		return nil, err
+	}
+	type refused struct {
+		Agent, Step string
+		Attempt     int
+		Name, Holds string
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[refused])
+	if err != nil {
+		return nil, err
+	}
+	staying := map[numberedStep]string{}
+	for _, w := range list {
+		a := &Assignment{AgentID: w.Agent, RunID: runID, StepID: w.Step, Attempt: w.Attempt}
+		step, number, err := a.workedFor(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		staying[numberedStep{step, number}] = "The agent " + w.Name + ". " + w.Holds
+	}
+	return staying, nil
+}
+
 // waitOf returns what a step of an open run waits for, and who can end the wait. A step that started a
 // workflow waits for the step below that a person has to look at, or else for a start below that waits.
 func waitOf(r run, step *webv1.WorkflowStep, attempts map[string]attempt, shown *webv1.WorkflowRunStep, waiting []QueuedStart) (waitsFor, resolver string) {
@@ -261,6 +304,9 @@ func waitOf(r run, step *webv1.WorkflowStep, attempts map[string]attempt, shown 
 		}
 		waitsFor = "The workflow " + shown.GetWorkflowName() + "."
 		for _, below := range shown.GetRun().GetSteps() {
+			if below.GetState() == webv1.WorkflowStepState_WORKFLOW_STEP_STATE_DONE {
+				continue
+			}
 			why := "The step " + below.GetName() + " of the workflow " + shown.GetWorkflowName() + ". " + below.GetWaitsFor()
 			if below.GetResolver() != "" {
 				return why, below.GetResolver()

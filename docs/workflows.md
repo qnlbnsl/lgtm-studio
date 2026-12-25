@@ -155,6 +155,7 @@ The new run then has the permissions of the profiles that are left.
 A revocation, the end of the project, another workflow for the project and a new attempt of the step above end every run below in the same write.
 Their waiting starts are cancelled, and the server stores a stop for each of their agents.
 A machine that is offline receives the stop when it connects, and every Studio call of such an agent is refused before that.
+This holds also for an agent that still works after its own run finished.
 The checkouts stay with the files that nobody committed.
 The number of agents that the page shows before a revocation includes the agents of every run below.
 
@@ -177,16 +178,31 @@ A job on another machine is a test job on a runner that is not the agent's own.
 An agent on another machine is one that does not work on the machine of the project, or not on the machine of the agent that started it.
 Such an agent takes a place of both kinds, for agents and for other machines.
 An agent keeps its places until it stopped on its machine, also when its step or the step of its lead is over.
-An agent of a finished step that the owner starts again counts too, and no limit of the run refuses that start.
+An agent that starts again by itself after a restart of its machine keeps its places until then.
+An agent of a finished step that the owner starts again needs a place too.
+So does an agent of a finished run that a step started, while the run above it goes on.
+When the run is full, that start is refused with the limit before anything begins, and the agent keeps its session and its folder.
 Everything counts against its own run and against every run above it, on every machine.
 Work over a limit waits in the queue of its kind, and its page names the limit.
 The server gives a place back from the state of the work that held it, so a crash neither loses nor doubles one.
 A proof that a test can fail counts only as jobs on other machines, because it belongs to a test run that is already counted.
-When a run is stopped or loses its approval, the test runs of its agents and their proofs end too.
-A test job that still waits is cancelled, and the test run shows the reason.
-A test job that a machine has is stopped, and it keeps its place until the machine reports its end.
+The tests, the proofs and the actions that an agent asked for end with the authority of its run.
+That is the run in which the agent asked for them, with the profile that the agent had then.
+When the agent gets another workflow later, the older work still belongs to the old run, and it counts against the limits of the old run.
+A proof belongs to the run of the tests that it checks.
+They end when the run is stopped, and when the owner revokes the workflow or the profile that the agent works under.
+They also end when the owner revokes the workflow of a run above or a profile that a run above keeps, and then the state of the agent's own run does not matter.
+Work that still waits is cancelled, and its page shows the reason.
+Work that a machine has is stopped there, and it keeps its place until the machine reports its end.
+The answer that a runner took the stop does not free the place, because the process of a test can still run then.
+A test job that moved to another runner keeps its place in the same way until the first runner reports its end.
+With a limit on work on other machines, the next job can therefore wait for a runner that is away.
+The place is free when that runner comes back and reports the end, or when the owner removes the machine.
+A machine that is offline receives the stop when it connects, also when an earlier stop expired.
+A run that began after a revocation has nothing from the revoked version, so its work goes on.
+An action that the owner started has no agent, and nothing here ends it.
 A test run or an action run of an attempt that was refused or replaced is cancelled with the reason while no machine has any of it.
-One that a machine already has runs to its end.
+One that a machine already has runs to its end, unless the run is stopped or loses its approval.
 One of an accepted step still runs, because its result belongs to the project.
 The write that sends a test, a proof or an action to a machine checks this again, also when no limit counts the work.
 The machine has its own limit.
@@ -214,10 +230,17 @@ Their branches and their checkouts stay until the run ends, with the files that 
 After the run, each kept checkout is given back when it has no uncommitted work.
 Deleting a project ends its run and all runs below in the same write.
 An agent that the owner starts again after the end of its run stays until the owner stops it.
+While a run above goes on, such an agent keeps its place there, and a later step that needs the place waits with that reason.
 The lead of the project is stopped only when a start of the run could begin now and needs the lead's place, on a full machine or in a full limit of the run.
 A decision of the owner, or a start that is no longer allowed, does not stop the lead.
 An agent that waits for the owner's answer is not stopped.
 It also stays while it has a message of the owner to answer.
+Such an agent also stays while its terminal shows unsent text, an open dialog or a turn.
+Only the machine sees this, so the machine refuses the server's stop and names the reason.
+The step of the agent shows that reason, and the agent keeps its place.
+The server asks the machine again after one minute.
+When the text is sent, the agent finishes that turn first.
+A stop by the owner, a revocation and a stop for a removed sign-in cannot be refused.
 The start that waits for its place shows that reason, and it goes on after the answer and the turn that follows it.
 An agent that owes its [closing report](features.md#every-eligible-session-closes-with-a-report-or-a-reason) files it first.
 After that turn the server checks again whether a start still needs the place.

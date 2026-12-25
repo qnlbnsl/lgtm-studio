@@ -13,16 +13,16 @@ import (
 )
 
 // under joins every agent that still works or holds its folder to each definition d whose version it works
-// under: the version of its profile, of its run's workflow, and of the workflow of every run above. A
-// profile that a run above keeps counts too until it is revoked. The revocation ends the runs below, and a
-// run that the owner starts there afterwards has nothing from that profile.
+// under: the version of its profile, of its run's workflow, of the workflow of every run above, and of every
+// profile that a run above keeps. A profile above that was revoked before the agent's run or the agent began
+// does not count, because that run has nothing from it.
 const under = `(WITH RECURSIVE line (agent_id, run_id) AS (
         SELECT a.id, w.run_id FROM agents a JOIN workflow_assignments w ON w.agent_id = a.id WHERE a.state NOT IN ('failed', 'stopped') OR a.holds_folder
         UNION ALL SELECT line.agent_id, r.parent_run_id FROM line JOIN workflow_runs r ON r.id = line.run_id WHERE r.parent_run_id IS NOT NULL
     ) SELECT agent_id, run_id FROM line) AS l JOIN agents a ON a.id = l.agent_id JOIN workflow_assignments w ON w.agent_id = a.id
-LEFT JOIN workflow_runs r ON r.id = l.run_id
+LEFT JOIN workflow_runs r ON r.id = l.run_id LEFT JOIN workflow_runs own ON own.id = w.run_id
 JOIN definitions d ON (d.kind = 'agent' AND d.scope = w.profile_scope AND d.repository_id = w.profile_repository_id AND d.id = w.profile_id AND d.version = w.profile_version)
-    OR (d.kind = 'agent' AND d.state <> 'revoked' AND l.run_id <> w.run_id AND EXISTS (SELECT 1 FROM workflow_run_agents p WHERE p.run_id = l.run_id
+    OR (d.kind = 'agent' AND l.run_id <> w.run_id AND (d.state <> 'revoked' OR d.revoked_at > own.started_at AND d.revoked_at >= a.created_at) AND EXISTS (SELECT 1 FROM workflow_run_agents p WHERE p.run_id = l.run_id
         AND d.scope = p.profile_scope AND d.repository_id = p.profile_repository_id AND d.id = p.profile_id AND d.version = p.profile_version))
     OR (d.kind = 'workflow' AND d.scope = r.workflow_scope AND d.repository_id = r.workflow_repository_id AND d.id = r.workflow_id AND d.version = r.workflow_version)`
 
@@ -41,10 +41,11 @@ func Revoked(ctx context.Context, q Querier, agentID string) (bool, error) {
 
 // RevokedAgents returns every agent that lost its work from above, as Revoked says it, still works or
 // holds its folder, and whose stop does not keep the checkout yet.
+// The stop of a finished agent does not count, because its runner may refuse it.
 // The stop of an agent is stored, so a machine that is away gets it when it connects.
 func RevokedAgents(ctx context.Context, q RowsQuerier) ([]string, error) {
 	rows, err := q.Query(ctx, "SELECT a.id FROM agents a WHERE a.id IN (SELECT a.id FROM "+under+" WHERE d.state = 'revoked' UNION "+cutOff+`) AND NOT EXISTS (
-    SELECT 1 FROM agent_stop_intents i WHERE i.agent_id = a.id AND i.start_id = a.start_id AND i.keep_checkout)
+    SELECT 1 FROM agent_stop_intents i WHERE i.agent_id = a.id AND i.start_id = a.start_id AND i.keep_checkout AND coalesce(i.owner_requested_by, '') <> 'finished')
 ORDER BY a.id`)
 	if err != nil {
 		return nil, err

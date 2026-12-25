@@ -572,7 +572,7 @@ file of a managed runner sets `LGTM_MANAGED_RUNNER`. A runner of an older local
 installation takes its update from `deploy/install-runner.sh`.
 
 The server and the runner must speak the same revision of the link, which is
-revision 8 on 2026-12-24. The server never opens the link to another revision.
+revision 9 on 2026-12-25. The server never opens the link to another revision.
 It gives a managed runner of another revision only the signed update, and the
 runner installs it and starts again. It refuses every other runner with
 `link_revision_mismatch`. That runner stops, and the machine shows as offline
