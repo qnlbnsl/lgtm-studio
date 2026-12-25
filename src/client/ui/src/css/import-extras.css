@@ -93,6 +93,10 @@
 .ex-steps { margin: 0; padding-left: 18px; font-size: var(--text-sm); display: flex; flex-direction: column; gap: 4px; }
 .ex-suite { border: 1px solid var(--color-line); border-radius: var(--radius-sm); padding: 7px 10px; font-size: var(--text-sm); min-width: 0; }
 .ex-suite + .ex-suite { margin-top: 6px; }
+.ex-suite h5 { margin: 0; font-size: inherit; overflow-wrap: anywhere; }
+.ex-suite h5 .ex-tag { margin-left: 8px; }
+.ex-runs { max-height: min(320px, 38vh); overflow-y: auto; min-width: 0; }
+.ex-runs-end { display: block; height: 1px; }
 .ex-suite summary { cursor: pointer; overflow-wrap: anywhere; }
 .ex-suite > summary .ex-tag { margin-left: 8px; }
 .ex-suite dl { display: grid; gap: 6px; margin: 8px 0; }
