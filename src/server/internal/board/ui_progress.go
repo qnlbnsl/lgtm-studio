@@ -76,6 +76,25 @@ func uiMeasures(ctx context.Context, q querier, project string, extras *web.Impo
 	if err = rows.Err(); err != nil {
 		return err
 	}
+	rows.Close()
+	missing, err := missingScreens(ctx, q, project, extras)
+	if err != nil {
+		return err
+	}
+	for _, screen := range missing {
+		// The state of a declared route already counts above.
+		if screen.declared {
+			continue
+		}
+		screens.add(false, false)
+		var none uiCounts
+		none.add(false, false)
+		for _, cell := range screen.cells {
+			part := &web.ImportProgressPart{Component: cell, Capability: kind, Directory: cell, ScreenId: screen.id}
+			part.ScreensRecorded, part.ScreensVerified = none.measures()
+			out.Parts = append(out.Parts, part)
+		}
+	}
 	out.ScreensRecorded, out.ScreensVerified = screens.measures()
 	out.ComponentsRecorded, out.ComponentsVerified = components.measures()
 	return nil
@@ -123,6 +142,13 @@ func uiDeliveryGap(ctx context.Context, q querier, project string) (string, erro
 	}
 	if skipped, err := previewsRefused(ctx, q, project); err != nil || skipped {
 		return "", err
+	}
+	uncaptured, err := missingScreens(ctx, q, project, extras)
+	if err != nil {
+		return "", err
+	}
+	if gap := screenGap(uncaptured); gap != "" {
+		return gap, nil
 	}
 	file, digest, err := registeredUIDrawing(ctx, q, project)
 	if err != nil {

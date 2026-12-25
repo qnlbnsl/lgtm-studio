@@ -14571,7 +14571,7 @@ type UiScreen struct {
 	// The router or page file at the commit that the import covers.
 	SourcePath string `protobuf:"bytes,3,opt,name=source_path,json=sourcePath,proto3" json:"source_path,omitempty"`
 	// The identifiers of the agreed screens that this route shows, as the assignment's Screens: line
-	// gives them, at most 16. An agreed screen without a captured and checked route stays open.
+	// gives them. An agreed screen without a captured route stays open.
 	ScreenIds     []string `protobuf:"bytes,280,rep,name=screen_ids,json=screenIds,proto3" json:"screen_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -15844,9 +15844,9 @@ type ImportRemainder struct {
 	Revision string `protobuf:"bytes,5,opt,name=revision,proto3" json:"revision,omitempty"`
 	// The entries of cells that the changed paths do not touch. They keep their evidence.
 	UnaffectedCells []*v1.ImportExtraChoice `protobuf:"bytes,280,rep,name=unaffected_cells,json=unaffectedCells,proto3" json:"unaffected_cells,omitempty"`
-	// The agreed screens without a captured and checked route, at most 64.
+	// The first agreed screens without a captured route, at most 64.
 	MissingScreens []string `protobuf:"bytes,281,rep,name=missing_screens,json=missingScreens,proto3" json:"missing_screens,omitempty"`
-	// The number of agreed screens without a captured and checked route.
+	// The number of agreed screens without a captured route.
 	MissingScreenCount uint32 `protobuf:"varint,282,opt,name=missing_screen_count,json=missingScreenCount,proto3" json:"missing_screen_count,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache

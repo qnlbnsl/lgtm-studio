@@ -2573,7 +2573,7 @@ message UiScreen {
   // The router or page file at the commit that the import covers.
   string source_path = 3;
   // The identifiers of the agreed screens that this route shows, as the assignment's Screens: line
-  // gives them, at most 16. An agreed screen without a captured and checked route stays open.
+  // gives them. An agreed screen without a captured route stays open.
   repeated string screen_ids = 280;
 }
 // A stable inventory entry in this repository.
@@ -2787,9 +2787,9 @@ message ImportRemainder {
   string revision = 5;
   // The entries of cells that the changed paths do not touch. They keep their evidence.
   repeated lgtm.v1.ImportExtraChoice unaffected_cells = 280;
-  // The agreed screens without a captured and checked route, at most 64.
+  // The first agreed screens without a captured route, at most 64.
   repeated string missing_screens = 281;
-  // The number of agreed screens without a captured and checked route.
+  // The number of agreed screens without a captured route.
   uint32 missing_screen_count = 282;
 }
 

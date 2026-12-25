@@ -17,11 +17,13 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 )
 
 // The authenticated agent determines both scopes. Never accept a checkout,
 // machine, repository or project from the model.
-func (s *Service) readDesignRecord(ctx context.Context, q querier, t target, req *linkv1.ReadDesignRecordRequest) (*linkv1.CallToolResponse, error) {
+func (s *Service) readDesignRecord(ctx context.Context, q querier, c caller, req *linkv1.ReadDesignRecordRequest) (*linkv1.CallToolResponse, error) {
+	t := c.target
 	var revision uint64
 	var record proto.Message
 	var err error
@@ -50,13 +52,22 @@ func (s *Service) readDesignRecord(ctx context.Context, q querier, t target, req
 		if err == nil {
 			revision, record = uint64(saved.number), saved.record
 		}
+	case "interface":
+		text, err := board.ReviewedInterface(ctx, q, t.projectID, c.agent)
+		if err != nil {
+			return nil, err
+		}
+		return recordReply(textPage(req, 0, []byte(text)))
 	default:
 		return toolRefusal(errInvalid)
 	}
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	page, err := recordPage(req, revision, record)
+	return recordReply(recordPage(req, revision, record))
+}
+
+func recordReply(page *linkv1.ReadDesignRecordResult, err error) (*linkv1.CallToolResponse, error) {
 	if errors.Is(err, errInvalid) {
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
 			Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: "The record changed or the cursor is invalid. Read again without a cursor.",
@@ -88,11 +99,17 @@ func recordPage(req *linkv1.ReadDesignRecordRequest, revision uint64, record pro
 	if err := json.Compact(&compact, raw); err != nil {
 		return nil, err
 	}
-	data := compact.Bytes()
+	return textPage(req, revision, compact.Bytes())
+}
+
+// textPage cuts one page out of a text. The cursor holds the digest of the whole text.
+func textPage(req *linkv1.ReadDesignRecordRequest, revision uint64, data []byte) (*linkv1.ReadDesignRecordResult, error) {
+	result := &linkv1.ReadDesignRecordResult{Revision: revision}
 	key := fmt.Sprintf("%s:%d:%x", req.Kind, revision, sha256.Sum256(data))
 	start := 0
 	if cursor := req.GetCursor(); cursor != "" {
 		n, token, _ := strings.Cut(cursor, ":")
+		var err error
 		start, err = strconv.Atoi(n)
 		if err != nil || token != key || start <= 0 || start >= len(data) || !utf8.RuneStart(data[start]) {
 			return nil, errInvalid

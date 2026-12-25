@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -64,6 +65,8 @@ const (
 // routes that left the source.
 type uiDeclaration struct {
 	items, gone []*link.UiItem
+	// screens holds the agreed screens that each route shows.
+	screens map[string]string
 	// problem names the limit that the declaration exceeds. An invalid declaration has neither
 	// items nor a problem.
 	problem string
@@ -79,7 +82,7 @@ func uiInventory(extras *web.ImportExtras, req *link.RecordUiInventoryRequest) u
 	if !selected || req.Cell == "" {
 		return uiDeclaration{}
 	}
-	var out uiDeclaration
+	out := uiDeclaration{screens: map[string]string{}}
 	seen := map[string]bool{}
 	valid := func(s string) bool {
 		return len(s) > 0 && len(s) <= 160 && strings.TrimSpace(s) == s && !strings.ContainsAny(s, "\x00\r\n")
@@ -129,6 +132,10 @@ func uiInventory(extras *web.ImportExtras, req *link.RecordUiInventoryRequest) u
 		if _, err := liveRoute(&link.ReadDesignRecordRequest{PreviewId: proto.String("inventory"), Route: &route}); err != nil || !add(s.SourcePath, "", route, s.States) {
 			return uiDeclaration{}
 		}
+		if len(s.ScreenIds) > importlimits.Screens || slices.ContainsFunc(s.ScreenIds, func(id string) bool { return !screenID.MatchString(id) }) {
+			return uiDeclaration{}
+		}
+		out.screens[route] = strings.Join(s.ScreenIds, ",")
 	}
 	if out.problem == "" && len(out.items) > maxUIItems {
 		out.problem = fmt.Sprintf("One declaration holds at most %d states, and this one has %d. Declare the components and routes in several calls. Nothing was saved.", maxUIItems, len(out.items))
@@ -357,6 +364,12 @@ func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller,
 			return previewUnavailable(conflict.Error()), nil
 		}
 		return nil, err
+	}
+	for route, screens := range declared.screens {
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET screen_ids=$5 WHERE repository_id=$1 AND inventory_project=$2 AND cell=$3 AND route=$4",
+			c.repositoryID, c.projectID, req.Cell, route, screens); err != nil {
+			return nil, err
+		}
 	}
 	return reply, nil
 }

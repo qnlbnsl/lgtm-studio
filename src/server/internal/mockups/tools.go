@@ -272,7 +272,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		if tool.ReadDesignRecord.PreviewId != nil || tool.ReadDesignRecord.Route != nil || tool.ReadDesignRecord.Screenshot || hasStyleOptions(tool.ReadDesignRecord) {
 			return toolRefusal(errPreviewOnly)
 		}
-		return s.readDesignRecord(ctx, tx, caller.target, tool.ReadDesignRecord)
+		return s.readDesignRecord(ctx, tx, caller, tool.ReadDesignRecord)
 	case *linkv1.CallToolRequest_Openpencil:
 		if caller.kind == "repository" && !caller.mainCheckout {
 			return toolRefusal(errDesignCheckout)

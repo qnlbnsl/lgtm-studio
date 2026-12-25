@@ -217,7 +217,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	exec(`INSERT INTO agents VALUES($1,'p',$2,'working','lead',$3,$4,'/work','work',NULL,3,NULL),($5,'p',$2,'working','team_lead',$3,$4,'/team','team',$1,3,NULL)`, uiLead, uiMachineID, uiStart, uiRun, uiTeam)
 	exec(`INSERT INTO teams VALUES($1,'p',false,'["s"]')`, uiTeam)
 	exec("INSERT INTO previews VALUES ('preview','running','p',$1,5000)", uiMachineID)
-	exec("INSERT INTO import_preview_launches VALUES('preview',$1,'/work','launch',false,0,NULL,'"+strings.Repeat("c", 40)+"')\", uiLead)
+	exec("INSERT INTO import_preview_launches VALUES('preview',$1,'/work','launch',false,0,NULL,'"+strings.Repeat("c", 40)+"')", uiLead)
 	original, err := proto.Marshal(&pb.RecordDesignRequest{File: "original.pen", Commit: strings.Repeat("c", 40)})
 	must(err)
 	exec("INSERT INTO design_file_revisions(repository_id,revision,agent_id,machine_id,checkout_path,record) VALUES('r',1,$1,$2,'/work',$3)", uiLead, uiMachineID, original)
@@ -283,7 +283,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	exec("UPDATE agents SET permission_level=3")
 	peer.during = nil
 	exec("INSERT INTO previews VALUES ('failed','failed','p',$1,5002)", uiMachineID)
-	exec("INSERT INTO import_preview_launches VALUES ('failed',$1,'/team','bad',false,1,'s','"+strings.Repeat("c", 40)+"')\", uiTeam)
+	exec("INSERT INTO import_preview_launches VALUES ('failed',$1,'/team','bad',false,1,'s','"+strings.Repeat("c", 40)+"')", uiTeam)
 	if blocked := call(uiTeam, 106, capture).GetRefusal().GetPreviewFailure(); blocked == nil {
 		t.Fatal("missing typed preview failure")
 	}
@@ -319,7 +319,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	peer.during = nil
 	exec("UPDATE sprints SET phase_id='done'")
 	exec("INSERT INTO previews VALUES ('integrated','running','p',$1,5001)", uiMachineID)
-	exec("INSERT INTO import_preview_launches VALUES('integrated',$1,'/work','integrated-launch',false,0,NULL,'"+strings.Repeat("c", 40)+"')\", uiLead)
+	exec("INSERT INTO import_preview_launches VALUES('integrated',$1,'/work','integrated-launch',false,0,NULL,'"+strings.Repeat("c", 40)+"')", uiLead)
 	if reply := call(uiLead, 101, check); reply.GetRefusal() == nil {
 		t.Fatal("expired team preview", reply)
 	}

@@ -205,6 +205,45 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 		if second.Items[0].Key != button || second.Items[0].NodeId != "1:2" || commitOf(button) != refreshed {
 			t.Fatal("the new declaration lost the drawing or its commit", second)
 		}
+		// A route names the agreed screens that it shows, and the reviewer reads the whole declaration.
+		home := screen("/", "Ready")
+		home.ScreenIds = []string{"Home page"}
+		if got, _ := declare("second", &link.RecordUiInventoryRequest{Screens: []*link.UiScreen{home}}); got != nil {
+			t.Fatal("accepted an invalid screen identifier")
+		}
+		home.ScreenIds = []string{"home", "start"}
+		if _, why := declare("second", &link.RecordUiInventoryRequest{Screens: []*link.UiScreen{home}}); why != "" {
+			t.Fatal(why)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,holds_folder,start_id,run_id,active_turn,last_turn,last_item_number,thread_revision,state_thread_revision,role,started_by_agent_id,task)
+ VALUES ('check','import','machine','Check','codex',1,'working',false,'check-start','run',1,1,1,1,1,'reviewer','lead','Review');
+ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) VALUES ('check',1,1,transaction_timestamp(),1,'user','Review.')`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES ('sprint',1,'collect','Drawn.',false)"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO import_reviews(sprint_id,worker_id,submission,scope_sha256) VALUES ('sprint','check',1,$1)", make([]byte, 32)); err != nil {
+			return err
+		}
+		read := func(agent, cursor string) *link.ReadDesignRecordResult {
+			t.Helper()
+			req := &link.ReadDesignRecordRequest{Kind: "interface"}
+			if cursor != "" {
+				req.Cursor = &cursor
+			}
+			reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_ReadDesignRecord{ReadDesignRecord: req}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return reply.GetReadDesignRecord()
+		}
+		if got := read("check", "").GetFragment(); !strings.Contains(got, `route "/" shows home,start: "Ready"`) || !strings.Contains(got, refreshed) || !strings.Contains(got, `route "/new"`) {
+			t.Fatal("the reviewer cannot read the declared interface", got)
+		}
+		if got := read("first", ""); got.GetFragment() != "" {
+			t.Fatal("another agent read the inventory of a review", got)
+		}
 		var left int
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE inventory_project='import'").Scan(&left); err != nil || left != 3 {
 			t.Fatal("a removed component or route still counts", left, err)
@@ -239,6 +278,24 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 		}
 		if len(keys) != 150 {
 			t.Fatalf("read %d of 150 states", len(keys))
+		}
+		// The pages of a review belong to one version of the inventory.
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET state=state || $1 WHERE inventory_project='import'", strings.Repeat(" and more", 12)); err != nil {
+			return err
+		}
+		whole, page := "", read("check", "")
+		for page.NextCursor != nil {
+			whole, page = whole+page.Fragment, read("check", *page.NextCursor)
+		}
+		if whole += page.Fragment; strings.Count(whole, "State ") != 150 {
+			t.Fatal("the reviewer read an incomplete inventory", strings.Count(whole, "State "))
+		}
+		cursor := read("check", "").GetNextCursor()
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET state=state || '.' WHERE inventory_project='import' AND route='/'"); err != nil {
+			return err
+		}
+		if got := read("check", cursor); got != nil {
+			t.Fatal("joined the pages of two inventories")
 		}
 		large.Offset = 7
 		if got, _ := declare("lead", large); got != nil {
