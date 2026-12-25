@@ -540,22 +540,26 @@ UPDATE test_legs SET state = $4 WHERE run_id = $1 AND suite_key = $2 AND os = $3
 	return sent, limited, err
 }
 
-// roomFor returns what a job takes of the limits of the agent's workflow run when a machine gets it: its
-// test run counts once, and a job counts when the machine is not the agent's own. waitsFor is the limit that
-// leaves no room now. over is true when the workflow run was stopped or lost its approval, so that the test
-// run has no use any more. A proof of the server's own, which runs after the tests of an agent, counts only
-// as a job on another machine.
+// roomFor is the last check before a machine gets a job, in the write that sends it. over is true when the
+// test run has no use any more, for the reason waitsFor. That holds for every job, also for one that no limit
+// counts. Otherwise waitsFor is the limit that leaves no room now, and takes is what the job takes of the
+// limits of the agent's workflow run: its test run counts once, and a job counts when the machine is not the
+// agent's own. A proof of the server's own, which runs after the tests of an agent, counts only as a job on
+// another machine.
 func (p *Part) roomFor(ctx context.Context, tx *store.Tx, job queuedJob, machineID string) (takes []workflow.Work, waitsFor string, over bool, err error) {
 	if p.workflows == nil {
 		return nil, "", false, nil
 	}
 	var agentID, agentMachine string
-	var proof bool
+	var proof, begun bool
 	if err := tx.QueryRow(ctx, `
-SELECT coalesce(p.agent_id, r.agent_id, ''), coalesce(p.agent_machine_id, r.agent_machine_id, ''), p.id IS NOT NULL
+SELECT coalesce(p.agent_id, r.agent_id, ''), coalesce(p.agent_machine_id, r.agent_machine_id, ''), p.id IS NOT NULL, r.started_at IS NOT NULL
 FROM test_runs r LEFT JOIN test_mutations m ON m.run_id = r.id LEFT JOIN test_runs p ON p.id = m.parent_id WHERE r.id = $1`, job.RunID).
-		Scan(&agentID, &agentMachine, &proof); err != nil || agentID == "" {
+		Scan(&agentID, &agentMachine, &proof, &begun); err != nil || agentID == "" {
 		return nil, "", false, err
+	}
+	if waitsFor, err = p.workflows.StillUseless(ctx, tx, agentID, begun); err != nil || waitsFor != "" {
+		return nil, waitsFor, true, err
 	}
 	if !proof {
 		takes = append(takes, workflow.Work{Resource: workflow.ResourceTest, Holder: job.RunID, AgentID: agentID})
@@ -564,8 +568,8 @@ FROM test_runs r LEFT JOIN test_mutations m ON m.run_id = r.id LEFT JOIN test_ru
 		takes = append(takes, workflow.Work{Resource: workflow.ResourceRequest, Holder: job.ID, AgentID: agentID})
 	}
 	for _, work := range takes {
-		if waitsFor, over, err = p.workflows.RoomForWork(ctx, tx, work); err != nil || waitsFor != "" {
-			return nil, waitsFor, over, err
+		if waitsFor, err = p.workflows.RoomForWork(ctx, tx, work); err != nil || waitsFor != "" {
+			return nil, waitsFor, false, err
 		}
 	}
 	return takes, "", false, nil
@@ -696,19 +700,22 @@ func (p *Part) stopUseless(ctx context.Context) error {
 	reasons := map[string]string{}
 	if err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		rows, err := tx.Query(ctx, `
-SELECT r.id, coalesce(p.agent_id, r.agent_id) FROM test_runs r LEFT JOIN test_mutations m ON m.run_id = r.id LEFT JOIN test_runs p ON p.id = m.parent_id
+SELECT r.id, coalesce(p.agent_id, r.agent_id), r.started_at IS NOT NULL FROM test_runs r LEFT JOIN test_mutations m ON m.run_id = r.id LEFT JOIN test_runs p ON p.id = m.parent_id
 WHERE r.finished_at IS NULL AND coalesce(p.agent_id, r.agent_id) IS NOT NULL AND (r.packing_machine_id IS NOT NULL
     OR EXISTS (SELECT FROM test_jobs j WHERE j.run_id = r.id AND (j.state = 'queued' OR j.state = 'sent' AND NOT j.stop_requested)))`)
 		if err != nil {
 			return err
 		}
-		type asked struct{ RunID, AgentID string }
+		type asked struct {
+			RunID, AgentID string
+			Begun          bool
+		}
 		runs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[asked])
 		if err != nil {
 			return err
 		}
 		for _, r := range runs {
-			reason, err := workflow.Useless(ctx, tx, r.AgentID)
+			reason, err := workflow.Useless(ctx, tx, r.AgentID, r.Begun)
 			if err != nil {
 				return err
 			}

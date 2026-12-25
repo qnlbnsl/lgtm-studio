@@ -263,13 +263,16 @@ ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID, check.id, limited).S
 	}
 	work := workflow.Work{Resource: workflow.ResourceAction, Holder: r.id, AgentID: agentID}
 	if p.workflows != nil && agentID != "" {
-		reason, over, err := p.workflows.RoomForWork(ctx, tx, work)
-		switch {
-		case err != nil:
+		if reason, err := p.workflows.StillUseless(ctx, tx, agentID, false); err != nil {
 			return "", err
-		case over:
+		} else if reason != "" {
 			return "", p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_CANCELLED, reason, nil)
-		case reason != "":
+		}
+		reason, err := p.workflows.RoomForWork(ctx, tx, work)
+		if err != nil {
+			return "", err
+		}
+		if reason != "" {
 			tag, err := tx.Exec(ctx, `UPDATE action_runs SET reason = $2 WHERE id = $1 AND reason <> $2`, r.id, clip(reason, maxReasonBytes))
 			if err != nil || tag.RowsAffected() == 0 {
 				return r.id, err

@@ -325,23 +325,19 @@ type Work struct {
 }
 
 // RoomForWork locks the run of an agent and returns why work of it does not fit now, or an empty text.
-// Work that holds a place already fits. over is true when the work has no use any more, because the
-// agent's run was stopped or the owner revoked what it works under. The caller calls HoldWork in the same
+// Work that holds a place already fits. The caller asks StillUseless first, and calls HoldWork in the same
 // write when it sends the work. An agent without a run has no limit.
-func (s *Service) RoomForWork(ctx context.Context, tx *store.Tx, w Work) (reason string, over bool, err error) {
+func (s *Service) RoomForWork(ctx context.Context, tx *store.Tx, w Work) (string, error) {
 	a, err := lockedAssignment(ctx, tx, w.AgentID)
 	if err != nil || a == nil || a.RunID == "" {
-		return "", false, err
-	}
-	if reason := a.useless(); reason != "" {
-		return reason, true, nil
+		return "", err
 	}
 	if err := s.release(ctx, tx, a.RunID); err != nil {
-		return "", false, err
+		return "", err
 	}
 	var holds bool
 	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM workflow_reservations WHERE resource = $1 AND holder = $2 AND released_at IS NULL)", w.Resource, w.Holder).Scan(&holds); err != nil || holds {
-		return "", false, err
+		return "", err
 	}
 	var full Full
 	for _, kind := range workLimits {
@@ -349,25 +345,91 @@ func (s *Service) RoomForWork(ctx context.Context, tx *store.Tx, w Work) (reason
 			full, err = s.full(ctx, tx, a.RunID, w.Resource, "", kind.one, kind.all)
 		}
 	}
-	return full.Reason, false, err
+	return full.Reason, err
 }
 
-// useless returns why the work that an agent asked for has no use any more, or an empty text.
-func (a *Assignment) useless() string {
-	if a.revoked == "" && a.run.state == "stopped" {
-		return "The run of the agent that asked for it was stopped."
-	}
-	return a.revoked
-}
-
-// Useless returns why work that an agent of a run asked for has no use any more, or an empty text. A part
-// that sent such work stops it. The work keeps its place in the run until it has ended.
-func Useless(ctx context.Context, q Querier, agentID string) (string, error) {
+// Useless returns why work that an agent of a run asked for has no use any more, or an empty text: a test
+// run, a proof or an action run. Work of a run that was stopped, or that lost its approval, ends also when a
+// machine has it, and it keeps its place until it has ended. sent is true for such work. Work of an attempt
+// that was refused or replaced ends only while no machine has any of it. Work of an accepted step goes on,
+// because its result belongs to the project.
+func Useless(ctx context.Context, q Querier, agentID string, sent bool) (string, error) {
 	a, err := ReadAssignment(ctx, q, agentID)
-	if err != nil || a == nil || a.RunID == "" {
+	if err != nil {
 		return "", err
 	}
-	return a.useless(), nil
+	return a.useless(ctx, q, sent)
+}
+
+// StillUseless is Useless in the write that sends the work. It locks the agent's run, so the answer holds
+// until the end of that write. Everything that a server sends for an agent asks it, whatever counts it.
+func (s *Service) StillUseless(ctx context.Context, tx *store.Tx, agentID string, sent bool) (string, error) {
+	a, err := lockedAssignment(ctx, tx, agentID)
+	if err != nil {
+		return "", err
+	}
+	return a.useless(ctx, tx, sent)
+}
+
+func (a *Assignment) useless(ctx context.Context, q Querier, sent bool) (string, error) {
+	switch {
+	case a == nil || a.RunID == "":
+		return "", nil
+	case a.revoked != "":
+		return a.revoked, nil
+	case a.run.state == "stopped":
+		return "The run of the agent that asked for it was stopped.", nil
+	case sent:
+		return "", nil
+	}
+	replaced, err := a.replaced(ctx, q)
+	if err != nil || !replaced {
+		return "", err
+	}
+	return "The step of the agent that asked for it was refused or began again.", nil
+}
+
+// replaced reports whether the attempt that an agent works for counts for nothing any more, in its own run
+// or in a run above. An agent without a step works for the step of the agent that started it.
+func (a *Assignment) replaced(ctx context.Context, q Querier) (bool, error) {
+	step, number, err := a.workedFor(ctx, q)
+	if err != nil || step == "" {
+		return false, err
+	}
+	for run := a.RunID; ; {
+		var over bool
+		var parent, above *string
+		var before *int
+		err := q.QueryRow(ctx, `
+SELECT s.state IN ('failed', 'void') OR EXISTS (SELECT 1 FROM workflow_run_steps n WHERE n.run_id = s.run_id AND n.step_id = s.step_id AND n.attempt > s.attempt),
+    r.parent_run_id, r.parent_step_id, r.parent_attempt
+FROM workflow_run_steps s JOIN workflow_runs r ON r.id = s.run_id WHERE s.run_id = $1 AND s.step_id = $2 AND s.attempt = $3`, run, step, number).
+			Scan(&over, &parent, &above, &before)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil || over || parent == nil {
+			return over, err
+		}
+		run, step, number = *parent, *above, *before
+	}
+}
+
+// workedFor returns the step and the attempt that an agent works for: its own, or those of the nearest
+// agent above it in its run that has a step. The agents of a workflow with phases have none.
+func (a *Assignment) workedFor(ctx context.Context, q Querier) (step string, attempt int, err error) {
+	step, attempt = a.StepID, a.Attempt
+	for agent := a.AgentID; step == ""; {
+		err := q.QueryRow(ctx, `SELECT v.agent_id, v.step_id, v.attempt FROM agents c JOIN workflow_assignments v ON v.agent_id = c.started_by_agent_id
+WHERE c.id = $1 AND v.run_id = $2`, agent, a.RunID).Scan(&agent, &step, &attempt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", 0, nil
+		}
+		if err != nil {
+			return "", 0, err
+		}
+	}
+	return step, attempt, nil
 }
 
 // HoldWork stores that work of an agent holds a place of its run.

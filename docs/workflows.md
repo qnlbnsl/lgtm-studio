@@ -183,6 +183,10 @@ A proof that a test can fail counts only as jobs on other machines, because it b
 When a run is stopped or loses its approval, the test runs of its agents and their proofs end too.
 A test job that still waits is cancelled, and the test run shows the reason.
 A test job that a machine has is stopped, and it keeps its place until the machine reports its end.
+A test run or an action run of an attempt that was refused or replaced is cancelled with the reason while no machine has any of it.
+One that a machine already has runs to its end.
+One of an accepted step still runs, because its result belongs to the project.
+The write that sends a test, a proof or an action to a machine checks this again, also when no limit counts the work.
 The machine has its own limit.
 A start that finds no free place waits, shows its reason on the project's Status page, and begins by itself when a place is free.
 The first start of a new project waits in the same way.

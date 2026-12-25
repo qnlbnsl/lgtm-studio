@@ -392,16 +392,16 @@ func TestLimitsHoldOverTheTree(t *testing.T) {
 			t.Fatal(reason)
 		}
 
-		room := func(resource, holder, agent string) (reason string, over bool) {
+		room := func(resource, holder, agent string) (reason string) {
 			t.Helper()
 			f.write(func(ctx context.Context, tx *store.Tx) (err error) {
 				service, work := workflow.NewService(db), workflow.Work{Resource: resource, Holder: holder, AgentID: agent}
-				if reason, over, err = service.RoomForWork(ctx, tx, work); err != nil || reason != "" {
+				if reason, err = service.RoomForWork(ctx, tx, work); err != nil || reason != "" {
 					return err
 				}
 				return service.HoldWork(ctx, tx, work)
 			})
-			return reason, over
+			return reason
 		}
 		for _, c := range []struct{ resource, begin, end, many string }{
 			{workflow.ResourceTest, "INSERT INTO test_runs (id) VALUES ('work-1'), ('work-2')", "UPDATE test_runs SET finished_at = transaction_timestamp() WHERE id = 'work-1'", "1 test run"},
@@ -410,21 +410,21 @@ func TestLimitsHoldOverTheTree(t *testing.T) {
 		} {
 			workflowtest.Exec(t, db, c.begin)
 			for range 2 {
-				if reason, _ := room(c.resource, "work-1", "one"); reason != "" {
+				if reason := room(c.resource, "work-1", "one"); reason != "" {
 					t.Fatalf("The first %s got no place: %s", c.resource, reason)
 				}
 			}
 			if n := f.count("SELECT count(*) FROM workflow_reservations WHERE holder = 'work-1' AND released_at IS NULL"); n != 1 {
 				t.Errorf("One %s holds %d places.", c.resource, n)
 			}
-			if reason, over := room(c.resource, "work-2", "two"); over || reason != "The run above this run has "+c.many+", which is its limit." {
+			if reason := room(c.resource, "work-2", "two"); reason != "The run above this run has "+c.many+", which is its limit." {
 				t.Errorf("The second %s heard %q.", c.resource, reason)
 			}
 			if limits := f.view().GetLimits(); len(limits) != 3 {
 				t.Errorf("The run shows the limits %v.", limits)
 			}
 			workflowtest.Exec(t, db, c.end)
-			if reason, _ := room(c.resource, "work-2", "two"); reason != "" {
+			if reason := room(c.resource, "work-2", "two"); reason != "" {
 				t.Errorf("The place of the ended %s did not come back: %s", c.resource, reason)
 			}
 		}
@@ -443,18 +443,71 @@ func TestLimitsHoldOverTheTree(t *testing.T) {
 		}
 		const remote = "The run above this run has 1 agent or job on other machines, which is its limit."
 		refusedFor(t, "The second agent on another machine", again("two"), remote)
-		if reason, _ := room(workflow.ResourceRequest, "work-2", "two"); reason != remote {
+		if reason := room(workflow.ResourceRequest, "work-2", "two"); reason != remote {
 			t.Errorf("A job beside the agent on another machine heard %q.", reason)
 		}
 		workflowtest.Exec(t, db, "UPDATE agents SET state = 'stopped', holds_folder = false WHERE id = 'one'")
 		if err := again("two"); err != nil {
 			t.Errorf("The place of the ended agent did not come back: %v", err)
 		}
-		// A run that was stopped sends nothing more.
-		workflowtest.Exec(t, db, "UPDATE workflow_runs SET state = 'stopped'")
-		if reason, over := room(workflow.ResourceTest, "work-3", "one"); !over || reason == "" {
-			t.Errorf("Work of a stopped run is not over: %q", reason)
+	})
+}
+
+// Work that no machine has yet ends with the attempt that asked for it, also when the refusal came in a run
+// above. Work of an accepted step goes on, and so does work that a machine already has. A run that was
+// stopped keeps neither.
+func TestWorkOfARefusedAttemptIsUseless(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(t *testing.T, db *store.Store) {
+		f := newTreeFixture(t, db)
+		workflowtest.Save(t, db, builds("inner", 9, works("build")))
+		workflowtest.Save(t, db, builds("outer", 9, works("draft"), starts("make", "inner", "draft"), &webv1.WorkflowStep{Id: "accept", Name: "Accept", Decision: true, After: []string{"make"}}))
+		f.open("outer")
+		f.write(func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, "INSERT INTO agents (id, name, holds_folder, project_id, machine_id, started_by_agent_id) VALUES ('helper', 'Helper', true, 'project', 'desk', 'lead')"); err != nil {
+				return err
+			}
+			a, err := workflow.ReadAssignment(ctx, tx, "lead")
+			if err == nil {
+				_, err = workflow.NewService(db).Assign(ctx, tx, a.RunID, "helper", "main", "", 0)
+			}
+			return err
+		})
+		check := func(what, agent, waiting, sent string) {
+			t.Helper()
+			f.write(func(ctx context.Context, tx *store.Tx) error {
+				for begun, want := range map[bool]string{false: waiting, true: sent} {
+					last, err := workflow.NewService(db).StillUseless(ctx, tx, agent, begun)
+					if err != nil {
+						return err
+					}
+					if first, err := workflow.Useless(ctx, tx, agent, begun); err != nil || first != last || (want == "") != (last == "") || !strings.Contains(last, want) {
+						t.Errorf("%s: the work of %s, sent %t, was answered with %q and %q, %v.", what, agent, begun, first, last, err)
+					}
+				}
+				return nil
+			})
 		}
+		const refused, stopped = "was refused or began again", "was stopped"
+		check("The step works", "lead", "", "")
+		f.returns("lead", "The draft.")
+		check("The step is accepted", "lead", "", "")
+		check("The step of its lead is accepted", "helper", "", "")
+		f.begin("build", "one")
+		f.returns("one", "The work.")
+		check("The run below finished", "one", "", "")
+		f.keys++
+		req := connect.NewRequest(&webv1.DecideStepRequest{RunId: f.view().GetId(), StepId: "accept", Attempt: 1, Reason: "Again."})
+		req.Header().Set("Lgtm-Request-Key", fmt.Sprint("key-", f.keys))
+		if _, err := f.page.DecideStep(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+		check("The step above was refused", "one", refused, "")
+		check("The step before it still counts", "helper", "", "")
+		workflowtest.Exec(t, db, "UPDATE workflow_run_steps SET state = 'failed' WHERE step_id = 'draft'")
+		check("The step of its lead was refused", "helper", refused, "")
+		workflowtest.Exec(t, db, "UPDATE workflow_runs SET state = 'stopped'")
+		check("The run was stopped", "lead", stopped, stopped)
 	})
 }
 
