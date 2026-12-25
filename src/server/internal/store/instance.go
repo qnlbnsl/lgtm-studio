@@ -15,6 +15,9 @@ const instanceApplicationName = "lgtm-server-instance"
 // instanceCleanupWait bounds how long a failed acquisition waits for the driver to cancel and close its socket.
 const instanceCleanupWait = 2 * time.Second
 
+// instanceDoubt is how long a probe of the lock may stay without an answer before writes wait for it.
+const instanceDoubt = 5 * time.Second
+
 var (
 	// ErrServerInstanceBusy reports that another server held the instance lock for the whole admission wait.
 	ErrServerInstanceBusy = NewDomainError("Another server is already using this database.")
@@ -32,6 +35,51 @@ type InstanceLock struct {
 	mu    sync.Mutex
 	conn  *pgx.Conn
 	local *sqliteLock
+	gate  *writeGate
+}
+
+// writeGate holds writes back while it is in doubt whether this server still has the instance lock.
+// A slow answer alone does not show that the lock is lost, but the connection may be cut, and then
+// another server can take the lock. So no write starts or commits until the answer arrives.
+type writeGate struct {
+	mu       sync.Mutex
+	asked    time.Time     // when the running probe was sent, or zero
+	answered chan struct{} // closed when the running probe ends
+	lost     bool
+}
+
+func (g *writeGate) ask() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.asked, g.answered = time.Now(), make(chan struct{})
+}
+
+func (g *writeGate) answer(held bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.asked, g.lost = time.Time{}, !held
+	close(g.answered)
+}
+
+// pass returns when the last answer of the lock is recent enough for a write. A nil gate is open.
+func (g *writeGate) pass(ctx context.Context) error {
+	for g != nil {
+		g.mu.Lock()
+		asked, answered, lost := g.asked, g.answered, g.lost
+		g.mu.Unlock()
+		switch {
+		case lost:
+			return errInstanceLost
+		case asked.IsZero() || time.Since(asked) < instanceDoubt:
+			return nil
+		}
+		select {
+		case <-answered:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
 }
 
 // AcquireServerInstance opens a dedicated session through the Store's validated connection settings
@@ -58,7 +106,10 @@ func (s *Store) AcquireServerInstance(ctx context.Context, wait time.Duration) (
 	if err == nil {
 		_, err = conn.Exec(admission, "SELECT pg_advisory_lock($1::bigint)", serverInstanceLockID)
 		if err == nil {
-			return &InstanceLock{conn: conn}, nil
+			lock := &InstanceLock{conn: conn, gate: &s.gate}
+			lock.gate.ask()
+			lock.gate.answer(true)
+			return lock, nil
 		}
 	}
 	closeInstanceConn(conn, true)
@@ -107,7 +158,9 @@ func closeInstanceConn(conn *pgx.Conn, waitCleanup bool) {
 }
 
 // Check runs one probe on the dedicated session. A failed probe closes the session,
-// which releases the lock on the server, and every later call reports the loss.
+// which releases the lock on the server, and every later call reports the loss. An answer that takes
+// longer than instanceDoubt holds the writes of the Store back, so ctx can leave a busy machine
+// more time without another server writing beside this one.
 func (l *InstanceLock) Check(ctx context.Context) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -118,7 +171,11 @@ func (l *InstanceLock) Check(ctx context.Context) error {
 		return errInstanceLost
 	}
 	var one int
-	if err := l.conn.QueryRow(ctx, "SELECT 1").Scan(&one); err != nil || one != 1 {
+	l.gate.ask()
+	err := l.conn.QueryRow(ctx, "SELECT 1").Scan(&one)
+	held := err == nil && one == 1
+	l.gate.answer(held)
+	if !held {
 		closeInstanceConn(l.conn, false)
 		l.conn = nil
 		return errInstanceLost

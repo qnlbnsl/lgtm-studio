@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -37,4 +38,52 @@ WHERE datname = current_database() AND application_name = $1 AND wait_event_type
 SELECT count(*)::int FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1`,
 			instanceApplicationName) == 0
 	})
+}
+
+// A write that is ready to commit waits while the answer of the instance lock is late, and it is
+// rolled back when the lock turns out to be lost.
+func TestLateLockAnswerHoldsACommit(t *testing.T) {
+	t.Parallel()
+	s, _, obs := poolOpen(t, "instance_doubt")
+	storetest.Exec(t, obs, "CREATE TABLE doubt (n integer)")
+	insert := func(n int) *storetest.Task[error] {
+		ready := make(chan struct{})
+		task := storetest.Start(t, func() error {
+			return s.Write(t.Context(), func(ctx context.Context, tx *Tx) error {
+				s.gate.ask()
+				s.gate.mu.Lock()
+				s.gate.asked = time.Now().Add(-instanceDoubt)
+				s.gate.mu.Unlock()
+				_, err := tx.Exec(ctx, "INSERT INTO doubt VALUES ($1)", n)
+				close(ready)
+				return err
+			})
+		})
+		storetest.Receive(t, "the write reaching its commit", ready)
+		select {
+		case <-task.Done():
+			t.Error("A write committed while the answer of the lock was late.")
+		case <-time.After(200 * time.Millisecond):
+		}
+		return task
+	}
+	held := insert(1)
+	s.gate.answer(true)
+	if err := held.Wait(t); err != nil {
+		t.Errorf("The held write failed after a good answer: %v", err)
+	}
+	lost := insert(2)
+	s.gate.answer(false)
+	if err := lost.Wait(t); err != errInstanceLost {
+		t.Errorf("A write under a lost lock returned %v, want %q.", err, errInstanceLost)
+	}
+	if err := s.Write(t.Context(), func(context.Context, *Tx) error { return nil }); err != errInstanceLost {
+		t.Errorf("A new write after the loss returned %v, want %q.", err, errInstanceLost)
+	}
+	if rows := storetest.Scalar[int](t, obs, "SELECT count(*)::int FROM doubt"); rows != 1 {
+		t.Errorf("The database holds %d rows, want only the write under the held lock.", rows)
+	}
+	if err := s.Read(t.Context(), func(context.Context, *ReadTx) error { return nil }); err != nil {
+		t.Errorf("A read after the loss failed: %v", err)
+	}
 }

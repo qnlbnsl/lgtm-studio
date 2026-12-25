@@ -808,6 +808,43 @@ WHERE datname = current_database() AND application_name = $1`, instanceApplicati
 	}
 }
 
+// A machine can be too busy to answer a probe for many seconds. The server keeps its lock and its
+// listener then, but no write may commit, because another server could have taken a lost lock.
+func TestLateLockAnswerHoldsOnlyWrites(t *testing.T) {
+	t.Parallel()
+	cfg, _ := appConfig(t)
+	relay := installProbeRelay(t, cfg)
+	budgets := testBudgets()
+	budgets.probe = probeBudget
+	started(t, launchApp(t, cfg, budgets, io.Discard))
+	client := appClient(t)
+	signIn(t, client, cfg)
+
+	relay.arm.Store(true)
+	arrived := storetest.Receive(t, "the next instance probe reply at the relay", relay.arrived)
+	select {
+	case <-relay.gone:
+		t.Fatal("The app gave its lock up after a few seconds without an answer.")
+	case <-time.After(time.Until(arrived.Add(5500 * time.Millisecond))):
+	}
+	service := lgtmv1connect.NewSessionServiceClient(appClient(t), cfg.PublicURL)
+	write := storetest.Start(t, func() error {
+		_, err := service.SignIn(t.Context(), connect.NewRequest(&webv1.SignInRequest{Password: cfg.Password}))
+		return err
+	})
+	requireHealthy(t, client, cfg)
+	requireSignedIn(t, client, cfg, true)
+	select {
+	case <-write.Done():
+		t.Error("A write ended while the answer of the lock was late.")
+	case <-time.After(2 * time.Second):
+	}
+	close(relay.release)
+	if err := write.Wait(t); err != nil {
+		t.Errorf("The held write failed after the answer: %v", err)
+	}
+}
+
 // runParallel runs a case side by side with the other cases of its group. Every case of this package opens its own
 // database, its own vault and its own loopback address that the system picks.
 func runParallel(run func(*testing.T)) func(*testing.T) {

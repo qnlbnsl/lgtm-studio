@@ -21,6 +21,10 @@ The writer uses full synchronization and starts an immediate transaction before 
 This serializes competing claims across handles.
 Readers use separate read-only connections.
 PostgreSQL keeps its connection pools, advisory locks and row locks.
+A server holds its PostgreSQL instance lock on a connection of its own and checks it every second.
+If an answer takes longer than five seconds, no write starts or commits until it arrives.
+Reads continue meanwhile.
+After one minute without an answer, or when the connection breaks, the server ends.
 
 ## How changes survive a restart
 
