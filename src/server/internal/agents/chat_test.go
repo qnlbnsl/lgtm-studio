@@ -274,6 +274,29 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, chosen string, wo
 		t.Fatal("wrong start authority or instructions")
 	}
 	check(true)
+	keepsChoice := func() {
+		t.Helper()
+		// The short name belongs to one version of the adapter. The agent keeps the owner's name.
+		if got := storetest.Scalar[string](t, f.observer, "SELECT coalesce(model_id,'')||' '||coalesce(owner_model_id,'') FROM agents WHERE id=$1", id); got != model+" "+chosen {
+			t.Fatalf("The agent keeps the models %q.", got)
+		}
+	}
+	keepsChoice()
+	// describe names the adapter whose list the account reported last.
+	describe := func(version string) {
+		t.Helper()
+		data, err := proto.Marshal(&webv1.HarnessDescription{AdapterVersion: version, SignedIn: true, Models: []*webv1.HarnessModel{{Id: "live", Efforts: efforts}, {Id: "opus", Efforts: efforts}, {Id: "other"}}, Modes: []*webv1.HarnessOption{{Id: "auto"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		storetest.Exec(t, f.observer, "UPDATE sign_in_machines SET harness_description=$1", data)
+	}
+	if model != chosen {
+		// The other version means an earlier model by the same short name.
+		describe("0.113.0")
+		check(false)
+		describe("0.119.2")
+	}
 	oldModel := start.ModelId
 	start.ModelId = proto.String("other")
 	check(false)
@@ -300,9 +323,12 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, chosen string, wo
 		t.Fatalf("stale sign-in description got %v", err)
 	}
 	storetest.Exec(t, f.observer, "UPDATE sign_in_machines SET session_revision=$1, description_revision=$1", revision)
-	if chosen != "" {
-		// An agent that was stored before the account changed its names still starts.
-		storetest.Exec(t, f.observer, "UPDATE agents SET owner_model_id=$2 WHERE id=$1", id, chosen)
+	if model != chosen {
+		describe("0.113.0")
+		if _, err = f.resume(t, id, "Continue."); !errors.Is(err, projects.ErrLeadChoiceUnavailable) {
+			t.Fatalf("The earlier model of the same short name got %v.", err)
+		}
+		describe("0.119.2")
 	}
 	if _, err = f.resume(t, id, "Continue."); err != nil {
 		t.Fatal(err)
@@ -312,10 +338,11 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, chosen string, wo
 		t.Fatal("reopened a different session")
 	}
 	check(true)
+	keepsChoice()
 }
 
-// A first agent that waited for its start, and a change of a lead's model, name the model as the
-// account offers it.
+// A first agent that waited for its start names the model as the account offers it, and keeps the
+// owner's name. A change of the effort alone keeps that name too, and a change of the model does not.
 func TestOwnerDefaultLeadNamesTheModelOfTheAccount(t *testing.T) {
 	t.Parallel()
 	f, account := chatFixture(t, 8)
@@ -349,15 +376,17 @@ func TestOwnerDefaultLeadNamesTheModelOfTheAccount(t *testing.T) {
 		}
 		return err
 	})
-	if got := names(); got != "opus opus" {
+	if got := names(); got != "opus claude-opus-5-6" {
 		t.Fatalf("The waiting agent keeps %q.", got)
 	}
 	storetest.Exec(t, f.observer, "UPDATE agents SET state='stopped' WHERE id=$1", lead)
-	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
-		return f.service.setAgentChoices(ctx, tx, lead, "claude-sonnet-5-6", new("high"))
-	})
-	if got := names(); got != "sonnet sonnet" {
-		t.Fatalf("The changed agent keeps %q.", got)
+	for _, change := range []struct{ model, keeps string }{{"opus", "opus claude-opus-5-6"}, {"sonnet", "sonnet sonnet"}} {
+		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.setAgentChoices(ctx, tx, lead, change.model, new("high"))
+		})
+		if got := names(); got != change.keeps {
+			t.Fatalf("The agent changed to %s keeps %q.", change.model, got)
+		}
 	}
 }
 

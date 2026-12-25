@@ -811,7 +811,6 @@ UPDATE agents SET state = 'starting', chat_idle_since=NULL, start_id = $2, run_i
     session_id = CASE WHEN $3 THEN NULL ELSE session_id END, mode_id = NULL,
     failure_reason = NULL, failure_before_start = false, holds_folder = true, lost_at = NULL,
     resume_mark = NULL, start_without_turn = $4, model_id = $5, effort_id = $6,
-    owner_model_id = CASE WHEN owner_harness_default THEN $5 END,
     created_at = clock_timestamp(), started_at = NULL, last_output_at = NULL,
     start_mode = $7, writer_fence = $8,
     terminal_id = $9, terminal_state = 0, terminal_run_id = NULL, writer_closed = false, `+clearTerminalDialog+`,

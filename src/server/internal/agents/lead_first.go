@@ -24,11 +24,12 @@ func (s *Service) RefreshWaitingLead(ctx context.Context, tx *store.Tx, leadID s
 	var ownerChat, waits bool
 	var mode webv1.RunMode
 	var saved []byte
+	var ownerModel *string
 	err := tx.QueryRow(ctx, `
 SELECT project_id, machine_id, name, harness, model_id, effort_id, permission_level, sign_in_id, run_mode, model_selection,
-    owner_harness_default, state = 'starting' AND start_id IS NULL
+    owner_harness_default, owner_model_id, state = 'starting' AND start_id IS NULL
 FROM agents WHERE id = $1 FOR UPDATE`, leadID).Scan(&lead.ProjectId, &lead.RunnerId, &lead.Name, &lead.Harness, &lead.ModelId, &lead.EffortId,
-		&lead.PermissionLevel, &lead.SignInId, &mode, &saved, &ownerChat, &waits)
+		&lead.PermissionLevel, &lead.SignInId, &mode, &saved, &ownerChat, &ownerModel, &waits)
 	if err == nil && !waits || errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED, "The project's first agent does not wait for its start.")
 	}
@@ -84,9 +85,8 @@ FROM agents WHERE id = $1 FOR UPDATE`, leadID).Scan(&lead.ProjectId, &lead.Runne
 		return nil, false, err
 	}
 	if ownerChat {
-		// The check of the start compares it with the owner's choice of the agent.
-		lead.ModelId = s.offeredModel(lead.Harness, description, lead.ModelId)
-		if _, err := tx.Exec(ctx, "UPDATE agents SET model_id = $2, owner_model_id = $2 WHERE id = $1", leadID, lead.ModelId); err != nil {
+		lead.ModelId = s.offeredModel(lead.Harness, description, ownerModel)
+		if _, err := tx.Exec(ctx, "UPDATE agents SET model_id = $2 WHERE id = $1", leadID, lead.ModelId); err != nil {
 			return nil, false, err
 		}
 	}

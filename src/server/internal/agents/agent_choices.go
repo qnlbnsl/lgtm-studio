@@ -46,9 +46,11 @@ type choicesAgent struct {
 }
 
 // Retain a successful manual change for resume, separately from the
-// effective identifiers reported by a running harness.
+// effective identifiers reported by a running harness. A change that keeps the model keeps the name
+// by which the owner chose it, because the account can offer that model by a short name.
 const updateAgentChoice = `UPDATE agents SET model_id = $2, effort_id = $3,
-    owner_model_id = CASE WHEN owner_harness_default THEN $2 END,
+    owner_model_id = CASE WHEN NOT owner_harness_default THEN NULL
+        WHEN model_id = $2 THEN coalesce(owner_model_id, $2) ELSE $2 END,
     owner_effort_id = CASE WHEN owner_harness_default THEN $3 END`
 
 const choicesAgentColumns = `id, machine_id, harness, state, start_id, model_id, effort_id, requested_model_id,
@@ -202,7 +204,6 @@ func (s *Service) setAgentChoicesAndSignIn(ctx context.Context, tx *store.Tx, ag
 			return errChoiceUnavailable
 		}
 		description, err = readOwnerHarnessDescription(ctx, tx, machineID, agent.harness, deref(chosenSignIn))
-		model = deref(s.offeredModel(agent.harness, description, &model))
 	} else if agent.harness == "claude" && chosenSignIn == nil {
 		// Editing retained legacy choices does not launch a process. CreateLead, worker starts,
 		// and Resume independently require a Studio credential before a Claude launch.
