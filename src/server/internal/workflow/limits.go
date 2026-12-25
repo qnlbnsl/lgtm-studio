@@ -362,9 +362,10 @@ type Asked struct {
 }
 
 // Useless returns why work that an agent of a run asked for has no use any more, or an empty text. Work of a
-// run that was stopped, or of which a definition was revoked in the run or above it, ends also when a machine has it, and it keeps its place
-// until it has ended. Work of an attempt that was refused or replaced ends only while no machine has any of
-// it. Work of an accepted step goes on, because its result belongs to the project.
+// run that was stopped ends, and so does work of a run that lost a definition of its own or of a run above
+// to a revocation. That holds also when a machine has the work, which keeps its place until it has ended.
+// Work of an attempt that was refused or replaced ends only while no machine has any of it. Work of an
+// accepted step goes on, because its result belongs to the project.
 func Useless(ctx context.Context, q Querier, w Asked) (string, error) {
 	a, err := ReadAssignment(ctx, q, w.AgentID)
 	if err != nil {
