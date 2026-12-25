@@ -40,6 +40,28 @@ func testImportStatus(t *testing.T, f *fixture) {
  UPDATE project_stages SET phase_id='import',end_result_agreed=true WHERE project_id='p1'`); err != nil {
 			return err
 		}
+		// Only the interruption caused by an explicit stop needs another map.
+		for _, tc := range []struct{ state, detail, want, job string }{
+			{"interrupted", "The import stopped.", "pending", ""},
+			{"interrupted", "The analysis was cancelled.", "interrupted", "job"},
+			{"working", "", "working", "job"},
+			{"mapped", "", "mapped", "job"},
+			{"reused", "", "reused", "job"},
+		} {
+			if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state=$1,detail=$2,job_id='job' WHERE project_id='p1' AND part='architecture'", tc.state, tc.detail); err != nil {
+				return err
+			}
+			if err := AcceptImportStart(ctx, tx, lead); err != nil {
+				return err
+			}
+			var state, job, detail string
+			if err := tx.QueryRow(ctx, "SELECT state,job_id,detail FROM import_discovery WHERE project_id='p1' AND part='architecture'").Scan(&state, &job, &detail); err != nil {
+				return err
+			}
+			if state != tc.want || job != tc.job || state == "pending" && detail != "" {
+				t.Errorf("Resume of %s (%s) got %s %q %q", tc.state, tc.detail, state, job, detail)
+			}
+		}
 		report := &link.FinishImportRequest{}
 		call := &link.CallToolRequest{AgentId: lead, StartId: "start", RunId: "run", Tool: &link.CallToolRequest_FinishImport{FinishImport: report}}
 		finish := func(want web.ImportStatus) error {

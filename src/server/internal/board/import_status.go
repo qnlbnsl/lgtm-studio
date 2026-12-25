@@ -235,8 +235,24 @@ func archivedImport(ctx context.Context, tx *store.Tx, agent string) (*savedImpo
 // the same transaction that accepts the runner's current start.
 func AcceptImportStart(ctx context.Context, tx *store.Tx, agent string) error {
 	saved, err := archivedImport(ctx, tx, agent)
-	if err != nil || saved == nil {
+	if err != nil {
 		return err
+	}
+	if saved == nil {
+		// A stop leaves the session open. Only the accepted lead start
+		// may put the stopped map back in the discovery queue.
+		var id string
+		err := tx.QueryRow(ctx, `UPDATE import_discovery SET state='pending',job_id='',detail=''
+ WHERE project_id=(SELECT id FROM projects WHERE lead_agent_id=$1 AND kind='import'
+ AND import_status=1 AND NOT import_end_requested AND NOT archived AND NOT deleted)
+ AND part='architecture' AND state='interrupted' AND detail=$2 RETURNING project_id`, agent, importscope.MapStopped).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved})
 	}
 	if saved.status == web.ImportStatus_IMPORT_STATUS_PARTIAL || saved.status == web.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH {
 		extras, err := importscope.DecodeExtras(saved.extras)
