@@ -79,11 +79,13 @@ func (p importPart) done() bool {
 }
 
 // readImportPart locks one part of the discovery of an import in progress.
+// It leaves the lead unlocked: a change of the lead's model takes the settings before the agent, and the
+// notice of a decision takes the settings after this lock.
 func readImportPart(ctx context.Context, tx *store.Tx, project, part string) (importPart, error) {
 	p := importPart{name: part}
 	err := tx.QueryRow(ctx, `SELECT d.state,CASE WHEN d.part='architecture' THEN d.job_id ELSE d.worker_id END,d.waived,p.machine_id,ps.phase_id,a.state IN ('working','idle') FROM import_discovery d
  JOIN projects p ON p.id=d.project_id JOIN project_stages ps ON ps.project_id=p.id JOIN agents a ON a.id=p.lead_agent_id
- WHERE d.project_id=$1 AND d.part=$2 AND p.import_status=$3 AND NOT p.import_end_requested AND NOT p.archived AND NOT p.deleted FOR UPDATE`,
+ WHERE d.project_id=$1 AND d.part=$2 AND p.import_status=$3 AND NOT p.import_end_requested AND NOT p.archived AND NOT p.deleted FOR NO KEY UPDATE OF d, p`,
 		project, part, int32(lgtmv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&p.state, &p.attempt, &p.waived, &p.machine, &p.phase, &p.leadRuns)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = errNoImportPart

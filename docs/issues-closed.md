@@ -27578,6 +27578,11 @@ PostgreSQL then ended the decision of the owner with a deadlock.
 Both now lock the repository first, and a decision about an explorer takes no lock of the repository.
 The loop reads first, and it opens a write only when something changes.
 The checks are `TestADecisionMeetsTheLoopOfTheImports` and `TestAnUnchangedWaitWritesNothing`.
+A second deadlock remained after this repair, and Discover answered that the database was busy.
+The decision also locked the lead, and its notice to the lead then waited for the settings.
+A change of the lead's model takes the settings first and the lead second.
+The decision now locks only its part and the project.
+The check of the second repair is `TestADecisionLeavesTheLeadUnlocked`.
 
 ## 2626. The delivery of a refreshed import followed another rule than its discovery
 
@@ -27643,4 +27648,6 @@ Fixed: the start of a managed preview now stores the import's source commit, and
 After a refresh, the next call of `start_import_preview` stops the application of the earlier commit, and a further call starts it again.
 A capture and a check are refused when the preview was started for another commit than the item and the import name.
 A new declaration at another commit drops the capture and the check of the item.
-The checks are `TestManagedImportPreview`, `TestPreviewRunsOnlyWithTheSourceCommit` and `TestInterfaceInventoryAcrossCommits`.
+The link to the runner first dropped the source commit from the command, so the runner compared nothing.
+The command now keeps it.
+The checks are `TestManagedImportPreview`, `TestPreviewRunsOnlyWithTheSourceCommit`, `TestPreviewCommandKeepsItsFields`, `TestInterfaceInventoryAcrossCommits` and `TestWholeImportWithItsInterface`.

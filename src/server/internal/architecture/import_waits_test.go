@@ -149,6 +149,25 @@ func TestTheEndOfAnImportMeetsTheLoop(t *testing.T) {
 	})
 }
 
+// TestADecisionLeavesTheLeadUnlocked changes the lead while a decision holds its part. The notice of the
+// decision waits for the settings, which a change of the lead's model holds while it waits for the lead.
+func TestADecisionLeavesTheLeadUnlocked(t *testing.T) {
+	t.Parallel()
+	f := newPostgresFixture(t)
+	project, _ := waitingImport(t, f)
+	f.write(func(ctx context.Context, tx *store.Tx) error {
+		if _, err := readImportPart(ctx, tx, project, "tests"); err != nil {
+			return err
+		}
+		limited, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		return f.svc.write(limited, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE agents SET state=state WHERE id=(SELECT lead_agent_id FROM projects WHERE id=$1)", project)
+			return err
+		})
+	})
+}
+
 // TestAnUnchangedWaitWritesNothing keeps a write open that holds the import. The loop has nothing new to
 // store about a map that still waits, so it opens no write of its own and does not wait.
 func TestAnUnchangedWaitWritesNothing(t *testing.T) {
