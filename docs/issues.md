@@ -3573,14 +3573,6 @@ The list of source files names supporting files, so an import with many screens 
 A larger design system must leave out some of its files, and its record does not say so.
 Where: `designPaths` in `src/server/internal/mockups/design.go`.
 
-## 2664. The states of an agreed screen are not compared with its captured states
-
-Found on 2026-12-25 while the delivery learned to compare the agreed screens with the captures. State: open.
-A route names the agreed screens that it shows, and each of them needs a captured route.
-The states in the mockup record have their own names, and Studio does not compare them with the declared states of the route.
-Only the reviewer notices a state that the mockups show and the declaration leaves out.
-Where: `missingScreens` in `src/server/internal/board/import_agreed_screens.go`.
-
 ## 2665. A preview can show code that an agent changed after the source commit
 
 Found on 2026-12-25 while captures were bound to their source commit. State: open.

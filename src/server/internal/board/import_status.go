@@ -120,14 +120,14 @@ func FinishImport(ctx context.Context, tx *store.Tx, machine string, call *link.
 		return "", 0, err
 	}
 	if !refused && len(nowInterface(extras)) > 0 {
-		missing, err := missingScreens(ctx, tx, id, extras)
+		missing, err := missingInterface(ctx, tx, id, extras)
 		if err != nil {
 			return "", 0, err
 		}
-		addMissingScreens(left, missing)
+		missing.addTo(left)
 	}
 	status := web.ImportStatus_IMPORT_STATUS_COMPLETE
-	if left.Architecture || left.Delivery || len(left.Cells) > 0 || left.MissingScreenCount > 0 {
+	if left.Architecture || left.Delivery || len(left.Cells) > 0 || left.MissingScreenCount+left.MissingStateCount > 0 {
 		status = web.ImportStatus_IMPORT_STATUS_PARTIAL
 	}
 	session := &link.ImportSession{Report: report, Remaining: left, Archived: true}

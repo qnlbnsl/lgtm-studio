@@ -4046,6 +4046,9 @@ The delivery and the end of the import compare the agreed screens with the captu
 An agreed screen without a captured route stays open, and Studio names it.
 Only a route of an application that the agreed inventory names for the screen counts.
 Studio refuses a route that names a screen of another application, and it names the expected path.
+Each state of an agreed screen in the mockups also needs a captured and checked state of the application.
+A state with another name in the application names the agreed state that it shows.
+An agreed state stays open, and Studio names it, until it is captured and checked or until the owner drops the proposal to import it.
 
 Every capture belongs to the commit whose source it shows.
 When a repository changes outside Studio, the next start of the import drops the captures of the affected parts.

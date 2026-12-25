@@ -77,22 +77,29 @@ func uiMeasures(ctx context.Context, q querier, project string, extras *web.Impo
 		return err
 	}
 	rows.Close()
-	missing, err := missingScreens(ctx, q, project, extras)
+	missing, err := missingInterface(ctx, q, project, extras)
 	if err != nil {
 		return err
 	}
-	for _, screen := range missing {
-		// The state of a declared route already counts above.
-		if screen.declared {
-			continue
-		}
+	absent := func(id string, cells []string) {
 		screens.add(false, false)
 		var none uiCounts
 		none.add(false, false)
-		for _, cell := range screen.cells {
-			part := &web.ImportProgressPart{Component: cell, Capability: kind, Directory: cell, ScreenId: screen.id}
+		for _, cell := range cells {
+			part := &web.ImportProgressPart{Component: cell, Capability: kind, Directory: cell, ScreenId: id}
 			part.ScreensRecorded, part.ScreensVerified = none.measures()
 			out.Parts = append(out.Parts, part)
+		}
+	}
+	// A declared state of a route already counts above.
+	for _, screen := range missing.screens {
+		if !screen.declared {
+			absent(screen.id, screen.cells)
+		}
+	}
+	for _, state := range missing.states {
+		if !state.declared {
+			absent(state.name, state.cells)
 		}
 	}
 	out.ScreensRecorded, out.ScreensVerified = screens.measures()
@@ -143,11 +150,11 @@ func uiDeliveryGap(ctx context.Context, q querier, project string) (string, erro
 	if skipped, err := previewsRefused(ctx, q, project); err != nil || skipped {
 		return "", err
 	}
-	uncaptured, err := missingScreens(ctx, q, project, extras)
+	uncaptured, err := missingInterface(ctx, q, project, extras)
 	if err != nil {
 		return "", err
 	}
-	if gap := screenGap(uncaptured, extras); gap != "" {
+	if gap := uncaptured.gap(extras); gap != "" {
 		return gap, nil
 	}
 	file, digest, err := registeredUIDrawing(ctx, q, project)

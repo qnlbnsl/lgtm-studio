@@ -2,6 +2,8 @@ package board
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -12,9 +14,10 @@ import (
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+	"google.golang.org/protobuf/proto"
 )
 
-// maxNamedScreens bounds the missing screens in one saved remainder. The count stays exact.
+// maxNamedScreens bounds the missing screens and states in one saved remainder. The counts stay exact.
 const maxNamedScreens = 64
 
 // An agreedScreen is a screen of a team's inventory that no captured route shows.
@@ -26,6 +29,22 @@ type agreedScreen struct {
 	// cells are those paths that are interface cells on Now.
 	cells []string
 	// declared tells that a route names the screen but has no capture yet.
+	declared bool
+}
+
+// An interfaceRemainder is what the selected interface lacks of the agreed mockups.
+type interfaceRemainder struct {
+	screens []agreedScreen
+	// states belong to screens that have a captured route.
+	states []agreedState
+}
+
+// An agreedState is a state of an agreed screen in the mockup record.
+type agreedState struct {
+	// name is the screen's identifier, a slash and the state's name.
+	name  string
+	cells []string
+	// declared tells that a state of a route shows it but was not captured and checked yet.
 	declared bool
 }
 
@@ -105,38 +124,51 @@ func pathList(paths []string) string {
 	return text
 }
 
-// missingScreens compares the screens that the teams' inventories agreed for the interface cells on
-// Now with the captured routes. A registered mockup alone is no import of its screen, and a route of
-// another application is not either.
-func missingScreens(ctx context.Context, q querier, project string, extras *web.ImportExtras) ([]agreedScreen, error) {
+// missingInterface compares the screens that the teams' inventories agreed for the interface cells on
+// Now, and the states of these screens in the mockup record, with the routes and states of the
+// application. A registered mockup alone is no import of its screen, and a route of another
+// application is not either.
+func missingInterface(ctx context.Context, q querier, project string, extras *web.ImportExtras) (interfaceRemainder, error) {
+	var none interfaceRemainder
 	agreed, err := agreedScreens(ctx, q, project, extras)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	agreed = slices.DeleteFunc(agreed, func(s agreedScreen) bool { return len(s.cells) == 0 })
 	if len(agreed) == 0 {
-		return nil, nil
+		return none, nil
+	}
+	states, err := agreedStates(ctx, q, project, agreed)
+	if err != nil {
+		return none, err
 	}
 	position := map[string]int{}
 	for i, s := range agreed {
 		position[s.id] = i
 	}
-	rows, err := q.Query(ctx, `SELECT i.cell,i.source_path,i.screen_ids,i.node_id<>'' AND i.snapshot<>'' AND i.capture IS NOT NULL
+	rows, err := q.Query(ctx, `SELECT i.cell,i.source_path,i.screen_ids,i.state,i.agreed_states,i.node_id<>'' AND i.snapshot<>'' AND i.capture IS NOT NULL,
+ i.checked AND i.placement_ok AND i.interaction_ok AND i.visual_ok
  FROM ui_items i JOIN projects p ON p.repository_id=i.repository_id
  WHERE p.id=$1 AND i.inventory_project=p.id AND i.route<>'' AND i.screen_ids<>''`, project)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	defer rows.Close()
-	captured := map[string]bool{}
+	captured, shown := map[string]bool{}, map[string]bool{}
 	for rows.Next() {
-		var cell, source, screens string
-		var drawn bool
-		if err := rows.Scan(&cell, &source, &screens, &drawn); err != nil {
-			return nil, err
+		var cell, source, screens, state, others string
+		var drawn, passed bool
+		if err := rows.Scan(&cell, &source, &screens, &state, &others, &drawn, &passed); err != nil {
+			return none, err
 		}
 		if source != "" && progressComponent(extras, web.ImportPart_IMPORT_PART_INTERFACE, path.Dir(source)) != cell {
 			continue
+		}
+		var renamed []string
+		if others != "" {
+			if err := json.Unmarshal([]byte(others), &renamed); err != nil {
+				return none, err
+			}
 		}
 		for id := range strings.SplitSeq(screens, ",") {
 			at, found := position[id]
@@ -145,43 +177,129 @@ func missingScreens(ctx context.Context, q querier, project string, extras *web.
 			}
 			captured[id] = captured[id] || drawn
 			agreed[at].declared = true
+			for i := range states[id] {
+				s := &states[id][i]
+				if strings.EqualFold(s.name, id+"/"+state) || slices.Contains(renamed, s.name) {
+					s.declared = true
+					shown[s.name] = shown[s.name] || drawn && passed
+				}
+			}
 		}
 	}
-	return slices.DeleteFunc(agreed, func(s agreedScreen) bool { return captured[s.id] }), rows.Err()
+	if err := rows.Err(); err != nil {
+		return none, err
+	}
+	rows.Close()
+	var missing interfaceRemainder
+	for _, s := range agreed {
+		if !captured[s.id] {
+			missing.screens = append(missing.screens, s)
+			continue
+		}
+		for _, state := range states[s.id] {
+			if !shown[state.name] {
+				missing.states = append(missing.states, state)
+			}
+		}
+	}
+	if len(missing.states) == 0 {
+		return missing, nil
+	}
+	statements, err := readStatements(ctx, q, project)
+	if err != nil {
+		return none, err
+	}
+	missing.states = slices.DeleteFunc(missing.states, func(s agreedState) bool { return stateExcluded(statements, s.name) })
+	return missing, nil
 }
 
-// screenGap names the missing screens for a refusal or a finding.
-func screenGap(missing []agreedScreen, extras *web.ImportExtras) string {
-	if len(missing) == 0 {
-		return ""
+// agreedStates returns the states that the mockup record holds for the agreed screens, by screen.
+func agreedStates(ctx context.Context, q querier, project string, agreed []agreedScreen) (map[string][]agreedState, error) {
+	var raw []byte
+	err := q.QueryRow(ctx, "SELECT record FROM mockup_revisions WHERE scope=$1 ORDER BY revision DESC LIMIT 1", "project:"+project).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
 	}
-	const shown = 5
+	if err != nil {
+		return nil, err
+	}
+	var record link.RecordMocksRequest
+	if err := proto.Unmarshal(raw, &record); err != nil {
+		return nil, err
+	}
+	states := map[string][]agreedState{}
+	for _, screen := range record.Screens {
+		at := slices.IndexFunc(agreed, func(s agreedScreen) bool { return s.id == screen.Id })
+		if at < 0 {
+			continue
+		}
+		for _, state := range screen.States {
+			states[screen.Id] = append(states[screen.Id], agreedState{name: screen.Id + "/" + state.Name, cells: agreed[at].cells})
+		}
+	}
+	return states, nil
+}
+
+// stateExcluded reports whether the owner left a state out. The exclusion names the state on a line
+// that begins with [state:screen/state]. A proposal that still waits for the owner excludes nothing.
+func stateExcluded(statements map[int]statementRow, name string) bool {
+	for _, s := range statements {
+		if !s.Exclusion || s.Removed || s.Pending {
+			continue
+		}
+		for line := range strings.SplitSeq(s.Text, "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "[state:"+name+"]") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// gap names the missing screens and states for a refusal or a finding.
+func (r interfaceRemainder) gap(extras *web.ImportExtras) string {
 	several := len(nowInterface(extras)) > 1
-	var names []string
-	for _, s := range missing[:min(len(missing), shown)] {
-		name := s.id
-		// The path matters only where several applications are selected.
-		if several {
-			name += " (" + pathList(s.cells) + ")"
+	list := func(count int, one func(int) (string, []string)) string {
+		const shown = 5
+		var names []string
+		for i := range min(count, shown) {
+			name, cells := one(i)
+			// The path matters only where several applications are selected.
+			if several {
+				name += " (" + pathList(cells) + ")"
+			}
+			names = append(names, name)
 		}
-		names = append(names, name)
+		text := strings.Join(names, ", ")
+		if more := count - shown; more > 0 {
+			text += fmt.Sprintf(" and %d more", more)
+		}
+		return text
 	}
-	list := strings.Join(names, ", ")
-	if more := len(missing) - shown; more > 0 {
-		list += fmt.Sprintf(" and %d more", more)
+	var gaps []string
+	if len(r.screens) > 0 {
+		gaps = append(gaps, "Declare and capture the routes of all agreed screens, with their screen_ids in record_ui_inventory. Screens without a captured route: "+
+			list(len(r.screens), func(i int) (string, []string) { return r.screens[i].id, r.screens[i].cells })+".")
 	}
-	return "Declare and capture the routes of all agreed screens, with their screen_ids in record_ui_inventory. Screens without a captured route: " + list + "."
+	if len(r.states) > 0 {
+		gaps = append(gaps, "Capture and check the application state for each agreed state, and name it in agreed_states where the names differ. Only an exclusion that the owner agreed, with a line beginning [state:"+r.states[0].name+"], leaves a state out. Agreed states without a checked capture: "+
+			list(len(r.states), func(i int) (string, []string) { return r.states[i].name, r.states[i].cells })+".")
+	}
+	return strings.Join(gaps, " ")
 }
 
-// addMissingScreens records the first missing screens for the next session.
-func addMissingScreens(left *link.ImportRemainder, missing []agreedScreen) {
-	left.MissingScreenCount = uint32(len(missing))
-	for _, s := range missing[:min(len(missing), maxNamedScreens)] {
+// addTo records the first missing screens and states for the next session.
+func (r interfaceRemainder) addTo(left *link.ImportRemainder) {
+	left.MissingScreenCount, left.MissingStateCount = uint32(len(r.screens)), uint32(len(r.states))
+	for _, s := range r.screens[:min(len(r.screens), maxNamedScreens)] {
 		left.MissingScreens = append(left.MissingScreens, s.id)
 	}
+	for _, s := range r.states[:min(len(r.states), maxNamedScreens)] {
+		left.MissingStates = append(left.MissingStates, s.name)
+	}
 }
 
-// lastInterfaceGap names the missing screens when the reviewed sprint is the last one that can
+// lastInterfaceGap names the missing screens and states when the reviewed sprint is the last one that can
 // still capture them. Without this finding, a delivery would ask for the same review again and again.
 func lastInterfaceGap(ctx context.Context, q querier, project, sprint string, checks []*acceptance.Check) (string, error) {
 	if !drawsInterface(checks) {
@@ -198,8 +316,8 @@ func lastInterfaceGap(ctx context.Context, q querier, project, sprint string, ch
 	if err != nil || len(nowInterface(extras)) == 0 {
 		return "", err
 	}
-	missing, err := missingScreens(ctx, q, project, extras)
-	return screenGap(missing, extras), err
+	missing, err := missingInterface(ctx, q, project, extras)
+	return missing.gap(extras), err
 }
 
 func drawsInterface(checks []*acceptance.Check) bool {

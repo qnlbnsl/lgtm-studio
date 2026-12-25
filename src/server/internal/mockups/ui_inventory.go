@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -68,6 +69,8 @@ type uiDeclaration struct {
 	items, gone []*link.UiItem
 	// screens holds the agreed screens that each route shows.
 	screens map[string]string
+	// agreed holds the agreed states that an item shows under another name, by the item's key.
+	agreed map[string][]string
 	// problem names the limit that the declaration exceeds. An invalid declaration has neither
 	// items nor a problem.
 	problem string
@@ -83,7 +86,7 @@ func uiInventory(extras *web.ImportExtras, req *link.RecordUiInventoryRequest) u
 	if !selected || req.Cell == "" {
 		return uiDeclaration{}
 	}
-	out := uiDeclaration{screens: map[string]string{}}
+	out := uiDeclaration{screens: map[string]string{}, agreed: map[string][]string{}}
 	seen := map[string]bool{}
 	valid := func(s string) bool {
 		return len(s) > 0 && len(s) <= 160 && strings.TrimSpace(s) == s && !strings.ContainsAny(s, "\x00\r\n")
@@ -137,6 +140,14 @@ func uiInventory(extras *web.ImportExtras, req *link.RecordUiInventoryRequest) u
 			return uiDeclaration{}
 		}
 		out.screens[route] = strings.Join(s.ScreenIds, ",")
+		for _, agreed := range s.AgreedStates {
+			at := slices.IndexFunc(out.items, func(item *link.UiItem) bool { return item.Route == route && item.State == agreed.GetState() })
+			if at < 0 || !slices.Contains(s.ScreenIds, agreed.ScreenId) || !valid(agreed.AgreedState) {
+				return uiDeclaration{}
+			}
+			key := out.items[at].Key
+			out.agreed[key] = append(out.agreed[key], agreed.ScreenId+"/"+agreed.AgreedState)
+		}
 	}
 	if out.problem == "" && len(out.items) > maxUIItems {
 		out.problem = fmt.Sprintf("One declaration holds at most %d states, and this one has %d. Declare the components and routes in several calls. Nothing was saved.", maxUIItems, len(out.items))
@@ -378,6 +389,22 @@ func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller,
 	for route, screens := range declared.screens {
 		if _, err := tx.Exec(ctx, "UPDATE ui_items SET screen_ids=$5 WHERE repository_id=$1 AND inventory_project=$2 AND cell=$3 AND route=$4",
 			c.repositoryID, c.projectID, req.Cell, route, screens); err != nil {
+			return nil, err
+		}
+	}
+	for _, item := range items {
+		if item.Route == "" {
+			continue
+		}
+		agreed := ""
+		if names := declared.agreed[item.Key]; len(names) > 0 {
+			data, err := json.Marshal(names)
+			if err != nil {
+				return nil, err
+			}
+			agreed = string(data)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET agreed_states=$3 WHERE repository_id=$1 AND item_key=$2", c.repositoryID, item.Key, agreed); err != nil {
 			return nil, err
 		}
 	}

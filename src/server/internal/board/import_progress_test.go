@@ -327,7 +327,7 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 	})
 }
 
-const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture bytea,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean,inventory_project text DEFAULT 'p1',checked_digest bytea,route text DEFAULT '/',screen_ids text DEFAULT '');`
+const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture bytea,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean,inventory_project text DEFAULT 'p1',checked_digest bytea,route text DEFAULT '/',screen_ids text DEFAULT '',state text DEFAULT 'Ready',agreed_states text DEFAULT '');`
 
 func TestProgressSkipPreviews(t *testing.T) {
 	t.Parallel()
@@ -608,7 +608,7 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 		}
 		gap("empty", true)
 		for i, cell := range []string{"web", "lib"} {
-			if _, err := tx.Exec(ctx, `INSERT INTO ui_items VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,'p1',$2,'/','')`, cell, digest); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO ui_items VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,'p1',$2,'/','','Ready','')`, cell, digest); err != nil {
 				return err
 			}
 			gap("selected coverage", i == 0)
@@ -675,7 +675,7 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 func TestSQLiteUIReviewInventory(t *testing.T) {
 	f := personalWorkflow(t)
 	f.write("independent interface inventory", func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, `CREATE TABLE ui_items(repository_id text, inventory_project text, inventory_team text,cell text,source_path text,component_name text,route text,state text,source_commit text DEFAULT 'start',screen_ids text DEFAULT '');
+		if _, err := tx.Exec(ctx, `CREATE TABLE ui_items(repository_id text, inventory_project text, inventory_team text,cell text,source_path text,component_name text,route text,state text,source_commit text DEFAULT 'start',screen_ids text DEFAULT '',agreed_states text DEFAULT '');
  UPDATE projects SET import_start_commit='start',import_extras='{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1},
  {"component":"later","part":"IMPORT_PART_INTERFACE","timing":2},
  {"component":"skip","part":"IMPORT_PART_INTERFACE","timing":3}]}' WHERE id='p1';

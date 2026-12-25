@@ -27556,3 +27556,16 @@ A fetch that fails is repeated every minute, and the delivery names the commit a
 Studio then tells the Import lead which commit to merge into the import branch.
 The verification refuses an import branch that does not contain the commit, before it writes a setup file.
 The checks are `TestSecondImportDeliveryAfterAMergeOnGitHub`, `TestMergedImportIsFetchedForItsNextDelivery`, `TestScanRefusesABranchWithoutItsBase` and `TestDeliveryAfterSelectingTheInterfaceAgain`.
+
+## 2664. The states of an agreed screen are not compared with its captured states
+
+Found on 2026-12-25 while the delivery learned to compare the agreed screens with the captures. State: fixed on 2026-12-25.
+A route names the agreed screens that it shows, and each of them needs a captured route.
+The states in the mockup record have their own names, and Studio did not compare them with the declared states of the route.
+Only the reviewer noticed a state that the mockups show and the declaration leaves out.
+Where: `missingScreens` in `src/server/internal/board/import_agreed_screens.go`.
+Fixed: each state in the newest mockup record of an agreed screen needs a captured and checked state of a route that shows the screen.
+Equal names match without regard to case, and `record_ui_inventory` takes the field `agreed_states` for names that differ.
+Only a state that the owner excluded, with a line that begins `[state:screen/state]`, needs no capture.
+The last review, the delivery and the end of the import use the same comparison and name the missing states.
+The checks are `TestImportComparesAgreedScreens` and `TestInterfaceInventoryAcrossCommits`.
