@@ -3396,15 +3396,16 @@ What must hold: the Machines page says that this runner needs an update.
 This needs a field in the website contract.
 Where: `src/server/internal/link/handshake.go`; `deploy/README.md` holds the steps until then.
 
-## 2593. The repair of a container has not run on a real stack after a lack of memory
+## 2593. A container whose restart failed stays down
 
 Found on 2026-12-25 when the server stayed down after the computer ran out of memory. State: open.
-Docker does not try again after a restart that failed itself, and `deploy/stack-watch.sh` now removes such a container so that the service creates it again.
-`deploy/test/stack-watch.sh` shows both with small containers and with a transient service.
+Docker restarts a container that stopped, but it does not try again when that restart failed itself.
+The service `lgtm-stack.service` ends its work after the start, so it does not notice the missing container.
+A person brings the server back with `systemctl --user restart lgtm-stack.service`, which creates the containers again and keeps the data.
+A script that removes and creates containers by itself was tried and taken out on the same day, because it could remove a container that worked.
 The cause of the missing data network of that evening could not be read again, because the update had removed the container and the log of Docker needs an administrator.
-What must hold: on a real disposable stack, a server container whose restart failed comes back with every network, while PostgreSQL and OpenBao keep running.
-The watch leaves the design editor and the review browser out. If one of them stays down, only a restart of the service repairs it.
-Where: `deploy/stack-watch.sh`; `deploy/lgtm-stack.service`.
+What must hold: the server comes back without a person after the memory is free again, and nothing removes a container that works.
+Where: `deploy/lgtm-stack.service`; `deploy/up.sh`; `deploy/compose.yaml`.
 
 ## 2594. An import whose lead cannot start does not offer another harness
 
@@ -3419,10 +3420,43 @@ Where: `src/client/ui/src/screens/import-center/`; `src/server/internal/agents/r
 
 Found on 2026-12-24 when desktop version 0.0.2887 met a newer server and showed an empty white window. State: open.
 Version 0.1.0 works with the same server.
-The desktop now explains a missing interface and an answer without a website, and it offers a restart or another try.
-A page whose program ends with an error while it starts can still leave the window empty.
-What must hold: the desktop notices that the website drew nothing and says so.
+The desktop now explains a missing interface, a missing script, a failed Reload and an answer without a website, and it offers a restart or another try.
+It says the same when the website has drawn nothing 30 seconds after it loaded.
+What must hold: the cause of the white window in version 0.0.2887 is known, and a test of the current version covers it.
 Where: `src/client/electron/main.mjs`, the function `painted`.
+
+## 2596. An interface capture that ends by force can leave a browser on Windows and a profile elsewhere
+
+Found on 2026-12-25 while the end of a hanging capture was repaired. State: open.
+On Linux and macOS the runner ends the browser of a capture that takes too long, also when Node hangs.
+On Windows the runner ends only Node, so a browser that hangs can stay.
+When Node hangs too, nothing removes the browser's temporary profile folder, on every system.
+What must hold: a capture that ends by force leaves no process and no folder on any system.
+Where: `src/runner/internal/serve/ui_capture_windows.go`; `src/runner/internal/serve/ui_capture_unix.go`.
+
+## 2597. Another step of the Import center drops choices that are not saved
+
+Found on 2026-12-25 by reading, while the conversation of the Import lead was repaired. State: open.
+The Import center is built again for each step, so a change on Products or Extras is lost when the owner looks at another step before saving.
+Opening and closing the conversation keeps the choices on every width.
+What must hold: a choice stays until the owner saves it or leaves the project.
+Where: `src/client/ui/src/app.tsx`, the key of `ImportWorkspace`.
+
+## 2598. A conversation offers Resume while its agent waits for a renewed sign-in
+
+Found on 2026-12-25 by reading. State: open.
+An agent whose sign-in got a new secret is stopped until the machine has checked that secret, and then starts again by itself.
+The Import center no longer says that the import stopped in that time.
+The conversation and the list of agents still show the agent as stopped, and the conversation offers Resume.
+What must hold: every screen that shows the agent says that its sign-in is being renewed.
+Where: `Agent.renewing_sign_in` in `src/contracts/proto/lgtm/v1/agents.proto`; `src/client/ui/src/ui.tsx`.
+
+## 2599. The runner does not build for Windows
+
+Found on 2026-12-25 with `GOOS=windows go build ./src/runner/...`. State: open.
+The build stops at `syscall.Stat_t`, which Windows does not have.
+What must hold: the runner builds for Windows, and a check of each pull request builds it.
+Where: `src/runner/internal/agents/project_folder.go`.
 
 ## Waits for the owner
 
