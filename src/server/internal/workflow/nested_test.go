@@ -696,6 +696,41 @@ func TestCircleOfWorkflows(t *testing.T) {
 	})
 }
 
+// A repository has its own version of a workflow, and only that version closes a circle. No repository
+// refuses a save of the owner for all repositories. The step that would close the circle starts nothing, and
+// says why, also at the step above it.
+func TestCircleThroughARepositorysWorkflow(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(t *testing.T, db *store.Store) {
+		f := newTreeFixture(t, db)
+		workflowtest.Save(t, db, builds("inner", 9, works("a")))
+		workflowtest.Save(t, db, builds("outer", 9, works("b"), starts("make", "inner", "b")))
+		workflowtest.Exec(t, db, "UPDATE definitions SET scope = 'repository', repository_id = (SELECT repository_id FROM projects WHERE id = 'project') WHERE id = 'outer'")
+		workflowtest.Save(t, db, builds("outer", 9, works("b")))
+		ref, sum := f.base(globalWorkflow("inner"), 1)
+		req := connect.NewRequest(&webv1.SaveDefinitionRequest{Ref: globalWorkflow("inner"), Base: ref, BaseSha256: sum,
+			Definition: &webv1.SaveDefinitionRequest_Workflow{Workflow: builds("inner", 9, works("a"), starts("back", "outer", "a"))}})
+		req.Header().Set("Lgtm-Request-Key", "global-save")
+		if _, err := f.page.SaveDefinition(t.Context(), req); err != nil {
+			t.Fatalf("A repository refused the global save: %v", err)
+		}
+		f.open("outer")
+		f.returns("lead", "Done.")
+		f.begin("a", "agent")
+		f.returns("agent", "Done.")
+		run := f.view()
+		back, above := at(at(run, "make").GetRun(), "back"), at(run, "make")
+		if back.GetState() != webv1.WorkflowStepState_WORKFLOW_STEP_STATE_BLOCKED {
+			t.Fatalf("The circle at the start is %v.", back)
+		}
+		for _, step := range []*webv1.WorkflowRunStep{back, above} {
+			if !strings.Contains(step.GetWaitsFor(), "would start itself") || step.GetResolver() != "the owner" {
+				t.Errorf("The step %s says %q to %q.", step.GetName(), step.GetWaitsFor(), step.GetResolver())
+			}
+		}
+	})
+}
+
 // Only the server starts a workflow, for a step that is ready. An agent with every permission has no call
 // for it, and its start of an agent never reaches a place of another workflow.
 func TestNoCallOfAnAgentStartsAWorkflow(t *testing.T) {

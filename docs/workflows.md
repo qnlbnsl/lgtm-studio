@@ -134,6 +134,9 @@ A result that arrives for an earlier attempt is refused.
 
 No line of workflows may contain the same workflow twice, and a line has at most four levels.
 The server checks both when a definition is saved, when a repository's version is approved, and again when the step starts.
+A save for all repositories looks only at the definitions for all repositories.
+It can therefore close a circle through the definition that one repository has of its own.
+The step that would close the circle then starts nothing, and it says why, also at the step above.
 
 The authority of a started run comes from the workflow above it, which the owner approved, with the profiles that it names.
 It does not come from the agent that finished the step before.
