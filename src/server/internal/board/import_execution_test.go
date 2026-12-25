@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -326,16 +327,49 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			return checkLibraryReview(t, ctx, tx, b, id, r, check)
 		}
 		if scenario == "shared" {
-			for _, target := range []string{"screen:home", "demo:header", "demo:button"} {
-				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte("a")); err != nil {
-					return err
-				}
-			}
 			var evidence []string
 			for _, c := range acceptance.Checks("sprint/"+id, goal, "") {
 				evidence = append(evidence, fmt.Sprintf(`{"id":"%s","evidence":"Checked Home and both working demos."}`, c.Id))
 			}
-			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", `{"pass":true,"checks":[`+strings.Join(evidence, ",")+`],"findings":[]}`); err != nil {
+			pass := func(tx *store.Tx, r ImportReview) error {
+				for _, target := range []string{"screen:home", "demo:header", "demo:button"} {
+					if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte("a")); err != nil {
+						return err
+					}
+				}
+				_, err := b.ApplyImportReview(ctx, tx, "reviewer-2", `{"pass":true,"checks":[`+strings.Join(evidence, ",")+`],"findings":[]}`)
+				return err
+			}
+			// With permission for previews, the last review cannot pass while no route shows Home.
+			undo := errors.New("undo")
+			if err := tx.Savepoint(ctx, func(tx *store.Tx) error {
+				if _, err := tx.Exec(ctx, `DELETE FROM import_reviews; DELETE FROM import_options WHERE project_id='p1'; INSERT INTO import_options(project_id,setup_policy) VALUES('p1','manual');
+ CREATE TABLE ui_items(repository_id text,inventory_project text,inventory_team text,cell text,source_path text,component_name text,route text,state text,source_commit text,screen_ids text,node_id text,snapshot text,capture bytea)`); err != nil {
+					return err
+				}
+				r, err := PrepareImportReview(ctx, tx, lead, builder1)
+				if err != nil {
+					return err
+				}
+				if err := r.Bind(ctx, tx, "reviewer-2"); err != nil {
+					return err
+				}
+				if err := pass(tx, r); err != nil {
+					return err
+				}
+				var phase string
+				if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", id).Scan(&phase); err != nil {
+					return err
+				}
+				recorded, err := importStageOutput(ctx, tx, id, "verify")
+				if err != nil || phase == "done" || !strings.Contains(recorded, "Screens without a captured route: home.") {
+					t.Fatal("the last review passed without a capture of Home", phase, recorded, err)
+				}
+				return undo
+			}); err != undo {
+				return err
+			}
+			if err := pass(tx, r); err != nil {
 				return err
 			}
 			var phase string

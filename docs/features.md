@@ -4039,6 +4039,11 @@ An agent records them in parts, and Studio combines the parts into one record.
 A part above the limits is refused with its reason, and nothing of it is saved.
 An agent declares the states of the interface in one call, and it reads the saved states back in pages of at most 128.
 All states of one screen are on the same page.
+The reviewer of an assignment gets the whole declared interface, grouped by path, commit and source file.
+A long one is read in pages of one version, and the review text names its totals and its digest.
+Each route names the agreed screens that it shows.
+The delivery and the end of the import compare the agreed screens with the captured routes.
+An agreed screen without a captured route stays open, and Studio names it.
 
 Every capture belongs to the commit whose source it shows.
 When a repository changes outside Studio, the next start of the import drops the captures of the affected parts.
