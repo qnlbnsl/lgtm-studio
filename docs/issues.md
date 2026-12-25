@@ -3468,6 +3468,16 @@ On Linux, the runner sends the signal through a file descriptor that stays bound
 What must hold: cleanup on macOS can end only processes of this capture.
 Where: `src/runner/internal/serve/ui_capture_darwin.go`.
 
+## 2621. A new built-in skill of Claude Code still stops every start of an account
+
+Found on 2026-12-25 during a test import.
+An account can turn on built-in plugins and skills of Claude Code without a change on the machine.
+The start check now knows a built-in plugin by its path and its source in the start report.
+The report gives only the name of a skill, so the check still compares skills with a list of LGTM Studio.
+A skill that is not in the list ends the start of every Claude Code agent of that account.
+What must hold: a new built-in skill never stops an agent, and a skill of a repository is still refused.
+Where: `adapterBuiltinsForVersion` in `src/runner/internal/agents/adapter_pins.go`.
+
 ## 2601. A runner test of the secure connection can stop with a sleeping lock
 
 Found on 2026-12-25 in one of two complete runs of the package. State: open.
