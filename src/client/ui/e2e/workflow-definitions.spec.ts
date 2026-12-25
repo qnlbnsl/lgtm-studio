@@ -296,7 +296,7 @@ test('A revocation says how many agents stop before the owner confirms it', asyn
   await page.goto(`${site.origin}/#/workflows/agent/global/writer`);
   await page.getByRole('row').filter({ hasText: 'Version 1' }).getByRole('button', { name: 'Revoke', ...exact }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('2 agents work under this version and stop now.');
+  await expect(dialog).toContainText('2 agents work under this version and stop, at once or when their machines connect.');
   expect(site.server.callsOf('decideDefinition')).toHaveLength(0);
   await dialog.getByRole('button', { name: 'Revoke and stop 2 agents', ...exact }).click();
   await expect.poll(() => site.server.callsOf('decideDefinition').length).toBe(1);

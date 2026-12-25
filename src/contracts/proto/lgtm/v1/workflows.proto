@@ -111,7 +111,9 @@ enum DefinitionState {
   DEFINITION_STATE_REJECTED = 3;
   // Later runs do not find the version. A run that has it keeps it.
   DEFINITION_STATE_RETIRED = 4;
-  // No agent works under the version any more, also in a run that has it.
+  // Nothing new starts under the version, also in a run that has it, and Studio refuses the calls of its
+  // agents. Each of them is told to stop. A machine that is away gets the stop when it connects, so an
+  // agent there can still work until then.
   DEFINITION_STATE_REVOKED = 5;
 }
 
@@ -173,7 +175,8 @@ message DefinitionVersion {
   string source_commit = 4;
   // The SHA-256 of the version's content.
   bytes sha256 = 5;
-  // The agents that work under this version now. Revoking the version stops them.
+  // The agents that work under this version now, with those that still hold a folder. Revoking the version
+  // stops them, and each counts until its machine reported the end.
   uint32 running_agents = 6;
   // What an approval of this proposed version puts in force: this version first, and then the others
   // of the same commit that go with it, because a workflow and the profiles that it names take effect
@@ -432,7 +435,9 @@ message SaveDefinitionRequest {
   // identifier. Another version refuses the save.
   DefinitionVersionRef base = 100;
   // The files_sha256 of the check that showed what this save writes. Required for a repository's
-  // definition without a cause. When the checkout changed since, the save is refused and writes nothing.
+  // definition without a cause. When the checkout changed before the first write, the save is refused and
+  // writes nothing. A change that comes later can refuse a file after others were written: no version is
+  // saved then, and the refusal names the files that were written.
   bytes files_sha256 = 101;
   // Why a profile changes. Absent for an edit of the owner.
   DefinitionCause cause = 140;
@@ -452,8 +457,8 @@ message WriteDefinitionFilesRequest {
   DefinitionRef ref = 1;
   // The proposed version.
   uint32 version = 2;
-  // The files_sha256 of GetDefinition, which showed what is written. When the checkout changed since,
-  // nothing is written.
+  // The files_sha256 of GetDefinition, which showed what is written. A checkout that changed is refused
+  // as SaveDefinitionRequest.files_sha256 describes it.
   bytes files_sha256 = 100;
 }
 
@@ -503,12 +508,13 @@ message SuggestedChange {
   AppliedSuggestion suggestion = 4;
   // When the change was saved.
   google.protobuf.Timestamp saved_at = 5;
-  // The state.
+  // The state. Studio follows a change by its text. The state and the count of receivers can be wrong when
+  // two changes have the same text, or when one change both adds and removes text.
   SuggestedChangeState state = 6;
   // The runs and conversations that received the change, the newest first, at most 20 from the
   // offset of the request.
   repeated SuggestedChangeReceiver receivers = 7;
-  // How many runs and conversations received the change.
+  // How many runs and conversations received the change, as far as its text tells.
   uint32 received = 8;
 }
 
@@ -536,8 +542,9 @@ enum DefinitionDecision {
   DEFINITION_DECISION_APPROVE = 1;
   // Refuse the proposed version.
   DEFINITION_DECISION_REJECT = 2;
-  // Revoke the version at once. The runs that keep it get no further call, start or resume, their
-  // waiting starts are cancelled, and every agent that works under it is stopped.
+  // Revoke the version. From this write on, Studio refuses every call, start and resume of the runs that
+  // keep it, and their waiting starts are cancelled. Studio then stops every agent that works under it, and
+  // a machine that is away gets the stop when it connects.
   DEFINITION_DECISION_REVOKE = 3;
   // Retire a version, or every version. Later runs use the version before it, or the shipped
   // definition. A run that keeps the version goes on.
@@ -626,7 +633,8 @@ enum WorkflowStepState {
   WORKFLOW_STEP_STATE_DECISION = 4;
   // The step's result was accepted.
   WORKFLOW_STEP_STATE_DONE = 5;
-  // The step's profile lacks an action that the step needs.
+  // The step cannot go on by itself: its profile lacks an action that the step needs, or its agent ended
+  // or was stopped before it returned a result. The step's result says why.
   WORKFLOW_STEP_STATE_BLOCKED = 6;
   // The step used all its attempts, or its work was given up.
   WORKFLOW_STEP_STATE_FAILED = 7;
@@ -660,9 +668,9 @@ message WorkflowRun {
   repeated QueuedStart queue = 12;
   // The steps that cannot be done now.
   repeated WorkflowDiagnostic diagnostics = 13;
-  // The most agents that the run has at one time, and the agents that it has now.
+  // The most agents that the run has at one time, with those of every run below it.
   uint32 agent_limit = 14;
-  // The agents of the run that live now.
+  // The agents that hold a place of the run now, with those of every run below it.
   uint32 agents_now = 15;
   // When the run was started.
   google.protobuf.Timestamp started_at = 16;

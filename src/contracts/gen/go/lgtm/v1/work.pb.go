@@ -5549,7 +5549,7 @@ type Workflow struct {
 	// project. A place joins a profile with what its agent may do in this workflow. No other field and
 	// no role grants a start, a delegation, a result or an approval.
 	Agents []*WorkflowAgent `protobuf:"bytes,101,rep,name=agents,proto3" json:"agents,omitempty"`
-	// The steps that the server runs itself, at most 32. A workflow has phases, steps, or both.
+	// The steps that the server runs itself, at most 32. A workflow has phases or steps, and not both.
 	Steps []*WorkflowStep `protobuf:"bytes,102,rep,name=steps,proto3" json:"steps,omitempty"`
 	// The most agents that a run has at one time, over every delegation. Zero uses the server's
 	// default. It is apart from the capacity of a machine.

@@ -143,7 +143,9 @@ const (
 	DefinitionState_DEFINITION_STATE_REJECTED DefinitionState = 3
 	// Later runs do not find the version. A run that has it keeps it.
 	DefinitionState_DEFINITION_STATE_RETIRED DefinitionState = 4
-	// No agent works under the version any more, also in a run that has it.
+	// Nothing new starts under the version, also in a run that has it, and Studio refuses the calls of its
+	// agents. Each of them is told to stop. A machine that is away gets the stop when it connects, so an
+	// agent there can still work until then.
 	DefinitionState_DEFINITION_STATE_REVOKED DefinitionState = 5
 )
 
@@ -260,8 +262,9 @@ const (
 	DefinitionDecision_DEFINITION_DECISION_APPROVE DefinitionDecision = 1
 	// Refuse the proposed version.
 	DefinitionDecision_DEFINITION_DECISION_REJECT DefinitionDecision = 2
-	// Revoke the version at once. The runs that keep it get no further call, start or resume, their
-	// waiting starts are cancelled, and every agent that works under it is stopped.
+	// Revoke the version. From this write on, Studio refuses every call, start and resume of the runs that
+	// keep it, and their waiting starts are cancelled. Studio then stops every agent that works under it, and
+	// a machine that is away gets the stop when it connects.
 	DefinitionDecision_DEFINITION_DECISION_REVOKE DefinitionDecision = 3
 	// Retire a version, or every version. Later runs use the version before it, or the shipped
 	// definition. A run that keeps the version goes on.
@@ -384,7 +387,8 @@ const (
 	WorkflowStepState_WORKFLOW_STEP_STATE_DECISION WorkflowStepState = 4
 	// The step's result was accepted.
 	WorkflowStepState_WORKFLOW_STEP_STATE_DONE WorkflowStepState = 5
-	// The step's profile lacks an action that the step needs.
+	// The step cannot go on by itself: its profile lacks an action that the step needs, or its agent ended
+	// or was stopped before it returned a result. The step's result says why.
 	WorkflowStepState_WORKFLOW_STEP_STATE_BLOCKED WorkflowStepState = 6
 	// The step used all its attempts, or its work was given up.
 	WorkflowStepState_WORKFLOW_STEP_STATE_FAILED WorkflowStepState = 7
@@ -761,7 +765,8 @@ type DefinitionVersion struct {
 	SourceCommit string `protobuf:"bytes,4,opt,name=source_commit,json=sourceCommit,proto3" json:"source_commit,omitempty"`
 	// The SHA-256 of the version's content.
 	Sha256 []byte `protobuf:"bytes,5,opt,name=sha256,proto3" json:"sha256,omitempty"`
-	// The agents that work under this version now. Revoking the version stops them.
+	// The agents that work under this version now, with those that still hold a folder. Revoking the version
+	// stops them, and each counts until its machine reported the end.
 	RunningAgents uint32 `protobuf:"varint,6,opt,name=running_agents,json=runningAgents,proto3" json:"running_agents,omitempty"`
 	// What an approval of this proposed version puts in force: this version first, and then the others
 	// of the same commit that go with it, because a workflow and the profiles that it names take effect
@@ -2237,7 +2242,9 @@ type SaveDefinitionRequest struct {
 	// identifier. Another version refuses the save.
 	Base *DefinitionVersionRef `protobuf:"bytes,100,opt,name=base,proto3" json:"base,omitempty"`
 	// The files_sha256 of the check that showed what this save writes. Required for a repository's
-	// definition without a cause. When the checkout changed since, the save is refused and writes nothing.
+	// definition without a cause. When the checkout changed before the first write, the save is refused and
+	// writes nothing. A change that comes later can refuse a file after others were written: no version is
+	// saved then, and the refusal names the files that were written.
 	FilesSha256 []byte `protobuf:"bytes,101,opt,name=files_sha256,json=filesSha256,proto3" json:"files_sha256,omitempty"`
 	// Why a profile changes. Absent for an edit of the owner.
 	Cause *DefinitionCause `protobuf:"bytes,140,opt,name=cause,proto3" json:"cause,omitempty"`
@@ -2408,8 +2415,8 @@ type WriteDefinitionFilesRequest struct {
 	Ref *DefinitionRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 	// The proposed version.
 	Version uint32 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
-	// The files_sha256 of GetDefinition, which showed what is written. When the checkout changed since,
-	// nothing is written.
+	// The files_sha256 of GetDefinition, which showed what is written. A checkout that changed is refused
+	// as SaveDefinitionRequest.files_sha256 describes it.
 	FilesSha256   []byte `protobuf:"bytes,100,opt,name=files_sha256,json=filesSha256,proto3" json:"files_sha256,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2636,12 +2643,13 @@ type SuggestedChange struct {
 	Suggestion *AppliedSuggestion `protobuf:"bytes,4,opt,name=suggestion,proto3" json:"suggestion,omitempty"`
 	// When the change was saved.
 	SavedAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=saved_at,json=savedAt,proto3" json:"saved_at,omitempty"`
-	// The state.
+	// The state. Studio follows a change by its text. The state and the count of receivers can be wrong when
+	// two changes have the same text, or when one change both adds and removes text.
 	State SuggestedChangeState `protobuf:"varint,6,opt,name=state,proto3,enum=lgtm.v1.SuggestedChangeState" json:"state,omitempty"`
 	// The runs and conversations that received the change, the newest first, at most 20 from the
 	// offset of the request.
 	Receivers []*SuggestedChangeReceiver `protobuf:"bytes,7,rep,name=receivers,proto3" json:"receivers,omitempty"`
-	// How many runs and conversations received the change.
+	// How many runs and conversations received the change, as far as its text tells.
 	Received      uint32 `protobuf:"varint,8,opt,name=received,proto3" json:"received,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3292,9 +3300,9 @@ type WorkflowRun struct {
 	Queue []*QueuedStart `protobuf:"bytes,12,rep,name=queue,proto3" json:"queue,omitempty"`
 	// The steps that cannot be done now.
 	Diagnostics []*WorkflowDiagnostic `protobuf:"bytes,13,rep,name=diagnostics,proto3" json:"diagnostics,omitempty"`
-	// The most agents that the run has at one time, and the agents that it has now.
+	// The most agents that the run has at one time, with those of every run below it.
 	AgentLimit uint32 `protobuf:"varint,14,opt,name=agent_limit,json=agentLimit,proto3" json:"agent_limit,omitempty"`
-	// The agents of the run that live now.
+	// The agents that hold a place of the run now, with those of every run below it.
 	AgentsNow uint32 `protobuf:"varint,15,opt,name=agents_now,json=agentsNow,proto3" json:"agents_now,omitempty"`
 	// When the run was started.
 	StartedAt *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`

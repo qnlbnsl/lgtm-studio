@@ -6194,8 +6194,8 @@
   "workflows.decision.revoke": "Revoke",
   "workflows.decision.revoke_title": "Revoke {name}, version {version}?",
   "workflows.decision.revoke_body": {
-    "one": "{count} agent works under this version and stops now. Its checkout stays.",
-    "other": "{count} agents work under this version and stop now. Their checkouts stay."
+    "one": "{count} agent works under this version and stops, at once or when its machine connects. Its checkout stays.",
+    "other": "{count} agents work under this version and stop, at once or when their machines connect. Their checkouts stay."
   },
   "workflows.decision.revoke_action": {
     "one": "Revoke and stop {count} agent",

@@ -427,7 +427,7 @@ func (x *ListActionsResponse) GetReviewContent() []byte {
 // ActionFile is one action file of a checkout.
 type ActionFile struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// A mixed file may support a manual run even when some triggers are unsupported.
+	// True when nobody can start the file by hand. A file with an unsupported trigger can still allow it.
 	ManualUnavailable bool `protobuf:"varint,130,opt,name=manual_unavailable,json=manualUnavailable,proto3" json:"manual_unavailable,omitempty"`
 	// The file relative to the checkout's root.
 	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`

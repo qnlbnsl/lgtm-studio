@@ -117,7 +117,7 @@ func requireServer(t *testing.T, client webrpc.SessionServiceClient, signedIn bo
 		t.Fatalf("GetServer failed: %v.", err)
 	}
 	msg := res.Msg
-	if msg.GetProduct() != "lgtm-studio" || msg.GetVersion() != "0.1.0" || msg.GetContract() != 3 ||
+	if msg.GetProduct() != "lgtm-studio" || msg.GetVersion() != "0.1.0" || msg.GetContract() != 4 ||
 		msg.GetSignedIn() != signedIn {
 		t.Errorf("GetServer returned %v, want product lgtm-studio, version 0.1.0, contract 2, sample false and signed_in %t.", msg, signedIn)
 	}

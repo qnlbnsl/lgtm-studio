@@ -203,7 +203,8 @@ export declare type DefinitionVersion = Message<"lgtm.v1.DefinitionVersion"> & {
   sha256: Uint8Array;
 
   /**
-   * The agents that work under this version now. Revoking the version stops them.
+   * The agents that work under this version now, with those that still hold a folder. Revoking the version
+   * stops them, and each counts until its machine reported the end.
    *
    * @generated from field: uint32 running_agents = 6;
    */
@@ -1021,7 +1022,9 @@ export declare type SaveDefinitionRequest = Message<"lgtm.v1.SaveDefinitionReque
 
   /**
    * The files_sha256 of the check that showed what this save writes. Required for a repository's
-   * definition without a cause. When the checkout changed since, the save is refused and writes nothing.
+   * definition without a cause. When the checkout changed before the first write, the save is refused and
+   * writes nothing. A change that comes later can refuse a file after others were written: no version is
+   * saved then, and the refusal names the files that were written.
    *
    * @generated from field: bytes files_sha256 = 101;
    */
@@ -1089,8 +1092,8 @@ export declare type WriteDefinitionFilesRequest = Message<"lgtm.v1.WriteDefiniti
   version: number;
 
   /**
-   * The files_sha256 of GetDefinition, which showed what is written. When the checkout changed since,
-   * nothing is written.
+   * The files_sha256 of GetDefinition, which showed what is written. A checkout that changed is refused
+   * as SaveDefinitionRequest.files_sha256 describes it.
    *
    * @generated from field: bytes files_sha256 = 100;
    */
@@ -1221,7 +1224,8 @@ export declare type SuggestedChange = Message<"lgtm.v1.SuggestedChange"> & {
   savedAt?: Timestamp | undefined;
 
   /**
-   * The state.
+   * The state. Studio follows a change by its text. The state and the count of receivers can be wrong when
+   * two changes have the same text, or when one change both adds and removes text.
    *
    * @generated from field: lgtm.v1.SuggestedChangeState state = 6;
    */
@@ -1236,7 +1240,7 @@ export declare type SuggestedChange = Message<"lgtm.v1.SuggestedChange"> & {
   receivers: SuggestedChangeReceiver[];
 
   /**
-   * How many runs and conversations received the change.
+   * How many runs and conversations received the change, as far as its text tells.
    *
    * @generated from field: uint32 received = 8;
    */
@@ -1605,14 +1609,14 @@ export declare type WorkflowRun = Message<"lgtm.v1.WorkflowRun"> & {
   diagnostics: WorkflowDiagnostic[];
 
   /**
-   * The most agents that the run has at one time, and the agents that it has now.
+   * The most agents that the run has at one time, with those of every run below it.
    *
    * @generated from field: uint32 agent_limit = 14;
    */
   agentLimit: number;
 
   /**
-   * The agents of the run that live now.
+   * The agents that hold a place of the run now, with those of every run below it.
    *
    * @generated from field: uint32 agents_now = 15;
    */
@@ -2309,7 +2313,9 @@ export enum DefinitionState {
   RETIRED = 4,
 
   /**
-   * No agent works under the version any more, also in a run that has it.
+   * Nothing new starts under the version, also in a run that has it, and Studio refuses the calls of its
+   * agents. Each of them is told to stop. A machine that is away gets the stop when it connects, so an
+   * agent there can still work until then.
    *
    * @generated from enum value: DEFINITION_STATE_REVOKED = 5;
    */
@@ -2386,8 +2392,9 @@ export enum DefinitionDecision {
   REJECT = 2,
 
   /**
-   * Revoke the version at once. The runs that keep it get no further call, start or resume, their
-   * waiting starts are cancelled, and every agent that works under it is stopped.
+   * Revoke the version. From this write on, Studio refuses every call, start and resume of the runs that
+   * keep it, and their waiting starts are cancelled. Studio then stops every agent that works under it, and
+   * a machine that is away gets the stop when it connects.
    *
    * @generated from enum value: DEFINITION_DECISION_REVOKE = 3;
    */
@@ -2492,7 +2499,8 @@ export enum WorkflowStepState {
   DONE = 5,
 
   /**
-   * The step's profile lacks an action that the step needs.
+   * The step cannot go on by itself: its profile lacks an action that the step needs, or its agent ended
+   * or was stopped before it returned a result. The step's result says why.
    *
    * @generated from enum value: WORKFLOW_STEP_STATE_BLOCKED = 6;
    */
