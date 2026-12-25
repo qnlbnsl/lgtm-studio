@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -23,8 +24,9 @@ func TestStartReportAcceptsAccountBuiltinsOfPinnedAdapter(t *testing.T) {
 	t.Parallel()
 	build := buildACPFixture(t)
 	report := acpCleanReport(acpHeldPlaceholder)
-	report.Plugins = acpPlugins("cc-plugin-agents-md", "cc-plugin-easel", "cc-plugin-tips", "cc-plugin-mermaid")
-	report.Skills = []string{"batch", "keybindings-help", "claude-in-chrome", "artifact-design", "commit"}
+	report.Plugins = acpPlugins("cc-plugin-agents-md", "cc-plugin-easel", "cc-plugin-tips", "cc-plugin-mermaid",
+		"cc-plugin-flag", "cc-plugin-flag-gate", "cc-plugin-verbs")
+	report.Skills = []string{"batch", "eval-builder", "ship-local", "steward", "keybindings-help", "claude-in-chrome", "artifact-design", "commit"}
 	script := acpAutoScript().turn(acpFixtureGoal).startReport(acpFixtureSession, report).
 		text(acpCleanText).reply(acpFields{"stopReason": "end_turn"})
 	f := build.startReported(t, script)
@@ -34,6 +36,39 @@ func TestStartReportAcceptsAccountBuiltinsOfPinnedAdapter(t *testing.T) {
 	terminal := requireACPPrompt(t, f, session, acpFixtureGoal, acpCleanOutput(recorded, 1))
 	requireACPOutcome(t, f.ctx, terminal, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
 	requireACPCleanText(t, recorded)
+}
+
+// An account can turn on a built-in plugin that no list of LGTM Studio names. The path and the
+// source of the start report mark it as a part of Claude Code. A plugin that has only one of the two
+// marks, or the source of another name, stays refused.
+func TestStartReportKnowsBuiltinPluginsByTheirSource(t *testing.T) {
+	t.Parallel()
+	builtins := adapterBuiltinsForVersion(adapterReleaseVersion)
+	for _, tc := range []struct {
+		name, plugin, skill string
+		clean               bool
+	}{
+		{"builtin", `{"name":"cc-plugin-new","path":"builtin","source":"cc-plugin-new@builtin"}`, "eval-builder", true},
+		{"folder", `{"name":"cc-plugin-new","path":"/work/plugin","source":"cc-plugin-new@builtin"}`, "eval-builder", false},
+		{"marketplace", `{"name":"cc-plugin-new","path":"builtin","source":"cc-plugin-new@market"}`, "eval-builder", false},
+		{"other name", `{"name":"user-plugin","path":"builtin","source":"cc-plugin-new@builtin"}`, "eval-builder", false},
+		{"no marks", `{"name":"cc-plugin-new"}`, "eval-builder", false},
+		{"no name", `{"path":"builtin","source":"@builtin"}`, "eval-builder", false},
+		{"unknown skill", `{"name":"cc-plugin-new","path":"builtin","source":"cc-plugin-new@builtin"}`, "user-skill", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var report acpStartReportProof
+			line := `{"sessionId":"s","message":{"type":"system","subtype":"init","cwd":"/w","mcp_servers":[],"plugins":[` +
+				tc.plugin + `],"skills":["` + tc.skill + `"]}}`
+			if err := report.read(&acpDecoder{ctx: t.Context(), reader: bufio.NewReader(strings.NewReader(line)), skipRecording: true}, builtins); err != nil {
+				t.Fatalf("The start report was not read: %v", err)
+			}
+			if report.clean() != tc.clean {
+				t.Errorf("The start report is clean: %v, want %v. Refused: %v", report.clean(), tc.clean, report.refused)
+			}
+		})
+	}
 }
 
 // lockedBuffer is a log destination that the session's reader may write while the test reads.
