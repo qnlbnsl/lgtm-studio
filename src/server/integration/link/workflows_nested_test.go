@@ -360,7 +360,10 @@ func TestNestedArchiveCancelsAWaitingHelper(t *testing.T) {
 	f.stepTurns(map[string][]sprintSevenAction{"Draft": {returnResult("result", "Done."), sevenText("Finished")}, "Build": {helperStart("one", "Task one"), sevenWait("end")}})
 	project := f.create(t, "outer", "Write a note", true)
 	id := project.GetProjectId()
-	run := f.waitRun(t, id, "the helper to wait", func(run *webv1.WorkflowRun) bool { return len(stepAt(run, "make").GetRun().GetQueue()) == 1 })
+	run := f.waitRun(t, id, "the helper to wait", func(run *webv1.WorkflowRun) bool {
+		queue := stepAt(run, "make").GetRun().GetQueue()
+		return len(queue) == 1 && queue[0].GetAgent() == "helper"
+	})
 	for _, agent := range []string{stepAt(run, "make", "build").GetAgentId(), project.GetLeadAgentId()} {
 		f.stopAgent(t, agent)
 		f.waitStopped(t, agent)
