@@ -3491,6 +3491,8 @@ The instruction names the exact platform binary in that server release.
 Each Studio release includes a snapshot of the Agent Client Protocol registry.
 
 In every mode, an owner who explicitly selects a verified registry account for a new project or repository chat may use the harness's default model for that chat.
+A lead that started this way keeps the account that the owner picked, until that account is removed.
+When the owner picked only the harness, the server uses any account of the harness that works, at the start and at every Resume.
 The server checks the selected account on the machine that will run the chat.
 The server still applies its role policy when assigning work automatically.
 
