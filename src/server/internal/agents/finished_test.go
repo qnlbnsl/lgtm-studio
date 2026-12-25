@@ -215,3 +215,16 @@ func TestFullOtherMachineEndsNoAgentHere(t *testing.T) {
 		t.Fatalf("The start on the full machine was answered with %+v, %v.", full, err)
 	}
 }
+
+// A start on another machine is refused for a choice that this machine does not have. The refusal names
+// that machine, because the owner has to change its models or accounts and not those of the lead's machine.
+func TestRefusalNamesTheMachineOfTheNewAgent(t *testing.T) {
+	t.Parallel()
+	f, builder, request := newRemoteWorker(t, 4, "")
+	model := "no-such-model"
+	request.ModelID = &model
+	_, err := f.start(t, request)
+	if err == nil || RefusedMachine(err, f.connected) != builder.machine {
+		t.Fatalf("The refusal %v names the machine %s.", err, RefusedMachine(err, f.connected))
+	}
+}

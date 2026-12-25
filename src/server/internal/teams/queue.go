@@ -245,7 +245,9 @@ func (p *Part) tryStart(ctx context.Context, tx *store.Tx, service *agents.Servi
 		if passes(err) || own && !refusedByWorkflow(err) {
 			// A shortage of accounts, models or files can pass.
 			if own && !refusedByWorkflow(err) {
-				if sentence, err = workflow.StartProblem(ctx, tx, w, sentence); err != nil {
+				at := w
+				at.MachineID = agents.RefusedMachine(err, w.MachineID)
+				if sentence, err = workflow.StartProblem(ctx, tx, at, sentence); err != nil {
 					return "", false, err
 				}
 			}

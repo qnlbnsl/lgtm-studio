@@ -59,6 +59,22 @@ func refuseWorker(kind linkv1.ToolRefusalKind, sentence string) error {
 	return &WorkerRefusal{Kind: kind, Sentence: sentence}
 }
 
+// refusedElsewhere is a refusal of a start on another machine than the lead's.
+type refusedElsewhere struct {
+	error
+	machineID string
+}
+
+func (r *refusedElsewhere) Unwrap() error { return r.error }
+
+// RefusedMachine returns the machine that refused a start, or lead when it was the lead's own.
+func RefusedMachine(err error, lead string) string {
+	if r := (*refusedElsewhere)(nil); errors.As(err, &r) {
+		return r.machineID
+	}
+	return lead
+}
+
 // refusedOn adds the machine, and the agent that holds the branch, to a refusal of refuseWorker.
 func refusedOn(refusal error, machineID, holderID string) error {
 	r := *refusal.(*WorkerRefusal)
@@ -242,7 +258,7 @@ func (s *Service) StartWorker(ctx context.Context, tx *store.Tx, machineID strin
 	return out, err
 }
 
-func (s *Service) startWorker(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart) (StartedWorker, error) {
+func (s *Service) startWorker(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart) (_ StartedWorker, err error) {
 	caller, place, err := s.startPlace(ctx, tx, &request)
 	if err != nil {
 		return StartedWorker{}, err
@@ -398,6 +414,11 @@ SELECT folder_id, repository_id, new_agents_machine_id, import_request_id IS NOT
 			return StartedWorker{}, errWorkerPlacement
 		}
 		machineID = target
+		defer func() {
+			if refusal := (*WorkerRefusal)(nil); errors.As(err, &refusal) || modelpolicy.Refusal(err) {
+				err = &refusedElsewhere{err, target}
+			}
+		}()
 	}
 
 	var from leadCheckout
