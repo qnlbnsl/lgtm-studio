@@ -1407,3 +1407,61 @@ func TestRunnerUpdateBoundToApprovedHandshake(t *testing.T) {
 		}
 	}
 }
+
+// A managed runner of another revision gets its update, and the link stays closed to it.
+func TestRunnerOfAnotherRevisionGetsOnlyItsUpdate(t *testing.T) {
+	t.Parallel()
+	f := newHandshakeFixture(t, handshakeFixtureOptions{})
+	const artifact = "lgtm-runner-linux-amd64"
+	current, wanted := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{9}, 32)
+	f.svc.streaming.options.RunnerArtifactSum = func(name string) (string, bool) { return hex.EncodeToString(wanted), name == artifact }
+	client := f.wire(t, handshakeWireOptions{})
+	machine, key := f.register(t, "station")
+	waiting, waitingKey := f.register(t, "waiting station")
+	f.approve(t, machine.ID)
+	_, otherKey, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := fmt.Sprintf("The server speaks revision %d of the link.", LinkRevision)
+	for i, tc := range []struct {
+		name, id, artifact string
+		revision           uint32
+		digest             []byte
+		key                ed25519.PrivateKey
+		update             bool
+	}{
+		{"an earlier managed runner", machine.ID, artifact, LinkRevision - 1, current, key, true},
+		{"a later managed runner", machine.ID, artifact, LinkRevision + 1, current, key, true},
+		{"a runner that is not managed", machine.ID, "", LinkRevision - 1, nil, key, false},
+		{"the release that this server hands out", machine.ID, artifact, LinkRevision - 1, wanted, key, false},
+		{"a machine that waits for approval", waiting.ID, artifact, LinkRevision - 1, current, waitingKey, false},
+		{"a wrong machine key", machine.ID, artifact, LinkRevision - 1, current, otherKey, false},
+	} {
+		stream := startHandshake(t, client, nil)
+		frame := helloFrame(tc.id, tc.revision, byte(i+10))
+		hello := frame.GetHello()
+		hello.RunnerArtifact, hello.RunnerDigest = tc.artifact, tc.digest
+		sendHandshake(t, stream, frame)
+		challenge := requireChallenge(t, stream, f.serverKey, hello)
+		sendHandshake(t, stream, proofFrame(tc.key, hello, challenge))
+		if tc.update {
+			welcome := requireWelcome(t, stream)
+			update := welcome.GetRunnerUpdate()
+			if welcome.GetLinkRevision() != tc.revision || welcome.GetConnectionToken() == "" || !bytes.Equal(update.GetDigest(), wanted) ||
+				!ed25519.Verify(f.serverKey, runnerupdate.Message(tc.id, hello.MachineNonce, challenge.ServerNonce, artifact, current, wanted), update.GetSignature()) {
+				t.Errorf("%s: the Welcome holds no update that the runner can verify", tc.name)
+			}
+		}
+		if tc.name == "a wrong machine key" {
+			requireOpenEnd(t, stream, connect.CodeUnauthenticated, openSignature, "")
+			continue
+		}
+		requireOpenEnd(t, stream, connect.CodeFailedPrecondition, refused, "link_revision_mismatch")
+	}
+	for _, table := range []string{"link_connections", "link_runs"} {
+		if storetest.Scalar[bool](t, f.obs, "SELECT EXISTS (SELECT FROM "+table+")") {
+			t.Errorf("a runner of another revision was admitted: %s holds a row", table)
+		}
+	}
+}

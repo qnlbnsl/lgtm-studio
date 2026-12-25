@@ -214,7 +214,10 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 		return ErrUnknownMachine
 	case err != nil:
 		return errDatabaseUnavailable
-	case hello.GetLinkRevision() != LinkRevision:
+	}
+	release := link.selectedRelease(hello)
+	otherRevision := hello.GetLinkRevision() != LinkRevision
+	if otherRevision && (release == nil || machine.Approval != machines.ApprovalApproved) {
 		return errLinkRevision
 	}
 
@@ -229,6 +232,13 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 	if !validMachinePublicKey(machine.PublicKey) ||
 		!h.controls.verify(machine.PublicKey, MachineProofText(machineID, hello.GetMachineNonce(), nonce[:]), signature) {
 		return errMachineSignature
+	}
+	if otherRevision {
+		// The refusal follows the update on the same stream.
+		if err := h.sendUpdate(ctx, machine, hello, link.signedUpdate(machineID, hello, nonce[:], release)); err != nil {
+			return err
+		}
+		return errLinkRevision
 	}
 	streamID, err := store.NewID()
 	if err != nil {
@@ -278,15 +288,8 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 		ServerTime: timestamppb.New(admitted.ServerTime), ConnectionToken: admitted.ConnectionToken,
 		RegistrySha256: acpregistry.Digest(), LinkRevision: LinkRevision, MissingFolderRefusal: true, ModelAttemptRefusals: true,
 	}
-	if welcome.State.GetApproval() == linkv1.Approval_APPROVAL_APPROVED && link.options.RunnerArtifactSum != nil &&
-		updateproof.ValidArtifact(hello.RunnerArtifact) && len(hello.RunnerDigest) == 32 {
-		if sum, ok := link.options.RunnerArtifactSum(hello.RunnerArtifact); ok {
-			digest, err := hex.DecodeString(sum)
-			if err == nil && len(digest) == 32 && !bytes.Equal(digest, hello.RunnerDigest) {
-				welcome.RunnerUpdate = &linkv1.RunnerUpdate{Digest: digest, Signature: ed25519.Sign(link.key,
-					updateproof.Message(machineID, hello.MachineNonce, nonce[:], hello.RunnerArtifact, hello.RunnerDigest, digest))}
-			}
-		}
+	if release != nil && welcome.State.GetApproval() == linkv1.Approval_APPROVAL_APPROVED {
+		welcome.RunnerUpdate = link.signedUpdate(machineID, hello, nonce[:], release)
 	}
 	err = transport.SendLinkWelcome(ctx, func() error { return link.hub.beginWelcome(h.handle, admitted.ConnectionToken) }, func() error {
 		return h.stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Welcome{Welcome: welcome}})
@@ -297,6 +300,43 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 	h.publishPresence = link.hub.finishWelcome(h.handle)
 	link.options.Logger.Info("link_stream_opened", "machine_id", machineID, "generation", admitted.Generation)
 	return nil
+}
+
+// selectedRelease returns the digest of the runner that this server hands out, when the machine
+// reports a managed runner with another one.
+func (l *streamingService) selectedRelease(hello *linkv1.Hello) []byte {
+	if l.options.RunnerArtifactSum == nil ||
+		!updateproof.ValidArtifact(hello.RunnerArtifact) || len(hello.RunnerDigest) != 32 {
+		return nil
+	}
+	sum, ok := l.options.RunnerArtifactSum(hello.RunnerArtifact)
+	if !ok {
+		return nil
+	}
+	digest, err := hex.DecodeString(sum)
+	if err != nil || len(digest) != 32 || bytes.Equal(digest, hello.RunnerDigest) {
+		return nil
+	}
+	return digest
+}
+
+func (l *streamingService) signedUpdate(machineID string, hello *linkv1.Hello, nonce, digest []byte) *linkv1.RunnerUpdate {
+	return &linkv1.RunnerUpdate{Digest: digest, Signature: ed25519.Sign(l.key,
+		updateproof.Message(machineID, hello.MachineNonce, nonce, hello.RunnerArtifact, hello.RunnerDigest, digest))}
+}
+
+// sendUpdate gives a managed runner of another revision its update without opening the link to it.
+// The machine is not admitted: it gets no stream, no event is read and its token opens nothing.
+// A runner checks that the Welcome names its own revision and holds a token before it reads the
+// update, so the Welcome repeats the revision of Hello. Each later revision keeps that order.
+func (h *openHandshake) sendUpdate(ctx context.Context, machine machines.Machine, hello *linkv1.Hello, update *linkv1.RunnerUpdate) error {
+	welcome := &linkv1.Welcome{
+		State: machines.Standing(machine), ServerTime: timestamppb.Now(), ConnectionToken: rand.Text(),
+		LinkRevision: hello.GetLinkRevision(), RunnerUpdate: update,
+	}
+	return transport.Send(ctx, func() error {
+		return h.stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Welcome{Welcome: welcome}})
+	})
 }
 
 // The codec checks the decoded length. A compressed ordinary frame must

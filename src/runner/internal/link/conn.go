@@ -169,10 +169,7 @@ func openSessionWithRevisionFence(ctx context.Context, client linkv1connect.Link
 			managed.artifact, managed.digest, update.Digest), update.Signature) {
 			return nil, errInvalidWelcome
 		}
-		if err := managed.install(ctx, server, update.Digest); err != nil {
-			return nil, err
-		}
-		return nil, errRunnerUpdated
+		return nil, &updateOffer{managed, update.Digest}
 	}
 	if welcome.RegistrySha256 != "" && welcome.RegistrySha256 != acpregistry.Digest() {
 		return nil, errors.New("the runner registry differs from the enrolled server release; install the runner from this server")

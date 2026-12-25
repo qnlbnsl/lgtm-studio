@@ -48,6 +48,8 @@ type Options struct {
 	ConfigurePostgres func(*pgxpool.Config)
 	// Limits sets the service time limits for each launch. A zero field uses the production value.
 	Limits app.Limits
+	// RunnerDownloads is the folder of the runner installer and programs that the server hands out.
+	RunnerDownloads string
 	// GitHubAPI is the base address of a stand-in of GitHub's API for the Connections service.
 	// Empty means GitHub.
 	GitHubAPI string
@@ -157,6 +159,9 @@ func prepare(t testing.TB, options Options) *Server {
 	env["LGTM_WEB_PASSWORD"] = options.Password
 	env["LGTM_LISTEN_ADDR"] = listen
 	env["LGTM_PUBLIC_URL"] = "http://" + listen
+	if options.RunnerDownloads != "" {
+		env["LGTM_RUNNER_DOWNLOADS"] = options.RunnerDownloads
+	}
 	cfg, err := config.Load(func(name string) (string, bool) {
 		value, ok := env[name]
 		return value, ok
