@@ -6737,3 +6737,61 @@ The remote branch can already have changed by then.
 The manual command needs a way to require the verified commit at the moment of the push.
 The existing verified import command requires the automatic destination.
 See `src/contracts/proto/lgtm/link/v1/folders.proto` and `src/server/internal/projects/merge_delivery.go`.
+
+## 2641. Two import changes reserve the same projects migration number
+
+The review on 2026-12-25 reported that the import order and import session branches both reserve projects migration 0045.
+The builder joining them must give one migration the next free number before running the combined server.
+The migration checks must match the combined sequence.
+
+## 2642. A map retry must retain the import that owns it
+
+The review on 2026-12-25 flagged the retry path in the separate import order change.
+When the changes are joined, a retry that creates or adopts a job for the import must record the owner in `architecture_jobs.import_project`.
+Otherwise, a stop can leave the job and its chat running.
+A reused finished map must remain independent.
+
+## 2643. Losing contact with the machine can block manual publication immediately
+
+Found on 2026-12-25 in `src/server/internal/projects/merge_delivery.go`.
+The server returns the import to Delivery when it cannot confirm the branch before dispatch.
+The owner has to retry even when the machine is unreachable only briefly.
+
+## 2644. A manual import pull request keeps its original verified revision
+
+Found on 2026-12-25 in `src/server/internal/projects/merge_delivery.go`.
+After the pull request opens, Studio leaves later commits on the import branch.
+A later revision needs verification before Studio can publish it.
+
+## 2645. A scouting builder needs a task even when it can only read
+
+Found on 2026-12-25 in `src/server/internal/agents/workers.go`.
+An import refuses a scouting builder without a task.
+The earlier permission tests for an unassigned scouting builder were removed.
+Discovery uses a read-only explorer during Define.
+
+## 2646. Delivery choices require a resume after a Partial import
+
+Found on 2026-12-25 in `src/server/internal/board/stages.go`.
+The owner has to resume the lead before choosing delivery for a verified branch after a Partial end.
+The saved revision alone does not enable the choices.
+
+## 2647. A pending import end cannot be withdrawn
+
+Found on 2026-12-25 in `src/server/internal/board/import_end.go` and `src/server/internal/teams/tools.go`.
+The owner cannot withdraw a confirmed end while waiting for the report.
+A worker trying to submit its last result with `finish_task` receives a refusal during that wait.
+
+## 2648. A baseline test run can start before the owner approves work
+
+Found on 2026-12-25 in `src/server/internal/testruns/import_candidate.go`.
+The selected suites can run after the owner chooses Extras and before the owner approves the assignments.
+The worker approval check does not cover that run.
+
+## 2649. Completing a pending import end can wait for a second machine lock
+
+Found on 2026-12-25 in `src/server/internal/board/import_end.go` and `src/server/internal/agents/project_stop.go`.
+The report handler already holds the lead machine's lock when it calls `FinishPendingImport`.
+Stopping workers can require a lock on another machine.
+Concurrent reports can take the locks in opposite orders.
+The store retries a deadlock.
