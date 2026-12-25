@@ -1508,6 +1508,9 @@ export declare const ModelContinuationValidationSchema: GenMessage<ModelContinua
  */
 export declare type ModelLaunchPolicy = Message<"lgtm.v1.ModelLaunchPolicy"> & {
   /**
+   * The size of the model's context in tokens, for OpenCode, copied from TeamModelProfile. Zero means that
+   * the runner takes the size that the model's server reports, or else 32,000.
+   *
    * @generated from field: uint32 context_window = 161;
    */
   contextWindow: number;
@@ -1870,6 +1873,9 @@ export declare const ResolvedModelDefaultsSchema: GenMessage<ResolvedModelDefaul
  */
 export declare type TeamModelProfile = Message<"lgtm.v1.TeamModelProfile"> & {
   /**
+   * The size of the model's context in tokens, from 1,024 to 10,000,000, for OpenCode only. Zero means
+   * that the owner named no size.
+   *
    * @generated from field: uint32 context_window = 160;
    */
   contextWindow: number;

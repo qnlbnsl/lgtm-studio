@@ -1224,7 +1224,8 @@ export declare type SuggestedChange = Message<"lgtm.v1.SuggestedChange"> & {
   savedAt?: Timestamp | undefined;
 
   /**
-   * The state.
+   * The state. Studio follows a change by its text. The state and the count of receivers can be wrong when
+   * two changes have the same text, or when one change both adds and removes text.
    *
    * @generated from field: lgtm.v1.SuggestedChangeState state = 6;
    */
@@ -1239,7 +1240,7 @@ export declare type SuggestedChange = Message<"lgtm.v1.SuggestedChange"> & {
   receivers: SuggestedChangeReceiver[];
 
   /**
-   * How many runs and conversations received the change.
+   * How many runs and conversations received the change, as far as its text tells.
    *
    * @generated from field: uint32 received = 8;
    */
@@ -2391,8 +2392,9 @@ export enum DefinitionDecision {
   REJECT = 2,
 
   /**
-   * Revoke the version at once. The runs that keep it get no further call, start or resume, their
-   * waiting starts are cancelled, and every agent that works under it is stopped.
+   * Revoke the version. From this write on, Studio refuses every call, start and resume of the runs that
+   * keep it, and their waiting starts are cancelled. Studio then stops every agent that works under it, and
+   * a machine that is away gets the stop when it connects.
    *
    * @generated from enum value: DEFINITION_DECISION_REVOKE = 3;
    */

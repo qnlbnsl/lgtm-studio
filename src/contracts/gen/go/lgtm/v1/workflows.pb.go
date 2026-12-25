@@ -262,8 +262,9 @@ const (
 	DefinitionDecision_DEFINITION_DECISION_APPROVE DefinitionDecision = 1
 	// Refuse the proposed version.
 	DefinitionDecision_DEFINITION_DECISION_REJECT DefinitionDecision = 2
-	// Revoke the version at once. The runs that keep it get no further call, start or resume, their
-	// waiting starts are cancelled, and every agent that works under it is stopped.
+	// Revoke the version. From this write on, Studio refuses every call, start and resume of the runs that
+	// keep it, and their waiting starts are cancelled. Studio then stops every agent that works under it, and
+	// a machine that is away gets the stop when it connects.
 	DefinitionDecision_DEFINITION_DECISION_REVOKE DefinitionDecision = 3
 	// Retire a version, or every version. Later runs use the version before it, or the shipped
 	// definition. A run that keeps the version goes on.
@@ -2642,12 +2643,13 @@ type SuggestedChange struct {
 	Suggestion *AppliedSuggestion `protobuf:"bytes,4,opt,name=suggestion,proto3" json:"suggestion,omitempty"`
 	// When the change was saved.
 	SavedAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=saved_at,json=savedAt,proto3" json:"saved_at,omitempty"`
-	// The state.
+	// The state. Studio follows a change by its text. The state and the count of receivers can be wrong when
+	// two changes have the same text, or when one change both adds and removes text.
 	State SuggestedChangeState `protobuf:"varint,6,opt,name=state,proto3,enum=lgtm.v1.SuggestedChangeState" json:"state,omitempty"`
 	// The runs and conversations that received the change, the newest first, at most 20 from the
 	// offset of the request.
 	Receivers []*SuggestedChangeReceiver `protobuf:"bytes,7,rep,name=receivers,proto3" json:"receivers,omitempty"`
-	// How many runs and conversations received the change.
+	// How many runs and conversations received the change, as far as its text tells.
 	Received      uint32 `protobuf:"varint,8,opt,name=received,proto3" json:"received,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
