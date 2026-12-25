@@ -546,6 +546,23 @@ func TestImportStartsAReadOnlyTask(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
+		// Neither a released task nor an earlier start grants a new start in Define.
+		if err := write(func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, "UPDATE agents SET state='stopped',holds_folder=false WHERE id=$1", worker); err != nil {
+				return err
+			}
+			for _, phase := range []string{"import", "define"} {
+				if _, err := tx.Exec(ctx, "UPDATE project_stages SET phase_id=$1 WHERE project_id=$2", phase, project); err != nil {
+					return err
+				}
+				if _, err := service.resumeLocked(ctx, tx, machine, worker, resumeRequest{}); err != errResumeImportWork {
+					t.Errorf("Resuming a builder without an approved assignment in %s returned %v", phase, err)
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
 		// Outside an import the saved task decides the level of its worker too.
 		if err := write(func(ctx context.Context, tx *store.Tx) error {
 			_, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=NULL WHERE id=$1", project)
