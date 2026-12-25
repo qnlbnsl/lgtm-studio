@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
@@ -164,10 +165,6 @@ func inventoryPage(items []*link.UiItem, offset int) ([]*link.UiItem, int, bool)
 	}
 }
 
-// importSource is the commit whose sources an import covers: the last commit of the base branch that
-// Studio compared, or the commit at which the import started.
-const importSource = "coalesce(nullif(p.import_checked_commit,''),p.import_start_commit,'')"
-
 // The same import and selection checks apply before every drawing tool.
 func uiScope(ctx context.Context, tx *store.Tx, c caller, role string) (*web.ImportExtras, error) {
 	if c.projectID == "" {
@@ -313,7 +310,7 @@ func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller,
 		return reply, nil
 	}
 	var commit string
-	if err := tx.QueryRow(ctx, "SELECT "+importSource+" FROM projects p WHERE p.id=$1", c.projectID).Scan(&commit); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT "+importscope.SourceCommit+" FROM projects p WHERE p.id=$1", c.projectID).Scan(&commit); err != nil {
 		return nil, err
 	}
 	if commit == "" {
@@ -474,7 +471,8 @@ func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell, team, c
 		err := tx.QueryRow(ctx, `INSERT INTO ui_items(repository_id,item_key,cell,source_path,component_name,route,state,inventory_project,inventory_team,source_commit)
  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
  ON CONFLICT (repository_id,item_key) DO UPDATE SET source_path=excluded.source_path,cell=excluded.cell,inventory_project=excluded.inventory_project,retired_project='',inventory_team=excluded.inventory_team,source_commit=excluded.source_commit,
- checked=ui_items.checked AND ui_items.source_path=excluded.source_path AND ui_items.inventory_project=excluded.inventory_project AND ui_items.cell=excluded.cell
+ capture=CASE WHEN ui_items.source_commit=excluded.source_commit THEN ui_items.capture END,
+ checked=ui_items.checked AND ui_items.source_commit=excluded.source_commit AND ui_items.source_path=excluded.source_path AND ui_items.inventory_project=excluded.inventory_project AND ui_items.cell=excluded.cell
  RETURNING node_id`, repo, item.Key, cell, item.SourcePath, item.Name, item.Route, item.State, project, team, commit).Scan(&item.NodeId)
 		if err != nil {
 			return err

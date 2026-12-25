@@ -36,6 +36,7 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 		_, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_request_id text DEFAULT 'request';
         ALTER TABLE projects ADD COLUMN machine_id text DEFAULT '`+desk+`';
         ALTER TABLE projects ADD COLUMN import_start_commit text DEFAULT 'head';
+        ALTER TABLE projects ADD COLUMN import_checked_commit text DEFAULT '';
         ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
         ALTER TABLE projects ADD COLUMN deleted boolean DEFAULT false;
         ALTER TABLE agents ADD COLUMN project_id text DEFAULT 'p1';
@@ -90,6 +91,9 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 		t.Fatalf("Unexpected replies %v %v (%d commands)", first, second, len(sent))
 	}
 	preview := sent[0].command.GetRunPreview()
+	if preview.SourceCommit != "head" {
+		t.Fatal("the preview names no source commit", preview)
+	}
 	if !preview.GetPreparePackages() || preview.CheckoutPath != "/work/trees/lead" || sent[0].machineID != desk || preview.Command != msg.Command || preview.GetFolderTarget().GetKind() != link.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE {
 		t.Fatalf("Wrong execution scope: %v", preview)
 	}
@@ -160,6 +164,43 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 	check(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED)
 	f.observe(desk, replacement.PreviewId, link.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "")
 	check(0)
+
+	// The import now covers another commit. The running application still shows the earlier one.
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE projects SET import_checked_commit='refreshed'")
+		return err
+	})
+	before := len(f.link.sent())
+	old := call("manual", desk, lead).GetStartImportPreview()
+	sent = f.link.sent()
+	if len(sent) != before+1 || sent[before].command.GetStopPreview().GetPreviewId() != replacement.PreviewId || old.GetDiagnostic() == "" {
+		t.Fatal("kept an application that runs the earlier source", old)
+	}
+	f.observe(desk, replacement.PreviewId, link.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
+	if next := call("manual", desk, lead).GetStartImportPreview(); next.GetState() != "starting" || next.PreviewId != replacement.PreviewId {
+		t.Fatal(next)
+	}
+	sent = f.link.sent()
+	if got := sent[len(sent)-1].command.GetRunPreview().GetSourceCommit(); got != "refreshed" {
+		t.Fatal("started without the new source commit", got)
+	}
+	if again := call("manual", desk, lead).GetStartImportPreview(); again.GetState() != "starting" || len(f.link.sent()) != len(sent) {
+		t.Fatal("a status check restarted the preview", again)
+	}
+
+	// The owner's restart binds the preview as well.
+	f.observe(desk, replacement.PreviewId, link.PreviewRunState_PREVIEW_RUN_STATE_FAILED, "It exited.")
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE projects SET import_checked_commit='latest'")
+		return err
+	})
+	if _, err := f.service.StartPreview(t.Context(), connect.NewRequest(&web.StartPreviewRequest{Id: replacement.PreviewId})); err != nil {
+		t.Fatal(err)
+	}
+	sent = f.link.sent()
+	if got := sent[len(sent)-1].command.GetRunPreview().GetSourceCommit(); got != "latest" {
+		t.Fatal("restarted without the new source commit", got)
+	}
 }
 
 func TestImportTeamBrowserAccess(t *testing.T) {
@@ -194,6 +235,7 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
 		_, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_request_id text DEFAULT 'request';
         ALTER TABLE projects ADD COLUMN machine_id text DEFAULT '`+desk+`';
         ALTER TABLE projects ADD COLUMN import_start_commit text DEFAULT 'head';
+        ALTER TABLE projects ADD COLUMN import_checked_commit text DEFAULT '';
         ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
         ALTER TABLE projects ADD COLUMN deleted boolean DEFAULT false;
         ALTER TABLE agents ADD COLUMN project_id text DEFAULT 'p1';

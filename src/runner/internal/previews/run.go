@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -262,6 +263,17 @@ func (r *Runner) Admit(request *linkv1.RunPreview, emit Emit, canStart func() bo
 	}, 0
 }
 
+// containsCommit reports whether the branch of a checkout holds a commit.
+func containsCommit(ctx context.Context, dir, commit string) bool {
+	if strings.HasPrefix(commit, "-") {
+		return false
+	}
+	cmd := exec.CommandContext(ctx, folders.FindGit(), "--no-replace-objects", "merge-base", "--is-ancestor", commit, "HEAD")
+	cmd.Dir = dir
+	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(entry string) bool { return strings.HasPrefix(entry, "GIT_") }), "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0")
+	return cmd.Run() == nil
+}
+
 func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPreview, emit Emit, canStart func() bool) linkv1.CommandOutcome {
 	id, port := p.id, p.port
 	fail := func(reason web.PreviewFailureReason, detail string) linkv1.CommandOutcome {
@@ -295,6 +307,9 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 			return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT, detailUnknownCheckout)
 		}
 		dir = resolved
+	}
+	if source := request.GetSourceCommit(); source != "" && !containsCommit(ctx, dir, source) {
+		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT, "The branch of this worktree does not contain the import's source commit "+source+". Merge that commit, then start the preview again.")
 	}
 	cmd, err := previewCommand(request.GetCommand())
 	if err != nil {

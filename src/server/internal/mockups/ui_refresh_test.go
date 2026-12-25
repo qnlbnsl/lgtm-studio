@@ -36,6 +36,8 @@ func TestSQLiteInterfaceInventoryAcrossCommits(t *testing.T) {
 	checkInventoryAcrossCommits(t, db)
 }
 
+const runningPreview = "01900000-0000-7000-8000-000000000001"
+
 func checkInventoryAcrossCommits(t *testing.T, db *store.Store) {
 	started, refreshed := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	sources := map[string]string{
@@ -147,6 +149,58 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 		}
 		if _, why := declare("second", &link.RecordUiInventoryRequest{Screens: []*link.UiScreen{screen("/old")}}); why != "" {
 			t.Fatal("a repeated retirement was refused", why)
+		}
+		// The application of the first start still answers. It shows the code before the refresh.
+		if _, err := tx.Exec(ctx, `INSERT INTO previews(id,project_id,name,command,port,machine_id,state) VALUES ('`+runningPreview+`','import','App','npm run dev',3100,'machine','running');
+ INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,source_commit) VALUES ('`+runningPreview+`','lead','/import','launch','`+started+`');
+ UPDATE agents SET permission_level=3`); err != nil {
+			return err
+		}
+		c, err := toolCaller(ctx, tx, "machine", "lead")
+		if err != nil {
+			return err
+		}
+		capture := func() error {
+			t.Helper()
+			_, err := uiPlan(ctx, tx, c, "lead", &link.CallToolRequest{AgentId: "lead", StartId: "start", RunId: "run", Tool: &link.CallToolRequest_CaptureUiPage{
+				CaptureUiPage: &link.CaptureUiPageRequest{PreviewId: runningPreview, Key: button, Script: &link.UiPageScript{Route: "/", Selector: "button"}}}})
+			return err
+		}
+		if err := capture(); err != errUIPreview {
+			t.Fatal("captured an application that runs the code before the refresh", err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_preview_launches SET source_commit=$1", refreshed); err != nil {
+			return err
+		}
+		if err := capture(); err != nil {
+			t.Fatal("refused the application of the declared commit", err)
+		}
+		// Evidence of one commit is none for the next, even when nothing released the item.
+		evidence := func() (captured, checked bool) {
+			t.Helper()
+			if err := tx.QueryRow(ctx, "SELECT capture IS NOT NULL,checked FROM ui_items WHERE item_key=$1", button).Scan(&captured, &checked); err != nil {
+				t.Fatal(err)
+			}
+			return captured, checked
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET capture=$1,checked=true WHERE item_key=$2", []byte("{}"), button); err != nil {
+			return err
+		}
+		same := &link.RecordUiInventoryRequest{Components: []*link.UiComponent{component("Button", "Default")}}
+		if _, why := declare("second", same); why != "" {
+			t.Fatal(why)
+		}
+		if captured, checked := evidence(); !captured || !checked {
+			t.Fatal("a repeated declaration lost its evidence")
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET source_commit=$1 WHERE item_key=$2", started, button); err != nil {
+			return err
+		}
+		if _, why := declare("second", same); why != "" {
+			t.Fatal(why)
+		}
+		if captured, checked := evidence(); captured || checked {
+			t.Fatal("the evidence of the earlier commit counts for the new one", captured, checked)
 		}
 		if second.Items[0].Key != button || second.Items[0].NodeId != "1:2" || commitOf(button) != refreshed {
 			t.Fatal("the new declaration lost the drawing or its commit", second)

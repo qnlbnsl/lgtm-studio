@@ -16,6 +16,7 @@ import (
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
@@ -31,6 +32,8 @@ var errUISave = store.NewDomainError("Studio cannot save the shared drawing at t
 var errUIScope = store.NewDomainError("The interface item, assignment or drawing is unavailable. The item must belong to the selected import and its components must be drawn first.")
 
 var errUIReleased = store.NewDomainError("The source of this item changed since its evidence was recorded. Declare it again with record_ui_inventory, then capture it.")
+
+var errUIPreview = store.NewDomainError("This preview does not run the code of the import's source commit. Update its worktree to that commit, then start the preview again with start_import_preview.")
 
 type uiCapture struct {
 	Preview   string               `json:"preview"`
@@ -266,6 +269,15 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 		}
 		if err != nil {
 			return nil, err
+		}
+		// The pages must come from the code whose components and routes were declared.
+		var shown bool
+		if err = tx.QueryRow(ctx, `SELECT $3<>'' AND (i.source_commit=$3 OR `+importscope.SourceCommit+`=$3) FROM ui_items i JOIN projects p ON p.id=i.inventory_project
+ WHERE i.repository_id=$1 AND i.item_key=$2`, c.repositoryID, job.Key, job.launch.SourceCommit).Scan(&shown); err != nil {
+			return nil, err
+		}
+		if !shown {
+			return nil, errUIPreview
 		}
 		if err = tx.QueryRow(ctx, `SELECT v.machine_id FROM previews v JOIN import_preview_launches b ON b.preview_id=v.id
  WHERE v.id=$1 AND v.project_id=$2 AND (b.agent_id=$3 OR $4='lead' OR b.agent_id=$5)`, job.Capture.Preview, c.projectID, c.agent, role, job.owner.agent).Scan(&job.machine); err != nil {
@@ -591,7 +603,7 @@ func uiRefusal(err error) (*pb.CallToolResponse, error) {
 		return previewBlocked(failed.failure), nil
 	}
 	switch err {
-	case errUIMaster, errUIScope, errUIReleased, errPencilChanged, errInvalid, errUISave, errMachineReply, previews.ErrImportStarting:
+	case errUIMaster, errUIScope, errUIReleased, errUIPreview, errPencilChanged, errInvalid, errUISave, errMachineReply, previews.ErrImportStarting:
 		return pencilRefusal(err)
 	}
 	var db *store.Error

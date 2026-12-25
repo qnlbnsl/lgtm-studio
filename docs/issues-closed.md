@@ -27529,3 +27529,17 @@ The checks are in `src/server/internal/app/sign_in_wait_test.go` and `TestSQLite
 Issue 2614 keeps the starts that cannot wait.
 The list of models of a registry account comes from the check on the machine.
 Without that list the server could not choose a model, so it refused the start and said that the sign-in was not checked there yet.
+
+## 2661. Studio does not check that a captured page was built from the commit of its evidence
+
+Found on 2026-12-25 while evidence was bound to its source commit. State: fixed on 2026-12-25.
+Studio reads the source of a declared screen at the import's source commit.
+The page that the agent captures comes from the agent's own checkout, and Studio does not check that this checkout contains the commit.
+After a refresh, an agent that has not merged the new commit can therefore capture the old page as new evidence.
+The opening message of the Import lead asks for the merge, but nothing enforces it.
+Where: `importSource` in `src/server/internal/mockups/ui_inventory.go`.
+Fixed: the start of a managed preview now stores the import's source commit, and the runner starts the application only from a worktree whose branch contains it.
+After a refresh, the next call of `start_import_preview` stops the application of the earlier commit, and a further call starts it again.
+A capture and a check are refused when the preview was started for another commit than the item and the import name.
+A new declaration at another commit drops the capture and the check of the item.
+The checks are `TestManagedImportPreview`, `TestPreviewRunsOnlyWithTheSourceCommit` and `TestInterfaceInventoryAcrossCommits`.

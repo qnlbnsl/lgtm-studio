@@ -3565,15 +3565,6 @@ Each of these calls makes a revision, and the screens are missing from the recor
 What must hold: a part can name the screens that left the source.
 Where: `combineMocks` in `src/server/internal/mockups/record_parts.go`.
 
-## 2661. Studio does not check that a captured page was built from the commit of its evidence
-
-Found on 2026-12-25 while evidence was bound to its source commit. State: open.
-Studio reads the source of a declared screen at the import's source commit.
-The page that the agent captures comes from the agent's own checkout, and Studio does not check that this checkout contains the commit.
-After a refresh, an agent that has not merged the new commit can therefore capture the old page as new evidence.
-The opening message of the Import lead asks for the merge, but nothing enforces it.
-Where: `importSource` in `src/server/internal/mockups/ui_inventory.go`.
-
 ## 2662. One design registration names at most 128 source files
 
 Found on 2026-12-25 by reading, while the limits of an import were raised. State: open.

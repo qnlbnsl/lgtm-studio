@@ -4044,10 +4044,16 @@ Every capture belongs to the commit whose source it shows.
 When a repository changes outside Studio, the next start of the import drops the captures of the affected parts.
 The assignments that own these parts open again, and new captures use the new commit.
 The drawings stay in the design file, and the captures of the other parts stay valid.
+A capture counts only when its application was started from a worktree that contains this commit.
+Studio stops an application that was started before the refresh when an agent asks for its preview again.
+A component or a route leaves the import only when it is gone from the source file that Studio recorded for it.
+Only the screens that show it or link to it lose their checks.
 
 An owner can select an interface for now and then skip the previews.
 The Import center then says which parts are still selected, and it offers two choices.
 Import the interface later moves these parts to As you go, and the import can become complete.
+The refusal stays then, and no agent can ask about the previews again.
 Change the selection opens the interface choices in Extras again, and Studio asks for the preview permission again if a part stays on Now.
 The confirmed choices about tests stay as they are.
 A partial import that is resumed for this decision alone keeps its finished stages.
+When an interface is selected again after a delivery, the next delivery starts from the delivered commit and writes a new setup file.

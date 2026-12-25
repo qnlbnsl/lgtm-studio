@@ -227,6 +227,8 @@ func (s *Service) ImportPage(id, launch, agent, assignment string) http.Handler 
 
 type Launch struct {
 	ID, Assignment string
+	// SourceCommit is the commit that the checkout contained when the application started.
+	SourceCommit string
 }
 
 // ErrImportStarting is returned only after checking the caller's assignment.
@@ -284,14 +286,14 @@ const importLaunchAccess = ` FROM import_preview_launches b
           SELECT 1 FROM teams child WHERE child.id=a.id AND NOT child.deleted AND child.project_id=p.id AND cardinality(child.sprint_ids)>0))
       OR (a.role='reviewer' AND a.started_by_agent_id=p.lead_agent_id AND EXISTS(
           SELECT 1 FROM import_reviews r WHERE r.worker_id=a.id AND r.sprint_id=sp.id AND sp.phase_id='verify')))`
-const importAssignment = `b.launch_id,a.start_id || '/' || coalesce(task.id,'') || '/' || coalesce(task.last_event_number,0)::text`
+const importAssignment = `b.launch_id,b.source_commit,a.start_id || '/' || coalesce(task.id,'') || '/' || coalesce(task.last_event_number,0)::text`
 
 // FailedImportLaunch returns no details when the caller lost access or
 // the launch changed while the browser was waiting for startup.
 func FailedImportLaunch(ctx context.Context, q querier, id, agent string, expected *Launch) (*web.ImportPreviewFailure, error) {
 	var current Launch
 	r := record{id: id}
-	err := q.QueryRow(ctx, `SELECT v.port,b.failure_reason,coalesce(b.sprint_id,''),`+importAssignment+importLaunchAccess+` AND v.state IN ('failed','stopped')`, id, agent).Scan(&r.port, &r.reason, &r.sprint, &current.ID, &current.Assignment)
+	err := q.QueryRow(ctx, `SELECT v.port,b.failure_reason,coalesce(b.sprint_id,''),`+importAssignment+importLaunchAccess+` AND v.state IN ('failed','stopped')`, id, agent).Scan(&r.port, &r.reason, &r.sprint, &current.ID, &current.SourceCommit, &current.Assignment)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -309,7 +311,7 @@ func FailedImportLaunch(ctx context.Context, q querier, id, agent string, expect
 func ImportLaunch(ctx context.Context, q querier, id, agent string) (Launch, error) {
 	var info Launch
 	var state string
-	err := q.QueryRow(ctx, `SELECT v.state,`+importAssignment+importLaunchAccess+` AND v.state IN ('running','starting')`, id, agent).Scan(&state, &info.ID, &info.Assignment)
+	err := q.QueryRow(ctx, `SELECT v.state,`+importAssignment+importLaunchAccess+` AND v.state IN ('running','starting')`, id, agent).Scan(&state, &info.ID, &info.SourceCommit, &info.Assignment)
 	if err == nil && state == stateStarting {
 		return info, ErrImportStarting
 	}
