@@ -1005,13 +1005,15 @@ function App() {
   // The website has no server until one answers at an address. Before the first address, the welcome asks how Studio runs.
   if (s.server.status === 'ask' && !welcomePassed()) return <><Welcome s={s} /><Toasts s={s} /></>;
   if (s.server.status !== 'ready') return <><Connect s={s} /><Toasts s={s} /></>;
-  if (s.session.status === 'in' && !s.server.synced) return <main class="auth" aria-busy={!s.conn.watchError}>
-    {s.conn.watchError && <div class="auth-card" role="status">
+  if (s.session.status === 'in' && !s.server.synced && s.conn.watchError) return <main class="auth">
+    <div class="auth-card" role="status">
       <Empty icon="wifi-off" title={tx('app.app.records_did_not_arrive')}>{s.conn.watchError}</Empty>
-    </div>}
+    </div>
   </main>;
   // The live website asks the engine whether this browser is signed in before it shows anything.
-  if (s.session.status === 'checking') return <main class="auth" aria-busy="true" />;
+  if (s.session.status === 'checking' || (s.session.status === 'in' && !s.server.synced)) return <main class="auth" aria-busy="true">
+    <div role="status"><Empty title={tx('app.app.loading')} /></div>
+  </main>;
   if (top === 'login' || (s.session.status !== 'in')) return <><Login s={s} /><Toasts s={s} /></>;
   if (top === 'setup' && serverFirstRunPending()) return <><FirstRun s={s} /><DialogHost s={s} /><Toasts s={s} /></>;
   const project = top === 'p' ? projectOf(s, route.parts[1]) : null;
