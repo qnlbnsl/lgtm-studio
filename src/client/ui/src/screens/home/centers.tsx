@@ -214,7 +214,7 @@ export function CommandCenters({ s, route, top }: { s: State; route: Route; top?
     const size = sizeOf(placement.size, entry.sizes);
     return {
       key: entry.key, name: entry.name, size, columns: placement.columns || 0, height: placement.height || 0, sizes: entry.sizes, source: sourceOf(entry),
-      count: entry.key === ATTENTION ? attention.all.length + attention.files.length : undefined,
+      count: entry.key === ATTENTION ? attention.all.length + attention.files.length + attention.signIns.length : undefined,
       // Each command center keeps its own search and filters.
       body: entry.key === ATTENTION
         ? <NeedsAttention key={key} s={s} route={route} center={key} scope={scope} attention={attention} size={size} panelOpen={panel} />

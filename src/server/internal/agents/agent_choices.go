@@ -168,6 +168,12 @@ func (s *Service) setAgentChoicesAndSignIn(ctx context.Context, tx *store.Tx, ag
 		if err != nil {
 			return err
 		}
+		if selection == nil {
+			// A lead that never started has the request of its project, which every start resolves again.
+			if selection, err = savedLeadRequest(ctx, tx, agentID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
 		if selection != nil {
 			return errChoiceUnavailable
 		}

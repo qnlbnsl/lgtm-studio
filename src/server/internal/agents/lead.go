@@ -46,13 +46,17 @@ func WithSelectedLeadChoice(ctx context.Context) context.Context {
 // it is set, and otherwise in the saved run mode of the harness (rule 7 of the interactive parity
 // design). The interactive mode needs a machine that proves it (rule 8).
 func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string, steps *webv1.PhaseSteps) error {
-	return s.createConversation(ctx, tx, lead, goal, steps, conversation{role: "lead", ownerDefault: projects.OwnerHarnessDefault(ctx)})
+	c := conversation{role: "lead"}
+	c.ownerSignIn, c.ownerDefault = projects.OwnerHarnessDefault(ctx)
+	return s.createConversation(ctx, tx, lead, goal, steps, c)
 }
 
 type conversation struct {
 	role                    string
 	chatID, opening, parent *string
 	ownerDefault            bool
+	// ownerSignIn is the account that the owner picked for a lead with ownerDefault.
+	ownerSignIn string
 }
 
 // A chat shares start validation and accounting with a lead. It has its own
@@ -63,6 +67,12 @@ func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *we
 	var ownerModel, ownerEffort *string
 	var mode webv1.RunMode
 	if c.ownerDefault {
+		ownerModel, ownerEffort = lead.ModelId, lead.EffortId
+	}
+	if projects.LeadHasNoModelYet(ctx) {
+		// RefreshWaitingLead chooses the model, the account and the run mode when the machine has answered.
+		mode, signInRevision = modeACP, new(int64)
+	} else if c.ownerDefault {
 		account, err := s.chooseLeadSignIn(ctx, tx, lead.RunnerId, lead.Harness, lead.SignInId)
 		if err != nil {
 			return err
@@ -74,8 +84,7 @@ func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *we
 		if err != nil {
 			return err
 		}
-		// The agent keeps the name that the owner chose. Only the start carries the account's name.
-		ownerModel, ownerEffort = lead.ModelId, lead.EffortId
+		// ownerModel keeps the name that the owner chose. Only the start carries the account's name.
 		lead.ModelId = s.offeredModel(lead.Harness, description, lead.ModelId)
 		if !supportsLeadSelection(lead.Harness, description, lead.GetModelId(), lead.GetEffortId()) {
 			return projects.ErrLeadChoiceUnavailable
@@ -157,11 +166,11 @@ INSERT INTO agents (
     id, project_id, machine_id, name, harness, model_id, effort_id, permission_level,
     state, holds_folder, last_turn, last_item_number, thread_revision, state_thread_revision, branch,
     sign_in_id, sign_in_revision, owner_harness_default, role, chat_id, chat_opening, started_by_agent_id,
-    owner_model_id, owner_effort_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
+    owner_model_id, owner_effort_id, owner_sign_in_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, nullif($21, ''))`,
 		lead.GetId(), lead.GetProjectId(), lead.GetRunnerId(), lead.GetName(), lead.GetHarness(),
 		lead.ModelId, lead.EffortId, int32(lead.GetPermissionLevel()), firstTurn, firstRevision, lead.Branch,
-		lead.SignInId, signInRevision, c.ownerDefault, c.role, c.chatID, c.opening, c.parent, ownerModel, ownerEffort)
+		lead.SignInId, signInRevision, c.ownerDefault, c.role, c.chatID, c.opening, c.parent, ownerModel, ownerEffort, c.ownerSignIn)
 	if err != nil {
 		return err
 	}

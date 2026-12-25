@@ -7,6 +7,7 @@ import { interactiveSupportText } from './server/interactive';
 import { currentChoices } from './server/agent-records';
 import { choiceSignedIn } from './server/harness-signin';
 import { LEAD_HARNESSES } from './harnesses';
+import { isRefusal, type Standing } from './server/sign-in-standing';
 import type { SessionScope } from './server/sync';
 import { t } from './texts';
 
@@ -56,6 +57,15 @@ export function resolveRealLeadChoice(
     ...(effortId !== undefined && { effortId }),
     permissionLevel: offeredLevel(description.levels, permissionLevel, defaultLevel),
   };
+}
+
+/**
+ * The choice of a lead whose machine still owes an answer about the sign-in. The server accepts such a start without a
+ * model, and the lead waits for the answer.
+ */
+export function waitingLeadChoice(standing: Standing | undefined, permissionLevel: PermissionLevel): { harness: string; permissionLevel: PermissionLevel; signInId: string } | undefined {
+  if (!standing?.signIn?.registryId || standing.held || standing.usable || isRefusal(standing.kind)) return undefined;
+  return { harness: standing.harness, permissionLevel, signInId: standing.signIn.id };
 }
 
 export function LeadRunModeField({ id, value, support, onChange, className = 'field' }: {

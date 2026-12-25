@@ -90,7 +90,9 @@ func (s *Service) ResumeAgent(ctx context.Context, req *connect.Request[webv1.Re
 	var refusal error
 	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		turn, err := s.resumeAgent(ctx, tx, agentID, message)
-		if refusal = publicRefusal(err); err != nil {
+		if err != nil {
+			err = s.explainResume(ctx, tx, agentID, err)
+			refusal = publicRefusal(err)
 			return nil, err
 		}
 		return proto.Marshal(&webv1.ResumeAgentResponse{Turn: uint64(turn)})
@@ -114,6 +116,18 @@ func (s *Service) SetRoles(library *roles.Library) {
 	s.roles = library
 }
 
+// explainResume names the sign-in that a resume was refused for, when that is what the refusal means.
+func (s *Service) explainResume(ctx context.Context, tx *store.Tx, agent string, refusal error) error {
+	if !refusedByDescription(refusal) {
+		return refusal
+	}
+	named, err := s.resumeStanding(ctx, tx, agent)
+	if err != nil {
+		return err
+	}
+	return cmp.Or(named, refusal)
+}
+
 // ResumeImportLead is the owner-only start_import action on a repository
 // that already has an unfinished session. It shares ResumeAgent's checks.
 func (s *Service) ResumeImportLead(ctx context.Context, tx *store.Tx, repo, folder, machine, branch string) (string, error) {
@@ -128,6 +142,9 @@ func (s *Service) ResumeImportLead(ctx context.Context, tx *store.Tx, repo, fold
 		return "", err
 	}
 	if _, err = s.resumeAgent(ctx, tx, agent, ""); err != nil {
+		if err = s.explainResume(ctx, tx, agent, err); publicRefusal(err) != nil {
+			return "", publicRefusal(err)
+		}
 		return "", resumeWriteError(err)
 	}
 	return id, nil
@@ -208,18 +225,19 @@ func (s *Service) resumeGoverned(ctx context.Context, tx *store.Tx, machineID, a
 	var retired bool
 	var ownerDefault bool
 	var ownerModel, ownerEffort *string
+	var ownerPick string
 	if err := tx.QueryRow(ctx, `
 SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_before_start,
        harness, model_id, effort_id, permission_level, last_turn, project_id,
        coalesce((SELECT p.archived FROM projects p WHERE p.id = agents.project_id FOR SHARE), false),
        (SELECT m.isolation FROM machines m WHERE m.id = agents.machine_id),
        (SELECT m.harnesses FROM machines m WHERE m.id = agents.machine_id),
-       run_mode, writer_fence, coalesce(sign_in_id, ''), owner_harness_default, owner_model_id, owner_effort_id, role,
+       run_mode, writer_fence, coalesce(sign_in_id, ''), owner_harness_default, owner_model_id, owner_effort_id, coalesce(owner_sign_in_id, ''), role,
        coalesce(chat_id, ''), coalesce(chat_opening, ''), chat_retired, name, coalesce(start_id, '')
 FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).Scan(
 		&lead.state, &lead.holdsFolder, &lead.sessionID, &lead.failureReason, &lead.beforeStart,
 		&lead.harness, &lead.modelID, &lead.effortID, &lead.permission, &lead.lastTurn, &lead.projectID,
-		&lead.archived, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault, &ownerModel, &ownerEffort, &role,
+		&lead.archived, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault, &ownerModel, &ownerEffort, &ownerPick, &role,
 		&chatID, &chatOpening, &retired, &name, &savedStart); err != nil {
 		return 0, err
 	}
@@ -325,6 +343,15 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		}
 	}
 	recovering := unattended && lead.sessionID != nil
+	// The owner's Resume follows the same rule as can_resume. A start that Studio begins by itself, and one
+	// that continues a chosen assignment, brings its account.
+	if !unattended && !handoff && req.reviewLead == "" && req.modelRetry == nil {
+		if refusal, err := s.resumeStanding(ctx, tx, agentID); err != nil {
+			return 0, err
+		} else if refusal != nil {
+			return 0, errResumeSignedOut
+		}
+	}
 	mode := savedMode
 	if handoff {
 		if lead.sessionID == nil {
@@ -333,6 +360,35 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		mode = *req.handoffMode
 	}
 	var resolution *webv1.ModelResolution
+	var signIn *SignInChoice
+	if ownerDefault {
+		if err := modelpolicy.CheckOwnerOptions(ctx, tx, machineID, ownerModel != nil || ownerEffort != nil); err != nil {
+			return 0, projects.ErrLeadChoiceUnavailable
+		}
+		if handoff || req.modelRetry != nil || savedSignIn == "" {
+			return 0, errModeSession
+		}
+		// A conversation, and a start that continues a saved session by itself, keep the account.
+		picked := savedSignIn
+		if chatID == "" && !recovering && !(req.automatic && req.withoutTurn) {
+			var err error
+			if picked, err = s.pickedSignIn(ctx, tx, ownerPick); err != nil {
+				return 0, err
+			}
+		}
+		var err error
+		var waits *projects.LeadWaits
+		var refused *workflow.Refusal
+		signIn, err = s.chooseOwnerSignIn(ctx, tx, machineID, lead.harness, picked, savedSignIn, ownerModel, ownerEffort)
+		if errors.As(err, &waits) || errors.As(err, &refused) {
+			return 0, projects.ErrLeadSignInUnavailable
+		} else if err != nil {
+			return 0, err
+		}
+		if signIn.ID != savedSignIn {
+			lead.sessionID = nil
+		}
+	}
 	if s.modelPolicy != nil && !ownerDefault {
 		var err error
 		exactStart := chatID != "" || req.crash && recovering || req.reviewLead != ""
@@ -345,19 +401,26 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		localStart := exactStart && savedSignIn == "" &&
 			previous.GetRequested().GetPlacement().GetSignInId() == "local:"+machineID+":"+lead.harness
 		resolution = req.modelRetry
+		// A lead whose first start waited and never came has the request of its project, and no start.
+		request := previous
+		if request == nil && savedStart == "" {
+			if request, err = savedLeadRequest(ctx, tx, agentID); err != nil {
+				return 0, err
+			}
+		}
 		if resolution == nil {
 			if localStart {
 				targetSignIn = previous.Requested.Placement.SignInId
 			} else if recovering {
 				targetSignIn = savedSignIn
 			}
-			resolution, err = s.resolveResumeModels(ctx, tx, machineID, agentID, lead.projectID, mode, targetSignIn, previous)
+			resolution, err = s.resolveResumeModels(ctx, tx, machineID, agentID, lead.projectID, mode, targetSignIn, request, false)
 		}
 		if err != nil {
 			return 0, err
 		}
 		c := resolution.Selection
-		if req.modelRetry != nil {
+		if req.modelRetry != nil || request != nil && request.Requested.GetSelection() == nil {
 			mode = modeACP
 			if resolution.Placement.RunMode == "interactive" {
 				mode = modeInteractive
@@ -516,23 +579,9 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 	}
 	// The resumed start receives the agent's recorded sign-in while it can be used, and otherwise
 	// the preferred sign-in, which the agent's record then names (rule 45). Stage 2, part 6.
-	var signIn *SignInChoice
 	if resolution != nil {
 		signIn = resolvedSignIn(resolution)
 	} else if ownerDefault {
-		if err := modelpolicy.CheckOwnerOptions(ctx, tx, machineID, ownerModel != nil || ownerEffort != nil); err != nil {
-			return 0, projects.ErrLeadChoiceUnavailable
-		}
-		if handoff || req.modelRetry != nil || savedSignIn == "" {
-			return 0, errModeSession
-		}
-		signIn, err = s.chooseLeadSignIn(ctx, tx, machineID, lead.harness, &savedSignIn)
-		if err != nil {
-			return 0, err
-		}
-		if signIn == nil || signIn.ID != savedSignIn || signIn.Revision <= 0 {
-			return 0, errResumeSignedOut
-		}
 		start.OwnerAccountRevision = uint64(signIn.Revision)
 		// A previous turn may report a different effective model. Only repeat
 		// the options the owner selected, leaving implicit defaults unset.

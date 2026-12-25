@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import type { ComponentChildren } from 'preact';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentState } from '@lgtm/api/agents';
-import { Icon, ago, cx, href, useNow } from './lib';
+import { Icon, ago, cx, href, keepInView, useNow } from './lib';
 import { HARNESSES, USAGE_WARN_PERCENT, byId, routeForAgent } from './data';
 import * as act from './actions';
 import { Dialog, Empty, Menu, registerDialog, type MenuItem } from './ui';
@@ -71,7 +71,7 @@ function subscriptionSecret(harness: string, value: string): SignInSecret | unde
 
 // ---- words -----------------------------------------------------------------------------------------
 /** The word and tone of a sign-in's state on one machine. */
-function checkFailureText(failure: RegistryCheckFailure | undefined) {
+export function checkFailureText(failure: RegistryCheckFailure | undefined) {
   switch (failure) {
     case RegistryCheckFailure.RUNTIME: return t('signins.check_runtime');
     case RegistryCheckFailure.ACCOUNT_HOME: return t('signins.check_home');
@@ -122,7 +122,7 @@ function describedHarness(m: Machine, harness: string): boolean {
 }
 
 /** True when a machine's scan found the harness, or the machine described it before a scan reported it missing. */
-function hasHarness(m: Machine, harness: string): boolean {
+export function hasHarness(m: Machine, harness: string): boolean {
   const described = describedHarness(m, harness);
   return !harnessMissing(m, harness, described) && (!!m.harnesses?.[harness] || described);
 }
@@ -283,17 +283,23 @@ export function AddSignInButton({ harness }: { harness: string }) {
   </button>;
 }
 
-function wanted(): string | null {
-  return new URLSearchParams(location.hash.split('?')[1] || '').get('sign-in');
+/** The sign-in, or the machine of it, that the address of the page names. */
+function wanted(part: 'sign-in' | 'machine'): string | null {
+  return new URLSearchParams(location.hash.split('?')[1] || '').get(part);
 }
 
 function SignInRow({ s, scope, x, list, first, last, now, account }: {
   s: State; scope: SessionScope; x: SignIn; list: SignIn[]; first: boolean; last: boolean; now: number; account: AccountView | undefined;
 }) {
-  const here = wanted() === x.id;
+  const here = wanted('sign-in') === x.id;
+  const onMachine = here ? wanted('machine') : null;
   const [open, setOpen] = useState(here);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (here) ref.current?.scrollIntoView({ block: 'center' }); }, [here]);
+  useEffect(() => {
+    if (!here || !ref.current) return;
+    setOpen(true);
+    return keepInView(ref.current, ref.current.closest('.page') ?? ref.current, 'center');
+  }, [here, onMachine]);
   const machines = machinesOf(s, x);
   const missing = new Set(machines.filter((m) => !x.registryId && harnessMissing(m, x.harness, describedHarness(m, x.harness))).map((m) => m.id));
   const available = machines.filter((m) => !missing.has(m.id));
@@ -310,7 +316,8 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
   const needs = available.filter((m) => !usableOn(x, m.id) || stateOn(x, m.id) === SignInMachineState.REFUSED);
   const unverified = needs.some((m) => needsRecheck(x, m.id));
   const preparing = available.some((m) => registryIssue(x, m.id) === 'preparing');
-  const signInTarget = needs.find((m) => registryIssue(x, m.id) === 'auth')
+  const signInTarget = needs.find((m) => m.id === onMachine && accountStateWord(x, m.id).tone === 'error')
+    ?? needs.find((m) => registryIssue(x, m.id) === 'auth')
     ?? (!works && !unverified && !preparing ? needs[0] : undefined);
   const preferredHere = available.filter((m) => machineEntry(x, m.id)?.preferred);
   const accounts = [...new Set(x.machines.map((e) => e.account).filter(Boolean))].join(', ');
@@ -396,7 +403,7 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
     {open && <div class="svc-sub-agents">
       <ul class="svc-lines" aria-label={t('signins.machines')}>
         {machines.map((m) => { const e = missing.has(m.id) ? undefined : machineEntry(x, m.id); const w = machineWord(m); const at = checkedAt(e);
-          return <li key={m.id}>
+          return <li key={m.id} aria-current={m.id === onMachine ? 'true' : undefined}>
             <i class={cx('dot', w.dot)} />
             <b>{m.name}</b>
             <span class={toneClass(w.tone)}>{w.word}</span>
@@ -905,7 +912,7 @@ function AgentSignIn({ s, d }: { s: State; d: DialogState }) {
   const addAnother = () => { terminal.leave(); setMade(null); setCustomName(null); setAnother(true); setError(''); };
   return <Dialog title={t(another ? 'setup.agents.signin.title_another' : 'setup.agents.signin.title', { name })} size={inTerminal ? 'signin-wide' : ''} onClose={pending ? () => {} : close} foot={<>
     {!registryId && !works && !inTerminal && <button type="button" class="btn ghost" disabled={busy}
-      onClick={() => { terminal.leave(); act.openDialog({ type: 'sign-in-add', harness, machine }); }}>
+      onClick={() => { terminal.leave(); act.openDialog({ type: 'sign-in-add', harness, machine, ...(d.returnTo && { returnTo: d.returnTo }) }); }}>
       {t('setup.agents.signin.other_ways')}
     </button>}
     {works && <button type="button" class="btn ghost" onClick={addAnother}>{t('setup.agents.signin.add_another')}</button>}
@@ -1103,16 +1110,18 @@ registerDialog('sign-in-remove', RemoveSignIn);
 
 // ---- New project ---------------------------------------------------------------------------------------
 /**
- * The sign-ins that a new project's lead may use: the enabled sign-ins of its harness that can be used on its machine.
- * The owner's pick holds while it is in the list, and otherwise the preferred one is chosen. Without the service, or
+ * The sign-ins that a new project's lead may use: the enabled sign-ins of its harness that can be used on its machine, and
+ * the owner's pick. The pick always holds, also when it cannot be used. Without one, the preferred sign-in is chosen. Without the service, or
  * for a harness whose sign-ins the server does not hold yet, nothing is chosen.
  */
-export function useLeadSignIn(harness: string, runnerId: string, picked: string | undefined): { rows: SignIn[]; id: string | undefined; shown: boolean } {
+export function useLeadSignIn(harness: string, runnerId: string, picked: string | undefined): {
+  rows: SignIn[]; id: string | undefined; shown: boolean;
+} {
   const [scope] = useState(captureSession);
   const { rows } = useSignIns(scope);
-  const own = useMemo(() => ofHarness(rows, harness).filter((x) => x.enabled && usableOn(x, runnerId)), [rows, harness, runnerId]);
+  const own = useMemo(() => ofHarness(rows, harness).filter((x) => x.id === picked || x.enabled && usableOn(x, runnerId)), [rows, harness, runnerId, picked]);
   const shown = !!scope && signInsOffered() && SIGN_IN_HARNESSES.includes(harness);
-  const id = own.some((x) => x.id === picked) ? picked : preferredOn(rows, harness, runnerId)?.id;
+  const id = picked ?? preferredOn(rows, harness, runnerId)?.id;
   return { rows: own, id: shown ? id : undefined, shown };
 }
 /** The menu of the lead's sign-in in New project. */

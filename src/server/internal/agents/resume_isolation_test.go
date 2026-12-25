@@ -68,6 +68,9 @@ func TestResumeReportsRefusedIsolation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if err := f.service.loadCanResume(t.Context(), f.observer, record); err != nil {
+			t.Fatal(err)
+		}
 		return record
 	}
 	if !readAgent().GetCanResume() {

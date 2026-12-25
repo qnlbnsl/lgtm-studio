@@ -44,7 +44,7 @@ func WorkRequest(role v1.AgentRole, workArea v1.ModelWorkArea, c linkv1.WorkerCo
 
 // ResumeTaskRequest rejects stale claims before a restart can bind a second
 // author to submitted work. Dispatch checks the claim again before transport.
-func (s *Service) ResumeTaskRequest(ctx context.Context, tx *store.Tx, agent, task string) (ResolveRequest, error) {
+func (s *Service) ResumeTaskRequest(ctx context.Context, tx Querier, agent, task string) (ResolveRequest, error) {
 	var claimed bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM tasks
 WHERE id=$1 AND state='claimed' AND holder_agent_id=$2)`, task, agent).Scan(&claimed); err != nil {

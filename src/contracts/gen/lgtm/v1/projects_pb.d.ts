@@ -1468,6 +1468,15 @@ export declare type CreateProjectRequest = Message<"lgtm.v1.CreateProjectRequest
    * @generated from field: bool without_repository = 101;
    */
   withoutRepository: boolean;
+
+  /**
+   * True when the owner picked no account, and sign_in_id only names the one that Studio showed.
+   * Another account of the harness can then lead the project. Without it, sign_in_id is the owner's
+   * choice, and the lead starts, waits and resumes with that account only.
+   *
+   * @generated from field: bool sign_in_preferred = 102;
+   */
+  signInPreferred: boolean;
 };
 
 /**

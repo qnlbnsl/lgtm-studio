@@ -159,6 +159,16 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		if err := s.triggerStatus(ctx, repo, folder, out); err != nil {
 			return nil, publicerr.OrUnreachable(err)
 		}
+		if out.DirectImport && !m.SetupOnly && s.modelPolicy != nil {
+			err := s.store.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+				var err error
+				out.ImportLeadHarnesses, err = s.modelPolicy.ImportHarnesses(ctx, q, repo, c.machineID)
+				return err
+			})
+			if err != nil {
+				return nil, publicerr.OrUnreachable(err)
+			}
+		}
 		if portable {
 			// Offer restoration for this checkout even when the first one
 			// already restored the same commit.

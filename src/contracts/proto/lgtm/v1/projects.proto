@@ -879,6 +879,10 @@ message CreateProjectRequest {
   // True for a project without a repository. repository_id, merge_target and plan_goal_id are then
   // absent.
   bool without_repository = 101;
+  // True when the owner picked no account, and sign_in_id only names the one that Studio showed.
+  // Another account of the harness can then lead the project. Without it, sign_in_id is the owner's
+  // choice, and the lead starts, waits and resumes with that account only.
+  bool sign_in_preferred = 102;
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.

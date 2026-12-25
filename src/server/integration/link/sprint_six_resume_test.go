@@ -229,8 +229,8 @@ func testSprintSixResumeSignedOut(t *testing.T) {
 		return agent.GetState() == webv1.AgentState_AGENT_STATE_FAILED && !agent.GetCanResume()
 	})
 	_, err = f.resume(t, lead, nil)
-	requireItemSevenRefusal(t, err, connect.CodeFailedPrecondition, "The harness is not signed in on the machine.",
-		"The resume of a signed-out harness")
+	requireItemSevenRefusal(t, err, connect.CodeFailedPrecondition,
+		"Claude Code is signed out on Sprint six fixture. The provider refused the sign-in Personal.", "The resume of a signed-out harness")
 
 	// Restore the same approved model options when the account signs in again.
 	if err := writeLifecycleFile(description, signedIn); err != nil {

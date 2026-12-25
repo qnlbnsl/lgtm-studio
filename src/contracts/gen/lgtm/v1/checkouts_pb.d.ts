@@ -2641,7 +2641,8 @@ export declare type RepositorySetupRequest = Message<"lgtm.v1.RepositorySetupReq
   setupOnly: boolean;
 
   /**
-   * Omit for the configured high-complexity planning order.
+   * Omit for the configured high-complexity planning order. A choice of only a harness, or of a
+   * harness and its sign-in, takes the best model of that order for it.
    *
    * @generated from field: lgtm.v1.ImportLeadChoice import_lead = 9;
    */
@@ -2771,6 +2772,14 @@ export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupRe
    * @generated from field: repeated string definition_problems = 101;
    */
   definitionProblems: string[];
+
+  /**
+   * The harnesses that can lead the import on this machine, best first by the planning order. One
+   * whose only obstacle is its sign-in there is included. Present for a scan that can start an import.
+   *
+   * @generated from field: repeated string import_lead_harnesses = 132;
+   */
+  importLeadHarnesses: string[];
 };
 
 /**
