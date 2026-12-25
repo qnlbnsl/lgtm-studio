@@ -122,6 +122,10 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 			}
 			return reply
 		}
+		reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: "team", Tool: &link.CallToolRequest_RecordDesign{RecordDesign: &link.RecordDesignRequest{Commit: strings.Repeat("a", 40), File: "design/archive.fig"}}})
+		if err != nil || reply.GetRefusal() == nil {
+			t.Errorf("Design registered before approval: %v %v", reply, err)
+		}
 		if err := checkBlockedInterfaceTools(t, ctx, tx, s); err != nil {
 			return err
 		}
@@ -131,7 +135,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 		if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id='request' WHERE id='import'"); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO project_stages(project_id,repository_id,phase_id,workflow_sha256) VALUES ('import','repo','import',$1)", make([]byte, 32)); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO project_stages(project_id,repository_id,phase_id,workflow_sha256,end_result_agreed) VALUES ('import','repo','import',$1,true)", make([]byte, 32)); err != nil {
 			return err
 		}
 		for _, req := range []*link.CallToolRequest{
@@ -192,6 +196,15 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 			if _, err := tx.Exec(ctx, "UPDATE agents SET requested_level=NULL,level_command_id=NULL WHERE id=$1", agent); err != nil {
 				return err
 			}
+		}
+		if _, err := tx.Exec(ctx, "UPDATE project_stages SET end_result_agreed=false"); err != nil {
+			return err
+		}
+		if call("team", "").GetOpenpencil().GetSha256() != base || call("team", base).GetRefusal() == nil || string(machine.data) != "original" {
+			t.Fatal("A reopened scope must allow inspection alone")
+		}
+		if _, err := tx.Exec(ctx, "UPDATE project_stages SET end_result_agreed=true"); err != nil {
+			return err
 		}
 		edit := call("team", base)
 		if !edit.GetOpenpencil().GetSaved() || string(machine.data) != "edited" {

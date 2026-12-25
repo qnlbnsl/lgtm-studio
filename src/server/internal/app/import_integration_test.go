@@ -315,6 +315,11 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 			if saved.Msg.GetSetReadUp() == nil {
 				t.Fatal(saved.Msg)
 			}
+			// Registration belongs to approved work. The guide remains available during discovery.
+			sqliteCheck(t, db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+				_, err := tx.Exec(ctx, "UPDATE project_stages SET phase_id='import', end_result_agreed=true WHERE project_id=$1", started.ActiveImportProjectId)
+				return err
+			}))
 			// Direct imports have a linked folder but no repository agent.
 			// Resolve the commit there even when the lead runs in a worktree.
 			design := &linkv1.RecordDesignRequest{Commit: head, File: "design/lgtm.fig"}

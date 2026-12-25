@@ -75,6 +75,8 @@ func TestExplorerGetsItsPinnedPromptAndItsScope(t *testing.T) {
 	workflowtest.Exec(t, f.db, actionTables)
 	workflowtest.OtherWork(t, f.db)
 	workflowtest.Exec(t, f.db, "UPDATE projects SET import_request_id = 'import' WHERE id = $1", f.leadReport.project)
+	workflowtest.Exec(t, f.db, `INSERT INTO project_stages(project_id,repository_id,phase_id,workflow_sha256)
+ SELECT id,repository_id,'define',$2 FROM projects WHERE id=$1`, f.leadReport.project, make([]byte, 32))
 	profile := func(version int, prompt string) {
 		t.Helper()
 		body, err := protojson.Marshal(&webv1.AgentProfile{Id: "import-explorer", Name: "Import explorer", Purpose: "Reads", Prompt: prompt,

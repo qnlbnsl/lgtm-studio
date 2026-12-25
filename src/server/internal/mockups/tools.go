@@ -239,6 +239,15 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 	if refusal, err := checkImportPreview(ctx, tx, caller, req); err != nil || refusal != nil {
 		return refusal, err
 	}
+	if caller.kind == "import" && (req.GetRecordDesign() != nil || req.GetRecordMocks() != nil || req.GetOpenpencil().GetBaseSha256() != "" || req.GetRecordUiInventory() != nil || req.GetDecideUiRegion() != nil || req.GetCaptureUiPage() != nil || req.GetAddUiFlow() != nil) {
+		allowed, err := projects.ImportWorkApproved(ctx, tx, caller.projectID, false)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			return previewUnavailable("The owner must approve the work before this import can register or change assets."), nil
+		}
+	}
 	switch tool := req.GetTool().(type) {
 	case *linkv1.CallToolRequest_DecideUiRegion:
 		extras, err := uiScope(ctx, tx, caller, role)

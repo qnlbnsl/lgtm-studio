@@ -356,6 +356,24 @@ SELECT folder_id, repository_id, new_agents_machine_id, import_request_id IS NOT
 		Scan(&projectFolder, &repositoryID, &selected, &importing); err != nil {
 		return StartedWorker{}, err
 	}
+	if importing {
+		explorer := request.Role == webv1.AgentRole_AGENT_ROLE_EXPLORER
+		allowed, err := projects.ImportWorkApproved(ctx, tx, lead.projectID, explorer)
+		if err != nil {
+			return StartedWorker{}, err
+		}
+		if !allowed {
+			return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Only read-only explorers can start during Define. Other work needs the owner's approval in an active import.")
+		}
+		if !explorer && request.TaskID == "" {
+			switch {
+			case teamLead && request.AssignmentSprintID != "":
+			case request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER && request.ReviewedSubjectID != "":
+			default:
+				return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Start an import worker with an approved task, a team lead with its sprint, or a reviewer with its submitted subject.")
+			}
+		}
+	}
 	// An agent that gets no checkout needs no folder of the repository. Its own folder follows below.
 	private := place != nil && place.Folder == webv1.AgentFolder_AGENT_FOLDER_NONE
 	folderLead := request.LeadID
