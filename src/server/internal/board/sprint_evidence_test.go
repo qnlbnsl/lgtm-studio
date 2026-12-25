@@ -181,6 +181,7 @@ func TestLegacyReviewAndOwnerOverride(t *testing.T) {
 	f.write("Create the merge tables needed for the test migration", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `ALTER TABLE repositories ADD COLUMN main_branch text NOT NULL DEFAULT 'main';
 ALTER TABLE projects ADD COLUMN archived boolean NOT NULL DEFAULT false;
+CREATE TABLE machines(id text,approval text);
 CREATE TABLE project_merges(project_id text,target text,merge_commit text,merged_at timestamptz,state text)`)
 		return err
 	})
