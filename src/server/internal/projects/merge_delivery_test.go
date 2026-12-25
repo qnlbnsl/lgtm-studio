@@ -141,13 +141,21 @@ func testDelivery(t *testing.T, direct, auto, replacement bool) {
 				t.Fatalf("Missing delivery binding: %v", v)
 			}
 		}
+		failed := link.Settlement{MachineID: f.machine, Command: &linkv1.Command{Id: push.id}, Outcome: link.OutcomeFailed,
+			PushBranch: &linkv1.PushBranchResult{Failure: "Remote branch in use."}}
+		problem := failed.PushBranch.Failure
+		if !auto {
+			// A successful manual push can still report a different local revision.
+			failed.Outcome = link.OutcomeDone
+			failed.PushBranch = &linkv1.PushBranchResult{LocalCommit: strings.Repeat("e", 40), RemoteCommit: remote}
+			problem = "Studio could not confirm publication of the verified import. Check the remote branch before retrying."
+		}
 		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-			return f.service.SettleMergePush(ctx, tx, link.Settlement{MachineID: f.machine, Command: &linkv1.Command{Id: push.id}, Outcome: link.OutcomeFailed,
-				PushBranch: &linkv1.PushBranchResult{Failure: "Remote branch in use."}})
+			return f.service.SettleMergePush(ctx, tx, failed)
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if blocked != 1 || f.merge(t, project).GetDeliveryError() != "Remote branch in use." || f.committedCommand(t, project, "delivery_command", "delivery_phase='blocked'") != push.id {
+		if blocked != 1 || f.merge(t, project).GetDeliveryError() != problem || f.committedCommand(t, project, "delivery_command", "delivery_phase='blocked'") != push.id {
 			t.Fatal("A refused import must wait for a retry without losing the verified commit.")
 		}
 		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {

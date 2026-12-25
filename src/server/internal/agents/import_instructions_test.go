@@ -405,16 +405,16 @@ INSERT INTO sprints VALUES
 		t.Fatal(err)
 	}
 
-	id := start(team, levelEdit)
-	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, "UPDATE agents SET state='working',active_turn=1,worktree_path='/work/team' WHERE id=$1", id)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	// The task-backed builder checks below cover both settings on both stores.
-	if id == "" {
-		t.Fatal("Missing team lead")
+	start(team, levelEdit)
+	for _, role := range []webv1.AgentRole{webv1.AgentRole_AGENT_ROLE_BUILDER, webv1.AgentRole_AGENT_ROLE_REVIEWER} {
+		before := len(f.starts(t))
+		err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := f.service.StartWorker(ctx, tx, f.machine, WorkerStart{LeadID: lead, Role: role, Task: workerTestTask, PermissionLevel: levelReadOnly})
+			return err
+		})
+		if err == nil || !strings.Contains(err.Error(), "approved task") || len(f.starts(t)) != before {
+			t.Fatalf("Expected an assignment refusal for %v, got %v", role, err)
+		}
 	}
 }
 
@@ -429,6 +429,10 @@ func TestImportStartsAReadOnlyTask(t *testing.T) {
 		service.WorkerBoard = board.New(service.store, service.registry, workflow.NewService(service.store))
 		if err := write(func(ctx context.Context, tx *store.Tx) error {
 			if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id='import' WHERE id=$1", project); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO project_stages(project_id,repository_id,phase_id,end_result_agreed,workflow_sha256)
+ SELECT id,repository_id,'define',false,$2 FROM projects WHERE id=$1 ON CONFLICT(project_id) DO UPDATE SET phase_id='define',end_result_agreed=false`, project, make([]byte, 32)); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO sprints(id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)
@@ -466,8 +470,7 @@ func TestImportStartsAReadOnlyTask(t *testing.T) {
 			t.Fatal("Builder started before approval")
 		}
 		if err := write(func(ctx context.Context, tx *store.Tx) error {
-			_, err := tx.Exec(ctx, `INSERT INTO project_stages(project_id,repository_id,phase_id,end_result_agreed,workflow_sha256)
- SELECT id,repository_id,'import',true,$2 FROM projects WHERE id=$1 ON CONFLICT(project_id) DO UPDATE SET phase_id='import',end_result_agreed=true`, project, make([]byte, 32))
+			_, err := tx.Exec(ctx, "UPDATE project_stages SET phase_id='import',end_result_agreed=true WHERE project_id=$1", project)
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -654,14 +657,14 @@ func TestSQLiteImportWorkerModelPolicy(t *testing.T) {
 			t.Fatalf("Ungranted %s: %v", field, err)
 		}
 	}
-	builder, err := start(request)
+	teamLead, err := start(request)
 	if err != nil {
-		t.Fatal("builder", err)
+		t.Fatal("teamLead", err)
 	}
-	res := builder.Resolution
-	report := reportLead{agent: builder.ID, start: builder.StartID}
+	res := teamLead.Resolution
+	report := reportLead{agent: teamLead.ID, start: teamLead.StartID}
 	started := report.started(recordsID(t))
-	started.ModelId, started.EffortId = &builder.ModelID, &builder.EffortID
+	started.ModelId, started.EffortId = &teamLead.ModelID, &teamLead.EffortID
 	started.ObservedSelection = &webv1.ModelObservedSelection{ResolutionId: res.Id, Selection: res.Selection, Placement: res.Placement}
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentStarted(ctx, tx, f.machine, started)
