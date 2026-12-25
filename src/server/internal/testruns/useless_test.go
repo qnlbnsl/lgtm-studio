@@ -3,40 +3,135 @@ package testruns
 import (
 	"context"
 	"crypto/sha256"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
 
-// A step started a workflow, whose agent asked for tests on another machine. The run below is stopped while
-// a job waits or while the machine has it. A waiting job is cancelled with the reason. A job that the machine
+// A step started a workflow, whose agent asked for tests on another machine. The run below is stopped, or it
+// finished and a definition of the run above is revoked, while a job waits or while the machine has it. A
+// waiting job is cancelled with the reason. A job that the machine
 // has is stopped, and it counts against the run above until the machine reports its end. The proof that a
 // test can fail follows the same rule as the tests.
 func TestStoppedRunBelowEndsItsTests(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		name        string
-		proof, sent bool
-	}{{"tests wait", false, false}, {"tests run", false, true}, {"proof waits", true, false}, {"proof runs", true, true}} {
-		t.Run(c.name+" on PostgreSQL", func(t *testing.T) {
-			t.Parallel()
-			testStoppedRunBelow(t, newFixture(t, "test_useless"), c.proof, c.sent)
-		})
-		t.Run(c.name+" on SQLite", func(t *testing.T) {
-			t.Parallel()
-			db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "useless.sqlite"))
-			if err != nil {
+	// What the end of a run below and a revocation write.
+	const finished = "UPDATE workflow_runs SET state = 'finished', ended_at = transaction_timestamp() WHERE parent_run_id IS NOT NULL"
+	for _, end := range []struct {
+		name, reason string
+		changes      []string
+	}{
+		{"run stopped", "The run of the agent that asked for it was stopped.", []string{"UPDATE workflow_runs SET state = 'stopped', ended_at = transaction_timestamp() WHERE parent_run_id IS NOT NULL"}},
+		{"run finished and profile above revoked", "revoked version 1 of the profile Granter", []string{finished, "UPDATE definitions SET state = 'revoked', revoked_at = clock_timestamp() WHERE id = 'granter'"}},
+		{"run finished and workflow above revoked", "revoked version 1 of the workflow outer", []string{finished, "UPDATE definitions SET state = 'revoked' WHERE id = 'outer'"}},
+	} {
+		for _, c := range []struct {
+			name        string
+			proof, sent bool
+		}{{"tests wait", false, false}, {"tests run", false, true}, {"proof waits", true, false}, {"proof runs", true, true}} {
+			onBothDatabases(t, end.name+", "+c.name, func(t *testing.T, f *fixture) { testStoppedRunBelow(t, f, c.proof, c.sent, end.changes, end.reason) })
+		}
+	}
+}
+
+func onBothDatabases(t *testing.T, name string, run func(t *testing.T, f *fixture)) {
+	t.Run(name+" on PostgreSQL", func(t *testing.T) {
+		t.Parallel()
+		run(t, newFixture(t, "test_useless"))
+	})
+	t.Run(name+" on SQLite", func(t *testing.T) {
+		t.Parallel()
+		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "useless.sqlite"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(t, newFixtureFromStore(t, db))
+	})
+}
+
+// The runner is away when the run below is stopped, and its job ends on the page after a minute. The runner
+// can still run the job, so the job keeps its place. A stop that expired is sent again, and the place comes
+// back when the runner took one, or when the owner removed the machine.
+func TestStopOfAJobOnAMachineThatIsAway(t *testing.T) {
+	t.Parallel()
+	for _, removed := range []bool{false, true} {
+		onBothDatabases(t, fmt.Sprintf("machine removed %t", removed), func(t *testing.T, f *fixture) {
+			work := askBelow(t, f, false, false)
+			first := work.pass()
+			if len(first) != 1 {
+				t.Fatalf("The runner got %v, want one job.", first)
+			}
+			job := first[0].GetRunTestPart().GetJobId()
+			held := func(what string, want int) {
+				t.Helper()
+				if err := work.flows.Release(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				f.write(t, func(ctx context.Context, tx *store.Tx) error {
+					for _, resource := range []string{workflow.ResourceRequest, workflow.ResourceTest} {
+						var n int
+						if err := tx.QueryRow(ctx, "SELECT count(*) FROM workflow_reservations WHERE resource = $1 AND released_at IS NULL", resource).Scan(&n); err != nil {
+							return err
+						}
+						if n != want {
+							t.Errorf("%s: the job holds %d places of the kind %s, want %d.", what, n, resource, want)
+						}
+					}
+					return nil
+				})
+			}
+			stop := func(what string) *linkv1.Command {
+				t.Helper()
+				commands := work.pass()
+				if len(commands) != 1 || commands[0].GetStopTestJob().GetJobId() != job {
+					t.Fatalf("%s: the runner got %v, want the stop of its job.", what, commands)
+				}
+				return commands[0]
+			}
+			settle := func(command *linkv1.Command, outcome link.SettlementOutcome) {
+				t.Helper()
+				f.write(t, func(ctx context.Context, tx *store.Tx) error {
+					return f.part.stopSettled(ctx, tx, link.Settlement{MachineID: work.runner, Command: command, Outcome: outcome})
+				})
+			}
+			f.commands.mu.Lock()
+			f.commands.offline = map[string]bool{work.runner: true}
+			f.commands.mu.Unlock()
+			workflowtest.Exec(t, f.store, "UPDATE machines SET last_seen_at = $2 WHERE id = $1", work.runner, time.Now().Add(-2*offlineGrace))
+			workflowtest.Exec(t, f.store, "UPDATE test_jobs SET stop_requested = true WHERE id = $1", job)
+			workflowtest.Exec(t, f.store, "UPDATE workflow_runs SET state = 'stopped', ended_at = transaction_timestamp() WHERE parent_run_id IS NOT NULL")
+			if err := f.part.moveOfflineJobs(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			testStoppedRunBelow(t, newFixtureFromStore(t, db), c.proof, c.sent)
+			if got := f.run(t, work.id); got.GetState() != lgtmv1.TestRunState_TEST_RUN_STATE_STOPPED {
+				t.Fatalf("The test run is %v.", got.GetState())
+			}
+			held("The machine is away", 1)
+			command := stop("The machine is away")
+			held("The stop is on its way", 1)
+			if removed {
+				f.write(t, func(ctx context.Context, tx *store.Tx) error { return f.part.machineRemoved(ctx, tx, work.runner) })
+				held("The machine was removed", 0)
+				return
+			}
+			settle(command, link.OutcomeExpired)
+			held("The stop expired", 1)
+			settle(stop("The stop expired"), link.OutcomeDone)
+			held("The runner took the stop", 0)
+			if commands := work.pass(); len(commands) != 0 {
+				t.Errorf("The runner got %v after it took the stop.", commands)
+			}
 		})
 	}
 }
@@ -67,13 +162,17 @@ func askBelow(t *testing.T, f *fixture, proof, own bool) uselessWork {
 	sum := sha256.Sum256(profile)
 	workflowtest.Exec(t, f.store, `INSERT INTO definitions (kind, scope, repository_id, id, version, name, body, sha256, state, saved_at)
 VALUES ('agent', 'global', '', 'writer', 1, 'Writer', $1, $2, 'approved', now())`, profile, sum[:])
-	flow := func(id string, step *lgtmv1.WorkflowStep) *lgtmv1.Workflow {
+	above := []byte(strings.NewReplacer("writer", "granter", "Writer", "Granter").Replace(string(profile)))
+	sum = sha256.Sum256(above)
+	workflowtest.Exec(t, f.store, `INSERT INTO definitions (kind, scope, repository_id, id, version, name, body, sha256, state, saved_at)
+VALUES ('agent', 'global', '', 'granter', 1, 'Granter', $1, $2, 'approved', now())`, above, sum[:])
+	flow := func(id, profile string, step *lgtmv1.WorkflowStep) *lgtmv1.Workflow {
 		return &lgtmv1.Workflow{Version: 1, Id: id, Name: id, RunnerRequestLimit: 1, Steps: []*lgtmv1.WorkflowStep{step},
-			Agents: []*lgtmv1.WorkflowAgent{{Id: "main", Profile: "writer", Folder: lgtmv1.AgentFolder_AGENT_FOLDER_OWN,
+			Agents: []*lgtmv1.WorkflowAgent{{Id: "main", Profile: profile, Folder: lgtmv1.AgentFolder_AGENT_FOLDER_OWN,
 				Work: lgtmv1.AgentWork_AGENT_WORK_BUILD, WorkArea: lgtmv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND}}}
 	}
-	workflowtest.Save(t, f.store, flow("inner", &lgtmv1.WorkflowStep{Id: "build", Name: "Build", Agent: "main", Instructions: "Build."}))
-	workflowtest.Save(t, f.store, flow("outer", &lgtmv1.WorkflowStep{Id: "make", Name: "Make", Workflow: "inner", Instructions: "Make."}))
+	workflowtest.Save(t, f.store, flow("inner", "writer", &lgtmv1.WorkflowStep{Id: "build", Name: "Build", Agent: "main", Instructions: "Build."}))
+	workflowtest.Save(t, f.store, flow("outer", "granter", &lgtmv1.WorkflowStep{Id: "make", Name: "Make", Workflow: "inner", Instructions: "Make."}))
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		if err := flows.OpenRun(ctx, tx, f.project, "outer"); err != nil {
 			return err
@@ -114,7 +213,7 @@ VALUES ('agent', 'global', '', 'writer', 1, 'Writer', $1, $2, 'approved', now())
 	return uselessWork{flows, runner, id, pass}
 }
 
-func testStoppedRunBelow(t *testing.T, f *fixture, proof, sent bool) {
+func testStoppedRunBelow(t *testing.T, f *fixture, proof, sent bool, changes []string, reason string) {
 	work := askBelow(t, f, proof, false)
 	flows, runner, id, pass := work.flows, work.runner, work.id, work.pass
 	job := ""
@@ -128,8 +227,9 @@ func testStoppedRunBelow(t *testing.T, f *fixture, proof, sent bool) {
 		}
 	}
 
-	// What the end of a run below writes.
-	workflowtest.Exec(t, f.store, "UPDATE workflow_runs SET state = 'stopped', ended_at = transaction_timestamp() WHERE parent_run_id IS NOT NULL")
+	for _, change := range changes {
+		workflowtest.Exec(t, f.store, change)
+	}
 	held := func() (n int) {
 		t.Helper()
 		if err := flows.Release(t.Context()); err != nil {
@@ -166,7 +266,7 @@ func testStoppedRunBelow(t *testing.T, f *fixture, proof, sent bool) {
 	if proof {
 		state = lgtmv1.TestRunState_TEST_RUN_STATE_PASSED
 	}
-	if run.GetState() != state || !strings.Contains(run.GetProofStatus(), "The run of the agent that asked for it was stopped.") {
+	if run.GetState() != state || !strings.Contains(run.GetProofStatus(), reason) {
 		t.Errorf("The test run is %v and says %q.", run.GetState(), run.GetProofStatus())
 	}
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
@@ -217,18 +317,7 @@ func TestLastCheckBeforeAJobIsSent(t *testing.T) {
 				t.Errorf("The runner got %v in the next pass.", commands)
 			}
 		}
-		t.Run(c.name+" on PostgreSQL", func(t *testing.T) {
-			t.Parallel()
-			run(t, newFixture(t, "test_last_check"))
-		})
-		t.Run(c.name+" on SQLite", func(t *testing.T) {
-			t.Parallel()
-			db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "last.sqlite"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			run(t, newFixtureFromStore(t, db))
-		})
+		onBothDatabases(t, c.name, run)
 	}
 }
 

@@ -551,14 +551,16 @@ func (p *Part) roomFor(ctx context.Context, tx *store.Tx, job queuedJob, machine
 		return nil, "", false, nil
 	}
 	var agentID, agentMachine string
-	var proof, begun bool
+	var proof bool
+	var asked workflow.Asked
 	if err := tx.QueryRow(ctx, `
-SELECT coalesce(p.agent_id, r.agent_id, ''), coalesce(p.agent_machine_id, r.agent_machine_id, ''), p.id IS NOT NULL, r.started_at IS NOT NULL
+SELECT coalesce(p.agent_id, r.agent_id, ''), coalesce(p.agent_machine_id, r.agent_machine_id, ''), p.id IS NOT NULL, coalesce(p.created_at, r.created_at), r.started_at IS NOT NULL
 FROM test_runs r LEFT JOIN test_mutations m ON m.run_id = r.id LEFT JOIN test_runs p ON p.id = m.parent_id WHERE r.id = $1`, job.RunID).
-		Scan(&agentID, &agentMachine, &proof, &begun); err != nil || agentID == "" {
+		Scan(&agentID, &agentMachine, &proof, &asked.At, &asked.Sent); err != nil || agentID == "" {
 		return nil, "", false, err
 	}
-	if waitsFor, err = p.workflows.StillUseless(ctx, tx, agentID, begun); err != nil || waitsFor != "" {
+	asked.AgentID = agentID
+	if waitsFor, err = p.workflows.StillUseless(ctx, tx, asked); err != nil || waitsFor != "" {
 		return nil, waitsFor, true, err
 	}
 	if !proof {
@@ -700,7 +702,7 @@ func (p *Part) stopUseless(ctx context.Context) error {
 	reasons := map[string]string{}
 	if err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		rows, err := tx.Query(ctx, `
-SELECT r.id, coalesce(p.agent_id, r.agent_id), r.started_at IS NOT NULL FROM test_runs r LEFT JOIN test_mutations m ON m.run_id = r.id LEFT JOIN test_runs p ON p.id = m.parent_id
+SELECT r.id, coalesce(p.agent_id, r.agent_id), coalesce(p.created_at, r.created_at), r.started_at IS NOT NULL FROM test_runs r LEFT JOIN test_mutations m ON m.run_id = r.id LEFT JOIN test_runs p ON p.id = m.parent_id
 WHERE r.finished_at IS NULL AND coalesce(p.agent_id, r.agent_id) IS NOT NULL AND (r.packing_machine_id IS NOT NULL
     OR EXISTS (SELECT FROM test_jobs j WHERE j.run_id = r.id AND (j.state = 'queued' OR j.state = 'sent' AND NOT j.stop_requested)))`)
 		if err != nil {
@@ -708,6 +710,7 @@ WHERE r.finished_at IS NULL AND coalesce(p.agent_id, r.agent_id) IS NOT NULL AND
 		}
 		type asked struct {
 			RunID, AgentID string
+			At             time.Time
 			Begun          bool
 		}
 		runs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[asked])
@@ -715,7 +718,7 @@ WHERE r.finished_at IS NULL AND coalesce(p.agent_id, r.agent_id) IS NOT NULL AND
 			return err
 		}
 		for _, r := range runs {
-			reason, err := workflow.Useless(ctx, tx, r.AgentID, r.Begun)
+			reason, err := workflow.Useless(ctx, tx, workflow.Asked{AgentID: r.AgentID, At: r.At, Sent: r.Begun})
 			if err != nil {
 				return err
 			}

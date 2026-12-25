@@ -24,7 +24,7 @@ func (p *Part) Register(parts Parts) error {
 		StreamAdmitted: p.admitActions,
 		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
 			link.CommandRunAction:       p.settleRun,
-			link.CommandCancelActionRun: func(context.Context, *store.Tx, link.Settlement) error { return nil },
+			link.CommandCancelActionRun: p.settleCancel,
 		},
 		ReportApplied: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
 			link.ReportActionRunStarted:  p.runStarted,
@@ -60,6 +60,18 @@ func (p *Part) settleRun(ctx context.Context, tx *store.Tx, settlement link.Sett
 		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_SKIPPED, studioLifetime, nil)
 	}
 	return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, sentenceNotTaken, nil)
+}
+
+// settleCancel asks for another cancellation when this one did not reach the machine, because the run can
+// still go on there.
+func (p *Part) settleCancel(ctx context.Context, tx *store.Tx, settlement link.Settlement) error {
+	if !settlement.Outcome.Undelivered() {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `UPDATE action_runs SET cancel_sent = false WHERE id = $1 AND machine_id = $2 AND state <= 2`,
+		settlement.Command.GetCancelActionRun().GetRunId(), settlement.MachineID)
+	p.kick()
+	return err
 }
 
 // ownRun reads an open run that the reporting machine holds, or reports false.
@@ -150,11 +162,14 @@ func (p *Part) runEnded(ctx context.Context, tx *store.Tx, machineID string, eve
 		return err
 	}
 	p.kick()
-	outcome := lgtmv1.RunState(report.GetOutcome())
-	if err := p.endRun(ctx, tx, r.id, outcome, report.GetReason(), publicTests(report.GetTests())); err != nil {
+	outcome, reason := lgtmv1.RunState(report.GetOutcome()), report.GetReason()
+	if outcome == lgtmv1.RunState_RUN_STATE_CANCELLED && r.cancelled() != "" {
+		reason = r.cancelled()
+	}
+	if err := p.endRun(ctx, tx, r.id, outcome, reason, publicTests(report.GetTests())); err != nil {
 		return err
 	}
-	if outcome == lgtmv1.RunState_RUN_STATE_FAILED && !r.cancelSent {
+	if outcome == lgtmv1.RunState_RUN_STATE_FAILED && r.cancelled() == "" {
 		return p.retryWorkflow(ctx, tx, r)
 	}
 	return nil

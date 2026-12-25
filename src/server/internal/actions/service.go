@@ -588,6 +588,14 @@ func (p *Part) cancelRun(ctx context.Context, tx *store.Tx, r runRecord, reason 
 	case !r.sent:
 		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_CANCELLED, reason, nil)
 	}
+	// A run that a machine has shows a reason only for its cancellation. The reason also keeps the
+	// cancellation wanted until the machine got it.
+	if _, err := tx.Exec(ctx, `UPDATE action_runs SET reason = $2 WHERE id = $1`, r.id, clip(reason, maxReasonBytes)); err != nil {
+		return err
+	}
+	if err := recordRun(tx, r.place, r.id); err != nil {
+		return err
+	}
 	err := p.enqueueCancel(ctx, tx, r)
 	if errors.Is(err, link.ErrUnknownMachine) {
 		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, sentenceMachineRemoved, nil)

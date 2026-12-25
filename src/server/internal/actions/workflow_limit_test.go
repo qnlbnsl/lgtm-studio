@@ -40,7 +40,7 @@ func TestWorkflowLimitHoldsAnActionBack(t *testing.T) {
 				exec(`CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, lead_agent_id text NOT NULL, archived boolean NOT NULL DEFAULT false, import_request_id text, kind text)`)
 				exec(`CREATE TABLE agents (id text PRIMARY KEY, project_id text, machine_id text, worktree_path text, branch text, state text NOT NULL DEFAULT 'working', holds_folder boolean NOT NULL DEFAULT false, started_by_agent_id text)`)
 				exec(`CREATE TABLE test_runs (id text PRIMARY KEY, finished_at timestamptz)`)
-				exec(`CREATE TABLE test_jobs (id text PRIMARY KEY, state text NOT NULL, stop_requested boolean NOT NULL, stop_sent boolean NOT NULL)`)
+				exec(`CREATE TABLE test_jobs (id text PRIMARY KEY, run_id text, state text NOT NULL, stop_requested boolean NOT NULL, stop_sent boolean NOT NULL, left_running boolean NOT NULL)`)
 				if err := db.Migrate(t.Context(), Migrations(), workflow.Migrations()); err != nil {
 					t.Fatal(err)
 				}

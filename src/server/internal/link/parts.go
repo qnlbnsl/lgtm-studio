@@ -126,6 +126,12 @@ const (
 	OutcomeHistoryRestored SettlementOutcome = "history_restored"
 )
 
+// Undelivered reports that the command ended before the machine acted on it, so that the same command can be
+// sent again.
+func (o SettlementOutcome) Undelivered() bool {
+	return o == OutcomeExpired || o == OutcomeTimedOut || o == OutcomeInterrupted || o == OutcomeHistoryRestored
+}
+
 type Settlement struct {
 	MachineID       string
 	Command         *linkv1.Command

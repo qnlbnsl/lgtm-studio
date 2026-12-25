@@ -319,6 +319,19 @@ func (p *Part) jobSettled(ctx context.Context, tx *store.Tx, settlement link.Set
 	return p.replaceJob(ctx, tx, job, true, nil)
 }
 
+// stopSettled notes that a runner got the stop of a job. A stop that did not reach the runner is sent again,
+// because the job can still run there.
+func (p *Part) stopSettled(ctx context.Context, tx *store.Tx, settlement link.Settlement) error {
+	change := "left_running = false"
+	if settlement.Outcome.Undelivered() {
+		change = "stop_sent = false"
+	}
+	_, err := tx.Exec(ctx, "UPDATE test_jobs SET "+change+" WHERE id = $1 AND machine_id = $2 AND (left_running OR stop_requested AND state IN ('sent', 'moved'))",
+		settlement.Command.GetStopTestJob().GetJobId(), settlement.MachineID)
+	p.kick()
+	return err
+}
+
 // machineRemoved puts the jobs of a removed machine back in the queue. It runs in the removed
 // machine's write and touches no other machine.
 func (p *Part) machineRemoved(ctx context.Context, tx *store.Tx, machineID string) error {
@@ -341,5 +354,7 @@ ORDER BY j.run_id, j.id`, machineID)
 	if len(jobs) > 0 {
 		p.kick()
 	}
-	return nil
+	// Nothing reports the end of a job there any more.
+	_, err = tx.Exec(ctx, "UPDATE test_jobs SET left_running = false WHERE machine_id = $1 AND left_running", machineID)
+	return err
 }

@@ -343,6 +343,8 @@ type runRecord struct {
 	branch           string
 	state            lgtmv1.RunState
 	sent, cancelSent bool
+	// reason of a run that a machine has is the reason of its cancellation, and is empty otherwise.
+	reason string
 }
 
 // readRunRecord reads one run, and locks its row inside a write.
@@ -351,7 +353,7 @@ func readRunRecord(ctx context.Context, q querier, id string, lock bool) (runRec
 		return runRecord{}, errInvalid
 	}
 	sql := `
-SELECT id, coalesce(project_id, ''), repository_id, machine_id, checkout_path, commit, path, branch, state, sent, cancel_sent
+SELECT id, coalesce(project_id, ''), repository_id, machine_id, checkout_path, commit, path, branch, state, sent, cancel_sent, reason
 FROM action_runs WHERE id = $1`
 	if lock {
 		sql += ` FOR UPDATE`
@@ -359,7 +361,7 @@ FROM action_runs WHERE id = $1`
 	var r runRecord
 	var state int16
 	err := q.QueryRow(ctx, sql, id).Scan(&r.id, &r.place.projectID, &r.repositoryID, &r.machineID, &r.checkoutPath,
-		&r.commit, &r.path, &r.branch, &state, &r.sent, &r.cancelSent)
+		&r.commit, &r.path, &r.branch, &state, &r.sent, &r.cancelSent, &r.reason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return runRecord{}, errNoRun
 	}
@@ -371,6 +373,14 @@ FROM action_runs WHERE id = $1`
 		r.place.repositoryID = r.repositoryID
 	}
 	return r, nil
+}
+
+// cancelled returns why a run that a machine has was cancelled, or an empty text.
+func (r runRecord) cancelled() string {
+	if !r.sent {
+		return ""
+	}
+	return r.reason
 }
 
 func open(state lgtmv1.RunState) bool {

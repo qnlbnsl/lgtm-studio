@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -126,8 +128,9 @@ func amounts(ctx context.Context, q RowsQuerier, query string, args ...any) (map
 // done is true for a reservation v whose work is over. It reads the state of the work itself, so a restart
 // or a lost message neither keeps a place nor gives it back twice.
 const done = `v.released_at IS NULL AND (v.resource = 'agent' AND ` + agentDone + ` OR v.resource = 'test' AND NOT EXISTS (SELECT 1 FROM test_runs t WHERE t.id = v.holder AND t.finished_at IS NULL)
+        AND NOT EXISTS (SELECT 1 FROM test_jobs j WHERE j.run_id = v.holder AND j.left_running)
     OR v.resource = 'action' AND NOT EXISTS (SELECT 1 FROM action_runs x WHERE x.id = v.holder AND x.state <= 2)
-    OR v.resource = 'runner_request' AND NOT EXISTS (SELECT 1 FROM test_jobs j WHERE j.id = v.holder AND (j.state = 'sent' OR j.stop_requested AND NOT j.stop_sent)) AND ` + agentDone + `)`
+    OR v.resource = 'runner_request' AND NOT EXISTS (SELECT 1 FROM test_jobs j WHERE j.id = v.holder AND (j.state = 'sent' OR j.stop_requested AND NOT j.stop_sent OR j.left_running)) AND ` + agentDone + `)`
 
 // agentDone is true for the reservation v when its agent stopped on its machine or can never start there. The
 // end of its step says nothing about that, because the agent can still work in its folder.
@@ -349,38 +352,63 @@ func (s *Service) RoomForWork(ctx context.Context, tx *store.Tx, w Work) (string
 	return full.Reason, err
 }
 
-// Useless returns why work that an agent of a run asked for has no use any more, or an empty text: a test
-// run, a proof or an action run. Work of a run that was stopped, or that lost its approval, ends also when a
-// machine has it, and it keeps its place until it has ended. sent is true for such work. Work of an attempt
-// that was refused or replaced ends only while no machine has any of it. Work of an accepted step goes on,
-// because its result belongs to the project.
-func Useless(ctx context.Context, q Querier, agentID string, sent bool) (string, error) {
-	a, err := ReadAssignment(ctx, q, agentID)
+// Asked is work that an agent asked for: a test run, a proof or an action run.
+type Asked struct {
+	AgentID string
+	At      time.Time
+	// Sent is true when a machine has any of the work.
+	Sent bool
+}
+
+// Useless returns why work that an agent of a run asked for has no use any more, or an empty text. Work of a
+// run that was stopped, or of which a definition was revoked in the run or above it, ends also when a machine has it, and it keeps its place
+// until it has ended. Work of an attempt that was refused or replaced ends only while no machine has any of
+// it. Work of an accepted step goes on, because its result belongs to the project.
+func Useless(ctx context.Context, q Querier, w Asked) (string, error) {
+	a, err := ReadAssignment(ctx, q, w.AgentID)
 	if err != nil {
 		return "", err
 	}
-	return a.useless(ctx, q, sent)
+	return a.useless(ctx, q, w)
 }
 
 // StillUseless is Useless in the write that sends the work. It locks the agent's run, so the answer holds
 // until the end of that write. Everything that a server sends for an agent asks it, whatever counts it.
-func (s *Service) StillUseless(ctx context.Context, tx *store.Tx, agentID string, sent bool) (string, error) {
-	a, err := lockedAssignment(ctx, tx, agentID)
+func (s *Service) StillUseless(ctx context.Context, tx *store.Tx, w Asked) (string, error) {
+	a, err := lockedAssignment(ctx, tx, w.AgentID)
 	if err != nil {
 		return "", err
 	}
-	return a.useless(ctx, tx, sent)
+	return a.useless(ctx, tx, w)
 }
 
-func (a *Assignment) useless(ctx context.Context, q Querier, sent bool) (string, error) {
+func (a *Assignment) useless(ctx context.Context, q Querier, w Asked) (string, error) {
+	const stopped = "The run of the agent that asked for it was stopped."
 	switch {
 	case a == nil || a.RunID == "":
 		return "", nil
 	case a.revoked != "":
 		return a.revoked, nil
+	}
+	lost, err := a.lostAbove(ctx, q)
+	switch {
+	case err != nil || lost != "":
+		return lost, err
 	case a.run.state == "stopped":
-		return "The run of the agent that asked for it was stopped.", nil
-	case sent:
+		return stopped, nil
+	}
+	// The lead of a project gets the next run when the owner chooses another workflow. What it asked for
+	// before belongs to the run of that time.
+	var before bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM workflow_runs r JOIN workflow_runs t ON t.id = r.root_run_id
+    JOIN workflow_runs o ON o.project_id = t.project_id AND o.parent_run_id IS NULL AND o.number < t.number
+WHERE r.id = $1 AND o.state = 'stopped' AND o.started_at <= $2 AND o.ended_at >= $2)`, a.RunID, w.At).Scan(&before); err != nil {
+		return "", err
+	}
+	if before {
+		return stopped, nil
+	}
+	if w.Sent {
 		return "", nil
 	}
 	replaced, err := a.replaced(ctx, q)
@@ -388,6 +416,27 @@ func (a *Assignment) useless(ctx context.Context, q Querier, sent bool) (string,
 		return "", err
 	}
 	return "The step of the agent that asked for it was refused or began again.", nil
+}
+
+// lostAbove returns why the agent's run lost what it had from the profiles of the runs above it, or an empty
+// text. The work of a run can outlast the run, so it reads the versions that the runs above keep, whatever
+// their state is. A run that began after a revocation has nothing from that version.
+func (a *Assignment) lostAbove(ctx context.Context, q Querier) (string, error) {
+	var version int
+	var name string
+	err := q.QueryRow(ctx, `WITH RECURSIVE line (id) AS (
+    SELECT parent_run_id FROM workflow_runs WHERE id = $1
+    UNION ALL SELECT r.parent_run_id FROM line JOIN workflow_runs r ON r.id = line.id)
+SELECT d.version, d.name FROM line JOIN workflow_run_agents p ON p.run_id = line.id
+JOIN definitions d ON d.kind = 'agent' AND d.scope = p.profile_scope AND d.repository_id = p.profile_repository_id AND d.id = p.profile_id AND d.version = p.profile_version
+WHERE d.state = 'revoked' AND d.revoked_at >= $2 ORDER BY d.revoked_at LIMIT 1`, a.RunID, a.run.startedAt).Scan(&version, &name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return "The owner revoked version " + strconv.Itoa(version) + " of the profile " + name + ", and the run of the agent that asked for it relied on it.", nil
 }
 
 // replaced reports whether the attempt that an agent works for counts for nothing any more, in its own run

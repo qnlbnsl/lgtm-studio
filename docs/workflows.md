@@ -155,6 +155,7 @@ The new run then has the permissions of the profiles that are left.
 A revocation, the end of the project, another workflow for the project and a new attempt of the step above end every run below in the same write.
 Their waiting starts are cancelled, and the server stores a stop for each of their agents.
 A machine that is offline receives the stop when it connects, and every Studio call of such an agent is refused before that.
+This holds also for an agent that still works after its own run finished.
 The checkouts stay with the files that nobody committed.
 The number of agents that the page shows before a revocation includes the agents of every run below.
 
@@ -182,11 +183,16 @@ Everything counts against its own run and against every run above it, on every m
 Work over a limit waits in the queue of its kind, and its page names the limit.
 The server gives a place back from the state of the work that held it, so a crash neither loses nor doubles one.
 A proof that a test can fail counts only as jobs on other machines, because it belongs to a test run that is already counted.
-When a run is stopped or loses its approval, the test runs of its agents and their proofs end too.
-A test job that still waits is cancelled, and the test run shows the reason.
-A test job that a machine has is stopped, and it keeps its place until the machine reports its end.
+The tests, the proofs and the actions that an agent asked for end with the authority of its run.
+They end when the run is stopped, and when the owner revokes the workflow or the profile that the agent works under.
+They also end when the owner revokes the workflow of a run above or a profile that a run above keeps, and then the state of the agent's own run does not matter.
+Work that still waits is cancelled, and its page shows the reason.
+Work that a machine has is stopped there, and it keeps its place until the machine reports its end.
+A machine that is offline receives the stop when it connects, also when an earlier stop expired.
+A run that began after a revocation has nothing from the revoked version, so its work goes on.
+An action that the owner started has no agent, and nothing here ends it.
 A test run or an action run of an attempt that was refused or replaced is cancelled with the reason while no machine has any of it.
-One that a machine already has runs to its end.
+One that a machine already has runs to its end, unless the run is stopped or loses its approval.
 One of an accepted step still runs, because its result belongs to the project.
 The write that sends a test, a proof or an action to a machine checks this again, also when no limit counts the work.
 The machine has its own limit.

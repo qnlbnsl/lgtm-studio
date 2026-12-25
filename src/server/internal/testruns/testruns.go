@@ -138,7 +138,7 @@ func (p *Part) Register(state *link.State) error {
 		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
 			link.CommandListTests:      p.jobSettled,
 			link.CommandRunTestPart:    p.jobSettled,
-			link.CommandStopTestJob:    ignoreSettlement,
+			link.CommandStopTestJob:    p.stopSettled,
 			link.CommandPackTestSource: ignoreSettlement,
 		},
 		ReportApplied: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{

@@ -127,7 +127,10 @@ WHERE j.id = $1 AND j.machine_id = $2 AND j.state IN ('queued', 'sent') FOR UPDA
 		waitSince = &since
 	}
 	if job.StopRequested {
-		if _, err := tx.Exec(ctx, `UPDATE test_jobs SET state = 'stopped', ended_at = clock_timestamp() WHERE id = $1`, job.ID); err != nil {
+		// The runner can still run the job. It gets the stop again, and its answer frees the place of the job.
+		if _, err := tx.Exec(ctx, `
+UPDATE test_jobs SET state = 'stopped', ended_at = clock_timestamp(), left_running = $2, stop_sent = stop_sent AND NOT $2 WHERE id = $1`,
+			job.ID, state == "sent" && machine.Approval == machines.ApprovalApproved); err != nil {
 			return err
 		}
 		if job.Kind == "list" {
