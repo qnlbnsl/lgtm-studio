@@ -617,24 +617,10 @@ func TestSQLiteImportWorkerModelPolicy(t *testing.T) {
 	if err := f.db.Migrate(t.Context(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), chats.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		if err := f.registry.ApplyIsolation(ctx, tx, f.machine, &linkv1.Isolation{
-			Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP, State: linkv1.IsolationState_ISOLATION_STATE_WORKS, NestedHarnesses: []string{"codex"},
-		}, time.Now()); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, `INSERT INTO link_connections(machine_id,stream_id,generation,connected_at,last_heard_at,agent_starts_received,start_agent_policy_version)
-		        VALUES($1,$2,1,clock_timestamp(),clock_timestamp(),true,1)`, f.machine, recordsID(t))
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	setupImportPolicyMachine(t, f)
 	var placements []md.Placement
 	for _, option := range []struct{ harness, model string }{{"codex", "gpt-6.1-sol"}, {"claude", "claude-sonnet-5-5"}} {
 		harness, model := option.harness, option.model
-		choice := &webv1.HarnessChoice{Id: recordsID(t), RunnerId: f.machine, Harness: harness,
-			Result: &webv1.HarnessChoice_Description{Description: &webv1.HarnessDescription{AdapterVersion: "1.0.0", SignedIn: true, Levels: []webv1.PermissionLevel{levelReadOnly, levelEdit, levelAutomatic}}}}
-		savedChoiceDouble(t, f.leadRecordsFixture, choice, true, choice)
 		placements = append(placements, md.Placement{
 			MachineID: f.machine, SignInID: "local:" + f.machine + ":" + harness, CredentialRevision: 1,
 			Harness: harness, RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true,
@@ -698,5 +684,28 @@ func TestSQLiteImportWorkerModelPolicy(t *testing.T) {
 	}
 	if res.UserModelGrantId != "" || reviewer.Resolution.UserModelGrantId != "" || res.Selection.Vendor == reviewer.Resolution.Selection.Vendor || len(f.starts(t)) != 2 {
 		t.Fatal("Expected two independent launches without an owner grant")
+	}
+}
+
+func setupImportPolicyMachine(t *testing.T, f *architectureChatFixture) {
+	t.Helper()
+	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		if err := f.registry.ApplyIsolation(ctx, tx, f.machine, &linkv1.Isolation{
+			Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP, State: linkv1.IsolationState_ISOLATION_STATE_WORKS, NestedHarnesses: []string{"codex"},
+		}, time.Now()); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO link_connections(machine_id,stream_id,generation,connected_at,last_heard_at,agent_starts_received,start_agent_policy_version)
+		        VALUES($1,$2,1,clock_timestamp(),clock_timestamp(),true,1)`, f.machine, recordsID(t))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, harness := range []string{"codex", "claude"} {
+		choice := &webv1.HarnessChoice{Id: recordsID(t), RunnerId: f.machine, Harness: harness,
+			Result: &webv1.HarnessChoice_Description{Description: &webv1.HarnessDescription{AdapterVersion: "1.0.0", SignedIn: true, Levels: []webv1.PermissionLevel{levelReadOnly, levelEdit, levelAutomatic}}}}
+		savedChoiceDouble(t, f.leadRecordsFixture, choice, true, choice)
+
 	}
 }

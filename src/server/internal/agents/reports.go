@@ -262,9 +262,16 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			return err
 		}
 		if selection != nil {
-			retryResolution = selection.Requested.Id
-			if err := s.modelPolicy.RefuseAttempt(ctx, tx, retryResolution, reason); err != nil {
+			if err := s.modelPolicy.RefuseAttempt(ctx, tx, selection.Requested.Id, reason); err != nil {
 				return err
+			}
+			// Releasing the failed start consumes its stop intent.
+			stopping, err := Stopping(ctx, tx, machineID, report.AgentId, report.StartId)
+			if err != nil {
+				return err
+			}
+			if !stopping {
+				retryResolution = selection.Requested.Id
 			}
 		}
 	}
@@ -323,9 +330,9 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			return nil
 		}
 		_, err = s.resumeLocked(ctx, tx, machineID, report.AgentId, resumeRequest{modelRetry: r})
-		if errors.Is(err, errResumeSessionChanged) {
-			// A chat cannot take a retry on a different model or account.
-			// Keep the definitive failure and slot release from the old start.
+		if automaticResumeRefused(err) {
+			// The replacement could not start. End its reservation without
+			// rolling back the machine's report or the original slot release.
 			_, err = s.modelPolicy.EndAttempt(ctx, tx, r.Id)
 			return err
 		}
