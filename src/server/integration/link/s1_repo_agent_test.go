@@ -5,8 +5,11 @@ import (
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
+
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 )
 
 // P3 of stage 1, part 5. A stand-in repository agent calls start_project. The project's lead starts
@@ -155,5 +158,64 @@ func TestS1RepoAgentCoordinates(t *testing.T) {
 	f.log.wait(t, sprintSixWait, "the project's lead to stop", lead, lifecycleStopped)
 	if got := sprintSevenNotices(f.thread(t, agent), lead); len(got) != 1 || got[0].GetPostId() != replyID {
 		t.Fatal("Only the explicit Answer should reach the repository agent.")
+	}
+}
+
+// The profile of a repository agent permits it only to read. The projects that it starts get the level that
+// the owner gave the agent, and at most the level to which the owner lowers it later.
+func TestS1ReadOnlyRepositoryAgentPassesItsLevelOn(t *testing.T) {
+	t.Parallel()
+	const agentGoal = "Coordinate the work on this repository"
+	const first, second, third = "Draft the first checklist", "Draft the second checklist", "Draft the third checklist"
+	const given = webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
+	f := newS1RepoFixture(t, lifecycleOptions{})
+	flows := &workflowsFixture{flows: lgtmv1connect.NewWorkflowServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)}
+	shipped, err := flows.flows.GetDefinition(t.Context(), connect.NewRequest(&webv1.GetDefinitionRequest{Ref: &webv1.DefinitionRef{
+		Kind: webv1.DefinitionKind_DEFINITION_KIND_AGENT, Scope: webv1.DefinitionScope_DEFINITION_SCOPE_SHIPPED, Id: "repository-agent"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := shipped.Msg.GetProfile()
+	profile.Permissions = slices.DeleteFunc(profile.Permissions, func(p string) bool { return p == "repository.write" })
+	flows.saveProfile(t, 0, profile)
+	f.setTurns(func(start *linkv1.StartAgent, again bool) [][]sprintNineAction {
+		if again || openingGoal(start) != agentGoal {
+			return nil
+		}
+		return [][]sprintNineAction{{
+			nineCall(sprintSevenCall{Tool: "start_project", Result: "first", Arguments: map[string]any{"goal": first, "work_area": "backend"}}),
+			nineCall(sprintSevenCall{Tool: "start_project", Result: "second", ArgumentsFile: "second-arguments"}),
+			nineCall(sprintSevenCall{Tool: "start_project", Result: "third", ArgumentsFile: "third-arguments"}),
+			nineText("the repository agent started its projects"),
+		}}
+	})
+	_, agent := f.create(t, &webv1.CreateProjectRequest{Goal: agentGoal, Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY, PermissionLevel: given.Enum()})
+	agentStart, start := f.startAgentOf(t, agent)
+	if start.GetPermissionLevel() != startsReads {
+		t.Fatalf("The repository agent starts at %s, want read-only.", start.GetPermissionLevel())
+	}
+	leadLevel := func(name string) linkv1.PermissionLevel {
+		t.Helper()
+		_, start := f.startAgentOf(t, s1RepoText(f.fields(t, agentStart, name), "lead_id"))
+		return start.GetPermissionLevel()
+	}
+	if got := leadLevel("first"); got != linkv1.PermissionLevel(given) {
+		t.Fatalf("The first project's lead starts at %s, want the level that the owner gave the repository agent.", got)
+	}
+
+	if _, err := f.agents.SetAgentLevel(t.Context(), s1RepoKeyed(&webv1.SetAgentLevelRequest{AgentId: agent, Level: readOnly})); err != nil {
+		t.Fatalf("The owner could not lower the repository agent: %v", err)
+	}
+	f.writeArguments(t, agentStart, "second-arguments", map[string]any{"goal": second, "work_area": "backend"})
+	if got := leadLevel("second"); got != startsReads {
+		t.Fatalf("The second project's lead starts at %s, want the lowered level.", got)
+	}
+	f.writeArguments(t, agentStart, "third-arguments", map[string]any{"goal": third, "work_area": "backend", "permission_level": "ask_before_every_change"})
+	kind := f.refusal(t, agentStart, agent, "third", func(call *linkv1.CallToolRequest) bool { return call.GetStartProject().GetGoal() == third })
+	if kind != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_LEVEL_TOO_HIGH {
+		t.Fatalf("A project above the lowered level was refused as %s.", kind)
+	}
+	if n := scalar[int](t, f.db, "SELECT count(*) FROM projects WHERE started_by_agent_id = $1", agent); n != 2 {
+		t.Fatalf("The repository agent has %d projects, want two.", n)
 	}
 }

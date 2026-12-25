@@ -54,7 +54,7 @@ func newUIFixture(t *testing.T) *uiFixture {
 	font := f.editor(nil, nil, `import {readdirSync,readFileSync} from "node:fs";
  const dir="/src/packages/core/assets/";
  const file=readdirSync(dir).find(f=>/\.(ttf|woff2)$/i.test(f));
- await Bun.write(Bun.stdout,readFileSync(dir+file))`)
+ await new Promise((done,failed)=>process.stdout.write(readFileSync(dir+file),e=>e?failed(e):done()))`)
 	restAWrite(t, f.checkout, "face", font)
 	sprintNineCommit(t, f.checkout, "Add the shared font")
 	return f

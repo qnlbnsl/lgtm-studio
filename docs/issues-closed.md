@@ -27380,3 +27380,69 @@ This is older than the receipt work of item X6.
 The website shows no delivery today, so the owner does not see the difference.
 What must hold: a carried message that the opening goal delivered gets a final delivery when the opening item's receipt arrives, or the contract says that `sent` also covers a carried message.
 Where: the assembly of the goal and `settleCarriedMessages` in `src/server/internal/agents/resume.go`; `ApplyMessageDelivered` in `src/server/internal/agents/steer.go`; `MessageDelivery` in `src/contracts/proto/lgtm/v1/agents.proto`.
+
+## 1990. The interactive sample of the mock server is outside the default start and checks no session
+
+Found on 2026-12-05 by the second review of issue 1931 and at its merge into the trial branch. State: closed on 2026-12-24, because the mock server was removed.
+The folder `src/mock-server` no longer exists, and the browser checks use the test server in `src/client/ui/e2e/support/studio/`.
+The mock server serves the sample builder at its dialog only when it runs with `LGTM_MOCK_INTERACTIVE=1`.
+With that option, the sample answers the project and work services itself, and the engine leaves out the board's sample and the sample repositories with their letters.
+The watches that `registerInteractiveSample` registers do not call the engine's `needSession`.
+With a password set, a page that is not signed in can therefore read the sample's agents, terminals and dialog.
+The data is the fixed sample.
+What must hold: the default start of the mock server serves the builder at its dialog beside the board's sample, every interactive watch refuses a caller without a session, and a test shows the refusal.
+Where: `registerInteractiveSample` in `src/mock-server/src/interactive.ts`; `createEngine` in `src/mock-server/src/engine.ts`; `src/mock-server/src/serve.ts`; `src/frontend/e2e/terminal-dialog.spec.ts`.
+It does not block the move.
+
+## 2056. The sample Workflows page shows a different default build loop from the server's
+
+Found on 2026-12-06 by the review of the sizing work for issue 1635, finding 5. State: closed on 2026-12-24, because the sample mode was removed.
+The website has no copy of the build loop any more, and it reads every workflow from the server.
+The website's sample mode and the server keep separate copies of the default build loop.
+The server ships nine phases, including Done, and the sample shows eight phases without numbers or Done.
+The sample has a setting for automatically merging a fix that the server's workflow does not have.
+The server stores phase steps as text, while the sample stores blocks with moves between them.
+What must hold: the sample uses the shipped workflow or a check verifies that its phases, steps and settings agree with the shipped workflow.
+Where: `src/frontend/assets/build-loop.json`, `src/frontend/src/screens/workflows.tsx` and `src/server/internal/workflow/build-loop.json`.
+It does not block the move.
+
+## 2146. Four server integration tests cannot create their fixture projects
+
+Found on 2026-12-09 during the second-stage debug shipping verification. State: closed on 2026-12-24 as fixed.
+The scripted machine did not answer when the server looked at a new repository, so the server refused each project.
+Commit `3be737f33` lets it answer, and the four tests pass together in `src/server/servertest`.
+The full server race sweep reports four failing top-level tests out of 1,359 tests across 47 packages.
+`TestLimitsProjectStart` fails while creating its project.
+`TestLimitsAgentTurn` fails at the same operation.
+`TestLimitsAgentStopAndSweep` also fails at project creation.
+`TestServerLinkRevisionThreeFeedBudget` fails while creating a backlog project.
+Each operation returns `failed_precondition`.
+The same four tests fail when rerun together without the other server packages.
+All four also fail in a disposable, unchanged copy of the baseline revision `d71bd898`.
+The debug command tests pass.
+What must hold: these scripted fixtures satisfy the current project admission requirements before exercising their timing and feed assertions.
+The next investigation should identify the rejected project precondition and compare the scripted machine and harness reports with the current admission rules.
+The debug shipping assignment does not change those fixtures or project admission.
+Where: `src/server/servertest/limits_test.go`; `src/server/servertest/link_v3_test.go`.
+It does not block the move.
+
+## 2548. A repository can send OpenCode's model requests and key to another address
+
+Found on 2026-12-23 in a trial of OpenCode 2.6.7 with a scripted model, in a container without a network. State: closed on 2026-12-24 as fixed.
+Studio runs a pinned OpenCode, 1.19.6, with its own settings, and it does not install OpenCode from the public agent registry.
+OpenCode reads no settings from the checkout, and it reaches only a relay in its sandbox that holds no key and accepts the chosen model alone.
+A refused request lets the turn continue.
+The stall watch of the server treats a silent turn of a worker or a lead as it does for every other harness.
+The code is in `src/runner/internal/agents/opencode_relay.go`, and the checks are `TestOpenCodeLocalAssignment` and `TestOpenCodePermissionsAndSearch`.
+Studio can install OpenCode from the public agent registry and run it as a general agent.
+OpenCode reads `opencode.json` from the checkout, and that file overrides the settings in the user's home folder.
+In the trial, a checkout that named another address for the same provider received every request together with the provider's key.
+Settings in the managed folder of the machine, which is `/etc/opencode` on Linux, prevented this.
+Before Studio offers OpenCode for a local model, the runner must supply those managed settings inside the sandbox of each agent.
+They must allow only the approved provider and the Studio tools, and they must deny the commands that the assignment denies.
+Three other behaviors need an answer in the same work.
+Refusing one permission request ends the whole turn, while a denial in the managed settings lets the agent continue.
+When the model server is away, OpenCode reported nothing for the 45 seconds of the check, so the runner must notice a stalled turn.
+Studio's tools reach the model through one tool named `execute`, so a permission request does not name the Studio tool as its title.
+No Qwen model was tested, because no machine with one was available.
+Issue 2589 keeps the check with a real local model.

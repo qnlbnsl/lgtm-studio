@@ -4010,3 +4010,19 @@ When several machines qualify, the owner chooses one.
 The client verifies its pinned bundle and reports the available models again.
 An update preserves saved accounts, settings and separate installations.
 A newer bundle becomes available through a newer Studio client.
+
+## Share the window of an application in the live preview
+
+State: **idea** (2026-12-24), not built.
+The live preview shows a website that a project serves.
+It cannot show the window of a desktop application or of a phone simulator.
+A person would open such a window in the same place, with the same rules for sharing and for the end of a preview.
+The entries above on Android emulators and Apple simulators describe how the device itself is offered.
+
+## Keep the exact edit of a suggestion
+
+State: **idea** (2026-12-24), not built.
+Studio would keep the edit that each version made, with its position and with the removed text.
+The page could then follow every suggestion, also with equal texts and with removed text.
+A withdrawal could prepare its edit in every case.
+Issue 2584 describes the limits of the comparison by text.
