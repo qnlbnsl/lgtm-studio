@@ -95,13 +95,13 @@ async function signIn(contents) {
 
 /**
  * Resolves 'painted' once the website has mounted and painted its first screen, 'missing' if one of its scripts did
- * not load, 'empty' if it has mounted nothing after 30 seconds, or '' if a navigation interrupted it.
+ * not load, 'empty' if it has mounted nothing after two minutes, or '' if a navigation interrupted it.
  */
 async function painted(contents) {
   try {
     return await contents.executeJavaScriptInIsolatedWorld(SIGN_IN_WORLD, [{ code: `
       new Promise(resolve => {
-        const end = performance.now() + 30000;
+        const end = performance.now() + 120000;
         const failed = file => file.name.startsWith(location.origin + '/') && /\\.m?js$/.test(new URL(file.name).pathname) &&
           (!file.responseStatus || file.responseStatus >= 400);
         function check() {

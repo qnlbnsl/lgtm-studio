@@ -91,7 +91,7 @@ Set `LGTM_DESKTOP_DEBUG=true` to label the startup step with `debug true`.
 ## When the window has no website
 
 If the website does not load, or answers with 404 or a server error, the window says that Studio could not reach it and offers “Try again”.
-The window says the same when a script of the website is missing, or when the website has shown nothing 30 seconds after it loaded.
+The window says the same when a script of the website is missing, or when the website has shown nothing two minutes after it loaded.
 If the app was moved or replaced while it runs, some of its interface files are gone, and the window says so.
 It then offers “Restart Studio”, or “Quit Studio” when no app is left at the old place.
 “Reload” in the View menu loads the website again, also from these pages.
