@@ -241,10 +241,7 @@ SELECT EXISTS (SELECT FROM agents WHERE project_id = $1 AND state NOT IN ('faile
 			return nil, err
 		}
 		if kind != nil && *kind == projectKindImport {
-			// An import that never finished leaves no pending state that would block its replacement.
-			if _, err := tx.Exec(ctx, `
-DELETE FROM repository_imports WHERE state = 'importing'
-AND repository_id = (SELECT repository_id FROM projects WHERE id = $1 AND import_status=$2)`, id, int32(webv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)); err != nil {
+			if err := releaseImport(ctx, tx, id); err != nil {
 				return nil, err
 			}
 		}
@@ -537,6 +534,11 @@ func (s *Service) deleteProject(ctx context.Context, tx *store.Tx, id string) ([
 	if _, err := tx.Exec(ctx, "UPDATE projects SET deleted = true WHERE id = $1", id); err != nil {
 		return nil, err
 	}
+	if kind == projectKindImport {
+		if err := releaseImport(ctx, tx, id); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Record(store.ChangeRef{Topic: "projects", Key: id, Change: store.Removed}); err != nil {
 		return nil, err
 	}
@@ -772,4 +774,23 @@ func WorkflowValues(ctx context.Context, tx *store.Tx, projectID string) (*webv1
 	}
 	return &webv1.ProjectSettings{AgentReview: b.agentReview, FullRounds: unsigned(b.fullRounds),
 		StuckPoints: unsigned(b.stuckPoints)}, nil
+}
+
+// An empty claim belongs to the live import. A delivered setup and a
+// surviving Complete project retain the repository's ready state.
+func releaseImport(ctx context.Context, tx *store.Tx, id string) error {
+	_, err := tx.Exec(ctx, `UPDATE repository_imports SET state='ready'
+ WHERE repository_id=(SELECT repository_id FROM projects WHERE id=$1)
+ AND state='importing' AND NOT EXISTS(SELECT 1 FROM projects p WHERE p.repository_id=repository_imports.repository_id
+ AND p.kind='import' AND NOT p.archived AND NOT p.deleted AND p.import_status<>2)`, id)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `DELETE FROM repository_imports WHERE state='ready' AND commit_id=''
+ AND repository_id=(SELECT repository_id FROM projects WHERE id=$1)
+ AND NOT EXISTS(SELECT 1 FROM projects p WHERE p.repository_id=repository_imports.repository_id AND p.kind='import'
+ AND ((NOT p.archived AND NOT p.deleted)
+ OR EXISTS(SELECT 1 FROM import_local_delivery d WHERE d.project_id=p.id AND d.delivered_commit<>'')
+ OR EXISTS(SELECT 1 FROM project_merges m WHERE m.project_id=p.id AND m.state='merged')))`, id)
+	return err
 }

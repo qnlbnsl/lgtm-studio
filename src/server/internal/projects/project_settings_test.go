@@ -357,7 +357,18 @@ INSERT INTO repository_imports (repository_id, folder_id, state) SELECT reposito
 		if !observeCreateProject[bool](t, f, "SELECT EXISTS (SELECT FROM repository_imports i JOIN projects p ON p.folder_id=i.folder_id AND p.repository_id=i.repository_id WHERE p.id=$1 AND i.state='importing')", first.GetProjectId()) {
 			t.Fatal("Restore did not reclaim the unfinished import for its original folder")
 		}
-		execProjectMigrationSQL(t, f.observer, "UPDATE repository_imports SET state='ready', commit_id='saved' WHERE repository_id=$1", repo)
+		execProjectMigrationSQL(t, f.observer, "UPDATE projects SET import_status=3 WHERE id=$1", first.GetProjectId())
+		execProjectMigrationSQL(t, f.observer, "UPDATE repository_imports SET state='ready' WHERE repository_id=$1", repo)
+		if result := runProjectCall(t.Context(), s.ArchiveProject, &webv1.ArchiveProjectRequest{ProjectId: first.GetProjectId()}, "archive-partial"); result.err != nil {
+			t.Fatal(result.err)
+		}
+		if observeCreateProject[bool](t, f, "SELECT EXISTS(SELECT FROM repository_imports WHERE repository_id=$1)", repo) {
+			t.Error("An archived Partial still blocks the first setup.")
+		}
+		if result := runProjectCall(t.Context(), s.RestoreProject, &webv1.RestoreProjectRequest{ProjectId: first.GetProjectId()}, "restore-partial"); result.err != nil {
+			t.Fatal(result.err)
+		}
+		execProjectMigrationSQL(t, f.observer, "INSERT INTO repository_imports(repository_id,folder_id,state,commit_id) SELECT repository_id,folder_id,'ready','saved' FROM projects WHERE id=$1 ON CONFLICT(repository_id) DO UPDATE SET state='ready',commit_id='saved'", first.GetProjectId())
 		if result := runProjectCall(t.Context(), s.ArchiveProject, &webv1.ArchiveProjectRequest{ProjectId: first.GetProjectId()}, "archive-ready"); result.err != nil {
 			t.Fatal(result.err)
 		}
