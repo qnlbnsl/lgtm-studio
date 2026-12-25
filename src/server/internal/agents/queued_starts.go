@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -146,23 +147,23 @@ func (s *Service) StopFinished(ctx context.Context, tx *store.Tx, agentID, runID
 }
 
 // unfinished says what an idle agent still has open that its stop would end: a request or a dialog that
-// waits for the owner, a message or an answer of the owner that it has not read, or a change of its run
+// waits for the owner, also a dialog that is too new to be shown as a wait, a message or an answer of the owner that it has not read, or a change of its run
 // mode or its sign-in that is under way.
 func (s *Service) unfinished(ctx context.Context, tx *store.Tx, agentID string) (string, error) {
 	var name string
-	var unread, changing bool
+	var dialog, unread, changing bool
 	if err := tx.QueryRow(ctx, `
-SELECT a.name, EXISTS (SELECT 1 FROM agent_waiting_messages m WHERE m.agent_id = a.id)
+SELECT a.name, a.terminal_state = $2, EXISTS (SELECT 1 FROM agent_waiting_messages m WHERE m.agent_id = a.id)
     OR EXISTS (SELECT 1 FROM agent_waiting_notices n WHERE n.lead_id = a.id AND n.origin = 'owner'),
     a.handoff_mode IS NOT NULL OR a.sign_in_renewal IS NOT NULL
-FROM agents a WHERE a.id = $1`, agentID).Scan(&name, &unread, &changing); err != nil {
+FROM agents a WHERE a.id = $1`, agentID, linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING).Scan(&name, &dialog, &unread, &changing); err != nil {
 		return "", err
 	}
 	waits, err := s.waitsOf(ctx, tx, []string{agentID}, []string{agentID})
 	switch {
 	case err != nil:
 		return "", err
-	case len(waits[agentID]) > 0:
+	case dialog || len(waits[agentID]) > 0:
 		return "No place is free, and " + name + " waits for the owner's answer.", nil
 	case unread:
 		return "No place is free, and " + name + " has a message of the owner to answer.", nil

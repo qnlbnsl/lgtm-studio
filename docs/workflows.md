@@ -226,7 +226,8 @@ A helper that still works finishes its turn first.
 Their branches and their checkouts stay until the run ends, with the files that Git ignores.
 After the run, each kept checkout is given back when it has no uncommitted work.
 Deleting a project ends its run and all runs below in the same write.
-An agent that the owner starts again after the end of the project's run stays until the owner stops it.
+An agent that the owner starts again after the end of its run stays until the owner stops it.
+While a run above goes on, such an agent keeps its place there, and a later step that needs the place waits with that reason.
 The lead of the project is stopped only when a start of the run could begin now and needs the lead's place, on a full machine or in a full limit of the run.
 A decision of the owner, or a start that is no longer allowed, does not stop the lead.
 An agent that waits for the owner's answer is not stopped.

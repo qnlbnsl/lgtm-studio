@@ -415,9 +415,9 @@ const runGoesOn = `(t.state = 'open' AND NOT p.deleted)`
 
 // Finished returns the agents that the server ends because their work in a run is over: the idle agents
 // of steps that are over, and the idle agents that those started. An agent that the owner started again
-// after the end of the top run stays for the owner. Before that end it has a place that a later step can
-// need. The list also has each ended agent whose folder was kept for its run, when the run is over and all of
-// its agents ended, because one of them can work in that folder.
+// after the end of its run stays for the owner, who can be typing in its terminal. It keeps its place in the
+// runs above, and a later step waits for that place. The list also has each ended agent whose folder was kept
+// for its run, when the run is over and all of its agents ended, because one of them can work in that folder.
 //
 // The project's lead stays while its run goes on, because the owner talks to it. For a run and a machine,
 // the list has the idle agents of that run's whole tree there, the lead included. The lead of a workflow with phases
@@ -428,7 +428,7 @@ SELECT a.id FROM workflow_assignments w JOIN agents a ON a.id = w.agent_id JOIN 
     JOIN workflow_runs t ON t.id = r.root_run_id JOIN projects p ON p.id = r.project_id
 WHERE ($3 = '' OR a.id = $3) AND (
     a.state = 'idle' AND ($1 = '' OR r.root_run_id = (SELECT root_run_id FROM workflow_runs WHERE id = $1) AND a.machine_id = $2)
-        AND (p.lead_agent_id <> a.id OR t.state <> 'open' OR $1 <> '') AND (t.state = 'open' OR a.created_at <= t.ended_at) AND `+workOver+`
+        AND (p.lead_agent_id <> a.id OR t.state <> 'open' OR $1 <> '') AND (r.state = 'open' OR a.created_at <= r.ended_at) AND `+workOver+`
     OR $1 = '' AND w.folder_kept AND NOT `+runGoesOn+` AND a.state IN ('stopped', 'failed') AND NOT a.holds_folder
         AND a.worktree_path IS NOT NULL AND NOT EXISTS (
         SELECT 1 FROM workflow_assignments v JOIN agents b ON b.id = v.agent_id JOIN workflow_runs o ON o.id = v.run_id

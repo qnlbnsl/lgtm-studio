@@ -588,14 +588,15 @@ func TestPlacesStayUntilTheAgentStopped(t *testing.T) {
 }
 
 // The run below finished, and a later step of the run above has its only place. The owner starts the agent of
-// the finished run again. The run above is open, so the start needs a place of it like every other one, and
-// the agent gives it back when it is idle. After the end of the top run nothing limits the agent.
+// the finished run again. The run above is open, so the start needs a place of it like every other one. The
+// server does not end the agent when it is idle, because the owner can be typing in its terminal, and the next
+// step waits with the reason. After the end of the top run nothing limits the agent.
 func TestAgentOfAFinishedRunNeedsAPlaceAbove(t *testing.T) {
 	t.Parallel()
 	onBothDatabases(t, func(t *testing.T, db *store.Store) {
 		f := newTreeFixture(t, db)
 		workflowtest.Save(t, db, builds("inner", 9, works("build")))
-		workflowtest.Save(t, db, builds("outer", 1, starts("make", "inner"), works("more", "make")))
+		workflowtest.Save(t, db, builds("outer", 1, starts("make", "inner"), works("more", "make"), works("last", "more")))
 		f.open("outer")
 		f.returns("lead", "The work.")
 		service := workflow.NewService(db)
@@ -629,6 +630,7 @@ func TestAgentOfAFinishedRunNeedsAPlaceAbove(t *testing.T) {
 		refusedFor(t, "The agent of the finished run", again(), "The run above this run has 1 agent, which is its limit.")
 		held("The agent was refused", 1)
 
+		f.returns("two", "More work.")
 		workflowtest.Exec(t, db, "UPDATE agents SET state = 'stopped', holds_folder = false WHERE id = 'two'")
 		workflowtest.Exec(t, db, "UPDATE agents SET state = 'idle', holds_folder = true, created_at = $1 WHERE id = 'lead'", time.Now().Add(time.Minute))
 		if err := again(); err != nil {
@@ -638,7 +640,21 @@ func TestAgentOfAFinishedRunNeedsAPlaceAbove(t *testing.T) {
 		if n := f.count("SELECT count(*) FROM workflow_run_steps WHERE step_id = 'build' AND state = 'done'"); n != 1 {
 			t.Error("The step of the finished run changed.")
 		}
-		ended("The run above goes on", true)
+		ended("The run above goes on", false)
+		f.write(func(ctx context.Context, tx *store.Tx) error {
+			var top string
+			if err := tx.QueryRow(ctx, "SELECT id FROM workflow_runs WHERE parent_run_id IS NULL").Scan(&top); err != nil {
+				return err
+			}
+			list, err := workflow.Finished(ctx, tx, top, "desk", "")
+			if err == nil && slices.Contains(list, "lead") {
+				t.Errorf("A start that needs a place ends the agents %q.", list)
+			}
+			return err
+		})
+		if _, reason := f.begin("last", "three"); reason != "The run has 1 agent, which is its limit." {
+			t.Errorf("The next step waits for %q.", reason)
+		}
 
 		workflowtest.Exec(t, db, "UPDATE workflow_runs SET state = 'stopped', ended_at = started_at WHERE parent_run_id IS NULL")
 		workflowtest.Exec(t, db, "UPDATE agents SET holds_folder = id = 'two'")

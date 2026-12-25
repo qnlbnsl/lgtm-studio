@@ -44,6 +44,8 @@ func TestFinishedAgentKeepsWhatAStopWouldEnd(t *testing.T) {
 		{"a request", "", "", answer},
 		{"a dialog", "UPDATE agents SET start_mode = 2, terminal_state = 5, terminal_dialog_text = 'Confirm', terminal_waiting_since = clock_timestamp(), terminal_dialog_shown = true WHERE id = $1",
 			"UPDATE agents SET start_mode = 1, terminal_state = 0, terminal_dialog_text = NULL, terminal_waiting_since = NULL, terminal_dialog_shown = false WHERE id = $1", answer},
+		{"a dialog that is not confirmed yet", "UPDATE agents SET start_mode = 2, terminal_state = 5, terminal_dialog_text = 'Confirm', terminal_waiting_since = clock_timestamp() WHERE id = $1",
+			"UPDATE agents SET start_mode = 1, terminal_state = 0, terminal_dialog_text = NULL, terminal_waiting_since = NULL WHERE id = $1", answer},
 		{"a queued message", "INSERT INTO agent_waiting_messages (agent_id, item, start_id, usage_held) SELECT id, 1, start_id, true FROM agents WHERE id = $1",
 			"DELETE FROM agent_waiting_messages WHERE agent_id = $1", message},
 		{"an answer on its way", "INSERT INTO agent_waiting_notices (machine_id, lead_id, origin, text) SELECT machine_id, id, 'owner', 'Yes.' FROM agents WHERE id = $1",
