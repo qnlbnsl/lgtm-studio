@@ -1,5 +1,7 @@
 import { chooseCheckout } from './start-state';
 import { AddonsPage } from './addons-page';
+import { WorkspacesSection } from './workspaces';
+import { workspacesOffered } from '../server/workspaces';
 import { ExternalChrome } from './browser-tool';
 import { Diagnostics, diagnosticsOffered } from './diagnostics';
 import { SessionReports } from './session-reports';
@@ -2198,6 +2200,7 @@ const SECTIONS: [id: string, label: string, icon: string, body: ComponentType<Sc
   ['remote', tx('service.sections.remote_access'), 'wifi', undefined, tx('service.sections.access_from_other_devices')],
   ['stall-watch', tx('service.sections.stall_watch'), 'timer', undefined, tx('service.sections.detection_of_stalled_agents')],
   ['workflow', tx('service.section.workflow'), 'workflow', undefined, tx('service.sections.the_build_loop_and_its_overrides')],
+  ['workspaces', tx('workspaces.title'), 'layers', WorkspacesSection, tx('workspaces.sub')],
   ['models', tx('service.section.models'), 'sliders-horizontal', undefined, tx('service.sections.guide_and_ranked_defaults_for_each')],
   ['git', tx('service.sections.git_messages'), 'git-commit-horizontal', undefined, tx('service.sections.one_writer_for_commit_and_pull')],
   ['connections', tx('service.section.connections'), 'plug', undefined, tx('service.sections.connected_accounts_and_services')],
@@ -2207,7 +2210,7 @@ const SECTIONS: [id: string, label: string, icon: string, body: ComponentType<Sc
   ['debug', tx('debug.title'), 'terminal', Diagnostics, tx('debug.subtitle')],
   ['about', tx('service.section.about'), 'info', undefined, tx('service.sections.version_and_service_status')],
 ];
-const sectionAvailable = (id: string) => (id !== 'debug' || diagnosticsOffered()) && (id !== 'chrome' || !!window.studioBrowserAgent);
+const sectionAvailable = (id: string) => (id !== 'debug' || diagnosticsOffered()) && (id !== 'workspaces' || workspacesOffered()) && (id !== 'chrome' || !!window.studioBrowserAgent);
 // The owner asked on 2026-11-24 to move Machines, Harnesses, Notifications and Workflows into Settings.
 // Each keeps its own address and opens beside the same list as the sections of the service's settings.
 const SETTINGS_PAGES: [id: string, label: string, icon: string][] = [['machines', tx('service.service_tabs.machines'), 'server'], ['harnesses', tx('service.service_tabs.harnesses'), 'key-round'], ['addons', tx('addons.page.title'), 'package'], ['notifications', tx('service.service_tabs.notifications'), 'smartphone'], ['workflows', tx('service.service_tabs.workflows'), 'workflow']];
@@ -2242,7 +2245,7 @@ export function ServiceSettings({ s, route }: { s: State; route: Route }) {
   const sections = SECTIONS.filter(([id]) => sectionAvailable(id));
   const cur = sections.find((x) => x[0] === want) || sections[0]!; const Body = cur[3];
   // The sections that only read and write the service's settings need nothing else from the server.
-  const ServerBody = cur[0] === 'debug' || cur[0] === 'chrome' ? Body : serverSection(cur[0]);
+  const ServerBody = cur[0] === 'debug' || cur[0] === 'chrome' || cur[0] === 'workspaces' ? Body : serverSection(cur[0]);
   return <SettingsShell s={s} current={cur[0]}>
     <div class="svc-pane" data-main>
       {cur[0] !== 'appearance' && !ServerBody ? <NotConnected what="This page" /> : <>

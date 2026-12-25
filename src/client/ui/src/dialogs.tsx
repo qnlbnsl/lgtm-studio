@@ -26,6 +26,7 @@ import {
   actionReplayWindow, createProject, createRepository, projectIntent, repositoryIntent, withinReplayWindow, type ProjectIntent, type RepositoryIntent,
 } from './server/agent-actions';
 import { agentActionFailure, agentActionUnresolved, projectCreationFailure } from './server/agent-copy';
+import { useWorkspaces, type Workspace } from './server/workspaces';
 import { currentMachine, projectReady, retainedAgent } from './server/agent-records';
 import { interactiveSupportText, leadRunMode } from './server/interactive';
 import { useHarnessSettings } from './server/harness-settings';
@@ -195,7 +196,7 @@ interface LeadPick { harness?: string; modelId?: string; modelLabel?: string; ef
 // the person in that selector replaces one. The fact is part of the form, so every path that carries the form carries it.
 // The merge target is a branch name, or empty for the repository's main branch. The line of the plan comes with the dialog.
 interface RecoveryPick { scope: SessionScope; lookup: string; agentId: string; backupId: string; disconnectedStartId: string; projectName: string }
-interface CreationForm { recovery?: RecoveryPick; explicitHarness?: boolean; goal: string; runnerId: string; repo: string; name: string; lead: LeadPick; runMode?: RunMode; mergeTarget: string; workflowId?: string; planGoalId?: string; submitted: boolean }
+interface CreationForm { recovery?: RecoveryPick; explicitHarness?: boolean; goal: string; runnerId: string; repo: string; name: string; lead: LeadPick; runMode?: RunMode; mergeTarget: string; workflowId?: string; workspaceId?: string; planGoalId?: string; submitted: boolean }
 interface RepositoryStage { intent: RepositoryIntent; confirmed?: { repositoryId: string; folderId: string } }
 interface ProjectStage { intent: ProjectIntent; receipt?: { projectId: string; leadAgentId: string } }
 // What the Add to round trip hands back: the form, and the retained requests with the session that their keys belong to.
@@ -266,6 +267,7 @@ function RealNewProject({ s, d }: DialogProps) {
       name: d.newRepo ?? '',
       lead: { ...d.lead },
       mergeTarget: d.mergeTarget ?? '',
+      ...(d.workspace && { workspaceId: d.workspace }),
       ...(d.planGoal && { planGoalId: d.planGoal }),
       submitted: false,
     };
@@ -283,6 +285,10 @@ function RealNewProject({ s, d }: DialogProps) {
   const { goal, runnerId, repo, name, mergeTarget } = form.current;
 
   const lead = form.current.lead;
+  const { workspaces, ready: workspacesReady } = useWorkspaces(scope);
+  // A project works in one repository, so a workspace narrows the choice to one of its repositories.
+  const workspace = workspaces.find((w) => w.id === form.current!.workspaceId);
+  const members = (w: Workspace) => s.repos.filter((x) => w.repositoryIds.includes(x.id));
   const flows = useProjectWorkflows(scope, repo === NEW_REPOSITORY || repo === NO_REPOSITORY ? '' : repo);
   // The owner's pick. A project without a repository starts with one agent that writes, and any other with the repository's choice.
   const workflowFor = (f: CreationForm): string | undefined => f.workflowId ?? (f.repo === NO_REPOSITORY && flows.list.some((x) => x.id === 'one-writer') ? 'one-writer' : undefined);
@@ -304,7 +310,7 @@ function RealNewProject({ s, d }: DialogProps) {
     if (repositoryChanged || next.lead.harness !== previous.lead.harness || next.lead.signInId !== previous.lead.signInId ||
         next.runMode === RunMode.INTERACTIVE) next.recovery = undefined;
     const projectChanged = repositoryChanged || next.recovery !== previous.recovery || next.explicitHarness !== previous.explicitHarness || next.goal !== previous.goal || !sameLead(next.lead, previous.lead) ||
-      next.runMode !== previous.runMode || next.mergeTarget !== previous.mergeTarget || next.workflowId !== previous.workflowId;
+      next.runMode !== previous.runMode || next.mergeTarget !== previous.mergeTarget || next.workflowId !== previous.workflowId || next.workspaceId !== previous.workspaceId;
     if (!repositoryChanged && !projectChanged && next.name === previous.name) return;
     form.current = next;
     const waiting = creation.current?.phase === 'joining';
@@ -350,6 +356,7 @@ function RealNewProject({ s, d }: DialogProps) {
         recoverDisconnectedStartId: checkpoint.disconnectedStartId }),
       ownerHarnessDefault: !!f.explicitHarness && leadSignIn.rows.some((a) => a.id === leadSignIn.id && !!a.registryId) && choice.modelId === undefined && choice.effortId === undefined && choice.runMode === RunMode.ACP,
       ...(target && !without && { mergeTarget: target }),
+      ...(f.workspaceId && { workspaceId: f.workspaceId }),
       ...(f.planGoalId && { planGoalId: f.planGoalId }),
       ...(choice.modelId !== undefined && { modelId: choice.modelId }),
       ...(choice.effortId !== undefined && { effortId: choice.effortId }),
@@ -499,6 +506,12 @@ function RealNewProject({ s, d }: DialogProps) {
     const patch: Partial<CreationForm> = {};
     if (!byId(s.machines, runnerId)) patch.runnerId = defaultFolderMachine(s.machines, d.machine);
     if (repo !== NEW_REPOSITORY && repo !== NO_REPOSITORY && !byId(s.repos, repo)) patch.repo = s.repos[0]?.id ?? NEW_REPOSITORY;
+    // A workspace that was deleted or lost all of its repositories leaves the form too.
+    if (form.current!.workspaceId && workspacesReady) {
+      const own = workspace ? members(workspace) : [];
+      if (!own.length) { edit({ ...patch, workspaceId: undefined }); return; }
+      if (!own.some((x) => x.id === (patch.repo ?? repo))) patch.repo = own[0]!.id;
+    }
     if ((patch.runnerId !== undefined && patch.runnerId !== runnerId) || (patch.repo !== undefined && patch.repo !== repo)) edit(patch);
   });
 
@@ -617,10 +630,20 @@ function RealNewProject({ s, d }: DialogProps) {
         </option>)}
       </select>)}
       <span class="np-sep" aria-hidden="true">/</span>
+      {(workspaces.length > 0 || form.current.workspaceId) && <>{chip('layers', <select id="np-workspace" aria-label={tx('workspaces.workspace')} value={form.current.workspaceId ?? ''} onChange={(e) => {
+        const next = workspaces.find((w) => w.id === e.currentTarget.value);
+        edit({ workspaceId: next?.id, ...(next && !next.repositoryIds.includes(repo) && { repo: members(next)[0]!.id }) });
+      }}>
+        <option value="">{tx('workspaces.without')}</option>
+        {workspaces.map((w) => <option key={w.id} value={w.id} disabled={!members(w).length}>{w.name}</option>)}
+      </select>)}
+      <span class="np-sep" aria-hidden="true">/</span></>}
       {chip('folder-git-2', <select id="np-repo" aria-label={tx('dialogs.real_new_project.repository')} value={repo} onChange={(e) => edit({ repo: e.currentTarget.value })}>
-        {s.repos.map((x) => <option value={x.id}>{x.name}{m && !x.folders[runnerId] ? (" " + tx('dialogs.real_new_project.not_on_name', { name: m.name })) : ''}</option>)}
-        <option value={NEW_REPOSITORY}>{tx('dialogs.real_new_project.new_repository')}</option>
-        <option value={NO_REPOSITORY}>{tx('app.project_tree.no_repository')}</option>
+        {(workspace ? members(workspace) : s.repos).map((x) => <option value={x.id}>{x.name}{m && !x.folders[runnerId] ? (" " + tx('dialogs.real_new_project.not_on_name', { name: m.name })) : ''}</option>)}
+        {!workspace && <>
+          <option value={NEW_REPOSITORY}>{tx('dialogs.real_new_project.new_repository')}</option>
+          <option value={NO_REPOSITORY}>{tx('app.project_tree.no_repository')}</option>
+        </>}
       </select>)}
       {isNew && chip('pencil', <input id="np-newrepo" class="np-name" aria-label={tx('dialogs.real_new_project.new_repository_name')} placeholder={tx('dialogs.real_new_project.new_repository_name')}
         value={name} autocomplete="off" spellcheck={false} onInput={(e) => edit({ name: e.currentTarget.value })} />, undefined, false)}

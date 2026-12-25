@@ -222,7 +222,7 @@ function pause(signal: AbortSignal, delay: number): Promise<void> {
   });
 }
 
-interface FeedSpec<T, F extends { change: { case: string | undefined } }> {
+export interface FeedSpec<T, F extends { change: { case: string | undefined } }> {
   key: string;
   empty: () => T;
   open: (scope: SessionScope, signal: AbortSignal) => AsyncIterable<F>;
@@ -275,8 +275,8 @@ function release(scope: SessionScope, key: string): void {
   }, LINGER_MS);
 }
 
-function useFeed<T, F extends { change: { case: string | undefined } }>(scope: SessionScope | null, spec: FeedSpec<T, F>): { value: T; ready: boolean } {
-  const on = !!scope && agentFilesOffered();
+export function useFeed<T, F extends { change: { case: string | undefined } }>(scope: SessionScope | null, spec: FeedSpec<T, F>, offered = agentFilesOffered()): { value: T; ready: boolean } {
+  const on = !!scope && offered;
   const [, redraw] = useState(0);
   useEffect(() => {
     if (!scope || !on) return undefined;
@@ -366,7 +366,7 @@ async function call<T>(scope: SessionScope, run: () => Promise<T>): Promise<T> {
 // A change whose outcome is open keeps its request key, so a second click with the same intent replays it. A reply or
 // a definite refusal drops the key, and the next click is a new request.
 const keys = new Map<string, string>();
-async function keyed<T>(scope: SessionScope, intent: unknown[], run: (options: CallOptions) => Promise<T>): Promise<T> {
+export async function keyed<T>(scope: SessionScope, intent: unknown[], run: (options: CallOptions) => Promise<T>): Promise<T> {
   const id = JSON.stringify(intent, (_, v: unknown) => typeof v === 'bigint' ? v.toString() : v instanceof Uint8Array ? Array.from(v) : v);
   const key = keys.get(id) ?? requestKey();
   keys.set(id, key);

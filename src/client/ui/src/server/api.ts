@@ -29,6 +29,7 @@ import { TerminalService } from '@lgtm/api/terminals';
 import { TestService } from '@lgtm/api/tests';
 import { UsageService } from '@lgtm/api/usage';
 import { WorkService } from '@lgtm/api/work';
+import { WorkspaceService } from '@lgtm/api/workspaces';
 import { WorkflowService } from '@lgtm/api/workflows';
 import { offersSharedStreams, sharingTransport } from './shared-streams';
 import { t } from '../texts';
@@ -59,6 +60,7 @@ export interface Api {
   tests: Client<typeof TestService>;
   agentFiles: Client<typeof AgentFilesService>;
   workflows: Client<typeof WorkflowService>;
+  workspaces: Client<typeof WorkspaceService>;
   terminals: Client<typeof TerminalService>;
   actions: Client<typeof ActionService>;
   diagnostics: Client<typeof DiagnosticsService>;
@@ -124,6 +126,7 @@ export async function openServer(url: string): Promise<ServerCandidate> {
     tests: createClient(TestService, transport),
     agentFiles: createClient(AgentFilesService, transport),
     workflows: createClient(WorkflowService, transport),
+    workspaces: createClient(WorkspaceService, transport),
     terminals: createClient(TerminalService, transport),
     actions: createClient(ActionService, transport),
     diagnostics: createClient(DiagnosticsService, transport),

@@ -449,6 +449,8 @@ The older counts and their history are in Git.
       Where: Project → Status. Since 2026-12-24.
 - [x] Create a project without a repository and choose its workflow.
       Where: New project. Since 2026-12-24.
+- [x] Group repositories into a workspace with shared instructions, and start a project in one of them that receives these instructions.
+      Where: Settings → Workspaces, New project. Since 2026-12-24.
 
 ## Design, mockups, and previews
 

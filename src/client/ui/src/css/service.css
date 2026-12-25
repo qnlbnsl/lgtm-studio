@@ -30,6 +30,10 @@
 .svc-rows { display: grid; container: settings-rows / inline-size; overflow-wrap: anywhere; }
 .svc-row { display: grid; grid-template-columns: minmax(180px, 280px) minmax(0, 1fr); gap: var(--space-2) var(--space-6); align-items: center; padding: 9px 0; border-bottom: 1px solid var(--color-line); min-width: 0; }
 .svc-row.top { align-items: start; }
+.svc-row.ws-row { grid-template-columns: minmax(0, 1fr) auto; }
+.ws-repos { margin: 0; padding: 0; border: 0; min-width: 0; max-height: 240px; overflow-y: auto; }
+.ws-repos > legend { padding: 0; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--color-muted); }
+.ws-repos > .check { min-width: 0; min-height: 24px; }
 .svc-row.top > .svc-label { padding-top: 5px; }
 .svc-rows > .svc-row:last-child, .svc-group > .svc-row:last-child { border-bottom: 0; }
 .svc-label { display: grid; gap: 2px; min-width: 0; }
