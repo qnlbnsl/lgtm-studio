@@ -93,7 +93,7 @@ levelTest('New project offers the five levels and sends the chosen one', async (
   await expect.poll(() => rig.peer.makeProject.calls.length).toBe(1);
   expect(rig.peer.makeProject.calls[0]!.body).toEqual(create(CreateProjectRequestSchema, {
     runnerId: machine.id, repositoryId: repository.id, goal: 'Build the level.', harness: 'claude',
-    permissionLevel: PermissionLevel.FULL_ACCESS, runMode: RunMode.ACP, signInId: choice.signInId,
+    permissionLevel: PermissionLevel.FULL_ACCESS, runMode: RunMode.ACP, signInId: choice.signInId, signInPreferred: true,
   }));
 });
 

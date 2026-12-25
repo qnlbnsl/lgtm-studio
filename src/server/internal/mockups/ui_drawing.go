@@ -389,6 +389,10 @@ func (s *Service) uiDocument(ctx context.Context, j *uiJob) ([]byte, []byte, err
 		return nil, nil, nil
 	}
 	if info == nil {
+		// Only an answer about the file proves that it is missing. A busy machine can leave the call open.
+		if kind != pb.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND {
+			return nil, nil, errDesignUnread
+		}
 		return nil, nil, errNoDesign
 	}
 	doc, err := s.readDesignBytes(ctx, j.owner, nil, j.Path)
