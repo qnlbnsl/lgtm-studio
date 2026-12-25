@@ -133,12 +133,25 @@ func (r *importRunner) serve(ctx context.Context) {
 		r.t.Fatalf("The service stream did not open: %v", err)
 	}
 	go func() {
+		// An interface call is answered after the bytes that the server sends with it.
+		waiting, uploads := map[string]*linkv1.MachineCall{}, map[string][]byte{}
 		for {
 			frame, err := calls.Receive()
 			if err != nil {
 				return
 			}
-			call := frame.GetCall()
+			call, upload := frame.GetCall(), []byte(nil)
+			if bytes := frame.GetBytes(); bytes != nil {
+				uploads[bytes.CallId] = append(uploads[bytes.CallId], bytes.Data...)
+			}
+			if end := frame.GetEnd(); end != nil {
+				call, upload = waiting[end.CallId], uploads[end.CallId]
+				delete(waiting, end.CallId)
+				delete(uploads, end.CallId)
+			} else if call.GetHttpExchange() != nil || call.GetWriteFile() != nil {
+				waiting[call.CallId] = call
+				continue
+			}
 			if call == nil {
 				continue
 			}
@@ -148,6 +161,8 @@ func (r *importRunner) serve(ctx context.Context) {
 			switch {
 			case r.checkouts != nil && (call.GetRepositoryScan() != nil || call.GetCommitSetup() != nil):
 				r.checkouts.answer(call, reply)
+			case r.checkouts != nil && r.checkouts.site.answers(call):
+				part = r.checkouts.site.answer(call, upload, reply)
 			case call.GetRepositoryScan() != nil:
 				reply.Result = &linkv1.CallReply_RepositoryScan{RepositoryScan: &webv1.RepositoryInventory{Head: r.head, Branch: "main", IsolatedSetup: true,
 					SetupRead: webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}}

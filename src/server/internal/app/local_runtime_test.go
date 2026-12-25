@@ -60,6 +60,8 @@ func localConfig(t *testing.T) config.Config {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Each frame takes a free port.
+	cfg.DisplayPorts = []int{0}
 	return cfg
 }
 

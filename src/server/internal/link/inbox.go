@@ -430,12 +430,13 @@ func previewCommandAction(command *linkv1.Command) (string, *linkv1.Command, boo
 		run := action.RunPreview
 		if run == nil || !runUUID.MatchString(run.GetPreviewId()) ||
 			!commandrole.RegisteredSite(run) && (run.UseRunningSite || !validResolvedPath(run.GetCheckoutPath()) || !validRequiredReportText(run.GetCommand(), PreviewCommandLimit)) ||
-			run.GetPort() < 1 || run.GetPort() > 65535 {
+			run.GetPort() < 1 || run.GetPort() > 65535 ||
+			run.GetSourceCommit() != "" && !actionCommit.MatchString(run.GetSourceCommit()) {
 			return "", nil, false
 		}
 		return string(CommandRunPreview), &linkv1.Command{Action: &linkv1.Command_RunPreview{RunPreview: &linkv1.RunPreview{
 			UseRunningSite: run.UseRunningSite, PreparePackages: run.PreparePackages, PreviewId: run.PreviewId, CheckoutPath: run.CheckoutPath, Command: run.Command, Port: run.Port,
-			FolderTarget: foldertarget.Copy(run.GetFolderTarget()),
+			FolderTarget: foldertarget.Copy(run.GetFolderTarget()), SourceCommit: run.SourceCommit,
 		}}}, true
 	case *linkv1.Command_StopPreview:
 		if action.StopPreview == nil || !runUUID.MatchString(action.StopPreview.GetPreviewId()) {

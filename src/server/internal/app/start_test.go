@@ -121,6 +121,7 @@ func databaseConfig(t *testing.T, cfg *pgxpool.Config) (config.Config, *pgx.Conn
 	return config.Config{
 		Postgres: cfg, ListenAddr: listen, PublicURL: "http://" + listen,
 		Password: fixturePassword, OpenBaoAddr: address, OpenBaoCredentialFile: file,
+		DisplayPorts: []int{0},
 	}, observer
 }
 
