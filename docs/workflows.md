@@ -180,6 +180,7 @@ Such an agent takes a place of both kinds, for agents and for other machines.
 An agent keeps its places until it stopped on its machine, also when its step or the step of its lead is over.
 An agent that starts again by itself after a restart of its machine keeps its places until then.
 An agent of a finished step that the owner starts again needs a place too.
+So does an agent of a finished run that a step started, while the run above it goes on.
 When the run is full, that start is refused with the limit before anything begins, and the agent keeps its session and its folder.
 Everything counts against its own run and against every run above it, on every machine.
 Work over a limit waits in the queue of its kind, and its page names the limit.
@@ -221,7 +222,7 @@ A helper that still works finishes its turn first.
 Their branches and their checkouts stay until the run ends, with the files that Git ignores.
 After the run, each kept checkout is given back when it has no uncommitted work.
 Deleting a project ends its run and all runs below in the same write.
-An agent that the owner starts again after the end of its run stays until the owner stops it.
+An agent that the owner starts again after the end of the project's run stays until the owner stops it.
 The lead of the project is stopped only when a start of the run could begin now and needs the lead's place, on a full machine or in a full limit of the run.
 A decision of the owner, or a start that is no longer allowed, does not stop the lead.
 An agent that waits for the owner's answer is not stopped.

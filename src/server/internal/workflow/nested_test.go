@@ -587,6 +587,68 @@ func TestPlacesStayUntilTheAgentStopped(t *testing.T) {
 	})
 }
 
+// The run below finished, and a later step of the run above has its only place. The owner starts the agent of
+// the finished run again. The run above is open, so the start needs a place of it like every other one, and
+// the agent gives it back when it is idle. After the end of the top run nothing limits the agent.
+func TestAgentOfAFinishedRunNeedsAPlaceAbove(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(t *testing.T, db *store.Store) {
+		f := newTreeFixture(t, db)
+		workflowtest.Save(t, db, builds("inner", 9, works("build")))
+		workflowtest.Save(t, db, builds("outer", 1, starts("make", "inner"), works("more", "make")))
+		f.open("outer")
+		f.returns("lead", "The work.")
+		service := workflow.NewService(db)
+		again := func() error {
+			return f.attempt(func(ctx context.Context, tx *store.Tx) error { return service.KeepPlace(ctx, tx, "lead") })
+		}
+		held := func(what string, want int) {
+			t.Helper()
+			if n := f.count("SELECT count(*) FROM workflow_reservations WHERE released_at IS NULL"); n != want {
+				t.Errorf("%s: %d places are held, want %d.", what, n, want)
+			}
+		}
+		ended := func(what string, want bool) {
+			t.Helper()
+			f.write(func(ctx context.Context, tx *store.Tx) error {
+				list, err := workflow.Finished(ctx, tx, "", "", "")
+				if err == nil && slices.Contains(list, "lead") != want {
+					t.Errorf("%s: the server ends the agents %q.", what, list)
+				}
+				return err
+			})
+		}
+		workflowtest.Exec(t, db, "UPDATE projects SET lead_agent_id = 'two'")
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'stopped', holds_folder = false WHERE id = 'lead'")
+		if _, reason := f.begin("more", "two"); reason != "" {
+			t.Fatal(reason)
+		}
+		if n := f.count("SELECT count(*) FROM workflow_runs WHERE state = 'finished'"); n != 1 {
+			t.Fatalf("%d runs finished, want the one below.", n)
+		}
+		refusedFor(t, "The agent of the finished run", again(), "The run above this run has 1 agent, which is its limit.")
+		held("The agent was refused", 1)
+
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'stopped', holds_folder = false WHERE id = 'two'")
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'idle', holds_folder = true, created_at = $1 WHERE id = 'lead'", time.Now().Add(time.Minute))
+		if err := again(); err != nil {
+			t.Fatalf("The agent was refused with a free place: %v", err)
+		}
+		held("The owner started the agent again", 1)
+		if n := f.count("SELECT count(*) FROM workflow_run_steps WHERE step_id = 'build' AND state = 'done'"); n != 1 {
+			t.Error("The step of the finished run changed.")
+		}
+		ended("The run above goes on", true)
+
+		workflowtest.Exec(t, db, "UPDATE workflow_runs SET state = 'stopped', ended_at = started_at WHERE parent_run_id IS NULL")
+		workflowtest.Exec(t, db, "UPDATE agents SET holds_folder = id = 'two'")
+		if err := again(); err != nil {
+			t.Errorf("The agent was refused after the end of the top run: %v", err)
+		}
+		ended("The top run ended before the start", false)
+	})
+}
+
 // A check of one tree of runs reads and writes only that tree. It does not wait for a write that holds the
 // ended work of another tree, and it leaves that work to the sweep.
 func TestCheckOfOneTreeLeavesOtherTrees(t *testing.T) {

@@ -263,15 +263,29 @@ func TestWorkflowRevocationWithTheMachineAway(t *testing.T) {
 }
 
 // The run allows one agent, and the second step has the place. The owner starts the stopped agent of the
-// first step again. The start is refused with the limit before anything begins, and the agent keeps its
+// first step again, which worked in the run itself or in a run that the step started and that finished. The start is refused with the limit before anything begins, and the agent keeps its
 // session and its folder. It starts on that session once the place is free, and
 // again by itself after a restart of the machine.
 func TestWorkflowLimitHoldsForAFinishedStep(t *testing.T) {
 	t.Parallel()
+	for name, below := range map[string]bool{"a step of the run": false, "a finished run below": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			limitHoldsForAFinishedStep(t, below)
+		})
+	}
+}
+
+func limitHoldsForAFinishedStep(t *testing.T, below bool) {
 	f := newWorkflowsFixture(t)
 	f.saveProfile(t, 0, starterProfile("starter", "Do your step."))
+	firstSteps, full := oneStep("main"), "The run has 1 agent, which is its limit."
+	if below {
+		f.saveWorkflow(t, 0, &webv1.Workflow{Id: "inner", Name: "Inner", Agents: []*webv1.WorkflowAgent{ownPlace("main", "starter", nil)}, Steps: firstSteps})
+		firstSteps, full = []*webv1.WorkflowStep{startsWorkflow("do", "Do", "inner")}, "The run above this run has 1 agent, which is its limit."
+	}
 	f.saveWorkflow(t, 0, &webv1.Workflow{Id: "turns", Name: "Turns", AgentLimit: 1, Agents: []*webv1.WorkflowAgent{ownPlace("main", "starter", nil)},
-		Steps: append(oneStep("main"), &webv1.WorkflowStep{Id: "more", Name: "More", Agent: "main", After: []string{"do"}, Instructions: "Go on."},
+		Steps: append(firstSteps, &webv1.WorkflowStep{Id: "more", Name: "More", Agent: "main", After: []string{"do"}, Instructions: "Go on."},
 			&webv1.WorkflowStep{Id: "accept", Name: "Accept", Decision: true, After: []string{"more"}})})
 	f.stepTurns(map[string][]sprintSevenAction{"Do": {{Where: "where"}, returnResult("result", "Done."), sevenText("Finished")},
 		"More": {sevenWait("go"), returnResult("result", "Done."), sevenText("Finished")}})
@@ -300,7 +314,7 @@ func TestWorkflowLimitHoldsForAFinishedStep(t *testing.T) {
 	}
 	before, count := stored(), starts()
 	_, err := f.agents.ResumeAgent(t.Context(), partThreeBKeyed(&webv1.ResumeAgentRequest{AgentId: first, Text: new("Is it done?")}))
-	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "The run has 1 agent, which is its limit.") {
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), full) {
 		t.Fatalf("The start over the limit was answered with %v.", err)
 	}
 	if now := stored(); now != before || starts() != count {

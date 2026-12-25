@@ -287,11 +287,15 @@ ON CONFLICT (resource, holder) DO UPDATE SET run_id = EXCLUDED.run_id, place = E
 }
 
 // KeepPlace takes the places of an agent that starts again. When the run is full the start is refused with
-// the reason, also when the step of the agent is over. An agent that holds its place already fits. An agent
-// whose run is over needs no place.
+// the reason, also when the step of the agent is over or when its run is over and the top run goes on. An
+// agent that holds its place already fits. An agent whose top run is over needs no place.
 func (s *Service) KeepPlace(ctx context.Context, tx *store.Tx, agentID string) error {
 	a, err := lockedAssignment(ctx, tx, agentID)
-	if err != nil || a == nil || a.RunID == "" || a.run.state != "open" {
+	if err != nil || a == nil || a.RunID == "" {
+		return err
+	}
+	var top string
+	if err := tx.QueryRow(ctx, "SELECT t.state FROM workflow_runs r JOIN workflow_runs t ON t.id = r.root_run_id WHERE r.id = $1", a.RunID).Scan(&top); err != nil || top != "open" {
 		return err
 	}
 	var away bool
@@ -311,7 +315,7 @@ FROM agents a JOIN projects p ON p.id = a.project_id LEFT JOIN agents l ON l.id 
 	if reason != "" {
 		return &Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL, Sentence: reason}
 	}
-	if a.step.over {
+	if a.step.over || a.run.state != "open" {
 		return nil
 	}
 	// The first start of the agent was cancelled before it began, and the agent does the same attempt now. A
