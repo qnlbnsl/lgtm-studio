@@ -108,7 +108,7 @@ func importIsJudgedByTheGraphOfItsOwnJob(t *testing.T, f *fixture) {
 		"folder map": {func(g *graphRow) {
 			g.agentReviewed, g.hasPlan = false, false
 			g.analysis, g.incompleteSentence = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_FOLDERS, "The agent gave no boundaries."
-		}, "No reviewed boundaries"},
+		}, "The agent gave no boundaries."},
 		"scan only": {func(g *graphRow) {
 			g.agentReviewed, g.hasPlan, g.analysis = false, false, lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_SCAN_ONLY
 		}, "No reviewed boundaries"},

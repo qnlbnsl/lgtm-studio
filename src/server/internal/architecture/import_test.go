@@ -79,8 +79,13 @@ func TestAnImportSaysWhatAGraphLacks(t *testing.T) {
 	folders := partial
 	folders.agentReviewed, folders.hasPlan = false, false
 	folders.analysis = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_FOLDERS
-	if got := importShortfall(folders, "base"); !strings.Contains(got, "No reviewed boundaries") {
+	folders.incompleteSentence = "The agent could not start. The account has no session."
+	if got := importShortfall(folders, "base"); got != folders.incompleteSentence {
 		t.Errorf("A folder map says %q.", got)
+	}
+	folders.incompleteSentence = ""
+	if got := importShortfall(folders, "base"); !strings.Contains(got, "No reviewed boundaries") {
+		t.Errorf("A folder map without a cause says %q.", got)
 	}
 }
 

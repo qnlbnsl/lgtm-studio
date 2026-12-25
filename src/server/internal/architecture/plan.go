@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -394,10 +395,10 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 	}
 	if job.planningStartedAt == nil {
 		started := false
+		var refused error
 		_, err := s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
-			if err := s.reachAgent(ctx, tx, chats, j, repo, entry); err != nil {
-				j.warn(kept(*j, warnNoStart, warnKeptPlanStart))
-				j.stage, j.activity = lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_BUILDING, activityBuilding
+			if refused = s.reachAgent(ctx, tx, chats, j, repo, entry); refused != nil {
+				j.refuseStart(refusalSentence(refused))
 				return nil
 			}
 			now := s.now()
@@ -408,6 +409,9 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 			return nil
 		})
 		if err != nil || !started {
+			if err == nil && refused != nil {
+				s.logRefusal(ctx, job, refused)
+			}
 			return err
 		}
 		job.planningStartedAt = new(time.Time)
@@ -428,6 +432,10 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 		if current.planningStartedAt != nil {
 			deadline = current.planningStartedAt.Add(s.limits.PlanningLimit)
 		}
+		gone, cause := false, ""
+		if current.turnsEnded == 0 {
+			gone, cause = s.agentEnded(ctx, chats, current)
+		}
 		switch {
 		case current.planAccepted:
 			return s.advance(ctx, current, "")
@@ -446,8 +454,15 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 				return nil
 			})
 			return err
-		case current.turnsEnded == 0 && s.agentEnded(ctx, chats, current):
-			return s.advance(ctx, current, kept(current, warnNoStart, warnKeptPlanStart))
+		case gone:
+			_, err := s.mutate(ctx, current.id, false, func(_ context.Context, _ *store.Tx, j *jobRow, _ repoRow) error {
+				j.refuseStart(cause)
+				return nil
+			})
+			if err == nil {
+				s.logRefusal(ctx, current, endedBefore(cause))
+			}
+			return err
 		case current.turnsEnded > 0 && failedTurn(current.turnOutcome):
 			// A reminder cannot help an agent whose harness refused the turn or whose account cannot answer.
 			return s.advance(ctx, current, kept(current, warnTurnFailed, warnKeptTurn))
@@ -520,20 +535,39 @@ func (s *Service) rescanIfChanged(ctx context.Context, job jobRow, scan *linkv1.
 	return err == nil, err
 }
 
+// refuseStart moves a job whose agent did not start to the build. The job keeps the sentence that
+// names the cause, and the build puts it into the saved graph.
+func (j *jobRow) refuseStart(cause string) {
+	j.warn(kept(*j, warnNoStart, warnKeptPlanStart))
+	j.incompleteSentence = cleanSentence(cause, 300)
+	j.stage, j.activity = lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_BUILDING, activityBuilding
+}
+
+// logRefusal records why the agent of a job did not start, with the choice that was refused.
+func (s *Service) logRefusal(ctx context.Context, job jobRow, err error) {
+	s.log.WarnContext(ctx, "The Architecture agent could not start.", "job", job.id, "repository", job.repositoryID,
+		"machine", job.machineID, "harness", job.harness, "model", job.modelID, "effort", job.effortID, "error", err)
+}
+
+// endedBefore is the error of an agent that started and ended without a turn.
+func endedBefore(cause string) error {
+	return errors.New(strings.TrimSpace("The agent ended before its first turn. " + cause))
+}
+
 // agentEnded reports whether the agent of a planning job failed or stopped before it ended a turn,
-// such as when an older runner refused to start it. A read that fails says no, and the planning
-// limit still bounds the wait.
-func (s *Service) agentEnded(ctx context.Context, chats Conversations, job jobRow) bool {
-	ended := false
+// such as when an older runner refused to start it, and the sentence that names the cause. A read
+// that fails says no, and the planning limit still bounds the wait.
+func (s *Service) agentEnded(ctx context.Context, chats Conversations, job jobRow) (bool, string) {
+	ended, cause := false, ""
 	_ = s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		repo, err := readRepo(ctx, tx, job.repositoryID)
 		if err != nil || repo.chatID == "" {
 			return err
 		}
-		ended, err = chats.Ended(ctx, tx, repo.chatID)
+		ended, cause, err = chats.Ended(ctx, tx, repo.chatID)
 		return err
 	})
-	return ended
+	return ended, cause
 }
 
 // reachAgent gives the agent its task inside the job's write. A refresh tells the living
@@ -572,17 +606,40 @@ func (s *Service) reachAgent(ctx context.Context, tx *store.Tx, chats Conversati
 	return saveConversation(ctx, tx, job.repositoryID, conversation, choice, "")
 }
 
-// domainOnly keeps a refusal of the conversations part inside a savepoint. The store passes only
-// its own errors through, so every other error becomes the fixed refusal of this part.
+// unreached is a refusal of the conversations part. It counts as errAgentStart, and it keeps the
+// refusal, so that the job and the log can name the real cause.
+type unreached struct{ cause error }
+
+func (e *unreached) Error() string        { return errAgentStart.Error() + " " + e.cause.Error() }
+func (e *unreached) Is(target error) bool { return target == errAgentStart }
+func (e *unreached) Unwrap() error        { return e.cause }
+
+// domainOnly keeps a refusal of the conversations part inside a savepoint. A refusal has a sentence
+// for the person. Every other error, such as one of the database, stays as it is.
 func domainOnly(err error) error {
-	var public *connect.Error
-	if err == nil || errors.Is(err, ErrNoConversation) {
+	if err == nil || errors.Is(err, ErrNoConversation) || refusalSentence(err) == "" {
 		return err
 	}
-	if errors.As(err, &public) {
-		return errAgentStart
+	return &unreached{cause: err}
+}
+
+// refusalSentence returns the sentence that a refusal has for the person, and nothing for an error
+// of the database or of the server, whose text can hold data.
+func refusalSentence(err error) string {
+	var refusal interface{ Refusal() string }
+	if errors.As(err, &refusal) {
+		return refusal.Refusal()
 	}
-	return err
+	var public *connect.Error
+	if errors.As(err, &public) {
+		return public.Message()
+	}
+	return store.DomainSentence(err)
+}
+
+// withCause adds the cause of a refused start to a sentence.
+func withCause(sentence string, err error) string {
+	return cleanSentence(sentence+" "+refusalSentence(err), 400)
 }
 
 // choosePlan picks the boundaries of a job's graph: the plan that the agent submitted, else the

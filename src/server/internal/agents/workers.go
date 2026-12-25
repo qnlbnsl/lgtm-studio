@@ -55,6 +55,9 @@ type WorkerRefusal struct {
 
 func (r *WorkerRefusal) Error() string { return r.Sentence }
 
+// Refusal returns the sentence, which is made for a person, to a part that does not know this type.
+func (r *WorkerRefusal) Refusal() string { return r.Sentence }
+
 func refuseWorker(kind linkv1.ToolRefusalKind, sentence string) error {
 	return &WorkerRefusal{Kind: kind, Sentence: sentence}
 }

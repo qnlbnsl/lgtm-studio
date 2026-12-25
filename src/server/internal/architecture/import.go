@@ -92,6 +92,8 @@ func importShortfall(g graphRow, head string) string {
 		return "The map is of another revision than the starting commit."
 	case info.GetDirty() || info.GetDirtyFiles() > 0:
 		return "The map was made from a checkout with uncommitted changes."
+	case g.analysis == lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_FOLDERS && strings.TrimSpace(g.incompleteSentence) != "":
+		return strings.TrimSpace(g.incompleteSentence)
 	case !g.agentReviewed || !g.hasPlan || !g.hasScan:
 		return "No reviewed boundaries are available for this commit."
 	case g.analysis == lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL && strings.TrimSpace(g.incompleteSentence) != "":
