@@ -27635,3 +27635,13 @@ After a change of the test definition, a second Save confirmed the new commands 
 The suites that run now stand beside Save with their commands, whatever row has the focus.
 Save stays disabled until the end of the list was on the screen, and a changed definition or another set of suites starts that again.
 Where: `RunningSuites` in `src/client/ui/src/screens/import-center/extras-parts.tsx`.
+
+## 2633. A decision in Discover could be rolled back because the lead worked at the same moment
+
+Found on 2026-12-25 with the browser spec `import-options` against the real server. State: closed on 2026-12-25 as fixed.
+"Go on without it" locked the part, the project and the lead first, and the machine last, because it sends the lead a message.
+A report of the lead locks its machine first and the rest later, so the two can wait for each other.
+PostgreSQL rolled the decision back in two of ten runs, the page showed that the database was busy, and the part stayed open.
+Which write it met was not recorded.
+A decision and the loop of the imports now lock the machine before everything else. Fourteen runs then passed.
+The check is `TestADecisionMeetsAReportOfTheMachine`.
