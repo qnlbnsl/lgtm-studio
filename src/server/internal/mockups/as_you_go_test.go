@@ -4,16 +4,20 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -120,7 +124,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Work.');`); err != nil {
 			if _, err := tx.Exec(ctx, tc.sql); err != nil {
 				return err
 			}
-			for _, file := range []string{"apps/web/Settings.tsx", "apps/web/Page.vue", "apps/web/index.html", "apps/web/pages/home.js"} {
+			for _, file := range []string{"apps/web/Settings.tsx", "apps/web/Page.vue", "apps/web/index.html", "apps/web/pages/home.js", "apps/web/app/orders/page.js"} {
 				if refused := why(tx, file); (refused == "") != tc.known {
 					t.Errorf("With %s, the edit of %s gets %q.", tc.name, file, refused)
 				}
@@ -131,7 +135,41 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Work.');`); err != nil {
 				}
 			}
 		}
-		_, err := tx.Exec(ctx, "DELETE FROM import_discovery; INSERT INTO import_discovery SELECT * FROM kept; DROP TABLE kept")
+		// The snapshot at the starting commit knows the screens too. A path that it covers and lacks is a
+		// new file. Without a complete snapshot of that commit, nothing says that a file is new.
+		if _, err := tx.Exec(ctx, "DELETE FROM import_discovery; UPDATE projects SET import_start_commit='start' WHERE id='import'"); err != nil {
+			return err
+		}
+		const fresh, screen, page = "apps/web/BrandNew.tsx", "apps/web/app/orders/page.js", "apps/web/Settings.tsx"
+		snapshot := func(head string, files []byte) string {
+			data, err := protojson.Marshal(&web.RepositoryInventory{Head: head, ScreenSources: files})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(data)
+		}
+		for _, tc := range []struct {
+			name, inventory string
+			refused         []string
+		}{
+			{"a snapshot", snapshot("start", importpaths.Fingerprints([]string{screen, page})), []string{screen, page}},
+			{"a snapshot without screens", snapshot("start", []byte{}), nil},
+			{"a snapshot that lacks its screen files", snapshot("start", nil), []string{fresh, screen, page}},
+			{"a snapshot of another commit", snapshot("other", []byte{}), []string{fresh, screen, page}},
+			{"an unreadable snapshot", `{`, []string{fresh, screen, page}},
+			{"no snapshot", ``, []string{fresh, screen, page}},
+		} {
+			if _, err := tx.Exec(ctx, "UPDATE projects SET import_extras_inventory=$1 WHERE id='import'", tc.inventory); err != nil {
+				return err
+			}
+			for _, file := range []string{fresh, screen, page} {
+				if refused := why(tx, file); (refused != "") != slices.Contains(tc.refused, file) {
+					t.Errorf("With %s, the edit of %s gets %q.", tc.name, file, refused)
+				}
+			}
+		}
+		_, err := tx.Exec(ctx, `UPDATE projects SET import_extras_inventory='',import_start_commit=NULL WHERE id='import';
+INSERT INTO import_discovery SELECT * FROM kept; DROP TABLE kept`)
 		return err
 	}); err != nil {
 		t.Fatal(err)

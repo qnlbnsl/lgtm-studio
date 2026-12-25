@@ -451,6 +451,9 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 	if err != nil {
 		return nil, err
 	}
+	if committed {
+		inv.ScreenSources = importpaths.Fingerprints(source.screenSources)
+	}
 	var module string
 	if b := source.sample("go.mod", 16384); b != nil {
 		fields := strings.Fields(string(b))

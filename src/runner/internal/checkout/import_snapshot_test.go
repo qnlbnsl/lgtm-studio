@@ -2,8 +2,12 @@ package checkout
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 )
 
 func scanObject(t *testing.T, c *Checkout, input string, args ...string) string {
@@ -137,5 +141,59 @@ func TestScanGitRecords(t *testing.T) {
 	err = c.scanGitRecords(t.Context(), visit, "ls-files", "-z", "--error-unmatch", "--", "README.md", "missing")
 	if err == nil || len(records) != 1 || records[0] != "README.md" {
 		t.Fatalf("expected Git's failure after valid output, got %q, %v", records, err)
+	}
+}
+
+// The snapshot covers every tracked file that can draw a screen, also those that the counts leave
+// out, so that a path that it lacks is new.
+func TestImportSnapshotScreenSources(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	c := f.open(t, f.main)
+	page := "export default function Orders() {\n  return <main>Orders</main>;\n}\n"
+	tracked := []string{"apps/web/app/orders/page.js", "apps/web/Toolbar.tsx", "apps/web/large.tsx", "mail/hello.erb",
+		"vendor/ui/Card.tsx", "apps/web/line\nbreak.tsx"}
+	for _, name := range tracked {
+		text := page
+		if name == "apps/web/large.tsx" {
+			text += strings.Repeat("// filler\n", countFileBytes/10+1)
+		}
+		write(t, filepath.Join(f.main, name), text)
+	}
+	other := []string{"apps/web/lib/api.js", "apps/web/Toolbar.test.tsx"}
+	for _, name := range other {
+		write(t, filepath.Join(f.main, name), page)
+	}
+	if err := os.Symlink("Toolbar.tsx", filepath.Join(f.main, "apps/web/Linked.tsx")); err != nil {
+		t.Fatal(err)
+	}
+	tracked = append(tracked, "apps/web/Linked.tsx")
+	run(t, f.main, "add", "-A")
+	run(t, f.main, "-c", "user.name=Studio", "-c", "user.email=studio@example.test", "commit", "-qm", "Screens")
+	write(t, filepath.Join(f.main, "apps/web/BrandNew.tsx"), page)
+	run(t, f.main, "add", "-A")
+	// A scan that runs out of room for the paths of its counts still covers every file.
+	for _, budget := range []int{scanPathBudget, 40} {
+		inv, err := c.scanRepository(t.Context(), true, budget)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if inv.ScreenSources == nil {
+			t.Fatalf("With a budget of %d bytes, the snapshot has no screen files.", budget)
+		}
+		for _, name := range tracked {
+			if !importpaths.HasFingerprint(inv.ScreenSources, name) {
+				t.Errorf("With a budget of %d bytes, the snapshot lacks %q.", budget, name)
+			}
+		}
+		for _, name := range append(other, "apps/web/BrandNew.tsx") {
+			if importpaths.HasFingerprint(inv.ScreenSources, name) {
+				t.Errorf("With a budget of %d bytes, the snapshot has %q.", budget, name)
+			}
+		}
+	}
+	opened, err := c.RepositoryScan(t.Context())
+	if err != nil || opened.ScreenSources != nil {
+		t.Errorf("An ordinary scan sends the screen files: %d bytes (%v).", len(opened.GetScreenSources()), err)
 	}
 }

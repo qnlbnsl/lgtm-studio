@@ -6,13 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path"
 	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"google.golang.org/protobuf/proto"
 )
@@ -133,29 +133,20 @@ func BeforeEdit(ctx context.Context, q machines.Querier, project string, files [
 	if known {
 		return "", nil
 	}
+	// Without a map, the snapshot at the starting commit still tells a new file from one that has an
+	// original. Without that snapshot, nothing says that a file is new.
+	var snapshot, start string
+	if err := q.QueryRow(ctx, "SELECT import_extras_inventory,coalesce(import_start_commit,'') FROM projects WHERE id=$1", d.Import).Scan(&snapshot, &start); err != nil {
+		return "", err
+	}
+	tracked, complete := screenSources(snapshot, start)
 	for _, file := range slices.Sorted(maps.Keys(selected)) {
-		if drawsScreens(file) && !captured[file] {
+		if complete && !importpaths.HasFingerprint(tracked, file) {
+			continue
+		}
+		if importpaths.MayDrawScreen(file) && !captured[file] {
 			return fmt.Sprintf(record+" The import has no finished map, so Studio cannot tell whether this file is a screen. Link it to the screen that shows it.", file), nil
 		}
 	}
 	return "", nil
-}
-
-// drawsScreens says whether a source file can hold a screen, by its name alone.
-func drawsScreens(file string) bool {
-	name := strings.ToLower(path.Base(file))
-	ext := path.Ext(name)
-	switch path.Ext(strings.TrimSuffix(name, ext)) {
-	case ".test", ".spec", ".stories", ".story":
-		return false
-	}
-	// Plain JavaScript draws screens too. Its folder tells it apart from the other scripts.
-	if ext == ".js" && slices.ContainsFunc(strings.Split(path.Dir(file), "/"), func(folder string) bool {
-		return slices.Contains([]string{"screens", "pages", "views", "routes", "components"}, folder)
-	}) {
-		return true
-	}
-	return slices.Contains([]string{".tsx", ".jsx", ".vue", ".svelte", ".astro", ".html", ".htm", ".xhtml", ".hbs", ".ejs", ".erb", ".cshtml", ".razor",
-		".tmpl", ".gohtml", ".templ", ".twig", ".jinja", ".jinja2", ".j2", ".liquid", ".pug", ".mdx"}, ext) ||
-		strings.HasSuffix(name, ".component.ts") || strings.HasSuffix(name, ".blade.php")
 }

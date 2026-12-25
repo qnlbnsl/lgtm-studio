@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 )
 
 // ImportSnapshot reads the same commit as the candidate test definition. A
@@ -22,6 +23,8 @@ func (c *Checkout) ImportSnapshot(ctx context.Context) (*web.RepositoryInventory
 type scanSource struct {
 	checkout *Checkout
 	blobs    map[string][]byte
+	// screenSources are the files of every mode in the commit that can draw a screen.
+	screenSources []string
 }
 
 func (s scanSource) sample(name string, limit int64) []byte {
@@ -114,6 +117,9 @@ func (s *scanSource) indexPaths(ctx context.Context, head string, committed bool
 		fields := strings.Fields(string(meta))
 		if !ok || len(fields) != 4 {
 			return gitFailed()
+		}
+		if importpaths.MayDrawScreen(string(raw)) {
+			s.screenSources = append(s.screenSources, string(raw))
 		}
 		if fields[0] != "100644" && fields[0] != "100755" {
 			return nil
