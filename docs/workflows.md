@@ -45,6 +45,7 @@ A file with an edit by hand refuses the write when the version changes that file
 The request carries a checksum of every file of the definition as the page showed it, with the files that stay the same.
 When one of them changed since then, Studio writes no file and saves no version, and the page shows the new list.
 This check runs once, before the first write.
+One server at a time uses a database, and it handles its saves one after the other.
 Another program can still change a file between the check and the write of that file.
 The runner therefore exchanges its new file with the old one in one step, and then looks at the file that came out.
 It deletes that file only when it holds the expected bytes.

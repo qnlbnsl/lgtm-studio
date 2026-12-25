@@ -48,6 +48,11 @@ func passedLevel(ctx context.Context, q machines.Querier, agentID string) (webv1
 	return levelUnderLeads(ctx, q, agentID, workflow.PassedLevel("a"))
 }
 
+// PassedLevel is passedLevel for the tools that start a project.
+func PassedLevel(ctx context.Context, q machines.Querier, agentID string) (webv1.PermissionLevel, error) {
+	return passedLevel(ctx, q, agentID)
+}
+
 // levelUnderLeads returns the lowest of an agent's own level, which own selects, and of the levels that
 // the leads above it pass on.
 func levelUnderLeads(ctx context.Context, q machines.Querier, agentID, own string) (webv1.PermissionLevel, error) {
