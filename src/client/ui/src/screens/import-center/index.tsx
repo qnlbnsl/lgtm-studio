@@ -18,6 +18,7 @@ import { ProductsStep } from './products';
 import { skipsProducts as singleProduct } from './products-logic';
 import { ExtrasStep } from './extras';
 import { PreviewFailures, usePreviewFailures } from './preview-failures';
+import { PreviewDecision, useRefusedCells } from './preview-decision';
 import { ProgressStep, ImportPercentage } from './progress';
 import { ImportStopped, StopWord } from './stopped';
 import '../../css/import-center.css';
@@ -166,15 +167,17 @@ export function ImportCenter({ s, project, navigation }: { s: State; project: Pr
   const { shown, next, nextStep, settled, skipped } = navigation;
   const failures = usePreviewFailures(project.id)
     .filter(f => !f.sprintId || !s.sprints.some(sp => sp.id === f.sprintId && sp.phaseId === 'done'));
+  const refused = useRefusedCells(s, project);
   const props: StepProps = { s, project, next };
   return <div class="ic" data-main>
     {leadEnded(s, project) ? <ImportStopped s={s} project={project} />
       : <ImportState s={s} project={project} />}
     <div class="ic-body">
       <PreviewFailures failures={failures} />
+      <PreviewDecision key={project.id} s={s} project={project} cells={refused} selecting={shown === 'extras'} />
       {shown === 'discover' ? <DiscoverStep key={project.id} {...props} nextStep={nextStep} settled={settled} skipped={skipped} />
         : shown === 'products' ? <ProductsStep {...props} />
-        : shown === 'extras' ? <ExtrasStep key={project.id} {...props} settled={settled} />
+        : shown === 'extras' ? <ExtrasStep key={project.id} {...props} settled={settled} reconsider={refused.length > 0} />
         : <ProgressStep {...props} blockedSprints={failures.map(f => f.sprintId)} />}
     </div>
   </div>;

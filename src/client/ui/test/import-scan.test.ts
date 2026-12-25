@@ -146,7 +146,7 @@ it('saves the same mixed Extras grid after a group edit, a panel edit and regrou
   expect(root.querySelector('[aria-label="Now for web"]')?.getAttribute('aria-pressed')).toBe('mixed');
   expect(root.querySelectorAll('table input:checked')).toHaveLength(3);
   await click('.ex-foot .primary');
-  expect(finish).toHaveBeenCalledWith('p', { cells, suites: [] });
+  expect(finish).toHaveBeenCalledWith('p', { cells, suites: [] }, false);
   project.importExtras = { cells, suites: ['web'] };
   show();
   expect(root.querySelectorAll('table input:disabled')).toHaveLength(9);
