@@ -1459,6 +1459,23 @@ func TestRunnerOfAnotherRevisionGetsOnlyItsUpdate(t *testing.T) {
 		}
 		requireOpenEnd(t, stream, connect.CodeFailedPrecondition, refused, "link_revision_mismatch")
 	}
+	// The owner removes the machine after its challenge, while its proof is read.
+	controls := &handshakeControls{verify: func(key ed25519.PublicKey, text, signature []byte) bool {
+		if err := f.s.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			return f.r.Delete(ctx, tx, machine.ID)
+		}); err != nil {
+			t.Error(err)
+		}
+		return ed25519.Verify(key, text, signature)
+	}}
+	stream := startHandshake(t, f.wire(t, handshakeWireOptions{controls: controls}), nil)
+	frame := helloFrame(machine.ID, LinkRevision-1, 30)
+	hello := frame.GetHello()
+	hello.RunnerArtifact, hello.RunnerDigest = artifact, current
+	sendHandshake(t, stream, frame)
+	challenge := requireChallenge(t, stream, f.serverKey, hello)
+	sendHandshake(t, stream, proofFrame(key, hello, challenge))
+	requireOpenEnd(t, stream, connect.CodeFailedPrecondition, openUnknown, "unknown_machine")
 	for _, table := range []string{"link_connections", "link_runs"} {
 		if storetest.Scalar[bool](t, f.obs, "SELECT EXISTS (SELECT FROM "+table+")") {
 			t.Errorf("a runner of another revision was admitted: %s holds a row", table)

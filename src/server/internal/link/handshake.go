@@ -234,8 +234,30 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 		return errMachineSignature
 	}
 	if otherRevision {
+		// The machine can be removed while its proof is on the way, so the write that signs reads it again.
+		var update *linkv1.RunnerUpdate
+		signCtx, stopSign := context.WithTimeout(ctx, lookupTimeout)
+		err = s.store.Write(signCtx, func(ctx context.Context, tx *store.Tx) error {
+			var lockErr error
+			if machine, lockErr = link.registry.Lock(ctx, tx, machineID); lockErr != nil {
+				return lockErr
+			}
+			if machine.Approval == machines.ApprovalApproved {
+				update = link.signedUpdate(machineID, hello, nonce[:], release)
+			}
+			return nil
+		})
+		stopSign()
+		switch {
+		case errors.Is(err, machines.ErrNoMachine):
+			return ErrUnknownMachine
+		case err != nil:
+			return errDatabaseUnavailable
+		case update == nil:
+			return errLinkRevision
+		}
 		// The refusal follows the update on the same stream.
-		if err := h.sendUpdate(ctx, machine, hello, link.signedUpdate(machineID, hello, nonce[:], release)); err != nil {
+		if err := h.sendUpdate(ctx, machine, hello, update); err != nil {
 			return err
 		}
 		return errLinkRevision
