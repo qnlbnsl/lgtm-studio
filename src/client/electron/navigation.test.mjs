@@ -20,16 +20,17 @@ function contents() {
 
 function windows() {
   const primary = contents(), popup = contents(), opened = [];
-  let retries = 0;
+  let retries = 0, restarts = 0;
   guardStudioNavigation(primary, {
     ownAddress: url => URL.parse(url)?.origin === studio,
     shell: { openExternal(url) { opened.push(url); } },
     retry() { retries++; },
+    restart() { restarts++; },
     attachPopup(child) { assert.equal(child.webContents, popup); },
   });
   assert.equal(primary.open(studio + '/project'), 'allow');
   primary.emit('did-create-window', { webContents: popup });
-  return { primary, popup, opened, retries: () => retries };
+  return { primary, popup, opened, retries: () => retries, restarts: () => restarts };
 }
 
 for (const name of ['primary', 'popup']) {
@@ -96,4 +97,18 @@ test('the offline page retries after its navigation to about:blank commits witho
   assert.equal(retries(), 1);
   primary.emit('did-navigate', {}, 'about:blank#retry');
   assert.equal(retries(), 1);
+});
+
+test('the page of a missing interface restarts the app once from the primary window only', () => {
+  const { primary, popup, retries, restarts } = windows();
+  const restart = 'about:blank#restart';
+  assert.equal(primary.prevented('will-navigate', restart), true);
+  primary.getURL = popup.getURL = () => 'data:text/html,replaced';
+  for (const host of [popup, primary]) {
+    host.emit('did-start-navigation', { url: restart, isMainFrame: true });
+    host.emit('did-navigate', {}, restart);
+    host.emit('did-navigate', {}, restart);
+  }
+  assert.equal(restarts(), 1);
+  assert.equal(retries(), 0);
 });

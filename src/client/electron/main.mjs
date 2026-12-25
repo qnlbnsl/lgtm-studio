@@ -12,7 +12,7 @@ import { PERSONAL, matches, savedChoice } from './sites.mjs';
 import { watchUpdates } from './updates.mjs';
 import { guardStudioNavigation } from './navigation.mjs';
 import { limitLocalCookie } from './local-sessions.mjs';
-import { packagedInterface, serveChoice } from './hosting.mjs';
+import { interfacePresent, packagedInterface, serveChoice } from './hosting.mjs';
 import { fingerprint, needsLoopback, openLoopback } from './loopback.mjs';
 import { WorkerCancelled } from './windows-worker.mjs';
 import { readSettings } from './settings.mjs';
@@ -21,6 +21,7 @@ import { startSingleNode } from './single-node.mjs';
 import { personalLogs } from './service-logs.mjs';
 import { installTray } from './tray.mjs';
 import { describeWork, finishLocalWork, stopLocalWork } from './work.mjs';
+import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getServer, signIn as signInCall } from './calls.mjs';
@@ -147,7 +148,7 @@ function createWindow(show, launch, previous) {
   tray.track(win);
   const contents = win.webContents;
   guardStudioNavigation(contents, {
-    ownAddress: current.owns, shell, retry: () => loadStudio(win, current),
+    ownAddress: current.owns, shell, retry: () => loadStudio(win, current), restart: () => { void explain(win); restartStudio(); },
     attachPopup(child) {
       loopback?.frames(child.webContents);
       attachBrowser(child, browser, current.owns, blocked);
@@ -175,7 +176,16 @@ function createWindow(show, launch, previous) {
   // Every load checks the session, because a restart of the server ends it. A load that signs in reloads once, so
   // the website starts with its session; a second sign-in in a row is not attempted, so a refused password cannot loop.
   let justSignedIn = false;
+  // An answer without a website, such as 404, is a finished load with an empty white page.
+  let empty = false;
+  contents.on('did-navigate', (_event, address, status) => {
+    empty = current.owns(address) && (status === 404 || status >= 500);
+    if (empty) void explain(win);
+    // Reload on the page that explains a failure tries the website again.
+    else if (address.startsWith('data:') && !explained.delete(win)) loadStudio(win, current);
+  });
   contents.on('did-finish-load', async () => {
+    if (empty) return;
     if (!personal && !desktop) {
       if (justSignedIn) justSignedIn = false;
       else {
@@ -200,13 +210,34 @@ function createWindow(show, launch, previous) {
 }
 
 function loadStudio(win, current) {
-  void win.loadURL(current.url.href).catch(() => {
-    if (win.isDestroyed() || stopping.signal.aborted) return;
-    const offline = '<title>LGTM Studio</title><main style="font:16px system-ui;padding:24px">' +
-      '<h2>Studio could not reach the website</h2><p>Check the server and your connection.</p>' +
-      '<button onclick="location.href=\'about:blank#retry\'">Try again</button></main>';
-    void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(offline)).catch(() => {});
+  void win.loadURL(current.url.href).catch(error => {
+    // Another load of this window took over.
+    if (error.code !== 'ERR_ABORTED') void explain(win);
   });
+}
+
+/** The windows whose explanation is on its way. */
+const explained = new WeakSet();
+
+/** Says in the window why it has no website, with the one action that can help. */
+async function explain(win) {
+  const gone = Boolean(root) && !await interfacePresent(root);
+  if (win.isDestroyed() || stopping.signal.aborted) return;
+  const [title, text, action, label] = !gone
+    ? ['Studio could not reach the website', 'Check the server and your connection.', 'retry', 'Try again']
+    : existsSync(process.execPath)
+      ? ['The files of LGTM Studio were replaced', 'The interface that this window used is gone. A restart opens the installed version.', 'restart', 'Restart Studio']
+      : ['LGTM Studio was moved or removed', 'The interface that this window used is gone. LGTM Studio opens again from its new location.', 'restart', 'Quit Studio'];
+  const page = '<meta name="color-scheme" content="light dark"><title>LGTM Studio</title>' +
+    `<main style="font:16px system-ui;padding:24px"><h2>${title}</h2><p>${text}</p>` +
+    `<button onclick="location.href='about:blank#${action}'">${label}</button></main>`;
+  explained.add(win);
+  void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(page)).catch(() => {});
+}
+
+/** Ends the app after the usual question about running work, and starts the installed version if there is one. */
+function restartStudio() {
+  tray.quit(() => { if (existsSync(process.execPath)) app.relaunch(); });
 }
 
 /** Ends every window of an installation that the person left, with its microphone, previews and streams. */

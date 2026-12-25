@@ -3,7 +3,7 @@ import { PRODUCT, WEB_CONTRACT } from './contract.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import { networkInterfaces, tmpdir } from 'node:os';
@@ -56,7 +56,7 @@ async function start(t, serve, debug, address = '127.0.0.1', packaged) {
   const launch = await desktop.firstWindow({ timeout: 8000 });
   await launch.waitForURL('**/launch/index.html*', { timeout: 4000 });
   launch.setDefaultTimeout(6000);
-  return { launch, desktop, url };
+  return { launch, desktop, url, web: join(profile, 'resources/web') };
 }
 
 test('the launch window stays up through sign-in and hands off once after reload', async (t) => {
@@ -116,6 +116,72 @@ test('a failed load hands off to the retry page of the Studio window', async (t)
   offline = false;
   await site.getByRole('button', { name: 'Try again' }).click();
   await site.locator('h1', { hasText: 'Studio' }).waitFor();
+});
+
+test('an answer without a website shows the retry page, and Reload tries again', async (t) => {
+  let status = 502;
+  const { launch, desktop } = await start(t, (req, res) => {
+    if (req.url.endsWith('/GetServer')) return res.end(JSON.stringify({ product: PRODUCT, contract: WEB_CONTRACT, signedIn: true }));
+    res.writeHead(status, { 'content-type': 'text/html' }).end(status === 200 ? '<main id="app"><h1>Studio</h1></main>' : '');
+  }, false);
+  await launch.waitForEvent('close', { timeout: 10000 });
+  const [site] = desktop.windows();
+  await site.getByText('Studio could not reach the website').waitFor();
+  const reload = () => desktop.evaluate(({ BrowserWindow, Menu }) => {
+    // The menu command acts on the focused window, and a window without a screen has no focus.
+    const view = Menu.getApplicationMenu().items.find((item) => item.role === 'viewmenu');
+    if (!view.submenu.items.some((item) => item.role === 'reload' && item.accelerator === 'CmdOrCtrl+R')) throw new Error('no Reload');
+    BrowserWindow.getAllWindows()[0].webContents.reload();
+  });
+  await reload();
+  await site.getByText('Studio could not reach the website').waitFor();
+  status = 200;
+  await reload();
+  await site.locator('h1', { hasText: 'Studio' }).waitFor();
+});
+
+test('a window whose packaged interface disappears says so and offers a restart', async (t) => {
+  const { launch, desktop, web } = await start(t, (req, res) => {
+    if (req.url.endsWith('/GetServer')) return res.end(JSON.stringify({ product: PRODUCT, contract: WEB_CONTRACT, signedIn: true }));
+    res.writeHead(404).end();
+  }, false, '127.0.0.1', '<!doctype html><title>Studio</title><main id="app"><h1>Packaged Studio</h1></main>');
+  await launch.waitForEvent('close', { timeout: 10000 });
+  const [site] = desktop.windows();
+  await site.locator('h1', { hasText: 'Packaged Studio' }).waitFor();
+  const reload = () => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.reload());
+
+  // Presses the page's button and returns what the app then asked of the system. The page stays, because
+  // the question about running work can also be cancelled.
+  const press = async (name) => {
+    await desktop.evaluate(({ app }) => {
+      globalThis.quit = app.quit;
+      globalThis.calls = [];
+      app.relaunch = () => calls.push('relaunch');
+      app.quit = () => calls.push('quit');
+    });
+    try {
+      await site.getByRole('button', { name }).click({ noWaitAfter: true });
+      await site.waitForFunction((name) => document.querySelector('button')?.textContent === name, name);
+    } finally {
+      await desktop.evaluate(({ app }) => { app.quit = quit; });
+    }
+    return desktop.evaluate(() => calls);
+  };
+
+  renameSync(web, web + '-moved');
+  await reload();
+  await site.getByText('The files of LGTM Studio were replaced').waitFor();
+  assert.deepEqual(await press('Restart Studio'), ['relaunch', 'quit']);
+
+  // Without a program at the old place, a restart is not possible.
+  await desktop.evaluate(() => { process.execPath += '-moved'; });
+  await reload();
+  await site.getByText('LGTM Studio was moved or removed').waitFor();
+  assert.deepEqual(await press('Quit Studio'), ['quit']);
+
+  renameSync(web + '-moved', web);
+  await reload();
+  await site.locator('h1', { hasText: 'Packaged Studio' }).waitFor();
 });
 
 test('reduced motion with an existing session waits for Studio to paint', async (t) => {

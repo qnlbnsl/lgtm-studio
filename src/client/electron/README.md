@@ -88,6 +88,13 @@ A local, compose or client profile keeps starting in the background, and the tra
 A dedicated profile has no tray, so Escape quits Studio, except on macOS, where the Dock reopens it.
 Set `LGTM_DESKTOP_DEBUG=true` to label the startup step with `debug true`.
 
+## When the window has no website
+
+If the website does not load, or answers with 404 or a server error, the window says that Studio could not reach it and offers “Try again”.
+If the app was moved or replaced while it runs, its interface files are gone, and the window says so.
+It then offers “Restart Studio”, or “Quit Studio” when no app is left at the old place.
+“Reload” in the View menu loads the website again, also from these pages.
+
 ## Close the window or quit Studio
 
 Closing a window with a managed role hides it and leaves the services running.
