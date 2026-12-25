@@ -221,48 +221,50 @@ type FileRead struct {
 	Data []byte
 }
 
-// ResolveObjects reads the object names of paths in a single commit, in request order.
+// ResolveObjects reads the object names of paths in a single commit, in request order. The trees of the
+// commit name them, so a file counts also when a partial clone lacks its content. A tree that cannot be
+// read is an error, because it does not say that a path is missing.
 func (c *Checkout) ResolveObjects(ctx context.Context, request *linkv1.ResolveObjects) (*linkv1.ResolvedObjects, error) {
 	paths, commit := request.GetPaths(), request.GetCommit()
 	if len(paths) > 600 {
 		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, "The call names too many paths.")
 	}
-	var input bytes.Buffer
 	for _, name := range paths {
 		if err := ValidPath(name); err != nil {
 			return nil, err
 		}
-		input.WriteString(commit + ":" + name)
-		input.WriteByte(0)
 	}
 	badCommit := refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, "The commit does not exist.")
 	if !validObjectName(commit) {
 		return nil, badCommit
 	}
-	if resolved, ok := c.resolveCommit(ctx, commit); !ok || resolved != commit {
+	// The name of a tag resolves to another name.
+	if resolved, err := c.gitRead(ctx, "--no-replace-objects", "rev-parse", "--verify", "--quiet", "--end-of-options", commit+"^{commit}"); err != nil || strings.TrimSpace(string(resolved)) != commit {
 		return nil, badCommit
 	}
-
-	// Nul-terminated input lets Git look up paths containing line breaks. A missing path is
-	// echoed exactly, so consume the entire record before reading the next object name.
-	output, err := gitOutput(ctx, c.git, c.Path, input.Bytes(), "cat-file", "-z", "--batch-check=%(objectname)")
+	if len(paths) == 0 {
+		return &linkv1.ResolvedObjects{}, nil
+	}
+	// With -t, a folder is listed also when the call names a path below it.
+	output, err := c.gitRead(ctx, append([]string{"--no-replace-objects", "--literal-pathspecs", "ls-tree", "-tz", "--full-tree", commit, "--"}, paths...)...)
 	if err != nil {
 		return nil, gitFailed()
 	}
-	objects := make([]string, len(paths))
-	for i, name := range paths {
-		if rest, missing := bytes.CutPrefix(output, []byte(commit+":"+name+" missing\n")); missing {
-			output = rest
+	entries := map[string]string{}
+	for record := range strings.SplitSeq(strings.TrimSuffix(string(output), "\x00"), "\x00") {
+		if record == "" {
 			continue
 		}
-		object, rest, ok := bytes.Cut(output, []byte{'\n'})
-		if !ok || !validObjectName(string(object)) {
+		about, name, ok := strings.Cut(record, "\t")
+		fields := strings.Fields(about)
+		if !ok || len(fields) != 3 || !validObjectName(fields[2]) {
 			return nil, gitFailed()
 		}
-		objects[i], output = string(object), rest
+		entries[name] = fields[2]
 	}
-	if len(output) != 0 {
-		return nil, gitFailed()
+	objects := make([]string, len(paths))
+	for i, name := range paths {
+		objects[i] = entries[name]
 	}
 	return &linkv1.ResolvedObjects{Objects: objects}, nil
 }

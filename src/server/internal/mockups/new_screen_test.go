@@ -136,6 +136,7 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text)
 		{"no checkout holds the commit", checkoutMachines{"first:/import": nil, "second:/work": nil}, "The commit does not exist. Try again.", "The commit does not exist. Try again."},
 		{"the import's checkout answers", checkoutMachines{"first:/import": tracked}, "", "record_mocks"},
 		{"only the work's checkout answers", checkoutMachines{"second:/work": tracked}, "", "record_mocks"},
+		{"the import's checkout cannot read the commit", checkoutMachines{"first:/import": nil, "second:/work": tracked}, "", "record_mocks"},
 	} {
 		for file, want := range map[string]string{fresh: tc.fresh, page: tc.tracked, component: tc.tracked} {
 			if got := claim(tc.machines, file); (got == "") != (want == "") || !strings.Contains(got, want) {

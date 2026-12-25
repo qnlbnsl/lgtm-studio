@@ -27647,3 +27647,13 @@ PostgreSQL rolled the decision back in two of ten runs, the page showed that the
 Which write it met was not recorded.
 A decision and the loop of the imports now lock the machine before everything else. Fourteen runs then passed.
 The check is `TestADecisionMeetsAReportOfTheMachine`.
+
+## 2634. A partial clone reported a tracked screen as a new file
+
+Found on 2026-12-25 in the fourth review of the order of an import. State: closed on 2026-12-25 as fixed.
+The runner looked up the content of a file to say whether a commit holds it.
+A partial clone lacks the content of a file that changed since, so the runner said that the file was missing.
+A claim then passed without the original of the screen.
+The runner now reads the names from the trees of the commit, and it ignores local replacements of objects.
+A tree that cannot be read is an error, and the server asks the next checkout.
+Where: `ResolveObjects` in `src/runner/internal/checkout/files.go`. The checks are in `resolve_objects_test.go` beside it.
