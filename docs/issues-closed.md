@@ -27572,6 +27572,8 @@ Equal names match without regard to case, and `record_ui_inventory` takes the fi
 One captured state counts for at most one agreed state of a screen, and a mapping comes before its own name.
 A corrected mockup record of an import keeps the states that it leaves out in `omitted_states`, also when the whole screen is gone.
 A state gets a new name only through `renamed_from`, and a rename that would join two agreed states is refused.
+A name that changes only its case at the same path counts as such a rename.
+A case change at another path or with several candidates is refused, and the refusal asks for `renamed_from` before anything is saved.
 Only a state that the owner excluded, with a line that begins `[state:screen/state]`, needs no capture.
 The last review, the delivery and the end of the import use the same comparison and name the missing states.
 The checks are `TestImportComparesAgreedScreens`, `TestCorrectionKeepsAgreedStates` and `TestInterfaceInventoryAcrossCommits`.

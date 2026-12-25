@@ -3581,6 +3581,16 @@ It does not compare the files of the application with that commit, so later comm
 A live check of the reviewer with `read_design_record` does not compare the source commit of the preview at all.
 Where: `containsCommit` in `src/runner/internal/previews/run.go`; `src/server/internal/mockups/live_browser.go`.
 
+## 2666. A new state name that was saved without its earlier name cannot be joined later
+
+Found on 2026-12-25 while a corrected mockup record learned to keep its agreed states. State: open.
+An agent can give an agreed state of an import a different name and forget `renamed_from`.
+The record then holds the new name, and the earlier name stays agreed as a second state.
+A later call with `renamed_from` is refused, because Studio cannot tell this case from an attempt to join two agreed states.
+Only the owner can then leave one of the names out.
+A name that changes only its case is not affected.
+Where: `omittedStates` in `src/server/internal/mockups/record_parts.go`.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
@@ -103,12 +104,15 @@ func addPart(saved, added *linkv1.RecordMocksRequest) *linkv1.RecordMocksRequest
 
 // omittedStates returns the states of an earlier record that a new one leaves out. An import has
 // agreed them, so a correction must not drop one silently. Naming the earlier state in renamed_from
-// moves the agreement to the new name. The problem is present for a rename that would lose a state.
+// moves the agreement to the new name. The problem is present for a rename that would lose a state
+// or that is unclear.
 func omittedStates(last, record *linkv1.RecordMocksRequest) (omitted []*linkv1.MockOmittedState, problem string) {
 	type key struct{ screen, name string }
 	var agreed []key
+	paths := map[key]string{}
 	for _, screen := range last.Screens {
 		for _, state := range screen.States {
+			paths[key{screen.Id, state.Name}] = state.Path
 			agreed = append(agreed, key{screen.Id, state.Name})
 		}
 	}
@@ -137,8 +141,32 @@ func omittedStates(last, record *linkv1.RecordMocksRequest) (omitted []*linkv1.M
 			renamed[from] = true
 		}
 	}
+	// A new name that differs from a missing one only in its case is that state. Once both names were
+	// saved they would be two agreed states, so an unclear correction is refused before that.
+	corrected := map[key]bool{}
+	for _, screen := range record.Screens {
+		for _, state := range screen.States {
+			if known[key{screen.GetId(), state.GetName()}] || state.GetRenamedFrom() != "" && renamed[key{screen.GetId(), state.GetRenamedFrom()}] {
+				continue
+			}
+			var missing []key
+			for _, k := range agreed {
+				if k.screen == screen.GetId() && strings.EqualFold(k.name, state.GetName()) && !present[k] && !renamed[k] {
+					missing = append(missing, k)
+				}
+			}
+			if len(missing) == 0 {
+				continue
+			}
+			from := missing[0]
+			if len(missing) > 1 || corrected[from] || paths[from] != state.GetPath() {
+				return nil, fmt.Sprintf("On screen %s, the new state %q differs only in case from the agreed state %q. Give the earlier name as renamed_from. Nothing was saved.", from.screen, state.GetName(), from.name)
+			}
+			corrected[from] = true
+		}
+	}
 	for _, k := range agreed {
-		if !present[k] && !renamed[k] {
+		if !present[k] && !renamed[k] && !corrected[k] {
 			omitted = append(omitted, &linkv1.MockOmittedState{ScreenId: k.screen, Name: k.name})
 		}
 	}

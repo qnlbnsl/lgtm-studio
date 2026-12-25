@@ -299,7 +299,7 @@ func (r interfaceRemainder) gap(extras *web.ImportExtras) string {
 			list(len(r.screens), func(i int) (string, []string) { return r.screens[i].id, r.screens[i].cells })+".")
 	}
 	if len(r.states) > 0 {
-		gaps = append(gaps, "Capture and check a separate application state for each agreed state of a screen, and name it in agreed_states where the names differ. A state that a later mockup record left out stays agreed. When it only has a new name, give the earlier name as renamed_from in record_mocks. Only an exclusion that the owner agreed, with a line beginning [state:"+r.states[0].name+"], leaves a state out. Agreed states without a checked capture: "+
+		gaps = append(gaps, "Capture and check a separate application state for each agreed state of a screen, and name it in agreed_states where the names differ. A state that a later mockup record left out stays agreed. A new name counts for the same state only when the record_mocks call that introduces it gives the earlier name as renamed_from. Only an exclusion that the owner agreed, with a line beginning [state:"+r.states[0].name+"], leaves a state out. Agreed states without a checked capture: "+
 			list(len(r.states), func(i int) (string, []string) { return r.states[i].name, r.states[i].cells })+".")
 	}
 	return strings.Join(gaps, " ")

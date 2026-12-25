@@ -1,6 +1,7 @@
 package mockups
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -204,7 +205,7 @@ INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,go
 			return err
 		}
 		project := "import"
-		// state is a name, or a new name and the earlier one after an arrow.
+		// A state is a name, or a new name and the earlier one after an arrow. A path can follow after @.
 		send := func(add bool, screens map[string][]string) string {
 			t.Helper()
 			req := &link.RecordMocksRequest{Commit: strings.Repeat("a", 40), AddToRecord: add,
@@ -212,8 +213,9 @@ INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,go
 			for _, id := range slices.Sorted(maps.Keys(screens)) {
 				screen := &link.MockScreenRecord{Id: id, Name: id, Kind: link.ScreenKind_SCREEN_KIND_DESKTOP, Path: "mock/" + id + ".html"}
 				for _, state := range screens[id] {
+					state, path, _ := strings.Cut(state, "@")
 					name, from, _ := strings.Cut(state, "<-")
-					screen.States = append(screen.States, &link.MockStateRecord{Name: name, RenamedFrom: from, Path: "mock/" + id + "-" + name + ".html"})
+					screen.States = append(screen.States, &link.MockStateRecord{Name: name, RenamedFrom: from, Path: "mock/" + id + "-" + cmp.Or(path, name) + ".html"})
 				}
 				req.Screens = append(req.Screens, screen)
 			}
@@ -272,6 +274,33 @@ INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,go
 		}
 		record(false, map[string][]string{"home": {"Ready", "Busy", "Nothing yet"}, "cart": {"Ready", "Full"}})
 		expect("a state that arrived meanwhile", "home/Late")
+		// A name that only changes its case at the same path is the same state.
+		record(false, map[string][]string{"home": {"Ready", "Busy", "Nothing yet", "Late"}, "cart": {"Ready", "Full"}, "list": {"Empty@page", "Error"}})
+		expect("the record before a spelling correction")
+		record(true, map[string][]string{"list": {"empty@page", "Error"}})
+		expect("a spelling correction")
+		record(true, map[string][]string{"list": {"empty<-Empty@page", "Error"}})
+		expect("the correction with its earlier name")
+		// At another path, or with several candidates, the agent has to name the earlier state. The
+		// refusal saves nothing, so the call that it asks for works.
+		unclear := func(what string, states ...string) {
+			t.Helper()
+			if why := send(true, map[string][]string{"list": states}); !strings.Contains(why, "renamed_from") {
+				t.Fatal("saved an unclear correction:", what, why)
+			}
+			expect(what)
+		}
+		unclear("another path", "Empty@other", "Error")
+		record(true, map[string][]string{"list": {"Empty<-empty@other", "Error"}})
+		expect("a named correction")
+		unclear("two new names", "empty@other", "EMPTY@other", "Error")
+		record(true, map[string][]string{"list": {"Empty@other", "empty@other", "Error"}})
+		expect("two distinct states")
+		unclear("two earlier names", "EMPTY@other", "Error")
+		record(true, map[string][]string{"list": {"EMPTY<-empty@other", "Error"}})
+		expect("one of two distinct states", "list/Empty")
+		record(true, map[string][]string{"list": {"EMPTY@other", "Empty@other", "Error"}})
+		expect("the other state again")
 		// The committed setup keeps its form.
 		last, err := selectMock(ctx, tx, "project:import", "", 0)
 		if err != nil {
