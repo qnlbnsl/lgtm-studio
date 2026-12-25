@@ -53,14 +53,15 @@ func publicError(err error) error {
 		errors.Is(err, errQuestion), errors.Is(err, store.ErrInvalidRequestKey), errors.Is(err, store.ErrInvalidRequest):
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, errNoRepository), errors.Is(err, errNoGraph), errors.Is(err, errNoJob),
-		errors.Is(err, errNoCheckout), errors.Is(err, errNoCorrection), errors.Is(err, errUnknownItem),
+		errors.Is(err, errNoCheckout), errors.Is(err, errNoImportMap), errors.Is(err, errNoCorrection), errors.Is(err, errUnknownItem),
 		errors.Is(err, graph.ErrNoItem):
 		return connect.NewError(connect.CodeNotFound, err)
 	case errors.Is(err, errRunnerOffline):
 		return connect.NewError(connect.CodeUnavailable, err)
 	case errors.Is(err, errCorrections):
 		return connect.NewError(connect.CodeResourceExhausted, err)
-	case errors.Is(err, errAnswering), errors.Is(err, errPlanning), errors.Is(err, errNotAnalysed), errors.Is(err, errSummaryOnly), errors.Is(err, errNoAgents),
+	case errors.Is(err, errAnswering), errors.Is(err, errImportMapMoved), errors.Is(err, errImportMapWaits), errors.Is(err, errImportMapBehind),
+		errors.Is(err, errPlanning), errors.Is(err, errNotAnalysed), errors.Is(err, errSummaryOnly), errors.Is(err, errNoAgents),
 		errors.Is(err, ErrNoConversation):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, store.ErrRequestKeyConflict):

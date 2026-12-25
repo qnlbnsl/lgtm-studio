@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -363,5 +364,158 @@ func retryOfTheDescriptionsKeepsTheScan(t *testing.T, f *fixture) {
 	f.reconciled()
 	if state, _, _ := f.importPart(project); state != "partial" {
 		t.Fatalf("A map without its scan is %s.", state)
+	}
+}
+
+// decide sends the owner's decision about the map of an import.
+func (f *fixture) decide(project string, decision lgtmv1.ImportMapDecision) error {
+	_, err := f.svc.DecideImportMap(f.t.Context(), connect.NewRequest(&lgtmv1.DecideImportMapRequest{ProjectId: project, Decision: decision}))
+	return err
+}
+
+// importNotices counts what the lead of an import hears.
+type importNotices struct{ told int }
+
+func (n *importNotices) ArchitectureReady(context.Context, *store.Tx, string) error {
+	n.told++
+	return nil
+}
+
+// plannedModels chooses one account for the map of an import, or refuses.
+type plannedModels struct {
+	machine string
+	refuse  error
+}
+
+func (m *plannedModels) ImportArchitecture(context.Context, *store.Tx, string, string) (*lgtmv1.ModelResolution, error) {
+	if m.refuse != nil {
+		return nil, m.refuse
+	}
+	return &lgtmv1.ModelResolution{Selection: &lgtmv1.ModelSelection{Harness: "claude", ModelId: "opus", EffortId: "high"},
+		Placement: &lgtmv1.ModelPlacement{MachineId: m.machine, SignInId: "account"}}, nil
+}
+
+const (
+	retryMap   = lgtmv1.ImportMapDecision_IMPORT_MAP_DECISION_RETRY
+	withoutMap = lgtmv1.ImportMapDecision_IMPORT_MAP_DECISION_WITHOUT_MAP
+)
+
+// TestTheOwnerDecidesAboutAMapThatDidNotComplete checks on SQLite and PostgreSQL that every ended state
+// of an import's map can be retried, that the owner can go on without the map, and that a map that runs
+// or is complete refuses both.
+func TestTheOwnerDecidesAboutAMapThatDidNotComplete(t *testing.T) {
+	t.Parallel()
+	onBothStores(t, ownerDecidesAboutTheMap)
+}
+
+func ownerDecidesAboutTheMap(t *testing.T, f *fixture) {
+	f.stop()
+	models, notices := &plannedModels{machine: f.machine}, new(importNotices)
+	f.importModels = models
+	f.limits.Tick = time.Hour
+	f.restart()
+	f.svc.importNotices = notices
+	const head = "rev1"
+	project := f.addImport("failed", jobRow{revision: head})
+	set := func(state, phase, lead string) {
+		t.Helper()
+		f.write(func(ctx context.Context, tx *store.Tx) error {
+			for _, step := range []struct {
+				sql string
+				arg string
+			}{
+				{`UPDATE import_discovery SET state=$2,detail='The reason.',job_id='' WHERE project_id=$1`, state},
+				{`UPDATE project_stages SET phase_id=$2 WHERE project_id=$1`, phase},
+				{`UPDATE agents SET state=$2 WHERE id=(SELECT lead_agent_id FROM projects WHERE id=$1)`, lead},
+			} {
+				if _, err := tx.Exec(ctx, step.sql, project, step.arg); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	detail := func() (text string) {
+		f.write(func(ctx context.Context, tx *store.Tx) error {
+			return tx.QueryRow(ctx, "SELECT detail FROM import_discovery WHERE project_id=$1", project).Scan(&text)
+		})
+		return text
+	}
+	stopJob := func() {
+		t.Helper()
+		_, job, _ := f.importPart(project)
+		f.cancel(job)
+		f.idle()
+	}
+	// A retry starts for each ended state, although no scan was kept, and also when the lead is stopped.
+	for _, state := range []string{"failed", "interrupted", "blocked", "partial", "skipped"} {
+		set(state, "define", "stopped")
+		if err := f.decide(project, retryMap); err != nil {
+			t.Fatalf("The retry of a map that is %s got %v.", state, err)
+		}
+		now, job, _ := f.importPart(project)
+		if now != "working" || detail() != "" || f.job(job).checkoutPath != "/work/import" {
+			t.Fatalf("The map that was %s is %s with the job %s.", state, now, job)
+		}
+		// A second click starts nothing.
+		if err := f.decide(project, retryMap); err != nil {
+			t.Fatal(err)
+		}
+		if _, again, _ := f.importPart(project); again != job {
+			t.Fatal("A second click started another analysis.")
+		}
+		if err := f.decide(project, withoutMap); code(err) != connect.CodeFailedPrecondition {
+			t.Fatalf("A running map was left out: %v", err)
+		}
+		stopJob()
+	}
+	// After Define the worktree holds the import's own commits, so the map reads the watched checkout.
+	set("failed", "import", "idle")
+	if err := f.decide(project, retryMap); err != nil {
+		t.Fatal(err)
+	}
+	if now, job, _ := f.importPart(project); now != "working" || f.job(job).checkoutPath == "/work/import" {
+		t.Fatalf("The later map is %s on %s.", now, f.job(job).checkoutPath)
+	}
+	stopJob()
+	// A runner that stays away keeps the reason, and the owner can still go on.
+	set("failed", "define", "idle")
+	f.hub.set(func(h *fakeHub) { h.offline[f.machine] = true })
+	if err := f.decide(project, retryMap); code(err) != connect.CodeUnavailable {
+		t.Fatalf("A retry without the runner got %v.", err)
+	}
+	if now, _, _ := f.importPart(project); now != "failed" || detail() != "The reason." {
+		t.Fatalf("The map is %s and says %q.", now, detail())
+	}
+	for _, state := range []string{"failed", "interrupted", "blocked", "partial", "pending"} {
+		set(state, "define", "idle")
+		notices.told = 0
+		for range 2 {
+			if err := f.decide(project, withoutMap); err != nil {
+				t.Fatalf("The import with a map that is %s got %v.", state, err)
+			}
+		}
+		if now, _, _ := f.importPart(project); now != "skipped" || detail() != "The reason." || notices.told != 1 {
+			t.Fatalf("The map that was %s is %s, says %q and told the lead %d times.", state, now, detail(), notices.told)
+		}
+	}
+	f.hub.set(func(h *fakeHub) { delete(h.offline, f.machine) })
+	for _, state := range []string{"mapped", "reused"} {
+		set(state, "define", "idle")
+		if a, b := f.decide(project, withoutMap), f.decide(project, retryMap); code(a) != connect.CodeFailedPrecondition || code(b) != connect.CodeFailedPrecondition {
+			t.Fatalf("A map that is %s got %v and %v.", state, a, b)
+		}
+	}
+	// A refusal of the model choice ends the wait with its reason.
+	models.refuse = store.NewDomainError("The account has no model for the map.")
+	set("failed", "define", "idle")
+	if err := f.decide(project, retryMap); err != nil {
+		t.Fatal(err)
+	}
+	if now, _, _ := f.importPart(project); now != "blocked" || detail() != "The account has no model for the map." {
+		t.Fatalf("The map is %s and says %q.", now, detail())
+	}
+	if err := f.decide(newID(t), retryMap); code(err) != connect.CodeNotFound {
+		t.Fatalf("An unknown import got %v.", err)
 	}
 }

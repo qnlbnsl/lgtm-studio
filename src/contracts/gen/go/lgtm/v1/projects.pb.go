@@ -2241,7 +2241,7 @@ type ImportDiscoveryPart struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The assignment name.
 	Part string `protobuf:"bytes,1,opt,name=part,proto3" json:"part,omitempty"`
-	// The latest observed state.
+	// The latest observed state. The state skipped is the owner's decision to go on without the map.
 	State string `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
 	// The current scout, if one has started.
 	WorkerId string `protobuf:"bytes,3,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`

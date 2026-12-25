@@ -122,7 +122,7 @@ func (s *Service) retryForImport(ctx context.Context, tx *store.Tx, job *jobRow)
 		return err
 	}
 	for _, id := range waiting {
-		if err := s.reconcileImport(ctx, tx, id); err != nil {
+		if err := s.reconcileImport(ctx, tx, id, false); err != nil {
 			return err
 		}
 	}
@@ -147,11 +147,15 @@ func (s *Service) retryForImport(ctx context.Context, tx *store.Tx, job *jobRow)
 	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
 }
 
-func importMapNotice(phase, next string, resumed bool) bool {
+// importMapNotice says whether the lead hears about a new state of the map. Before the owner
+// confirmed Extras, an import waits for its map or for the owner's decision to go on without it, so
+// a map that did not complete gives the lead nothing to do.
+func importMapNotice(phase, next string, resumed, extras bool) bool {
+	ready := next == "mapped" || next == "reused"
 	if phase == "define" {
-		return next != "working"
+		return ready || extras && next != "working"
 	}
-	return resumed && (next == "mapped" || next == "reused" || next == "partial")
+	return resumed && (ready || next == "partial")
 }
 
 // The saved assignment survives server restarts. Only a project created by
@@ -176,7 +180,7 @@ func (s *Service) reconcileImports(ctx context.Context) error {
 	}
 	var first error
 	for _, project := range projects {
-		err = s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error { return s.reconcileImport(ctx, tx, project) })
+		err = s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error { return s.reconcileImport(ctx, tx, project, false) })
 		if err != nil && first == nil {
 			first = err
 		}
@@ -184,15 +188,18 @@ func (s *Service) reconcileImports(ctx context.Context) error {
 	return first
 }
 
-func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project string) error {
-	var resumed bool
+// reconcileImport moves the Architecture part of one import on: it takes the end of its job, or
+// starts the job of a waiting part. The owner's retry also starts one after Define, and without the
+// lead, which has no share in the analysis.
+func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project string, retry bool) error {
+	var resumed, extras bool
 	var repoID, folderID, machine, lead, head, path, state, id, phase, leadState string
 	err := tx.QueryRow(ctx, `SELECT p.repository_id,p.folder_id,p.machine_id,p.lead_agent_id,coalesce(nullif(p.import_checked_commit,''),p.import_start_commit),
- coalesce(a.worktree_path,''),d.state,d.job_id,ps.phase_id,a.state,p.import_session IS NOT NULL AND p.import_status=$2 FROM import_discovery d
+ coalesce(a.worktree_path,''),d.state,d.job_id,ps.phase_id,a.state,p.import_session IS NOT NULL AND p.import_status=$2,p.import_extras<>'' FROM import_discovery d
  JOIN projects p ON p.id=d.project_id JOIN agents a ON a.id=p.lead_agent_id
  JOIN project_stages ps ON ps.project_id=p.id
  WHERE d.project_id=$1 AND d.part='architecture' AND d.state IN ('pending','working')
- AND p.import_start_commit IS NOT NULL AND NOT p.archived AND NOT p.deleted FOR UPDATE`, project, int32(lgtmv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&repoID, &folderID, &machine, &lead, &head, &path, &state, &id, &phase, &leadState, &resumed)
+ AND p.import_start_commit IS NOT NULL AND NOT p.archived AND NOT p.deleted FOR UPDATE`, project, int32(lgtmv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&repoID, &folderID, &machine, &lead, &head, &path, &state, &id, &phase, &leadState, &resumed, &extras)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -217,7 +224,7 @@ func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project str
 		if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved}); err != nil {
 			return err
 		}
-		if importMapNotice(phase, next, resumed) && s.importNotices != nil && (leadState == "working" || leadState == "idle") {
+		if importMapNotice(phase, next, resumed, extras) && s.importNotices != nil && (leadState == "working" || leadState == "idle") {
 			return s.importNotices.ArchitectureReady(ctx, tx, project)
 		}
 		return nil
@@ -256,10 +263,10 @@ func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project str
 			return save("failed", j.failureSentence)
 		}
 	}
-	if phase != "define" && !resumed {
+	if phase != "define" && !resumed && !retry {
 		return save("interrupted", "Discovery ended before a map could start.")
 	}
-	if path == "" || head == "" || (leadState != "working" && leadState != "idle") || !s.online(machine) {
+	if path == "" || head == "" || !retry && leadState != "working" && leadState != "idle" || !s.online(machine) {
 		return nil
 	}
 	repo, err := lockRepo(ctx, tx, repoID)
@@ -282,26 +289,35 @@ func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project str
 	} else if err != nil {
 		return err
 	}
+	// A reason that the owner can read ends the wait. The Discover step shows it with a retry.
+	blocked := func(err error) error {
+		if sentence := refusalSentence(err); sentence != "" {
+			return save("blocked", sentence)
+		}
+		return err
+	}
 	place, err := readFolder(ctx, tx, repoID, folderID)
 	if err != nil {
-		return err
+		return blocked(err)
 	}
 	if place.machineID != machine || path == place.path {
 		return save("blocked", "The isolated import checkout is unavailable.")
 	}
 	// After an outside commit the original worktree still holds the
-	// imported branch. The watched base is the source of the new map.
-	if resumed {
+	// imported branch. The watched base is the source of the new map. After
+	// Define the worktree holds the import's own commits.
+	if resumed || phase != "define" {
 		path = place.path
 	}
 	choice, err := s.importModels.ImportArchitecture(ctx, tx, project, machine)
 	if err != nil {
-		return err
+		return blocked(err)
 	}
 	selection, placement := choice.GetSelection(), choice.GetPlacement()
 	if selection == nil || placement.GetMachineId() != machine || placement.GetSignInId() == "" {
 		return save("blocked", "No signed-in planning model is available on the import machine.")
 	}
+	previous := id
 	id, err = store.NewID()
 	if err != nil {
 		return err
@@ -312,7 +328,20 @@ func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project str
 		state: lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_RUNNING, stage: lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_SCANNING,
 		useAgent: true, harness: selection.GetHarness(), signInID: placement.GetSignInId(), modelID: selection.GetModelId(), effortID: selection.GetEffortId(),
 		activity: activityAsking, startedAt: now, updatedAt: now, owner: s.instance, leaseUntil: &lease}
-	if err = s.queueJob(ctx, tx, job, retrySource{}); err != nil {
+	var source retrySource
+	if retry {
+		source, err = findRetry(ctx, tx, repoID, folderID, g, exists)
+		if err != nil && !errors.Is(err, errNoRetry) {
+			return err
+		}
+		// Only what this import's own analysis kept is of its starting commit.
+		if own := source.scanJob.id == previous || source.graph.id != "" && source.graph.jobID == previous; own && previous != "" && err == nil {
+			source.apply(&job)
+		} else {
+			source = retrySource{}
+		}
+	}
+	if err = s.queueJob(ctx, tx, job, source); err != nil {
 		return err
 	}
 	return save("working", "")

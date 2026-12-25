@@ -92,7 +92,9 @@ func TestAnImportSaysWhatAGraphLacks(t *testing.T) {
 func TestImportMapNotice(t *testing.T) {
 	for _, state := range []string{"failed", "interrupted", "blocked", "working", "mapped", "partial", "reused"} {
 		mapped := state == "mapped" || state == "partial" || state == "reused"
-		if importMapNotice("delivery", state, false) || importMapNotice("import", state, true) != mapped || importMapNotice("define", state, false) != (state != "working") {
+		ready := state == "mapped" || state == "reused"
+		if importMapNotice("delivery", state, false, true) || importMapNotice("import", state, true, true) != mapped ||
+			importMapNotice("define", state, false, true) != (state != "working") || importMapNotice("define", state, false, false) != ready {
 			t.Fatal(state)
 		}
 	}

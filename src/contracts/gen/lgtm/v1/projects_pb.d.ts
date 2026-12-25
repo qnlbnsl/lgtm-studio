@@ -906,7 +906,7 @@ export declare type ImportDiscoveryPart = Message<"lgtm.v1.ImportDiscoveryPart">
   part: string;
 
   /**
-   * The latest observed state.
+   * The latest observed state. The state skipped is the owner's decision to go on without the map.
    *
    * @generated from field: string state = 2;
    */
