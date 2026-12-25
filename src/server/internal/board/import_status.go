@@ -218,8 +218,8 @@ var ErrOtherImport = store.NewDomainError("Another import of this repository is 
 
 var ErrImportArchived = store.NewDomainError("The Import lead is archived.")
 
-// Preserve the outstanding assignments of a partial import. On refresh,
-// invalidate only the verified assignments whose recorded paths changed.
+// Preserve the outstanding assignments of a partial import. On refresh, reopen
+// only the verified assignments whose recorded paths changed, and drop their evidence.
 func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.ImportRemainder, extras *web.ImportExtras) error {
 	if left.GetArchitecture() {
 		if _, err := tx.Exec(ctx, `UPDATE import_discovery SET state='pending',job_id='',detail='' WHERE project_id=$1 AND part='architecture' AND state NOT IN ('pending','working')`, id); err != nil {
@@ -266,6 +266,7 @@ func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.Im
 	if left.Revision == "" || len(left.Cells) == 0 {
 		return nil
 	}
+	changed := changedCells(left)
 	progress := new(web.GetImportProgressResponse)
 	if err = importProgressFor(ctx, tx, id, extras, progress); err != nil {
 		return err
@@ -274,16 +275,22 @@ func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.Im
 	if err != nil || !found {
 		return err
 	}
+	reopened, err := releaseInterface(ctx, tx, id, changed)
+	if err != nil {
+		return err
+	}
 	for _, part := range progress.Parts {
-		if part.SprintId == "" || !slices.ContainsFunc(left.Cells, func(c *web.ImportExtraChoice) bool { return matchesCell(part, c) }) {
-			continue
+		if part.SprintId != "" && slices.ContainsFunc(changed, func(c *web.ImportExtraChoice) bool { return matchesCell(part, c) }) {
+			reopened = append(reopened, part.SprintId)
 		}
-		tag, err := tx.Exec(ctx, `UPDATE sprints SET phase_id='collect',lane=$3,phase_entered_at=transaction_timestamp(),accepted_sha256=NULL,acceptance_result=NULL WHERE id=$1 AND project_id=$2 AND phase_id='done'`, part.SprintId, id, int32(web.SprintLane_SPRINT_LANE_IN_PROGRESS))
+	}
+	for _, sprint := range reopened {
+		tag, err := tx.Exec(ctx, `UPDATE sprints SET phase_id='collect',lane=$3,phase_entered_at=transaction_timestamp(),accepted_sha256=NULL,acceptance_result=NULL WHERE id=$1 AND project_id=$2 AND phase_id='done'`, sprint, id, int32(web.SprintLane_SPRINT_LANE_IN_PROGRESS))
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() > 0 {
-			if err = recordSprint(tx, p, part.SprintId); err != nil {
+			if err = recordSprint(tx, p, sprint); err != nil {
 				return err
 			}
 		}

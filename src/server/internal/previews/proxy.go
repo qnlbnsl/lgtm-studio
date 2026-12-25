@@ -277,7 +277,7 @@ const importLaunchAccess = ` FROM import_preview_launches b
     AND (owner.id=p.lead_agent_id OR (owner.role='team_lead' AND owner.started_by_agent_id=p.lead_agent_id AND sp.id IS NOT NULL))
     AND owner.state NOT IN ('failed','stopped')
     AND p.import_request_id IS NOT NULL AND NOT p.archived AND NOT p.deleted
-    AND o.setup_policy IN ('prepare','manual') AND NOT o.promoted AND ps.phase_id IN ('define','import')
+    AND o.setup_policy IN ('prepare','manual') AND ps.phase_id IN ('define','import')
     AND (a.id=owner.id OR a.id=p.lead_agent_id
       OR (a.started_by_agent_id=owner.id AND task.id IS NOT NULL AND a.role IN ('builder','test_writer','reviewer'))
       OR (a.started_by_agent_id=owner.id AND a.role='team_lead' AND EXISTS (

@@ -9,7 +9,8 @@ import (
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
@@ -21,14 +22,14 @@ func TestUIRecordsSQLite(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err = db.Migrate(t.Context(), projects.Migrations(), Migrations()); err != nil {
+	if err = db.Migrate(t.Context(), agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	checkUIRecords(t, db)
 }
 
 func TestUIRecordsPostgres(t *testing.T) {
-	checkUIRecords(t, migrated.NewStore(t, "ui_import", projects.Migrations(), Migrations()))
+	checkUIRecords(t, migrated.NewStore(t, "ui_import", agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()))
 }
 
 func checkUIRecords(t *testing.T, db *store.Store) {
@@ -37,16 +38,19 @@ func checkUIRecords(t *testing.T, db *store.Store) {
 			return err
 		}
 		items := []*link.UiItem{{Key: "k", SourcePath: "web/button.ts", Name: "Button", State: "Enabled"}, {Key: "s", SourcePath: "web/router.ts", Route: "/", State: "Home"}}
-		if err := saveUIItems(ctx, tx, "r", "p", "web", "", items); err != nil {
+		if err := saveUIItems(ctx, tx, "r", "p", "web", "", "commit", items, nil); err != nil {
 			return err
 		}
-		if err := saveUIItems(ctx, tx, "r", "p", "web", "team", items); err == nil || !strings.Contains(err.Error(), "Import lead") {
+		if err := saveUIItems(ctx, tx, "r", "p", "web", "team", "commit", items, nil); err == nil || !strings.Contains(err.Error(), "Import lead") {
 			t.Fatal("a team took a lead declaration", err)
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO teams(id,project_id,number,name,sprint_ids) VALUES ('team-a','p',1,'A',$1)", []string{"sprint"}); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, "UPDATE ui_items SET inventory_team='team-a'"); err != nil {
 			return err
 		}
-		if err := saveUIItems(ctx, tx, "r", "p", "web", "team-b", items); err == nil || !strings.Contains(err.Error(), "team-a") {
+		if err := saveUIItems(ctx, tx, "r", "p", "web", "team-b", "commit", items, nil); err == nil || !strings.Contains(err.Error(), "team-a") {
 			t.Fatal("missing owner", err)
 		}
 		if items[0].NodeId != "" {
@@ -55,7 +59,7 @@ func checkUIRecords(t *testing.T, db *store.Store) {
 		if _, err := tx.Exec(ctx, "UPDATE ui_items SET node_id='1:2' WHERE item_key='k'"); err != nil {
 			return err
 		}
-		if err := saveUIItems(ctx, tx, "r", "p", "web", "", items); err != nil {
+		if err := saveUIItems(ctx, tx, "r", "p", "web", "", "commit", items, nil); err != nil {
 			return err
 		}
 		if items[0].NodeId != "1:2" {
@@ -67,7 +71,7 @@ func checkUIRecords(t *testing.T, db *store.Store) {
 		if err := checkUINoisyPages(t, ctx, tx); err != nil {
 			return err
 		}
-		if err := saveUIItems(ctx, tx, "r", "p", "web", "", []*link.UiItem{{Key: "new", SourcePath: "web/router.ts", Route: "/", State: "New"}}); err != nil {
+		if err := saveUIItems(ctx, tx, "r", "p", "web", "", "commit", []*link.UiItem{{Key: "new", SourcePath: "web/router.ts", Route: "/", State: "New"}}, nil); err != nil {
 			return err
 		}
 		var retired, retiredBy string
@@ -128,23 +132,23 @@ func TestUIInventoryKeys(t *testing.T) {
 	}}
 	c := &link.UiComponent{SourcePath: "web/button.ts", Name: "Button", States: []string{"Default", "Disabled"}}
 	req := &link.RecordUiInventoryRequest{Cell: "web", Components: []*link.UiComponent{c}, Screens: []*link.UiScreen{{SourcePath: "web/router.ts", Route: "/home", States: []string{"Default"}}}}
-	got := uiInventory(extras, req)
+	got := uiInventory(extras, req).items
 	if len(got) != 3 || got[0].Key == got[1].Key || got[2].Route != "/home" {
 		t.Fatal(got)
 	}
 	c.States = []string{"Disabled"}
-	if again := uiInventory(extras, req); len(again) != 2 || again[0].Key != got[1].Key {
+	if again := uiInventory(extras, req).items; len(again) != 2 || again[0].Key != got[1].Key {
 		t.Fatal("unstable keys", again)
 	}
 	for _, source := range []string{"web/skip/Button.ts", "web/later/Button.ts", "web/../button.ts", "web2/button.ts", "/web/button.ts"} {
 		c.SourcePath = source
-		if uiInventory(extras, req) != nil {
+		if uiInventory(extras, req).items != nil {
 			t.Fatal("accepted out of scope", source)
 		}
 	}
 	c.SourcePath = "web/button.ts"
 	c.States = []string{"Disabled", "Disabled"}
-	if uiInventory(extras, req) != nil {
+	if uiInventory(extras, req).items != nil {
 		t.Fatal("accepted duplicate state")
 	}
 }
