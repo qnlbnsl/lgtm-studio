@@ -740,7 +740,12 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 	}
 	if wait.Reason != "" {
 		if caller != nil {
-			return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Reason: wait.Reason, Full: wait, Alone: continued != ""}
+			full := wait
+			if full.Reason == workflow.MachineFull && !onLeadMachine {
+				// The end of an agent on the lead's machine frees nothing on this one.
+				full = workflow.Full{}
+			}
+			return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Reason: wait.Reason, Full: full, Alone: continued != ""}
 		}
 		return StartedWorker{}, refusedOn(errWorkerMachineFull, machineID, "")
 	}

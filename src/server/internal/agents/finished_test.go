@@ -2,12 +2,14 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -193,5 +195,23 @@ VALUES ('run', 'project', 1, 'one', 'global', '', 1, $1, 'finished', '2026-01-01
 				}
 			})
 		})
+	}
+}
+
+// A start on another machine finds that machine full. The end of a finished agent beside the lead would free
+// nothing there, so the start names no agent's place and the lead stays.
+func TestFullOtherMachineEndsNoAgentHere(t *testing.T) {
+	t.Parallel()
+	f, _, request := newRemoteWorker(t, 1, "")
+	workflowtest.OtherWork(t, f.db)
+	f.service.Workflows = workflow.NewService(f.db)
+	var err error
+	_ = f.write(t, f.connected, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+		_, err = f.service.StartWorker(ctx, tx, f.connected, request)
+		return err
+	})
+	var full *NoPlace
+	if !errors.As(err, &full) || full.Reason != workflow.MachineFull || full.Full != (workflow.Full{}) {
+		t.Fatalf("The start on the full machine was answered with %+v, %v.", full, err)
 	}
 }
