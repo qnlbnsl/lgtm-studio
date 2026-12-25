@@ -1,3 +1,3 @@
--- True for a stopped job that ended on the page while its runner was away. The runner can still run it until
--- it gets the stop, and until then the job keeps its place in the workflow run.
+-- True for a job that was stopped or moved while its runner can still run it. The job keeps its place in the
+-- workflow run until that runner reports its end or the owner removes the machine.
 ALTER TABLE test_jobs ADD COLUMN left_running boolean NOT NULL DEFAULT false;

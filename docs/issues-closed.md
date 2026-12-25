@@ -27446,3 +27446,20 @@ When the model server is away, OpenCode reported nothing for the 45 seconds of t
 Studio's tools reach the model through one tool named `execute`, so a permission request does not name the Studio tool as its title.
 No Qwen model was tested, because no machine with one was available.
 Issue 2589 keeps the check with a real local model.
+
+## 2591. A stopped test gives its place back before its process has ended
+
+Found on 2026-12-24 by the review of workflows that start workflows. State: closed on 2026-12-25 as fixed.
+A job that was stopped or moved keeps its place until its runner reports the end of the job.
+The runner sends that report after every stop, also for a job that it does not have.
+A runner that never comes back holds the place until the owner removes the machine.
+The checks are `TestJobOfARunnerThatIsAwayHoldsTheLimit`, `TestStopOfAJobOnAMachineThatIsAway` and `TestStopOfAJobThatTheRunnerDoesNotHave`.
+The entry said that two jobs never run in one place, which was wrong: a run with a limit of one could send the next job to a second runner.
+A test job on a machine that was away is stopped, and it keeps its place in the limits of its run.
+The runner takes the stop when it connects again, and the server then gives the place back.
+The process of the test can still need a moment to end.
+A new test job can be sent to the runner in that moment.
+The runner refuses it until the old process has ended, so two jobs never run in one place.
+What must hold: the place is free only after the runner reported the end of the job.
+Where: `stopSettled` in `src/server/internal/testruns/results.go`; `run` in `src/runner/internal/testrun/job.go`.
+It does not block the move.

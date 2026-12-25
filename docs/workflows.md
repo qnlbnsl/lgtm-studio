@@ -191,6 +191,10 @@ They end when the run is stopped, and when the owner revokes the workflow or the
 They also end when the owner revokes the workflow of a run above or a profile that a run above keeps, and then the state of the agent's own run does not matter.
 Work that still waits is cancelled, and its page shows the reason.
 Work that a machine has is stopped there, and it keeps its place until the machine reports its end.
+The answer that a runner took the stop does not free the place, because the process of a test can still run then.
+A test job that moved to another runner keeps its place in the same way until the first runner reports its end.
+With a limit on work on other machines, the next job can therefore wait for a runner that is away.
+The place is free when that runner comes back and reports the end, or when the owner removes the machine.
 A machine that is offline receives the stop when it connects, also when an earlier stop expired.
 A run that began after a revocation has nothing from the revoked version, so its work goes on.
 An action that the owner started has no agent, and nothing here ends it.

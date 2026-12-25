@@ -3400,18 +3400,6 @@ Store that run with the work when the agent asks for it, and read the revocation
 Where: `Useless` and `lostAbove` in `src/server/internal/workflow/limits.go`; `Assign` in `src/server/internal/workflow/runs.go`.
 It does not block the move.
 
-## 2591. A stopped test gives its place back before its process has ended
-
-Found on 2026-12-24 by the review of workflows that start workflows. State: open, a known limit.
-A test job on a machine that was away is stopped, and it keeps its place in the limits of its run.
-The runner takes the stop when it connects again, and the server then gives the place back.
-The process of the test can still need a moment to end.
-A new test job can be sent to the runner in that moment.
-The runner refuses it until the old process has ended, so two jobs never run in one place.
-What must hold: the place is free only after the runner reported the end of the job.
-Where: `stopSettled` in `src/server/internal/testruns/results.go`; `run` in `src/runner/internal/testrun/job.go`.
-It does not block the move.
-
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load

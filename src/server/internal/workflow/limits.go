@@ -130,7 +130,7 @@ func amounts(ctx context.Context, q RowsQuerier, query string, args ...any) (map
 const done = `v.released_at IS NULL AND (v.resource = 'agent' AND ` + agentDone + ` OR v.resource = 'test' AND NOT EXISTS (SELECT 1 FROM test_runs t WHERE t.id = v.holder AND t.finished_at IS NULL)
         AND NOT EXISTS (SELECT 1 FROM test_jobs j WHERE j.run_id = v.holder AND j.left_running)
     OR v.resource = 'action' AND NOT EXISTS (SELECT 1 FROM action_runs x WHERE x.id = v.holder AND x.state <= 2)
-    OR v.resource = 'runner_request' AND NOT EXISTS (SELECT 1 FROM test_jobs j WHERE j.id = v.holder AND (j.state = 'sent' OR j.stop_requested AND NOT j.stop_sent OR j.left_running)) AND ` + agentDone + `)`
+    OR v.resource = 'runner_request' AND NOT EXISTS (SELECT 1 FROM test_jobs j WHERE j.id = v.holder AND (j.state = 'sent' OR j.left_running)) AND ` + agentDone + `)`
 
 // agentDone is true for the reservation v when its agent stopped on its machine or can never start there. The
 // end of its step says nothing about that, because the agent can still work in its folder. An agent that

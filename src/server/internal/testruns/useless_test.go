@@ -61,8 +61,8 @@ func onBothDatabases(t *testing.T, name string, run func(t *testing.T, f *fixtur
 }
 
 // The runner is away when the run below is stopped, and its job ends on the page after a minute. The runner
-// can still run the job, so the job keeps its place. A stop that expired is sent again, and the place comes
-// back when the runner took one, or when the owner removed the machine.
+// can still run the job, so the job keeps its place. A stop that expired is sent again. The place comes back
+// when the runner reports the end of the job, or when the owner removed the machine.
 func TestStopOfAJobOnAMachineThatIsAway(t *testing.T) {
 	t.Parallel()
 	for _, removed := range []bool{false, true} {
@@ -128,9 +128,92 @@ func TestStopOfAJobOnAMachineThatIsAway(t *testing.T) {
 			settle(command, link.OutcomeExpired)
 			held("The stop expired", 1)
 			settle(stop("The stop expired"), link.OutcomeDone)
-			held("The runner took the stop", 0)
+			held("The runner took the stop", 1)
+			f.report(t, work.runner, f.part.testPartEnded, &linkv1.Event{Report: &linkv1.Event_TestPartEnded{TestPartEnded: &linkv1.TestPartEnded{
+				JobId: job, Fault: linkv1.TestJobFault_TEST_JOB_FAULT_STOPPED,
+			}}})
+			held("The job ended", 0)
 			if commands := work.pass(); len(commands) != 0 {
 				t.Errorf("The runner got %v after it took the stop.", commands)
+			}
+		})
+	}
+}
+
+// A run allows one job on other machines, and there are two runners. The first runner goes away while it has
+// the job. The owner stops the test run and the agent asks for another one, or the job moves. The second
+// runner gets nothing while the first one can still run the job: not when the stop is on its way, and not when
+// the runner took it. It gets the next job when the first runner reports the end, also when that runner lost
+// its role meanwhile. A runner that never comes back holds the place until the owner removes it.
+func TestJobOfARunnerThatIsAwayHoldsTheLimit(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name           string
+		moved, removed bool
+	}{{"stopped", false, false}, {"moved", true, false}, {"stopped, runner removed", false, true}, {"moved, runner removed", true, true}} {
+		onBothDatabases(t, c.name, func(t *testing.T, f *fixture) {
+			work := askBelow(t, f, false, false)
+			first := work.pass()
+			if len(first) != 1 {
+				t.Fatalf("The first runner got %v, want one job.", first)
+			}
+			job := first[0].GetRunTestPart().GetJobId()
+			second := f.addMachine(t, "second", "linux", "amd64", true)
+			away := func(is bool) {
+				f.commands.mu.Lock()
+				defer f.commands.mu.Unlock()
+				f.commands.offline = map[string]bool{work.runner: is}
+			}
+			away(true)
+			workflowtest.Exec(t, f.store, "UPDATE machines SET last_seen_at = $2 WHERE id = $1", work.runner, time.Now().Add(-2*offlineGrace))
+			next := work.id
+			if !c.moved {
+				f.write(t, func(ctx context.Context, tx *store.Tx) error { return f.part.stopRun(ctx, tx, work.id, "") })
+			}
+			if err := f.part.moveOfflineJobs(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if !c.moved {
+				run, err := f.runTests(t, work.source)
+				if err != nil {
+					t.Fatal(err)
+				}
+				next = run.GetRunId()
+			}
+			waits := func(what string) []*linkv1.Command {
+				t.Helper()
+				commands := work.pass()
+				if got := f.commands.take(second); len(got) != 0 {
+					t.Fatalf("%s: the second runner got %v.", what, got)
+				}
+				if says := f.run(t, next).GetWaitsFor(); !strings.Contains(says, "has 1 agent or job on other machines, which is its limit.") {
+					t.Errorf("%s: the next job waits for %q.", what, says)
+				}
+				return commands
+			}
+			stop := waits("The first runner is away")
+			if len(stop) != 1 || stop[0].GetStopTestJob().GetJobId() != job {
+				t.Fatalf("The first runner got %v, want the stop of its job.", stop)
+			}
+			waits("The stop is on its way")
+			if c.removed {
+				f.write(t, func(ctx context.Context, tx *store.Tx) error { return f.part.machineRemoved(ctx, tx, work.runner) })
+			} else {
+				away(false)
+				f.write(t, func(ctx context.Context, tx *store.Tx) error {
+					return f.part.stopSettled(ctx, tx, link.Settlement{MachineID: work.runner, Command: stop[0], Outcome: link.OutcomeDone})
+				})
+				waits("The first runner took the stop")
+				workflowtest.Exec(t, f.store, "UPDATE machines SET runs_agents = true, runs_tests = false WHERE id = $1", work.runner)
+				f.report(t, work.runner, f.part.testPartEnded, &linkv1.Event{Report: &linkv1.Event_TestPartEnded{TestPartEnded: &linkv1.TestPartEnded{
+					JobId: job, Fault: linkv1.TestJobFault_TEST_JOB_FAULT_STOPPED,
+				}}})
+			}
+			if commands := work.pass(); len(commands) != 0 {
+				t.Errorf("The first runner got %v.", commands)
+			}
+			if got := f.commands.take(second); len(got) != 1 {
+				t.Errorf("The second runner got %v after the end of the first job, want the next job.", got)
 			}
 		})
 	}
@@ -141,6 +224,7 @@ func TestStopOfAJobOnAMachineThatIsAway(t *testing.T) {
 type uselessWork struct {
 	flows      *workflow.Service
 	runner, id string
+	source     *linkv1.TestSource
 	pass       func() []*linkv1.Command
 }
 
@@ -199,7 +283,8 @@ VALUES ('agent', 'global', '', 'granter', 1, 'Granter', $1, $2, 'approved', now(
 		}
 		return f.commands.take(runner)
 	}
-	id := startPoolLeg(t, f, &linkv1.TestSource{TreeId: tree, ChangedPathsKnown: true, ChangedPaths: []string{m.path}}, runner, []string{m.item})
+	source := &linkv1.TestSource{TreeId: tree, ChangedPathsKnown: true, ChangedPaths: []string{m.path}}
+	id := startPoolLeg(t, f, source, runner, []string{m.item})
 	if own {
 		workflowtest.Exec(t, f.store, "UPDATE test_runs SET agent_machine_id = $2 WHERE id = $1", id, runner)
 	}
@@ -210,7 +295,7 @@ VALUES ('agent', 'global', '', 'granter', 1, 'Granter', $1, $2, 'approved', now(
 		}
 		finishPoolPart(t, f, runner, commands[0].GetRunTestPart(), 1)
 	}
-	return uselessWork{flows, runner, id, pass}
+	return uselessWork{flows, runner, id, source, pass}
 }
 
 func testStoppedRunBelow(t *testing.T, f *fixture, proof, sent bool, changes []string, reason string) {

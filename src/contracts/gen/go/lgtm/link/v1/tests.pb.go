@@ -1387,7 +1387,8 @@ func (x *TestBudgetException) GetBudgetMilliseconds() uint32 {
 	return 0
 }
 
-// StopTestJob stops a job.
+// StopTestJob stops a job. The runner answers when it took the stop. TestPartEnded follows when no process of
+// the job runs any more, also for a job that the runner does not have.
 type StopTestJob struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the job.
