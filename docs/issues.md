@@ -3505,6 +3505,14 @@ The page also remembers an account that it chose itself, so it cannot tell a cho
 What must hold: an account that the owner picked for an architecture job stays, and a refusal of it is named.
 Where: `useAccount` in `src/client/ui/src/screens/architecture/account.tsx`.
 
+## 2616. An unreadable model choice of a running agent is hidden without a log line
+
+Found on 2026-12-25 by reading, while one unreadable agent record stopped ending the agents watch. State: open.
+The agents watch leaves out a saved model choice that it cannot read.
+The server logs this only for an agent that could resume, because only then it reads the record a second time.
+A running agent with such a record shows no model choice, and nothing says why.
+Where: `scanAgentCollectionRecord` in `src/server/internal/agents/collection_watch.go`.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load
