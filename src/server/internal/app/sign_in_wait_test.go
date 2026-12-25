@@ -380,6 +380,155 @@ func TestChosenAccountIsNeverSwapped(t *testing.T) {
 	})
 }
 
+// ownerDefault asks for the harness's own default model. The page then names the account that it showed, and
+// says whether the owner picked it.
+func ownerDefault(picked bool) func(*webv1.CreateProjectRequest) {
+	return func(m *webv1.CreateProjectRequest) {
+		m.SignInId, m.OwnerHarnessDefault, m.RunMode = proto.String(workSignIn), true, webv1.RunMode_RUN_MODE_ACP.Enum()
+		m.SignInPreferred = !picked
+	}
+}
+
+func (w *signInWait) starts(t *testing.T, lead, account string) {
+	t.Helper()
+	if start := w.peer.receive(t).GetCommand().GetStartAgent(); start.GetAgentId() != lead || start.GetSignInId() != account || start.GetLaunchPolicy() != nil || start.GetModelId() != "" {
+		t.Fatalf("The start with the harness default and %s: %v", account, start)
+	}
+}
+
+// A pick of only a harness is no pick of an account: another account of the harness leads the start at once,
+// after a wait and at Resume.
+func TestPickedHarnessTakesAnyAccount(t *testing.T) {
+	t.Parallel()
+	signInWaits(t, 8, func(t *testing.T, w *signInWait) {
+		w.account(workSignIn, "Work", 1)
+		w.account(spareSignIn, "Spare", 2)
+		name := w.text("SELECT name FROM machines WHERE id=$1", w.machine)
+		waiting := w.create(t, "waiting", ownerDefault(false)).LeadAgentId
+		w.queued(t, waiting, "waiting", checkedText+name+".")
+		w.state(spareSignIn, "works", 0, w.models)
+		w.queued(t, waiting, "started", "")
+		w.starts(t, waiting, spareSignIn)
+		w.starts(t, w.create(t, "at-once", ownerDefault(false)).LeadAgentId, spareSignIn)
+
+		w.state(spareSignIn, "not_checked", 0, nil)
+		ended := w.create(t, "ended", ownerDefault(false))
+		w.state(workSignIn, "refused", authRefused, nil)
+		w.queued(t, ended.LeadAgentId, "waiting", "The sign-in Spare is being checked on "+name+".")
+		w.state(spareSignIn, "refused", authRefused, nil)
+		refusal := "Codex is signed out on " + name + ". The provider refused the sign-in Work."
+		w.queued(t, ended.LeadAgentId, "refused", refusal)
+		w.failed(t, ended)
+		w.refusesResume(t, ended.LeadAgentId, "both-refused", refusal)
+		w.state(spareSignIn, "works", 0, w.models)
+		w.resumesWith(t, ended.LeadAgentId, "spare", spareSignIn)
+		// The account that a start received is no pick either.
+		w.exec("UPDATE agents SET state='stopped', session_id='kept', holds_folder=false, active_turn=NULL WHERE id=$1", ended.LeadAgentId)
+		w.state(spareSignIn, "refused", authRefused, nil)
+		w.state(workSignIn, "works", 0, w.models)
+		w.resumesWith(t, ended.LeadAgentId, "work", workSignIn)
+	})
+}
+
+// An account that the owner picked binds a lead with the harness's default model, until the account is removed.
+func TestPickedAccountBindsTheHarnessDefault(t *testing.T) {
+	t.Parallel()
+	signInWaits(t, 8, func(t *testing.T, w *signInWait) {
+		w.account(workSignIn, "Work", 1)
+		w.account(spareSignIn, "Spare", 2)
+		w.exec("UPDATE sign_in_machines SET preferred=true WHERE sign_in_id=$1", spareSignIn)
+		w.state(spareSignIn, "works", 0, w.models)
+		name := w.text("SELECT name FROM machines WHERE id=$1", w.machine)
+		lead := w.create(t, "picked", ownerDefault(true)).LeadAgentId
+		w.queued(t, lead, "waiting", checkedText+name+".")
+		w.state(workSignIn, "refused", authRefused, nil)
+		refusal := "Codex is signed out on " + name + ". The provider refused the sign-in Work."
+		w.queued(t, lead, "refused", refusal)
+		w.refusesResume(t, lead, "refused", refusal)
+		w.exec("DELETE FROM sign_in_machines WHERE sign_in_id=$1", workSignIn)
+		w.exec("DELETE FROM sign_ins WHERE id=$1", workSignIn)
+		w.resumesWith(t, lead, "removed", spareSignIn)
+	})
+}
+
+// The machine's own login of another harness of the model order lets a lead resume, as it lets one start.
+func TestResumeUsesTheLoginOfTheMachine(t *testing.T) {
+	t.Parallel()
+	signInWaits(t, 8, func(t *testing.T, w *signInWait) {
+		w.exec(`INSERT INTO sign_ins(id,harness,name,position,registry_id,kind,has_token,sync_session,document_revision,added_at,secret_changed_at)
+VALUES($1,'claude','Work',1,'claude-acp','subscription',true,true,1,now(),now())`, workSignIn)
+		says := func(harness string, description *webv1.HarnessDescription) {
+			t.Helper()
+			data, err := proto.Marshal(&webv1.HarnessChoice{RunnerId: w.machine, Harness: harness, Result: &webv1.HarnessChoice_Description{Description: description}})
+			sqliteCheck(t, err)
+			w.exec("INSERT INTO harness_choices(id,machine_id,harness,present,result) VALUES($1,$2,$3,true,$4)", w.machine+harness, w.machine, harness, data)
+		}
+		says("claude", &webv1.HarnessDescription{})
+		w.exec("INSERT INTO sign_in_machines(sign_in_id,harness,machine_id,state,session_revision,checked_at,retry_revision,retry_after) VALUES($1,'claude',$2,'not_checked',1,now(),1,'2099-01-01 00:00:00+00')", workSignIn, w.machine)
+		w.machineSays(t, &webv1.HarnessDescription{})
+		name := w.text("SELECT name FROM machines WHERE id=$1", w.machine)
+		lead := w.create(t, "claude", func(m *webv1.CreateProjectRequest) { m.Harness = "" }).LeadAgentId
+		w.queued(t, lead, "waiting", checkedText+name+".")
+		w.exec("UPDATE sign_in_machines SET state='refused',check_failure=$2 WHERE sign_in_id=$1", workSignIn, int32(authRefused))
+		refusal := "Claude Code is signed out on " + name + ". The provider refused the sign-in Work."
+		w.queued(t, lead, "refused", refusal)
+		w.refusesResume(t, lead, "no-login", refusal)
+		// The model order of a lead has no model of this harness.
+		says("opencode", w.described(t, func(*webv1.HarnessDescription) {}))
+		w.refusesResume(t, lead, "not-in-the-order", refusal)
+		w.machineSays(t, w.described(t, func(*webv1.HarnessDescription) {}))
+		w.resumesWith(t, lead, "login", "")
+	})
+}
+
+// The record of one agent that Studio cannot read keeps only that agent from Resume. The page still gets
+// every agent.
+func TestUnreadableRecordKeepsTheWatch(t *testing.T) {
+	t.Parallel()
+	signInWaits(t, 8, func(t *testing.T, w *signInWait) {
+		w.account(workSignIn, "Work", 1)
+		w.state(workSignIn, "works", 0, w.models)
+		var leads []string
+		for _, key := range []string{"request", "selection", "binding", "good"} {
+			leads = append(leads, w.create(t, key, func(*webv1.CreateProjectRequest) {}).LeadAgentId)
+			w.peer.receive(t)
+		}
+		w.exec("UPDATE agents SET state='stopped', holds_folder=false, active_turn=NULL")
+		w.exec("UPDATE model_policy_resolutions SET request=$2 WHERE launch_id=$1", leads[0], []byte("no request"))
+		w.exec("UPDATE agents SET model_selection=$2 WHERE id=$1", leads[1], []byte("\xff"))
+		w.exec("UPDATE model_policy_assignments SET resolution=$2 WHERE agent_id=$1", leads[2], []byte("\xff"))
+		for range 2 {
+			for i, want := range []bool{false, false, true, true} {
+				if got := w.canResume(t, leads[i]); got != want {
+					t.Errorf("Resume of the agent %d is offered: %t", i, got)
+				}
+			}
+		}
+		w.resumesWith(t, leads[3], "resume-good", workSignIn)
+	})
+}
+
+// A request key belongs to its choice of the account, also when both choices name the same one.
+func TestRequestKeyHoldsThePickOfTheAccount(t *testing.T) {
+	t.Parallel()
+	signInWaits(t, 8, func(t *testing.T, w *signInWait) {
+		w.account(workSignIn, "Work", 1)
+		shown := func(m *webv1.CreateProjectRequest) { m.SignInId, m.SignInPreferred = proto.String(workSignIn), true }
+		first := w.create(t, "same", shown)
+		if again := w.create(t, "same", shown); again.LeadAgentId != first.LeadAgentId {
+			t.Fatalf("The repeated request made another lead: %v", again)
+		}
+		msg := proto.CloneOf(w.request)
+		msg.SignInId = proto.String(workSignIn)
+		_, err := w.web.CreateProject(t.Context(), projectRequest(msg, "same"))
+		msg.Goal = "Another goal."
+		_, other := w.web.CreateProject(t.Context(), projectRequest(msg, "same"))
+		if err == nil || other == nil || err.Error() != other.Error() {
+			t.Fatalf("The changed pick: %v. A changed goal: %v", err, other)
+		}
+	})
+}
+
 // The page and the call decide about Resume with the sign-in that the start would use. What the machine
 // said about the harness before the sign-in worked counts for neither.
 func TestResumeFollowsTheSignInThatIsUsed(t *testing.T) {

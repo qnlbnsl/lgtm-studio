@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -179,11 +180,15 @@ func agentCollectionSource[T any](topic, snapshot, load string, scan func(pgx.Ro
 // the last report.
 func (s *Service) loadAgentContinuation(ctx context.Context, tx *store.ReadTx, agent *webv1.Agent) error {
 	if err := s.loadCanResume(ctx, tx, agent); err != nil {
-		return err
+		if err := s.skipRecord(ctx, tx, agent.Id, err); err != nil {
+			return err
+		}
 	}
 	if s.LoadContextTarget != nil {
 		if err := s.LoadContextTarget(ctx, tx, agent); err != nil {
-			return err
+			if err := s.skipRecord(ctx, tx, agent.Id, err); err != nil {
+				return err
+			}
 		}
 	}
 	if s.modelPolicy == nil || agent.ModelSelection == nil {
@@ -191,9 +196,22 @@ func (s *Service) loadAgentContinuation(ctx context.Context, tx *store.ReadTx, a
 	}
 	binding, err := s.modelPolicy.Binding(ctx, tx, agent.Id)
 	if err != nil && !errors.Is(err, modelpolicy.ErrAssignment) {
-		return err
+		return s.skipRecord(ctx, tx, agent.Id, err)
 	}
 	agent.ModelSelection.ContinuationBinding = binding
+	return nil
+}
+
+// skipRecord keeps the watch open when the saved record of one agent cannot be read, and logs that once for the
+// agent. A database that no longer answers in this snapshot still ends the watch.
+func (s *Service) skipRecord(ctx context.Context, q machines.Querier, agentID string, err error) error {
+	var answers int
+	if q.QueryRow(ctx, "SELECT 1").Scan(&answers) != nil {
+		return err
+	}
+	if _, logged := s.unreadable.LoadOrStore(agentID, true); !logged {
+		slog.ErrorContext(ctx, "The saved record of an agent cannot be read.", "agent", agentID, "error", err)
+	}
 	return nil
 }
 
@@ -242,7 +260,8 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	if len(modelSelection) > 0 {
 		agent.ModelSelection = &webv1.AgentModelSelection{}
 		if err := proto.Unmarshal(modelSelection, agent.ModelSelection); err != nil {
-			return nil, err
+			// loadCanResume reads this again for an agent that could resume, and reports it.
+			agent.ModelSelection = nil
 		}
 	}
 	// The protocol's zero values represent an ACP agent that never had a writer fence: it never
@@ -314,11 +333,12 @@ func choiceSignedInFor(harness string, data []byte) bool {
 	return proto.Unmarshal(data, &c) == nil && usableHarnessLogin(harness, &c)
 }
 
-// recordResumableLeads saves every final lead of one machine and harness on the agents watch,
-// because a new description can change whether each can be resumed.
+// recordResumableLeads saves on the agents watch every ended agent of one machine that a new description of a
+// harness can let resume or keep from it: those of the harness, and each lead, which the model order can give
+// another harness.
 func recordResumableLeads(ctx context.Context, tx *store.Tx, machineID, harness string) error {
 	return recordFinalLeads(ctx, tx, `
-SELECT a.id FROM agents a WHERE a.machine_id = $1 AND a.harness = $2 AND a.state IN ('stopped', 'failed')
+SELECT a.id FROM agents a WHERE a.machine_id = $1 AND (a.role = 'lead' OR a.harness = $2) AND a.state IN ('stopped', 'failed')
 AND NOT EXISTS (SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted) ORDER BY a.id`,
 		machineID, harness)
 }

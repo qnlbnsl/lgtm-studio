@@ -13,11 +13,8 @@ import (
 )
 
 func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.Agent, msg *v1.CreateProjectRequest) error {
-	// The page also names the account that it showed. Only a pick of the owner limits the lead to its account.
-	picked := msg.GetSignInId()
-	if msg.SignInPreferred && msg.Harness != "" && msg.RecoverAgentId == nil && !projects.OwnerHarnessDefault(ctx) {
-		picked = ""
-	}
+	// Only a pick of the owner limits the lead to its account.
+	picked := projects.PickedSignIn(msg)
 	limit := ""
 	if picked == "" && msg.SignInId != nil {
 		limit = msg.Harness
@@ -32,16 +29,15 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 	if s.modelPolicy == nil {
 		return nil
 	}
-	if projects.OwnerHarnessDefault(ctx) {
+	if _, ownerDefault := projects.OwnerHarnessDefault(ctx); ownerDefault {
 		if err := modelpolicy.CheckOwnerOptions(ctx, tx, lead.RunnerId, lead.ModelId != nil || lead.EffortId != nil); err != nil {
 			return projects.ErrLeadChoiceUnavailable
 		}
-		if known, err := s.startStanding(ctx, tx, lead.RunnerId, "", msg.GetSignInId()); err != nil {
-			return err
-		} else if known.Waits != "" {
-			return &projects.LeadWaits{Reason: known.Waits, Harness: known.Harness, SignInID: known.SignInID}
+		choice, err := s.chooseOwnerSignIn(ctx, tx, lead.RunnerId, lead.Harness, picked, lead.GetSignInId(), lead.ModelId, lead.EffortId)
+		if err == nil {
+			lead.SignInId = startSignInID(choice)
 		}
-		return nil
+		return err
 	}
 	if err := modelpolicy.CheckRunner(ctx, tx, lead.RunnerId, false); err != nil {
 		return projects.ErrLeadChoiceUnavailable

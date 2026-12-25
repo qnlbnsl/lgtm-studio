@@ -34,13 +34,14 @@ WHERE l.machine_id = $1 AND ($2 = '' OR c.harness = $2) AND c.present AND l.outc
 func (s *Service) RefreshWaitingLead(ctx context.Context, tx *store.Tx, leadID string) (*webv1.Agent, bool, error) {
 	lead := &webv1.Agent{Id: leadID, Role: webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD}
 	var ownerChat, waits bool
+	var ownerPick string
 	var mode webv1.RunMode
 	var saved []byte
 	err := tx.QueryRow(ctx, `
 SELECT project_id, machine_id, name, harness, model_id, effort_id, permission_level, sign_in_id, run_mode, model_selection,
-    owner_harness_default, state = 'starting' AND start_id IS NULL
+    owner_harness_default, coalesce(owner_sign_in_id, ''), state = 'starting' AND start_id IS NULL
 FROM agents WHERE id = $1 FOR UPDATE`, leadID).Scan(&lead.ProjectId, &lead.RunnerId, &lead.Name, &lead.Harness, &lead.ModelId, &lead.EffortId,
-		&lead.PermissionLevel, &lead.SignInId, &mode, &saved, &ownerChat, &waits)
+		&lead.PermissionLevel, &lead.SignInId, &mode, &saved, &ownerChat, &ownerPick, &waits)
 	if err == nil && !waits || errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED, "The project's first agent does not wait for its start.")
 	}
@@ -105,23 +106,20 @@ FROM agents WHERE id = $1 FOR UPDATE`, leadID).Scan(&lead.ProjectId, &lead.Runne
 		}
 		return lead, false, recordStartSignIn(ctx, tx, leadID, signIn)
 	}
-	if known, err := s.startStanding(ctx, tx, lead.RunnerId, lead.Harness, lead.GetSignInId()); err != nil {
-		return nil, false, err
-	} else if known.Refused != "" {
-		return nil, false, refusedSignIn(known)
-	} else if ownerChat && known.Waits != "" {
-		return nil, false, &projects.LeadWaits{Reason: known.Waits, Harness: known.Harness, SignInID: known.SignInID}
-	}
-	signIn, err := s.chooseLeadSignIn(ctx, tx, lead.RunnerId, lead.Harness, lead.SignInId)
-	if err != nil {
-		return nil, false, err
-	}
+	var signIn *SignInChoice
 	readDescription := readStartHarnessDescription
 	if ownerChat {
-		if signIn == nil || signIn.Revision <= 0 {
-			return nil, false, projects.ErrLeadSignInUnavailable
-		}
 		readDescription = readOwnerHarnessDescription
+		signIn, err = s.chooseOwnerSignIn(ctx, tx, lead.RunnerId, lead.Harness, ownerPick, lead.GetSignInId(), lead.ModelId, lead.EffortId)
+	} else if known, standing := s.startStanding(ctx, tx, lead.RunnerId, lead.Harness, lead.GetSignInId()); standing != nil {
+		err = standing
+	} else if known.Refused != "" {
+		err = refusedSignIn(known)
+	} else {
+		signIn, err = s.chooseLeadSignIn(ctx, tx, lead.RunnerId, lead.Harness, lead.SignInId)
+	}
+	if err != nil {
+		return nil, false, err
 	}
 	lead.SignInId = startSignInID(signIn)
 	description, err := readDescription(ctx, tx, lead.RunnerId, lead.Harness, lead.GetSignInId())

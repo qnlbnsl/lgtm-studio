@@ -225,18 +225,19 @@ func (s *Service) resumeGoverned(ctx context.Context, tx *store.Tx, machineID, a
 	var retired bool
 	var ownerDefault bool
 	var ownerModel, ownerEffort *string
+	var ownerPick string
 	if err := tx.QueryRow(ctx, `
 SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_before_start,
        harness, model_id, effort_id, permission_level, last_turn, project_id,
        coalesce((SELECT p.archived FROM projects p WHERE p.id = agents.project_id FOR SHARE), false),
        (SELECT m.isolation FROM machines m WHERE m.id = agents.machine_id),
        (SELECT m.harnesses FROM machines m WHERE m.id = agents.machine_id),
-       run_mode, writer_fence, coalesce(sign_in_id, ''), owner_harness_default, owner_model_id, owner_effort_id, role,
+       run_mode, writer_fence, coalesce(sign_in_id, ''), owner_harness_default, owner_model_id, owner_effort_id, coalesce(owner_sign_in_id, ''), role,
        coalesce(chat_id, ''), coalesce(chat_opening, ''), chat_retired, name, coalesce(start_id, '')
 FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).Scan(
 		&lead.state, &lead.holdsFolder, &lead.sessionID, &lead.failureReason, &lead.beforeStart,
 		&lead.harness, &lead.modelID, &lead.effortID, &lead.permission, &lead.lastTurn, &lead.projectID,
-		&lead.archived, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault, &ownerModel, &ownerEffort, &role,
+		&lead.archived, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault, &ownerModel, &ownerEffort, &ownerPick, &role,
 		&chatID, &chatOpening, &retired, &name, &savedStart); err != nil {
 		return 0, err
 	}
@@ -359,6 +360,35 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		mode = *req.handoffMode
 	}
 	var resolution *webv1.ModelResolution
+	var signIn *SignInChoice
+	if ownerDefault {
+		if err := modelpolicy.CheckOwnerOptions(ctx, tx, machineID, ownerModel != nil || ownerEffort != nil); err != nil {
+			return 0, projects.ErrLeadChoiceUnavailable
+		}
+		if handoff || req.modelRetry != nil || savedSignIn == "" {
+			return 0, errModeSession
+		}
+		// A conversation, and a start that continues a saved session by itself, keep the account.
+		picked := savedSignIn
+		if chatID == "" && !recovering && !(req.automatic && req.withoutTurn) {
+			var err error
+			if picked, err = s.pickedSignIn(ctx, tx, ownerPick); err != nil {
+				return 0, err
+			}
+		}
+		var err error
+		var waits *projects.LeadWaits
+		var refused *workflow.Refusal
+		signIn, err = s.chooseOwnerSignIn(ctx, tx, machineID, lead.harness, picked, savedSignIn, ownerModel, ownerEffort)
+		if errors.As(err, &waits) || errors.As(err, &refused) {
+			return 0, projects.ErrLeadSignInUnavailable
+		} else if err != nil {
+			return 0, err
+		}
+		if signIn.ID != savedSignIn {
+			lead.sessionID = nil
+		}
+	}
 	if s.modelPolicy != nil && !ownerDefault {
 		var err error
 		exactStart := chatID != "" || req.crash && recovering || req.reviewLead != ""
@@ -549,23 +579,9 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 	}
 	// The resumed start receives the agent's recorded sign-in while it can be used, and otherwise
 	// the preferred sign-in, which the agent's record then names (rule 45). Stage 2, part 6.
-	var signIn *SignInChoice
 	if resolution != nil {
 		signIn = resolvedSignIn(resolution)
 	} else if ownerDefault {
-		if err := modelpolicy.CheckOwnerOptions(ctx, tx, machineID, ownerModel != nil || ownerEffort != nil); err != nil {
-			return 0, projects.ErrLeadChoiceUnavailable
-		}
-		if handoff || req.modelRetry != nil || savedSignIn == "" {
-			return 0, errModeSession
-		}
-		signIn, err = s.chooseLeadSignIn(ctx, tx, machineID, lead.harness, &savedSignIn)
-		if err != nil {
-			return 0, err
-		}
-		if signIn == nil || signIn.ID != savedSignIn || signIn.Revision <= 0 {
-			return 0, errResumeSignedOut
-		}
 		start.OwnerAccountRevision = uint64(signIn.Revision)
 		// A previous turn may report a different effective model. Only repeat
 		// the options the owner selected, leaving implicit defaults unset.

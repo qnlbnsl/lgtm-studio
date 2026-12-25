@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -63,6 +64,8 @@ type Service struct {
 	follower      *store.Follower
 	watchShutdown context.Context
 	limits        Limits
+	// unreadable holds the agents whose saved record the agents watch could not read.
+	unreadable sync.Map
 	// started is when this server began to watch its machines.
 	started time.Time
 	// RecordSessionReport receives accepted turn outcomes and failures, including those of top-level agents.

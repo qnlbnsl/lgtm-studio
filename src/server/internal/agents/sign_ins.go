@@ -73,13 +73,9 @@ func refusedSignIn(known StartStanding) error {
 // ownerPick returns what the owner limited an agent to: an account, and for an import a harness. The pick is
 // saved with the request for the agent's model, and every later start of the agent keeps it. The pick of an
 // account that was removed ended with it.
-func (s *Service) ownerPick(ctx context.Context, q machines.Querier, selection []byte) (signIn, harness string, err error) {
-	saved := &webv1.AgentModelSelection{}
-	if s.modelPolicy == nil || len(selection) == 0 {
+func (s *Service) ownerPick(ctx context.Context, q machines.Querier, saved *webv1.AgentModelSelection) (signIn, harness string, err error) {
+	if saved == nil {
 		return "", "", nil
-	}
-	if err := proto.Unmarshal(selection, saved); err != nil || saved.GetRequested().GetId() == "" {
-		return "", "", err
 	}
 	request, err := s.modelPolicy.OriginalRequest(ctx, q, saved.Requested.Id)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -109,14 +105,15 @@ func (s *Service) pickedSignIn(ctx context.Context, q machines.Querier, id strin
 // resumeStanding is the one rule for can_resume and for the owner's Resume. It returns the refusal of a
 // resume whose sign-in is known not to work, or nil. An account that the owner picked decides alone, and a
 // conversation keeps its account. Any other agent resumes with every sign-in that can be tried, and the
-// model order can give it another harness.
+// model order can give it another harness. A lead with the default model of its harness keeps the harness.
 func (s *Service) resumeStanding(ctx context.Context, q machines.Querier, agentID string) (refusal, err error) {
-	var machineID, harness, signIn, limit string
-	var fixed bool
-	var selection []byte
+	var machineID, project, harness, signIn, limit, picked string
+	var chat, ownerDefault bool
+	var mode webv1.RunMode
+	var data []byte
 	if err := q.QueryRow(ctx, `
-SELECT machine_id, harness, coalesce(sign_in_id, ''), chat_id IS NOT NULL OR owner_harness_default, model_selection
-FROM agents WHERE id = $1`, agentID).Scan(&machineID, &harness, &signIn, &fixed, &selection); err != nil {
+SELECT machine_id, coalesce(project_id, ''), harness, coalesce(sign_in_id, ''), chat_id IS NOT NULL, owner_harness_default, coalesce(owner_sign_in_id, ''), run_mode, model_selection
+FROM agents WHERE id = $1`, agentID).Scan(&machineID, &project, &harness, &signIn, &chat, &ownerDefault, &picked, &mode, &data); err != nil {
 		return nil, err
 	}
 	// The record of an agent outlives its machine, and the page still lists it.
@@ -127,10 +124,27 @@ FROM agents WHERE id = $1`, agentID).Scan(&machineID, &harness, &signIn, &fixed,
 	if !present {
 		return errResumeMachineRemoved, nil
 	}
-	if !fixed {
-		if signIn, limit, err = s.ownerPick(ctx, q, selection); err != nil {
+	var saved *webv1.AgentModelSelection
+	switch {
+	case chat:
+	case ownerDefault:
+		signIn, err = s.pickedSignIn(ctx, q, picked)
+	default:
+		signIn = ""
+		if s.modelPolicy == nil {
+			break
+		}
+		selection := &webv1.AgentModelSelection{}
+		if err := proto.Unmarshal(data, selection); err != nil {
 			return nil, err
 		}
+		if selection.GetRequested().GetId() != "" {
+			saved = selection
+		}
+		signIn, limit, err = s.ownerPick(ctx, q, saved)
+	}
+	if err != nil {
+		return nil, err
 	}
 	if signIn != "" {
 		return rememberStanding(ctx, machineID+" "+signIn, func() (refusal, err error) {
@@ -142,17 +156,33 @@ FROM agents WHERE id = $1`, agentID).Scan(&machineID, &harness, &signIn, &fixed,
 		})
 	}
 	refusal, err = s.harnessStanding(ctx, q, machineID, cmp.Or(limit, harness))
-	if err != nil || refusal == nil || fixed || limit != "" || s.modelPolicy == nil {
-		return refusal, err
-	}
-	others, err := s.enabledHarnesses(ctx, q)
 	if err != nil {
 		return nil, err
 	}
-	for _, other := range others {
-		if there, err := s.harnessStanding(ctx, q, machineID, other); err != nil || there == nil {
-			return nil, err
+	if ownerDefault && refusal == nil {
+		// The default model of a harness needs an account of Studio.
+		if held, err := s.harnessSignIns(ctx, q, harness); err != nil || !held {
+			return errResumeSignedOut, err
 		}
+	}
+	if refusal == nil || chat || ownerDefault || limit != "" || s.modelPolicy == nil {
+		return refusal, nil
+	}
+	others, err := s.signedInHarnesses(ctx, q, machineID)
+	if err != nil || len(others) == 0 {
+		return refusal, err
+	}
+	var order []string
+	request, err := s.resumeRequest(ctx, q, machineID, agentID, mode, saved, false)
+	if err == nil {
+		request.Request.ProjectID = project
+		order, err = s.modelPolicy.OrderHarnesses(ctx, q, request.Request)
+	}
+	if err != nil && !modelpolicy.Refusal(err) && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	if slices.ContainsFunc(order, func(harness string) bool { return slices.Contains(others, harness) }) {
+		return nil, nil
 	}
 	return refusal, nil
 }
@@ -211,13 +241,40 @@ SELECT (SELECT result FROM harness_choices WHERE machine_id = $1 AND harness = $
 	return errResumeSignedOut, nil
 }
 
-// enabledHarnesses names the harnesses of the sign-ins that are turned on.
-func (s *Service) enabledHarnesses(ctx context.Context, q machines.Querier) ([]string, error) {
+// signedInHarnesses names the harnesses with a sign-in on the machine that is not refused: an account that is
+// turned on, or the machine's own login of a harness of which Studio holds no account.
+func (s *Service) signedInHarnesses(ctx context.Context, q machines.Querier, machineID string) ([]string, error) {
 	rows, err := q.Query(ctx, "SELECT DISTINCT harness FROM sign_ins WHERE enabled ORDER BY harness")
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[string])
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	if rows, err = q.Query(ctx, `SELECT harness, result FROM harness_choices c WHERE machine_id = $1 AND present AND result IS NOT NULL
+AND NOT EXISTS (SELECT FROM sign_ins s WHERE s.harness = c.harness) ORDER BY harness`, machineID); err != nil {
+		return nil, err
+	}
+	var harness string
+	var result []byte
+	if _, err := pgx.ForEachRow(rows, []any{&harness, &result}, func() error {
+		if choiceSignedInFor(harness, result) {
+			names = append(names, harness)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	var working []string
+	for _, name := range names {
+		if refusal, err := s.harnessStanding(ctx, q, machineID, name); err != nil {
+			return nil, err
+		} else if refusal == nil {
+			working = append(working, name)
+		}
+	}
+	return working, nil
 }
 
 // RecordSignInLeads saves on the agents watch every ended agent that a change of a sign-in can let resume or
@@ -293,6 +350,68 @@ func (s *Service) chooseLeadSignIn(ctx context.Context, q machines.Querier, mach
 		return nil, err
 	}
 	return &choice, nil
+}
+
+// chooseOwnerSignIn returns the account of a start with the harness's own default model: the one that the owner
+// picked, or without a pick the first account of the harness that offers the choice, the last one first. When
+// none can start now, the error is the refusal or the answer that the machine still owes.
+func (s *Service) chooseOwnerSignIn(ctx context.Context, q machines.Querier, machineID, harness, picked, last string, model, effort *string) (*SignInChoice, error) {
+	if !s.signInsHeld() {
+		return nil, projects.ErrLeadSignInUnavailable
+	}
+	named := []string{picked}
+	if picked == "" {
+		named = []string{last}
+		if preferred, ok, err := s.signIns.Preferred(ctx, q, machineID, harness); err != nil {
+			return nil, err
+		} else if ok {
+			named = append(named, preferred.ID)
+		}
+		others, err := s.signIns.Candidates(ctx, q, machineID, harness)
+		if err != nil {
+			return nil, err
+		}
+		for _, other := range others {
+			named = append(named, other.ID)
+		}
+	}
+	var first, undescribed *SignInChoice
+	for _, id := range slices.Compact(named) {
+		choice, ok, err := s.signIns.Usable(ctx, q, machineID, harness, id)
+		if err != nil {
+			return nil, err
+		}
+		if !ok || choice.Revision <= 0 {
+			continue
+		}
+		description, err := readOwnerHarnessDescription(ctx, q, machineID, harness, id)
+		if err != nil {
+			return nil, err
+		}
+		if supportsLeadSelection(harness, description, deref(model), deref(effort)) {
+			return &choice, nil
+		}
+		if first == nil && description != nil {
+			first = &choice
+		} else if undescribed == nil && description == nil {
+			undescribed = &choice
+		}
+	}
+	if first != nil {
+		return first, nil
+	}
+	known, err := s.startStanding(ctx, q, machineID, harness, picked)
+	switch {
+	case err != nil:
+		return nil, err
+	case known.Refused != "":
+		return nil, refusedSignIn(known)
+	case known.Waits != "":
+		return nil, &projects.LeadWaits{Reason: known.Waits, Harness: known.Harness, SignInID: known.SignInID}
+	case undescribed != nil:
+		return undescribed, nil
+	}
+	return nil, projects.ErrLeadSignInUnavailable
 }
 
 // chooseResumeSignIn returns the sign-in of a resumed start (rule 45): the agent's recorded sign-in
@@ -1139,6 +1258,9 @@ func (s *Service) changeAgentSignIn(ctx context.Context, tx *store.Tx, agent cho
 	}
 	if current != nil && *current == signInID {
 		return nil
+	}
+	if _, err := tx.Exec(ctx, "UPDATE agents SET owner_sign_in_id = $2 WHERE id = $1 AND owner_harness_default", agent.id, signInID); err != nil {
+		return err
 	}
 	if !agent.living() {
 		if err := recordStartSignIn(ctx, tx, agent.id, &choice); err != nil {

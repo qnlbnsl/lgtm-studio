@@ -278,6 +278,16 @@ func (s *Service) ImportHarnesses(ctx context.Context, q Querier, repository, ma
 	return s.catalog().Harnesses(req)
 }
 
+// OrderHarnesses names the harnesses of the order of a request, best first, whether each can start now or not.
+func (s *Service) OrderHarnesses(ctx context.Context, q Querier, req md.Request) ([]string, error) {
+	req, _, err := s.request(ctx, q, req)
+	if err != nil {
+		return nil, err
+	}
+	req.Inventory = nil
+	return s.catalog().Harnesses(req)
+}
+
 // ImportArchitecture selects the configured high planning model on the runner
 // that owns the import checkout. The Architecture chat owns its own session.
 func (s *Service) ImportArchitecture(ctx context.Context, tx *store.Tx, project, machine string) (*v1.ModelResolution, error) {

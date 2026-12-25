@@ -362,7 +362,7 @@ func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) (store.Re
 	digest := sha256.Sum256(data)
 	// Keep the shared receipt version so another procedure still detects a reused key.
 	// A new policy input has its own framed marker; omitted metadata preserves legacy replay.
-	if msg.WorkArea != 0 || msg.ModelOverrides != nil || msg.OwnerHarnessDefault || msg.RecoverAgentId != nil {
+	if msg.WorkArea != 0 || msg.ModelOverrides != nil || msg.OwnerHarnessDefault || msg.RecoverAgentId != nil || msg.SignInPreferred {
 		marker := append([]byte("model_policy="), digest[:]...)
 		fingerprint = binary.BigEndian.AppendUint64(fingerprint, uint64(len(marker)))
 		fingerprint = append(fingerprint, marker...)
@@ -752,7 +752,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 			}
 		}
 		if ownerChat {
-			ctx = context.WithValue(ctx, ownerHarnessDefaultKey{}, true)
+			ctx = context.WithValue(ctx, ownerHarnessDefaultKey{}, PickedSignIn(msg))
 		}
 		err := governed.ResolveLeadModels(ctx, tx, lead, msg)
 		var checked *LeadWaits
@@ -937,7 +937,18 @@ type leadWaitsKey struct{}
 // LeadHasNoModelYet reports whether the lead that is created waits for an answer about its sign-in.
 func LeadHasNoModelYet(ctx context.Context) bool { return ctx.Value(leadWaitsKey{}) != nil }
 
-func OwnerHarnessDefault(ctx context.Context) bool {
-	v, _ := ctx.Value(ownerHarnessDefaultKey{}).(bool)
-	return v
+// OwnerHarnessDefault reports whether the lead that is created starts with its harness's own default model,
+// and the account that the owner picked for it.
+func OwnerHarnessDefault(ctx context.Context) (signIn string, ok bool) {
+	signIn, ok = ctx.Value(ownerHarnessDefaultKey{}).(string)
+	return signIn, ok
+}
+
+// PickedSignIn returns the account that the owner picked for a project. The page also names the account that
+// it only showed. A recovered conversation keeps its account.
+func PickedSignIn(msg *webv1.CreateProjectRequest) string {
+	if msg.SignInPreferred && msg.Harness != "" && msg.RecoverAgentId == nil {
+		return ""
+	}
+	return msg.GetSignInId()
 }
