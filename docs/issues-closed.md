@@ -27529,3 +27529,19 @@ The checks are in `src/server/internal/app/sign_in_wait_test.go` and `TestSQLite
 Issue 2614 keeps the starts that cannot wait.
 The list of models of a registry account comes from the check on the machine.
 Without that list the server could not choose a model, so it refused the start and said that the sign-in was not checked there yet.
+
+## 2622. An import asked for its scope before its discovery had a result
+
+Found on 2026-12-25 in the import of a large repository. State: closed on 2026-12-25 as fixed.
+The Architecture agent could not start, because the start compared the model name of Studio with the short name that the account offers.
+The import kept no reason for this, and it moved on to its questions without a map.
+A question about the test suites then waited beside Extras, and nothing on the page could answer it.
+The start now translates the model name for each account, and the import stores and logs the reason of a refused start.
+One rule of the server decides whether the discovery is settled: each part has its result, or the owner goes on without it.
+The lead's questions, the owner's answers, the finding of a single product, Finish in Extras, the approval and the steps of the page all follow this rule.
+Discover shows the reason of each part without a result, with another try and the way on without it.
+A refused start keeps its reason, and an explorer that the lead left out becomes blocked when the turn of the lead ends.
+The products need a selection or the explicit none, and a checklist that closed without an answer opens again.
+The permission to run the app belongs to one selection of interface cells, so another selection ends it.
+The lead asks nothing that Extras decides.
+The checks are `TestImportChoicesWaitForTheDiscovery`, `TestImportDiscoveryEndsEachWait`, `TestTheOwnerDecidesAboutAPartWithoutAResult`, `TestProductsNeedASelection`, `TestPreviewPermissionBelongsToItsSelection` and `src/client/ui/e2e/import-discovery.spec.ts`.
