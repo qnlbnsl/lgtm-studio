@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"google.golang.org/protobuf/proto"
 )
 
 // waitingImport is an import on a service whose loop does not tick.
@@ -149,5 +151,42 @@ func TestAnUnchangedWaitWritesNothing(t *testing.T) {
 		})
 		f.hub.set(func(h *fakeHub) { delete(h.offline, f.machine) })
 		quiet("the agent still answers a question")
+	})
+}
+
+// The graph of an import's map outlives newer graphs, with the scan that a refresh compares with.
+func TestTheMapOfAnImportOutlivesNewerGraphs(t *testing.T) {
+	t.Parallel()
+	onBothStores(t, func(t *testing.T, f *fixture) {
+		save := func(job string, seq int64) string {
+			id := newID(t)
+			info, _ := proto.Marshal(&lgtmv1.ArchitectureGraphInfo{Revision: "rev1"})
+			f.write(func(ctx context.Context, tx *store.Tx) error {
+				return insertGraph(ctx, tx, graphRow{id: id, repositoryID: f.repo, seq: seq, jobID: job, revision: "rev1", fingerprint: "fp",
+					createdAt: time.Now(), folderID: f.folder, machineID: f.machine, info: info}, []byte("plan"), []byte("scan"))
+			})
+			return id
+		}
+		job := f.startJob(false, false)
+		f.withImports()
+		f.addImport("mapped", jobRow{id: job.GetId(), revision: "rev1"})
+		mapped := save(job.GetId(), 100)
+		var newer []string
+		for i := range keptHistory + 3 {
+			newer = append(newer, save(newID(t), int64(101+i)))
+		}
+		f.write(func(ctx context.Context, tx *store.Tx) error { return f.svc.pruneGraphs(ctx, tx, f.repo) })
+		kept := func(id string) (exists, scan bool) {
+			f.write(func(ctx context.Context, tx *store.Tx) error {
+				return tx.QueryRow(ctx, "SELECT count(*)>0, count(scan)>0 FROM architecture_graphs WHERE id=$1", id).Scan(&exists, &scan)
+			})
+			return exists, scan
+		}
+		if exists, scan := kept(mapped); !exists || !scan {
+			t.Errorf("The graph of the import is kept: %t, and its scan: %t.", exists, scan)
+		}
+		if exists, _ := kept(newer[0]); exists {
+			t.Error("An old graph that no import refers to is kept.")
+		}
 	})
 }
