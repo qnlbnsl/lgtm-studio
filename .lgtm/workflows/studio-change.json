@@ -73,7 +73,7 @@
       "lane": "SPRINT_LANE_IN_PROGRESS",
       "first": true,
       "agent": "lead",
-      "steps": "The builder changes the code and its tests, runs the tests through Studio, commits and finishes the task with that commit. Start the place reviewer on the review task that Studio adds. After its pass, merge the builder's branch into your branch with a fast-forward, and move the sprint to Verify.\nAfter a refused verification, add one new build task for the repair. It names the refused statement and quotes the observation. Do not add a second task for the same observation.",
+      "steps": "The builder changes the code and its tests, runs the tests through Studio, commits and finishes the task with that commit. Start the place reviewer on the review task that Studio adds. After its pass, merge the builder's branch into your branch with a fast-forward, and move the sprint to Verify.\nAfter a refused verification, add one new build task for the repair. It names the refused statement and quotes the observation. Start a new builder on it, because Studio stops a builder whose task is done. Do not add a second task for the same observation.",
       "requires": [{ "action": "start_worker" }, { "action": "run_tests" }]
     },
     {

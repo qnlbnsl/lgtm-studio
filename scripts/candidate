@@ -286,6 +286,8 @@ def main():
                 or not url.port or url.port in (8790, 8791, 8801, 9443, 9444)
                 or url.path != "/lgtm_store_test" or url.query != "sslmode=disable"):
             raise ValueError("Expected a disposable loopback lgtm_store_test database")
+    # The runner refuses an adapter that its group can change.
+    os.umask(0o022)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     # Both processes are subreapers. If the supervisor dies with the runner,

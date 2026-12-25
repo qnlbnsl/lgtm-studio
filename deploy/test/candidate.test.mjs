@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -17,8 +17,8 @@ const run = (...args) => execFileSync(command, args, { encoding: 'utf8', stdio: 
 const ask = (op, candidate) => JSON.parse(run(op, candidate.folder));
 const list = () => run('list').trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
 
-async function start(t) {
-  const child = spawn(command, ['start'], {
+async function start(t, ...args) {
+  const child = spawn(command, ['start', ...args], {
     stdio: ['ignore', 'pipe', 'inherit'],
     env: { ...process.env, LGTM_TEST_POSTGRES: 'invalid', LGTM_SERVER_PROFILE: 'invalid',
       LGTM_WEB_PASSWORD: 'wrong', LGTM_LISTEN_ADDR: 'invalid', LGTM_DATA_FOLDER: '/nonexistent',
@@ -105,8 +105,37 @@ async function visit(browser, info) {
   return page;
 }
 
+// follow plays an agent of a candidate that was started with --follow.
+async function follow(page, info) {
+  await page.evaluate(async body => {
+    const hex = Date.now().toString(16).padStart(12, '0');
+    const reply = await fetch('/lgtm.v1.ProjectService/CreateProject', { method: 'POST', body: JSON.stringify(body), headers: {
+      'Content-Type': 'application/json', 'Connect-Protocol-Version': '1',
+      'Lgtm-Request-Key': `${hex.slice(0, 8)}-${hex.slice(8)}-7000-a000-000000000001` } });
+    if (!reply.ok) throw Error(await reply.text());
+  }, { runnerId: info.runner, repositoryId: info.repositoryId, harness: 'claude', goal: 'Follow the caller.' });
+  const appears = async find => {
+    for (let n = 0; n < 600; n++) {
+      const found = find();
+      if (found) return found;
+      await pause(100);
+    }
+    throw Error('Waited too long for a marker file');
+  };
+  const start = (await appears(() => readdirSync(info.markers).find(name => name.endsWith('-agent.json')))).slice(0, -'agent.json'.length);
+  const act = (number, action) => {
+    const path = join(info.markers, `${start}do-${number}`);
+    writeFileSync(path + '.next', JSON.stringify(action));
+    renameSync(path + '.next', path);
+  };
+  act(1, { where: 'place' });
+  await appears(() => existsSync(join(info.markers, start + 'place')));
+  act(2, { end: true });
+  return readFileSync(join(info.markers, start + 'place'), 'utf8');
+}
+
 test('two builds have independent data, a surviving turn and bounded lifetimes', {timeout: 900_000}, async t => {
-  const [a, b] = await Promise.all([start(t), start(t)]);
+  const [a, b] = await Promise.all([start(t), start(t, '--follow')]);
   for (const key of ['build', 'address', 'serverAddress', 'folder', 'runner', 'repositoryId']) assert.notEqual(a[key], b[key]);
   assert.ok(!readFileSync(join(a.folder, 'password')).equals(readFileSync(join(b.folder, 'password'))));
   checkLeftovers(t, a);
@@ -114,6 +143,7 @@ test('two builds have independent data, a surviving turn and bounded lifetimes',
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await visit(browser, a);
+  assert.match(await follow(await visit(browser, b), b), /worktrees/);
   const step = ask('step', a);
   assert.equal(step.output, 'Candidate started.');
   process.kill(step.serverPid, 'SIGKILL');

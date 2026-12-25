@@ -8,6 +8,7 @@ The current designs cover [chat scopes](specs/2026-12-06-chats-and-projects-desi
 
 - [Role instructions](roles.md) explain what agents receive at startup.
 - [Workflow definitions](workflows.md) explain which build loop a project uses.
+- [The demonstration](demonstration.md) describes a change to Studio that goes through Studio.
 - [Notification settings](notifications.md) cover delivery and retries.
 - [Codex sign-ins](codex-accounts.md) explain how a runner uses the selected account.
 - [Model settings](../src/server/internal/modelpolicy/README.md) describe how Studio chooses a model.
