@@ -27557,3 +27557,59 @@ Finish names the digest of the definition on the screen, and the server refuses 
 The import keeps this digest, so another definition never runs in the import and never becomes the approved one through it.
 A cell without a definition says that no test runs, and the server refuses each run of that import.
 The checks are `TestFinishConfirmsTheShownTestDefinition`, `TestTargetedExtrasFinish`, `TestImportBaselineIsPrivateAndPinned`, `TestImportPromotionNeedsTheConfirmedDefinition`, `TestImportSuiteComponentsMatchTheSelection` and `src/client/ui/e2e/import-suites.spec.ts`.
+
+## 2624. A stalled or abandoned explorer left an import in Discover without an end
+
+Found on 2026-12-25 in the review of the order of an import. State: closed on 2026-12-25 as fixed.
+A part of the discovery waited for ever when its explorer gave no output, or when the lead rested before it started the explorer.
+Discover then offered no decision, because it counted the part as running.
+A stall now leaves the part interrupted, and a late report of that explorer still counts until another one replaces it.
+The loop of the imports also settles the parts that no event settles, such as after a restart of the server.
+Discover offers another try and the way on without it for every part that has no result.
+The decision names the run that the owner saw, so a second click never ends the new run.
+A new explorer stops the former one.
+The checks are `TestImportDiscoverySettlesItsExplorers`, `TestTheOwnerRetriesAPartThatStillRuns` and `src/client/ui/e2e/import-discovery.spec.ts`.
+
+## 2625. A decision in Discover and the loop of the imports could block each other
+
+Found on 2026-12-25 in the review of the order of an import. State: closed on 2026-12-25 as fixed.
+The decision locked the repository before the import, and the loop locked them the other way round.
+PostgreSQL then ended the decision of the owner with a deadlock.
+Both now lock the repository first, and a decision about an explorer takes no lock of the repository.
+The loop reads first, and it opens a write only when something changes.
+The checks are `TestADecisionMeetsTheLoopOfTheImports` and `TestAnUnchangedWaitWritesNothing`.
+
+## 2626. The delivery of a refreshed import followed another rule than its discovery
+
+Found on 2026-12-25 in the review of the order of an import. State: closed on 2026-12-25 as fixed.
+A refreshed map that errored did not hold the delivery, and a map that the owner went on without did hold it.
+A resumed import also kept the decision for a map of another commit.
+Delivery now waits until the map has its result or the owner goes on without it.
+The decision belongs to the commit that it was given for.
+The checks are `TestImportNeedsIndependentReviewAndDelivery` and `TestAWaivedMapBelongsToItsRevision`.
+
+## 2627. An import without a map let an interface change before its original was captured
+
+Found on 2026-12-25 in the review of the order of an import. State: closed on 2026-12-25 as fixed.
+The guard reads the screens from the map, and it took a missing map for a map without screens.
+Without a finished map, each file that can draw a screen in a deferred interface cell now waits for its original.
+The check is `TestOriginalScreen`.
+
+## 2628. The cleanup of old graphs removed the map of an import
+
+Found on 2026-12-25 in the review of the order of an import. State: closed on 2026-12-25 as fixed.
+Ten newer graphs of the repository removed the graph of an import together with its scan.
+The import still counted as mapped, but a refresh had nothing to compare with.
+The cleanup now passes over the graph that an import refers to.
+The check is `TestTheMapOfAnImportOutlivesNewerGraphs`.
+
+## 2629. The permission to run previews was not bound to the selection of the import
+
+Found on 2026-12-25 in the review of the order of an import. State: closed on 2026-12-25 as fixed.
+An answer about the previews counted without a selection, and the permission then covered every command of the import.
+The answer now counts only for the question about the saved selection, and only while an interface cell is on Now.
+A launch names the interface cell that it runs, and the server refuses a cell that is not on Now.
+The preparation of packages and the restart check the same permission.
+A preview that the owner defines belongs to no cell, so its start installs no packages.
+The server cannot tell which application a command really starts.
+The checks are `TestManagedImportPreview` and `TestPreviewPermissionBelongsToItsSelection`.
