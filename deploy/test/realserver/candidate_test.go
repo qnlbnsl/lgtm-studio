@@ -31,6 +31,7 @@ import (
 
 // The launcher links the build identity into both fixture processes.
 var candidateBuild string
+var candidateFollow = flag.Bool("candidate-follow", false, "let each agent follow the actions of its marker files")
 var candidateServer = flag.Bool("candidate-server", false, "run the candidate server child")
 
 func TestCandidateServer(t *testing.T) {
@@ -54,6 +55,8 @@ type candidate struct {
 	serverDone    <-chan struct{}
 	record        map[string]any
 	agent         string
+	// follow is the plan of agents that the caller plays, or nil.
+	follow map[string]any
 }
 
 func (c *candidate) launch(t *testing.T, server *servertest.Server) {
@@ -188,6 +191,14 @@ func TestCandidate(t *testing.T) {
 		"address": address, "serverAddress": server.URL, "build": candidateBuild, "folder": root, "agent": "scripted",
 	}}
 	c.launch(t, server)
+	if *candidateFollow {
+		// The caller plays every agent: it writes each next action beside the answers.
+		turns := make([][]map[string]string, 200)
+		for i := range turns {
+			turns[i] = []map[string]string{{"follow": "do"}}
+		}
+		c.follow = map[string]any{"turns": turns}
+	}
 	built := tools{helper: filepath.Join(root, "lgtm-runner"), standIn: filepath.Join(root, "stand-in")}
 	data, err := os.ReadFile(built.standIn)
 	if err != nil {
@@ -198,6 +209,12 @@ func TestCandidate(t *testing.T) {
 	c.record["runner"] = c.machineID
 	c.record["repository"] = c.checkout
 	c.record["repositoryId"] = c.repositoryID
+	if c.follow != nil {
+		c.record["markers"] = c.markers
+		c.mu.Lock()
+		c.plan = c.follow
+		c.mu.Unlock()
+	}
 	c.record["runnerPid"] = os.Getpid()
 	site := c.website(t, filepath.Join(root, "site"), candidateCookie())
 	site.HandleFunc("GET /.candidate/build", func(w http.ResponseWriter, r *http.Request) {
@@ -278,7 +295,7 @@ func (c *candidate) command(t *testing.T, out io.Writer, op string) {
 		c.mu.Lock()
 		c.plan = map[string]any{"turns": [][]map[string]string{{{"text": "Candidate started."}, {"wait": "continue"}, {"text": " Candidate finished."}}}}
 		c.mu.Unlock()
-		defer func() { c.mu.Lock(); c.plan = nil; c.mu.Unlock() }()
+		defer func() { c.mu.Lock(); c.plan = c.follow; c.mu.Unlock() }()
 		req := connect.NewRequest(&web.CreateProjectRequest{RunnerId: c.machineID, RepositoryId: c.repositoryID, Harness: "claude", Goal: "Check this candidate build."})
 		req.Header().Set("Lgtm-Request-Key", requestKey())
 		project, err := c.projects.CreateProject(t.Context(), req)

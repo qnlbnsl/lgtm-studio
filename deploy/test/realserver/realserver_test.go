@@ -619,6 +619,10 @@ func (s *stack) checkpoint(_ context.Context, name, agent, start string, _ uint6
 	if err := writeJSON(path, s.config(start)); err != nil {
 		return err
 	}
+	// The caller of a candidate finds the start of an agent by this file.
+	if err := writeJSON(filepath.Join(s.markers, start+"-agent.json"), map[string]string{"agent": agent}); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	s.starts = append(s.starts, start)
 	s.agentOf[start] = agent

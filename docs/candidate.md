@@ -51,6 +51,19 @@ A failed removal can leave a hidden folder whose name begins with `.lgtm-remove-
 The mark guards only against accidental removal.
 Anyone who can write as the same user can reproduce it.
 
+## Play the agents of a candidate
+
+Run `scripts/candidate start --follow` when the scripted agents must do more than one fixed step.
+Every agent then waits for its actions, and the caller decides each action after the result of the one before it.
+The printed line has one more value, `markers`, which names a folder.
+A file `START-agent.json` in that folder names the agent of each start.
+Write the actions of a start as the files `START-do-1`, `START-do-2` and so on, and rename each into place when it is complete.
+The numbers continue in the agent's next turn.
+An action is one object in JavaScript Object Notation, for example `{"text": "Hello"}`, `{"where": "place"}` or `{"call": {"tool": "list_tasks", "result": "tasks"}}`.
+A call writes its result to the file `START-` followed by the name in `result`.
+The action `{"end": true}` ends the turn.
+The type `action` in `src/server/integration/link/testdata/stand-in/main.go` lists every action.
+
 ## Choose the database
 
 The local profile uses SQLite by default.
