@@ -566,6 +566,9 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 	if lead.harness == "claude" && signIn == nil || !reportedIsolationUnavailable(machine) && !description.GetSignedIn() {
 		return 0, errResumeSignedOut
 	}
+	if ownerDefault {
+		start.ModelId = s.offeredModel(lead.harness, description, start.ModelId)
+	}
 	if ownerDefault && (ownerModel != nil || ownerEffort != nil) && !supportsLeadSelection(lead.harness, description, start.GetModelId(), start.GetEffortId()) {
 		return 0, projects.ErrLeadChoiceUnavailable
 	}
@@ -808,6 +811,7 @@ UPDATE agents SET state = 'starting', chat_idle_since=NULL, start_id = $2, run_i
     session_id = CASE WHEN $3 THEN NULL ELSE session_id END, mode_id = NULL,
     failure_reason = NULL, failure_before_start = false, holds_folder = true, lost_at = NULL,
     resume_mark = NULL, start_without_turn = $4, model_id = $5, effort_id = $6,
+    owner_model_id = CASE WHEN owner_harness_default THEN $5 END,
     created_at = clock_timestamp(), started_at = NULL, last_output_at = NULL,
     start_mode = $7, writer_fence = $8,
     terminal_id = $9, terminal_state = 0, terminal_run_id = NULL, writer_closed = false, `+clearTerminalDialog+`,

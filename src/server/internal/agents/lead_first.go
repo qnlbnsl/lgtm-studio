@@ -83,6 +83,13 @@ FROM agents WHERE id = $1 FOR UPDATE`, leadID).Scan(&lead.ProjectId, &lead.Runne
 	if err != nil {
 		return nil, false, err
 	}
+	if ownerChat {
+		// The check of the start compares it with the owner's choice of the agent.
+		lead.ModelId = s.offeredModel(lead.Harness, description, lead.ModelId)
+		if _, err := tx.Exec(ctx, "UPDATE agents SET model_id = $2, owner_model_id = $2 WHERE id = $1", leadID, lead.ModelId); err != nil {
+			return nil, false, err
+		}
+	}
 	if lead.Harness == "claude" && signIn == nil || !supportsLeadSelection(lead.Harness, description, lead.GetModelId(), lead.GetEffortId()) {
 		return nil, false, projects.ErrLeadChoiceUnavailable
 	}

@@ -202,6 +202,7 @@ func (s *Service) setAgentChoicesAndSignIn(ctx context.Context, tx *store.Tx, ag
 			return errChoiceUnavailable
 		}
 		description, err = readOwnerHarnessDescription(ctx, tx, machineID, agent.harness, deref(chosenSignIn))
+		model = deref(s.offeredModel(agent.harness, description, &model))
 	} else if agent.harness == "claude" && chosenSignIn == nil {
 		// Editing retained legacy choices does not launch a process. CreateLead, worker starts,
 		// and Resume independently require a Studio credential before a Claude launch.

@@ -63,7 +63,6 @@ func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *we
 	var ownerModel, ownerEffort *string
 	var mode webv1.RunMode
 	if c.ownerDefault {
-		ownerModel, ownerEffort = lead.ModelId, lead.EffortId
 		account, err := s.chooseLeadSignIn(ctx, tx, lead.RunnerId, lead.Harness, lead.SignInId)
 		if err != nil {
 			return err
@@ -75,6 +74,8 @@ func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *we
 		if err != nil {
 			return err
 		}
+		lead.ModelId = s.offeredModel(lead.Harness, description, lead.ModelId)
+		ownerModel, ownerEffort = lead.ModelId, lead.EffortId
 		if !supportsLeadSelection(lead.Harness, description, lead.GetModelId(), lead.GetEffortId()) {
 			return projects.ErrLeadChoiceUnavailable
 		}
