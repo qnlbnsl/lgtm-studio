@@ -618,7 +618,11 @@ func (s *Service) ApplyBranchMerged(ctx context.Context, tx *store.Tx, machineID
 		return nil
 	}
 
-	if fetch, err := s.settleMergeFetch(ctx, tx, machineID, report.GetCommandId(), done != nil); err != nil || fetch {
+	problem := fetchFailed
+	if done != nil {
+		problem = ""
+	}
+	if fetch, err := s.settleMergeFetch(ctx, tx, machineID, report.GetCommandId(), problem); err != nil || fetch {
 		return err
 	}
 	var id, githubCommit string
@@ -716,7 +720,12 @@ func (s *Service) settleMerge(ctx context.Context, tx *store.Tx, settlement link
 	default:
 		return nil
 	}
-	if fetch, err := s.settleMergeFetch(ctx, tx, settlement.MachineID, settlement.Command.GetId(), false); err != nil || fetch {
+	// The report of a finished fetch comes first. A command that ends without one fetched nothing.
+	problem := fetchFailed
+	if settlement.RunnerTooOld {
+		problem = fetchRunnerTooOld
+	}
+	if fetch, err := s.settleMergeFetch(ctx, tx, settlement.MachineID, settlement.Command.GetId(), problem); err != nil || fetch {
 		return err
 	}
 	var id, githubCommit string

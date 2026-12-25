@@ -38,10 +38,12 @@ type Handle struct {
 	reset                  bool
 	firstFramePending      bool
 	verifiesActionWorkflow bool
-	started, finished      bool
-	watchedBeforeWelcome   bool
-	tokenHash              [sha256.Size]byte
-	hasToken               bool
+	// fetchesMergeCommit tells that the runner obeys fetch_only instead of merging.
+	fetchesMergeCommit   bool
+	started, finished    bool
+	watchedBeforeWelcome bool
+	tokenHash            [sha256.Size]byte
+	hasToken             bool
 }
 
 func NewHub() *Hub {

@@ -391,7 +391,7 @@ FROM project_merges WHERE project_id = $1 FOR UPDATE`, job.id, job.phase, job.re
 				return s.blockImport(ctx, tx, job.id, "The import destination changed or its original machine is unavailable.")
 			}
 			if job.phase == deliveryFetch {
-				return s.retryMergeFetch(ctx, tx, job.id, job.commit)
+				return s.retryMergeFetch(ctx, tx, job.id, fetchFailed)
 			}
 			if job.phase == deliverySync {
 				return s.finishGitHubMerge(ctx, tx, job.id, job.commit, syncFailed, nil)
@@ -538,31 +538,37 @@ WHERE project_id = $1`, job.id, checkout.machineID, operationID, commandID, stat
 	return recordProjectChange(ctx, tx, job.id)
 }
 
+// fetchRunnerTooOld covers a runner of the same link revision that would merge instead of fetch.
+const fetchRunnerTooOld = "The runner on this machine is too old to fetch the merge commit without merging it. Update the runner on this machine."
+
+const fetchFailed = "The machine could not fetch the merge commit from GitHub."
+
 // retryMergeFetch keeps the fetch of a merge commit open. The machine can be away for a long time.
-func (s *Service) retryMergeFetch(ctx context.Context, tx *store.Tx, id, commit string) error {
+func (s *Service) retryMergeFetch(ctx context.Context, tx *store.Tx, id, problem string) error {
 	_, err := tx.Exec(ctx, `
 UPDATE project_merges SET delivery_phase = $2, delivery_error = $3, delivery_next = clock_timestamp() + interval '1 minute'
-WHERE project_id = $1`, id, deliveryFetch, "The machine could not fetch the merge commit "+commit+" from GitHub. Studio tries again every minute.")
+WHERE project_id = $1`, id, deliveryFetch, problem+" Studio tries again every minute.")
 	if err != nil {
 		return err
 	}
 	return recordProjectChange(ctx, tx, id)
 }
 
-// settleMergeFetch applies the end of a fetch command. It reports false for a command that is no fetch.
-func (s *Service) settleMergeFetch(ctx context.Context, tx *store.Tx, machineID, commandID string, fetched bool) (bool, error) {
-	var id, commit string
+// settleMergeFetch applies the end of a fetch command. A fetch without a
+// problem is complete. It reports false for a command that is no fetch.
+func (s *Service) settleMergeFetch(ctx context.Context, tx *store.Tx, machineID, commandID, problem string) (bool, error) {
+	var id string
 	err := tx.QueryRow(ctx, `
-SELECT project_id, github_merge_commit FROM project_merges
-WHERE command_id = $1 AND machine_id = $2 AND state = 'merged' AND delivery_phase = $3 FOR UPDATE`, commandID, machineID, deliveryFetching).Scan(&id, &commit)
+SELECT project_id FROM project_merges
+WHERE command_id = $1 AND machine_id = $2 AND state = 'merged' AND delivery_phase = $3 FOR UPDATE`, commandID, machineID, deliveryFetching).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	if !fetched {
-		return true, s.retryMergeFetch(ctx, tx, id, commit)
+	if problem != "" {
+		return true, s.retryMergeFetch(ctx, tx, id, problem)
 	}
 	if _, err := tx.Exec(ctx, "UPDATE project_merges SET delivery_phase = '', delivery_error = '' WHERE project_id = $1", id); err != nil {
 		return true, err

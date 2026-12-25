@@ -27555,7 +27555,10 @@ Fixed: the runner fetches exactly the confirmed merge commit with the repository
 A fetch that fails is repeated every minute, and the delivery names the commit and the reason while it waits.
 Studio then tells the Import lead which commit to merge into the import branch.
 The verification refuses an import branch that does not contain the commit, before it writes a setup file.
-The checks are `TestSecondImportDeliveryAfterAMergeOnGitHub`, `TestMergedImportIsFetchedForItsNextDelivery`, `TestScanRefusesABranchWithoutItsBase` and `TestDeliveryAfterSelectingTheInterfaceAgain`.
+A runner says at the start of its connection that it can fetch without merging.
+An earlier runner of the same link revision would merge the commit into the main checkout, so Studio never sends it the fetch.
+The delivery then waits, and it names the runner that needs an update.
+The checks are `TestMergeFetchNeedsARunnerThatOnlyFetches`, `TestSecondImportDeliveryAfterAMergeOnGitHub`, `TestMergedImportIsFetchedForItsNextDelivery`, `TestScanRefusesABranchWithoutItsBase` and `TestDeliveryAfterSelectingTheInterfaceAgain`.
 
 ## 2664. The states of an agreed screen are not compared with its captured states
 

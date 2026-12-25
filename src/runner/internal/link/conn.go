@@ -122,7 +122,7 @@ func openSessionWithRevisionFence(ctx context.Context, client linkv1connect.Link
 	var machineNonce [32]byte
 	rand.Read(machineNonce[:])
 	hello := &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Hello{Hello: &linkv1.Hello{
-		StartAgentModelPolicyVersion: 3, GenerateTextModelPolicyVersion: 2, VerifiesActionWorkflow: true,
+		StartAgentModelPolicyVersion: 3, GenerateTextModelPolicyVersion: 2, VerifiesActionWorkflow: true, FetchesMergeCommit: true,
 		MachineId: server.MachineID, MachineNonce: machineNonce[:], LinkRevision: linkRevision,
 		RunId: announcement.id, FirstEventNumber: announcement.firstEventNumber,
 		AcknowledgedEventNumber: bounds.acknowledged, LastEventNumber: bounds.last,

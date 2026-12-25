@@ -4069,3 +4069,4 @@ A partial import that is resumed for this decision alone keeps its finished stag
 When an interface is selected again after a delivery, the next delivery starts from the delivered commit and writes a new setup file.
 After a merge on GitHub it starts from the merge commit, which Studio fetches into the repository without changing a branch or a file of the owner.
 The Import lead merges this commit into the import branch, and the import is verified only when the branch contains it.
+A runner that is too old for this fetch does not get it, and the delivery waits and names the reason until the runner is updated.

@@ -142,6 +142,9 @@ type Settlement struct {
 	PushInstallationID *int64
 	// DeferForAgentStarts tells the owner to persist the effect until fresh inventory arrives.
 	DeferForAgentStarts bool
+	// RunnerTooOld tells that a failed command was never sent, because this runner would have done
+	// something else.
+	RunnerTooOld bool
 }
 
 type feedRefreshKey struct{}

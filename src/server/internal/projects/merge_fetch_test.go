@@ -140,13 +140,18 @@ func testMergeFetch(t *testing.T, db *store.Store) {
 		})
 	}
 	report(next(1), &linkv1.BranchMerged{Result: &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_FAILED}})
-	again("could not fetch the merge commit " + merged)
+	again("could not fetch the merge commit")
 	command := next(2)
 	write(func(ctx context.Context, tx *store.Tx) error {
 		return service.SettleRepositoryCommand(ctx, tx, link.Settlement{MachineID: machine.ID, Command: &linkv1.Command{Id: command.id, Action: command.command.Action}, Outcome: link.OutcomeExpired})
 	})
-	again("could not fetch the merge commit " + merged)
+	again("could not fetch the merge commit")
 	command = next(3)
+	write(func(ctx context.Context, tx *store.Tx) error {
+		return service.SettleRepositoryCommand(ctx, tx, link.Settlement{MachineID: machine.ID, Command: &linkv1.Command{Id: command.id, Action: command.command.Action}, Outcome: link.OutcomeFailed, RunnerTooOld: true})
+	})
+	again("Update the runner on this machine")
+	command = next(4)
 	report(command, &linkv1.BranchMerged{Result: &linkv1.BranchMerged_Merged{Merged: &linkv1.MergeDone{MergeCommit: merged, BranchHead: merged}}})
 	if state, phase, problem, _ := record(); state != "merged" || phase != "" || problem != "" || len(ready) != 1 || <-ready != project {
 		t.Fatal("the fetched merge is not ready", state, phase, problem)
