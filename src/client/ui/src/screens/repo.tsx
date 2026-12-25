@@ -36,7 +36,7 @@ import { RepoBoard } from './project';
 import { ServerDesignTab } from './mocks';
 import type { Agent, Id, Repo, Route, State } from '../types';
 import { t } from '../texts';
-import { LeadRunModeField, realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
+import { LeadRunModeField, realLeadChoiceOptions, resolveRealLeadChoice, waitingLeadChoice } from '../project-lead';
 import { repositoryAgentOf } from '../server/agent-records';
 import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
 import { RunMode } from '@lgtm/api/harness_settings';
@@ -287,7 +287,7 @@ function StartRepositoryAgent({ s, r, state }: { s: State; r: Repo; state: Start
   const separateDefault = scope && initial && registrySignIn(scope, initial.signInId);
   const unavailable = harness && !options.some(c => c.harness === harness) && !needy.some(c => c.harness === harness);
   const account = useLeadSignIn(harness ?? "", runnerId, pick.signInId);
-  const standing = useStanding(scope, s, harness, runnerId, pick.signInId ?? account.id);
+  const standing = useStanding(scope, s, harness, runnerId, account.named);
   const report = scope && realLeadChoiceOptions(scope, runnerId, account.id).find((c) => c.harness === harness);
   const offered = report?.result;
   const runMode = leadRunMode(report?.interactiveSupport, settings?.harnesses.find((item) => item.harness === harness)?.runMode, pickedMode) ?? (pick.harness ? RunMode.ACP : undefined);
@@ -297,10 +297,11 @@ function StartRepositoryAgent({ s, r, state }: { s: State; r: Repo; state: Start
   const machine = byId(s.machines, runnerId);
   // A level that the harness does not offer gives way to Automatic review, or the next lower offered level (second review m1).
   const level = offeredLevel(description?.levels, pick.permissionLevel, PermissionLevel.AUTOMATIC_REVIEW);
-  const choice = scope && harness && machine?.status === 'online' && !standing?.held ? resolveRealLeadChoice(scope, runnerId, {
+  const waits = pick.modelId === undefined && pick.effortId === undefined ? waitingLeadChoice(standing, pick.permissionLevel) : undefined;
+  const choice = !scope || !harness || machine?.status !== 'online' || standing?.held ? undefined : waits ?? resolveRealLeadChoice(scope, runnerId, {
     harness, signInId: account.id, ...(pick.modelId !== undefined && { modelId: pick.modelId }), ...(pick.effortId !== undefined && { effortId: pick.effortId }),
     permissionLevel: pick.permissionLevel,
-  }) : undefined;
+  });
   const [goal, setGoal] = useState('');
   const canStart = !!goal.trim() && (!!intent.current || !!choice);
   const why = feedback || (machine && machine.status !== 'online' ? t('repositories.page.machine_offline', { name: machine.name })
@@ -314,8 +315,8 @@ function StartRepositoryAgent({ s, r, state }: { s: State; r: Repo; state: Start
     if (!scope || phase !== 'idle' || !canStart) return;
     if (!intent.current) {
       if (!choice) return;
-      intent.current = repositoryAgentIntent({ repositoryId: r.id, runnerId, goal, ...choice, runMode, signInId: account.id,
-        ownerHarnessDefault: !!pick.harness && account.rows.some((a) => a.id === account.id && !!a.registryId) && !pick.modelId && !pick.effortId && runMode === RunMode.ACP });
+      intent.current = repositoryAgentIntent({ repositoryId: r.id, runnerId, goal, signInId: account.id, ...choice, runMode,
+        ownerHarnessDefault: !!pick.harness && registrySignIn(scope, waits?.signInId ?? account.id) && !pick.modelId && !pick.effortId && runMode === RunMode.ACP });
     }
     const release = holdStart(r.id);
     if (!release) return;
@@ -355,7 +356,7 @@ function StartRepositoryAgent({ s, r, state }: { s: State; r: Repo; state: Start
       {account.rows.length > 0 && field(id + '-account', t('project_lead.use_project_lead.subscription'), <select id={id + '-account'} class="select" value={account.id ?? ''} onChange={(e) => { const id = e.currentTarget.value; edit(() => setPick({ harness, signInId: id, permissionLevel: pick.permissionLevel })); }}>
         {account.rows.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
       </select>)}
-      {field(id + '-model', t('repositories.page.model'), <select id={id + '-model'} class="select" value={pick.modelId ?? ''} disabled={!description}
+      {field(id + '-model', t('repositories.page.model'), <select id={id + '-model'} class="select" value={pick.modelId ?? ''} disabled={!description && pick.modelId === undefined}
         onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ ...pick, harness, modelId: value || undefined, effortId: undefined } as StartPick)); }}>
         <option value="">{t('repositories.page.harness_default')}</option>
         {models.map((m) => <option key={m.id} value={m.id}>{m.label || m.id}</option>)}

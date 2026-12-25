@@ -6,9 +6,10 @@
 // The design is docs/specs/2026-12-20-import-wizard/ (plan.md, brief.md and mockups/).
 import { ImportStatus } from '@lgtm/api/projects';
 import type { Project, State } from '../../types';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { go, Icon, swap } from '../../lib';
 import { projectStage, stageLoaded, workOffered } from '../../server/work-records';
+import { useRun } from '../../server/workflows';
 import { questionSubmission, requestRecordsReady, requestsOffered } from '../../server/requests';
 import { captureSession } from '../../server/sync';
 import { t } from '../../texts';
@@ -150,6 +151,17 @@ export function ImportTreeState({ s, project }: Pick<StepProps, 's' | 'project'>
   }
 }
 
+/** The state of an import that has not stopped. A lead that waits for its start says what it waits for. */
+function ImportState({ s, project }: Pick<StepProps, 's' | 'project'>) {
+  const [scope] = useState(captureSession);
+  const starts = s.agents.find((a) => a.id === project.lead)?.state === 'starting';
+  const { run } = useRun(starts ? scope : null, project.id);
+  const waits = starts && run?.queue[0]?.reason;
+  return <div class="ic-status" role="status">
+    {waits ? t('import_center.status.waits') + ' · ' + waits : t(statusText[project.importStatus ?? ImportStatus.IN_PROGRESS])}
+  </div>;
+}
+
 export function ImportCenter({ s, project, navigation }: { s: State; project: Project; navigation: Navigation }) {
   const { shown, next, nextStep, settled, skipped } = navigation;
   const failures = usePreviewFailures(project.id)
@@ -157,7 +169,7 @@ export function ImportCenter({ s, project, navigation }: { s: State; project: Pr
   const props: StepProps = { s, project, next };
   return <div class="ic" data-main>
     {leadEnded(s, project) ? <ImportStopped s={s} project={project} />
-      : <div class="ic-status" role="status">{t(statusText[project.importStatus ?? ImportStatus.IN_PROGRESS])}</div>}
+      : <ImportState s={s} project={project} />}
     <div class="ic-body">
       <PreviewFailures failures={failures} />
       {shown === 'discover' ? <DiscoverStep key={project.id} {...props} nextStep={nextStep} settled={settled} skipped={skipped} />

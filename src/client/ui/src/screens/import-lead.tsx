@@ -2,34 +2,45 @@
 //
 // The server names the harnesses of the planning order for the machine, best first. One that only lacks a working sign-in
 // stays in the list with its state, so the owner signs in or takes another one before anything of the import exists.
-import { useId, useState } from 'preact/hooks';
+import { useEffect, useId, useRef } from 'preact/hooks';
 import type { RepositorySetupResponse } from '@lgtm/api/checkouts';
 import { HARNESSES } from '../data';
 import { hasHarness } from '../signins';
-import { StandingNotice, standingWord } from '../sign-in-notice';
+import { StandingNotice, standingText, standingWord } from '../sign-in-notice';
 import { SIGN_IN_HARNESSES, useSignIns } from '../server/signins';
-import { readStanding, useStanding } from '../server/sign-in-standing';
+import { isRefusal, readStanding, useStanding } from '../server/sign-in-standing';
 import type { SessionScope } from '../server/sync';
 import { t } from '../texts';
 import type { State } from '../types';
+import { useImportChoices } from './start-state';
 
-export function useImportLead(s: State, scope: SessionScope | null, data: RepositorySetupResponse | undefined, runnerId: string) {
-  const { rows, ready } = useSignIns(scope);
-  const [picked, pick] = useState<{ runnerId: string; harness: string }>();
+/** `failure` is the reason of the last refused start. `forget` drops it when the sign-in changes, because it says nothing about the new state. */
+export function useImportLead(s: State, scope: SessionScope | null, data: RepositorySetupResponse | undefined, runnerId: string, folder: string, failure: string, forget: () => void) {
+  const { rows, seen } = useSignIns(scope);
+  const { choices: { harness: picked }, keep } = useImportChoices(folder);
   const machine = s.machines.find((m) => m.id === runnerId);
-  const options = !scope || !ready || !machine ? [] : (data?.importLeadHarnesses ?? []).filter((id) => hasHarness(machine, id))
-    .map((harness) => ({ harness, kind: SIGN_IN_HARNESSES.includes(harness) ? readStanding(scope, s, rows, harness, runnerId).kind : 'works' as const }));
-  // The best harness leads. One that was never signed in here, or that the owner signed out, is passed over for one that was.
-  const first = options.find(({ kind }) => !['never', 'machine_only', 'signed_out'].includes(kind)) ?? options[0];
-  const harness = picked?.runnerId === runnerId && options.some((x) => x.harness === picked.harness) ? picked.harness : first?.harness;
+  const offered = machine ? (data?.importLeadHarnesses ?? []).filter((id) => hasHarness(machine, id)) : [];
+  const options = (picked && offered.length && !offered.includes(picked) ? [...offered, picked] : offered)
+    .map((harness) => ({ harness, standing: seen && SIGN_IN_HARNESSES.includes(harness) ? readStanding(scope, s, rows, harness, runnerId) : undefined }));
+  // Without a choice of the owner, the server takes the first harness of the order that can start, and waits only when none can.
+  const first = options.find(({ standing }) => !standing || standing.usable) ?? options.find(({ standing }) => !isRefusal(standing?.kind)) ?? options[0];
+  const harness = picked ?? first?.harness;
   const standing = useStanding(scope, s, harness, runnerId);
+  const kind = standing?.kind;
+  const last = useRef(kind);
+  useEffect(() => {
+    if (failure && kind && last.current && last.current !== kind) forget();
+    last.current = kind;
+  }, [kind]);
   return {
     scope, options, harness, standing,
-    /** True while the start cannot work, or while its sign-in is checked on the machine. */
+    /** The reason of the last refused start, unless the state of the sign-in below the choice says the same. */
+    failure: standing && offered.length && failure === standingText(s, standing) ? '' : failure,
+    /** True while the start cannot work, and for a short time while its sign-in is checked on the machine. */
     held: !!standing?.held,
-    pick: (id: string) => pick({ runnerId, harness: id }),
-    /** The choice that the start sends. Without a list, the server chooses. */
-    request: harness ? { importLead: { harness } } : {},
+    pick: (id: string) => keep({ harness: id }),
+    /** Only a choice of the owner is sent. It limits the lead to that harness, and without it another one can take over. */
+    request: picked ? { importLead: { harness: picked } } : {},
   };
 }
 
@@ -41,8 +52,8 @@ export function ImportLeadField({ s, lead, disabled }: { s: State; lead: ReturnT
     <div class="field">
       <label for={id}>{t('import_center.lead')}</label>
       <select id={id} class="select" value={lead.harness} disabled={disabled} onChange={(e) => lead.pick(e.currentTarget.value)}>
-        {lead.options.map(({ harness, kind }) => <option key={harness} value={harness}>
-          {[HARNESSES[harness]?.name ?? harness, kind !== 'works' && standingWord(kind)].filter(Boolean).join(' · ')}
+        {lead.options.map(({ harness, standing }) => <option key={harness} value={harness}>
+          {[HARNESSES[harness]?.name ?? harness, standing && standing.kind !== 'works' && standingWord(standing.kind)].filter(Boolean).join(' · ')}
         </option>)}
       </select>
     </div>

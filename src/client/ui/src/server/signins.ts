@@ -129,7 +129,7 @@ export const attemptOpen = (attempt: SignInAttempt | undefined): boolean =>
   attempt?.state === SignInAttemptState.STARTING || attempt?.state === SignInAttemptState.WAITING_FOR_OWNER;
 
 // ---- the watch -----------------------------------------------------------------------------------
-interface Feed { scope: SessionScope; controller: AbortController; rows: Map<string, SignIn>; ready: boolean; users: number }
+interface Feed { scope: SessionScope; controller: AbortController; rows: Map<string, SignIn>; ready: boolean; seen: boolean; users: number }
 let feed: Feed | null = null;
 
 export function registrySignIn(scope: SessionScope, id: string | undefined): boolean {
@@ -150,7 +150,7 @@ function apply(f: Feed, frame: WatchSignInsResponse): void {
   const { change } = frame;
   if (change.case === 'all') {
     f.rows = new Map(change.value.signIns.map((row) => [row.id, row]));
-    f.ready = true;
+    f.ready = f.seen = true;
   } else if (change.case === 'saved') {
     f.rows.set(change.value.id, change.value);
   } else if (change.case === 'removedId') {
@@ -191,7 +191,7 @@ async function follow(f: Feed): Promise<void> {
 function acquire(scope: SessionScope): void {
   if (feed && feed.scope !== scope) { feed.controller.abort(); feed = null; }
   if (!feed) {
-    feed = { scope, controller: new AbortController(), rows: new Map(), ready: false, users: 0 };
+    feed = { scope, controller: new AbortController(), rows: new Map(), ready: false, seen: false, users: 0 };
     void follow(feed);
   }
   feed.users++;
@@ -210,8 +210,9 @@ function release(scope: SessionScope): void {
   }, LINGER_MS);
 }
 
-export interface SignInsView { rows: SignIn[]; ready: boolean }
-const none: SignInsView = { rows: [], ready: false };
+/** `ready` follows the connection. `seen` stays while the watch reconnects, and the rows are then the last ones that it sent. */
+export interface SignInsView { rows: SignIn[]; ready: boolean; seen: boolean }
+const none: SignInsView = { rows: [], ready: false, seen: false };
 /** Follows the sign-ins of the session while a component that reads them is mounted. */
 export function useSignIns(scope: SessionScope | null): SignInsView {
   const on = !!scope && signInsOffered();
@@ -225,7 +226,7 @@ export function useSignIns(scope: SessionScope | null): SignInsView {
     return () => { listeners.delete(listener); release(scope); };
   }, [scope, on]);
   if (!scope || !on || !feed || feed.scope !== scope) return none;
-  return { rows: [...feed.rows.values()], ready: feed.ready };
+  return { rows: [...feed.rows.values()], ready: feed.ready, seen: feed.seen };
 }
 
 type Methods = Pick<HarnessSignInMethods, 'kinds' | 'platforms'>;

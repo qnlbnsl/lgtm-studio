@@ -11,11 +11,13 @@ import { defaultFolderMachine } from '../server/folders';
 import { startView, type StartView } from './repository-entry';
 import { useInventory } from './repository-import';
 import type { Repo, State } from '../types';
+import type { Mapping } from './studio-triggers';
 
 const listeners = new Set<() => void>();
 const chosen = new Map<string, string>();
 const held = new Map<string, () => void>();
 const epochs = new Map<string, number>();
+const imports = new Map<string, ImportChoices>();
 const notify = () => listeners.forEach((listener) => listener());
 
 function useStore(): void {
@@ -25,6 +27,19 @@ function useStore(): void {
     listeners.add(listener);
     return () => void listeners.delete(listener);
   }, []);
+}
+
+/** What the owner chose for the import of a checkout and that no accepted request has carried yet. */
+export interface ImportChoices { harness?: string; triggers?: Mapping[]; parts?: string[]; summary?: string; design?: string; screens?: string[] }
+
+/** The choices stay over a refused start, a new scan, a connection that comes back and another page. `done` ends them. */
+export function useImportChoices(folder: string) {
+  useStore();
+  return {
+    choices: imports.get(folder) ?? {},
+    keep(patch: ImportChoices) { imports.set(folder, { ...imports.get(folder), ...patch }); notify(); },
+    done() { if (imports.delete(folder)) notify(); },
+  };
 }
 
 /** Selects the machine whose checkout the composer and the Start importing panel both use. */

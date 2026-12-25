@@ -6,7 +6,7 @@ import { HARNESSES } from './data';
 import { cx, go, Icon } from './lib';
 import { checkFailureText, hasHarness } from './signins';
 import { checkedAt, machineEntry, registryIssue, SIGN_IN_HARNESSES, SignInMachineState, useSignIns, type SignIn } from './server/signins';
-import { checkStanding, readStanding, type Standing, type StandingKind } from './server/sign-in-standing';
+import { checkStanding, isRefusal, readStanding, type Standing, type StandingKind } from './server/sign-in-standing';
 import { captureSession, type SessionScope } from './server/sync';
 import { t } from './texts';
 import type { DialogState, State } from './types';
@@ -16,13 +16,12 @@ const harnessName = (id: string): string => HARNESSES[id]?.name ?? id;
 
 const TEXT: Record<Exclude<StandingKind, 'machine_only'>, string> = {
   works: 'signins.standing.works', refused: 'signins.standing.refused', signed_out: 'signins.standing.signed_out', never: 'signins.standing.never',
-  unchecked: 'signins.standing.unchecked', errored: 'signins.standing.errored', preparing: 'signins.standing.preparing',
-  checking: 'signins.standing.checking', silent: 'signins.standing.silent', offline: 'signins.standing.offline',
+  errored: 'signins.standing.errored', checking: 'signins.standing.checking', unknown: 'signins.standing.unknown',
 };
 const WORD: Record<StandingKind, string> = {
   works: 'signins.state.works', refused: 'signins.standing_word.refused', signed_out: 'signins.standing_word.signed_out', never: 'signins.standing_word.never',
-  machine_only: 'signins.standing_word.machine_only', unchecked: 'signins.standing_word.unchecked', errored: 'signins.standing_word.errored',
-  preparing: 'signins.standing_word.preparing', checking: 'signins.standing_word.checking', silent: 'signins.standing_word.silent', offline: 'signins.standing_word.silent',
+  machine_only: 'signins.standing_word.machine_only', errored: 'signins.standing_word.errored', checking: 'signins.standing_word.checking',
+  unknown: 'signins.standing_word.unknown',
 };
 /** The state of a sign-in in a few words, for a list of harnesses. */
 export const standingWord = (kind: StandingKind): string => t(WORD[kind] as 'signins.state.works');
@@ -34,10 +33,6 @@ export function standingText(s: State, { kind, harness, runnerId, signIn }: Stan
   const why = kind === 'errored' && signIn ? checkFailureText(machineEntry(signIn, runnerId)?.checkFailure) : '';
   return why ? text + ' ' + why : text;
 }
-
-/** The kinds that a new sign-in ends, and the kinds that another check can end. */
-const NEEDS_SIGN_IN: readonly StandingKind[] = ['refused', 'signed_out', 'never', 'machine_only'];
-const NEEDS_CHECK: readonly StandingKind[] = ['errored', 'silent', 'unchecked'];
 
 /** Sign in, or check again, for what is known about a sign-in. `returnTo` is the dialog that opens again afterwards. */
 export function StandingActions({ s, scope, standing, primary, returnTo }: {
@@ -51,14 +46,14 @@ export function StandingActions({ s, scope, standing, primary, returnTo }: {
     ...(returnTo && { returnTo: returnTo() }),
   });
   // A token without an account can work again after a refusal, so it also offers a check.
-  const check = signIn && (NEEDS_CHECK.includes(kind) || kind === 'refused' && !signIn.registryId);
+  const check = signIn && (kind === 'errored' || kind === 'unknown' || kind === 'refused' && !signIn.registryId);
   return <>
     {check && <button type="button" class="btn sm" disabled={!online} onClick={() => checkStanding(scope, signIn, runnerId)}>{t('service.harness_sign_in.check_again')}</button>}
-    {NEEDS_SIGN_IN.includes(kind) && <button type="button" class={cx('btn sm', primary && 'primary')} disabled={!online} onClick={signInHere}>{t('signins.sign_in_on', { machine })}</button>}
+    {isRefusal(kind) && <button type="button" class={cx('btn sm', primary && 'primary')} disabled={!online} onClick={signInHere}>{t('signins.sign_in_on', { machine })}</button>}
   </>;
 }
 
-const TONE: Partial<Record<StandingKind, string>> = { refused: 'error', works: '', checking: '', preparing: '' };
+const TONE: Partial<Record<StandingKind, string>> = { refused: 'error', works: '', checking: '' };
 
 /** The state of the sign-in at the choice of a harness. It shows nothing for a sign-in that works. */
 export function StandingNotice({ s, scope, standing, returnTo }: {
@@ -66,7 +61,7 @@ export function StandingNotice({ s, scope, standing, returnTo }: {
 }) {
   if (!scope || !standing || standing.kind === 'works') return null;
   const tone = TONE[standing.kind] ?? 'warn';
-  const waiting = standing.kind === 'checking' || standing.kind === 'preparing';
+  const waiting = standing.kind === 'checking';
   return <div class={cx('callout sign-in-notice', tone)} role="status" data-standing={standing.kind}>
     <Icon name={waiting ? 'loader-circle' : 'key-round'} size={15} class={waiting ? 'auth-spin' : undefined} />
     <span class="grow">{standingText(s, standing)}</span>
@@ -79,7 +74,7 @@ export function harnessesInNeed(scope: SessionScope | null, s: State, rows: read
   const machine = s.machines.find((m) => m.id === runnerId);
   if (!scope || !machine) return [];
   return SIGN_IN_HARNESSES.filter((id) => !offered.includes(id) && rows.some((x) => x.enabled && x.harness === id) && hasHarness(machine, id))
-    .map((id) => readStanding(scope, s, rows, id, runnerId)).filter(({ kind }) => kind !== 'works');
+    .flatMap((id) => readStanding(scope, s, rows, id, runnerId) ?? []).filter(({ kind }) => kind !== 'works');
 }
 export function useHarnessesInNeed(scope: SessionScope | null, s: State, runnerId: string, offered: readonly string[]): Standing[] {
   const { rows } = useSignIns(scope);
@@ -89,12 +84,12 @@ export function useHarnessesInNeed(scope: SessionScope | null, s: State, runnerI
 // ---- the bell and Home -------------------------------------------------------------------------------
 export interface RefusedSignIn { id: string; label: string; hint: string; harness: string; harnessName: string; account: string; at: number; onSelect: () => void }
 
-/** One entry for each sign-in that is turned on and that the provider refused, with the machines where it did. */
+/** One entry for each sign-in that is turned on and that the provider refused, with the machines that have its harness and where it did. */
 export function useRefusedSignIns(s: State): RefusedSignIn[] {
   const [scope] = useState(captureSession);
   const { rows } = useSignIns(scope);
   return rows.filter((x) => x.enabled).flatMap((x) => {
-    const refused = s.machines.map((m) => ({ m, entry: machineEntry(x, m.id) }))
+    const refused = s.machines.filter((m) => hasHarness(m, x.harness)).map((m) => ({ m, entry: machineEntry(x, m.id) }))
       .filter(({ m, entry }) => x.registryId ? registryIssue(x, m.id) === 'auth' : entry?.state === SignInMachineState.REFUSED);
     if (!refused.length) return [];
     const machines = refused.map(({ m }) => m.name).join(', ');

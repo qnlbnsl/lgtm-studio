@@ -3475,16 +3475,26 @@ The architecture pages hold a scan, a blueprint and a question whose sign-in is 
 The server saves such a job when another caller sends it, and the job then errors on the machine.
 New project, the repository agent, a chat and an import have the check on the server.
 What must hold: the server refuses the job with the same reason, and saves nothing.
-Where: `src/server/internal/architecture/`; `Refusal` in `src/server/internal/signins/choice.go`.
+Where: `src/server/internal/architecture/`; `StartStanding` in `src/server/internal/signins/choice.go`.
 
-## 2612. An account that its machine never checked cannot lead an import, also when the check gets no answer
+## 2613. A partial import that is resumed and errors before its runner accepted it shows no reason
 
-Found on 2026-12-25 while a check without an answer was covered. State: open.
-The list of models of a registry account comes from the check on the machine.
-Without that list the server cannot choose a model, so it refuses the start and says that the sign-in is not checked there yet.
-An account that worked there before keeps its list, so it can start when a new check gets no answer.
-What must hold: an account without a list can start with the default model of its harness, or the page says before the start that it cannot.
-Where: `src/server/internal/modelpolicy/resolve.go`; `src/client/ui/src/server/sign-in-standing.ts`.
+Found on 2026-12-25 in the review of the sign-in notice. State: open.
+An import that ended as partial keeps that state in its repository.
+When the owner resumes it and the lead errors before the runner accepted it, the state of the repository stays partial.
+The import center then shows "partial" and neither the reason of the stop nor Resume.
+What must hold: a resumed import whose lead ended shows the reason and Resume, whatever its earlier result was.
+Where: `src/server/internal/board/import_status.go`; `leadEnded` in `src/client/ui/src/screens/import-center/index.tsx`.
+
+## 2614. Only a new project without a chosen model waits for the answer about its sign-in
+
+Found on 2026-12-25 while the waiting start was built. State: open.
+A new project, an import and a repository agent are accepted while the machine still checks the sign-in, and the lead starts when the answer arrives.
+The chat of Studio, an architecture chat, a chat that becomes a project, a recovered conversation and Resume have no waiting start.
+The server refuses them with the sentence that the sign-in is being checked, and the owner presses the button again later.
+A start with a model that the owner picked is refused too, because the model is compared with the list of the account.
+What must hold: every start of the owner either waits for the answer or is held by the page until it arrives.
+Where: `src/server/internal/agents/chat.go`; `src/server/internal/agents/resume.go`; `src/server/internal/agents/model_lead.go`; `waitingLeadChoice` in `src/client/ui/src/project-lead.tsx`.
 
 ## Waits for the owner
 

@@ -192,6 +192,8 @@ The write that sends a test, a proof or an action to a machine checks this again
 The machine has its own limit.
 A start that finds no free place waits, shows its reason on the project's Status page, and begins by itself when a place is free.
 The first start of a new project waits in the same way.
+It also waits while the machine checks the sign-in that it would use, and its model is chosen when the answer arrives.
+A refusal of that sign-in ends the wait with its reason, and the place goes to another start.
 A start that waits for one machine does not hold back a start on another machine.
 A start that continues from the work of another agent goes to the machine of that agent, because only that machine has the branch.
 This holds for a step that continues from an earlier step, for an agent of a step that shares a folder, and for the reviewer of a finished task.

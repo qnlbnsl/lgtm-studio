@@ -1,10 +1,12 @@
 // What Studio knows about the sign-in that a start would use on one machine, before the start.
 //
-// The server decides about a start with the same facts (`Refusal` in the Sign-ins part). The page reads them first, so
-// that the owner sees them at the choice of the harness. A sign-in that another machine refused after this machine last
-// checked it is in doubt: the page asks this machine once and holds the start while the answer is on its way.
+// The server decides about a start with the same facts (`StartStanding` in the Sign-ins part), and the page shows them at
+// the choice of the harness. Both follow one rule: only a refusal that is known for the sign-in that would be used holds a
+// start. A sign-in without an answer from this machine is checked there, and all checks together hold the start for at most
+// 30 seconds. The server accepts a start after that, and the lead waits for the answer.
 import { useEffect, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
+import { HarnessDescriptionFailure } from '@lgtm/api/agents';
 import type { State } from '../types';
 import { currentChoices } from './agent-records';
 import { choiceSignedIn, machineOnlySignIn } from './harness-signin';
@@ -16,120 +18,147 @@ import type { SessionScope } from './sync';
 
 /**
  * `refused` is a refusal by the provider, and `signed_out` a sign-out by the owner. `never` has no session on the machine,
- * and `machine_only` has one that Studio cannot use. `errored` is a check that errored at another step.
- * `silent` and `offline` are a check without an answer, which says nothing about the sign-in.
+ * and `machine_only` has one that Studio cannot use. `errored` is a check that errored at another step. `checking` waits for
+ * an answer of the machine, and `unknown` has none.
  */
-export type StandingKind = 'works' | 'refused' | 'signed_out' | 'never' | 'machine_only' | 'unchecked' | 'errored' | 'preparing' | 'checking' | 'silent' | 'offline';
+export type StandingKind = 'works' | 'refused' | 'signed_out' | 'never' | 'machine_only' | 'errored' | 'checking' | 'unknown';
 export interface Standing {
   kind: StandingKind;
   harness: string;
   runnerId: string;
   /** The sign-in that the start would use, or the one that keeps it from starting. */
   signIn?: SignIn;
-  /** True while a start with it cannot work, or while the answer about it is on its way. */
+  /** True when the server would start with this sign-in now, also while an answer about it is on its way. */
+  usable: boolean;
+  /** True while a start with it cannot work, and for a short time while the answer about it is on its way. */
   held: boolean;
 }
 
-const HELD: readonly StandingKind[] = ['refused', 'signed_out', 'never', 'machine_only', 'errored', 'preparing', 'checking'];
+/** The refusals that are known. */
+const REFUSALS: readonly StandingKind[] = ['refused', 'signed_out', 'never', 'machine_only'];
+export const isRefusal = (kind: StandingKind | undefined): boolean => !!kind && REFUSALS.includes(kind);
 
-/** The time that a machine has to answer a check before the start is no longer held for it. */
-const ANSWER_MS = 30_000;
-interface Check { before: number; from: SignInMachineState; changed: number; ends: number }
-const checksBySession = new WeakMap<SessionScope, Map<string, Check>>();
+/** The time that all checks of a sign-in on a machine together hold a start. It begins again only after an answer. */
+const HOLD_MS = 30_000;
+interface Check { mark: string; ends: number }
+interface Session { holds: Map<string, number>; checks: Map<string, Check> }
+const sessions = new WeakMap<SessionScope, Session>();
 const listeners = new Set<() => void>();
 const emit = () => { for (const listener of listeners) listener(); };
-const changedAt = (signIn: SignIn): number => (signIn.secretChangedAt ? timestampMs(signIn.secretChangedAt) : 0);
-const checkKey = (signIn: SignIn, runnerId: string) => signIn.id + '\0' + runnerId;
-
-/** The check of a sign-in on a machine that has no answer yet. */
-function openCheck(scope: SessionScope | null, signIn: SignIn, runnerId: string): Check | undefined {
-  const check = scope && checksBySession.get(scope)?.get(checkKey(signIn, runnerId));
-  if (!check) return;
-  const entry = machineEntry(signIn, runnerId);
-  return checkedAt(entry) === check.before && stateOn(signIn, runnerId) === check.from && changedAt(signIn) === check.changed ? check : undefined;
-}
+const sessionOf = (scope: SessionScope): Session => {
+  const session = sessions.get(scope) ?? { holds: new Map<string, number>(), checks: new Map<string, Check>() };
+  sessions.set(scope, session);
+  return session;
+};
+const keyOf = (signIn: SignIn, runnerId: string) => signIn.id + '\0' + runnerId;
+/** Changes with every answer of the machine and with every new secret. */
+const markOf = (signIn: SignIn, runnerId: string) =>
+  [checkedAt(machineEntry(signIn, runnerId)), stateOn(signIn, runnerId), signIn.secretChangedAt ? timestampMs(signIn.secretChangedAt) : 0].join(' ');
 
 /** Asks one machine to check a sign-in. A machine that is asked already is not asked again. */
 export function checkStanding(scope: SessionScope, signIn: SignIn, runnerId: string): void {
-  const key = checkKey(signIn, runnerId);
-  const checks = checksBySession.get(scope) ?? new Map<string, Check>();
-  checksBySession.set(scope, checks);
-  if ((openCheck(scope, signIn, runnerId)?.ends ?? 0) > Date.now()) return;
-  const check: Check = { before: checkedAt(machineEntry(signIn, runnerId)), from: stateOn(signIn, runnerId), changed: changedAt(signIn), ends: Date.now() + ANSWER_MS };
+  const { holds, checks } = sessionOf(scope);
+  const key = keyOf(signIn, runnerId);
+  const mark = markOf(signIn, runnerId);
+  const open = checks.get(key);
+  if (open && open.mark === mark && open.ends > Date.now()) return;
+  const check: Check = { mark, ends: Date.now() + HOLD_MS };
   checks.set(key, check);
+  if (!holds.has(key)) holds.set(key, check.ends);
   emit();
-  setTimeout(emit, ANSWER_MS + 20);
+  setTimeout(emit, HOLD_MS + 20);
   checkSignIn(scope, signIn.id, runnerId).catch(() => {
     // The machine did not take the check, so no answer comes.
-    if (checks.get(key) === check) check.ends = 0;
+    if (checks.get(key) === check) { checks.delete(key); holds.set(key, 0); }
     emit();
   });
 }
 
-function kindOf(signIn: SignIn, runnerId: string): StandingKind {
+/** What the last answer of the machine says. `unknown` is an answer that the machine still owes. */
+function answered(signIn: SignIn, runnerId: string): StandingKind {
   switch (registryIssue(signIn, runnerId)) {
     case 'auth': return 'refused';
     case 'check': return 'errored';
-    case 'preparing': return 'preparing';
-    case 'profile': return 'unchecked';
+    case 'preparing': case 'profile': return 'unknown';
   }
   switch (stateOn(signIn, runnerId)) {
-    case SignInMachineState.WORKS: return 'works';
+    case SignInMachineState.WORKS: return machineEntry(signIn, runnerId)?.refusedElsewhere ? 'unknown' : 'works';
     case SignInMachineState.REFUSED: return 'refused';
     case SignInMachineState.SIGNED_OUT: return 'signed_out';
     case SignInMachineState.NO_SESSION: return 'never';
-    default: return 'unchecked';
+    default: return 'unknown';
   }
 }
-const RANK: readonly StandingKind[] = ['refused', 'errored', 'unchecked', 'preparing', 'signed_out', 'never'];
 
-/** True when the sign-in needs an answer from this machine before a start: it is in doubt, or an account was never checked here. */
-function doubtful(signIn: SignIn, runnerId: string, kind: StandingKind): boolean {
-  return kind === 'works' ? !!machineEntry(signIn, runnerId)?.refusedElsewhere : kind === 'unchecked' && !!signIn.registryId;
+/** A sign-in without an answer from this machine, or that another machine refused since. A token without an account is tried as it is. */
+const owesAnswer = (signIn: SignIn, runnerId: string): boolean => answered(signIn, runnerId) === 'unknown' &&
+  (!!signIn.registryId || stateOn(signIn, runnerId) === SignInMachineState.WORKS);
+
+function accountStanding(scope: SessionScope | null, signIn: SignIn, runnerId: string, online: boolean, asks: boolean): Pick<Standing, 'kind' | 'held'> {
+  const kind = answered(signIn, runnerId);
+  const refusal = isRefusal(kind);
+  const key = keyOf(signIn, runnerId);
+  const session = scope ? sessionOf(scope) : undefined;
+  if (session && (refusal || kind === 'works')) session.holds.delete(key);
+  if (!online) return { kind, held: refusal };
+  const now = Date.now();
+  const check = session?.checks.get(key);
+  const hold = session?.holds.get(key);
+  // The check of the first look begins in an effect. The start is held from the first moment.
+  const waits = owesAnswer(signIn, runnerId) && (hold === undefined ? asks : hold > now);
+  const open = !!check && check.ends > now && check.mark === markOf(signIn, runnerId);
+  if (waits || open) return { kind: 'checking', held: refusal || waits || (hold ?? 0) > now };
+  return { kind, held: refusal };
 }
 
+/** The states of the accounts of a harness of which none can be used now, the one that lets a start wait first. */
+const RANK: readonly StandingKind[] = ['works', 'checking', 'unknown', 'errored', 'refused', 'signed_out', 'never'];
+
 /**
- * What is known about a harness on a machine. `picked` names one of its sign-ins; without it, the sign-in is the one that
- * the server would choose, and otherwise the one that says most about why none can start.
+ * What is known about a harness on a machine. `picked` names one of its sign-ins. Without it, the sign-in is the one that
+ * the server would choose, and one that can start is enough for the harness. Nothing is known, and nothing returned, of a
+ * harness without a sign-in in Studio about which the machine says nothing. `asks` is true for a caller that asks the
+ * machine for the answers that it owes.
  */
-export function readStanding(scope: SessionScope | null, s: State, rows: readonly SignIn[], harness: string, runnerId: string, picked?: string): Standing {
+export function readStanding(scope: SessionScope | null, s: State, rows: readonly SignIn[], harness: string, runnerId: string, picked?: string, asks = false): Standing | undefined {
   const online = s.machines.find((m) => m.id === runnerId)?.status === 'online';
   const own = ofHarness(rows, harness).filter((x) => x.enabled && (!picked || x.id === picked));
   const choice = scope ? currentChoices(scope)?.find((c) => c.runnerId === runnerId && c.harness === harness) : undefined;
-  const finish = (kind: StandingKind, signIn?: SignIn): Standing => ({ kind, harness, runnerId, ...(signIn && { signIn }), held: HELD.includes(kind) });
+  const of = (kind: StandingKind, signIn: SignIn | undefined, held = isRefusal(kind)): Standing =>
+    ({ kind, harness, runnerId, held, usable: kind === 'works', ...(signIn && { signIn }) });
   // Without a session of Studio on the machine, a start uses the machine's own login.
-  if (own.every((x) => kindOf(x, runnerId) === 'never')) {
-    if (choiceSignedIn(choice) || choice?.result.case !== 'description' && !own.length) return finish('works');
-    if (machineOnlySignIn(choice)) return finish('machine_only', own[0]);
-    return finish(own.length ? 'never' : 'signed_out', own[0]);
+  if (own.every((x) => answered(x, runnerId) === 'never')) {
+    if (choiceSignedIn(choice)) return of('works', undefined);
+    if (machineOnlySignIn(choice)) return of('machine_only', own[0]);
+    if (own.length) return of('never', own[0]);
+    const signedOut = choice?.result.case === 'description' || choice?.result.case === 'failure' && choice.result.value === HarnessDescriptionFailure.SIGNED_OUT;
+    return signedOut ? of('signed_out', undefined) : undefined;
   }
-  const usable = own.filter((x) => usableOn(x, runnerId) && kindOf(x, runnerId) !== 'refused');
-  const signIn = preferredOn(usable, harness, runnerId)
-    ?? [...own].sort((a, b) => RANK.indexOf(kindOf(a, runnerId)) - RANK.indexOf(kindOf(b, runnerId)))[0]!;
-  const kind = kindOf(signIn, runnerId);
-  const check = openCheck(scope, signIn, runnerId);
-  if (check && check.ends > Date.now()) return finish('checking', signIn);
-  if (doubtful(signIn, runnerId, kind)) {
-    if (!online) return finish('offline', signIn);
-    // The check of the first look begins in an effect. The start is held from the first moment.
-    return finish(check ? 'silent' : 'checking', signIn);
+  const usable = preferredOn(own.filter((x) => usableOn(x, runnerId) && !isRefusal(answered(x, runnerId))), harness, runnerId);
+  if (usable) {
+    const { kind, held } = accountStanding(scope, usable, runnerId, online, asks);
+    return { ...of(kind, usable, held), usable: true };
   }
-  return finish(kind, signIn);
+  const best = own.map((x) => ({ signIn: x, ...accountStanding(scope, x, runnerId, online, asks) }))
+    .sort((a, b) => Number(isRefusal(a.kind)) - Number(isRefusal(b.kind)) || RANK.indexOf(a.kind) - RANK.indexOf(b.kind))[0]!;
+  return of(best.kind, best.signIn, best.held);
 }
 
-/** Follows what is known about a harness on a machine, and asks the machine when the sign-in is in doubt. */
+/** Follows what is known about a harness on a machine, and asks the machine for each answer that it still owes. */
 export function useStanding(scope: SessionScope | null, s: State, harness: string | undefined, runnerId: string, picked?: string): Standing | undefined {
-  const { rows, ready } = useSignIns(harness ? scope : null);
+  const { rows, seen } = useSignIns(harness ? scope : null);
   const [, redraw] = useState(0);
   useEffect(() => {
     const listener = () => redraw((n) => n + 1);
     listeners.add(listener);
     return () => { listeners.delete(listener); };
   }, []);
-  const standing = scope && harness && runnerId && ready && signInsOffered() && SIGN_IN_HARNESSES.includes(harness)
-    ? readStanding(scope, s, rows, harness, runnerId, rows.some((x) => x.id === picked && x.harness === harness) ? picked : undefined) : undefined;
-  const { signIn, kind } = standing ?? {};
-  const ask = kind === 'checking' && !!scope && !!signIn && !openCheck(scope, signIn, runnerId);
-  useEffect(() => { if (ask) checkStanding(scope!, signIn!, runnerId); }, [ask, scope, signIn?.id, runnerId]);
+  const known = !!scope && !!harness && !!runnerId && seen && signInsOffered() && SIGN_IN_HARNESSES.includes(harness);
+  const account = rows.some((x) => x.id === picked && x.harness === harness) ? picked : undefined;
+  const standing = known ? readStanding(scope, s, rows, harness, runnerId, account, true) : undefined;
+  const online = s.machines.find((m) => m.id === runnerId)?.status === 'online';
+  const ask = !known || !online ? [] : ofHarness(rows, harness).filter((x) => x.enabled && (!account || x.id === account)
+    && owesAnswer(x, runnerId) && !sessionOf(scope).holds.has(keyOf(x, runnerId)));
+  useEffect(() => { for (const signIn of ask) checkStanding(scope!, signIn, runnerId); }, [ask.map((x) => x.id).join(' '), scope, runnerId]);
   return standing;
 }

@@ -14,8 +14,8 @@ import { PermissionLevel } from '@lgtm/api/agents';
 import { InteractiveSupport, RunMode } from '@lgtm/api/harness_settings';
 import { RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, type SessionBackupSummary } from '@lgtm/api/projects';
-import { verifiedOn } from './server/signins';
-import { realLeadChoiceOptions, resolveRealLeadChoice } from './project-lead';
+import { registrySignIn, verifiedOn } from './server/signins';
+import { realLeadChoiceOptions, resolveRealLeadChoice, waitingLeadChoice } from './project-lead';
 import { LeadSignInMenu, useLeadSignIn } from './signins';
 import { StandingNotice, standingWord, useHarnessesInNeed } from './sign-in-notice';
 import { useStanding } from './server/sign-in-standing';
@@ -328,13 +328,15 @@ function RealNewProject({ s, d }: DialogProps) {
     if (!scope || currentMachine(scope, f.runnerId)?.state !== RunnerState.ONLINE || standing?.held) return undefined;
     const pick = f.lead;
     const { modelId, effortId, permissionLevel } = pick;
+    const waits = waitingLeadChoice(standing, permissionLevel ?? defaultLeadLevel(scope));
+    if (waits) return modelId === undefined && effortId === undefined && !f.recovery ? { ...waits, runMode: RunMode.ACP } : undefined;
     const harness = leadHarness(pick, realLeadChoiceOptions(scope, f.runnerId));
     const choice = resolveRealLeadChoice(scope, f.runnerId, {
       harness, signInId: leadSignIn.id, ...(modelId !== undefined && { modelId }), ...(effortId !== undefined && { effortId }),
       permissionLevel: permissionLevel ?? defaultLeadLevel(scope), defaultLevel: defaultLeadLevel(scope),
     });
     const support = realLeadChoiceOptions(scope, f.runnerId, leadSignIn.id).find((option) => option.harness === harness)?.interactiveSupport;
-    return choice && { ...choice, runMode: runModeFor(harness, support, f.runMode) ?? (f.explicitHarness ? RunMode.ACP : undefined) };
+    return choice && { ...choice, signInId: leadSignIn.id, runMode: runModeFor(harness, support, f.runMode) ?? (f.explicitHarness ? RunMode.ACP : undefined) };
   };
   const freshProject = (f: CreationForm): ProjectIntent['body'] | undefined => {
     const choice = freshChoice(f);
@@ -352,7 +354,7 @@ function RealNewProject({ s, d }: DialogProps) {
       ...(workflowFor(f) && { workflowId: workflowFor(f) }), harness: choice.harness,
       ...(checkpoint && { recoverAgentId: checkpoint.agentId, recoverBackupId: checkpoint.backupId,
         recoverDisconnectedStartId: checkpoint.disconnectedStartId }),
-      ownerHarnessDefault: !!f.explicitHarness && leadSignIn.rows.some((a) => a.id === leadSignIn.id && !!a.registryId) && choice.modelId === undefined && choice.effortId === undefined && choice.runMode === RunMode.ACP,
+      ownerHarnessDefault: !!f.explicitHarness && !!scope && registrySignIn(scope, choice.signInId) && choice.modelId === undefined && choice.effortId === undefined && choice.runMode === RunMode.ACP,
       ...(target && !without && { mergeTarget: target }),
       ...(f.planGoalId && { planGoalId: f.planGoalId }),
       ...(choice.modelId !== undefined && { modelId: choice.modelId }),
@@ -360,7 +362,7 @@ function RealNewProject({ s, d }: DialogProps) {
       permissionLevel: choice.permissionLevel,
       runMode: choice.runMode,
       // The lead's sign-in: the owner's pick, or the preferred sign-in of its harness on its machine (stage 2, part 6, rule 42).
-      ...(leadSignIn.id !== undefined && { signInId: leadSignIn.id }),
+      ...(choice.signInId !== undefined && { signInId: choice.signInId }),
     };
   };
   // A retained request replays before any current check. A fresh request needs current eligibility.
@@ -515,7 +517,7 @@ function RealNewProject({ s, d }: DialogProps) {
   const needy = useHarnessesInNeed(scope, s, runnerId, options.map((c) => c.harness));
   const harness = leadHarness(lead, options, needy);
   const leadSignIn = useLeadSignIn(harness, runnerId, lead.signInId);
-  const standing = useStanding(scope, s, harness, runnerId, lead.signInId ?? leadSignIn.id);
+  const standing = useStanding(scope, s, harness, runnerId, leadSignIn.named);
   const recovery = form.current.recovery;
   const account = leadSignIn.rows.find((row) => row.id === leadSignIn.id);
   const verified = account && verifiedOn(account, runnerId);
@@ -646,7 +648,7 @@ function RealNewProject({ s, d }: DialogProps) {
           <Menu class="pick" label={tx('dialogs.real_new_project.harness')} disabled={!options.length && !needy.length} trigger={trigger(harnessName, 'bot')} items={[...options.map((c) => ({ id: c.harness })), ...needy.map(({ harness, kind }) => ({ id: harness, hint: standingWord(kind) }))].map(({ id, ...more }) => (
             { ...more, label: harnessLabel(id), checked: id === harness, onSelect: () => { pickLead({ harness: id }, true); } }
           ))} />
-          <Menu class="pick" label={tx('dialogs.real_new_project.model')} disabled={!canChooseModel} trigger={trigger(shown(models, lead.modelId, lead.modelLabel, tx('dialogs.lead_setup.model')))} items={[
+          <Menu class="pick" label={tx('dialogs.real_new_project.model')} disabled={!canChooseModel && lead.modelId === undefined} trigger={trigger(shown(models, lead.modelId, lead.modelLabel, tx('dialogs.lead_setup.model')))} items={[
             { label: tx('dialogs.real_new_project.harness_default'), checked: lead.modelId === undefined, onSelect: () => pickLead(sameHarness) },
             ...models.map((o) => ({ label: o.label || o.id, checked: o.id === lead.modelId, onSelect: () => pickLead({ ...sameHarness, modelId: o.id, modelLabel: o.label || o.id }) })),
           ]} />
