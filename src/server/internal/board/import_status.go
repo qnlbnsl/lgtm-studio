@@ -127,7 +127,7 @@ func FinishImport(ctx context.Context, tx *store.Tx, machine string, call *link.
 		addMissingScreens(left, missing)
 	}
 	status := web.ImportStatus_IMPORT_STATUS_COMPLETE
-	if left.Architecture || left.Delivery || len(left.Cells) > 0 {
+	if left.Architecture || left.Delivery || len(left.Cells) > 0 || left.MissingScreenCount > 0 {
 		status = web.ImportStatus_IMPORT_STATUS_PARTIAL
 	}
 	session := &link.ImportSession{Report: report, Remaining: left, Archived: true}
