@@ -27,9 +27,9 @@ type leadLaunch struct {
 	ready func(*linkv1.StartAgent) error
 }
 
-// waitForPlace stores the start of a project's lead until the machine has a place. What a place does not
-// change is checked now, so the owner hears it at once.
-func (s *Service) waitForPlace(ctx context.Context, tx *store.Tx, l leadLaunch) error {
+// waitForPlace stores the start of a project's lead until the machine has a place and has answered about
+// the sign-in. What neither changes is checked now, so the owner hears it at once.
+func (s *Service) waitForPlace(ctx context.Context, tx *store.Tx, l leadLaunch, reason string) error {
 	check := proto.CloneOf(l.start)
 	var err error
 	if check.MapTools, err = s.agents.MapToolsAtStart(ctx, tx, l.lead.ProjectId); err != nil {
@@ -45,7 +45,7 @@ func (s *Service) waitForPlace(ctx context.Context, tx *store.Tx, l leadLaunch) 
 	if err != nil {
 		return err
 	}
-	return s.stages.FirstStartWaits(ctx, tx, l.lead.ProjectId, l.lead.Id, l.lead.RunnerId, start, errProjectAgentLimit.Error())
+	return s.stages.FirstStartWaits(ctx, tx, l.lead.ProjectId, l.lead.Id, l.lead.RunnerId, start, reason)
 }
 
 // LeadRefresher reads the row of a lead whose first start waited, and chooses its model and its account
@@ -105,11 +105,17 @@ WHERE p.lead_agent_id = $1 AND NOT p.archived AND NOT p.deleted`, w.LeadID).Scan
 			return keep(isolationUnavailable(machine.Name).Error())
 		}
 		l.start.Harness, l.start.ModelId, l.start.EffortId, l.start.SignInId = l.lead.Harness, l.lead.ModelId, l.lead.EffortId, l.lead.SignInId
+		if l.lead.RunMode == webv1.RunMode_RUN_MODE_INTERACTIVE {
+			startInteractive(l.start, l.lead)
+		}
 		l.start.PermissionLevel = linkv1.PermissionLevel(linkv1.PermissionLevel_value[l.lead.PermissionLevel.String()])
 		if _, err = tx.Exec(ctx, "UPDATE agents SET holds_folder = true, created_at = clock_timestamp() WHERE id = $1", w.LeadID); err != nil {
 			return err
 		}
 		err = s.launchLead(ctx, tx, l)
+	}
+	if waits := (*LeadWaits)(nil); errors.As(err, &waits) {
+		return keep(waits.Reason)
 	}
 	if errors.Is(err, ErrLeadChoiceUnavailable) || errors.Is(err, ErrLeadSignInUnavailable) || errors.Is(err, selection.ErrLevelNotOffered) {
 		sentence, problem := workflow.StartProblem(ctx, tx, w, err.Error())
@@ -122,6 +128,12 @@ WHERE p.lead_agent_id = $1 AND NOT p.archived AND NOT p.deleted`, w.LeadID).Scan
 		return err
 	}
 	return tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: w.LeadID, Change: store.Saved})
+}
+
+func startInteractive(start *linkv1.StartAgent, lead *webv1.Agent) {
+	start.RunMode = linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE
+	start.TerminalId = &lead.Id
+	start.WriterFence = 1
 }
 
 // firstChoiceProblem names the step, the profile and the choice of a first start that the machine does not

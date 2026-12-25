@@ -163,63 +163,98 @@ WHERE s.id = $2`, machineID, id).Scan(&state, &revision)
 // harnessNames are the names of the harnesses in the reasons of a refused start.
 var harnessNames = map[string]string{"claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity CLI", "cursor": "Cursor", "opencode": "OpenCode"}
 
-// Refusal says why a new agent cannot start on the machine with the sign-in of id, or without an
-// id, with any enabled sign-in of the harness. It is empty when a start can be tried, and for a
-// harness of which the server holds no sign-in. It names only what is known: a refusal by the
-// provider, a check that errored, a sign-in that is signed out there or was never signed in there,
-// and an account that its machine has not checked at its current revision.
-func Refusal(ctx context.Context, q machines.Querier, machineID, harness, id string) (string, error) {
+// StartStanding returns what is known about the sign-in of id for a new agent on the machine, or
+// without an id, about every enabled sign-in of the harness. Only a known refusal refuses: one by the
+// provider, a sign-in that is signed out there, and one that was never signed in there. An account
+// whose machine still owes an answer, and a check that errored, refuse nothing. One sign-in that can
+// be tried is enough for the harness. A harness of which the server holds no sign-in has no refusal.
+func StartStanding(ctx context.Context, q machines.Querier, machineID, harness, id string) (agents.StartStanding, error) {
+	var out agents.StartStanding
 	all, err := readSignIns(ctx, q, id)
 	if err != nil {
-		return "", err
+		return out, err
 	}
-	var worst *webv1.SignIn
-	var state webv1.SignInMachineState
-	var failure webv1.RegistryCheckFailure
+	var machine string
+	if err := q.QueryRow(ctx, "SELECT coalesce(nullif(name,''),host_name) FROM machines WHERE id=$1", machineID).Scan(&machine); err != nil {
+		return out, err
+	}
+	var refused *webv1.SignIn
+	var worst webv1.SignInMachineState
+	usable := false
 	for _, s := range all {
 		if id == "" && (s.Harness != harness || !s.Enabled) {
 			continue
 		}
-		there := webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NOT_CHECKED
-		var check webv1.RegistryCheckFailure
+		there := &webv1.SignInMachine{State: webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NOT_CHECKED}
 		if i := slices.IndexFunc(s.Machines, func(m *webv1.SignInMachine) bool { return m.RunnerId == machineID }); i >= 0 {
-			there, check = s.Machines[i].State, s.Machines[i].CheckFailure
+			there = s.Machines[i]
 		}
-		if there == webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS ||
-			there == webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NOT_CHECKED && s.RegistryId == "" {
-			return "", nil
+		if refusalRank(there.State) >= 0 && !checkErrored(s, there) {
+			if refused == nil || refusalRank(there.State) < refusalRank(worst) {
+				refused, worst = s, there.State
+			}
+			continue
 		}
-		if worst == nil || refusalRank(there) < refusalRank(state) {
-			worst, state, failure = s, there, check
+		usable = true
+		waits, err := awaitedAnswer(ctx, q, s, there, machine)
+		if err != nil {
+			return out, err
+		}
+		if waits != "" && out.Waits == "" {
+			out = agents.StartStanding{SignInID: s.Id, Harness: s.Harness, Waits: waits}
 		}
 	}
-	if worst == nil {
-		return "", nil
+	if usable || refused == nil {
+		return out, nil
 	}
-	var machine string
-	if err := q.QueryRow(ctx, "SELECT coalesce(nullif(name,''),host_name) FROM machines WHERE id=$1", machineID).Scan(&machine); err != nil {
-		return "", err
-	}
-	name := cmp.Or(harnessNames[worst.Harness], worst.Harness)
-	switch state {
+	name := harnessName(refused.Harness)
+	out = agents.StartStanding{SignInID: refused.Id, Harness: refused.Harness}
+	switch worst {
 	case webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_REFUSED:
-		if worst.RegistryId != "" && failure != webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED {
-			return "The check of the " + name + " sign-in " + worst.Name + " errored on " + machine + ".", nil
-		}
-		return name + " is signed out on " + machine + ". The provider refused the sign-in " + worst.Name + ".", nil
+		out.Refused = name + " is signed out on " + machine + ". The provider refused the sign-in " + refused.Name + "."
 	case webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_SIGNED_OUT:
-		return name + " is signed out on " + machine + ".", nil
-	case webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NO_SESSION:
-		return name + " was never signed in on " + machine + ".", nil
+		out.Refused = name + " is signed out on " + machine + "."
+	default:
+		out.Refused = name + " was never signed in on " + machine + "."
 	}
-	return "The " + name + " sign-in " + worst.Name + " is not checked on " + machine + " yet.", nil
+	return out, nil
 }
 
-// refusalRank puts the state that says most about a harness first.
+func harnessName(id string) string { return cmp.Or(harnessNames[id], id) }
+
+// checkErrored reports a check of an account that ended before the provider answered.
+func checkErrored(s *webv1.SignIn, there *webv1.SignInMachine) bool {
+	return there.State == webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_REFUSED && s.RegistryId != "" &&
+		there.CheckFailure != webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED
+}
+
+// awaitedAnswer names the answer that a machine still owes about an account: whether it works there, or
+// its list of models. Studio asks for both by itself (reconcileRegistryMachine). A sign-in that is no
+// account of the registry is tried without an answer.
+func awaitedAnswer(ctx context.Context, q machines.Querier, s *webv1.SignIn, there *webv1.SignInMachine, machine string) (string, error) {
+	if s.RegistryId == "" {
+		return "", nil
+	}
+	if checkErrored(s, there) {
+		return "The check of the sign-in " + s.Name + " errored on " + machine + ".", nil
+	}
+	if there.State == webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS {
+		var listed bool
+		if err := q.QueryRow(ctx, `SELECT m.harness_description IS NOT NULL AND m.description_revision=s.document_revision
+FROM sign_ins s JOIN sign_in_machines m ON m.sign_in_id=s.id WHERE s.id=$1 AND m.machine_id=$2`, s.Id, there.RunnerId).Scan(&listed); err != nil || listed {
+			return "", err
+		}
+		if !slices.Contains([]string{HarnessClaude, HarnessCodex, HarnessCursor, HarnessAntigravity}, s.Harness) {
+			return "", nil
+		}
+	}
+	return "The sign-in " + s.Name + " is being checked on " + machine + ".", nil
+}
+
+// refusalRank puts the refusal that says most about a harness first, and is negative for a state that refuses nothing.
 func refusalRank(state webv1.SignInMachineState) int {
 	return slices.Index([]webv1.SignInMachineState{
 		webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_REFUSED,
-		webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NOT_CHECKED,
 		webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_SIGNED_OUT,
 		webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NO_SESSION,
 	}, state)
@@ -251,7 +286,7 @@ func checkSecret(ctx context.Context, tx *store.Tx, commands agents.CommandLink,
 func AgentHooks(usage agents.SignInUsageFunc) agents.SignInHooks {
 	return agents.SignInHooks{
 		Held: Held, Usable: Usable, Preferred: Preferred, Candidates: Candidates, Name: Name,
-		Outcome: RecordOutcome, RecheckRegistry: recheckRegistry, Standing: standing, CheckSecret: checkSecret, Usage: usage, Refusal: Refusal,
+		Outcome: RecordOutcome, RecheckRegistry: recheckRegistry, Standing: standing, CheckSecret: checkSecret, Usage: usage, StartStanding: StartStanding,
 	}
 }
 

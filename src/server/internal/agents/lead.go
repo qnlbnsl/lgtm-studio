@@ -64,6 +64,11 @@ func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *we
 	var mode webv1.RunMode
 	if c.ownerDefault {
 		ownerModel, ownerEffort = lead.ModelId, lead.EffortId
+	}
+	if projects.LeadHasNoModelYet(ctx) {
+		// RefreshWaitingLead chooses the model, the account and the run mode when the machine has answered.
+		mode, signInRevision = modeACP, new(int64)
+	} else if c.ownerDefault {
 		account, err := s.chooseLeadSignIn(ctx, tx, lead.RunnerId, lead.Harness, lead.SignInId)
 		if err != nil {
 			return err

@@ -232,6 +232,12 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 		machines: lgtmv1connect.NewRunnerServiceClient(owner, url),
 		session:  lgtmv1connect.NewSessionServiceClient(owner, url),
 		link:     linkv1connect.NewLinkServiceClient(&http.Client{Transport: owner.Transport}, url),
+		tryQueue: func(ctx context.Context) error {
+			tools.SetWorkflows(workflows)
+			tools.SetFirstStart(repos.LaunchFirst)
+			workflows.FirstCancelled = leads.CancelFirstStart
+			return tools.TryQueue(ctx, db, leads)
+		},
 	}
 }
 

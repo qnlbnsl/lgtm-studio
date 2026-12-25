@@ -218,6 +218,16 @@ type SignInChoice struct {
 // the identifier that the machine reported for the sign-in, and it is empty while unknown.
 type SignInUsageFunc func(ctx context.Context, tx *store.Tx, machineID, harness, signInID string) (accountID string, limits selection.Usage, found bool, err error)
 
+// StartStanding is what is known about the sign-ins that a start could use on a machine. SignInID and
+// Harness name the one that a reason speaks about.
+type StartStanding struct {
+	SignInID, Harness string
+	// Refused says why none of them can start an agent. It is empty while one can be tried.
+	Refused string
+	// Waits says which answer the machine still owes about one of them.
+	Waits string
+}
+
 // SignInHooks are the answers of the Sign-ins part that each start, description and report needs.
 // The app wires them in, so that this package does not import that part. Stage 2, part 6.
 type SignInHooks struct {
@@ -246,9 +256,9 @@ type SignInHooks struct {
 	// CheckSecret asks the machine to check a sign-in whose current secret it has not checked yet. It
 	// reports whether it asked.
 	CheckSecret func(ctx context.Context, tx *store.Tx, commands CommandLink, machineID, id string) (bool, error)
-	// Refusal says why a new agent cannot start on the machine with the sign-in, or without one, with
-	// any enabled sign-in of the harness. It is empty when a start can be tried.
-	Refusal func(ctx context.Context, q machines.Querier, machineID, harness, id string) (string, error)
+	// StartStanding returns what is known about the sign-in for a new agent on the machine, or without
+	// one, about every enabled sign-in of the harness.
+	StartStanding func(ctx context.Context, q machines.Querier, machineID, harness, id string) (StartStanding, error)
 	// Usage reads the usage account of a sign-in as the machine sees it. Nil excludes nothing.
 	Usage SignInUsageFunc
 }

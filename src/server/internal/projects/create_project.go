@@ -487,8 +487,11 @@ func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1
 	}
 	// The first start waits for a place as every other start does. A chat that becomes a project and a
 	// recovered conversation belong to this moment.
-	waits := held >= facts.GetAgentLimit()
-	if waits && (promotion != nil || msg.RecoverAgentId != nil || s.stages == nil) {
+	waits := ""
+	if held >= facts.GetAgentLimit() {
+		waits = errProjectAgentLimit.Error()
+	}
+	if waits != "" && (promotion != nil || msg.RecoverAgentId != nil || s.stages == nil) {
 		return nil, errProjectAgentLimit
 	}
 	if governed, ok := s.agents.(interface{ ModelPolicyEnabled() bool }); !ok || !governed.ModelPolicyEnabled() {
@@ -614,7 +617,7 @@ LIMIT 1`, machineID, repositoryID).Scan(&folder.id, &folder.resolvedPath, &folde
 // identifier of a project whose private folder exists already, and otherwise empty. When the start
 // waits, the lead holds no folder yet, and LaunchFirst stages its start later.
 func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, newProject string, msg *webv1.CreateProjectRequest,
-	repository projectRepository, kind string, folder projectFolder, permission webv1.PermissionLevel, machine machines.Machine, waits bool, promotion *chatPromotion, handoff *importHandoff) ([]byte, error) {
+	repository projectRepository, kind string, folder projectFolder, permission webv1.PermissionLevel, machine machines.Machine, waits string, promotion *chatPromotion, handoff *importHandoff) ([]byte, error) {
 	var id, leadID string
 	var err error
 	if promotion != nil {
@@ -751,7 +754,15 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		if ownerChat {
 			ctx = context.WithValue(ctx, ownerHarnessDefaultKey{}, true)
 		}
-		if err := governed.ResolveLeadModels(ctx, tx, lead, msg); err != nil {
+		err := governed.ResolveLeadModels(ctx, tx, lead, msg)
+		var checked *LeadWaits
+		// A chat that becomes a project and a recovered conversation belong to this moment.
+		if errors.As(err, &checked) && promotion == nil && msg.RecoverAgentId == nil && s.stages != nil {
+			waits = cmp.Or(waits, checked.Reason)
+			ctx = context.WithValue(ctx, leadWaitsKey{}, true)
+		} else if errors.As(err, &checked) {
+			return nil, &workflow.Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE, Sentence: checked.Reason}
+		} else if err != nil {
 			return nil, firstChoiceProblem(ctx, tx, id, lead, machine.Name, err)
 		}
 	}
@@ -810,16 +821,14 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		start.RestoreSessionBackup = true
 	}
 	if lead.GetRunMode() == webv1.RunMode_RUN_MODE_INTERACTIVE {
-		start.RunMode = linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE
-		start.TerminalId = &lead.Id
-		start.WriterFence = 1
+		startInteractive(start, lead)
 	}
 	launch := leadLaunch{kind: kind, folderID: folder.id, repositoryID: msg.RepositoryId, lead: lead, start: start, ownerChat: ownerChat, ready: func(*linkv1.StartAgent) error { return nil }}
 	if promotion != nil {
 		launch.ready = func(start *linkv1.StartAgent) error { return bindChatPromotion(ctx, tx, msg, promotion, start) }
 	}
-	if waits {
-		err = s.waitForPlace(ctx, tx, launch)
+	if waits != "" {
+		err = s.waitForPlace(ctx, tx, launch, waits)
 	} else {
 		err = s.launchLead(ctx, tx, launch)
 	}
@@ -829,7 +838,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved}); err != nil {
 		return nil, err
 	}
-	return proto.Marshal(&webv1.CreateProjectResponse{ProjectId: id, LeadAgentId: leadID, ModelResolution: lead.GetModelSelection().GetRequested()})
+	resolution := lead.GetModelSelection().GetRequested()
+	if LeadHasNoModelYet(ctx) {
+		resolution = nil
+	}
+	return proto.Marshal(&webv1.CreateProjectResponse{ProjectId: id, LeadAgentId: leadID, ModelResolution: resolution})
 }
 
 // Only new work projects receive a suggestion. Editing the goal keeps the saved name.
@@ -908,6 +921,21 @@ func refreshEarlierLeads(ctx context.Context, tx *store.Tx, folderID, projectID 
 const agentsRefreshKey = "!refresh"
 
 type ownerHarnessDefaultKey struct{}
+
+// LeadWaits says that no model can be chosen for a project's lead yet, because the machine still owes an
+// answer about the sign-in. The start is accepted, and waits in the queue of the run.
+type LeadWaits struct {
+	Reason string
+	// Harness and SignInID name the sign-in that the machine answers about.
+	Harness, SignInID string
+}
+
+func (w *LeadWaits) Error() string { return w.Reason }
+
+type leadWaitsKey struct{}
+
+// LeadHasNoModelYet reports whether the lead that is created waits for an answer about its sign-in.
+func LeadHasNoModelYet(ctx context.Context) bool { return ctx.Value(leadWaitsKey{}) != nil }
 
 func OwnerHarnessDefault(ctx context.Context) bool {
 	v, _ := ctx.Value(ownerHarnessDefaultKey{}).(bool)

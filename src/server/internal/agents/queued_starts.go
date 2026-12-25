@@ -58,14 +58,49 @@ func (s *Service) LockMachine(ctx context.Context, tx *store.Tx, machineID strin
 }
 
 // CancelFirstStart ends the lead of a project whose first start waited for a place and does not come.
-// The owner can resume it. The caller holds the lock of the machine.
-func (s *Service) CancelFirstStart(ctx context.Context, tx *store.Tx, agentID, _ string) error {
+// The owner can resume it. A refused sign-in is its failure, as it is of a lead that the machine could not
+// start. The caller holds the lock of the machine.
+func (s *Service) CancelFirstStart(ctx context.Context, tx *store.Tx, agentID, reason string) error {
 	var waits bool
 	var turn int64
-	if err := tx.QueryRow(ctx, "SELECT state = 'starting' AND start_id IS NULL, last_turn FROM agents WHERE id = $1", agentID).Scan(&waits, &turn); err != nil || !waits {
+	var machine, harness string
+	var signInID *string
+	if err := tx.QueryRow(ctx, "SELECT state = 'starting' AND start_id IS NULL, last_turn, machine_id, harness, sign_in_id FROM agents WHERE id = $1",
+		agentID).Scan(&waits, &turn, &machine, &harness, &signInID); err != nil || !waits {
 		return err
 	}
+	refused, err := s.refusedForSignIn(ctx, tx, machine, harness, signInID, reason)
+	if err != nil {
+		return err
+	}
+	if refused {
+		return s.finishLeadState(ctx, tx, agentID, "failed", "signed_out", true, false, turn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED, "")
+	}
 	return s.finishLeadState(ctx, tx, agentID, "stopped", "", false, false, turn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED, "")
+}
+
+// refusedForSignIn reports whether a start was refused for a sign-in of the machine: the lead's own, or
+// another one of the order that it waited for.
+func (s *Service) refusedForSignIn(ctx context.Context, tx *store.Tx, machine, harness string, signInID *string, reason string) (bool, error) {
+	rows, err := tx.Query(ctx, "SELECT DISTINCT harness FROM sign_ins WHERE enabled ORDER BY harness")
+	if err != nil {
+		return false, err
+	}
+	harnesses, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return false, err
+	}
+	if signInID != nil {
+		if known, err := s.startStanding(ctx, tx, machine, "", *signInID); err != nil || known.Refused != "" && known.Refused == reason {
+			return err == nil, err
+		}
+	}
+	for _, name := range append([]string{harness}, harnesses...) {
+		if known, err := s.startStanding(ctx, tx, machine, name, ""); err != nil || known.Refused != "" && known.Refused == reason {
+			return err == nil, err
+		}
+	}
+	return false, nil
 }
 
 // MakeRoom ends the finished agents of a run, its lead among them, for a start of the run that nothing but

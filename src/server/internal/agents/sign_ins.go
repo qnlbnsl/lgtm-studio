@@ -47,14 +47,57 @@ func (s *Service) harnessSignIns(ctx context.Context, q machines.Querier, harnes
 // signInRefusal refuses a start whose sign-in is known not to work on the machine, before anything of
 // it is saved. Without the id of a sign-in, it refuses only when no sign-in of the harness can be tried.
 func (s *Service) signInRefusal(ctx context.Context, q machines.Querier, machineID, harness, id string) error {
-	if s.signIns.Refusal == nil || harness == "" && id == "" {
-		return nil
-	}
-	sentence, err := s.signIns.Refusal(ctx, q, machineID, harness, id)
-	if err != nil || sentence == "" {
+	known, err := s.startStanding(ctx, q, machineID, harness, id)
+	if err != nil || known.Refused == "" {
 		return err
 	}
-	return &workflow.Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE, Sentence: sentence}
+	return refusedSignIn(known)
+}
+
+func (s *Service) startStanding(ctx context.Context, q machines.Querier, machineID, harness, id string) (StartStanding, error) {
+	if s.signIns.StartStanding == nil || harness == "" && id == "" {
+		return StartStanding{}, nil
+	}
+	return s.signIns.StartStanding(ctx, q, machineID, harness, id)
+}
+
+func refusedSignIn(known StartStanding) error {
+	return &workflow.Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE, Sentence: known.Refused}
+}
+
+// unresolved says why no model of an order can start on the machine: an answer about a sign-in that the
+// machine still owes, as *projects.LeadWaits, or a known refusal of the sign-in. It is nil for any other
+// cause. The sign-in and the harness are the owner's choice; without one, every sign-in of the order counts.
+func (s *Service) unresolved(ctx context.Context, tx *store.Tx, machine, harness, signIn string, r *webv1.ModelResolution) error {
+	harnesses := []string{harness}
+	if harness == "" && signIn == "" {
+		harnesses = nil
+		for _, rejection := range slices.Concat(r.GetRejections(), r.GetUnavailableShippedSuggestions()) {
+			if !validSignInID(rejection.GetSignInId()) {
+				continue
+			}
+			var of string
+			if err := tx.QueryRow(ctx, "SELECT harness FROM sign_ins WHERE id=$1", rejection.GetSignInId()).Scan(&of); err != nil {
+				return err
+			}
+			if !slices.Contains(harnesses, of) {
+				harnesses = append(harnesses, of)
+			}
+		}
+	}
+	var refused error
+	for _, name := range harnesses {
+		known, err := s.startStanding(ctx, tx, machine, name, signIn)
+		switch {
+		case err != nil:
+			return err
+		case known.Waits != "":
+			return &projects.LeadWaits{Reason: known.Waits, Harness: known.Harness, SignInID: known.SignInID}
+		case known.Refused != "" && refused == nil:
+			refused = refusedSignIn(known)
+		}
+	}
+	return refused
 }
 
 // chooseLeadSignIn returns the sign-in of a lead's start (rule 42): the one that New project names,

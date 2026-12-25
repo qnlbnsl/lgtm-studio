@@ -64,6 +64,8 @@ type projectApp struct {
 	link     linkv1connect.LinkServiceClient
 	// limits reaches the server on every start, also after a restart.
 	limits Limits
+	// tryQueue tries every waiting start once. The assembled server does so by itself.
+	tryQueue func(context.Context) error
 }
 
 // projectShortFolderWait replaces the production folder wait of 25 seconds in a case that waits for it to end.

@@ -3,7 +3,6 @@ package agents
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -23,6 +22,11 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 	if projects.OwnerHarnessDefault(ctx) {
 		if err := modelpolicy.CheckOwnerOptions(ctx, tx, lead.RunnerId, lead.ModelId != nil || lead.EffortId != nil); err != nil {
 			return projects.ErrLeadChoiceUnavailable
+		}
+		if known, err := s.startStanding(ctx, tx, lead.RunnerId, "", msg.GetSignInId()); err != nil {
+			return err
+		} else if known.Waits != "" {
+			return &projects.LeadWaits{Reason: known.Waits, Harness: known.Harness, SignInID: known.SignInID}
 		}
 		return nil
 	}
@@ -62,16 +66,32 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 		req.RunMode = "interactive"
 	}
 	run := modelpolicy.ResolveRequest{Request: req, AssignmentID: lead.Id, LaunchID: lead.Id}
-	r, err := s.modelPolicy.ResolveInTx(ctx, tx, run)
+	var r *v1.ModelResolution
+	err = tx.Savepoint(ctx, func(child *store.Tx) error {
+		if r, err = s.modelPolicy.ResolveInTx(ctx, child, run); err != nil || r.Selection != nil {
+			return err
+		}
+		cause := s.unresolved(ctx, child, lead.RunnerId, msg.Harness, msg.GetSignInId(), r)
+		if waits := (*projects.LeadWaits)(nil); errors.As(cause, &waits) {
+			return waits
+		}
+		if cause == nil {
+			cause = projects.ErrLeadChoiceUnavailable
+		}
+		return s.modelPolicy.RefusedStart(ctx, child, r, cause)
+	})
+	if waits := (*projects.LeadWaits)(nil); errors.As(err, &waits) {
+		// The order is resolved when the answer is there. Until then the lead has its request, and no model.
+		id, err := s.modelPolicy.KeepRequest(ctx, tx, run)
+		if err != nil {
+			return err
+		}
+		lead.ModelSelection = &v1.AgentModelSelection{Requested: &v1.ModelResolution{Id: id}}
+		lead.Harness, lead.SignInId = waits.Harness, &waits.SignInID
+		return waits
+	}
 	if err != nil {
 		return err
-	}
-	if r.Selection == nil {
-		cause := error(projects.ErrLeadChoiceUnavailable)
-		if refusal := s.blockedOrder(ctx, tx, lead.RunnerId, msg.Harness, r); refusal != nil {
-			cause = refusal
-		}
-		return s.modelPolicy.RefusedStart(ctx, tx, r, cause)
 	}
 	lead.Harness = r.Selection.Harness
 	lead.ModelId = proto.String(r.Selection.ModelId)
@@ -81,26 +101,6 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 		lead.SignInId = proto.String(r.Placement.SignInId)
 	}
 	lead.ModelSelection = &v1.AgentModelSelection{Requested: r}
-	return nil
-}
-
-// blockedOrder names the sign-in that kept an order from every model: the one of the named harness, or
-// without a harness, the first of the order.
-func (s *Service) blockedOrder(ctx context.Context, tx *store.Tx, machine, harness string, r *v1.ModelResolution) error {
-	if harness != "" {
-		return s.signInRefusal(ctx, tx, machine, harness, "")
-	}
-	for _, rejection := range append(slices.Clone(r.Rejections), r.UnavailableShippedSuggestions...) {
-		switch rejection.Code {
-		case v1.ModelRejectionCode_MODEL_REJECTION_CODE_NO_SIGN_IN, v1.ModelRejectionCode_MODEL_REJECTION_CODE_ACCOUNT_BLOCKED:
-			if !validSignInID(rejection.GetSignInId()) {
-				continue
-			}
-			if err := s.signInRefusal(ctx, tx, machine, "", rejection.SignInId); err != nil {
-				return err
-			}
-		}
-	}
 	return nil
 }
 

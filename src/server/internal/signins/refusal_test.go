@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
 )
@@ -18,14 +19,15 @@ func TestRefusedSignInIsKnownBeforeAStart(t *testing.T) {
 	const refused = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED
 	registryBackends(t, "refused_before_start", func(t *testing.T, f *registryFixture) {
 		id := f.login(t, "Work")
-		reason := func(machine, harness, id string) (sentence string) {
+		known := func(machine, harness, id string) (there agents.StartStanding) {
 			t.Helper()
 			f.write(t, func(ctx context.Context, tx *store.Tx) (err error) {
-				sentence, err = Refusal(ctx, tx, machine, harness, id)
+				there, err = StartStanding(ctx, tx, machine, harness, id)
 				return err
 			})
-			return sentence
+			return there
 		}
+		reason := func(machine, harness, id string) string { return known(machine, harness, id).Refused }
 		check := func(machine string) (string, error) {
 			t.Helper()
 			_, err := f.service.CheckSignIn(t.Context(), request(f.fixture, &webv1.CheckSignInRequest{SignInId: id, RunnerId: proto.String(machine)}))
@@ -34,8 +36,8 @@ func TestRefusedSignInIsKnownBeforeAStart(t *testing.T) {
 			}
 			return f.checkID(t, machine, id), nil
 		}
-		if got := reason(f.peer, "gemini", ""); !strings.Contains(got, "is not checked on") {
-			t.Fatalf("before the first check: %q", got)
+		if got := known(f.peer, "gemini", ""); got.Refused != "" || got.SignInID != id || !strings.HasPrefix(got.Waits, "The sign-in Work is being checked on ") {
+			t.Fatalf("before the first check: %+v", got)
 		}
 		f.result(t, f.writer, f.checkID(t, f.writer, id), 1, 0)
 		if got := reason(f.writer, "", id); got != "" {
@@ -45,8 +47,8 @@ func TestRefusedSignInIsKnownBeforeAStart(t *testing.T) {
 		if f.machineState(t, id, f.writer).GetRefusedElsewhere() {
 			t.Fatal("a check that errored counts as a refusal of the provider")
 		}
-		if got := reason(f.peer, "", id); !strings.Contains(got, "The check of the gemini sign-in Work errored on") {
-			t.Fatalf("after a check that errored: %q", got)
+		if got := known(f.peer, "", id); got.Refused != "" || !strings.Contains(got.Waits, "The check of the sign-in Work errored on") {
+			t.Fatalf("after a check that errored: %+v", got)
 		}
 		again, err := check(f.peer)
 		if err != nil {
@@ -80,6 +82,11 @@ func TestRefusedSignInIsKnownBeforeAStart(t *testing.T) {
 		f.result(t, f.writer, second, 1, refused)
 		if there := f.machineState(t, id, f.writer); there.GetRefusedElsewhere() || there.GetCheckFailure() != refused || reason(f.writer, "gemini", "") == "" {
 			t.Fatalf("a refused check left the sign-in usable: %v", there)
+		}
+		// Another account of the harness that is not refused keeps a start possible.
+		f.login(t, "Spare")
+		if got := reason(f.writer, "gemini", ""); got != "" || reason(f.writer, "", id) == "" {
+			t.Fatalf("the second account does not count: %q", got)
 		}
 		if _, err := check("01990000-0000-7000-8000-00000000abcd"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 			t.Fatalf("a machine that does not hold the sign-in was asked: %v", err)

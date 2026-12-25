@@ -9,6 +9,7 @@ import (
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"google.golang.org/protobuf/proto"
 )
 
 // Chats and crash recovery of a saved session need the assignment of the
@@ -43,7 +44,22 @@ func (s *Service) resumeSelection(ctx context.Context, tx *store.Tx, agent, star
 	return previous, nil
 }
 
-func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine, agent, project string, mode v1.RunMode, targetSignIn string, selection *v1.AgentModelSelection) (*v1.ModelResolution, error) {
+// savedLeadRequest reads the request that a project's lead was created with, or nil without one.
+func savedLeadRequest(ctx context.Context, tx *store.Tx, agent string) (*v1.AgentModelSelection, error) {
+	var data []byte
+	if err := tx.QueryRow(ctx, "SELECT model_selection FROM agents WHERE id=$1", agent).Scan(&data); err != nil || len(data) == 0 {
+		return nil, err
+	}
+	saved := &v1.AgentModelSelection{}
+	if err := proto.Unmarshal(data, saved); err != nil || saved.GetRequested().GetId() == "" {
+		return nil, err
+	}
+	return saved, nil
+}
+
+// resolveResumeModels resolves the saved request of an agent again. For a first start, the caller
+// explains an order without a model itself, and gets the resolution without a selection.
+func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine, agent, project string, mode v1.RunMode, targetSignIn string, selection *v1.AgentModelSelection, first bool) (*v1.ModelResolution, error) {
 	if err := modelpolicy.CheckRunner(ctx, tx, machine, false); err != nil {
 		return nil, err
 	}
@@ -85,10 +101,12 @@ func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine
 	r.Request.ProjectID = project
 	r.Request.TargetMachine = machine
 	r.Request.TargetSignIn = targetSignIn
-	r.Request.UseConfiguredRunModes = false
-	r.Request.RunMode = "acp"
-	if mode == modeInteractive {
-		r.Request.RunMode = "interactive"
+	if selection == nil || selection.Requested.Selection != nil {
+		r.Request.UseConfiguredRunModes = false
+		r.Request.RunMode = "acp"
+		if mode == modeInteractive {
+			r.Request.RunMode = "interactive"
+		}
 	}
 	r.LaunchID, err = store.NewID()
 	if err != nil {
@@ -101,6 +119,9 @@ func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine
 		return nil, err
 	}
 	if out.Selection == nil {
+		if first {
+			return out, nil
+		}
 		account := selection.GetRequested().GetPlacement().GetSignInId()
 		cause := resumeModelRefusal(out, machine, account)
 		if targetSignIn != "" && cause == modelpolicy.ErrAssignment {

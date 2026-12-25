@@ -33,22 +33,7 @@ func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveReques
 	if err := Lock(ctx, tx); err != nil {
 		return nil, err
 	}
-	if r.LaunchID == "" {
-		id, err := store.NewID()
-		if err != nil {
-			return nil, err
-		}
-		r.LaunchID = id
-	}
-	if r.AttemptID == "" {
-		r.AttemptID = r.LaunchID
-	}
-	// Fingerprint excludes live inventory and scope records, which callers cannot supply as authority.
-	r.Request.Scopes = nil
-	r.Request.Inventory = nil
-	r.Request.InventoryRevision = ""
-	r.Request.ServiceID = s.options.ServiceID
-	fingerprint, err := json.Marshal(r)
+	fingerprint, err := s.fingerprint(&r)
 	if err != nil {
 		return nil, err
 	}
@@ -160,6 +145,49 @@ func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveReques
 	_, err = tx.Exec(ctx, `UPDATE model_policy_resolutions SET resolution=$2 WHERE id=$1`, out.Id, data)
 	return out, err
 }
+
+// fingerprint names the launch and the attempt of a request, and returns the request as it is saved. It
+// excludes live inventory and scope records, which callers cannot supply as authority.
+func (s *Service) fingerprint(r *ResolveRequest) ([]byte, error) {
+	if r.LaunchID == "" {
+		id, err := store.NewID()
+		if err != nil {
+			return nil, err
+		}
+		r.LaunchID = id
+	}
+	if r.AttemptID == "" {
+		r.AttemptID = r.LaunchID
+	}
+	r.Request.Scopes = nil
+	r.Request.Inventory = nil
+	r.Request.InventoryRevision = ""
+	r.Request.ServiceID = s.options.ServiceID
+	return json.Marshal(*r)
+}
+
+// KeepRequest saves the request of a start that waits for an answer about its sign-in, for
+// OriginalRequest to read at the next try. It selects nothing and reports no order as failed.
+func (s *Service) KeepRequest(ctx context.Context, tx *store.Tx, r ResolveRequest) (string, error) {
+	id, err := store.NewID()
+	if err != nil {
+		return "", err
+	}
+	request, err := s.fingerprint(&r)
+	if err != nil {
+		return "", err
+	}
+	resolution, err := proto.Marshal(&v1.ModelResolution{Id: id, AttemptId: r.AttemptID, AssignmentId: r.AssignmentID})
+	if err != nil {
+		return "", err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO model_policy_resolutions(id,launch_id,attempt_id,request,resolution) VALUES($1,$2,$3,$4,$5)`, id, r.LaunchID, r.AttemptID, request, resolution); err != nil {
+		return "", err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO model_policy_attempts(resolution_id,state) VALUES($1,'exhausted')`, id)
+	return id, err
+}
+
 func (s *Service) request(ctx context.Context, q Querier, req md.Request) (md.Request, *v1.ModelSourceRevisions, error) {
 	target := scopePB("service", s.options.ServiceID)
 	if req.ProjectID != "" {

@@ -372,19 +372,26 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		localStart := exactStart && savedSignIn == "" &&
 			previous.GetRequested().GetPlacement().GetSignInId() == "local:"+machineID+":"+lead.harness
 		resolution = req.modelRetry
+		// A lead whose first start waited and never came has the request of its project, and no start.
+		request := previous
+		if request == nil && savedStart == "" {
+			if request, err = savedLeadRequest(ctx, tx, agentID); err != nil {
+				return 0, err
+			}
+		}
 		if resolution == nil {
 			if localStart {
 				targetSignIn = previous.Requested.Placement.SignInId
 			} else if recovering {
 				targetSignIn = savedSignIn
 			}
-			resolution, err = s.resolveResumeModels(ctx, tx, machineID, agentID, lead.projectID, mode, targetSignIn, previous)
+			resolution, err = s.resolveResumeModels(ctx, tx, machineID, agentID, lead.projectID, mode, targetSignIn, request, false)
 		}
 		if err != nil {
 			return 0, err
 		}
 		c := resolution.Selection
-		if req.modelRetry != nil {
+		if req.modelRetry != nil || request != nil && request.Requested.GetSelection() == nil {
 			mode = modeACP
 			if resolution.Placement.RunMode == "interactive" {
 				mode = modeInteractive

@@ -12,6 +12,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 )
 
 var _ projects.LeadRefresher = (*Service)(nil)
@@ -36,22 +37,34 @@ FROM agents WHERE id = $1 FOR UPDATE`, leadID).Scan(&lead.ProjectId, &lead.Runne
 		return nil, false, err
 	}
 	if s.modelPolicy != nil && !ownerChat {
-		selection := &webv1.AgentModelSelection{}
-		if err := proto.Unmarshal(saved, selection); err != nil {
+		waiting := &webv1.AgentModelSelection{}
+		if err := proto.Unmarshal(saved, waiting); err != nil {
 			return nil, false, err
 		}
-		first, err := s.modelPolicy.OriginalRequest(ctx, tx, selection.GetRequested().GetId())
+		first, err := s.modelPolicy.OriginalRequest(ctx, tx, waiting.GetRequested().GetId())
 		if err != nil {
 			return nil, false, err
 		}
-		resolution, err := s.resolveResumeModels(ctx, tx, lead.RunnerId, leadID, lead.ProjectId, mode, first.Request.TargetSignIn, selection)
+		resolution, err := s.resolveResumeModels(ctx, tx, lead.RunnerId, leadID, lead.ProjectId, mode, first.Request.TargetSignIn, waiting, true)
 		if err != nil {
-			if modelpolicy.Refusal(err) || errors.Is(err, errResumeSessionChanged) {
+			if modelpolicy.Refusal(err) {
 				return nil, false, projects.ErrLeadChoiceUnavailable
 			}
 			return nil, false, err
 		}
 		c := resolution.Selection
+		if c == nil {
+			if err := s.unresolved(ctx, tx, lead.RunnerId, first.Request.TargetHarness, first.Request.TargetSignIn, resolution); err != nil {
+				return nil, false, err
+			}
+			return nil, false, projects.ErrLeadChoiceUnavailable
+		}
+		if waiting.GetRequested().GetSelection() == nil && resolution.Placement.RunMode == "interactive" {
+			lead.RunMode = modeInteractive
+			if err := saveInitialRunMode(ctx, tx, leadID, modeInteractive); err != nil {
+				return nil, false, err
+			}
+		}
 		lead.Harness, lead.ModelId, lead.EffortId, lead.SignInId = c.Harness, proto.String(c.ModelId), proto.String(c.EffortId), nil
 		lead.ModelSelection = &webv1.AgentModelSelection{Requested: resolution}
 		if saved, err = proto.Marshal(lead.ModelSelection); err != nil {
@@ -66,6 +79,13 @@ FROM agents WHERE id = $1 FOR UPDATE`, leadID).Scan(&lead.ProjectId, &lead.Runne
 			return nil, false, err
 		}
 		return lead, false, recordStartSignIn(ctx, tx, leadID, signIn)
+	}
+	if known, err := s.startStanding(ctx, tx, lead.RunnerId, lead.Harness, lead.GetSignInId()); err != nil {
+		return nil, false, err
+	} else if known.Refused != "" {
+		return nil, false, refusedSignIn(known)
+	} else if ownerChat && known.Waits != "" {
+		return nil, false, &projects.LeadWaits{Reason: known.Waits, Harness: known.Harness, SignInID: known.SignInID}
 	}
 	signIn, err := s.chooseLeadSignIn(ctx, tx, lead.RunnerId, lead.Harness, lead.SignInId)
 	if err != nil {
@@ -85,6 +105,9 @@ FROM agents WHERE id = $1 FOR UPDATE`, leadID).Scan(&lead.ProjectId, &lead.Runne
 	}
 	if lead.Harness == "claude" && signIn == nil || !supportsLeadSelection(lead.Harness, description, lead.GetModelId(), lead.GetEffortId()) {
 		return nil, false, projects.ErrLeadChoiceUnavailable
+	}
+	if ownerChat && !selection.LevelsOf(description).Offers(lead.PermissionLevel) {
+		return nil, false, selection.ErrLevelNotOffered
 	}
 	return lead, ownerChat, recordStartSignIn(ctx, tx, leadID, signIn)
 }
