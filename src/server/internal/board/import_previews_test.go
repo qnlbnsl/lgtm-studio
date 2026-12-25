@@ -33,6 +33,8 @@ func testImportAfterRefusedPreviews(t *testing.T, f *fixture) {
  CREATE TABLE repository_imports(repository_id text,state text);
  CREATE TABLE requests(id text,project_id text,open boolean,outcome smallint,body bytea,answer bytea);
  CREATE TABLE import_choices(project_id text,kind text,request_id text);
+ ALTER TABLE import_options ADD COLUMN verified_source text DEFAULT '';
+ ALTER TABLE import_options ADD COLUMN previous_source text DEFAULT '';
  INSERT INTO import_options(project_id) VALUES('p1');
  INSERT INTO import_discovery(project_id,part,state) VALUES('p1','architecture','mapped');
  UPDATE agents SET state='working';
@@ -93,16 +95,27 @@ func testImportAfterRefusedPreviews(t *testing.T, f *fixture) {
 		// Only the decision is open again. The accepted stages stay.
 		state(web.ImportStatus_IMPORT_STATUS_IN_PROGRESS, "handover", "skip")
 		decide(later, true)
-		finish(web.ImportStatus_IMPORT_STATUS_COMPLETE)
+		// The interface waits for later. That is no permission to run the application.
+		state(web.ImportStatus_IMPORT_STATUS_IN_PROGRESS, "handover", "skip")
 		if _, err := ReconsiderPreviews(ctx, tx, "p1", later); !errors.Is(err, ErrNoPreviewDecision) {
 			t.Fatal("the decision was taken twice", err)
 		}
+		finish(web.ImportStatus_IMPORT_STATUS_COMPLETE)
+		if _, err := ReconsiderPreviews(ctx, tx, "p1", now); !errors.Is(err, ErrNoPreviewDecision) {
+			t.Fatal("reopened a completed import", err)
+		}
+
+		// Only an interface cell on Now takes the refusal back.
+		refuse()
+		decide(later, true)
+		decide(now, true)
+		state(web.ImportStatus_IMPORT_STATUS_IN_PROGRESS, "import", "")
 
 		// The lead has ended, and nothing else is outstanding.
 		refuse()
 		finish(web.ImportStatus_IMPORT_STATUS_PARTIAL)
 		decide(later, false)
-		state(web.ImportStatus_IMPORT_STATUS_COMPLETE, "handover", "")
+		state(web.ImportStatus_IMPORT_STATUS_COMPLETE, "handover", "skip")
 
 		// The same cells on Now need a new permission, and the import goes back to its parts.
 		refuse()
@@ -118,6 +131,25 @@ func testImportAfterRefusedPreviews(t *testing.T, f *fixture) {
 		decide(now, true)
 		state(web.ImportStatus_IMPORT_STATUS_IN_PROGRESS, "import", "")
 
+		// The next delivery starts from the merged pull request and replaces the delivered setup.
+		refuse()
+		if _, err := tx.Exec(ctx, `INSERT INTO import_github_delivery VALUES('p1','start','verified','');
+ INSERT INTO project_merges VALUES('p1','verified','merged','merge');
+ UPDATE import_options SET verified_source='source',previous_source='',refresh_base=''`); err != nil {
+			return err
+		}
+		decide(now, true)
+		var base, verified, before, source, refresh string
+		if err := tx.QueryRow(ctx, "SELECT base_commit,verified_commit,previous_basic,previous_source,refresh_base FROM import_github_delivery JOIN import_options USING(project_id)").Scan(&base, &verified, &before, &source, &refresh); err != nil {
+			return err
+		}
+		if base != "merge" || verified != "" || before != "verified" || source != "source" || refresh != "merge" {
+			t.Fatal("the next delivery repeats the last one", base, verified, before, source, refresh)
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM import_github_delivery; DELETE FROM project_merges; UPDATE import_options SET refresh_base=''"); err != nil {
+			return err
+		}
+
 		// Without the map, the decision alone does not complete the import.
 		refuse()
 		data, err := proto.Marshal(&link.ImportSession{Report: "Report.", Archived: true, Remaining: &link.ImportRemainder{Architecture: true, Cells: now.Cells}})
@@ -128,7 +160,7 @@ func testImportAfterRefusedPreviews(t *testing.T, f *fixture) {
 			return err
 		}
 		decide(later, false)
-		state(web.ImportStatus_IMPORT_STATUS_PARTIAL, "handover", "")
+		state(web.ImportStatus_IMPORT_STATUS_PARTIAL, "handover", "skip")
 
 		refuse()
 		if _, err := tx.Exec(ctx, "UPDATE project_stages SET phase_id='publishing' WHERE project_id='p1'"); err != nil {

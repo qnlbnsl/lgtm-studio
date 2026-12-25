@@ -30,8 +30,8 @@ func previewsRefused(ctx context.Context, q querier, project string) (refused bo
 }
 
 // ReconsiderPreviews saves the owner's decision after a refusal of previews: the interface cells
-// move to later, or the owner selects again. The refusal covered the former selection, so cells
-// that stay on Now need a new permission. The caller has checked that only interface timings differ.
+// move to later, or the owner selects again. Moving them to later is no permission, so the refusal
+// stands. Cells on Now need a new permission. The caller has checked that only interface timings differ.
 // It returns whether the Import lead works on the import and has to hear about the decision.
 func ReconsiderPreviews(ctx context.Context, tx *store.Tx, id string, choice *web.ImportExtras) (bool, error) {
 	var raw, phase string
@@ -54,8 +54,9 @@ func ReconsiderPreviews(ctx context.Context, tx *store.Tx, id string, choice *we
 	if err != nil {
 		return false, err
 	}
+	now := nowInterface(choice)
 	// The delivery in flight holds the former selection.
-	if !refused || len(nowInterface(saved)) == 0 || phase == "publishing" {
+	if !refused || len(nowInterface(saved)) == 0 && len(now) == 0 || phase == "publishing" || web.ImportStatus(status) == web.ImportStatus_IMPORT_STATUS_COMPLETE {
 		return false, ErrNoPreviewDecision
 	}
 	encoded, err := protojson.MarshalOptions{UseEnumNumbers: true}.Marshal(choice)
@@ -66,17 +67,18 @@ func ReconsiderPreviews(ctx context.Context, tx *store.Tx, id string, choice *we
 	if _, err = tx.Exec(ctx, "UPDATE projects SET import_extras=$2,import_scope_ready=false WHERE id=$1", id, string(encoded)); err != nil {
 		return false, err
 	}
-	if _, err = tx.Exec(ctx, "UPDATE import_options SET setup_policy='' WHERE project_id=$1", id); err != nil {
-		return false, err
-	}
-	if _, err = tx.Exec(ctx, "DELETE FROM import_choices WHERE project_id=$1 AND kind='environment'", id); err != nil {
-		return false, err
+	if len(now) > 0 {
+		if _, err = tx.Exec(ctx, "UPDATE import_options SET setup_policy='' WHERE project_id=$1", id); err != nil {
+			return false, err
+		}
+		if _, err = tx.Exec(ctx, "DELETE FROM import_choices WHERE project_id=$1 AND kind='environment'", id); err != nil {
+			return false, err
+		}
 	}
 	if err = tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved}); err != nil {
 		return false, err
 	}
 
-	now := nowInterface(choice)
 	session := new(link.ImportSession)
 	if err = proto.Unmarshal(data, session); err != nil {
 		return false, err
@@ -104,10 +106,30 @@ func ReconsiderPreviews(ctx context.Context, tx *store.Tx, id string, choice *we
 }
 
 // returnToImport moves an approved import from its last stages back to the work on its parts.
+// The next delivery starts where the last one ended and writes a setup of its own.
 func returnToImport(ctx context.Context, tx *store.Tx, id string) error {
 	tag, err := tx.Exec(ctx, `UPDATE project_stages SET phase_id='import',phase_entered_at=transaction_timestamp()
  WHERE project_id=$1 AND phase_id IN ('delivery','handover') AND end_result_agreed`, id)
 	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	// The runner accepts only a base that the import branch contains. GitHub made the merge commit,
+	// so the lead has to integrate it, as it integrates a refreshed base.
+	var merged string
+	err = tx.QueryRow(ctx, `SELECT m.github_merge_commit FROM project_merges m JOIN import_github_delivery d ON d.project_id=m.project_id
+ WHERE m.project_id=$1 AND m.state='merged' AND d.verified_commit<>'' AND m.published_head=d.verified_commit AND m.github_merge_commit<>''`, id).Scan(&merged)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if _, err = tx.Exec(ctx, "UPDATE import_local_delivery SET base_commit=coalesce(nullif(delivered_commit,''),base_commit),delivered_commit='' WHERE project_id=$1", id); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE import_github_delivery SET base_commit=coalesce(nullif($2,''),base_commit),
+ previous_basic=coalesce(nullif(verified_commit,''),previous_basic),verified_commit='' WHERE project_id=$1`, id, merged); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE import_options SET refresh_base=coalesce(nullif($2,''),refresh_base),
+ previous_source=coalesce(nullif(verified_source,''),previous_source) WHERE project_id=$1`, id, merged); err != nil {
 		return err
 	}
 	return recordStage(tx, id)
