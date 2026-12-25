@@ -1468,6 +1468,14 @@ export declare type CreateProjectRequest = Message<"lgtm.v1.CreateProjectRequest
    * @generated from field: bool without_repository = 101;
    */
   withoutRepository: boolean;
+
+  /**
+   * The workspace that a work project starts from. The repository must be one of its repositories.
+   * The project gets a copy of the workspace's instructions. Empty for none.
+   *
+   * @generated from field: string workspace_id = 250;
+   */
+  workspaceId: string;
 };
 
 /**

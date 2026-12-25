@@ -29,6 +29,7 @@ type Limits struct {
 type Service struct {
 	OnMergeFinished func(context.Context, *store.Tx, string, string) error
 	lgtmv1connect.UnimplementedProjectServiceHandler
+	lgtmv1connect.UnimplementedWorkspaceServiceHandler
 	store            *store.Store
 	sessions         *auth.Sessions
 	registry         *machines.Registry
@@ -58,6 +59,8 @@ type Service struct {
 	// stages puts a new project into the first project phase of its workflow, in the write that
 	// creates it, and records the phase of its lead's opening turn.
 	stages ProjectStages
+	// projectText stores the text that a new project copies from its workspace.
+	projectText ProjectText
 }
 
 // SetSavedReadUp supplies background for new work projects without changing

@@ -16,6 +16,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 )
 
 // The paired checks H1 to H8, H13 to H15, H17 and H18 of stage 2, part 10 (docs/specs/2026-12-02-
@@ -131,6 +132,85 @@ func TestAgentFilesProjectAddsOrReplaces(t *testing.T) {
 		t.Errorf("The agent of another project has settings.json %v, want only the global keys.", settings)
 	}
 	f.idle(t, leadA, "the project's lead after Replace")
+}
+
+// A project that starts from a workspace gives the workspace's text to its lead and its workers,
+// after the global text. A later change of the workspace reaches a new project only, and a project
+// without a workspace gets nothing from it.
+func TestAgentFilesWorkspaceText(t *testing.T) {
+	t.Parallel()
+	const global, first, second = "Workspace global rule.", "Workspace first rule.", "Workspace second rule."
+	const goal, task = "workspace goal", "workspace worker task"
+	f := newFilesFixture(t, false)
+	m := f.m
+	f.saveText(t, globalLevel, global, levelGlobal)
+	m.setPlan(func(_ string, start *linkv1.StartAgent) [][]sprintSevenAction {
+		if openingGoal(start) != goal || start.GetResumeSessionId() != "" {
+			return nil
+		}
+		return [][]sprintSevenAction{{
+			sevenCall(sprintSevenCall{Tool: "start_worker", Result: "started",
+				Arguments: modelPolicyWorkerArguments("builder", task)}),
+			sevenText("the lead started its worker"),
+		}}
+	})
+	repoA, _ := m.addRepository(t, nil)
+	repoB, _ := m.addRepository(t, nil)
+	groups := lgtmv1connect.NewWorkspaceServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+	saved, err := groups.SaveWorkspace(t.Context(), keyed(&webv1.SaveWorkspaceRequest{Name: "Shop", RepositoryIds: []string{repoA, repoB}, Instructions: first}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := saved.Msg.GetWorkspace()
+	create := func(repository, goal, workspace string) (string, string) {
+		t.Helper()
+		var project, lead string
+		waitFor(t, filesWait, "the machine to accept the project", func() bool {
+			reply, err := f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{RunnerId: m.id, RepositoryId: repository,
+				Goal: goal, Harness: "claude", ModelId: new(accountUsageOpus), EffortId: new("medium"), WorkspaceId: workspace}))
+			if connect.CodeOf(err) == connect.CodeUnavailable {
+				return false
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			project, lead = reply.Msg.GetProjectId(), reply.Msg.GetLeadAgentId()
+			return true
+		})
+		return project, lead
+	}
+	opening := func(agent string) string {
+		t.Helper()
+		start, _ := m.latestStart(t, agent, 0)
+		return m.opening(t, start).SystemPrompt
+	}
+
+	project, lead := create(repoA, goal, group.GetId())
+	if prompt := opening(lead); !strings.Contains(prompt, global+"\n\n"+first) {
+		t.Error("The lead must get the global text and then the text of the workspace.")
+	}
+	worker := f.workerWithTask(t, lead, task)
+	if prompt := opening(worker); !strings.Contains(prompt, global+"\n\n"+first) {
+		t.Error("A worker of the project must get the text of the workspace.")
+	}
+	if _, err := groups.SaveWorkspace(t.Context(), keyed(&webv1.SaveWorkspaceRequest{WorkspaceId: group.GetId(), BaseRevision: 1,
+		Name: "Shop", RepositoryIds: group.GetRepositoryIds(), Instructions: second})); err != nil {
+		t.Fatal(err)
+	}
+	if level := f.level(t, levelRef{project: project}); level.GetText() != first {
+		t.Error("A change of the workspace must not reach an earlier project.")
+	}
+	_, later := create(repoB, "later goal", group.GetId())
+	if prompt := opening(later); !strings.Contains(prompt, second) || strings.Contains(prompt, first) {
+		t.Error("A later project must get the changed text.")
+	}
+	plain, without := create(repoB, "plain goal", "")
+	if prompt := opening(without); strings.Contains(prompt, second) || f.level(t, levelRef{project: plain}).GetRevision() != 0 {
+		t.Error("A project without a workspace must not change.")
+	}
+	for _, agent := range []string{lead, worker, later, without} {
+		f.idle(t, agent, "the agents to finish")
+	}
 }
 
 // filesSettings reads settings.json of a reported harness folder.

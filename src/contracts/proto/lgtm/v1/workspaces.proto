@@ -1,0 +1,95 @@
+// Workspaces: named groups of repositories with one shared instruction text.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "lgtm/v1/common.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// WorkspaceService reads and changes the workspaces. Every call requires a website session. Each
+// call that changes something requires Lgtm-Request-Key under the rules of AgentService. GetServer
+// lists lgtm.v1.WorkspaceService when the server has it.
+//
+// A name, a text or a list of repositories outside its bounds gets `invalid_argument`. An unknown
+// workspace or repository gets `not_found`. A change from an older revision gets `aborted`.
+service WorkspaceService {
+  // WatchWorkspaces sends every workspace, then each committed change. It only reads.
+  rpc WatchWorkspaces(WatchWorkspacesRequest) returns (stream WatchWorkspacesResponse);
+  // SaveWorkspace creates a workspace, or replaces the name, the repositories and the text of one.
+  // It changes no project.
+  rpc SaveWorkspace(SaveWorkspaceRequest) returns (SaveWorkspaceResponse);
+  // DeleteWorkspace deletes a workspace. Its repositories and projects stay as they are.
+  rpc DeleteWorkspace(DeleteWorkspaceRequest) returns (DeleteWorkspaceResponse);
+}
+
+// Workspace is a named group of repositories.
+message Workspace {
+  // The workspace's identifier.
+  string id = 1;
+  // The name, at most 128 bytes.
+  string name = 2;
+  // The repositories in the owner's order. A repository that is removed from the server leaves
+  // every workspace, so the list can become empty.
+  repeated string repository_ids = 3;
+  // The shared instructions. A project that starts from the workspace gets a copy as the text of
+  // its own level of agent files, and a later change does not reach it.
+  string instructions = 4;
+  // The revision, which grows with each change.
+  uint64 revision = 5;
+}
+
+// WorkspaceList holds the workspaces in one snapshot, by name.
+message WorkspaceList {
+  // The workspaces.
+  repeated Workspace workspaces = 1;
+}
+
+// WatchWorkspacesRequest asks for every workspace.
+message WatchWorkspacesRequest {}
+
+// WatchWorkspacesResponse carries the snapshot or one change.
+message WatchWorkspacesResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message holds every workspace.
+    WorkspaceList all = 1;
+    // A workspace after a change.
+    Workspace saved = 2;
+    // The identifier of a deleted workspace.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// SaveWorkspaceRequest holds the whole workspace.
+message SaveWorkspaceRequest {
+  // The workspace to change. Empty creates one.
+  string workspace_id = 1;
+  // The revision that the owner changed. Zero for a new workspace.
+  uint64 base_revision = 2;
+  // The name, one to 128 bytes.
+  string name = 3;
+  // One to eight repositories, each once.
+  repeated string repository_ids = 4;
+  // The shared instructions, at most 12,288 bytes. Empty for none.
+  string instructions = 5;
+}
+
+// SaveWorkspaceResponse returns the saved workspace.
+message SaveWorkspaceResponse {
+  // The workspace.
+  Workspace workspace = 1;
+}
+
+// DeleteWorkspaceRequest names a workspace.
+message DeleteWorkspaceRequest {
+  // The workspace.
+  string workspace_id = 1;
+  // The revision that the owner saw.
+  uint64 base_revision = 2;
+}
+
+// DeleteWorkspaceResponse is empty.
+message DeleteWorkspaceResponse {}

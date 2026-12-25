@@ -879,6 +879,9 @@ message CreateProjectRequest {
   // True for a project without a repository. repository_id, merge_target and plan_goal_id are then
   // absent.
   bool without_repository = 101;
+  // The workspace that a work project starts from. The repository must be one of its repositories.
+  // The project gets a copy of the workspace's instructions. Empty for none.
+  string workspace_id = 250;
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.

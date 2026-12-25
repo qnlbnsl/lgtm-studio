@@ -155,13 +155,24 @@ FOR UPDATE`, machineID)
 // deleteOrphanRepositories preserves tracked repositories and repositories with a remaining folder
 // or project after the caller locks the repositories and removes the machine's folders.
 func deleteOrphanRepositories(ctx context.Context, tx *store.Tx, repositoryIDs []string) error {
-	_, err := tx.Exec(ctx, `
-DELETE FROM repositories r
+	rows, err := tx.Query(ctx, `
+SELECT r.id FROM repositories r
 WHERE r.id = ANY($1) AND NOT r.tracked AND NOT EXISTS (
     SELECT 1 FROM repository_folders f WHERE f.repository_id = r.id
 ) AND NOT EXISTS (
     SELECT 1 FROM projects p WHERE p.repository_id = r.id
 )`, repositoryIDs)
+	if err != nil {
+		return err
+	}
+	orphans, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(orphans) == 0 {
+		return err
+	}
+	if err := leaveWorkspaces(ctx, tx, orphans); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, "DELETE FROM repositories WHERE id = ANY($1)", orphans)
 	return err
 }
 

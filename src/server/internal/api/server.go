@@ -103,6 +103,8 @@ type Options struct {
 	// Workflows is the shipped workflow and the overrides of the service and of each repository,
 	// with their versions. GetServer lists it when it is mounted. Stage 2, part 9.
 	Workflows lgtmv1connect.WorkflowServiceHandler
+	// Workspaces is the named groups of repositories. GetServer lists it when it is mounted.
+	Workspaces lgtmv1connect.WorkspaceServiceHandler
 	// Tests is the test runs, their definitions and budgets. GetServer lists it when it is
 	// mounted. Stage 2, part 11.
 	Tests lgtmv1connect.TestServiceHandler
@@ -563,6 +565,9 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.AttachmentServiceReadAttachmentPartProcedure: true,
 
 	// The agent files, stage 2, part 10.
+	lgtmv1connect.WorkspaceServiceWatchWorkspacesProcedure:              true,
+	lgtmv1connect.WorkspaceServiceSaveWorkspaceProcedure:                true,
+	lgtmv1connect.WorkspaceServiceDeleteWorkspaceProcedure:              true,
 	lgtmv1connect.AgentFilesServiceWatchLevelProcedure:                  true,
 	lgtmv1connect.AgentFilesServiceSaveTextProcedure:                    true,
 	lgtmv1connect.AgentFilesServiceSaveDocumentProcedure:                true,
@@ -1093,6 +1098,14 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.HarnessSettingsServiceFollowHarnessInstallProcedure,
 			lgtmv1connect.HarnessSettingsServiceReadOwnSettingsProcedure)
 	}
+	if options.Workspaces != nil {
+		_, handler := lgtmv1connect.NewWorkspaceServiceHandler(options.Workspaces,
+			protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.WorkspaceServiceWatchWorkspacesProcedure,
+			lgtmv1connect.WorkspaceServiceSaveWorkspaceProcedure,
+			lgtmv1connect.WorkspaceServiceDeleteWorkspaceProcedure)
+	}
 	if options.AgentFiles != nil {
 		_, handler := lgtmv1connect.NewAgentFilesServiceHandler(options.AgentFiles,
 			protocol, guard, readLimit, redactMalformedWebBody())
@@ -1448,6 +1461,9 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		if r.web[lgtmv1connect.HarnessSettingsServiceWatchHarnessSettingsProcedure] != nil {
 			services = append(services, lgtmv1connect.HarnessSettingsServiceName)
 		}
+		if r.web[lgtmv1connect.WorkspaceServiceWatchWorkspacesProcedure] != nil {
+			services = append(services, lgtmv1connect.WorkspaceServiceName)
+		}
 		if r.web[lgtmv1connect.AgentFilesServiceWatchLevelProcedure] != nil {
 			services = append(services, lgtmv1connect.AgentFilesServiceName)
 		}
@@ -1527,7 +1543,7 @@ func webReadMaxBytes(procedure string) int {
 	case lgtmv1connect.AgentFilesServiceSaveSkillProcedure:
 		return agentFilesSkillReadMaxBytes
 	case lgtmv1connect.AgentFilesServiceSaveTextProcedure, lgtmv1connect.AgentFilesServiceSaveDocumentProcedure,
-		lgtmv1connect.AgentFilesServiceSaveRoleTextProcedure:
+		lgtmv1connect.AgentFilesServiceSaveRoleTextProcedure, lgtmv1connect.WorkspaceServiceSaveWorkspaceProcedure:
 		return textReadMaxBytes
 	}
 	if sessionProcedures[procedure] {

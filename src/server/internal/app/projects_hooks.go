@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"errors"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agentfiles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -51,4 +53,16 @@ func registerProjectHooks(state *link.State, service *projects.Service) error {
 		AgentStartsApplied: service.AgentStartsApplied,
 		InventoryRole:      link.InventoryProjects,
 	})
+}
+
+// projectText stores the text that a new project copies from its workspace as the first text of
+// the project's level of agent files.
+func projectText(files *agentfiles.Service) projects.ProjectText {
+	return func(ctx context.Context, tx *store.Tx, projectID, text string) error {
+		err := files.BeginProjectText(ctx, tx, projectID, text)
+		if errors.Is(err, agentfiles.ErrTooLarge) {
+			return projects.ErrProjectFilesTooLarge
+		}
+		return err
+	}
 }

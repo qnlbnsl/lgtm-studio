@@ -172,6 +172,8 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	work.SetModelPolicy(policy)
 	repos.SetProjectStages(work)
 	repos.SetSavedReadUp(chats.SavedReadUp)
+	agentFiles := agentfiles.NewService(agentfiles.Options{Store: db, Sessions: sessions, Follower: follower, Shutdown: ctx})
+	repos.SetProjectText(projectText(agentFiles))
 	tools := teams.New(leads)
 	tools.SetRepositoryChats(chats.New(db, leads, repos))
 	sqliteCheck(t, tools.Register(state))
@@ -221,7 +223,7 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	server.Config.Handler = api.NewHandler(api.Options{
 		Sessions: sessions, Origins: origins, Session: api.NewSessionService(pw, sessions),
 		Clients: clients, Link: stream, Projects: repos, Agents: leads, Settings: site, Requests: reqs, Files: files.Files(),
-		Architecture: maps,
+		Architecture: maps, Workspaces: repos, AgentFiles: agentFiles,
 	})
 	server.Start()
 	return &projectApp{
@@ -463,6 +465,71 @@ func TestSQLiteWorkspaceRestart(t *testing.T) {
 		sqliteCheck(t, err)
 		requireSignedIn(t, owner, f.cfg, false)
 	})
+}
+
+// A project that starts from a workspace holds a copy of its text. The workspace keeps its members
+// and its deletion on the local store.
+func TestSQLiteWorkspaces(t *testing.T) {
+	t.Parallel()
+	owner := appClient(t)
+	f := sqliteServices(t, filepath.Join(t.TempDir(), "workspaces.sqlite"), owner, fixturePassword)
+	signIn(t, owner, f.cfg)
+	machine := f.join(t)
+	peer := f.onlineWithFacts(t, machine, &linkv1.Facts{Os: "Fixture", Cores: 2, AgentLimit: 2, Isolation: &linkv1.Isolation{
+		Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP, State: linkv1.IsolationState_ISOLATION_STATE_WORKS,
+		NestedHarnesses: []string{"codex"},
+	}})
+	sqliteDescribeHarness(t, peer)
+	var ids []string
+	for _, name := range []string{"site", "service"} {
+		folder := "/work/" + name
+		added := requireProjectAdd(t, f.add(t, peer, machine.ID, folder, "add-"+name, nil,
+			projectFacts(folder, name, "https://git.example.test/team/"+name)), machine.ID, folder)
+		ids = append(ids, added.GetRepository().GetId())
+	}
+	groups := lgtmv1connect.NewWorkspaceServiceClient(owner, f.cfg.PublicURL)
+	watch, err := groups.WatchWorkspaces(t.Context(), connect.NewRequest(&webv1.WatchWorkspacesRequest{}))
+	sqliteCheck(t, err)
+	defer watch.Close()
+	if !watch.Receive() || watch.Msg().GetAll() == nil || len(watch.Msg().GetAll().GetWorkspaces()) != 0 {
+		t.Fatalf("A new server must have no workspace: %v", watch.Err())
+	}
+	const text = "Both sides share one contract."
+	save := &webv1.SaveWorkspaceRequest{Name: "Shop", RepositoryIds: []string{ids[1], ids[0]}, Instructions: text}
+	saved, err := groups.SaveWorkspace(t.Context(), projectRequest(save, "workspace-save"))
+	sqliteCheck(t, err)
+	group := saved.Msg.GetWorkspace()
+	if !watch.Receive() || !proto.Equal(watch.Msg().GetSaved(), group) || len(group.GetRepositoryIds()) != 2 || group.GetRepositoryIds()[0] != ids[1] {
+		t.Fatalf("The watch did not deliver the saved workspace: %v", watch.Err())
+	}
+
+	create := &webv1.CreateProjectRequest{RunnerId: machine.ID, RepositoryId: ids[0], Goal: "Draw the first page.", Harness: "codex",
+		WorkspaceId: group.GetId()}
+	created, err := f.web.CreateProject(t.Context(), projectRequest(create, "workspace-project"))
+	sqliteCheck(t, err)
+	if start := peer.receive(t).GetCommand().GetStartAgent(); start.GetAgentId() != created.Msg.GetLeadAgentId() {
+		t.Fatal("The lead of the project did not start.")
+	}
+	files := lgtmv1connect.NewAgentFilesServiceClient(owner, f.cfg.PublicURL)
+	level, err := files.WatchLevel(t.Context(), connect.NewRequest(&webv1.WatchLevelRequest{ProjectId: new(created.Msg.GetProjectId())}))
+	sqliteCheck(t, err)
+	defer level.Close()
+	if !level.Receive() || level.Msg().GetAll().GetLevels()[0].GetText() != text {
+		t.Fatalf("The project did not get the text of its workspace: %v", level.Err())
+	}
+
+	save = &webv1.SaveWorkspaceRequest{WorkspaceId: group.GetId(), BaseRevision: 1, Name: "Shop", RepositoryIds: ids[1:]}
+	_, err = groups.SaveWorkspace(t.Context(), projectRequest(save, "workspace-change"))
+	sqliteCheck(t, err)
+	create.Goal = "Draw the second page."
+	if _, err := f.web.CreateProject(t.Context(), projectRequest(create, "workspace-left")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("A repository that left the workspace must be refused, got %v.", err)
+	}
+	_, err = groups.DeleteWorkspace(t.Context(), projectRequest(&webv1.DeleteWorkspaceRequest{WorkspaceId: group.GetId(), BaseRevision: 2}, "workspace-delete"))
+	sqliteCheck(t, err)
+	if !watch.Receive() || watch.Msg().GetSaved().GetRevision() != 2 || !watch.Receive() || watch.Msg().GetRemovedId() != group.GetId() {
+		t.Fatalf("The watch did not deliver the change and the deletion: %v", watch.Err())
+	}
 }
 
 func TestSQLiteRepositoryCreation(t *testing.T) {

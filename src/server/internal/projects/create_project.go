@@ -148,7 +148,7 @@ func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.
 		!validOptionalProjectText(msg.ModelId, maxProjectChoiceBytes) ||
 		!validOptionalProjectText(msg.EffortId, maxProjectChoiceBytes) ||
 		(msg.PermissionLevel != nil && !validProjectPermission(permission)) ||
-		!validProjectKindChoices(msg) || (msg.SignInId != nil && !leadSignInID.MatchString(msg.GetSignInId())) ||
+		!validProjectKindChoices(msg) || !validProjectWorkspace(msg) || (msg.SignInId != nil && !leadSignInID.MatchString(msg.GetSignInId())) ||
 		(msg.RunMode != nil && msg.GetRunMode() != webv1.RunMode_RUN_MODE_ACP && msg.GetRunMode() != webv1.RunMode_RUN_MODE_INTERACTIVE) {
 		return nil, projectError(connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
 	}
@@ -288,6 +288,12 @@ func validProjectKindChoices(msg *webv1.CreateProjectRequest) bool {
 	}
 }
 
+// validProjectWorkspace accepts a workspace for a work project with a repository.
+func validProjectWorkspace(msg *webv1.CreateProjectRequest) bool {
+	return msg.WorkspaceId == "" ||
+		projectID.MatchString(msg.WorkspaceId) && !msg.WithoutRepository && projectKind(msg.Kind) == projectKindWork
+}
+
 // projectKind returns the stored kind of a request. Unspecified means work.
 func projectKind(kind webv1.ProjectKind) string {
 	switch kind {
@@ -339,6 +345,9 @@ func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) (store.Re
 	}
 	if msg.WorkflowId != "" || msg.WithoutRepository {
 		fields = append(fields, "workflow="+strconv.FormatBool(msg.WithoutRepository)+msg.WorkflowId)
+	}
+	if msg.WorkspaceId != "" {
+		fields = append(fields, "workspace="+msg.WorkspaceId)
 	}
 	var fingerprint []byte
 	for _, field := range fields {
@@ -673,6 +682,12 @@ func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, newProj
 			return nil, err
 		}
 	}
+	var shared string
+	if msg.WorkspaceId != "" {
+		if shared, err = workspaceText(ctx, tx, msg.WorkspaceId, msg.RepositoryId); err != nil {
+			return nil, err
+		}
+	}
 	_, err = tx.Exec(ctx, `
 INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal,
     kind, branch, merge_target, plan_goal_id)
@@ -681,6 +696,15 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		kind, branch, mergeTarget, msg.PlanGoalId)
 	if err != nil {
 		return nil, err
+	}
+	// The lead's start composes its files below, so the workspace's text is stored before it.
+	if shared != "" {
+		if s.projectText == nil {
+			return nil, errProjectStartNotReady
+		}
+		if err := s.projectText(ctx, tx, id, shared); err != nil {
+			return nil, err
+		}
 	}
 	// The project enters the first phase of its workflow in this write, and the lead of a work
 	// project hears that phase's steps after its goal in its first input. The repository agent's
@@ -871,11 +895,11 @@ func createProjectError(err error) error {
 	switch err {
 	case ErrProjectPromptTooLong:
 		return connect.NewError(connect.CodeInvalidArgument, err)
-	case errProjectRepositoryMissing:
+	case errProjectRepositoryMissing, errWorkspaceMissing:
 		return connect.NewError(connect.CodeNotFound, err)
 	case errProjectStartNotReady:
 		return connect.NewError(connect.CodeUnavailable, err)
-	case sessionrecovery.ErrUnavailable, errProjectFolderUnusable, errProjectHarnessUnsupported, ErrLeadChoiceUnavailable, ErrUnknownPlanGoal,
+	case sessionrecovery.ErrUnavailable, errProjectFolderUnusable, errProjectHarnessUnsupported, ErrLeadChoiceUnavailable, ErrUnknownPlanGoal, errWorkspaceMember, ErrProjectFilesTooLarge,
 		errProjectMainBranchUnusable, ErrLeadSignInUnavailable, ErrLeadInteractiveUnavailable, selection.ErrLevelNotOffered:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errProjectFolderHeld, errProjectRepositoryHasAgent:

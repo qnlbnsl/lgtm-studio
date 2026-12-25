@@ -64,6 +64,7 @@ The server waits for GitHub to confirm the merge and leaves the original working
 | `checkouts.proto` | `FileService`, `GitService` | The files and the Git state of the checkouts of a project or a repository, and the labels of files |
 | `settings.proto` | `SettingsService` | The settings and the status of the service |
 | `terminals.proto` | `TerminalService` | The terminals that the owner opens on a machine |
+| `workspaces.proto` | `WorkspaceService` | Named groups of repositories with one shared instruction text |
 | `workflows.proto` | `WorkflowService` | Agent profiles and workflows with their versions, and the runs of projects |
 | `notifications.proto` | `NotificationService` | The settings of notifications, their carrier, and the list of notifications |
 | `actions.proto` | `ActionService` | The action files of a checkout, their runs, and what the owner sees before a merge |

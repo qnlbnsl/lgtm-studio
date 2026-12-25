@@ -543,7 +543,7 @@ func publicError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errors.Is(err, errStale):
 		return connect.NewError(connect.CodeAborted, errStale)
-	case errors.Is(err, errTooLarge), errors.Is(err, errNotStarted), errors.Is(err, errSecretInUse), errors.Is(err, errTooManySecret):
+	case errors.Is(err, ErrTooLarge), errors.Is(err, errNotStarted), errors.Is(err, errSecretInUse), errors.Is(err, errTooManySecret):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, errVault):
 		return connect.NewError(connect.CodeUnavailable, errVault)

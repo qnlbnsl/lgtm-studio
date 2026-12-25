@@ -110,7 +110,7 @@ func (p *StartPlan) applyContext(t *v1.ContextTarget, canonical string) error {
 			f.Content = marshalJSON(doc)
 		}
 		if filesSize(p.files) > MaxCompositionBytes || len(f.Content) > MaxPageBytes {
-			return errTooLarge
+			return ErrTooLarge
 		}
 		p.filesHash = FilesHash(p.files)
 		return nil

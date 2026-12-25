@@ -829,6 +829,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Store: s, Sessions: sessions, Secrets: client, Follower: follower, Shutdown: st.life,
 	})
 	agentFilesService.SetRestart(agentService.RenewSetup)
+	projectService.SetProjectText(projectText(agentFilesService))
 	if err := state.RegisterPart(link.PartHooks{
 		StartFiles: agentfiles.GetStartFiles, StartSecrets: agentFilesService.GetStartSecrets,
 		ReportObserved: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
@@ -1167,6 +1168,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Files:       labelService.Files(checkoutService.Files()),
 		Git:         checkoutService.Git(),
 		Workflows:   workflowService,
+		Workspaces:  projectService,
 		Tests:       testService,
 		Attachments: attachmentService,
 		AgentFiles:  agentFilesService,

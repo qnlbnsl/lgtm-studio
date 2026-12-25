@@ -50,7 +50,7 @@ var (
 	errUnknownProject    = store.NewDomainError("The project does not exist.")
 	errUnknownRepository = store.NewDomainError("The repository does not exist.")
 	errStale             = store.NewDomainError("The level changed since it was read.")
-	errTooLarge          = store.NewDomainError("The agent files of a project would be larger than 1 MiB.")
+	ErrTooLarge          = store.NewDomainError("The agent files of a project would be larger than 1 MiB.")
 	errNoRevision        = store.NewDomainError("The revision is not in the level's history.")
 )
 
@@ -207,6 +207,19 @@ func (s *Service) saveLevel(ctx context.Context, tx *store.Tx, ref LevelRef, bas
 		return 0, err
 	}
 	return writeLevel(ctx, tx, ref, current, next)
+}
+
+// BeginProjectText stores the first text of a new project's level, in the write that creates the
+// project and before its first start. The text adds to the levels above.
+func (s *Service) BeginProjectText(ctx context.Context, tx *store.Tx, projectID, text string) error {
+	if err := validateText(text); err != nil {
+		return err
+	}
+	_, err := s.saveLevel(ctx, tx, LevelRef{ProjectID: projectID}, 0, func(level *lgtmv1.Level) (*lgtmv1.Level, error) {
+		level.Text = text
+		return level, nil
+	})
+	return err
 }
 
 // writeLevel stores a content as the level's next revision with its history, and records the
@@ -378,7 +391,7 @@ func checkCompositionSizes(ctx context.Context, tx *store.Tx, saving LevelRef, n
 		for _, harness := range Harnesses {
 			files, _ := composition.files(harness)
 			if filesSize(files) > MaxCompositionBytes {
-				return errTooLarge
+				return ErrTooLarge
 			}
 		}
 	}

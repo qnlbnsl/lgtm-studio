@@ -306,6 +306,9 @@ func forgetRepository(ctx context.Context, tx *store.Tx, id string) error {
 	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM projects WHERE repository_id = $1)", id).Scan(&named); err != nil {
 		return err
 	}
+	if err := leaveWorkspaces(ctx, tx, []string{id}); err != nil {
+		return err
+	}
 	var err error
 	if named {
 		// Archived and deleted projects still name the repository, so its row stays, out of every
