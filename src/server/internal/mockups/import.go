@@ -173,7 +173,11 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 				}
 			}
 		}
-		saved, err := s.call(ctx, p, machinecalls.Request{Call: &linkv1.MachineCall{Changes: true, Kind: &linkv1.MachineCall_CommitSetup{CommitSetup: setup}}})
+		request, err := machinecalls.SetupRequest(setup)
+		if err != nil {
+			return "", "", err
+		}
+		saved, err := s.call(ctx, p, request)
 		commit := saved.Reply.GetCommitSetup().GetCommit()
 		if err != nil || !validCommit(commit) {
 			return "", "Studio could not commit .lgtm/studio.json. Check the runner version, Git identity and import worktree before retrying.", nil

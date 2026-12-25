@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
@@ -117,6 +118,18 @@ func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 			s.inputFailed(c, err)
 			return
 		}
+	}
+	if setup := machineCall.GetCommitSetup(); setup.GetAssetsSize() > 0 {
+		data, err := c.receiveInput(min(setup.AssetsSize, importlimits.SetupBytes))
+		assets := new(linkv1.CommitSetup)
+		if err == nil && (uint64(len(data)) != setup.AssetsSize || proto.Unmarshal(data, assets) != nil) {
+			err = errBadInput
+		}
+		if err != nil {
+			s.inputFailed(c, err)
+			return
+		}
+		setup.Screens, setup.AssetPaths, setup.AssetIndex = assets.Screens, assets.AssetPaths, assets.AssetIndex
 	}
 	entry, first := s.receipts.begin(id)
 	if !first {
@@ -482,7 +495,14 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 		if slices.Contains(x.Settings, ".lgtm/tests.json") {
 			x.TestDefinition = opened.ImportTestDefinition(ctx, x.Head)
 		}
+		index := x.AssetIndex
+		if len(index) > importlimits.InlineBytes {
+			x.AssetIndex, x.AssetIndexSize = nil, uint64(len(index))
+		}
 		send(&linkv1.CallReply{Result: &linkv1.CallReply_RepositoryScan{RepositoryScan: x}})
+		if x.AssetIndexSize > 0 {
+			c.finishBytes(0, index)
+		}
 	case *linkv1.MachineCall_ListFolder:
 		listed, err := opened.ListFolder(ctx, kind.ListFolder.GetPath(), kind.ListFolder.Commit)
 		if err != nil {

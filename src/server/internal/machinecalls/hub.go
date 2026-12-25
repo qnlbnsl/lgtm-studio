@@ -11,9 +11,11 @@ import (
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/commandrole"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -41,6 +43,22 @@ type Request struct {
 	// Download is the most bytes that the reply's call sends after its reply. Zero means that the
 	// reply alone ends the call.
 	Download int
+}
+
+// SetupRequest makes the call that commits a setup. Paths and metadata that are too long for one
+// message follow the call as bytes.
+func SetupRequest(setup *linkv1.CommitSetup) (Request, error) {
+	assets := &linkv1.CommitSetup{Screens: setup.Screens, AssetPaths: setup.AssetPaths, AssetIndex: setup.AssetIndex}
+	var upload []byte
+	if proto.Size(assets) > importlimits.InlineBytes {
+		var err error
+		if upload, err = proto.Marshal(assets); err != nil {
+			return Request{}, err
+		}
+		setup = proto.CloneOf(setup)
+		setup.Screens, setup.AssetPaths, setup.AssetIndex, setup.AssetsSize = nil, nil, nil, uint64(len(upload))
+	}
+	return Request{Call: &linkv1.MachineCall{Changes: true, Kind: &linkv1.MachineCall_CommitSetup{CommitSetup: setup}}, Upload: upload}, nil
 }
 
 // Result is the machine's answer. A reply with the error arm is returned as a result, so that the
@@ -412,6 +430,18 @@ func (w waiter) run(req Request) (Result, error) {
 		default:
 			return Result{}, broken()
 		}
+	}
+	if scan := result.Reply.GetRepositoryScan(); scan.GetAssetIndexSize() > 0 {
+		// The machine sends a long asset index after its reply.
+		result, err := w.download(result, importlimits.IndexBytes)
+		if err != nil {
+			return Result{}, err
+		}
+		if result.EndError != nil || uint64(len(result.Data)) != scan.AssetIndexSize {
+			return Result{}, broken()
+		}
+		scan.AssetIndex, scan.AssetIndexSize, result.Data = result.Data, 0, nil
+		return result, nil
 	}
 	if req.Download == 0 || result.Reply.GetError() != nil {
 		return result, nil

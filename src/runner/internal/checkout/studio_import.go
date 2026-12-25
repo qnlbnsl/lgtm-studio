@@ -16,6 +16,7 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/studioevents"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/testsource"
@@ -40,7 +41,7 @@ type setupDocument struct {
 }
 
 func validSetup(d setupDocument) bool {
-	if !studioevents.Valid(d.ActionTriggers) || len(d.Deferred) > 6 || len(d.Index) > 384<<10 {
+	if !studioevents.Valid(d.ActionTriggers) || len(d.Deferred) > 6 || len(d.Index) > importlimits.IndexBytes {
 		return false
 	}
 	for _, part := range d.Deferred {
@@ -50,7 +51,7 @@ func validSetup(d setupDocument) bool {
 			return false
 		}
 	}
-	if d.Version != 1 || strings.TrimSpace(d.Summary) == "" || len(d.Summary) > 16384 || !utf8.ValidString(d.Summary) || strings.ContainsRune(d.Summary, 0) || !validObjectName(d.Source) || len(d.Screens) > 64 {
+	if d.Version != 1 || strings.TrimSpace(d.Summary) == "" || len(d.Summary) > 16384 || !utf8.ValidString(d.Summary) || strings.ContainsRune(d.Summary, 0) || !validObjectName(d.Source) || len(d.Screens) > importlimits.Screens {
 		return false
 	}
 	if d.Design != "" && (!designName(d.Design) || !assetName(d.Design)) {
@@ -501,6 +502,12 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 			}
 		}
 	}
+	// A long asset index follows the reply as bytes, so it takes no room from the components.
+	index := inv.AssetIndex
+	if len(index) > importlimits.InlineBytes {
+		inv.AssetIndex = nil
+	}
+	defer func() { inv.AssetIndex = index }()
 	for proto.Size(inv) > 58<<10 && len(inv.Components) > 0 {
 		inv.Partial = true
 		inv.Components = inv.Components[:len(inv.Components)-1]
