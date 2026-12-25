@@ -288,12 +288,14 @@ func (s *Service) now() time.Time { return stamp(time.Now()) }
 // returned as it is.
 func (s *Service) write(ctx context.Context, apply func(context.Context, *store.Tx) error) error {
 	var public *connect.Error
-	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		err := apply(ctx, tx)
-		if errors.As(err, &public) {
-			return errRefused
-		}
-		return err
+	err := untilMachinesStay(func() error {
+		return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			err := apply(ctx, tx)
+			if errors.As(err, &public) {
+				return errRefused
+			}
+			return err
+		})
 	})
 	if public != nil {
 		return public
@@ -313,7 +315,11 @@ func (s *Service) writeOnce(ctx context.Context, header http.Header, procedure s
 		}
 		return reply, err
 	}
-	reply, err := s.writeKeyed(ctx, header, procedure, request, guarded)
+	var reply []byte
+	err := untilMachinesStay(func() (err error) {
+		reply, err = s.writeKeyed(ctx, header, procedure, request, guarded)
+		return err
+	})
 	if public != nil {
 		return nil, public
 	}

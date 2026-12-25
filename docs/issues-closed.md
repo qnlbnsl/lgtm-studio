@@ -27681,3 +27681,16 @@ The start keeps its place meanwhile, and the younger starts of the same place st
 Without an answer the start waits on with the reason, and the next round asks again. It then holds back no other start.
 A round of the queue waits for all answers together, for at most 15 seconds.
 Where: `TryQueue` in `src/server/internal/teams/queue.go`. The check is `TestQueuedStartAsksAboutItsScreen`.
+
+## 2638. A decision about the map could be rolled back because the map started its agent at the same moment
+
+Found on 2026-12-25 in the third review of the order of an import. State: closed on 2026-12-25 as fixed.
+The planning locked the repository first and the machine of the Architecture agent later.
+The owner's decision and every report of an agent lock the machine first and the repository later.
+The two could wait for each other, and PostgreSQL then rolled one of them back.
+Every step that starts, tells or stops the Architecture agent now locks its machine before the repository.
+This covers the planning, the descriptions, a retry, a cancel, a question, a blueprint and a review.
+A step that ends an earlier agent on another machine locks both machines, in one order.
+It reads the machines again after it holds the repository, and it begins again when a further machine appeared.
+A step that only saves a map does not lock the machine, so a long save does not hold back the machine's reports.
+Where: `src/server/internal/architecture/agent_locks.go`. The checks are in `agent_locks_test.go` beside it.

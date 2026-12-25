@@ -57,6 +57,9 @@ type Conversations interface {
 	// older runner refused to start it, and the sentence that names the cause when one is known. A
 	// conversation that is gone has ended.
 	Ended(ctx context.Context, tx *store.ReadTx, chatID string) (ended bool, cause string, err error)
+	// Machines returns the machines that Start, Send and Interrupt can need for the conversations that a
+	// repository has: the one of chatID, and those of every earlier agent that still lives.
+	Machines(ctx context.Context, q machines.Querier, repositoryID, chatID string) ([]string, error)
 }
 
 // ErrNoConversation says that a dedicated conversation is gone or cannot take a message.

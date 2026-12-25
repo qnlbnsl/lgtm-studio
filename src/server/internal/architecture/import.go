@@ -150,6 +150,16 @@ func (s *Service) retryForImport(ctx context.Context, tx *store.Tx, job *jobRow)
 	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
 }
 
+// waitingImportMachines returns the machines of the imports whose map waits for a job of the repository.
+func waitingImportMachines(ctx context.Context, q querier, repositoryID string) ([]string, error) {
+	rows, err := q.Query(ctx, `SELECT DISTINCT p.machine_id FROM import_discovery d JOIN projects p ON p.id=d.project_id
+ WHERE p.repository_id=$1 AND d.part='architecture' AND d.state='working' AND NOT p.archived AND NOT p.deleted`, repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // importMapNotice says whether the lead hears about a new state of the map. Before the owner
 // confirmed Extras, an import waits for its map or for the owner's decision to go on without it, so
 // a map that did not complete gives the lead nothing to do.
@@ -200,7 +210,7 @@ func (s *Service) reconcileImports(ctx context.Context) error {
 		})
 		if err == nil && (step.start || step.state != "") {
 			err = s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-				if err := lockImportMachine(ctx, tx, one.Machine); err != nil {
+				if err := lockMachine(ctx, tx, one.Machine); err != nil {
 					return err
 				}
 				return s.reconcileImport(ctx, tx, one.Repository, one.Project, false)

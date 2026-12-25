@@ -341,7 +341,7 @@ func (s *Service) provisional(ctx context.Context, q querier, job jobRow) (*buil
 // advance moves a job from the agent's step to the build, with a warning when the agent gave no
 // plan.
 func (s *Service) advance(ctx context.Context, job jobRow, warning string) error {
-	_, err := s.mutate(ctx, job.id, false, func(_ context.Context, _ *store.Tx, j *jobRow, _ repoRow) error {
+	_, err := s.mutate(ctx, job.id, holdJob, func(_ context.Context, _ *store.Tx, j *jobRow, _ repoRow) error {
 		if warning != "" {
 			j.warn(warning)
 		}
@@ -396,7 +396,7 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 	if job.planningStartedAt == nil {
 		started := false
 		var refused error
-		_, err := s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+		_, err := s.mutate(ctx, job.id, holdAgent, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 			if refused = s.reachAgent(ctx, tx, chats, j, repo, entry); refused != nil {
 				j.refuseStart(refusalSentence(refused))
 				return nil
@@ -440,7 +440,7 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 		case current.planAccepted:
 			return s.advance(ctx, current, "")
 		case !time.Now().Before(deadline):
-			_, err := s.mutate(ctx, current.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+			_, err := s.mutate(ctx, current.id, holdAgent, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 				if j.stage != current.stage {
 					return nil
 				}
@@ -455,7 +455,7 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 			})
 			return err
 		case gone:
-			_, err := s.mutate(ctx, current.id, false, func(_ context.Context, _ *store.Tx, j *jobRow, _ repoRow) error {
+			_, err := s.mutate(ctx, current.id, holdJob, func(_ context.Context, _ *store.Tx, j *jobRow, _ repoRow) error {
 				j.refuseStart(cause)
 				return nil
 			})
@@ -470,7 +470,7 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 			return s.advance(ctx, current, kept(current, warnNoPlan, warnKeptPlan))
 		case current.turnsEnded > 0:
 			reminded := false
-			_, err := s.mutate(ctx, current.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+			_, err := s.mutate(ctx, current.id, holdAgent, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 				if j.planAccepted {
 					return nil
 				}
@@ -523,7 +523,7 @@ func (s *Service) rescanIfChanged(ctx context.Context, job jobRow, scan *linkv1.
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
-	_, err = s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+	_, err = s.mutate(ctx, job.id, holdRepository, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 		if _, err := tx.Exec(ctx, `UPDATE architecture_jobs SET scan = NULL WHERE id = $1`, j.id); err != nil {
 			return err
 		}
@@ -730,7 +730,7 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 		}
 	}
 	saved := true
-	_, err = s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+	_, err = s.mutate(ctx, job.id, holdRepository, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 		now := s.now()
 		j.warnings = working.warnings
 		j.descriptionsDone, j.descriptionsNeeded = int64(done), int64(required)

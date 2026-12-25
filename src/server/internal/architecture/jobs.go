@@ -168,7 +168,13 @@ func (s *Service) StartArchitectureAnalysis(ctx context.Context, req *connect.Re
 			if !exists {
 				return nil, errNoRepository
 			}
-			repo, err := lockRepo(ctx, tx, repositoryID)
+			// A retry can end the wait of an import, and the lead of that import then hears about its map.
+			repo, err := lockMachinesAndRepo(ctx, tx, repositoryID, func() ([]string, error) {
+				if !msg.GetRetry() || s.importModels == nil {
+					return nil, nil
+				}
+				return waitingImportMachines(ctx, tx, repositoryID)
+			})
 			if err != nil {
 				return nil, err
 			}
@@ -400,7 +406,7 @@ func (s *Service) cancelJob(ctx context.Context, tx *store.Tx, id string) error 
 	if err != nil {
 		return err
 	}
-	repo, err := lockRepo(ctx, tx, peek.repositoryID)
+	repo, err := s.lockForAgent(ctx, tx, peek.repositoryID)
 	if err != nil {
 		return err
 	}

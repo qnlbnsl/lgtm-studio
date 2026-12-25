@@ -259,14 +259,14 @@ func (s *Service) runJob(ctx context.Context, jobID string, d *driver) {
 }
 
 // mutate changes a running job that this process drives, in one write. It returns errStopped when
-// the job ended or another process owns it. With lockRepository, the write holds the repository's
-// lock, which a change needs that touches more than the job's row.
-func (s *Service) mutate(ctx context.Context, jobID string, lockRepository bool,
+// the job ended or another process owns it. A change that touches more than the job's row, or that
+// reaches the agent, says so in holds.
+func (s *Service) mutate(ctx context.Context, jobID string, holds hold,
 	change func(ctx context.Context, tx *store.Tx, job *jobRow, repo repoRow) error) (jobRow, error) {
 	var out jobRow
 	err := s.write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		var repo repoRow
-		if lockRepository {
+		if holds != holdJob {
 			peek, err := readJob(ctx, tx, jobID, false)
 			if errors.Is(err, errNoJob) {
 				return errStopped
@@ -274,7 +274,12 @@ func (s *Service) mutate(ctx context.Context, jobID string, lockRepository bool,
 			if err != nil {
 				return err
 			}
-			if repo, err = lockRepo(ctx, tx, peek.repositoryID); err != nil {
+			if holds == holdAgent {
+				repo, err = s.lockForAgent(ctx, tx, peek.repositoryID, peek.machineID)
+			} else {
+				repo, err = lockRepo(ctx, tx, peek.repositoryID)
+			}
+			if err != nil {
 				return err
 			}
 		}
@@ -316,7 +321,7 @@ func (s *Service) mutate(ctx context.Context, jobID string, lockRepository bool,
 
 // fail ends a job as failed with a sentence for the page. An earlier graph stays readable.
 func (s *Service) fail(ctx context.Context, job jobRow, kind lgtmv1.ArchitectureFailureKind, sentence string) error {
-	_, err := s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+	_, err := s.mutate(ctx, job.id, holdRepository, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 		now := s.now()
 		j.state = lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_FAILED
 		j.failure, j.failureSentence = kind, cleanSentence(sentence, 400)
@@ -415,7 +420,7 @@ func (s *Service) stepScan(ctx context.Context, job jobRow) error {
 			if time.Since(silentSince) >= s.limits.OfflineGrace {
 				return s.fail(ctx, job, lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_RUNNER_OFFLINE, sentenceOffline)
 			}
-			if job, err = s.mutate(ctx, job.id, false, func(_ context.Context, _ *store.Tx, j *jobRow, _ repoRow) error {
+			if job, err = s.mutate(ctx, job.id, holdJob, func(_ context.Context, _ *store.Tx, j *jobRow, _ repoRow) error {
 				j.activity = activityWaiting
 				return nil
 			}); err != nil {
@@ -430,7 +435,7 @@ func (s *Service) stepScan(ctx context.Context, job jobRow) error {
 
 		switch status.GetState() {
 		case linkv1.ArchitectureScanState_ARCHITECTURE_SCAN_STATE_RUNNING:
-			if job, err = s.mutate(ctx, job.id, false, func(_ context.Context, _ *store.Tx, j *jobRow, _ repoRow) error {
+			if job, err = s.mutate(ctx, job.id, holdJob, func(_ context.Context, _ *store.Tx, j *jobRow, _ repoRow) error {
 				if starting {
 					j.scanStarted, j.scanOwner = true, s.instance
 				}
@@ -450,7 +455,7 @@ func (s *Service) stepScan(ctx context.Context, job jobRow) error {
 			}
 			wait = min(wait+wait/2, s.limits.PollMax)
 		case linkv1.ArchitectureScanState_ARCHITECTURE_SCAN_STATE_DONE:
-			_, err = s.mutate(ctx, job.id, false, func(_ context.Context, _ *store.Tx, j *jobRow, _ repoRow) error {
+			_, err = s.mutate(ctx, job.id, holdJob, func(_ context.Context, _ *store.Tx, j *jobRow, _ repoRow) error {
 				if starting {
 					j.scanStarted, j.scanOwner = true, s.instance
 				}
@@ -524,7 +529,7 @@ func (s *Service) download(ctx context.Context, job jobRow, size uint64) ([]byte
 		data = append(data, part...)
 		if megabytes := int64(len(data) >> 20); megabytes != shown && size > readPart {
 			shown = megabytes
-			if _, err := s.mutate(ctx, job.id, false, func(_ context.Context, _ *store.Tx, j *jobRow, _ repoRow) error {
+			if _, err := s.mutate(ctx, job.id, holdJob, func(_ context.Context, _ *store.Tx, j *jobRow, _ repoRow) error {
 				j.activity = fmt.Sprintf("Receiving the scan from the runner: %d of %d MiB.", megabytes, (size+1<<20-1)>>20)
 				return nil
 			}); err != nil {
@@ -610,7 +615,7 @@ func (s *Service) stepTransfer(ctx context.Context, job jobRow) error {
 			return s.fail(ctx, job, otherKind, "The import worktree changed before Architecture could scan its starting commit.")
 		}
 	}
-	_, err = s.mutate(ctx, job.id, false, func(ctx context.Context, tx *store.Tx, j *jobRow, _ repoRow) error {
+	_, err = s.mutate(ctx, job.id, holdJob, func(ctx context.Context, tx *store.Tx, j *jobRow, _ repoRow) error {
 		if _, err := tx.Exec(ctx, `UPDATE architecture_jobs SET scan = $2 WHERE id = $1`, j.id, data); err != nil {
 			return err
 		}

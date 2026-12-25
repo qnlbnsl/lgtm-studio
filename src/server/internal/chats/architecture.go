@@ -154,6 +154,14 @@ func (c *ArchitectureConversations) Busy(ctx context.Context, q machines.Querier
 	return busy, err
 }
 
+// Machines returns the machines of the agent of a conversation and of every agent of the repository
+// that still lives. A start ends those, and a message or a stop reaches the first.
+func (c *ArchitectureConversations) Machines(ctx context.Context, q machines.Querier, repositoryID, chatID string) ([]string, error) {
+	return architectureAgents(ctx, q, `
+SELECT DISTINCT a.machine_id FROM chats c JOIN agents a ON a.id = c.agent_id
+WHERE c.architecture_repository_id = $1 AND (c.id = $2 OR a.state NOT IN ('stopped', 'failed'))`, repositoryID, chatID)
+}
+
 // Interrupt asks the agent of a conversation to stop, for a person who cancels an analysis while
 // the agent plans. A conversation that is gone needs nothing. The next analysis starts a new
 // conversation.
