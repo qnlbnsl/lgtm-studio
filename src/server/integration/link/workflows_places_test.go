@@ -236,6 +236,7 @@ func privateLeadStartsItsHelpers(t *testing.T, withRepository bool) {
 		check(name)
 	}
 	f.writeArguments(t, teamStart, "review", sprintSevenStartArguments("reviewer", "Task of reviewer", map[string]any{"agent": "reviewer", "reviewed_subject_id": agents["builder"]}))
+	f.waitAgent(t, agents["builder"], webv1.AgentState_AGENT_STATE_WORKING)
 	f.release(t, teamStart, "built")
 	agents["reviewer"] = partThreeAText(f.succeeded(t, teamStart, "reviewer"), "worker_id")
 	check("reviewer")
