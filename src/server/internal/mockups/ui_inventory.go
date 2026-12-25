@@ -319,6 +319,19 @@ func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller,
 	if commit == "" {
 		return toolRefusal(errInvalid)
 	}
+	for _, item := range declared.gone {
+		stored, err := storedUISources(ctx, tx, c.repositoryID, c.projectID, req.Cell, item)
+		if err != nil {
+			return nil, err
+		}
+		if len(stored) == 0 {
+			return previewUnavailable(item.Name + item.Route + " is not recorded for this import. Omit it, or list its states."), nil
+		}
+		// A file that never existed proves nothing about the recorded one.
+		if !slices.Contains(stored, item.SourcePath) {
+			return previewUnavailable(item.Name + item.Route + " is recorded at " + strings.Join(stored, " and ") + ". Name that file to record that it left its source. Nothing was saved."), nil
+		}
+	}
 	sources := map[string][]*link.UiItem{}
 	for _, item := range slices.Concat(items, declared.gone) {
 		sources[item.SourcePath] = append(sources[item.SourcePath], item)
@@ -349,6 +362,33 @@ func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller,
 		return nil, err
 	}
 	return reply, nil
+}
+
+// storedUISources returns the files at which the import recorded a component or route. A declaration
+// that was already saved leaves only retired rows, and it can be repeated.
+func storedUISources(ctx context.Context, tx *store.Tx, repo, project, cell string, item *link.UiItem) ([]string, error) {
+	rows, err := tx.Query(ctx, `SELECT DISTINCT source_path,inventory_project FROM ui_items WHERE repository_id=$1 AND cell=$2 AND component_name=$3 AND route=$4
+ AND (inventory_project=$5 OR inventory_project='' AND retired_project=$5) ORDER BY source_path`, repo, cell, item.Name, item.Route, project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var active, retired []string
+	for rows.Next() {
+		var file, owner string
+		if err := rows.Scan(&file, &owner); err != nil {
+			return nil, err
+		}
+		if owner == "" {
+			retired = append(retired, file)
+		} else {
+			active = append(active, file)
+		}
+	}
+	if len(active) == 0 || item.Route == "" && slices.Contains(retired, item.SourcePath) {
+		active = append(active, retired...)
+	}
+	return slices.Compact(slices.Sorted(slices.Values(active))), rows.Err()
 }
 
 type uiOwnershipConflict struct{ item, owner string }
@@ -421,10 +461,12 @@ func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell, team, c
 		if _, err = tx.Exec(ctx, `UPDATE ui_items SET retired_project=inventory_project,inventory_project='',checked=false WHERE repository_id=$1 AND item_key=$2 AND inventory_project=$3`, repo, key, project); err != nil {
 			return err
 		}
-	}
-	if len(retired) > 0 {
-		// A retired state may be a master or the target of a click.
-		if _, err = tx.Exec(ctx, `UPDATE ui_items SET checked=false WHERE repository_id=$1 AND inventory_project=$2 AND route<>''`, repo, project); err != nil {
+		// A retired state may be a master or the target of a click. Only those screens lose their checks.
+		if err = invalidateDependents(ctx, tx, repo, key); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE ui_items SET checked=false WHERE repository_id=$1
+ AND item_key IN (SELECT screen_key FROM ui_flows WHERE repository_id=$1 AND destination_key=$2)`, repo, key); err != nil {
 			return err
 		}
 	}

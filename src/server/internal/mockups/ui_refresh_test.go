@@ -115,6 +115,17 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 		if _, why := declare("first", &link.RecordUiInventoryRequest{Components: []*link.UiComponent{component("Legacy")}}); !strings.Contains(why, "still in its source") {
 			t.Fatal("retired a component that is still there", why)
 		}
+		for name, gone := range map[string]*link.RecordUiInventoryRequest{
+			"a mistyped router":    {Screens: []*link.UiScreen{{SourcePath: "web/route.ts", Route: "/old"}}},
+			"a mistyped component": {Components: []*link.UiComponent{{SourcePath: "web/kti.ts", Name: "Legacy"}}},
+		} {
+			if _, why := declare("first", gone); !strings.Contains(why, "recorded at web/") {
+				t.Fatal(name, "was taken as a disappearance", why)
+			}
+		}
+		if _, why := declare("first", &link.RecordUiInventoryRequest{Screens: []*link.UiScreen{screen("/typo")}}); !strings.Contains(why, "/typo is not recorded") {
+			t.Fatal("retired a route that was never recorded", why)
+		}
 
 		// The base branch moved, and the refresh released the items.
 		if _, err := tx.Exec(ctx, "UPDATE projects SET import_checked_commit=$1 WHERE id='import'", refreshed); err != nil {
@@ -133,6 +144,9 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 		second, why := declare("second", &link.RecordUiInventoryRequest{Components: []*link.UiComponent{component("Button", "Default"), component("Legacy")}, Screens: []*link.UiScreen{screen("/", "Ready"), screen("/old"), screen("/new", "Ready")}})
 		if len(second.GetItems()) != 3 {
 			t.Fatal("another team could not take over the released items", why)
+		}
+		if _, why := declare("second", &link.RecordUiInventoryRequest{Screens: []*link.UiScreen{screen("/old")}}); why != "" {
+			t.Fatal("a repeated retirement was refused", why)
 		}
 		if second.Items[0].Key != button || second.Items[0].NodeId != "1:2" || commitOf(button) != refreshed {
 			t.Fatal("the new declaration lost the drawing or its commit", second)
