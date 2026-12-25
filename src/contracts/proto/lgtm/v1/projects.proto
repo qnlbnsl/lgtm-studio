@@ -624,6 +624,8 @@ message Project {
   // Where the newest run of a workflow of steps is. Absent for a workflow of phases, whose stage says
   // where the project is.
   ProjectRun run = 102;
+  // True while the owner has ended the current import and the lead owes a report.
+  bool import_end_requested = 276;
 }
 
 // ProjectRun says where a project is whose workflow has steps and no phases.

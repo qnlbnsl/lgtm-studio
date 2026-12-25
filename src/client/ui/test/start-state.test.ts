@@ -389,6 +389,11 @@ it('shows the server remainder before ending the displayed import session', asyn
   await options.onConfirm();
   expect(end).toHaveBeenLastCalledWith('import', 'current');
   vi.restoreAllMocks();
+  project.importEndRequested = true;
+  draw();
+  expect(root.querySelector('.ic-status')?.textContent).toBe('Waiting for the import report');
+  expect(button()).toBeDefined();
+  project.importEndRequested = false;
   project.importStatus = ImportStatus.PARTIAL;
   draw();
   expect(button()).toBeUndefined();

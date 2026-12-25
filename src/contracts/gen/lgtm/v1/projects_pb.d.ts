@@ -850,6 +850,13 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: lgtm.v1.ProjectRun run = 102;
    */
   run?: ProjectRun | undefined;
+
+  /**
+   * True while the owner has ended the current import and the lead owes a report.
+   *
+   * @generated from field: bool import_end_requested = 276;
+   */
+  importEndRequested: boolean;
 };
 
 /**

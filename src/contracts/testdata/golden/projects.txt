@@ -100,6 +100,7 @@ message lgtm.v1.Project
   100 without_repository bool
   101 workflow_id string
   102 run lgtm.v1.ProjectRun
+  276 import_end_requested bool
   reserved 21-21
 enum lgtm.v1.ImportStatus
   0 IMPORT_STATUS_UNSPECIFIED

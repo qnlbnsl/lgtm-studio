@@ -1038,6 +1038,7 @@
   "import_center.end.action": "End import",
   "import_center.end.remaining": "Partial import · Remaining work",
   "import_center.end.delivery": "Verification and delivery",
+  "import_center.status.ending": "Waiting for the import report",
   "import_center.status.active": "Import in progress",
   "import_center.status.complete": "Import complete",
   "import_center.status.partial": "Partial import",

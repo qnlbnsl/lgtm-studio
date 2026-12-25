@@ -87,6 +87,7 @@ export interface Project {
   localImportBase?: string;
   importGithubRepository?: string;
   importStatus?: ImportStatus;
+  importEndRequested?: boolean;
   importScopeReady?: boolean;
   importChoices?: { kind: string; answered: boolean; productLabels: string[] }[];
   importDiscovery?: { part: string; state: string; workerId: string; detail: string; jobId: string; singleProduct?: boolean }[];
