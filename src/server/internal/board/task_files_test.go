@@ -26,8 +26,8 @@ func TestTaskFilesHaveOneSpelling(t *testing.T) {
 }
 
 func testTaskFiles(t *testing.T, f *fixture) {
-	want := []string{"src/detail/Detail.jsx", "src/app.go"}
-	spelled := []string{"src/./detail//Detail.jsx", "./src/app.go"}
+	want := []string{"src/detail/Detail.jsx", "src/app.go", "1:1.md"}
+	spelled := []string{"src/./detail//Detail.jsx", "./src/app.go", "./1:1.md"}
 	wrong := []string{`src\detail\Detail.jsx`, "src/../src/app.go", "../app.go", "/src/app.go", " src/app.go", "."}
 	stored := func(column, task string) (files []string) {
 		t.Helper()
