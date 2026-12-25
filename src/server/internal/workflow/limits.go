@@ -310,8 +310,9 @@ FROM agents a JOIN projects p ON p.id = a.project_id LEFT JOIN agents l ON l.id 
 	if reason != "" {
 		return &Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL, Sentence: reason}
 	}
-	// The first start of the agent was cancelled before it began, and the agent does the same attempt now.
-	_, err = tx.Exec(ctx, "UPDATE workflow_run_steps SET state = 'working', result = '' WHERE run_id = $1 AND step_id = $2 AND attempt = $3 AND agent_id = $4 AND state = 'blocked'",
+	// The first start of the agent was cancelled before it began, and the agent does the same attempt now. A
+	// note about an earlier start is over too.
+	_, err = tx.Exec(ctx, "UPDATE workflow_run_steps SET state = 'working', result = '' WHERE run_id = $1 AND step_id = $2 AND attempt = $3 AND agent_id = $4 AND state IN ('blocked', 'working')",
 		a.RunID, a.StepID, a.Attempt, agentID)
 	return err
 }

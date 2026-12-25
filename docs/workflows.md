@@ -201,6 +201,7 @@ When that machine was removed, the step is blocked with that reason.
 A step that started a workflow shows why a start below it waits.
 Archiving a project is a pause.
 It cancels every waiting start, and the step of such a start is blocked with the reason, also at the step above.
+When an agent of a step asked for the start, that step names the cancelled start beside the agent that stopped.
 Nothing starts and no decision is taken in an archived project.
 After a restore, the owner can take an open decision, and begins a blocked step again.
 Nothing continues by itself.

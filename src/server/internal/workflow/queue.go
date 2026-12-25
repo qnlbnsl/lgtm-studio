@@ -507,8 +507,31 @@ func (s *Service) cancelWhere(ctx context.Context, tx *store.Tx, where, value, r
 		if err := s.EndWaiting(ctx, tx, w, "cancelled", reason, ""); err != nil {
 			return err
 		}
+		if err := s.noteCancelled(ctx, tx, w, reason); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// noteCancelled keeps the reason of a cancelled start at the step that asked for the agent. The step shows
+// it once its own agent ended. The start of a step and the first start of a project have the reason already.
+func (s *Service) noteCancelled(ctx context.Context, tx *store.Tx, w QueuedStart, reason string) error {
+	if _, _, isStep := w.StepOf(); isStep || w.First() {
+		return nil
+	}
+	lead, err := ReadAssignment(ctx, tx, w.LeadID)
+	if err != nil || lead == nil || lead.RunID != w.RunID {
+		return err
+	}
+	step, attempt, err := lead.workedFor(ctx, tx)
+	if err != nil || step == "" {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE workflow_run_steps SET result = CASE WHEN result = '' THEN $4 ELSE result || ' ' || $4 END
+WHERE run_id = $1 AND step_id = $2 AND attempt = $3 AND state = 'working' AND result NOT LIKE '%' || $4`, w.RunID, step, attempt,
+		"The start of the agent "+w.Place+" was cancelled. "+reason)
+	return err
 }
 
 // StartedNow ends the waiting start for work that a lead's own call began.

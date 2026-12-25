@@ -347,6 +347,49 @@ func TestNestedRemoteHelperKeepsItsPlace(t *testing.T) {
 	}
 }
 
+// A helper waits for a place in the run below when the owner stops its lead and archives the project. After the
+// restore both steps say that the start of the helper was cancelled, beside the agent that stopped. The owner
+// begins the step again, and the new attempt has no such note.
+func TestNestedArchiveCancelsAWaitingHelper(t *testing.T) {
+	t.Parallel()
+	f := newWorkflowsFixture(t)
+	f.saveProfile(t, 0, starterProfile("starter", "Start your helpers."))
+	places := []*webv1.WorkflowAgent{ownPlace("main", "starter", func(a *webv1.WorkflowAgent) { a.Starts, a.ResultsFrom = []string{"helper"}, []string{"main"} }), ownPlace("helper", "starter", nil)}
+	f.saveWorkflow(t, 0, &webv1.Workflow{Id: "inner", Name: "Inner", AgentLimit: 1, Steps: []*webv1.WorkflowStep{agentStep("build", "Build", "main")}, Agents: places})
+	f.saveWorkflow(t, 0, &webv1.Workflow{Id: "outer", Name: "Outer", Agents: places, Steps: []*webv1.WorkflowStep{agentStep("draft", "Draft", "main"), startsWorkflow("make", "Make", "inner", "draft")}})
+	f.stepTurns(map[string][]sprintSevenAction{"Draft": {returnResult("result", "Done."), sevenText("Finished")}, "Build": {helperStart("one", "Task one"), sevenWait("end")}})
+	project := f.create(t, "outer", "Write a note", true)
+	id := project.GetProjectId()
+	run := f.waitRun(t, id, "the helper to wait", func(run *webv1.WorkflowRun) bool { return len(stepAt(run, "make").GetRun().GetQueue()) == 1 })
+	for _, agent := range []string{stepAt(run, "make", "build").GetAgentId(), project.GetLeadAgentId()} {
+		f.stopAgent(t, agent)
+		f.waitStopped(t, agent)
+	}
+	if _, err := f.projects.ArchiveProject(t.Context(), partThreeBKeyed(&webv1.ArchiveProjectRequest{ProjectId: id})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.projects.RestoreProject(t.Context(), partThreeBKeyed(&webv1.RestoreProjectRequest{ProjectId: id})); err != nil {
+		t.Fatal(err)
+	}
+	run = f.runOf(t, id)
+	const stopped, cancelled = "The agent stopped before it returned a result.", "The start of the agent helper was cancelled. The owner stopped the project."
+	for _, step := range []*webv1.WorkflowRunStep{stepAt(run, "make"), stepAt(run, "make", "build")} {
+		if !strings.Contains(step.GetWaitsFor(), stopped) || !strings.Contains(step.GetWaitsFor(), cancelled) || step.GetResolver() != "the owner" {
+			t.Errorf("The step %s says %q to %q.", step.GetName(), step.GetWaitsFor(), step.GetResolver())
+		}
+	}
+	if err := f.retryStep(t, stepAt(run, "make").GetRun(), "build", 1); err != nil {
+		t.Fatal(err)
+	}
+	run = f.waitRun(t, id, "the second attempt", func(run *webv1.WorkflowRun) bool {
+		build := stepAt(run, "make", "build")
+		return build.GetState() == stepWorking && build.GetAttempt() == 2
+	})
+	if text := stepAt(run, "make").GetWaitsFor() + stepAt(run, "make", "build").GetWaitsFor(); strings.Contains(text, "cancelled") {
+		t.Errorf("The second attempt says %q.", text)
+	}
+}
+
 // Only the machine of an agent has the branch of its work. A step that goes on from that work starts there,
 // whatever machine the owner chose for new agents, also as the first step of a started workflow. While that
 // machine is away the start waits and names it. A step that goes on from nothing starts on the chosen machine.
