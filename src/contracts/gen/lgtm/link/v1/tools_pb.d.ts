@@ -5319,6 +5319,14 @@ export declare type RecordMocksRequest = Message<"lgtm.link.v1.RecordMocksReques
    * @generated from field: bool add_to_record = 280;
    */
   addToRecord: boolean;
+
+  /**
+   * The states of an earlier record of this import that this record leaves out. Only Studio sets
+   * them, and a value from an agent is ignored. They stay agreed until the owner excludes them.
+   *
+   * @generated from field: repeated lgtm.link.v1.MockOmittedState omitted_states = 286;
+   */
+  omittedStates: MockOmittedState[];
 };
 
 /**
@@ -5326,6 +5334,33 @@ export declare type RecordMocksRequest = Message<"lgtm.link.v1.RecordMocksReques
  * Use `create(RecordMocksRequestSchema)` to create a new message.
  */
 export declare const RecordMocksRequestSchema: GenMessage<RecordMocksRequest>;
+
+/**
+ * MockOmittedState is a state that an earlier record gave to a screen.
+ *
+ * @generated from message lgtm.link.v1.MockOmittedState
+ */
+export declare type MockOmittedState = Message<"lgtm.link.v1.MockOmittedState"> & {
+  /**
+   * The screen's identifier. The record can lack the screen itself.
+   *
+   * @generated from field: string screen_id = 1;
+   */
+  screenId: string;
+
+  /**
+   * The state's name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.MockOmittedState.
+ * Use `create(MockOmittedStateSchema)` to create a new message.
+ */
+export declare const MockOmittedStateSchema: GenMessage<MockOmittedState>;
 
 /**
  * MockScreenRecord is one screen of the mockups. Stage 2, part 9.
@@ -5401,6 +5436,13 @@ export declare type MockStateRecord = Message<"lgtm.link.v1.MockStateRecord"> & 
    * @generated from field: string path = 2;
    */
   path: string;
+
+  /**
+   * The name of this state in an earlier record of the import. The new name replaces it.
+   *
+   * @generated from field: string renamed_from = 287;
+   */
+  renamedFrom: string;
 };
 
 /**

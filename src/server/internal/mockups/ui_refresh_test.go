@@ -226,6 +226,11 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 				t.Fatal("accepted", name)
 			}
 		}
+		// One state shows at most one agreed state of a screen.
+		home.AgreedStates = []*link.UiAgreedState{{ScreenId: "home", AgreedState: "Loaded", State: "Ready"}, {ScreenId: "home", AgreedState: "Empty", State: "Ready"}}
+		if got, why := declare("second", &link.RecordUiInventoryRequest{Screens: []*link.UiScreen{home}}); got != nil || !strings.Contains(why, "only one agreed state") {
+			t.Fatal("one state shows two agreed states of a screen", why)
+		}
 		home.AgreedStates = []*link.UiAgreedState{{ScreenId: "home", AgreedState: "Loaded", State: "Ready"}, {ScreenId: "start", AgreedState: "First visit", State: "Ready"}}
 		if _, why := declare("second", &link.RecordUiInventoryRequest{Screens: []*link.UiScreen{home}}); why != "" {
 			t.Fatal(why)

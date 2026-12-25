@@ -3,6 +3,7 @@ package mockups
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -161,6 +162,131 @@ INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,go
 		return nil
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCorrectionKeepsAgreedStates(t *testing.T) {
+	t.Parallel()
+	t.Run("PostgreSQL", func(t *testing.T) {
+		t.Parallel()
+		checkCorrectedStates(t, migrated.NewStore(t, "corrected_states", agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()))
+	})
+	t.Run("SQLite", func(t *testing.T) {
+		t.Parallel()
+		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "states.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(db.Close)
+		if err := db.Migrate(t.Context(), agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()); err != nil {
+			t.Fatal(err)
+		}
+		checkCorrectedStates(t, db)
+	})
+}
+
+func checkCorrectedStates(t *testing.T, db *store.Store) {
+	during := func() {}
+	s := New(Options{Machines: designMachineFunc(func(_ string, req machinecalls.Request) machinecalls.Result {
+		during()
+		objects := &link.ResolvedObjects{}
+		for range req.Call.GetResolveObjects().GetPaths() {
+			objects.Objects = append(objects.Objects, strings.Repeat("c", 40))
+		}
+		return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_ResolveObjects{ResolveObjects: objects}}}
+	})})
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('repo','Example','main',true);
+INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,import_request_id) VALUES ('import','repo','folder','machine','lead','Import','Goal','request');
+INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal) VALUES ('work','repo','folder','machine','other','Work','Goal')`); err != nil {
+			return err
+		}
+		project := "import"
+		// state is a name, or a new name and the earlier one after an arrow.
+		send := func(add bool, screens map[string][]string) string {
+			t.Helper()
+			req := &link.RecordMocksRequest{Commit: strings.Repeat("a", 40), AddToRecord: add,
+				OmittedStates: []*link.MockOmittedState{{ScreenId: "home", Name: "Invented"}}}
+			for _, id := range slices.Sorted(maps.Keys(screens)) {
+				screen := &link.MockScreenRecord{Id: id, Name: id, Kind: link.ScreenKind_SCREEN_KIND_DESKTOP, Path: "mock/" + id + ".html"}
+				for _, state := range screens[id] {
+					name, from, _ := strings.Cut(state, "<-")
+					screen.States = append(screen.States, &link.MockStateRecord{Name: name, RenamedFrom: from, Path: "mock/" + id + "-" + name + ".html"})
+				}
+				req.Screens = append(req.Screens, screen)
+			}
+			c := caller{target: target{projectID: project, repositoryID: "repo"}, place: place{machine: "machine", agent: "lead", checkout: "/import"}}
+			reply, err := s.recordMocks(ctx, tx, c, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return reply.GetRefusal().GetSentence()
+		}
+		expect := func(what string, omitted ...string) {
+			t.Helper()
+			last, err := selectMock(ctx, tx, target{projectID: project, repositoryID: "repo"}.key(), "", 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, state := range last.record.OmittedStates {
+				got = append(got, state.ScreenId+"/"+state.Name)
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, omitted) {
+				t.Fatalf("%s: omitted states %q, want %q", what, got, omitted)
+			}
+		}
+		record := func(add bool, screens map[string][]string) {
+			t.Helper()
+			if why := send(add, screens); why != "" {
+				t.Fatal(why)
+			}
+		}
+		record(false, map[string][]string{"home": {"Ready", "Empty"}, "cart": {"Ready", "Full"}})
+		expect("the first record")
+		record(true, map[string][]string{"home": {"Ready"}})
+		expect("a part without a state", "home/Empty")
+		record(true, map[string][]string{"home": {"Ready", "Busy"}})
+		expect("a later part", "home/Empty")
+		record(false, map[string][]string{"home": {"Ready", "Busy"}})
+		expect("a record without a screen", "cart/Full", "cart/Ready", "home/Empty")
+		record(true, map[string][]string{"home": {"Ready", "Busy", "Nothing yet<-Empty"}})
+		expect("a rename", "cart/Full", "cart/Ready")
+		record(true, map[string][]string{"home": {"Ready", "Busy", "Nothing yet<-Empty"}, "cart": {"Ready", "Full"}})
+		expect("the same record again")
+		// A rename must not make one state out of two.
+		if why := send(true, map[string][]string{"home": {"Ready<-Busy", "Nothing yet"}}); !strings.Contains(why, `"Ready"`) {
+			t.Fatal("merged two agreed states by a rename", why)
+		}
+		expect("a refused rename")
+		if why := send(true, map[string][]string{"home": {"Ready", "One<-Busy", "Two<-Busy", "Nothing yet"}}); why == "" {
+			t.Fatal("gave one agreed state two new names")
+		}
+		// A state that another team records during the lookup of the paths stays agreed.
+		during = func() {
+			during = func() {}
+			record(true, map[string][]string{"home": {"Ready", "Busy", "Nothing yet", "Late"}})
+		}
+		record(false, map[string][]string{"home": {"Ready", "Busy", "Nothing yet"}, "cart": {"Ready", "Full"}})
+		expect("a state that arrived meanwhile", "home/Late")
+		// The committed setup keeps its form.
+		last, err := selectMock(ctx, tx, "project:import", "", 0)
+		if err != nil {
+			return err
+		}
+		if data, err := portableIndex(nil, last.record); err != nil || strings.Contains(string(data), "omitted") || strings.Contains(string(data), "renamed") {
+			t.Fatal("the setup holds the history of the record", err)
+		}
+		// Other projects correct their mockups freely.
+		project = "work"
+		record(false, map[string][]string{"home": {"Ready", "Empty"}})
+		record(false, map[string][]string{"home": {"Ready"}})
+		expect("an ordinary project")
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -146,6 +146,9 @@ func uiInventory(extras *web.ImportExtras, req *link.RecordUiInventoryRequest) u
 				return uiDeclaration{}
 			}
 			key := out.items[at].Key
+			if slices.ContainsFunc(out.agreed[key], func(name string) bool { return strings.HasPrefix(name, agreed.ScreenId+"/") }) {
+				out.problem = fmt.Sprintf("State %q of route %s names several agreed states of screen %s. It can show only one agreed state of a screen. Declare a separate state for each. Nothing was saved.", agreed.State, route, agreed.ScreenId)
+			}
 			out.agreed[key] = append(out.agreed[key], agreed.ScreenId+"/"+agreed.AgreedState)
 		}
 	}

@@ -177,11 +177,34 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 		}
 		addState("empty", "", true)
 		lacks("one of two states", "page-0/Loaded list")
-		addState("Ready", `["page-0/Loaded list"]`, false)
+		addState("Busy", `["page-0/Loaded list"]`, false)
 		lacks("a state that nobody checked", "page-0/Loaded list")
-		exec("UPDATE ui_items SET checked=true WHERE item_key='page-0-Ready'")
+		exec("UPDATE ui_items SET checked=true WHERE item_key='page-0-Busy'")
 		lacks("every agreed state")
-		exec("DELETE FROM ui_items WHERE item_key='page-0-Ready'")
+		// One captured state shows one agreed state of a screen, by its own name or by a mapping.
+		remock := func(record *link.RecordMocksRequest) {
+			t.Helper()
+			data, err := proto.Marshal(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exec("UPDATE mockup_revisions SET record=$1", data)
+		}
+		remock(&link.RecordMocksRequest{Screens: []*link.MockScreenRecord{{Id: "page-0", States: []*link.MockStateRecord{{Name: "Empty"}, {Name: "Loaded list"}, {Name: "Busy"}}}}})
+		lacks("a mapped state for its own name too", "page-0/Busy")
+		exec(`UPDATE ui_items SET agreed_states='["page-0/Loaded list","page-0/Busy"]' WHERE item_key='page-0-Busy'`)
+		lacks("two mappings of one state", "page-0/Busy")
+		addState("Other", `["page-0/Busy"]`, true)
+		lacks("a state for each agreed state")
+		exec(`DELETE FROM ui_items WHERE item_key='page-0-Other'; UPDATE ui_items SET agreed_states='["page-0/Loaded list"]' WHERE item_key='page-0-Busy'`)
+		// A state that a later record leaves out stays agreed, also when its screen left the record.
+		remock(&link.RecordMocksRequest{
+			Screens:       []*link.MockScreenRecord{{Id: "page-0", States: []*link.MockStateRecord{{Name: "Empty"}, {Name: "Loaded list"}}}},
+			OmittedStates: []*link.MockOmittedState{{ScreenId: "page-0", Name: "Error"}, {ScreenId: "page-1", Name: "Error"}, {ScreenId: "deferred", Name: "Error"}},
+		})
+		lacks("a record that leaves states out", "page-0/Error", "page-1/Error")
+		remock(&link.RecordMocksRequest{Screens: []*link.MockScreenRecord{{Id: "page-0", States: []*link.MockStateRecord{{Name: "Empty"}, {Name: "Loaded list"}}}}})
+		exec("DELETE FROM ui_items WHERE item_key='page-0-Busy'")
 		// Only the owner leaves a state out, by dropping the proposal to import it.
 		exec("INSERT INTO end_result_statements(project_id,number,text,exclusion,revision,proposed,pending,failure_prevented,owner_work,can_defer) VALUES('p1',90,$1,false,1,true,true,'A gap','None',true)", "Import the loaded list.\n[state:page-0/Loaded list] It needs live data.")
 		lacks("an open proposal", "page-0/Loaded list")

@@ -177,12 +177,10 @@ func missingInterface(ctx context.Context, q querier, project string, extras *we
 			}
 			captured[id] = captured[id] || drawn
 			agreed[at].declared = true
-			for i := range states[id] {
+			if i := shownState(states[id], renamed, id+"/"+state); i >= 0 {
 				s := &states[id][i]
-				if strings.EqualFold(s.name, id+"/"+state) || slices.Contains(renamed, s.name) {
-					s.declared = true
-					shown[s.name] = shown[s.name] || drawn && passed
-				}
+				s.declared = true
+				shown[s.name] = shown[s.name] || drawn && passed
 			}
 		}
 	}
@@ -213,7 +211,22 @@ func missingInterface(ctx context.Context, q querier, project string, extras *we
 	return missing, nil
 }
 
-// agreedStates returns the states that the mockup record holds for the agreed screens, by screen.
+// shownState returns the one agreed state of a screen that a state of a route shows, or -1. A mapping
+// comes before the state's own name, so a capture never counts for two agreed states of the screen.
+func shownState(states []agreedState, mapped []string, own string) int {
+	for _, name := range mapped {
+		if i := slices.IndexFunc(states, func(s agreedState) bool { return s.name == name }); i >= 0 {
+			return i
+		}
+	}
+	if i := slices.IndexFunc(states, func(s agreedState) bool { return s.name == own }); i >= 0 {
+		return i
+	}
+	return slices.IndexFunc(states, func(s agreedState) bool { return strings.EqualFold(s.name, own) })
+}
+
+// agreedStates returns the states of the agreed screens by screen. They are the states in the mockup
+// record and those that a correction of the record left out.
 func agreedStates(ctx context.Context, q querier, project string, agreed []agreedScreen) (map[string][]agreedState, error) {
 	var raw []byte
 	err := q.QueryRow(ctx, "SELECT record FROM mockup_revisions WHERE scope=$1 ORDER BY revision DESC LIMIT 1", "project:"+project).Scan(&raw)
@@ -228,14 +241,18 @@ func agreedStates(ctx context.Context, q querier, project string, agreed []agree
 		return nil, err
 	}
 	states := map[string][]agreedState{}
+	add := func(screen, state string) {
+		if at := slices.IndexFunc(agreed, func(s agreedScreen) bool { return s.id == screen }); at >= 0 {
+			states[screen] = append(states[screen], agreedState{name: screen + "/" + state, cells: agreed[at].cells})
+		}
+	}
 	for _, screen := range record.Screens {
-		at := slices.IndexFunc(agreed, func(s agreedScreen) bool { return s.id == screen.Id })
-		if at < 0 {
-			continue
-		}
 		for _, state := range screen.States {
-			states[screen.Id] = append(states[screen.Id], agreedState{name: screen.Id + "/" + state.Name, cells: agreed[at].cells})
+			add(screen.Id, state.Name)
 		}
+	}
+	for _, state := range record.OmittedStates {
+		add(state.ScreenId, state.Name)
 	}
 	return states, nil
 }
@@ -282,7 +299,7 @@ func (r interfaceRemainder) gap(extras *web.ImportExtras) string {
 			list(len(r.screens), func(i int) (string, []string) { return r.screens[i].id, r.screens[i].cells })+".")
 	}
 	if len(r.states) > 0 {
-		gaps = append(gaps, "Capture and check the application state for each agreed state, and name it in agreed_states where the names differ. Only an exclusion that the owner agreed, with a line beginning [state:"+r.states[0].name+"], leaves a state out. Agreed states without a checked capture: "+
+		gaps = append(gaps, "Capture and check a separate application state for each agreed state of a screen, and name it in agreed_states where the names differ. A state that a later mockup record left out stays agreed. When it only has a new name, give the earlier name as renamed_from in record_mocks. Only an exclusion that the owner agreed, with a line beginning [state:"+r.states[0].name+"], leaves a state out. Agreed states without a checked capture: "+
 			list(len(r.states), func(i int) (string, []string) { return r.states[i].name, r.states[i].cells })+".")
 	}
 	return strings.Join(gaps, " ")

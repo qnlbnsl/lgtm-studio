@@ -27,9 +27,12 @@ func portableIndex(design *link.RecordDesignRequest, mock *link.RecordMocksReque
 	}
 	if mock != nil {
 		m := proto.CloneOf(mock)
-		m.Commit, m.Note = "", ""
+		m.Commit, m.Note, m.OmittedStates = "", "", nil
 		for _, s := range m.Screens {
 			s.Note = ""
+			for _, state := range s.States {
+				state.RenamedFrom = ""
+			}
 		}
 		for _, c := range m.Components {
 			c.Note = ""

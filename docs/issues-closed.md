@@ -27569,6 +27569,9 @@ Only the reviewer noticed a state that the mockups show and the declaration leav
 Where: `missingScreens` in `src/server/internal/board/import_agreed_screens.go`.
 Fixed: each state in the newest mockup record of an agreed screen needs a captured and checked state of a route that shows the screen.
 Equal names match without regard to case, and `record_ui_inventory` takes the field `agreed_states` for names that differ.
+One captured state counts for at most one agreed state of a screen, and a mapping comes before its own name.
+A corrected mockup record of an import keeps the states that it leaves out in `omitted_states`, also when the whole screen is gone.
+A state gets a new name only through `renamed_from`, and a rename that would join two agreed states is refused.
 Only a state that the owner excluded, with a line that begins `[state:screen/state]`, needs no capture.
 The last review, the delivery and the end of the import use the same comparison and name the missing states.
-The checks are `TestImportComparesAgreedScreens` and `TestInterfaceInventoryAcrossCommits`.
+The checks are `TestImportComparesAgreedScreens`, `TestCorrectionKeepsAgreedStates` and `TestInterfaceInventoryAcrossCommits`.

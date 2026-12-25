@@ -2005,6 +2005,17 @@ message RecordMocksRequest {
   // identifier, a field replaces the one with the same record and name, and every other entry stays.
   // All paths must exist at this request's commit. Without it the request replaces the whole record.
   bool add_to_record = 280;
+  // The states of an earlier record of this import that this record leaves out. Only Studio sets
+  // them, and a value from an agent is ignored. They stay agreed until the owner excludes them.
+  repeated MockOmittedState omitted_states = 286;
+}
+
+// MockOmittedState is a state that an earlier record gave to a screen.
+message MockOmittedState {
+  // The screen's identifier. The record can lack the screen itself.
+  string screen_id = 1;
+  // The state's name.
+  string name = 2;
 }
 
 // MockScreenRecord is one screen of the mockups. Stage 2, part 9.
@@ -2029,6 +2040,8 @@ message MockStateRecord {
   string name = 1;
   // The path of the state's page in the commit.
   string path = 2;
+  // The name of this state in an earlier record of the import. The new name replaces it.
+  string renamed_from = 287;
 }
 
 // ScreenKind is the kind of device of a screen. Stage 2, part 9.

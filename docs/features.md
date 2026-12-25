@@ -4048,6 +4048,9 @@ Only a route of an application that the agreed inventory names for the screen co
 Studio refuses a route that names a screen of another application, and it names the expected path.
 Each state of an agreed screen in the mockups also needs a captured and checked state of the application.
 A state with another name in the application names the agreed state that it shows.
+One captured state counts for at most one agreed state of a screen.
+A correction of the mockups does not remove an agreed state from this comparison.
+An agent can give an agreed state a new name in the mockups, and the agreement then follows the new name.
 An agreed state stays open, and Studio names it, until it is captured and checked or until the owner drops the proposal to import it.
 
 Every capture belongs to the commit whose source it shows.

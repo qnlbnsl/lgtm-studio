@@ -48,6 +48,7 @@ func screenDigest(raw []byte, ids map[string]bool) ([32]byte, error) {
 	m.Screens = slices.DeleteFunc(m.Screens, func(s *linkv1.MockScreenRecord) bool { return !ids[s.Id] })
 	m.Components = slices.DeleteFunc(m.Components, func(c *linkv1.MockComponentRecord) bool { return unrelated(c.ScreenIds) })
 	m.Fields = slices.DeleteFunc(m.Fields, func(f *linkv1.MockFieldRecord) bool { return unrelated(f.ScreenIds) })
+	m.OmittedStates = slices.DeleteFunc(m.OmittedStates, func(s *linkv1.MockOmittedState) bool { return !ids[s.ScreenId] })
 	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(&m)
 	return sha256.Sum256(data), err
 }
