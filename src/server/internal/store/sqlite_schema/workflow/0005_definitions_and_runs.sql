@@ -27,8 +27,6 @@ CREATE TABLE definitions (
     -- The exact files of a repository's version, as the commit or the save has them.
     files BLOB,
     saved_at TEXT NOT NULL,
-    -- When the owner revoked the version. A run that began after that has nothing from it.
-    revoked_at TEXT,
     PRIMARY KEY (kind, scope, repository_id, id, version),
     CONSTRAINT definitions_repository CHECK ((scope = 'repository') = (repository_id <> ''))
 ) STRICT;
