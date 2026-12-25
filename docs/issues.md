@@ -3375,6 +3375,17 @@ What must hold: the second upload of a file names the same type as the first one
 Where: `readFiles` in `src/client/ui/src/server/attachments.ts`.
 It does not block the move.
 
+## 2589. OpenCode has not run with a real local model
+
+Split on 2026-12-24 from issue 2548, whose other parts are fixed. State: open.
+The tests of OpenCode use the pinned program with a scripted model.
+No Qwen model and no other real local model has answered an agent of Studio yet.
+A model on a second computer has not been tried either.
+What must hold: an agent with a real local model finishes a small task, uses the Studio tools, asks for a permission, and continues after a refusal.
+The same check runs once with the model on a second computer.
+Where: `src/runner/internal/agents/opencode_relay.go`.
+Until this check has passed, no release describes OpenCode with a local model as proven.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load

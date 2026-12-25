@@ -27445,3 +27445,4 @@ Refusing one permission request ends the whole turn, while a denial in the manag
 When the model server is away, OpenCode reported nothing for the 45 seconds of the check, so the runner must notice a stalled turn.
 Studio's tools reach the model through one tool named `execute`, so a permission request does not name the Studio tool as its title.
 No Qwen model was tested, because no machine with one was available.
+Issue 2589 keeps the check with a real local model.
