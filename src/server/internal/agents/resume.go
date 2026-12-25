@@ -90,7 +90,9 @@ func (s *Service) ResumeAgent(ctx context.Context, req *connect.Request[webv1.Re
 	var refusal error
 	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		turn, err := s.resumeAgent(ctx, tx, agentID, message)
-		if refusal = publicRefusal(err); err != nil {
+		if err != nil {
+			err = s.explainResume(ctx, tx, agentID, err)
+			refusal = publicRefusal(err)
 			return nil, err
 		}
 		return proto.Marshal(&webv1.ResumeAgentResponse{Turn: uint64(turn)})
@@ -114,6 +116,28 @@ func (s *Service) SetRoles(library *roles.Library) {
 	s.roles = library
 }
 
+// explainResume names the sign-in that a resume was refused for, when that is what the refusal means.
+func (s *Service) explainResume(ctx context.Context, tx *store.Tx, agent string, refusal error) error {
+	if !refusedByDescription(refusal) {
+		return refusal
+	}
+	var machine string
+	if err := tx.QueryRow(ctx, "SELECT machine_id FROM agents WHERE id=$1", agent).Scan(&machine); err != nil {
+		return err
+	}
+	standing, err := s.signInStanding(ctx, tx, machine, agent)
+	if err != nil {
+		return err
+	}
+	if standing.ID == "" {
+		return refusal
+	}
+	if err := s.signInRefusal(ctx, tx, machine, "", standing.ID); err != nil {
+		return workflowRefusal(err)
+	}
+	return refusal
+}
+
 // ResumeImportLead is the owner-only start_import action on a repository
 // that already has an unfinished session. It shares ResumeAgent's checks.
 func (s *Service) ResumeImportLead(ctx context.Context, tx *store.Tx, repo, folder, machine, branch string) (string, error) {
@@ -128,6 +152,9 @@ func (s *Service) ResumeImportLead(ctx context.Context, tx *store.Tx, repo, fold
 		return "", err
 	}
 	if _, err = s.resumeAgent(ctx, tx, agent, ""); err != nil {
+		if err = s.explainResume(ctx, tx, agent, err); publicRefusal(err) != nil {
+			return "", publicRefusal(err)
+		}
 		return "", resumeWriteError(err)
 	}
 	return id, nil

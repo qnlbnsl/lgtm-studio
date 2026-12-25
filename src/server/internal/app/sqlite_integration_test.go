@@ -161,6 +161,7 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 		Online: hub.Online, RequireRunnerPolicy: true, ReadUsage: modelPolicyUsage,
 	})
 	leads.SetModelPolicy(policy)
+	leads.SetSignIns(signins.AgentHooks(nil))
 	state.SetCommandPolicy(leads.CheckCommandModel)
 	repos.SetAgentLifecycle(leads)
 	library := &roles.Library{}
@@ -212,6 +213,7 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	leads.SetMapConsent(maps.MapForAgents)
 	files := checkouts.New(db, calls, machinecalls.NewReceipts(db), leads)
 	files.SetRemoteCommands(state)
+	files.SetModelPolicy(policy)
 	files.SetStartImport(repos.StartImport, testruns.StageImport)
 	var workers sync.WaitGroup
 	workers.Go(func() { stream.Run(ctx, follower) })

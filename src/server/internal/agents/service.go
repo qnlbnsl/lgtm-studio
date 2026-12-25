@@ -246,6 +246,9 @@ type SignInHooks struct {
 	// CheckSecret asks the machine to check a sign-in whose current secret it has not checked yet. It
 	// reports whether it asked.
 	CheckSecret func(ctx context.Context, tx *store.Tx, commands CommandLink, machineID, id string) (bool, error)
+	// Refusal says why a new agent cannot start on the machine with the sign-in, or without one, with
+	// any enabled sign-in of the harness. It is empty when a start can be tried.
+	Refusal func(ctx context.Context, q machines.Querier, machineID, harness, id string) (string, error)
 	// Usage reads the usage account of a sign-in as the machine sees it. Nil excludes nothing.
 	Usage SignInUsageFunc
 }

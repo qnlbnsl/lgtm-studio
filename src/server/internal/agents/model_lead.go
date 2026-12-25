@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -13,6 +14,9 @@ import (
 )
 
 func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.Agent, msg *v1.CreateProjectRequest) error {
+	if err := s.signInRefusal(ctx, tx, lead.RunnerId, "", msg.GetSignInId()); err != nil {
+		return err
+	}
 	if s.modelPolicy == nil {
 		return nil
 	}
@@ -48,6 +52,9 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 	req.ProjectID = lead.ProjectId
 	req.TargetMachine = lead.RunnerId
 	req.TargetSignIn = msg.GetSignInId()
+	if req.ImportPlanning {
+		req.TargetHarness = msg.Harness
+	}
 	if msg.GetRunMode() == v1.RunMode_RUN_MODE_UNSPECIFIED {
 		req.UseConfiguredRunModes, req.RunMode = true, ""
 	}
@@ -60,7 +67,11 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 		return err
 	}
 	if r.Selection == nil {
-		return s.modelPolicy.RefusedStart(ctx, tx, r, projects.ErrLeadChoiceUnavailable)
+		cause := error(projects.ErrLeadChoiceUnavailable)
+		if refusal := s.blockedOrder(ctx, tx, lead.RunnerId, msg.Harness, r); refusal != nil {
+			cause = refusal
+		}
+		return s.modelPolicy.RefusedStart(ctx, tx, r, cause)
 	}
 	lead.Harness = r.Selection.Harness
 	lead.ModelId = proto.String(r.Selection.ModelId)
@@ -72,6 +83,27 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 	lead.ModelSelection = &v1.AgentModelSelection{Requested: r}
 	return nil
 }
+
+// blockedOrder names the sign-in that kept an order from every model: the one of the named harness, or
+// without a harness, the first of the order.
+func (s *Service) blockedOrder(ctx context.Context, tx *store.Tx, machine, harness string, r *v1.ModelResolution) error {
+	if harness != "" {
+		return s.signInRefusal(ctx, tx, machine, harness, "")
+	}
+	for _, rejection := range append(slices.Clone(r.Rejections), r.UnavailableShippedSuggestions...) {
+		switch rejection.Code {
+		case v1.ModelRejectionCode_MODEL_REJECTION_CODE_NO_SIGN_IN, v1.ModelRejectionCode_MODEL_REJECTION_CODE_ACCOUNT_BLOCKED:
+			if !validSignInID(rejection.GetSignInId()) {
+				continue
+			}
+			if err := s.signInRefusal(ctx, tx, machine, "", rejection.SignInId); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Service) LeadLaunchPolicy(lead *v1.Agent) (*v1.ModelLaunchPolicy, error) {
 	if s.modelPolicy == nil {
 		return nil, nil

@@ -1,11 +1,14 @@
 package signins
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -157,6 +160,71 @@ WHERE s.id = $2`, machineID, id).Scan(&state, &revision)
 	return state, revision, err
 }
 
+// harnessNames are the names of the harnesses in the reasons of a refused start.
+var harnessNames = map[string]string{"claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity CLI", "cursor": "Cursor", "opencode": "OpenCode"}
+
+// Refusal says why a new agent cannot start on the machine with the sign-in of id, or without an
+// id, with any enabled sign-in of the harness. It is empty when a start can be tried, and for a
+// harness of which the server holds no sign-in. It names only what is known: a refusal by the
+// provider, a check that errored, a sign-in that is signed out there or was never signed in there,
+// and an account that its machine has not checked at its current revision.
+func Refusal(ctx context.Context, q machines.Querier, machineID, harness, id string) (string, error) {
+	all, err := readSignIns(ctx, q, id)
+	if err != nil {
+		return "", err
+	}
+	var worst *webv1.SignIn
+	var state webv1.SignInMachineState
+	var failure webv1.RegistryCheckFailure
+	for _, s := range all {
+		if id == "" && (s.Harness != harness || !s.Enabled) {
+			continue
+		}
+		there := webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NOT_CHECKED
+		var check webv1.RegistryCheckFailure
+		if i := slices.IndexFunc(s.Machines, func(m *webv1.SignInMachine) bool { return m.RunnerId == machineID }); i >= 0 {
+			there, check = s.Machines[i].State, s.Machines[i].CheckFailure
+		}
+		if there == webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS ||
+			there == webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NOT_CHECKED && s.RegistryId == "" {
+			return "", nil
+		}
+		if worst == nil || refusalRank(there) < refusalRank(state) {
+			worst, state, failure = s, there, check
+		}
+	}
+	if worst == nil {
+		return "", nil
+	}
+	var machine string
+	if err := q.QueryRow(ctx, "SELECT coalesce(nullif(name,''),host_name) FROM machines WHERE id=$1", machineID).Scan(&machine); err != nil {
+		return "", err
+	}
+	name := cmp.Or(harnessNames[worst.Harness], worst.Harness)
+	switch state {
+	case webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_REFUSED:
+		if worst.RegistryId != "" && failure != webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED {
+			return "The check of the " + name + " sign-in " + worst.Name + " errored on " + machine + ".", nil
+		}
+		return name + " is signed out on " + machine + ". The provider refused the sign-in " + worst.Name + ".", nil
+	case webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_SIGNED_OUT:
+		return name + " is signed out on " + machine + ".", nil
+	case webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NO_SESSION:
+		return name + " was never signed in on " + machine + ".", nil
+	}
+	return "The " + name + " sign-in " + worst.Name + " is not checked on " + machine + " yet.", nil
+}
+
+// refusalRank puts the state that says most about a harness first.
+func refusalRank(state webv1.SignInMachineState) int {
+	return slices.Index([]webv1.SignInMachineState{
+		webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_REFUSED,
+		webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NOT_CHECKED,
+		webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_SIGNED_OUT,
+		webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NO_SESSION,
+	}, state)
+}
+
 // checkSecret asks a machine to check a sign-in whose current secret it has not checked, such as a
 // new token of a sign-in that is not the preferred one there. It reports whether it asked.
 func checkSecret(ctx context.Context, tx *store.Tx, commands agents.CommandLink, machineID, id string) (bool, error) {
@@ -183,7 +251,7 @@ func checkSecret(ctx context.Context, tx *store.Tx, commands agents.CommandLink,
 func AgentHooks(usage agents.SignInUsageFunc) agents.SignInHooks {
 	return agents.SignInHooks{
 		Held: Held, Usable: Usable, Preferred: Preferred, Candidates: Candidates, Name: Name,
-		Outcome: RecordOutcome, RecheckRegistry: recheckRegistry, Standing: standing, CheckSecret: checkSecret, Usage: usage,
+		Outcome: RecordOutcome, RecheckRegistry: recheckRegistry, Standing: standing, CheckSecret: checkSecret, Usage: usage, Refusal: Refusal,
 	}
 }
 

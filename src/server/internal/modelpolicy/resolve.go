@@ -230,10 +230,29 @@ func capabilitiesPB(req md.Request) []v1.ModelCapability {
 	return out
 }
 
+// importLead is the request for the lead of an import, before its project exists.
+func importLead(machine string) md.Request {
+	return md.Request{Key: md.Key{Kind: md.ProjectLead, Area: md.None, Complexity: md.ComplexityNone}, ImportPlanning: true, TargetMachine: machine, RunMode: "acp"}
+}
+
+// ImportHarnesses names the harnesses that can lead an import of the repository on the machine, in
+// the planning order. It includes one whose only obstacle is its sign-in there, and selects nothing.
+func (s *Service) ImportHarnesses(ctx context.Context, q Querier, repository, machine string) ([]string, error) {
+	req := importLead(machine)
+	req.RepositoryID = repository
+	req, _, err := s.request(ctx, q, req)
+	if err != nil {
+		return nil, err
+	}
+	return s.catalog().Harnesses(req)
+}
+
 // ImportArchitecture selects the configured high planning model on the runner
 // that owns the import checkout. The Architecture chat owns its own session.
 func (s *Service) ImportArchitecture(ctx context.Context, tx *store.Tx, project, machine string) (*v1.ModelResolution, error) {
-	req, src, err := s.request(ctx, tx, md.Request{Key: md.Key{Kind: md.ProjectLead, Area: md.None, Complexity: md.ComplexityNone}, ImportPlanning: true, ProjectID: project, TargetMachine: machine, RunMode: "acp"})
+	req := importLead(machine)
+	req.ProjectID = project
+	req, src, err := s.request(ctx, tx, req)
 	if err != nil {
 		return nil, err
 	}

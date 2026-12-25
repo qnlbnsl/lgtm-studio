@@ -864,6 +864,9 @@ func isIsolationUnavailable(err error) bool {
 }
 
 func createProjectError(err error) error {
+	if refusal := workflow.Public(err); refusal != nil {
+		return refusal
+	}
 	if errors.Is(err, ErrLeadChoiceUnavailable) {
 		return connect.NewError(connect.CodeFailedPrecondition, ErrLeadChoiceUnavailable)
 	}

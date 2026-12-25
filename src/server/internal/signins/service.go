@@ -579,10 +579,13 @@ func (s *Service) CheckSignIn(ctx context.Context, req *connect.Request[lgtmv1.C
 	if !lowerUUID.MatchString(id) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
 	}
+	if req.Msg.RunnerId != nil && !lowerUUID.MatchString(req.Msg.GetRunnerId()) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidMachine)
+	}
 	if s.commands == nil || s.registry == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part sends commands to machines."))
 	}
-	write := receipt(key, lgtmv1connect.SignInServiceCheckSignInProcedure, id)
+	write := receipt(key, lgtmv1connect.SignInServiceCheckSignInProcedure, id, optionalText(req.Msg.RunnerId))
 	_, err = s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		// The sign-in is read without a lock: a hand-over holds a machine's lock and then reads it.
 		r, err := readRecord(ctx, tx, id)
@@ -595,6 +598,12 @@ func (s *Service) CheckSignIn(ctx context.Context, req *connect.Request[lgtmv1.C
 		targets, err := s.checkTargets(ctx, tx, r)
 		if err != nil {
 			return nil, err
+		}
+		if req.Msg.RunnerId != nil {
+			if !slices.Contains(targets, req.Msg.GetRunnerId()) {
+				return nil, errCheckMachine
+			}
+			targets = []string{req.Msg.GetRunnerId()}
 		}
 		slices.Sort(targets)
 		for _, machineID := range targets {

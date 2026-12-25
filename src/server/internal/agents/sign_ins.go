@@ -16,6 +16,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // The sign-in of each start, stage 2, part 6. The Sign-ins part keeps the sign-ins and their
@@ -41,6 +42,19 @@ func (s *Service) harnessSignIns(ctx context.Context, q machines.Querier, harnes
 		return false, nil
 	}
 	return s.signIns.Held(ctx, q, harness)
+}
+
+// signInRefusal refuses a start whose sign-in is known not to work on the machine, before anything of
+// it is saved. Without the id of a sign-in, it refuses only when no sign-in of the harness can be tried.
+func (s *Service) signInRefusal(ctx context.Context, q machines.Querier, machineID, harness, id string) error {
+	if s.signIns.Refusal == nil || harness == "" && id == "" {
+		return nil
+	}
+	sentence, err := s.signIns.Refusal(ctx, q, machineID, harness, id)
+	if err != nil || sentence == "" {
+		return err
+	}
+	return &workflow.Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE, Sentence: sentence}
 }
 
 // chooseLeadSignIn returns the sign-in of a lead's start (rule 42): the one that New project names,

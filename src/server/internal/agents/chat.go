@@ -212,6 +212,11 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 	if err = s.checkChatMachine(ctx, tx, machine, agent.Harness, agent.PermissionLevel); err != nil {
 		return "", err
 	}
+	if c.ownerDefault || req.SignInId != "" {
+		if err = s.signInRefusal(ctx, tx, agent.RunnerId, "", agent.GetSignInId()); err != nil {
+			return "", workflowRefusal(err)
+		}
+	}
 	if c.ownerDefault {
 		if err = modelpolicy.CheckOwnerOptions(ctx, tx, agent.RunnerId, agent.ModelId != nil || agent.EffortId != nil); err != nil {
 			return "", errChoiceUnavailable

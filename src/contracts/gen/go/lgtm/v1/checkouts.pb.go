@@ -5825,7 +5825,8 @@ type RepositorySetupRequest struct {
 	ExpectedBranch *string                `protobuf:"bytes,7,opt,name=expected_branch,json=expectedBranch,proto3,oneof" json:"expected_branch,omitempty"`
 	// For the initial read in repository chat. Actions always rescan in full.
 	SetupOnly bool `protobuf:"varint,8,opt,name=setup_only,json=setupOnly,proto3" json:"setup_only,omitempty"`
-	// Omit for the configured high-complexity planning order.
+	// Omit for the configured high-complexity planning order. A choice of only a harness, or of a
+	// harness and its sign-in, takes the best model of that order for it.
 	ImportLead *ImportLeadChoice `protobuf:"bytes,9,opt,name=import_lead,json=importLead,proto3" json:"import_lead,omitempty"`
 	// The invitation showed the local base and explained delivery after review.
 	MergeLocalImport bool `protobuf:"varint,11,opt,name=merge_local_import,json=mergeLocalImport,proto3" json:"merge_local_import,omitempty"`
@@ -5990,8 +5991,11 @@ type RepositorySetupResponse struct {
 	ProposedDefinitions uint32 `protobuf:"varint,100,opt,name=proposed_definitions,json=proposedDefinitions,proto3" json:"proposed_definitions,omitempty"`
 	// The files of the .lgtm folder that are not valid at that commit, each with its reason.
 	DefinitionProblems []string `protobuf:"bytes,101,rep,name=definition_problems,json=definitionProblems,proto3" json:"definition_problems,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The harnesses that can lead the import on this machine, best first by the planning order. One
+	// whose only obstacle is its sign-in there is included. Present for a scan that can start an import.
+	ImportLeadHarnesses []string `protobuf:"bytes,132,rep,name=import_lead_harnesses,json=importLeadHarnesses,proto3" json:"import_lead_harnesses,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *RepositorySetupResponse) Reset() {
@@ -6125,6 +6129,13 @@ func (x *RepositorySetupResponse) GetProposedDefinitions() uint32 {
 func (x *RepositorySetupResponse) GetDefinitionProblems() []string {
 	if x != nil {
 		return x.DefinitionProblems
+	}
+	return nil
+}
+
+func (x *RepositorySetupResponse) GetImportLeadHarnesses() []string {
+	if x != nil {
+		return x.ImportLeadHarnesses
 	}
 	return nil
 }
@@ -6591,7 +6602,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\fimport_parts\x18\x0f \x03(\tR\vimportParts\x127\n" +
 	"\x18resume_import_project_id\x18\x10 \x01(\tR\x15resumeImportProjectIdB\x12\n" +
 	"\x10_expected_branchJ\x04\b\n" +
-	"\x10\vJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fR\x15expected_basic_commitR\x11basic_destinationR\x15expected_basic_remote\"\xed\x05\n" +
+	"\x10\vJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fR\x15expected_basic_commitR\x11basic_destinationR\x15expected_basic_remote\"\xa2\x06\n" +
 	"\x17RepositorySetupResponse\x12L\n" +
 	"\x11approved_triggers\x18\x82\x01 \x03(\v2\x1e.lgtm.v1.StudioTriggerApprovalR\x10approvedTriggers\x12$\n" +
 	"\rmain_checkout\x18\x83\x01 \x01(\bR\fmainCheckout\x12:\n" +
@@ -6609,7 +6620,8 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\rdirect_import\x18\v \x01(\bR\fdirectImport\x12=\n" +
 	"\x1bresumable_import_project_id\x18\x12 \x01(\tR\x18resumableImportProjectId\x121\n" +
 	"\x14proposed_definitions\x18d \x01(\rR\x13proposedDefinitions\x12/\n" +
-	"\x13definition_problems\x18e \x03(\tR\x12definitionProblemsJ\x04\b\n" +
+	"\x13definition_problems\x18e \x03(\tR\x12definitionProblems\x123\n" +
+	"\x15import_lead_harnesses\x18\x84\x01 \x03(\tR\x13importLeadHarnessesJ\x04\b\n" +
 	"\x10\vJ\x04\b\f\x10\x12R\n" +
 	"basic_baseR\fbasic_branchR\x11basic_publicationR\fbasic_remoteR\rbasic_problemR\x11basic_destination\"\xb4\x01\n" +
 	"\rImportSubpath\x12\x12\n" +
