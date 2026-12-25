@@ -6,6 +6,10 @@ import { createInterface } from 'node:readline';
 import { boxesOf } from './lib/regions.mjs';
 import { decode, encode } from './lib/png.mjs';
 
+// The runner ends a capture that takes too long. Playwright kills its browser and removes the
+// profile when this process exits.
+process.on('SIGTERM', () => process.exit(1));
+
 const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 const read = async () => JSON.parse((await lines.next()).value);
 const send = value => process.stdout.write(JSON.stringify(value) + '\n');
