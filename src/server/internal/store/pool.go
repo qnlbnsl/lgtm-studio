@@ -366,9 +366,10 @@ func (s *Store) withWrite(ctx context.Context, write func(context.Context, trans
 }
 
 // withTransaction runs one transaction. A write passes the gate of the instance lock before it starts
-// and again before it commits. A read has no gate.
+// and again before it commits. A commit that is on its way when the gate shuts is canceled, and its
+// outcome is unknown. A read has no gate.
 func withTransaction(ctx context.Context, pool *pgxpool.Pool, gate *writeGate, options pgx.TxOptions, run func(context.Context, pgx.Tx) error) error {
-	if err := gate.pass(ctx); err != nil {
+	if _, err := gate.pass(ctx); err != nil {
 		return err
 	}
 	tx, err := pool.BeginTx(ctx, options)
@@ -385,12 +386,16 @@ func withTransaction(ctx context.Context, pool *pgxpool.Pool, gate *writeGate, o
 	if err := run(ctx, tx); err != nil {
 		return sanitizeError(ctx, err)
 	}
-	if err := gate.pass(ctx); err != nil {
+	open, err := gate.pass(ctx)
+	if err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(open, cancel)()
 	if err := tx.Commit(ctx); err != nil {
 		return sanitizeCommitError(err)
 	}

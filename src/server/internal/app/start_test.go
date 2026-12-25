@@ -812,36 +812,77 @@ WHERE datname = current_database() AND application_name = $1`, instanceApplicati
 // listener then, but no write may commit, because another server could have taken a lost lock.
 func TestLateLockAnswerHoldsOnlyWrites(t *testing.T) {
 	t.Parallel()
-	cfg, _ := appConfig(t)
-	relay := installProbeRelay(t, cfg)
-	budgets := testBudgets()
-	budgets.probe = probeBudget
-	started(t, launchApp(t, cfg, budgets, io.Discard))
-	client := appClient(t)
-	signIn(t, client, cfg)
+	for _, dead := range []bool{false, true} {
+		name := "the session lives"
+		if dead {
+			name = "the session died and a second server took the lock"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cfg, obs := appConfig(t)
+			relay := installProbeRelay(t, cfg)
+			budgets := testBudgets()
+			budgets.probe = probeBudget
+			server := started(t, launchApp(t, cfg, budgets, io.Discard))
+			client := appClient(t)
+			signIn(t, client, cfg)
+			sessions := func() int { return storetest.Scalar[int](t, obs, "SELECT count(*)::int FROM web_sessions") }
+			before := sessions()
 
-	relay.arm.Store(true)
-	arrived := storetest.Receive(t, "the next instance probe reply at the relay", relay.arrived)
-	select {
-	case <-relay.gone:
-		t.Fatal("The app gave its lock up after a few seconds without an answer.")
-	case <-time.After(time.Until(arrived.Add(5500 * time.Millisecond))):
-	}
-	service := lgtmv1connect.NewSessionServiceClient(appClient(t), cfg.PublicURL)
-	write := storetest.Start(t, func() error {
-		_, err := service.SignIn(t.Context(), connect.NewRequest(&webv1.SignInRequest{Password: cfg.Password}))
-		return err
-	})
-	requireHealthy(t, client, cfg)
-	requireSignedIn(t, client, cfg, true)
-	select {
-	case <-write.Done():
-		t.Error("A write ended while the answer of the lock was late.")
-	case <-time.After(2 * time.Second):
-	}
-	close(relay.release)
-	if err := write.Wait(t); err != nil {
-		t.Errorf("The held write failed after the answer: %v", err)
+			relay.arm.Store(true)
+			arrived := storetest.Receive(t, "the next instance probe reply at the relay", relay.arrived)
+			select {
+			case <-relay.gone:
+				t.Fatal("The app gave its lock up after a few seconds without an answer.")
+			case <-time.After(time.Until(arrived.Add(5500 * time.Millisecond))):
+			}
+			service := lgtmv1connect.NewSessionServiceClient(appClient(t), cfg.PublicURL)
+			write := storetest.Start(t, func() error {
+				_, err := service.SignIn(t.Context(), connect.NewRequest(&webv1.SignInRequest{Password: cfg.Password}))
+				return err
+			})
+			requireHealthy(t, client, cfg)
+			requireSignedIn(t, client, cfg, true)
+			select {
+			case <-write.Done():
+				t.Error("A write ended while the answer of the lock was late.")
+			case <-time.After(time.Second):
+			}
+			if !dead {
+				close(relay.release)
+				if err := write.Wait(t); err != nil {
+					t.Errorf("The held write failed after a new probe was answered: %v", err)
+				}
+				return
+			}
+
+			if !storetest.Scalar[bool](t, obs, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+WHERE datname = current_database() AND application_name = $1`, instanceApplication) {
+				t.Fatal("Could not end the lock session.")
+			}
+			postgres := cfg.Postgres.Copy()
+			postgres.BeforeConnect = nil
+			second, err := store.Open(t.Context(), postgres, store.ConnectionPolicy{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer second.Close()
+			lock, err := second.AcquireServerInstance(t.Context(), 2*time.Second)
+			if err != nil {
+				t.Fatalf("The second server could not take the lock: %v", err)
+			}
+			defer lock.Close(context.Background())
+			// The good answer of the dead session arrives now, after the second server took the lock.
+			close(relay.release)
+			storetest.Receive(t, "the delayed reply being forwarded", relay.forwarded)
+			if err := write.Wait(t); err == nil {
+				t.Error("A write committed after a second server took the lock.")
+			}
+			requireWaitBy(t, server, time.Now().Add(5*time.Second))
+			if after := sessions(); after != before {
+				t.Errorf("The database holds %d sessions, want the %d from before the loss.", after, before)
+			}
+		})
 	}
 }
 

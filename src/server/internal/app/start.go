@@ -91,8 +91,8 @@ const (
 	admissionBudget     = 10 * time.Second
 	migrationBudget     = 5 * time.Minute
 	prerequisitesBudget = 2 * time.Minute
-	// A busy machine can take many seconds to answer one probe. The Store holds every write back
-	// while an answer is late, so a longer wait never lets two servers write.
+	// A busy machine can take many seconds to answer one probe. The Store stops every write after five
+	// seconds without an answer, so a longer wait never lets two servers write.
 	probeBudget = time.Minute
 )
 
