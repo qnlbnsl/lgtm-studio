@@ -151,6 +151,16 @@ func (s *Service) retryForImport(ctx context.Context, tx *store.Tx, job *jobRow)
 	return project, tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
 }
 
+// waitingImportMachines returns the machines of the imports whose map waits for a job of the repository.
+func waitingImportMachines(ctx context.Context, q querier, repositoryID string) ([]string, error) {
+	rows, err := q.Query(ctx, `SELECT DISTINCT p.machine_id FROM import_discovery d JOIN projects p ON p.id=d.project_id
+ WHERE p.repository_id=$1 AND d.part='architecture' AND d.state='working' AND NOT p.archived AND NOT p.deleted`, repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // importMapNotice says whether the lead hears about a new state of the map. Before the owner
 // confirmed Extras, an import waits for its map or for the owner's decision to go on without it, so
 // a map that did not complete gives the lead nothing to do.
@@ -201,7 +211,7 @@ func (s *Service) reconcileImports(ctx context.Context) error {
 		})
 		if err == nil && (step.start || step.state != "") {
 			err = s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-				if err := lockImportMachine(ctx, tx, one.Machine); err != nil {
+				if err := lockMachine(ctx, tx, one.Machine); err != nil {
 					return err
 				}
 				return s.reconcileImport(ctx, tx, one.Repository, one.Project, false)
@@ -485,19 +495,20 @@ func ownJob(ctx context.Context, tx *store.Tx, id, project string) error {
 // CancelImport stops only the job created by this project's current
 // discovery assignment. A manual job or a reused graph has no such owner.
 //
-// Every write about a map takes the repository before the project. A caller that locks the project
-// therefore calls this first. An import without an open map takes no lock.
+// Every write about a map takes the machine, the repository and the project in this order, because the
+// cancel can reach the Architecture agent. A caller that locks the project therefore calls this first.
+// An import without an open map takes no lock.
 func (s *Service) CancelImport(ctx context.Context, tx *store.Tx, project string) error {
-	var repository string
-	err := tx.QueryRow(ctx, `SELECT p.repository_id FROM import_discovery d JOIN projects p ON p.id=d.project_id
- WHERE d.project_id=$1 AND d.part='architecture' AND d.state IN ('pending','working')`, project).Scan(&repository)
+	var repository, machine string
+	err := tx.QueryRow(ctx, `SELECT p.repository_id,p.machine_id FROM import_discovery d JOIN projects p ON p.id=d.project_id
+ WHERE d.project_id=$1 AND d.part='architecture' AND d.state IN ('pending','working')`, project).Scan(&repository, &machine)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if _, err := lockRepo(ctx, tx, repository); err != nil {
+	if _, err := s.lockForAgent(ctx, tx, repository, machine); err != nil {
 		return err
 	}
 	var id, state string

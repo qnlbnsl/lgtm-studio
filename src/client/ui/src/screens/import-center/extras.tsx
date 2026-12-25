@@ -1,5 +1,5 @@
 // Extras keeps one timing per offered component and part, independent of the visible grouping.
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { machineOf } from '../../data';
 import { selectedProducts } from './products-logic';
 import type { StepProps } from './index';
@@ -100,13 +100,6 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
   const offer = JSON.stringify([definition, running.map(suite => suite.key)]);
   const [seen, setSeen] = useState<string>();
   const unread = running.length > 0 && seen !== offer;
-  const foot = useRef<HTMLElement>(null);
-  const readOn = () => {
-    const box = foot.current?.querySelector('.ex-runs');
-    if (!box) return;
-    box.scrollIntoView({ block: 'nearest' });
-    box.scrollTop += box.clientHeight * .8;
-  };
   const shown = rows.find(r => r.key === focus) ?? available.find(r => r.cap === 'ui') ?? available[0];
   const choose = (targets: ExtraRow[], value: Timing) => {
     setDraft(previous => {
@@ -172,7 +165,7 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
         <CellPanel component={shown.component} cap={shown.cap} timing={shown.timing} repo={repoName}
           locked={fixed(shown)} choose={value => choose([shown], value)} suites={suites} runs={runs} />
       </div>}
-      <footer class="ex-foot" ref={foot}>
+      <footer class="ex-foot">
         {!unavailable && <>
           <div class="ex-foot-sum">
             {chip(Timing.NOW)}
@@ -183,8 +176,7 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
         </>}
         {!unavailable && running.length > 0 && <>
           <p class="ex-foot-sum">{t('import_center.extras.suites_run', { count: running.length, suites: running.map(suite => suite.key).join(', ') })}</p>
-          <RunningSuites key={offer} suites={running} replaced={failed} onSeen={() => setSeen(offer)} />
-          {unread && <button type="button" class="btn sm" onClick={readOn}><Icon name="chevron-down" size={13} />{t('import_center.extras.suites_more')}</button>}
+          <RunningSuites key={offer} suites={running} replaced={failed} unread={unread} onSeen={() => setSeen(offer)} />
         </>}
         {failed && <p class="ex-error" role="alert">{t(status === 'ready' && refused !== undefined && refused !== definition
           ? 'import_center.extras.definition_changed' : 'import_center.extras.failed')}</p>}

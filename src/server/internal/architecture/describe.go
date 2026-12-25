@@ -514,7 +514,7 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 		// A retry that starts here, on a saved graph, reaches the agent first.
 		var outcome string
 		var refused error
-		_, err := s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+		_, err := s.mutate(ctx, job.id, holdAgent, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 			now := s.now()
 			row, err := readGraph(ctx, tx, j.graphID)
 			if err != nil {
@@ -618,7 +618,7 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 				return s.finishDescribing(ctx, current, cause(incompleteStopped+toolSentence(current)))
 			}
 			var unreachable error
-			_, err := s.mutate(ctx, current.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+			_, err := s.mutate(ctx, current.id, holdAgent, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 				if !j.describing() || j.turnsEnded == 0 {
 					return nil
 				}
@@ -698,7 +698,7 @@ func (s *Service) reachDescriber(ctx context.Context, tx *store.Tx, chats Conver
 // finishDescribing ends a describing job. The graph keeps everything that was saved, and says
 // whether it is complete and, when it is not, why.
 func (s *Service) finishDescribing(ctx context.Context, job jobRow, reason string) error {
-	_, err := s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+	_, err := s.mutate(ctx, job.id, holdRepository, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 		return s.closeDescribing(ctx, tx, j, repo, reason, lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_SUCCEEDED)
 	})
 	return err

@@ -57,6 +57,11 @@ func (d Deferred) Originals(m *linkv1.RecordMocksRequest) []Original {
 	return out
 }
 
+// Unanswered is a refusal because no machine answered a question. The next try asks again.
+type Unanswered struct{ Sentence string }
+
+func (e *Unanswered) Error() string { return e.Sentence }
+
 // Machines asks a connected machine.
 type Machines interface {
 	Call(ctx context.Context, machineID string, req machinecalls.Request) (machinecalls.Result, error)
@@ -73,8 +78,12 @@ func (g OriginalGuard) BeforeEdit(ctx context.Context, q machines.Querier, proje
 		return "", err
 	}
 	selected := map[string]bool{}
-	for _, file := range files {
-		file = strings.TrimPrefix(file, "./")
+	for _, name := range files {
+		// A task that was stored earlier can hold another spelling.
+		file, ok := importpaths.File(name)
+		if !ok {
+			return fmt.Sprintf("Studio cannot tell which file \"%s\" is. Name it by its path from the root of the repository.", name), nil
+		}
 		if d.Component(file, web.ImportPart_IMPORT_PART_INTERFACE) != "" {
 			selected[file] = true
 		}
@@ -159,7 +168,7 @@ func (g OriginalGuard) BeforeEdit(ctx context.Context, q machines.Querier, proje
 		return "", err
 	}
 	if reason != "" {
-		return fmt.Sprintf("Studio could not check whether %q existed when the import started. %s Try again.", open[0], reason), nil
+		return "", &Unanswered{fmt.Sprintf("Studio could not check whether %q existed when the import started. %s Try again.", open[0], reason)}
 	}
 	for i, file := range open {
 		if tracked[i] != "" {
@@ -182,7 +191,8 @@ func (g OriginalGuard) tracked(ctx context.Context, q machines.Querier, imported
 		return nil, "", err
 	}
 	if commit == "" {
-		return nil, "The import has no starting commit.", nil
+		// No machine can answer, so each file counts as one that existed.
+		return slices.Repeat([]string{"unknown"}, len(files)), "", nil
 	}
 	// The checkout of the import holds the commit. The checkout of the work can hold it too, on a machine
 	// that is still connected.

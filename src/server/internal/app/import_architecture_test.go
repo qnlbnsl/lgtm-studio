@@ -43,6 +43,8 @@ type importRunner struct {
 	// checkouts answers for the folders of a whole import. Without it the folder has no setup and
 	// takes none.
 	checkouts *importCheckouts
+	// objects answers a question about the files of a commit. The checkout has no such file without it.
+	objects func(*linkv1.ResolveObjects) *linkv1.CallReply
 
 	mu       sync.Mutex
 	mark     uint64
@@ -163,6 +165,9 @@ func (r *importRunner) serve(ctx context.Context) {
 				r.checkouts.answer(call, reply)
 			case r.checkouts != nil && r.checkouts.site.answers(call):
 				part = r.checkouts.site.answer(call, upload, reply)
+			case call.GetResolveObjects() != nil && r.objects != nil:
+				reply = r.objects(call.GetResolveObjects())
+				reply.CallId = call.GetCallId()
 			case call.GetRepositoryScan() != nil:
 				reply.Result = &linkv1.CallReply_RepositoryScan{RepositoryScan: &webv1.RepositoryInventory{Head: r.head, Branch: "main", IsolatedSetup: true,
 					SetupRead: webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}}

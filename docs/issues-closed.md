@@ -27640,7 +27640,7 @@ The commands of the suites stood only in the panel of a tests row.
 One click could put every extra on Now while an interface row had the focus, and Save then confirmed commands that the page did not show.
 After a change of the test definition, a second Save confirmed the new commands in the same way.
 The suites that run now stand beside Save with their commands, whatever row has the focus.
-Save stays disabled until the end of the list was on the screen, and a changed definition or another set of suites starts that again.
+Save stays disabled until the commands were on the screen, and a changed definition or another set of suites starts that again. Issue 2637 made this rule count every command.
 Where: `RunningSuites` in `src/client/ui/src/screens/import-center/extras-parts.tsx`.
 
 ## 2633. A decision in Discover could be rolled back because the lead worked at the same moment
@@ -27652,6 +27652,67 @@ PostgreSQL rolled the decision back in two of ten runs, the page showed that the
 Which write it met was not recorded.
 A decision and the loop of the imports now lock the machine before everything else. Fourteen runs then passed.
 The check is `TestADecisionMeetsAReportOfTheMachine`.
+
+## 2634. A partial clone reported a tracked screen as a new file
+
+Found on 2026-12-25 in the fourth review of the order of an import. State: closed on 2026-12-25 as fixed.
+The runner looked up the content of a file to say whether a commit holds it.
+A partial clone lacks the content of a file that changed since, so the runner said that the file was missing.
+A claim then passed without the original of the screen.
+The runner now reads the names from the trees of the commit, and it ignores local replacements of objects.
+A tree that cannot be read is an error, and the server asks the next checkout.
+Where: `ResolveObjects` in `src/runner/internal/checkout/files.go`. The checks are in `resolve_objects_test.go` beside it.
+
+## 2635. Another spelling of a file skipped the original of its screen
+
+Found on 2026-12-25 in the fourth review of the order of an import. State: closed on 2026-12-25 as fixed.
+A task or a finish could name a file with a dot folder or with a backslash.
+The rule for the original of a screen compared the name as text, so it did not see the screen.
+Two tasks could hold the same file under two spellings in the same way.
+A task and a finish now hold each file by its path from the root of the repository.
+The server corrects a dot folder and a repeated slash. It refuses a backslash, an absolute path, and a path that goes up.
+The rule applies the same check to tasks that were stored before.
+Where: `File` in `src/contracts/importpaths/files.go`, and `repositoryFiles` in `src/server/internal/board/tasks.go`.
+The checks are `TestTaskFilesHaveOneSpelling` and `TestClaimOfANewScreen`.
+
+## 2636. A builder that waited for a place was refused because of a new screen
+
+Found on 2026-12-25 in the fourth review of the order of an import. State: closed on 2026-12-25 as fixed.
+A start of a builder waits in the queue while the machine is full.
+The task of the builder could need the answer of a machine about a new screen.
+The queue could not ask, so it refused the start as soon as there was room, and the lead had to start the builder again.
+The queue now asks the question itself. No lock is held during the question, and the rules are read again after it.
+The start keeps its place meanwhile, and the younger starts of the same place stay behind it.
+Without an answer the start waits on with the reason, and the next round asks again. It then holds back no other start.
+A round of the queue waits for all answers together, for at most 15 seconds.
+Where: `TryQueue` in `src/server/internal/teams/queue.go`. The check is `TestQueuedStartAsksAboutItsScreen`.
+
+## 2637. Save could confirm commands that a jump of the focus had passed
+
+Found on 2026-12-25 in the third review of the order of an import. State: closed on 2026-12-25 as fixed.
+The page watched only the end of the list of commands.
+One press of Tab moved the focus to the settings below the commands, and the end came on the screen with it.
+Save was then ready, although a command in the middle had never been on the screen.
+The page now follows every word of the commands and of the other facts of a suite that runs.
+Save stays disabled until each of them was on the screen for this definition and this set of suites.
+"Show more commands" goes to the first one that was not.
+A word that is longer than 40 characters counts in pieces, so a very long command can still be read to its end.
+Where: `RunningSuites` in `src/client/ui/src/screens/import-center/extras-parts.tsx`.
+The check is "a jump of the focus past a command keeps Save extras off" in `src/client/ui/e2e/import-suites.spec.ts`.
+
+## 2638. A decision about the map could be rolled back because the map started its agent at the same moment
+
+Found on 2026-12-25 in the third review of the order of an import. State: closed on 2026-12-25 as fixed.
+The planning locked the repository first and the machine of the Architecture agent later.
+The owner's decision and every report of an agent lock the machine first and the repository later.
+The two could wait for each other, and PostgreSQL then rolled one of them back.
+Every step that starts, tells or stops the Architecture agent now locks its machine before the repository.
+This covers the planning, the descriptions, a retry, a cancel, a question, a blueprint and a review.
+A step that ends an earlier agent on another machine locks both machines, in one order.
+It reads the machines again after it holds the repository, and it begins again when a further machine appeared.
+A step that only saves a map does not lock the machine, so a long save does not hold back the machine's reports.
+Where: `src/server/internal/architecture/agent_locks.go`. The checks are in `agent_locks_test.go` beside it.
+The end of an import and a step of the map that finds an ended import follow the same order. The check is `TestTheEndOfAnImportMeetsAReportOfItsMachine`.
 
 ## 2641. Two import changes reserve the same projects migration number
 

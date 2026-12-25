@@ -325,9 +325,26 @@ type fakeChats struct {
 	startErr error
 	sendErr  error
 	seq      int
+	// contact runs inside every write that reaches an agent, where the real conversations lock its machine.
+	contact func(ctx context.Context, tx *store.Tx) error
+	// living holds the machines on which agents of the repository still live.
+	living []string
 }
 
-func (c *fakeChats) Start(_ context.Context, _ *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error) {
+func (c *fakeChats) reach(ctx context.Context, tx *store.Tx) error {
+	c.mu.Lock()
+	contact := c.contact
+	c.mu.Unlock()
+	if contact == nil {
+		return nil
+	}
+	return contact(ctx, tx)
+}
+
+func (c *fakeChats) Start(ctx context.Context, tx *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error) {
+	if err := c.reach(ctx, tx); err != nil {
+		return Conversation{}, err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.startErr != nil {
@@ -351,7 +368,10 @@ func (c *fakeChats) Busy(context.Context, machines.Querier, string) (bool, error
 	return c.busy, nil
 }
 
-func (c *fakeChats) Interrupt(_ context.Context, _ *store.Tx, chatID string) error {
+func (c *fakeChats) Interrupt(ctx context.Context, tx *store.Tx, chatID string) error {
+	if err := c.reach(ctx, tx); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.interrupts = append(c.interrupts, chatID)
@@ -364,13 +384,29 @@ func (c *fakeChats) Ended(_ context.Context, _ *store.ReadTx, chatID string) (bo
 	return c.ended[chatID] || slices.Contains(c.interrupts, chatID), c.endCause, nil
 }
 
+// Machines adds the machine of the newest conversation, as the real one reads it from the agent.
+func (c *fakeChats) Machines(ctx context.Context, q machines.Querier, repositoryID, chatID string) ([]string, error) {
+	c.mu.Lock()
+	found := slices.Clone(c.living)
+	c.mu.Unlock()
+	if chatID == "" {
+		return found, nil
+	}
+	var current string
+	err := q.QueryRow(ctx, "SELECT runner_id FROM architecture_repositories WHERE repository_id=$1", repositoryID).Scan(&current)
+	return append(found, current), err
+}
+
 func (c *fakeChats) interrupted() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return append([]string(nil), c.interrupts...)
 }
 
-func (c *fakeChats) Send(_ context.Context, _ *store.Tx, chatID, text string) error {
+func (c *fakeChats) Send(ctx context.Context, tx *store.Tx, chatID, text string) error {
+	if err := c.reach(ctx, tx); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.sendErr != nil {
