@@ -422,7 +422,7 @@ func (s *Service) AssignFirst(ctx context.Context, tx *store.Tx, projectID, agen
 	if len(r.workflow.GetSteps()) == 0 {
 		a, err := s.Assign(ctx, tx, r.id, agentID, place, "", 0)
 		if err == nil {
-			_, err = s.Reserve(ctx, tx, r.id, place, agentID)
+			_, err = s.Reserve(ctx, tx, r.id, place, agentID, false)
 		}
 		return a, nil, err
 	}
@@ -442,7 +442,7 @@ func (s *Service) AssignFirst(ctx context.Context, tx *store.Tx, projectID, agen
 	if err := a.checkPart(ctx, tx, step.GetId(), sharesMap, false); err != nil {
 		return nil, nil, err
 	}
-	if _, err := s.Reserve(ctx, tx, r.id, place, agentID); err != nil {
+	if _, err := s.Reserve(ctx, tx, r.id, place, agentID, false); err != nil {
 		return nil, nil, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO workflow_run_steps (run_id, step_id, attempt, state, agent_id, started_at) VALUES ($1, $2, 1, 'working', $3, $4)`,

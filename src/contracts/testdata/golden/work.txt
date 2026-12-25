@@ -338,6 +338,9 @@ message lgtm.v1.Workflow
   101 agents lgtm.v1.WorkflowAgent repeated
   102 steps lgtm.v1.WorkflowStep repeated
   103 agent_limit uint32
+  200 test_limit uint32
+  201 action_limit uint32
+  202 runner_request_limit uint32
 message lgtm.v1.WorkflowPhase
   1 id string
   2 name string
@@ -680,6 +683,7 @@ message lgtm.v1.WorkflowStep
   6 after string repeated
   7 decision bool
   8 max_attempts uint32
+  200 workflow string
 enum lgtm.v1.AgentFolder
   0 AGENT_FOLDER_UNSPECIFIED
   1 AGENT_FOLDER_OWN

@@ -904,8 +904,9 @@ message Workflow {
   uint32 test_limit = 200;
   // The most action runs that the agents of a run have at one time. Zero sets no limit.
   uint32 action_limit = 201;
-  // The most jobs that the agents of a run have at one time on other machines than their own. Zero sets
-  // no limit.
+  // The most places that a run has at one time on other machines: its agents beside the machine of the
+  // project or of the agent that started them, and the test jobs of agents beside their own machine. Zero
+  // sets no limit.
   uint32 runner_request_limit = 202;
 }
 

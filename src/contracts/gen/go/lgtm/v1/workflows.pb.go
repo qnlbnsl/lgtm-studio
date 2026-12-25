@@ -451,7 +451,7 @@ const (
 	WorkflowLimitKind_WORKFLOW_LIMIT_KIND_TEST WorkflowLimitKind = 1
 	// The action runs of agents.
 	WorkflowLimitKind_WORKFLOW_LIMIT_KIND_ACTION WorkflowLimitKind = 2
-	// The jobs of agents on other machines than their own.
+	// The agents and the test jobs on other machines, as Workflow.runner_request_limit counts them.
 	WorkflowLimitKind_WORKFLOW_LIMIT_KIND_RUNNER_REQUEST WorkflowLimitKind = 3
 )
 

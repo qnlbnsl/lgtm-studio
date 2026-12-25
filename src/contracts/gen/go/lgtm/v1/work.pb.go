@@ -5559,8 +5559,9 @@ type Workflow struct {
 	TestLimit uint32 `protobuf:"varint,200,opt,name=test_limit,json=testLimit,proto3" json:"test_limit,omitempty"`
 	// The most action runs that the agents of a run have at one time. Zero sets no limit.
 	ActionLimit uint32 `protobuf:"varint,201,opt,name=action_limit,json=actionLimit,proto3" json:"action_limit,omitempty"`
-	// The most jobs that the agents of a run have at one time on other machines than their own. Zero sets
-	// no limit.
+	// The most places that a run has at one time on other machines: its agents beside the machine of the
+	// project or of the agent that started them, and the test jobs of agents beside their own machine. Zero
+	// sets no limit.
 	RunnerRequestLimit uint32 `protobuf:"varint,202,opt,name=runner_request_limit,json=runnerRequestLimit,proto3" json:"runner_request_limit,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache

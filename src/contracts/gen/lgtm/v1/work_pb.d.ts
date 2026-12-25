@@ -2523,8 +2523,9 @@ export declare type Workflow = Message<"lgtm.v1.Workflow"> & {
   actionLimit: number;
 
   /**
-   * The most jobs that the agents of a run have at one time on other machines than their own. Zero sets
-   * no limit.
+   * The most places that a run has at one time on other machines: its agents beside the machine of the
+   * project or of the agent that started them, and the test jobs of agents beside their own machine. Zero
+   * sets no limit.
    *
    * @generated from field: uint32 runner_request_limit = 202;
    */

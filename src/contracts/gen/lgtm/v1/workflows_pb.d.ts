@@ -2539,7 +2539,7 @@ export enum WorkflowLimitKind {
   ACTION = 2,
 
   /**
-   * The jobs of agents on other machines than their own.
+   * The agents and the test jobs on other machines, as Workflow.runner_request_limit counts them.
    *
    * @generated from enum value: WORKFLOW_LIMIT_KIND_RUNNER_REQUEST = 3;
    */

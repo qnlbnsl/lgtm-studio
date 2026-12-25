@@ -166,9 +166,11 @@ These parts are limits of the present implementation, not rules of the product:
 
 A workflow can set the number of agents of a run and of each of its places.
 Without a number, the server's defaults apply.
-It can also set the number of test runs, of action runs and of jobs on other machines that its agents have at one time.
+It can also set the number of test runs, of action runs, and of agents and jobs on other machines at one time.
 Without a number, these three have no limit in the run.
 A job on another machine is a test job on a runner that is not the agent's own.
+An agent on another machine is one that does not work on the machine of the project, or not on the machine of the agent that started it.
+Such an agent takes a place of both kinds, for agents and for other machines, until its work is over.
 Everything counts against its own run and against every run above it, on every machine.
 Work over a limit waits in the queue of its kind, and its page names the limit.
 The server gives a place back from the state of the work that held it, so a crash neither loses nor doubles one.

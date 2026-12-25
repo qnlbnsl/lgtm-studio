@@ -74,7 +74,7 @@ func TestAdoptCountsTheAgentsAtWork(t *testing.T) {
 					return err
 				}
 				var err error
-				reason, err = workflow.NewService(db).Room(ctx, tx, run, "builder", "new")
+				reason, err = workflow.NewService(db).Room(ctx, tx, run, "builder", "new", false)
 				return err
 			}); err != nil {
 				t.Fatal(err)

@@ -74,6 +74,12 @@ func (f *treeFixture) open(workflowID string) (message string) {
 // Without room it returns the reason.
 func (f *treeFixture) begin(step, agent string) (start workflow.StepStart, reason string) {
 	f.t.Helper()
+	return f.beginOn(step, agent, "desk")
+}
+
+// beginOn is begin on a machine. The project and its lead work on the machine "desk".
+func (f *treeFixture) beginOn(step, agent, machine string) (start workflow.StepStart, reason string) {
+	f.t.Helper()
 	f.write(func(ctx context.Context, tx *store.Tx) error {
 		service := workflow.NewService(f.db)
 		list, err := workflow.Waiting(ctx, tx, "")
@@ -88,14 +94,14 @@ func (f *treeFixture) begin(step, agent string) (start workflow.StepStart, reaso
 			if start, err = workflow.PrepareStep(ctx, tx, w); err != nil {
 				return err
 			}
-			if reason, err = service.Room(ctx, tx, w.RunID, w.Place, ""); err != nil || reason != "" {
+			if reason, err = service.Room(ctx, tx, w.RunID, w.Place, "", machine != "desk"); err != nil || reason != "" {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO agents (id, name, holds_folder, project_id, machine_id, start_id, started_by_agent_id, branch, created_at)
-VALUES ($1, $1, true, 'project', 'desk', 'start', 'lead', $2, transaction_timestamp())`, agent, "branch-of-"+agent); err != nil {
+VALUES ($1, $1, true, 'project', $3, 'start', 'lead', $2, transaction_timestamp())`, agent, "branch-of-"+agent, machine); err != nil {
 				return err
 			}
-			if reason, err = service.Reserve(ctx, tx, w.RunID, w.Place, agent); err != nil || reason != "" {
+			if reason, err = service.Reserve(ctx, tx, w.RunID, w.Place, agent, machine != "desk"); err != nil || reason != "" {
 				return fmt.Errorf("%s, %w", reason, err)
 			}
 			if _, err := service.Assign(ctx, tx, w.RunID, agent, w.Place, id, attempt); err != nil {
@@ -398,7 +404,7 @@ func TestLimitsHoldOverTheTree(t *testing.T) {
 		for _, c := range []struct{ resource, begin, end, many string }{
 			{workflow.ResourceTest, "INSERT INTO test_runs (id) VALUES ('work-1'), ('work-2')", "UPDATE test_runs SET finished_at = transaction_timestamp() WHERE id = 'work-1'", "1 test run"},
 			{workflow.ResourceAction, "INSERT INTO action_runs (id, state) VALUES ('work-1', 1), ('work-2', 1)", "UPDATE action_runs SET state = 3 WHERE id = 'work-1'", "1 action run"},
-			{workflow.ResourceRequest, "INSERT INTO test_jobs (id, state) VALUES ('work-1', 'sent'), ('work-2', 'sent')", "UPDATE test_jobs SET state = 'stopped' WHERE id = 'work-1'", "1 job on other machines"},
+			{workflow.ResourceRequest, "INSERT INTO test_jobs (id, state) VALUES ('work-1', 'sent'), ('work-2', 'sent')", "UPDATE test_jobs SET state = 'stopped' WHERE id = 'work-1'", "1 agent or job on other machines"},
 		} {
 			workflowtest.Exec(t, db, c.begin)
 			for range 2 {
@@ -419,6 +425,28 @@ func TestLimitsHoldOverTheTree(t *testing.T) {
 			if reason, _ := room(c.resource, "work-2", "two"); reason != "" {
 				t.Errorf("The place of the ended %s did not come back: %s", c.resource, reason)
 			}
+		}
+		// An agent on another machine takes a place of that kind too, also when it starts again.
+		workflowtest.Exec(t, db, "UPDATE test_jobs SET state = 'stopped'")
+		workflowtest.Exec(t, db, "UPDATE agents SET machine_id = 'laptop'")
+		again := func(agent string) error {
+			return f.attempt(func(ctx context.Context, tx *store.Tx) error {
+				return workflow.NewService(db).KeepPlace(ctx, tx, agent)
+			})
+		}
+		for range 2 {
+			if err := again("one"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		const remote = "The run above this run has 1 agent or job on other machines, which is its limit."
+		refusedFor(t, "The second agent on another machine", again("two"), remote)
+		if reason, _ := room(workflow.ResourceRequest, "work-2", "two"); reason != remote {
+			t.Errorf("A job beside the agent on another machine heard %q.", reason)
+		}
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'stopped', holds_folder = false WHERE id = 'one'")
+		if err := again("two"); err != nil {
+			t.Errorf("The place of the ended agent did not come back: %v", err)
 		}
 		// A run that was stopped sends nothing more.
 		workflowtest.Exec(t, db, "UPDATE workflow_runs SET state = 'stopped'")

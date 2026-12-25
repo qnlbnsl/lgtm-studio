@@ -387,7 +387,7 @@ test('A step starts another workflow, and the limits of a run are set', async ({
   await expect(step.getByRole('switch', { name: 'Needs a decision', ...exact })).toHaveCount(0);
   await page.getByRole('button', { name: 'Agents', ...exact }).click();
   await page.getByRole('spinbutton', { name: 'Test runs at one time', ...exact }).fill('2');
-  await page.getByRole('spinbutton', { name: 'Jobs on other machines at one time', ...exact }).fill('1');
+  await page.getByRole('spinbutton', { name: 'Agents and jobs on other machines at one time', ...exact }).fill('1');
   for (const width of [1000, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -410,7 +410,7 @@ test('The run of a project shows the workflows that its steps started, and what 
       { id: 'send', name: 'Send', state: WorkflowStepState.WAITING, workflowName: 'Send the page', waitsFor: 'The step Check.' }] } as never;
   await page.goto(`${site.origin}/#/p/wf-project/status`);
   const run = page.getByRole('region', { name: 'Workflow run', ...exact }), below = run.getByRole('region', { name: 'Check the page', ...exact });
-  await expect(run.locator('header').first()).toContainText('1 of 2 agents · 1 of 2 test runs · 0 of 1 jobs on other machines');
+  await expect(run.locator('header').first()).toContainText('1 of 2 agents · 1 of 2 test runs · 0 of 1 agents and jobs on other machines');
   await expect(run).toContainText('Waits for: The step Accept of the workflow Check the page. The owner\'s decision.Needs the owner');
   await expect(run.getByRole('listitem', { name: 'Send', ...exact })).toContainText('Send the page');
   await expect(run.getByRole('listitem', { name: 'Send', ...exact })).toContainText('Waits for: The step Check.');

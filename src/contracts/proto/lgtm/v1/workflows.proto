@@ -683,7 +683,7 @@ enum WorkflowLimitKind {
   WORKFLOW_LIMIT_KIND_TEST = 1;
   // The action runs of agents.
   WORKFLOW_LIMIT_KIND_ACTION = 2;
-  // The jobs of agents on other machines than their own.
+  // The agents and the test jobs on other machines, as Workflow.runner_request_limit counts them.
   WORKFLOW_LIMIT_KIND_RUNNER_REQUEST = 3;
 }
 

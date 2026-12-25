@@ -327,6 +327,8 @@ SELECT folder_id, repository_id, new_agents_machine_id, import_request_id IS NOT
 		target = *selected
 	}
 	onLeadMachine := target == machineID
+	// The agent occupies a machine beside the one where the project or its lead works.
+	away := !onLeadMachine || target != projectMachine
 	if !onLeadMachine {
 		if request.InLeadCheckout {
 			return StartedWorker{}, errWorkerPlacementShared
@@ -668,7 +670,7 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 		wait = errWorkerMachineFull.Error()
 	}
 	if caller != nil {
-		full, err := s.Workflows.Room(ctx, tx, caller.RunID, request.Agent, "")
+		full, err := s.Workflows.Room(ctx, tx, caller.RunID, request.Agent, "", away)
 		if err != nil {
 			return StartedWorker{}, err
 		}
@@ -766,7 +768,7 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 		start.SharedClaimAgentId = proto.String(folderLead)
 	}
 	if caller != nil {
-		if _, err := s.Workflows.Reserve(ctx, tx, caller.RunID, request.Agent, workerID); err != nil {
+		if _, err := s.Workflows.Reserve(ctx, tx, caller.RunID, request.Agent, workerID, away); err != nil {
 			return StartedWorker{}, err
 		}
 		if _, err := s.Workflows.Assign(ctx, tx, caller.RunID, workerID, request.Agent, request.Step, request.Attempt); err != nil {

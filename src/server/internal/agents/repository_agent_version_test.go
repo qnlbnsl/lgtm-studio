@@ -25,6 +25,7 @@ func TestRepositoryAgentsNewConversationHasTheNewestPrompt(t *testing.T) {
 	storetest.Exec(t, f.observer, "UPDATE projects SET kind='repository' WHERE id=$1", lead.project)
 	setupImportInstructions(t, f.actionsFixture)
 	workflowtest.Exec(t, f.db, actionTables)
+	workflowtest.OtherWork(t, f.db)
 	f.service.Workflows = workflow.NewService(f.db)
 	workflowtest.Adopt(t, f.db)
 	profile := func(version int, prompt string) {
