@@ -27483,3 +27483,22 @@ What must hold: an action, a test and a proof end with the run in which the agen
 Store that run with the work when the agent asks for it, and read the revocations from there.
 Where: `Useless` and `lostAbove` in `src/server/internal/workflow/limits.go`; `Assign` in `src/server/internal/workflow/runs.go`.
 It does not block the move.
+
+## 2600. The server can end an agent of a finished step while the owner types in its terminal
+
+Found on 2026-12-25 in the repair of the rule for agents of finished runs. State: closed on 2026-12-25 as fixed.
+The stop of an agent that is only finished names itself as one that the runner may refuse.
+The runner refuses it while the terminal shows unsent text, an open dialog or a turn, and it reports the reason.
+The server then keeps the agent and its place, shows the reason on the step, and asks again after one minute.
+A stop by the owner, a revocation and a removed sign-in take the place of such a stop, and the runner cannot refuse them.
+`TestFinishedAgentStaysWhileTheOwnerTypes` checks it with a real runner.
+The text below describes the state before the repair.
+The step of an agent is over, and its own run goes on.
+The owner starts the agent again and types the next message in its terminal while a turn still runs.
+The server ends the agent when that turn is over, because its step is over, and the unsent text is lost.
+An agent whose own run is over is not ended after the owner started it again, so its text is safe.
+The server cannot use the same rule here, because an agent also starts again by itself after a restart of its machine, and it would then hold its place until the owner stops it.
+What must hold: the server never ends an agent whose terminal holds unsent text.
+The runner knows of such text, so it should refuse this kind of stop, and the server should try again later.
+Where: `Finished` in `src/server/internal/workflow/queue.go`; `StopFinished` in `src/server/internal/agents/queued_starts.go`; `admitNative` and `typeExit` in `src/runner/internal/agents/interactive_session.go`.
+It does not block the move.

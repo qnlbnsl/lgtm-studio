@@ -156,6 +156,51 @@ func (s *nativeSession) reserveIdleClose(ctx context.Context, limit time.Duratio
 	}
 }
 
+// reserveStop reserves the close of the program for a stop that the runner may refuse, or returns what the
+// terminal holds that the stop would end. Pages keep their keys while the answer is a refusal. When the program
+// looks idle, new keys are refused before the second look, so no key gets in between it and the close.
+//
+// The decision to keep the checkout is saved before the program closes, so the release always finds it.
+func (s *nativeSession) reserveStop(keep bool) (holds string) {
+	if holds = s.terminalHolds(false); holds != "" {
+		return holds
+	}
+	s.host.RefuseInput(true)
+	if holds = s.terminalHolds(true); holds == "" && keep && s.r.saveKeepCheckout(s.l.id) != nil {
+		s.r.mu.Lock()
+		s.stopping, holds = false, causeKeepUnsaved
+		s.r.mu.Unlock()
+	}
+	if holds != "" {
+		s.host.RefuseInput(false)
+	}
+	return holds
+}
+
+// terminalHolds says what a stop of the program would end, or nothing. With reserve, a program that holds
+// nothing is stopping from then on.
+func (s *nativeSession) terminalHolds(reserve bool) string {
+	s.r.mu.Lock()
+	defer s.r.mu.Unlock()
+	drawn := s.host.Screen()
+	switch {
+	case drawn.State == screen.Waiting || drawn.Overlay:
+		return "Its terminal shows an open dialog."
+	case s.working || s.turn != nil || s.screenState.hook == nativeWorking || drawn.State == screen.Working:
+		return "It has a turn in its terminal."
+	case drawn.State != screen.Idle:
+		return "The state of its terminal is not known."
+	case !s.host.EmptyInput() || s.host.InputHeld() || time.Since(s.host.LastInput()) < nativeInputSettle:
+		return "Its terminal has unsent text."
+	case !s.closableLocked():
+		return "Its terminal is not ready."
+	}
+	if reserve {
+		s.stopping = true
+	}
+	return ""
+}
+
 // closableLocked is idleLocked without the empty input box: no turn of the keeper, none by the
 // hooks or the screen, and the program waits for a prompt.
 func (s *nativeSession) closableLocked() bool {

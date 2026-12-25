@@ -235,6 +235,12 @@ The lead of the project is stopped only when a start of the run could begin now 
 A decision of the owner, or a start that is no longer allowed, does not stop the lead.
 An agent that waits for the owner's answer is not stopped.
 It also stays while it has a message of the owner to answer.
+Such an agent also stays while its terminal shows unsent text, an open dialog or a turn.
+Only the machine sees this, so the machine refuses the server's stop and names the reason.
+The step of the agent shows that reason, and the agent keeps its place.
+The server asks the machine again after one minute.
+When the text is sent, the agent finishes that turn first.
+A stop by the owner, a revocation and a stop for a removed sign-in cannot be refused.
 The start that waits for its place shows that reason, and it goes on after the answer and the turn that follows it.
 An agent that owes its [closing report](features.md#every-eligible-session-closes-with-a-report-or-a-reason) files it first.
 After that turn the server checks again whether a start still needs the place.

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -75,8 +77,93 @@ func TestFinishedAgentKeepsWhatAStopWouldEnd(t *testing.T) {
 		t.Fatalf("The finished agent keeps its place: %q.", keeps)
 	}
 	stop()
-	if commands := f.agentCommands(t, lead, "stop_agent"); len(commands) != 1 || !commands[0].GetStopAgent().GetKeepCheckout() {
-		t.Fatalf("The machine got the stops %v, want one that keeps the checkout while the run goes on.", commands)
+	if commands := f.agentCommands(t, lead, "stop_agent"); len(commands) != 1 || !commands[0].GetStopAgent().GetKeepCheckout() || !commands[0].GetStopAgent().GetMayRefuse() {
+		t.Fatalf("The machine got the stops %v, want one that keeps the checkout while the run goes on, and that the runner may refuse.", commands)
+	}
+
+	// The owner stops the agent too. The runner then gets a stop that it cannot refuse.
+	if err := f.commands.RegisterPart(link.PartHooks{CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{link.CommandStopAgent: f.service.SettleCommand}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		machine, target, _, err := f.service.lockedTarget(ctx, tx, lead.agent)
+		if err != nil {
+			return err
+		}
+		return f.service.stopAgent(ctx, tx, machine, target)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if commands := f.agentCommands(t, lead, "stop_agent"); len(commands) != 1 || !commands[0].GetStopAgent().GetKeepCheckout() || commands[0].GetStopAgent().GetMayRefuse() {
+		t.Fatalf("The machine got the stops %v after the owner's stop, want one that the runner cannot refuse.", commands)
+	}
+	f.ownerIntent(t, lead)
+}
+
+// The runner refused the stop of a finished agent, because its terminal has unsent text. The agent stays with
+// that reason, and the server asks again after a minute and not before. A stop that the owner or a removed
+// sign-in asked for meanwhile stays, whatever the runner said to the earlier one.
+func TestRefusedStopOfAFinishedAgentOnBothDatabases(t *testing.T) {
+	t.Parallel()
+	const holds = "Its terminal has unsent text."
+	for _, by := range []string{actionOwner, stopOwnerSignInRemoved} {
+		t.Run(by, func(t *testing.T) {
+			t.Parallel()
+			mapStartStores(t, func(t *testing.T, db *store.Store) {
+				service, change := finishedAgent(t, db)
+				change([]string{"UPDATE agents SET start_mode = 2, writer_fence = 3 WHERE id = 'agent'"})
+				stop := func() (keeps, intent string) {
+					t.Helper()
+					if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) (err error) {
+						if keeps, err = service.StopFinished(ctx, tx, "agent", ""); err != nil {
+							return err
+						}
+						return tx.QueryRow(ctx, "SELECT coalesce(max(owner_requested_by), '') FROM agent_stop_intents").Scan(&intent)
+					}); err != nil {
+						t.Fatal(err)
+					}
+					return keeps, intent
+				}
+				refuse := func() {
+					t.Helper()
+					if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+						return service.ApplyAgentIdleClose(ctx, tx, finishedMachine, &linkv1.AgentIdleClose{AgentId: "agent", StartId: "start-agent", RunId: "run", WriterFence: 3,
+							Outcome: linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE, Cause: holds})
+					}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if keeps, intent := stop(); keeps != "" || intent != stopOwnerFinished {
+					t.Fatalf("The finished agent was answered with %q, and its stop is by %q.", keeps, intent)
+				}
+				refuse()
+				for range 3 {
+					if keeps, intent := stop(); !strings.Contains(keeps, holds) || intent != "" {
+						t.Fatalf("The agent stays with %q, and its stop is by %q.", keeps, intent)
+					}
+				}
+				change([]string{"UPDATE workflow_assignments SET stop_refused_at = '2026-01-01T00:00:00Z'"})
+				if keeps, intent := stop(); keeps != "" || intent != stopOwnerFinished {
+					t.Fatalf("After a minute the agent was answered with %q, and its stop is by %q.", keeps, intent)
+				}
+				if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+					machine, target, _, err := service.lockedTarget(ctx, tx, "agent")
+					if err != nil {
+						return err
+					}
+					if by == actionOwner {
+						return service.requestStop(ctx, tx, machine, target)
+					}
+					return service.stopForSignIn(ctx, tx, machine, signInAgent{ID: "agent", StartID: "start-agent"}, by)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				refuse()
+				if _, intent := stop(); intent != by {
+					t.Fatalf("The later stop is by %q, want %q.", intent, by)
+				}
+			})
+		})
 	}
 }
 
@@ -143,37 +230,7 @@ func TestStopFinishedLooksAgainOnBothDatabases(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			mapStartStores(t, func(t *testing.T, db *store.Store) {
-				service := NewService(db, nil, machines.NewRegistry(), awayLink{}, nil, nil, t.Context())
-				service.Workflows = workflow.NewService(db)
-				workflowtest.OtherWork(t, db)
-				change := func(statements []string) {
-					t.Helper()
-					for _, statement := range statements {
-						var bytes []any
-						if strings.Contains(statement, "$1") {
-							bytes = []any{make([]byte, 32)}
-						}
-						workflowtest.Exec(t, db, statement, bytes...)
-					}
-				}
-				assignment := `INSERT INTO workflow_assignments (agent_id, run_id, place, profile_id, profile_scope, profile_repository_id, profile_version, body, step_id, attempt, folder_kept, assigned_at)
-VALUES ('%s', 'run', 'main', 'starter', 'global', '', 1, $1, 'do', 1, true, '2026-01-01T00:00:00Z')`
-				agent := `INSERT INTO agents (id, project_id, machine_id, name, harness, permission_level, state, holds_folder, start_id, run_id,
-    last_turn, last_item_number, thread_revision, state_thread_revision, role, architecture_chat, started_by_agent_id, task, created_at)
-VALUES ('%[1]s', 'project', '01930000-0000-7000-8000-000000000001', '%[1]s', 'claude', 1, '%[2]s', %[3]t, 'start-%[1]s', 'run', 1, 1, 1, 1, '%[4]s', false, %[5]s, %[6]s, '2026-01-01T00:00:00Z')`
-				change([]string{
-					"INSERT INTO machines (id, public_key, host_name, approval, state_revision, token_id) VALUES ('01930000-0000-7000-8000-000000000001', $1, 'Desk', 'waiting', 1, 'token')",
-					"INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ('repo', 'Example', 'main', true)",
-					`INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, archived, deleted)
-VALUES ('project', 'repo', 'folder', '01930000-0000-7000-8000-000000000001', 'agent', 'Project', 'Goal', false, false)`,
-					fmt.Sprintf(agent, "agent", "idle", true, "lead", "NULL", "NULL"), fmt.Sprintf(agent, "other", "stopped", false, "builder", "'agent'", "'Do it.'"),
-					"INSERT INTO workflow_copies (sha256, body) VALUES ($1, $1)",
-					`INSERT INTO workflow_runs (id, project_id, number, workflow_id, workflow_scope, workflow_repository_id, workflow_version, workflow_sha256, state, started_at, ended_at, root_run_id)
-VALUES ('run', 'project', 1, 'one', 'global', '', 1, $1, 'finished', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z', 'run'),
-    ('next', 'project', 2, 'one', 'global', '', 1, $1, 'open', '2026-01-02T00:00:00Z', NULL, 'next')`,
-					"INSERT INTO workflow_run_steps (run_id, step_id, attempt, state, started_at) VALUES ('run', 'do', 1, 'done', '2026-01-01T00:00:00Z'), ('next', 'do', 1, 'working', '2026-01-02T00:00:00Z')",
-					fmt.Sprintf(assignment, "agent"), fmt.Sprintf(assignment, "other"),
-				})
+				service, change := finishedAgent(t, db)
 				change(c.before)
 				var list []string
 				if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) (err error) {
@@ -229,4 +286,44 @@ func TestRefusalNamesTheMachineOfTheNewAgent(t *testing.T) {
 	if err == nil || RefusedMachine(err, f.connected) != builder.machine {
 		t.Fatalf("The refusal %v names the machine %s.", err, RefusedMachine(err, f.connected))
 	}
+}
+
+const finishedMachine = "01930000-0000-7000-8000-000000000001"
+
+// finishedAgent stores an idle agent whose run is over, with another stopped agent of the same run, and
+// returns the service and a function that changes the rows.
+func finishedAgent(t *testing.T, db *store.Store) (*Service, func([]string)) {
+	t.Helper()
+	service := NewService(db, nil, machines.NewRegistry(), awayLink{}, nil, nil, t.Context())
+	service.Workflows = workflow.NewService(db)
+	workflowtest.OtherWork(t, db)
+	change := func(statements []string) {
+		t.Helper()
+		for _, statement := range statements {
+			var bytes []any
+			if strings.Contains(statement, "$1") {
+				bytes = []any{make([]byte, 32)}
+			}
+			workflowtest.Exec(t, db, statement, bytes...)
+		}
+	}
+	assignment := `INSERT INTO workflow_assignments (agent_id, run_id, place, profile_id, profile_scope, profile_repository_id, profile_version, body, step_id, attempt, folder_kept, assigned_at)
+VALUES ('%s', 'run', 'main', 'starter', 'global', '', 1, $1, 'do', 1, true, '2026-01-01T00:00:00Z')`
+	agent := `INSERT INTO agents (id, project_id, machine_id, name, harness, permission_level, state, holds_folder, start_id, run_id,
+    last_turn, last_item_number, thread_revision, state_thread_revision, role, architecture_chat, started_by_agent_id, task, created_at)
+VALUES ('%[1]s', 'project', '01930000-0000-7000-8000-000000000001', '%[1]s', 'claude', 1, '%[2]s', %[3]t, 'start-%[1]s', 'run', 1, 1, 1, 1, '%[4]s', false, %[5]s, %[6]s, '2026-01-01T00:00:00Z')`
+	change([]string{
+		"INSERT INTO machines (id, public_key, host_name, approval, state_revision, token_id) VALUES ('01930000-0000-7000-8000-000000000001', $1, 'Desk', 'waiting', 1, 'token')",
+		"INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ('repo', 'Example', 'main', true)",
+		`INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, archived, deleted)
+VALUES ('project', 'repo', 'folder', '01930000-0000-7000-8000-000000000001', 'agent', 'Project', 'Goal', false, false)`,
+		fmt.Sprintf(agent, "agent", "idle", true, "lead", "NULL", "NULL"), fmt.Sprintf(agent, "other", "stopped", false, "builder", "'agent'", "'Do it.'"),
+		"INSERT INTO workflow_copies (sha256, body) VALUES ($1, $1)",
+		`INSERT INTO workflow_runs (id, project_id, number, workflow_id, workflow_scope, workflow_repository_id, workflow_version, workflow_sha256, state, started_at, ended_at, root_run_id)
+VALUES ('run', 'project', 1, 'one', 'global', '', 1, $1, 'finished', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z', 'run'),
+    ('next', 'project', 2, 'one', 'global', '', 1, $1, 'open', '2026-01-02T00:00:00Z', NULL, 'next')`,
+		"INSERT INTO workflow_run_steps (run_id, step_id, attempt, state, started_at) VALUES ('run', 'do', 1, 'done', '2026-01-01T00:00:00Z'), ('next', 'do', 1, 'working', '2026-01-02T00:00:00Z')",
+		fmt.Sprintf(assignment, "agent"), fmt.Sprintf(assignment, "other"),
+	})
+	return service, change
 }

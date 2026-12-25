@@ -1113,6 +1113,16 @@ export declare type StopAgent = Message<"lgtm.link.v1.StopAgent"> & {
    * @generated from field: bool keep_checkout = 3;
    */
   keepCheckout: boolean;
+
+  /**
+   * True for a stop that nobody asked for: the work of the agent is over and its place can be used. The
+   * runner refuses it while an interactive start has a turn, unsent text or an open dialog in its
+   * terminal. It then changes nothing, reports AgentIdleClose with IDLE_CLOSE_OUTCOME_NOT_IDLE and the
+   * cause, and answers failed. Without this field a stop is never refused for what the terminal holds.
+   *
+   * @generated from field: bool may_refuse = 200;
+   */
+  mayRefuse: boolean;
 };
 
 /**
@@ -1157,7 +1167,8 @@ export declare const CloseWhenIdleSchema: GenMessage<CloseWhenIdle>;
 
 /**
  * AgentIdleClose is the keeper's answer to CloseWhenIdle. It is ordered before the start's
- * AgentEnded. The interactive parity design, rule 4.
+ * AgentEnded. The interactive parity design, rule 4. With NOT_IDLE and a cause it is also the keeper's
+ * refusal of a StopAgent with may_refuse, whose command then ends as failed.
  *
  * @generated from message lgtm.link.v1.AgentIdleClose
  */

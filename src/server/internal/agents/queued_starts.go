@@ -9,6 +9,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -95,7 +96,7 @@ func (s *Service) MakeRoom(ctx context.Context, tx *store.Tx, runID, machineID s
 
 // StopFinished stops an idle agent whose work is over, and returns why it keeps its place when it does. It
 // is the one point where the server ends such an agent, so anything that the agent still has to do goes
-// before the stop here. The stop leaves the folder as it is while the run goes on. After the run,
+// before the stop here. Its runner can still refuse the stop, for what only the terminal shows. The stop leaves the folder as it is while the run goes on. After the run,
 // StopFinished gives back the folder of an agent that ended before.
 //
 // The caller can have found the agent in an earlier read, so its work must still be over under the lock of
@@ -124,6 +125,13 @@ func (s *Service) StopFinished(ctx context.Context, tx *store.Tx, agentID, runID
 		if keeps, err := s.unfinished(ctx, tx, agentID); err != nil || keeps != "" {
 			return keeps, err
 		}
+		now, err := stopRequestTime(ctx, tx)
+		if err != nil {
+			return "", err
+		}
+		if name, holds, err := workflow.RefusedStop(ctx, tx, agentID, now.Add(-stopRetry)); err != nil || holds != "" {
+			return "No place is free, and " + name + " stays. " + holds, err
+		}
 		if step, err := s.settleSession(ctx, tx, machine.ID, agentID, false); err != nil || step != closingSettled {
 			return workflow.MachineFull, err
 		}
@@ -133,7 +141,7 @@ func (s *Service) StopFinished(ctx context.Context, tx *store.Tx, agentID, runID
 	if target.keepCheckout, err = workflow.KeepFolder(ctx, tx, agentID); err != nil {
 		return "", err
 	}
-	if !target.final() {
+	if target.finished = !target.final(); target.finished {
 		return "", s.stopAgent(ctx, tx, machine, target)
 	}
 	if target.keepCheckout {
@@ -171,6 +179,27 @@ FROM agents a WHERE a.id = $1`, agentID, linkv1.AgentTerminalState_AGENT_TERMINA
 		return workflow.MachineFull, nil
 	}
 	return "", nil
+}
+
+// stopRefused keeps a finished agent whose terminal holds something that the stop would end, such as unsent
+// text of the owner. The agent keeps its place, and the server asks again later. A stop that somebody asked
+// for meanwhile stays.
+func (s *Service) stopRefused(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentIdleClose) error {
+	intent, err := readStopIntent(ctx, tx, machineID, report.GetAgentId(), report.GetStartId())
+	if err != nil || !intent.mayRefuse() {
+		return err
+	}
+	if err := s.deleteStopIntent(ctx, tx, machineID, report.GetAgentId(), report.GetStartId()); err != nil {
+		return err
+	}
+	now, err := stopRequestTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if err := workflow.RefuseStop(ctx, tx, report.GetAgentId(), report.GetCause(), now); err != nil {
+		return err
+	}
+	return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", report.GetAgentId())
 }
 
 // lockedTarget locks the machine of an agent and reads the agent under it.

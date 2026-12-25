@@ -565,7 +565,9 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 				return h.finishCommand(ctx, attempt, outcomeDone)
 			}
 		case runnerStop:
-			h.runner.messages.abort(msg.GetStopAgent().GetStartId(), 0)
+			if !msg.GetStopAgent().GetMayRefuse() {
+				h.runner.messages.abort(msg.GetStopAgent().GetStartId(), 0)
+			}
 		}
 		run, err := h.runner.admit(msg, canStart)
 		if err != nil {

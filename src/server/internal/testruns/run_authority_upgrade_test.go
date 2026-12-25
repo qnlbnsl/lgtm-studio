@@ -91,7 +91,8 @@ VALUES ('agent', 'global', '', 'old', 1, 'Old', $1, $2, 'revoked', now())`, []by
 // as they are, so the change that follows must write what the earlier server wrote.
 func before(t *testing.T, f *fixture, changes ...string) {
 	t.Helper()
-	for _, change := range append(changes, "ALTER TABLE definitions DROP COLUMN revoked_at", "ALTER TABLE test_jobs DROP COLUMN left_running",
+	for _, change := range append(changes, "ALTER TABLE definitions DROP COLUMN revoked_at",
+		"ALTER TABLE workflow_assignments DROP COLUMN stop_refused", "ALTER TABLE workflow_assignments DROP COLUMN stop_refused_at", "ALTER TABLE test_jobs DROP COLUMN left_running",
 		"DROP TABLE workflow_work",
 		"UPDATE schema_migrations SET version = 5 WHERE part = 'workflow'", "UPDATE schema_migrations SET version = 16 WHERE part = 'testruns'") {
 		workflowtest.Exec(t, f.store, change)

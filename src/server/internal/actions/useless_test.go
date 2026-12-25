@@ -380,7 +380,8 @@ func TestUpgradeWithActionsOfAnAgent(t *testing.T) {
 						time.Sleep(2 * time.Millisecond)
 						a.again()
 					}
-					for _, change := range []string{"DROP TABLE workflow_work", "ALTER TABLE definitions DROP COLUMN revoked_at", "UPDATE schema_migrations SET version = 5 WHERE part = 'workflow'"} {
+					for _, change := range []string{"DROP TABLE workflow_work", "ALTER TABLE definitions DROP COLUMN revoked_at",
+						"ALTER TABLE workflow_assignments DROP COLUMN stop_refused", "ALTER TABLE workflow_assignments DROP COLUMN stop_refused_at", "UPDATE schema_migrations SET version = 5 WHERE part = 'workflow'"} {
 						workflowtest.Exec(t, db, change)
 					}
 					if err := db.Migrate(t.Context(), Migrations(), workflow.Migrations()); err != nil {

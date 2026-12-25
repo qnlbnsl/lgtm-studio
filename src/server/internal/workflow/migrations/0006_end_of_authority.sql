@@ -28,3 +28,8 @@ CREATE TABLE workflow_work (
     lost boolean NOT NULL DEFAULT false,
     PRIMARY KEY (resource, holder)
 );
+
+-- What the terminal of a finished agent held when its runner refused the stop, and when that was. The text is
+-- empty when no refusal is in force.
+ALTER TABLE workflow_assignments ADD COLUMN stop_refused text NOT NULL DEFAULT '';
+ALTER TABLE workflow_assignments ADD COLUMN stop_refused_at timestamptz;

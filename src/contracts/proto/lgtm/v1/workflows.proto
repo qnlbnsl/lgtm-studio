@@ -747,7 +747,8 @@ message WorkflowRunStep {
   string workflow_name = 200;
   // The run that this attempt started. Its steps can start runs too.
   WorkflowRun run = 201;
-  // What the step waits for, or what blocks it. Empty for a step that works or is over.
+  // What the step waits for, or what blocks it. For a step that is over it names an agent that still keeps
+  // its place, with what its terminal holds. Empty for another step that is over, and for one that works.
   string waits_for = 202;
   // Who can end the wait. Empty when it ends without a person.
   string resolver = 203;

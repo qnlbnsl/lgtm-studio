@@ -397,7 +397,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 ON CONFLICT (agent_id) DO UPDATE SET run_id = EXCLUDED.run_id, place = EXCLUDED.place, profile_id = EXCLUDED.profile_id,
     profile_scope = EXCLUDED.profile_scope, profile_repository_id = EXCLUDED.profile_repository_id,
     profile_version = EXCLUDED.profile_version, body = EXCLUDED.body, step_id = EXCLUDED.step_id, attempt = EXCLUDED.attempt,
-    read_only = EXCLUDED.read_only, assigned_at = EXCLUDED.assigned_at`, agentID, r.id, placeID, profileID, scope, repositoryID, version, body, stepID, attempt,
+    read_only = EXCLUDED.read_only, assigned_at = EXCLUDED.assigned_at, stop_refused = ''`, agentID, r.id, placeID, profileID, scope, repositoryID, version, body, stepID, attempt,
 		startedPlace(r.workflow, placeID, profile).ReadOnly() != "", s.now()); err != nil {
 		return nil, err
 	}

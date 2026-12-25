@@ -3386,19 +3386,6 @@ The same check runs once with the model on a second computer.
 Where: `src/runner/internal/agents/opencode_relay.go`.
 Until this check has passed, no release describes OpenCode with a local model as proven.
 
-## 2600. The server can end an agent of a finished step while the owner types in its terminal
-
-Found on 2026-12-25 in the repair of the rule for agents of finished runs. State: open.
-The step of an agent is over, and its own run goes on.
-The owner starts the agent again and types the next message in its terminal while a turn still runs.
-The server ends the agent when that turn is over, because its step is over, and the unsent text is lost.
-An agent whose own run is over is not ended after the owner started it again, so its text is safe.
-The server cannot use the same rule here, because an agent also starts again by itself after a restart of its machine, and it would then hold its place until the owner stops it.
-What must hold: the server never ends an agent whose terminal holds unsent text.
-The runner knows of such text, so it should refuse this kind of stop, and the server should try again later.
-Where: `Finished` in `src/server/internal/workflow/queue.go`; `StopFinished` in `src/server/internal/agents/queued_starts.go`; `admitNative` and `typeExit` in `src/runner/internal/agents/interactive_session.go`.
-It does not block the move.
-
 ## 2601. A runner test of the secure connection can stop with a sleeping lock
 
 Found on 2026-12-25 in one of two complete runs of the package. State: open.
@@ -3408,6 +3395,17 @@ The simulated clock then stops the whole package.
 Sixty runs of the test alone passed.
 What must hold: the test does not depend on what other tests start.
 Where: `src/runner/internal/link/https_dial_retirement_test.go`.
+It does not block the move.
+
+## 2602. The stop of an idle chat or an idle team does not look at unsent text
+
+Found on 2026-12-25 while issue 2600 was repaired, by reading. State: open.
+Studio stops a chat and a team that were idle for a long time.
+That stop looks at the turns, the messages and the reported state of the terminal, and not at text that the owner typed and did not send.
+Such text is lost, as it was with an agent of a finished step.
+The runner can already refuse a stop that nobody asked for, so these two stops can use the same field `may_refuse`.
+The server then needs a place for the reason and for the time of the next look, because a chat has no step of a workflow.
+Where: `stopIdleChat` in `src/server/internal/agents/chat_idle.go`; `stopClosed` in `src/server/internal/agents/closing.go`.
 It does not block the move.
 
 ## Waits for the owner
