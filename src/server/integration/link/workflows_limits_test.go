@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"golang.org/x/sys/unix"
@@ -347,5 +348,19 @@ func limitHoldsForAFinishedStep(t *testing.T, below bool) {
 	f.waitAgent(t, first, webv1.AgentState_AGENT_STATE_WORKING)
 	if n := scalar[int](t, f.db, "SELECT count(*) FROM workflow_reservations WHERE resource = 'agent' AND released_at IS NULL"); n != 1 {
 		t.Errorf("The run holds %d places, want one.", n)
+	}
+
+	// Its turn ends. The server ends the agent of a step of the open run. The agent whose run finished before the
+	// owner started it again stays, because the owner can be typing in its terminal.
+	again, _ := f.startAgentOf(t, first)
+	f.release(t, again, "end")
+	if !below {
+		f.waitAgent(t, first, webv1.AgentState_AGENT_STATE_STOPPED)
+		return
+	}
+	f.waitAgent(t, first, webv1.AgentState_AGENT_STATE_IDLE)
+	time.Sleep(7 * time.Second) // The queue looks for finished agents every three seconds.
+	if state := scalar[string](t, f.db, "SELECT state FROM agents WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM agent_stop_intents i WHERE i.agent_id = agents.id)", first); state != "idle" {
+		t.Errorf("The agent of the finished run is %q.", state)
 	}
 }
