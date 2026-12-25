@@ -53,7 +53,7 @@ export function useAccount(s: State, scope: SessionScope | null, runnerId: strin
   const accounts = ofHarness(rows, harness).filter((a) => a.enabled && usableOn(a, runnerId));
   const signInId = accounts.some((a) => a.id === saved.signInId) && saved.harness === harness
     ? saved.signInId! : offered.find((c) => c.harness === harness)?.signInId ?? '';
-  const standing = useStanding(on ? scope : null, s, harness || undefined, runnerId, signInId);
+  const standing = useStanding(on ? scope : null, s, 'architecture', harness || undefined, runnerId, signInId);
   const report = scope && signInId ? realLeadChoiceOptions(scope, runnerId, signInId).find((c) => c.harness === harness) : undefined;
   const description = report?.result.case === 'description' ? report.result.value : undefined;
   const models = modelOptions(description?.models ?? []);

@@ -3,7 +3,7 @@
 // The server decides about a start with the same facts (`StartStanding` in the Sign-ins part), and the page shows them at
 // the choice of the harness. Both follow one rule: only a refusal that is known for the sign-in that would be used holds a
 // start. A sign-in without an answer from this machine is checked there, and all checks together hold the start for at most
-// 30 seconds. The server accepts a start after that, and the lead waits for the answer.
+// 30 seconds, also when another harness takes over in the meantime. The server accepts a start after that, and the lead waits for the answer.
 import { useEffect, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { HarnessDescriptionFailure } from '@lgtm/api/agents';
@@ -17,11 +17,11 @@ import {
 import type { SessionScope } from './sync';
 
 /**
- * `refused` is a refusal by the provider, and `signed_out` a sign-out by the owner. `never` has no session on the machine,
- * and `machine_only` has one that Studio cannot use. `errored` is a check that errored at another step. `checking` waits for
+ * `refused` is a refusal by the provider, and `signed_out` a sign-out by the owner. `off` is a picked sign-in that is
+ * turned off. `never` has no session on the machine, and `machine_only` has one that Studio cannot use. `errored` is a check that errored at another step. `checking` waits for
  * an answer of the machine, and `unknown` has none.
  */
-export type StandingKind = 'works' | 'refused' | 'signed_out' | 'never' | 'machine_only' | 'errored' | 'checking' | 'unknown';
+export type StandingKind = 'works' | 'refused' | 'signed_out' | 'off' | 'never' | 'machine_only' | 'errored' | 'checking' | 'unknown';
 export interface Standing {
   kind: StandingKind;
   harness: string;
@@ -35,18 +35,19 @@ export interface Standing {
 }
 
 /** The refusals that are known. */
-const REFUSALS: readonly StandingKind[] = ['refused', 'signed_out', 'never', 'machine_only'];
+const REFUSALS: readonly StandingKind[] = ['refused', 'signed_out', 'off', 'never', 'machine_only'];
 export const isRefusal = (kind: StandingKind | undefined): boolean => !!kind && REFUSALS.includes(kind);
 
-/** The time that all checks of a sign-in on a machine together hold a start. It begins again only after an answer. */
+/** The time that all checks on a machine together hold a start. It begins again only after a sign-in that works. */
 const HOLD_MS = 30_000;
 interface Check { mark: string; ends: number }
-interface Session { holds: Map<string, number>; checks: Map<string, Check> }
+/** `holds` ends the wait for one sign-in, and `limits` the wait of one place that starts agents, over all its sign-ins. */
+interface Session { holds: Map<string, number>; limits: Map<string, number>; checks: Map<string, Check> }
 const sessions = new WeakMap<SessionScope, Session>();
 const listeners = new Set<() => void>();
 const emit = () => { for (const listener of listeners) listener(); };
 const sessionOf = (scope: SessionScope): Session => {
-  const session = sessions.get(scope) ?? { holds: new Map<string, number>(), checks: new Map<string, Check>() };
+  const session = sessions.get(scope) ?? { holds: new Map<string, number>(), limits: new Map<string, number>(), checks: new Map<string, Check>() };
   sessions.set(scope, session);
   return session;
 };
@@ -94,7 +95,7 @@ function answered(signIn: SignIn, runnerId: string): StandingKind {
 const owesAnswer = (signIn: SignIn, runnerId: string): boolean => answered(signIn, runnerId) === 'unknown' &&
   (!!signIn.registryId || stateOn(signIn, runnerId) === SignInMachineState.WORKS);
 
-function accountStanding(scope: SessionScope | null, signIn: SignIn, runnerId: string, online: boolean, asks: boolean): Pick<Standing, 'kind' | 'held'> {
+function accountStanding(scope: SessionScope | null, signIn: SignIn, runnerId: string, online: boolean, asks: boolean, limit = Infinity): Pick<Standing, 'kind' | 'held'> {
   const kind = answered(signIn, runnerId);
   const refusal = isRefusal(kind);
   const key = keyOf(signIn, runnerId);
@@ -107,7 +108,7 @@ function accountStanding(scope: SessionScope | null, signIn: SignIn, runnerId: s
   // The check of the first look begins in an effect. The start is held from the first moment.
   const waits = owesAnswer(signIn, runnerId) && (hold === undefined ? asks : hold > now);
   const open = !!check && check.ends > now && check.mark === markOf(signIn, runnerId);
-  if (waits || open) return { kind: 'checking', held: refusal || waits || (hold ?? 0) > now };
+  if (waits || open) return { kind: 'checking', held: refusal || limit > now && (waits || (hold ?? 0) > now) };
   return { kind, held: refusal };
 }
 
@@ -118,17 +119,19 @@ const RANK: readonly StandingKind[] = ['works', 'checking', 'unknown', 'errored'
  * What is known about a harness on a machine. `picked` names one of its sign-ins. Without it, the sign-in is the one that
  * the server would choose, and one that can start is enough for the harness. Nothing is known, and nothing returned, of a
  * harness without a sign-in in Studio about which the machine says nothing. `asks` is true for a caller that asks the
- * machine for the answers that it owes.
+ * machine for the answers that it owes, and `limit` is the time at which its wait ends.
  */
-export function readStanding(scope: SessionScope | null, s: State, rows: readonly SignIn[], harness: string, runnerId: string, picked?: string, asks = false): Standing | undefined {
+export function readStanding(scope: SessionScope | null, s: State, rows: readonly SignIn[], harness: string, runnerId: string, picked?: string, asks = false, limit?: number): Standing | undefined {
   const online = s.machines.find((m) => m.id === runnerId)?.status === 'online';
-  const own = ofHarness(rows, harness).filter((x) => x.enabled && (!picked || x.id === picked));
+  const own = ofHarness(rows, harness).filter((x) => picked ? x.id === picked : x.enabled);
+  if (picked && !own.length) return undefined;
   const choice = scope ? currentChoices(scope)?.find((c) => c.runnerId === runnerId && c.harness === harness) : undefined;
   const of = (kind: StandingKind, signIn: SignIn | undefined, held = isRefusal(kind)): Standing =>
     ({ kind, harness, runnerId, held, usable: kind === 'works', ...(signIn && { signIn }) });
-  // Without a session of Studio on the machine, a start uses the machine's own login.
+  if (picked && !own[0]!.enabled) return of('off', own[0]);
+  // Without a session of Studio on the machine, a start uses the machine's own login, unless the owner picked a sign-in.
   if (own.every((x) => answered(x, runnerId) === 'never')) {
-    if (choiceSignedIn(choice)) return of('works', undefined);
+    if (!picked && choiceSignedIn(choice)) return of('works', undefined);
     if (machineOnlySignIn(choice)) return of('machine_only', own[0]);
     if (own.length) return of('never', own[0]);
     const signedOut = choice?.result.case === 'description' || choice?.result.case === 'failure' && choice.result.value === HarnessDescriptionFailure.SIGNED_OUT;
@@ -136,16 +139,19 @@ export function readStanding(scope: SessionScope | null, s: State, rows: readonl
   }
   const usable = preferredOn(own.filter((x) => usableOn(x, runnerId) && !isRefusal(answered(x, runnerId))), harness, runnerId);
   if (usable) {
-    const { kind, held } = accountStanding(scope, usable, runnerId, online, asks);
+    const { kind, held } = accountStanding(scope, usable, runnerId, online, asks, limit);
     return { ...of(kind, usable, held), usable: true };
   }
-  const best = own.map((x) => ({ signIn: x, ...accountStanding(scope, x, runnerId, online, asks) }))
+  const best = own.map((x) => ({ signIn: x, ...accountStanding(scope, x, runnerId, online, asks, limit) }))
     .sort((a, b) => Number(isRefusal(a.kind)) - Number(isRefusal(b.kind)) || RANK.indexOf(a.kind) - RANK.indexOf(b.kind))[0]!;
   return of(best.kind, best.signIn, best.held);
 }
 
-/** Follows what is known about a harness on a machine, and asks the machine for each answer that it still owes. */
-export function useStanding(scope: SessionScope | null, s: State, harness: string | undefined, runnerId: string, picked?: string): Standing | undefined {
+/**
+ * Follows what is known about a harness on a machine, and asks the machine for each answer that it still owes. `place` names
+ * what is started. Its wait is one, whichever harness and sign-in it turns to.
+ */
+export function useStanding(scope: SessionScope | null, s: State, place: string, harness: string | undefined, runnerId: string, picked?: string): Standing | undefined {
   const { rows, seen } = useSignIns(harness ? scope : null);
   const [, redraw] = useState(0);
   useEffect(() => {
@@ -154,11 +160,21 @@ export function useStanding(scope: SessionScope | null, s: State, harness: strin
     return () => { listeners.delete(listener); };
   }, []);
   const known = !!scope && !!harness && !!runnerId && seen && signInsOffered() && SIGN_IN_HARNESSES.includes(harness);
-  const account = rows.some((x) => x.id === picked && x.harness === harness) ? picked : undefined;
-  const standing = known ? readStanding(scope, s, rows, harness, runnerId, account, true) : undefined;
+  const spot = place + '\0' + runnerId;
+  const standing = known ? readStanding(scope, s, rows, harness, runnerId, picked, true, sessionOf(scope).limits.get(spot)) : undefined;
   const online = s.machines.find((m) => m.id === runnerId)?.status === 'online';
-  const ask = !known || !online ? [] : ofHarness(rows, harness).filter((x) => x.enabled && (!account || x.id === account)
+  const ask = !known || !online ? [] : ofHarness(rows, harness).filter((x) => x.enabled && (!picked || x.id === picked)
     && owesAnswer(x, runnerId) && !sessionOf(scope).holds.has(keyOf(x, runnerId)));
   useEffect(() => { for (const signIn of ask) checkStanding(scope!, signIn, runnerId); }, [ask.map((x) => x.id).join(' '), scope, runnerId]);
+  const phase = standing?.kind === 'works' ? 'works' : standing?.kind === 'checking' && standing.held ? 'waits' : '';
+  useEffect(() => {
+    if (!scope || !phase) return;
+    const { limits } = sessionOf(scope);
+    if (phase === 'works') limits.delete(spot);
+    else if (!limits.has(spot)) {
+      limits.set(spot, Date.now() + HOLD_MS);
+      setTimeout(emit, HOLD_MS + 20);
+    }
+  }, [scope, spot, phase]);
   return standing;
 }

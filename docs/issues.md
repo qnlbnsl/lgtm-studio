@@ -3496,6 +3496,15 @@ A start with a model that the owner picked is refused too, because the model is 
 What must hold: every start of the owner either waits for the answer or is held by the page until it arrives.
 Where: `src/server/internal/agents/chat.go`; `src/server/internal/agents/resume.go`; `src/server/internal/agents/model_lead.go`; `waitingLeadChoice` in `src/client/ui/src/project-lead.tsx`.
 
+## 2615. The Architecture pages replace the remembered account when it cannot be used
+
+Found on 2026-12-25 by reading, while an account that the owner picked became fixed for a new project. State: open.
+The Architecture pages remember the last account, and they use the preferred account when the remembered one cannot be used on the runner.
+The page shows the account that it uses, but it does not say that the other one was replaced.
+The page also remembers an account that it chose itself, so it cannot tell a choice of the owner from its own.
+What must hold: an account that the owner picked for an architecture job stays, and a refusal of it is named.
+Where: `useAccount` in `src/client/ui/src/screens/architecture/account.tsx`.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load

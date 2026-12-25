@@ -71,6 +71,7 @@ async function servePeer(pageOrigin: string) {
   const agentWatch = controlledWatch<any>();
   const check = controlledAgentUnary(SignInService.method.checkSignIn);
   const signIn = controlledAgentUnary(SignInService.method.startMachineSignIn);
+  const update = controlledAgentUnary(SignInService.method.updateSignIn);
   const createProject = controlledAgentUnary(ProjectService.method.createProject);
   const resume = controlledAgentUnary(AgentService.method.resumeAgent);
   const actions: any[] = [];
@@ -127,10 +128,10 @@ async function servePeer(pageOrigin: string) {
     controlledAgentWatch(AgentService.method.watchThread).register(router);
     router.rpc(ChatService.method.listChats, () => ({ chats: [] }));
     router.rpc(ProjectService.method.listSessionBackups, () => ({ backups: [] }));
-    for (const call of [check, signIn, createProject, resume]) call.register(router);
+    for (const call of [check, signIn, update, createProject, resume]) call.register(router);
   } });
   return {
-    state, check, signIn, createProject, resume, actions, origin: server.origin, close: server.stop,
+    state, check, signIn, update, createProject, resume, actions, origin: server.origin, close: server.stop,
     onStart(next: () => ConnectError | string) { answer = next; },
     /** Ends the list of the sign-ins. It stays away until `restoreSignIns`. */
     dropSignIns() { state.signInsDown = true; signIns.attempts.at(-1)!.send('end'); },
@@ -275,6 +276,28 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     await expect(start(page)).toBeEnabled();
   });
 
+  noticeTest('a second harness that takes over after a refusal gets no second 30 seconds', async ({ page, peer }) => {
+    peer.state.signIns = [codex(doubtful, refused), claudeWith({ state: SignInMachineState.NOT_CHECKED })];
+    await page.clock.install();
+    await page.goto(peer.web + '/#/r/shop');
+    await expect(notice(page, 'checking').first()).toContainText('Studio machine checks the Codex sign-in Work.');
+    await expect(start(page)).toBeDisabled();
+    await page.clock.runFor(27_000);
+    await expect(start(page)).toBeDisabled();
+    peer.saveSignIn(codex(refused, refused));
+    await expect(choice(page)).toHaveValue('claude');
+    await expect(notice(page, 'checking').first()).toContainText('Studio machine checks the Claude Code sign-in Home.');
+    await expect.poll(() => peer.check.calls.map((x) => (x.body as { signInId: string }).signInId)).toEqual([CODEX, CLAUDE]);
+    await page.clock.runFor(4_000);
+    await expect(start(page), 'The wait ends 30 seconds after it began.').toBeEnabled();
+    await page.clock.runFor(1_000);
+    await expect(start(page)).toBeEnabled();
+    peer.onStart(() => 'import');
+    await start(page).click();
+    await expect.poll(() => peer.actions.length).toBe(1);
+    expect(peer.actions[0].importLead).toBeUndefined();
+  });
+
   noticeTest('the harness, the triggers and the text stay after a refused start, and the retry sends them', async ({ page, peer }) => {
     peer.state.leads = ['claude', 'codex'];
     peer.state.workflows = ['.github/workflows/check.yml'];
@@ -368,7 +391,7 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     await page.keyboard.press('Escape');
 
     peer.state.projects = [importProject];
-    peer.state.agents = [lead({ ...signInFailure, signInId: undefined })];
+    peer.state.agents = [lead({ ...signInFailure, signInId: undefined, canResume: false })];
     await page.goto(peer.web + '/#/projects');
     await page.reload();
     await page.goto(peer.web + '/#/p/import/center');
@@ -397,7 +420,7 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
   noticeTest('an import that stopped for its sign-in names it, and Resume follows the sign-in', async ({ page, peer }) => {
     peer.state.signIns = [codex(refused, refused)];
     peer.state.projects = [importProject];
-    peer.state.agents = [lead(signInFailure)];
+    peer.state.agents = [lead({ ...signInFailure, canResume: false })];
     await page.goto(peer.web + '/#/p/import/center');
     await expect(status(page)).toContainText('Import stopped · Codex is signed out on Studio machine. The provider refused the sign-in Work.');
     const signIn = status(page).getByRole('button', { name: 'Sign in on Studio machine', ...exact });
@@ -410,6 +433,7 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     await expect(page.getByRole('dialog', { name: 'Sign in to Codex', ...exact })).toBeVisible();
     await page.keyboard.press('Escape');
     peer.saveSignIn({ ...codex({ ...works, checkedAt: at(9) }, { ...works, checkedAt: at(9) }), secretChangedAt: at(9) });
+    peer.saveAgent(lead(signInFailure));
     await expect(status(page)).toContainText('The Codex sign-in Work works on Studio machine.');
     await expect(signIn).toHaveCount(0);
     await expect(resume).toHaveClass(/primary/);
@@ -420,6 +444,26 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     peer.resume.calls[0]!.reply({ turn: 2n });
     peer.saveAgent(lead({ state: AgentState.WORKING }));
     await expect(status(page)).toHaveText('Import in progress');
+  });
+
+  noticeTest('Resume of a stopped import is offered whenever the server accepts it', async ({ page, peer }) => {
+    // The page knows only refusals and an answer that is on its way. The server knows what the lead would really use.
+    peer.state.projects = [importProject];
+    peer.state.agents = [lead(signInFailure)];
+    const resume = status(page).getByRole('button', { name: 'Resume', ...exact });
+    for (const row of [codex(refused, refused), codex(doubtful, refused)]) {
+      peer.state.signIns = [row];
+      await page.goto(peer.web + '/#/projects');
+      await page.reload();
+      await page.goto(peer.web + '/#/p/import/center');
+      await expect(status(page).getByRole('button').first()).toBeVisible();
+      await expect(resume).toBeEnabled();
+    }
+    peer.saveAgent(lead({ ...signInFailure, canResume: false }));
+    await expect(resume).toBeDisabled();
+    peer.saveAgent(lead(signInFailure));
+    await resume.click();
+    await expect.poll(() => peer.resume.calls.length).toBe(1);
   });
 
   noticeTest('an import that stopped for another reason names the reason and the machine', async ({ page, peer }) => {
@@ -486,6 +530,66 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     expect(peer.createProject.calls).toHaveLength(0);
   });
 
+  for (const place of ['a new project', 'the repository agent'] as const) noticeTest(`${place} keeps the account that the owner picked`, async ({ page, peer }) => {
+    peer.state.signIns = [codex(works), spare(works)];
+    peer.state.leads = [];
+    await page.clock.install();
+    await page.goto(peer.web + '/#/r/shop');
+    const project = place === 'a new project';
+    let box = page.locator('section.mc-talk[aria-label="Repository agent"]');
+    if (project) {
+      await page.getByRole('button', { name: 'Fold the sidebar', ...exact }).click();
+      await page.getByRole('button', { name: 'New project', ...exact }).click();
+      box = page.getByRole('dialog', { name: 'New project', ...exact });
+      await box.getByRole('button', { name: 'Work (Account)', ...exact }).click();
+      await page.getByRole('menuitemradio', { name: 'Spare', ...exact }).click();
+    } else {
+      await expect(start(page)).toBeVisible();
+      const show = page.getByRole('button', { name: 'Show the conversation with the repository agent', ...exact });
+      if (await show.count()) await show.click();
+      await box.getByRole('button', { name: 'Settings', ...exact }).click();
+      await box.getByLabel('Subscription', exact).selectOption({ label: 'Spare' });
+    }
+    await box.locator('textarea').first().fill('How is it tested?');
+    const send = box.getByRole('button', { name: project ? 'Create project' : 'Send', ...exact });
+    const named = () => project ? expect(box.getByRole('button', { name: 'Spare (Account)', ...exact })).toBeVisible()
+      : expect(box.getByLabel('Subscription', exact).locator('option:checked')).toHaveText('Spare');
+    await expect(send).toBeEnabled();
+
+    // Work stays usable all the time, and it never takes the place of Spare.
+    peer.saveSignIn(spare({ ...refused, checkedAt: at(6) }));
+    await expect(box.locator('[data-standing="refused"]')).toContainText('The provider refused the sign-in Spare.');
+    await named();
+    await expect(send).toBeDisabled();
+    await shot(page, (project ? 'new-project' : 'repository-agent') + '-picked-refused');
+    await box.getByRole('button', { name: 'Sign in on Studio machine', ...exact }).click();
+    await expect(page.getByRole('dialog', { name: 'Sign in to Codex', ...exact })).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel', ...exact }).click();
+    await named();
+
+    peer.saveSignIn({ ...spare(works), enabled: false });
+    await expect(box.locator('[data-standing="off"]')).toContainText('The sign-in Spare is turned off.');
+    await named();
+    await expect(send).toBeDisabled();
+    await shot(page, (project ? 'new-project' : 'repository-agent') + '-picked-off');
+    await box.getByRole('button', { name: 'Turn on', ...exact }).click();
+    await expect.poll(() => peer.update.calls.length).toBe(1);
+    expect(peer.update.calls[0]!.body).toMatchObject({ signInId: SPARE, enabled: true });
+    peer.update.calls[0]!.reply({});
+
+    peer.saveSignIn(spare({ state: SignInMachineState.NOT_CHECKED }));
+    await expect(box.locator('[data-standing="checking"]')).toContainText('Studio machine checks the Codex sign-in Spare.');
+    await named();
+    await expect(send).toBeDisabled();
+    await page.clock.runFor(31_000);
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect.poll(() => peer.createProject.calls.length).toBe(1);
+    const sent = peer.createProject.calls[0]!.body;
+    expect(sent).toMatchObject({ harness: 'codex', signInId: SPARE });
+    expect(sent.signInPreferred ?? false).toBe(false);
+  });
+
   for (const place of ['a new project', 'the repository agent'] as const) noticeTest(`${place} starts without the answer about its sign-in and leaves the model to the server`, async ({ page, peer }) => {
     peer.state.signIns = [codex({ state: SignInMachineState.NOT_CHECKED }, works)];
     peer.state.leads = [];
@@ -511,7 +615,7 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     await send.click();
     await expect.poll(() => peer.createProject.calls.length).toBe(1);
     const sent = peer.createProject.calls[0]!.body;
-    expect(sent).toMatchObject({ harness: 'codex', signInId: CODEX, goal: 'How is it tested?' });
+    expect(sent).toMatchObject({ harness: 'codex', signInId: CODEX, signInPreferred: true, goal: 'How is it tested?' });
     expect([sent.modelId, sent.effortId]).toEqual([undefined, undefined]);
     peer.createProject.calls[0]!.reply({ projectId: 'new', leadAgentId: 'new-lead' });
   });

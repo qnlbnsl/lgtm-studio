@@ -194,6 +194,7 @@ A start that finds no free place waits, shows its reason on the project's Status
 The first start of a new project waits in the same way.
 It also waits while the machine checks the sign-in that it would use, and its model is chosen when the answer arrives.
 A refusal of that sign-in ends the wait with its reason, and the place goes to another start.
+The wait also ends with its reason when that sign-in is turned off or removed, and when its models have arrived without the chosen permission level or without a model of the order.
 A start that waits for one machine does not hold back a start on another machine.
 A start that continues from the work of another agent goes to the machine of that agent, because only that machine has the branch.
 This holds for a step that continues from an earlier step, for an agent of a step that shares a folder, and for the reviewer of a finished task.

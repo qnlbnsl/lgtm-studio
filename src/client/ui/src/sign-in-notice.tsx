@@ -5,9 +5,9 @@ import * as act from './actions';
 import { HARNESSES } from './data';
 import { cx, go, Icon } from './lib';
 import { checkFailureText, hasHarness } from './signins';
-import { checkedAt, machineEntry, registryIssue, SIGN_IN_HARNESSES, SignInMachineState, useSignIns, type SignIn } from './server/signins';
+import { checkedAt, machineEntry, registryIssue, SIGN_IN_HARNESSES, SignInMachineState, updateSignIn, useSignIns, type SignIn } from './server/signins';
 import { checkStanding, isRefusal, readStanding, type Standing, type StandingKind } from './server/sign-in-standing';
-import { captureSession, type SessionScope } from './server/sync';
+import { captureSession, reason, type SessionScope } from './server/sync';
 import { t } from './texts';
 import type { DialogState, State } from './types';
 
@@ -16,11 +16,11 @@ const harnessName = (id: string): string => HARNESSES[id]?.name ?? id;
 
 const TEXT: Record<Exclude<StandingKind, 'machine_only'>, string> = {
   works: 'signins.standing.works', refused: 'signins.standing.refused', signed_out: 'signins.standing.signed_out', never: 'signins.standing.never',
-  errored: 'signins.standing.errored', checking: 'signins.standing.checking', unknown: 'signins.standing.unknown',
+  off: 'signins.standing.off', errored: 'signins.standing.errored', checking: 'signins.standing.checking', unknown: 'signins.standing.unknown',
 };
 const WORD: Record<StandingKind, string> = {
   works: 'signins.state.works', refused: 'signins.standing_word.refused', signed_out: 'signins.standing_word.signed_out', never: 'signins.standing_word.never',
-  machine_only: 'signins.standing_word.machine_only', errored: 'signins.standing_word.errored', checking: 'signins.standing_word.checking',
+  off: 'service.sub_state.turned_off', machine_only: 'signins.standing_word.machine_only', errored: 'signins.standing_word.errored', checking: 'signins.standing_word.checking',
   unknown: 'signins.standing_word.unknown',
 };
 /** The state of a sign-in in a few words, for a list of harnesses. */
@@ -34,7 +34,7 @@ export function standingText(s: State, { kind, harness, runnerId, signIn }: Stan
   return why ? text + ' ' + why : text;
 }
 
-/** Sign in, or check again, for what is known about a sign-in. `returnTo` is the dialog that opens again afterwards. */
+/** Sign in, turn on, or check again, for what is known about a sign-in. `returnTo` is the dialog that opens again afterwards. */
 export function StandingActions({ s, scope, standing, primary, returnTo }: {
   s: State; scope: SessionScope; standing: Standing; primary?: boolean; returnTo?: (() => DialogState) | undefined;
 }) {
@@ -49,7 +49,10 @@ export function StandingActions({ s, scope, standing, primary, returnTo }: {
   const check = signIn && (kind === 'errored' || kind === 'unknown' || kind === 'refused' && !signIn.registryId);
   return <>
     {check && <button type="button" class="btn sm" disabled={!online} onClick={() => checkStanding(scope, signIn, runnerId)}>{t('service.harness_sign_in.check_again')}</button>}
-    {isRefusal(kind) && <button type="button" class={cx('btn sm', primary && 'primary')} disabled={!online} onClick={signInHere}>{t('signins.sign_in_on', { machine })}</button>}
+    {kind === 'off' && signIn ? <button type="button" class={cx('btn sm', primary && 'primary')} onClick={() => {
+      updateSignIn(scope, signIn.id, { enabled: true }).catch((e) => { if (scope.isCurrent()) act.toast(reason(e), 'error'); });
+    }}>{t('service.sub_row.turn_on')}</button>
+      : isRefusal(kind) && <button type="button" class={cx('btn sm', primary && 'primary')} disabled={!online} onClick={signInHere}>{t('signins.sign_in_on', { machine })}</button>}
   </>;
 }
 

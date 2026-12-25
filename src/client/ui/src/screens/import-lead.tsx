@@ -25,7 +25,7 @@ export function useImportLead(s: State, scope: SessionScope | null, data: Reposi
   // Without a choice of the owner, the server takes the first harness of the order that can start, and waits only when none can.
   const first = options.find(({ standing }) => !standing || standing.usable) ?? options.find(({ standing }) => !isRefusal(standing?.kind)) ?? options[0];
   const harness = picked ?? first?.harness;
-  const standing = useStanding(scope, s, harness, runnerId);
+  const standing = useStanding(scope, s, 'import:' + folder, harness, runnerId);
   const kind = standing?.kind;
   const last = useRef(kind);
   useEffect(() => {

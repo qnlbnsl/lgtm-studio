@@ -1110,21 +1110,19 @@ registerDialog('sign-in-remove', RemoveSignIn);
 
 // ---- New project ---------------------------------------------------------------------------------------
 /**
- * The sign-ins that a new project's lead may use: the enabled sign-ins of its harness that can be used on its machine.
- * The owner's pick holds while it is in the list, and otherwise the preferred one is chosen. Without the service, or
+ * The sign-ins that a new project's lead may use: the enabled sign-ins of its harness that can be used on its machine, and
+ * the owner's pick. The pick always holds, also when it cannot be used. Without one, the preferred sign-in is chosen. Without the service, or
  * for a harness whose sign-ins the server does not hold yet, nothing is chosen.
  */
 export function useLeadSignIn(harness: string, runnerId: string, picked: string | undefined): {
   rows: SignIn[]; id: string | undefined; shown: boolean;
-  /** The sign-in that the owner picked, unless another one that can start took its place. */
-  named: string | undefined;
 } {
   const [scope] = useState(captureSession);
   const { rows } = useSignIns(scope);
-  const own = useMemo(() => ofHarness(rows, harness).filter((x) => x.enabled && usableOn(x, runnerId)), [rows, harness, runnerId]);
+  const own = useMemo(() => ofHarness(rows, harness).filter((x) => x.id === picked || x.enabled && usableOn(x, runnerId)), [rows, harness, runnerId, picked]);
   const shown = !!scope && signInsOffered() && SIGN_IN_HARNESSES.includes(harness);
-  const id = own.some((x) => x.id === picked) ? picked : preferredOn(rows, harness, runnerId)?.id;
-  return { rows: own, id: shown ? id : undefined, shown, named: id === undefined || id === picked ? picked : undefined };
+  const id = picked ?? preferredOn(rows, harness, runnerId)?.id;
+  return { rows: own, id: shown ? id : undefined, shown };
 }
 /** The menu of the lead's sign-in in New project. */
 export function LeadSignInMenu({ lead, onPick, trigger }: {

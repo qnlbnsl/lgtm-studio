@@ -362,7 +362,7 @@ function RealNewProject({ s, d }: DialogProps) {
       permissionLevel: choice.permissionLevel,
       runMode: choice.runMode,
       // The lead's sign-in: the owner's pick, or the preferred sign-in of its harness on its machine (stage 2, part 6, rule 42).
-      ...(choice.signInId !== undefined && { signInId: choice.signInId }),
+      ...(choice.signInId !== undefined && { signInId: choice.signInId, signInPreferred: f.lead.signInId === undefined }),
     };
   };
   // A retained request replays before any current check. A fresh request needs current eligibility.
@@ -517,7 +517,7 @@ function RealNewProject({ s, d }: DialogProps) {
   const needy = useHarnessesInNeed(scope, s, runnerId, options.map((c) => c.harness));
   const harness = leadHarness(lead, options, needy);
   const leadSignIn = useLeadSignIn(harness, runnerId, lead.signInId);
-  const standing = useStanding(scope, s, harness, runnerId, leadSignIn.named);
+  const standing = useStanding(scope, s, 'new-project', harness, runnerId, lead.signInId);
   const recovery = form.current.recovery;
   const account = leadSignIn.rows.find((row) => row.id === leadSignIn.id);
   const verified = account && verifiedOn(account, runnerId);
@@ -682,7 +682,7 @@ function RealNewProject({ s, d }: DialogProps) {
       </select>, runModeReason)}
       {runModeReason && <span id="np-run-mode-support" hidden>{runModeReason}</span>}
       {harness !== 'opencode' && <LeadSignInMenu lead={leadSignIn} trigger={(label) => trigger(label, 'key-round')} onPick={(id) => {
-        if (id !== leadSignIn.id) pickLead({ harness, signInId: id }, true);
+        if (id !== lead.signInId) pickLead({ harness, signInId: id }, true);
       }} />}
     </div>
     {(recoveryNote || why || (notice && notice.kind !== 'works') || (!hasRepo && r && m)) && <div class="np-notes">

@@ -81,7 +81,7 @@ export function StudioSetup({ s, active, pending, onPending, onCreated, close, o
   const harness = pick.harness ?? harnesses[0]?.harness ?? needy[0]?.harness ?? '';
   const accounts = ofHarness(rows, harness).filter((a) => a.enabled && usableOn(a, runnerId));
   const signInId = pick.signInId ?? harnesses.find((c) => c.harness === harness)?.signInId;
-  const standing = useStanding(scope, s, harness || undefined, runnerId, signInId);
+  const standing = useStanding(scope, s, 'chat', harness || undefined, runnerId, signInId);
   const report = scope && signInId ? realLeadChoiceOptions(scope, runnerId, signInId).find((c) => c.harness === harness) : undefined;
   const description = report?.result.case === 'description' ? report.result.value : undefined;
   const models = modelOptions(description?.models ?? []);

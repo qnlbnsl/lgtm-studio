@@ -3984,6 +3984,7 @@
   "signins.standing.works": "The {harness} sign-in {name} works on {machine}.",
   "signins.standing.refused": "{harness} is signed out on {machine}. The provider refused the sign-in {name}.",
   "signins.standing.signed_out": "{harness} is signed out on {machine}.",
+  "signins.standing.off": "The sign-in {name} is turned off.",
   "signins.standing.never": "{harness} was never signed in on {machine}.",
   "signins.standing.machine_only": "{harness} is signed in on {machine} for its own use. Studio has no sign-in for it there.",
   "signins.standing.errored": "The check of the {harness} sign-in {name} on {machine} errored.",

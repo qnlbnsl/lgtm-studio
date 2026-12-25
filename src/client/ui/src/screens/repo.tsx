@@ -40,7 +40,7 @@ import { LeadRunModeField, realLeadChoiceOptions, resolveRealLeadChoice, waiting
 import { repositoryAgentOf } from '../server/agent-records';
 import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
 import { RunMode } from '@lgtm/api/harness_settings';
-import { registrySignIn } from '../server/signins';
+import { preferredOn, registrySignIn } from '../server/signins';
 import { useHarnessSettings } from '../server/harness-settings';
 import { leadRunMode } from '../server/interactive';
 import type { ProjectIntent } from '../server/agent-actions';
@@ -287,7 +287,9 @@ function StartRepositoryAgent({ s, r, state }: { s: State; r: Repo; state: Start
   const separateDefault = scope && initial && registrySignIn(scope, initial.signInId);
   const unavailable = harness && !options.some(c => c.harness === harness) && !needy.some(c => c.harness === harness);
   const account = useLeadSignIn(harness ?? "", runnerId, pick.signInId);
-  const standing = useStanding(scope, s, harness, runnerId, account.named);
+  // With more than one account, the preferred one stays apart from the same account as the owner's choice.
+  const automatic = account.rows.length > 1 ? preferredOn(account.rows, harness ?? '', runnerId) : undefined;
+  const standing = useStanding(scope, s, 'agent:' + r.id, harness, runnerId, pick.signInId);
   const report = scope && realLeadChoiceOptions(scope, runnerId, account.id).find((c) => c.harness === harness);
   const offered = report?.result;
   const runMode = leadRunMode(report?.interactiveSupport, settings?.harnesses.find((item) => item.harness === harness)?.runMode, pickedMode) ?? (pick.harness ? RunMode.ACP : undefined);
@@ -315,7 +317,7 @@ function StartRepositoryAgent({ s, r, state }: { s: State; r: Repo; state: Start
     if (!scope || phase !== 'idle' || !canStart) return;
     if (!intent.current) {
       if (!choice) return;
-      intent.current = repositoryAgentIntent({ repositoryId: r.id, runnerId, goal, signInId: account.id, ...choice, runMode,
+      intent.current = repositoryAgentIntent({ repositoryId: r.id, runnerId, goal, signInId: account.id, ...choice, signInPreferred: pick.signInId === undefined, runMode,
         ownerHarnessDefault: !!pick.harness && registrySignIn(scope, waits?.signInId ?? account.id) && !pick.modelId && !pick.effortId && runMode === RunMode.ACP });
     }
     const release = holdStart(r.id);
@@ -353,7 +355,8 @@ function StartRepositoryAgent({ s, r, state }: { s: State; r: Repo; state: Start
       </select>)}
       {chat && <LeadRunModeField id={id + '-run-mode'} support={report?.interactiveSupport} value={runMode}
         onChange={(mode) => edit(() => setPickedMode(mode))} />}
-      {account.rows.length > 0 && field(id + '-account', t('project_lead.use_project_lead.subscription'), <select id={id + '-account'} class="select" value={account.id ?? ''} onChange={(e) => { const id = e.currentTarget.value; edit(() => setPick({ harness, signInId: id, permissionLevel: pick.permissionLevel })); }}>
+      {account.rows.length > 0 && field(id + '-account', t('project_lead.use_project_lead.subscription'), <select id={id + '-account'} class="select" value={(automatic ? pick.signInId : account.id) ?? ''} onChange={(e) => { const id = e.currentTarget.value; edit(() => setPick({ harness: id ? harness : pick.harness, signInId: id || undefined, permissionLevel: pick.permissionLevel })); }}>
+        {automatic && <option value="">{t('repo.start_repository_agent.harness_automatic', { harness: automatic.name })}</option>}
         {account.rows.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
       </select>)}
       {field(id + '-model', t('repositories.page.model'), <select id={id + '-model'} class="select" value={pick.modelId ?? ''} disabled={!description && pick.modelId === undefined}
