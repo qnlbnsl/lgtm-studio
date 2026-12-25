@@ -308,11 +308,8 @@ func (s *Service) RoomForWork(ctx context.Context, tx *store.Tx, w Work) (reason
 	if err != nil || a == nil || a.RunID == "" {
 		return "", false, err
 	}
-	if a.revoked != "" {
-		return a.revoked, true, nil
-	}
-	if a.run.state == "stopped" {
-		return "The run of the agent that asked for it was stopped.", true, nil
+	if reason := a.useless(); reason != "" {
+		return reason, true, nil
 	}
 	if err := s.release(ctx, tx); err != nil {
 		return "", false, err
@@ -327,6 +324,24 @@ func (s *Service) RoomForWork(ctx context.Context, tx *store.Tx, w Work) (reason
 		}
 	}
 	return reason, false, err
+}
+
+// useless returns why the work that an agent asked for has no use any more, or an empty text.
+func (a *Assignment) useless() string {
+	if a.revoked == "" && a.run.state == "stopped" {
+		return "The run of the agent that asked for it was stopped."
+	}
+	return a.revoked
+}
+
+// Useless returns why work that an agent of a run asked for has no use any more, or an empty text. A part
+// that sent such work stops it. The work keeps its place in the run until it has ended.
+func Useless(ctx context.Context, q Querier, agentID string) (string, error) {
+	a, err := ReadAssignment(ctx, q, agentID)
+	if err != nil || a == nil || a.RunID == "" {
+		return "", err
+	}
+	return a.useless(), nil
 }
 
 // HoldWork stores that work of an agent holds a place of its run.

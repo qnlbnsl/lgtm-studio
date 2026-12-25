@@ -175,7 +175,7 @@ func (p *Part) StopTestRun(ctx context.Context, req *connect.Request[lgtmv1.Stop
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
 	}
 	_, err = p.store.WriteOnce(ctx, receipt(key, lgtmv1connect.TestServiceStopTestRunProcedure, id), func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		return []byte{}, p.stopRun(ctx, tx, id)
+		return []byte{}, p.stopRun(ctx, tx, id, "")
 	})
 	if err != nil {
 		return nil, publicError(err)
@@ -184,13 +184,18 @@ func (p *Part) StopTestRun(ctx context.Context, req *connect.Request[lgtmv1.Stop
 	return connect.NewResponse(&lgtmv1.StopTestRunResponse{}), nil
 }
 
-func (p *Part) stopRun(ctx context.Context, tx *store.Tx, runID string) error {
+// stopRun ends the queued jobs of a run and asks the runners to stop the others. reason is why the server
+// itself stops it, and empty for the owner, who does not see the runs of a proof.
+func (p *Part) stopRun(ctx context.Context, tx *store.Tx, runID, reason string) error {
 	var open bool
-	err := tx.QueryRow(ctx, `SELECT finished_at IS NULL FROM test_runs WHERE id = $1 AND class <> 'mutation' FOR UPDATE`, runID).Scan(&open)
+	err := tx.QueryRow(ctx, `SELECT finished_at IS NULL FROM test_runs WHERE id = $1 AND (class <> 'mutation' OR $2 <> '') FOR UPDATE`, runID, reason).Scan(&open)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errNoRun
 	}
 	if err != nil || !open {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE test_runs SET selection_error = $2 WHERE id = $1 AND $2 <> ''", runID, reason); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `

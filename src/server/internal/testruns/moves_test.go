@@ -293,7 +293,7 @@ func TestStopWhileFetchingThenRemovingTheRunner(t *testing.T) {
 			t.Fatal("The cancelled job received source data.")
 		}
 		f.write(t, func(ctx context.Context, tx *store.Tx) error {
-			return f.part.stopRun(ctx, tx, run)
+			return f.part.stopRun(ctx, tx, run, "")
 		})
 		return nil
 	})

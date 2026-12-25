@@ -175,6 +175,9 @@ Everything counts against its own run and against every run above it, on every m
 Work over a limit waits in the queue of its kind, and its page names the limit.
 The server gives a place back from the state of the work that held it, so a crash neither loses nor doubles one.
 A proof that a test can fail counts only as jobs on other machines, because it belongs to a test run that is already counted.
+When a run is stopped or loses its approval, the test runs of its agents and their proofs end too.
+A test job that still waits is cancelled, and the test run shows the reason.
+A test job that a machine has is stopped, and it keeps its place until the machine reports its end.
 The machine has its own limit.
 A start that finds no free place waits, shows its reason on the project's Status page, and begins by itself when a place is free.
 The first start of a new project waits in the same way.
