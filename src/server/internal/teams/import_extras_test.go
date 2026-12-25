@@ -50,7 +50,7 @@ func seedImportLead(t *testing.T, db *store.Store) {
 		_, err := tx.Exec(ctx, `
 INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('repo','Example','main',true);
 INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_start_commit,import_extras_inventory)
-VALUES ('project','repo','folder','machine-1','lead','Project','Goal','import','topic','main','head','{"head":"head","screenSources":"Zm91cg==","components":[{"name":"clients","subpaths":[{"name":"clients/web"},{"name":"clients/mobile"}]}]}');
+VALUES ('project','repo','folder','machine-1','lead','Project','Goal','import','topic','main','head','{"head":"head","components":[{"name":"clients","subpaths":[{"name":"clients/web"},{"name":"clients/mobile"}]}]}');
 INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,holds_folder,start_id,run_id,active_turn,last_turn,last_item_number,thread_revision,state_thread_revision)
 VALUES ('lead','project','machine-1','Lead','codex',1,'working',true,'start','run',1,1,1,1,1);
 INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text)
@@ -69,7 +69,7 @@ func checkReadImportExtras(t *testing.T, db *store.Store) {
 	reply, err := f.call(t, req)
 	got := reply.GetReadImportExtras()
 	if err != nil || got.GetExtras() != nil || got.GetInventory().GetHead() != "head" || len(got.Inventory.Components) != 1 ||
-		got.Inventory.ScreenSources != nil || len(got.Inventory.Components[0].Subpaths) != 2 || got.Inventory.Components[0].Subpaths[1].Name != "clients/mobile" {
+		len(got.Inventory.Components[0].Subpaths) != 2 || got.Inventory.Components[0].Subpaths[1].Name != "clients/mobile" {
 		t.Fatal("missing inventory before Products", reply, err)
 	}
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {

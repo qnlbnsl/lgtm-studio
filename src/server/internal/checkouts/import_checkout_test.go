@@ -41,7 +41,7 @@ CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text,
 		msg := &web.RepositorySetupRequest{Checkout: folderRef("f1"), Head: head, ExpectedBranch: proto.String("main"), Action: "start_import"}
 		var state, source string
 		start := func() (*connect.Response[web.RepositorySetupResponse], error) {
-			return f.files.directSetup(t.Context(), "r1", source, "request", msg, &web.RepositorySetupResponse{DirectImport: true, Inventory: inv, State: state}, nil, nil)
+			return f.files.directSetup(t.Context(), "r1", source, "request", msg, &web.RepositorySetupResponse{DirectImport: true, Inventory: inv, State: state}, nil)
 		}
 		if _, err := start(); connect.CodeOf(err) != connect.CodeAlreadyExists {
 			t.Fatalf("Unexpected result for an unrelated branch: %v", err)
@@ -143,21 +143,17 @@ INSERT INTO repository_imports(repository_id,folder_id,state,commit_id) VALUES (
 			if starts != 0 || restores != 0 {
 				t.Fatal("started without valid checks")
 			}
-			inv.ScreenSources = []byte("four")
 			got := run(0)
 			if action == "start_import" && (starts != 1 || got.ActiveImportProjectId != "update") || action == "restore" && (restores != 1 || got.Commit != head) {
 				t.Fatal(got)
 			}
-			if got.Inventory.ScreenSources != nil {
-				t.Error("The website receives the screen files of the snapshot.")
-			}
 			if action == "start_import" {
-				var saved, screens string
+				var saved string
 				err = f.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-					return tx.QueryRow(ctx, `SELECT import_extras_inventory::json->>'head',import_extras_inventory::json->>'screenSources' FROM projects WHERE id='update' AND folder_id='f2'`).Scan(&saved, &screens)
+					return tx.QueryRow(ctx, `SELECT import_extras_inventory::json->>'head' FROM projects WHERE id='update' AND folder_id='f2'`).Scan(&saved)
 				})
-				if err != nil || saved != head || screens != "Zm91cg==" {
-					t.Fatal("missing starting inventory", saved, screens, err)
+				if err != nil || saved != head {
+					t.Fatal("missing starting inventory", saved, err)
 				}
 			}
 			var folder, state string

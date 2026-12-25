@@ -960,7 +960,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	checkoutService.SetRemoteCommands(state)
 	checkoutService.SetImportAssets(mockupService.ImportAssets)
 	checkoutService.SetRegisterTests(testruns.RegisterDefinition)
-	work.SetTaskExtras(testruns.RegisterTaskSuites, importscope.BeforeEdit)
+	work.SetTaskExtras(testruns.RegisterTaskSuites, importscope.OriginalGuard{Machines: machineCalls}.BeforeEdit)
 	checkoutService.SetStartImport(projectService.StartImport, testruns.StageImport)
 	labelService.SetMachines(machineCalls, machinecalls.NewReceipts(s))
 	// The service's settings: the account that pushes and the removal of credits reach the starts,

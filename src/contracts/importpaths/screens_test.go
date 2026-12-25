@@ -20,13 +20,3 @@ func TestMayDrawScreen(t *testing.T) {
 		}
 	}
 }
-
-func TestFingerprints(t *testing.T) {
-	packed := Fingerprints([]string{"b.tsx", "a.tsx", "b.tsx"})
-	if len(packed) != 8 || !HasFingerprint(packed, "a.tsx") || !HasFingerprint(packed, "b.tsx") || HasFingerprint(packed, "c.tsx") {
-		t.Errorf("The packed paths %x do not hold exactly the two files.", packed)
-	}
-	if packed := Fingerprints(nil); packed == nil || HasFingerprint(packed, "a.tsx") {
-		t.Errorf("No files pack to %v, want an empty value that is present.", packed)
-	}
-}

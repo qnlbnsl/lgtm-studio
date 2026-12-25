@@ -967,11 +967,6 @@ message RepositoryInventory {
   uint32 screen_files = 29;
   // Set by the server on a reply to the website. The runner does not send it.
   repeated ImportPartEstimate estimates = 30;
-  // The tracked files of the commit that can draw a screen, as sorted fingerprints of four bytes for
-  // each path, because one message of the link holds 64 KiB. Present only in the snapshot at the start
-  // of an import, and only when every tracked file was looked at and the message has room. A path
-  // without its fingerprint is then new. The server keeps the field and sends it to nobody.
-  optional bytes screen_sources = 260;
 }
 
 message ImportLeadChoice {

@@ -1,13 +1,14 @@
 package checkout
 
 import (
+	"context"
 	"fmt"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
-	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
 func scanObject(t *testing.T, c *Checkout, input string, args ...string) string {
@@ -144,56 +145,47 @@ func TestScanGitRecords(t *testing.T) {
 	}
 }
 
-// The snapshot covers every tracked file that can draw a screen, also those that the counts leave
-// out, so that a path that it lacks is new.
-func TestImportSnapshotScreenSources(t *testing.T) {
+// The starting inventory names every component of a large tree of screens, as the opening scan does. The
+// server asks for single paths at the same commit, which tells a new screen file from a tracked one.
+func TestImportSnapshotKeepsComponentsAmongManyScreens(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
-	c := f.open(t, f.main)
-	page := "export default function Orders() {\n  return <main>Orders</main>;\n}\n"
-	tracked := []string{"apps/web/app/orders/page.js", "apps/web/Toolbar.tsx", "apps/web/large.tsx", "mail/hello.erb",
-		"vendor/ui/Card.tsx", "apps/web/line\nbreak.tsx"}
-	for _, name := range tracked {
-		text := page
-		if name == "apps/web/large.tsx" {
-			text += strings.Repeat("// filler\n", countFileBytes/10+1)
-		}
-		write(t, filepath.Join(f.main, name), text)
-	}
-	other := []string{"apps/web/lib/api.js", "apps/web/Toolbar.test.tsx"}
-	for _, name := range other {
-		write(t, filepath.Join(f.main, name), page)
-	}
-	if err := os.Symlink("Toolbar.tsx", filepath.Join(f.main, "apps/web/Linked.tsx")); err != nil {
-		t.Fatal(err)
-	}
-	tracked = append(tracked, "apps/web/Linked.tsx")
-	run(t, f.main, "add", "-A")
-	run(t, f.main, "-c", "user.name=Studio", "-c", "user.email=studio@example.test", "commit", "-qm", "Screens")
-	write(t, filepath.Join(f.main, "apps/web/BrandNew.tsx"), page)
-	run(t, f.main, "add", "-A")
-	// A scan that runs out of room for the paths of its counts still covers every file.
-	for _, budget := range []int{scanPathBudget, 40} {
-		inv, err := c.scanRepository(t.Context(), true, budget)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if inv.ScreenSources == nil {
-			t.Fatalf("With a budget of %d bytes, the snapshot has no screen files.", budget)
-		}
-		for _, name := range tracked {
-			if !importpaths.HasFingerprint(inv.ScreenSources, name) {
-				t.Errorf("With a budget of %d bytes, the snapshot lacks %q.", budget, name)
+	for _, files := range []int{5600, 15000} {
+		f := newFixture(t)
+		c := f.open(t, f.main)
+		blob := scanObject(t, c, "export const View = () => <main />;\n", "hash-object", "-w", "--stdin")
+		var want []string
+		var root strings.Builder
+		for d := range 80 {
+			name := fmt.Sprintf("customer-workspace-with-a-long-descriptive-name-%02d", d)
+			var tree strings.Builder
+			for i := d; i < files; i += 80 {
+				fmt.Fprintf(&tree, "100644 blob %s\tAccountOverviewScreenWithALongNameThatFillsTheExamplesOfItsComponent%05d.tsx\n", blob, i)
 			}
+			fmt.Fprintf(&root, "040000 tree %s\t%s\n", scanObject(t, c, tree.String(), "mktree"), name)
+			want = append(want, name)
 		}
-		for _, name := range append(other, "apps/web/BrandNew.tsx") {
-			if importpaths.HasFingerprint(inv.ScreenSources, name) {
-				t.Errorf("With a budget of %d bytes, the snapshot has %q.", budget, name)
+		head := installScanTree(t, c, scanObject(t, c, root.String(), "mktree"))
+		names := func(scan func(context.Context) (*web.RepositoryInventory, error)) (names []string) {
+			t.Helper()
+			inv, err := scan(t.Context())
+			if err != nil || inv.Head != head || inv.Files != uint32(files) {
+				t.Fatalf("The scan of %d files got %d files: %v", files, inv.GetFiles(), err)
 			}
+			for _, one := range inv.Components {
+				names = append(names, one.Name)
+			}
+			return names
 		}
-	}
-	opened, err := c.RepositoryScan(t.Context())
-	if err != nil || opened.ScreenSources != nil {
-		t.Errorf("An ordinary scan sends the screen files: %d bytes (%v).", len(opened.GetScreenSources()), err)
+		if got := names(c.ImportSnapshot); !slices.Equal(got, want) {
+			t.Errorf("The snapshot of %d files names %d of %d components.", files, len(got), len(want))
+		}
+		if got := names(c.RepositoryScan); !slices.Equal(got, want) {
+			t.Errorf("The opening scan of %d files names %d of %d components.", files, len(got), len(want))
+		}
+		last := want[(files-1)%80] + fmt.Sprintf("/AccountOverviewScreenWithALongNameThatFillsTheExamplesOfItsComponent%05d.tsx", files-1)
+		found, err := c.ResolveObjects(t.Context(), &linkv1.ResolveObjects{Commit: head, Paths: []string{want[79] + "/BrandNew.tsx", last}})
+		if err != nil || !slices.Equal(found.Objects, []string{"", blob}) {
+			t.Errorf("Among %d files, the new and the tracked screen resolve to %q (%v).", files, found.GetObjects(), err)
+		}
 	}
 }

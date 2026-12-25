@@ -52,7 +52,7 @@ func (s *fileService) writeSetup(ctx context.Context, write func(context.Context
 	return setupWriteError(err)
 }
 
-func (s *fileService) directSetup(ctx context.Context, repo, source, request string, m *web.RepositorySetupRequest, out *web.RepositorySetupResponse, definition *string, screenSources []byte) (*connect.Response[web.RepositorySetupResponse], error) {
+func (s *fileService) directSetup(ctx context.Context, repo, source, request string, m *web.RepositorySetupRequest, out *web.RepositorySetupResponse, definition *string) (*connect.Response[web.RepositorySetupResponse], error) {
 	inv := out.Inventory
 	folder := m.Checkout.GetFolderId()
 	targeted := len(m.ImportParts) > 0
@@ -117,7 +117,7 @@ func (s *fileService) directSetup(ctx context.Context, repo, source, request str
 			if targeted {
 				triggers = inv.ActionTriggers
 			}
-			snapshot := &web.RepositoryInventory{ActionTriggers: triggers, Head: point, Components: inv.Components, Estimates: inv.Estimates, Partial: inv.Partial, ScreenSources: screenSources}
+			snapshot := &web.RepositoryInventory{ActionTriggers: triggers, Head: point, Components: inv.Components, Estimates: inv.Estimates, Partial: inv.Partial}
 			data, err := protojson.Marshal(snapshot)
 			if err != nil {
 				return err

@@ -115,8 +115,6 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	inv.AssetIndex = nil
 	definition := inv.TestDefinition
 	inv.TestDefinition = nil
-	screenSources := inv.ScreenSources
-	inv.ScreenSources = nil
 	// A setup-only read scans no source, so its counts are zero and an estimate from them would mislead.
 	if !triggers && (m.Action != "" || !m.SetupOnly) {
 		inv.Estimates = importscope.Estimate(inv)
@@ -238,7 +236,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		if out.ResumableImportProjectId != "" {
 			return nil, setupChanged()
 		}
-		return s.directSetup(ctx, repo, source, requestID, m, out, definition, screenSources)
+		return s.directSetup(ctx, repo, source, requestID, m, out, definition)
 	}
 	prior, priorCommit := out.State, out.Commit
 	// Finishing an import releases the repository even when no portable
