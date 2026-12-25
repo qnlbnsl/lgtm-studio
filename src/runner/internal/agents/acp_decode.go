@@ -764,24 +764,28 @@ func (r *acpStartReportProof) readMessage(d *acpDecoder, builtins acpBuiltins) e
 			return true, err
 		case "plugins":
 			clean, err := acpReadStartList(d, func() (bool, error) {
-				var name string
-				seenName := false
+				// Claude Code gives a plugin of its own program the path "builtin" and the source
+				// "<name>@builtin". A plugin from a folder or a marketplace has the path of its folder.
+				var name, path, source string
+				seen := make(map[string]bool, 3)
 				err := acpReadFields(d, 4, func(key string) (bool, error) {
-					if key != "name" {
+					field := map[string]*string{"name": &name, "path": &path, "source": &source}[key]
+					if field == nil {
 						return false, nil
 					}
-					if seenName {
+					if seen[key] {
 						return true, errACPFrame
 					}
-					seenName = true
+					seen[key] = true
 					if next, err := d.peek(); err != nil || next != '"' {
 						return false, err
 					}
 					value, err := d.boundedString(256, false)
-					name = value
+					*field = value
 					return true, err
 				})
-				if name == "" || !slices.Contains(builtins.Plugins, name) {
+				builtin := path == "builtin" && source == name+"@builtin"
+				if name == "" || !builtin && !slices.Contains(builtins.Plugins, name) {
 					r.refuse("plugins", name)
 					return false, err
 				}
