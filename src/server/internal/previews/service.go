@@ -110,7 +110,7 @@ func publicError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errors.Is(err, errNotConnected):
 		return connect.NewError(connect.CodeUnavailable, err)
-	case errors.Is(err, errPreviewRole), errors.Is(err, errNoCheckout), errors.Is(err, errNotRunning), errors.Is(err, errStopFirst):
+	case errors.Is(err, errPreviewRole), errors.Is(err, errNoCheckout), errors.Is(err, errNotPermitted), errors.Is(err, errNotRunning), errors.Is(err, errStopFirst):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, store.ErrInvalidRequestKey):
 		return connect.NewError(connect.CodeInvalidArgument, err)
@@ -331,6 +331,10 @@ func (s *Service) RemovePreview(ctx context.Context, req *connect.Request[lgtmv1
 func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.StartPreviewRequest]) (*connect.Response[lgtmv1.StartPreviewResponse], error) {
 	_, err := s.write(ctx, req.Header(), lgtmv1connect.PreviewServiceStartPreviewProcedure, req.Msg,
 		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+			// A launch of an agent takes the project before the preview, so this start does too.
+			if _, err := tx.Exec(ctx, "SELECT id FROM projects WHERE id=(SELECT project_id FROM previews WHERE id=$1) FOR UPDATE", req.Msg.GetId()); err != nil {
+				return nil, err
+			}
 			r, err := readRecord(ctx, tx, req.Msg.GetId(), true)
 			if err != nil {
 				return nil, err
@@ -355,6 +359,8 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 			if err != nil {
 				return nil, err
 			}
+			// Only a launch for a permitted component prepares packages. A preview that the owner defines
+			// belongs to none.
 			var prepare bool
 			if policy != "" {
 				if target.GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE {
@@ -366,14 +372,6 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 					return nil, err
 				}
 				if _, err = tx.Exec(ctx, "UPDATE import_preview_launches SET launch_id=$1 WHERE preview_id=$2", id, r.id); err != nil {
-					return nil, err
-				}
-			} else if s.options.ImportSetup && r.place.projectID != "" {
-				err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_options o JOIN projects p ON p.id=o.project_id
-      JOIN project_stages ps ON p.id=ps.project_id JOIN agents a ON p.lead_agent_id=a.id
-      WHERE o.project_id=$1 AND p.machine_id=$2 AND a.worktree_path=$3 AND o.setup_policy='prepare'
-       AND NOT p.archived AND NOT p.deleted AND ps.phase_id IN ('define','import'))`, r.place.projectID, r.machineID, path).Scan(&prepare)
-				if err != nil {
 					return nil, err
 				}
 			}

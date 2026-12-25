@@ -1229,6 +1229,14 @@ export declare type StartImportPreviewRequest = Message<"lgtm.link.v1.StartImpor
    * @generated from field: bool retry_failed = 4;
    */
   retryFailed: boolean;
+
+  /**
+   * The path of the interface cell set to Now that this command runs, exactly as ImportExtras has
+   * it. The owner's permission covers only these components, so every other path is refused.
+   *
+   * @generated from field: string component = 260;
+   */
+  component: string;
 };
 
 /**

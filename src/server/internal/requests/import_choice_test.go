@@ -262,7 +262,25 @@ func TestPreviewPermissionBelongsToItsSelection(t *testing.T) {
 	}
 	prepare := &webv1.AnswerRequestRequest{Answer: &webv1.AnswerRequestRequest_Answers{Answers: &webv1.QuestionAnswers{Answers: []*webv1.QuestionAnswer{{Options: []uint32{0}}}}}}
 	save("web", "legacy")
-	f.answer(t, "first", ask(), prepare)
+	first := ask()
+	// The answer counts only for the question about the saved selection, and only while cells are on Now.
+	refused := func(why, sql string) {
+		t.Helper()
+		storetest.Exec(t, f.observer, "UPDATE projects SET import_extras="+sql+" WHERE id=$1", f.project)
+		if _, err := f.service.answer(t.Context(), "early "+why, &webv1.AnswerRequestRequest{RequestId: first, Answer: prepare.Answer}); err == nil {
+			t.Errorf("The answer was accepted with %s.", why)
+		}
+		if got := policy(); got != "" || !storetest.Scalar[bool](t, f.observer, "SELECT open FROM requests WHERE id=$1", first) {
+			t.Errorf("With %s, the permission is %q or the question closed.", why, got)
+		}
+	}
+	saved := storetest.Scalar[string](t, f.observer, "SELECT import_extras FROM projects WHERE id=$1", f.project)
+	refused("no selection", "''")
+	refused("nothing on Now", "'{}'")
+	storetest.Exec(t, f.observer, "UPDATE import_choices SET request_id='another' WHERE project_id=$1 AND kind='environment'", f.project)
+	refused("another question", "'"+saved+"'")
+	storetest.Exec(t, f.observer, "UPDATE import_choices SET request_id=$2 WHERE project_id=$1 AND kind='environment'", f.project, first)
+	f.answer(t, "first", first, prepare)
 	save("legacy", "web")
 	if got := policy(); got != "prepare" {
 		t.Fatalf("The same selection left the permission %q.", got)
@@ -391,8 +409,12 @@ INSERT INTO import_discovery(project_id,part,single_product,detail) VALUES('p','
 			if _, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy=''"); err != nil {
 				return err
 			}
+			if _, err := tx.Exec(ctx, `UPDATE projects SET import_extras='{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"}]}';
+DELETE FROM import_choices; INSERT INTO import_choices VALUES('p','environment','question')`); err != nil {
+				return err
+			}
 			answer := &webv1.AnswerRequestRequest{Answer: &webv1.AnswerRequestRequest_Answers{Answers: &webv1.QuestionAnswers{Answers: []*webv1.QuestionAnswer{{Options: []uint32{uint32(index)}}}}}}
-			if err := saveImportAnswer(ctx, tx, stored{projectID: "p"}, form, answer); err != nil {
+			if err := saveImportAnswer(ctx, tx, stored{id: "question", projectID: "p"}, form, answer); err != nil {
 				return err
 			}
 			var got string

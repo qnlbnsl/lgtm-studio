@@ -318,7 +318,7 @@ func (a *uiActor) launch(name string, failFirst bool) string {
 	if failFirst {
 		command = "test -f ready && " + command
 	}
-	args := uiArgs{"name": name, "command": command, "port": restGFreePort(t)}
+	args := uiArgs{"name": name, "component": "shop", "command": command, "port": restGFreePort(t)}
 	start := func() *pb.StartImportPreviewResult {
 		return a.call("start_import_preview", args).GetStartImportPreview()
 	}

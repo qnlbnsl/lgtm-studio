@@ -4326,7 +4326,10 @@ type StartImportPreviewRequest struct {
 	// The application's listening port.
 	Port uint32 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
 	// Explicitly retry a failed launch after addressing its cause. A status check never restarts it.
-	RetryFailed   bool `protobuf:"varint,4,opt,name=retry_failed,json=retryFailed,proto3" json:"retry_failed,omitempty"`
+	RetryFailed bool `protobuf:"varint,4,opt,name=retry_failed,json=retryFailed,proto3" json:"retry_failed,omitempty"`
+	// The path of the interface cell set to Now that this command runs, exactly as ImportExtras has
+	// it. The owner's permission covers only these components, so every other path is refused.
+	Component     string `protobuf:"bytes,260,opt,name=component,proto3" json:"component,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4387,6 +4390,13 @@ func (x *StartImportPreviewRequest) GetRetryFailed() bool {
 		return x.RetryFailed
 	}
 	return false
+}
+
+func (x *StartImportPreviewRequest) GetComponent() string {
+	if x != nil {
+		return x.Component
+	}
+	return ""
 }
 
 // StartImportPreviewResult identifies the preview in the project.
@@ -16462,12 +16472,13 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"decideStep\x12J\n" +
 	"\farchitecture\x18F \x01(\v2$.lgtm.link.v1.ArchitectureToolResultH\x00R\farchitecture\x125\n" +
 	"\arefusal\x18\x14 \x01(\v2\x19.lgtm.link.v1.ToolRefusalH\x00R\arefusalB\b\n" +
-	"\x06resultJ\x04\b-\x10.R\x0epropose_models\"\x80\x01\n" +
+	"\x06resultJ\x04\b-\x10.R\x0epropose_models\"\x9f\x01\n" +
 	"\x19StartImportPreviewRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\acommand\x18\x02 \x01(\tR\acommand\x12\x12\n" +
 	"\x04port\x18\x03 \x01(\rR\x04port\x12!\n" +
-	"\fretry_failed\x18\x04 \x01(\bR\vretryFailed\"\xb7\x01\n" +
+	"\fretry_failed\x18\x04 \x01(\bR\vretryFailed\x12\x1d\n" +
+	"\tcomponent\x18\x84\x02 \x01(\tR\tcomponent\"\xb7\x01\n" +
 	"\x18StartImportPreviewResult\x12\x1d\n" +
 	"\n" +
 	"preview_id\x18\x01 \x01(\tR\tpreviewId\x12\x14\n" +
