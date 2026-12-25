@@ -93,6 +93,49 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Work.');`); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// An import without the architecture map does not know its screens. Then every file that can draw
+	// one waits for its original, and a verified map without screens asks for none.
+	why := func(tx *store.Tx, file string) string {
+		t.Helper()
+		why, err := importscope.BeforeEdit(ctx, tx, "work", []string{file})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return why
+	}
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "CREATE TABLE kept AS SELECT * FROM import_discovery"); err != nil {
+			return err
+		}
+		for _, tc := range []struct {
+			name, sql string
+			known     bool
+		}{
+			{"no map", "DELETE FROM import_discovery", false},
+			{"a waived map", "INSERT INTO import_discovery(project_id,part,state,waived) VALUES('import','architecture','failed',true)", false},
+			{"a partial map", "UPDATE import_discovery SET state='partial',waived=false", false},
+			{"a verified map", "UPDATE import_discovery SET state='mapped'", true},
+			{"a reused map", "UPDATE import_discovery SET state='reused'", true},
+		} {
+			if _, err := tx.Exec(ctx, tc.sql); err != nil {
+				return err
+			}
+			for _, file := range []string{"apps/web/Settings.tsx", "apps/web/Page.vue", "apps/web/index.html", "apps/web/pages/home.js"} {
+				if refused := why(tx, file); (refused == "") != tc.known {
+					t.Errorf("With %s, the edit of %s gets %q.", tc.name, file, refused)
+				}
+			}
+			for _, file := range []string{"apps/web/api.go", "apps/web/lib/api.js", "apps/web/Settings.test.tsx", "apps/web-old/Settings.tsx", "apps/skip/Settings.tsx"} {
+				if refused := why(tx, file); refused != "" {
+					t.Errorf("With %s, the edit of %s gets %q.", tc.name, file, refused)
+				}
+			}
+		}
+		_, err := tx.Exec(ctx, "DELETE FROM import_discovery; INSERT INTO import_discovery SELECT * FROM kept; DROP TABLE kept")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	save(previewAttempt{"lead", 1, 2}, []byte("stale"))
 	check("work", true)
 	req.Clicks = []string{"button"}
