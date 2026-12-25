@@ -2,6 +2,7 @@
 //
 // - The suites that run stand beside Save with their commands, whatever row has the focus.
 // - A tests cell on Now names the suites that do not run.
+// - Save waits until every command that runs was on the screen, also when the focus jumped past some.
 // - Finish confirms the definition on the screen. Another definition comes back for a new confirmation.
 // - Without a definition the cell says so.
 import { ImportPart, type ArchitectureComponent } from '@lgtm/api/checkouts';
@@ -140,6 +141,55 @@ for (const width of [1440, 900]) wizard(`Save extras stands beside every command
   if (shots) await page.screenshot({ path: `${shots}/extras-beside-save-${width}.png`, animations: 'disabled' });
   await save(page).click();
   await expect.poll(() => confirmed).toEqual(['10m', '90m']);
+});
+
+/** Eight preparations: seven of them are taller than their place, and the short fifth one stands between them. */
+const preparations = Array.from({ length: 8 }, (_, i) => i === 4 ? 'echo prepare-4'
+  : [`echo prepare-${i}`, ...Array.from({ length: 96 }, (_, n) => `part-${i}-${n}`), ...i === 7 ? [`--list=${'0123456789'.repeat(60)}`] : [], `end-${i}`].join(' '));
+/** Records which marks of the commands beside Save were ever on the screen. */
+const watchMarks = (page: Page) => page.evaluate(() => {
+  const seen = new Set<string>();
+  (window as unknown as { marks: Set<string> }).marks = seen;
+  const look = () => {
+    const box = document.querySelector('.ex-foot [tabindex="0"]')?.getBoundingClientRect();
+    if (box) for (const word of document.querySelectorAll('.ex-foot .ex-code span')) {
+      if (!/^(prepare|end)-\d$/.test(word.textContent!)) continue;
+      const at = word.getBoundingClientRect();
+      if (at.height && at.top >= Math.max(box.top, 0) - 1 && at.bottom <= Math.min(box.bottom, innerHeight) + 1) seen.add(word.textContent!);
+    }
+    requestAnimationFrame(look);
+  };
+  look();
+});
+const marks = (page: Page) => page.evaluate(() => [...(window as unknown as { marks: Set<string> }).marks].sort());
+
+for (const width of [1440, 900]) wizard(`a jump of the focus past a command keeps Save extras off at ${width} pixels`, async ({ page, studio }, info) => {
+  wizard.skip(info.project.name !== 'desktop', 'The case sets its own widths.');
+  await page.setViewportSize({ width, height: 900 });
+  const [api] = suites('10m').list;
+  studio.server.answer(RequestService.method.getImportExtrasInventory, () => inventory([{ ...api!, prepare: preparations, needs: ['go>=1.26', preparations[0]!] }], 'tall'));
+  await openStudio(page, studio);
+  await goTo(page, '/p/importlgtm/center/extras');
+  await watchMarks(page);
+  await tests(page, 'services/api', 'Now').focus();
+  await page.keyboard.press('Space');
+  await expect(save(page)).toBeDisabled();
+  // The next stop after the commands is the summary of the settings, below all of them.
+  await page.locator('.ex-foot').getByRole('group', { name: 'What runs' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(suite(page, 'api').locator('details > summary')).toBeFocused();
+  await expect(suite(page, 'api').locator('details > summary')).toBeInViewport();
+  expect(await marks(page)).not.toContain('prepare-4');
+  await page.waitForTimeout(300);
+  await expect(save(page)).toBeDisabled();
+  if (shots) await page.screenshot({ path: `${shots}/extras-focus-jump-${width}.png`, animations: 'disabled' });
+  await readToSave(page);
+  expect(await marks(page)).toEqual([...preparations.flatMap((_, i) => i === 4 ? ['prepare-4'] : [`end-${i}`, `prepare-${i}`])].sort());
+  await expect(more(page)).toHaveCount(0);
+  if (shots) await page.screenshot({ path: `${shots}/extras-all-read-${width}.png`, animations: 'disabled' });
+  // Another selection starts again.
+  await tests(page, 'services/api', 'Skip').check();
+  await expect(save(page)).toBeEnabled();
 });
 
 wizard('a tests cell without a definition says that no test runs', async ({ page, studio }, info) => {

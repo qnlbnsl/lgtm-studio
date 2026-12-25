@@ -27635,7 +27635,7 @@ The commands of the suites stood only in the panel of a tests row.
 One click could put every extra on Now while an interface row had the focus, and Save then confirmed commands that the page did not show.
 After a change of the test definition, a second Save confirmed the new commands in the same way.
 The suites that run now stand beside Save with their commands, whatever row has the focus.
-Save stays disabled until the end of the list was on the screen, and a changed definition or another set of suites starts that again.
+Save stays disabled until the commands were on the screen, and a changed definition or another set of suites starts that again. Issue 2637 made this rule count every command.
 Where: `RunningSuites` in `src/client/ui/src/screens/import-center/extras-parts.tsx`.
 
 ## 2633. A decision in Discover could be rolled back because the lead worked at the same moment
@@ -27681,6 +27681,19 @@ The start keeps its place meanwhile, and the younger starts of the same place st
 Without an answer the start waits on with the reason, and the next round asks again. It then holds back no other start.
 A round of the queue waits for all answers together, for at most 15 seconds.
 Where: `TryQueue` in `src/server/internal/teams/queue.go`. The check is `TestQueuedStartAsksAboutItsScreen`.
+
+## 2637. Save could confirm commands that a jump of the focus had passed
+
+Found on 2026-12-25 in the third review of the order of an import. State: closed on 2026-12-25 as fixed.
+The page watched only the end of the list of commands.
+One press of Tab moved the focus to the settings below the commands, and the end came on the screen with it.
+Save was then ready, although a command in the middle had never been on the screen.
+The page now follows every word of the commands and of the other facts of a suite that runs.
+Save stays disabled until each of them was on the screen for this definition and this set of suites.
+"Show more commands" goes to the first one that was not.
+A word that is longer than 40 characters counts in pieces, so a very long command can still be read to its end.
+Where: `RunningSuites` in `src/client/ui/src/screens/import-center/extras-parts.tsx`.
+The check is "a jump of the focus past a command keeps Save extras off" in `src/client/ui/e2e/import-suites.spec.ts`.
 
 ## 2638. A decision about the map could be rolled back because the map started its agent at the same moment
 
