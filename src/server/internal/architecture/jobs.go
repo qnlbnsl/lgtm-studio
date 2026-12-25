@@ -227,6 +227,9 @@ func (s *Service) StartArchitectureAnalysis(ctx context.Context, req *connect.Re
 			}
 			if msg.GetRetry() {
 				source.apply(&job)
+				if err := s.retryForImport(ctx, tx, &job); err != nil {
+					return nil, err
+				}
 			}
 			if err := s.queueJob(ctx, tx, job, source); err != nil {
 				return nil, err

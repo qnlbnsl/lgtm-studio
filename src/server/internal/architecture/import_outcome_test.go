@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
@@ -198,5 +199,78 @@ func blueprintNeverCountsAsTheMapOfAnImport(t *testing.T, f *fixture) {
 	})
 	if g, exists := newest(); !exists || g.id != scanned {
 		t.Errorf("Beside a blueprint, the newest graph is %q (exists %v), want the scanned graph %s.", g.id, exists, scanned)
+	}
+}
+
+// TestARetryCompletesTheMapOfAnImport checks on SQLite and PostgreSQL that an import whose agent could
+// not start takes the map of a retry. An analysis that is no retry stays apart from the import.
+func TestARetryCompletesTheMapOfAnImport(t *testing.T) {
+	t.Parallel()
+	onBothStores(t, retryCompletesTheMapOfAnImport)
+}
+
+func retryCompletesTheMapOfAnImport(t *testing.T, f *fixture) {
+	f.stop()
+	f.importModels = stubImportModels{}
+	f.restart()
+	f.chats.startErr = store.NewDomainError("The account has no session.")
+	failed := f.ended(f.startJob(true, false).GetId())
+	project, lead := newID(t), newID(t)
+	f.write(func(ctx context.Context, tx *store.Tx) error {
+		// The parts of the agents and of the board own these tables. An import reads only these columns.
+		for _, sql := range []string{
+			`CREATE TABLE agents (id text PRIMARY KEY, worktree_path text, state text)`,
+			`CREATE TABLE project_stages (project_id text PRIMARY KEY, phase_id text)`,
+		} {
+			if _, err := tx.Exec(ctx, sql); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO agents VALUES ($1, '/work/import', 'starting')`, lead); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO project_stages VALUES ($1, 'define')`, project); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, kind, merge_target, branch)
+ VALUES ($1, $2, $3, $4, $5, 'Import', 'goal', 'import', 'main', 'import')`, project, f.repo, f.folder, f.machine, lead); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE projects SET import_start_commit = $2, import_status = 1 WHERE id = $1`, project, failed.revision); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO import_discovery (project_id, part, state, job_id) VALUES ($1, 'architecture', 'partial', $2)`, project, failed.id)
+		return err
+	})
+	part := func() (state, job string) {
+		f.write(func(ctx context.Context, tx *store.Tx) error {
+			return tx.QueryRow(ctx, `SELECT state, job_id FROM import_discovery WHERE project_id = $1`, project).Scan(&state, &job)
+		})
+		return state, job
+	}
+	f.chats.mu.Lock()
+	f.chats.startErr = nil
+	f.chats.mu.Unlock()
+	request := f.startRequest(true, false)
+	request.Retry = true
+	reply, err := f.svc.StartArchitectureAnalysis(t.Context(), connect.NewRequest(request))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := reply.Msg.GetJob().GetId()
+	if state, job := part(); state != "working" || job != id || f.job(id).checkoutPath != "/work/import" {
+		t.Fatalf("The import is %s with the job %s, and the retry %s reads %s.", state, job, id, f.job(id).checkoutPath)
+	}
+	f.planning(id)
+	if result := f.submit(f.agentNow(), goodPlan()); !result.GetAccepted() {
+		t.Fatalf("The plan was refused: %v", result)
+	}
+	f.ended(id)
+	f.until("the import has its map", func() bool { state, _ := part(); return state == "mapped" })
+	// The map is settled, so a later analysis does not take it back.
+	f.idle()
+	later := f.startJob(true, false)
+	if state, job := part(); state != "mapped" || job != id {
+		t.Fatalf("A later analysis %s left the import %s with the job %s.", later.GetId(), state, job)
 	}
 }

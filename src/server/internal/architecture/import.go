@@ -102,6 +102,35 @@ func importShortfall(g graphRow, head string) string {
 	return "The analysis is not complete."
 }
 
+// retryForImport gives a retry to the unfinished import of its repository whose map did not
+// complete. The import then waits for this job, and the job's own graph decides about its map. While
+// the import is in Define, the scan of the retry is checked against the import's own worktree, which
+// still holds the starting commit.
+func (s *Service) retryForImport(ctx context.Context, tx *store.Tx, job *jobRow) error {
+	if s.importModels == nil {
+		return nil
+	}
+	var project, path string
+	err := tx.QueryRow(ctx, `SELECT p.id,CASE WHEN ps.phase_id='define' THEN coalesce(a.worktree_path,'') ELSE '' END FROM import_discovery d
+ JOIN projects p ON p.id=d.project_id JOIN project_stages ps ON ps.project_id=p.id LEFT JOIN agents a ON a.id=p.lead_agent_id
+ WHERE p.repository_id=$1 AND p.folder_id=$2 AND p.machine_id=$3 AND p.kind='import' AND p.import_status=$4 AND NOT p.archived AND NOT p.deleted
+ AND d.part='architecture' AND d.state NOT IN ('pending','working','mapped','reused') ORDER BY p.id DESC LIMIT 1`,
+		job.repositoryID, job.folderID, job.machineID, int32(lgtmv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&project, &path)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if path != "" {
+		job.checkoutPath = path
+	}
+	if _, err := tx.Exec(ctx, `UPDATE import_discovery SET state='working',detail='',job_id=$2 WHERE project_id=$1 AND part='architecture'`, project, job.id); err != nil {
+		return err
+	}
+	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
+}
+
 func importMapNotice(phase, next string, resumed bool) bool {
 	if phase == "define" {
 		return next != "working"

@@ -213,6 +213,18 @@ func claudeDescription() *webv1.HarnessDescription {
 	}
 }
 
+// describe replaces what the account offers on the machine.
+func (r *importRunner) describe(change func(*webv1.HarnessDescription)) {
+	r.t.Helper()
+	description := claudeDescription()
+	if change != nil {
+		change(description)
+	}
+	data, err := proto.Marshal(description)
+	sqliteCheck(r.t, err)
+	r.write("UPDATE sign_in_machines SET harness_description=$2 WHERE sign_in_id=$1", claudeAccount, data)
+}
+
 // startImportRunner joins a runner with a Claude account to a whole server and adds a repository.
 func startImportRunner(t *testing.T, w wholeServer) (*importRunner, *webv1.Repository) {
 	t.Helper()
@@ -335,6 +347,24 @@ func wholeServers(t *testing.T, test func(*testing.T, wholeServer)) {
 	})
 }
 
+// mapAgent waits until the agent of the map exists or the map ended, and returns the state of the map.
+func (r *importRunner) mapAgent(project string) (state, detail string) {
+	r.t.Helper()
+	deadline := time.Now().Add(testtime.Wait(r.t, 30*time.Second))
+	for {
+		var agents int
+		r.read(`SELECT state,detail,(SELECT count(*) FROM agents WHERE architecture_chat) FROM import_discovery WHERE project_id=$1 AND part='architecture'`,
+			[]any{project}, &state, &detail, &agents)
+		if agents > 0 || state != "pending" && state != "working" {
+			return state, detail
+		}
+		if time.Now().After(deadline) {
+			r.t.Fatalf("The map stays %q.", state)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 // The agent of the map starts in an import whose account offers its models by their short names. The
 // policy names the model claude-opus-5-6, and the adapter of the account knows it only as opus.
 func TestImportStartsTheArchitectureAgent(t *testing.T) {
@@ -342,24 +372,49 @@ func TestImportStartsTheArchitectureAgent(t *testing.T) {
 	wholeServers(t, func(t *testing.T, w wholeServer) {
 		r, repo := startImportRunner(t, w)
 		project, _ := r.startImport(repo)
-		deadline := time.Now().Add(testtime.Wait(t, 30*time.Second))
-		for {
-			var state, detail, warnings string
-			var agents int
-			r.read(`SELECT d.state,d.detail,coalesce(CAST(j.warnings AS text),''),(SELECT count(*) FROM agents WHERE architecture_chat)
- FROM import_discovery d LEFT JOIN architecture_jobs j ON j.id=d.job_id WHERE d.project_id=$1 AND d.part='architecture'`, []any{project}, &state, &detail, &warnings, &agents)
-			if agents == 1 {
-				break
-			}
-			if state != "pending" && state != "working" || time.Now().After(deadline) {
-				t.Fatalf("The map ended as %q without an agent: %s %s", state, detail, warnings)
-			}
-			time.Sleep(50 * time.Millisecond)
+		if state, detail := r.mapAgent(project); state != "working" {
+			t.Fatalf("The map ended as %q without an agent: %s", state, detail)
 		}
 		start := r.start().GetStartAgent()
 		if start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE || start.GetModelId() != "opus" || start.GetEffortId() != "high" ||
 			start.GetSignInId() != claudeAccount || start.GetOwnerAccountRevision() != 8 || start.GetPermissionLevel() != linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
 			t.Fatalf("The map got another agent: %v", start)
+		}
+	})
+}
+
+// An import whose map ended without an agent takes the map of a retry, also after its explorers ended.
+func TestImportTakesTheMapOfARetry(t *testing.T) {
+	t.Parallel()
+	wholeServers(t, func(t *testing.T, w wholeServer) {
+		r, repo := startImportRunner(t, w)
+		// The account offers no read-only level, so the lead starts and the agent of the map does not.
+		r.describe(func(d *webv1.HarnessDescription) { d.Levels = d.Levels[1:] })
+		project, _ := r.startImport(repo)
+		state, detail := r.mapAgent(project)
+		if state != "partial" || !strings.Contains(detail, "permission level") {
+			t.Fatalf("The map is %q and says %q.", state, detail)
+		}
+		r.write("UPDATE import_discovery SET state='reported' WHERE project_id=$1 AND part<>'architecture'", project)
+		r.describe(nil)
+		var harness, account, model, effort string
+		r.read(`SELECT j.harness,j.sign_in_id,j.model_id,j.effort_id FROM architecture_jobs j JOIN import_discovery d ON d.job_id=j.id WHERE d.project_id=$1`,
+			[]any{project}, &harness, &account, &model, &effort)
+		maps := lgtmv1connect.NewArchitectureServiceClient(w.http, w.cfg.PublicURL)
+		reply, err := maps.StartArchitectureAnalysis(t.Context(), projectRequest(&webv1.StartArchitectureAnalysisRequest{RepositoryId: repo.Id,
+			Checkout: &webv1.CheckoutRef{Place: &webv1.CheckoutRef_FolderId{FolderId: repo.Folders[0].Id}}, UseAgent: true, Retry: true,
+			Harness: harness, SignInId: account, ModelId: model, EffortId: effort}, "retry-map"))
+		sqliteCheck(t, err)
+		var job, path string
+		r.read(`SELECT d.job_id,j.checkout_path FROM import_discovery d JOIN architecture_jobs j ON j.id=d.job_id WHERE d.project_id=$1 AND d.part='architecture'`, []any{project}, &job, &path)
+		if job != reply.Msg.GetJob().GetId() || path != "/work/import" {
+			t.Fatalf("The import waits for the job %s on %s, not for the retry %s.", job, path, reply.Msg.GetJob().GetId())
+		}
+		if state, detail = r.mapAgent(project); state != "working" {
+			t.Fatalf("The retry ended as %q: %s", state, detail)
+		}
+		if start := r.start().GetStartAgent(); start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE || start.GetModelId() != "opus" {
+			t.Fatalf("The retry started another agent: %v", start)
 		}
 	})
 }
