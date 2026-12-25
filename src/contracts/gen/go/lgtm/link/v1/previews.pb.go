@@ -105,8 +105,11 @@ type RunPreview struct {
 	PreparePackages bool `protobuf:"varint,6,opt,name=prepare_packages,json=preparePackages,proto3" json:"prepare_packages,omitempty"`
 	// Share a locally registered site without a checkout, command or package preparation.
 	UseRunningSite bool `protobuf:"varint,120,opt,name=use_running_site,json=useRunningSite,proto3" json:"use_running_site,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The commit whose sources a preview of an import shows. The runner starts the command only in a
+	// checkout whose branch contains it. Empty for every other preview.
+	SourceCommit  string `protobuf:"bytes,280,opt,name=source_commit,json=sourceCommit,proto3" json:"source_commit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RunPreview) Reset() {
@@ -186,6 +189,13 @@ func (x *RunPreview) GetUseRunningSite() bool {
 		return x.UseRunningSite
 	}
 	return false
+}
+
+func (x *RunPreview) GetSourceCommit() string {
+	if x != nil {
+		return x.SourceCommit
+	}
+	return ""
 }
 
 // StopPreviewCommand stops a preview. The command expires after 2 minutes.
@@ -311,7 +321,7 @@ var File_lgtm_link_v1_previews_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_previews_proto_rawDesc = "" +
 	"\n" +
-	"\x1blgtm/link/v1/previews.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\x1a\x15lgtm/v1/preview.proto\"\x94\x02\n" +
+	"\x1blgtm/link/v1/previews.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\x1a\x15lgtm/v1/preview.proto\"\xba\x02\n" +
 	"\n" +
 	"RunPreview\x12\x1d\n" +
 	"\n" +
@@ -321,7 +331,8 @@ const file_lgtm_link_v1_previews_proto_rawDesc = "" +
 	"\x04port\x18\x04 \x01(\rR\x04port\x12?\n" +
 	"\rfolder_target\x18\x05 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\x12)\n" +
 	"\x10prepare_packages\x18\x06 \x01(\bR\x0fpreparePackages\x12(\n" +
-	"\x10use_running_site\x18x \x01(\bR\x0euseRunningSite\"3\n" +
+	"\x10use_running_site\x18x \x01(\bR\x0euseRunningSite\x12$\n" +
+	"\rsource_commit\x18\x98\x02 \x01(\tR\fsourceCommit\"3\n" +
 	"\x12StopPreviewCommand\x12\x1d\n" +
 	"\n" +
 	"preview_id\x18\x01 \x01(\tR\tpreviewId\"\xc1\x01\n" +

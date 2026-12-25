@@ -1319,7 +1319,8 @@ export declare const DeferImportBaselineResultSchema: GenMessage<DeferImportBase
  */
 export declare type ReadDesignRecordRequest = Message<"lgtm.link.v1.ReadDesignRecordRequest"> & {
   /**
-   * Use design for the repository design or mockups for the current scope.
+   * Use design for the repository design or mockups for the current scope. An import reviewer uses
+   * interface for the declared components, routes and states of its assignment.
    *
    * @generated from field: string kind = 1;
    */
@@ -7013,6 +7014,14 @@ export declare type UiScreen = Message<"lgtm.link.v1.UiScreen"> & {
    * @generated from field: string source_path = 3;
    */
   sourcePath: string;
+
+  /**
+   * The identifiers of the agreed screens that this route shows, as the assignment's Screens: line
+   * gives them, at most 16. An agreed screen without a captured and checked route stays open.
+   *
+   * @generated from field: repeated string screen_ids = 280;
+   */
+  screenIds: string[];
 };
 
 /**
@@ -7729,6 +7738,20 @@ export declare type ImportRemainder = Message<"lgtm.link.v1.ImportRemainder"> & 
    * @generated from field: repeated lgtm.v1.ImportExtraChoice unaffected_cells = 280;
    */
   unaffectedCells: ImportExtraChoice[];
+
+  /**
+   * The agreed screens without a captured and checked route, at most 64.
+   *
+   * @generated from field: repeated string missing_screens = 281;
+   */
+  missingScreens: string[];
+
+  /**
+   * The number of agreed screens without a captured and checked route.
+   *
+   * @generated from field: uint32 missing_screen_count = 282;
+   */
+  missingScreenCount: number;
 };
 
 /**
