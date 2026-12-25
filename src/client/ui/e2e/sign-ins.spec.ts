@@ -382,6 +382,17 @@ signInTest('an account check failure preserves the safe diagnostic without claim
   rig.thread.attempts.at(-1)!.send({ change: { case: 'all', value: { threadRevision: 2n, items: [goal, note] } }, position: { value: 500n } });
   await expect(page.getByText(diagnostic, exact)).toBeVisible();
   await expect(page.getByText(/Studio could not verify the selected account on this machine/).first()).toBeVisible();
+
+  // The later check finds that the account needs a sign-in. The owner reaches it from the agent that failed.
+  const signIn = page.getByRole('button', { name: `Sign in on ${desk.name}`, ...exact });
+  await expect(signIn).toHaveCount(0);
+  const account = { ...max, registryId: 'claude-acp' };
+  await answerSignIns(rig, [{ ...account, machines: [{ runnerId: desk.id, state: SignInMachineState.REFUSED, checkFailure: RegistryCheckFailure.RUNTIME }] }]);
+  await expect(page.getByRole('button', { name: 'Resume', ...exact })).toBeVisible();
+  await expect(signIn).toHaveCount(0);
+  await answerSignIns(rig, [{ ...account, machines: [{ runnerId: desk.id, state: SignInMachineState.REFUSED, checkFailure: RegistryCheckFailure.AUTH_REQUIRED }] }]);
+  await signIn.click();
+  await expect(page.getByRole('dialog').getByRole('combobox', { name: 'Machine', ...exact })).toHaveValue(desk.id);
 });
 
 signInTest('Settings counts enabled Studio sign-ins that work on the machine', async ({ page, rig }) => {

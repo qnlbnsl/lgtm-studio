@@ -1038,6 +1038,7 @@
   "import_center.status.active": "Import in progress",
   "import_center.status.complete": "Import complete",
   "import_center.status.partial": "Partial import",
+  "import_center.status.stopped": "Import stopped",
   "import_center.status.refresh": "Import needs refresh",
   "import_center.steps": "Import steps",
   "import_center.lead": "Import lead",

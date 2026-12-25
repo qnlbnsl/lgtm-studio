@@ -42,6 +42,7 @@ import { RepoView } from './screens/repo';
 import { AgentFilesPage, agentFilesOffered, useRepositoryFileBellEntries } from './agent-files';
 import { MachineWorktrees, ProjectCenter, ProjectWidgets, resetFilter } from './screens/center';
 import { ImportCenter, ImportSteps, ImportTreeState, importNavigation, isImportProject } from './screens/import-center';
+import { discoveryStopped } from './screens/import-center/discover';
 import { MessagesTab, AgentsTab } from './screens/messages';
 import { WorkflowSettings, ActionsTab, isFinishedPhase, ServerFinished, ServerStatusNav, ServerOverview, ServerReviews, useReviewBellEntries, useFailedFullRun } from './screens/workflow';
 import { actionsOffered } from './server/actions';
@@ -722,12 +723,15 @@ function RealProjectSettingsPages({ s, project, page }: { s: State; project: Pro
       : <NotConnected what={page === 'previews' ? tx('app.project_view.page_name.previews') : 'Settings'} />}
   </div>;
 }
-// The lead starts beside progress only. A manual toggle belongs to this step and
-// never changes the conversation preference shared by ordinary projects.
+// The lead starts beside progress, and beside a discovery that its end stopped, because its reason and Resume are
+// there. A manual toggle belongs to this step and never changes the conversation preference shared by ordinary projects.
 function ImportWorkspace({ s, project, path, tabs, navigation, children }: {
   s: State; project: Project; path: string; tabs: TabItem[]; navigation: ReturnType<typeof importNavigation>; children: ComponentChildren;
 }) {
-  const [talk, setTalk] = useState(navigation.shown === 'import');
+  const beside = useMedia('(min-width: 1101px)');
+  const stopped = beside && !navigation.settled && discoveryStopped(s, project);
+  const [talk, setTalk] = useState(navigation.shown === 'import' || stopped);
+  useEffect(() => { if (stopped) setTalk(true); }, [stopped]);
   const [requested, setRequested] = useQuery('req');
   useEffect(() => {
     if (!requested || navigation.shown !== 'import') return;

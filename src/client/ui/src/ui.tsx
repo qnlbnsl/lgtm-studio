@@ -1311,7 +1311,10 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
   // A stopped or failed real lead keeps its message box: Resume sends the box's text, or no message when it is blank.
   if ((a.state === 'failed' || a.state === 'stopped')) {
     const failed = a.state === 'failed';
-    const refusedSignIn = leadActions.refusedSignIn;
+    // The harness can refuse the account although the failure only says that Studio could not verify it.
+    const lapsed = failed && machineId ? signIns.rows.find((x) => x.id === leadActions.signInId && x.enabled && (
+      x.registryId ? registryIssue(x, machineId) === 'auth' : [SignInMachineState.REFUSED, SignInMachineState.SIGNED_OUT].includes(stateOn(x, machineId)))) : undefined;
+    const refusedSignIn = leadActions.refusedSignIn ?? lapsed?.id;
     const resumeSentence = leadActions.resumeOpensNewSession ? tx('ui.composer.resume_opens_a_new_session')
       : leadActions.resumeContinuesSession ? tx('ui.composer.resume_continues_from_its_last_turn') : '';
     // Each sentence keeps its own element, so the reason can be read and found by itself.
@@ -1325,7 +1328,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
           <b>{failed ? tx('ui.composer.name_failed_to_start', { name: a.name }) : tx('ui.composer.name_is_stopped', { name: a.name })}</b>
           {why.length > 0 && <small>{why}</small>}
         </div>
-        {failed && machineName && leadActions.signedOut && <button type="button" class="btn"
+        {failed && machineName && (leadActions.signedOut || lapsed) && <button type="button" class="btn"
           onClick={refusedSignIn && signInsOffered() ? () => act.openDialog({ type: 'sign-in-machine', signIn: refusedSignIn, machine: machineId }) : unavailable}>
           {tx('ui.composer.sign_in_on_machine_name', { machine_name: machineName })}
         </button>}

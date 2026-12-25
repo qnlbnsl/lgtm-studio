@@ -3406,6 +3406,24 @@ What must hold: on a real disposable stack, a server container whose restart fai
 The watch leaves the design editor and the review browser out. If one of them stays down, only a restart of the service repairs it.
 Where: `deploy/stack-watch.sh`; `deploy/lgtm-stack.service`.
 
+## 2594. An import whose lead cannot start does not offer another harness
+
+Found on 2026-12-25 when the saved sign-in of an import's harness was no longer accepted. State: open.
+The import center now says that the import stopped, opens the lead's conversation with the reason, and offers the sign-in and Resume there.
+A lead keeps its harness, so an owner who cannot sign in again archives the import project and starts the import with another harness.
+The import center does not name this way, and the repository page still reads as importing until the project is archived.
+What must hold: the import center starts the lead again with another harness and keeps the import and what it found.
+Where: `src/client/ui/src/screens/import-center/`; `src/server/internal/agents/resume.go`.
+
+## 2595. How the earlier desktop app came to a white window is not proven
+
+Found on 2026-12-24 when desktop version 0.0.2887 met a newer server and showed an empty white window. State: open.
+Version 0.1.0 works with the same server.
+The desktop now explains a missing interface and an answer without a website, and it offers a restart or another try.
+A page whose program ends with an error while it starts can still leave the window empty.
+What must hold: the desktop notices that the website drew nothing and says so.
+Where: `src/client/electron/main.mjs`, the function `painted`.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load

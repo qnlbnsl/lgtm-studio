@@ -193,6 +193,12 @@ fixture('skips, cancellations and gaps use the project snapshot after old reques
   await expect(page).toHaveURL(base + 'failed/center/discover');
   await expect(page.getByRole('heading', { name: 'Discovery stopped for Demo' })).toBeVisible();
   await expect(page.locator('.dc-progress')).toHaveCount(0);
+  await expect(page.locator('.ic-status')).toHaveText('Import stopped');
+  // The reason and Resume are in the lead's conversation. It opens where both halves fit, and the owner can close it.
+  const wide = page.viewportSize()!.width > 1100;
+  await expect(page.locator('.mc-talk')).toHaveCount(wide ? 1 : 0);
+  await page.getByRole('button', { name: 'Import lead', exact: true }).click();
+  await expect(page.locator('.mc-talk')).toHaveCount(wide ? 0 : 1);
 });
 
 fixture('the live board follows the assignment through publication and a newer manual run', async ({ page, connected }) => {
