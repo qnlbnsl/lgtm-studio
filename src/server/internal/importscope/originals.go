@@ -73,8 +73,12 @@ func (g OriginalGuard) BeforeEdit(ctx context.Context, q machines.Querier, proje
 		return "", err
 	}
 	selected := map[string]bool{}
-	for _, file := range files {
-		file = strings.TrimPrefix(file, "./")
+	for _, name := range files {
+		// A task that was stored earlier can hold another spelling.
+		file, ok := importpaths.File(name)
+		if !ok {
+			return fmt.Sprintf("Studio cannot tell which file \"%s\" is. Name it by its path from the root of the repository.", name), nil
+		}
 		if d.Component(file, web.ImportPart_IMPORT_PART_INTERFACE) != "" {
 			selected[file] = true
 		}

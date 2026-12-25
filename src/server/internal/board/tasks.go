@@ -18,6 +18,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -263,9 +264,13 @@ func checkSpec(ctx context.Context, q querier, projectID string, spec *linkv1.Ta
 			return checked, invalid("The paired build task must belong to this project.")
 		}
 	}
-	if err := checkFiles(spec.GetFiles()); err != nil {
+	files, err := taskFiles(spec.GetFiles())
+	if err != nil {
 		return checked, err
 	}
+	// The caller's message is a part of its request, which stays as it was sent.
+	checked.spec = proto.CloneOf(spec)
+	checked.spec.Files = files
 	if len(spec.GetDependsOn()) > maxTaskDepends {
 		return checked, invalid("A task depends on at most 32 tasks.")
 	}
@@ -343,23 +348,49 @@ func setTestsTask(ctx context.Context, tx *store.Tx, taskID string, testsTaskID 
 	return err
 }
 
-func checkFiles(files []string) error {
+// taskFiles returns the files of a task in the one spelling of the repository.
+func taskFiles(files []string) ([]string, error) {
 	if len(files) > maxTaskFiles {
-		return invalid("A task names at most 64 files.")
+		return nil, invalid("A task names at most 64 files.")
 	}
-	total := 0
-	seen := map[string]bool{}
+	const each = "Each file of a task must be one nonblank line of at most 1,024 bytes, named once."
+	named, err := repositoryFiles(files, each)
+	if err != nil {
+		return nil, err
+	}
+	if len(named) < len(files) {
+		return nil, invalid(each)
+	}
+	if size(files) > maxFilesBytes {
+		return nil, invalid("The files of a task hold at most 8,192 bytes together.")
+	}
+	return named, nil
+}
+
+// repositoryFiles returns each file once, by its path from the root of the repository. It refuses a name that
+// is no line of text with the sentence, and one that can stand for another file.
+func repositoryFiles(files []string, sentence string) ([]string, error) {
+	var named []string
+	for _, file := range files {
+		if !validLine(file, maxPathBytes) {
+			return nil, invalid(sentence)
+		}
+		name, ok := importpaths.File(file)
+		if !ok {
+			return nil, invalid("Name each file by its path from the root of the repository, with / between the folders. \"" + file + "\" is no such path.")
+		}
+		if !slices.Contains(named, name) {
+			named = append(named, name)
+		}
+	}
+	return named, nil
+}
+
+func size(files []string) (total int) {
 	for _, file := range files {
 		total += len(file)
-		if !validLine(file, maxPathBytes) || seen[file] {
-			return invalid("Each file of a task must be one nonblank line of at most 1,024 bytes, named once.")
-		}
-		seen[file] = true
 	}
-	if total > maxFilesBytes {
-		return invalid("The files of a task hold at most 8,192 bytes together.")
-	}
-	return nil
+	return total
 }
 
 // insertTask stores a new task in a sprint and returns its identifier and number.
@@ -602,6 +633,7 @@ func (b *Board) UpdateTask(ctx context.Context, tx *store.Tx, callerID string, r
 	if err != nil {
 		return nil, err
 	}
+	spec = checked.spec
 	if req.DependsOn != nil {
 		if err := checkNoCycle(ctx, tx, task.ID, checked.dependsOn); err != nil {
 			return nil, err
@@ -1434,16 +1466,16 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	case len(req.GetFilesChanged()) > maxChangedFiles:
 		return nil, invalid("A finish names at most 256 changed files.")
 	}
-	total := 0
-	for _, file := range req.GetFilesChanged() {
-		total += len(file)
-		if !validLine(file, maxPathBytes) {
-			return nil, invalid("Each changed file must be one nonblank line of at most 1,024 bytes.")
-		}
-	}
-	if total > maxFilesBytes {
+	if size(req.GetFilesChanged()) > maxFilesBytes {
 		return nil, invalid("The changed files hold at most 8,192 bytes together.")
 	}
+	changed, err := repositoryFiles(req.GetFilesChanged(), "Each changed file must be one nonblank line of at most 1,024 bytes.")
+	if err != nil {
+		return nil, err
+	}
+	// The receipt of the call holds the hash of the request as it was sent.
+	req = proto.CloneOf(req)
+	req.FilesChanged = changed
 	if err := checkReviewFinish(task, req); err != nil {
 		return nil, err
 	}
@@ -1713,7 +1745,7 @@ func (b *Board) ownerAddTask(ctx context.Context, tx *store.Tx, sprintID string,
 	if err != nil {
 		return "", err
 	}
-	id, number, err := insertTask(ctx, tx, p.ID, sprint.ID, linkSpec, checked.dependsOn, true)
+	id, number, err := insertTask(ctx, tx, p.ID, sprint.ID, checked.spec, checked.dependsOn, true)
 	if err != nil {
 		return "", err
 	}

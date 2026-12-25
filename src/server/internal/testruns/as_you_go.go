@@ -12,6 +12,7 @@ import (
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	serverlink "github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -95,7 +96,7 @@ func matchesDeferredSuite(s Suite, files []string, paths map[string]bool, reques
 func registerTouched(ctx context.Context, tx *store.Tx, scope importscope.Deferred, candidate string, files, keys []string, all bool) (string, error) {
 	var touched []string
 	for _, f := range files {
-		f = strings.TrimPrefix(f, "./")
+		f, _ = importpaths.File(f)
 		if scope.Component(f, web.ImportPart_IMPORT_PART_TESTS) != "" {
 			touched = append(touched, f)
 		}

@@ -93,6 +93,12 @@ UPDATE projects SET import_start_commit='start',
 		write(`INSERT INTO tasks(id,project_id,sprint_id,number,title,brief,kind,files,depends_on,done_when,complexity,state,added_by_owner)
  VALUES ($1,'work','s',$2,'Screen','Edit it.',1,$3,$4,'',1,'queued',false)`, file, i+1, []string{file}, []string{})
 	}
+	// These tasks were stored before a task had one spelling for each file.
+	const dotted, slashed = "apps/web/./Settings.tsx", `apps\web\Settings.tsx`
+	for i, file := range []string{dotted, slashed} {
+		write(`INSERT INTO tasks(id,project_id,sprint_id,number,title,brief,kind,files,depends_on,done_when,complexity,state,added_by_owner)
+ VALUES ($1,'work','s',$2,'Screen','Edit it.',1,$3,$4,'',1,'queued',false)`, file, i+4, []string{file}, []string{})
+	}
 	write(`INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,holds_folder,start_id,run_id,active_turn,last_turn,last_item_number,thread_revision,state_thread_revision,role,started_by_agent_id,task)
  VALUES ('lead','work','second','Lead','codex',1,'working',true,'start2','run2',1,1,1,1,1,'lead',NULL,NULL),
   ('builder','work','second','Builder','codex',3,'idle',false,'start3','run3',NULL,1,1,1,1,'builder','lead','Edit screens');
@@ -143,5 +149,12 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text)
 				t.Errorf("When %s, the claim of %s gets %q, want %q.", tc.name, file, got, want)
 			}
 		}
+	}
+	answers := checkoutMachines{"first:/import": tracked}
+	if got := claim(answers, dotted); !strings.Contains(got, "record_mocks") {
+		t.Errorf("The claim of %s gets %q.", dotted, got)
+	}
+	if got := claim(answers, slashed); !strings.Contains(got, "from the root of the repository") {
+		t.Errorf("The claim of %s gets %q.", slashed, got)
 	}
 }

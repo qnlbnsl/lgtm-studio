@@ -27657,3 +27657,15 @@ A claim then passed without the original of the screen.
 The runner now reads the names from the trees of the commit, and it ignores local replacements of objects.
 A tree that cannot be read is an error, and the server asks the next checkout.
 Where: `ResolveObjects` in `src/runner/internal/checkout/files.go`. The checks are in `resolve_objects_test.go` beside it.
+
+## 2635. Another spelling of a file skipped the original of its screen
+
+Found on 2026-12-25 in the fourth review of the order of an import. State: closed on 2026-12-25 as fixed.
+A task or a finish could name a file with a dot folder or with a backslash.
+The rule for the original of a screen compared the name as text, so it did not see the screen.
+Two tasks could hold the same file under two spellings in the same way.
+A task and a finish now hold each file by its path from the root of the repository.
+The server corrects a dot folder and a repeated slash. It refuses a backslash, an absolute path, and a path that goes up.
+The rule applies the same check to tasks that were stored before.
+Where: `File` in `src/contracts/importpaths/files.go`, and `repositoryFiles` in `src/server/internal/board/tasks.go`.
+The checks are `TestTaskFilesHaveOneSpelling` and `TestClaimOfANewScreen`.
