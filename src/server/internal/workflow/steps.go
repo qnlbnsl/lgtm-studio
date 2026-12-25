@@ -267,8 +267,8 @@ func writeInputs(ctx context.Context, q RowsQuerier, b *strings.Builder, r run, 
 			continue
 		}
 		b.WriteString("\n\nThe result of the step " + before.GetName())
-		if branches[id] != "" {
-			b.WriteString(", with its work on the branch " + branches[id])
+		if branches[id].name != "" {
+			b.WriteString(", with its work on the branch " + branches[id].name)
 		}
 		b.WriteString(":\n" + attempts[id].result)
 	}

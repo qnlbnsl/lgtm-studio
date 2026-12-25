@@ -23,7 +23,7 @@ func (s *Service) LockForStart(ctx context.Context, tx *store.Tx, machineID stri
 	if err != nil {
 		return "", err
 	}
-	const away = "The machine is not connected."
+	away := "The machine " + machine.Name + " is not connected."
 	if s.commands == nil {
 		return away, nil
 	}
@@ -42,7 +42,7 @@ func (s *Service) LockForStart(ctx context.Context, tx *store.Tx, machineID stri
 			return "", err
 		}
 		if !ready {
-			return "The machine is not ready for a start.", nil
+			return "The machine " + machine.Name + " is not ready for a start.", nil
 		}
 	}
 	return "", nil

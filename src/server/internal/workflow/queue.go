@@ -188,6 +188,8 @@ type StepStart struct {
 	// Branch holds the work that the step goes on from: the earlier attempt of the step, or the step
 	// before it. It is empty when neither has a branch.
 	Branch string
+	// BranchAgent is the agent whose machine has that branch.
+	BranchAgent string
 }
 
 // PrepareStep returns the first message of the agent of a waiting step.
@@ -211,7 +213,9 @@ func PrepareStep(ctx context.Context, q RowsQuerier, w QueuedStart) (StepStart, 
 	if start.Message, err = stepMessage(ctx, q, r, step); err != nil {
 		return start, err
 	}
-	if start.Branch, err = stepBranch(ctx, q, r, step); err != nil || kindOfWorker(Place(r.workflow, w.Place)) != webv1.AgentRole_AGENT_ROLE_REVIEWER {
+	from, err := stepBranch(ctx, q, r, step)
+	start.Branch, start.BranchAgent = from.name, from.agent
+	if err != nil || kindOfWorker(Place(r.workflow, w.Place)) != webv1.AgentRole_AGENT_ROLE_REVIEWER {
 		return start, err
 	}
 	// The model of a reviewer depends on the model of the agent whose work it reads.
@@ -273,18 +277,22 @@ func agentsBefore(ctx context.Context, q RowsQuerier, r run, after []string) ([]
 	return list, nil
 }
 
+// branch is a branch with work of a run, and the agent whose checkout has it. Only the machine of that agent
+// has the branch.
+type branch struct{ name, agent string }
+
 // stepBranch returns the branch that the agent of a step starts from: its own earlier one, or that of a
 // step whose result the workflow gives it. Without one it is the branch that the step above the run starts from.
-func stepBranch(ctx context.Context, q RowsQuerier, r run, step *webv1.WorkflowStep) (string, error) {
+func stepBranch(ctx context.Context, q RowsQuerier, r run, step *webv1.WorkflowStep) (branch, error) {
 	branches, err := stepBranches(ctx, q, r)
-	if err != nil || branches[step.GetId()] != "" {
+	if err != nil || branches[step.GetId()].name != "" {
 		return branches[step.GetId()], err
 	}
 	// A step that decides has no branch, so the search goes on to the steps before it.
 	for before, seen := step.GetAfter(), map[string]bool{}; len(before) > 0; {
 		var earlier []string
 		for _, id := range before {
-			if branches[id] != "" && givesResult(r.workflow, Step(r.workflow, id), step) {
+			if branches[id].name != "" && givesResult(r.workflow, Step(r.workflow, id), step) {
 				return branches[id], nil
 			}
 			if !seen[id] {
@@ -295,11 +303,11 @@ func stepBranch(ctx context.Context, q RowsQuerier, r run, step *webv1.WorkflowS
 		before = earlier
 	}
 	if r.parentRun == "" {
-		return "", nil
+		return branch{}, nil
 	}
 	parent, _, err := readRun(ctx, q, r.parentRun)
 	if err != nil {
-		return "", err
+		return branch{}, err
 	}
 	return stepBranch(ctx, q, parent, Step(parent.workflow, r.parentStep))
 }
@@ -312,7 +320,7 @@ const InPrivateFolder = `EXISTS (SELECT 1 FROM repository_folders f JOIN reposit
 // stepBranches returns the branch of the newest agent of each step of a run. An agent in a private
 // folder has none that another agent can use. A step that starts a workflow has the branch of the last work
 // in the newest run that it started.
-func stepBranches(ctx context.Context, q RowsQuerier, r run) (map[string]string, error) {
+func stepBranches(ctx context.Context, q RowsQuerier, r run) (map[string]branch, error) {
 	list, err := agentBranches(ctx, q, r.id)
 	if err != nil {
 		return nil, err
@@ -330,12 +338,12 @@ func stepBranches(ctx context.Context, q RowsQuerier, r run) (map[string]string,
 		if err != nil {
 			return nil, err
 		}
-		branch, err := lastBranch(ctx, q, c)
+		last, err := lastBranch(ctx, q, c)
 		if err != nil {
 			return nil, err
 		}
-		if branch != "" {
-			list[child.Step] = branch
+		if last.name != "" {
+			list[child.Step] = last
 		}
 	}
 	return list, nil
@@ -343,16 +351,16 @@ func stepBranches(ctx context.Context, q RowsQuerier, r run) (map[string]string,
 
 // lastBranch returns the branch of the last work of a run: that of a step that no other follows, or else
 // of the nearest step before it that has one.
-func lastBranch(ctx context.Context, q RowsQuerier, r run) (string, error) {
+func lastBranch(ctx context.Context, q RowsQuerier, r run) (branch, error) {
 	branches, err := stepBranches(ctx, q, r)
 	if err != nil {
-		return "", err
+		return branch{}, err
 	}
 	seen := map[string]bool{}
 	for steps := lastSteps(r.workflow); len(steps) > 0; {
 		var earlier []*webv1.WorkflowStep
 		for _, step := range steps {
-			if branches[step.GetId()] != "" {
+			if branches[step.GetId()].name != "" {
 				return branches[step.GetId()], nil
 			}
 			for _, id := range step.GetAfter() {
@@ -364,23 +372,24 @@ func lastBranch(ctx context.Context, q RowsQuerier, r run) (string, error) {
 		}
 		steps = earlier
 	}
-	return "", nil
+	return branch{}, nil
 }
 
-func agentBranches(ctx context.Context, q RowsQuerier, runID string) (map[string]string, error) {
-	rows, err := q.Query(ctx, `SELECT s.step_id, a.branch FROM workflow_run_steps s JOIN agents a ON a.id = s.agent_id
+func agentBranches(ctx context.Context, q RowsQuerier, runID string) (map[string]branch, error) {
+	rows, err := q.Query(ctx, `SELECT s.step_id, a.branch, a.id FROM workflow_run_steps s JOIN agents a ON a.id = s.agent_id
 WHERE s.run_id = $1 AND a.branch IS NOT NULL AND NOT `+InPrivateFolder+` ORDER BY s.attempt`, runID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	list := map[string]string{}
+	list := map[string]branch{}
 	for rows.Next() {
-		var id, branch string
-		if err := rows.Scan(&id, &branch); err != nil {
+		var id string
+		var b branch
+		if err := rows.Scan(&id, &b.name, &b.agent); err != nil {
 			return nil, err
 		}
-		list[id] = branch
+		list[id] = b
 	}
 	return list, rows.Err()
 }

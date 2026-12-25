@@ -191,6 +191,13 @@ The machine has its own limit.
 A start that finds no free place waits, shows its reason on the project's Status page, and begins by itself when a place is free.
 The first start of a new project waits in the same way.
 A start that waits for one machine does not hold back a start on another machine.
+A start that continues from the work of another agent goes to the machine of that agent, because only that machine has the branch.
+This holds for a step that continues from an earlier step, for an agent of a step that shares a folder, and for the reviewer of a finished task.
+The owner's choice of a machine for new agents holds for every other start.
+Studio does not copy a branch from one machine to another.
+While the machine with the branch is away, the start waits, and its reason names that machine.
+When that machine was removed, the step is blocked with that reason.
+A step that started a workflow shows why a start below it waits.
 Archiving a project is a pause.
 It cancels every waiting start, and the step of such a start is blocked with the reason, also at the step above.
 Nothing starts and no decision is taken in an archived project.

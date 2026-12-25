@@ -2,6 +2,7 @@ package linktest
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -302,7 +303,7 @@ func TestNestedRunEndsWithTheStepAbove(t *testing.T) {
 func TestNestedRemoteHelperKeepsItsPlace(t *testing.T) {
 	t.Parallel()
 	f := newWorkflowsFixture(t)
-	second := f.secondMachine(t)
+	second := f.secondMachine(t).id
 	f.saveProfile(t, 0, starterProfile("starter", "Start your helpers."))
 	places := []*webv1.WorkflowAgent{ownPlace("main", "starter", func(a *webv1.WorkflowAgent) { a.Starts, a.ResultsFrom = []string{"helper"}, []string{"main"} }), ownPlace("helper", "starter", nil)}
 	f.saveWorkflow(t, 0, &webv1.Workflow{Id: "inner", Name: "Inner", Steps: []*webv1.WorkflowStep{agentStep("build", "Build", "main")}, Agents: places})
@@ -320,22 +321,16 @@ func TestNestedRemoteHelperKeepsItsPlace(t *testing.T) {
 	}
 	project := f.create(t, "outer", "Work on two machines", true)
 	id := project.GetProjectId()
-	choose := func(machine *string) {
-		t.Helper()
-		if _, err := f.projects.SetProjectSettings(t.Context(), partThreeBKeyed(&webv1.SetProjectSettingsRequest{ProjectId: id, Settings: &webv1.ProjectSettings{NewAgentsRunnerId: machine}})); err != nil {
-			t.Fatal(err)
-		}
-	}
-	choose(&second)
+	f.newAgentsOn(t, id, second)
 	lead, _ := f.startAgentOf(t, project.GetLeadAgentId())
 	f.release(t, lead, "go")
 	first := partThreeAText(f.succeeded(t, lead, "one"), "worker_id")
 	f.waitAgent(t, first, webv1.AgentState_AGENT_STATE_WORKING)
 	own := scalar[string](t, f.db, "SELECT machine_id FROM projects WHERE id = $1", id)
-	choose(&own)
+	f.newAgentsOn(t, id, own)
 	f.release(t, lead, "return")
 	run := f.waitRun(t, id, "the step below", stepIsAt(stepWorking, "make", "build"))
-	choose(&second)
+	f.newAgentsOn(t, id, second)
 	build, _ := f.startAgentOf(t, stepAt(run, "make", "build").GetAgentId())
 	time.Sleep(twoPasses)
 	f.release(t, build, "go")
@@ -349,6 +344,90 @@ func TestNestedRemoteHelperKeepsItsPlace(t *testing.T) {
 	f.waitRun(t, id, "the start of the second helper", func(run *webv1.WorkflowRun) bool { return len(stepAt(run, "make").GetRun().GetQueue()) == 0 })
 	if n := scalar[int](t, f.db, "SELECT count(*) FROM agents WHERE machine_id = $1 AND holds_folder", second); n != 1 {
 		t.Errorf("%d agents work on the other machine.", n)
+	}
+}
+
+// Only the machine of an agent has the branch of its work. A step that goes on from that work starts there,
+// whatever machine the owner chose for new agents, also as the first step of a started workflow. While that
+// machine is away the start waits and names it. A step that goes on from nothing starts on the chosen machine.
+func TestStepStartsOnTheMachineOfItsBranch(t *testing.T) {
+	t.Parallel()
+	for name, nested := range map[string]bool{"nested": true, "ordinary": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newWorkflowsFixture(t)
+			second := f.secondMachine(t)
+			results := func(from ...string) func(*webv1.WorkflowAgent) {
+				return func(a *webv1.WorkflowAgent) { a.ResultsFrom = from }
+			}
+			f.saveProfile(t, 0, starterProfile("starter", "Do your step."))
+			f.saveWorkflow(t, 0, &webv1.Workflow{Id: "inner", Name: "Inner", Steps: []*webv1.WorkflowStep{agentStep("build", "Build", "main")},
+				Agents: []*webv1.WorkflowAgent{ownPlace("main", "starter", results("main"))}})
+			next, path := func(id, name, place string, after ...string) *webv1.WorkflowStep {
+				return agentStep(id, name, place, after...)
+			}, func(id string) []string { return []string{id} }
+			if nested {
+				next = func(id, name, _ string, after ...string) *webv1.WorkflowStep {
+					return startsWorkflow(id, name, "inner", after...)
+				}
+				path = func(id string) []string { return []string{id, "build"} }
+			}
+			f.saveWorkflow(t, 0, &webv1.Workflow{Id: "outer", Name: "Outer", Steps: []*webv1.WorkflowStep{agentStep("draft", "Draft", "main"), next("here", "Here", "main", "draft"),
+				agentStep("side", "Side", "side", "draft"), ownerStep("accept", "Accept", "side", "here"), next("there", "There", "last", "accept")},
+				Agents: []*webv1.WorkflowAgent{ownPlace("main", "starter", results("main")), ownPlace("side", "starter", nil), ownPlace("last", "starter", results("side"))}})
+			work := []sprintSevenAction{{Where: "where"}, sevenWait("go"), returnResult("result", "Done."), sevenText("Finished")}
+			f.stepTurns(map[string][]sprintSevenAction{"Draft": work, "Here": work, "Side": work, "There": work, "Build": work})
+			project := f.create(t, "outer", "Work on two machines", true)
+			id := project.GetProjectId()
+			own := scalar[string](t, f.db, "SELECT machine_id FROM projects WHERE id = $1", id)
+			f.newAgentsOn(t, id, second.id)
+			// works waits for the agent of a step, checks its machine and what it can read, and commits a file.
+			works := func(agent, machine, reads, writes string) (start string) {
+				t.Helper()
+				start, _ = f.startAgentOf(t, agent)
+				folder := f.where(t, start, "where").Folder
+				if at := scalar[string](t, f.db, "SELECT machine_id FROM agents WHERE id = $1", agent); at != machine {
+					t.Fatalf("The agent that writes %s works on the machine %s.", writes, at)
+				}
+				if reads != "" {
+					if _, err := os.Stat(filepath.Join(folder, reads)); err != nil {
+						t.Errorf("The agent that writes %s lacks the work before it: %v", writes, err)
+					}
+				}
+				if err := os.WriteFile(filepath.Join(folder, writes), []byte("work"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				for _, args := range [][]string{{"add", "-A"}, {"-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--no-verify", "-m", "Add " + writes}} {
+					if out, err := exec.Command("git", append([]string{"-C", folder}, args...)...).CombinedOutput(); err != nil {
+						t.Fatalf("The work was not committed: %v, %s", err, out)
+					}
+				}
+				return start
+			}
+			f.release(t, works(project.GetLeadAgentId(), own, "", "draft.txt"), "go")
+			run := f.waitRun(t, id, "the step after the draft", stepIsAt(stepWorking, path("here")...))
+			f.release(t, works(stepAt(run, path("here")...).GetAgentId(), own, "draft.txt", "here.txt"), "go")
+			run = f.waitRun(t, id, "the step that goes on from nothing", stepIsAt(stepWorking, "side"))
+			side := stepAt(run, "side").GetAgentId()
+			f.release(t, works(side, second.id, "", "side.txt"), "go")
+			run = f.waitRun(t, id, "the owner's decision", stepIsAt(webv1.WorkflowStepState_WORKFLOW_STEP_STATE_DECISION, "accept"))
+			f.waitStopped(t, side)
+			f.newAgentsOn(t, id, own)
+			second.run.stop(t)
+			waitForClient(t, f.page, second.id, webv1.RunnerState_RUNNER_STATE_OFFLINE)
+			if err := f.decideStep(t, run, "accept", 1, true); err != nil {
+				t.Fatal(err)
+			}
+			const away = "The machine Second machine has the work that this start continues, and it is not connected."
+			f.waitRun(t, id, "the last step to name the machine", func(run *webv1.WorkflowRun) bool {
+				last := stepAt(run, path("there")...)
+				return last.GetState() == stepQueued && last.GetWaitsFor() == away && strings.Contains(stepAt(run, "there").GetWaitsFor(), away)
+			})
+			startRunner(t, second.opts)
+			run = f.waitRun(t, id, "the last step", stepIsAt(stepWorking, path("there")...))
+			f.release(t, works(stepAt(run, path("there")...).GetAgentId(), second.id, "side.txt", "last.txt"), "go")
+			f.waitRun(t, id, "the end of the run", func(run *webv1.WorkflowRun) bool { return run.GetState() == runFinished })
+		})
 	}
 }
 

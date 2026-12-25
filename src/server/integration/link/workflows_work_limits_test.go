@@ -8,6 +8,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 )
 
 // The run of an agent has a limit of one, for its test runs or for its jobs on other machines. Two machines
@@ -58,8 +59,15 @@ SELECT run_id, $2, '', 1 FROM workflow_assignments WHERE agent_id = $1`, lead, r
 	}
 }
 
+// otherMachine is a second real runner of a test.
+type otherMachine struct {
+	id   string
+	opts runnertest.Options
+	run  *runningRunner
+}
+
 // secondMachine adds a second real runner with a checkout of the fixture's repository.
-func (f *workflowsFixture) secondMachine(t *testing.T) string {
+func (f *workflowsFixture) secondMachine(t *testing.T) *otherMachine {
 	t.Helper()
 	opts := newClient(t, new(diagnostics))
 	installVersionProbe(t, &opts)
@@ -72,7 +80,7 @@ func (f *workflowsFixture) secondMachine(t *testing.T) string {
 	writeItemSevenSettings(t, opts.StateDir, root, 4)
 	attachSprintFiveRunner(&opts, sprintSixTools(t, f.scripts, f.gate.callback))
 	approve(t, f.page, id, "Second machine")
-	startRunner(t, opts)
+	other := &otherMachine{id, opts, startRunner(t, opts)}
 	waitForClient(t, f.page, id, webv1.RunnerState_RUNNER_STATE_ONLINE)
 	clone := filepath.Join(home, "clone")
 	if out, err := exec.Command("cp", "-a", f.checkout, clone).CombinedOutput(); err != nil {
@@ -81,7 +89,16 @@ func (f *workflowsFixture) secondMachine(t *testing.T) string {
 	if _, err := f.projects.AddRepository(t.Context(), partThreeBKeyed(&webv1.AddRepositoryRequest{RunnerId: id, Path: clone, RepositoryId: &f.repositoryID})); err != nil {
 		t.Fatal(err)
 	}
-	return id
+	return other
+}
+
+// newAgentsOn chooses the machine for the new agents of a project.
+func (f *workflowsFixture) newAgentsOn(t *testing.T, projectID, machineID string) {
+	t.Helper()
+	if _, err := f.projects.SetProjectSettings(t.Context(), partThreeBKeyed(&webv1.SetProjectSettingsRequest{ProjectId: projectID,
+		Settings: &webv1.ProjectSettings{NewAgentsRunnerId: &machineID}})); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // The owner chose a second machine for new agents, and the run allows one agent or job on other machines.
@@ -90,7 +107,7 @@ func (f *workflowsFixture) secondMachine(t *testing.T) string {
 func TestWorkflowLimitsAgentsOnOtherMachines(t *testing.T) {
 	t.Parallel()
 	f := newWorkflowsFixture(t)
-	second := f.secondMachine(t)
+	second := f.secondMachine(t).id
 	f.saveProfile(t, 0, starterProfile("starter", "Start your helpers."))
 	f.saveWorkflow(t, 0, &webv1.Workflow{Id: "away", Name: "Away", AgentLimit: 4, RunnerRequestLimit: 1, Steps: oneStep("main"), Agents: []*webv1.WorkflowAgent{
 		ownPlace("main", "starter", func(a *webv1.WorkflowAgent) { a.Starts = []string{"helper"} }), ownPlace("helper", "starter", nil),
@@ -104,10 +121,7 @@ func TestWorkflowLimitsAgentsOnOtherMachines(t *testing.T) {
 		return config
 	}
 	project := f.create(t, "away", "Work on two machines", true)
-	if _, err := f.projects.SetProjectSettings(t.Context(), partThreeBKeyed(&webv1.SetProjectSettingsRequest{ProjectId: project.GetProjectId(),
-		Settings: &webv1.ProjectSettings{NewAgentsRunnerId: &second}})); err != nil {
-		t.Fatal(err)
-	}
+	f.newAgentsOn(t, project.GetProjectId(), second)
 	lead, _ := f.startAgentOf(t, project.GetLeadAgentId())
 	f.release(t, lead, "go")
 	first := partThreeAText(f.succeeded(t, lead, "one"), "worker_id")

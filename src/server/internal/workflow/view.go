@@ -242,7 +242,7 @@ FROM workflow_run_agents p WHERE p.run_id = $1`, r.id)
 }
 
 // waitOf returns what a step of an open run waits for, and who can end the wait. A step that started a
-// workflow waits for the step below that a person has to look at.
+// workflow waits for the step below that a person has to look at, or else for a start below that waits.
 func waitOf(r run, step *webv1.WorkflowStep, attempts map[string]attempt, shown *webv1.WorkflowRunStep, waiting []QueuedStart) (waitsFor, resolver string) {
 	switch shown.GetState() {
 	case webv1.WorkflowStepState_WORKFLOW_STEP_STATE_BLOCKED:
@@ -259,12 +259,19 @@ func waitOf(r run, step *webv1.WorkflowStep, attempts map[string]attempt, shown 
 		if shown.GetRun() == nil {
 			return "", ""
 		}
+		waitsFor = "The workflow " + shown.GetWorkflowName() + "."
 		for _, below := range shown.GetRun().GetSteps() {
+			why := "The step " + below.GetName() + " of the workflow " + shown.GetWorkflowName() + ". " + below.GetWaitsFor()
 			if below.GetResolver() != "" {
-				return "The step " + below.GetName() + " of the workflow " + shown.GetWorkflowName() + ". " + below.GetWaitsFor(), below.GetResolver()
+				return why, below.GetResolver()
+			}
+			// A start that waits says why, over every level. A step whose own run works says nothing more.
+			if below.GetState() == webv1.WorkflowStepState_WORKFLOW_STEP_STATE_QUEUED ||
+				below.GetRun().GetState() == webv1.WorkflowRunState_WORKFLOW_RUN_STATE_OPEN && below.GetWaitsFor() != "The workflow "+below.GetWorkflowName()+"." {
+				waitsFor = why
 			}
 		}
-		return "The workflow " + shown.GetWorkflowName() + ".", ""
+		return waitsFor, ""
 	case webv1.WorkflowStepState_WORKFLOW_STEP_STATE_WAITING:
 		var names []string
 		for _, id := range step.GetAfter() {
