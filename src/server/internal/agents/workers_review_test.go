@@ -103,4 +103,9 @@ func TestReviewerStartsWhereTheReviewedCommitIs(t *testing.T) {
 	if machine := storetest.Scalar[string](t, f.observer, "SELECT machine_id FROM agents WHERE id = $1", reviewer.ID); machine != builder.machine {
 		t.Errorf("The reviewer works on the machine %s, and the commit is on %s.", machine, builder.machine)
 	}
+	// Nobody has the commit after that machine was removed.
+	storetest.Exec(t, f.observer, "DELETE FROM machines WHERE id = $1", builder.machine)
+	if _, err := f.start(t, request); !errors.Is(err, errWorkerWorkGone) {
+		t.Errorf("The start without the machine was answered with %v.", err)
+	}
 }
