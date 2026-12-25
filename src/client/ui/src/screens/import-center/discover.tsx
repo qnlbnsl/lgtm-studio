@@ -58,7 +58,7 @@ function stateName({ part, state }: Part): string {
 }
 
 /** One part without its result: why, another try, and the way on without it. */
-function OpenPart({ project, part, retry, goOn }: { project: Project; part: Part; retry: boolean; goOn: boolean }) {
+function OpenPart({ project, part, decides, goOn }: { project: Project; part: Part; decides: boolean; goOn: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const id = 'dc-open-' + part.part;
@@ -66,18 +66,18 @@ function OpenPart({ project, part, retry, goOn }: { project: Project; part: Part
     const scope = captureSession();
     if (!scope || busy) return;
     setBusy(true); setError('');
-    try { await decideDiscovery(scope, project.id, part.part, decision); } catch (e) { setError(reason(e)); }
+    try { await decideDiscovery(scope, project.id, part.part, decision, (part.part === 'architecture' ? part.jobId : part.workerId) ?? ''); } catch (e) { setError(reason(e)); }
     setBusy(false);
   };
   return <div class="dc-unsure" data-part={part.part}>
-    <Icon name="circle-help" size={14} />
+    <Icon name={active(part) ? 'loader-circle' : 'circle-help'} size={14} />
     <span class="dc-open"><b id={id}>{partName(part.part)}</b>
       <span class={cx('dc-tag dc-end', STATE_TONE[part.state])}>{stateName(part)}</span></span>
     {part.detail && <small>{part.detail}</small>}
     {part.waived && <small>{t('import_center.discover.without')}</small>}
-    {(retry || goOn) && <span class="dc-acts">
-      {retry && <button type="button" class="btn sm" disabled={busy} aria-describedby={id} onClick={() => decide(ImportDiscoveryDecision.RETRY)}>
-        <Icon name="refresh-cw" size={13} />{t('import_center.discover.retry')}</button>}
+    {decides && <span class="dc-acts">
+      <button type="button" class="btn sm" disabled={busy} aria-describedby={id} onClick={() => decide(ImportDiscoveryDecision.RETRY)}>
+        <Icon name="refresh-cw" size={13} />{t('import_center.discover.retry')}</button>
       {goOn && <button type="button" class="btn sm ghost" disabled={busy} aria-describedby={id} onClick={() => decide(ImportDiscoveryDecision.GO_ON)}>
         {t('import_center.discover.go_on')}</button>}
     </span>}
@@ -101,9 +101,8 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
   const incomplete = architecture && UNCERTAIN.has(architecture.state) ? architecture.detail || failed || stateName(architecture) : failed;
   const running = !settled && !stopped && !incomplete && discoveryRunning(project);
   const machineRecord = machineOf(s, project.machine);
-  const away = stopped || !!machineRecord && machineRecord.status !== 'online';
-  // A running part needs a decision only when nothing works on it.
-  const held = parts.filter(p => !hasResult(p) && !p.waived && (UNCERTAIN.has(p.state) || away || p.state === 'pending' && !!p.detail));
+  // The owner decides about each part that has no result, also while it waits or runs, so no part can hold the import.
+  const held = parts.filter(p => !hasResult(p) && !p.waived);
   const mapped = map.available && !held.length && !running && !stopped && !incomplete && (architecture?.state === 'mapped' || architecture?.state === 'reused');
   const title = stopped ? 'import_center.discover.stopped' : incomplete ? 'import_center.discover.incomplete'
     : running ? (architecture ? 'import_center.discover.running' : 'import_center.discover.reading')
@@ -113,11 +112,10 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
   const sub = stopped ? '' : incomplete ||
     (mapped ? t('import_center.discover.done_sub') : t('import_center.discover.sub', { machine, branch: project.branch }));
   const share = job && jobRunning(job) ? scanShare(job) : null;
-  const without = parts.filter(p => !hasResult(p) && !held.includes(p) && (p.waived || UNCERTAIN.has(p.state)));
+  const without = parts.filter(p => !hasResult(p) && p.waived);
   const uncertain = map.uncertain.length + without.length;
   // Studio repeats the map also after Define. The explorers belong to Define.
   const decides = (part: Part) => !settled || part.part === 'architecture' && project.importStatus === ImportStatus.IN_PROGRESS;
-  const retries = (part: Part) => UNCERTAIN.has(part.state) && decides(part);
 
   return <section class="dc" aria-label={t('import_center.discover.title')} data-running={running ? 'true' : 'false'}>
     <header class="dc-head">
@@ -138,7 +136,7 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
     <aside class="dc-panel">
       {held.length > 0 && <section class="dc-sec" aria-label={t('import_center.discover.open')}>
         <h3>{t('import_center.discover.open')}<span class="dc-end num">{held.length}</span></h3>
-        {held.map(part => <OpenPart key={part.part} project={project} part={part} retry={retries(part)} goOn={decides(part)} />)}
+        {held.map(part => <OpenPart key={part.part} project={project} part={part} decides={decides(part)} goOn />)}
       </section>}
       <section class="dc-sec">
         <details>
@@ -174,7 +172,7 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
       </section>
       <section class="dc-sec">
         <h3>{t('import_center.discover.uncertain')}{uncertain > 0 && <span class="dc-end num">{uncertain}</span>}</h3>
-        {without.map(part => <OpenPart key={part.part} project={project} part={part} retry={retries(part)} goOn={false} />)}
+        {without.map(part => <OpenPart key={part.part} project={project} part={part} decides={decides(part)} goOn={false} />)}
         {map.uncertain.map(({ label, detail }) => <div key={label} class="dc-unsure">
           <Icon name="circle-help" size={14} /><span>{label}</span>
           {detail && <small>{detail}</small>}

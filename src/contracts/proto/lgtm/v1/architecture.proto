@@ -748,6 +748,10 @@ message DecideImportDiscoveryRequest {
   // The ImportDiscoveryPart.part.
   string part = 2;
   ImportDiscoveryDecision decision = 3;
+  // The run of the part that the owner decides about: ImportDiscoveryPart.job_id for the
+  // architecture map and worker_id for every other part. A retry of a part that still runs replaces
+  // only this run, so a second click never ends the new one. A decision to go on ignores it.
+  string attempt = 260;
 }
 
 // The project watch carries the new state of the part.

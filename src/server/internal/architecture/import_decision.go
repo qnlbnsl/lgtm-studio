@@ -38,9 +38,11 @@ func (s *Service) DecideImportDiscovery(ctx context.Context, req *connect.Reques
 			if err != nil {
 				return nil, err
 			}
-			// Every analysis of the repository takes this lock first.
-			if _, err := lockRepo(ctx, tx, repository); err != nil {
-				return nil, err
+			// Every analysis of the repository takes this lock first. An explorer has none.
+			if part == "architecture" {
+				if _, err := lockRepo(ctx, tx, repository); err != nil {
+					return nil, err
+				}
 			}
 			p, err := readImportPart(ctx, tx, project, part)
 			switch {
@@ -50,9 +52,9 @@ func (s *Service) DecideImportDiscovery(ctx context.Context, req *connect.Reques
 			case decision == goOn:
 				err = s.waiveImportPart(ctx, tx, project, p)
 			case part == "architecture":
-				err = s.retryImportMap(ctx, tx, project, p)
+				err = s.retryImportMap(ctx, tx, repository, project, p, req.Msg.GetAttempt())
 			default:
-				err = s.retryExplorer(ctx, tx, project, p)
+				err = s.retryExplorer(ctx, tx, project, p, req.Msg.GetAttempt())
 			}
 			if err != nil {
 				return nil, err
@@ -67,7 +69,9 @@ func (s *Service) DecideImportDiscovery(ctx context.Context, req *connect.Reques
 
 type importPart struct {
 	name, state, machine, phase string
-	waived, leadRuns            bool
+	// attempt is the job of the map, or the explorer of another part.
+	attempt          string
+	waived, leadRuns bool
 }
 
 func (p importPart) done() bool {
@@ -77,10 +81,10 @@ func (p importPart) done() bool {
 // readImportPart locks one part of the discovery of an import in progress.
 func readImportPart(ctx context.Context, tx *store.Tx, project, part string) (importPart, error) {
 	p := importPart{name: part}
-	err := tx.QueryRow(ctx, `SELECT d.state,d.waived,p.machine_id,ps.phase_id,a.state IN ('working','idle') FROM import_discovery d
+	err := tx.QueryRow(ctx, `SELECT d.state,CASE WHEN d.part='architecture' THEN d.job_id ELSE d.worker_id END,d.waived,p.machine_id,ps.phase_id,a.state IN ('working','idle') FROM import_discovery d
  JOIN projects p ON p.id=d.project_id JOIN project_stages ps ON ps.project_id=p.id JOIN agents a ON a.id=p.lead_agent_id
  WHERE d.project_id=$1 AND d.part=$2 AND p.import_status=$3 AND NOT p.archived AND NOT p.deleted FOR UPDATE`,
-		project, part, int32(lgtmv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&p.state, &p.waived, &p.machine, &p.phase, &p.leadRuns)
+		project, part, int32(lgtmv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&p.state, &p.attempt, &p.waived, &p.machine, &p.phase, &p.leadRuns)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = errNoImportPart
 	}
@@ -102,12 +106,13 @@ func (s *Service) waiveImportPart(ctx context.Context, tx *store.Tx, project str
 	return s.tellImportDecision(ctx, tx, project, p, false)
 }
 
-// retryExplorer hands the part back to the import lead, which starts every explorer.
-func (s *Service) retryExplorer(ctx context.Context, tx *store.Tx, project string, p importPart) error {
+// retryExplorer hands the part back to the import lead, which starts every explorer. The part no longer
+// takes the report of an explorer that still runs, and the start of the next one stops it.
+func (s *Service) retryExplorer(ctx context.Context, tx *store.Tx, project string, p importPart, attempt string) error {
 	if p.phase != "define" {
 		return errImportPartBehind
 	}
-	if p.state == "pending" || p.state == "working" {
+	if p.state == "working" && p.attempt != attempt {
 		return nil
 	}
 	waits := ""
@@ -128,13 +133,19 @@ func (s *Service) tellImportDecision(ctx context.Context, tx *store.Tx, project 
 	return s.importNotices.DiscoveryDecided(ctx, tx, project, p.name, retry)
 }
 
-func (s *Service) retryImportMap(ctx context.Context, tx *store.Tx, project string, p importPart) error {
-	if p.state == "pending" || p.state == "working" {
+// retryImportMap starts the analysis again. A running one is cancelled first when the owner saw it run.
+func (s *Service) retryImportMap(ctx context.Context, tx *store.Tx, repository, project string, p importPart, attempt string) error {
+	if p.state == "working" && (p.attempt == "" || p.attempt != attempt) {
 		return nil
 	}
 	// The part keeps its reason until a new analysis can start.
 	if !s.online(p.machine) {
 		return errRunnerOffline
+	}
+	if p.state == "working" {
+		if err := s.cancelJob(ctx, tx, p.attempt); err != nil && !errors.Is(err, errNoJob) {
+			return err
+		}
 	}
 	if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='pending',detail='' WHERE project_id=$1 AND part='architecture'", project); err != nil {
 		return err
@@ -142,7 +153,7 @@ func (s *Service) retryImportMap(ctx context.Context, tx *store.Tx, project stri
 	if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved}); err != nil {
 		return err
 	}
-	if err := s.reconcileImport(ctx, tx, project, true); err != nil || p.phase == "define" {
+	if err := s.reconcileImport(ctx, tx, repository, project, true); err != nil || p.phase == "define" {
 		return err
 	}
 	// Only an import in Define waits for its turn. A later one would lose the retry silently.

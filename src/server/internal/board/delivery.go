@@ -257,7 +257,14 @@ func (b *Board) DiscoveryDecided(ctx context.Context, tx *store.Tx, projectID, p
 		return err
 	}
 	if retry {
-		return b.tellProjectLead(ctx, tx, p, "The owner asks for another try of the "+part+" discovery. Start its explorer again with discovery_part "+part+".")
+		text := "The owner asks for another try of the " + part + " discovery. Start its explorer again with discovery_part " + part + "."
+		// A second click adds no second message while the lead still has to act on the first.
+		var told bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_waiting_notices WHERE lead_id=$1 AND text LIKE $2)
+ OR EXISTS(SELECT 1 FROM thread_items i JOIN agents a ON a.id=i.agent_id AND a.active_turn=i.turn WHERE a.id=$1 AND i.text LIKE $2)`, p.LeadID, "%"+text+"%").Scan(&told); err != nil || told {
+			return err
+		}
+		return b.tellProjectLead(ctx, tx, p, text)
 	}
 	name := "the " + part + " report"
 	if part == "architecture" {

@@ -3962,8 +3962,12 @@ type DecideImportDiscoveryRequest struct {
 	// The import project.
 	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	// The ImportDiscoveryPart.part.
-	Part          string                  `protobuf:"bytes,2,opt,name=part,proto3" json:"part,omitempty"`
-	Decision      ImportDiscoveryDecision `protobuf:"varint,3,opt,name=decision,proto3,enum=lgtm.v1.ImportDiscoveryDecision" json:"decision,omitempty"`
+	Part     string                  `protobuf:"bytes,2,opt,name=part,proto3" json:"part,omitempty"`
+	Decision ImportDiscoveryDecision `protobuf:"varint,3,opt,name=decision,proto3,enum=lgtm.v1.ImportDiscoveryDecision" json:"decision,omitempty"`
+	// The run of the part that the owner decides about: ImportDiscoveryPart.job_id for the
+	// architecture map and worker_id for every other part. A retry of a part that still runs replaces
+	// only this run, so a second click never ends the new one. A decision to go on ignores it.
+	Attempt       string `protobuf:"bytes,260,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4017,6 +4021,13 @@ func (x *DecideImportDiscoveryRequest) GetDecision() ImportDiscoveryDecision {
 		return x.Decision
 	}
 	return ImportDiscoveryDecision_IMPORT_DISCOVERY_DECISION_UNSPECIFIED
+}
+
+func (x *DecideImportDiscoveryRequest) GetAttempt() string {
+	if x != nil {
+		return x.Attempt
+	}
+	return ""
 }
 
 // The project watch carries the new state of the part.
@@ -9141,12 +9152,13 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"!CancelArchitectureAnalysisRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"P\n" +
 	"\"CancelArchitectureAnalysisResponse\x12*\n" +
-	"\x03job\x18\x01 \x01(\v2\x18.lgtm.v1.ArchitectureJobR\x03job\"\x8f\x01\n" +
+	"\x03job\x18\x01 \x01(\v2\x18.lgtm.v1.ArchitectureJobR\x03job\"\xaa\x01\n" +
 	"\x1cDecideImportDiscoveryRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
 	"\x04part\x18\x02 \x01(\tR\x04part\x12<\n" +
-	"\bdecision\x18\x03 \x01(\x0e2 .lgtm.v1.ImportDiscoveryDecisionR\bdecision\"\x1f\n" +
+	"\bdecision\x18\x03 \x01(\x0e2 .lgtm.v1.ImportDiscoveryDecisionR\bdecision\x12\x19\n" +
+	"\aattempt\x18\x84\x02 \x01(\tR\aattempt\"\x1f\n" +
 	"\x1dDecideImportDiscoveryResponse\"\xfd\x05\n" +
 	"\x10ArchitectureCard\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x121\n" +

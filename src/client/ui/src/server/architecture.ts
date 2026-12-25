@@ -106,10 +106,10 @@ export interface AnalysisChoice {
   retry?: boolean;
 }
 
-/** Tries a part of an import's discovery again, or lets the import go on without its result. */
-export async function decideDiscovery(scope: SessionScope, projectId: string, part: string, decision: ImportDiscoveryDecision): Promise<void> {
-  await keyed(scope, 'import-part:' + JSON.stringify([projectId, part, decision]),
-    (options) => scope.clients.architecture.decideImportDiscovery({ projectId, part, decision }, options));
+/** Tries a part of an import's discovery again, or lets the import go on without its result. The attempt is the run that the owner sees. */
+export async function decideDiscovery(scope: SessionScope, projectId: string, part: string, decision: ImportDiscoveryDecision, attempt: string): Promise<void> {
+  await keyed(scope, 'import-part:' + JSON.stringify([projectId, part, decision, attempt]),
+    (options) => scope.clients.architecture.decideImportDiscovery({ projectId, part, decision, attempt }, options));
 }
 
 /** The choices of a job that ended, so that Retry asks for the same analysis. */

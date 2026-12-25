@@ -56,8 +56,10 @@ for (const width of [1440, 900]) wizard(`each part without a result ends by anot
   await goTo(page, `/p/${id}/center`);
   const open = page.getByRole('region', { name: 'Without a result', exact: true });
   const part = (name: string) => page.locator(`.dc-panel [data-part="${name}"]`);
-  // The running explorer needs no decision.
-  await expect(open.locator('[data-part]')).toHaveCount(3);
+  // Every part without its result offers both ways on, also an explorer that runs and says nothing.
+  await expect(open.locator('[data-part]')).toHaveCount(4);
+  for (const name of ['dependencies', 'interface', 'tests', 'architecture'])
+    await expect(part(name).getByRole('button')).toHaveText(['Try again', 'Go on without it']);
   await expect(page.getByRole('heading', { name: 'The map of billing-api is incomplete' })).toBeVisible();
   await expect(part('interface')).toContainText('before it started this explorer');
   await expect(part('tests')).toContainText('Its process ended.');
@@ -70,7 +72,13 @@ for (const width of [1440, 900]) wizard(`each part without a result ends by anot
   await expect(part('architecture').getByRole('alert')).toHaveText('The runner is offline.');
   await shoot(page, `discover-refused-${width}`);
   await part('architecture').getByRole('button', { name: 'Try again' }).click();
-  await expect(part('architecture')).toHaveCount(0);
+  // A map that waits for its turn stays open to the owner too.
+  await expect(part('architecture')).toContainText('Waiting');
+  await expect(part('architecture').getByRole('button')).toHaveText(['Try again', 'Go on without it']);
+  // The decision names the run that the owner saw.
+  await part('dependencies').getByRole('button', { name: 'Try again' }).click();
+  await expect(part('dependencies')).toContainText('Waiting');
+  expect(server.callsOf(ArchitectureService.method.decideImportDiscovery).at(-1)!.request).toMatchObject({ part: 'dependencies', attempt: 'importbilling-s2' });
   save(parts.map((p) => p.part === 'architecture' ? { ...p, state: 'mapped' } : p.part === 'dependencies' ? { ...p, state: 'reported' } : p));
   // A question that was asked before the discovery settled opens no step.
   server.save(RequestService.method.watchRequests, productsQuestion(id, billingProducts));
@@ -89,19 +97,22 @@ for (const width of [1440, 900]) wizard(`each part without a result ends by anot
   await expect(page.getByRole('button', { name: 'Choose products', exact: true })).toBeVisible();
 });
 
-wizard('a machine that is away or a lead that stopped leaves the way on open', async ({ page, studio }, info) => {
-  wizard.skip(info.project.name !== 'desktop', 'The Import center is designed for the laptop.');
+for (const width of [1440, 900]) wizard(`a discovery that runs or hangs leaves both ways on open at ${width} pixels`, async ({ page, studio }, info) => {
+  wizard.skip(info.project.name !== 'desktop', 'The case sets its own widths.');
+  await page.setViewportSize({ width, height: 900 });
   const { server } = studio;
   await openStudio(page, studio);
   await goTo(page, `/p/${id}/center`);
   const working = page.locator('.dc-panel [data-part="dependencies"]');
-  await expect(page.locator('.dc-panel [data-part]')).toHaveCount(1);
+  const both = async () => expect(working.getByRole('button')).toHaveText(['Try again', 'Go on without it']);
+  await both();
+  await inside(page, working.getByRole('button').last());
+  await shoot(page, `discover-running-${width}`);
   server.change(RunnerService.method.watchRunners, 'buildbox', { state: RunnerState.OFFLINE });
-  await expect(working.getByRole('button')).toHaveText(['Go on without it']);
+  await both();
   server.change(RunnerService.method.watchRunners, 'buildbox', { state: RunnerState.ONLINE });
-  await expect(working).toHaveCount(0);
   server.change(AgentService.method.watchAgents, id + '-lead', { state: AgentState.STOPPED });
-  await expect(working.getByRole('button')).toHaveText(['Go on without it']);
+  await both();
 });
 
 for (const width of [1440, 900]) wizard(`the products checklist takes none and opens again at ${width} pixels`, async ({ page, studio }, info) => {
