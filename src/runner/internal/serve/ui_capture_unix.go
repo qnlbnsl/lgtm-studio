@@ -3,51 +3,65 @@
 package serve
 
 import (
-	"context"
-	"fmt"
+	"errors"
+	"log"
+	"os"
 	"os/exec"
-	"strings"
 	"syscall"
 	"time"
 )
 
 func prepareCapture(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
 
-// endCapture ends Node and the browser that it started. Playwright starts Chromium in a process group
-// of its own, so the end of Node's group does not reach it. On SIGTERM the script exits, and Playwright
-// then kills the browser and removes its profile. A Node that hangs is stopped, so that it starts
-// nothing more, and each process below it is killed with its group.
+type captureProcess struct {
+	pid, parent, group int
+	start              uint64
+}
+
+// Playwright normally ends its browser when Node exits. If Node hangs,
+// stop it before looking for the separate group that Playwright started.
 func endCapture(cmd *exec.Cmd, ended <-chan struct{}) {
-	node := cmd.Process.Pid
-	_ = cmd.Process.Signal(syscall.SIGTERM)
+	node := cmd.Process
+	_ = node.Signal(syscall.SIGTERM)
 	select {
 	case <-ended:
 		return
 	case <-time.After(2 * time.Second):
 	}
-	_ = syscall.Kill(-node, syscall.SIGSTOP)
-	for _, pid := range descendants(node) {
-		_ = syscall.Kill(-pid, syscall.SIGKILL)
-		_ = syscall.Kill(pid, syscall.SIGKILL)
+	if node.Signal(syscall.SIGSTOP) == nil {
+		endCaptureTree(node)
 	}
-	_ = syscall.Kill(-node, syscall.SIGKILL)
+	// We still own this handle if the process list could not be read.
+	_ = node.Kill()
 	<-ended
 }
 
-func descendants(root int) []int {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	out, _ := exec.CommandContext(ctx, "ps", "-A", "-o", "pid=,ppid=").Output()
-	children := map[int][]int{}
-	for line := range strings.Lines(string(out)) {
-		var pid, parent int
-		if _, err := fmt.Sscan(line, &pid, &parent); err == nil && pid > 1 {
-			children[parent] = append(children[parent], pid)
+func endCaptureTree(node *os.Process) {
+	processes, err := captureProcesses()
+	if err != nil {
+		log.Print("The capture process list was incomplete. Some browser processes may remain.")
+	}
+	// Wait may have reaped Node while the list was read. Its number alone
+	// does not prove that these children belong to the capture.
+	root, ok := processes[node.Pid]
+	if !ok || node.Signal(syscall.Signal(0)) != nil {
+		log.Print("The capture process could not be verified. Its browser may remain.")
+		return
+	}
+	children := map[int][]captureProcess{}
+	for _, p := range processes {
+		if p.pid > 1 && p.start >= processes[p.parent].start {
+			children[p.parent] = append(children[p.parent], p)
 		}
 	}
-	found := children[root]
-	for i := 0; i < len(found); i++ {
-		found = append(found, children[found[i]]...)
+	tree := []captureProcess{root}
+	for i := 0; i < len(tree); i++ {
+		tree = append(tree, children[tree[i].pid]...)
 	}
-	return found
+	// Check the children before killing their parents changes their identity.
+	for i := len(tree) - 1; i >= 0; i-- {
+		if err := tree[i].kill(); err != nil && !errors.Is(err, syscall.ESRCH) && !errors.Is(err, os.ErrNotExist) {
+			log.Print("A capture process could not be verified or ended. It may still be running.")
+		}
+	}
 }

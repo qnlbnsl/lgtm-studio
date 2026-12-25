@@ -79,7 +79,6 @@ exports.chromium = { executablePath: () => real.executablePath(), launch: option
 			if err != nil || group <= 1 {
 				t.Fatalf("the browser wrote the process %q", text)
 			}
-			t.Cleanup(func() { _ = syscall.Kill(-group, syscall.SIGKILL) })
 			for deadline := time.Now().Add(5 * time.Second); syscall.Kill(-group, 0) == nil; time.Sleep(20 * time.Millisecond) {
 				if time.Now().After(deadline) {
 					t.Fatal("the browser still runs after the check")
@@ -90,5 +89,62 @@ exports.chromium = { executablePath: () => real.executablePath(), launch: option
 				t.Errorf("the check left the profiles %v: %v", left, err)
 			}
 		})
+	}
+}
+
+// A stale process list can name a process outside the capture. Only our
+// stand-in for that process may be at risk if the check regresses.
+func TestCaptureLeavesAnUnrelatedProcessAlone(t *testing.T) {
+	other := exec.Command("sleep", "60")
+	prepareCapture(other)
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if other.ProcessState == nil {
+			other.Process.Kill()
+			other.Wait()
+		}
+	}()
+	processes, _ := captureProcesses()
+	staleProcess, ok := processes[other.Process.Pid]
+	if !ok || staleProcess.start == 0 || staleProcess.group != other.Process.Pid {
+		t.Fatal("The stand-in's group leader is missing from the process list.")
+	}
+	staleProcess.start--
+	if err := staleProcess.kill(); err != syscall.ESRCH {
+		t.Fatalf("A group leader with another start time returned %v, want ESRCH.", err)
+	}
+
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	node := exec.Command("sh", "-c", `trap '' TERM; touch "$1"; exec sleep 60`, "sh", ready)
+	prepareCapture(node)
+	if err := node.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() { node.Wait(); close(ended) }()
+	defer node.Process.Kill()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("The stand-in did not start.")
+		}
+	}
+	stale := "#!/bin/sh\necho " + strconv.Itoa(other.Process.Pid) + " " + strconv.Itoa(node.Process.Pid) + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "ps"), []byte(stale), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	endCapture(node, ended)
+	if err := other.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	err := other.Wait()
+	if other.ProcessState == nil || other.ProcessState.Sys().(syscall.WaitStatus).Signal() != syscall.SIGTERM {
+		t.Fatalf("Cleanup ended the unrelated process: %v", err)
 	}
 }

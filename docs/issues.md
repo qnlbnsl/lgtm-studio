@@ -3458,6 +3458,16 @@ The build stops at `syscall.Stat_t`, which Windows does not have.
 What must hold: the runner builds for Windows, and a check of each pull request builds it.
 Where: `src/runner/internal/agents/project_folder.go`.
 
+## 2620. A process number on macOS can change hands just before capture cleanup
+
+Found on 2026-12-25. State: open.
+When Node hangs, the runner checks each browser process against its start time, parent and group.
+On macOS, the system accepts a process number for the signal.
+If the process exits and its number is reused between the check and the signal, the runner could end an unrelated process.
+On Linux, the runner sends the signal through a file descriptor that stays bound to the checked process.
+What must hold: cleanup on macOS can end only processes of this capture.
+Where: `src/runner/internal/serve/ui_capture_darwin.go`.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load
