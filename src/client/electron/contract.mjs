@@ -1,6 +1,6 @@
 // The revision of the web contract that this desktop speaks. contract.test.mjs holds it to the
 // website's own constant, because the packaged desktop carries no TypeScript.
-export const WEB_CONTRACT = 3;
+export const WEB_CONTRACT = 4;
 export const PRODUCT = 'lgtm-studio';
 
 /** Refuses another product or revision before a password or an enrollment token reaches it. */

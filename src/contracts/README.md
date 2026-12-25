@@ -75,7 +75,7 @@ The server waits for GitHub to confirm the merge and leaves the original working
 A browser cannot speak gRPC itself. The website uses the Connect protocol over `fetch`.
 A server that answers Connect can answer gRPC from the same files.
 
-The website contract is at revision 3. A server lists what it answers in
+The website contract is at revision 4. A server lists what it answers in
 `GetServerResponse.services`, and the interface offers only that. Entries are case-sensitive, fully
 qualified Protocol Buffers service names without slashes or method suffixes. The interface ignores
 unknown entries. Revision 3 ended the sample server and its `sample` field.
@@ -117,8 +117,8 @@ and the frame `EndNow` keep their numbers in every version.
 - Calls in `lgtm.v1` need a website session, except `SessionService.GetServer` and `SessionService.SignIn`. The session travels in a cookie that the server sets. No message carries it.
 - The shared `Watch` shape in `common.proto` starts with `all`, then sends a `saved` record or a `removed_id` for each change. The first `position` is the highest position the records include, or zero when no change is visible. Each later `position` is higher. `WatchPreviews` follows this shape. `WatchMap` will adopt it when its service is built.
 - `LinkService.Join` needs a join token, and `LinkService.Open` needs the machine's key. Both operate outside the website session.
-- The link `lgtm.link.v1` is frozen at revision 7. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
-- The contract between the server and the runner defines link revision 7. Both peers require an exact match. The calls beside the stream, `GetStartInstructions` and `CallTool`, present the current stream's connection token in the `Lgtm-Link-Token` header.
+- The link `lgtm.link.v1` is frozen at revision 8. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
+- The contract between the server and the runner defines link revision 8. Both peers require an exact match. The calls beside the stream, `GetStartInstructions` and `CallTool`, present the current stream's connection token in the `Lgtm-Link-Token` header.
 - On 2026-12-21, link revision 5 retired the lead tool for proposing a model assignment. Both message directions reserve field 45. The owner sets work assignments through Models. Website revision 2 removes the model row editor and requires the selected workflow digest for manual action runs. Personal and self-hosted installations use the same contracts.
 - The frozen link source hashes include comments. Keep every previous revision line byte for byte at its original line number. The comma belongs on the new revision's line, before the object. Set `LGTM_LINK_BASE` to the previous reviewed commit during review. Advance the baseline to the newly landed revision after review.
 - On 2026-11-28, the owner approved a one-time exception to amend revision 2 in place. Review the three changed source hashes against the previous reviewed commit and require the revision 1 line to keep its bytes and position. Run the gate with `LGTM_LINK_BASE` set to the exact reviewed amendment commit. Update the shared base in `link-base.txt` when the amendment lands.
@@ -488,3 +488,5 @@ Field 100 of `StartWorkerRequest` names a place of the workflow, and fields 100 
 `CreateProjectRequest.without_repository` makes a project whose files live in a private folder on its machine.
 A response never carries the identifier of that folder, so the test settings take a project instead.
 The rules are the same in every deployment mode.
+These changes raise the link to revision 8 and the website contract to revision 4.
+A server or a runner of revision 7 is refused before work starts, and a website of revision 3 names the difference instead of connecting.

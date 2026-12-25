@@ -14,7 +14,7 @@ func TestSprintFourRelayPassesTheServerSentences(t *testing.T) {
 	t.Parallel()
 	for _, sentence := range []string{
 		"The server cannot reach its database.",
-		"The server speaks revision 7 of the link.",
+		"The server speaks revision 8 of the link.",
 	} {
 		if got := publicLinkError(connect.NewWireError(connect.CodeUnavailable, errors.New(sentence))); got.Message() != sentence {
 			t.Errorf("The relay passed the server's sentence %q on as %q.", sentence, got.Message())

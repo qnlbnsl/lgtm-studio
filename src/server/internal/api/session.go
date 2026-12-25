@@ -17,7 +17,7 @@ import (
 const Product = "lgtm-studio"
 
 // ContractRevision is the revision of the web contract that this server speaks.
-const ContractRevision uint32 = 3
+const ContractRevision uint32 = 4
 
 // Version is the server's own version.
 const Version = "0.1.0"

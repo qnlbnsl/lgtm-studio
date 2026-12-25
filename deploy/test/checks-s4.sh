@@ -499,7 +499,7 @@ check_r13() {
         0) printf '%s\n' 'The built interface signed in and opened the machine and repository watches.' ;;
         20) fail 'The interface could not be built.' ;;
         21) fail 'Playwright or its Chromium browser could not start.' ;;
-        25) fail "GetServer did not advertise $project_service at web contract revision 3." ;;
+        25) fail "GetServer did not advertise $project_service at web contract revision 4." ;;
         26) fail 'The interface did not finish both watches.' ;;
         *) fail 'The browser probe could not observe the interface.' ;;
     esac

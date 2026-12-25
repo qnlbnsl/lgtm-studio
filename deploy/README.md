@@ -563,7 +563,7 @@ The server updates an enrolled runner when it connects. A runner of an older
 local installation takes its update from `deploy/install-runner.sh`.
 
 The server and the runner must speak the same revision of the link, which is
-revision 7 on 2026-12-24. The server refuses another revision with
+revision 8 on 2026-12-24. The server refuses another revision with
 `link_revision_mismatch`, and the machine shows as offline until a matching
 runner connects. Update the stack first, and then the runner:
 
