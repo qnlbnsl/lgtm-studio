@@ -2554,6 +2554,16 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
    * @generated from field: repeated lgtm.v1.ImportPartEstimate estimates = 30;
    */
   estimates: ImportPartEstimate[];
+
+  /**
+   * The tracked files of the commit that can draw a screen, as sorted fingerprints of four bytes for
+   * each path, because one message of the link holds 64 KiB. Present only in the snapshot at the start
+   * of an import, and only when every tracked file was looked at and the message has room. A path
+   * without its fingerprint is then new. The server keeps the field and sends it to nobody.
+   *
+   * @generated from field: optional bytes screen_sources = 260;
+   */
+  screenSources?: Uint8Array | undefined;
 };
 
 /**

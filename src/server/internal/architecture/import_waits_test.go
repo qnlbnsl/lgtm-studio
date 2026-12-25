@@ -168,6 +168,45 @@ func TestADecisionLeavesTheLeadUnlocked(t *testing.T) {
 	})
 }
 
+// TestADecisionMeetsAReportOfTheMachine holds the lock of the machine as a report of the lead does, lets
+// the owner or the loop come, and then takes the lead and the part. Whoever tells the lead needs the
+// machine too, so it takes the machine before anything of the import.
+func TestADecisionMeetsAReportOfTheMachine(t *testing.T) {
+	t.Parallel()
+	onBothStores(t, func(t *testing.T, f *fixture) {
+		project, _ := waitingImport(t, f)
+		for _, tc := range []struct {
+			name string
+			run  func() error
+		}{
+			{"loop", func() error { return f.svc.reconcileImports(context.Background()) }},
+			{"decision about an explorer", func() error { return f.decide(project, "tests", goOn) }},
+			{"decision about the map", func() error { return f.decide(project, "architecture", goOn) }},
+		} {
+			done := make(chan error, 1)
+			f.write(func(ctx context.Context, tx *store.Tx) error {
+				if _, err := tx.Exec(ctx, "UPDATE machines SET name=name WHERE id=$1", f.machine); err != nil {
+					return err
+				}
+				go func() { done <- tc.run() }()
+				select {
+				case err := <-done:
+					t.Fatalf("The %s did not wait for the machine: %v", tc.name, err)
+				case <-time.After(400 * time.Millisecond):
+				}
+				if _, err := lockRepo(ctx, tx, f.repo); err != nil {
+					return err
+				}
+				_, err := readImportPart(ctx, tx, project, "tests")
+				return err
+			})
+			if err := <-done; err != nil {
+				t.Fatalf("The %s got %v.", tc.name, err)
+			}
+		}
+	})
+}
+
 // TestAnUnchangedWaitWritesNothing keeps a write open that holds the import. The loop has nothing new to
 // store about a map that still waits, so it opens no write of its own and does not wait.
 func TestAnUnchangedWaitWritesNothing(t *testing.T) {

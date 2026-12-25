@@ -30,12 +30,15 @@ func (s *Service) DecideImportDiscovery(ctx context.Context, req *connect.Reques
 	}
 	_, err := s.writeOnce(ctx, req.Header(), lgtmv1connect.ArchitectureServiceDecideImportDiscoveryProcedure, req.Msg,
 		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-			var repository string
-			err := tx.QueryRow(ctx, "SELECT repository_id FROM projects WHERE id=$1 AND kind='import' AND NOT archived AND NOT deleted", project).Scan(&repository)
+			var repository, machine string
+			err := tx.QueryRow(ctx, "SELECT repository_id,machine_id FROM projects WHERE id=$1 AND kind='import' AND NOT archived AND NOT deleted", project).Scan(&repository, &machine)
 			if errors.Is(err, pgx.ErrNoRows) || err == nil && s.importModels == nil {
 				return nil, errNoImportPart
 			}
 			if err != nil {
+				return nil, err
+			}
+			if err := lockImportMachine(ctx, tx, machine); err != nil {
 				return nil, err
 			}
 			// Every analysis of the repository takes this lock first. An explorer has none.
@@ -65,6 +68,17 @@ func (s *Service) DecideImportDiscovery(ctx context.Context, req *connect.Reques
 		return nil, publicError(err)
 	}
 	return connect.NewResponse(&lgtmv1.DecideImportDiscoveryResponse{}), nil
+}
+
+// lockImportMachine comes before every other lock of an import. A report of the lead holds its machine
+// while it takes the rest, and a message to the lead needs the machine as well.
+func lockImportMachine(ctx context.Context, tx *store.Tx, machine string) error {
+	var id string
+	err := tx.QueryRow(ctx, "SELECT id FROM machines WHERE id=$1 FOR NO KEY UPDATE", machine).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	return err
 }
 
 type importPart struct {

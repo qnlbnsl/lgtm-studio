@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/harness"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/terminal"
 )
 
@@ -453,6 +454,9 @@ func (s *Server) change(ctx context.Context, machineCall *linkv1.MachineCall, te
 		Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, Detail: detailUnsupported}}}
 }
 
+// scanReplyBytes leaves room for the frame around a scan in one message of the link.
+const scanReplyBytes = link.ServeMessageLimit - 1<<10
+
 // read runs a call that only reads, and sends its reply, and its bytes with their end when it has
 // bytes.
 func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
@@ -498,6 +502,11 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 		index := x.AssetIndex
 		if len(index) > importlimits.InlineBytes {
 			x.AssetIndex, x.AssetIndexSize = nil, uint64(len(index))
+		}
+		// Without the names, every file that can draw a screen keeps its original. A reply that does not
+		// fit would end the import instead.
+		if len(x.ScreenSources) > 0 && proto.Size(x) > scanReplyBytes {
+			x.ScreenSources = nil
 		}
 		send(&linkv1.CallReply{Result: &linkv1.CallReply_RepositoryScan{RepositoryScan: x}})
 		if x.AssetIndexSize > 0 {

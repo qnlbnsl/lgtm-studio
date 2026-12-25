@@ -4254,6 +4254,8 @@
   "import_center.extras.outside_update": "This update includes neither tests nor screens.",
   "import_center.extras.panel": "Details of an extra",
   "import_center.extras.suites": "What runs",
+  "import_center.extras.suites_defined": "Test definition",
+  "import_center.extras.suites_more": "Show more commands",
   "import_center.extras.suites_run": {
     "one": "{count} suite runs: {suites}",
     "other": "{count} suites run: {suites}"

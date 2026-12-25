@@ -1,5 +1,6 @@
 // The pieces of the Extras step that only draw: the complexity bar and the side panel of a cell.
 import type { ComponentChildren } from 'preact';
+import { useEffect, useRef } from 'preact/hooks';
 import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
 import type { ImportTestSuite } from '@lgtm/api/requests';
 import { Icon } from '../../lib';
@@ -56,7 +57,7 @@ const Commands = ({ lines }: { lines: string[] }) => <pre class="ex-code">{lines
   .map((word, i) => i % 2 ? word : <span key={i}>{word}</span>)}</pre>;
 
 /** One suite of the test definition with the exact commands and settings that the owner confirms. */
-function Suite({ suite, runs }: { suite: ImportTestSuite; runs: boolean }) {
+function Suite({ suite, runs = false }: { suite: ImportTestSuite; runs?: boolean }) {
   const facts: [string, ComponentChildren][] = [
     [t('import_center.extras.suite_prepare'), suite.prepare.length > 0 && <Commands lines={suite.prepare} />],
     [t('import_center.extras.suite_commands'), <Commands lines={suite.commands} />],
@@ -67,11 +68,32 @@ function Suite({ suite, runs }: { suite: ImportTestSuite; runs: boolean }) {
       : suite.prepare.length ? 'import_center.extras.suite_loopback_tests' : 'import_center.extras.suite_loopback')],
     [t('import_center.extras.suite_platforms'), suite.platforms.map(osWord).join(', ')],
   ];
-  return <details class="ex-suite" open={runs} data-suite={suite.key}>
-    <summary><b>{suite.key}</b><span class={runs ? 'ex-tag info' : 'ex-tag outline'}>{t(runs ? 'import_center.extras.suite_runs' : 'import_center.extras.suite_rests')}</span></summary>
+  const title = <><b>{suite.key}</b><span class={runs ? 'ex-tag info' : 'ex-tag outline'}>{t(runs ? 'import_center.extras.suite_runs' : 'import_center.extras.suite_rests')}</span></>;
+  const body = <>
     <dl>{facts.map(([name, value]) => value && <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
     <details><summary>{t('import_center.extras.suite_settings')}</summary><pre class="ex-code">{suite.settings}</pre></details>
-  </details>;
+  </>;
+  // The commands of a suite that runs cannot be folded away.
+  return runs ? <section class="ex-suite" data-suite={suite.key}><h5>{title}</h5>{body}</section>
+    : <details class="ex-suite" data-suite={suite.key}><summary>{title}</summary>{body}</details>;
+}
+
+/** The suites that the save confirms. It reports when the end of the last one was on the screen. */
+export function RunningSuites({ suites, replaced, onSeen }: { suites: ImportTestSuite[]; replaced: boolean; onSeen: () => void }) {
+  const box = useRef<HTMLDivElement>(null), end = useRef<HTMLElement>(null);
+  const seen = useRef(onSeen);
+  seen.current = onSeen;
+  useEffect(() => {
+    // The page below 940 pixels scrolls as a whole, so new commands could arrive outside of it.
+    if (replaced) box.current?.scrollIntoView({ block: 'nearest' });
+    const watch = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) seen.current(); });
+    if (end.current) watch.observe(end.current);
+    return () => watch.disconnect();
+  }, []);
+  return <div class="ex-runs" ref={box} tabIndex={0} role="group" aria-label={t('import_center.extras.suites')}>
+    {suites.map(suite => <Suite key={suite.key} suite={suite} runs />)}
+    <i ref={end} class="ex-runs-end" />
+  </div>;
 }
 
 /** The panel of a cell: what the extra does for one component. */
@@ -86,7 +108,8 @@ export function CellPanel({ component, cap, timing, repo, locked, choose, suites
     return <div class="ex-detail">{head}<p class="ex-none"><Icon name="minus" size={14} />{absentText(cap, 'absent' in cell ? cell.absent : 'none')}</p></div>;
   }
   const tests = cap === 'tests';
-  // The suites of this component come first. The others stay in view, because they are in the same definition.
+  // The suites that run stand beside the save. The suites of this component come first.
+  const resting = suites.filter(suite => !runs(suite));
   const own = (suite: ImportTestSuite) => suite.components.includes(component.path);
   const values = { component: component.name, count: estimate?.count ?? 0, repo };
   return <div class="ex-detail">{head}
@@ -103,8 +126,8 @@ export function CellPanel({ component, cap, timing, repo, locked, choose, suites
     {timing === Timing.AS_YOU_GO && <Section icon="refresh-cw" title={timingName(timing)}>
       <p>{t(tests ? 'import_center.extras.go_tests_when' : 'import_center.extras.go_ui_when')}</p>
     </Section>}
-    {tests && timing === Timing.NOW && <Section icon="terminal" title={t('import_center.extras.suites')}>
-      {suites.length ? [...suites.filter(own), ...suites.filter(suite => !own(suite))].map(suite => <Suite key={suite.key} suite={suite} runs={runs(suite)} />)
+    {tests && timing === Timing.NOW && (!suites.length || resting.length > 0) && <Section icon="terminal" title={t('import_center.extras.suites_defined')}>
+      {suites.length ? [...resting.filter(own), ...resting.filter(suite => !own(suite))].map(suite => <Suite key={suite.key} suite={suite} />)
         : <p>{t('import_center.extras.no_definition')}</p>}
     </Section>}
     {estimate ? <div class="ex-est"><Complexity level={estimate.level} /><Time low={estimate.low} high={estimate.high} /><span class="ex-muted">{countText(cap, estimate)}</span></div>

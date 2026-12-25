@@ -166,10 +166,10 @@ func importMapNotice(phase, next string, resumed, extras bool) bool {
 // Ordinary clones and existing projects never start jobs. Each project is read first, and a write opens
 // only for a map that moves on, so an unchanged wait holds nobody up.
 func (s *Service) reconcileImports(ctx context.Context) error {
-	type moving struct{ Project, Repository string }
+	type moving struct{ Project, Repository, Machine string }
 	var maps []moving
 	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		rows, err := tx.Query(ctx, `SELECT d.project_id,p.repository_id FROM import_discovery d
+		rows, err := tx.Query(ctx, `SELECT d.project_id,p.repository_id,p.machine_id FROM import_discovery d
  JOIN projects p ON p.id=d.project_id JOIN agents a ON a.id=p.lead_agent_id
  LEFT JOIN architecture_jobs j ON j.id=d.job_id
  WHERE d.part='architecture' AND p.import_status=1 AND NOT p.import_end_requested AND NOT p.archived AND NOT p.deleted AND
@@ -201,6 +201,9 @@ func (s *Service) reconcileImports(ctx context.Context) error {
 		})
 		if err == nil && (step.start || step.state != "") {
 			err = s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+				if err := lockImportMachine(ctx, tx, one.Machine); err != nil {
+					return err
+				}
 				return s.reconcileImport(ctx, tx, one.Repository, one.Project, false)
 			})
 		}

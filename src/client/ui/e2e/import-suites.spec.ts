@@ -1,6 +1,7 @@
 // The tests cells of Extras show what an import runs.
 //
-// - A tests cell on Now lists each suite with its commands, and names the suites that do not run.
+// - The suites that run stand beside Save with their commands, whatever row has the focus.
+// - A tests cell on Now names the suites that do not run.
 // - Finish confirms the definition on the screen. Another definition comes back for a new confirmation.
 // - Without a definition the cell says so.
 import { ImportPart, type ArchitectureComponent } from '@lgtm/api/checkouts';
@@ -38,6 +39,15 @@ const suites = (timeout: string) => {
   ] };
 };
 const suite = (page: Page, key: string) => page.locator(`.ex-side [data-suite="${key}"]`);
+const save = (page: Page) => page.getByRole('button', { name: 'Save extras', exact: true });
+const more = (page: Page) => page.getByRole('button', { name: 'Show more commands', exact: true });
+/** Reads the commands beside Save to their end. */
+const readToSave = async (page: Page) => {
+  await expect(async () => {
+    if (await more(page).count()) await more(page).click({ timeout: 500 });
+    await expect(save(page)).toBeEnabled({ timeout: 200 });
+  }).toPass();
+};
 const inventory = (testSuites: ReturnType<typeof suites>['list'], testDefinitionSha256: string) => ({
   inventory: { components }, componentPaths: components.map((c) => c.name), allowedParts: [ImportPart.TESTS, ImportPart.INTERFACE], testSuites, testDefinitionSha256,
 });
@@ -61,7 +71,6 @@ for (const width of [1440, 900]) wizard(`a tests cell shows the commands that Sa
   await openStudio(page, studio);
   await goTo(page, '/p/importlgtm/center/extras');
   await tests(page, 'services/api', 'Now').check();
-  await expect(suite(page, 'api')).toHaveAttribute('open', '');
   for (const text of ['Runs in this import', 'go mod download', 'go generate ./services/api/...', 'go test -race -tags=integration ./services/api/... -test.timeout=10m',
     'PostgreSQL (API_DATABASE)', 'API_MODE=test', 'Linux, macOS']) await expect(suite(page, 'api')).toContainText(text);
   await tests(page, 'packages/sdk', 'Now').check();
@@ -71,7 +80,6 @@ for (const width of [1440, 900]) wizard(`a tests cell shows the commands that Sa
   await expect(suite(page, 'browser')).not.toHaveAttribute('open');
   await expect(page.locator('.ex-side [data-suite]')).toHaveCount(3);
   if (shots) {
-    await suite(page, 'sdk').scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${shots}/extras-suites-${width}.png` });
     await page.locator('.ex-side').screenshot({ path: `${shots}/extras-suites-panel-${width}.png` });
   }
@@ -84,17 +92,54 @@ for (const width of [1440, 900]) wizard(`a tests cell shows the commands that Sa
 
   await tests(page, 'packages/sdk', 'Skip').check();
   await expect(page.locator('.ex-foot')).toContainText('1 suite runs: api');
-  // The settings change after the page loaded them.
+  // The settings change after the page loaded them. The new commands take the place of the old ones.
   timeout = '90m';
-  const save = page.getByRole('button', { name: 'Save extras', exact: true });
-  await save.click();
+  await readToSave(page);
+  await save(page).click();
   await expect(page.locator('.ex-foot').getByRole('alert')).toHaveText('The test settings changed. The new commands are not confirmed yet.');
-  await page.locator('.ex-table').getByRole('button', { name: 'Tests of services/api', exact: true }).click();
   await expect(suite(page, 'api')).toContainText('-test.timeout=90m');
   await expect(tests(page, 'packages/sdk', 'Skip')).toBeChecked();
-  await save.click();
+  await readToSave(page);
+  await save(page).click();
   await expect(tests(page, 'services/api', 'Now')).toBeDisabled();
   expect(confirmed).toEqual(['10m', '90m']);
+});
+
+for (const width of [1440, 900]) wizard(`Save extras stands beside every command that runs at ${width} pixels`, async ({ page, studio }, info) => {
+  wizard.skip(info.project.name !== 'desktop', 'The case sets its own widths.');
+  await page.setViewportSize({ width, height: 900 });
+  const { server } = studio;
+  let timeout = '10m';
+  const confirmed: string[] = [];
+  server.answer(RequestService.method.getImportExtrasInventory, () => inventory(suites(timeout).list, timeout));
+  server.answer(RequestService.method.finishImportExtras, ({ testDefinitionSha256 }) => {
+    confirmed.push(testDefinitionSha256);
+    throw new ConnectError('The test settings differ from the ones on the screen.', Code.FailedPrecondition);
+  });
+  await openStudio(page, studio);
+  await goTo(page, '/p/importlgtm/center/extras');
+  // The focus rests on an interface row, and one click puts every extra on Now.
+  await page.locator('.ex-table').getByRole('button', { name: 'User interface of apps/web', exact: true }).click();
+  await page.locator('.ex-table thead .ex-now').click();
+  await expect(page.locator('.ex-head')).toContainText('User interface');
+  await expect(suite(page, 'api')).toContainText('-test.timeout=10m');
+  await expect(suite(page, 'sdk')).toContainText('go test ./packages/sdk/...');
+  // Both suites are longer than their place, so Save waits until the last command was on the screen.
+  await expect(save(page)).toBeDisabled();
+  await expect(more(page)).toBeVisible();
+  await readToSave(page);
+  await expect(suite(page, 'sdk')).toBeInViewport();
+  timeout = '90m';
+  await save(page).click();
+  // Save comes back only after the replacement was on the screen.
+  await expect(suite(page, 'api')).toContainText('-test.timeout=90m');
+  await expect(save(page)).toBeDisabled();
+  await expect(suite(page, 'api').getByText('-test.timeout=90m').first()).toBeInViewport();
+  await readToSave(page);
+  await more(page).waitFor({ state: 'detached' });
+  if (shots) await page.screenshot({ path: `${shots}/extras-beside-save-${width}.png`, animations: 'disabled' });
+  await save(page).click();
+  await expect.poll(() => confirmed).toEqual(['10m', '90m']);
 });
 
 wizard('a tests cell without a definition says that no test runs', async ({ page, studio }, info) => {

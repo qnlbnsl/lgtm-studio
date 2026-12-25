@@ -27619,6 +27619,38 @@ A preview that the owner defines belongs to no cell, so its start installs no pa
 The server cannot tell which application a command really starts.
 The checks are `TestManagedImportPreview` and `TestPreviewPermissionBelongsToItsSelection`.
 
+## 2631. An import without a map refused every new screen file
+
+Found on 2026-12-25 in the second review of the order of an import. State: closed on 2026-12-25 as fixed.
+An import without a finished map asked for the original of every file that can draw a screen.
+A new file never had an original, so a builder could not create one.
+The snapshot at the starting commit now carries a short fingerprint of each tracked file that can draw a screen.
+A file without a fingerprint is new and needs no original. A tracked file still needs it.
+Without a snapshot of exactly that commit, or without its fingerprints, the refusal stays as it was.
+An import that started before this change has no fingerprints. A repository with so many screen files that they do not fit in one message has none either.
+The rule by name also missed the app routes of Next.js in plain JavaScript, such as `app/orders/page.js`. They count as screens now.
+Where: `BeforeEdit` in `src/server/internal/importscope/originals.go`, `src/contracts/importpaths/screens.go`, and `indexPaths` in `src/runner/internal/checkout/import_snapshot.go`.
+
+## 2632. Extras could save test suites whose commands were not on the screen
+
+Found on 2026-12-25 in the second review of the order of an import. State: closed on 2026-12-25 as fixed.
+The commands of the suites stood only in the panel of a tests row.
+One click could put every extra on Now while an interface row had the focus, and Save then confirmed commands that the page did not show.
+After a change of the test definition, a second Save confirmed the new commands in the same way.
+The suites that run now stand beside Save with their commands, whatever row has the focus.
+Save stays disabled until the end of the list was on the screen, and a changed definition or another set of suites starts that again.
+Where: `RunningSuites` in `src/client/ui/src/screens/import-center/extras-parts.tsx`.
+
+## 2633. A decision in Discover could be rolled back because the lead worked at the same moment
+
+Found on 2026-12-25 with the browser spec `import-options` against the real server. State: closed on 2026-12-25 as fixed.
+"Go on without it" locked the part, the project and the lead first, and the machine last, because it sends the lead a message.
+A report of the lead locks its machine first and the rest later, so the two can wait for each other.
+PostgreSQL rolled the decision back in two of ten runs, the page showed that the database was busy, and the part stayed open.
+Which write it met was not recorded.
+A decision and the loop of the imports now lock the machine before everything else. Fourteen runs then passed.
+The check is `TestADecisionMeetsAReportOfTheMachine`.
+
 ## 2641. Two import changes reserve the same projects migration number
 
 State: fixed on 2026-12-25. The end of an import is projects migration 0046, and the version checks of both databases expect 46.

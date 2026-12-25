@@ -1,5 +1,5 @@
 // Extras keeps one timing per offered component and part, independent of the visible grouping.
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { machineOf } from '../../data';
 import { selectedProducts } from './products-logic';
 import type { StepProps } from './index';
@@ -13,7 +13,7 @@ import {
 } from './extras-model';
 import { discoveryRunning, discoveryStopped, hasResult } from './discover';
 import { storeChoice } from './extras-answers';
-import { CellPanel, Complexity, Time, capName, firstUse, timingClass, timingIcon, timingName } from './extras-parts';
+import { CellPanel, Complexity, RunningSuites, Time, capName, firstUse, timingClass, timingIcon, timingName } from './extras-parts';
 import { ExtrasGrid } from './extras-grid';
 import '../../css/import-extras.css';
 
@@ -96,8 +96,18 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
   const runs = (suite: ImportTestSuite) => saved ? saved.suites.includes(suite.key)
     : suite.components.length > 0 && suite.components.every(path => now.has(path));
   const running = suites.filter(runs);
-  const firstTests = available.find(r => r.cap === 'tests' && running.some(suite => suite.components.includes(r.component.path)));
-  const shown = rows.find(r => r.key === focus) ?? firstTests ?? available.find(r => r.cap === 'ui') ?? available[0];
+  // The save confirms exactly these suites of this definition, so all of their commands were on the screen before.
+  const offer = JSON.stringify([definition, running.map(suite => suite.key)]);
+  const [seen, setSeen] = useState<string>();
+  const unread = running.length > 0 && seen !== offer;
+  const foot = useRef<HTMLElement>(null);
+  const readOn = () => {
+    const box = foot.current?.querySelector('.ex-runs');
+    if (!box) return;
+    box.scrollIntoView({ block: 'nearest' });
+    box.scrollTop += box.clientHeight * .8;
+  };
+  const shown = rows.find(r => r.key === focus) ?? available.find(r => r.cap === 'ui') ?? available[0];
   const choose = (targets: ExtraRow[], value: Timing) => {
     setDraft(previous => {
       const next = new Map(previous);
@@ -106,7 +116,7 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
     });
   };
   const finish = async () => {
-    if (unavailable || locked) return;
+    if (unavailable || locked || unread) return;
     setBusy(true); setFailed(false); setRefused(undefined);
     // A changed selection keeps exactly the cells of the saved one.
     const cells = reconsider
@@ -162,7 +172,7 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
         <CellPanel component={shown.component} cap={shown.cap} timing={shown.timing} repo={repoName}
           locked={fixed(shown)} choose={value => choose([shown], value)} suites={suites} runs={runs} />
       </div>}
-      <footer class="ex-foot">
+      <footer class="ex-foot" ref={foot}>
         {!unavailable && <>
           <div class="ex-foot-sum">
             {chip(Timing.NOW)}
@@ -171,7 +181,11 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
           </div>
           <div class="ex-foot-sum">{chip(Timing.AS_YOU_GO)}{chip(Timing.SKIP)}</div>
         </>}
-        {!unavailable && running.length > 0 && <p class="ex-foot-sum">{t('import_center.extras.suites_run', { count: running.length, suites: running.map(suite => suite.key).join(', ') })}</p>}
+        {!unavailable && running.length > 0 && <>
+          <p class="ex-foot-sum">{t('import_center.extras.suites_run', { count: running.length, suites: running.map(suite => suite.key).join(', ') })}</p>
+          <RunningSuites key={offer} suites={running} replaced={failed} onSeen={() => setSeen(offer)} />
+          {unread && <button type="button" class="btn sm" onClick={readOn}><Icon name="chevron-down" size={13} />{t('import_center.extras.suites_more')}</button>}
+        </>}
         {failed && <p class="ex-error" role="alert">{t(status === 'ready' && refused !== undefined && refused !== definition
           ? 'import_center.extras.definition_changed' : 'import_center.extras.failed')}</p>}
         {saved && !settled && !reconsider && <p role="status">{t(project.importScopeReady ? 'import_center.extras.ready' : 'import_center.extras.waiting')}</p>}
@@ -179,7 +193,7 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
           {saved && !settled && !reconsider ? <a class="btn primary" href={href(`/p/${project.id}/end-result`)}>{t('import_center.extras.requirements')}</a>
             : saved && !reconsider ? <button type="button" class="btn primary" onClick={next}>{t('import_center.extras.progress')}</button>
             : <>
-              <button type="button" class="btn primary" disabled={locked || unavailable} onClick={finish}>{action}</button>
+              <button type="button" class="btn primary" disabled={locked || unavailable || unread} onClick={finish}>{action}</button>
               {available.length > 0 && !reconsider && <button type="button" class="btn ghost" disabled={locked || skipped.length === available.length}
                 onClick={() => choose(available, Timing.SKIP)}>{t('import_center.extras.skip_all')}</button>}
             </>}
