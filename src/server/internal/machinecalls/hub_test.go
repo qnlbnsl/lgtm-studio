@@ -305,3 +305,31 @@ func TestChatPromotionWaitsPastOrdinaryReplyLimit(t *testing.T) {
 		t.Fatalf("The promotion did not get its longer reply budget: %v", got.err)
 	}
 }
+
+// A busy machine can need up to 40 seconds to capture or compare an interface.
+func TestCaptureWaitsPastOrdinaryReplyLimit(t *testing.T) {
+	t.Parallel()
+	for name, exchange := range map[string]*linkv1.HttpExchange{
+		"capture": {PreviewId: "p", Capture: &linkv1.UiPageScript{}},
+		"compare": {CompareUi: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			hub := NewHub(Limits{Reply: 10 * time.Millisecond})
+			stream, _, _ := serveStream(t, hub, "m1")
+			out := startCall(hub, t.Context(), "m1", Request{Call: &linkv1.MachineCall{
+				Kind: &linkv1.MachineCall_HttpExchange{HttpExchange: exchange},
+			}})
+			id := stream.next(t).GetCall().GetCallId()
+			read := startCall(hub, t.Context(), "m1", Request{Call: readCall("file")})
+			stream.next(t)
+			wantCode(t, waitCall(t, read).err, connect.CodeDeadlineExceeded, sentenceNoAnswer)
+			stream.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: &linkv1.CallReply{
+				CallId: id, Result: &linkv1.CallReply_Error{Error: &linkv1.CallError{Detail: "The capture ran out of time."}},
+			}}})
+			if got := waitCall(t, out); got.err != nil || got.result.Reply.GetError() == nil {
+				t.Fatalf("The runner's own answer did not arrive: %v", got.err)
+			}
+		})
+	}
+}

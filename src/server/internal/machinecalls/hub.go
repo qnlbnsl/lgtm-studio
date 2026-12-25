@@ -26,6 +26,10 @@ type Stream interface {
 // PromotionReplyLimit includes time for the runner to return its receipt.
 const PromotionReplyLimit = 2*time.Minute + 10*time.Second
 
+// captureReplyLimit is longer than the 40 seconds that the runner gives a browser to capture or
+// compare an interface, so the runner's own answer arrives, also from a busy machine.
+const captureReplyLimit = 50 * time.Second
+
 // Request is one call to a machine.
 type Request struct {
 	// Call is the call. An empty call_id gets a new identifier; a changing call names the
@@ -379,6 +383,9 @@ func (w waiter) run(req Request) (Result, error) {
 	// checks out the whole tree before copying edits and the session.
 	if req.Call.GetStageChatPromotion() != nil {
 		limit = max(limit, PromotionReplyLimit)
+	}
+	if exchange := req.Call.GetHttpExchange(); exchange.GetCapture() != nil || exchange.GetCompareUi() {
+		limit = max(limit, captureReplyLimit)
 	}
 	timer := time.NewTimer(limit)
 	defer timer.Stop()

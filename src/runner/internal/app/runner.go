@@ -179,9 +179,13 @@ func Run(ctx context.Context, opts Options) (status int) {
 		return 1
 	}
 	logger.Info("runner_starting", "state_dir", paths.Dir, "repositories_folder", settings.RepositoriesFolder)
-	if err := serve.CheckUIRuntime(ctx); err != nil {
-		logger.Warn("ui_capture_unavailable", "message", err.Error())
-	}
+	captureCtx, stopCapture := context.WithCancel(ctx)
+	captureChecked := make(chan struct{})
+	go func() {
+		defer close(captureChecked)
+		watchUICapture(captureCtx, logger, serve.CheckUIRuntime, time.Minute)
+	}()
+	defer func() { stopCapture(); <-captureChecked }()
 	// A clone that a stop of the runner cut off left its temporary folder, which its note names.
 	if err := folders.RemoveCutClones(paths.Dir); err != nil {
 		logger.Warn("clone_cleanup_failed", "message", "Could not remove the temporary folder of a clone that was cut off.")
@@ -302,6 +306,32 @@ func Run(ctx context.Context, opts Options) (status int) {
 	outcome, err = runLink(ctx, linkOptions)
 	stopLimits()
 	return linkExitStatus(outcome, err, logger)
+}
+
+// watchUICapture writes whether the machine can capture an interface. A check that ran out of time
+// on a busy machine leaves that open, so it runs again until it has an answer. A capture never waits
+// for this check: it opens its own browser.
+func watchUICapture(ctx context.Context, logger *slog.Logger, check func(context.Context) error, again time.Duration) {
+	for {
+		err := check(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if err == nil {
+			logger.Info("ui_capture_available")
+			return
+		}
+		if !errors.Is(err, serve.ErrUIBusy) {
+			logger.Warn("ui_capture_unavailable", "message", err.Error())
+			return
+		}
+		logger.Warn("ui_capture_unchecked", "message", err.Error())
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(again):
+		}
+	}
 }
 
 func linkExitStatus(outcome link.RunOutcome, err error, logger *slog.Logger) int {

@@ -35,6 +35,9 @@ func (p uiExchange) Exchange(ctx context.Context, req *link.HttpExchange, body [
 		Compare json.RawMessage    `json:"compare,omitempty"`
 	}{req.Capture, body}
 	data, err := p.execute(ctx, req.PreviewId, job)
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		err = errUISlow
+	}
 	if err != nil {
 		return refused(err.Error())
 	}
@@ -88,7 +91,10 @@ func (p uiExchange) resource(ctx context.Context, id string, msg uiPacket) uiRes
 }
 
 var (
-	errUIRuntime    = errors.New("The interface capture runtime could not start. Check the runner installation and temporary folder.")
+	errUIRuntime = errors.New("The interface capture runtime could not start. Check the runner installation and temporary folder.")
+	// ErrUIBusy says nothing about the installation. A capture can work although the check gave up.
+	ErrUIBusy       = errors.New("The interface capture check ran out of time. The runner checks again in a minute.")
+	errUISlow       = errors.New("The interface capture ran out of time. The machine may be busy. Try the capture again.")
 	errUINode       = errors.New("Interface capture needs a working Node.js executable. Install Node.js and npm and rerun the runner installer.")
 	errUIPackage    = errors.New("Interface capture needs @playwright/test 1.64.1. Rerun the runner installer with Node.js and npm or check LGTM_UI_NODE_MODULES.")
 	errUIBrowser    = errors.New("The Playwright Chromium executable is missing or cannot run. Rerun the runner installer to install Chromium.")
@@ -103,6 +109,9 @@ func CheckUIRuntime(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	data, err := (uiExchange{}).execute(ctx, "", map[string]bool{"probe": true})
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return ErrUIBusy
+	}
 	if err != nil {
 		return err
 	}
