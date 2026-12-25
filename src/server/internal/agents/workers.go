@@ -665,16 +665,16 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 		Resolution: resolution, ID: workerID, Name: name, ProjectID: lead.projectID, Branch: request.Branch,
 		ModelID: launch.Model, EffortID: launch.Effort, Harness: launch.Harness, SameVendor: sameVendor,
 	}
-	wait := ""
+	var wait workflow.Full
 	if held >= facts.GetAgentLimit() {
-		wait = errWorkerMachineFull.Error()
+		wait.Reason = workflow.MachineFull
 	}
 	if caller != nil {
 		full, err := s.Workflows.Room(ctx, tx, caller.RunID, request.Agent, "", away)
 		if err != nil {
 			return StartedWorker{}, err
 		}
-		if full != "" {
+		if full.Reason != "" {
 			wait = full
 		}
 	}
@@ -687,7 +687,7 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 		}
 		var reused StartedWorker
 		if same {
-			reused, e = s.reopenReviewer(ctx, tx, machineID, request, worker, launch, wait == "")
+			reused, e = s.reopenReviewer(ctx, tx, machineID, request, worker, launch, wait.Reason == "")
 		}
 		if e != nil {
 			return StartedWorker{}, e
@@ -696,9 +696,9 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 			return reused, nil
 		}
 	}
-	if wait != "" {
+	if wait.Reason != "" {
 		if caller != nil {
-			return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Reason: wait}
+			return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Reason: wait.Reason, Full: wait}
 		}
 		return StartedWorker{}, refusedOn(errWorkerMachineFull, machineID, "")
 	}
@@ -1814,7 +1814,11 @@ func workerRejectedFor(r *webv1.ModelResolution, code webv1.ModelRejectionCode) 
 
 // NoPlace reports a start that the rules allow and that finds no free place now, in the run or on
 // the machine. The caller queues it.
-type NoPlace struct{ RunID, Agent, Reason string }
+type NoPlace struct {
+	RunID, Agent, Reason string
+	// Full is set when the start needs the place of an agent that ends.
+	Full workflow.Full
+}
 
 func (e *NoPlace) Error() string { return e.Reason }
 

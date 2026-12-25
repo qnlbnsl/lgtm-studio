@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -94,7 +95,8 @@ func (f *treeFixture) beginOn(step, agent, machine string) (start workflow.StepS
 			if start, err = workflow.PrepareStep(ctx, tx, w); err != nil {
 				return err
 			}
-			if reason, err = service.Room(ctx, tx, w.RunID, w.Place, "", machine != "desk"); err != nil || reason != "" {
+			full, err := service.Room(ctx, tx, w.RunID, w.Place, "", machine != "desk")
+			if reason = full.Reason; err != nil || reason != "" {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO agents (id, name, holds_folder, project_id, machine_id, start_id, started_by_agent_id, branch, created_at)
@@ -452,6 +454,133 @@ func TestLimitsHoldOverTheTree(t *testing.T) {
 		workflowtest.Exec(t, db, "UPDATE workflow_runs SET state = 'stopped'")
 		if reason, over := room(workflow.ResourceTest, "work-3", "one"); !over || reason == "" {
 			t.Errorf("Work of a stopped run is not over: %q", reason)
+		}
+	})
+}
+
+// An agent holds its places until it stopped on its machine. The end of its step does not give them back, and
+// neither does the end of the step of the agent that started it. An agent of a step that is over counts
+// again when the owner starts it again, and no limit refuses that.
+func TestPlacesStayUntilTheAgentStopped(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(t *testing.T, db *store.Store) {
+		f := newTreeFixture(t, db)
+		workflowtest.Save(t, db, builds("inner", 9, works("build")))
+		outer := builds("outer", 3, works("draft"), starts("make", "inner", "draft"))
+		outer.RunnerRequestLimit = 1
+		workflowtest.Save(t, db, outer)
+		f.open("outer")
+		service := workflow.NewService(db)
+		f.write(func(ctx context.Context, tx *store.Tx) error {
+			a, err := workflow.ReadAssignment(ctx, tx, "lead")
+			if err != nil {
+				return err
+			}
+			if _, err := service.Reserve(ctx, tx, a.RunID, "main", "helper", true); err != nil {
+				return err
+			}
+			if _, err := service.Assign(ctx, tx, a.RunID, "helper", "main", "", 0); err != nil {
+				return err
+			}
+			_, err = tx.Exec(ctx, "INSERT INTO agents (id, name, holds_folder, project_id, machine_id, start_id, started_by_agent_id) VALUES ('helper', 'Helper', true, 'project', 'laptop', 'start', 'lead')")
+			return err
+		})
+		if err := f.result("lead", "The draft."); err != nil {
+			t.Fatal(err)
+		}
+		held := func(what string, want int) {
+			t.Helper()
+			if err := service.Release(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if n := f.count("SELECT count(*) FROM workflow_reservations WHERE released_at IS NULL"); n != want {
+				t.Errorf("%s: %d places are held, want %d.", what, n, want)
+			}
+		}
+		held("The step is over", 3)
+		const remote = "The run above this run has 1 agent or job on other machines, which is its limit."
+		if _, reason := f.beginOn("build", "one", "laptop"); reason != remote {
+			t.Fatalf("The next agent on another machine heard %q.", reason)
+		}
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'stopped', holds_folder = false WHERE id = 'helper'")
+		held("The helper stopped", 1)
+		if _, reason := f.beginOn("build", "one", "laptop"); reason != "" {
+			t.Fatal(reason)
+		}
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'stopped', holds_folder = false WHERE id = 'lead'")
+		held("The lead stopped", 2)
+		workflowtest.Exec(t, db, "UPDATE workflow_run_limits SET amount = 1 WHERE resource = 'agent'")
+		workflowtest.Exec(t, db, "UPDATE agents SET state = 'starting', holds_folder = true WHERE id = 'lead'")
+		f.write(func(ctx context.Context, tx *store.Tx) error { return service.KeepPlace(ctx, tx, "lead") })
+		held("The owner started the lead again", 3)
+	})
+}
+
+// A check of one tree of runs reads and writes only that tree. It does not wait for a write that holds the
+// ended work of another tree, and it leaves that work to the sweep.
+func TestCheckOfOneTreeLeavesOtherTrees(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(t *testing.T, db *store.Store) {
+		f := newTreeFixture(t, db)
+		workflowtest.Save(t, db, builds("one", 9, works("a")))
+		f.open("one")
+		service := workflow.NewService(db)
+		var own, other string
+		f.write(func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, "INSERT INTO projects (id, repository_id, machine_id, name) VALUES ('second', 'repository', 'desk', 'Second')"); err != nil {
+				return err
+			}
+			if err := service.OpenRun(ctx, tx, "second", "one"); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, "SELECT id FROM workflow_runs WHERE project_id = 'project'").Scan(&own); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, "SELECT id FROM workflow_runs WHERE project_id = 'second'").Scan(&other); err != nil {
+				return err
+			}
+			for holder, run := range map[string]string{"ended-here": own, "ended-there": other} {
+				if _, err := tx.Exec(ctx, "INSERT INTO agents (id, name, holds_folder) VALUES ($1, $1, true)", holder); err != nil {
+					return err
+				}
+				if _, err := service.Reserve(ctx, tx, run, "main", holder, true); err != nil {
+					return err
+				}
+			}
+			_, err := tx.Exec(ctx, "UPDATE agents SET holds_folder = false WHERE id <> 'lead'")
+			return err
+		})
+		check := func(ctx context.Context) error {
+			return db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+				_, err := service.Room(ctx, tx, own, "main", "", false)
+				return err
+			})
+		}
+		if strings.HasSuffix(t.Name(), "/PostgreSQL") {
+			f.write(func(ctx context.Context, tx *store.Tx) error {
+				var id string
+				if err := tx.QueryRow(ctx, "SELECT holder FROM workflow_reservations WHERE holder = 'ended-there' AND resource = 'agent' FOR UPDATE").Scan(&id); err != nil {
+					return err
+				}
+				limit, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
+				if err := check(limit); err != nil {
+					t.Errorf("The check of one tree waited for another tree: %v", err)
+				}
+				return nil
+			})
+		} else if err := check(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		const open = "SELECT count(*) FROM workflow_reservations WHERE released_at IS NULL AND holder = "
+		if here, there := f.count(open+"'ended-here'"), f.count(open+"'ended-there'"); here != 0 || there != 2 {
+			t.Errorf("After the check %d ended places are held here and %d in the other tree.", here, there)
+		}
+		if err := service.Release(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if there := f.count(open + "'ended-there'"); there != 0 {
+			t.Errorf("The sweep left %d ended places.", there)
 		}
 	})
 }

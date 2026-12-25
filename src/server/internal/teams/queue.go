@@ -218,8 +218,8 @@ func (p *Part) tryStart(ctx context.Context, tx *store.Tx, service *agents.Servi
 	switch {
 	case errors.As(err, &full):
 		reason := full.Reason
-		if reason == workflow.MachineFull {
-			if reason, err = service.MakeRoom(ctx, tx, w.RunID, w.MachineID); err != nil {
+		if full.Full.Reason != "" {
+			if reason, err = service.MakeRoom(ctx, tx, w.RunID, w.MachineID, full.Full); err != nil {
 				return "", err
 			}
 		}

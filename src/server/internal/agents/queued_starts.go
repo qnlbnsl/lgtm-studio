@@ -69,18 +69,23 @@ func (s *Service) CancelFirstStart(ctx context.Context, tx *store.Tx, agentID, _
 }
 
 // MakeRoom ends the finished agents of a run, its lead among them, for a start of the run that nothing but
-// the full machine refuses now. It returns why the start still waits. The caller tried the start in this
-// write and holds the lock of the machine.
-func (s *Service) MakeRoom(ctx context.Context, tx *store.Tx, runID, machineID string) (string, error) {
+// the full machine or a full limit refuses now. An agent stays when its place is not the one that the start
+// needs. MakeRoom returns why the start still waits. The caller tried the start in this write and holds the lock of the machine.
+func (s *Service) MakeRoom(ctx context.Context, tx *store.Tx, runID, machineID string, full workflow.Full) (string, error) {
 	ids, err := workflow.Finished(ctx, tx, runID, machineID, "")
 	if err != nil {
 		return "", err
 	}
-	reason := workflow.MachineFull
+	reason := full.Reason
 	for _, id := range ids {
+		if holds, err := full.HeldBy(ctx, tx, id); err != nil {
+			return "", err
+		} else if !holds {
+			continue
+		}
 		if keeps, err := s.StopFinished(ctx, tx, id, runID); err != nil {
 			return "", err
-		} else if keeps != "" {
+		} else if keeps != "" && keeps != workflow.MachineFull {
 			reason = keeps
 		}
 	}
@@ -158,9 +163,9 @@ FROM agents a WHERE a.id = $1`, agentID).Scan(&name, &unread, &changing); err !=
 	case err != nil:
 		return "", err
 	case len(waits[agentID]) > 0:
-		return "The machine is full, and " + name + " waits for the owner's answer.", nil
+		return "No place is free, and " + name + " waits for the owner's answer.", nil
 	case unread:
-		return "The machine is full, and " + name + " has a message of the owner to answer.", nil
+		return "No place is free, and " + name + " has a message of the owner to answer.", nil
 	case changing:
 		return workflow.MachineFull, nil
 	}

@@ -297,6 +297,75 @@ func TestNestedRunEndsWithTheStepAbove(t *testing.T) {
 	}
 }
 
+// A helper on another machine still works when the step of its lead is over. It counts until it stopped
+// there, so the helper of the workflow below waits for it.
+func TestNestedRemoteHelperKeepsItsPlace(t *testing.T) {
+	t.Parallel()
+	f := newWorkflowsFixture(t)
+	second := f.secondMachine(t)
+	f.saveProfile(t, 0, starterProfile("starter", "Start your helpers."))
+	places := []*webv1.WorkflowAgent{ownPlace("main", "starter", func(a *webv1.WorkflowAgent) { a.Starts, a.ResultsFrom = []string{"helper"}, []string{"main"} }), ownPlace("helper", "starter", nil)}
+	f.saveWorkflow(t, 0, &webv1.Workflow{Id: "inner", Name: "Inner", Steps: []*webv1.WorkflowStep{agentStep("build", "Build", "main")}, Agents: places})
+	f.saveWorkflow(t, 0, &webv1.Workflow{Id: "outer", Name: "Outer", AgentLimit: 5, RunnerRequestLimit: 1, Agents: places,
+		Steps: []*webv1.WorkflowStep{agentStep("draft", "Draft", "main"), startsWorkflow("make", "Make", "inner", "draft")}})
+	f.stepTurns(map[string][]sprintSevenAction{"Draft": {sevenWait("go"), helperStart("one", "Task one"), sevenWait("return"), returnResult("result", "Done."), sevenText("Finished")},
+		"Build": {sevenWait("go"), helperStart("two", "Task two"), sevenWait("end")}})
+	steps := f.plan7
+	f.plan7 = func(n int, id string, start *linkv1.StartAgent) sprintSevenConfig {
+		config := steps(n, id, start)
+		if strings.Contains(start.GetGoal(), "Task ") {
+			config.Turns = [][]sprintSevenAction{{sevenWait("end")}}
+		}
+		return config
+	}
+	project := f.create(t, "outer", "Work on two machines", true)
+	id := project.GetProjectId()
+	choose := func(machine *string) {
+		t.Helper()
+		if _, err := f.projects.SetProjectSettings(t.Context(), partThreeBKeyed(&webv1.SetProjectSettingsRequest{ProjectId: id, Settings: &webv1.ProjectSettings{NewAgentsRunnerId: machine}})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	choose(&second)
+	lead, _ := f.startAgentOf(t, project.GetLeadAgentId())
+	f.release(t, lead, "go")
+	first := partThreeAText(f.succeeded(t, lead, "one"), "worker_id")
+	f.waitAgent(t, first, webv1.AgentState_AGENT_STATE_WORKING)
+	own := scalar[string](t, f.db, "SELECT machine_id FROM projects WHERE id = $1", id)
+	choose(&own)
+	f.release(t, lead, "return")
+	run := f.waitRun(t, id, "the step below", stepIsAt(stepWorking, "make", "build"))
+	choose(&second)
+	build, _ := f.startAgentOf(t, stepAt(run, "make", "build").GetAgentId())
+	time.Sleep(twoPasses)
+	f.release(t, build, "go")
+	const reason = "The run above this run has 1 agent or job on other machines, which is its limit."
+	if waiting := f.succeeded(t, build, "two"); partThreeAText(waiting, "worker_id") != "" || partThreeAText(waiting, "waits_because") != reason {
+		t.Fatalf("The second start on the other machine was answered with %v.", waiting)
+	}
+	helper, _ := f.startAgentOf(t, first)
+	f.release(t, helper, "end")
+	f.waitStopped(t, first)
+	f.waitRun(t, id, "the start of the second helper", func(run *webv1.WorkflowRun) bool { return len(stepAt(run, "make").GetRun().GetQueue()) == 0 })
+	if n := scalar[int](t, f.db, "SELECT count(*) FROM agents WHERE machine_id = $1 AND holds_folder", second); n != 1 {
+		t.Errorf("%d agents work on the other machine.", n)
+	}
+}
+
+// The run allows one agent. The lead finished its step and is idle, and its place is the only one. The server
+// ends it for the next step, as it does on a full machine.
+func TestWorkflowLeadGivesTheLastPlaceOfTheRun(t *testing.T) {
+	t.Parallel()
+	f := newWorkflowsFixture(t)
+	f.saveProfile(t, 0, starterProfile("starter", "Do your step."))
+	f.saveWorkflow(t, 0, &webv1.Workflow{Id: "one", Name: "One", AgentLimit: 1, Steps: []*webv1.WorkflowStep{agentStep("draft", "Draft", "main"), agentStep("build", "Build", "main", "draft")},
+		Agents: []*webv1.WorkflowAgent{ownPlace("main", "starter", func(a *webv1.WorkflowAgent) { a.ResultsFrom = []string{"main"} })}})
+	f.stepTurns(map[string][]sprintSevenAction{"Draft": {returnResult("result", "Done."), sevenText("Finished")}, "Build": {sevenWait("end")}})
+	project := f.create(t, "one", "Work alone", true)
+	f.waitRun(t, project.GetProjectId(), "the second step", stepIsAt(stepWorking, "build"))
+	f.waitStopped(t, project.GetLeadAgentId())
+}
+
 // An archive is a pause. It cancels the start that waits, and the step says so, in the run that has it and
 // at the step above. No decision is taken while the project is archived. After the restore nothing goes on
 // by itself: the owner begins the step again, and decides. A run without another one below it behaves in the

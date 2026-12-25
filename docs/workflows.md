@@ -173,7 +173,9 @@ It can also set the number of test runs, of action runs, and of agents and jobs 
 Without a number, these three have no limit in the run.
 A job on another machine is a test job on a runner that is not the agent's own.
 An agent on another machine is one that does not work on the machine of the project, or not on the machine of the agent that started it.
-Such an agent takes a place of both kinds, for agents and for other machines, until its work is over.
+Such an agent takes a place of both kinds, for agents and for other machines.
+An agent keeps its places until it stopped on its machine, also when its step or the step of its lead is over.
+An agent of a finished step that the owner starts again counts too, and no limit of the run refuses that start.
 Everything counts against its own run and against every run above it, on every machine.
 Work over a limit waits in the queue of its kind, and its page names the limit.
 The server gives a place back from the state of the work that held it, so a crash neither loses nor doubles one.
@@ -198,7 +200,7 @@ Their branches and their checkouts stay until the run ends, with the files that 
 After the run, each kept checkout is given back when it has no uncommitted work.
 Deleting a project ends its run and all runs below in the same write.
 An agent that the owner starts again after the end of its run stays until the owner stops it.
-The lead of the project is stopped only when a start of the run could begin now and the full machine is the only thing that holds it back.
+The lead of the project is stopped only when a start of the run could begin now and needs the lead's place, on a full machine or in a full limit of the run.
 A decision of the owner, or a start that is no longer allowed, does not stop the lead.
 An agent that waits for the owner's answer is not stopped.
 It also stays while it has a message of the owner to answer.

@@ -758,7 +758,7 @@ WHERE NOT EXISTS (SELECT 1 FROM workflow_assignments w WHERE w.agent_id = a.id) 
 			}
 			if a.holds {
 				// The agent has its place already, also when the new limit is lower than what runs now.
-				if err := s.takePlace(ctx, tx, r.id, place, a.id); err != nil {
+				if err := s.takePlaces(ctx, tx, r.id, place, a.id, false); err != nil {
 					return err
 				}
 			}

@@ -91,13 +91,15 @@ func readLimits(ctx context.Context, q RowsQuerier, runID, resource string) (map
 	return amounts(ctx, q, "SELECT place, amount FROM workflow_run_limits WHERE run_id = $1 AND resource = $2", runID, resource)
 }
 
+// runsUnder names the run $1 and every run under it as the table tree.
+const runsUnder = `WITH RECURSIVE tree (id) AS (
+    SELECT id FROM workflow_runs WHERE id = $1
+    UNION ALL SELECT r.id FROM workflow_runs r JOIN tree t ON r.parent_run_id = t.id)`
+
 // held returns what a run and the runs under it hold of one kind of resource. The empty place is the
 // whole, and the other places are those of the run itself.
 func held(ctx context.Context, q RowsQuerier, runID, resource string) (map[string]int, error) {
-	return amounts(ctx, q, `
-WITH RECURSIVE tree (id) AS (
-    SELECT id FROM workflow_runs WHERE id = $1
-    UNION ALL SELECT r.id FROM workflow_runs r JOIN tree t ON r.parent_run_id = t.id)
+	return amounts(ctx, q, runsUnder+`
 SELECT '', count(*) FROM workflow_reservations v JOIN tree t ON t.id = v.run_id WHERE v.resource = $2 AND v.released_at IS NULL
 UNION ALL SELECT place, count(*) FROM workflow_reservations WHERE run_id = $1 AND resource = $2 AND released_at IS NULL AND place <> '' GROUP BY place`,
 		runID, resource)
@@ -127,92 +129,111 @@ const done = `v.released_at IS NULL AND (v.resource = 'agent' AND ` + agentDone 
     OR v.resource = 'action' AND NOT EXISTS (SELECT 1 FROM action_runs x WHERE x.id = v.holder AND x.state <= 2)
     OR v.resource = 'runner_request' AND NOT EXISTS (SELECT 1 FROM test_jobs j WHERE j.id = v.holder AND (j.state = 'sent' OR j.stop_requested AND NOT j.stop_sent)) AND ` + agentDone + `)`
 
-// agentDone is true for the reservation v when no agent needs it any more: the agent that holds it ended, or
-// its step is over, so it does no more work of the run.
-const agentDone = `NOT EXISTS (
-    SELECT 1 FROM agents a JOIN workflow_assignments w ON w.agent_id = a.id
-    WHERE a.id = v.holder AND a.holds_folder AND w.run_id = v.run_id AND NOT ` + workOver + `)`
+// agentDone is true for the reservation v when its agent stopped on its machine or can never start there. The
+// end of its step says nothing about that, because the agent can still work in its folder.
+const agentDone = `NOT EXISTS (SELECT 1 FROM agents a WHERE a.id = v.holder AND a.holds_folder)`
 
-// Release gives back the places of agents that ended or whose step is over, and of the other work that
-// ended.
+// Release gives back the places of agents that stopped and of the other work that ended. Each tree of runs
+// has a write of its own, because a write that holds one tree never waits for another one.
 func (s *Service) Release(ctx context.Context) error {
-	var projects []string
-	read := func(ctx context.Context, q RowsQuerier) error {
-		rows, err := q.Query(ctx, `SELECT DISTINCT r.project_id FROM workflow_reservations v JOIN workflow_runs r ON r.id = v.run_id WHERE `+done)
+	type tree struct{ Root, Project string }
+	var trees []tree
+	if err := s.read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		rows, err := tx.Query(ctx, `SELECT DISTINCT r.root_run_id, r.project_id FROM workflow_reservations v JOIN workflow_runs r ON r.id = v.run_id WHERE `+done+` ORDER BY r.root_run_id`)
 		if err != nil {
 			return err
 		}
-		projects, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		trees, err = pgx.CollectRows(rows, pgx.RowToStructByPos[tree])
+		return err
+	}); err != nil {
 		return err
 	}
-	if err := s.read(ctx, func(ctx context.Context, tx *store.ReadTx) error { return read(ctx, tx) }); err != nil || len(projects) == 0 {
-		return err
-	}
-	return s.write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		if err := read(ctx, tx); err != nil {
-			return err
-		}
-		if err := s.release(ctx, tx); err != nil {
-			return err
-		}
-		for _, id := range projects {
-			if err := record(tx, id); err != nil {
+	for _, t := range trees {
+		if err := s.write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			if err := lockRun(ctx, tx, t.Root); err != nil {
 				return err
 			}
+			if err := s.release(ctx, tx, t.Root); err != nil {
+				return err
+			}
+			return record(tx, t.Project)
+		}); err != nil {
+			return err
 		}
-		return nil
-	})
+	}
+	return nil
 }
 
-func (s *Service) release(ctx context.Context, tx *store.Tx) error {
-	_, err := tx.Exec(ctx, "UPDATE workflow_reservations AS v SET released_at = $1 WHERE "+done, s.now())
+// release gives back what ended in the tree of a run. The caller holds the lock of the tree. The rows of
+// another tree belong to the writes that hold that one.
+func (s *Service) release(ctx context.Context, tx *store.Tx, runID string) error {
+	_, err := tx.Exec(ctx, `UPDATE workflow_reservations AS v SET released_at = $1
+WHERE v.run_id IN (SELECT r.id FROM workflow_runs r WHERE r.root_run_id = (SELECT o.root_run_id FROM workflow_runs o WHERE o.id = $2)) AND `+done, s.now(), runID)
 	return err
 }
 
-// Room locks a run and returns why one more agent of a place does not fit, or an empty text. An agent
+// Full says what leaves no room for a start: a limit of a run, or its machine. It has no reason when there
+// is room.
+type Full struct {
+	Reason string
+	// runID, resource and place name the limit. They are empty for the machine.
+	runID, resource, place string
+}
+
+// HeldBy reports whether an agent has one of the places that the start needs.
+func (f Full) HeldBy(ctx context.Context, q Querier, agentID string) (holds bool, err error) {
+	if f.resource == "" {
+		return f.Reason != "", nil
+	}
+	err = q.QueryRow(ctx, runsUnder+` SELECT EXISTS (SELECT 1 FROM workflow_reservations v JOIN tree t ON t.id = v.run_id
+    WHERE v.resource = $2 AND v.holder = $3 AND v.released_at IS NULL AND ($4 = '' OR v.run_id = $1 AND v.place = $4))`, f.runID, f.resource, agentID, f.place).Scan(&holds)
+	return holds, err
+}
+
+// Room locks a run and returns why one more agent of a place does not fit, or nothing. An agent
 // that holds a place already fits. away is true for an agent on another machine, which needs a place of
 // that kind too. The limits of every run above the run count too.
-func (s *Service) Room(ctx context.Context, tx *store.Tx, runID, place, agentID string, away bool) (string, error) {
+func (s *Service) Room(ctx context.Context, tx *store.Tx, runID, place, agentID string, away bool) (Full, error) {
 	if err := lockRun(ctx, tx, runID); err != nil {
-		return "", err
+		return Full{}, err
 	}
-	if err := s.release(ctx, tx); err != nil {
-		return "", err
+	if err := s.release(ctx, tx, runID); err != nil {
+		return Full{}, err
 	}
-	fits := func(resource, place, one, all string) (string, error) {
+	fits := func(resource, place, one, all string) (Full, error) {
 		var held string
 		err := tx.QueryRow(ctx, "SELECT run_id FROM workflow_reservations WHERE resource = $1 AND holder = $2 AND released_at IS NULL", resource, agentID).Scan(&held)
 		if err == nil && held == runID || err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return "", err
+			return Full{}, err
 		}
 		return s.full(ctx, tx, runID, resource, place, one, all)
 	}
-	reason, err := fits(resourceAgent, place, "agent", "agents")
-	if err != nil || reason != "" || !away {
-		return reason, err
+	full, err := fits(resourceAgent, place, "agent", "agents")
+	if err != nil || full.Reason != "" || !away {
+		return full, err
 	}
 	for _, kind := range workLimits {
 		if kind.resource == ResourceRequest {
-			reason, err = fits(ResourceRequest, "", kind.one, kind.all)
+			full, err = fits(ResourceRequest, "", kind.one, kind.all)
 		}
 	}
-	return reason, err
+	return full, err
 }
 
 // full returns which limit leaves no room for one more: one of the run or of a run above it.
-func (s *Service) full(ctx context.Context, q RowsQuerier, runID, resource, place, one, all string) (string, error) {
+func (s *Service) full(ctx context.Context, q RowsQuerier, runID, resource, place, one, all string) (Full, error) {
 	runs, err := ancestry(ctx, q, runID)
 	if err != nil {
-		return "", err
+		return Full{}, err
 	}
 	for _, id := range runs {
 		limits, err := readLimits(ctx, q, id, resource)
 		if err != nil {
-			return "", err
+			return Full{}, err
 		}
 		now, err := held(ctx, q, id, resource)
 		if err != nil {
-			return "", err
+			return Full{}, err
 		}
 		limit, limited := limits[""]
 		if limited && now[""] >= limit {
@@ -220,32 +241,32 @@ func (s *Service) full(ctx context.Context, q RowsQuerier, runID, resource, plac
 			if id != runID {
 				of = "The run above this run"
 			}
-			return of + " has " + count(now[""], one, all) + ", which is its limit.", nil
+			return Full{of + " has " + count(now[""], one, all) + ", which is its limit.", id, resource, ""}, nil
 		}
 		if limit, limited := limits[place]; limited && place != "" && id == runID && now[place] >= limit {
-			return "The run has " + count(now[place], one, all) + " of " + place + ", which is the limit.", nil
+			return Full{"The run has " + count(now[place], one, all) + " of " + place + ", which is the limit.", id, resource, place}, nil
 		}
 	}
-	return "", nil
+	return Full{}, nil
 }
 
 // Reserve takes a place of a run for an agent in the caller's write, or returns why there is none. Of
 // two starts for the last place exactly one gets it. A repeated call takes no second place.
 func (s *Service) Reserve(ctx context.Context, tx *store.Tx, runID, place, agentID string, away bool) (string, error) {
-	reason, err := s.Room(ctx, tx, runID, place, agentID, away)
-	if err != nil || reason != "" {
-		return reason, err
+	full, err := s.Room(ctx, tx, runID, place, agentID, away)
+	if err != nil || full.Reason != "" {
+		return full.Reason, err
 	}
-	if away {
-		if err := s.take(ctx, tx, runID, ResourceRequest, "", agentID); err != nil {
-			return "", err
-		}
-	}
-	return "", s.takePlace(ctx, tx, runID, place, agentID)
+	return "", s.takePlaces(ctx, tx, runID, place, agentID, away)
 }
 
-// takePlace stores that an agent holds a place of a run, without a look at the limit.
-func (s *Service) takePlace(ctx context.Context, tx *store.Tx, runID, place, agentID string) error {
+// takePlaces stores that an agent holds its places of a run, without a look at the limits.
+func (s *Service) takePlaces(ctx context.Context, tx *store.Tx, runID, place, agentID string, away bool) error {
+	if away {
+		if err := s.take(ctx, tx, runID, ResourceRequest, "", agentID); err != nil {
+			return err
+		}
+	}
 	return s.take(ctx, tx, runID, resourceAgent, place, agentID)
 }
 
@@ -261,11 +282,12 @@ ON CONFLICT (resource, holder) DO UPDATE SET run_id = EXCLUDED.run_id, place = E
 	return s.recordRun(ctx, tx, runID)
 }
 
-// KeepPlace takes the places of an agent that starts again. An agent whose run or step is over needs
-// none. When the run is full the start is refused with the reason.
+// KeepPlace takes the places of an agent that starts again. When the run is full the start is refused with
+// the reason. The owner can start an agent whose step is over at any time, and it counts all the same. An
+// agent whose run is over needs no place.
 func (s *Service) KeepPlace(ctx context.Context, tx *store.Tx, agentID string) error {
 	a, err := lockedAssignment(ctx, tx, agentID)
-	if err != nil || a == nil || a.RunID == "" || a.run.state != "open" || a.step.over {
+	if err != nil || a == nil || a.RunID == "" || a.run.state != "open" {
 		return err
 	}
 	var away bool
@@ -277,6 +299,9 @@ FROM agents a JOIN projects p ON p.id = a.project_id LEFT JOIN agents l ON l.id 
 	}
 	if err != nil {
 		return err
+	}
+	if a.step.over {
+		return s.takePlaces(ctx, tx, a.RunID, a.PlaceID, agentID, away)
 	}
 	reason, err := s.Reserve(ctx, tx, a.RunID, a.PlaceID, agentID, away)
 	if err != nil {
@@ -311,19 +336,20 @@ func (s *Service) RoomForWork(ctx context.Context, tx *store.Tx, w Work) (reason
 	if reason := a.useless(); reason != "" {
 		return reason, true, nil
 	}
-	if err := s.release(ctx, tx); err != nil {
+	if err := s.release(ctx, tx, a.RunID); err != nil {
 		return "", false, err
 	}
 	var holds bool
 	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM workflow_reservations WHERE resource = $1 AND holder = $2 AND released_at IS NULL)", w.Resource, w.Holder).Scan(&holds); err != nil || holds {
 		return "", false, err
 	}
+	var full Full
 	for _, kind := range workLimits {
 		if kind.resource == w.Resource {
-			reason, err = s.full(ctx, tx, a.RunID, w.Resource, "", kind.one, kind.all)
+			full, err = s.full(ctx, tx, a.RunID, w.Resource, "", kind.one, kind.all)
 		}
 	}
-	return reason, false, err
+	return full.Reason, false, err
 }
 
 // useless returns why the work that an agent asked for has no use any more, or an empty text.

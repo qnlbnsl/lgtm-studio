@@ -83,7 +83,7 @@ func (s *Service) EnqueueFirst(ctx context.Context, tx *store.Tx, projectID, lea
 	if _, err := tx.Exec(ctx, "UPDATE workflow_run_steps SET state = 'queued' WHERE run_id = $1 AND agent_id = $2 AND state = 'working'", a.RunID, leadID); err != nil {
 		return err
 	}
-	if err := s.release(ctx, tx); err != nil {
+	if err := s.release(ctx, tx, a.RunID); err != nil {
 		return err
 	}
 	_, _, err = s.Enqueue(ctx, tx, QueuedStart{RunID: a.RunID, MachineID: machineID, LeadID: leadID, Place: a.PlaceID, Work: firstWork, Request: start, Reason: reason})
@@ -162,7 +162,7 @@ func (s *Service) EndWaiting(ctx context.Context, tx *store.Tx, w QueuedStart, s
 			return err
 		}
 		if state == "started" {
-			if err := s.takePlace(ctx, tx, w.RunID, w.Place, w.LeadID); err != nil {
+			if err := s.takePlaces(ctx, tx, w.RunID, w.Place, w.LeadID, false); err != nil {
 				return err
 			}
 		} else if s.FirstCancelled != nil {

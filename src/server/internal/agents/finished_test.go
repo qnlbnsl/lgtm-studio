@@ -98,7 +98,7 @@ VALUES ('agent', 'project', 'desk', 'Lead', 'claude', 1, 'idle', false, 'start',
 				{"UPDATE agents SET name = 'Lead'", ""},
 				{"UPDATE agents SET handoff_mode = 2", workflow.MachineFull},
 				{"INSERT INTO agent_waiting_notices (machine_id, lead_id, origin, text) VALUES ('desk', 'agent', 'owner', 'Yes.')",
-					"The machine is full, and Lead has a message of the owner to answer."},
+					"No place is free, and Lead has a message of the owner to answer."},
 			} {
 				if _, err := tx.Exec(ctx, c.change); err != nil {
 					return err
