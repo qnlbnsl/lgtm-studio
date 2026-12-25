@@ -76,9 +76,10 @@ service ArchitectureService {
   // its blueprint. The agent reads that version and its specification, never the checkout. While
   // another job runs, the call is refused.
   rpc StartArchitectureReview(StartArchitectureReviewRequest) returns (StartArchitectureReviewResponse);
-  // DecideImportMap is the owner's decision about the architecture map of an import that did not
-  // complete. The import asks no question before its map is complete or the owner goes on without it.
-  rpc DecideImportMap(DecideImportMapRequest) returns (DecideImportMapResponse);
+  // DecideImportDiscovery is the owner's decision about one part of an import's discovery that has no
+  // result: the architecture map or the report of an explorer. The import asks for no scope choice
+  // before each part has its result or the owner goes on without it.
+  rpc DecideImportDiscovery(DecideImportDiscoveryRequest) returns (DecideImportDiscoveryResponse);
 }
 
 // ArchitectureJobState is where a job stands.
@@ -731,23 +732,26 @@ message CancelArchitectureAnalysisResponse {
   ArchitectureJob job = 1;
 }
 
-// ImportMapDecision is what the owner decides about an import whose map did not complete.
-enum ImportMapDecision {
-  IMPORT_MAP_DECISION_UNSPECIFIED = 0;
-  // Make the map again. The analysis takes what the last one kept.
-  IMPORT_MAP_DECISION_RETRY = 1;
-  // Go on without the map. The import then never counts as complete.
-  IMPORT_MAP_DECISION_WITHOUT_MAP = 2;
+// ImportDiscoveryDecision is what the owner decides about a part of the discovery without a result.
+enum ImportDiscoveryDecision {
+  IMPORT_DISCOVERY_DECISION_UNSPECIFIED = 0;
+  // Try again. A new analysis takes what the last one kept, and the import lead starts a new explorer.
+  IMPORT_DISCOVERY_DECISION_RETRY = 1;
+  // Go on without the result. The import then never counts as complete.
+  IMPORT_DISCOVERY_DECISION_GO_ON = 2;
 }
 
-message DecideImportMapRequest {
+// The decision about one part.
+message DecideImportDiscoveryRequest {
   // The import project.
   string project_id = 1;
-  ImportMapDecision decision = 2;
+  // The ImportDiscoveryPart.part.
+  string part = 2;
+  ImportDiscoveryDecision decision = 3;
 }
 
-// The project watch carries the new state of the Architecture part.
-message DecideImportMapResponse {}
+// The project watch carries the new state of the part.
+message DecideImportDiscoveryResponse {}
 
 // ArchitectureCard is one item as a board draws it.
 message ArchitectureCard {

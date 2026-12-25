@@ -4,11 +4,9 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"strings"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -119,21 +117,17 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 	if !defining || testing != "" {
 		return nil, errNotWaiting
 	}
-	settled, err := importscope.MapSettled(ctx, tx, id)
-	if err != nil {
+	if d, err := importscope.ReadDiscovery(ctx, tx, id); err != nil {
+		return nil, err
+	} else if !d.Settled {
+		return nil, errDiscoveryOpen
+	}
+	var waiting bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_choices c JOIN requests r ON r.id=c.request_id AND r.project_id=c.project_id
+ WHERE c.project_id=$1 AND c.kind='products' AND r.open)`, id).Scan(&waiting); err != nil {
 		return nil, err
 	}
-	if !settled {
-		return nil, errNotWaiting
-	}
-	// An import that asked before Extras owned the decision can still hold an open question of its
-	// scope. Finish answers it.
-	var kind, request string
-	err = tx.QueryRow(ctx, `SELECT c.kind,r.id FROM import_choices c JOIN requests r ON r.id=c.request_id AND r.project_id=c.project_id WHERE c.project_id=$1 AND r.open`, id).Scan(&kind, &request)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, err
-	}
-	if kind == "products" {
+	if waiting {
 		return nil, errNotWaiting
 	}
 
@@ -147,7 +141,7 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 	if !matchesInventory(inventory, msg) {
 		return nil, errNotOffered
 	}
-	hasTests := len(selectedPaths(e, web.ImportPart_IMPORT_PART_TESTS)) > 0
+	hasTests := len(importscope.NowPaths(e, web.ImportPart_IMPORT_PART_TESTS)) > 0
 	if definition != "" && hasTests {
 		d, err := testruns.ParseDefinition(definition)
 		if err != nil {
@@ -155,87 +149,23 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 		}
 		e.Suites = testruns.SelectedSuites(d.Suites, e.Cells)
 	}
-	// A testing question already froze the previous definition when presented.
-	// Otherwise stage it here before authorizing any execution.
-	if kind != "testing" {
-		policy := "discover"
-		if len(e.Suites) > 0 {
-			if _, _, err := testruns.StageQuestion(ctx, tx, id); err != nil {
-				return nil, err
-			}
-			policy = "baseline"
-		}
-		if _, err := tx.Exec(ctx, "UPDATE import_options SET testing=$2 WHERE project_id=$1", id, policy); err != nil {
+	policy := "discover"
+	if len(e.Suites) > 0 {
+		if _, _, err := testruns.StageQuestion(ctx, tx, id); err != nil {
 			return nil, err
 		}
+		policy = "baseline"
 	}
-	encoded, err := protojson.MarshalOptions{UseEnumNumbers: true}.Marshal(e)
-	if err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE import_options SET testing=$2 WHERE project_id=$1", id, policy); err != nil {
 		return nil, err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE projects SET import_extras=$2 WHERE id=$1`, id, string(encoded)); err != nil {
+	if err := importscope.SaveExtras(ctx, tx, id, e); err != nil {
 		return nil, err
 	}
-	if err = tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved}); err != nil {
-		return nil, err
-	}
-
-	if a := extrasAnswer(kind, e); a != nil {
-		answer := &web.AnswerRequestRequest{RequestId: request, Answer: &web.AnswerRequestRequest_Answers{Answers: &web.QuestionAnswers{Answers: []*web.QuestionAnswer{a}}}}
-		if _, err := s.answerInWrite(ctx, tx, answer, id); err != nil {
-			return nil, err
-		}
-	} else if kind == "" && s.notifyExtras != nil {
+	if s.notifyExtras != nil {
 		if err := s.notifyExtras(ctx, tx, machine, lead, lead, "The owner confirmed Extras. Use read_import_extras before continuing the import."); err != nil {
 			return nil, err
 		}
 	}
 	return result, nil
-}
-
-func selectedPaths(e *web.ImportExtras, part web.ImportPart) []string {
-	var paths []string
-	for _, c := range e.Cells {
-		if c.Timing == web.ImportExtraChoice_TIMING_NOW && c.Part == part {
-			paths = append(paths, c.Component)
-		}
-	}
-	return paths
-}
-
-// The canonical preview is a free-text decision. No arbitrary option index
-// can stand for a different strategy, even if the lead suggested it.
-func extrasAnswer(kind string, e *web.ImportExtras) *web.QuestionAnswer {
-	ui := selectedPaths(e, web.ImportPart_IMPORT_PART_INTERFACE)
-	option := func(i uint32) *web.QuestionAnswer { return &web.QuestionAnswer{Options: []uint32{i}} }
-	switch kind {
-	case "testing":
-		if len(e.Suites) > 0 {
-			return option(2)
-		}
-		return option(0)
-	case "coverage":
-		if len(ui) == 0 {
-			return option(3)
-		}
-		a := option(2)
-		text := strings.Join(ui, ", ")
-		if len(text) > maxAnswerText {
-			text = "The selected interface paths are in read_import_extras."
-		}
-		a.Text = &text
-		return a
-	case "design_source":
-		if len(ui) > 0 {
-			return option(1)
-		}
-		return option(2)
-	case "previews":
-		text := "No previews up front."
-		if len(ui) > 0 {
-			text = "The product runs with sample data for the selected components only. Any different strategy requires a separate owner decision."
-		}
-		return &web.QuestionAnswer{Text: &text}
-	}
-	return nil
 }

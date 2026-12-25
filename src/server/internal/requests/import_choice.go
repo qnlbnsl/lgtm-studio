@@ -12,6 +12,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -34,16 +35,20 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	if extras != "" && req.ImportChoice != "environment" {
 		return askInvalid("The owner confirmed Extras. Reuse read_import_extras for tests, coverage, design and previews. Ask a separate question only for a new decision.")
 	}
-	if extras == "" {
-		settled, err := importscope.MapSettled(ctx, tx, project)
+	if err := discoverySettled(ctx, tx, project); err != nil {
+		return err
+	}
+	if req.ImportChoice == "environment" {
+		// The permission covers the interface paths of the saved selection and nothing else.
+		if extras == "" {
+			return askInvalid("Wait for Finish in Extras. Its interface paths decide whether this question is needed.")
+		}
+		saved, err := importscope.DecodeExtras(extras)
 		if err != nil {
 			return err
 		}
-		if !settled {
-			return askInvalid("The architecture map comes before the owner's import choices. Continue independent discovery, then end the turn. Studio sends a message when the map is ready or the owner goes on without it.")
-		}
-		if req.ImportChoice == "environment" {
-			return askInvalid("Wait for Finish in Extras. Its interface paths decide whether this question is needed.")
+		if len(importscope.NowPaths(saved, webv1.ImportPart_IMPORT_PART_INTERFACE)) == 0 {
+			return askInvalid("The owner set no interface cell to Now in Extras. No preview runs, so no permission is needed.")
 		}
 	}
 	if req.ImportChoice != "products" {
@@ -70,7 +75,7 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	var previous string
 	var open bool
 	err = tx.QueryRow(ctx, `SELECT c.kind,r.open FROM import_choices c JOIN requests r ON r.id=c.request_id AND r.project_id=c.project_id
- WHERE c.project_id=$1 AND (r.open OR (c.kind=$2 AND r.outcome=$3)) ORDER BY r.open DESC LIMIT 1`, project, req.ImportChoice, int16(webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED)).Scan(&previous, &open)
+ WHERE c.project_id=$1 AND c.kind IN ('products','environment') AND (r.open OR (c.kind=$2 AND r.outcome=$3)) ORDER BY r.open DESC LIMIT 1`, project, req.ImportChoice, int16(webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED)).Scan(&previous, &open)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if req.ImportChoice == "products" {
 			inv, err := readPinnedInventory(ctx, tx, project)
@@ -103,6 +108,21 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 		return askInvalid("An import choice is already waiting. Continue independent discovery and use the owner's answer when it arrives.")
 	}
 	return askInvalid("The owner already answered this import choice. Reuse the saved answer in the conversation.")
+}
+
+// noProducts is the owner's explicit selection of no product.
+const noProducts = "None of these products"
+
+// discoverySettled refuses a scope choice before the discovery of the import has its results.
+func discoverySettled(ctx context.Context, q machines.Querier, project string) error {
+	d, err := importscope.ReadDiscovery(ctx, q, project)
+	switch {
+	case err != nil || d.Settled:
+		return err
+	case !d.Mapped:
+		return askInvalid("The architecture map comes before the owner's import choices. Continue independent discovery, then end the turn. Studio sends a message when the map is ready or the owner goes on without it.")
+	}
+	return askInvalid("Each discovery part needs its report before the owner's import choices. Start or recover the missing explorers, then end the turn. The owner can also go on without a part, and Studio sends a message then.")
 }
 
 // Exact shared paths count once. Only a recursive parent includes its child.
@@ -228,38 +248,23 @@ func saveImportAnswer(ctx context.Context, tx *store.Tx, request stored, questio
 	if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: request.projectID, Change: store.Saved}); err != nil {
 		return err
 	}
-	part := "interface"
-	title := ""
+	part, title := "products", "Selected products"
 	switch question.ImportChoice {
-	case "testing", "environment":
+	case "products":
+	case "environment":
 		answers := msg.GetAnswers().GetAnswers()
 		if len(answers) != 1 || len(answers[0].Options) != 1 || answers[0].Options[0] > 2 || answers[0].GetText() != "" {
 			return nil
 		}
-		idx := answers[0].Options[0]
-		query := "UPDATE import_options SET testing=$2 WHERE project_id=$1 AND testing=''"
-		value := []string{"discover", "configure", "baseline"}[idx]
-		part, title = "tests", "Testing"
-		if question.ImportChoice == "environment" {
-			part, title = "dependencies", "Preview permissions"
-			query = "UPDATE import_options SET setup_policy=$2 WHERE project_id=$1 AND setup_policy=''"
-			value = []string{"prepare", "manual", "skip"}[idx]
-		}
-		tag, err := tx.Exec(ctx, query, request.projectID, value)
+		part, title = "dependencies", "Preview permissions"
+		tag, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy=$2 WHERE project_id=$1 AND setup_policy=''",
+			request.projectID, []string{"prepare", "manual", "skip"}[answers[0].Options[0]])
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() != 1 {
 			return askInvalid("This import decision changed. Refresh the project.")
 		}
-	case "products":
-		part, title = "products", "Selected products"
-	case "coverage":
-		title = "Coverage"
-	case "design_source":
-		title = "Design source"
-	case "previews":
-		title = "Previews"
 	default:
 		return nil
 	}
@@ -267,6 +272,9 @@ func saveImportAnswer(ctx context.Context, tx *store.Tx, request stored, questio
 	for _, answer := range msg.GetAnswers().GetAnswers() {
 		for _, index := range answer.GetOptions() {
 			labels = append(labels, question.Questions[0].Options[index].Label)
+		}
+		if answer.GetNone() {
+			labels = append(labels, noProducts)
 		}
 		if strings.TrimSpace(answer.GetText()) != "" {
 			labels = append(labels, "See owner notes in Questions")

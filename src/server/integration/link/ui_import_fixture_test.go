@@ -230,7 +230,7 @@ func (f *uiFixture) startImport() *uiActor {
 		f.project = project
 		// Stand in for discovery and the independent review of the repository guide.
 		// No manual writes to interface records, progress, delivery or session status.
-		f.sql(`UPDATE import_discovery SET state=CASE WHEN part='architecture' THEN 'mapped' ELSE 'done' END,
+		f.sql(`UPDATE import_discovery SET state=CASE WHEN part='architecture' THEN 'mapped' ELSE 'reported' END,
     screen_paths=CASE WHEN part='architecture' THEN '["src/detail/Detail.jsx"]' ELSE '[]' END WHERE project_id=$1`, project)
 		streams := copyProjectHTTPClient(f.server.HTTPClient)
 		streams.Timeout = 0

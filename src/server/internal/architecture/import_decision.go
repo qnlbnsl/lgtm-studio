@@ -13,26 +13,27 @@ import (
 )
 
 var (
-	errNoImportMap     = store.NewDomainError("The import has no architecture map to decide about.")
-	errImportMapMoved  = store.NewDomainError("The architecture map of this import changed. Its new state is on the page.")
-	errImportMapWaits  = store.NewDomainError("Another analysis of the repository is running.")
-	errImportMapBehind = store.NewDomainError("The import is past the step that waits for its map.")
+	errNoImportPart     = store.NewDomainError("The import has no such discovery part.")
+	errImportPartMoved  = store.NewDomainError("This discovery part has its result now.")
+	errImportMapWaits   = store.NewDomainError("Another analysis of the repository is running.")
+	errImportPartBehind = store.NewDomainError("The import is past its discovery.")
 )
 
-// DecideImportMap makes the map of an import again, or lets the import go on without it. Both need
-// a map that did not complete. A map that never started counts too, so that an import whose runner
-// stays away is not held for ever.
-func (s *Service) DecideImportMap(ctx context.Context, req *connect.Request[lgtmv1.DecideImportMapRequest]) (*connect.Response[lgtmv1.DecideImportMapResponse], error) {
-	project, decision := req.Msg.GetProjectId(), req.Msg.GetDecision()
-	if !validOwnID(project) || decision != lgtmv1.ImportMapDecision_IMPORT_MAP_DECISION_RETRY && decision != lgtmv1.ImportMapDecision_IMPORT_MAP_DECISION_WITHOUT_MAP {
+// DecideImportDiscovery tries a part of an import's discovery again that has no result, or lets the
+// import go on without it. A part that never started counts too, so that an import whose machine or
+// lead stays away is not held for ever.
+func (s *Service) DecideImportDiscovery(ctx context.Context, req *connect.Request[lgtmv1.DecideImportDiscoveryRequest]) (*connect.Response[lgtmv1.DecideImportDiscoveryResponse], error) {
+	project, part, decision := req.Msg.GetProjectId(), req.Msg.GetPart(), req.Msg.GetDecision()
+	const retry, goOn = lgtmv1.ImportDiscoveryDecision_IMPORT_DISCOVERY_DECISION_RETRY, lgtmv1.ImportDiscoveryDecision_IMPORT_DISCOVERY_DECISION_GO_ON
+	if !validOwnID(project) || decision != retry && decision != goOn {
 		return nil, publicError(errInvalid)
 	}
-	_, err := s.writeOnce(ctx, req.Header(), lgtmv1connect.ArchitectureServiceDecideImportMapProcedure, req.Msg,
+	_, err := s.writeOnce(ctx, req.Header(), lgtmv1connect.ArchitectureServiceDecideImportDiscoveryProcedure, req.Msg,
 		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 			var repository string
 			err := tx.QueryRow(ctx, "SELECT repository_id FROM projects WHERE id=$1 AND kind='import' AND NOT archived AND NOT deleted", project).Scan(&repository)
 			if errors.Is(err, pgx.ErrNoRows) || err == nil && s.importModels == nil {
-				return nil, errNoImportMap
+				return nil, errNoImportPart
 			}
 			if err != nil {
 				return nil, err
@@ -41,71 +42,97 @@ func (s *Service) DecideImportMap(ctx context.Context, req *connect.Request[lgtm
 			if _, err := lockRepo(ctx, tx, repository); err != nil {
 				return nil, err
 			}
-			if decision == lgtmv1.ImportMapDecision_IMPORT_MAP_DECISION_RETRY {
-				err = s.retryImportMap(ctx, tx, project)
-			} else {
-				err = s.skipImportMap(ctx, tx, project)
+			p, err := readImportPart(ctx, tx, project, part)
+			switch {
+			case err != nil:
+			case p.done():
+				err = errImportPartMoved
+			case decision == goOn:
+				err = s.waiveImportPart(ctx, tx, project, p)
+			case part == "architecture":
+				err = s.retryImportMap(ctx, tx, project, p)
+			default:
+				err = s.retryExplorer(ctx, tx, project, p)
 			}
 			if err != nil {
 				return nil, err
 			}
-			return proto.Marshal(&lgtmv1.DecideImportMapResponse{})
+			return proto.Marshal(&lgtmv1.DecideImportDiscoveryResponse{})
 		})
 	if err != nil {
 		return nil, publicError(err)
 	}
-	return connect.NewResponse(&lgtmv1.DecideImportMapResponse{}), nil
+	return connect.NewResponse(&lgtmv1.DecideImportDiscoveryResponse{}), nil
 }
 
-type importMapRow struct {
-	state, machine, phase string
-	leadRuns              bool
+type importPart struct {
+	name, state, machine, phase string
+	waived, leadRuns            bool
 }
 
-// importMap locks the Architecture part of an import in progress and reads what a decision needs.
-func importMap(ctx context.Context, tx *store.Tx, project string) (m importMapRow, err error) {
-	err = tx.QueryRow(ctx, `SELECT d.state,p.machine_id,ps.phase_id,a.state IN ('working','idle') FROM import_discovery d
+func (p importPart) done() bool {
+	return p.state == "mapped" || p.state == "reported" || p.state == "reused"
+}
+
+// readImportPart locks one part of the discovery of an import in progress.
+func readImportPart(ctx context.Context, tx *store.Tx, project, part string) (importPart, error) {
+	p := importPart{name: part}
+	err := tx.QueryRow(ctx, `SELECT d.state,d.waived,p.machine_id,ps.phase_id,a.state IN ('working','idle') FROM import_discovery d
  JOIN projects p ON p.id=d.project_id JOIN project_stages ps ON ps.project_id=p.id JOIN agents a ON a.id=p.lead_agent_id
- WHERE d.project_id=$1 AND d.part='architecture' AND p.import_status=$2 AND NOT p.archived AND NOT p.deleted FOR UPDATE`,
-		project, int32(lgtmv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&m.state, &m.machine, &m.phase, &m.leadRuns)
+ WHERE d.project_id=$1 AND d.part=$2 AND p.import_status=$3 AND NOT p.archived AND NOT p.deleted FOR UPDATE`,
+		project, part, int32(lgtmv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&p.state, &p.waived, &p.machine, &p.phase, &p.leadRuns)
 	if errors.Is(err, pgx.ErrNoRows) {
-		err = errNoImportMap
+		err = errNoImportPart
 	}
-	return m, err
+	return p, err
 }
 
-func (s *Service) skipImportMap(ctx context.Context, tx *store.Tx, project string) error {
-	m, err := importMap(ctx, tx, project)
-	if err != nil || m.state == "skipped" {
+// waiveImportPart keeps the state and its reason, because the import still lacks the result.
+func (s *Service) waiveImportPart(ctx context.Context, tx *store.Tx, project string, p importPart) error {
+	if p.phase != "define" {
+		return errImportPartBehind
+	}
+	if p.waived {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, "UPDATE import_discovery SET waived=true WHERE project_id=$1 AND part=$2", project, p.name); err != nil {
 		return err
 	}
-	if m.state == "working" || m.state == "mapped" || m.state == "reused" {
-		return errImportMapMoved
-	}
-	if m.phase != "define" {
-		return errImportMapBehind
-	}
-	// The reason stays with the part, because the import still lacks its map.
-	if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='skipped' WHERE project_id=$1 AND part='architecture'", project); err != nil {
-		return err
-	}
-	if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved}); err != nil || s.importNotices == nil || !m.leadRuns {
-		// A lead that starts later reads the state of the map in its opening message.
-		return err
-	}
-	return s.importNotices.ArchitectureReady(ctx, tx, project)
+	return s.tellImportDecision(ctx, tx, project, p, false)
 }
 
-func (s *Service) retryImportMap(ctx context.Context, tx *store.Tx, project string) error {
-	m, err := importMap(ctx, tx, project)
-	if err != nil || m.state == "pending" || m.state == "working" {
+// retryExplorer hands the part back to the import lead, which starts every explorer.
+func (s *Service) retryExplorer(ctx context.Context, tx *store.Tx, project string, p importPart) error {
+	if p.phase != "define" {
+		return errImportPartBehind
+	}
+	if p.state == "pending" || p.state == "working" {
+		return nil
+	}
+	waits := ""
+	if !p.leadRuns {
+		waits = "The import lead is not running."
+	}
+	if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='pending',detail=$3 WHERE project_id=$1 AND part=$2", project, p.name, waits); err != nil {
 		return err
 	}
-	if m.state == "mapped" || m.state == "reused" {
-		return errImportMapMoved
+	return s.tellImportDecision(ctx, tx, project, p, true)
+}
+
+// tellImportDecision tells a lead that runs. One that starts later reads the part in its opening message.
+func (s *Service) tellImportDecision(ctx context.Context, tx *store.Tx, project string, p importPart, retry bool) error {
+	if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved}); err != nil || s.importNotices == nil || !p.leadRuns {
+		return err
+	}
+	return s.importNotices.DiscoveryDecided(ctx, tx, project, p.name, retry)
+}
+
+func (s *Service) retryImportMap(ctx context.Context, tx *store.Tx, project string, p importPart) error {
+	if p.state == "pending" || p.state == "working" {
+		return nil
 	}
 	// The part keeps its reason until a new analysis can start.
-	if !s.online(m.machine) {
+	if !s.online(p.machine) {
 		return errRunnerOffline
 	}
 	if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='pending',detail='' WHERE project_id=$1 AND part='architecture'", project); err != nil {
@@ -114,11 +141,12 @@ func (s *Service) retryImportMap(ctx context.Context, tx *store.Tx, project stri
 	if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved}); err != nil {
 		return err
 	}
-	if err := s.reconcileImport(ctx, tx, project, true); err != nil || m.phase == "define" {
+	if err := s.reconcileImport(ctx, tx, project, true); err != nil || p.phase == "define" {
 		return err
 	}
 	// Only an import in Define waits for its turn. A later one would lose the retry silently.
-	if m, err = importMap(ctx, tx, project); err == nil && m.state == "pending" {
+	p, err := readImportPart(ctx, tx, project, p.name)
+	if err == nil && p.state == "pending" {
 		return errImportMapWaits
 	}
 	return err

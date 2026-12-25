@@ -2,6 +2,8 @@ package architecture
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -236,7 +238,7 @@ func (f *fixture) addImport(state string, job jobRow) (project string) {
 func (f *fixture) importPart(project string) (state, job, screens string) {
 	f.t.Helper()
 	f.write(func(ctx context.Context, tx *store.Tx) error {
-		return tx.QueryRow(ctx, `SELECT state, job_id, screen_paths FROM import_discovery WHERE project_id = $1`, project).Scan(&state, &job, &screens)
+		return tx.QueryRow(ctx, `SELECT state, job_id, screen_paths FROM import_discovery WHERE project_id = $1 AND part = 'architecture'`, project).Scan(&state, &job, &screens)
 	})
 	return state, job, screens
 }
@@ -367,17 +369,22 @@ func retryOfTheDescriptionsKeepsTheScan(t *testing.T, f *fixture) {
 	}
 }
 
-// decide sends the owner's decision about the map of an import.
-func (f *fixture) decide(project string, decision lgtmv1.ImportMapDecision) error {
-	_, err := f.svc.DecideImportMap(f.t.Context(), connect.NewRequest(&lgtmv1.DecideImportMapRequest{ProjectId: project, Decision: decision}))
+// decide sends the owner's decision about one part of the discovery of an import.
+func (f *fixture) decide(project, part string, decision lgtmv1.ImportDiscoveryDecision) error {
+	_, err := f.svc.DecideImportDiscovery(f.t.Context(), connect.NewRequest(&lgtmv1.DecideImportDiscoveryRequest{ProjectId: project, Part: part, Decision: decision}))
 	return err
 }
 
-// importNotices counts what the lead of an import hears.
-type importNotices struct{ told int }
+// importNotices keeps what the lead of an import hears.
+type importNotices struct{ told []string }
 
 func (n *importNotices) ArchitectureReady(context.Context, *store.Tx, string) error {
-	n.told++
+	n.told = append(n.told, "map")
+	return nil
+}
+
+func (n *importNotices) DiscoveryDecided(_ context.Context, _ *store.Tx, _, part string, retry bool) error {
+	n.told = append(n.told, fmt.Sprintf("%s retry=%t", part, retry))
 	return nil
 }
 
@@ -396,50 +403,51 @@ func (m *plannedModels) ImportArchitecture(context.Context, *store.Tx, string, s
 }
 
 const (
-	retryMap   = lgtmv1.ImportMapDecision_IMPORT_MAP_DECISION_RETRY
-	withoutMap = lgtmv1.ImportMapDecision_IMPORT_MAP_DECISION_WITHOUT_MAP
+	tryAgain = lgtmv1.ImportDiscoveryDecision_IMPORT_DISCOVERY_DECISION_RETRY
+	goOn     = lgtmv1.ImportDiscoveryDecision_IMPORT_DISCOVERY_DECISION_GO_ON
 )
 
-// TestTheOwnerDecidesAboutAMapThatDidNotComplete checks on SQLite and PostgreSQL that every ended state
-// of an import's map can be retried, that the owner can go on without the map, and that a map that runs
-// or is complete refuses both.
-func TestTheOwnerDecidesAboutAMapThatDidNotComplete(t *testing.T) {
+// TestTheOwnerDecidesAboutAPartWithoutAResult checks on SQLite and PostgreSQL that every ended part of
+// an import's discovery can be tried again, that the owner can go on without it, and that a part with a
+// result refuses both.
+func TestTheOwnerDecidesAboutAPartWithoutAResult(t *testing.T) {
 	t.Parallel()
-	onBothStores(t, ownerDecidesAboutTheMap)
+	onBothStores(t, ownerDecidesAboutAPart)
 }
 
-func ownerDecidesAboutTheMap(t *testing.T, f *fixture) {
+func ownerDecidesAboutAPart(t *testing.T, f *fixture) {
 	f.stop()
 	models, notices := &plannedModels{machine: f.machine}, new(importNotices)
 	f.importModels = models
 	f.limits.Tick = time.Hour
 	f.restart()
 	f.svc.importNotices = notices
-	const head = "rev1"
-	project := f.addImport("failed", jobRow{revision: head})
-	set := func(state, phase, lead string) {
+	const mapped = "architecture"
+	project := f.addImport("failed", jobRow{revision: "rev1"})
+	write := func(steps ...[]any) {
 		t.Helper()
 		f.write(func(ctx context.Context, tx *store.Tx) error {
-			for _, step := range []struct {
-				sql string
-				arg string
-			}{
-				{`UPDATE import_discovery SET state=$2,detail='The reason.',job_id='' WHERE project_id=$1`, state},
-				{`UPDATE project_stages SET phase_id=$2 WHERE project_id=$1`, phase},
-				{`UPDATE agents SET state=$2 WHERE id=(SELECT lead_agent_id FROM projects WHERE id=$1)`, lead},
-			} {
-				if _, err := tx.Exec(ctx, step.sql, project, step.arg); err != nil {
+			for _, step := range steps {
+				if _, err := tx.Exec(ctx, step[0].(string), append([]any{project}, step[1:]...)...); err != nil {
 					return err
 				}
 			}
 			return nil
 		})
 	}
-	detail := func() (text string) {
+	write([]any{"INSERT INTO import_discovery(project_id,part,state) VALUES($1,'tests','pending')"})
+	set := func(part, state, phase, lead string) {
+		t.Helper()
+		notices.told = nil
+		write([]any{"UPDATE import_discovery SET state=$2,detail='The reason.',job_id='',waived=false WHERE project_id=$1 AND part=$3", state, part},
+			[]any{"UPDATE project_stages SET phase_id=$2 WHERE project_id=$1", phase},
+			[]any{"UPDATE agents SET state=$2 WHERE id=(SELECT lead_agent_id FROM projects WHERE id=$1)", lead})
+	}
+	read := func(part string) (state, detail string, waived bool) {
 		f.write(func(ctx context.Context, tx *store.Tx) error {
-			return tx.QueryRow(ctx, "SELECT detail FROM import_discovery WHERE project_id=$1", project).Scan(&text)
+			return tx.QueryRow(ctx, "SELECT state,detail,waived FROM import_discovery WHERE project_id=$1 AND part=$2", project, part).Scan(&state, &detail, &waived)
 		})
-		return text
+		return state, detail, waived
 	}
 	stopJob := func() {
 		t.Helper()
@@ -447,75 +455,99 @@ func ownerDecidesAboutTheMap(t *testing.T, f *fixture) {
 		f.cancel(job)
 		f.idle()
 	}
-	// A retry starts for each ended state, although no scan was kept, and also when the lead is stopped.
-	for _, state := range []string{"failed", "interrupted", "blocked", "partial", "skipped"} {
-		set(state, "define", "stopped")
-		if err := f.decide(project, retryMap); err != nil {
+	// A retry of the map starts for each ended state, although no scan was kept, and also when the lead is stopped.
+	for _, state := range []string{"failed", "interrupted", "blocked", "partial"} {
+		set(mapped, state, "define", "stopped")
+		if err := f.decide(project, mapped, tryAgain); err != nil {
 			t.Fatalf("The retry of a map that is %s got %v.", state, err)
 		}
 		now, job, _ := f.importPart(project)
-		if now != "working" || detail() != "" || f.job(job).checkoutPath != "/work/import" {
+		if _, detail, _ := read(mapped); now != "working" || detail != "" || f.job(job).checkoutPath != "/work/import" {
 			t.Fatalf("The map that was %s is %s with the job %s.", state, now, job)
 		}
 		// A second click starts nothing.
-		if err := f.decide(project, retryMap); err != nil {
+		if err := f.decide(project, mapped, tryAgain); err != nil {
 			t.Fatal(err)
 		}
 		if _, again, _ := f.importPart(project); again != job {
 			t.Fatal("A second click started another analysis.")
 		}
-		if err := f.decide(project, withoutMap); code(err) != connect.CodeFailedPrecondition {
-			t.Fatalf("A running map was left out: %v", err)
-		}
 		stopJob()
 	}
 	// After Define the worktree holds the import's own commits, so the map reads the watched checkout.
-	set("failed", "import", "idle")
-	if err := f.decide(project, retryMap); err != nil {
+	set(mapped, "failed", "import", "idle")
+	if err := f.decide(project, mapped, tryAgain); err != nil {
 		t.Fatal(err)
 	}
 	if now, job, _ := f.importPart(project); now != "working" || f.job(job).checkoutPath == "/work/import" {
 		t.Fatalf("The later map is %s on %s.", now, f.job(job).checkoutPath)
 	}
 	stopJob()
-	// A runner that stays away keeps the reason, and the owner can still go on.
-	set("failed", "define", "idle")
-	f.hub.set(func(h *fakeHub) { h.offline[f.machine] = true })
-	if err := f.decide(project, retryMap); code(err) != connect.CodeUnavailable {
-		t.Fatalf("A retry without the runner got %v.", err)
-	}
-	if now, _, _ := f.importPart(project); now != "failed" || detail() != "The reason." {
-		t.Fatalf("The map is %s and says %q.", now, detail())
-	}
-	for _, state := range []string{"failed", "interrupted", "blocked", "partial", "pending"} {
-		set(state, "define", "idle")
-		notices.told = 0
+	// The lead starts every explorer, so a retry of one goes to the lead.
+	for _, state := range []string{"failed", "interrupted", "blocked"} {
+		set("tests", state, "define", "idle")
 		for range 2 {
-			if err := f.decide(project, withoutMap); err != nil {
-				t.Fatalf("The import with a map that is %s got %v.", state, err)
+			if err := f.decide(project, "tests", tryAgain); err != nil {
+				t.Fatal(err)
 			}
 		}
-		if now, _, _ := f.importPart(project); now != "skipped" || detail() != "The reason." || notices.told != 1 {
-			t.Fatalf("The map that was %s is %s, says %q and told the lead %d times.", state, now, detail(), notices.told)
+		if now, detail, _ := read("tests"); now != "pending" || detail != "" || !slices.Equal(notices.told, []string{"tests retry=true"}) {
+			t.Fatalf("The explorer that was %s is %s, says %q and the lead heard %q.", state, now, detail, notices.told)
 		}
 	}
+	// A machine that stays away keeps the reason, and the owner can still go on.
+	set(mapped, "failed", "define", "idle")
+	f.hub.set(func(h *fakeHub) { h.offline[f.machine] = true })
+	if err := f.decide(project, mapped, tryAgain); code(err) != connect.CodeUnavailable {
+		t.Fatalf("A retry without the machine got %v.", err)
+	}
+	if now, detail, _ := read(mapped); now != "failed" || detail != "The reason." {
+		t.Fatalf("The map is %s and says %q.", now, detail)
+	}
+	for _, part := range []string{mapped, "tests"} {
+		for _, state := range []string{"failed", "interrupted", "blocked", "partial", "pending", "working"} {
+			set(part, state, "define", "idle")
+			for range 2 {
+				if err := f.decide(project, part, goOn); err != nil {
+					t.Fatalf("The import with %s that is %s got %v.", part, state, err)
+				}
+			}
+			if now, detail, waived := read(part); now != state || !waived || detail != "The reason." || !slices.Equal(notices.told, []string{part + " retry=false"}) {
+				t.Fatalf("The part %s that was %s is %s, says %q and the lead heard %q.", part, state, now, detail, notices.told)
+			}
+		}
+		set(part, "failed", "import", "idle")
+		if err := f.decide(project, part, goOn); code(err) != connect.CodeFailedPrecondition {
+			t.Fatalf("A decision after Define got %v.", err)
+		}
+	}
+	// A map that waits says why, and once.
+	set(mapped, "pending", "define", "idle")
+	f.reconciled()
+	if now, detail, _ := read(mapped); now != "pending" || detail != "The machine is not connected." {
+		t.Fatalf("The map is %s and says %q.", now, detail)
+	}
 	f.hub.set(func(h *fakeHub) { delete(h.offline, f.machine) })
-	for _, state := range []string{"mapped", "reused"} {
-		set(state, "define", "idle")
-		if a, b := f.decide(project, withoutMap), f.decide(project, retryMap); code(a) != connect.CodeFailedPrecondition || code(b) != connect.CodeFailedPrecondition {
-			t.Fatalf("A map that is %s got %v and %v.", state, a, b)
+	for part, states := range map[string][]string{mapped: {"mapped", "reused"}, "tests": {"reported"}} {
+		for _, state := range states {
+			set(part, state, "define", "idle")
+			if a, b := f.decide(project, part, goOn), f.decide(project, part, tryAgain); code(a) != connect.CodeFailedPrecondition || code(b) != connect.CodeFailedPrecondition {
+				t.Fatalf("The part %s that is %s got %v and %v.", part, state, a, b)
+			}
 		}
 	}
 	// A refusal of the model choice ends the wait with its reason.
 	models.refuse = store.NewDomainError("The account has no model for the map.")
-	set("failed", "define", "idle")
-	if err := f.decide(project, retryMap); err != nil {
+	set(mapped, "failed", "define", "idle")
+	if err := f.decide(project, mapped, tryAgain); err != nil {
 		t.Fatal(err)
 	}
-	if now, _, _ := f.importPart(project); now != "blocked" || detail() != "The account has no model for the map." {
-		t.Fatalf("The map is %s and says %q.", now, detail())
+	if now, detail, _ := read(mapped); now != "blocked" || detail != "The account has no model for the map." {
+		t.Fatalf("The map is %s and says %q.", now, detail)
 	}
-	if err := f.decide(newID(t), retryMap); code(err) != connect.CodeNotFound {
-		t.Fatalf("An unknown import got %v.", err)
+	for _, unknown := range [][2]string{{newID(t), mapped}, {project, "interface"}} {
+		if err := f.decide(unknown[0], unknown[1], tryAgain); code(err) != connect.CodeNotFound {
+			t.Fatalf("The unknown part %v got %v.", unknown, err)
+		}
 	}
 }

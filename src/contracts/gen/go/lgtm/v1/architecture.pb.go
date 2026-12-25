@@ -745,55 +745,55 @@ func (ArchitectureReviewFindingKind) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{9}
 }
 
-// ImportMapDecision is what the owner decides about an import whose map did not complete.
-type ImportMapDecision int32
+// ImportDiscoveryDecision is what the owner decides about a part of the discovery without a result.
+type ImportDiscoveryDecision int32
 
 const (
-	ImportMapDecision_IMPORT_MAP_DECISION_UNSPECIFIED ImportMapDecision = 0
-	// Make the map again. The analysis takes what the last one kept.
-	ImportMapDecision_IMPORT_MAP_DECISION_RETRY ImportMapDecision = 1
-	// Go on without the map. The import then never counts as complete.
-	ImportMapDecision_IMPORT_MAP_DECISION_WITHOUT_MAP ImportMapDecision = 2
+	ImportDiscoveryDecision_IMPORT_DISCOVERY_DECISION_UNSPECIFIED ImportDiscoveryDecision = 0
+	// Try again. A new analysis takes what the last one kept, and the import lead starts a new explorer.
+	ImportDiscoveryDecision_IMPORT_DISCOVERY_DECISION_RETRY ImportDiscoveryDecision = 1
+	// Go on without the result. The import then never counts as complete.
+	ImportDiscoveryDecision_IMPORT_DISCOVERY_DECISION_GO_ON ImportDiscoveryDecision = 2
 )
 
-// Enum value maps for ImportMapDecision.
+// Enum value maps for ImportDiscoveryDecision.
 var (
-	ImportMapDecision_name = map[int32]string{
-		0: "IMPORT_MAP_DECISION_UNSPECIFIED",
-		1: "IMPORT_MAP_DECISION_RETRY",
-		2: "IMPORT_MAP_DECISION_WITHOUT_MAP",
+	ImportDiscoveryDecision_name = map[int32]string{
+		0: "IMPORT_DISCOVERY_DECISION_UNSPECIFIED",
+		1: "IMPORT_DISCOVERY_DECISION_RETRY",
+		2: "IMPORT_DISCOVERY_DECISION_GO_ON",
 	}
-	ImportMapDecision_value = map[string]int32{
-		"IMPORT_MAP_DECISION_UNSPECIFIED": 0,
-		"IMPORT_MAP_DECISION_RETRY":       1,
-		"IMPORT_MAP_DECISION_WITHOUT_MAP": 2,
+	ImportDiscoveryDecision_value = map[string]int32{
+		"IMPORT_DISCOVERY_DECISION_UNSPECIFIED": 0,
+		"IMPORT_DISCOVERY_DECISION_RETRY":       1,
+		"IMPORT_DISCOVERY_DECISION_GO_ON":       2,
 	}
 )
 
-func (x ImportMapDecision) Enum() *ImportMapDecision {
-	p := new(ImportMapDecision)
+func (x ImportDiscoveryDecision) Enum() *ImportDiscoveryDecision {
+	p := new(ImportDiscoveryDecision)
 	*p = x
 	return p
 }
 
-func (x ImportMapDecision) String() string {
+func (x ImportDiscoveryDecision) String() string {
 	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
 }
 
-func (ImportMapDecision) Descriptor() protoreflect.EnumDescriptor {
+func (ImportDiscoveryDecision) Descriptor() protoreflect.EnumDescriptor {
 	return file_lgtm_v1_architecture_proto_enumTypes[10].Descriptor()
 }
 
-func (ImportMapDecision) Type() protoreflect.EnumType {
+func (ImportDiscoveryDecision) Type() protoreflect.EnumType {
 	return &file_lgtm_v1_architecture_proto_enumTypes[10]
 }
 
-func (x ImportMapDecision) Number() protoreflect.EnumNumber {
+func (x ImportDiscoveryDecision) Number() protoreflect.EnumNumber {
 	return protoreflect.EnumNumber(x)
 }
 
-// Deprecated: Use ImportMapDecision.Descriptor instead.
-func (ImportMapDecision) EnumDescriptor() ([]byte, []int) {
+// Deprecated: Use ImportDiscoveryDecision.Descriptor instead.
+func (ImportDiscoveryDecision) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{10}
 }
 
@@ -3956,29 +3956,32 @@ func (x *CancelArchitectureAnalysisResponse) GetJob() *ArchitectureJob {
 	return nil
 }
 
-type DecideImportMapRequest struct {
+// The decision about one part.
+type DecideImportDiscoveryRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The import project.
-	ProjectId     string            `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
-	Decision      ImportMapDecision `protobuf:"varint,2,opt,name=decision,proto3,enum=lgtm.v1.ImportMapDecision" json:"decision,omitempty"`
+	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// The ImportDiscoveryPart.part.
+	Part          string                  `protobuf:"bytes,2,opt,name=part,proto3" json:"part,omitempty"`
+	Decision      ImportDiscoveryDecision `protobuf:"varint,3,opt,name=decision,proto3,enum=lgtm.v1.ImportDiscoveryDecision" json:"decision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *DecideImportMapRequest) Reset() {
-	*x = DecideImportMapRequest{}
+func (x *DecideImportDiscoveryRequest) Reset() {
+	*x = DecideImportDiscoveryRequest{}
 	mi := &file_lgtm_v1_architecture_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *DecideImportMapRequest) String() string {
+func (x *DecideImportDiscoveryRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*DecideImportMapRequest) ProtoMessage() {}
+func (*DecideImportDiscoveryRequest) ProtoMessage() {}
 
-func (x *DecideImportMapRequest) ProtoReflect() protoreflect.Message {
+func (x *DecideImportDiscoveryRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_lgtm_v1_architecture_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -3990,46 +3993,53 @@ func (x *DecideImportMapRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use DecideImportMapRequest.ProtoReflect.Descriptor instead.
-func (*DecideImportMapRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use DecideImportDiscoveryRequest.ProtoReflect.Descriptor instead.
+func (*DecideImportDiscoveryRequest) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{33}
 }
 
-func (x *DecideImportMapRequest) GetProjectId() string {
+func (x *DecideImportDiscoveryRequest) GetProjectId() string {
 	if x != nil {
 		return x.ProjectId
 	}
 	return ""
 }
 
-func (x *DecideImportMapRequest) GetDecision() ImportMapDecision {
+func (x *DecideImportDiscoveryRequest) GetPart() string {
+	if x != nil {
+		return x.Part
+	}
+	return ""
+}
+
+func (x *DecideImportDiscoveryRequest) GetDecision() ImportDiscoveryDecision {
 	if x != nil {
 		return x.Decision
 	}
-	return ImportMapDecision_IMPORT_MAP_DECISION_UNSPECIFIED
+	return ImportDiscoveryDecision_IMPORT_DISCOVERY_DECISION_UNSPECIFIED
 }
 
-// The project watch carries the new state of the Architecture part.
-type DecideImportMapResponse struct {
+// The project watch carries the new state of the part.
+type DecideImportDiscoveryResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *DecideImportMapResponse) Reset() {
-	*x = DecideImportMapResponse{}
+func (x *DecideImportDiscoveryResponse) Reset() {
+	*x = DecideImportDiscoveryResponse{}
 	mi := &file_lgtm_v1_architecture_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *DecideImportMapResponse) String() string {
+func (x *DecideImportDiscoveryResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*DecideImportMapResponse) ProtoMessage() {}
+func (*DecideImportDiscoveryResponse) ProtoMessage() {}
 
-func (x *DecideImportMapResponse) ProtoReflect() protoreflect.Message {
+func (x *DecideImportDiscoveryResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_lgtm_v1_architecture_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -4041,8 +4051,8 @@ func (x *DecideImportMapResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use DecideImportMapResponse.ProtoReflect.Descriptor instead.
-func (*DecideImportMapResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use DecideImportDiscoveryResponse.ProtoReflect.Descriptor instead.
+func (*DecideImportDiscoveryResponse) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{34}
 }
 
@@ -9131,12 +9141,13 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"!CancelArchitectureAnalysisRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"P\n" +
 	"\"CancelArchitectureAnalysisResponse\x12*\n" +
-	"\x03job\x18\x01 \x01(\v2\x18.lgtm.v1.ArchitectureJobR\x03job\"o\n" +
-	"\x16DecideImportMapRequest\x12\x1d\n" +
+	"\x03job\x18\x01 \x01(\v2\x18.lgtm.v1.ArchitectureJobR\x03job\"\x8f\x01\n" +
+	"\x1cDecideImportDiscoveryRequest\x12\x1d\n" +
 	"\n" +
-	"project_id\x18\x01 \x01(\tR\tprojectId\x126\n" +
-	"\bdecision\x18\x02 \x01(\x0e2\x1a.lgtm.v1.ImportMapDecisionR\bdecision\"\x19\n" +
-	"\x17DecideImportMapResponse\"\xfd\x05\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
+	"\x04part\x18\x02 \x01(\tR\x04part\x12<\n" +
+	"\bdecision\x18\x03 \x01(\x0e2 .lgtm.v1.ImportDiscoveryDecisionR\bdecision\"\x1f\n" +
+	"\x1dDecideImportDiscoveryResponse\"\xfd\x05\n" +
 	"\x10ArchitectureCard\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x121\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1d.lgtm.v1.ArchitectureItemKindR\x04kind\x12\x14\n" +
@@ -9616,11 +9627,11 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"7ARCHITECTURE_REVIEW_FINDING_KIND_UNCLEAR_RESPONSIBILITY\x10\x02\x125\n" +
 	"1ARCHITECTURE_REVIEW_FINDING_KIND_RISKY_DEPENDENCY\x10\x03\x126\n" +
 	"2ARCHITECTURE_REVIEW_FINDING_KIND_SPECIFICATION_GAP\x10\x04\x122\n" +
-	".ARCHITECTURE_REVIEW_FINDING_KIND_OPEN_QUESTION\x10\x05*|\n" +
-	"\x11ImportMapDecision\x12#\n" +
-	"\x1fIMPORT_MAP_DECISION_UNSPECIFIED\x10\x00\x12\x1d\n" +
-	"\x19IMPORT_MAP_DECISION_RETRY\x10\x01\x12#\n" +
-	"\x1fIMPORT_MAP_DECISION_WITHOUT_MAP\x10\x02*\xa4\x04\n" +
+	".ARCHITECTURE_REVIEW_FINDING_KIND_OPEN_QUESTION\x10\x05*\x8e\x01\n" +
+	"\x17ImportDiscoveryDecision\x12)\n" +
+	"%IMPORT_DISCOVERY_DECISION_UNSPECIFIED\x10\x00\x12#\n" +
+	"\x1fIMPORT_DISCOVERY_DECISION_RETRY\x10\x01\x12#\n" +
+	"\x1fIMPORT_DISCOVERY_DECISION_GO_ON\x10\x02*\xa4\x04\n" +
 	"\x1aArchitectureCorrectionKind\x12,\n" +
 	"(ARCHITECTURE_CORRECTION_KIND_UNSPECIFIED\x10\x00\x12'\n" +
 	"#ARCHITECTURE_CORRECTION_KIND_RENAME\x10\x01\x12)\n" +
@@ -9639,7 +9650,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"&ARCHITECTURE_EXPORT_FORMAT_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fARCHITECTURE_EXPORT_FORMAT_JSON\x10\x01\x12'\n" +
 	"#ARCHITECTURE_EXPORT_FORMAT_MARKDOWN\x10\x02\x12#\n" +
-	"\x1fARCHITECTURE_EXPORT_FORMAT_HTML\x10\x032\xfe\x10\n" +
+	"\x1fARCHITECTURE_EXPORT_FORMAT_HTML\x10\x032\x90\x11\n" +
 	"\x13ArchitectureService\x12\\\n" +
 	"\x11WatchArchitecture\x12!.lgtm.v1.WatchArchitectureRequest\x1a\".lgtm.v1.WatchArchitectureResponse0\x01\x12{\n" +
 	"\x1cEstimateArchitectureAnalysis\x12,.lgtm.v1.EstimateArchitectureAnalysisRequest\x1a-.lgtm.v1.EstimateArchitectureAnalysisResponse\x12r\n" +
@@ -9659,8 +9670,8 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x15GetArchitectureSystem\x12%.lgtm.v1.GetArchitectureSystemRequest\x1a&.lgtm.v1.GetArchitectureSystemResponse\x12u\n" +
 	"\x1aStartArchitectureBlueprint\x12*.lgtm.v1.StartArchitectureBlueprintRequest\x1a+.lgtm.v1.StartArchitectureBlueprintResponse\x12r\n" +
 	"\x19UndoArchitectureBlueprint\x12).lgtm.v1.UndoArchitectureBlueprintRequest\x1a*.lgtm.v1.UndoArchitectureBlueprintResponse\x12l\n" +
-	"\x17StartArchitectureReview\x12'.lgtm.v1.StartArchitectureReviewRequest\x1a(.lgtm.v1.StartArchitectureReviewResponse\x12T\n" +
-	"\x0fDecideImportMap\x12\x1f.lgtm.v1.DecideImportMapRequest\x1a .lgtm.v1.DecideImportMapResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
+	"\x17StartArchitectureReview\x12'.lgtm.v1.StartArchitectureReviewRequest\x1a(.lgtm.v1.StartArchitectureReviewResponse\x12f\n" +
+	"\x15DecideImportDiscovery\x12%.lgtm.v1.DecideImportDiscoveryRequest\x1a&.lgtm.v1.DecideImportDiscoveryResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
 
 var (
 	file_lgtm_v1_architecture_proto_rawDescOnce sync.Once
@@ -9687,7 +9698,7 @@ var file_lgtm_v1_architecture_proto_goTypes = []any{
 	(ArchitectureLinkKind)(0),                    // 7: lgtm.v1.ArchitectureLinkKind
 	(ArchitectureBasis)(0),                       // 8: lgtm.v1.ArchitectureBasis
 	(ArchitectureReviewFindingKind)(0),           // 9: lgtm.v1.ArchitectureReviewFindingKind
-	(ImportMapDecision)(0),                       // 10: lgtm.v1.ImportMapDecision
+	(ImportDiscoveryDecision)(0),                 // 10: lgtm.v1.ImportDiscoveryDecision
 	(ArchitectureCorrectionKind)(0),              // 11: lgtm.v1.ArchitectureCorrectionKind
 	(ArchitectureExportFormat)(0),                // 12: lgtm.v1.ArchitectureExportFormat
 	(*ArchitectureJob)(nil),                      // 13: lgtm.v1.ArchitectureJob
@@ -9723,8 +9734,8 @@ var file_lgtm_v1_architecture_proto_goTypes = []any{
 	(*StartArchitectureAnalysisResponse)(nil),    // 43: lgtm.v1.StartArchitectureAnalysisResponse
 	(*CancelArchitectureAnalysisRequest)(nil),    // 44: lgtm.v1.CancelArchitectureAnalysisRequest
 	(*CancelArchitectureAnalysisResponse)(nil),   // 45: lgtm.v1.CancelArchitectureAnalysisResponse
-	(*DecideImportMapRequest)(nil),               // 46: lgtm.v1.DecideImportMapRequest
-	(*DecideImportMapResponse)(nil),              // 47: lgtm.v1.DecideImportMapResponse
+	(*DecideImportDiscoveryRequest)(nil),         // 46: lgtm.v1.DecideImportDiscoveryRequest
+	(*DecideImportDiscoveryResponse)(nil),        // 47: lgtm.v1.DecideImportDiscoveryResponse
 	(*ArchitectureCard)(nil),                     // 48: lgtm.v1.ArchitectureCard
 	(*ArchitectureLinkPart)(nil),                 // 49: lgtm.v1.ArchitectureLinkPart
 	(*ArchitectureLink)(nil),                     // 50: lgtm.v1.ArchitectureLink
@@ -9835,7 +9846,7 @@ var file_lgtm_v1_architecture_proto_depIdxs = []int32{
 	107, // 43: lgtm.v1.StartArchitectureAnalysisRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	13,  // 44: lgtm.v1.StartArchitectureAnalysisResponse.job:type_name -> lgtm.v1.ArchitectureJob
 	13,  // 45: lgtm.v1.CancelArchitectureAnalysisResponse.job:type_name -> lgtm.v1.ArchitectureJob
-	10,  // 46: lgtm.v1.DecideImportMapRequest.decision:type_name -> lgtm.v1.ImportMapDecision
+	10,  // 46: lgtm.v1.DecideImportDiscoveryRequest.decision:type_name -> lgtm.v1.ImportDiscoveryDecision
 	4,   // 47: lgtm.v1.ArchitectureCard.kind:type_name -> lgtm.v1.ArchitectureItemKind
 	5,   // 48: lgtm.v1.ArchitectureCard.area_kind:type_name -> lgtm.v1.ArchitectureAreaKind
 	6,   // 49: lgtm.v1.ArchitectureCard.status:type_name -> lgtm.v1.ArchitectureStatus
@@ -9942,7 +9953,7 @@ var file_lgtm_v1_architecture_proto_depIdxs = []int32{
 	30,  // 150: lgtm.v1.ArchitectureService.StartArchitectureBlueprint:input_type -> lgtm.v1.StartArchitectureBlueprintRequest
 	32,  // 151: lgtm.v1.ArchitectureService.UndoArchitectureBlueprint:input_type -> lgtm.v1.UndoArchitectureBlueprintRequest
 	28,  // 152: lgtm.v1.ArchitectureService.StartArchitectureReview:input_type -> lgtm.v1.StartArchitectureReviewRequest
-	46,  // 153: lgtm.v1.ArchitectureService.DecideImportMap:input_type -> lgtm.v1.DecideImportMapRequest
+	46,  // 153: lgtm.v1.ArchitectureService.DecideImportDiscovery:input_type -> lgtm.v1.DecideImportDiscoveryRequest
 	38,  // 154: lgtm.v1.ArchitectureService.WatchArchitecture:output_type -> lgtm.v1.WatchArchitectureResponse
 	41,  // 155: lgtm.v1.ArchitectureService.EstimateArchitectureAnalysis:output_type -> lgtm.v1.EstimateArchitectureAnalysisResponse
 	43,  // 156: lgtm.v1.ArchitectureService.StartArchitectureAnalysis:output_type -> lgtm.v1.StartArchitectureAnalysisResponse
@@ -9962,7 +9973,7 @@ var file_lgtm_v1_architecture_proto_depIdxs = []int32{
 	31,  // 170: lgtm.v1.ArchitectureService.StartArchitectureBlueprint:output_type -> lgtm.v1.StartArchitectureBlueprintResponse
 	33,  // 171: lgtm.v1.ArchitectureService.UndoArchitectureBlueprint:output_type -> lgtm.v1.UndoArchitectureBlueprintResponse
 	29,  // 172: lgtm.v1.ArchitectureService.StartArchitectureReview:output_type -> lgtm.v1.StartArchitectureReviewResponse
-	47,  // 173: lgtm.v1.ArchitectureService.DecideImportMap:output_type -> lgtm.v1.DecideImportMapResponse
+	47,  // 173: lgtm.v1.ArchitectureService.DecideImportDiscovery:output_type -> lgtm.v1.DecideImportDiscoveryResponse
 	154, // [154:174] is the sub-list for method output_type
 	134, // [134:154] is the sub-list for method input_type
 	134, // [134:134] is the sub-list for extension type_name

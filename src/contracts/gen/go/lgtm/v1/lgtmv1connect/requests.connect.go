@@ -48,6 +48,9 @@ const (
 	// RequestServiceFinishImportExtrasProcedure is the fully-qualified name of the RequestService's
 	// FinishImportExtras RPC.
 	RequestServiceFinishImportExtrasProcedure = "/lgtm.v1.RequestService/FinishImportExtras"
+	// RequestServiceReopenImportChoiceProcedure is the fully-qualified name of the RequestService's
+	// ReopenImportChoice RPC.
+	RequestServiceReopenImportChoiceProcedure = "/lgtm.v1.RequestService/ReopenImportChoice"
 	// RequestServiceWatchPermissionSettingsProcedure is the fully-qualified name of the
 	// RequestService's WatchPermissionSettings RPC.
 	RequestServiceWatchPermissionSettingsProcedure = "/lgtm.v1.RequestService/WatchPermissionSettings"
@@ -79,6 +82,9 @@ type RequestServiceClient interface {
 	GetImportExtrasInventory(context.Context, *connect.Request[v1.GetImportExtrasInventoryRequest]) (*connect.Response[v1.GetImportExtrasInventoryResponse], error)
 	// Requires Lgtm-Request-Key. Records one decision and settles any matching open choice atomically.
 	FinishImportExtras(context.Context, *connect.Request[v1.FinishImportExtrasRequest]) (*connect.Response[v1.FinishImportExtrasResponse], error)
+	// ReopenImportChoice opens the products checklist of an import again that closed without an answer,
+	// for example because the import lead ended.
+	ReopenImportChoice(context.Context, *connect.Request[v1.ReopenImportChoiceRequest]) (*connect.Response[v1.ReopenImportChoiceResponse], error)
 	// WatchPermissionSettings sends the permission settings, then each change.
 	WatchPermissionSettings(context.Context, *connect.Request[v1.WatchPermissionSettingsRequest]) (*connect.ServerStreamForClient[v1.WatchPermissionSettingsResponse], error)
 	// SetPermissionSettings requires Lgtm-Request-Key. It replaces the permission settings.
@@ -126,6 +132,12 @@ func NewRequestServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(requestServiceMethods.ByName("FinishImportExtras")),
 			connect.WithClientOptions(opts...),
 		),
+		reopenImportChoice: connect.NewClient[v1.ReopenImportChoiceRequest, v1.ReopenImportChoiceResponse](
+			httpClient,
+			baseURL+RequestServiceReopenImportChoiceProcedure,
+			connect.WithSchema(requestServiceMethods.ByName("ReopenImportChoice")),
+			connect.WithClientOptions(opts...),
+		),
 		watchPermissionSettings: connect.NewClient[v1.WatchPermissionSettingsRequest, v1.WatchPermissionSettingsResponse](
 			httpClient,
 			baseURL+RequestServiceWatchPermissionSettingsProcedure,
@@ -159,6 +171,7 @@ type requestServiceClient struct {
 	answerRequest            *connect.Client[v1.AnswerRequestRequest, v1.AnswerRequestResponse]
 	getImportExtrasInventory *connect.Client[v1.GetImportExtrasInventoryRequest, v1.GetImportExtrasInventoryResponse]
 	finishImportExtras       *connect.Client[v1.FinishImportExtrasRequest, v1.FinishImportExtrasResponse]
+	reopenImportChoice       *connect.Client[v1.ReopenImportChoiceRequest, v1.ReopenImportChoiceResponse]
 	watchPermissionSettings  *connect.Client[v1.WatchPermissionSettingsRequest, v1.WatchPermissionSettingsResponse]
 	setPermissionSettings    *connect.Client[v1.SetPermissionSettingsRequest, v1.SetPermissionSettingsResponse]
 	watchRules               *connect.Client[v1.WatchRulesRequest, v1.WatchRulesResponse]
@@ -183,6 +196,11 @@ func (c *requestServiceClient) GetImportExtrasInventory(ctx context.Context, req
 // FinishImportExtras calls lgtm.v1.RequestService.FinishImportExtras.
 func (c *requestServiceClient) FinishImportExtras(ctx context.Context, req *connect.Request[v1.FinishImportExtrasRequest]) (*connect.Response[v1.FinishImportExtrasResponse], error) {
 	return c.finishImportExtras.CallUnary(ctx, req)
+}
+
+// ReopenImportChoice calls lgtm.v1.RequestService.ReopenImportChoice.
+func (c *requestServiceClient) ReopenImportChoice(ctx context.Context, req *connect.Request[v1.ReopenImportChoiceRequest]) (*connect.Response[v1.ReopenImportChoiceResponse], error) {
+	return c.reopenImportChoice.CallUnary(ctx, req)
 }
 
 // WatchPermissionSettings calls lgtm.v1.RequestService.WatchPermissionSettings.
@@ -222,6 +240,9 @@ type RequestServiceHandler interface {
 	GetImportExtrasInventory(context.Context, *connect.Request[v1.GetImportExtrasInventoryRequest]) (*connect.Response[v1.GetImportExtrasInventoryResponse], error)
 	// Requires Lgtm-Request-Key. Records one decision and settles any matching open choice atomically.
 	FinishImportExtras(context.Context, *connect.Request[v1.FinishImportExtrasRequest]) (*connect.Response[v1.FinishImportExtrasResponse], error)
+	// ReopenImportChoice opens the products checklist of an import again that closed without an answer,
+	// for example because the import lead ended.
+	ReopenImportChoice(context.Context, *connect.Request[v1.ReopenImportChoiceRequest]) (*connect.Response[v1.ReopenImportChoiceResponse], error)
 	// WatchPermissionSettings sends the permission settings, then each change.
 	WatchPermissionSettings(context.Context, *connect.Request[v1.WatchPermissionSettingsRequest], *connect.ServerStream[v1.WatchPermissionSettingsResponse]) error
 	// SetPermissionSettings requires Lgtm-Request-Key. It replaces the permission settings.
@@ -265,6 +286,12 @@ func NewRequestServiceHandler(svc RequestServiceHandler, opts ...connect.Handler
 		connect.WithSchema(requestServiceMethods.ByName("FinishImportExtras")),
 		connect.WithHandlerOptions(opts...),
 	)
+	requestServiceReopenImportChoiceHandler := connect.NewUnaryHandler(
+		RequestServiceReopenImportChoiceProcedure,
+		svc.ReopenImportChoice,
+		connect.WithSchema(requestServiceMethods.ByName("ReopenImportChoice")),
+		connect.WithHandlerOptions(opts...),
+	)
 	requestServiceWatchPermissionSettingsHandler := connect.NewServerStreamHandler(
 		RequestServiceWatchPermissionSettingsProcedure,
 		svc.WatchPermissionSettings,
@@ -299,6 +326,8 @@ func NewRequestServiceHandler(svc RequestServiceHandler, opts ...connect.Handler
 			requestServiceGetImportExtrasInventoryHandler.ServeHTTP(w, r)
 		case RequestServiceFinishImportExtrasProcedure:
 			requestServiceFinishImportExtrasHandler.ServeHTTP(w, r)
+		case RequestServiceReopenImportChoiceProcedure:
+			requestServiceReopenImportChoiceHandler.ServeHTTP(w, r)
 		case RequestServiceWatchPermissionSettingsProcedure:
 			requestServiceWatchPermissionSettingsHandler.ServeHTTP(w, r)
 		case RequestServiceSetPermissionSettingsProcedure:
@@ -330,6 +359,10 @@ func (UnimplementedRequestServiceHandler) GetImportExtrasInventory(context.Conte
 
 func (UnimplementedRequestServiceHandler) FinishImportExtras(context.Context, *connect.Request[v1.FinishImportExtrasRequest]) (*connect.Response[v1.FinishImportExtrasResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.RequestService.FinishImportExtras is not implemented"))
+}
+
+func (UnimplementedRequestServiceHandler) ReopenImportChoice(context.Context, *connect.Request[v1.ReopenImportChoiceRequest]) (*connect.Response[v1.ReopenImportChoiceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.RequestService.ReopenImportChoice is not implemented"))
 }
 
 func (UnimplementedRequestServiceHandler) WatchPermissionSettings(context.Context, *connect.Request[v1.WatchPermissionSettingsRequest], *connect.ServerStream[v1.WatchPermissionSettingsResponse]) error {

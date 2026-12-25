@@ -431,7 +431,8 @@ func (r *importRunner) tool(lead *linkv1.Command, call *linkv1.CallToolRequest) 
 }
 
 // An import asks nothing before its map. The map fails, the lead's question and Extras are refused, the
-// owner goes on without the map, the lead hears it and may ask. A retry of the map closes the way again.
+// owner goes on without the map and the lead hears it. After a retry the map comes, and the question also
+// waits for the explorers and the inventory.
 func TestImportAsksNothingBeforeItsMap(t *testing.T) {
 	t.Parallel()
 	wholeServers(t, func(t *testing.T, w wholeServer) {
@@ -460,12 +461,12 @@ func TestImportAsksNothingBeforeItsMap(t *testing.T) {
 			t.Fatal("Extras closed before the map.")
 		}
 		maps := lgtmv1connect.NewArchitectureServiceClient(w.http, w.cfg.PublicURL)
-		decide := func(decision webv1.ImportMapDecision, key string) {
+		decide := func(part string, decision webv1.ImportDiscoveryDecision, key string) {
 			t.Helper()
-			_, err := maps.DecideImportMap(t.Context(), projectRequest(&webv1.DecideImportMapRequest{ProjectId: project, Decision: decision}, key))
+			_, err := maps.DecideImportDiscovery(t.Context(), projectRequest(&webv1.DecideImportDiscoveryRequest{ProjectId: project, Part: part, Decision: decision}, key))
 			sqliteCheck(t, err)
 		}
-		decide(webv1.ImportMapDecision_IMPORT_MAP_DECISION_WITHOUT_MAP, "without-map")
+		decide("architecture", webv1.ImportDiscoveryDecision_IMPORT_DISCOVERY_DECISION_GO_ON, "without-map")
 		var told int
 		r.read(`SELECT (SELECT count(*) FROM agent_waiting_notices WHERE lead_id=$1 AND text LIKE '%without the architecture map%')
  + (SELECT count(*) FROM thread_items WHERE agent_id=$1 AND text LIKE '%without the architecture map%')`, []any{lead.GetStartAgent().AgentId}, &told)
@@ -473,23 +474,83 @@ func TestImportAsksNothingBeforeItsMap(t *testing.T) {
 			t.Fatalf("The lead heard about the decision %d times.", told)
 		}
 		r.describe(nil)
-		decide(webv1.ImportMapDecision_IMPORT_MAP_DECISION_RETRY, "retry")
+		decide("architecture", webv1.ImportDiscoveryDecision_IMPORT_DISCOVERY_DECISION_RETRY, "retry")
 		if state, detail := r.mapAgent(project); state != "working" {
 			t.Fatalf("The retry ended as %q: %s", state, detail)
 		}
 		if start := r.start().GetStartAgent(); start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE {
 			t.Fatalf("The retry started another agent: %v", start)
 		}
-		if reply := ask(); !strings.Contains(reply.GetRefusal().GetSentence(), "architecture map") {
-			t.Fatalf("The lead asked during the retry: %v", reply)
-		}
 		r.write("UPDATE import_discovery SET state='mapped' WHERE project_id=$1 AND part='architecture'", project)
+		if reply := ask(); !strings.Contains(reply.GetRefusal().GetSentence(), "discovery part") {
+			t.Fatalf("The lead asked before the explorers reported: %v", reply)
+		}
+		r.write("UPDATE import_discovery SET state='reported' WHERE project_id=$1 AND part<>'architecture'", project)
 		if reply := ask(); !strings.Contains(reply.GetRefusal().GetSentence(), "inventory") {
 			t.Fatalf("The lead asked without the inventory of the starting commit: %v", reply)
 		}
 		inventory(r.head)
 		if reply := ask(); reply.GetAskOwner().GetRequestId() == "" {
 			t.Fatalf("The lead cannot ask after the map: %v", reply)
+		}
+	})
+}
+
+// Discover ends each wait. The server keeps why an explorer did not start, takes the explorers that the
+// lead left out as blocked at the end of its turn, and hands a retry back to the lead.
+func TestImportDiscoveryEndsEachWait(t *testing.T) {
+	t.Parallel()
+	wholeServers(t, func(t *testing.T, w wholeServer) {
+		r, repo := startImportRunner(t, w)
+		project, lead := r.startImport(repo)
+		start := lead.GetStartAgent()
+		part := func(name string) (state, detail string, waived bool) {
+			t.Helper()
+			r.read("SELECT state,detail,waived FROM import_discovery WHERE project_id=$1 AND part=$2", []any{project, name}, &state, &detail, &waived)
+			return state, detail, waived
+		}
+		explorer := func(name string, complexity linkv1.WorkerComplexity) *linkv1.CallToolResponse {
+			t.Helper()
+			return r.tool(lead, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_StartWorker{StartWorker: &linkv1.StartWorkerRequest{
+				Role: linkv1.WorkerRole_WORKER_ROLE_EXPLORER, InLeadCheckout: true, ReadOnlyBoundary: true, PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY.Enum(),
+				DiscoveryPart: name, Complexity: complexity, Task: "Read the repository.", ComplexityReason: "It reads one part.",
+			}}})
+		}
+		reply := explorer("tests", linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH)
+		sentence := reply.GetRefusal().GetSentence()
+		if state, detail, _ := part("tests"); sentence == "" || state != "pending" || detail != sentence {
+			t.Fatalf("The start got %v, and the explorer is %q and says %q.", reply, state, detail)
+		}
+		r.event(&linkv1.Event{Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{AgentId: start.AgentId, StartId: lead.Id, RunId: r.machine.RunID, Turn: 1,
+			Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: &webv1.ModelObservedSelection{ResolutionId: start.GetLaunchPolicy().GetResolutionId(),
+				Selection: start.GetLaunchPolicy().GetApprovedModel().GetModel(), Placement: start.GetLaunchPolicy().GetPlacement()}}}})
+		if state, detail, _ := part("tests"); state != "blocked" || detail != sentence {
+			t.Fatalf("After the turn the refused explorer is %q and says %q.", state, detail)
+		}
+		if state, detail, _ := part("products"); state != "blocked" || !strings.Contains(detail, "before it started this explorer") {
+			t.Fatalf("After the turn the missing explorer is %q and says %q.", state, detail)
+		}
+		maps := lgtmv1connect.NewArchitectureServiceClient(w.http, w.cfg.PublicURL)
+		decide := func(name string, decision webv1.ImportDiscoveryDecision) {
+			t.Helper()
+			_, err := maps.DecideImportDiscovery(t.Context(), projectRequest(&webv1.DecideImportDiscoveryRequest{ProjectId: project, Part: name, Decision: decision}, name))
+			sqliteCheck(t, err)
+		}
+		decide("tests", webv1.ImportDiscoveryDecision_IMPORT_DISCOVERY_DECISION_RETRY)
+		decide("products", webv1.ImportDiscoveryDecision_IMPORT_DISCOVERY_DECISION_GO_ON)
+		if state, detail, _ := part("tests"); state != "pending" || detail != "" {
+			t.Fatalf("The retry left the explorer %q with %q.", state, detail)
+		}
+		if state, detail, waived := part("products"); state != "blocked" || detail == "" || !waived {
+			t.Fatalf("The explorer without a report is %q, says %q and waived is %t.", state, detail, waived)
+		}
+		for _, text := range []string{"%another try%", "%goes on without%"} {
+			var told int
+			r.read(`SELECT (SELECT count(*) FROM agent_waiting_notices WHERE lead_id=$1 AND text LIKE $2)+(SELECT count(*) FROM thread_items WHERE agent_id=$1 AND text LIKE $2)`,
+				[]any{start.AgentId, text}, &told)
+			if told != 1 {
+				t.Errorf("The lead heard %q %d times.", text, told)
+			}
 		}
 	})
 }

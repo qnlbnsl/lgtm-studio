@@ -33,6 +33,20 @@ func NewNotices(service *agents.Service) *Notices {
 	return &Notices{stall: service}
 }
 
+// LeadChanged moves an import on after a change of its lead.
+func (n *Notices) LeadChanged(ctx context.Context, tx *store.Tx, c agents.WorkerChange) error {
+	if n.importBoard == nil {
+		return nil
+	}
+	if err := discoveryNotStarted(ctx, tx, c); err != nil {
+		return err
+	}
+	if c.Kind == agents.WorkerTurnEnded && c.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
+		return n.importBoard.ContinueImport(ctx, tx, c.WorkerID)
+	}
+	return nil
+}
+
 // WorkerChanged observes a committed lifecycle transition. Normal turn
 // completion is history, never a message. Only typed review processing,
 // discovery and actionable recovery can create work here.
@@ -42,8 +56,10 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 		return nil
 	}
 	finished := c.Kind == agents.WorkerTurnEnded && c.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED
-	if c.ProjectLead && finished {
-		return b.ContinueImport(ctx, tx, c.WorkerID)
+	if c.ProjectLead {
+		if err := n.LeadChanged(ctx, tx, c); err != nil || finished {
+			return err
+		}
 	}
 	a, err := board.ReadAgent(ctx, tx, c.WorkerID)
 	if err != nil {

@@ -105,9 +105,9 @@ const (
 	// ArchitectureServiceStartArchitectureReviewProcedure is the fully-qualified name of the
 	// ArchitectureService's StartArchitectureReview RPC.
 	ArchitectureServiceStartArchitectureReviewProcedure = "/lgtm.v1.ArchitectureService/StartArchitectureReview"
-	// ArchitectureServiceDecideImportMapProcedure is the fully-qualified name of the
-	// ArchitectureService's DecideImportMap RPC.
-	ArchitectureServiceDecideImportMapProcedure = "/lgtm.v1.ArchitectureService/DecideImportMap"
+	// ArchitectureServiceDecideImportDiscoveryProcedure is the fully-qualified name of the
+	// ArchitectureService's DecideImportDiscovery RPC.
+	ArchitectureServiceDecideImportDiscoveryProcedure = "/lgtm.v1.ArchitectureService/DecideImportDiscovery"
 )
 
 // ArchitectureServiceClient is a client for the lgtm.v1.ArchitectureService service.
@@ -163,9 +163,10 @@ type ArchitectureServiceClient interface {
 	// its blueprint. The agent reads that version and its specification, never the checkout. While
 	// another job runs, the call is refused.
 	StartArchitectureReview(context.Context, *connect.Request[v1.StartArchitectureReviewRequest]) (*connect.Response[v1.StartArchitectureReviewResponse], error)
-	// DecideImportMap is the owner's decision about the architecture map of an import that did not
-	// complete. The import asks no question before its map is complete or the owner goes on without it.
-	DecideImportMap(context.Context, *connect.Request[v1.DecideImportMapRequest]) (*connect.Response[v1.DecideImportMapResponse], error)
+	// DecideImportDiscovery is the owner's decision about one part of an import's discovery that has no
+	// result: the architecture map or the report of an explorer. The import asks for no scope choice
+	// before each part has its result or the owner goes on without it.
+	DecideImportDiscovery(context.Context, *connect.Request[v1.DecideImportDiscoveryRequest]) (*connect.Response[v1.DecideImportDiscoveryResponse], error)
 }
 
 // NewArchitectureServiceClient constructs a client for the lgtm.v1.ArchitectureService service. By
@@ -293,10 +294,10 @@ func NewArchitectureServiceClient(httpClient connect.HTTPClient, baseURL string,
 			connect.WithSchema(architectureServiceMethods.ByName("StartArchitectureReview")),
 			connect.WithClientOptions(opts...),
 		),
-		decideImportMap: connect.NewClient[v1.DecideImportMapRequest, v1.DecideImportMapResponse](
+		decideImportDiscovery: connect.NewClient[v1.DecideImportDiscoveryRequest, v1.DecideImportDiscoveryResponse](
 			httpClient,
-			baseURL+ArchitectureServiceDecideImportMapProcedure,
-			connect.WithSchema(architectureServiceMethods.ByName("DecideImportMap")),
+			baseURL+ArchitectureServiceDecideImportDiscoveryProcedure,
+			connect.WithSchema(architectureServiceMethods.ByName("DecideImportDiscovery")),
 			connect.WithClientOptions(opts...),
 		),
 	}
@@ -323,7 +324,7 @@ type architectureServiceClient struct {
 	startArchitectureBlueprint   *connect.Client[v1.StartArchitectureBlueprintRequest, v1.StartArchitectureBlueprintResponse]
 	undoArchitectureBlueprint    *connect.Client[v1.UndoArchitectureBlueprintRequest, v1.UndoArchitectureBlueprintResponse]
 	startArchitectureReview      *connect.Client[v1.StartArchitectureReviewRequest, v1.StartArchitectureReviewResponse]
-	decideImportMap              *connect.Client[v1.DecideImportMapRequest, v1.DecideImportMapResponse]
+	decideImportDiscovery        *connect.Client[v1.DecideImportDiscoveryRequest, v1.DecideImportDiscoveryResponse]
 }
 
 // WatchArchitecture calls lgtm.v1.ArchitectureService.WatchArchitecture.
@@ -421,9 +422,9 @@ func (c *architectureServiceClient) StartArchitectureReview(ctx context.Context,
 	return c.startArchitectureReview.CallUnary(ctx, req)
 }
 
-// DecideImportMap calls lgtm.v1.ArchitectureService.DecideImportMap.
-func (c *architectureServiceClient) DecideImportMap(ctx context.Context, req *connect.Request[v1.DecideImportMapRequest]) (*connect.Response[v1.DecideImportMapResponse], error) {
-	return c.decideImportMap.CallUnary(ctx, req)
+// DecideImportDiscovery calls lgtm.v1.ArchitectureService.DecideImportDiscovery.
+func (c *architectureServiceClient) DecideImportDiscovery(ctx context.Context, req *connect.Request[v1.DecideImportDiscoveryRequest]) (*connect.Response[v1.DecideImportDiscoveryResponse], error) {
+	return c.decideImportDiscovery.CallUnary(ctx, req)
 }
 
 // ArchitectureServiceHandler is an implementation of the lgtm.v1.ArchitectureService service.
@@ -479,9 +480,10 @@ type ArchitectureServiceHandler interface {
 	// its blueprint. The agent reads that version and its specification, never the checkout. While
 	// another job runs, the call is refused.
 	StartArchitectureReview(context.Context, *connect.Request[v1.StartArchitectureReviewRequest]) (*connect.Response[v1.StartArchitectureReviewResponse], error)
-	// DecideImportMap is the owner's decision about the architecture map of an import that did not
-	// complete. The import asks no question before its map is complete or the owner goes on without it.
-	DecideImportMap(context.Context, *connect.Request[v1.DecideImportMapRequest]) (*connect.Response[v1.DecideImportMapResponse], error)
+	// DecideImportDiscovery is the owner's decision about one part of an import's discovery that has no
+	// result: the architecture map or the report of an explorer. The import asks for no scope choice
+	// before each part has its result or the owner goes on without it.
+	DecideImportDiscovery(context.Context, *connect.Request[v1.DecideImportDiscoveryRequest]) (*connect.Response[v1.DecideImportDiscoveryResponse], error)
 }
 
 // NewArchitectureServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -605,10 +607,10 @@ func NewArchitectureServiceHandler(svc ArchitectureServiceHandler, opts ...conne
 		connect.WithSchema(architectureServiceMethods.ByName("StartArchitectureReview")),
 		connect.WithHandlerOptions(opts...),
 	)
-	architectureServiceDecideImportMapHandler := connect.NewUnaryHandler(
-		ArchitectureServiceDecideImportMapProcedure,
-		svc.DecideImportMap,
-		connect.WithSchema(architectureServiceMethods.ByName("DecideImportMap")),
+	architectureServiceDecideImportDiscoveryHandler := connect.NewUnaryHandler(
+		ArchitectureServiceDecideImportDiscoveryProcedure,
+		svc.DecideImportDiscovery,
+		connect.WithSchema(architectureServiceMethods.ByName("DecideImportDiscovery")),
 		connect.WithHandlerOptions(opts...),
 	)
 	return "/lgtm.v1.ArchitectureService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -651,8 +653,8 @@ func NewArchitectureServiceHandler(svc ArchitectureServiceHandler, opts ...conne
 			architectureServiceUndoArchitectureBlueprintHandler.ServeHTTP(w, r)
 		case ArchitectureServiceStartArchitectureReviewProcedure:
 			architectureServiceStartArchitectureReviewHandler.ServeHTTP(w, r)
-		case ArchitectureServiceDecideImportMapProcedure:
-			architectureServiceDecideImportMapHandler.ServeHTTP(w, r)
+		case ArchitectureServiceDecideImportDiscoveryProcedure:
+			architectureServiceDecideImportDiscoveryHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -738,6 +740,6 @@ func (UnimplementedArchitectureServiceHandler) StartArchitectureReview(context.C
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ArchitectureService.StartArchitectureReview is not implemented"))
 }
 
-func (UnimplementedArchitectureServiceHandler) DecideImportMap(context.Context, *connect.Request[v1.DecideImportMapRequest]) (*connect.Response[v1.DecideImportMapResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ArchitectureService.DecideImportMap is not implemented"))
+func (UnimplementedArchitectureServiceHandler) DecideImportDiscovery(context.Context, *connect.Request[v1.DecideImportDiscoveryRequest]) (*connect.Response[v1.DecideImportDiscoveryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ArchitectureService.DecideImportDiscovery is not implemented"))
 }

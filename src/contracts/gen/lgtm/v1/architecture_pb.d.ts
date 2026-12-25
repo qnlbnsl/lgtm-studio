@@ -1701,9 +1701,11 @@ export declare type CancelArchitectureAnalysisResponse = Message<"lgtm.v1.Cancel
 export declare const CancelArchitectureAnalysisResponseSchema: GenMessage<CancelArchitectureAnalysisResponse>;
 
 /**
- * @generated from message lgtm.v1.DecideImportMapRequest
+ * The decision about one part.
+ *
+ * @generated from message lgtm.v1.DecideImportDiscoveryRequest
  */
-export declare type DecideImportMapRequest = Message<"lgtm.v1.DecideImportMapRequest"> & {
+export declare type DecideImportDiscoveryRequest = Message<"lgtm.v1.DecideImportDiscoveryRequest"> & {
   /**
    * The import project.
    *
@@ -1712,30 +1714,37 @@ export declare type DecideImportMapRequest = Message<"lgtm.v1.DecideImportMapReq
   projectId: string;
 
   /**
-   * @generated from field: lgtm.v1.ImportMapDecision decision = 2;
+   * The ImportDiscoveryPart.part.
+   *
+   * @generated from field: string part = 2;
    */
-  decision: ImportMapDecision;
+  part: string;
+
+  /**
+   * @generated from field: lgtm.v1.ImportDiscoveryDecision decision = 3;
+   */
+  decision: ImportDiscoveryDecision;
 };
 
 /**
- * Describes the message lgtm.v1.DecideImportMapRequest.
- * Use `create(DecideImportMapRequestSchema)` to create a new message.
+ * Describes the message lgtm.v1.DecideImportDiscoveryRequest.
+ * Use `create(DecideImportDiscoveryRequestSchema)` to create a new message.
  */
-export declare const DecideImportMapRequestSchema: GenMessage<DecideImportMapRequest>;
+export declare const DecideImportDiscoveryRequestSchema: GenMessage<DecideImportDiscoveryRequest>;
 
 /**
- * The project watch carries the new state of the Architecture part.
+ * The project watch carries the new state of the part.
  *
- * @generated from message lgtm.v1.DecideImportMapResponse
+ * @generated from message lgtm.v1.DecideImportDiscoveryResponse
  */
-export declare type DecideImportMapResponse = Message<"lgtm.v1.DecideImportMapResponse"> & {
+export declare type DecideImportDiscoveryResponse = Message<"lgtm.v1.DecideImportDiscoveryResponse"> & {
 };
 
 /**
- * Describes the message lgtm.v1.DecideImportMapResponse.
- * Use `create(DecideImportMapResponseSchema)` to create a new message.
+ * Describes the message lgtm.v1.DecideImportDiscoveryResponse.
+ * Use `create(DecideImportDiscoveryResponseSchema)` to create a new message.
  */
-export declare const DecideImportMapResponseSchema: GenMessage<DecideImportMapResponse>;
+export declare const DecideImportDiscoveryResponseSchema: GenMessage<DecideImportDiscoveryResponse>;
 
 /**
  * ArchitectureCard is one item as a board draws it.
@@ -5008,35 +5017,35 @@ export enum ArchitectureReviewFindingKind {
 export declare const ArchitectureReviewFindingKindSchema: GenEnum<ArchitectureReviewFindingKind>;
 
 /**
- * ImportMapDecision is what the owner decides about an import whose map did not complete.
+ * ImportDiscoveryDecision is what the owner decides about a part of the discovery without a result.
  *
- * @generated from enum lgtm.v1.ImportMapDecision
+ * @generated from enum lgtm.v1.ImportDiscoveryDecision
  */
-export enum ImportMapDecision {
+export enum ImportDiscoveryDecision {
   /**
-   * @generated from enum value: IMPORT_MAP_DECISION_UNSPECIFIED = 0;
+   * @generated from enum value: IMPORT_DISCOVERY_DECISION_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
-   * Make the map again. The analysis takes what the last one kept.
+   * Try again. A new analysis takes what the last one kept, and the import lead starts a new explorer.
    *
-   * @generated from enum value: IMPORT_MAP_DECISION_RETRY = 1;
+   * @generated from enum value: IMPORT_DISCOVERY_DECISION_RETRY = 1;
    */
   RETRY = 1,
 
   /**
-   * Go on without the map. The import then never counts as complete.
+   * Go on without the result. The import then never counts as complete.
    *
-   * @generated from enum value: IMPORT_MAP_DECISION_WITHOUT_MAP = 2;
+   * @generated from enum value: IMPORT_DISCOVERY_DECISION_GO_ON = 2;
    */
-  WITHOUT_MAP = 2,
+  GO_ON = 2,
 }
 
 /**
- * Describes the enum lgtm.v1.ImportMapDecision.
+ * Describes the enum lgtm.v1.ImportDiscoveryDecision.
  */
-export declare const ImportMapDecisionSchema: GenEnum<ImportMapDecision>;
+export declare const ImportDiscoveryDecisionSchema: GenEnum<ImportDiscoveryDecision>;
 
 /**
  * ArchitectureCorrectionKind is what a correction changes.
@@ -5394,15 +5403,16 @@ export declare const ArchitectureService: GenService<{
     output: typeof StartArchitectureReviewResponseSchema;
   },
   /**
-   * DecideImportMap is the owner's decision about the architecture map of an import that did not
-   * complete. The import asks no question before its map is complete or the owner goes on without it.
+   * DecideImportDiscovery is the owner's decision about one part of an import's discovery that has no
+   * result: the architecture map or the report of an explorer. The import asks for no scope choice
+   * before each part has its result or the owner goes on without it.
    *
-   * @generated from rpc lgtm.v1.ArchitectureService.DecideImportMap
+   * @generated from rpc lgtm.v1.ArchitectureService.DecideImportDiscovery
    */
-  decideImportMap: {
+  decideImportDiscovery: {
     methodKind: "unary";
-    input: typeof DecideImportMapRequestSchema;
-    output: typeof DecideImportMapResponseSchema;
+    input: typeof DecideImportDiscoveryRequestSchema;
+    output: typeof DecideImportDiscoveryResponseSchema;
   },
 }>;
 

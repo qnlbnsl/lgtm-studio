@@ -11,6 +11,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"google.golang.org/protobuf/proto"
@@ -96,47 +97,186 @@ func TestLeadAsksNothingThatExtrasDecides(t *testing.T) {
 	}
 }
 
-// The owner's import choices come after the architecture map. Only a complete map or the owner's own
-// decision to go on without it opens them.
-func TestImportChoicesWaitForTheMap(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	lead := f.agent(t, "", levelAsk)
+// importInDefine is an import in Define whose discovery has the given parts and states.
+func importInDefine(t *testing.T, f *fixture, parts map[string]string) {
+	t.Helper()
 	storetest.Exec(t, f.observer, `CREATE TABLE project_stages(project_id text PRIMARY KEY, phase_id text NOT NULL)`)
 	storetest.Exec(t, f.observer, `INSERT INTO project_stages VALUES($1,'define')`, f.project)
 	storetest.Exec(t, f.observer, `UPDATE projects SET kind='import',branch='import',merge_target='main',import_start_commit='head',import_extras_inventory='{"head":"head","components":[{"name":"web"},{"name":"legacy"}]}' WHERE id=$1`, f.project)
 	storetest.Exec(t, f.observer, `CREATE TABLE test_definitions(repository_id text PRIMARY KEY,definition text,sha256 bytea)`)
 	storetest.Exec(t, f.observer, `INSERT INTO import_options(project_id) VALUES($1)`, f.project)
-	storetest.Exec(t, f.observer, `INSERT INTO import_discovery(project_id,part,state,single_product) VALUES($1,'architecture','pending',false),($1,'products','reported',true)`, f.project)
-	products := func() error {
-		_, err := f.askOwner(t, lead, &linkv1.AskOwnerRequest{ImportChoice: "products", Question: "Which products are active?", Options: []*linkv1.QuestionOption{
-			{Label: "Site", Description: "Current.", ComponentPaths: []string{"web"}}, {Label: "Legacy", Description: "Retired.", ComponentPaths: []string{"legacy"}}}})
-		return err
+	for part, state := range parts {
+		storetest.Exec(t, f.observer, `INSERT INTO import_discovery(project_id,part,state) VALUES($1,$2,$3)`, f.project, part, state)
 	}
+}
+
+func (f *fixture) askProducts(t *testing.T, lead testAgent) (string, error) {
+	t.Helper()
+	return f.askOwner(t, lead, &linkv1.AskOwnerRequest{ImportChoice: "products", Question: "Which products are active?", Options: []*linkv1.QuestionOption{
+		{Label: "Site", Description: "Current.", ComponentPaths: []string{"web"}}, {Label: "Legacy", Description: "Retired.", ComponentPaths: []string{"legacy"}}}})
+}
+
+// The scope choices of an import come after its discovery. Each part needs its result or the owner's own
+// decision to go on without it. The rule holds for the lead's question, the owner's answer and Finish.
+func TestImportChoicesWaitForTheDiscovery(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	lead := f.agent(t, "", levelAsk)
+	importInDefine(t, f, map[string]string{"architecture": "mapped", "products": "reported", "tests": "reported"})
+	f.service.SetAgentMessages(func(context.Context, *store.Tx, string, string, string, string) error { return nil })
 	finish := func() error {
 		return f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 			_, err := f.service.finishExtras(ctx, tx, &webv1.FinishImportExtrasRequest{ProjectId: f.project, Extras: &webv1.ImportExtras{}})
 			return err
 		})
 	}
-	for _, state := range []string{"pending", "working", "partial", "failed", "interrupted", "blocked"} {
-		storetest.Exec(t, f.observer, `UPDATE import_discovery SET state=$2 WHERE project_id=$1 AND part='architecture'`, f.project, state)
-		if err := products(); err == nil || !strings.Contains(err.Error(), "architecture map") {
-			t.Fatalf("The lead asked while the map was %s: %v", state, err)
+	for _, tc := range []struct{ part, result, says string }{{"architecture", "mapped", "architecture map"}, {"tests", "reported", "discovery part"}} {
+		set := func(state string, waived bool) {
+			t.Helper()
+			storetest.Exec(t, f.observer, `UPDATE import_discovery SET state=$3,waived=$4 WHERE project_id=$1 AND part=$2`, f.project, tc.part, state, waived)
 		}
-		if err := finish(); !errors.Is(err, errNotWaiting) {
-			t.Fatalf("Extras closed while the map was %s: %v", state, err)
+		for _, state := range []string{"pending", "working", "partial", "failed", "interrupted", "blocked"} {
+			set(tc.result, false)
+			open, err := f.askProducts(t, lead)
+			if err != nil {
+				t.Fatal(err)
+			}
+			set(state, false)
+			selected := &webv1.AnswerRequestRequest{Answer: &webv1.AnswerRequestRequest_Answers{Answers: &webv1.QuestionAnswers{Answers: []*webv1.QuestionAnswer{{Options: []uint32{0}}}}}}
+			f.requireRefused(t, open, selected, errDiscoveryOpen)
+			storetest.Exec(t, f.observer, `DELETE FROM import_choices WHERE project_id=$1`, f.project)
+			if _, err := f.askProducts(t, lead); err == nil || !strings.Contains(err.Error(), tc.says) {
+				t.Fatalf("The lead asked while %s was %s: %v", tc.part, state, err)
+			}
+			if err := finish(); !errors.Is(err, errDiscoveryOpen) {
+				t.Fatalf("Extras closed while %s was %s: %v", tc.part, state, err)
+			}
+			// A question that is no scope choice stays possible.
+			if _, err := f.askOwner(t, lead, &linkv1.AskOwnerRequest{Question: "The folder is locked. What now?"}); err != nil {
+				t.Fatal(err)
+			}
+			set(state, true)
+			if _, err := f.askProducts(t, lead); err != nil {
+				t.Fatalf("The owner goes on without %s and the lead got %v.", tc.part, err)
+			}
+			storetest.Exec(t, f.observer, `DELETE FROM import_choices WHERE project_id=$1`, f.project)
 		}
-	}
-	for _, state := range []string{"mapped", "reused", "skipped"} {
-		storetest.Exec(t, f.observer, `UPDATE import_discovery SET state=$2 WHERE project_id=$1 AND part='architecture'`, f.project, state)
-		if err := products(); err != nil {
-			t.Fatalf("The map is %s and the lead got %v.", state, err)
-		}
-		storetest.Exec(t, f.observer, `DELETE FROM import_choices WHERE project_id=$1`, f.project)
+		set(tc.result, false)
 	}
 	if _, err := f.askOwner(t, lead, &linkv1.AskOwnerRequest{ImportChoice: "environment", Question: "May the site run?"}); err == nil || !strings.Contains(err.Error(), "Finish in Extras") {
 		t.Fatalf("The preview permission came before Extras: %v", err)
+	}
+}
+
+// The products checklist takes selected products or the explicit none. A text alone leaves it open, and a
+// checklist that closed without an answer opens again.
+func TestProductsNeedASelection(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	lead := f.agent(t, "", levelAsk)
+	importInDefine(t, f, map[string]string{"architecture": "mapped", "products": "reported"})
+	var told string
+	f.service.SetAgentMessages(func(_ context.Context, _ *store.Tx, _, _, _, text string) error { told = text; return nil })
+	reopen := func() (record *webv1.Request, err error) {
+		err = f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			record, err = f.service.reopenProducts(ctx, tx, f.project)
+			return err
+		})
+		return record, err
+	}
+	if _, err := reopen(); !errors.Is(err, errNoRequest) {
+		t.Fatalf("An import without a checklist got %v.", err)
+	}
+	id, err := f.askProducts(t, lead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := func(a *webv1.QuestionAnswer) *webv1.AnswerRequestRequest {
+		return &webv1.AnswerRequestRequest{Answer: &webv1.AnswerRequestRequest_Answers{Answers: &webv1.QuestionAnswers{Answers: []*webv1.QuestionAnswer{a}}}}
+	}
+	for _, a := range []*webv1.QuestionAnswer{{}, {Text: proto.String("Only the site.")}, {None: true, Options: []uint32{0}}} {
+		f.requireRefused(t, id, answer(a), errNotOffered)
+	}
+	other, err := f.askOwner(t, lead, &linkv1.AskOwnerRequest{Question: "Which name?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.requireRefused(t, other, answer(&webv1.QuestionAnswer{None: true}), errNotOffered)
+	storetest.Exec(t, f.observer, "UPDATE requests SET open=false,outcome=$2,closed_at=now() WHERE id=$1", id, int16(webv1.RequestOutcome_REQUEST_OUTCOME_AGENT_ENDED))
+	for range 2 {
+		record, err := reopen()
+		if err != nil || record.GetId() != id || record.GetState() != webv1.RequestState_REQUEST_STATE_OPEN || record.GetOutcome() != 0 || record.ClosedAt != nil {
+			t.Fatalf("The checklist is %v: %v", record, err)
+		}
+	}
+	f.answer(t, "none", id, answer(&webv1.QuestionAnswer{None: true, Text: proto.String("All of it is old.")}))
+	if !strings.Contains(told, noProducts+"; All of it is old.") {
+		t.Fatalf("The lead hears %q.", told)
+	}
+	if _, err := reopen(); !errors.Is(err, errNotWaiting) {
+		t.Fatalf("An answered checklist got %v.", err)
+	}
+	err = f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		got, err := readExtrasInventory(ctx, tx, f.project)
+		if err == nil && (got.ProductsPending || len(got.ComponentPaths) != 0) {
+			t.Errorf("Extras offers %v.", got)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The permission to run the app covers the interface paths of one selection. Another selection ends the
+// permission and the open question about it. A selection with the same paths keeps both.
+func TestPreviewPermissionBelongsToItsSelection(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	lead := f.agent(t, "", levelAsk)
+	importInDefine(t, f, map[string]string{"architecture": "mapped", "products": "reported", "dependencies": "reported"})
+	f.service.SetAgentMessages(func(context.Context, *store.Tx, string, string, string, string) error { return nil })
+	storetest.Exec(t, f.observer, `UPDATE import_discovery SET single_product=true WHERE project_id=$1 AND part='products'`, f.project)
+	save := func(components ...string) {
+		t.Helper()
+		extras := &webv1.ImportExtras{}
+		for _, component := range components {
+			extras.Cells = append(extras.Cells, &webv1.ImportExtraChoice{Component: component, Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Timing: webv1.ImportExtraChoice_TIMING_NOW})
+		}
+		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			return importscope.SaveExtras(ctx, tx, f.project, extras)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	policy := func() string {
+		return storetest.Scalar[string](t, f.observer, "SELECT setup_policy FROM import_options WHERE project_id=$1", f.project)
+	}
+	ask := func() string {
+		t.Helper()
+		id, err := f.askOwner(t, lead, &linkv1.AskOwnerRequest{ImportChoice: "environment", Question: "May the app run?"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	prepare := &webv1.AnswerRequestRequest{Answer: &webv1.AnswerRequestRequest_Answers{Answers: &webv1.QuestionAnswers{Answers: []*webv1.QuestionAnswer{{Options: []uint32{0}}}}}}
+	save("web", "legacy")
+	f.answer(t, "first", ask(), prepare)
+	save("legacy", "web")
+	if got := policy(); got != "prepare" {
+		t.Fatalf("The same selection left the permission %q.", got)
+	}
+	save("web")
+	if got := policy(); got != "" {
+		t.Fatalf("Another selection kept the permission %q.", got)
+	}
+	second := ask()
+	save("legacy")
+	f.requireClosed(t, second, webv1.RequestOutcome_REQUEST_OUTCOME_WITHDRAWN)
+	f.answer(t, "third", ask(), prepare)
+	if got := policy(); got != "prepare" {
+		t.Fatalf("The new permission is %q.", got)
 	}
 }
 
@@ -166,7 +306,7 @@ func TestProductsChecklistRevisesSingleProduct(t *testing.T) {
 		if _, err := tx.Exec(ctx, `CREATE TABLE projects(id text,lead_agent_id text,import_start_commit text,deleted boolean,archived boolean,import_extras text,kind text,import_extras_inventory text);
 CREATE TABLE project_stages(project_id text,phase_id text);
 CREATE TABLE import_options(project_id text,parts text);
-CREATE TABLE import_discovery(project_id text,part text,single_product boolean,state text DEFAULT 'reported');
+CREATE TABLE import_discovery(project_id text,part text,single_product boolean,state text DEFAULT 'reported',waived boolean DEFAULT false);
 CREATE TABLE import_choices(project_id text,kind text,request_id text);
 CREATE TABLE requests(id text,project_id text,open boolean,outcome integer);
 INSERT INTO projects VALUES('p','lead','head',false,false,'{}','import','{"head":"head","components":[{"name":"clients","subpaths":[{"name":"clients/web","tests":2},{"name":"clients/mobile","tests":1}]}]}');
@@ -226,19 +366,26 @@ func TestPreviewEnvironmentDecisionAfterFinish(t *testing.T) {
 		if _, err := tx.Exec(ctx, `CREATE TABLE projects(id text,lead_agent_id text,import_start_commit text,deleted boolean,archived boolean,import_extras text);
 CREATE TABLE project_stages(project_id text,phase_id text);
 CREATE TABLE import_options(project_id text,parts text,setup_policy text);
-CREATE TABLE import_discovery(project_id text,part text,single_product boolean,detail text);
+CREATE TABLE import_discovery(project_id text,part text,single_product boolean,detail text,state text DEFAULT 'reported',waived boolean DEFAULT false);
 CREATE TABLE import_choices(project_id text,kind text,request_id text);
 CREATE TABLE requests(id text,project_id text,open boolean,outcome integer);
 INSERT INTO projects VALUES('p','lead','head',false,false,'{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"}]}');
 INSERT INTO project_stages VALUES('p','define');
 INSERT INTO import_options VALUES('p','interface','');
-INSERT INTO import_discovery VALUES('p','products',true,''),('p','dependencies',false,'')`); err != nil {
+INSERT INTO import_discovery(project_id,part,single_product,detail) VALUES('p','products',true,''),('p','dependencies',false,'')`); err != nil {
 			return err
 		}
 		req := &linkv1.AskOwnerRequest{ImportChoice: "environment"}
 		form := &linkv1.QuestionAsked{Questions: []*linkv1.Question{{Text: "The site is already prepared."}}}
 		if err := importForm(ctx, tx, "p", "lead", req, form); err != nil {
 			return err
+		}
+		// Another selection without interface cells on Now needs no permission.
+		if _, err := tx.Exec(ctx, `UPDATE projects SET import_extras='{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_SKIP"}]}'`); err != nil {
+			return err
+		}
+		if err := importForm(ctx, tx, "p", "lead", req, form); err == nil || !strings.Contains(err.Error(), "no interface cell") {
+			t.Fatalf("The lead asked for a permission that covers nothing: %v", err)
 		}
 		for index, want := range []string{"prepare", "manual", "skip"} {
 			if _, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy=''"); err != nil {

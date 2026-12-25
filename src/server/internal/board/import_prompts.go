@@ -96,20 +96,23 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 			b.WriteString("The owner selected Discover only. Document commands without a run or settings changes.\n")
 		}
 	}
-	rows, err := q.Query(ctx, "SELECT part,state,worker_id,detail,single_product FROM import_discovery WHERE project_id=$1 ORDER BY part", stage.ProjectID)
+	rows, err := q.Query(ctx, "SELECT part,state,worker_id,detail,single_product,waived FROM import_discovery WHERE project_id=$1 ORDER BY part", stage.ProjectID)
 	if err != nil {
 		return "", err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var part, state, worker, detail string
-		var single bool
-		if err := rows.Scan(&part, &state, &worker, &detail, &single); err != nil {
+		var single, waived bool
+		if err := rows.Scan(&part, &state, &worker, &detail, &single, &waived); err != nil {
 			return "", err
 		}
 		fmt.Fprintf(&b, "Saved %s status %s", part, state)
 		if part == "products" && single {
 			b.WriteString(" (single product recorded, no Products question)")
+		}
+		if waived && state != "reported" && state != "mapped" && state != "reused" {
+			b.WriteString(" (the owner goes on without it, record the gap)")
 		}
 		if worker != "" {
 			fmt.Fprintf(&b, " (worker_id %s)", worker)

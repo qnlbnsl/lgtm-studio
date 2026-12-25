@@ -1481,7 +1481,7 @@ func (s *Service) RegisterWorkerChanges(changed WorkerChangeFunc) {
 // that is marked to resume by itself is not passed on: its lead hears of it only when the
 // automatic resume is refused.
 func (s *Service) workerChanged(ctx context.Context, tx *store.Tx, agentID string, change WorkerChange) error {
-	if s.workerChanges == nil && s.RecordSessionReport == nil && s.ContinueImport == nil {
+	if s.workerChanges == nil && s.RecordSessionReport == nil && s.LeadChanged == nil {
 		return nil
 	}
 	var leadID *string
@@ -1499,8 +1499,9 @@ SELECT machine_id, CASE WHEN chat_id IS NULL THEN started_by_agent_id END, role 
 			return err
 		}
 	}
-	if leadID == nil && change.ProjectLead && change.Kind == WorkerTurnEnded && change.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED && s.ContinueImport != nil {
-		return s.ContinueImport(ctx, tx, agentID)
+	if leadID == nil && change.ProjectLead && s.LeadChanged != nil {
+		change.WorkerID = agentID
+		return s.LeadChanged(ctx, tx, change)
 	}
 	if s.workerChanges == nil || leadID == nil {
 		return nil

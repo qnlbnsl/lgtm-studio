@@ -44,6 +44,9 @@ service RequestService {
 
   // Requires Lgtm-Request-Key. Records one decision and settles any matching open choice atomically.
   rpc FinishImportExtras(FinishImportExtrasRequest) returns (FinishImportExtrasResponse);
+  // ReopenImportChoice opens the products checklist of an import again that closed without an answer,
+  // for example because the import lead ended.
+  rpc ReopenImportChoice(ReopenImportChoiceRequest) returns (ReopenImportChoiceResponse);
 
   // WatchPermissionSettings sends the permission settings, then each change.
   rpc WatchPermissionSettings(WatchPermissionSettingsRequest) returns (stream WatchPermissionSettingsResponse);
@@ -508,6 +511,9 @@ message QuestionAnswer {
   repeated uint32 options = 1;
   // The owner's own text, at most 4,096 bytes. Absent when the owner wrote none.
   optional string text = 2;
+  // Only for the products checklist of an import: the owner selects none of the products. The
+  // checklist takes selected options or this, and a text alone is no answer to it.
+  bool none = 260;
 }
 
 // RequestDecision allows or denies a permission request.
@@ -538,6 +544,18 @@ enum RequestAction {
   REQUEST_ACTION_SANDBOX = 7;
   // Reading a copy of a file that the owner labelled personal. Stage 2, part 9.
   REQUEST_ACTION_PERSONAL_FILE = 8;
+}
+
+// The import whose products checklist closed without an answer.
+message ReopenImportChoiceRequest {
+  // The import project.
+  string project_id = 1;
+}
+
+// The checklist as it is now.
+message ReopenImportChoiceResponse {
+  // The open checklist.
+  Request request = 1;
 }
 
 // The owner's choices for the complete set of offered cells.

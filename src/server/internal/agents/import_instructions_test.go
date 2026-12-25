@@ -211,7 +211,11 @@ func TestDirectImportTurnEndReachesContinuation(t *testing.T) {
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
 	called := 0
-	f.service.ContinueImport = func(ctx context.Context, tx *store.Tx, id string) error {
+	f.service.LeadChanged = func(ctx context.Context, tx *store.Tx, change WorkerChange) error {
+		if change.Kind != WorkerTurnEnded || change.Outcome != linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
+			t.Fatal("hook ran for another change", change)
+		}
+		id := change.WorkerID
 		called++
 		var idle bool
 		if err := tx.QueryRow(ctx, "SELECT state='idle' AND started_by_agent_id IS NULL FROM agents WHERE id=$1", id).Scan(&idle); err != nil {

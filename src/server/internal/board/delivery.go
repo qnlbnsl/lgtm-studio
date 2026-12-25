@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -216,8 +217,8 @@ func (b *Board) Opening(ctx context.Context, tx *store.Tx, author, recipient, ta
 	return b.transition(ctx, tx, p, a, target, row, "launch/"+start, brief, linkv1.PostKind_POST_KIND_HANDOFF)
 }
 
-// ArchitectureReady tells the lead about the architecture map of an import. In Define the lead may
-// ask the owner's import choices from now on, so it hears about the map while scouts still read.
+// ArchitectureReady tells the lead about the architecture map of an import. In Define the map can be
+// the last part of the discovery, and the owner's import choices follow the discovery.
 func (b *Board) ArchitectureReady(ctx context.Context, tx *store.Tx, projectID string) error {
 	p, ok, err := readProject(ctx, tx, projectID)
 	if err != nil || !ok {
@@ -228,33 +229,60 @@ func (b *Board) ArchitectureReady(ctx context.Context, tx *store.Tx, projectID s
 		return err
 	}
 	var state string
-	var reading, asked bool
+	var busy bool
 	if err = tx.QueryRow(ctx, `SELECT coalesce((SELECT state FROM import_discovery WHERE project_id=$1 AND part='architecture'),''),
- EXISTS(SELECT 1 FROM import_discovery WHERE project_id=$1 AND state IN ('pending','working')),
- EXISTS(SELECT 1 FROM requests WHERE project_id=$1 AND open)`, projectID).Scan(&state, &reading, &asked); err != nil {
+ EXISTS(SELECT 1 FROM import_discovery WHERE project_id=$1 AND state IN ('pending','working')) OR
+ EXISTS(SELECT 1 FROM requests WHERE project_id=$1 AND open) OR
+ EXISTS(SELECT 1 FROM agent_waiting_notices WHERE lead_id=$2)`, projectID, p.LeadID).Scan(&state, &busy); err != nil {
 		return err
 	}
 	if stage.PhaseID != "define" {
-		var noticed bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM agent_waiting_notices WHERE lead_id=$1)", p.LeadID).Scan(&noticed); err != nil || noticed || reading || asked {
-			return err
+		if busy {
+			return nil
 		}
 		return b.tellProjectLead(ctx, tx, p, "Studio finished checking the architecture map. Report its recorded result and continue only the outstanding import work. The owner decides when the import ends.")
 	}
 	text := "The architecture map did not complete."
-	switch state {
-	case "mapped", "reused":
+	if state == "mapped" || state == "reused" {
 		text = "The architecture map is ready."
-	case "skipped":
-		text = "The owner goes on without the architecture map. Record it as a gap."
+	}
+	return b.tellDiscovery(ctx, tx, p, text)
+}
+
+// DiscoveryDecided tells the lead that the owner wants another try of a part of the discovery, or
+// goes on without it. Studio repeats the map itself.
+func (b *Board) DiscoveryDecided(ctx context.Context, tx *store.Tx, projectID, part string, retry bool) error {
+	p, ok, err := readProject(ctx, tx, projectID)
+	if err != nil || !ok {
+		return err
+	}
+	if retry {
+		return b.tellProjectLead(ctx, tx, p, "The owner asks for another try of the "+part+" discovery. Start its explorer again with discovery_part "+part+".")
+	}
+	name := "the " + part + " report"
+	if part == "architecture" {
+		name = "the architecture map"
+	}
+	return b.tellDiscovery(ctx, tx, p, "The owner goes on without "+name+". Record it as a gap.")
+}
+
+// tellDiscovery adds what the lead can do now to a sentence about the discovery.
+func (b *Board) tellDiscovery(ctx context.Context, tx *store.Tx, p project, text string) error {
+	d, err := importscope.ReadDiscovery(ctx, tx, p.ID)
+	if err != nil {
+		return err
+	}
+	var asked bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM requests WHERE project_id=$1 AND open)", p.ID).Scan(&asked); err != nil {
+		return err
 	}
 	switch {
+	case !d.Settled:
+		text += " The import choices wait for the remaining discovery."
 	case asked:
 		text += " The open question stays with the owner."
-	case reading:
-		text += " The import choices can be asked as soon as their evidence is reported. The remaining discovery continues."
 	default:
-		text += " The final discovery input is available. Review the recorded evidence, resolve the import choices and complete the definition."
+		text += " The discovery is settled. Review the recorded evidence, resolve the import choices and complete the definition."
 	}
 	return b.tellProjectLead(ctx, tx, p, text)
 }

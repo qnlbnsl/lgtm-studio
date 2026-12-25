@@ -19,6 +19,9 @@ type ImportModels interface {
 
 type ImportNotices interface {
 	ArchitectureReady(context.Context, *store.Tx, string) error
+	// DiscoveryDecided tells the lead that the owner wants another try of a part of the discovery, or
+	// goes on without it.
+	DiscoveryDecided(ctx context.Context, tx *store.Tx, project, part string, retry bool) error
 }
 
 func importHead(ctx context.Context, q querier, job string) (string, error) {
@@ -266,8 +269,19 @@ func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project str
 	if phase != "define" && !resumed && !retry {
 		return save("interrupted", "Discovery ended before a map could start.")
 	}
-	if path == "" || head == "" || !retry && leadState != "working" && leadState != "idle" || !s.online(machine) {
+	if path == "" || head == "" || !retry && leadState != "working" && leadState != "idle" {
 		return nil
+	}
+	// The owner sees why the map does not start yet.
+	waits := func(reason string) error {
+		tag, err := tx.Exec(ctx, "UPDATE import_discovery SET detail=$2 WHERE project_id=$1 AND part='architecture' AND detail<>$2", project, reason)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
+	}
+	if !s.online(machine) {
+		return waits("The machine is not connected.")
 	}
 	repo, err := lockRepo(ctx, tx, repoID)
 	if err != nil {
@@ -281,11 +295,13 @@ func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project str
 		id = g.jobID
 		return save("reused", "Reused the reviewed map of the starting commit.")
 	}
-	if _, running, err := runningJob(ctx, tx, repoID); err != nil || running {
+	if _, running, err := runningJob(ctx, tx, repoID); err != nil {
 		return err
+	} else if running {
+		return waits("Another analysis of the repository is running.")
 	}
 	if err = s.checkAvailable(ctx, tx, repo); errors.Is(err, errAnswering) {
-		return nil
+		return waits("The Architecture agent answers a question first.")
 	} else if err != nil {
 		return err
 	}

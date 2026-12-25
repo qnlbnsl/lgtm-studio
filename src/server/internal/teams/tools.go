@@ -2,6 +2,7 @@ package teams
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 
 	"errors"
@@ -112,6 +113,9 @@ WHERE agent_id = $1 AND start_id = $2 AND call_id = $3`,
 	}
 
 	reply, err := p.call(ctx, tx, machineID, req)
+	if start := req.GetStartWorker(); err == nil && start.GetDiscoveryPart() != "" {
+		err = discoveryWaits(ctx, tx, req.GetAgentId(), start, cmp.Or(reply.GetRefusal().GetSentence(), reply.GetStartWorker().GetQueuedReason()))
+	}
 	if errors.Is(err, link.ErrAgentStartsNotReady) {
 		// The start gate opens again shortly, and the runner tries the call again.
 		return nil, connect.NewError(connect.CodeUnavailable, errStartsNotReady)

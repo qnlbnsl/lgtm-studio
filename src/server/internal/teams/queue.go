@@ -256,6 +256,11 @@ func (p *Part) tryStart(ctx context.Context, tx *store.Tx, service *agents.Servi
 		if refusal := (*workflow.Refusal)(nil); errors.As(err, &refusal) {
 			w.Failure = refusal.Failure
 		}
+		if req := new(linkv1.CallToolRequest); !own && proto.Unmarshal(w.Request, req) == nil {
+			if err := discoveryWaits(ctx, tx, w.LeadID, req.GetStartWorker(), sentence); err != nil {
+				return "", false, err
+			}
+		}
 		if err := p.workflows.EndWaiting(ctx, tx, w, "refused", sentence, ""); err != nil || own {
 			return "", false, err
 		}

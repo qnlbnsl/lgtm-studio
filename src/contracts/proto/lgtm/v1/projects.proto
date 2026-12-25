@@ -616,6 +616,9 @@ message Project {
   bool import_scope_ready = 28;
   // Only import projects have a status. Studio derives it from verified work.
   ImportStatus import_status = 29;
+  // Each part of the discovery has its result, or the owner goes on without it. Before that the
+  // server takes no scope choice, neither a question of the lead nor an answer of the owner.
+  bool import_discovery_settled = 260;
   // True for a project that has no repository. Its agents work in a private folder that the machine
   // keeps for the project, and repository_id names no repository that a list shows.
   bool without_repository = 100;
@@ -653,16 +656,18 @@ enum ImportStatus {
 message ImportDiscoveryPart {
   // The assignment name.
   string part = 1;
-  // The latest observed state. The state skipped is the owner's decision to go on without the map.
+  // The latest observed state.
   string state = 2;
   // The current scout, if one has started.
   string worker_id = 3;
-  // A safe progress description.
+  // A safe progress description. For a part that waits or ended without a result, the reason.
   string detail = 4;
   // The Architecture analysis job, when applicable.
   string job_id = 5;
   // Only on products. The lead confirmed one product without an owner question.
   bool single_product = 6;
+  // The owner goes on without the result of this part. A later result still replaces the state.
+  bool waived = 260;
 }
 
 // ProjectKind is whether a project is ordinary work or the repository's own project.

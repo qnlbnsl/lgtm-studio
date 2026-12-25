@@ -76,8 +76,8 @@ type Service struct {
 	SeedRestoredSession func(context.Context, *store.Tx, string, *linkv1.AgentStarted) error
 	// workerChanges hears every change of a worker, for the lead's notices.
 	workerChanges WorkerChangeFunc
-	// Direct imports have no parent to receive a worker notice.
-	ContinueImport func(context.Context, *store.Tx, string) error
+	// LeadChanged hears each change of a project lead that no agent started, such as the lead of an import.
+	LeadChanged WorkerChangeFunc
 	// A board also tracks claims that must survive a stopped worker.
 	WorkerBoard interface {
 		RetireCompleted(context.Context, func(context.Context, *store.Tx, string, string, string) error) error

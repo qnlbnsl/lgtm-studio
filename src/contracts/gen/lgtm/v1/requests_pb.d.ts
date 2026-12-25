@@ -1308,6 +1308,14 @@ export declare type QuestionAnswer = Message<"lgtm.v1.QuestionAnswer"> & {
    * @generated from field: optional string text = 2;
    */
   text?: string | undefined;
+
+  /**
+   * Only for the products checklist of an import: the owner selects none of the products. The
+   * checklist takes selected options or this, and a text alone is no answer to it.
+   *
+   * @generated from field: bool none = 260;
+   */
+  none: boolean;
 };
 
 /**
@@ -1315,6 +1323,46 @@ export declare type QuestionAnswer = Message<"lgtm.v1.QuestionAnswer"> & {
  * Use `create(QuestionAnswerSchema)` to create a new message.
  */
 export declare const QuestionAnswerSchema: GenMessage<QuestionAnswer>;
+
+/**
+ * The import whose products checklist closed without an answer.
+ *
+ * @generated from message lgtm.v1.ReopenImportChoiceRequest
+ */
+export declare type ReopenImportChoiceRequest = Message<"lgtm.v1.ReopenImportChoiceRequest"> & {
+  /**
+   * The import project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ReopenImportChoiceRequest.
+ * Use `create(ReopenImportChoiceRequestSchema)` to create a new message.
+ */
+export declare const ReopenImportChoiceRequestSchema: GenMessage<ReopenImportChoiceRequest>;
+
+/**
+ * The checklist as it is now.
+ *
+ * @generated from message lgtm.v1.ReopenImportChoiceResponse
+ */
+export declare type ReopenImportChoiceResponse = Message<"lgtm.v1.ReopenImportChoiceResponse"> & {
+  /**
+   * The open checklist.
+   *
+   * @generated from field: lgtm.v1.Request request = 1;
+   */
+  request?: Request | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.ReopenImportChoiceResponse.
+ * Use `create(ReopenImportChoiceResponseSchema)` to create a new message.
+ */
+export declare const ReopenImportChoiceResponseSchema: GenMessage<ReopenImportChoiceResponse>;
 
 /**
  * The owner's choices for the complete set of offered cells.
@@ -1815,6 +1863,17 @@ export declare const RequestService: GenService<{
     methodKind: "unary";
     input: typeof FinishImportExtrasRequestSchema;
     output: typeof FinishImportExtrasResponseSchema;
+  },
+  /**
+   * ReopenImportChoice opens the products checklist of an import again that closed without an answer,
+   * for example because the import lead ended.
+   *
+   * @generated from rpc lgtm.v1.RequestService.ReopenImportChoice
+   */
+  reopenImportChoice: {
+    methodKind: "unary";
+    input: typeof ReopenImportChoiceRequestSchema;
+    output: typeof ReopenImportChoiceResponseSchema;
   },
   /**
    * WatchPermissionSettings sends the permission settings, then each change.
