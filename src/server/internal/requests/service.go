@@ -64,6 +64,7 @@ func NewService(db *store.Store, sessions *auth.Sessions, registry *machines.Reg
 var (
 	errNoRequest     = store.NewDomainError("The request was not found.")
 	errNotWaiting    = store.NewDomainError("The request is no longer waiting.")
+	errDiscoveryOpen = store.NewDomainError("The discovery of the import still lacks a result.")
 	errOffline       = store.NewDomainError("The machine is not connected.")
 	errNotOffered    = store.NewDomainError("The answer is not one the request offers.")
 	errInvalidID     = store.NewDomainError("The request identifier is invalid.")
@@ -87,6 +88,8 @@ func writeError(err error) error {
 		return connect.NewError(connect.CodeNotFound, errNoRequest)
 	case errors.Is(err, errNotWaiting):
 		return connect.NewError(connect.CodeFailedPrecondition, errNotWaiting)
+	case errors.Is(err, errDiscoveryOpen):
+		return connect.NewError(connect.CodeFailedPrecondition, errDiscoveryOpen)
 	case errors.Is(err, errOffline):
 		return connect.NewError(connect.CodeUnavailable, errOffline)
 	case errors.Is(err, errNotOffered):

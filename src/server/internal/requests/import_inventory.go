@@ -166,8 +166,8 @@ func confirmedPaths(r *web.Request) *web.GetImportExtrasInventoryResponse {
 	if r.GetQuestion().GetImportChoice() != "products" || len(questions) != 1 || len(answers) != 1 {
 		return nil
 	}
-	// A text-only answer settles Products but does not select any component for up-front work.
-	if len(answers[0].Options) == 0 && answers[0].GetText() == "" {
+	// The owner can select none of the products. Extras then offers nothing.
+	if len(answers[0].Options) == 0 && !answers[0].GetNone() {
 		return nil
 	}
 	options := questions[0].Options

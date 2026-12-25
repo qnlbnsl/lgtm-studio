@@ -13,7 +13,7 @@ import { useRun } from '../../server/workflows';
 import { questionSubmission, requestRecordsReady, requestsOffered } from '../../server/requests';
 import { captureSession } from '../../server/sync';
 import { t } from '../../texts';
-import { DiscoverStep, discoveryRunning, discoveryStopped } from './discover';
+import { DiscoverStep, discoveryStopped } from './discover';
 import { ProductsStep } from './products';
 import { skipsProducts as singleProduct } from './products-logic';
 import { ExtrasStep } from './extras';
@@ -59,20 +59,18 @@ function scopeSettled(s: State, project: Project): boolean {
 
 /** A saved single product can reach Extras before the lead confirms the final scope. */
 export function skipsProducts(s: State, project: Project): boolean {
-  if (productsDecision(s, project) !== 'absent') return false;
-  if (singleProduct(s, project) || scopeSettled(s, project)) return true;
-  return !!project.importScopeReady && !discoveryRunning(project) && !discoveryStopped(s, project);
+  return productsDecision(s, project) === 'absent'
+    && (singleProduct(s, project) || scopeSettled(s, project) || !!project.importScopeReady);
 }
 
 export function reachedStep(s: State, project: Project): StepId {
   if (scopeSettled(s, project)) return 'import';
+  if (project.importExtras) return 'extras';
+  // The server takes no scope choice before each part has its result or the owner goes on without it.
+  if (!project.importDiscoverySettled) return 'discover';
   const decision = productsDecision(s, project);
-  // The lead asks about products as soon as their scout reports; the other scouts can still run.
   if (decision === 'pending') return 'products';
-  if (decision === 'answered' || project.importExtras) return 'extras';
-  if (discoveryRunning(project) || discoveryStopped(s, project)) return 'discover';
-  if (skipsProducts(s, project)) return 'extras';
-  return 'discover';
+  return decision === 'answered' || skipsProducts(s, project) ? 'extras' : 'discover';
 }
 
 const stepPath = (project: Project, step: StepId): string => `/p/${project.id}/center/${step}`;
@@ -83,10 +81,7 @@ export function importNavigation(s: State, project: Project, requested: string |
   const skipped = skipsProducts(s, project);
   const reachedAt = STEPS.indexOf(reached);
   const enabled = (step: StepId, index: number) => index <= reachedAt && !(step === 'products' && skipped);
-  // While the scouts still run, the center opens on Discover and its live map; later steps that
-  // are already reached stay one click away.
-  const landing: StepId = discoveryRunning(project) && reached !== 'import' ? 'discover' : reached;
-  const shown = STEPS.find((step, i) => step === requested && enabled(step, i)) ?? landing;
+  const shown = STEPS.find((step, i) => step === requested && enabled(step, i)) ?? reached;
   const open = (step: StepId) => go(stepPath(project, step));
   // Discover offers only reached steps. The forms call next after saving, using the callback
   // from before the save unlocked the following step. The destination still checks its own route.
@@ -99,7 +94,7 @@ export function importNavigation(s: State, project: Project, requested: string |
   // A completed report and the lead's selection question are separate writes.
   // Keep a Products deep link while the decision is still unknown.
   const awaitingProducts = requested === 'products' && reached === 'discover' && !discoveryStopped(s, project)
-    && !discoveryRunning(project) && productsDecision(s, project) === 'absent' && !skipped;
+    && !!project.importDiscoverySettled && productsDecision(s, project) === 'absent' && !skipped;
   const replacement = ready && !awaitingProducts && requested && requested !== shown ? stepPath(project, shown) : undefined;
   return { reachedAt, skipped, shown, open, next, nextStep, replacement, settled: scopeSettled(s, project) };
 }

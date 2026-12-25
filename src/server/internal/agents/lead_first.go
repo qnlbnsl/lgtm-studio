@@ -37,11 +37,12 @@ func (s *Service) RefreshWaitingLead(ctx context.Context, tx *store.Tx, leadID s
 	var ownerPick string
 	var mode webv1.RunMode
 	var saved []byte
+	var ownerModel *string
 	err := tx.QueryRow(ctx, `
 SELECT project_id, machine_id, name, harness, model_id, effort_id, permission_level, sign_in_id, run_mode, model_selection,
-    owner_harness_default, coalesce(owner_sign_in_id, ''), state = 'starting' AND start_id IS NULL
+    owner_harness_default, owner_model_id, coalesce(owner_sign_in_id, ''), state = 'starting' AND start_id IS NULL
 FROM agents WHERE id = $1 FOR UPDATE`, leadID).Scan(&lead.ProjectId, &lead.RunnerId, &lead.Name, &lead.Harness, &lead.ModelId, &lead.EffortId,
-		&lead.PermissionLevel, &lead.SignInId, &mode, &saved, &ownerChat, &ownerPick, &waits)
+		&lead.PermissionLevel, &lead.SignInId, &mode, &saved, &ownerChat, &ownerModel, &ownerPick, &waits)
 	if err == nil && !waits || errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED, "The project's first agent does not wait for its start.")
 	}
@@ -110,7 +111,7 @@ FROM agents WHERE id = $1 FOR UPDATE`, leadID).Scan(&lead.ProjectId, &lead.Runne
 	readDescription := readStartHarnessDescription
 	if ownerChat {
 		readDescription = readOwnerHarnessDescription
-		signIn, err = s.chooseOwnerSignIn(ctx, tx, lead.RunnerId, lead.Harness, ownerPick, lead.GetSignInId(), lead.ModelId, lead.EffortId)
+		signIn, err = s.chooseOwnerSignIn(ctx, tx, lead.RunnerId, lead.Harness, ownerPick, lead.GetSignInId(), ownerModel, lead.EffortId)
 	} else if known, standing := s.startStanding(ctx, tx, lead.RunnerId, lead.Harness, lead.GetSignInId()); standing != nil {
 		err = standing
 	} else if known.Refused != "" {
@@ -125,6 +126,12 @@ FROM agents WHERE id = $1 FOR UPDATE`, leadID).Scan(&lead.ProjectId, &lead.Runne
 	description, err := readDescription(ctx, tx, lead.RunnerId, lead.Harness, lead.GetSignInId())
 	if err != nil {
 		return nil, false, err
+	}
+	if ownerChat {
+		lead.ModelId = s.offeredModel(lead.Harness, description, ownerModel)
+		if _, err := tx.Exec(ctx, "UPDATE agents SET model_id = $2 WHERE id = $1", leadID, lead.ModelId); err != nil {
+			return nil, false, err
+		}
 	}
 	if lead.Harness == "claude" && signIn == nil || !supportsLeadSelection(lead.Harness, description, lead.GetModelId(), lead.GetEffortId()) {
 		return nil, false, projects.ErrLeadChoiceUnavailable

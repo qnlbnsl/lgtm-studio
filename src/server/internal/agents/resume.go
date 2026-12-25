@@ -615,6 +615,9 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 	if lead.harness == "claude" && signIn == nil || !reportedIsolationUnavailable(machine) && !description.GetSignedIn() {
 		return 0, errResumeSignedOut
 	}
+	if ownerDefault {
+		start.ModelId = s.offeredModel(lead.harness, description, start.ModelId)
+	}
 	if ownerDefault && (ownerModel != nil || ownerEffort != nil) && !supportsLeadSelection(lead.harness, description, start.GetModelId(), start.GetEffortId()) {
 		return 0, projects.ErrLeadChoiceUnavailable
 	}

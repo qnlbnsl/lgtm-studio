@@ -146,7 +146,7 @@ func TestImportVerificationCommitsOnce(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.write("verify an import through the board", func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, `CREATE TABLE import_discovery (project_id text,part text,state text,worker_id text,detail text,single_product boolean DEFAULT false);
+		_, err := tx.Exec(ctx, `CREATE TABLE import_discovery (project_id text,part text,state text,worker_id text,detail text,single_product boolean DEFAULT false,waived boolean DEFAULT false);
 CREATE TABLE import_options (project_id text,testing text,setup_policy text,run_id text,failed_baseline_commit text,baseline_deferred boolean);
 ALTER TABLE projects ADD COLUMN import_start_commit text;
 ALTER TABLE projects ADD COLUMN import_scope_ready boolean NOT NULL DEFAULT false;

@@ -173,5 +173,15 @@ func (s *Service) OwnerModelChoice(ctx context.Context, tx *store.Tx, msg *v1.Cr
 	if s.modelPolicy.GovernedOption(msg.Harness, desc.AdapterVersion, msg.GetModelId(), msg.GetEffortId()) {
 		return false, nil
 	}
-	return supportsLeadSelection(msg.Harness, desc, msg.GetModelId(), msg.GetEffortId()), nil
+	return supportsLeadSelection(msg.Harness, desc, deref(s.offeredModel(msg.Harness, desc, msg.ModelId)), msg.GetEffortId()), nil
+}
+
+// offeredModel returns the name under which an account offers a chosen model. A start without a
+// launch policy compares its model with the account's own list, and the adapter of the account can
+// know the catalog's model by a short name only, such as opus.
+func (s *Service) offeredModel(harness string, description *v1.HarnessDescription, model *string) *string {
+	if s.modelPolicy == nil || model == nil || *model == "" {
+		return model
+	}
+	return new(s.modelPolicy.OfferedOption(harness, description, *model))
 }

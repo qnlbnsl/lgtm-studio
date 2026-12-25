@@ -2,6 +2,7 @@ package architecture
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -206,18 +207,20 @@ func TestAgentStepIsBoundedAndNeverFailsTheJob(t *testing.T) {
 		if job.state != jobSucceeded || !slices.Contains(job.warnings, warnNoStart) || f.state(f.repo).GetChatId() != "" {
 			t.Fatalf("A refused start of the agent did not end in a graph by folder: %+v", job)
 		}
+		f.keepsCause(job, "The account has no session.")
 	})
 	t.Run("older runner refuses the agent", func(t *testing.T) {
 		t.Parallel()
 		// The start is accepted, and the runner then refuses the Architecture tool set, so the
 		// agent fails without a turn. The job must not wait for the planning limit.
 		f := newFixture(t, func(l *Limits) { l.PlanningLimit = 10 * time.Minute })
-		f.chats.refuseAgent = true
+		f.chats.refuseAgent, f.chats.endCause = true, "The machine has no adapter for the agent."
 		began := time.Now()
 		job := f.ended(f.startJob(true, false).GetId())
 		if job.state != jobSucceeded || !slices.Contains(job.warnings, warnNoStart) || time.Since(began) > time.Minute {
 			t.Fatalf("A refused agent did not end promptly in a graph by folder after %s: %+v", time.Since(began), job)
 		}
+		f.keepsCause(job, "The machine has no adapter for the agent.")
 	})
 	t.Run("agent refused with a public error", func(t *testing.T) {
 		t.Parallel()
@@ -226,6 +229,20 @@ func TestAgentStepIsBoundedAndNeverFailsTheJob(t *testing.T) {
 		job := f.ended(f.startJob(true, false).GetId())
 		if job.state != jobSucceeded || !slices.Contains(job.warnings, warnNoStart) {
 			t.Fatalf("A refused start of the agent did not end in a graph by folder: %+v", job)
+		}
+		f.keepsCause(job, "The harness is not installed.")
+	})
+	t.Run("error of the server", func(t *testing.T) {
+		t.Parallel()
+		// The text of such an error can hold data, so only the log has it.
+		f := newFixture(t)
+		f.chats.startErr = errors.New("relation holds secret-value")
+		job := f.ended(f.startJob(true, false).GetId())
+		if job.state != jobSucceeded || job.incompleteSentence != incompleteNoStart || strings.Contains(strings.Join(job.warnings, " "), "secret-value") {
+			t.Fatalf("The job shows the error of the server: %+v", job)
+		}
+		if text := f.log.String(); !strings.Contains(text, "secret-value") {
+			t.Fatalf("The log misses the error: %s", text)
 		}
 	})
 	t.Run("server without agents", func(t *testing.T) {
@@ -237,6 +254,18 @@ func TestAgentStepIsBoundedAndNeverFailsTheJob(t *testing.T) {
 			t.Fatalf("A server without agents did not draw the graph from the scan alone: %+v", job)
 		}
 	})
+}
+
+// keepsCause checks that a job, its graph and the log name why the agent did not start.
+func (f *fixture) keepsCause(job jobRow, cause string) {
+	f.t.Helper()
+	want := incompleteNoStart + " " + cause
+	if graph := f.state(f.repo).GetGraph(); job.incompleteSentence != want || graph.GetIncompleteSentence() != want {
+		f.t.Fatalf("The job says %q and its graph says %q, want %q.", job.incompleteSentence, graph.GetIncompleteSentence(), want)
+	}
+	if text := f.log.String(); !strings.Contains(text, "The Architecture agent could not start.") || !strings.Contains(text, cause) || !strings.Contains(text, job.id) {
+		f.t.Fatalf("The log misses the cause: %s", text)
+	}
 }
 
 func TestStartValidatesAndRefusesWithSentences(t *testing.T) {

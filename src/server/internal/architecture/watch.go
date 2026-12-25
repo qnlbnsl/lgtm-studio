@@ -68,7 +68,7 @@ func (s *Service) loadState(ctx context.Context, q *store.ReadTx, repositoryID s
 		return nil, graphRow{}, err
 	}
 	if chats := s.chats(); chats != nil && repo.chatID != "" {
-		ended, err := chats.Ended(ctx, q, repo.chatID)
+		ended, _, err := chats.Ended(ctx, q, repo.chatID)
 		if err != nil {
 			return nil, graphRow{}, err
 		}

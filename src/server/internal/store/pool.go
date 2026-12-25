@@ -87,6 +87,16 @@ func (e *domainError) Error() string { return e.message }
 // NewDomainError declares a sentinel with a fixed public message.
 func NewDomainError(message string) error { return &domainError{message: message} }
 
+// DomainSentence returns the fixed public message of a declared sentinel in an error's chain, and
+// nothing for every other error.
+func DomainSentence(err error) string {
+	var known *domainError
+	if errors.As(err, &known) {
+		return known.message
+	}
+	return ""
+}
+
 var (
 	errConnection = NewDomainError("The database connection could not be opened.")
 	// ErrPoolSize reports a pool setting below the eight connections that the Store needs.

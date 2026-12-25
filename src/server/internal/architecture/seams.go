@@ -53,8 +53,9 @@ type Conversations interface {
 	// conversation that is already gone needs nothing and gives no error.
 	Interrupt(ctx context.Context, tx *store.Tx, chatID string) error
 	// Ended reports whether the agent of a conversation failed or stopped, for example because an
-	// older runner refused to start it. A conversation that is gone has ended.
-	Ended(ctx context.Context, tx *store.ReadTx, chatID string) (bool, error)
+	// older runner refused to start it, and the sentence that names the cause when one is known. A
+	// conversation that is gone has ended.
+	Ended(ctx context.Context, tx *store.ReadTx, chatID string) (ended bool, cause string, err error)
 }
 
 // ErrNoConversation says that a dedicated conversation is gone or cannot take a message.

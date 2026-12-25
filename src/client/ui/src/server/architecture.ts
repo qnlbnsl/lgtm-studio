@@ -13,7 +13,7 @@
 import { create } from '@bufbuild/protobuf';
 import type { CallOptions } from '@connectrpc/connect';
 import {
-  ArchitectureExportFormat, ArchitectureJobState, ArchitectureService, ArchitectureStateSchema,
+  ArchitectureExportFormat, ArchitectureJobState, ArchitectureService, ArchitectureStateSchema, type ImportDiscoveryDecision,
   type ArchitectureBoard, type ArchitectureCorrection, type ArchitectureEstimate, type GetArchitectureConnectionResponse,
   type ArchitectureFlow, type ArchitectureGraph, type ArchitectureHit, type ArchitectureItem, type ArchitectureItemKind,
   type ArchitectureJob, type ArchitectureLinkKind, type ArchitectureState, type ArchitectureSystem, type ArchitectureStatus, type AskArchitectureResponse,
@@ -104,6 +104,12 @@ export interface AnalysisChoice {
   effortId: string;
   /** True runs the agent again on what the ended job kept: its scan, or its graph with missing descriptions. */
   retry?: boolean;
+}
+
+/** Tries a part of an import's discovery again, or lets the import go on without its result. */
+export async function decideDiscovery(scope: SessionScope, projectId: string, part: string, decision: ImportDiscoveryDecision): Promise<void> {
+  await keyed(scope, 'import-part:' + JSON.stringify([projectId, part, decision]),
+    (options) => scope.clients.architecture.decideImportDiscovery({ projectId, part, decision }, options));
 }
 
 /** The choices of a job that ended, so that Retry asks for the same analysis. */

@@ -163,13 +163,18 @@ func attachDiscovery(ctx context.Context, tx *store.ReadTx, p *webv1.Project) er
 		return err
 	}
 	p.ImportScopeReady = scope.Ready()
-	rows, err := tx.Query(ctx, "SELECT part,state,worker_id,detail,job_id,single_product FROM import_discovery WHERE project_id=$1 ORDER BY part", p.Id)
+	discovery, err := importscope.ReadDiscovery(ctx, tx, p.Id)
+	if err != nil {
+		return err
+	}
+	p.ImportDiscoverySettled = discovery.Settled
+	rows, err := tx.Query(ctx, "SELECT part,state,worker_id,detail,job_id,single_product,waived FROM import_discovery WHERE project_id=$1 ORDER BY part", p.Id)
 	if err != nil {
 		return err
 	}
 	p.ImportDiscovery, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.ImportDiscoveryPart, error) {
 		part := new(webv1.ImportDiscoveryPart)
-		return part, row.Scan(&part.Part, &part.State, &part.WorkerId, &part.Detail, &part.JobId, &part.SingleProduct)
+		return part, row.Scan(&part.Part, &part.State, &part.WorkerId, &part.Detail, &part.JobId, &part.SingleProduct, &part.Waived)
 	})
 	if err != nil {
 		return err

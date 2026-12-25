@@ -388,7 +388,7 @@ func (s *Service) chooseOwnerSignIn(ctx context.Context, q machines.Querier, mac
 		if err != nil {
 			return nil, err
 		}
-		if supportsLeadSelection(harness, description, deref(model), deref(effort)) {
+		if supportsLeadSelection(harness, description, deref(s.offeredModel(harness, description, model)), deref(effort)) {
 			return &choice, nil
 		}
 		if first == nil && description != nil {

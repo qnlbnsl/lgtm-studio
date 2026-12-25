@@ -431,7 +431,7 @@ func incompleteReason(job jobRow, warning string) string {
 	case warning == warnNotPrepared:
 		reason = incompleteNotPrepared
 	case warning == warnNoStart || warning == warnKeptPlanStart:
-		reason = incompleteNoStart
+		reason = strings.TrimSpace(incompleteNoStart + " " + job.incompleteSentence)
 	case warning == warnLate || warning == warnKeptPlanLate:
 		reason = incompleteLate
 	case warning == warnNoReminder || warning == warnKeptReminder:
@@ -513,6 +513,7 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 	if job.describingStartedAt == nil {
 		// A retry that starts here, on a saved graph, reaches the agent first.
 		var outcome string
+		var refused error
 		_, err := s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 			now := s.now()
 			row, err := readGraph(ctx, tx, j.graphID)
@@ -540,7 +541,7 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 			}
 			j.describeDoneAtRound, j.turnsEnded, j.turnOutcome = j.descriptionsDone+j.notesDone, 0, linkv1.TurnOutcome_TURN_OUTCOME_UNSPECIFIED
 			if err := s.reachDescriber(ctx, tx, chats, j, repo); err != nil {
-				outcome = incompleteNoStart
+				outcome, refused = withCause(incompleteNoStart, err), err
 				return nil
 			}
 			j.describeRounds = 1
@@ -549,6 +550,9 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 		})
 		if err != nil {
 			return err
+		}
+		if refused != nil {
+			s.logRefusal(ctx, job, refused)
 		}
 		if outcome != "" {
 			current, err := s.loadJob(ctx, job.id)
@@ -580,6 +584,7 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 		// the changed cards may still be missing. They never make the map look incomplete, so
 		// whatever ends the step then ends it without a cause.
 		described := current.descriptionsDone >= current.descriptionsNeeded
+		gone, why := s.agentEnded(ctx, chats, current)
 		cause := func(reason string) string {
 			if described {
 				return ""
@@ -612,7 +617,7 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 			if stalls >= describeStalls || current.describeRounds >= maxDescribeRounds {
 				return s.finishDescribing(ctx, current, cause(incompleteStopped+toolSentence(current)))
 			}
-			var unreachable bool
+			var unreachable error
 			_, err := s.mutate(ctx, current.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 				if !j.describing() || j.turnsEnded == 0 {
 					return nil
@@ -623,8 +628,7 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 					}
 					return domainOnly(chats.Send(ctx, child, repo.chatID, describeMessage(*j, j.describeRounds == 0)))
 				})
-				if err != nil {
-					unreachable = true
+				if unreachable = err; err != nil {
 					return nil
 				}
 				j.describeStalls, j.describeRounds, j.turnsEnded = stalls, j.describeRounds+1, 0
@@ -638,13 +642,14 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 			if err != nil {
 				return err
 			}
-			if unreachable {
-				return s.finishDescribing(ctx, current, cause(incompleteUnreachable))
+			if unreachable != nil {
+				s.logRefusal(ctx, current, unreachable)
+				return s.finishDescribing(ctx, current, cause(withCause(incompleteUnreachable, unreachable)))
 			}
 			continue
-		case s.agentEnded(ctx, chats, current):
+		case gone:
 			// Also before the first round: an agent that is gone cannot finish its turn.
-			return s.finishDescribing(ctx, current, cause(incompleteStopped+toolSentence(current)))
+			return s.finishDescribing(ctx, current, cause(strings.TrimSpace(incompleteStopped+" "+why)+toolSentence(current)))
 		}
 		wait := min(s.limits.PollMax, max(time.Until(deadline), time.Millisecond))
 		timer := time.NewTimer(wait)

@@ -125,7 +125,7 @@ func (f *fixture) ended(c *chats.ArchitectureConversations, chatID string) bool 
 	var ended bool
 	if err := f.db.Read(f.t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
 		var err error
-		ended, err = c.Ended(ctx, tx, chatID)
+		ended, _, err = c.Ended(ctx, tx, chatID)
 		return err
 	}); err != nil {
 		f.t.Fatal(err)

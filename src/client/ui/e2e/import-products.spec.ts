@@ -46,7 +46,7 @@ const ask = (id: string, options: typeof products) => ({
   body: { case: 'question', value: { importChoice: 'products', suggestedOptions: [0, 1], questions: [{ header: 'Products', text: 'Three products were found.', multiple: true, ownText: true, options }] } },
 }) satisfies MessageInitShape<typeof RequestSchema>;
 const question = ask('products-question', products);
-const close = (r: typeof question, answers: { options: number[]; text?: string }[]) => ({
+const close = (r: typeof question, answers: { options: number[]; text?: string; none?: boolean }[]) => ({
   ...r, state: RequestState.CLOSED, outcome: RequestOutcome.ANSWERED, closedAt: timestampFromMs(Date.now()),
   answer: { by: RequestAnswerer.OWNER, answer: { case: 'answers', value: { answers } } },
 }) satisfies MessageInitShape<typeof RequestSchema>;
@@ -67,7 +67,7 @@ async function open(page: import('@playwright/test').Page, website: Parameters<t
     repositoryId: repo.id, checkout: { place: { case: 'folderId', value: project.folderId } },
   }, { headers: { 'Lgtm-Request-Key': 'import-products-scan' } });
   workspace.control.advance(20);
-  const importing = { ...project, importDiscovery: [{ part: 'architecture', state: 'mapped', jobId: job!.id }] };
+  const importing = { ...project, importDiscoverySettled: true, importDiscovery: [{ part: 'architecture', state: 'mapped', jobId: job!.id }] };
   const web = await serveWebsite(website);
   const own = new Set<unknown>([ProjectService.method.watchProjects, AgentService.method.watchAgents, RequestService.method.watchRequests, RequestService.method.answerRequest]);
   try {
@@ -185,12 +185,13 @@ siteTest('the products step marks the map, refuses once, retries, and turns read
   });
 });
 
-siteTest('a question that closed with text only shows the text and moves on', async ({ page, website }, info) => {
+siteTest('a question that closed with none of the products says so and moves on', async ({ page, website }, info) => {
   test.skip(info.project.name !== 'desktop', 'The Import center is built for the laptop.');
-  await open(page, website, once([close(question, [{ options: [], text: 'Only the storefront' }])]), async ({ step }) => {
-    await expect(step.getByText('Saved answer: Only the storefront')).toBeVisible();
+  await open(page, website, once([close(question, [{ options: [], none: true, text: 'All of it is old' }])]), async ({ step }) => {
+    await expect(step.getByText('None of these products belongs to the import.')).toBeVisible();
+    await expect(step.getByText('Saved answer: All of it is old')).toBeVisible();
     await expect(step.getByRole('checkbox', { name: /Storefront/ })).not.toBeChecked();
-    await step.getByRole('button', { name: /Continue with/ }).click();
+    await step.getByRole('button', { name: 'Extras', exact: true }).click();
     await expect(step).toBeHidden();
     await expect(page.getByRole('button', { name: /Extras$/ })).toHaveAttribute('aria-current', 'step');
     await expect(page.locator('.ic-steps .done').getByRole('button', { name: /Products$/ })).toBeEnabled();

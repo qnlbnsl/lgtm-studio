@@ -660,7 +660,6 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
   const brief = askedBrief(r);
   const recommended = brief && questions.length === 1 ? askedRecommendation(brief, r.options ?? []) : null;
   const grant = brief && (brief.reviewer || brief.grant !== LeadGrantKind.UNSPECIFIED);
-  const importKind = brief && r.record.body.case === 'question' ? r.record.body.value.importChoice : '';
   const [picks, setPicks] = useState<number[][]>(() => {
     const form = r.record.body.case === 'question' ? r.record.body.value : null;
     return questions.map((q, i) => i === 0 && form?.importChoice && brief
@@ -668,7 +667,9 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
   });
   const [texts, setTexts] = useState<string[]>(() => questions.map(() => ''));
   const { locked, feedback, pending } = questionFeedback(r, briefOfServer(r));
-  const ready = questions.length > 0 && questions.every((_, i) => (picks[i]?.length ?? 0) > 0 || !!texts[i]?.trim());
+  // The products of an import need a selection or the explicit none. A text alone settles nothing.
+  const products = r.record.body.case === 'question' && r.record.body.value.importChoice === 'products';
+  const ready = questions.length > 0 && questions.every((_, i) => (picks[i]?.length ?? 0) > 0 || !products && !!texts[i]?.trim());
   const accept = !!recommended && picks[0]?.length === 1 && !texts[0]?.trim() &&
     (picks[0][0] === -1 || recommended.id === 'option:' + picks[0][0]);
   const pick = (i: number, option: number, multiple: boolean) => {
@@ -691,15 +692,6 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
       void act.answerQuestions(r.id, questions.map((_, i) => ({ options: picks[i] ?? [], ...(texts[i]?.trim() && { text: texts[i]!.trim() }) })));
     }
   };
-  if (['testing', 'coverage', 'design_source', 'previews'].includes(importKind)) {
-    const settings = importKind === 'testing' && questions[0]?.options[1]?.description;
-    return <div class="srq-form col">
-      <a href={`#/p/${r.project}/center/extras`}>{tx('import_center.extras.question_link')}</a>
-      {settings && settings.includes('\n') && <details><summary>{tx('import_center.extras.test_settings')}</summary>
-        <pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:16rem;overflow:auto">{settings.split('\n').slice(1).join('\n')}</pre>
-      </details>}
-    </div>;
-  }
   return <form class="srq-form col" onSubmit={send} aria-busy={pending || undefined}>
     {questions.map((q, i) => {
       const own = q.ownText || !q.options.length;
@@ -722,7 +714,9 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
           placeholder={tx('permissions.question.own')} onInput={(e) => type(i, e.currentTarget.value, q.multiple)} />}
       </fieldset>;
     })}
-    <div><button type="submit" class="btn" disabled={!ready || locked}><Icon name="send" size={13} />{tx('permissions.question.send')}</button></div>
+    <div><button type="submit" class="btn" disabled={!ready || locked}><Icon name="send" size={13} />{tx('permissions.question.send')}</button>
+      {products && <button type="button" class="btn ghost" disabled={locked}
+        onClick={() => void act.answerQuestions(r.id, [{ options: [], none: true, ...(texts[0]?.trim() && { text: texts[0].trim() }) }])}>{tx('import_center.products.none')}</button>}</div>
     {feedback}
   </form>;
 }

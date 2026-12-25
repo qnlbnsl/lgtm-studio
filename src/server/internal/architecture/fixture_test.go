@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -289,6 +290,24 @@ type sent struct {
 	choice                     AgentChoice
 }
 
+// logBuffer keeps the log of a service that writes from several goroutines.
+type logBuffer struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.Write(p)
+}
+
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.String()
+}
+
 // fakeChats records what the part asks of the conversations and hands out agents.
 type fakeChats struct {
 	mu     sync.Mutex
@@ -301,9 +320,11 @@ type fakeChats struct {
 	// refuseAgent makes every started agent fail without a turn, as an older runner does.
 	busy        bool
 	refuseAgent bool
-	startErr    error
-	sendErr     error
-	seq         int
+	// endCause names why an agent that ended did.
+	endCause string
+	startErr error
+	sendErr  error
+	seq      int
 }
 
 func (c *fakeChats) Start(_ context.Context, _ *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error) {
@@ -337,10 +358,10 @@ func (c *fakeChats) Interrupt(_ context.Context, _ *store.Tx, chatID string) err
 	return nil
 }
 
-func (c *fakeChats) Ended(_ context.Context, _ *store.ReadTx, chatID string) (bool, error) {
+func (c *fakeChats) Ended(_ context.Context, _ *store.ReadTx, chatID string) (bool, string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.ended[chatID] || slices.Contains(c.interrupts, chatID), nil
+	return c.ended[chatID] || slices.Contains(c.interrupts, chatID), c.endCause, nil
 }
 
 func (c *fakeChats) interrupted() []string {
@@ -751,6 +772,8 @@ func (r *fakeReader) Export(format lgtmv1.ArchitectureExportFormat, _ *lgtmv1.Ar
 
 // fixture is one database with two repositories, each with a saved folder on its own client.
 type fixture struct {
+	// log holds what the service logged.
+	log    logBuffer
 	t      *testing.T
 	db     *store.Store
 	hub    *fakeHub
@@ -927,7 +950,7 @@ func (f *fixture) startStoppable(limits Limits) (*Service, func()) {
 	if f.real {
 		engine = Engine{}
 	}
-	svc, err := New(Options{Store: f.db, Shutdown: life, Machines: f.hub, Conversations: f.chats, Engine: engine, Limits: limits, TeamWork: f.teamWork, ImportModels: f.importModels})
+	svc, err := New(Options{Store: f.db, Shutdown: life, Machines: f.hub, Conversations: f.chats, Engine: engine, Limits: limits, TeamWork: f.teamWork, ImportModels: f.importModels, Logger: slog.New(slog.NewTextHandler(&f.log, nil))})
 	if err != nil {
 		f.t.Fatal(err)
 	}
