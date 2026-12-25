@@ -1,7 +1,13 @@
 // Package commandrole defines which machine roles can receive a link command.
 package commandrole
 
-import linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+import (
+	"path"
+	"strings"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
+)
 
 // MaxPreviewSockets leaves most of the 64 service calls available to other work.
 const MaxPreviewSockets = 16
@@ -28,7 +34,29 @@ func Allowed(command *linkv1.Command, agents, tests, previews bool) bool {
 
 // RegisteredSite excludes every launch option from a viewing request.
 func RegisteredSite(run *linkv1.RunPreview) bool {
-	return run.GetUseRunningSite() && run.Command == "" && run.CheckoutPath == "" && run.FolderTarget == nil && !run.PreparePackages
+	return run.GetUseRunningSite() && run.Command == "" && run.CheckoutPath == "" && run.FolderTarget == nil && !run.PreparePackages && run.ComponentPath == "" && len(run.WorkspaceLockfiles) == 0
+}
+
+// ValidPreviewScope requires an explicit worktree folder for every installation.
+// A shared lockfile can only belong to a strict ancestor of that folder.
+func ValidPreviewScope(run *linkv1.RunPreview) bool {
+	if !run.PreparePackages && len(run.WorkspaceLockfiles) != 0 {
+		return false
+	}
+	if run.ComponentPath == "" {
+		return !run.PreparePackages
+	}
+	if run.UseRunningSite || run.GetFolderTarget().GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE ||
+		!importpaths.PreviewFolder(run.ComponentPath) || len(run.WorkspaceLockfiles) > 2 {
+		return false
+	}
+	for _, file := range run.WorkspaceLockfiles {
+		dir := path.Dir(file)
+		if !importpaths.PreviewFolder(file) || file == "." || run.ComponentPath == "." || dir != "." && !strings.HasPrefix(run.ComponentPath, dir+"/") {
+			return false
+		}
+	}
+	return true
 }
 
 // CallAllowed confines preview hosts to the registered site's HTTP traffic.

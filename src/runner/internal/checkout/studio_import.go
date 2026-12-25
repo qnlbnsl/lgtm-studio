@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/studioevents"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/previewpackages"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/testsource"
 	"google.golang.org/protobuf/proto"
 )
@@ -394,6 +395,7 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 	// Index tracked paths only. Never execute a build, parse a user script, or read ignored files.
 	firstOmitted := map[string]string{}
 	groups := map[string]*web.ArchitectureComponent{}
+	packages := previewpackages.Files{}
 	sources := map[string]string{}
 	var files []string
 	// Only retained paths and their terminators spend the path budget.
@@ -422,8 +424,13 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 		if screenName(file) && len(inv.Mockups) < 32 {
 			inv.Mockups = append(inv.Mockups, file)
 		}
+		base := path.Base(file)
+		manifest := committed && (base == "package.json" || base == "pyproject.toml" || base == "pnpm-workspace.yaml")
+		if committed && (manifest || base == "uv.lock" || slices.Contains(previewpackages.NodeLocks, base)) {
+			packages[file] = nil
+		}
 		if !importSourceFile(file) {
-			return file == "go.mod"
+			return manifest || file == "go.mod"
 		}
 		group := importpaths.Group(file)
 		g := groups[group]
@@ -461,6 +468,20 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 	}
 	folders := productFolders(inv, files, sources)
 	source.countTestsAndScreens(ctx, inv, groups, files, sources, folders)
+	if committed {
+		// Only the bounded Git snapshot supplies workspace declarations.
+		for file := range packages {
+			packages[file] = source.blobs[file]
+		}
+		for name, group := range groups {
+			if name != "Root" {
+				group.WorkspaceLockfiles = packages.Shared(name)
+			}
+		}
+		for name, folder := range folders {
+			folder.WorkspaceLockfiles = packages.Shared(name)
+		}
+	}
 	budget := dependencyByteBudget
 	for i, file := range files {
 		if ctx.Err() != nil {

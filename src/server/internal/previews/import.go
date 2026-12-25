@@ -177,7 +177,7 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 			return nil, err
 		}
 	} else {
-		if err := s.enqueuePreview(ctx, tx, r, path, target, source, permission.Policy == "prepare"); err != nil {
+		if err := s.enqueuePreview(ctx, tx, r, path, target, source, permission.Scope(component)); err != nil {
 			return nil, err
 		}
 		r.state, r.error = stateStarting, ""
@@ -200,25 +200,25 @@ func importStatus(r record) *link.CallToolResponse {
 
 // A manual restart of an unchanged managed command must use the same
 // current assignment. Editing the preview separately removes the grant.
-func (s *Service) restartCheckout(ctx context.Context, tx *store.Tx, r record) (string, string, error) {
+func (s *Service) restartCheckout(ctx context.Context, tx *store.Tx, r record) (string, importscope.PreviewScope, error) {
 	var checkout, agent, component string
 	err := tx.QueryRow(ctx, "SELECT checkout,agent_id,component FROM import_preview_launches WHERE preview_id=$1", r.id).Scan(&checkout, &agent, &component)
 	if errors.Is(err, pgx.ErrNoRows) {
 		path, err := checkoutPath(ctx, tx, r)
-		return path, "", err
+		return path, importscope.PreviewScope{}, err
 	}
 	if err != nil {
-		return "", "", err
+		return "", importscope.PreviewScope{}, err
 	}
 	if !s.options.ImportSetup {
-		return "", "", errNoCheckout
+		return "", importscope.PreviewScope{}, errNoCheckout
 	}
 	permission, err := importscope.ReadPermission(ctx, tx, r.place.projectID)
 	if err != nil {
-		return "", "", err
+		return "", importscope.PreviewScope{}, err
 	}
 	if permission.Refusal(component) != "" {
-		return "", "", errNotPermitted
+		return "", importscope.PreviewScope{}, errNotPermitted
 	}
 	var assigned bool
 	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects p
@@ -233,10 +233,10 @@ func (s *Service) restartCheckout(ctx context.Context, tx *store.Tx, r record) (
  AND EXISTS(SELECT 1 FROM teams t JOIN sprints sp ON sp.id=ANY(t.sprint_ids) WHERE t.id=a.id AND t.project_id=p.id AND NOT t.deleted AND sp.project_id=p.id AND sp.phase_id<>'done'))))`,
 		r.place.projectID, agent, r.machineID, checkout).Scan(&assigned)
 	if err != nil {
-		return "", "", err
+		return "", importscope.PreviewScope{}, err
 	}
 	if !assigned {
-		return "", "", errNoCheckout
+		return "", importscope.PreviewScope{}, errNoCheckout
 	}
-	return checkout, permission.Policy, nil
+	return checkout, permission.Scope(component), nil
 }

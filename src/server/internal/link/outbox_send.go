@@ -218,6 +218,12 @@ FROM link_commands
 		if allowed && command.GetMergeBranch().GetGithubSync().GetFetchOnly() && !supports(func(h *Handle) bool { return h.fetchesMergeCommit }) {
 			allowed, runnerTooOld = false, true
 		}
+		// Never send an unscoped queued preparation or let a previous runner
+		// silently install at the checkout root, even after a reconnect.
+		if run := command.GetRunPreview(); allowed && run.GetPreparePackages() {
+			runnerTooOld = !supports(func(h *Handle) bool { return h.scopesPreviewPackages })
+			allowed = !runnerTooOld && commandrole.ValidPreviewScope(run)
+		}
 		if allowed && s.commandPolicy != nil {
 			allowed, err = s.commandPolicy(ctx, tx, machineID, command)
 			if err != nil {

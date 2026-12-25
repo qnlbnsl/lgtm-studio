@@ -30,3 +30,20 @@ func onDrive(name string) bool {
 	return len(name) > 1 && name[1] == ':' && (len(name) == 2 || name[2] == '/') &&
 		(name[0] >= 'a' && name[0] <= 'z' || name[0] >= 'A' && name[0] <= 'Z')
 }
+
+// PreviewFolder accepts only a canonical repository folder. The scanner's
+// synthetic Root group is translated to "." before the command is sent.
+func PreviewFolder(name string) bool {
+	if name == "." {
+		return true
+	}
+	if clean, ok := File(name); !ok || clean != name || len(name) > 4096 || strings.ContainsAny(name, ":\r\n\t") {
+		return false
+	}
+	for part := range strings.SplitSeq(name, "/") {
+		if strings.EqualFold(part, ".git") {
+			return false
+		}
+	}
+	return true
+}

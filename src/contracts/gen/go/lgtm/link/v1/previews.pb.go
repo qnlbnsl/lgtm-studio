@@ -107,9 +107,13 @@ type RunPreview struct {
 	UseRunningSite bool `protobuf:"varint,120,opt,name=use_running_site,json=useRunningSite,proto3" json:"use_running_site,omitempty"`
 	// The commit whose sources a preview of an import shows. The runner starts the command only in a
 	// checkout whose branch contains it. Empty for every other preview.
-	SourceCommit  string `protobuf:"bytes,280,opt,name=source_commit,json=sourceCommit,proto3" json:"source_commit,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SourceCommit string `protobuf:"bytes,280,opt,name=source_commit,json=sourceCommit,proto3" json:"source_commit,omitempty"`
+	// Checked repository folder of the imported app. A dot denotes the checkout root.
+	ComponentPath string `protobuf:"bytes,281,opt,name=component_path,json=componentPath,proto3" json:"component_path,omitempty"`
+	// Shared lockfiles shown for this app when the owner approved preparation.
+	WorkspaceLockfiles []string `protobuf:"bytes,282,rep,name=workspace_lockfiles,json=workspaceLockfiles,proto3" json:"workspace_lockfiles,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *RunPreview) Reset() {
@@ -196,6 +200,20 @@ func (x *RunPreview) GetSourceCommit() string {
 		return x.SourceCommit
 	}
 	return ""
+}
+
+func (x *RunPreview) GetComponentPath() string {
+	if x != nil {
+		return x.ComponentPath
+	}
+	return ""
+}
+
+func (x *RunPreview) GetWorkspaceLockfiles() []string {
+	if x != nil {
+		return x.WorkspaceLockfiles
+	}
+	return nil
 }
 
 // StopPreviewCommand stops a preview. The command expires after 2 minutes.
@@ -321,7 +339,7 @@ var File_lgtm_link_v1_previews_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_previews_proto_rawDesc = "" +
 	"\n" +
-	"\x1blgtm/link/v1/previews.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\x1a\x15lgtm/v1/preview.proto\"\xba\x02\n" +
+	"\x1blgtm/link/v1/previews.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\x1a\x15lgtm/v1/preview.proto\"\x94\x03\n" +
 	"\n" +
 	"RunPreview\x12\x1d\n" +
 	"\n" +
@@ -332,7 +350,9 @@ const file_lgtm_link_v1_previews_proto_rawDesc = "" +
 	"\rfolder_target\x18\x05 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\x12)\n" +
 	"\x10prepare_packages\x18\x06 \x01(\bR\x0fpreparePackages\x12(\n" +
 	"\x10use_running_site\x18x \x01(\bR\x0euseRunningSite\x12$\n" +
-	"\rsource_commit\x18\x98\x02 \x01(\tR\fsourceCommit\"3\n" +
+	"\rsource_commit\x18\x98\x02 \x01(\tR\fsourceCommit\x12&\n" +
+	"\x0ecomponent_path\x18\x99\x02 \x01(\tR\rcomponentPath\x120\n" +
+	"\x13workspace_lockfiles\x18\x9a\x02 \x03(\tR\x12workspaceLockfiles\"3\n" +
 	"\x12StopPreviewCommand\x12\x1d\n" +
 	"\n" +
 	"preview_id\x18\x01 \x01(\tR\tpreviewId\"\xc1\x01\n" +

@@ -42,6 +42,7 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 		_, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_request_id text DEFAULT 'request';
         ALTER TABLE projects ADD COLUMN machine_id text DEFAULT '`+desk+`';
         ALTER TABLE projects ADD COLUMN import_start_commit text DEFAULT 'head';
+        ALTER TABLE projects ADD COLUMN import_extras_inventory text DEFAULT '{"head":"head","components":[{"name":"web","workspaceLockfiles":["pnpm-lock.yaml"]}]}';
         ALTER TABLE projects ADD COLUMN import_checked_commit text DEFAULT '';
         ALTER TABLE projects ADD COLUMN import_extras text DEFAULT '`+previewSelection+`';
         ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
@@ -109,6 +110,13 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 		t.Fatalf("Unexpected replies %v %v (%d commands)", first, second, len(sent))
 	}
 	preview := sent[0].command.GetRunPreview()
+	checkScope := func(run *link.RunPreview) {
+		t.Helper()
+		if run.ComponentPath != "web" || !run.PreparePackages || len(run.WorkspaceLockfiles) != 1 || run.WorkspaceLockfiles[0] != "pnpm-lock.yaml" {
+			t.Fatalf("lost approved package scope: %v", run)
+		}
+	}
+	checkScope(preview)
 	if preview.SourceCommit != "head" {
 		t.Fatal("the preview names no source commit", preview)
 	}
@@ -148,6 +156,7 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 	if retry := call("prepare", desk, lead).GetStartImportPreview(); retry.GetState() != "starting" || retry.GetPreviewFailure().GetReason() != web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE || len(f.link.sent()) != 2 {
 		t.Fatal("explicit retry did not start", retry)
 	}
+	checkScope(f.link.sent()[1].command.GetRunPreview())
 	check(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE)
 	f.observe(desk, first.PreviewId, link.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "")
 	check(0)
@@ -238,14 +247,15 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 		t.Fatal("kept an application that runs the earlier source", old)
 	}
 	f.observe(desk, replacement.PreviewId, link.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
-	if next := call("manual", desk, lead).GetStartImportPreview(); next.GetState() != "starting" || next.PreviewId != replacement.PreviewId {
+	if next := call("prepare", desk, lead).GetStartImportPreview(); next.GetState() != "starting" || next.PreviewId != replacement.PreviewId {
 		t.Fatal(next)
 	}
 	sent = f.link.sent()
+	checkScope(sent[len(sent)-1].command.GetRunPreview())
 	if got := sent[len(sent)-1].command.GetRunPreview().GetSourceCommit(); got != "refreshed" {
 		t.Fatal("started without the new source commit", got)
 	}
-	if again := call("manual", desk, lead).GetStartImportPreview(); again.GetState() != "starting" || len(f.link.sent()) != len(sent) {
+	if again := call("prepare", desk, lead).GetStartImportPreview(); again.GetState() != "starting" || len(f.link.sent()) != len(sent) {
 		t.Fatal("a status check restarted the preview", again)
 	}
 
@@ -259,6 +269,7 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 		t.Fatal(err)
 	}
 	sent = f.link.sent()
+	checkScope(sent[len(sent)-1].command.GetRunPreview())
 	if got := sent[len(sent)-1].command.GetRunPreview().GetSourceCommit(); got != "latest" {
 		t.Fatal("restarted without the new source commit", got)
 	}
@@ -296,6 +307,7 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
 		_, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_request_id text DEFAULT 'request';
         ALTER TABLE projects ADD COLUMN machine_id text DEFAULT '`+desk+`';
         ALTER TABLE projects ADD COLUMN import_start_commit text DEFAULT 'head';
+        ALTER TABLE projects ADD COLUMN import_extras_inventory text DEFAULT '{"head":"head","components":[{"name":"web","workspaceLockfiles":["pnpm-lock.yaml"]}]}';
         ALTER TABLE projects ADD COLUMN import_checked_commit text DEFAULT '';
         ALTER TABLE projects ADD COLUMN import_extras text DEFAULT '`+previewSelection+`';
         ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
@@ -488,7 +500,7 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
 		if err != nil {
 			return err
 		}
-		if path, got, err := f.service.restartCheckout(ctx, tx, rec); err != nil || got != policy || path != "/work/trees/team" {
+		if path, got, err := f.service.restartCheckout(ctx, tx, rec); err != nil || got.Folder != "web" || got.Prepare != (policy == "prepare") || path != "/work/trees/team" {
 			t.Fatalf("managed checkout: %q %v %v", path, got, err)
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO agents(id,machine_id,role,started_by_agent_id,branch,worktree_path)

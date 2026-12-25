@@ -27619,6 +27619,27 @@ A preview that the owner defines belongs to no cell, so its start installs no pa
 The server cannot tell which application a command really starts.
 The checks are `TestManagedImportPreview` and `TestPreviewPermissionBelongsToItsSelection`.
 
+## 2630. The preparation of an import preview installs at the root of the checkout, not for the approved app
+
+Found on 2026-12-25 in a review. The owner approves the preparation of packages for named components.
+The server checks the name of the component before the launch, but it does not send the name to the runner.
+The message `RunPreview` has no field for it, and the runner plans the installation in the root of the checkout.
+A repository can have `web/package.json` and its lockfile, and nothing at its root. The plan is then empty, and the approved app starts without its packages.
+A repository can also have an unrelated `requirements.txt` at its root. The plan is then an installation for Python that nobody approved for this app.
+The runner should receive the checked folder of the app, and it should plan only for that folder or for a shared workspace that the owner approved.
+A restart must check the same folder again.
+This must be repaired before the pull request of the import.
+Where: `StartPreview` and `enqueuePreview` in `src/server/internal/previews/service.go`, `RunPreview` in `src/contracts/proto/lgtm/link/v1/previews.proto`, and `packageSteps` in `src/runner/internal/previews/prepare.go`.
+
+Fixed on 2026-12-25 in all deployment modes.
+The approval lists each selected app and any shared lockfile from the starting commit.
+The server sends the approved folder on each launch, including retries and restarts after a change of commit.
+It withholds package preparation from runners that do not advertise support for that limit.
+The runner checks the folder and workspace membership again before installation.
+It uses only the app's own packages and approved workspaces, with a member filter where the package manager supports one.
+An app without package inputs reports a preparation failure.
+The checks include `TestManagedImportPreview`, `TestPreviewPreparationRequiresCapability`, `TestPreviewWorkspaceSnapshot`, `TestScopedWorkspacePackages` and `TestOfflineWorkspacePreview`.
+
 ## 2631. An import without a map refused every new screen file
 
 Found on 2026-12-25 in the second review of the order of an import. State: closed on 2026-12-25 as fixed.

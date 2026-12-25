@@ -296,7 +296,7 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 		return runnerDeleteSignInCredentials, nil
 	case *linkv1.Command_RunPreview:
 		run := action.RunPreview
-		if action == nil || run == nil || !validCommandID(run.GetPreviewId()) ||
+		if action == nil || run == nil || !commandrole.ValidPreviewScope(run) || !validCommandID(run.GetPreviewId()) ||
 			!commandrole.RegisteredSite(run) && (run.UseRunningSite || !commandString(run.GetCheckoutPath(), resolvedPathLimit) || !filepath.IsAbs(run.GetCheckoutPath()) ||
 				filepath.Clean(run.GetCheckoutPath()) != run.GetCheckoutPath() ||
 				!commandString(run.GetCommand(), previewCommandLimit)) || run.GetPort() == 0 || run.GetPort() > previewPortMost {

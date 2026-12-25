@@ -853,6 +853,8 @@ message ArchitectureComponent {
   bool has_interface_components = 9;
   // Tracked folders inside this group. Their counts are already included above.
   repeated ImportSubpath subpaths = 10;
+  // Shared workspace lockfiles for this folder in the starting scan.
+  repeated string workspace_lockfiles = 11;
 }
 
 // A part of the import that takes time. Only time is estimated, never tokens or a share of an allowance.
@@ -1042,4 +1044,6 @@ message ImportSubpath {
   uint32 screens = 3;
   bool counts_partial = 4;
   bool has_interface_components = 5;
+  // Shared workspace lockfiles for this folder in the starting scan.
+  repeated string workspace_lockfiles = 6;
 }

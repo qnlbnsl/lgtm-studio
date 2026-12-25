@@ -47,6 +47,13 @@ func TestPreviewCommandsReachTheRunner(t *testing.T) {
 		t.Fatalf("a valid start: %v, %v", kind, err)
 	}
 	for name, change := range map[string]func(*linkv1.RunPreview){
+		"unscoped preparation": func(r *linkv1.RunPreview) { r.PreparePackages = true },
+		"unapproved workspace": func(r *linkv1.RunPreview) { r.WorkspaceLockfiles = []string{"pnpm-lock.yaml"} },
+		"traversal": func(r *linkv1.RunPreview) {
+			r.FolderTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE}
+			r.ComponentPath = "../web"
+			r.PreparePackages = true
+		},
 		"no identifier":    func(r *linkv1.RunPreview) { r.PreviewId = "preview" },
 		"relative folder":  func(r *linkv1.RunPreview) { r.CheckoutPath = "work/repo" },
 		"unclean folder":   func(r *linkv1.RunPreview) { r.CheckoutPath = "/work/../repo" },

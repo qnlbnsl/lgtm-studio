@@ -25,6 +25,7 @@ message lgtm.link.v1.Hello
   11 runner_digest bytes
   12 verifies_action_workflow bool
   283 fetches_merge_commit bool
+  284 scopes_preview_packages bool
 message lgtm.link.v1.Challenge
   1 server_nonce bytes
   2 server_signature bytes

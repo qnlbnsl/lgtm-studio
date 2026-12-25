@@ -403,6 +403,7 @@ CREATE TABLE requests(id text,project_id text,open boolean,outcome integer);
 INSERT INTO projects VALUES('p','lead','head',false,false,'{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"}]}');
 ALTER TABLE projects ADD COLUMN import_status integer DEFAULT 1;
 ALTER TABLE projects ADD COLUMN import_end_requested boolean DEFAULT false;
+ALTER TABLE projects ADD COLUMN import_extras_inventory text DEFAULT '{"head":"head","components":[{"name":"web","workspaceLockfiles":["pnpm-lock.yaml"]}]}';
 INSERT INTO project_stages VALUES('p','define');
 INSERT INTO import_options VALUES('p','interface','');
 INSERT INTO import_discovery(project_id,part,single_product,detail) VALUES('p','products',true,''),('p','dependencies',false,'')`); err != nil {
@@ -412,6 +413,9 @@ INSERT INTO import_discovery(project_id,part,single_product,detail) VALUES('p','
 		form := &linkv1.QuestionAsked{Questions: []*linkv1.Question{{Text: "The site is already prepared."}}}
 		if err := importForm(ctx, tx, "p", "lead", req, form); err != nil {
 			return err
+		}
+		if got := form.Questions[0].Options[0].Description; !strings.Contains(got, "web") || !strings.Contains(got, "pnpm-lock.yaml") || !strings.Contains(got, "repository root") || !strings.Contains(got, "workspace root") {
+			t.Fatalf("the approval omits the installation folder: %s", got)
 		}
 		if _, err := tx.Exec(ctx, "UPDATE projects SET import_status=3"); err != nil {
 			return err

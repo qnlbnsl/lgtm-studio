@@ -80,6 +80,20 @@ export declare type RunPreview = Message<"lgtm.link.v1.RunPreview"> & {
    * @generated from field: string source_commit = 280;
    */
   sourceCommit: string;
+
+  /**
+   * Checked repository folder of the imported app. A dot denotes the checkout root.
+   *
+   * @generated from field: string component_path = 281;
+   */
+  componentPath: string;
+
+  /**
+   * Shared lockfiles shown for this app when the owner approved preparation.
+   *
+   * @generated from field: repeated string workspace_lockfiles = 282;
+   */
+  workspaceLockfiles: string[];
 };
 
 /**

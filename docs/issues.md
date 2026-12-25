@@ -6759,18 +6759,6 @@ That range now has more room.
 It also does not count the tests that already run and still grow.
 The tests should be the first processes that the kernel stops, and the pool should start fewer tests when little memory is free.
 
-## 2630. The preparation of an import preview installs at the root of the checkout, not for the approved app
-
-Found on 2026-12-25 in a review. The owner approves the preparation of packages for named components.
-The server checks the name of the component before the launch, but it does not send the name to the runner.
-The message `RunPreview` has no field for it, and the runner plans the installation in the root of the checkout.
-A repository can have `web/package.json` and its lockfile, and nothing at its root. The plan is then empty, and the approved app starts without its packages.
-A repository can also have an unrelated `requirements.txt` at its root. The plan is then an installation for Python that nobody approved for this app.
-The runner should receive the checked folder of the app, and it should plan only for that folder or for a shared workspace that the owner approved.
-A restart must check the same folder again.
-This must be repaired before the pull request of the import.
-Where: `StartPreview` and `enqueuePreview` in `src/server/internal/previews/service.go`, `RunPreview` in `src/contracts/proto/lgtm/link/v1/previews.proto`, and `packageSteps` in `src/runner/internal/previews/prepare.go`.
-
 ## 2640. A manual import branch can change while a push waits for the runner
 
 Found on 2026-12-25 by reading the manual publication path in all deployment modes.

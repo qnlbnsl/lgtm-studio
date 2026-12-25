@@ -3,6 +3,7 @@ package requests
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -46,13 +47,37 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 		if extras == "" {
 			return askInvalid("Wait for Finish in Extras. Its interface paths decide whether this question is needed.")
 		}
-		saved, err := importscope.DecodeExtras(extras)
+		permission, err := importscope.ReadPermission(ctx, tx, project)
 		if err != nil {
 			return err
 		}
-		if len(importscope.NowPaths(saved, webv1.ImportPart_IMPORT_PART_INTERFACE)) == 0 {
+		if len(permission.Components) == 0 {
 			return askInvalid("The owner set no interface cell to Now in Extras. No preview runs, so no permission is needed.")
 		}
+		var locations []string
+		var pnpm, yarn bool
+		for _, component := range permission.Components {
+			scope := permission.Scope(component)
+			location := previewFolderLabel(scope.Folder)
+			for _, file := range scope.Lockfiles {
+				location += fmt.Sprintf(" (%s in %s)", path.Base(file), previewFolderLabel(path.Dir(file)))
+				switch path.Base(file) {
+				case "pnpm-lock.yaml":
+					pnpm = true
+				case "yarn.lock":
+					yarn = true
+				}
+			}
+			locations = append(locations, location)
+		}
+		description := "Studio runs the previews in isolation and installs missing packages for " + strings.Join(locations, ", ") + "."
+		if pnpm {
+			description += " The pnpm installation can include dependencies of the workspace root."
+		}
+		if yarn {
+			description += " Yarn Classic installs the whole workspace."
+		}
+		form.Questions[0].Options[0].Description = description + " System tools stay unchanged."
 	}
 	if req.ImportChoice != "products" {
 		single, err := singleProductRecorded(ctx, tx, project)
@@ -111,6 +136,13 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 		return askInvalid("An import choice is already waiting. Continue independent discovery and use the owner's answer when it arrives.")
 	}
 	return askInvalid("The owner already answered this import choice. Reuse the saved answer in the conversation.")
+}
+
+func previewFolderLabel(dir string) string {
+	if dir == "." {
+		return "the repository root"
+	}
+	return fmt.Sprintf("%q", dir)
 }
 
 // noProducts is the owner's explicit selection of no product.

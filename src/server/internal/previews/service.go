@@ -22,6 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
@@ -347,9 +348,9 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 				return nil, err
 			}
 			if r.command == "" {
-				return []byte{}, s.enqueuePreview(ctx, tx, r, "", nil, "", false)
+				return []byte{}, s.enqueuePreview(ctx, tx, r, "", nil, "", importscope.PreviewScope{})
 			}
-			path, policy, err := s.restartCheckout(ctx, tx, r)
+			path, scope, err := s.restartCheckout(ctx, tx, r)
 			if err != nil {
 				return nil, err
 			}
@@ -361,13 +362,11 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 			}
 			// Only a launch for a permitted component prepares packages. A preview that the owner defines
 			// belongs to none.
-			var prepare bool
 			var source string
-			if policy != "" {
+			if scope.Folder != "" {
 				if target.GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE {
 					return nil, errNoCheckout
 				}
-				prepare = policy == "prepare"
 				id, err := store.NewID()
 				if err != nil {
 					return nil, err
@@ -380,7 +379,7 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 				}
 			}
 
-			return []byte{}, s.enqueuePreview(ctx, tx, r, path, target, source, prepare)
+			return []byte{}, s.enqueuePreview(ctx, tx, r, path, target, source, scope)
 		})
 	if err != nil {
 		return nil, publicError(err)
@@ -388,10 +387,11 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 	return connect.NewResponse(&lgtmv1.StartPreviewResponse{}), nil
 }
 
-func (s *Service) enqueuePreview(ctx context.Context, tx *store.Tx, r record, path string, target *linkv1.FolderTarget, source string, prepare bool) error {
+func (s *Service) enqueuePreview(ctx context.Context, tx *store.Tx, r record, path string, target *linkv1.FolderTarget, source string, scope importscope.PreviewScope) error {
 	if _, err := s.options.Commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{
 		Action: &linkv1.Command_RunPreview{RunPreview: &linkv1.RunPreview{
-			UseRunningSite: r.command == "", PreparePackages: prepare, PreviewId: r.id, CheckoutPath: path, Command: r.command, Port: uint32(r.port), FolderTarget: target, SourceCommit: source,
+			UseRunningSite: r.command == "", PreparePackages: scope.Prepare, ComponentPath: scope.Folder, WorkspaceLockfiles: scope.Lockfiles,
+			PreviewId: r.id, CheckoutPath: path, Command: r.command, Port: uint32(r.port), FolderTarget: target, SourceCommit: source,
 		}},
 	}, commandLife); err != nil {
 		return err
@@ -590,6 +590,9 @@ func (s *Service) settleRun(ctx context.Context, tx *store.Tx, settlement link.S
 		return nil
 	}
 	reason := lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_START
+	if settlement.RunnerTooOld && run.PreparePackages {
+		return setState(ctx, tx, r, stateFailed, "This runner cannot limit package installation to the approved app.", lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_UNAVAILABLE, false)
+	}
 	switch settlement.Outcome {
 	case link.OutcomeRemoved, link.OutcomeInterrupted:
 		reason = lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED

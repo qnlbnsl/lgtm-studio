@@ -201,29 +201,82 @@ func TestImportOfflinePreviewPreparation(t *testing.T) {
 	if _, err := exec.LookPath("npm"); err != nil {
 		t.Skip("npm unavailable")
 	}
-	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "sample"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	for name, data := range map[string]string{
-		"package.json":        `{"name":"example","version":"1.0.0","dependencies":{"sample":"file:./sample"},"scripts":{"postinstall":"touch unexpected"}}`,
-		"sample/package.json": `{"name":"sample","version":"1.0.0"}`,
-		"package-lock.json":   `{"name":"example","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"example","version":"1.0.0","dependencies":{"sample":"file:./sample"}},"node_modules/sample":{"resolved":"sample","link":true},"sample":{"name":"sample","version":"1.0.0"}}}`,
-	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	cmd, err := previewCommand("test -f node_modules/sample/package.json && test ! -e unexpected && echo preview-ready")
+	dir := packageFixture(t, map[string]string{
+		"web/package.json":        `{"name":"example","version":"1.0.0","dependencies":{"sample":"file:./sample"},"scripts":{"postinstall":"touch unexpected"}}`,
+		"web/sample/package.json": `{"name":"sample","version":"1.0.0"}`,
+		"requirements.txt":        "unrelated-root-package==1.0.0",
+		"web/package-lock.json":   `{"name":"example","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"example","version":"1.0.0","dependencies":{"sample":"file:./sample"}},"node_modules/sample":{"resolved":"sample","link":true},"sample":{"name":"sample","version":"1.0.0"}}}`,
+	})
+	runOfflinePreview(t, dir, "web", nil, "test -f web/node_modules/sample/package.json && test ! -e web/unexpected")
+}
+
+func runOfflinePreview(t *testing.T, dir, app string, locks []string, check string) {
+	t.Helper()
+	cmd, err := previewCommand(check + " && echo preview-ready")
 	if err != nil {
 		t.Fatal(err)
 	}
 	cmd.Dir = dir
-	cmd.Env = []string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "npm_config_offline=true"}
-	if _, err := preparePreview(t.Context(), cmd, t.TempDir()); err != nil {
+	cmd.Env = []string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "npm_config_offline=true", "PNPM_CONFIG_OFFLINE=true", "COREPACK_ENABLE_NETWORK=0"}
+	if _, err := preparePreview(t.Context(), cmd, t.TempDir(), app, locks); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "preview-ready") {
 		t.Fatalf("preview preparation: %s (%v)", out, err)
+	}
+}
+
+// Both lockfiles resolve the app's dependency entirely inside the checkout.
+// Installing the other workspace would leave an extra link.
+func TestOfflineWorkspacePreview(t *testing.T) {
+	t.Parallel()
+	for _, manager := range []string{"pnpm", "npm"} {
+		t.Run(manager, func(t *testing.T) {
+			if _, err := exec.LookPath(manager); err != nil {
+				t.Skip(err)
+			}
+			files := map[string]string{
+				"requirements.txt":         "unrelated==1.0",
+				"package.json":             `{"name":"root","private":true,"workspaces":["apps/*","libs/*"]}`,
+				"apps/other/package.json":  `{"name":"other","version":"1.0.0"}`,
+				"libs/shared/package.json": `{"name":"shared","version":"1.0.0"}`,
+			}
+			lock, check := "package-lock.json", "test -f node_modules/shared/package.json && test ! -e node_modules/other"
+			if manager == "npm" {
+				files["apps/site/package.json"] = `{"name":"site","version":"1.0.0","dependencies":{"shared":"*"}}`
+				files[lock] = `{"name":"root","lockfileVersion":3,"requires":true,"packages":{
+					"":{"name":"root","workspaces":["apps/*","libs/*"]},
+					"apps/other":{"version":"1.0.0"},
+					"apps/site":{"version":"1.0.0","dependencies":{"shared":"*"}},
+					"libs/shared":{"version":"1.0.0"},
+					"node_modules/other":{"resolved":"apps/other","link":true},
+					"node_modules/shared":{"resolved":"libs/shared","link":true},
+					"node_modules/site":{"resolved":"apps/site","link":true}}}`
+			} else {
+				lock, check = "pnpm-lock.yaml", "test -f apps/site/node_modules/shared/package.json && test ! -e apps/other/node_modules/shared"
+				files["pnpm-workspace.yaml"] = "packages: ['apps/*', 'libs/*']\noffline: true\n"
+				files["apps/site/package.json"] = `{"name":"site","version":"1.0.0","dependencies":{"shared":"workspace:*"}}`
+				files["apps/other/package.json"] = `{"name":"other","version":"1.0.0","dependencies":{"shared":"workspace:*"}}`
+				files[lock] = `lockfileVersion: '9.0'
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+importers:
+  .: {}
+  apps/other:
+    dependencies:
+      shared:
+        specifier: workspace:*
+        version: link:../../libs/shared
+  apps/site:
+    dependencies:
+      shared:
+        specifier: workspace:*
+        version: link:../../libs/shared
+  libs/shared: {}
+`
+			}
+			runOfflinePreview(t, packageFixture(t, files), "apps/site", []string{lock}, check)
+		})
 	}
 }

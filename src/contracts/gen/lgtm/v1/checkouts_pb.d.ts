@@ -2231,6 +2231,13 @@ export declare type ArchitectureComponent = Message<"lgtm.v1.ArchitectureCompone
    * @generated from field: repeated lgtm.v1.ImportSubpath subpaths = 10;
    */
   subpaths: ImportSubpath[];
+
+  /**
+   * Shared workspace lockfiles for this folder in the starting scan.
+   *
+   * @generated from field: repeated string workspace_lockfiles = 11;
+   */
+  workspaceLockfiles: string[];
 };
 
 /**
@@ -2827,6 +2834,13 @@ export declare type ImportSubpath = Message<"lgtm.v1.ImportSubpath"> & {
    * @generated from field: bool has_interface_components = 5;
    */
   hasInterfaceComponents: boolean;
+
+  /**
+   * Shared workspace lockfiles for this folder in the starting scan.
+   *
+   * @generated from field: repeated string workspace_lockfiles = 6;
+   */
+  workspaceLockfiles: string[];
 };
 
 /**

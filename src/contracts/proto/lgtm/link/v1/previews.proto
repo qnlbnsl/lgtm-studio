@@ -31,6 +31,10 @@ message RunPreview {
   // The commit whose sources a preview of an import shows. The runner starts the command only in a
   // checkout whose branch contains it. Empty for every other preview.
   string source_commit = 280;
+  // Checked repository folder of the imported app. A dot denotes the checkout root.
+  string component_path = 281;
+  // Shared lockfiles shown for this app when the owner approved preparation.
+  repeated string workspace_lockfiles = 282;
 }
 
 // StopPreviewCommand stops a preview. The command expires after 2 minutes.

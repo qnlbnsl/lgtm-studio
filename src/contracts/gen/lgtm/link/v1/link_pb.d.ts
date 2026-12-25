@@ -811,6 +811,13 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
    * @generated from field: bool fetches_merge_commit = 283;
    */
   fetchesMergeCommit: boolean;
+
+  /**
+   * This runner restricts preview installation to the approved app and its shared lockfiles.
+   *
+   * @generated from field: bool scopes_preview_packages = 284;
+   */
+  scopesPreviewPackages: boolean;
 };
 
 /**

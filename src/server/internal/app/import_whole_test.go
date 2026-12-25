@@ -37,7 +37,7 @@ func newImportCheckouts(head string) *importCheckouts {
 	inventory := func(branch string) *webv1.RepositoryInventory {
 		return &webv1.RepositoryInventory{Head: head, Branch: branch, IsolatedSetup: true, LocalImportDelivery: true, TestDefinition: &suites,
 			SetupRead: webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING, Components: []*webv1.ArchitectureComponent{
-				{Name: "web", Screens: 66, Tests: 12}, {Name: "api", Tests: 8}, {Name: "worker", Tests: 4}, {Name: "legacy", Tests: 2}}}
+				{Name: "web", Screens: 66, Tests: 12, WorkspaceLockfiles: []string{"pnpm-lock.yaml"}}, {Name: "api", Tests: 8}, {Name: "worker", Tests: 4}, {Name: "legacy", Tests: 2}}}
 	}
 	c := &importCheckouts{main: inventory("main"), work: inventory(importdestination.Branch)}
 	// The lead committed its guide.

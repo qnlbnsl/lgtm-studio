@@ -311,6 +311,9 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 	if source := request.GetSourceCommit(); source != "" && !containsCommit(ctx, dir, source) {
 		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT, "The branch of this worktree does not contain the import's source commit "+source+". Merge that commit, then start the preview again.")
 	}
+	if request.ComponentPath != "" && !request.PreparePackages && checkApp(dir, request.ComponentPath) != nil {
+		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT, "The approved preview folder is missing or unsafe.")
+	}
 	cmd, err := previewCommand(request.GetCommand())
 	if err != nil {
 		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_START, detailNoStart)
@@ -321,7 +324,7 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 	if !r.opts.Scripted {
 		var tools []string
 		if request.GetPreparePackages() {
-			tools, err = preparePreview(ctx, cmd, r.opts.StateDir)
+			tools, err = preparePreview(ctx, cmd, r.opts.StateDir, request.ComponentPath, request.WorkspaceLockfiles)
 			if err != nil {
 				reason := web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES
 				if errors.Is(err, errTools) {

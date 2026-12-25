@@ -189,3 +189,42 @@ func TestImportSnapshotKeepsComponentsAmongManyScreens(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviewWorkspaceSnapshot(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	c := f.open(t, f.main)
+	for file, body := range map[string]string{
+		"pnpm-workspace.yaml":        "packages:\n  - 'clients/*'\n  - '!clients/admin'\n",
+		"pnpm-lock.yaml":             "lockfileVersion: '9.0'\nimporters:\n  clients/web: {}\n",
+		"clients/web/package.json":   `{"name":"site","version":"1.0.0"}`,
+		"clients/web/page.tsx":       "export const Page = () => null",
+		"clients/admin/package.json": `{"name":"admin"}`,
+		"clients/admin/page.tsx":     "export const Admin = () => null",
+	} {
+		write(t, f.main+"/"+file, body)
+	}
+	run(t, f.main, "add", ".")
+	run(t, f.main, "commit", "-m", "Preview workspace")
+	write(t, f.main+"/pnpm-workspace.yaml", "packages: []\n")
+	inv, err := c.ImportSnapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, group := range inv.Components {
+		for _, sub := range group.Subpaths {
+			switch sub.Name {
+			case "clients/web":
+				found = slices.Equal(sub.WorkspaceLockfiles, []string{"pnpm-lock.yaml"})
+			case "clients/admin":
+				if len(sub.WorkspaceLockfiles) != 0 {
+					t.Fatal("excluded member", sub)
+				}
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing pinned workspace: %v", inv.Components)
+	}
+}

@@ -293,6 +293,7 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 	}
 	h.handle.verifiesActionWorkflow = hello.GetVerifiesActionWorkflow()
 	h.handle.fetchesMergeCommit = hello.GetFetchesMergeCommit()
+	h.handle.scopesPreviewPackages = hello.GetScopesPreviewPackages()
 	h.handle.admissionMark = admitted.Mark
 	h.handle.replayThrough = admitted.replayThrough
 	h.handle.reset = admitted.reset

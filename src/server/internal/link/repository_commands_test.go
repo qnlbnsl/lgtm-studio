@@ -442,7 +442,7 @@ func readSprintFiveActionRowExpiry(t *testing.T, f *handshakeFixture, id string)
 func TestPreviewCommandKeepsItsFields(t *testing.T) {
 	t.Parallel()
 	run := &linkv1.RunPreview{PreviewId: "019abcde-0007-7000-8000-000000000007", CheckoutPath: "/work/import", Command: "go run ./web", Port: 4310,
-		FolderTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE}, PreparePackages: true, SourceCommit: strings.Repeat("a", 40)}
+		FolderTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE}, PreparePackages: true, ComponentPath: "web", WorkspaceLockfiles: []string{"pnpm-lock.yaml"}, SourceCommit: strings.Repeat("a", 40)}
 	_, clean, err := commandAction(&linkv1.Command{Action: &linkv1.Command_RunPreview{RunPreview: run}})
 	if err != nil || !proto.Equal(clean.GetRunPreview(), run) {
 		t.Fatalf("The runner gets %v (%v).", clean, err)
@@ -450,5 +450,14 @@ func TestPreviewCommandKeepsItsFields(t *testing.T) {
 	run.SourceCommit = "main"
 	if _, _, err := commandAction(&linkv1.Command{Action: &linkv1.Command_RunPreview{RunPreview: run}}); err == nil {
 		t.Fatal("A branch name passed as the source commit.")
+	}
+}
+
+func TestPreviewPreparationNeedsAnApprovedFolder(t *testing.T) {
+	t.Parallel()
+	run := &linkv1.RunPreview{PreviewId: "019abcde-0007-7000-8000-000000000007", CheckoutPath: "/work/import", Command: "go run ./web", Port: 4310,
+		FolderTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE}, PreparePackages: true, SourceCommit: strings.Repeat("a", 40)}
+	if _, _, err := commandAction(&linkv1.Command{Action: &linkv1.Command_RunPreview{RunPreview: run}}); err == nil {
+		t.Fatal("the server queued an installation without an approved folder")
 	}
 }
