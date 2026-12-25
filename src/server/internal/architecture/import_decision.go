@@ -79,7 +79,7 @@ func readImportPart(ctx context.Context, tx *store.Tx, project, part string) (im
 	p := importPart{name: part}
 	err := tx.QueryRow(ctx, `SELECT d.state,d.waived,p.machine_id,ps.phase_id,a.state IN ('working','idle') FROM import_discovery d
  JOIN projects p ON p.id=d.project_id JOIN project_stages ps ON ps.project_id=p.id JOIN agents a ON a.id=p.lead_agent_id
- WHERE d.project_id=$1 AND d.part=$2 AND p.import_status=$3 AND NOT p.archived AND NOT p.deleted FOR UPDATE`,
+ WHERE d.project_id=$1 AND d.part=$2 AND p.import_status=$3 AND NOT p.import_end_requested AND NOT p.archived AND NOT p.deleted FOR UPDATE`,
 		project, part, int32(lgtmv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&p.state, &p.waived, &p.machine, &p.phase, &p.leadRuns)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = errNoImportPart

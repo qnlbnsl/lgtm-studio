@@ -57,7 +57,7 @@ func (s *Service) reopenProducts(ctx context.Context, tx *store.Tx, project stri
 	// importForm and Finish take the same project lock.
 	err := tx.QueryRow(ctx, `SELECT r.id,r.open,r.outcome FROM projects p JOIN project_stages ps ON ps.project_id=p.id
  JOIN import_choices c ON c.project_id=p.id AND c.kind='products' JOIN requests r ON r.id=c.request_id AND r.project_id=p.id
- WHERE p.id=$1 AND p.kind='import' AND p.import_extras='' AND ps.phase_id='define' AND NOT p.archived AND NOT p.deleted FOR UPDATE`, project).Scan(&id, &open, &outcome)
+ WHERE p.id=$1 AND p.kind='import' AND p.import_extras='' AND ps.phase_id='define' AND p.import_status=1 AND NOT p.import_end_requested AND NOT p.archived AND NOT p.deleted FOR UPDATE`, project).Scan(&id, &open, &outcome)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errNoRequest
 	}

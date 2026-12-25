@@ -8,7 +8,8 @@ import { ImportStatus } from '@lgtm/api/projects';
 import type { Project, State } from '../../types';
 import { useEffect, useState } from 'preact/hooks';
 import { go, Icon, swap } from '../../lib';
-import { projectStage, stageLoaded, workOffered } from '../../server/work-records';
+import { confirm } from '../../actions';
+import { endImport, projectStage, stageLoaded, workBusy, workOffered } from '../../server/work-records';
 import { useRun } from '../../server/workflows';
 import { questionSubmission, requestRecordsReady, requestsOffered } from '../../server/requests';
 import { captureSession } from '../../server/sync';
@@ -157,14 +158,38 @@ function ImportState({ s, project }: Pick<StepProps, 's' | 'project'>) {
   </div>;
 }
 
+async function confirmEnd(projectId: string) {
+  const session = captureSession();
+  const preview = await endImport(projectId);
+  if (!preview?.confirmation || !session?.isCurrent()) return;
+  const left = [
+    ...(preview.architecture ? [t('import_center.discover.part.architecture')] : []),
+    ...preview.assignments,
+    ...preview.interfaces.map(path => t('import_center.extras.cap_ui') + ' · ' + path),
+    ...preview.tests.map(path => t('import_center.extras.cap_tests') + ' · ' + path),
+    ...(preview.delivery ? [t('import_center.end.delivery')] : []),
+  ];
+  confirm({
+    title: t('import_center.end.action'),
+    body: left.length ? t('import_center.end.remaining') : t('import_center.status.complete'),
+    lost: left, action: t('import_center.end.action'), waitForReply: true,
+    onConfirm: () => session.isCurrent() && endImport(projectId, preview.confirmation),
+  });
+}
+
 export function ImportCenter({ s, project, navigation }: { s: State; project: Project; navigation: Navigation }) {
   const { shown, next, nextStep, settled, skipped } = navigation;
   const failures = usePreviewFailures(project.id)
     .filter(f => !f.sprintId || !s.sprints.some(sp => sp.id === f.sprintId && sp.phaseId === 'done'));
   const props: StepProps = { s, project, next };
   return <div class="ic" data-main>
-    {leadEnded(s, project) ? <ImportStopped s={s} project={project} />
-      : <ImportState s={s} project={project} />}
+    <div class="ic-header">
+      {leadEnded(s, project) ? <ImportStopped s={s} project={project} />
+        : <ImportState s={s} project={project} />}
+      {project.importStatus === ImportStatus.IN_PROGRESS && !project.archived &&
+        <button type="button" class="btn sm" disabled={workBusy('project:' + project.id) || projectStage(project.id)?.phaseId === 'publishing'}
+          onClick={() => void confirmEnd(project.id)}>{t('import_center.end.action')}</button>}
+    </div>
     <div class="ic-body">
       <PreviewFailures failures={failures} />
       {shown === 'discover' ? <DiscoverStep key={project.id} {...props} nextStep={nextStep} settled={settled} skipped={skipped} />

@@ -465,7 +465,7 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 // Publication failures do not invalidate the independent deliverable reviews.
 func (b *Board) ImportBlocked(ctx context.Context, tx *store.Tx, id string) error {
 	changed, err := tx.Exec(ctx, `UPDATE project_stages SET phase_id='delivery',phase_entered_at=transaction_timestamp()
-        WHERE project_id=$1 AND phase_id='publishing' AND EXISTS(SELECT 1 FROM import_github_delivery WHERE project_id=$1)`, id)
+        WHERE project_id=$1 AND phase_id='publishing' AND EXISTS(SELECT 1 FROM projects WHERE id=$1 AND import_request_id IS NOT NULL)`, id)
 	if err != nil || changed.RowsAffected() == 0 {
 		return err
 	}

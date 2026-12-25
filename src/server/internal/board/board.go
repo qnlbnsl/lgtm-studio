@@ -87,6 +87,9 @@ type LeadMessageFunc func(ctx context.Context, tx *store.Tx, machineID, leadID, 
 
 // Board is the Board part.
 type Board struct {
+	StopImport      func(context.Context, *store.Tx, string) error
+	CancelImportMap func(context.Context, *store.Tx, string) error
+	ImportOnline    func(string) bool
 	OnTaskCompleted func(context.Context, *store.Tx, string, string) error
 	registerSuites  func(context.Context, *store.Tx, string, []string) error
 	effectiveLevel  levelReader

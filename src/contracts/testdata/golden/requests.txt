@@ -2,6 +2,7 @@ rpc lgtm.v1.RequestService.WatchRequests lgtm.v1.WatchRequestsRequest stream lgt
 rpc lgtm.v1.RequestService.AnswerRequest lgtm.v1.AnswerRequestRequest lgtm.v1.AnswerRequestResponse
 rpc lgtm.v1.RequestService.GetImportExtrasInventory lgtm.v1.GetImportExtrasInventoryRequest lgtm.v1.GetImportExtrasInventoryResponse
 rpc lgtm.v1.RequestService.FinishImportExtras lgtm.v1.FinishImportExtrasRequest lgtm.v1.FinishImportExtrasResponse
+rpc lgtm.v1.RequestService.ReopenImportChoice lgtm.v1.ReopenImportChoiceRequest lgtm.v1.ReopenImportChoiceResponse
 rpc lgtm.v1.RequestService.WatchPermissionSettings lgtm.v1.WatchPermissionSettingsRequest stream lgtm.v1.WatchPermissionSettingsResponse
 rpc lgtm.v1.RequestService.SetPermissionSettings lgtm.v1.SetPermissionSettingsRequest lgtm.v1.SetPermissionSettingsResponse
 rpc lgtm.v1.RequestService.WatchRules lgtm.v1.WatchRulesRequest stream lgtm.v1.WatchRulesResponse
@@ -150,6 +151,7 @@ message lgtm.v1.QuestionAnswers
 message lgtm.v1.QuestionAnswer
   1 options uint32 repeated
   2 text string optional
+  260 none bool
 enum lgtm.v1.LeadGrantKind
   0 LEAD_GRANT_KIND_UNSPECIFIED
   1 LEAD_GRANT_KIND_PLAN
@@ -193,6 +195,10 @@ enum lgtm.v1.RequestAction
   6 REQUEST_ACTION_MODE
   7 REQUEST_ACTION_SANDBOX
   8 REQUEST_ACTION_PERSONAL_FILE
+message lgtm.v1.ReopenImportChoiceRequest
+  1 project_id string
+message lgtm.v1.ReopenImportChoiceResponse
+  1 request lgtm.v1.Request
 message lgtm.v1.FinishImportExtrasRequest
   1 project_id string
   2 extras lgtm.v1.ImportExtras

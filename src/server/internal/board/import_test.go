@@ -631,3 +631,29 @@ func advanceImport(t *testing.T, b *Board, ctx context.Context, tx *store.Tx, id
 		t.Fatalf("moving to %s: %v", to, err)
 	}
 }
+
+func TestManualImportBlocked(t *testing.T) {
+	for name, fixture := range map[string]func(*testing.T) *fixture{"SQLite": personalWorkflow, "PostgreSQL": newFixture} {
+		t.Run(name, func(t *testing.T) {
+			f := fixture(t)
+			f.write("decline manual publication", func(ctx context.Context, tx *store.Tx) error {
+				if _, err := tx.Exec(ctx, `CREATE TABLE import_github_delivery(project_id text);
+ UPDATE projects SET kind='import',import_request_id='request' WHERE id='p1';
+ UPDATE project_stages SET phase_id='publishing' WHERE project_id='p1'`); err != nil {
+					return err
+				}
+				if err := f.board.ImportBlocked(ctx, tx, "p1"); err != nil {
+					return err
+				}
+				var phase string
+				if err := tx.QueryRow(ctx, "SELECT phase_id FROM project_stages WHERE project_id='p1'").Scan(&phase); err != nil {
+					return err
+				}
+				if phase != "delivery" {
+					t.Errorf("Manual publication stranded in %s", phase)
+				}
+				return nil
+			})
+		})
+	}
+}

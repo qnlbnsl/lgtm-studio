@@ -279,11 +279,11 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 	if p.parts().repositories != nil {
 		var closed bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects p JOIN agents a ON a.project_id=p.id
- WHERE a.id=$1 AND p.kind='import' AND p.import_status<>$2 AND a.session_id IS NULL AND p.lead_agent_id=a.id)`, leadID, int32(webv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&closed); err != nil {
+ WHERE a.id=$1 AND p.kind='import' AND (p.import_status<>$2 OR (p.import_end_requested AND $3)))`, leadID, int32(webv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS), req.GetFinishImport() == nil && req.GetReadImportExtras() == nil && req.GetReadDesignRecord() == nil).Scan(&closed); err != nil {
 			return nil, err
 		}
 		if closed {
-			return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, Sentence: "The Import lead is archived."}
+			return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, Sentence: "This import is ending or archived. Only the final report can end the active session."}
 		}
 	}
 	switch tool := req.GetTool().(type) {

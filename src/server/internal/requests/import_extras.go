@@ -90,7 +90,7 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 	// importForm takes the same project lock before creating a serial question.
 	err := tx.QueryRow(ctx, `SELECT p.lead_agent_id,p.import_extras,o.test_definition,o.testing
  FROM projects p JOIN import_options o ON o.project_id=p.id
- WHERE p.id=$1 AND p.machine_id=$2 AND p.kind='import' AND p.import_start_commit IS NOT NULL AND NOT p.archived AND NOT p.deleted FOR UPDATE`, id, machine).Scan(&lead, &raw, &definition, &testing)
+ WHERE p.id=$1 AND p.machine_id=$2 AND p.kind='import' AND p.import_status=1 AND NOT p.import_end_requested AND p.import_start_commit IS NOT NULL AND NOT p.archived AND NOT p.deleted FOR UPDATE`, id, machine).Scan(&lead, &raw, &definition, &testing)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errNotWaiting
 	}

@@ -6732,3 +6732,17 @@ Extras decides about the suites now, and it shows the number of tests and an est
 The owner therefore confirms a Now cell for tests without a view of what runs.
 The panel of a tests cell should show the settings and the setup commands of its suites.
 The server already stages them for the import, so the reply of the inventory needs one more field.
+
+## 2640. A manual import branch can change while a push waits for the runner
+
+Found on 2026-12-25 by reading the manual publication path in all deployment modes.
+
+The server checks the verified commit before it queues a manual push.
+The runner receives a branch name for that push.
+A change to the branch before the runner pushes it can reach the remote.
+The server checks the reported commit and blocks the handover if it differs.
+The remote branch can already have changed by then.
+
+The manual command needs a way to require the verified commit at the moment of the push.
+The existing verified import command requires the automatic destination.
+See `src/contracts/proto/lgtm/link/v1/folders.proto` and `src/server/internal/projects/merge_delivery.go`.

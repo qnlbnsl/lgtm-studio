@@ -97,6 +97,7 @@ message lgtm.v1.Project
   27 import_choices lgtm.v1.ImportScopeChoice repeated
   28 import_scope_ready bool
   29 import_status lgtm.v1.ImportStatus
+  260 import_discovery_settled bool
   100 without_repository bool
   101 workflow_id string
   102 run lgtm.v1.ProjectRun
@@ -114,6 +115,7 @@ message lgtm.v1.ImportDiscoveryPart
   4 detail string
   5 job_id string
   6 single_product bool
+  260 waived bool
 message lgtm.v1.CreateRepositoryRequest
   1 runner_id string
   2 name string

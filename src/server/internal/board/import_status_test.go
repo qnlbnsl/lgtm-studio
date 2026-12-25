@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -10,12 +11,16 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-func TestImportStatusSQLite(t *testing.T) {
-	f := personalWorkflow(t)
+func TestImportStatus(t *testing.T) {
+	for name, fixture := range map[string]func(*testing.T) *fixture{"SQLite": personalWorkflow, "PostgreSQL": newFixture} {
+		t.Run(name, func(t *testing.T) { testImportStatus(t, fixture(t)) })
+	}
+}
+func testImportStatus(t *testing.T, f *fixture) {
 	guide := f.plan(lead, "The guide")
 	f.write("end and resume", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
- ALTER TABLE projects ADD COLUMN import_session blob;
+ ALTER TABLE projects ADD COLUMN import_session bytea;
  UPDATE projects SET kind = 'import';
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
  ALTER TABLE agents ADD COLUMN start_id text DEFAULT 'start';
@@ -48,11 +53,34 @@ func TestImportStatusSQLite(t *testing.T) {
 			t.Fatal("empty report accepted")
 		}
 		report.SessionReport = "The guide needs review."
+		if _, _, err := FinishImport(ctx, tx, "m1", call); err == nil || !strings.Contains(err.Error(), "owner") {
+			t.Fatal("Lead ended without owner", err)
+		}
+		owner := func() *web.EndImportRequest {
+			t.Helper()
+			req := &web.EndImportRequest{ProjectId: "p1"}
+			preview, err := f.board.endImport(ctx, tx, req)
+			if err != nil || preview.GetConfirmation() == "" || !preview.Delivery {
+				t.Fatal("Missing preview", preview, err)
+			}
+			if len(f.told) == 0 && len(preview.Assignments) != 1 {
+				t.Fatal("Missing guide", preview)
+			}
+			req.Confirmation = preview.Confirmation
+			if _, err = f.board.endImport(ctx, tx, req); err != nil {
+				t.Fatal(err)
+			}
+			return req
+		}
 		call.AgentId = "builder-1"
 		if err := finish(0); err == nil {
 			t.Fatal("worker ended the import")
 		}
 		call.AgentId = lead
+		stale := owner()
+		if _, err := f.board.endImport(ctx, tx, stale); err == nil {
+			t.Fatal("Owner confirmation was reusable")
+		}
 		if err := finish(web.ImportStatus_IMPORT_STATUS_PARTIAL); err != nil {
 			return err
 		}
@@ -70,6 +98,41 @@ func TestImportStatusSQLite(t *testing.T) {
 			t.Fatal(text)
 		}
 		if err := AcceptImportStart(ctx, tx, lead); err != nil {
+			return err
+		}
+		if _, err := f.board.endImport(ctx, tx, stale); err == nil {
+			t.Fatal("Former session ended a new one")
+		}
+		if _, _, err := FinishImport(ctx, tx, "m1", call); err == nil {
+			t.Fatal("Owner decision survived a resume")
+		}
+		if _, err := tx.Exec(ctx, "UPDATE agents SET state='stopped' WHERE id=$1", lead); err != nil {
+			return err
+		}
+		owner()
+		if text, err := ResumeImport(ctx, tx, "p1", lead, false); err != nil || !strings.Contains(text, "delivery") {
+			t.Fatal("Missing factual fallback", text, err)
+		}
+		if err := AcceptImportStart(ctx, tx, lead); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE agents SET state='working' WHERE id=$1", lead); err != nil {
+			return err
+		}
+		owner()
+		if _, err := tx.Exec(ctx, "UPDATE agents SET state='failed' WHERE id=$1", lead); err != nil {
+			return err
+		}
+		if err := f.board.FinishPendingImport(ctx, tx, lead); err != nil {
+			return err
+		}
+		if text, err := ResumeImport(ctx, tx, "p1", lead, false); err != nil || !strings.Contains(text, "delivery") {
+			t.Fatal("Lost decision after failure", text, err)
+		}
+		if err := AcceptImportStart(ctx, tx, lead); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE agents SET state='working' WHERE id=$1", lead); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(ctx, "UPDATE sprints SET phase_id='done',accepted_sha256=$2 WHERE id=$1", guide.SprintId, make([]byte, 32)); err != nil {
@@ -128,6 +191,7 @@ func TestImportStatusSQLite(t *testing.T) {
 		if _, err := tx.Exec(ctx, "UPDATE project_stages SET phase_id='delivery'"); err != nil {
 			return err
 		}
+		owner()
 		if err := finish(web.ImportStatus_IMPORT_STATUS_PARTIAL); err != nil {
 			return err
 		}
@@ -148,6 +212,7 @@ func TestImportStatusSQLite(t *testing.T) {
         INSERT INTO project_merges VALUES('p1','old','merged','prior')`); err != nil {
 			return err
 		}
+		owner()
 		if err := finish(web.ImportStatus_IMPORT_STATUS_PARTIAL); err != nil {
 			return err
 		}

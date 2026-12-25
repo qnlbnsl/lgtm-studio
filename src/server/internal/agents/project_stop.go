@@ -69,5 +69,8 @@ ORDER BY id`, projectID, machineID)
 			}
 		}
 	}
+	if s.CancelImportMap != nil {
+		return s.CancelImportMap(ctx, tx, projectID)
+	}
 	return nil
 }

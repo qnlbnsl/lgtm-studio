@@ -109,9 +109,9 @@ func importShortfall(g graphRow, head string) string {
 // complete. The import then waits for this job, and the job's own graph decides about its map. While
 // the import is in Define, the scan of the retry is checked against the import's own worktree, which
 // still holds the starting commit.
-func (s *Service) retryForImport(ctx context.Context, tx *store.Tx, job *jobRow) error {
+func (s *Service) retryForImport(ctx context.Context, tx *store.Tx, job *jobRow) (string, error) {
 	if s.importModels == nil {
-		return nil
+		return "", nil
 	}
 	// The import can still wait for the job that this retry repeats. No job of the repository runs
 	// here, so the import first takes the end of that job.
@@ -119,35 +119,35 @@ func (s *Service) retryForImport(ctx context.Context, tx *store.Tx, job *jobRow)
 	rows, err := tx.Query(ctx, `SELECT p.id FROM import_discovery d JOIN projects p ON p.id=d.project_id
  WHERE p.repository_id=$1 AND d.part='architecture' AND d.state='working' AND NOT p.archived AND NOT p.deleted ORDER BY p.id`, job.repositoryID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if waiting, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
-		return err
+		return "", err
 	}
 	for _, id := range waiting {
 		if err := s.reconcileImport(ctx, tx, id, false); err != nil {
-			return err
+			return "", err
 		}
 	}
 	var project, path string
 	err = tx.QueryRow(ctx, `SELECT p.id,CASE WHEN ps.phase_id='define' THEN coalesce(a.worktree_path,'') ELSE '' END FROM import_discovery d
  JOIN projects p ON p.id=d.project_id JOIN project_stages ps ON ps.project_id=p.id LEFT JOIN agents a ON a.id=p.lead_agent_id
- WHERE p.repository_id=$1 AND p.folder_id=$2 AND p.machine_id=$3 AND p.kind='import' AND p.import_status=$4 AND NOT p.archived AND NOT p.deleted
+ WHERE p.repository_id=$1 AND p.folder_id=$2 AND p.machine_id=$3 AND p.kind='import' AND p.import_status=$4 AND NOT p.import_end_requested AND NOT p.archived AND NOT p.deleted
  AND d.part='architecture' AND d.state NOT IN ('pending','working','mapped','reused') ORDER BY p.id DESC LIMIT 1`,
 		job.repositoryID, job.folderID, job.machineID, int32(lgtmv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&project, &path)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return "", nil
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	if path != "" {
 		job.checkoutPath = path
 	}
 	if _, err := tx.Exec(ctx, `UPDATE import_discovery SET state='working',detail='',job_id=$2 WHERE project_id=$1 AND part='architecture'`, project, job.id); err != nil {
-		return err
+		return "", err
 	}
-	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
+	return project, tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
 }
 
 // importMapNotice says whether the lead hears about a new state of the map. Before the owner
@@ -169,7 +169,7 @@ func (s *Service) reconcileImports(ctx context.Context) error {
 		rows, err := tx.Query(ctx, `SELECT d.project_id FROM import_discovery d
  JOIN projects p ON p.id=d.project_id JOIN agents a ON a.id=p.lead_agent_id
  LEFT JOIN architecture_jobs j ON j.id=d.job_id
- WHERE d.part='architecture' AND NOT p.archived AND NOT p.deleted AND
+ WHERE d.part='architecture' AND p.import_status=1 AND NOT p.import_end_requested AND NOT p.archived AND NOT p.deleted AND
  ((d.state='pending' AND a.worktree_path IS NOT NULL AND a.state IN ('working','idle'))
  OR (d.state='working' AND (j.id IS NULL OR j.state<>1)))`)
 		if err != nil {
@@ -202,7 +202,7 @@ func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project str
  JOIN projects p ON p.id=d.project_id JOIN agents a ON a.id=p.lead_agent_id
  JOIN project_stages ps ON ps.project_id=p.id
  WHERE d.project_id=$1 AND d.part='architecture' AND d.state IN ('pending','working')
- AND p.import_start_commit IS NOT NULL AND NOT p.archived AND NOT p.deleted FOR UPDATE`, project, int32(lgtmv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&repoID, &folderID, &machine, &lead, &head, &path, &state, &id, &phase, &leadState, &resumed, &extras)
+ AND p.import_start_commit IS NOT NULL AND p.import_status=$2 AND NOT p.import_end_requested AND NOT p.archived AND NOT p.deleted FOR UPDATE`, project, int32(lgtmv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&repoID, &folderID, &machine, &lead, &head, &path, &state, &id, &phase, &leadState, &resumed, &extras)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -360,6 +360,9 @@ func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project str
 	if err = s.queueJob(ctx, tx, job, source); err != nil {
 		return err
 	}
+	if err = ownJob(ctx, tx, id, project); err != nil {
+		return err
+	}
 	return save("working", "")
 }
 
@@ -393,4 +396,61 @@ func (s *Service) keepScreenPaths(ctx context.Context, tx *store.Tx, project, re
 	}
 	_, err = tx.Exec(ctx, "UPDATE import_discovery SET screen_paths=$2 WHERE project_id=$1 AND part='architecture'", project, string(encoded))
 	return err == nil, err
+}
+
+// ownJob names the import that waits for a job.
+func ownJob(ctx context.Context, tx *store.Tx, id, project string) error {
+	if project == "" {
+		return nil
+	}
+	_, err := tx.Exec(ctx, "UPDATE architecture_jobs SET import_project=$2 WHERE id=$1", id, project)
+	return err
+}
+
+// CancelImport stops only the job created by this project's current
+// discovery assignment. A manual job or a reused graph has no such owner.
+func (s *Service) CancelImport(ctx context.Context, tx *store.Tx, project string) error {
+	var id, state string
+	err := tx.QueryRow(ctx, `SELECT job_id,state FROM import_discovery
+ WHERE project_id=$1 AND part='architecture' AND state IN ('pending','working') FOR UPDATE`, project).Scan(&id, &state)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if state == "working" {
+		var owned bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM architecture_jobs WHERE id=$1 AND import_project=$2 AND state=1)`, id, project).Scan(&owned); err != nil || !owned {
+			return err
+		}
+		if err := s.cancelJob(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE import_discovery SET state='interrupted',detail='The import stopped.' WHERE project_id=$1 AND part='architecture'`, project); err != nil {
+		return err
+	}
+	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
+}
+
+// A job can outlive the process that launched it. Recheck the saved
+// assignment immediately before dispatch, including retries and nudges.
+// A stopped import has given its assignment back (CancelImport). The state of the lead does not
+// count, because the owner can retry the map while the lead does not run.
+func importJobActive(ctx context.Context, q querier, id string) (bool, error) {
+	var project string
+	if err := q.QueryRow(ctx, "SELECT import_project FROM architecture_jobs WHERE id=$1 AND state=1", id).Scan(&project); errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	if project == "" {
+		return true, nil
+	}
+	var active bool
+	err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects p JOIN import_discovery d ON d.project_id=p.id
+ WHERE p.id=$1 AND NOT p.archived AND NOT p.deleted AND p.import_status=1 AND NOT p.import_end_requested
+ AND d.part='architecture' AND d.state='working' AND d.job_id=$2)`, project, id).Scan(&active)
+	return active, err
 }

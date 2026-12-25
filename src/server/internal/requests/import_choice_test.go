@@ -310,6 +310,8 @@ CREATE TABLE import_discovery(project_id text,part text,single_product boolean,s
 CREATE TABLE import_choices(project_id text,kind text,request_id text);
 CREATE TABLE requests(id text,project_id text,open boolean,outcome integer);
 INSERT INTO projects VALUES('p','lead','head',false,false,'{}','import','{"head":"head","components":[{"name":"clients","subpaths":[{"name":"clients/web","tests":2},{"name":"clients/mobile","tests":1}]}]}');
+ALTER TABLE projects ADD COLUMN import_status integer DEFAULT 1;
+ALTER TABLE projects ADD COLUMN import_end_requested boolean DEFAULT false;
 INSERT INTO project_stages VALUES('p','define');
 INSERT INTO import_discovery(project_id,part,single_product) VALUES('p','products',true);`); err != nil {
 			return err
@@ -370,6 +372,8 @@ CREATE TABLE import_discovery(project_id text,part text,single_product boolean,d
 CREATE TABLE import_choices(project_id text,kind text,request_id text);
 CREATE TABLE requests(id text,project_id text,open boolean,outcome integer);
 INSERT INTO projects VALUES('p','lead','head',false,false,'{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"}]}');
+ALTER TABLE projects ADD COLUMN import_status integer DEFAULT 1;
+ALTER TABLE projects ADD COLUMN import_end_requested boolean DEFAULT false;
 INSERT INTO project_stages VALUES('p','define');
 INSERT INTO import_options VALUES('p','interface','');
 INSERT INTO import_discovery(project_id,part,single_product,detail) VALUES('p','products',true,''),('p','dependencies',false,'')`); err != nil {
@@ -378,6 +382,15 @@ INSERT INTO import_discovery(project_id,part,single_product,detail) VALUES('p','
 		req := &linkv1.AskOwnerRequest{ImportChoice: "environment"}
 		form := &linkv1.QuestionAsked{Questions: []*linkv1.Question{{Text: "The site is already prepared."}}}
 		if err := importForm(ctx, tx, "p", "lead", req, form); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_status=3"); err != nil {
+			return err
+		}
+		if err := saveImportAnswer(ctx, tx, stored{projectID: "p"}, form, &webv1.AnswerRequestRequest{}); err == nil {
+			t.Fatal("Ended import accepted an answer")
+		}
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_status=1"); err != nil {
 			return err
 		}
 		// Another selection without interface cells on Now needs no permission.

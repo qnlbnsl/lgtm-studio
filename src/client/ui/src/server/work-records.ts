@@ -911,6 +911,12 @@ export function projectMoves(projectId: Id): ProjectMove[] {
   }));
 }
 
+/** A separate keyed confirmation spends only the displayed session preview. */
+export function endImport(projectId: Id, confirmation = '') {
+  return act('project:' + projectId, (client, _, options, body) => client.endImport(body, options),
+    { procedure: 'EndImport', body: { projectId, confirmation } });
+}
+
 /** Moves a project into another of the project's phases, by a move of its workflow. */
 export function moveProject(projectId: Id, toPhaseId: string): Promise<boolean> {
   const mark = deliveryMark();

@@ -122,6 +122,10 @@ func TestImportWorkerStartsAndResumes(t *testing.T) {
 		_, err := tx.Exec(ctx, "UPDATE projects SET import_request_id='import' WHERE id=$1", lead.project)
 		return err
 	})
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO project_stages(project_id,repository_id,phase_id,workflow_sha256) SELECT id,repository_id,'define',$2 FROM projects WHERE id=$1`, lead.project, make([]byte, 32))
+		return err
+	})
 	for _, part := range []string{"products", "dependencies", "interface", "tests", "test_writer", "board_builder"} {
 		request := WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: "Report your findings.", Harness: "claude", InLeadCheckout: true}
 		want, reject := "read-only import explorer for "+part, "finish_task"
@@ -137,6 +141,21 @@ func TestImportWorkerStartsAndResumes(t *testing.T) {
 			request.PermissionLevel = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 			request.ReadOnlyBoundary = true
 			request.RequiredCapabilities = []webv1.ModelCapability{webv1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING}
+		}
+		if request.DiscoveryPart == "" {
+			request.TaskID = part
+			f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+				if _, err := tx.Exec(ctx, "UPDATE project_stages SET phase_id='import',end_result_agreed=true"); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `INSERT INTO sprints(id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)
+ VALUES('sprint',$1,(SELECT repository_id FROM projects WHERE id=$1),1,'Guide','Document the commands.',1,'build',1,1,$3,'',$2) ON CONFLICT DO NOTHING`, lead.project, make([]byte, 32), []string{}); err != nil {
+					return err
+				}
+				_, err := tx.Exec(ctx, `INSERT INTO tasks(id,project_id,sprint_id,number,title,brief,kind,files,depends_on,done_when,complexity,state,added_by_owner,files_changed)
+ VALUES($1,$2,'sprint',(SELECT count(*)+1 FROM tasks),'Commands','Read the commands.',1,$3,$3,'',1,'queued',false,$3)`, part, lead.project, []string{})
+				return err
+			})
 		}
 		worker, err := f.start(t, request)
 		if err != nil {
@@ -253,9 +272,23 @@ func sqliteImportLead(t *testing.T) (*architectureChatFixture, string) {
 	return f, lead
 }
 
+func importTestStage(t *testing.T, f *architectureChatFixture, phase string) {
+	t.Helper()
+	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "CREATE TABLE project_stages(project_id text,phase_id text,end_result_agreed boolean)"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "INSERT INTO project_stages SELECT id,$1,true FROM projects", phase)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSQLiteImportRegistrationUnderAsk(t *testing.T) {
 	t.Parallel()
 	f, lead := sqliteImportLead(t)
+	importTestStage(t, f, "import")
 	const ask = webv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE
 	f.service.RegisterRequestHooks(RequestHooks{WorkerLevel: func(context.Context, *store.Tx) (webv1.PermissionLevel, error) { return ask, nil }})
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
@@ -287,6 +320,7 @@ INSERT INTO sprints VALUES
 func TestSQLiteImportWorkerPermissions(t *testing.T) {
 	t.Parallel()
 	f, lead := sqliteImportLead(t)
+	importTestStage(t, f, "define")
 	setting := levelReadOnly
 	f.service.RegisterRequestHooks(RequestHooks{WorkerLevel: func(context.Context, *store.Tx) (webv1.PermissionLevel, error) { return setting, nil }})
 	start := func(request WorkerStart, want webv1.PermissionLevel) string {
@@ -317,13 +351,13 @@ func TestSQLiteImportWorkerPermissions(t *testing.T) {
 	start(team, 0)
 	start(WorkerStart{LeadID: lead, Role: webv1.AgentRole_AGENT_ROLE_EXPLORER, InLeadCheckout: true, PermissionLevel: levelReadOnly,
 		ReadOnlyBoundary: true, DiscoveryPart: "products", RequiredCapabilities: []webv1.ModelCapability{webv1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING}}, levelReadOnly)
-	start(WorkerStart{LeadID: lead, Role: webv1.AgentRole_AGENT_ROLE_REVIEWER, PermissionLevel: levelReadOnly}, levelReadOnly)
+	start(WorkerStart{LeadID: lead, Role: webv1.AgentRole_AGENT_ROLE_REVIEWER, PermissionLevel: levelReadOnly}, 0)
 
 	// The approved goal determines whether the team needs OpenPencil.
 	// A caller cannot bypass that decision by changing the task text.
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `CREATE TABLE sprints (id text PRIMARY KEY, goal text);
-CREATE TABLE tasks (id text PRIMARY KEY, read_only_boundary boolean);
+UPDATE project_stages SET phase_id='import';
 INSERT INTO sprints VALUES
  ('placeholder','- [design-edit:*] The drawing includes a new page.'),
  ('mixed','- [screen:home] The home screen opens.
@@ -375,35 +409,17 @@ INSERT INTO sprints VALUES
 		t.Fatal(err)
 	}
 
-	id := start(team, levelEdit)
-	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, "UPDATE agents SET state='working',active_turn=1,worktree_path='/work/team' WHERE id=$1", id)
-		return err
-	}); err != nil {
-		t.Fatal(err)
+	start(team, levelEdit)
+	for _, role := range []webv1.AgentRole{webv1.AgentRole_AGENT_ROLE_BUILDER, webv1.AgentRole_AGENT_ROLE_REVIEWER} {
+		before := len(f.starts(t))
+		err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := f.service.StartWorker(ctx, tx, f.machine, WorkerStart{LeadID: lead, Role: role, Task: workerTestTask, PermissionLevel: levelReadOnly})
+			return err
+		})
+		if err == nil || !strings.Contains(err.Error(), "approved task") || len(f.starts(t)) != before {
+			t.Fatalf("Expected an assignment refusal for %v, got %v", role, err)
+		}
 	}
-	builder := WorkerStart{LeadID: id, Role: webv1.AgentRole_AGENT_ROLE_BUILDER}
-	setting = levelReadOnly
-	start(builder, 0)
-	scout := builder
-	scout.ReadOnlyBoundary = true
-	scout.RequiredCapabilities = []webv1.ModelCapability{webv1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING}
-	start(scout, levelReadOnly)
-	scout.TaskID = "build"
-	start(scout, 0)
-	setting = levelAutomatic
-	start(builder, levelEdit)
-	builder.PermissionLevel = levelReadOnly
-	start(builder, 0)
-	// A pending lowering already limits the team's new workers.
-	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, "UPDATE agents SET requested_level=1,level_command_id='lower' WHERE id=$1", id)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	builder.PermissionLevel = 0
-	start(builder, 0)
 }
 
 // A board task that may only read starts its worker in an import at read only, whatever the setting
@@ -417,6 +433,10 @@ func TestImportStartsAReadOnlyTask(t *testing.T) {
 		service.WorkerBoard = board.New(service.store, service.registry, workflow.NewService(service.store))
 		if err := write(func(ctx context.Context, tx *store.Tx) error {
 			if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id='import' WHERE id=$1", project); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO project_stages(project_id,repository_id,phase_id,end_result_agreed,workflow_sha256)
+ SELECT id,repository_id,'define',false,$2 FROM projects WHERE id=$1 ON CONFLICT(project_id) DO UPDATE SET phase_id='define',end_result_agreed=false`, project, make([]byte, 32)); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO sprints(id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)
@@ -446,6 +466,21 @@ func TestImportStartsAReadOnlyTask(t *testing.T) {
 				err = saved
 			}
 			return id, err
+		}
+		if _, err := start("", 0, false); err == nil {
+			t.Fatal("Unassigned builder started in Define")
+		}
+		if _, err := start("edit", 0, false); err == nil {
+			t.Fatal("Builder started before approval")
+		}
+		if err := write(func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE project_stages SET phase_id='import',end_result_agreed=true WHERE project_id=$1", project)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := start("", 0, false); err == nil {
+			t.Fatal("Unassigned builder started after approval")
 		}
 		for _, setting = range []webv1.PermissionLevel{levelAutomatic, levelReadOnly} {
 			for _, request := range []struct {
@@ -515,6 +550,23 @@ func TestImportStartsAReadOnlyTask(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
+		// Neither a released task nor an earlier start grants a new start in Define.
+		if err := write(func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, "UPDATE agents SET state='stopped',holds_folder=false WHERE id=$1", worker); err != nil {
+				return err
+			}
+			for _, phase := range []string{"import", "define"} {
+				if _, err := tx.Exec(ctx, "UPDATE project_stages SET phase_id=$1 WHERE project_id=$2", phase, project); err != nil {
+					return err
+				}
+				if _, err := service.resumeLocked(ctx, tx, machine, worker, resumeRequest{}); err != errResumeImportWork {
+					t.Errorf("Resuming a builder without an approved assignment in %s returned %v", phase, err)
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
 		// Outside an import the saved task decides the level of its worker too.
 		if err := write(func(ctx context.Context, tx *store.Tx) error {
 			_, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=NULL WHERE id=$1", project)
@@ -565,6 +617,7 @@ func TestImportStartsAReadOnlyTask(t *testing.T) {
 func TestSQLiteImportWorkerModelPolicy(t *testing.T) {
 	t.Parallel()
 	f, lead := sqliteImportLead(t)
+	importTestStage(t, f, "import")
 	if err := f.db.Migrate(t.Context(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), chats.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
 	}
@@ -596,7 +649,7 @@ func TestSQLiteImportWorkerModelPolicy(t *testing.T) {
 		return modelpolicy.Inventory{Revision: "snapshot", Placements: placements}, nil
 	}}))
 	request := WorkerStart{
-		LeadID: lead, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, InLeadCheckout: true,
+		LeadID: lead, Role: webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, Task: workerTestTask, AssignmentSprintID: "team",
 		WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM,
 		ComplexityReason: "Check one bounded import.",
 	}
@@ -625,14 +678,14 @@ func TestSQLiteImportWorkerModelPolicy(t *testing.T) {
 			t.Fatalf("Ungranted %s: %v", field, err)
 		}
 	}
-	builder, err := start(request)
+	teamLead, err := start(request)
 	if err != nil {
-		t.Fatal("builder", err)
+		t.Fatal("teamLead", err)
 	}
-	res := builder.Resolution
-	report := reportLead{agent: builder.ID, start: builder.StartID}
+	res := teamLead.Resolution
+	report := reportLead{agent: teamLead.ID, start: teamLead.StartID}
 	started := report.started(recordsID(t))
-	started.ModelId, started.EffortId = &builder.ModelID, &builder.EffortID
+	started.ModelId, started.EffortId = &teamLead.ModelID, &teamLead.EffortID
 	started.ObservedSelection = &webv1.ModelObservedSelection{ResolutionId: res.Id, Selection: res.Selection, Placement: res.Placement}
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentStarted(ctx, tx, f.machine, started)
@@ -640,6 +693,7 @@ func TestSQLiteImportWorkerModelPolicy(t *testing.T) {
 		t.Fatal("observation", err)
 	}
 	request.Role = webv1.AgentRole_AGENT_ROLE_REVIEWER
+	request.AssignmentSprintID = ""
 	request.ReviewedSubjectID = res.AssignmentId
 	request.PermissionLevel = levelReadOnly
 	reviewer, err := start(request)

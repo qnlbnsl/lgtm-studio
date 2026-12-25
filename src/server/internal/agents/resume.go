@@ -54,6 +54,7 @@ var (
 	errResumeChecking       = store.NewDomainError("The machine is checking the sign-in.")
 	errResumeSessionChanged = store.NewDomainError("The saved session cannot be resumed with the current agent choice.")
 	errResumeTransferred    = store.NewDomainError("This conversation has moved to another project.")
+	errResumeImportWork     = store.NewDomainError("This worker needs an approved import assignment before it can resume.")
 	errResumeArchived       = store.NewDomainError("The project is archived.")
 )
 
@@ -222,14 +223,15 @@ func (s *Service) resumeGoverned(ctx context.Context, tx *store.Tx, machineID, a
 	var savedMode webv1.RunMode
 	var writerRevision int64
 	var savedSignIn, savedStart, role, chatID, chatOpening, name string
-	var retired bool
+	var retired, importWorker bool
 	var ownerDefault bool
 	var ownerModel, ownerEffort *string
 	var ownerPick string
 	if err := tx.QueryRow(ctx, `
 SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_before_start,
        harness, model_id, effort_id, permission_level, last_turn, project_id,
-       coalesce((SELECT p.archived FROM projects p WHERE p.id = agents.project_id FOR SHARE), false),
+       coalesce((SELECT p.archived OR (p.kind='import' AND (p.import_end_requested OR (p.import_status<>1 AND agents.id<>p.lead_agent_id))) FROM projects p WHERE p.id = agents.project_id FOR SHARE), false),
+       EXISTS(SELECT 1 FROM projects p WHERE p.id=agents.project_id AND p.import_request_id IS NOT NULL AND agents.id<>p.lead_agent_id),
        (SELECT m.isolation FROM machines m WHERE m.id = agents.machine_id),
        (SELECT m.harnesses FROM machines m WHERE m.id = agents.machine_id),
        run_mode, writer_fence, coalesce(sign_in_id, ''), owner_harness_default, owner_model_id, owner_effort_id, coalesce(owner_sign_in_id, ''), role,
@@ -237,7 +239,7 @@ SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_be
 FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).Scan(
 		&lead.state, &lead.holdsFolder, &lead.sessionID, &lead.failureReason, &lead.beforeStart,
 		&lead.harness, &lead.modelID, &lead.effortID, &lead.permission, &lead.lastTurn, &lead.projectID,
-		&lead.archived, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault, &ownerModel, &ownerEffort, &ownerPick, &role,
+		&lead.archived, &importWorker, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault, &ownerModel, &ownerEffort, &ownerPick, &role,
 		&chatID, &chatOpening, &retired, &name, &savedStart); err != nil {
 		return 0, err
 	}
@@ -265,6 +267,22 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	// The agents of an archived project are never resumed.
 	if lead.archived {
 		return 0, errResumeArchived
+	}
+	// A restart can arrive after the owner reopened Define or a worker
+	// released its task. Recheck the assignment before issuing a new start.
+	if importWorker && chatID == "" {
+		allowed, err := projects.ImportWorkApproved(ctx, tx, lead.projectID, role == "explorer")
+		if err != nil {
+			return 0, err
+		}
+		if allowed && (role == "builder" || role == "test_writer") {
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tasks WHERE project_id=$1 AND holder_agent_id=$2)", lead.projectID, agentID).Scan(&allowed); err != nil {
+				return 0, err
+			}
+		}
+		if !allowed {
+			return 0, errResumeImportWork
+		}
 	}
 	if lead.holdsFolder {
 		return 0, errResumeCleaningUp
@@ -1044,7 +1062,7 @@ func automaticResumeRefused(err error) bool {
 	}
 	for _, refusal := range []error{
 		errChatParent, errChatMachine, errChatCapacity, errChatIsolation, errGlobalChatAction, errChatPromoting, errChoiceUnavailable,
-		projects.ErrLeadChoiceUnavailable, modelpolicy.ErrAssignment, errResumeAgentLive, errResumeSessionChanged, errResumeTransferred, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived, board.ErrImportArchived,
+		projects.ErrLeadChoiceUnavailable, modelpolicy.ErrAssignment, errResumeAgentLive, errResumeSessionChanged, errResumeTransferred, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived, errResumeImportWork, board.ErrImportArchived,
 		errResumeBranchHeld, errResumeLeadWorktree, errMessageInvalid, errActionInternal, link.ErrInvalidMessage,
 		harnesssettings.ErrInteractiveUnavailable, selection.ErrLevelNotOffered,
 		modelpolicy.ErrAssignment, projects.ErrLeadChoiceUnavailable, projects.ErrLeadSignInUnavailable,
@@ -1186,7 +1204,7 @@ func resumeWriteError(err error) error {
 	switch {
 	case errors.Is(err, errResumeMachineRemoved), errors.Is(err, errResumeAgentLive), errors.Is(err, errResumeTransferred),
 		errors.Is(err, errResumeCleaningUp), errors.Is(err, errResumeFolderHeld), errors.Is(err, errResumeSignedOut),
-		errors.Is(err, errResumeBranchHeld), errors.Is(err, errResumeLeadWorktree), errors.Is(err, errResumeArchived), errors.Is(err, board.ErrImportArchived), errors.Is(err, board.ErrOtherImport),
+		errors.Is(err, errResumeBranchHeld), errors.Is(err, errResumeLeadWorktree), errors.Is(err, errResumeArchived), errors.Is(err, errResumeImportWork), errors.Is(err, board.ErrImportArchived), errors.Is(err, board.ErrOtherImport),
 		errors.Is(err, modelpolicy.ErrAssignment), errors.Is(err, projects.ErrLeadChoiceUnavailable), errors.Is(err, ErrLeadSignInUnavailable),
 		errors.Is(err, selection.ErrLevelNotOffered):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
