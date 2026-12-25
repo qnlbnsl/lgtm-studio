@@ -2493,7 +2493,7 @@ export declare type Workflow = Message<"lgtm.v1.Workflow"> & {
   agents: WorkflowAgent[];
 
   /**
-   * The steps that the server runs itself, at most 32. A workflow has phases, steps, or both.
+   * The steps that the server runs itself, at most 32. A workflow has phases or steps, and not both.
    *
    * @generated from field: repeated lgtm.v1.WorkflowStep steps = 102;
    */

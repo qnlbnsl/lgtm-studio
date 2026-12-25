@@ -894,7 +894,7 @@ message Workflow {
   // project. A place joins a profile with what its agent may do in this workflow. No other field and
   // no role grants a start, a delegation, a result or an approval.
   repeated WorkflowAgent agents = 101;
-  // The steps that the server runs itself, at most 32. A workflow has phases, steps, or both.
+  // The steps that the server runs itself, at most 32. A workflow has phases or steps, and not both.
   repeated WorkflowStep steps = 102;
   // The most agents that a run has at one time, over every delegation. Zero uses the server's
   // default. It is apart from the capacity of a machine.
