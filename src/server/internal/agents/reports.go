@@ -178,11 +178,11 @@ UPDATE agents SET run_id = $2, session_id = $3, mode_id = $6,
     state = CASE WHEN start_without_turn THEN 'idle' ELSE 'working' END,
     chat_idle_since = CASE WHEN chat_id IS NOT NULL AND start_without_turn THEN clock_timestamp() END,
     active_turn = CASE WHEN start_without_turn THEN NULL ELSE start_turn END,
-    start_without_turn = false, state_thread_revision = thread_revision,
+    start_without_turn = false, state_thread_revision = thread_revision, can_resume_session = $8,
     -- A worker with a branch keeps the worktree that its first start made; a resume reports none.
     worktree_path = CASE WHEN branch IS NULL THEN NULL ELSE coalesce($7, worktree_path) END
 WHERE id = $1 RETURNING active_turn`, report.AgentId, report.RunId, report.SessionId, report.ModelId, report.EffortId, report.ModeId,
-		report.WorktreePath).Scan(&opened)
+		report.WorktreePath, report.CanResumeSession).Scan(&opened)
 	if err != nil {
 		return err
 	}
@@ -231,6 +231,13 @@ WHERE id = $1 RETURNING active_turn`, report.AgentId, report.RunId, report.Sessi
 	}
 	if err := s.renewWhenIdle(ctx, tx, machineID, report.AgentId); err != nil {
 		return err
+	}
+	if step, err := idleReleaseOf(ctx, tx, report.AgentId); err != nil {
+		return err
+	} else if step == idleWaking {
+		if err := s.awake(ctx, tx, machineID, report.AgentId, report.StartId); err != nil {
+			return err
+		}
 	}
 	// A lead that was starting or resumed receives the notices about its workers that waited.
 	return s.sendWaitingNotices(ctx, tx, machineID, report.AgentId)
@@ -297,6 +304,17 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 		}
 	}
 	message := cmp.Or(report.GetAdapterRefusal(), report.GetErrorMessage())
+	if retryResolution != "" {
+		// Another model cannot go on with the conversation of an agent that was idle.
+		if step, err := idleReleaseOf(ctx, tx, report.AgentId); err != nil {
+			return err
+		} else if step == idleWaking {
+			if _, err := s.modelPolicy.EndAttempt(ctx, tx, retryResolution); err != nil {
+				return err
+			}
+			retryResolution = ""
+		}
+	}
 	if err := s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, true, message); err != nil {
 		return err
 	}
@@ -510,6 +528,11 @@ func (s *Service) applyLeadRelease(ctx context.Context, tx *store.Tx, machineID,
 	}
 	if handled, err := s.changeReleased(ctx, tx, machineID, agentID, startID, lead, intent, firstCommit, startFailed, message); err != nil || handled {
 		return err
+	}
+	if !startFailed {
+		if handled, err := s.idleProcessEnded(ctx, tx, machineID, agentID, startID, lead, intent); err != nil || handled {
+			return err
+		}
 	}
 	if err := s.projects.ReleaseLeadFolder(ctx, tx, agentID, firstCommit); err != nil {
 		return err
@@ -740,6 +763,9 @@ UPDATE agents SET state = $2, failure_reason = NULLIF($3, ''), failure_before_st
     handoff_stop_id = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE handoff_stop_id END,
     handoff_closing = CASE WHEN $2 IN ('failed', 'stopped') THEN false ELSE handoff_closing END,
     handoff_replacement = CASE WHEN $2 IN ('failed', 'stopped') THEN false ELSE handoff_replacement END,
+    idle_release = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE idle_release END,
+    idle_stop_id = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE idle_stop_id END,
+    idle_next = CASE WHEN $2 IN ('failed', 'stopped') THEN NULL ELSE idle_next END,
     lost_at = CASE WHEN $2 = 'failed' AND $3 IN ('runner_restarted', 'start_interrupted', 'machine_restarted', 'runner_updated')
         THEN transaction_timestamp() ELSE lost_at END,
     resume_mark = CASE

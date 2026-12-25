@@ -86,8 +86,13 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id=$1 AND start_id=$2 AND nu
 		return false, nil
 	}
 	b, err := s.modelPolicy.MessageBinding(ctx, tx, agent, item)
-	if err == nil && b.ActiveLaunchId != start {
-		err = modelpolicy.ErrAssignment
+	if err == nil {
+		// The binding can name an earlier start of the assignment, whose process the idle agent gave back.
+		var current *webv1.ModelContinuationBinding
+		current, err = s.modelPolicy.Binding(ctx, tx, agent)
+		if err == nil && (current.ActiveLaunchId != start || !modelpolicy.SameAssignment(current, b)) {
+			err = modelpolicy.ErrAssignment
+		}
 	}
 	if err == nil {
 		_, err = s.modelPolicy.ValidateContinuation(ctx, tx, b)

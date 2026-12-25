@@ -4024,3 +4024,21 @@ Studio would keep the edit that each version made, with its position and with th
 The page could then follow every suggestion, also with equal texts and with removed text.
 A withdrawal could prepare its edit in every case.
 Issue 2584 describes the limits of the comparison by text.
+
+## An idle agent gives its process back
+
+State: **built** (2026-12-24).
+A lead or a worker that waits for 15 minutes gives its process and its memory back to the machine.
+It must have no open turn, no waiting message, no running tool, no test, no action and no open question.
+The agent stays idle on every screen, and it keeps its session, its task, its folder and its place in the team.
+Its place in the capacity of the machine stays taken, so that it can always go on.
+The next message, post, answer, compaction or request for a closing report starts the process again.
+The agent then goes on in the same session with the same model assignment, and Studio repeats no instructions.
+What woke the agent waits on the server until the machine confirms the new start, so a restart of the server loses nothing.
+A post that arrives while the machine is offline waits, and the agent goes on when the machine is back.
+The owner can still send no message to an agent on an offline machine.
+An agent whose session cannot start again is errored with the reason, and the owner's messages stay for its next start.
+An agent keeps its process when its harness cannot open a saved session.
+An interactive agent keeps its process too, because the owner sees that program in the terminal.
+A chat keeps its own rule and closes after an hour.
+This behavior is the same in every deployment mode.

@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -137,10 +136,29 @@ func (s *Service) validateContinuation(ctx context.Context, tx *store.Tx, b *v1.
 	if err = proto.Unmarshal(data, r); err != nil {
 		return nil, err
 	}
-	if state != "active" || start != b.ActiveLaunchId || agent != b.RecipientAgentId || r.Id != b.AssignmentResolutionId || r.ClassificationRevision != b.ClassificationRevision {
+	if state != "active" || agent != b.RecipientAgentId || r.ClassificationRevision != b.ClassificationRevision {
 		return nil, ErrAssignment
 	}
-	if err = s.VerifiedProcess(ctx, tx, agent, start); err != nil {
+	if start != b.ActiveLaunchId || r.Id != b.AssignmentResolutionId {
+		released, err := releasedStart(ctx, tx, b)
+		if err != nil {
+			return nil, err
+		}
+		if !released {
+			return nil, ErrAssignment
+		}
+	}
+	if err = s.VerifiedProcess(ctx, tx, agent, start); errors.Is(err, ErrAssignment) && queueWake {
+		// A post may wait while a released agent starts again. Its delivery checks the new process.
+		waking, wakeErr := s.unobservedContinuation(ctx, tx, agent, start, r.AssignmentId)
+		if wakeErr != nil {
+			return nil, wakeErr
+		}
+		if waking {
+			return nil, nil
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
 	if err = s.checkProcessBinding(ctx, tx, agent, start, r); err != nil {
@@ -163,33 +181,11 @@ func (s *Service) validateContinuation(ctx context.Context, tx *store.Tx, b *v1.
 	if err = json.Unmarshal(request, &original); err != nil {
 		return nil, err
 	}
-	if err = s.lockInventory(ctx, tx); err != nil {
-		return nil, err
-	}
-	req, src, err := s.request(ctx, tx, original.Request)
+	selected, src, err := s.exactSelection(ctx, tx, original, r, true)
 	if err != nil {
 		return nil, err
 	}
-	if req.Key.Kind == md.Reviewer {
-		if err = s.ReviewContext(ctx, tx, &req, r.TaskId); err != nil {
-			return nil, err
-		}
-	}
-	if err = s.bindPairRequest(ctx, tx, r, &req); err != nil {
-		return nil, err
-	}
-	req.ExactChoice = &md.Rung{ID: r.RungId, Harness: r.Selection.Harness, ModelID: r.Selection.ModelId, Canonical: r.Selection.CanonicalModel, Effort: r.Selection.EffortId, Tier: "standard"}
-	// The stored assignment, rather than a caller-supplied identifier, is the authority here.
-	req.GrantID = r.Id
-	req.TargetMachine = r.Placement.MachineId
-	req.TargetSignIn = r.Placement.SignInId
-	req.UseConfiguredRunModes = false
-	req.RunMode = r.Placement.RunMode
-	result, err := s.catalog().Resolve(req)
-	if err != nil || result.Selection == nil {
-		return nil, ErrAssignment
-	}
-	current := placementPB(result.Selection.Placement)
+	current := placementPB(selected.Placement)
 	if !SamePlacement(r.Placement, current) {
 		renewed, err := VerifiedSessionRenewal(ctx, tx, r.Selection.Harness, r.Placement, current)
 		if err != nil {

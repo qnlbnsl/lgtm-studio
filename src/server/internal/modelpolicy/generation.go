@@ -103,7 +103,7 @@ func (s *Service) ValidateGeneration(ctx context.Context, tx *store.Tx, machine 
 	if err != nil {
 		return err
 	}
-	if err := s.validateExact(ctx, tx, original, r); err != nil {
+	if err := s.validateExact(ctx, tx, original, r, true); err != nil {
 		return err
 	}
 	return s.DispatchAttempt(ctx, tx, r.Id)

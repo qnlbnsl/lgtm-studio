@@ -42,7 +42,13 @@ func (s *Service) ValidateLaunch(ctx context.Context, tx *store.Tx, machine, sta
 	if err != nil {
 		return err
 	}
-	if agent != start.AgentId || bound != startID || state != "active" || !proto.Equal(p, expected) || start.Harness != r.Selection.Harness || start.GetModelId() != r.Selection.ModelId || start.GetEffortId() != r.Selection.EffortId {
+	// The start of a released agent goes on with its session and gives no work, so its task and its
+	// review do not decide about it. Each message to the agent checks them.
+	moved, err := continued(ctx, tx, r.AssignmentId)
+	if err != nil {
+		return err
+	}
+	if agent != start.AgentId || bound != startID || state != "active" && !(moved && state == "completed") || !proto.Equal(p, expected) || start.Harness != r.Selection.Harness || start.GetModelId() != r.Selection.ModelId || start.GetEffortId() != r.Selection.EffortId {
 		return ErrAssignment
 	}
 	mode := "acp"
@@ -59,47 +65,64 @@ func (s *Service) ValidateLaunch(ctx context.Context, tx *store.Tx, machine, sta
 	} else if start.GetSignInId() != r.Placement.SignInId {
 		return ErrAssignment
 	}
-	if err = s.checkAssignmentPair(ctx, tx, r); err != nil {
-		return err
-	}
-	if err = s.checkTaskBinding(ctx, tx, r, agent, "claimed"); err != nil {
-		return err
+	if !moved {
+		if err = s.checkAssignmentPair(ctx, tx, r); err != nil {
+			return err
+		}
+		if err = s.checkTaskBinding(ctx, tx, r, agent, "claimed"); err != nil {
+			return err
+		}
 	}
 	var original ResolveRequest
 	if err = json.Unmarshal(request, &original); err != nil {
 		return err
 	}
-	if err := s.validateExact(ctx, tx, original, r); err != nil {
+	if err := s.validateExact(ctx, tx, original, r, !moved); err != nil {
 		return err
 	}
 	return s.DispatchAttempt(ctx, tx, r.Id)
 }
 
-func (s *Service) validateExact(ctx context.Context, tx *store.Tx, original ResolveRequest, r *v1.ModelResolution) error {
-	if err := s.lockInventory(ctx, tx); err != nil {
-		return err
-	}
-	req, _, err := s.request(ctx, tx, original.Request)
+func (s *Service) validateExact(ctx context.Context, tx *store.Tx, original ResolveRequest, r *v1.ModelResolution, work bool) error {
+	selected, _, err := s.exactSelection(ctx, tx, original, r, work)
 	if err != nil {
 		return err
 	}
-	if req.Key.Kind == md.Reviewer {
+	if !SamePlacement(r.Placement, placementPB(selected.Placement)) {
+		return ErrAssignment
+	}
+	return nil
+}
+
+// exactSelection checks the granted model, machine and account of a resolution against the current hard
+// policy and inventory. Preferences alone cannot replace a granted assignment. A review that gets work
+// reads its authors again, and otherwise its saved authors count.
+func (s *Service) exactSelection(ctx context.Context, tx *store.Tx, original ResolveRequest, r *v1.ModelResolution, work bool) (*md.Selection, *v1.ModelSourceRevisions, error) {
+	if err := s.lockInventory(ctx, tx); err != nil {
+		return nil, nil, err
+	}
+	req, src, err := s.request(ctx, tx, original.Request)
+	if err != nil {
+		return nil, nil, err
+	}
+	if work && req.Key.Kind == md.Reviewer {
 		if err = s.ReviewContext(ctx, tx, &req, r.TaskId); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
 	if err = s.bindPairRequest(ctx, tx, r, &req); err != nil {
-		return err
+		return nil, nil, err
 	}
 	req.ExactChoice = &md.Rung{ID: r.RungId, Harness: r.Selection.Harness, ModelID: r.Selection.ModelId, Canonical: r.Selection.CanonicalModel, Effort: r.Selection.EffortId, Tier: "standard"}
+	// The stored assignment, rather than a caller-supplied identifier, is the authority here.
 	req.GrantID = r.Id
 	req.TargetMachine = r.Placement.MachineId
 	req.TargetSignIn = r.Placement.SignInId
 	req.UseConfiguredRunModes = false
 	req.RunMode = r.Placement.RunMode
 	result, err := s.catalog().Resolve(req)
-	if err != nil || result.Selection == nil || !SamePlacement(r.Placement, placementPB(result.Selection.Placement)) {
-		return ErrAssignment
+	if err != nil || result.Selection == nil {
+		return nil, nil, ErrAssignment
 	}
-	return nil
+	return result.Selection, src, nil
 }

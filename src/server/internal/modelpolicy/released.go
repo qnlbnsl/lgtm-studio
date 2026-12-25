@@ -1,0 +1,159 @@
+package modelpolicy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"google.golang.org/protobuf/proto"
+)
+
+// An idle agent gives its process back and goes on later in the same session (agents/idle_release.go).
+// That is no new assignment, so its newest assignment moves to the new start with the model, the machine
+// and the account that it has. Only the credential and the inventory may be newer.
+
+// newestAssignment reads the assignment that the agent's process works or worked under last.
+func (s *Service) newestAssignment(ctx context.Context, q Querier, agent, start string) (*v1.ModelResolution, []byte, error) {
+	var data, request []byte
+	var bound, state string
+	err := q.QueryRow(ctx, `SELECT resolution,request,start_id,state FROM model_policy_assignments WHERE agent_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1`, agent).Scan(&data, &request, &bound, &state)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil, ErrAssignment
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if bound != start || state != "active" && state != "completed" {
+		return nil, nil, ErrAssignment
+	}
+	r := &v1.ModelResolution{}
+	return r, request, proto.Unmarshal(data, r)
+}
+
+// CanContinue reports whether the assignment of the agent's running start can move to a later one.
+func (s *Service) CanContinue(ctx context.Context, q Querier, agent, start string) (bool, error) {
+	if _, _, err := s.newestAssignment(ctx, q, agent, start); errors.Is(err, ErrAssignment) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	err := s.VerifiedProcess(ctx, q, agent, start)
+	if errors.Is(err, ErrAssignment) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// ContinueResolution prepares the next start of the agent's assignment. Current hard policy still
+// decides, as it does for a message to a running process, and preferences alone do not.
+func (s *Service) ContinueResolution(ctx context.Context, tx *store.Tx, agent, start string) (*v1.ModelResolution, error) {
+	if err := Lock(ctx, tx); err != nil {
+		return nil, err
+	}
+	r, request, err := s.newestAssignment(ctx, tx, agent, start)
+	if err != nil {
+		return nil, err
+	}
+	if err = s.VerifiedProcess(ctx, tx, agent, start); err != nil {
+		return nil, err
+	}
+	if err = CheckRunner(ctx, tx, r.Placement.MachineId, false); err != nil {
+		return nil, err
+	}
+	var original ResolveRequest
+	if err = json.Unmarshal(request, &original); err != nil {
+		return nil, err
+	}
+	selected, src, err := s.exactSelection(ctx, tx, original, r, false)
+	if err != nil {
+		return nil, err
+	}
+	out := proto.CloneOf(r)
+	out.Sources, out.Placement, out.ApprovedPolicyRevision = src, placementPB(selected.Placement), selected.PolicyRevision
+	if out.Id, err = store.NewID(); err != nil {
+		return nil, err
+	}
+	if out.AttemptId, err = store.NewID(); err != nil {
+		return nil, err
+	}
+	original.LaunchID, original.AttemptID = out.AttemptId, out.AttemptId
+	if request, err = json.Marshal(original); err != nil {
+		return nil, err
+	}
+	data, err := proto.Marshal(out)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO model_policy_resolutions(id,launch_id,attempt_id,request,resolution) VALUES($1,$2,$3,$4,$5)`, out.Id, original.LaunchID, out.AttemptId, request, data); err != nil {
+		return nil, err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO model_policy_attempts(resolution_id,state) VALUES($1,'prepared')`, out.Id)
+	return out, err
+}
+
+// BindContinuation moves the assignment to the start that ContinueResolution prepared. A finished
+// assignment stays finished.
+func (s *Service) BindContinuation(ctx context.Context, tx *store.Tx, agent, start string, r *v1.ModelResolution) error {
+	if err := Lock(ctx, tx); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO model_policy_released_starts(assignment_id,start_id,resolution_id)
+ SELECT id,start_id,resolution_id FROM model_policy_assignments WHERE id=$1 AND agent_id=$2`, r.AssignmentId, agent); err != nil {
+		return err
+	}
+	data, err := proto.Marshal(r)
+	if err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE model_policy_assignments SET start_id=$3,resolution_id=$4,resolution=$5,
+ request=(SELECT request FROM model_policy_resolutions WHERE id=$4) WHERE id=$1 AND agent_id=$2`, r.AssignmentId, agent, start, r.Id, data)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrAssignment
+	}
+	selection, err := proto.Marshal(&v1.AgentModelSelection{Requested: r})
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO model_policy_agent_selections(agent_id,start_id,selection) VALUES($1,$2,$3)`, agent, start, selection)
+	if err == nil && r.TaskId != "" && s.taskChanged != nil {
+		err = s.taskChanged(ctx, tx, r.TaskId)
+	}
+	return err
+}
+
+// continued reports whether the assignment moved from an earlier start to its current one.
+func continued(ctx context.Context, q Querier, assignment string) (bool, error) {
+	var moved bool
+	err := q.QueryRow(ctx, `SELECT EXISTS(SELECT FROM model_policy_released_starts WHERE assignment_id=$1)`, assignment).Scan(&moved)
+	return moved, err
+}
+
+// unobservedContinuation reports whether a start that goes on with a released session has not reported yet.
+func (s *Service) unobservedContinuation(ctx context.Context, q Querier, agent, start, assignment string) (bool, error) {
+	moved, err := continued(ctx, q, assignment)
+	if err != nil || !moved {
+		return false, err
+	}
+	selection, err := s.Selection(ctx, q, agent, start)
+	return selection != nil && !selection.ModelDiscrepancy && len(selection.Observations) == 0, err
+}
+
+// releasedStart reports whether a binding names an earlier start of its assignment, whose session the
+// current start goes on with.
+func releasedStart(ctx context.Context, q Querier, b *v1.ModelContinuationBinding) (bool, error) {
+	var released bool
+	err := q.QueryRow(ctx, `SELECT EXISTS(SELECT FROM model_policy_released_starts WHERE assignment_id=$1 AND start_id=$2 AND resolution_id=$3)`, b.AssignmentId, b.ActiveLaunchId, b.AssignmentResolutionId).Scan(&released)
+	return released, err
+}
+
+// SameAssignment reports whether two bindings name the same assignment of an agent, also when the
+// agent released its process between them.
+func SameAssignment(a, b *v1.ModelContinuationBinding) bool {
+	return a != nil && b != nil && a.RecipientAgentId == b.RecipientAgentId && a.AssignmentId == b.AssignmentId && a.ClassificationRevision == b.ClassificationRevision
+}

@@ -51,6 +51,8 @@ type DeliveredMessage struct {
 	Item       uint64
 	Validation *webv1.ModelContinuationValidation
 	waiting    bool
+	// startID is the start that the message waits for, when the message woke the agent.
+	startID string
 }
 
 // DeliverMessage stores a message to an agent and the command that sends it.
@@ -168,6 +170,11 @@ func (s *Service) deliverValidatedMessage(ctx context.Context, tx *store.Tx, mac
 	}
 	if changing {
 		return DeliveredMessage{}, errModeChanging
+	}
+	if step, err := idleReleaseOf(ctx, tx, lead.agentID); err != nil {
+		return DeliveredMessage{}, err
+	} else if step != "" {
+		return s.deliverToReleased(ctx, tx, machineID, lead, origin, text, queue)
 	}
 	if lead.state == "starting" {
 		return DeliveredMessage{}, errActionStarting

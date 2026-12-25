@@ -47,6 +47,9 @@ func (s *Service) SettleCommand(ctx context.Context, tx *store.Tx, settlement li
 		if err := s.settleChangeStop(ctx, tx, settlement, stop.GetAgentId(), stop.GetStartId()); err != nil {
 			return err
 		}
+		if err := settleIdleStop(ctx, tx, settlement, stop.GetAgentId()); err != nil {
+			return err
+		}
 		return s.retireStopCommand(ctx, tx, machineID, stop.GetAgentId(), stop.GetStartId(), command.GetId())
 	default:
 		return nil

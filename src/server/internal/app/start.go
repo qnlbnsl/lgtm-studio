@@ -179,6 +179,9 @@ type Limits struct {
 	// TerminalDialog is how long the terminal of an interactive agent must wait at a dialog without
 	// a break before the dialog counts as a wait (production three seconds). Issue 1931.
 	TerminalDialog time.Duration
+	// AgentIdle is how long a lead or a worker is quiet before it gives its process back (production
+	// fifteen minutes).
+	AgentIdle time.Duration
 	// MachineCallReply is how long a machine call waits for its reply (production 20 seconds), and
 	// MachineCallIdle how long a call that carries bytes waits for its next message (production 60
 	// seconds). Stage 2, part 9.
@@ -437,6 +440,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Stall:     seams.Limits.WorkerStall,
 		WaitFirst: seams.Limits.WorkerWaitFirst,
 		Dialog:    seams.Limits.TerminalDialog,
+		Idle:      seams.Limits.AgentIdle,
 	})
 	modelPolicy := modelpolicy.New(modelpolicy.Options{Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Online: hub.Online, RequireRunnerPolicy: true, ReadUsage: modelPolicyUsage})
 	if err := modelPolicy.LoadTeamModels(st.life); err != nil {

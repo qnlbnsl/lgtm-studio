@@ -17,6 +17,7 @@ type inventoryLead struct {
 	RunID       *string
 	ActiveTurn  *int64
 	HoldsFolder bool
+	Releasing   bool
 }
 
 // AgentStartsApplied reconciles fresh inventory under the machine lock, after replay and run promotion.
@@ -65,17 +66,17 @@ func (s *Service) reconcileAgentStarts(ctx context.Context, tx *store.Tx, machin
 	}
 
 	rows, err := tx.Query(ctx, `
-SELECT id, start_id, state, run_id, active_turn, holds_folder
+SELECT id, start_id, state, run_id, active_turn, holds_folder, coalesce(idle_release = 'releasing', false)
 FROM agents
 WHERE machine_id = $1 AND start_id IS NOT NULL AND NOT writer_closed
-    AND (holds_folder OR state IN ('working', 'idle'))
+    AND idle_release IS DISTINCT FROM 'released' AND (holds_folder OR state IN ('working', 'idle'))
 ORDER BY id`, machineID)
 	if err != nil {
 		return err
 	}
 	leads, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (inventoryLead, error) {
 		var lead inventoryLead
-		err := row.Scan(&lead.AgentID, &lead.StartID, &lead.State, &lead.RunID, &lead.ActiveTurn, &lead.HoldsFolder)
+		err := row.Scan(&lead.AgentID, &lead.StartID, &lead.State, &lead.RunID, &lead.ActiveTurn, &lead.HoldsFolder, &lead.Releasing)
 		return lead, err
 	})
 	if err != nil {
@@ -124,6 +125,13 @@ WHERE agent_id = $1 AND start_id = $2 AND run_id = $3`, lead.AgentID, lead.Start
 				} else if stopping {
 					continue
 				}
+			}
+			if lead.Releasing {
+				// The process is gone, and the stop that the sweep sends again brings the report of its end.
+				if _, err := tx.Exec(ctx, "UPDATE agents SET idle_stop_id = NULL WHERE id = $1", lead.AgentID); err != nil {
+					return err
+				}
+				continue
 			}
 			var note webv1.ThreadNoteKind
 			var turn int64

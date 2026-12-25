@@ -647,7 +647,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NULLIF($15,
 		if err != nil && !errors.Is(err, modelpolicy.ErrAssignment) {
 			return "", nil, err
 		}
-		eligible = out.Refusal == 0 && current != nil && proto.Equal(current, out.Binding)
+		eligible = out.Refusal == 0 && modelpolicy.SameAssignment(current, out.Binding)
 	}
 	if eligible {
 		// An agent and the owner can be on different machine locks. Only the

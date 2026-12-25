@@ -47,6 +47,8 @@ type Limits struct {
 	// Dialog is how long the terminal of an interactive agent must wait at a dialog without a break
 	// before the dialog counts as a wait. Issue 1931.
 	Dialog time.Duration
+	// Idle is how long a lead or a worker is quiet before it gives its process back.
+	Idle time.Duration
 }
 
 // Service owns lead, thread, and harness choice records.
@@ -273,6 +275,7 @@ func NewService(db *store.Store, sessions *auth.Sessions, registry *machines.Reg
 	configured.WaitFirst = cmp.Or(configured.WaitFirst, waitNoticeFirst)
 
 	configured.Dialog = cmp.Or(configured.Dialog, terminalDialogWait)
+	configured.Idle = cmp.Or(configured.Idle, agentIdleAfter)
 	return &Service{
 		store: db, sessions: sessions, registry: registry, commands: commands,
 		projects: projects, follower: follower, watchShutdown: shutdown, limits: configured, started: time.Now(),

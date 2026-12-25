@@ -75,6 +75,20 @@ func (s *Service) settleSession(ctx context.Context, tx *store.Tx, machineID, ag
 	if lead.activeTurn != nil {
 		return closingLater, nil
 	}
+	if release, err := idleReleaseOf(ctx, tx, agentID); err != nil {
+		return closingLater, err
+	} else if release != "" {
+		if out, err := s.accountOutOfUsage(ctx, tx, agentID); err != nil {
+			return closingLater, err
+		} else if out {
+			return closingSettled, s.Closings.NotAsked(ctx, tx, agentID, "usage_limit")
+		}
+		next := idleNextReport
+		if closes {
+			next = idleNextReportAndStop
+		}
+		return closingAsked, s.wakeFor(ctx, tx, machineID, agentID, next)
+	}
 	// The request gives no new work, so it needs no assignment. The task of a finished worker is no
 	// longer its own. closingRequestAllowed checks the start again before the machine receives it.
 	text, err := s.Closings.Text(ctx, tx, agentID, request)
