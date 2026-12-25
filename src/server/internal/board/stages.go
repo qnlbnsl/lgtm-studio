@@ -157,6 +157,11 @@ INSERT INTO opening_stages (start_id, agent_id, turn, phase_id) VALUES ($1, $2, 
 	return recordStage(tx, projectID)
 }
 
+// EndProject ends the runs of a project that the owner deletes.
+func (b *Board) EndProject(ctx context.Context, tx *store.Tx, projectID string) error {
+	return b.workflows.EndProject(ctx, tx, projectID)
+}
+
 // CancelWaiting ends every start of a project that waits for a place, because the owner archives it.
 func (b *Board) CancelWaiting(ctx context.Context, tx *store.Tx, projectID string) error {
 	return b.workflows.CancelWaiting(ctx, tx, projectID)

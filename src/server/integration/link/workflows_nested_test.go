@@ -276,9 +276,15 @@ func TestNestedRunEndsWithTheStepAbove(t *testing.T) {
 				t.Fatalf("The checkout of the stopped agent lost its work: %s", text)
 			}
 			if cause == "delete" {
-				// A deleted project counts as ended. The server gives back only a checkout without open work.
+				// The runs ended with the project. The server gives back only a checkout without open work.
+				if n := scalar[int](t, f.db, "SELECT count(*) FROM workflow_runs WHERE state = 'open'"); n != 0 {
+					t.Errorf("%d runs of the deleted project are open.", n)
+				}
 				f.waitFoldersBack(t)
 				time.Sleep(twoPasses)
+				if n := scalar[int](t, f.db, "SELECT count(*) FROM workflow_reservations WHERE released_at IS NULL"); n != 0 {
+					t.Errorf("The deleted project holds %d places.", n)
+				}
 				if text := fileText(filepath.Join(folder, "unsaved.txt")); text != "kept" {
 					t.Errorf("The deleted project lost uncommitted work: %s", text)
 				}
@@ -287,6 +293,108 @@ func TestNestedRunEndsWithTheStepAbove(t *testing.T) {
 			if state := scalar[string](t, f.db, "SELECT r.state FROM workflow_assignments a JOIN workflow_runs r ON r.id = a.run_id WHERE a.agent_id = $1", agent); state != "stopped" {
 				t.Errorf("The run below is %s.", state)
 			}
+		})
+	}
+}
+
+// An archive is a pause. It cancels the start that waits, and the step says so, in the run that has it and
+// at the step above. No decision is taken while the project is archived. After the restore nothing goes on
+// by itself: the owner begins the step again, and decides. A run without another one below it behaves in the
+// same way. A deleted project has no open run, and nobody decides or starts anything in it.
+func TestNestedArchiveAndRestore(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ nested, deleted bool }{"nested": {true, false}, "ordinary": {false, false}, "nested and deleted": {true, true}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newWorkflowsFixture(t)
+			path := []string{"build"}
+			work := []*webv1.WorkflowStep{agentStep("build", "Build", "main"), ownerStep("sign", "Sign", "build")}
+			if c.nested {
+				path = []string{"make", "build"}
+				f.saveNested(t, []*webv1.WorkflowStep{agentStep("draft", "Draft", "main"), startsWorkflow("make", "Make", "inner", "draft")}, work)
+			} else {
+				work[0].After = []string{"draft"}
+				f.saveNested(t, append([]*webv1.WorkflowStep{agentStep("draft", "Draft", "main")}, work...), []*webv1.WorkflowStep{agentStep("other", "Other", "main")})
+			}
+			f.saveWorkflow(t, 0, &webv1.Workflow{Id: "one", Name: "One", Steps: oneStep("main"), Agents: []*webv1.WorkflowAgent{ownPlace("main", "starter", nil)}})
+			f.limitAgents(t, 1)
+			f.stepTurns(map[string][]sprintSevenAction{"Do": {sevenWait("end")}, "Draft": {sevenWait("go"), returnResult("result", "Done."), sevenText("Finished")},
+				"Build": {returnResult("result", "Built."), sevenText("Finished")}})
+			owner := func(run *webv1.WorkflowRun) *webv1.WorkflowRun {
+				if c.nested {
+					return stepAt(run, "make").GetRun()
+				}
+				return run
+			}
+			project := f.create(t, "outer", "Write a note", true)
+			id := project.GetProjectId()
+			draft, _ := f.startAgentOf(t, project.GetLeadAgentId())
+			// Another project waits for the one place of the machine, and gets it before the next step does.
+			other := f.create(t, "one", "Hold the place", true)
+			f.release(t, draft, "go")
+			f.waitAgent(t, other.GetLeadAgentId(), webv1.AgentState_AGENT_STATE_WORKING)
+			f.waitRun(t, id, "the next step to wait", stepIsAt(stepQueued, path...))
+			f.waitStopped(t, project.GetLeadAgentId())
+			archive := func() {
+				t.Helper()
+				if _, err := f.projects.ArchiveProject(t.Context(), partThreeBKeyed(&webv1.ArchiveProjectRequest{ProjectId: id})); err != nil {
+					t.Fatal(err)
+				}
+			}
+			restore := func() {
+				t.Helper()
+				if _, err := f.projects.RestoreProject(t.Context(), partThreeBKeyed(&webv1.RestoreProjectRequest{ProjectId: id})); err != nil {
+					t.Fatal(err)
+				}
+			}
+			archive()
+			run := f.runOf(t, id)
+			if err := f.retryStep(t, owner(run), "build", 1); err == nil {
+				t.Error("A step of the archived project began again.")
+			}
+			restore()
+			f.stopAgent(t, other.GetLeadAgentId())
+			f.waitStopped(t, other.GetLeadAgentId())
+			time.Sleep(twoPasses)
+			run = f.runOf(t, id)
+			if run.GetState() != webv1.WorkflowRunState_WORKFLOW_RUN_STATE_OPEN || stepAt(run, path...).GetState() != stepBlocked {
+				t.Fatalf("After the restore the run is %v.", run)
+			}
+			for i := range path {
+				if step := stepAt(run, path[:i+1]...); !strings.Contains(step.GetWaitsFor(), "The owner stopped the project.") || step.GetResolver() != "the owner" {
+					t.Errorf("The step %s says %q to %q.", step.GetName(), step.GetWaitsFor(), step.GetResolver())
+				}
+			}
+			if err := f.retryStep(t, owner(run), "build", 1); err != nil {
+				t.Fatal(err)
+			}
+			sign := append(slices.Clone(path[:len(path)-1]), "sign")
+			run = f.waitRun(t, id, "the owner's decision", stepIsAt(webv1.WorkflowStepState_WORKFLOW_STEP_STATE_DECISION, sign...))
+			for _, agent := range strings.Fields(scalar[string](t, f.db, "SELECT coalesce(string_agg(id, ' '), '') FROM agents WHERE project_id = $1 AND state <> 'stopped'", id)) {
+				f.stopAgent(t, agent)
+				f.waitStopped(t, agent)
+			}
+			archive()
+			if err := f.decideStep(t, owner(run), "sign", 1, true); err == nil {
+				t.Error("The owner decided in the archived project.")
+			}
+			if c.deleted {
+				if _, err := f.projects.DeleteProject(t.Context(), partThreeBKeyed(&webv1.DeleteProjectRequest{ProjectId: id})); err != nil {
+					t.Fatal(err)
+				}
+				if n := scalar[int](t, f.db, "SELECT count(*) FROM workflow_runs WHERE state = 'open' AND project_id = $1", id); n != 0 {
+					t.Errorf("%d runs of the deleted project are open.", n)
+				}
+				if f.decideStep(t, owner(run), "sign", 1, true) == nil || f.retryStep(t, owner(run), "build", 2) == nil {
+					t.Error("The deleted project goes on.")
+				}
+				return
+			}
+			restore()
+			if err := f.decideStep(t, owner(run), "sign", 1, true); err != nil {
+				t.Fatal(err)
+			}
+			f.waitRun(t, id, "the end of the run", func(run *webv1.WorkflowRun) bool { return run.GetState() == runFinished })
 		})
 	}
 }

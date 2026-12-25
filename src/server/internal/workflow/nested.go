@@ -509,6 +509,32 @@ func (s *Service) endRun(ctx context.Context, tx *store.Tx, r run, state, reason
 	return s.advance(ctx, tx, parent)
 }
 
+// EndProject ends the runs of a project that the owner deletes, with every run below them. The caller holds
+// the lock of the project's machine.
+func (s *Service) EndProject(ctx context.Context, tx *store.Tx, projectID string) error {
+	rows, err := tx.Query(ctx, "SELECT id FROM workflow_runs WHERE project_id = $1 AND parent_run_id IS NULL AND state = 'open' ORDER BY id", projectID)
+	if err != nil {
+		return err
+	}
+	runs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, id := range runs {
+		if err := lockRun(ctx, tx, id); err != nil {
+			return err
+		}
+		r, _, err := readRun(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if err := s.endRun(ctx, tx, r, "stopped", "The owner deleted the project."); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // lastSteps returns the steps that no other step follows.
 func lastSteps(w *webv1.Workflow) []*webv1.WorkflowStep {
 	return slices.DeleteFunc(slices.Clone(w.GetSteps()), func(step *webv1.WorkflowStep) bool {
