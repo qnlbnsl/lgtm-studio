@@ -6723,3 +6723,17 @@ That range now has more room.
 `scripts/go-test-pool.sh` waits while less than a quarter of the memory is free, but it starts the test after two minutes anyway.
 It also does not count the tests that already run and still grow.
 The tests should be the first processes that the kernel stops, and the pool should start fewer tests when little memory is free.
+
+## 2640. A manual import branch can change while a push waits for the runner
+
+Found on 2026-12-25 by reading the manual publication path in all deployment modes.
+
+The server checks the verified commit before it queues a manual push.
+The runner receives a branch name for that push.
+A change to the branch before the runner pushes it can reach the remote.
+The server checks the reported commit and blocks the handover if it differs.
+The remote branch can already have changed by then.
+
+The manual command needs a way to require the verified commit at the moment of the push.
+The existing verified import command requires the automatic destination.
+See `src/contracts/proto/lgtm/link/v1/folders.proto` and `src/server/internal/projects/merge_delivery.go`.

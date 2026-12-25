@@ -1,3 +1,6 @@
+import { EndImportResponseSchema } from '@lgtm/api/work';
+import * as work from '../src/server/work-records';
+import * as actions from '../src/actions';
 import { create } from '@bufbuild/protobuf';
 import { RepositorySetupRead, RepositorySetupResponseSchema } from '@lgtm/api/checkouts';
 import { ImportStatus, ProjectSchema } from '@lgtm/api/projects';
@@ -362,4 +365,31 @@ it('opens an import in the Import center during Define', () => {
   expect(homeTab(s, project)).toBe('end-result');
   expect(homeTab(s, { ...project, importRequestId: 'request' })).toBe('end-result');
   expect(homeTab(s, { ...project, kind: 'import' })).toBe('center');
+});
+
+it('shows the server remainder before ending the displayed import session', async () => {
+  const s = emptyState() as State;
+  store.state = s;
+  const project = { id: 'import', kind: 'import', repo: 'shop', importStatus: ImportStatus.IN_PROGRESS } as Project;
+  s.projects.push(project);
+  const dialog = vi.spyOn(actions, 'confirm').mockImplementation(() => {});
+  const end = vi.spyOn(work, 'endImport').mockResolvedValue(create(EndImportResponseSchema, {
+    confirmation: 'current', architecture: true, delivery: true, tests: ['api'], interfaces: ['web'], assignments: ['Guide'],
+  }));
+  const draw = () => render(h(ImportCenter, { s, project, navigation: importNavigation(s, project, 'discover') }), root);
+  draw();
+  const button = () => Array.from(root.querySelectorAll('button')).find(b => b.textContent === 'End import');
+  expect(button()).toBeDefined();
+  vi.spyOn(sync, 'captureSession').mockReturnValue({ isCurrent: () => true } as sync.SessionScope);
+  button()!.click();
+  await vi.waitFor(() => expect(dialog).toHaveBeenCalledOnce());
+  expect(end).toHaveBeenCalledOnce();
+  const options = dialog.mock.calls[0][0];
+  expect(options.lost).toEqual(['Architecture', 'Guide', 'User interface · web', 'Tests · api', 'Verification and delivery']);
+  await options.onConfirm();
+  expect(end).toHaveBeenLastCalledWith('import', 'current');
+  vi.restoreAllMocks();
+  project.importStatus = ImportStatus.PARTIAL;
+  draw();
+  expect(button()).toBeUndefined();
 });

@@ -4028,3 +4028,21 @@ Studio would keep the edit that each version made, with its position and with th
 The page could then follow every suggestion, also with equal texts and with removed text.
 A withdrawal could prepare its edit in every case.
 Issue 2584 describes the limits of the comparison by text.
+
+## Who may start work and end an import
+
+State: **agreed** on 2026-12-25.
+
+In every deployment mode, only read-only explorers and the Architecture agent may start during Define.
+The owner approves work before builders can take tasks or agents can change registered assets.
+A reviewer needs a review subject.
+The owner can use **End import** in the Import center to see the remaining work before confirming.
+Only that confirmation lets the lead report a Partial result for the current session.
+Studio records a report if the lead is unavailable.
+The lead can report Complete once Studio verifies every selected part.
+
+Stopping, archiving or ending the import cancels its own map job and chat.
+Archiving or deleting the last unfinished import allows another import when there is no delivered setup.
+Work on earlier branches stays in place.
+A declined or blocked publication returns to Delivery with the verified commit.
+The owner can retry publication or keep the work on the branch when manual delivery is available.
