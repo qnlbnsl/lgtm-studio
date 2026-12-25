@@ -775,6 +775,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	// The dedicated Architecture agent: its conversation is a chat of the Chats part, and the tool
 	// route sends the calls of its eight tools to the Architecture part.
+	work.StopImport = agentService.StopProjectAgents
+	work.ImportOnline = hub.Online
+	work.CancelImportMap = architectureService.CancelImport
+	agentService.FinishPendingImport = work.FinishPendingImport
 	agentService.CancelImportMap = architectureService.CancelImport
 	projectService.CancelImportMap = architectureService.CancelImport
 	architectureService.SetConversations(chats.NewArchitectureConversations(agentService))

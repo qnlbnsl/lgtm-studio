@@ -229,7 +229,7 @@ func (s *Service) resumeGoverned(ctx context.Context, tx *store.Tx, machineID, a
 	if err := tx.QueryRow(ctx, `
 SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_before_start,
        harness, model_id, effort_id, permission_level, last_turn, project_id,
-       coalesce((SELECT p.archived FROM projects p WHERE p.id = agents.project_id FOR SHARE), false),
+       coalesce((SELECT p.archived OR (p.kind='import' AND (p.import_end_requested OR (p.import_status<>1 AND agents.id<>p.lead_agent_id))) FROM projects p WHERE p.id = agents.project_id FOR SHARE), false),
        (SELECT m.isolation FROM machines m WHERE m.id = agents.machine_id),
        (SELECT m.harnesses FROM machines m WHERE m.id = agents.machine_id),
        run_mode, writer_fence, coalesce(sign_in_id, ''), owner_harness_default, owner_model_id, owner_effort_id, coalesce(owner_sign_in_id, ''), role,

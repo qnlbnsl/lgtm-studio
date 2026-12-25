@@ -458,6 +458,9 @@ func (b *Board) ownerMoveProject(ctx context.Context, tx *store.Tx, projectID, t
 	if !found {
 		return "", notFound
 	}
+	if err := checkImportActive(ctx, tx, p); err != nil {
+		return "", err
+	}
 	stage, found, err := b.stageOrLateEntry(ctx, tx, p)
 	if err != nil {
 		return "", err

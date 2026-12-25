@@ -186,8 +186,16 @@ WHERE id = $1 RETURNING active_turn`, report.AgentId, report.RunId, report.Sessi
 	if err != nil {
 		return err
 	}
-	if err := board.AcceptImportStart(ctx, tx, report.AgentId); err != nil {
+	// The owner may have ended the import while this start was in flight.
+	// Its acknowledgement cannot count as a request to resume the session.
+	stopping, err := Stopping(ctx, tx, machineID, report.AgentId, report.StartId)
+	if err != nil {
 		return err
+	}
+	if !stopping {
+		if err := board.AcceptImportStart(ctx, tx, report.AgentId); err != nil {
+			return err
+		}
 	}
 	if s.Workflows != nil {
 		if err := s.Workflows.Received(ctx, tx, report.AgentId); err != nil {
@@ -659,6 +667,11 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 	}
 	if state != "failed" && state != "stopped" {
 		return nil
+	}
+	if s.FinishPendingImport != nil {
+		if err := s.FinishPendingImport(ctx, tx, agentID); err != nil {
+			return err
+		}
 	}
 	if err := s.startEnded(ctx, tx, agentID, state, reason); err != nil {
 		return err

@@ -300,13 +300,41 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		if run("start_import", "repeat-start").ActiveImportProjectId != started.ActiveImportProjectId {
 			t.Fatal("duplicate import")
 		}
-		if choice == 6 {
+		if choice == 8 {
+			// The runner has the start, but the owner ends the session before it acknowledges it.
+			work := lgtmv1connect.NewWorkServiceClient(owner, f.cfg.PublicURL)
+			end := &webv1.EndImportRequest{ProjectId: started.ActiveImportProjectId}
+			preview, err := work.EndImport(ctx, projectRequest(end, "preview-end"))
+			sqliteCheck(t, err)
+			if !preview.Msg.Delivery || preview.Msg.Confirmation == "" {
+				t.Fatal("Missing remaining work", preview.Msg)
+			}
+			end.Confirmation = preview.Msg.Confirmation
+			for range 2 {
+				_, err = work.EndImport(ctx, projectRequest(end, "confirm-end"))
+				sqliteCheck(t, err)
+			}
+			if stop := peer.receive(t).GetCommand().GetStopAgent(); stop.GetAgentId() != lead.AgentId {
+				t.Fatal("The owner end did not stop the starting lead", stop)
+			}
+		}
+		if choice == 6 || choice == 8 {
 			policy := lead.GetLaunchPolicy()
 			observed := &webv1.ModelObservedSelection{ResolutionId: policy.GetResolutionId(), Selection: policy.GetApprovedModel().GetModel(), Placement: policy.GetPlacement()}
 			peer.event(t, &linkv1.Event{Report: &linkv1.Event_AgentStarted{AgentStarted: &linkv1.AgentStarted{
 				AgentId: lead.AgentId, StartId: command.Id, RunId: machine.RunID, SessionId: "import", WorktreePath: proto.String("/work/import"), ObservedSelection: observed,
 			}}})
 			peer.result(t, command, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.mark)
+			if choice == 8 {
+				var status int32
+				sqliteCheck(t, db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+					return q.QueryRow(ctx, "SELECT import_status FROM projects WHERE id=$1", started.ActiveImportProjectId).Scan(&status)
+				}))
+				if webv1.ImportStatus(status) != webv1.ImportStatus_IMPORT_STATUS_PARTIAL {
+					t.Fatal("A late start reopened the ended import", status)
+				}
+				return
+			}
 			const guide = "The entry point is cmd/catalog/main.go."
 			save := connect.NewRequest(&linkv1.CallToolRequest{AgentId: lead.AgentId, StartId: command.Id, RunId: machine.RunID, CallId: projectTestID(t), Tool: &linkv1.CallToolRequest_SetReadUp{SetReadUp: &linkv1.SetReadUpRequest{Text: guide}}})
 			save.Header().Set("Lgtm-Link-Token", peer.token)

@@ -77,6 +77,8 @@ CREATE TABLE import_options (project_id text,refresh_base text DEFAULT '',parts 
 ALTER TABLE projects ADD COLUMN import_start_commit text;
 ALTER TABLE projects ADD COLUMN import_extras text NOT NULL DEFAULT '';
 ALTER TABLE projects ADD COLUMN import_status integer DEFAULT 1;
+ALTER TABLE projects ADD COLUMN import_session_number bigint DEFAULT 1;
+ALTER TABLE projects ADD COLUMN import_end_requested boolean DEFAULT false;
 ALTER TABLE projects ADD COLUMN import_scope_ready boolean NOT NULL DEFAULT false;
 CREATE TABLE repositories (id text PRIMARY KEY, letters text NOT NULL);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,

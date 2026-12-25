@@ -169,7 +169,7 @@ func TestSQLiteFinishImportReceipt(t *testing.T) {
 	seedImportLead(t, db)
 	if err = db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO project_stages(project_id,repository_id,phase_id,workflow_sha256)
- VALUES('project','repo','define',zeroblob(32))`)
+ VALUES('project','repo','define',zeroblob(32)); UPDATE projects SET import_end_requested=true WHERE id='project'`)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -261,6 +261,7 @@ func TestFinishImportSettlesTheLesson(t *testing.T) {
 			}
 			exec("INSERT INTO project_stages(project_id,repository_id,phase_id,workflow_sha256) VALUES('project','repo','define',zeroblob(32))")
 			exec("CREATE TABLE IF NOT EXISTS chats(agent_id text PRIMARY KEY,repository_id text)")
+			exec("UPDATE projects SET import_end_requested=true WHERE id='project'")
 			exec("UPDATE session_report_settings SET enabled=$1,enabled_at=CURRENT_TIMESTAMP", !c.off)
 			if c.stopped {
 				exec("INSERT INTO session_closings(id,agent_id,project_id,repository_id,state,reason) VALUES('closing','lead','project','repo','interrupted','stopped')")

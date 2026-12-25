@@ -535,6 +535,9 @@ func (b *Board) ownerStage(ctx context.Context, tx *store.Tx, projectID string) 
 	if !found {
 		return p, stageRow{}, notFound
 	}
+	if err := checkImportActive(ctx, tx, p); err != nil {
+		return p, stageRow{}, err
+	}
 	stage, found, err := b.stageOrLateEntry(ctx, tx, p)
 	if err == nil && !found {
 		err = ownerError{code: codeFailedPrecondition, sentence: "The project's workflow has no phases of the project."}

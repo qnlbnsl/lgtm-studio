@@ -24,7 +24,7 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	var assigned, parts, extras string
 	err := tx.QueryRow(ctx, `SELECT p.id,p.import_extras,coalesce((SELECT o.parts FROM import_options o WHERE o.project_id=p.id),'') FROM projects p JOIN project_stages ps ON ps.project_id=p.id
  WHERE p.id=$1 AND p.lead_agent_id=$2 AND p.import_start_commit IS NOT NULL
- AND NOT p.deleted AND NOT p.archived AND ps.phase_id='define' FOR UPDATE`, project, agent).Scan(&assigned, &extras, &parts)
+ AND NOT p.deleted AND NOT p.archived AND p.import_status=1 AND NOT p.import_end_requested AND ps.phase_id='define' FOR UPDATE`, project, agent).Scan(&assigned, &extras, &parts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return askInvalid("Only the direct import lead can ask a scope question during Define.")
 	}
@@ -260,6 +260,13 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 // Preserve the chosen labels with the assignment. The request holds the full
 // evidence and free text. Do not copy private owner notes into project lists.
 func saveImportAnswer(ctx context.Context, tx *store.Tx, request stored, question *linkv1.QuestionAsked, msg *webv1.AnswerRequestRequest) error {
+	var active bool
+	if err := tx.QueryRow(ctx, "SELECT import_status=1 AND NOT import_end_requested AND NOT archived AND NOT deleted FROM projects WHERE id=$1 FOR UPDATE", request.projectID).Scan(&active); err != nil {
+		return err
+	}
+	if !active {
+		return askInvalid("Resume the import before changing its scope.")
+	}
 	if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: request.projectID, Change: store.Saved}); err != nil {
 		return err
 	}
