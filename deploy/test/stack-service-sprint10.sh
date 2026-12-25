@@ -47,6 +47,7 @@ case ${1:-} in
         [[ ${2:-} == --quiet ]] || printf 'active\n'
         exit 0 ;;
     start | restart) touch -- "$FAKE_STATE/active-${!#}" ;;
+    show) if [[ -e $FAKE_STATE/active-${!#} ]]; then printf 'active\n'; else printf 'inactive\n'; fi ;;
     stop) rm -f -- "$FAKE_STATE/active-${!#}"
         [[ ! -f $FAKE_STATE/old-network ]] || exit 1 ;;
 esac
@@ -145,7 +146,8 @@ log_line() {
 service_checks_networks_before_restart_or_update() {
     installed_stack || return 1
     local unit=$units/lgtm-s10-proof.service
-    grep -q '^ExecStart=.*/deploy/up.sh --no-build$' "$unit" &&
+    grep -q '^ExecStartPre=.*/deploy/up.sh --no-build$' "$unit" &&
+        grep -q '^ExecStart=.*/deploy/stack-watch.sh$' "$unit" &&
         grep -q '^ExecStop=.* compose -f .*/deploy/compose.yaml --profile website-port down$' "$unit" || return 1
     FAIL_INSPECT=1 stack install && return 1
     FAIL_INSPECT=1 stack update && return 1
@@ -190,6 +192,10 @@ update_leaves_a_managed_runner_to_its_server() {
         touch "$FAKE_STATE/active-lgtm-runner.service" && stack update || return 1
     grep -q 'server manages this runner' <<<"$output" &&
         ! grep -Eq '^installer|^systemctl (restart|stop|start) lgtm-runner' "$FAKE_LOG" || return 1
+    # A managed runner that does not run cannot take an update from the server.
+    rm -f -- "$FAKE_STATE/active-lgtm-runner.service" && : >"$FAKE_LOG" && stack update --no-backup &&
+        grep -q '^installer' "$FAKE_LOG" && touch "$FAKE_STATE/active-lgtm-runner.service" &&
+        : >"$FAKE_LOG" || return 1
     # A stale marker on a different executable does not enable server management.
     sed -i 's|^ExecStart=.*|ExecStart=/other/runner run --wait-for-join|' "$unit" &&
         stack update --no-backup && grep -q '^installer' "$FAKE_LOG"

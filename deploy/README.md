@@ -98,9 +98,16 @@ counts from the reports. GitHub keeps the uploads on the run page.
 On Linux, `deploy/stack-service.sh` runs the stack as the systemd user service
 `lgtm-stack.service`. The service starts the stack when the computer starts,
 and it retries a start that failed. Docker restarts a container that stopped
-on its own. The everyday stack answers over Hypertext Transfer
-Protocol (HTTP) on the loopback port 8790 and over HTTP Secure (HTTPS) on the
-loopback port 8791. The old service keeps the ports 8787 and 8788.
+on its own. When such a restart fails, for example because the computer ran out
+of memory, Docker does not try again. The service therefore watches the
+PostgreSQL, OpenBao, server and web containers. If one of them stays down for
+a minute, or keeps restarting for five minutes, the service creates it again
+and leaves the others running. It does not replace a container that you
+stopped by hand, or one that is only slow.
+
+The everyday stack answers over Hypertext Transfer Protocol (HTTP) on the
+loopback port 8790 and over HTTP Secure (HTTPS) on the loopback port 8791. The
+old service keeps the ports 8787 and 8788.
 
 The data stays in two places. PostgreSQL, which also holds the OpenBao vault,
 keeps its files in the Docker volume `lgtm-stack_pgdata`. The keys, passwords,
@@ -125,8 +132,9 @@ deploy/stack-service.sh runner
   still serves. It then stops the service, takes a backup and starts the
   service with the new images. Every project, machine, agent record and
   sign-in stays. A managed runner gets its update from the server when
-  it connects. Older local installations use the runner installer after the
-  server answers. Pass `--no-backup` to skip the backup. Pass `--no-runner`
+  it connects, also when the revision of the link has changed. The update uses
+  the runner installer for an older local installation, and for a managed
+  runner of this computer that does not run. Pass `--no-backup` to skip the backup. Pass `--no-runner`
   to skip the local installer. The server still manages enrolled runners.
   An update removes the nightly backup timer that an earlier version installed.
 - **backup**: It stops the service for a moment, copies the volume and the
@@ -559,13 +567,21 @@ exercise SSH.
 
 ### Update a runner that the server does not manage
 
-The server updates an enrolled runner when it connects. A runner of an older
-local installation takes its update from `deploy/install-runner.sh`.
+The server updates a managed and approved runner when it connects. The service
+file of a managed runner sets `LGTM_MANAGED_RUNNER`. A runner of an older local
+installation takes its update from `deploy/install-runner.sh`.
 
 The server and the runner must speak the same revision of the link, which is
-revision 8 on 2026-12-24. The server refuses another revision with
-`link_revision_mismatch`, and the machine shows as offline until a matching
-runner connects. Update the stack first, and then the runner:
+revision 8 on 2026-12-24. The server never opens the link to another revision.
+It gives a managed runner of another revision only the signed update, and the
+runner installs it and starts again. It refuses every other runner with
+`link_revision_mismatch`. That runner stops, and the machine shows as offline
+until a matching runner connects. The Machines page does not show this reason.
+
+A managed runner on another computer that stopped before the server could
+update it needs one start: `systemctl --user restart lgtm-runner.service` on
+Linux. For a runner that is not managed, update the stack first, and then the
+runner:
 
 1. Take a backup with `deploy/stack-service.sh backup`.
 2. Run `deploy/stack-service.sh update`. It also runs the runner's installer

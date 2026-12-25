@@ -3386,6 +3386,26 @@ The same check runs once with the model on a second computer.
 Where: `src/runner/internal/agents/opencode_relay.go`.
 Until this check has passed, no release describes OpenCode with a local model as proven.
 
+## 2592. The Machines page does not say that a runner speaks another link revision
+
+Found on 2026-12-25 during an update of a Studio in use. State: open.
+A managed runner of another revision now takes its update from the server.
+A runner that is not managed is refused with `link_revision_mismatch`, stops, and shows as offline.
+Only the runner's own log and the diagnostics name the reason.
+What must hold: the Machines page says that this runner needs an update.
+This needs a field in the website contract.
+Where: `src/server/internal/link/handshake.go`; `deploy/README.md` holds the steps until then.
+
+## 2593. The repair of a container has not run on a real stack after a lack of memory
+
+Found on 2026-12-25 when the server stayed down after the computer ran out of memory. State: open.
+Docker does not try again after a restart that failed itself, and `deploy/stack-watch.sh` now removes such a container so that the service creates it again.
+`deploy/test/stack-watch.sh` shows both with small containers and with a transient service.
+The cause of the missing data network of that evening could not be read again, because the update had removed the container and the log of Docker needs an administrator.
+What must hold: on a real disposable stack, a server container whose restart failed comes back with every network, while PostgreSQL and OpenBao keep running.
+The watch leaves the design editor and the review browser out. If one of them stays down, only a restart of the service repairs it.
+Where: `deploy/stack-watch.sh`; `deploy/lgtm-stack.service`.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load

@@ -426,13 +426,19 @@ update_runner() {
             "$name" "${address:-its address}"
         return 0
     fi
-    # The managed runner reconciles its binary on connection. Running the installer
-    # here can restart it a second time while it is reattaching to its agents.
+    # A managed runner takes its binary from the server when it connects, also when the revision of
+    # the link changed. Running the installer here can restart it a second time while it is
+    # reattaching to its agents. A runner that stopped never connects, so the installer updates it.
     managed=$(sed -n 's/^Environment=LGTM_MANAGED_RUNNER=//p' "$runner_unit" | tail -n 1)
     if [[ $managed == /* && -f $managed && -x $managed ]] &&
         grep -Fqx -- "ExecStart=$managed run --wait-for-join" "$runner_unit"; then
-        printf '%s\n' 'the server manages this runner and updates it when it connects'
-        return 0
+        case $(systemctl --user show --property=ActiveState --value lgtm-runner.service 2>/dev/null) in
+            inactive | failed) printf '%s\n' 'the runner of this computer does not run; the installer updates and starts it' ;;
+            *)
+                printf '%s\n' 'the server manages this runner and updates it when it connects'
+                return 0
+                ;;
+        esac
     fi
     printf '%s\n' 'updating the runner of this computer; its agents keep running'
     runner_installer ||
