@@ -5,6 +5,9 @@ import (
 	"testing"
 	"time"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
@@ -140,5 +143,89 @@ func TestRefusedPostDispatchIsNotReportedAsSent(t *testing.T) {
 	})
 	if len(f.agentCommands(t, report, link.CommandPrompt)) != 0 || storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM agent_waiting_notices WHERE post_id=$1", postID) != 0 {
 		t.Fatal("A refused wake sent a command or stayed in the queue.")
+	}
+}
+
+func TestWakeWaitsForVerification(t *testing.T) {
+	for _, when := range []string{"queue", "notice", "dispatch", "disabled"} {
+		t.Run(when, func(t *testing.T) {
+			t.Parallel()
+			f, lead, report, _ := registryTeamLead(t, true)
+			policy := f.service.modelPolicy
+			b := board.New(f.db, f.registry, nil)
+			f.service.WorkerBoard = b
+			f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+				return b.WorkerEvent(ctx, tx, f.leadReport.agent, lead.ID, "", "test", "Check the demo.", linkv1.PostKind_POST_KIND_BLOCKED)
+			})
+			id := storetest.Scalar[string](t, f.observer, "SELECT id FROM posts WHERE event_key='test'")
+			pause := func() { storetest.Exec(t, f.observer, "UPDATE sign_ins SET document_revision=8") }
+			if when == "queue" {
+				pause()
+			}
+			f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+				b, err := policy.Binding(ctx, tx, lead.ID)
+				if err != nil {
+					return err
+				}
+				_, err = policy.SaveWake(ctx, tx, id, lead.ID, b)
+				return err
+			})
+			if when == "notice" {
+				pause()
+			}
+			f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+				_, err := f.service.enqueueWake(ctx, tx, f.connected, lead.ID, f.leadReport.agent, id, "Check the demo.")
+				return err
+			})
+			offset := 0
+			if when == "dispatch" || when == "disabled" {
+				cmd := f.agentCommands(t, report, link.CommandPrompt)[0]
+				offset++
+				if when == "disabled" {
+					storetest.Exec(t, f.observer, "UPDATE sign_ins SET enabled=false")
+				} else {
+					pause()
+				}
+				f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+					ok, err := f.service.CheckCommandModel(ctx, tx, f.connected, cmd)
+					if ok || err != nil {
+						t.Fatalf("dispatch %t %v", ok, err)
+					}
+					return f.service.SettleCommand(ctx, tx, link.Settlement{MachineID: f.connected, Command: cmd, Outcome: link.OutcomeFailed})
+				})
+				if when == "disabled" {
+					f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+						out, err := policy.StoredWake(ctx, tx, id, lead.ID)
+						if err == nil && out.Refusal != webv1.ModelRejectionCode_MODEL_REJECTION_CODE_ACCOUNT_BLOCKED {
+							t.Fatalf("Wrong final reason: %v", out)
+						}
+						return err
+					})
+					if got := storetest.Scalar[int32](t, f.observer, "SELECT undelivered_reason FROM thread_items WHERE post_id=$1", id); got != int32(undeliveredReplaced) {
+						t.Fatalf("Server policy refusal blamed the machine (%d)", got)
+					}
+					return
+				}
+			}
+			run := func() {
+				f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+					if err := f.service.releaseUsageHolds(ctx, tx, f.connected); err != nil {
+						return err
+					}
+					return f.service.sendWaitingNotices(ctx, tx, f.connected, lead.ID)
+				})
+			}
+			run()
+			if len(f.agentCommands(t, report, link.CommandPrompt)) != offset {
+				t.Fatal("Sent an unverified post")
+			}
+			storetest.Exec(t, f.observer, "UPDATE sign_in_machines SET session_revision=8,description_revision=8")
+			run()
+			run()
+			got := f.agentCommands(t, report, link.CommandPrompt)
+			if len(got) != offset+1 || got[offset].GetPrompt().GetStartId() != lead.StartID || got[offset].GetPrompt().GetText() != "Check the demo." {
+				t.Fatalf("Lost or repeated the verified wake: %v", got)
+			}
+		})
 	}
 }

@@ -273,6 +273,11 @@ ORDER BY id`, machineID, checkedAt)
 		if err != nil || !held {
 			return err
 		}
+		if machine.RunsAgents && s.WorkerBoard != nil && s.requests.AskOwner != nil {
+			if err := s.superviseWork(ctx, tx, machineID, checkedAt); err != nil {
+				return err
+			}
+		}
 		type part struct {
 			name string
 			do   func(*store.Tx) error
@@ -555,6 +560,9 @@ func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID str
 			}
 			if out.Refusal != 0 {
 				return noticeRetired, nil
+			}
+			if out.Validation == nil {
+				return noticePending, modelpolicy.ErrAssignment
 			}
 			origin.Binding = out.Binding
 		} else {

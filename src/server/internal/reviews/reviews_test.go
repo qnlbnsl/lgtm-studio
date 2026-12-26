@@ -10,6 +10,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
@@ -175,12 +176,26 @@ func (f *fixture) addReview(sprintID, reviewer string) string {
 	return taskID
 }
 
+// evidence returns a line for each check that the brief of a review names. A plan review names none.
+func (f *fixture) evidence(taskID string) string {
+	f.t.Helper()
+	brief := must(f, "read the brief", func(ctx context.Context, tx *store.Tx) (string, error) { return board.Brief(ctx, tx, taskID) })
+	lines := ""
+	for line := range strings.Lines(brief) {
+		if check, _, ok := strings.Cut(line, ": "+acceptance.Placeholder); ok && check != "<identifier>" {
+			lines += "\n" + check + ": Observed the expected result."
+		}
+	}
+	return lines
+}
+
 // finish finishes a review task with findings, as the Teams part does for finish_task.
 func (f *fixture) finish(reviewer, taskID string, findings ...*linkv1.Finding) error {
 	f.t.Helper()
+	evidence := f.evidence(taskID)
 	_, err := call(f, func(ctx context.Context, tx *store.Tx) (*linkv1.FinishTaskResult, error) {
 		req := &linkv1.FinishTaskRequest{TaskId: taskID, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE,
-			Summary: "Reviewed.", Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, Findings: findings}
+			Summary: "Reviewed." + evidence, Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, Findings: findings}
 		finish, err := CheckFinish(ctx, tx, reviewer, req)
 		if err != nil {
 			return nil, err

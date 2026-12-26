@@ -9,6 +9,11 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
+// StartableTask checks the dependencies, checkout and review subject of queued task x.
+const StartableTask = `NOT EXISTS(SELECT 1 FROM tasks d WHERE d.id=ANY(x.depends_on) AND d.state<>'done')
+ AND NOT EXISTS(SELECT 1 FROM tasks c WHERE c.sprint_id=x.sprint_id AND c.state='claimed' AND c.files && x.files)
+ AND (x.subject_task_id IS NULL OR EXISTS(SELECT 1 FROM tasks s WHERE s.id=x.subject_task_id AND s.state='review'))`
+
 // The last completed dependency can be the subject that just passed its
 // review. Releasing a claimed file can also make a queued task runnable.
 // Do not ask a lead to inspect work still blocked on a different sibling.
@@ -18,9 +23,7 @@ func nextTaskAction(ctx context.Context, q querier, t taskRow) (bool, error) {
  NOT EXISTS(SELECT 1 FROM tasks WHERE sprint_id=$1 AND state NOT IN ('done','dropped'))
  OR EXISTS(SELECT 1 FROM tasks x WHERE x.sprint_id=$1 AND x.state='queued'
  AND ($2=ANY(x.depends_on) OR $3=ANY(x.depends_on) OR x.files && $4)
- AND NOT EXISTS(SELECT 1 FROM tasks d WHERE d.id=ANY(x.depends_on) AND d.state<>'done')
- AND NOT EXISTS(SELECT 1 FROM tasks c WHERE c.sprint_id=$1 AND c.state='claimed' AND c.files && x.files)
- AND (x.subject_task_id IS NULL OR EXISTS(SELECT 1 FROM tasks s WHERE s.id=x.subject_task_id AND s.state='review')))
+ AND `+StartableTask+`)
  OR ($5 AND NOT EXISTS(SELECT 1 FROM tasks r WHERE r.sprint_id=$1 AND r.kind=$6
  AND r.subject_task_id IS NULL AND r.state NOT IN ('done','dropped')))`, t.SprintID, t.ID, deref(t.SubjectID), nonNil(t.Files), t.Kind == linkv1.TaskKind_TASK_KIND_REVIEW && t.SubjectID == nil, int32(linkv1.TaskKind_TASK_KIND_REVIEW)).Scan(&ready)
 	return ready, err

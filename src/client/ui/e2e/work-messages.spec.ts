@@ -425,9 +425,9 @@ messageTest('a nested question accepts a passive note and an explicit answer to 
   });
   rig.create.calls[1]!.reply({ post: post({
     id: 'mb-answer', channelId: team.id, sequence: 5n, fromOwner: true, kind: PostKind.ANSWER, text: 'Use the system font.',
-    toAgentIds: [builder.id], replyToPostId: child.id, wakeOutcomes: [{ refusal: ModelRejectionCode.STALE_BINDING }],
+    toAgentIds: [builder.id], replyToPostId: child.id, wakeOutcomes: [{ refusal: ModelRejectionCode.ACCOUNT_BLOCKED }],
   }) });
-  await expect(thread.locator('#post-mb-answer')).toContainText('Post saved. Studio refused delivery.');
+  await expect(thread.locator('#post-mb-answer')).toContainText('Post saved. The recipient’s account is unavailable.');
   await expect(thread.locator('#post-mb-answer')).not.toContainText('FYI');
 });
 

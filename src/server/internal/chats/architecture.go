@@ -218,6 +218,7 @@ WHERE c.id = $1 AND c.architecture_repository_id IS NOT NULL`, chatID).Scan(&sta
 // of the agent shows the same ones.
 var architectureFailures = map[string]string{
 	"adapter_missing":        "The machine has no adapter for the agent.",
+	"account_unreadable":     "Studio could not verify the selected account on this machine.",
 	"account_changed":        "Studio could not verify the selected account on this machine.",
 	"choice_refused":         "The harness refused the selected agent choice.",
 	"folder_changed":         "The repository folder changed.",

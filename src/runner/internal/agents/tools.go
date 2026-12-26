@@ -1526,10 +1526,10 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"statement": text(16, "The statement that the finding concerns, from the list of your brief: E and a number "+
 				"for the end result, P and a number for a line of the plan, or O and a number for an answer of the owner. "+
 				"Empty for none, and then the finding counts no points."),
-			"severity": words("For a finding of a plan review: minor, major or blocker.", "minor", "major", "blocker"),
-			"risk_score": map[string]any{"type": "integer", "minimum": 0, "description": "For a finding of a product review: " +
-				"its risk score. Under 150 is a minor, 150 to 399 a major, and 400 or more a blocker."},
-			"text": text(384, "The finding."),
+			"severity": words("Minor, major or blocker. Every finding needs a severity or a risk score: a plan review needs the severity, a product review needs the risk score, and the review of a single task takes either.", "minor", "major", "blocker"),
+			"risk_score": map[string]any{"type": "integer", "minimum": 0, "description": "The risk score of the finding, for a product review " +
+				"or the review of a single task. Under 150 is a minor, 150 to 399 a major, and 400 or more a blocker."},
+			"text": text(384, "The finding, on one line."),
 		}}
 	spec := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"title", "brief", "kind", "complexity"},
 		"properties": map[string]any{
@@ -1633,7 +1633,8 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"A review task also takes a verdict, a grade and flags. Returns the task's new state.", map[string]any{
 			"task_id": task,
 			"outcome": words("The outcome.", "complete", "blocked", "handoff"),
-			"summary": text(20480, "What you did, what is left, and how it was checked."),
+			"summary": text(20480, "What you did, what is left, and how it was checked. A review that passes needs one line for each check of its brief, "+
+				"in the format of the brief. Other lines are your explanation."),
 			"commit": map[string]any{"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
 				"description": "The commit that holds your work: 40 or 64 lowercase hexadecimal characters."},
 			"files_changed": list(256, path, "The files that you changed, by their paths from the root of the repository, at most 8,192 bytes together."),
@@ -1642,8 +1643,8 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"grade": whole(0, 10, "For a review task: your grade of the work, from 0 to 10."),
 			"flags": list(5, map[string]any{"type": "string", "enum": []string{"unverified_claim", "instruction_breach",
 				"test_gaming", "scope_creep", "stub"}}, "For a review task: the flags of the model ledger that the work raises."),
-			"findings": list(48, finding, "For a review task of a review round: your findings, at most 48. Each names the "+
-				"statement of your brief that it concerns."),
+			"findings": list(48, finding, "For a review task that finishes as complete: your findings, at most 48. In a review round, each names the "+
+				"statement of your brief that it concerns. In the review of a single task, each needs a severity or a risk score, and pass takes only minor findings."),
 		}, "task_id", "outcome", "summary")},
 		{"post", object("Use the Studio message board for all agent communication. Name one actor: to_lead, to_agent_ids, to_team or to_owner. "+
 			"A post to a lead goes to the Leads channel. In an import only the import lead asks the owner, and every other agent asks its lead. A question with needs_reply opens a request. Only the addressee's first linked answer resolves it and wakes the author. Use note for passive team progress. Never repeat an automatic handoff. Check wake_outcomes for refusals.", map[string]any{

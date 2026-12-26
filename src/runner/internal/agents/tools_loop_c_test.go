@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -112,6 +113,9 @@ func TestSprintCToolSchemas(t *testing.T) {
 	severity, _ := properties["severity"].(map[string]any)
 	if statement["maxLength"] != 16 || text["maxLength"] != 384 || properties["risk_score"] == nil {
 		t.Fatalf("a finding offers %v, want a statement of 16 bytes, a text of 384 bytes and a risk score", properties)
+	}
+	if rule, _ := severity["description"].(string); !strings.Contains(rule, "Every finding needs a severity or a risk score") {
+		t.Fatalf("a finding's severity says %q", rule)
 	}
 	if words, _ := severity["enum"].([]string); !slices.Equal(words, []string{"minor", "major", "blocker"}) {
 		t.Fatalf("a finding's severity offers %v", words)

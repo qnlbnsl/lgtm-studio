@@ -136,14 +136,8 @@ jobs:
 	review := f.work.reviewOf(t, project, lexer)
 	f.writeArguments(t, lead, "reviewer-args", map[string]any{"role": "reviewer", "task_id": review.GetId()})
 	reviewer, _ := f.startAgentOf(t, partThreeAText(f.work.succeeded(t, lead, "reviewer"), "worker_id"))
-	var evidence []string
-	for line := range strings.SplitSeq(scalar[string](t, f.db, "SELECT brief FROM tasks WHERE id = $1", review.GetId()), "\n") {
-		if check, _, ok := strings.Cut(line, ": <evidence>"); ok {
-			evidence = append(evidence, check+": the lexer reads the last token")
-		}
-	}
 	f.writeArguments(t, reviewer, "passed-args", map[string]any{"task_id": review.GetId(), "outcome": "complete",
-		"summary": strings.Join(evidence, "\n"), "verdict": "pass", "grade": 9})
+		"summary": passedChecks(review, "the lexer reads the last token"), "verdict": "pass", "grade": 9})
 	f.work.succeeded(t, reviewer, "passed")
 	f.work.task(t, project, "1.2", "the build task to be done", func(task *web.Task) bool { return task.GetState() == web.TaskState_TASK_STATE_DONE })
 	event, ran := next("the pass that makes the build task done")

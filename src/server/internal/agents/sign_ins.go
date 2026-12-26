@@ -1176,7 +1176,7 @@ func (s *Service) recordDescribedOutcome(ctx context.Context, tx *store.Tx, mach
 				return err
 			}
 		}
-		_, err = tx.Exec(ctx, `UPDATE sign_in_machines m SET harness_description=$4,description_revision=$3 FROM sign_ins s WHERE m.sign_in_id=s.id AND s.id=$1 AND m.machine_id=$2 AND m.session_revision=$3 AND s.document_revision=$3 AND m.state='works'`, *signInID, machineID, command.AccountRevision, data)
+		_, err = tx.Exec(ctx, `UPDATE sign_in_machines m SET harness_description=coalesce($4,CASE WHEN m.description_revision=$3 THEN m.harness_description END),description_revision=$3 FROM sign_ins s WHERE m.sign_in_id=s.id AND s.id=$1 AND m.machine_id=$2 AND m.session_revision=$3 AND s.document_revision=$3 AND m.state='works'`, *signInID, machineID, command.AccountRevision, data)
 		if err != nil {
 			return err
 		}

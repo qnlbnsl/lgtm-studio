@@ -446,6 +446,8 @@ enum AgentFailureReason {
   AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED = 26;
   // A restart could not reuse the saved model assignment.
   AGENT_FAILURE_REASON_MODEL_UNAVAILABLE = 180;
+  // Two account readings returned no identity before launch.
+  AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE = 181;
 }
 
 // WatchThreadRequest selects the thread of one agent.

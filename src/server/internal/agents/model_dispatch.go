@@ -84,6 +84,9 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id=$1 AND start_id=$2 AND nu
 		return true, nil
 	}
 	if err := modelpolicy.CheckRunner(ctx, tx, machine, false); err != nil {
+		if !errors.Is(err, modelpolicy.ErrAssignment) {
+			return false, err
+		}
 		return false, nil
 	}
 	b, err := s.modelPolicy.MessageBinding(ctx, tx, agent, item)
@@ -99,8 +102,24 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id=$1 AND start_id=$2 AND nu
 			return false, err
 		}
 		if post != nil {
-			if _, err = s.modelPolicy.ValidateWake(ctx, tx, *post, agent); err != nil {
+			out, err := s.modelPolicy.ValidateWake(ctx, tx, *post, agent)
+			if err != nil {
 				return false, err
+			}
+			if out.Refusal == 0 && out.Validation == nil && out.Binding.GetActiveLaunchId() == start && b != nil && b.AssignmentId == out.Binding.AssignmentId {
+				// A steer already has a waiting row. Return an unsent prompt to
+				// the same queue before Link settles the rejected command.
+				if command.GetPrompt() != nil {
+					return false, s.holdUnverifiedPrompt(ctx, tx, agent, start, int64(item))
+				}
+				return false, nil
+			}
+			if out.Refusal != 0 && command.GetPrompt() != nil {
+				_, waited, err := giveUpMessage(ctx, tx, agent, start, int64(item), false, undeliveredReplaced)
+				if err != nil || waited {
+					return false, err
+				}
+				return false, settleOwnTurnMessage(ctx, tx, agent, start, int64(item), "not_delivered", undeliveredReplaced)
 			}
 		}
 		return false, nil
@@ -151,4 +170,26 @@ func pendingItem(ctx context.Context, tx *store.Tx, agent string, item uint64) (
 		return !legacy, nil
 	}
 	return board.PendingDelivery(ctx, tx, *post, agent)
+}
+
+// The outbox still owns this command under the machine lock. It never
+// crossed the transport boundary and does not spend a send of the message.
+func (s *Service) holdUnverifiedPrompt(ctx context.Context, tx *store.Tx, agent, start string, item int64) error {
+	var held bool
+	err := tx.QueryRow(ctx, `SELECT holds_folder FROM agents WHERE id=$1 AND start_id=$2 AND active_turn=$3`, agent, start, item).Scan(&held)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO agent_waiting_messages(agent_id,item,start_id,dispatched,sends)
+ SELECT agent_id,number,start_id,false,0 FROM thread_items
+ WHERE agent_id=$1 AND number=$2 AND start_id=$3 AND coalesce(delivery,'sent')='sent'
+ ON CONFLICT(agent_id,item) DO UPDATE SET dispatched=false,sends=greatest(0,agent_waiting_messages.sends-1)
+ WHERE agent_waiting_messages.start_id=$3 AND agent_waiting_messages.dispatched`, agent, item, start)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return s.finishLeadState(ctx, tx, agent, "idle", "", false, held, item, 0, "")
 }

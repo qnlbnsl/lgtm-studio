@@ -186,8 +186,8 @@ func (s *Service) CancelUndispatchedStart(ctx context.Context, tx *store.Tx, age
 	return err
 }
 
-// CancelRefusedStart releases the assignment of a start whose worktree the runner could not make.
-// The runner gives that reason only before it launches a process, so the agent wrote nothing and is
+// CancelRefusedStart releases the assignment of a start that failed its account read or worktree setup.
+// The runner reports these failures only before it launches a process, so the agent wrote nothing and is
 // no author of its task (issue 2567). Any other failure can follow a write and keeps the assignment.
 func (s *Service) CancelRefusedStart(ctx context.Context, tx *store.Tx, agent, start string) error {
 	if err := Lock(ctx, tx); err != nil {

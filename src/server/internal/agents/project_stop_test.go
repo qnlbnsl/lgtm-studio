@@ -31,7 +31,8 @@ WHERE id = ANY($3)`, lead.project, lead.agent, []string{worker.agent, ended.agen
 	stopped := func(agent reportLead) bool {
 		return storetest.Scalar[bool](t, f.observer, `
 SELECT EXISTS (SELECT FROM agent_stop_intents
-               WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3 AND owner_requested_by = 'owner')`,
+               WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3 AND owner_requested_by = 'owner'
+ AND EXISTS(SELECT 1 FROM agents WHERE id=$2 AND owner_stopped_start=$3))`,
 			agent.machine, agent.agent, agent.start)
 	}
 	if !stopped(lead) || !stopped(worker) {

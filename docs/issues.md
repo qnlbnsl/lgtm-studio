@@ -2128,6 +2128,7 @@ It must also preserve launches that use a systemd scope.
 The required regression replaces the cached bubblewrap after the last member check and before execution, and requires the verified bytes to run or the launch to fail closed.
 That regression has not been added, because this assignment limits the implementation to pasta.
 Where: `runGuardLeader`, `openGuardLaunchMembers` and `guardLaunchMembersMatch` in `src/client/internal/runner/guard.go`; `sandboxCommand` in `src/client/internal/runner/sandbox_launch.go`; `BubblewrapCommand` in `src/client/internal/sandbox/bubblewrap_linux.go`.
+
 ## 2107. The Models design does not enumerate every provisional contract and migration cell
 
 Found on 2026-12-08 during Models stage 1. State: open, with a conservative release annotation.
@@ -2266,6 +2267,7 @@ The browser test for a unique new account name fails without the fix.
 The sample dialog test also fails without the default name and disabled-button explanation.
 The real Go server browser checks cover these controls at desktop and phone widths.
 Where: `AddSignIn` in `src/frontend/src/signins.tsx`, `AddSubscription` in `src/frontend/src/screens/service.tsx`, and `suggestSignInName` in `src/frontend/src/server/harness-signin.ts`.
+
 ## 2113. Model defaults have no durable scoped server policy
 
 Found on 2026-12-08 during the second Models implementation stage. State: fixed on 2026-12-08 on branch `wt/models-build-2`.
@@ -7041,27 +7043,49 @@ What must hold: the check, the brief and the delivery of an import always use th
 Every deployment mode with GitHub is affected by the first case.
 Where: `returnToImport` in `src/server/internal/board/import_previews.go`; `src/server/internal/board/import_prompts.go`.
 
-## 2711. One unreadable account identity stops other agents of the same sign-in
+## 2715. The lead of an import team runs the type check for every builder
 
-Found on 2026-12-26 in a real import. State: open. Priority: P0.
-A new Claude agent read its account once without an identity and failed with `account_changed`.
-The server then cleared the description of the whole sign-in on that machine until the next check had passed.
-For about 22 seconds every message and every task result of the running agents of that sign-in was refused.
-What must hold: a check in progress does not stop running agents, and one unreadable identity is read again and is not reported as a changed account.
+Found on 2026-12-26 in a real import. State: open. Priority: P2.
+The builders have no installed packages in their folders, so each of them sends its commit to the lead, who copies the files, runs the checks and answers.
+One lead was woken 86 times in 50 minutes, and four builders waited because their messages were notes that wake nobody.
+What must hold: a builder can run the checks that its task names, without its lead.
 Every deployment mode behaves in the same way.
-Where: `recheckRegistry` in `src/server/internal/agents/registry_reconcile.go`; `checkStartAccount` in `src/runner/internal/agents/usage.go`.
+Where: the briefs of an import in `src/server/internal/board`; the preparation of a checkout in `src/runner/internal/checkout`.
 
-## 2712. Stalled work of a team needs a person to notice and repair it
+## 2716. The privacy check fails in the sandbox of a Codex agent
 
-Found on 2026-12-26 in a real import. State: open. Priority: P0.
-A reviewer failed before its start, the report to the idle lead was refused for good, and its sprint stopped without a message to anyone.
-Earlier on the same day two reviews stopped in silence for about 50 minutes.
-What must hold: Studio notices work without a working holder by itself, repairs it within minutes, and asks the owner only when its repair has failed.
-The owner then sees which work has stopped, the real cause and what Studio already tried.
+Found on 2026-12-26 in a real import. State: open. Priority: P2.
+`scripts/check-private.mjs` starts Git, and the sandbox refuses it.
+The agent then asks for more rights, the request is refused by itself for a reviewer, and the turn ends without a result.
+It happened to three reviewers and two builders on one day.
+What must hold: a check that a repository asks of its agents runs in the rights that the agents have, or the agent says so and continues.
 Every deployment mode behaves in the same way.
-Where: `src/server/internal/board/sweep.go`; `src/server/internal/agents/model_dispatch.go`; `src/server/internal/agents/unfiled.go`.
+Where: `scripts/check-private.mjs`; the permission levels in `src/runner/internal/agents`.
 
-## 2714. The agent does not learn which layer fails the placement of an imported state
+## 2717. The preview browser cannot show a page that frames another approved preview
+
+Found on 2026-12-26 in a real import. State: open. Priority: P3.
+The design pages of Studio show a recorded screen in a frame from another address.
+The preview browser allows only frames that a page contains itself, and a saved page has the same rule.
+Two agreed states of the design pages therefore stay empty in an import of Studio.
+The rule protects the browser from foreign pages, so an exception needs its own design and a decision of the owner.
+What must hold: an import says early that such a state cannot be shown, and it can end with that state recorded as a limitation.
+Every deployment mode behaves in the same way.
+Where: `deploy/review-browser/browser.mjs`; `src/server/internal/display/frames.go`.
+
+## 2718. The progress of an import hides the work that is finished
+
+Found on 2026-12-26 in a real import. State: open.
+The Import step measures an interface only by drawings that passed every check.
+All 64 component states were captured, and none had passed every check, so the interface counted as zero.
+The website pages were built, reviewed and merged, but none was captured yet, so they also counted as zero.
+The sprint cards count tasks, and they include review tasks, so the same sprints looked almost finished there.
+The two views therefore contradict each other, and neither says that the remaining work is the capture and the checks.
+
+What must hold: the progress of an import shows built, captured and checked work separately, and a sprint card agrees with it.
+The new presentation needs the owner's approval before it goes live.
+
+## 2719. The agent does not learn which layer fails the placement of an imported state
 
 Found on 2026-12-26 while issue 2713 was fixed. State: open. Priority: P2.
 The editor now names the layer that is missing, moved or of another size, for example "The layer "Save" is at 12.6,4.3 instead of 10.6,4.3.".
@@ -7070,7 +7094,7 @@ What must hold: the answer of the check names the layer, also when the agent rea
 Every deployment mode behaves in the same way.
 Where: `uiCheck` and `uiPage` in `src/server/internal/mockups/ui_check.go`; `placementProblem` in `deploy/openpencil-tools/ui-spec.mjs`.
 
-## 2715. The comparison of imported states knows only the letters of Chromium on Linux
+## 2720. The comparison of imported states knows only the letters of Chromium on Linux
 
 Found on 2026-12-26 while issue 2713 was fixed. State: open. Priority: P2.
 The editor draws letters, edges and borders with the rules that were measured in Chromium on Linux.
@@ -7080,7 +7104,7 @@ What must hold: a faithful capture passes on every system on which a runner can 
 Every deployment mode behaves in the same way.
 Where: `deploy/openpencil-tools/ui-render.mjs`; `tools/ui-capture/lib/capture.js`; `tools/ui-capture/fidelity.test.mjs`.
 
-## 2716. A few properties of a web page have no true equal in the drawing
+## 2721. A few properties of a web page have no true equal in the drawing
 
 Found on 2026-12-26 while issue 2713 was fixed. State: open. Priority: P3.
 The drawing takes the nearest shape for them, their placement still passes, and the lead decides on the visible difference:

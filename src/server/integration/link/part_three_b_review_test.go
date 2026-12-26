@@ -144,7 +144,7 @@ func TestPartThreeBReview(t *testing.T) {
 	f.writeArguments(t, leadStart, "assign", map[string]any{"task_id": again.GetId(), "worker_id": reviewer})
 	f.succeeded(t, leadStart, "assigned")
 	f.writeArguments(t, reviewerStart, "review-pass", map[string]any{"task_id": again.GetId(), "outcome": "complete",
-		"summary": "The lexer is right.", "verdict": "pass", "grade": 9})
+		"summary": passedChecks(again, "The lexer is right."), "verdict": "pass", "grade": 9})
 	f.succeeded(t, reviewerStart, "passed")
 	f.task(t, project, "1.1", "task 1.1 done after the review's pass", func(task *webv1.Task) bool {
 		return task.GetState() == webv1.TaskState_TASK_STATE_DONE &&

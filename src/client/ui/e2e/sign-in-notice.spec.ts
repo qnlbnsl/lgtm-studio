@@ -491,34 +491,37 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     await shot(page, 'waited-refused');
   });
 
-  noticeTest('an import that stopped for its sign-in names it, and Resume follows the sign-in', async ({ page, peer }) => {
-    peer.state.signIns = [codex(refused, refused)];
-    peer.state.projects = [importProject];
-    peer.state.agents = [lead({ ...signInFailure, canResume: false })];
-    await page.goto(peer.web + '/#/p/import/center');
-    await expect(status(page)).toContainText('Import stopped · Codex sign-in refused');
-    const signIn = status(page).getByRole('button', { name: 'Sign in', ...exact });
-    const resume = status(page).getByRole('button', { name: 'Resume', ...exact });
-    await expect(signIn).toHaveClass(/primary/);
-    await expect(resume).toBeDisabled();
-    await shot(page, 'stopped-refused');
+  for (const reason of [AgentFailureReason.ACCOUNT_CHANGED, AgentFailureReason.ACCOUNT_UNREADABLE]) {
+    noticeTest(`an import that stopped for its sign-in names it, and Resume follows the sign-in (${AgentFailureReason[reason]})`, async ({ page, peer }) => {
+      peer.state.signIns = [codex(refused, refused)];
+      peer.state.projects = [importProject];
+      const stopped = { state: AgentState.FAILED, failure: { reason, beforeStart: true } };
+      peer.state.agents = [lead({ ...stopped, canResume: false })];
+      await page.goto(peer.web + '/#/p/import/center');
+      await expect(status(page)).toContainText('Import stopped · Codex sign-in refused');
+      const signIn = status(page).getByRole('button', { name: 'Sign in', ...exact });
+      const resume = status(page).getByRole('button', { name: 'Resume', ...exact });
+      await expect(signIn).toHaveClass(/primary/);
+      await expect(resume).toBeDisabled();
+      await shot(page, 'stopped-refused');
 
-    await signIn.click();
-    await expect(page.getByRole('dialog', { name: 'Sign in to Codex', ...exact })).toBeVisible();
-    await page.keyboard.press('Escape');
-    peer.saveSignIn({ ...codex({ ...works, checkedAt: at(9) }, { ...works, checkedAt: at(9) }), secretChangedAt: at(9) });
-    peer.saveAgent(lead(signInFailure));
-    await expect(status(page)).toContainText('The Codex sign-in Work works.');
-    await expect(signIn).toHaveCount(0);
-    await expect(resume).toHaveClass(/primary/);
-    await shot(page, 'stopped-signed-in');
-    await resume.click();
-    await expect.poll(() => peer.resume.calls.length).toBe(1);
-    expect(peer.resume.calls[0]!.body).toMatchObject({ agentId: 'lead' });
-    peer.resume.calls[0]!.reply({ turn: 2n });
-    peer.saveAgent(lead({ state: AgentState.WORKING }));
-    await expect(status(page)).toHaveText('Import in progress');
-  });
+      await signIn.click();
+      await expect(page.getByRole('dialog', { name: 'Sign in to Codex', ...exact })).toBeVisible();
+      await page.keyboard.press('Escape');
+      peer.saveSignIn({ ...codex({ ...works, checkedAt: at(9) }, { ...works, checkedAt: at(9) }), secretChangedAt: at(9) });
+      peer.saveAgent(lead(stopped));
+      await expect(status(page)).toContainText('The Codex sign-in Work works.');
+      await expect(signIn).toHaveCount(0);
+      await expect(resume).toHaveClass(/primary/);
+      await shot(page, 'stopped-signed-in');
+      await resume.click();
+      await expect.poll(() => peer.resume.calls.length).toBe(1);
+      expect(peer.resume.calls[0]!.body).toMatchObject({ agentId: 'lead' });
+      peer.resume.calls[0]!.reply({ turn: 2n });
+      peer.saveAgent(lead({ state: AgentState.WORKING }));
+      await expect(status(page)).toHaveText('Import in progress');
+    });
+  }
 
   noticeTest('Resume of a stopped import is offered whenever the server accepts it', async ({ page, peer }) => {
     // The page knows only refusals and an answer that is on its way. The server knows what the lead would really use.

@@ -110,6 +110,9 @@ func parseImportVerdict(checks []*acceptance.Check, answer string, findings *[]*
 		if strings.ContainsAny(r.ID+r.Evidence, "\r\n\x00") {
 			return false, "Each result must be a single line.", true
 		}
+		if !slices.ContainsFunc(checks, func(c *acceptance.Check) bool { return c.Id == r.ID }) {
+			return false, fmt.Sprintf("Incomplete review. %q is not an assigned check. Retry with the assigned checks.", cut(r.ID, 64)), true
+		}
 		lines = append(lines, r.ID+": "+r.Evidence)
 	}
 	if err := acceptance.Evidence(checks, strings.Join(lines, "\n")); err != nil {

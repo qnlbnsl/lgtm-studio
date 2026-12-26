@@ -190,3 +190,11 @@ func TestSessionReportsSuggestionPagesAndLateEvidence(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionUnreadableAccount(t *testing.T) {
+	problem, prevention := preventionFor("account_unreadable")
+	want, advice := preventionFor("account_changed")
+	if problem != want || prevention != advice {
+		t.Fatalf("Missing sign-in guidance: %s %s", problem, prevention)
+	}
+}
