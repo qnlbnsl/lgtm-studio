@@ -28082,3 +28082,31 @@ The import lead must rebuild the import branch if the files came from there.
 The import lead, team leads and builders receive the same list of allowed paths in their briefs.
 The fix applies in all four deployment modes.
 The checks include `TestImportDeliveryProbe`, `TestImportPathsBeforeReview`, `TestLocalImportChecksTheEntireHistory` and `TestVerifiedImportPush`.
+
+## 2713. Captured components do not match the running product in the drawing
+
+Found on 2026-12-26 in a real import. State: closed.
+All 64 states of 17 components were captured, but only one of them passed its check when the stored captures were replayed.
+The placement held for 29 of them, and nobody can accept a failed placement.
+
+The comparison used to set two different pictures against each other.
+The export of the design tool cut the picture to its ink and drew it at twice its size, and it left out the page behind the element.
+The editor now draws a captured layer on the browser's own picture of the page, at the browser's size, with edges and baselines on the browser's pixels.
+The capture records what this needs in the captured tree: the room around the element, the page behind it and the measures of its fonts.
+
+The capture now also records focus rings, pseudo elements, form controls, dashed lines, list markers and the lines of a table.
+The drawing uses the font files of the website for measuring and for drawing.
+Automatic layout is kept only where it puts every child on its captured place.
+Text in a font that the page did not load no longer fails the placement, because its width depends on the replacement font. The comparison of the pictures still shows it.
+The limits of the four comparators did not change.
+A pixel that differs by one step of 255 in each colour now counts as equal, because the browser and the design tool round a soft shadow in another order.
+The comparators mark a whole area from three steps on, with this rule and without it.
+The crops for the agent are now as large as their 16 kilobytes allow, instead of at most 60 by 60 pixels.
+
+The 64 states were rebuilt from the components of this repository and captured again, and all 64 pass.
+A state that was captured before the fix must be captured again. Its stored capture can still be checked, and 19 of the 64 stored captures pass without a new one.
+The fix needs a new runner and a new editor image, which must be installed together, and a new server for the larger crops.
+The fix applies in all four deployment modes.
+The checks include `tools/ui-capture/fidelity.test.mjs` with 34 sample states and 30 deliberate faults, `TestUICropStaysReadable` and `TestUIImportEndToEnd`.
+`tools/ui-capture/replay.mjs` replays stored captures without a server.
+Issues 2714 to 2716 record what remains.

@@ -7061,12 +7061,36 @@ The owner then sees which work has stopped, the real cause and what Studio alrea
 Every deployment mode behaves in the same way.
 Where: `src/server/internal/board/sweep.go`; `src/server/internal/agents/model_dispatch.go`; `src/server/internal/agents/unfiled.go`.
 
-## 2713. Captured components do not match the running product in the drawing
+## 2714. The agent does not learn which layer fails the placement of an imported state
 
-Found on 2026-12-26 in a real import. State: open. Priority: P0.
-All 64 states of 17 components were captured, but only one of the first 24 checked states passed.
-The drawing replaces fonts of the website, moves cropped backgrounds and shadows, and leaves out form controls, ring arcs, pseudo elements and focus rings.
-A failed placement cannot be accepted, so an import with interface work cannot finish.
-What must hold: a faithful capture of an ordinary web interface passes its check, and a real difference still fails it.
+Found on 2026-12-26 while issue 2713 was fixed. State: open. Priority: P2.
+The editor now names the layer that is missing, moved or of another size, for example "The layer "Save" is at 12.6,4.3 instead of 10.6,4.3.".
+The server drops this sentence and tells the agent only that the frame, dimensions or component placements differ.
+What must hold: the answer of the check names the layer, also when the agent reads the stored result later.
 Every deployment mode behaves in the same way.
-Where: `tools/ui-capture`; `deploy/openpencil-tools`; `src/server/internal/mockups/ui_check.go`.
+Where: `uiCheck` and `uiPage` in `src/server/internal/mockups/ui_check.go`; `placementProblem` in `deploy/openpencil-tools/ui-spec.mjs`.
+
+## 2715. The comparison of imported states knows only the letters of Chromium on Linux
+
+Found on 2026-12-26 while issue 2713 was fixed. State: open. Priority: P2.
+The editor draws letters, edges and borders with the rules that were measured in Chromium on Linux.
+A runner on macOS captures with another drawing of letters, and nobody has measured the difference.
+An import whose preview runs on a Mac can therefore show many states for review whose drawing is right.
+What must hold: a faithful capture passes on every system on which a runner can capture.
+Every deployment mode behaves in the same way.
+Where: `deploy/openpencil-tools/ui-render.mjs`; `tools/ui-capture/lib/capture.js`; `tools/ui-capture/fidelity.test.mjs`.
+
+## 2716. A few properties of a web page have no true equal in the drawing
+
+Found on 2026-12-26 while issue 2713 was fixed. State: open. Priority: P3.
+The drawing takes the nearest shape for them, their placement still passes, and the lead decides on the visible difference:
+
+- Text in a font of the machine, which the page does not load, is drawn in another font.
+- A strikethrough has the thickness that the font names, so from about 20 pixels of letter size on it is thinner than in the browser.
+- A soft shadow with a spread on a box without an opaque background loses its spread.
+- A text that is a component property and runs over several lines beside other elements is drawn as one block.
+- The controls and gradients that the browser paints itself are pictures in the drawing, so they cannot be edited as shapes.
+
+What must hold: each of them is either drawn truly or named to the lead as a known difference.
+Every deployment mode behaves in the same way.
+Where: `tools/ui-capture/lib/capture.js`; `deploy/openpencil-tools/jsx.mjs`; `deploy/openpencil-tools/ui-render.mjs`.
