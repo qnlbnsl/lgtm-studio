@@ -128,7 +128,7 @@ The runner applies the following rules when it opens or resumes a session.
 
 | Harness | How the runner blocks built-in helpers |
 | --- | --- |
-| Claude Code 2.1.355 | The adapter and the interactive terminal deny `Agent`, its alias `Task`, `Workflow`, `TeamCreate` and `SendMessage`. The runner removes `context: fork` from the installed copy of a managed skill so that it runs in the current conversation. The saved skill stays unchanged. |
+| Claude Code 2.1.355 | The adapter and the interactive terminal deny `Agent`, its alias `Task`, `Workflow`, `TeamCreate` and `SendMessage`. The runner removes `context: fork` from the installed copy of a managed skill so that it runs in the current conversation. Three unusual spellings still pass, as [issue 2678](issues.md) describes. The saved skill stays unchanged. |
 | Codex 0.172.0 | The adapter disables agents, both versions of the built-in delegation tools and dynamic delegation tools. |
 | OpenCode 1.19.6 | The runner denies `task` and sets the maximum depth of nested agents to zero. |
 

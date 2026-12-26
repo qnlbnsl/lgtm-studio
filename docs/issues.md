@@ -3436,6 +3436,25 @@ The documentation should explain why this review is unavailable in a Studio sess
 See `claudeEnvironment` in `src/runner/internal/agents/harness_profile.go` and `docs/workflows.md`.
 It does not block the move.
 
+## 2678. An unusual skill header can still start a helper
+
+Found on 2026-12-25 during the re-check of built-in helpers. This issue is open.
+The runner removes `context: fork` from the installed copy of a managed skill.
+A fork request in one of these three spellings passes the block:
+
+- The word `fork` stands on the line after `context:`, and the header also has an unquoted colon in a value or a list indented with a tab.
+- A merge entry `<<` supplies `context: fork`, directly or through an anchor.
+- The key `context` is written as an alias, such as `*k : fork`.
+
+Claude Code 2.1.355 reads a key in each of these spellings, according to its offline command `plugin validate`.
+None of the 1,078 different skill files at hand uses one of them.
+The helper would start outside the limits of the run, and the agent's thread would still record the start that Claude Code reports.
+The suggested repair has not been tried.
+When a header is not strict YAML, the runner should read the indented lines after an empty `context:` and remove them with the key.
+In a strict header, it should resolve an alias key and remove a merge entry that supplies `context: fork`.
+See `inlineClaudeSkill` in `src/runner/internal/agents/agent_files.go`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load
