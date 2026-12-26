@@ -34,6 +34,10 @@ compilers=$(( pool < 12 ? pool : 12 ))
 # A test of ten seconds or more starts whole servers and runners. Too many of them at once starve each other, so
 # they take at most three of five places, and short tests fill the others.
 export GO_TEST_POOL_LONG=$(( pool * 3 / 5 > 0 ? pool * 3 / 5 : 1 ))
+# A shell starts a background command with the interrupt signal ignored, and every program below inherits that.
+# A test that interrupts a program in a terminal needs the normal reaction.
+export GO_TEST_POOL_SIGNALS=
+! env --default-signal=INT,QUIT true 2>/dev/null || GO_TEST_POOL_SIGNALS="env --default-signal=INT,QUIT"
 known=${GO_TEST_POOL_TIMES:-${XDG_CACHE_HOME:-$HOME/.cache}/lgtm-studio/go-test-times}
 
 work=$(mktemp -d)
@@ -120,7 +124,7 @@ seq "$pool" | xargs -P "$pool" -L 1 bash -c '
         done
         begin=$(date +%s.%N)
         result=ok
-        "$GO_TEST_POOL_WORK/bin/$number.test" -test.run "^$name\$" -test.count=1 $GO_TEST_POOL_FLAGS \
+        $GO_TEST_POOL_SIGNALS "$GO_TEST_POOL_WORK/bin/$number.test" -test.run "^$name\$" -test.count=1 $GO_TEST_POOL_FLAGS \
             > "$GO_TEST_POOL_WORK/out/$number-$name.log" 2>&1 < /dev/null || result=FAIL
         printf "%.1f %s %s %s %s\n" "$(echo "$(date +%s.%N) - $begin" | awk "{print \$1 - \$3}")" "$result" "$number" \
             "${folder##*/}" "$name" >> "$GO_TEST_POOL_WORK/done"
