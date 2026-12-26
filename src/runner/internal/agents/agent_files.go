@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -211,29 +212,7 @@ func fetchAgentFiles(ctx context.Context, caller StartFiles, request *linkv1.Sta
 	if config := agentFileContent(files, "config.toml"); config != nil && !validCodexAgentConfig(config) {
 		return nil, errInstructionsMissing
 	}
-	if request.GetHarness() == claudeHarness {
-		for _, file := range files {
-			_, name, _ := cutLast(file.GetPath(), "/")
-			if strings.EqualFold(name, "SKILL.md") && !inlineClaudeSkill(file.GetContent()) {
-				return nil, errInstructionsMissing
-			}
-		}
-	}
 	return files, nil
-}
-
-// A managed skill with context: fork starts a helper through Skill even
-// when Agent is disabled. Check only the first YAML document, before any
-// file is installed. Ordinary skill bodies are not configuration.
-func inlineClaudeSkill(data []byte) bool {
-	data = bytes.TrimSpace(bytes.TrimPrefix(data, []byte("\uFEFF")))
-	if !bytes.HasPrefix(data, []byte("---")) {
-		return true
-	}
-	var header struct {
-		Context string `yaml:"context"`
-	}
-	return yaml.NewDecoder(bytes.NewReader(data)).Decode(&header) == nil && !strings.EqualFold(strings.TrimSpace(header.Context), "fork")
 }
 
 // retryStartCall runs one call beside the stream under the rules of fetchInstructions.
@@ -343,7 +322,7 @@ func writeAgentFiles(home, harness string, files []*linkv1.AgentFile) error {
 		if harness == antigravityHarness && file.GetPath() == antigravitySettings {
 			file = &linkv1.AgentFile{Path: antigravityOwnerSettings, Content: file.GetContent()}
 		}
-		if err := writeAgentFile(root, file); err != nil {
+		if err := writeAgentFile(root, harness, file); err != nil {
 			return err
 		}
 	}
@@ -382,10 +361,84 @@ func clearSkills(root *os.Root, skills string) error {
 	return nil
 }
 
+// Match the line breaks counted by yaml.Node.Line, including a lone carriage return.
+var skillLine = regexp.MustCompile("(?s)^.*?(?:\r\n|[\r\n\u0085\u2028\u2029]|$)")
+
+// inlineClaudeSkill removes a fork request from the installed copy only.
+// Claude Code can launch a helper through Skill even when Agent is disabled.
+// Keep the original line endings and never give the Markdown body to YAML.
+func inlineClaudeSkill(data []byte) []byte {
+	delimiter := func(line []byte) bool {
+		return bytes.Equal(bytes.TrimRight(line, " \t\r\n\u0085\u2028\u2029"), []byte("---"))
+	}
+	opening := skillLine.Find(data)
+	if !delimiter(bytes.TrimPrefix(opening, []byte("\uFEFF"))) {
+		return data
+	}
+	lines := [][]byte{opening}
+	rest := data[len(opening):]
+	for {
+		line := skillLine.Find(rest)
+		if len(line) == 0 {
+			return data
+		}
+		if delimiter(line) {
+			break
+		}
+		lines = append(lines, line)
+		rest = rest[len(line):]
+	}
+
+	header := lines[1:]
+	forks := func(value string) bool {
+		return strings.EqualFold(strings.TrimSpace(value), "fork")
+	}
+	var doc yaml.Node
+	if yaml.Unmarshal(bytes.Join(header, nil), &doc) != nil {
+		// The server accepts descriptions with unquoted colons. In a
+		// loose header, only an explicit top-level fork line is unsafe.
+		for i, line := range header {
+			if line[0] == ' ' || line[0] == '\t' || !bytes.Contains(line, []byte(":")) {
+				continue
+			}
+			var field struct {
+				Context string `yaml:"context"`
+			}
+			if yaml.Unmarshal(line, &field) == nil && forks(field.Context) {
+				header[i] = nil
+			}
+		}
+	} else if len(doc.Content) != 0 && doc.Content[0].Kind == yaml.MappingNode {
+		fields := doc.Content[0].Content
+		for i := 0; i < len(fields); i += 2 {
+			key, value := fields[i], fields[i+1]
+			var context string
+			if key.Value != "context" || value.Decode(&context) != nil || !forks(context) {
+				continue
+			}
+			// The parser numbers lines from one. Remove the value too
+			// when the field is written as a block scalar.
+			header[key.Line-1] = nil
+			for j := key.Line; j < len(header); j++ {
+				line := bytes.TrimSpace(header[j])
+				if len(line) == 0 {
+					continue
+				}
+				if line[0] == '#' || len(header[j])-len(bytes.TrimLeft(header[j], " \t")) < key.Column {
+					break
+				}
+				header[j] = nil
+			}
+		}
+	}
+	return bytes.Join(append(lines, rest), nil)
+}
+
 // writeAgentFile writes one file, making its folders with mode 0700.
-func writeAgentFile(root *os.Root, file *linkv1.AgentFile) error {
+func writeAgentFile(root *os.Root, harness string, file *linkv1.AgentFile) error {
 	path := file.GetPath()
-	if dir, _, ok := cutLast(path, "/"); ok {
+	dir, name, ok := cutLast(path, "/")
+	if ok {
 		if root.MkdirAll(dir, 0o700) != nil {
 			return errHarnessHome
 		}
@@ -398,7 +451,11 @@ func writeAgentFile(root *os.Root, file *linkv1.AgentFile) error {
 	if err != nil {
 		return errHarnessHome
 	}
-	_, err = out.Write(file.GetContent())
+	content := file.GetContent()
+	if harness == claudeHarness && strings.EqualFold(name, "SKILL.md") {
+		content = inlineClaudeSkill(content)
+	}
+	_, err = out.Write(content)
 	if chmod := out.Chmod(mode); err == nil {
 		err = chmod
 	}

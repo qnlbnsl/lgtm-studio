@@ -122,15 +122,62 @@ func TestHelperGuide(t *testing.T) {
 
 func TestHelperManagedSkill(t *testing.T) {
 	t.Parallel()
+	const header = "---\nname: check\ndescription: Reviews a change.\n"
+	const end = "---\nReview."
+	const loose = "---\nname: check\ndescription: Use when: the owner asks\n"
 	for _, test := range []struct {
-		setting string
-		reject  bool
-	}{{"context: fork", true}, {"'context': 'fork'", true}, {"description: uses a fork", false}, {"context: [fork]", true}, {"context: inline", false}} {
-		files := []*linkv1.AgentFile{{Path: "skills/check/SKILL.md", Content: []byte("---\nname: check\n" + test.setting + "\n---\nReview.")}}
-		_, err := fetchAgentFiles(t.Context(), &startFilesDouble{pages: onePage(files...)}, filesStart(claudeHarness, files), signInTestStart, noGap)
-		if (err != nil) != test.reject {
-			t.Errorf("skill %q returned %v", test.setting, err)
-		}
+		name, text, remove string
+	}{
+		{"Bold", header + "---\n**Read this first.** Review the change.", ""},
+		{"Fence", header + "---\n```go\nx := 1\n```\n", ""},
+		{"Colon", loose + end, ""},
+		{"CRLF", "\uFEFF---\r\nname: check\r\ncontext: fork\r\n---\r\n**Review.**\r\n", "context: fork\r\n"},
+		{"MixedBreaks", "---\nname: check\ndescription: Reviews.\rcontext: fork\n" + end, "context: fork\n"},
+		{"NoHeader", "Review.\n---\ncontext: fork\n---\n", ""},
+		{"Unclosed", header + "context: fork\n", ""},
+		{"Fork", header + "context: fork\n" + end + "\ncontext: fork\n", "context: fork\n"},
+		{"Quoted", header + "'context': 'fork' # helper\n" + end, "'context': 'fork' # helper\n"},
+		{"LooseFork", loose + "context: \"fork\" # helper\n" + end, "context: \"fork\" # helper\n"},
+		{"Nested", loose + "example:\n  context: fork\n" + end, ""},
+		{"Inline", header + "context: inline\n" + end, ""},
+		{"KeepComment", header + "context: fork\n  # Keep this note.\n" + end, "context: fork\n"},
+		{"NotScalar", header + "context: [fork]\n" + end, ""},
+		{"Multiline", header + "context: |-\n  fork\n" + end, "context: |-\n  fork\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r, _ := newSignInRunner(t, nil)
+			checkSkillInstallation(t, r, test.text, strings.Replace(test.text, test.remove, "", 1), nil)
+		})
+	}
+}
+
+func TestHelperManagedSkillResume(t *testing.T) {
+	t.Parallel()
+	r, _ := newSignInRunner(t, nil)
+	const original = "---\nname: check\ndescription: Reviews.\n---\nReview."
+	checkSkillInstallation(t, r, original, original, nil)
+	session := acpFixtureSession
+	const updated = "---\nname: check\ndescription: Reviews.\ncontext: fork\n---\n**Review.**"
+	checkSkillInstallation(t, r, updated, strings.Replace(updated, "context: fork\n", "", 1), &session)
+}
+
+func checkSkillInstallation(t *testing.T, r *Runner, text, want string, resume *string) {
+	t.Helper()
+	const path = "skills/check/SKILL.md"
+	files := []*linkv1.AgentFile{{Path: path, Content: []byte(text)}}
+	r.opts.StartFiles = &startFilesDouble{pages: onePage(files...)}
+	request := filesStart(claudeHarness, files)
+	request.ResumeSessionId = resume
+	l := &lead{agent: signInTestAgent, id: signInTestStart, run: runnerRun}
+	if reason := r.prepareSignIn(t.Context(), l, request); reason != startPrepared {
+		t.Fatalf("preparing the skill failed with %v", reason)
+	}
+	got, err := os.ReadFile(filepath.Join(l.signIn.Home, path))
+	if err != nil || string(got) != want {
+		t.Errorf("installed skill = %q, %v, want %q", got, err, want)
+	}
+	if string(files[0].Content) != text || !slices.Equal(l.signIn.AppliedFilesSHA256, request.FilesSha256) {
+		t.Error("the runner changed the source file or its receipt")
 	}
 }
 

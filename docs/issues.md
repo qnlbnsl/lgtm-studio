@@ -3386,6 +3386,56 @@ The same check runs once with the model on a second computer.
 Where: `src/runner/internal/agents/opencode_relay.go`.
 Until this check has passed, no release describes OpenCode with a local model as proven.
 
+## 2673. The tool guide overstates which harnesses disable helpers
+
+Found on 2026-12-25 during the review of built-in helpers. This issue is open.
+The guide tells every agent with Studio tools that built-in helpers are disabled.
+The runner applies this restriction to Claude Code, Codex and OpenCode.
+Cursor, Antigravity and harnesses from the registry have no equivalent restriction.
+The runner also discards the Cursor event `cursor/task` without a thread record.
+The guide should describe only the restrictions that apply to the current harness.
+See `src/runner/internal/agents/tools_guide.go` and `src/runner/internal/agents/acp_wire.go`.
+It does not block the move.
+
+## 2674. The runner checks example files inside managed skills for fork requests
+
+Found on 2026-12-25 during the review of built-in helpers. This issue is open.
+The runner checks every file named `SKILL.md` below a managed skill.
+It can therefore change a file such as `skills/a/examples/SKILL.md` during installation.
+The review did not establish whether Claude Code loads such files as skills.
+The runner should preserve files that Claude Code uses only as examples.
+See `writeAgentFiles` in `src/runner/internal/agents/agent_files.go`.
+It does not block the move.
+
+## 2675. A built-in Claude Code skill could start a helper
+
+Found on 2026-12-25 during the review of built-in helpers. This issue is open.
+The runner checks the skill headers that Studio supplies.
+A built-in skill enabled by an account could request a separate conversation without passing through that check.
+The review did not establish whether the pinned release offers such a skill.
+The runner can record a reported start only after it happens.
+A check should establish whether any built-in skill can start a helper with Studio's launch settings.
+See `src/runner/internal/agents/agent_files.go` and `src/runner/internal/agents/acp_wire.go`.
+It does not block the move.
+
+## 2676. The helper request title hides the assignment
+
+Found on 2026-12-25 during the review of built-in helpers. This issue is open.
+The runner replaces the tool description with “Built-in helper request”.
+A person reading the thread loses the description of the work the agent requested.
+The thread should identify the request and retain the description when it is safe to display.
+See `toolRevision` in `src/runner/internal/agents/output.go`.
+It does not block the move.
+
+## 2677. Disabling Claude Code workflows also disables its built-in code review
+
+Found on 2026-12-25 during the review of built-in helpers. This issue is open, a known limit.
+Claude Code documents that its `code-review` skill needs workflows.
+Studio disables workflows because they can start helpers outside the limits of a run.
+The documentation should explain why this review is unavailable in a Studio session.
+See `claudeEnvironment` in `src/runner/internal/agents/harness_profile.go` and `docs/workflows.md`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load
