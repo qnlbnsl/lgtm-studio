@@ -6982,3 +6982,18 @@ What must hold: a job counts the turns of the dedicated agent that the job asked
 A proposal is to record the turns of the dedicated agent for the job apart from the describing agents.
 Every deployment mode behaves in the same way.
 Where: `closeJob` in `src/server/internal/architecture/jobs.go`; the usage of a share in `src/server/internal/architecture/shares.go`; the end of a turn in `src/server/internal/architecture/tools.go`.
+
+## 2704. The reminder for an unfiled task has two small gaps
+
+Found on 2026-12-26 in a review of issue 2701. State: open.
+The first gap exists only with SQLite.
+When a review returns a task and the worker ends the new round without any output, no reminder comes.
+The time of the task event is taken from the clock there, so it is slightly later than the start of the turn in the same write.
+A round with any output works on both databases.
+The second gap follows a change of the team lead.
+The notice reaches the new lead of the sprint, but `read_worker` and `stop_worker` accept only the lead that started the worker.
+The new lead hears of the task and cannot act on the worker itself.
+The second gap was found by reading and was not run.
+What must hold: every returned task gets its reminder on both databases, and the lead that receives the notice can read and stop the worker.
+Every deployment mode has the second gap, and personal mode with SQLite has the first.
+Where: `addEvent` in `src/server/internal/board`; `WorkerOf` in `src/server/internal/agents/workers.go`; `src/server/internal/agents/unfiled.go`.
