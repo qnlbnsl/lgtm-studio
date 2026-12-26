@@ -262,6 +262,23 @@ func classifyPermission(p *acpPermission, call requestCall) linkv1.RequestAction
 	}
 }
 
+// levelRefuses reports whether the level refuses an action, whoever allows it. The permissions design
+// of 2026-12-01 decides it in "The level decides which requests reach the owner": at Read only, a
+// change of files, a command and a wider sandbox are refused without asking, so an approval of one
+// cannot pass the level either, and the server refuses the same answers (requests.refusedByLevel).
+// OpenCode at Read only only reads. The choices of a change of the mode have levels of their own.
+func (s *acpSession) levelRefuses(action linkv1.RequestAction, level linkv1.PermissionLevel) bool {
+	if level != linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+		return false
+	}
+	switch action {
+	case linkv1.RequestAction_REQUEST_ACTION_EDIT, linkv1.RequestAction_REQUEST_ACTION_EXECUTE,
+		linkv1.RequestAction_REQUEST_ACTION_SANDBOX:
+		return true
+	}
+	return s.harness == openCodeHarness && action != linkv1.RequestAction_REQUEST_ACTION_READ
+}
+
 // planExit reports whether a request asks to leave Claude Code's plan mode, as its options say.
 func planExit(p *acpPermission) bool {
 	return slices.ContainsFunc(p.options, func(option requestOption) bool {
@@ -283,7 +300,7 @@ func (s *acpSession) describePermission(p *acpPermission, call requestCall, leve
 		return nil, nil
 	}
 	asked := &linkv1.PermissionAsked{Action: action}
-	held := &heldRequest{allow: p.allow, deny: requestDenyOption(p.options), planExit: planExit(p)}
+	held := &heldRequest{action: action, allow: p.allow, deny: requestDenyOption(p.options), planExit: planExit(p)}
 	var cut bool
 	asked.Title, cut = s.requestDisplay(p.title, requestTitleLimit)
 	asked.Cut = cut || p.optionsCut

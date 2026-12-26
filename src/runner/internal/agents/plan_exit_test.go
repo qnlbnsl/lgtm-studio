@@ -111,11 +111,14 @@ func (s acpScript) lowered() acpScript {
 		reply(acpConfigResult(acpFixtureConfig("plan", "local", "medium")))
 }
 
-func startPlanExit(t *testing.T, build acpFixtureBuild, steps func(acpScript) acpScript) *planExitFixture {
+func startPlanExit(t *testing.T, build acpFixtureBuild, steps func(acpScript) acpScript, change ...func(*acpSession)) *planExitFixture {
 	t.Helper()
 	f := &planExitFixture{asked: make(chan uint64, 4), recorded: new(outputEventRecorder)}
 	f.acpFixture = build.start(t, steps(acpAutoScript().turn(acpFixtureGoal)).promptReply(acpFields{"stopReason": "end_turn"}))
 	f.session = f.autoSession(t)
+	for _, apply := range change {
+		apply(f.session)
+	}
 	f.session.requests.beginTurn(requestTurn{agent: "fixture-agent", start: "fixture-start", run: "fixture-run", number: 1,
 		emit: func(_ context.Context, event *linkv1.Event) error {
 			f.asked <- event.GetRequestAsked().GetRequest()
@@ -263,6 +266,83 @@ func TestPlanExitAnswerTakesTheLevelOfItsWrite(t *testing.T) {
 		<-f.session.writer
 		f.requirePermissionReply(t, "41", "")
 		f.lower(t)
+		requireACPOutcome(t, f.ctx, f.terminal, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	})
+}
+
+func (f *planExitFixture) setBound(level linkv1.PermissionLevel) { f.session.requests.setLevel(level) }
+
+// An answer that allows an action is bounded by the level at its write, whoever decided it, and a
+// refusal that the runner decides never ends the turn.
+func TestAnswerIsBoundedByTheLevelAtItsWrite(t *testing.T) {
+	t.Parallel()
+	build := buildACPFixture(t)
+	readOnly := linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
+	edit := func() acpFields {
+		return acpFields{"id": 41, "method": "session/request_permission", "params": acpFields{
+			"sessionId": acpFixtureSession,
+			"toolCall":  acpFields{"toolCallId": "edit", "title": "Write a.go", "kind": "edit", "rawInput": acpFields{"file_path": "a.go"}},
+			"options":   []acpFields{acpPermissionOption("allow-once", "allow_once"), acpPermissionOption("reject", "reject_once")},
+		}}
+	}
+
+	t.Run("the owner's approval of an edit", func(t *testing.T) {
+		t.Parallel()
+		f := startPlanExit(t, build, func(s acpScript) acpScript { return s.frame(edit()).permissionReply("reject").lowered() })
+		number := f.next(t)
+		f.session.writer <- struct{}{}
+		taken := make(chan bool, 1)
+		go func() {
+			answered, err := f.session.answerRequest(f.ctx, &linkv1.AnswerRequest{AgentId: "fixture-agent", StartId: "fixture-start",
+				Request: number, Answer: &linkv1.AnswerRequest_Decision{Decision: linkv1.RequestDecision_REQUEST_DECISION_ALLOW}})
+			taken <- answered || err != nil
+		}()
+		f.until(t, "the approval waits for the writer", func() bool { return len(f.session.requests.heldNumbers()) == 0 })
+		f.setBound(readOnly)
+		<-f.session.writer
+		f.requirePermissionReply(t, "41", "reject")
+		if <-taken {
+			t.Fatal("the approval of an edit was taken at Read only")
+		}
+		f.lower(t)
+		requireACPOutcome(t, f.ctx, f.terminal, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	})
+
+	t.Run("the automatic approval of OpenCode", func(t *testing.T) {
+		t.Parallel()
+		f := startPlanExit(t, build, func(s acpScript) acpScript {
+			return s.mark("ready").wait("ask").frame(edit()).permissionReply("reject").lowered()
+		}, func(session *acpSession) {
+			session.harness = openCodeHarness
+			// The test starts the answers' writer itself, so a queued answer shows that it was decided.
+			session.answersOnce.Do(func() { session.answers = make(chan func() any, 1) })
+		})
+		f.requireMarker(t, "ready")
+		f.setBound(linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS)
+		f.session.writer <- struct{}{}
+		f.release(t, "ask")
+		f.until(t, "the approval waits for the writer", func() bool { return len(f.session.answers) == 1 })
+		f.setBound(readOnly)
+		<-f.session.writer
+		go f.session.writeAnswers()
+		f.requirePermissionReply(t, "41", "reject")
+		f.lower(t)
+		requireACPOutcome(t, f.ctx, f.terminal, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	})
+
+	t.Run("the runner's refusal before a raise", func(t *testing.T) {
+		t.Parallel()
+		f := startPlanExit(t, build, func(s acpScript) acpScript {
+			return s.lowered().mark("ready").wait("ask").frame(planExitRequest(41)).permissionReply("")
+		})
+		f.lower(t)
+		f.requireMarker(t, "ready")
+		f.session.writer <- struct{}{}
+		f.release(t, "ask")
+		f.until(t, "the refusal waits for the writer", func() bool { return len(f.recorded.snapshot()) != 0 })
+		f.setBound(linkv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE)
+		<-f.session.writer
+		f.requirePermissionReply(t, "41", "")
 		requireACPOutcome(t, f.ctx, f.terminal, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
 	})
 }

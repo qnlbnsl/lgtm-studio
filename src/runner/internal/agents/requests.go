@@ -63,6 +63,8 @@ type heldRequest struct {
 	number uint64
 	turn   uint64
 	id     json.RawMessage
+	// action is what the request asks for, which the level can refuse (levelRefuses).
+	action linkv1.RequestAction
 	// allow is the first option of the kind allow_once, and deny the option of the kind
 	// reject_once that lets the turn continue.
 	allow, deny string
@@ -235,7 +237,8 @@ func (q *acpRequests) release(number uint64) bool {
 // request no longer waits, or when the request does not offer the answer. Such a request is
 // denied, so that it no longer waits either.
 //
-// The level that bounds the answer is read by the holder of the writer. A lowering sets the level
+// Every answer that allows something is bounded by the level that the holder of the writer reads,
+// here and in answerPermission. A lowering sets the level
 // before it writes the new mode (setLevel), so an answer that is written after the new mode always
 // sees the lowered level, and an answer that saw the higher level is written before the new mode.
 func (s *acpSession) answerRequest(ctx context.Context, answer *linkv1.AnswerRequest) (bool, error) {
@@ -257,12 +260,15 @@ func (s *acpSession) answerRequest(ctx context.Context, answer *linkv1.AnswerReq
 		level := q.currentLevel()
 		var option string
 		option, offered = held.option(answer, level)
+		if offered && option == held.allow && s.levelRefuses(held.action, level) {
+			option, offered = "", false
+		}
 		if !offered {
 			option = held.deny
 		}
-		if held.planExit && level == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
-			// The level was lowered while the request waited. Every answer is a refusal then, also the
-			// owner's own rejection, and none may end the turn (refusesPlanExit).
+		if held.planExit && (!offered || level == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY) {
+			// The runner refuses this answer, or the level was lowered while the request waited and
+			// even the owner's own rejection only follows it. Neither ends the turn (refusalOption).
 			option = ""
 		}
 		outcome := map[string]string{"outcome": "cancelled"}
@@ -276,13 +282,17 @@ func (s *acpSession) answerRequest(ctx context.Context, answer *linkv1.AnswerReq
 	return offered && err == nil, err
 }
 
-// refusesPlanExit reports whether the request asks to leave Claude Code's plan mode at the level
-// Read only. A session that opened at a higher level still has the tool after it was lowered
-// (claudePlanTools). The option reject would end the turn as cancelled, because the pinned adapter
-// 0.119.2 stops the turn at "No, keep planning". The outcome cancelled refuses the call alone, so
-// the agent stays in the plan mode and gives its answer as text.
-func (s *acpSession) refusesPlanExit(p *acpPermission) bool {
-	return s.requests.currentLevel() == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY && planExit(p)
+// refusalOption returns the option of a refusal that the runner decides by itself, or "" for the
+// outcome cancelled. Such a refusal never ends the turn. The option reject of a request to leave
+// Claude Code's plan mode would, because the pinned adapter 0.119.2 stops the turn at "No, keep
+// planning". The outcome cancelled refuses the call alone, so the agent stays in the plan mode and
+// gives its answer as text. A session that was lowered to Read only still has the tool
+// (claudePlanTools).
+func (s *acpSession) refusalOption(p *acpPermission) string {
+	if s.setup.globalChat || planExit(p) {
+		return ""
+	}
+	return p.option
 }
 
 // option returns the adapter's option that an answer selects. The runner never selects an option
