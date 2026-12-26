@@ -126,11 +126,15 @@ The server chooses the important items from facts of the scan (`graph/importance
 - Migrations, fixtures, mocks, examples, scripts and code that does not ship come last.
 - The variants of a contract message never need a description, because the comments of the contract explain them.
 
-The server refuses a description that is a fill-in text (`graph/wording.go`). It takes the words of the item out of each text and compares what stays over the whole map. A text of which most words also stand in the texts of at least six other items is refused. The check holds no list of phrases, so it does not depend on the agent that wrote them. The refusal tells the agent to read the source or to leave the item out.
+The server refuses a description that is a fill-in text (`graph/wording.go`). It takes the words of the item out of each text and compares what stays over the whole map. A number stays unless it belongs to the name of the item, because a period or a limit carries meaning. A sentence of which most words also stand in the sentences of at least six other items is refused. The check holds no list of phrases, so it does not depend on the agent that wrote them. The refusal tells the agent to read the source or to leave the item out. A name that many items share refuses nothing. The description is saved, and the agent is asked for a better name.
 
-An agent leaves an item out when it sends the item without a name and a sentence. No agent is asked for that item again until its content changes or the person retries. The map stays complete while the agents left out at most one in ten of the important items. Above that, the map is partial and says how many items have no description.
+An agent leaves an item out when it sends the item without a name and a sentence. No agent is asked for that item again until its content changes or the person retries. An empty entry never removes a description that counts. The map stays complete while the agents left out at most one in ten of the important items. A map with fewer than ten important items therefore needs all of them. Above that, the map is partial and says how many items have no description.
 
-A description that an earlier job saved and that is a fill-in text neither shows nor counts. The next job asks for it again and says why.
+A description that an earlier job saved and that is a fill-in text neither shows nor counts. The next job asks for it again and says why. The server saves the refusal with the text, so the text stays refused until another one replaces it.
+
+The server records which version of these rules judged a map. When it starts, it judges every saved map of an earlier version again. A map that was complete can then become partial, and the person can retry it. A map that lost its scan cannot be judged again, and it keeps its earlier result.
+
+While a job runs, its agents read the source from the checkout that the job scanned. For an import, this is the worktree of the import. After the job, the dedicated agent reads the folder of the repository.
 
 ### Several agents describe a large map
 
@@ -141,8 +145,10 @@ The dedicated Architecture agent stays the one that the person talks to. It wait
 The server stores every share, so a restart continues with the same agents.
 
 - An agent that fails, is stopped or makes no progress gives its share back, and another agent gets it. A share gets three agents at most.
-- An account without usage left or without a sign-in ends the shares that wait, because no other agent of the account can answer.
-- A machine that already runs its most agents costs no attempt. The share waits for a free place.
+- An account without usage left or without a sign-in ends the shares that wait, because no other agent of the account can answer. This holds for the end of a turn, for an agent that fails at its start, and for a start that the server refuses.
+- A machine that already runs its most agents costs no attempt. The share waits while another describing agent of the job runs. When none runs, the dedicated agent describes the rest by itself.
+- An agent that was told to stop counts against the four until its end is confirmed. This also holds for the agents of an earlier job.
+- A machine that the person removed ends the job. The map is partial, and it names the removed machine as the reason.
 - A client that is offline keeps its agents and its shares until the time for the descriptions is over.
 - A share that no agent finished makes the map partial, and the job says how many shares were not finished and why.
 - A cancel stops all agents of the job.

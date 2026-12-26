@@ -70,7 +70,12 @@ func (s *Service) StartArchitectureChat(ctx context.Context, tx *store.Tx, chatI
 		Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, Text: req.GetText(), RunnerId: req.GetRunnerId(), Harness: req.GetHarness(),
 		SignInId: req.GetSignInId(), ModelId: req.GetModelId(), EffortId: req.GetEffortId(),
 	}
-	return ownSentence(s.startChat(ctx, tx, chatID, start, "", repositoryID))
+	id, err := s.startChat(ctx, tx, chatID, start, "", repositoryID)
+	refused := errors.Is(err, machines.ErrAccountRefused)
+	if id, err = ownSentence(id, err); refused {
+		err = errors.Join(err, machines.ErrAccountRefused)
+	}
+	return id, err
 }
 
 // SendArchitectureMessage adds a message to the dedicated Architecture agent as the person would

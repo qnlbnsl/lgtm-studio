@@ -140,6 +140,9 @@ type Reader interface {
 	PendingDescriptions(limit int, only []string) ([]PendingItem, int)
 	// Wording returns the shapes of the descriptions that the map holds, to check new ones against.
 	Wording() *Wording
+	// Refused returns the descriptions whose text this build found to be filler for the first time,
+	// with the reason. The caller saves them, so that the refusal stays until the text is replaced.
+	Refused() []Description
 	// PlanDescriptions returns the plan's descriptions that passed the check and that count for
 	// items without a saved description.
 	PlanDescriptions() []Description

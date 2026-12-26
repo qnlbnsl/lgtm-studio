@@ -175,6 +175,8 @@ type Graph struct {
 	described map[int32]uint8
 	filler    map[int32]string
 	worded    []wordedItem
+	// refused are the descriptions that this build found to be filler for the first time.
+	refused []Description
 	// fromPlan are the plan's descriptions that passed the check and that no saved description replaced.
 	fromPlan []Description
 	// planRefused gives the plan's descriptions that did not count the reason, by their index.

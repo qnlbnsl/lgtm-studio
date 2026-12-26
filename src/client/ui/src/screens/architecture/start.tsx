@@ -273,7 +273,7 @@ export function JobStrip({ job, busy, cancelling, error, notice, onCancel, onSta
     const cancelled = job.state === ArchitectureJobState.CANCELLED;
     return <div class={cx('arch-strip', cancelled ? 'quiet' : 'error')} role={cancelled ? 'status' : 'alert'}>
       <Icon name={cancelled ? 'circle-stop' : 'triangle-alert'} size={14} />
-      <span class="arch-strip-text">{failureText(job)} {job.review ? t('architecture.review.kept') : job.blueprint ? t('architecture.blueprint.kept') : t('architecture.job.graph_kept')}{error && ' ' + error}</span>
+      <span class="arch-strip-text">{failureText(job)} {job.review ? t('architecture.review.kept') : job.blueprint ? t('architecture.blueprint.kept') : cancelled && job.graphId ? '' : t('architecture.job.graph_kept')}{error && ' ' + error}</span>
       {!job.blueprint && <button type="button" class="btn sm" disabled={busy} onClick={() => onStart(choiceOfJob(job))}>{t('architecture.job.retry')}</button>}
       {close}
     </div>;

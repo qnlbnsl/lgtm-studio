@@ -793,6 +793,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	tools.SetMapLookup(architectureService.MapLookup)
 	// A start offers the map tools only when the consent of the repository allows a call (issue 2447).
 	agentService.SetMapConsent(architectureService.MapForAgents)
+	if err := architectureService.ReconcileDatabase(st.life); err != nil {
+		return nil, []string{err.Error()}
+	}
 	st.workers.Go(func() { architectureService.Run(st.life) })
 	// Stage 2, part 9, sprint F: the action files of projects and repositories run on their
 	// machines, one at a time on each machine, started by the owner, an agent or a trigger.

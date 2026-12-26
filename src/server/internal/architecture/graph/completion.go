@@ -70,11 +70,8 @@ func (c Completion) Complete() bool {
 	return c.CoverageOK() && !c.Partial && c.Done >= c.Required && c.Review == 0 && c.leftFew()
 }
 
-// leftFew reports whether the agent left out at most one in ten of the important items. One item
-// is always allowed, so that a small repository can be complete too.
-func (c Completion) leftFew() bool {
-	return c.LeftOut <= max(1, (c.Required+c.LeftOut)/10)
-}
+// leftFew reports whether the agent left out at most one in ten of the important items.
+func (c Completion) leftFew() bool { return 10*c.LeftOut <= c.Required+c.LeftOut }
 
 // percent formats the unassigned share with one decimal, as a person reads it.
 func (c Completion) percent() string {

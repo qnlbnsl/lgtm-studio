@@ -61,14 +61,24 @@ func TestFillInTextsAreRefused(t *testing.T) {
 			t.Errorf("%s: the refusal does not say what to do: %s", name, reason)
 		}
 	}
-	// The same name in many descriptions is a pattern too, when it says nothing of the item.
+	// The same name in many descriptions is a pattern too. It refuses nothing, because the sentences
+	// say something of their own.
 	var list []worded
 	for i, n := range strings.Fields("invoice coupon parcel refund basket voucher pallet receipt stamp order crate rebate sample") {
 		_, summary := distinctText(i)
 		list = append(list, worded{"f:" + n + ".go", n, "Build process of " + n, summary})
 	}
-	if refused, reason := refusals(list); len(refused) != len(list) || !strings.Contains(reason, "The name is a fill-in text") {
-		t.Errorf("%d of %d names were refused: %s", len(refused), len(list), reason)
+	if refused, reason := refusals(list); len(refused) != 0 {
+		t.Errorf("%d of %d sentences were refused for their names: %s", len(refused), len(list), reason)
+	}
+	w := NewWording()
+	for _, d := range list {
+		w.Put(DescriptionTarget{Item: d.item, names: map[string]bool{d.names: true}}, d.label, d.summary, "")
+	}
+	for _, d := range list {
+		if w.CommonName(d.item) == "" {
+			t.Errorf("the name %q is not common", d.label)
+		}
 	}
 }
 
@@ -96,6 +106,31 @@ func TestHonestDescriptionsOfSimilarFilesAreAccepted(t *testing.T) {
 	}
 	if refused, reason := refusals(list); len(refused) > 0 {
 		t.Fatalf("honest descriptions were refused: %q, %s", refused, reason)
+	}
+	// Numbers that carry the meaning keep policies apart, and explanations may share a name.
+	var policies, live []worded
+	for i, n := range strings.Fields("invoices sessions drafts exports invitations previews recordings") {
+		policies = append(policies, worded{"f:p/" + n + ".go", n, n + " retention",
+			fmt.Sprintf("Deletes expired %s after %d days and keeps their audit records for %d years.", n, 3+i*7, i+1)})
+	}
+	if refused, reason := refusals(policies); len(refused) > 0 {
+		t.Fatalf("%d retention policies were refused: %s", len(refused), reason)
+	}
+	for i := range 13 {
+		_, summary := distinctText(i)
+		live = append(live, worded{fmt.Sprintf("f:live/%c.go", 'a'+i), "", "Live updates", summary})
+	}
+	if refused, reason := refusals(live); len(refused) > 0 {
+		t.Fatalf("%d explanations with one name were refused: %s", len(refused), reason)
+	}
+	// The number of the item itself says nothing.
+	var numbered []worded
+	for i := range 8 {
+		n := fmt.Sprintf("%04d", i+1)
+		numbered = append(numbered, worded{"f:m/" + n + ".sql", n, "Change " + n, "Applies step " + n + " to the stored records of the product."})
+	}
+	if refused, _ := refusals(numbered); len(refused) != len(numbered) {
+		t.Fatalf("%d of %d numbered fill-in texts were refused", len(refused), len(numbered))
 	}
 	// A few files of one kind may even share most of a sentence.
 	var alike []worded
@@ -280,6 +315,54 @@ func TestSavedFillerNeitherShowsNorCounts(t *testing.T) {
 	pending, _ := g.PendingDescriptions(1<<20, []string{"f:pages/f100.go"})
 	if len(pending) != 1 || !strings.Contains(strings.Join(pending[0].Facts, " "), "its last description did not count") {
 		t.Fatalf("the agent is not told why it is asked again: %+v", pending)
+	}
+}
+
+// TestARefusalStaysUntilTheTextIsReplaced keeps six fill-in texts refused after the seventh one was
+// replaced, although six alone would be too few to be found.
+func TestARefusalStaysUntilTheTextIsReplaced(t *testing.T) {
+	t.Parallel()
+	g := buildBig(t, nil)
+	var saved []Description
+	for i, word := range strings.Fields("invoice coupon parcel refund basket voucher pallet") {
+		target, _ := g.DescriptionTarget(fmt.Sprintf("pages/f%03d.go", 100+i))
+		saved = append(saved, Description{Item: target.Item, Fingerprint: target.Fingerprint, Label: "The " + word,
+			Summary: "Coordinates " + word + " behavior needed for organized project work."})
+	}
+	refused := buildBig(t, saved).Refused()
+	if len(refused) != len(saved) {
+		t.Fatalf("%d of %d fill-in texts were refused", len(refused), len(saved))
+	}
+	label, summary := distinctText(3)
+	refused[0].Label, refused[0].Summary, refused[0].Refused = label, summary, ""
+	g = buildBig(t, refused)
+	if done, _, _ := g.DescriptionProgress(); done != 1 || len(g.Refused()) != 0 {
+		t.Fatalf("%d descriptions count after one was replaced, want 1", done)
+	}
+}
+
+// TestALeftItemIsAskedForAgainWhenItsContentChanges ignores that the signature stayed the same.
+func TestALeftItemIsAskedForAgainWhenItsContentChanges(t *testing.T) {
+	t.Parallel()
+	target, _ := buildBig(t, nil).DescriptionTarget("pages/f100.go")
+	for fingerprint, want := range map[string]int{target.Fingerprint: 0, "before": 1} {
+		g := buildBig(t, []Description{{Item: target.Item, Fingerprint: fingerprint, Signature: target.Signature}})
+		if _, missing := g.PendingDescriptions(0, []string{target.Item}); missing != want {
+			t.Errorf("the item left out as %q is missing %d times, want %d", fingerprint, missing, want)
+		}
+	}
+}
+
+// TestASmallMapIsNotCompleteWithoutDescriptions allows one in ten, and nothing below ten items.
+func TestASmallMapIsNotCompleteWithoutDescriptions(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		required, left int
+		want           bool
+	}{{0, 0, true}, {0, 1, false}, {8, 1, false}, {9, 1, true}, {18, 2, true}, {17, 2, false}} {
+		if got := (Completion{Required: c.required, LeftOut: c.left}).leftFew(); got != c.want {
+			t.Errorf("%d left of %d items are few: %v", c.left, c.required+c.left, got)
+		}
 	}
 }
 

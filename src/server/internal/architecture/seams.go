@@ -32,6 +32,12 @@ type Conversation struct {
 	ChatID, AgentID string
 }
 
+// The sentences of Conversations.Ended after which no other agent of the same choice can go on.
+const (
+	HarnessSignedOut = "The harness is signed out on this machine."
+	MachineRemoved   = "The machine was removed."
+)
+
 // Conversations starts and addresses the dedicated Architecture conversation of a repository.
 // The chats part implements it. A nil Conversations means that the server has no agents, and the
 // Architecture part then draws every graph from the scan alone.
@@ -46,7 +52,8 @@ type Conversations interface {
 	Start(ctx context.Context, tx *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error)
 	// StartDescriber starts an agent that describes a share of the map beside that conversation,
 	// with the same choice, tools and rules. It ends no other agent, and no list shows its chat. It
-	// returns machines.ErrAgentLimitReached while the runner runs its most agents. Send, Interrupt
+	// returns machines.ErrAgentLimitReached while the runner runs its most agents, and
+	// machines.ErrAccountRefused when the account cannot answer. Send, Interrupt
 	// and Ended take its chat like the one of Start.
 	StartDescriber(ctx context.Context, tx *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error)
 	// Send adds a message to the conversation and wakes its agent. It returns ErrNoConversation

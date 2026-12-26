@@ -55,6 +55,9 @@ const (
 	toolDescribeLater   = "The server is still saving the graph with your boundaries. Call architecture_describe again in a moment with the same batch."
 	toolDescribeNoPlan  = "No graph with accepted boundaries exists yet. Submit the boundaries with architecture_submit_plan first."
 	toolNotNeeded       = "needs no description. The map shows the comment of its code. Describe only the items that the answer lists."
+	toolTwice           = "is in this batch twice. The earlier entry counts."
+	toolSettled         = "is settled already, so an entry without a name and a sentence changes nothing."
+	toolCommonNames     = "These are saved, but many items carry the same words in their names. Send each again with a name of its own: "
 	toolLeftPackage     = "is a package. Send it with the name of the service, or leave it out of the batch."
 	toolDescribeTooMany = "The batch holds more than 40 descriptions. Send at most 40 per call."
 	toolNotesTooMany    = "The batch holds more than 15 notes, the most that a graph carries. Send at most 15 notes, for the files and routes whose behaviour changed most for the task."
@@ -169,35 +172,34 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 			carry(d.Item, d.Summary)
 		}
 	}
-	var refused []string
+	var refused, renames []string
 	// skipped counts the items that a describing agent has.
 	saved, leftOut, skipped := 0, 0, 0
-	inBatch := map[string]int{}
-	// The shapes of all descriptions of the map with those of this batch, so that a batch that a
-	// generator wrote is refused as a whole.
-	wording := entry.reader.Wording()
-	for _, d := range batch.GetDescriptions() {
-		label, summary := cleanSentence(d.GetLabel(), 120), cleanSentence(d.GetSummary(), 400)
-		if summary != "" {
-			inBatch[strings.ToLower(summary)]++
-		}
-		if target, ok := entry.reader.DescriptionTarget(d.GetItem()); ok && target.Required && summary != "" {
-			wording.Put(target, label, summary, cleanSentence(d.GetTechnical(), 600))
-		}
-	}
 	now := s.now()
+	place := func(index int) string {
+		return fmt.Sprintf("descriptions[%d] (%s)", index+1, cleanSentence(batch.GetDescriptions()[index].GetItem(), 200))
+	}
+	// A description that passes the checks of its own item is ready to be compared with the others.
+	type ready struct {
+		index  int
+		target graph.DescriptionTarget
+		text   graph.Description
+	}
+	var texts []ready
+	inBatch, seen := map[string]int{}, map[string]bool{}
 	for index, d := range batch.GetDescriptions() {
-		place := fmt.Sprintf("descriptions[%d] (%s)", index+1, cleanSentence(d.GetItem(), 200))
 		target, ok := entry.reader.DescriptionTarget(d.GetItem())
 		if !ok {
-			refused = append(refused, place+": names no file, route or package that the scan of this repository recorded. Use a path or an identifier that another tool returned.")
+			refused = append(refused, place(index)+": names no file, route or package that the scan of this repository recorded. Use a path or an identifier that another tool returned.")
 			continue
 		}
-		label, summary := cleanSentence(d.GetLabel(), 120), cleanSentence(d.GetSummary(), 400)
-		technical := cleanSentence(d.GetTechnical(), 600)
+		text := graph.Description{Item: target.Item, Fingerprint: target.Fingerprint, Signature: target.Signature,
+			Label: cleanSentence(d.GetLabel(), 120), Summary: cleanSentence(d.GetSummary(), 400), Technical: cleanSentence(d.GetTechnical(), 600)}
+		empty := text.Label == "" && text.Summary == ""
 		reason := ""
-		empty := label == "" && summary == ""
 		switch isPackage := target.Kind == "package"; {
+		case seen[target.Item]:
+			reason = toolTwice
 		case isPackage && share != nil:
 			reason = toolSharePackage
 		case isPackage && empty:
@@ -210,61 +212,85 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 			reason = toolNotNeeded
 		case share != nil && !share.holds(target.Item):
 			reason = toolNotYourShare
+		case empty:
+			if _, missing := entry.reader.PendingDescriptions(0, []string{target.Item}); missing == 0 {
+				reason = toolSettled
+			}
 		}
 		if reason != "" {
-			refused = append(refused, place+" "+reason)
+			refused = append(refused, place(index)+" "+reason)
 			continue
 		}
 		if empty {
 			// The agent leaves the item without a description.
-			if err := saveDescription(ctx, tx, repo.repositoryID, job.id, graph.Description{
-				Item: target.Item, Fingerprint: target.Fingerprint, Signature: target.Signature,
-			}, now); err != nil {
+			if err := saveDescription(ctx, tx, repo.repositoryID, job.id, text, now); err != nil {
 				return nil, err
 			}
+			seen[target.Item] = true
 			leftOut++
 			continue
 		}
+		inBatch[strings.ToLower(text.Summary)]++
 		if target.Kind == "package" {
 			// A description of a package marks it as an outside service of this repository only.
-			reason = graph.CheckServiceMark(label, summary+" "+technical)
+			reason = graph.CheckServiceMark(text.Label, text.Summary+" "+text.Technical)
 		}
 		if reason == "" {
-			reason = graph.CheckDescription(target, label, summary)
+			reason = graph.CheckDescription(target, text.Label, text.Summary)
 		}
 		if reason == "" {
-			reason = graph.CheckTechnical(summary, technical)
+			reason = graph.CheckTechnical(text.Summary, text.Technical)
 		}
-		if reason == "" && inBatch[strings.ToLower(summary)] > graph.SharedSummaryLimit {
-			reason = "Several items of this batch share the same sentence. Say what each one does on its own."
-		}
-		if reason == "" {
-			others := 0
-			for item := range carriers[strings.ToLower(summary)] {
-				if item != target.Item {
-					others++
-				}
+		for _, d := range stored {
+			if reason == "" && d.Item == target.Item && d.RefusedAgain(text.Summary, text.Technical) {
+				reason = d.Refused
 			}
-			if others >= graph.SharedSummaryLimit {
-				reason = "Other items already carry the same sentence. Say what this one does on its own."
-			}
-		}
-		if reason == "" {
-			reason = wording.Refuse(target.Item)
 		}
 		if reason != "" {
-			refused = append(refused, place+": "+reason)
+			refused = append(refused, place(index)+": "+reason)
 			continue
 		}
-		if err := saveDescription(ctx, tx, repo.repositoryID, job.id, graph.Description{
-			Item: target.Item, Fingerprint: target.Fingerprint, Signature: target.Signature, Label: label, Summary: summary, Technical: technical,
-		}, now); err != nil {
+		seen[target.Item] = true
+		texts = append(texts, ready{index, target, text})
+	}
+	// The shapes of all descriptions of the map with those of this batch, so that a batch that a
+	// generator wrote is refused as a whole.
+	wording := entry.reader.Wording()
+	for _, d := range texts {
+		if d.target.Kind != "package" {
+			wording.Put(d.target, d.text.Label, d.text.Summary, d.text.Technical)
+		}
+	}
+	for _, d := range texts {
+		key, reason := strings.ToLower(d.text.Summary), ""
+		others := 0
+		for item := range carriers[key] {
+			if item != d.target.Item {
+				others++
+			}
+		}
+		switch {
+		case inBatch[key] > graph.SharedSummaryLimit:
+			reason = "Several items of this batch share the same sentence. Say what each one does on its own."
+		case others >= graph.SharedSummaryLimit:
+			reason = "Other items already carry the same sentence. Say what this one does on its own."
+		default:
+			reason = wording.Refuse(d.target.Item)
+		}
+		if reason != "" {
+			refused = append(refused, place(d.index)+": "+reason)
+			continue
+		}
+		if err := saveDescription(ctx, tx, repo.repositoryID, job.id, d.text, now); err != nil {
 			return nil, err
 		}
 		for _, items := range carriers {
-			delete(items, target.Item)
+			delete(items, d.target.Item)
 		}
-		carry(target.Item, summary)
+		carry(d.target.Item, d.text.Summary)
+		if wording.CommonName(d.target.Item) != "" {
+			renames = append(renames, place(d.index))
+		}
 		saved++
 	}
 	notesSaved := 0
@@ -327,6 +353,9 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 			}
 			return nil, err
 		}
+		if err := saveRefusals(ctx, tx, repo.repositoryID, job.id, entry.reader, now); err != nil {
+			return nil, err
+		}
 		// The same rule judges the graph after each batch: descriptions that arrive after the job can
 		// complete it, and the sentence counts what is still missing.
 		if err := settle(entry.reader, &row, entry.scan); err != nil {
@@ -366,7 +395,7 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 	if sharing {
 		answer := toolSharesRunning
 		if saved > 0 || len(refused) > 0 {
-			answer = savedLines(saved, leftOut, refused) + answer
+			answer = savedLines(saved, leftOut, refused, renames) + answer
 		}
 		return toolText(answer, len(refused) == 0 && skipped == 0)
 	}
@@ -374,12 +403,12 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 		// The progress of a describing agent is that of its share.
 		pending, total := entry.reader.PendingDescriptions(describeShown, share.items)
 		if total == 0 {
-			return toolText(savedLines(saved, leftOut, refused)+toolShareDone, len(refused) == 0)
+			return toolText(savedLines(saved, leftOut, refused, renames)+toolShareDone, len(refused) == 0)
 		}
-		return toolText(describeAnswer(saved, leftOut, refused, len(share.items)-total, len(share.items), 0, pending, total, 0, 0), len(refused) == 0)
+		return toolText(describeAnswer(saved, leftOut, refused, renames, len(share.items)-total, len(share.items), 0, pending, total, 0, 0), len(refused) == 0)
 	}
 	pending, total := entry.reader.PendingDescriptions(describeShown, nil)
-	answer := describeAnswer(saved, leftOut, refused, done, required, review, pending, total, notesDone, notesNeeded)
+	answer := describeAnswer(saved, leftOut, refused, renames, done, required, review, pending, total, notesDone, notesNeeded)
 	if notesNeeded > 0 {
 		answer += noteAnswer(notesSaved, notesDone, notesNeeded, entry.reader)
 	}
@@ -439,7 +468,7 @@ func nonEmpty(text, fallback string) string {
 }
 
 // savedLines says what a batch saved, what it left out and what was refused, with the reasons.
-func savedLines(saved, leftOut int, refused []string) string {
+func savedLines(saved, leftOut int, refused, renames []string) string {
 	if saved == 0 && leftOut == 0 && len(refused) == 0 {
 		return ""
 	}
@@ -448,22 +477,25 @@ func savedLines(saved, leftOut int, refused []string) string {
 	if leftOut > 0 {
 		fmt.Fprintf(&out, " Left %d items without one.", leftOut)
 	}
-	if len(refused) == 0 {
+	if len(refused) > 0 {
+		fmt.Fprintf(&out, " Refused %d. Correct these and send them again:\n", len(refused))
+		for _, line := range refused {
+			out.WriteString("- " + line + "\n")
+		}
+	} else {
 		out.WriteString("\n")
-		return out.String()
 	}
-	fmt.Fprintf(&out, " Refused %d. Correct these and send them again:\n", len(refused))
-	for _, line := range refused {
-		out.WriteString("- " + line + "\n")
+	if len(renames) > 0 {
+		out.WriteString(toolCommonNames + strings.Join(renames, ", ") + ".\n")
 	}
 	return out.String()
 }
 
 // describeAnswer writes what the agent reads after a batch: what was saved, what was refused and
 // why, the progress, and the next items with their facts.
-func describeAnswer(saved, leftOut int, refused []string, done, required, review int, pending []graph.PendingItem, total, notesDone, notesNeeded int) string {
+func describeAnswer(saved, leftOut int, refused, renames []string, done, required, review int, pending []graph.PendingItem, total, notesDone, notesNeeded int) string {
 	var out strings.Builder
-	out.WriteString(savedLines(saved, leftOut, refused))
+	out.WriteString(savedLines(saved, leftOut, refused, renames))
 	fmt.Fprintf(&out, "Progress: %d of %d important files and routes are settled.", done, required)
 	if review > 0 {
 		fmt.Fprintf(&out, " %d of the missing ones changed since their description was written.", review)
@@ -691,6 +723,18 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 		// notes of the changed cards may still be missing. They never make the map look incomplete,
 		// so whatever ends the step then ends it without a cause.
 		described := current.descriptionsDone >= current.descriptionsNeeded
+		removed, err := s.machineRemoved(ctx, current.machineID)
+		if err != nil {
+			return err
+		}
+		if removed {
+			// It never comes back, so no agent of the job can go on.
+			reason := MachineRemoved
+			if described {
+				reason = ""
+			}
+			return s.finishDescribing(ctx, current, reason)
+		}
 		open, left, shared, why := false, 0, 0, ""
 		if time.Now().Before(deadline) {
 			if open, left, shared, why, err = s.driveShares(ctx, chats, current); isDomain(err) {

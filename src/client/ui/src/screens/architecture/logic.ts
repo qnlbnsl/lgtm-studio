@@ -75,7 +75,8 @@ export function stageWord(stage: ArchitectureJobStage): string {
 
 /** Why a job ended without a graph: one sentence by its kind, and the sentence of the server after it. */
 export function failureText(job: ArchitectureJob): string {
-  if (job.state === ArchitectureJobState.CANCELLED) return t('architecture.job.cancelled');
+  // A job that was cancelled after it saved its graph keeps the graph and the descriptions so far.
+  if (job.state === ArchitectureJobState.CANCELLED) return t(job.graphId ? 'architecture.job.title_cancelled' : 'architecture.job.cancelled');
   const kind = (() => {
     switch (job.failure) {
       case ArchitectureFailureKind.RUNNER_OFFLINE: return t('architecture.job.failed_runner_offline', { runner: job.runnerName || t('architecture.words.the_runner') });

@@ -6,7 +6,7 @@ CREATE TABLE architecture_shares (
     -- The names of the areas, and the identifiers of the items, one on each line.
     area text NOT NULL,
     items text NOT NULL,
-    -- waiting, working, finishing, stopping, done or left.
+    -- waiting, working, finishing, stopping, done, left or given.
     state text NOT NULL DEFAULT 'waiting',
     -- The state that a stopping share gets when its agent is gone.
     result text NOT NULL DEFAULT '',
@@ -26,3 +26,9 @@ CREATE TABLE architecture_shares (
     PRIMARY KEY (job_id, number)
 );
 CREATE INDEX architecture_shares_agent ON architecture_shares (agent_id) WHERE agent_id <> '';
+
+-- Why the text of a description was refused after it was saved. It stays until the text is replaced.
+ALTER TABLE architecture_descriptions ADD COLUMN refused text NOT NULL DEFAULT '';
+-- The version of the rules that judged how far the analysis of a graph got. The server judges a
+-- graph of an earlier version again when it starts.
+ALTER TABLE architecture_graphs ADD COLUMN rules integer NOT NULL DEFAULT 0;

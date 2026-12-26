@@ -11,16 +11,18 @@ import (
 // text for every item, so no two sentences are equal and none of them says anything.
 //
 // The check compares shapes. It takes the words out of a text that belong to its own item, which
-// are the words of its path, its address and its definitions, and every word with a digit. What
-// stays is the shape. Then it looks at each run of four words of the shape and counts the items
-// whose descriptions hold the same run. A description in which most words lie in runs that many
-// items hold is filler, whatever its phrases are. The check holds no list of phrases.
+// are the words of its path, its address and its definitions, with their numbers. What stays is
+// the shape. Any other number stays too and weighs as two words, because a limit or a period says
+// something of its own. Then the check looks at each run of four words of the shape and counts the
+// items whose descriptions hold the same run. A description in which most words lie in runs that
+// many items hold is filler, whatever its phrases are. The check holds no list of phrases.
 //
 // Similar files may have similar descriptions. A run counts only when at least wordingOthers other
 // items hold it, so several migrations or several watches read alike without a refusal, and what a
-// description says of its own weighs against the runs that it shares. Names are short, so good
-// names share words sooner, and a run of a name needs nameOthers. A run with fewer than two words
-// that carry a meaning, such as "of the", never counts.
+// description says of its own weighs against the runs that it shares. A run with fewer than two
+// words that carry a meaning, such as "of the", never counts. A name is short, so distinct
+// explanations can carry alike names. A common name therefore refuses nothing: the agent is asked
+// for a better one, and a run of a name needs nameOthers.
 //
 // The limits were measured on 2026-12-26 on a real map of 2,768 descriptions, of which about 84
 // percent were generated, and on the 870 leading comments of the same product code.
@@ -68,6 +70,9 @@ func (w *Wording) Put(t DescriptionTarget, label, summary, technical string) {
 	names := map[string]bool{}
 	for name := range t.names {
 		names[stem(name)] = true
+		for _, number := range strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsDigit(r) }) {
+			names[number], names[strings.TrimLeft(number, "0")] = true, true
+		}
 	}
 	text := wordedText{runs: map[string]bool{}, name: shape(label, names), summary: shape(summary, names), technical: shape(technical, names)}
 	for _, part := range [][]string{text.summary, text.technical} {
@@ -97,17 +102,27 @@ func (w *Wording) Refuse(item string) string {
 	const instead = " Read the source with architecture_read_source and say what only this item does. " +
 		"When you cannot tell, send the item again without a name and a sentence, and the map shows the comment of the code."
 	for _, part := range []struct {
-		what         string
-		words        []string
-		size, others int
-		prefix       string
-	}{{"sentence", text.summary, wordingRun, wordingOthers, ""}, {"technical sentence", text.technical, wordingRun, wordingOthers, ""},
-		{"name", text.name, nameRun, nameOthers, "name "}} {
-		if common := w.common(part.words, part.size, part.others, part.prefix); common != "" {
-			return fmt.Sprintf("The %s is a fill-in text: at least %d other items carry %q with other names in it.%s", part.what, part.others, common, instead)
+		what  string
+		words []string
+	}{{"sentence", text.summary}, {"technical sentence", text.technical}} {
+		if common := w.common(part.words, wordingRun, wordingOthers, ""); common != "" {
+			return fmt.Sprintf("The %s is a fill-in text: at least %d other items carry %q with other names in it.%s", part.what, wordingOthers, common, instead)
 		}
 	}
 	return ""
+}
+
+// CommonName returns the words that the name of an item shares with the names of many others, or "".
+func (w *Wording) CommonName(item string) string {
+	return w.common(w.texts[item].name, nameRun, nameOthers, "name ")
+}
+
+// RefusedAgain reports whether a text repeats the part for which a saved description was refused.
+func (d Description) RefusedAgain(summary, technical string) bool {
+	if strings.HasPrefix(d.Refused, "The technical") {
+		return d.Technical == technical
+	}
+	return d.Refused != "" && d.Summary == summary
 }
 
 // common returns the longest stretch of a shape that lies in common runs when most of its words
@@ -133,9 +148,13 @@ func (w *Wording) common(words []string, size, others int, prefix string) string
 		if !meaningful(word) {
 			continue
 		}
-		own++
+		weight := 1
+		if isNumber(word) {
+			weight = 2
+		}
+		own += weight
 		if covered[i] {
-			counted++
+			counted += weight
 		}
 	}
 	if own == 0 || counted*100 < wordingPercent*own {
@@ -148,14 +167,18 @@ func (w *Wording) common(words []string, size, others int, prefix string) string
 const blank = "_"
 
 // meaningful reports whether a word of a shape says something. A single letter is the rest of a
-// word such as "owner's".
-func meaningful(word string) bool { return len(word) > 1 && !functionWords[word] }
+// word such as "owner's", and a single digit is a number.
+func meaningful(word string) bool {
+	return !functionWords[word] && (len(word) > 1 || isNumber(word))
+}
+
+func isNumber(word string) bool { return word[0] >= '0' && word[0] <= '9' }
 
 // shape returns the words of a text with a blank for each stretch of the item's own words.
 func shape(text string, names map[string]bool) []string {
 	var out []string
 	for _, word := range words(text) {
-		if names[stem(word)] || strings.IndexFunc(word, unicode.IsDigit) >= 0 {
+		if names[stem(word)] {
 			word = blank
 		}
 		if word == blank && len(out) > 0 && out[len(out)-1] == blank {

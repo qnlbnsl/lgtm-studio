@@ -35,8 +35,11 @@ import (
 //	working   its agent describes. The end of a turn with items missing brings a message, and
 //	          describeStalls ends of turns without progress end the attempt.
 //	finishing nothing of it is missing, and its agent ends its turn, so that the usage is counted.
-//	stopping  its agent was told to stop. It gets the state in result when the agent is gone.
+//	stopping  its agent was told to stop. It gets the state in result when the end of the agent is
+//	          confirmed. Until then the agent keeps its place among the shareAgents.
 //	done      its descriptions are complete.
+//	given     the dedicated agent describes it, because the machine has no place for another agent
+//	          while no describing agent runs.
 //	left      shareAttempts agents did not complete it, or no further agent can. The map says so.
 //
 // A server that restarts continues from the same rows. The end of a job, a cancel included, stops
@@ -60,6 +63,7 @@ const (
 	shareStopping  = "stopping"
 	shareDone      = "done"
 	shareLeft      = "left"
+	shareGiven     = "given"
 )
 
 const (
@@ -96,7 +100,20 @@ func (r shareRow) holdsAgent() bool {
 	return r.state == shareWorking || r.state == shareFinishing || r.state == shareStopping
 }
 
-func (r shareRow) open() bool { return r.state != shareDone && r.state != shareLeft }
+// open reports whether the job still waits for the share. An agent that stops after its share was
+// done or left keeps a place, and the job does not wait for it.
+func (r shareRow) open() bool {
+	switch r.state {
+	case shareWaiting, shareWorking, shareFinishing:
+		return true
+	}
+	return r.state == shareStopping && r.result == shareWaiting
+}
+
+// left reports whether no agent completes the share.
+func (r shareRow) left() bool {
+	return r.state == shareLeft || r.state == shareStopping && r.result == shareLeft
+}
 
 func (r shareRow) holds(item string) bool { return slices.Contains(r.items, item) }
 
@@ -162,6 +179,30 @@ func shareOfAgent(ctx context.Context, q querier, agentID string) (shareRow, job
 	}
 	job, err := readJob(ctx, q, share.jobID, false)
 	return share, job, err == nil, err
+}
+
+// agentsOfEarlierJobs counts the describing agents of earlier jobs that were told to stop and did
+// not end yet.
+func agentsOfEarlierJobs(ctx context.Context, tx *store.ReadTx, chats Conversations, job jobRow) (int, error) {
+	rows, err := tx.Query(ctx, `
+SELECT s.chat_id FROM architecture_shares s JOIN architecture_jobs j ON j.id = s.job_id
+WHERE j.repository_id = $1 AND s.job_id <> $2 AND s.state = $3`, job.repositoryID, job.id, shareStopping)
+	if err != nil {
+		return 0, err
+	}
+	stopping, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, chatID := range stopping {
+		if ended, _, err := chats.Ended(ctx, tx, chatID); err != nil {
+			return 0, err
+		} else if !ended {
+			count++
+		}
+	}
+	return count, nil
 }
 
 // makeShares splits the missing descriptions of a job's graph over shares, when they are more than
@@ -233,16 +274,22 @@ func (s *Service) stopShares(ctx context.Context, tx *store.Tx, jobID string) er
 		return err
 	}
 	for _, share := range shares {
-		if !share.open() {
+		if !share.open() && !share.holdsAgent() {
 			continue
 		}
-		if share.holdsAgent() {
+		if share.state == shareWorking || share.state == shareFinishing {
 			if err := s.interruptShare(ctx, tx, share); err != nil {
 				return err
 			}
 		}
-		if share.state, share.result = share.result, ""; share.state != shareDone {
-			share.state = shareLeft
+		if share.result != shareDone {
+			share.result = shareLeft
+		}
+		if share.holdsAgent() {
+			// The agent keeps its place, also for the next job, until its end is confirmed.
+			share.state = shareStopping
+		} else {
+			share.state, share.result = share.result, ""
 		}
 		if err := saveShare(ctx, tx, share); err != nil {
 			return err
@@ -271,13 +318,12 @@ type shareLook struct {
 }
 
 // lookAtShares reads the shares of a job, how many items of each are missing, and whether their
-// agents are gone.
-func (s *Service) lookAtShares(ctx context.Context, chats Conversations, job jobRow) ([]shareRow, map[int]shareLook, error) {
-	var shares []shareRow
-	looks := map[int]shareLook{}
-	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+// agents are gone. Others counts the agents of earlier jobs of the repository that did not end yet.
+func (s *Service) lookAtShares(ctx context.Context, chats Conversations, job jobRow) (shares []shareRow, looks map[int]shareLook, others int, err error) {
+	looks = map[int]shareLook{}
+	err = s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		var err error
-		if shares, err = listShares(ctx, tx, job.id); err != nil || !slices.ContainsFunc(shares, shareRow.open) {
+		if shares, err = listShares(ctx, tx, job.id); err != nil || !slices.ContainsFunc(shares, func(r shareRow) bool { return r.open() || r.holdsAgent() }) {
 			return err
 		}
 		row, err := readGraph(ctx, tx, job.graphID)
@@ -289,7 +335,7 @@ func (s *Service) lookAtShares(ctx context.Context, chats Conversations, job job
 			return err
 		}
 		for _, share := range shares {
-			if !share.open() {
+			if !share.open() && !share.holdsAgent() {
 				continue
 			}
 			look := shareLook{agentID: share.agentID}
@@ -301,9 +347,10 @@ func (s *Service) lookAtShares(ctx context.Context, chats Conversations, job job
 			}
 			looks[share.number] = look
 		}
-		return nil
+		others, err = agentsOfEarlierJobs(ctx, tx, chats, job)
+		return err
 	})
-	return shares, looks, err
+	return shares, looks, others, err
 }
 
 // move is the next step of a share, or false when it waits. Online says that the runner is connected,
@@ -335,11 +382,11 @@ func (s *Service) move(share *shareRow, look shareLook, now time.Time, online, f
 		case look.missing == 0:
 			share.state, share.since = shareFinishing, now
 			return save, true
-		case look.ended:
-			return failed(look.cause, false)
 		case share.turnsEnded > 0 && failedTurn(share.outcome):
 			// The account of every share is the same, so a limit or a lost sign-in ends them all.
 			return failed(turnSentence(share.outcome), noAccount(share.outcome))
+		case look.ended:
+			return failed(look.cause, look.cause == HarnessSignedOut)
 		case share.turnsEnded > 0 && online:
 			share.stalls++
 			if look.missing < share.missingAtRound {
@@ -356,7 +403,7 @@ func (s *Service) move(share *shareRow, look shareLook, now time.Time, online, f
 			return interrupt, true
 		}
 	case shareStopping:
-		if look.ended || now.Sub(share.since) >= s.limits.OfflineGrace {
+		if look.ended {
 			if share.agentID != "" {
 				share.earlier = append(share.earlier, share.agentID)
 			}
@@ -372,6 +419,16 @@ func (s *Service) move(share *shareRow, look shareLook, now time.Time, online, f
 	return "", false
 }
 
+// machineRemoved reports whether the person removed a machine from Studio. A machine that is only
+// away stays in the table.
+func (s *Service) machineRemoved(ctx context.Context, machineID string) (bool, error) {
+	var kept bool
+	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM machines WHERE id = $1)`, machineID).Scan(&kept)
+	})
+	return err == nil && !kept, err
+}
+
 // noAccount reports whether a turn ended because the account cannot answer, so that no other agent
 // of the account can.
 func noAccount(outcome linkv1.TurnOutcome) bool {
@@ -381,13 +438,13 @@ func noAccount(outcome linkv1.TurnOutcome) bool {
 // driveShares makes the moves of the shares of a describing job that are due. It reports whether a
 // share is still open, and how many were left.
 func (s *Service) driveShares(ctx context.Context, chats Conversations, job jobRow) (open bool, left, total int, cause string, err error) {
-	shares, looks, err := s.lookAtShares(ctx, chats, job)
+	shares, looks, others, err := s.lookAtShares(ctx, chats, job)
 	if err != nil {
 		return false, 0, 0, "", err
 	}
 	online := s.online(job.machineID)
 	due := func(shares []shareRow) bool {
-		running := 0
+		running := others
 		for _, share := range shares {
 			if share.holdsAgent() {
 				running++
@@ -409,18 +466,23 @@ func (s *Service) driveShares(ctx context.Context, chats Conversations, job jobR
 			if shares, err = listShares(ctx, tx, j.id); err != nil {
 				return err
 			}
-			return s.moveShares(ctx, tx, chats, j, repo, shares, looks, online)
+			return s.moveShares(ctx, tx, chats, j, repo, shares, looks, others, online)
 		})
 		if err != nil {
 			return false, 0, 0, "", err
 		}
 	}
 	for _, share := range shares {
-		open = open || share.open()
-		if share.state == shareLeft {
+		// The end of a stopped agent brings its last usage, so the job waits for it a while.
+		open = open || share.open() || share.state == shareStopping && s.now().Sub(share.since) < s.limits.OfflineGrace
+		if share.left() {
 			left++
 			cause = share.cause
 		}
+	}
+	if slices.ContainsFunc(shares, func(r shareRow) bool { return r.state == shareGiven }) {
+		// The dedicated agent describes everything that is missing.
+		left = 0
 	}
 	return open, left, len(shares), cause, nil
 }
@@ -429,7 +491,7 @@ func (s *Service) driveShares(ctx context.Context, chats Conversations, job jobR
 // missing items are counted again here, so a batch and an end of a turn that arrived meanwhile count
 // together. An agent that changed meanwhile waits for the next look.
 func (s *Service) moveShares(ctx context.Context, tx *store.Tx, chats Conversations, j *jobRow, repo repoRow, shares []shareRow,
-	looks map[int]shareLook, online bool) error {
+	looks map[int]shareLook, others int, online bool) error {
 	row, err := readGraph(ctx, tx, j.graphID)
 	if err != nil {
 		return err
@@ -439,31 +501,30 @@ func (s *Service) moveShares(ctx context.Context, tx *store.Tx, chats Conversati
 		return err
 	}
 	now := s.now()
-	running := 0
+	running, full := others, false
 	hopeless := ""
 	for _, share := range shares {
 		if share.holdsAgent() {
 			running++
 		}
 	}
-	for i := range shares {
-		share := &shares[i]
+	step := func(share *shareRow) error {
 		look, seen := looks[share.number]
 		if !seen || look.agentID != share.agentID {
-			continue
+			return nil
 		}
 		_, look.missing = entry.reader.PendingDescriptions(0, share.items)
 		before := *share
 		action, moves := s.move(share, look, now, online, running < shareAgents)
 		if !moves {
-			continue
+			return nil
 		}
 		switch action {
 		case "interrupt":
 			if err := s.interruptShare(ctx, tx, *share); err != nil {
 				return err
 			}
-			if share.result == shareLeft && noAccount(share.outcome) {
+			if share.result == shareLeft && (noAccount(share.outcome) || look.cause == HarnessSignedOut) {
 				hopeless = share.cause
 			}
 		case "ask":
@@ -474,7 +535,7 @@ func (s *Service) moveShares(ctx context.Context, tx *store.Tx, chats Conversati
 				if !errors.Is(err, ErrNoConversation) {
 					// The refusal passes, so the next look asks again.
 					*share = before
-					continue
+					return nil
 				}
 				share.cause = shareStoppedSentence
 				share.stop(shareWaiting, now)
@@ -485,7 +546,13 @@ func (s *Service) moveShares(ctx context.Context, tx *store.Tx, chats Conversati
 			}
 			share.turnsEnded, share.missingAtRound = 0, look.missing
 		case "start":
-			if err := s.startShare(ctx, tx, chats, *j, repo, share, look.missing, now); err != nil {
+			err := s.startShare(ctx, tx, chats, *j, repo, share, look.missing, now)
+			switch {
+			case errors.Is(err, machines.ErrAgentLimitReached):
+				full = true
+			case errors.Is(err, machines.ErrAccountRefused):
+				hopeless = share.cause
+			case err != nil:
 				return err
 			}
 		}
@@ -495,19 +562,49 @@ func (s *Service) moveShares(ctx context.Context, tx *store.Tx, chats Conversati
 		case !before.holdsAgent() && share.holdsAgent():
 			running++
 		}
-		if err := saveShare(ctx, tx, *share); err != nil {
-			return err
+		return saveShare(ctx, tx, *share)
+	}
+	// The account of an ended agent decides before another agent of it starts.
+	for i := range shares {
+		if shares[i].state != shareWaiting {
+			if err := step(&shares[i]); err != nil {
+				return err
+			}
 		}
 	}
-	if hopeless != "" {
-		// No other agent of the account can work either. The running ones find out by themselves.
+	// end gives every waiting share a final state.
+	end := func(state, cause string) error {
 		for i := range shares {
-			if share := &shares[i]; share.state == shareWaiting {
-				share.state, share.cause = shareLeft, hopeless
+			if share := &shares[i]; share.state == shareWaiting || share.state == shareStopping && share.result == shareWaiting {
+				if share.state == shareWaiting {
+					share.state = state
+				} else {
+					share.result = state
+				}
+				share.cause = cause
 				if err := saveShare(ctx, tx, *share); err != nil {
 					return err
 				}
 			}
+		}
+		return nil
+	}
+	for i := range shares {
+		if shares[i].state == shareWaiting && !full && hopeless == "" {
+			if err := step(&shares[i]); err != nil {
+				return err
+			}
+		}
+	}
+	if hopeless != "" {
+		// No other agent of the account can work either. The running ones find out by themselves.
+		if err := end(shareLeft, hopeless); err != nil {
+			return err
+		}
+	} else if full && running == 0 {
+		// Only other agents hold the places, and the dedicated agent of this job may be one of them.
+		if err := end(shareGiven, ""); err != nil {
+			return err
 		}
 	}
 	if slices.ContainsFunc(shares, shareRow.open) {
@@ -516,8 +613,9 @@ func (s *Service) moveShares(ctx context.Context, tx *store.Tx, chats Conversati
 	return nil
 }
 
-// startShare starts an agent for a share. A machine that runs its most agents costs no attempt,
-// because a place becomes free. Every other refusal does.
+// startShare starts an agent for a share. A machine that runs its most agents costs no attempt, and
+// an account that cannot answer ends the share. The error names these two. Every other refusal
+// costs an attempt.
 func (s *Service) startShare(ctx context.Context, tx *store.Tx, chats Conversations, j jobRow, repo repoRow, share *shareRow, missing int, now time.Time) error {
 	var conversation Conversation
 	err := tx.Savepoint(ctx, func(child *store.Tx) error {
@@ -541,12 +639,17 @@ func (s *Service) startShare(ctx context.Context, tx *store.Tx, chats Conversati
 	case !errors.Is(err, machines.ErrAgentLimitReached):
 		share.attempts++
 		share.cause = cleanSentence(refusalSentence(err), 300)
-		if share.attempts >= shareAttempts {
+		if share.attempts >= shareAttempts || errors.Is(err, machines.ErrAccountRefused) {
 			share.state = shareLeft
 		}
 	}
 	share.since = now.Add(s.limits.OfflineGrace)
 	s.log.WarnContext(ctx, "An agent for a share of the descriptions could not start.", "job", j.id, "share", share.number, "error", err)
+	for _, known := range []error{machines.ErrAgentLimitReached, machines.ErrAccountRefused} {
+		if errors.Is(err, known) {
+			return known
+		}
+	}
 	return nil
 }
 

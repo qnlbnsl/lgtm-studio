@@ -275,13 +275,23 @@ func (s *Service) toolReadSource(ctx context.Context, tx *store.Tx, repo repoRow
 	if place.machineID != machineID || place.path == "" {
 		return toolText(toolOtherRunner, false)
 	}
+	// While a job works on the graph, the agent reads the checkout that the job scanned. That of an
+	// import is a worktree of its own. A saved graph is read from the folder of the repository.
+	checkoutPath := place.path
+	job, running, err := runningJob(ctx, tx, repo.repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	if running && job.checkoutPath != "" && (entry.row.jobID == job.id || entry.row.id == job.graphID) {
+		checkoutPath = job.checkoutPath
+	}
 	start, count := max(read.GetStartLine(), 1), read.GetLineCount()
 	if count == 0 {
 		count = sourceLines
 	}
 	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Architecture{Architecture: &linkv1.ArchitectureToolResult{
 		Source: &linkv1.ArchitectureSourceGrant{
-			CheckoutPath: place.path, Path: path, StartLine: start, LineCount: min(count, maxSourceLines),
+			CheckoutPath: checkoutPath, Path: path, StartLine: start, LineCount: min(count, maxSourceLines),
 		},
 	}}}, nil
 }
@@ -457,6 +467,9 @@ func (s *Service) redrawWithPlan(ctx context.Context, tx *store.Tx, repo repoRow
 		return nil, err
 	}
 	if err := savePlanDescriptions(ctx, tx, repo.repositoryID, "", reader, s.now()); err != nil {
+		return nil, err
+	}
+	if err := saveRefusals(ctx, tx, repo.repositoryID, "", reader, s.now()); err != nil {
 		return nil, err
 	}
 	for _, note := range notes {

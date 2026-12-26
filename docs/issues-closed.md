@@ -27914,8 +27914,10 @@ The check refused only a sentence that repeated word for word, so every template
 Where: `CheckDescription` in `src/server/internal/architecture/graph/descriptions.go`.
 The owner decided on 2026-12-26 that only the important files and routes need a description.
 Fixed: the server compares the shape of the texts over the whole map and refuses a text that many items share with other names filled in.
-Measured over the whole real map, this refuses 95 percent of the generated texts.
-Judged in the order in which the agent sent them, it refuses 85 percent.
+Measured over the whole real map, this refuses 91 percent of the generated texts.
+Judged in the order in which the agent sent them, it refuses 82 percent.
+Among the 300 important items of that map, it refuses 58 percent of the generated texts over the whole map, and 32 percent in the order in which they were sent.
+The other generated texts carry enough words of their own, or they share only their names, which refuse nothing.
 A map asks for at most 300 descriptions, which the server chooses from facts of the scan, and every other item shows the comment of its code.
 An agent may leave out an item that it cannot describe.
 Several agents describe a large map, each with a share of the areas, at most four at the same time.

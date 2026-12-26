@@ -160,6 +160,12 @@ describe('reading a graph in parts', () => {
     expect(graphReader(scope, 'g1')).not.toBe(before);
     await graphReader(scope, 'g1').board(query);
     expect(getBoard).toHaveBeenCalledTimes(3);
+    // A batch of descriptions raises the watched version, and a caller with an older one shares the newer reader.
+    const described = graphReader(scope, 'g1', 2n);
+    await described.board(query);
+    expect(getBoard).toHaveBeenCalledTimes(4);
+    expect(graphReader(scope, 'g1', 2n)).toBe(described);
+    expect(graphReader(scope, 'g1', 1n)).toBe(described);
   });
 
   it('joins the parts of an export under the name that the server gave', async () => {
@@ -307,6 +313,7 @@ describe('which view the page shows', () => {
     expect(failureText(job({ state: ArchitectureJobState.FAILED, failure: ArchitectureFailureKind.AGENT, failureSentence: 'The turn ended without a plan.' })))
       .toBe('The Architecture agent did not finish its answer. The turn ended without a plan.');
     expect(failureText(job({ state: ArchitectureJobState.CANCELLED }))).toBe('You cancelled this analysis. Nothing was saved from it.');
+    expect(failureText(job({ state: ArchitectureJobState.CANCELLED, graphId: 'g1' }))).toBe('The analysis was cancelled');
     expect(costText(job({ useAgent: false }))).toBe('No agent, no cost');
     expect(costText(job({ useAgent: true, tokens: 12_400n, priced: false }))).toBe('12K tokens, not priced');
     expect(costText(job({ useAgent: true, tokens: 2_500_000n, priced: true, estimatedUsdMicros: 3_400_000n, stage: ArchitectureJobStage.PLANNING }))).toBe('2.5M tokens, about $3');

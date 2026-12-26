@@ -318,8 +318,11 @@ type fakeChats struct {
 	// describers are the starts of agents that describe a share, and describerErr refuses them.
 	describers   []sent
 	describerErr error
-	// interrupts holds the chats whose agent was stopped.
+	// describerMax is how many of them the machine has a place for. Zero has no limit.
+	describerMax int
+	// interrupts holds the chats whose agent was stopped. Their agents end at once, unless slow.
 	interrupts []string
+	slow       bool
 	// ended holds the chats whose agent failed without a turn.
 	ended map[string]bool
 	// refuseAgent makes every started agent fail without a turn, as an older runner does.
@@ -377,6 +380,15 @@ func (c *fakeChats) StartDescriber(ctx context.Context, tx *store.Tx, repository
 	if c.describerErr != nil {
 		return Conversation{}, c.describerErr
 	}
+	running := 0
+	for _, d := range c.describers {
+		if !c.gone(d.chatID) {
+			running++
+		}
+	}
+	if c.describerMax > 0 && running >= c.describerMax {
+		return Conversation{}, machines.ErrAgentLimitReached
+	}
 	n := len(c.describers) + 1
 	conversation := Conversation{ChatID: fmt.Sprintf("describer-%d", n), AgentID: fmt.Sprintf("describer-agent-%d", n)}
 	c.describers = append(c.describers, sent{repositoryID: repositoryID, chatID: conversation.ChatID, text: title + "\n" + opening, choice: choice})
@@ -402,7 +414,18 @@ func (c *fakeChats) Interrupt(ctx context.Context, tx *store.Tx, chatID string) 
 func (c *fakeChats) Ended(_ context.Context, _ *store.ReadTx, chatID string) (bool, string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.ended[chatID] || slices.Contains(c.interrupts, chatID), c.endCause, nil
+	return c.gone(chatID), c.endCause, nil
+}
+
+func (c *fakeChats) gone(chatID string) bool {
+	return c.ended[chatID] || !c.slow && slices.Contains(c.interrupts, chatID)
+}
+
+// set changes the conversations while the server uses them.
+func (c *fakeChats) set(change func(*fakeChats)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	change(c)
 }
 
 // Machines adds the machine of the newest conversation, as the real one reads it from the agent.
@@ -651,6 +674,8 @@ func (r *fakeReader) Completion() graph.Completion {
 	done, required, review := r.DescriptionProgress()
 	return graph.Completion{Done: done, Required: required, Review: review}
 }
+
+func (r *fakeReader) Refused() []graph.Description { return nil }
 
 func (r *fakeReader) Wording() *graph.Wording { return graph.NewWording() }
 
@@ -1011,6 +1036,9 @@ func (f *fixture) startStoppable(limits Limits) (*Service, func()) {
 	}
 	svc, err := New(Options{Store: f.db, Shutdown: life, Machines: f.hub, Conversations: f.chats, Engine: engine, Limits: limits, TeamWork: f.teamWork, ImportModels: f.importModels, Logger: slog.New(slog.NewTextHandler(&f.log, nil))})
 	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := svc.ReconcileDatabase(life); err != nil {
 		f.t.Fatal(err)
 	}
 	done := make(chan struct{})

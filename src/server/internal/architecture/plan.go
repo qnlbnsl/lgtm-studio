@@ -784,6 +784,9 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 				return err
 			}
 		}
+		if err := saveRefusals(ctx, tx, j.repositoryID, j.id, reader, now); err != nil {
+			return err
+		}
 		if err := s.pruneGraphs(ctx, tx, j.repositoryID); err != nil {
 			return err
 		}

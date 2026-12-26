@@ -47,6 +47,8 @@ type Description struct {
 	// Review says that the description came from a gone item that a refresh paired with this one,
 	// and that this item differs from what was described, so the description needs a new look.
 	Review bool
+	// Refused says why the saved text does not count (wording.go). It is empty for an accepted one.
+	Refused string
 }
 
 // leftOut says that the agent left the item without a description.
@@ -164,12 +166,17 @@ func (b *builder) applyDescriptions() {
 		if c.d.leftOut() {
 			continue
 		}
-		reason := ""
-		if c.plan >= 0 {
+		// A refusal stays with the text, also when the other items that made it filler change.
+		reason := c.d.Refused
+		if reason == "" && c.plan >= 0 {
 			reason = b.checkPlanned(at, c.d)
 		}
 		if reason == "" {
-			reason = wording.Refuse(g.n[at].id)
+			if reason = wording.Refuse(g.n[at].id); reason != "" {
+				d := *c.d
+				d.Refused = reason
+				g.refused = append(g.refused, d)
+			}
 		}
 		if reason != "" {
 			g.filler[at] = reason
@@ -194,7 +201,8 @@ func (b *builder) applyDescriptions() {
 		switch {
 		case !ok:
 		case c.d.leftOut():
-			if c.d.Fingerprint == fingerprint || c.d.Signature == signature {
+			// Any change of the content asks for the item again.
+			if c.d.Fingerprint == fingerprint {
 				state = describedLeft
 			}
 		case g.filler[at] != "":
@@ -939,3 +947,6 @@ func CheckTechnical(summary, technical string) string {
 	}
 	return ""
 }
+
+// Refused returns the descriptions that this build refused for the first time, with the reason.
+func (g *Graph) Refused() []Description { return g.refused }

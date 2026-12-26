@@ -380,15 +380,18 @@ function openReader(scope: SessionScope, graphId: string): GraphReader {
   };
 }
 
-const readers = new WeakMap<SessionScope, Map<string, GraphReader>>();
+const readers = new WeakMap<SessionScope, Map<string, { reader: GraphReader; version: bigint }>>();
 
-/** The reader of one graph. Every caller of a session shares it. */
-export function graphReader(scope: SessionScope, graphId: string): GraphReader {
+/**
+ * The reader of one graph. Every caller of a session shares it. A caller that watches the repository gives its
+ * corrections version, which grows with each correction and each batch of descriptions. A newer one opens a new reader.
+ */
+export function graphReader(scope: SessionScope, graphId: string, version = 0n): GraphReader {
   let open = readers.get(scope);
   if (!open) readers.set(scope, open = new Map());
-  let reader = open.get(graphId);
-  if (!reader) open.set(graphId, reader = openReader(scope, graphId));
-  return reader;
+  let held = open.get(graphId);
+  if (!held || held.version < version) open.set(graphId, held = { reader: openReader(scope, graphId), version });
+  return held.reader;
 }
 
 /** Drops what the readers keep. A correction changes cards, links and lists of a graph that keeps its identifier. */

@@ -220,7 +220,7 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 		}
 		// A chat has no queue, so it also names the answer that it would have to wait for.
 		if known.Refused = cmp.Or(known.Refused, known.Waits); known.Refused != "" {
-			return "", workflowRefusal(refusedSignIn(known))
+			return "", errors.Join(workflowRefusal(refusedSignIn(known)), machines.ErrAccountRefused)
 		}
 	}
 	if c.ownerDefault {
