@@ -819,7 +819,7 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 		ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER,
 	}
 	if request.Role == webv1.AgentRole_AGENT_ROLE_EXPLORER {
-		// Explorers report through the turn, with no board or action tools.
+		// An explorer has no board or action tools. composeWorkerStart gives it the tool of its report.
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED
 	}
 	// The start offers the tools of the saved Architecture map only when the profile has them and the

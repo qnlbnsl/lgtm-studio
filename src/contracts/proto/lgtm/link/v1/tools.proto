@@ -201,6 +201,9 @@ message CallToolRequest {
     ReturnResultRequest return_result = 100;
     // Accepts or refuses the results that the caller's step decides about.
     DecideStepRequest decide_step = 101;
+    // Hands in the report of the caller's part of an import discovery. Only the explorer that holds
+    // the part.
+    SubmitDiscoveryReportRequest submit_discovery_report = 102;
     // Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
     // dedicated Architecture agent of a repository.
     ArchitectureToolRequest architecture = 70;
@@ -351,6 +354,8 @@ message CallToolResponse {
     ReturnResultResult return_result = 100;
     // What happened to the step that was decided.
     DecideStepResult decide_step = 101;
+    // The report of the caller's part of an import discovery is saved.
+    SubmitDiscoveryReportResult submit_discovery_report = 102;
     // What the Architecture tool answered.
     ArchitectureToolResult architecture = 70;
     // The server refused the call.
@@ -575,8 +580,8 @@ message ReadWorkerResult {
   optional string branch = 4;
   // The folder the worker runs in, at most 8,192 bytes.
   string folder = 5;
-  // The text of the worker's last finished turn, at most 16,384 bytes, cut at a complete
-  // character. Empty when no turn finished.
+  // The report that an explorer handed in, or the text of the worker's last finished turn, at most
+  // 16,384 bytes, cut at a complete character. Empty when there is neither.
   string last_answer = 6;
   // True when the last answer was cut.
   bool last_answer_cut = 7;
@@ -2849,6 +2854,17 @@ message ReturnResultResult {
   // The step that the result was accepted for.
   string step_id = 1;
 }
+
+// SubmitDiscoveryReportRequest hands in the report of an explorer. The server finds the part of the
+// discovery from the caller.
+message SubmitDiscoveryReportRequest {
+  // The whole report, at most 16,384 bytes. A second report of the same explorer replaces the first
+  // until the owner's import choices begin.
+  string report = 1;
+}
+
+// SubmitDiscoveryReportResult confirms that the report is saved and the part reported.
+message SubmitDiscoveryReportResult {}
 
 // DecideStepRequest decides about the results of the steps before the caller's step.
 message DecideStepRequest {

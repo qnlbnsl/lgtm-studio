@@ -97,7 +97,7 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 				return err
 			}
 			if finished && strings.TrimSpace(report) != "" {
-				return b.WorkerEvent(ctx, tx, a.ID, c.LeadID, "", "discovery/"+a.ID, "Discovery is ready. Use read_worker for "+a.ID+" to review the evidence and unresolved questions.", linkv1.PostKind_POST_KIND_HANDOFF)
+				return b.WorkerEvent(ctx, tx, a.ID, c.LeadID, "", "discovery/"+a.ID, discoveryReady(a.ID), linkv1.PostKind_POST_KIND_HANDOFF)
 			}
 			if c.Kind == agents.WorkerStalled {
 				again = " Its discovery is open again. A new explorer for the same discovery_part replaces it."

@@ -40,6 +40,8 @@ type sprintSevenSideLog struct {
 	calls []sprintSevenSideCall
 	// hold may keep a tool call back before the server receives it.
 	hold func(*linkv1.CallToolRequest)
+	// lose reports whether the runner loses the server's reply to a tool call.
+	lose func(*linkv1.CallToolRequest) bool
 }
 
 // sprintSevenSides keeps the log of each relay. The relay's own fields belong to the relay's file.
@@ -93,7 +95,7 @@ func (r *relay) CallTool(ctx context.Context, call *connect.Request[linkv1.CallT
 	forward.Header().Set(sprintSevenTokenHeader, token)
 	log := r.sideLog()
 	log.mu.Lock()
-	hold := log.hold
+	hold, lose := log.hold, log.lose
 	log.mu.Unlock()
 	if hold != nil {
 		// A call that is already on its way reaches the server also when the runner gave it up.
@@ -106,6 +108,9 @@ func (r *relay) CallTool(ctx context.Context, call *connect.Request[linkv1.CallT
 		return nil, err
 	}
 	r.keepSideCall("CallTool", token, call.Msg, reply.Msg, nil)
+	if lose != nil && lose(call.Msg) {
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("The reply was lost."))
+	}
 	return connect.NewResponse(reply.Msg), nil
 }
 

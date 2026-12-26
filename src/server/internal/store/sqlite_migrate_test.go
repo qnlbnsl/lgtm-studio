@@ -445,7 +445,7 @@ func TestSQLiteImportKindUpgrade(t *testing.T) {
 	// A new connection reads the stored table text, not what this one cached.
 	db.Close()
 	db = openLocalDB(t, path)
-	sqliteSchemaCheck(t, db, "46", "SELECT version FROM schema_migrations WHERE part='projects'")
+	sqliteSchemaCheck(t, db, "47", "SELECT version FROM schema_migrations WHERE part='projects'")
 	sqliteSchemaCheck(t, db, "8", "SELECT count(*) FROM pragma_table_info('folder_operations') WHERE name LIKE 'creation_%'")
 	sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM pragma_table_info('projects') WHERE name='import_source_agent_id'")
 	sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM pragma_table_info('repository_imports') WHERE name='proposal_id'")

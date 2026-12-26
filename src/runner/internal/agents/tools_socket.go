@@ -391,7 +391,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	switch tool := call.GetTool().(type) {
 	case *linkv1.CallToolRequest_StartWorker:
 		request.Tool = tool
-	case *linkv1.CallToolRequest_ReturnResult, *linkv1.CallToolRequest_DecideStep:
+	case *linkv1.CallToolRequest_ReturnResult, *linkv1.CallToolRequest_DecideStep, *linkv1.CallToolRequest_SubmitDiscoveryReport:
 		request.Tool = tool
 	case *linkv1.CallToolRequest_MessageWorker:
 		request.Tool = tool

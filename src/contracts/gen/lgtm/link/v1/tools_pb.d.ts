@@ -615,6 +615,15 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "decideStep";
   } | {
     /**
+     * Hands in the report of the caller's part of an import discovery. Only the explorer that holds
+     * the part.
+     *
+     * @generated from field: lgtm.link.v1.SubmitDiscoveryReportRequest submit_discovery_report = 102;
+     */
+    value: SubmitDiscoveryReportRequest;
+    case: "submitDiscoveryReport";
+  } | {
+    /**
      * Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
      * dedicated Architecture agent of a repository.
      *
@@ -1171,6 +1180,14 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: DecideStepResult;
     case: "decideStep";
+  } | {
+    /**
+     * The report of the caller's part of an import discovery is saved.
+     *
+     * @generated from field: lgtm.link.v1.SubmitDiscoveryReportResult submit_discovery_report = 102;
+     */
+    value: SubmitDiscoveryReportResult;
+    case: "submitDiscoveryReport";
   } | {
     /**
      * What the Architecture tool answered.
@@ -1879,8 +1896,8 @@ export declare type ReadWorkerResult = Message<"lgtm.link.v1.ReadWorkerResult"> 
   folder: string;
 
   /**
-   * The text of the worker's last finished turn, at most 16,384 bytes, cut at a complete
-   * character. Empty when no turn finished.
+   * The report that an explorer handed in, or the text of the worker's last finished turn, at most
+   * 16,384 bytes, cut at a complete character. Empty when there is neither.
    *
    * @generated from field: string last_answer = 6;
    */
@@ -7941,6 +7958,42 @@ export declare type ReturnResultResult = Message<"lgtm.link.v1.ReturnResultResul
  * Use `create(ReturnResultResultSchema)` to create a new message.
  */
 export declare const ReturnResultResultSchema: GenMessage<ReturnResultResult>;
+
+/**
+ * SubmitDiscoveryReportRequest hands in the report of an explorer. The server finds the part of the
+ * discovery from the caller.
+ *
+ * @generated from message lgtm.link.v1.SubmitDiscoveryReportRequest
+ */
+export declare type SubmitDiscoveryReportRequest = Message<"lgtm.link.v1.SubmitDiscoveryReportRequest"> & {
+  /**
+   * The whole report, at most 16,384 bytes. A second report of the same explorer replaces the first
+   * until the owner's import choices begin.
+   *
+   * @generated from field: string report = 1;
+   */
+  report: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.SubmitDiscoveryReportRequest.
+ * Use `create(SubmitDiscoveryReportRequestSchema)` to create a new message.
+ */
+export declare const SubmitDiscoveryReportRequestSchema: GenMessage<SubmitDiscoveryReportRequest>;
+
+/**
+ * SubmitDiscoveryReportResult confirms that the report is saved and the part reported.
+ *
+ * @generated from message lgtm.link.v1.SubmitDiscoveryReportResult
+ */
+export declare type SubmitDiscoveryReportResult = Message<"lgtm.link.v1.SubmitDiscoveryReportResult"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.SubmitDiscoveryReportResult.
+ * Use `create(SubmitDiscoveryReportResultSchema)` to create a new message.
+ */
+export declare const SubmitDiscoveryReportResultSchema: GenMessage<SubmitDiscoveryReportResult>;
 
 /**
  * DecideStepRequest decides about the results of the steps before the caller's step.

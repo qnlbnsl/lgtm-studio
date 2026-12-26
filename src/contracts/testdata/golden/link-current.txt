@@ -107,6 +107,7 @@ message lgtm.link.v1.CallToolRequest
   81 save_handoff lgtm.link.v1.SaveHandoffRequest oneof=tool
   100 return_result lgtm.link.v1.ReturnResultRequest oneof=tool
   101 decide_step lgtm.link.v1.DecideStepRequest oneof=tool
+  102 submit_discovery_report lgtm.link.v1.SubmitDiscoveryReportRequest oneof=tool
   70 architecture lgtm.link.v1.ArchitectureToolRequest oneof=tool
   140 closing_request_id string
   reserved 45-45
@@ -177,6 +178,7 @@ message lgtm.link.v1.CallToolResponse
   81 save_handoff lgtm.link.v1.SaveHandoffResult oneof=result
   100 return_result lgtm.link.v1.ReturnResultResult oneof=result
   101 decide_step lgtm.link.v1.DecideStepResult oneof=result
+  102 submit_discovery_report lgtm.link.v1.SubmitDiscoveryReportResult oneof=result
   70 architecture lgtm.link.v1.ArchitectureToolResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
   reserved 45-45
@@ -580,3 +582,6 @@ message lgtm.link.v1.StarterFile
   2 text string
 message lgtm.link.v1.ProposeStarterResult
   1 proposed bool
+message lgtm.link.v1.SubmitDiscoveryReportRequest
+  1 report string
+message lgtm.link.v1.SubmitDiscoveryReportResult

@@ -496,3 +496,9 @@ The runner refuses such a stop while the terminal of the agent holds unsent text
 A runner now reports the end of a stopped test job also when it does not have that job.
 These changes raise the link to revision 9, and the website contract stays at revision 4.
 A managed and approved runner of another revision gets its signed update, and then its link is refused.
+
+On 2026-12-25, an amendment to link revision 9 added field 102 of the tool calls, `submit_discovery_report`.
+An explorer of an import hands in its report with it, and the server saves the report and marks the part reported in one write.
+The report stays when the turn is cancelled or errors afterwards.
+`ReadWorkerResult.last_answer` carries the report to the import lead.
+The rules are the same in every deployment mode.

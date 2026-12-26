@@ -3,12 +3,14 @@ package teams
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -54,15 +56,9 @@ func prepareDiscovery(ctx context.Context, tx *store.Tx, lead string, r *linkv1.
 		return "", discoveryRefusal("Reuse the existing report. Escalate only a specific unresolved question to high complexity.")
 	}
 	if state == "reported" {
-		// The owner's choices follow the reports, so a report stays as it is from the first choice on.
-		var choosing bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_choices c JOIN requests r ON r.id=c.request_id AND r.project_id=c.project_id
-   WHERE c.project_id=$1 AND c.kind='products' AND (r.open OR r.outcome=$2))
-  OR EXISTS(SELECT 1 FROM import_discovery WHERE project_id=$1 AND part='products' AND single_product)`,
-			project, int16(webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED)).Scan(&choosing); err != nil {
+		if choosing, err := importChoicesBegun(ctx, tx, project); err != nil {
 			return "", err
-		}
-		if choosing {
+		} else if choosing {
 			return "", discoveryRefusal("The owner's import choices have begun. Reuse the report and record the open question as a gap.")
 		}
 	}
@@ -70,6 +66,16 @@ func prepareDiscovery(ctx context.Context, tx *store.Tx, lead string, r *linkv1.
 		return "", discoveryRefusal("Start discovery at medium complexity. Reserve high complexity for an unresolved assignment.")
 	}
 	return project, nil
+}
+
+// importChoicesBegun reports whether the owner's choices have begun. They follow the reports, so a report
+// stays as it is from the first choice on.
+func importChoicesBegun(ctx context.Context, tx *store.Tx, project string) (begun bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_choices c JOIN requests r ON r.id=c.request_id AND r.project_id=c.project_id
+   WHERE c.project_id=$1 AND c.kind='products' AND (r.open OR r.outcome=$2))
+  OR EXISTS(SELECT 1 FROM import_discovery WHERE project_id=$1 AND part='products' AND single_product)`,
+		project, int16(webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED)).Scan(&begun)
+	return begun, err
 }
 
 // bindDiscovery gives the part to its new explorer. It returns the former one when that still runs,
@@ -114,9 +120,14 @@ func discoveryChanged(ctx context.Context, tx *store.Tx, change agents.WorkerCha
 	default:
 		return nil
 	}
+	return settleDiscovery(ctx, tx, change.WorkerID, state, reason)
+}
+
+// settleDiscovery stores how the assignment of its current explorer ended.
+func settleDiscovery(ctx context.Context, tx *store.Tx, worker, state, reason string) error {
 	var project string
 	err := tx.QueryRow(ctx, `UPDATE import_discovery SET state=$2,detail=CASE WHEN state='interrupted' OR $3<>'' THEN $3 ELSE detail END
- WHERE worker_id=$1 AND worker_id<>'' AND (state='working' OR (state='interrupted' AND $2='reported')) RETURNING project_id`, change.WorkerID, state, reason).Scan(&project)
+ WHERE worker_id=$1 AND worker_id<>'' AND (state='working' OR (state='interrupted' AND $2='reported')) RETURNING project_id`, worker, state, reason).Scan(&project)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -124,6 +135,79 @@ func discoveryChanged(ctx context.Context, tx *store.Tx, change agents.WorkerCha
 		return err
 	}
 	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
+}
+
+// submitDiscoveryReport saves the report that an explorer hands in, and marks its part reported in the
+// same write. The link has checked that the call comes from the current start of the explorer. The turn
+// can have ended before the call arrives, so the state of the explorer does not matter.
+func submitDiscoveryReport(ctx context.Context, tx *store.Tx, work *board.Board, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+	worker, report := req.GetAgentId(), strings.TrimSpace(req.GetSubmitDiscoveryReport().GetReport())
+	switch {
+	case report == "":
+		return nil, discoveryRefusal("The report is empty. Give the whole report in report.")
+	case len(report) > lastAnswerLimit:
+		return nil, discoveryRefusal(fmt.Sprintf("The report has %d bytes. A report has at most %d. Shorten it and submit it again.", len(report), lastAnswerLimit))
+	case strings.ContainsRune(report, 0):
+		return nil, discoveryRefusal("The report holds a zero byte. Remove it and submit the report again.")
+	}
+	saved := &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_SubmitDiscoveryReport{SubmitDiscoveryReport: &linkv1.SubmitDiscoveryReportResult{}}}
+	var project, state, lead, before string
+	var turn int64
+	// The lock of the project orders a correction and the first choice of the owner.
+	err := tx.QueryRow(ctx, `SELECT d.project_id,d.state,coalesce(a.started_by_agent_id,''),coalesce(a.active_turn,a.last_turn),
+ coalesce((SELECT r.report FROM import_discovery_reports r WHERE r.worker_id=d.worker_id),'')
+ FROM import_discovery d JOIN projects p ON p.id=d.project_id JOIN agents a ON a.id=d.worker_id
+ WHERE d.worker_id=$1 AND d.worker_id<>'' AND d.state IN ('working','interrupted','reported') FOR UPDATE OF p`, worker).Scan(&project, &state, &lead, &turn, &before)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, discoveryRefusal("A new explorer takes over this part of the discovery. Studio did not save the report.")
+	}
+	if err != nil {
+		return nil, err
+	}
+	key, notice := "discovery/"+worker, discoveryReady(worker)
+	if state == "reported" {
+		if report == before {
+			return saved, nil
+		}
+		if choosing, err := importChoicesBegun(ctx, tx, project); err != nil {
+			return nil, err
+		} else if choosing {
+			return nil, discoveryRefusal("The owner's import choices have begun. Studio keeps the earlier report of this part.")
+		}
+		key, notice = key+"/"+req.GetCallId(), "The report of "+worker+" was corrected. Use read_worker for it again."
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO import_discovery_reports (worker_id,project_id,turn,report) VALUES ($1,$2,$3,$4)
+ ON CONFLICT (worker_id) DO UPDATE SET turn=excluded.turn,report=excluded.report`, worker, project, turn, report); err != nil {
+		return nil, err
+	}
+	if err := settleDiscovery(ctx, tx, worker, "reported", ""); err != nil {
+		return nil, err
+	}
+	if work == nil || lead == "" {
+		return saved, nil
+	}
+	return saved, work.WorkerEvent(ctx, tx, worker, lead, "", key, notice, linkv1.PostKind_POST_KIND_HANDOFF)
+}
+
+func discoveryReady(worker string) string {
+	return "Discovery is ready. Use read_worker for " + worker + " to review the evidence and unresolved questions."
+}
+
+// discoveryAnswer is the last answer of an explorer for its lead: the report that it handed in, and after
+// it the answer of a later turn. The last message of the turn that handed the report in only repeats it.
+func discoveryAnswer(ctx context.Context, tx *store.Tx, worker, answer string, cut bool) (string, bool, error) {
+	var report string
+	var later bool
+	err := tx.QueryRow(ctx, `SELECT r.report,coalesce(a.last_answer_turn,0)>r.turn FROM import_discovery_reports r JOIN agents a ON a.id=r.worker_id
+ WHERE r.worker_id=$1`, worker).Scan(&report, &later)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return answer, cut, nil
+	}
+	if err != nil || !later || strings.TrimSpace(answer) == report {
+		return report, false, err
+	}
+	whole, over := agents.AnswerPreview(report+"\n\n"+answer, lastAnswerLimit)
+	return whole, cut || over, nil
 }
 
 // discoveryWaits stores why the explorer of a part has not started: the server refused its start, or

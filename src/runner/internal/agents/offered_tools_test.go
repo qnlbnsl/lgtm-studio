@@ -29,6 +29,8 @@ type testScope struct {
 	teamLead, importWorker, mapTools bool
 	// steps adds the tools of a profile that works on a step.
 	steps bool
+	// explorer is an explorer that holds a part of the discovery of an import.
+	explorer bool
 }
 
 func (s testScope) scope() toolScope {
@@ -106,6 +108,9 @@ func (s testScope) setNames() []string {
 		}
 		return repositoryToolNames
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER:
+		if s.explorer {
+			return []string{discoveryReportTool}
+		}
 		return workerToolNames
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT:
 		return projectChatToolNames

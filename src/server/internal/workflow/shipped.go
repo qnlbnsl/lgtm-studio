@@ -140,7 +140,7 @@ var shippedProfiles = sync.OnceValue(func() []*webv1.AgentProfile {
 		{Id: "import-builder", Name: "Import builder", Purpose: "Makes one asset of an import", Label: "Builder", Prompt: text(webv1.AgentRole_AGENT_ROLE_BUILDER), Tools: append(slices.Clone(importWorker), mapTools...)},
 		{Id: "import-test-writer", Name: "Import checker", Purpose: "Checks the assets of an import", Label: "Test writer", Prompt: roles.ImportCheckerText, Tools: importWorker},
 		{Id: "import-reviewer", Name: "Import reviewer", Purpose: "Reviews an import", Label: "Reviewer", Prompt: text(webv1.AgentRole_AGENT_ROLE_REVIEWER), Tools: importWorker},
-		{Id: "import-explorer", Name: "Import explorer", Purpose: "Reads one part of a repository for its import", Label: "Explorer", Prompt: roles.ImportExplorerText},
+		{Id: "import-explorer", Name: "Import explorer", Purpose: "Reads one part of a repository for its import", Label: "Explorer", Prompt: roles.ImportExplorerText, Tools: []string{"submit_discovery_report"}},
 		{Id: ProfileProjectChat, Name: "Project chat", Purpose: "Talks with the owner beside a project", Label: "Builder", Prompt: roles.ProjectChatText, Tools: []string{"list_tasks", "read_task", "read_posts", "submit_session_report", "save_handoff", "browser_tab"}},
 		{Id: ProfileRepositoryChat, Name: "Repository chat", Purpose: "Talks with the owner about a repository", Label: "Lead", Prompt: text(webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT),
 			Tools: append(slices.DeleteFunc(slices.Clone(repositoryTools), func(tool string) bool {

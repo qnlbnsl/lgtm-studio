@@ -30,7 +30,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
-// lastAnswerLimit is the most bytes of a worker's last answer that read_worker returns.
+// lastAnswerLimit is the most bytes of a worker's last answer that read_worker returns, and the most bytes of an explorer's
+// report, so that its lead reads it whole.
 const lastAnswerLimit = 16 << 10
 
 var (
@@ -322,6 +323,8 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			return nil, err
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_SaveHandoff{SaveHandoff: &linkv1.SaveHandoffResult{}}}, nil
+	case *linkv1.CallToolRequest_SubmitDiscoveryReport:
+		return submitDiscoveryReport(ctx, tx, p.work(), req)
 	case *linkv1.CallToolRequest_ProposeStarter:
 		return proposeStarter(ctx, tx, machineID, req)
 	case *linkv1.CallToolRequest_ProposePromotion, *linkv1.CallToolRequest_SetReadUp:
@@ -612,6 +615,9 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			return nil, err
 		}
 		answer, cut, err := p.workers.LastAnswer(ctx, tx, worker.ID, lastAnswerLimit)
+		if err == nil && worker.Role == webv1.AgentRole_AGENT_ROLE_EXPLORER {
+			answer, cut, err = discoveryAnswer(ctx, tx, worker.ID, answer, cut)
+		}
 		if err != nil {
 			return nil, err
 		}

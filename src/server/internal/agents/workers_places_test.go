@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"crypto/sha256"
+	"slices"
 	"strings"
 	"testing"
 
@@ -80,7 +81,7 @@ func TestExplorerGetsItsPinnedPromptAndItsScope(t *testing.T) {
 	profile := func(version int, prompt string) {
 		t.Helper()
 		body, err := protojson.Marshal(&webv1.AgentProfile{Id: "import-explorer", Name: "Import explorer", Purpose: "Reads", Prompt: prompt,
-			Permissions: []string{"repository.read"}})
+			Permissions: []string{"repository.read", "result.return"}, Tools: []string{"submit_discovery_report"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -102,4 +103,29 @@ VALUES ('agent', 'global', '', 'import-explorer', $1, 'Import explorer', $2, $3,
 	if !strings.Contains(got, "Read the way the owner asked for.") || !strings.Contains(got, "read-only import explorer for products") || strings.Contains(got, "A text from after") {
 		t.Fatalf("The explorer got the instructions %q.", got)
 	}
+	// Only a start that holds a part of the discovery gets the tool that hands in its report.
+	start := f.lastStart(t)
+	offers := func(when string, tools ...string) {
+		t.Helper()
+		if !slices.Equal(start.GetTools(), tools) || (len(tools) > 0 && start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER) {
+			t.Fatalf("The explorer's %s has the tool set %s with %v, want %v.", when, start.GetToolSet(), start.GetTools(), tools)
+		}
+	}
+	offers("start", "submit_discovery_report")
+	workflowtest.Exec(t, f.db, "INSERT INTO import_discovery(project_id,part,worker_id) VALUES($1,'products',$2)", f.leadReport.project, worker.ID)
+	resume := func() {
+		t.Helper()
+		start.Tools = nil
+		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			_, _, err := f.service.composeResumeInstructions(ctx, tx, worker.ID, f.leadReport.project, "claude", start)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resume()
+	offers("resume", "submit_discovery_report")
+	workflowtest.Exec(t, f.db, "UPDATE import_discovery SET worker_id='another'")
+	resume()
+	offers("resume without its part")
 }

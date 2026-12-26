@@ -49,6 +49,6 @@ func DiscoveryPrompt(head string, parts []string) string {
 		scope += " After Finish in Define, resolve import_choice environment once for all selected interface paths, even when packages are installed. Reuse the answer. Only Prepare when needed permits installation. Run with existing packages allows launch alone. Skip previews forbids both."
 	}
 	return strings.Join(append(sections,
-		"Each report must include the commit, supporting paths and gaps. Read only during discovery. No installs, test runs, app launches, product edits or product plans. Never claim a complete architecture map from a folder listing.",
+		"Each explorer hands in its report with submit_discovery_report. Each report must include the commit, supporting paths and gaps. Read only during discovery. No installs, test runs, app launches, product edits or product plans. Never claim a complete architecture map from a folder listing.",
 		scope+" Wait for Finish in Extras, completed discovery and answers to all applicable scope questions. Then confirm the final Define draft with import_scope_ready true in write_end_result. Only owner approval starts Import. Preserve explicit skips. Studio writes .lgtm/studio.json. Never request approval for that file or ask whether to start this project again."), "\n\n")
 }

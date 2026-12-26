@@ -127,7 +127,7 @@ UPDATE agents SET last_answer_turn = 1 WHERE id = 'builder-1'`)
 			WorkerID: "builder-1", LeadID: "lead-1", Turn: 1, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED})
 	})
 
-	// The explorer has no tools. It must hand off the saved report exactly
+	// The explorer ended with a text answer. Studio must hand off the saved report exactly
 	// once, including when a second observer replays the completion.
 	exec("The discovery could not be started", `
 INSERT INTO agents (id,project_id,machine_id,name,role,started_by_agent_id,harness,state,last_answer_turn)

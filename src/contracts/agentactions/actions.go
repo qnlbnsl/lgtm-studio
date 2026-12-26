@@ -52,7 +52,7 @@ var permissions = []Permission{
 	{ProjectDefine, "Write the end result and move the project", []string{"write_end_result", "move_project"}},
 	{ProjectsManage, "Start, merge and archive projects", []string{"start_project", "list_projects", "read_project", "stop_project", "merge_project", "archive_project", "restore_project", "delete_project", "propose_promotion"}},
 	{PlanManage, "Change the repository's plan", []string{"list_plan", "set_plan_goal", "remove_plan_goal"}},
-	{ResultReturn, "Return the result of a step", []string{"return_result", "propose_starter"}},
+	{ResultReturn, "Return the result of a step", []string{"return_result", "propose_starter", "submit_discovery_report"}},
 	{StepDecide, "Accept or refuse the result of a step", []string{"decide_step"}},
 	{TestsRun, "Run the repository's tests", []string{"run_tests", "read_test_run"}},
 	{ActionsRun, "Run the repository's actions", []string{"run_action", "read_action_run"}},

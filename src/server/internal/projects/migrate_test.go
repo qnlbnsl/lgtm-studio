@@ -36,7 +36,8 @@ import (
 // Version 44 preserves the saved result through publication attempts.
 // Version 45 records the import parts that the owner goes on without.
 // Version 46 binds the owner decision to the current import session.
-const expectedProjectsVersion = 46
+// Version 47 adds the reports that the explorers of a discovery hand in.
+const expectedProjectsVersion = 47
 
 func TestProjectMigration(t *testing.T) {
 	t.Parallel()

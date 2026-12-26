@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -116,6 +117,8 @@ type Service struct {
 // 18 and 21 of part 10). Without role instructions a start carries none of them.
 func (s *Service) composeStart(ctx context.Context, tx *store.Tx, role webv1.AgentRole, name, projectID, harness string, start *linkv1.StartAgent, sprintID string) (roles.Instructions, roles.StartPlan, error) {
 	prompt, err := s.equip(ctx, tx, start, sprintID)
+	// Only an explorer that holds a part of a discovery reports it (composeWorkerStart).
+	start.Tools = slices.DeleteFunc(start.Tools, func(tool string) bool { return tool == "submit_discovery_report" })
 	if err != nil || s.roles == nil {
 		return roles.Instructions{}, nil, err
 	}
@@ -155,6 +158,10 @@ func (s *Service) composeWorkerStart(ctx context.Context, tx *store.Tx, role web
 			prompt, err := s.equip(ctx, tx, start, sprintID)
 			if err != nil {
 				return roles.Instructions{}, nil, err
+			}
+			if part != "" && len(start.Tools) > 0 {
+				// The explorer that holds a part has the tool that hands in its report.
+				start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
 			}
 			return s.roles.ComposeImportWorker(ctx, tx, role, name, projectID, harness, start, part, prompt)
 		}
