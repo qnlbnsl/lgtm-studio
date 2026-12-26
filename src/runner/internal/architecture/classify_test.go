@@ -235,11 +235,27 @@ func TestClassifyUsesTestEvidence(t *testing.T) {
 		want          linkv1.ArchitectureFileCategory
 	}{
 		{"docs/specs/design.md", "", catDocumentation},
-		{"pkg/docs/specs/mockups/demo.js", "", catDocumentation},
+		{"pkg/docs/specs/mockups/demo.js", "", catTest},
+		{"internal/docs/spec/render.go", "", catCode},
+		{"apps/docs/specs/home.cy.ts", "", catTest},
+		{"apps/docs/spec/rails_helper.rb", "", catTest},
+		{"docs/spec/render.go", "", catCode},
+		{"docs/specs/render.ts", "export function render() {}", catCode},
+		{"docs/specs/render.rb", "", catCode},
+		{"docs/specs/mockups/render.go", "", catCode},
+		{"docs/specs/mockups/view.cy.ts", "", catTest},
+		{"docs/specs/home.cy.ts", "", catTest},
+		{"docs/spec/rails_helper.rb", "", catTest},
+		{"docs/specs/mockups/kit.js", "", catDocumentation},
 		{"docs/specs/mockups/demo.html", "", catDocumentation},
 		{"docs/specs/mockups/demo.png", "", catAsset},
 		{"tests/README", "", catDocumentation},
-		{"testdata/README.txt", "", catDocumentation},
+		{"testdata/README.txt", "", catTest},
+		{"testdata/input.md", "", catTest},
+		{"testdata/docs/a.proto", "", catTest},
+		{"testdata/plans/a.proto", "", catTest},
+		{"tests/__snapshots__/a.md", "", catTest},
+		{"tests/data/words.txt", "", catTest},
 		{"testdata/golden/orders.txt", "", catTest},
 		{"fixtures/expected.txt", "", catTest},
 		{"specs/guide.txt", "", catDocumentation},
@@ -270,14 +286,44 @@ func TestClassifyUsesTestEvidence(t *testing.T) {
 		{"test/service_test.cpp", "", catTest},
 		{"tests/run.sh", "", catTest},
 		{"doc/orders.proto", "", catDocumentation},
-		{"api/planning/orders.proto", "", catDocumentation},
+		{"api/planning/orders.proto", "", catCode},
+		{"proto/acme/plans/v1/plans.proto", "", catCode},
+		{"google/docs/v1/doc.proto", "", catCode},
+		{"api/draft/v1/api.proto", "", catCode},
+		{"api/.plans/orders.proto", "", catDocumentation},
+		{"api/.planning/orders.proto", "", catDocumentation},
+		{"api/.drafts/orders.proto", "", catDocumentation},
+		{"plans/orders.proto", "", catDocumentation},
 		{"docs/specs/orders.proto", "", catDocumentation},
 		{".plans/v1/orders.proto", "", catDocumentation},
-		{"contracts/Drafts/orders.proto", "", catDocumentation},
+		{"contracts/Drafts/orders.proto", "", catCode},
 		{"src/floorplans/orders.proto", "", catCode},
 	} {
 		if got, _ := Classify(c.name, []byte(c.content)); got != c.want {
 			t.Errorf("Classify(%q, %q) = %v, want %v", c.name, c.content, got, c.want)
 		}
+	}
+}
+
+func TestBareScriptTestEvidence(t *testing.T) {
+	t.Parallel()
+	for _, source := range []string{
+		"const assert = require('assert')", "require('node:assert')", "import assert from 'node:assert/strict'",
+		"Deno.test('x', () => {})", "QUnit.test('x', () => {})", "import tape from 'tape'",
+		"import { suite } from 'uvu'", "const request = require('supertest')", "import { expectType } from 'tsd'",
+		"import { TestBed } from '@angular/core/testing'",
+	} {
+		for _, name := range []string{"test.js", "src/tests.ts", "src/test.ts", "tests.js", "src/client.ts"} {
+			want := catTest
+			if name == "src/client.ts" {
+				want = catCode
+			}
+			if got, _ := Classify(name, []byte(source)); got != want {
+				t.Errorf("%s with %s = %v, want %v", name, source, got, want)
+			}
+		}
+	}
+	if got, _ := Classify("test.ts", []byte("// Deno.test()\nconst help = \"require('assert')\"")); got != catCode {
+		t.Error("comments and strings are not test evidence")
 	}
 }

@@ -2,6 +2,7 @@ package graph
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -243,9 +244,12 @@ type evidenceAt struct {
 func sourceContracts(scan *linkv1.ArchitectureScan) *linkv1.ArchitectureScan {
 	const documentation = linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_DOCUMENTATION
 	docs := map[string]bool{}
+	sources := map[string]bool{}
 	changed := false
 	for _, file := range scan.GetFiles() {
-		if file.GetCategory() == documentation {
+		if slices.Contains(file.GetHints(), importpaths.ContractSource) {
+			sources[file.GetPath()] = true
+		} else if file.GetCategory() == documentation {
 			docs[file.GetPath()] = true
 		} else if file.GetCategory() == linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE && importpaths.DocumentationSource(file.GetPath()) {
 			docs[file.GetPath()] = true
@@ -253,7 +257,7 @@ func sourceContracts(scan *linkv1.ArchitectureScan) *linkv1.ArchitectureScan {
 		}
 	}
 	for _, ep := range scan.GetEndpoints() {
-		if path := ep.GetDeclaredPath(); path != "" && (docs[path] || importpaths.DocumentationSource(path)) {
+		if path := ep.GetDeclaredPath(); path != "" && !sources[path] && (docs[path] || importpaths.DocumentationSource(path)) {
 			docs[path] = true
 			changed = true
 		}

@@ -28,7 +28,7 @@ const (
 var (
 	goTest     = regexp.MustCompile(`(?m)^func\s+Test\w`)
 	pyTest     = regexp.MustCompile(`(?m)^\s*(?:async\s+)?def\s+test_`)
-	jsTest     = regexp.MustCompile(`(?m)^\s*(?:it|test)(?:\.(?:only|skip|todo|fails|failing|concurrent|sequential|fixme|fail|slow|each))*\s*[(` + "`" + `]`)
+	jsTest     = regexp.MustCompile(`(?m)^\s*(?:it|test|Deno\.test|QUnit\.test)(?:\.(?:only|skip|todo|fails|failing|concurrent|sequential|fixme|fail|slow|each))*\s*[(` + "`" + `]`)
 	rustTest   = regexp.MustCompile(`(?m)^\s*#\[(?:\w+::)*test\b`)
 	javaTest   = regexp.MustCompile(`(?m)^\s*@(?:Test|ParameterizedTest)\b`)
 	csTest     = regexp.MustCompile(`(?m)^\s*\[(?:Fact|Theory|Test|TestMethod)\b`)

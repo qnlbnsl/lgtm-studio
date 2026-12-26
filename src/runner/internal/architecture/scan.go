@@ -28,7 +28,7 @@ const ScanVersion = 1
 // engineVersion is the version of how this package reads and classifies one file. A cache entry
 // of another version is ignored. Raise it when the reading of a file changes without a change of
 // FactsVersion.
-const engineVersion = 4
+const engineVersion = 5
 
 // The steps of a scan, as ArchitectureScanStatus.step names them.
 const (
@@ -131,6 +131,9 @@ type scanFile struct {
 	skipped  string
 	doc      string
 	facts    *FileFacts
+	// A draft retains its declarations for disambiguation and the file cache only.
+	draft       *FileFacts
+	protoSource string
 	// generated is true when the content says that a tool wrote the file.
 	generated bool
 	// failed is true when the analyzer of the file's language broke on it.
@@ -388,7 +391,10 @@ func analyzeContent(file *scanFile, content []byte) {
 	}
 	file.lines = countLines(content)
 	file.generated = looksGenerated(content)
-	if !analyzed(file.category) {
+	if file.category == catGenerated || file.generated && file.category == catCode {
+		file.protoSource = generatedProtoSource(content)
+	}
+	if !analyzed(file.category) && !(file.category == catDocumentation && file.language == LangProto) {
 		if file.category == catDocumentation && file.language == LangMarkdown {
 			file.doc = markdownTitle(content)
 		}

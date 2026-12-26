@@ -80,6 +80,8 @@ type linker struct {
 	byAddress map[string]*endpointGroup
 	byKey     map[string][]*endpointGroup
 	web       []*endpointGroup
+	// A method shared with a discarded service cannot identify a receiver alone.
+	draftMethods map[string]bool
 }
 
 // nameKey reports whether a key joins by a name alone, which is a weaker match.
@@ -141,7 +143,7 @@ func (l *linker) byKeys(kind string, keys []string, names bool) (*endpointGroup,
 	}
 	for _, prefix := range []string{"rpc-stem:", "rpc-method:"} {
 		for _, key := range keys {
-			if !strings.HasPrefix(key, prefix) {
+			if !strings.HasPrefix(key, prefix) || l.draftMethods[key] {
 				continue
 			}
 			candidates := l.byKey[kind+"\x00"+key]
@@ -404,6 +406,21 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 		l.byAddress[key] = group
 		l.groups = append(l.groups, group)
 		l.index(group, item.endpoint)
+	}
+	l.draftMethods = map[string]bool{}
+	for _, file := range j.files {
+		if file.draft == nil {
+			continue
+		}
+		for _, ep := range file.draft.Endpoints {
+			if ep.Kind == KindRPC && l.byAddress[groupKey(ep)] == nil {
+				for _, key := range ep.Keys {
+					if strings.HasPrefix(key, "rpc-method:") {
+						l.draftMethods[key] = true
+					}
+				}
+			}
+		}
 	}
 	for _, item := range strong {
 		key := groupKey(item.endpoint)

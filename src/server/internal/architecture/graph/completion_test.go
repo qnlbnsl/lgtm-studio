@@ -263,3 +263,43 @@ func TestGraphUsesOnlySourceContracts(t *testing.T) {
 		t.Error("building the graph changed the input scan")
 	}
 }
+
+func TestGraphKeepsContractPackageNames(t *testing.T) {
+	t.Parallel()
+	const plans, orders = "proto/acme/plans/v1/plans.proto", "proto/acme/orders/v1/orders.proto"
+	const rpc = linkv1.ArchitectureEndpointKind_ARCHITECTURE_ENDPOINT_KIND_RPC
+	scan := &linkv1.ArchitectureScan{
+		Files: []*linkv1.ArchitectureScanFile{
+			scanFile(plans, catCode, "proto", "", 1), scanFile(orders, catCode, "proto", "", 1),
+			scanFile("client.ts", catCode, "typescript", "", 1),
+		},
+		Endpoints: []*linkv1.ArchitectureScanEndpoint{
+			{Id: "plans", Kind: rpc, DeclaredPath: plans, Address: "/acme.plans.v1.PlanService/List"},
+			{Id: "orders", Kind: rpc, DeclaredPath: orders, Address: "/acme.orders.v1.OrderService/List"},
+		},
+		RemoteCalls: []*linkv1.ArchitectureScanRemoteCall{
+			{Path: "client.ts", EndpointId: "plans", Address: "plans.list", Kind: rpc},
+		},
+	}
+	g := buildReviewed(t, scan, coveragePlan())
+	if len(g.edges) != 1 || g.n[g.edges[0].to].path != plans || g.Completion().CodeFiles != 3 {
+		t.Errorf("edges %v, coverage %+v", g.edges, g.Completion())
+	}
+}
+
+func TestGraphHonorsContractEvidence(t *testing.T) {
+	t.Parallel()
+	f := scanFile("plans/types.proto", catCode, "proto", "", 2)
+	f.Hints = []string{"contract_source"}
+	scan := &linkv1.ArchitectureScan{
+		Files:     []*linkv1.ArchitectureScanFile{f},
+		Endpoints: []*linkv1.ArchitectureScanEndpoint{{Id: "catalog", Kind: epMessage, DeclaredPath: f.Path}},
+	}
+	g := buildReviewed(t, scan, coveragePlan())
+	if g.resolve("e:catalog") < 0 || g.Completion().CodeFiles != 1 {
+		t.Error("the graph discarded a source confirmed by the runner")
+	}
+	if strings.Contains(g.detailsOf(g.resolve("f:"+f.Path)), "contract_source") {
+		t.Error("internal source evidence leaked into the details")
+	}
+}

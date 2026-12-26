@@ -48,28 +48,35 @@ func PreviewFolder(name string) bool {
 	return true
 }
 
-// DocumentationSource reports whether a source file belongs to a written specification
-// or is a copy of a contract kept with documentation, plans or drafts. A specs folder
-// outside documentation can hold a test suite.
+// ContractSource marks a contract whose imports or generated bindings override
+// the path heuristic. The graph must honor the evidence gathered by the runner.
+const ContractSource = "contract_source"
+
+// DocumentationSource identifies likely contract drafts and the assets of written
+// specifications. Below a source root, names like plans and docs can be packages.
 func DocumentationSource(name string) bool {
-	contract := strings.EqualFold(path.Ext(name), ".proto")
-	inDocs := false
-	for part := range strings.SplitSeq(path.Dir(name), "/") {
-		switch strings.ToLower(part) {
-		case "doc", "docs", "documentation":
-			if contract {
-				return true
-			}
-			inDocs = true
-		case "spec", "specs":
-			if inDocs {
-				return true
-			}
-		case ".plans", "plans", "planning", ".planning", "draft", "drafts", ".drafts":
-			if contract {
+	dir := strings.ToLower(path.Dir(name))
+	root, _, _ := strings.Cut(dir, "/")
+	if strings.EqualFold(path.Ext(name), ".proto") {
+		switch root {
+		case "doc", "docs", "documentation", "plans", "planning", "draft", "drafts":
+			return true
+		}
+		for part := range strings.SplitSeq(dir, "/") {
+			switch part {
+			case ".plans", ".planning", ".drafts":
 				return true
 			}
 		}
+		return false
+	}
+	if root != "docs" {
+		return false
+	}
+	switch strings.ToLower(path.Ext(name)) {
+	case ".js", ".css", ".html", ".htm":
+		dir = "/" + dir + "/"
+		return strings.Contains(dir, "/mockups/") && (strings.Contains(dir, "/spec/") || strings.Contains(dir, "/specs/"))
 	}
 	return false
 }

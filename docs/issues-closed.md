@@ -27913,12 +27913,20 @@ The map reported that shipped code depended on tests.
 A draft in `.plans/` could claim a message before the product contract did.
 The map then drew connections from the server and the runner to the documentation.
 
-The scanner now recognizes written specifications and their mockups before applying test folder rules.
+The scanner now distinguishes written specifications under `docs/` from product code and tests.
+A fixture folder takes precedence over a document extension.
 A JavaScript or TypeScript module named `test` or `tests` needs evidence such as a test folder, a framework import or a test call.
 The import counts use the same evidence.
-The scanner leaves contract drafts out of import resolution and endpoint declarations.
+
+The scanner treats a contract in a top-level documentation or planning folder as a possible draft.
+The hidden folders `.plans`, `.planning` and `.drafts` indicate possible drafts at any depth.
+A package name such as `acme.plans.v1` can belong to a live service.
+A product import or a generated binding can identify a source contract in a draft folder.
+The scanner excludes the remaining drafts from import resolution and endpoint declarations.
+A method name alone cannot redirect a call from a discarded service to another service.
 The graph keeps a real handler when its only declaration is in documentation.
-A call with only a draft and no handler remains unresolved.
 Drafts do not count towards product coverage or the descriptions needed to complete the map.
+
+An existing map needs a new scan to recover calls that pointed to a draft.
 The fix applies in all four deployment modes.
-The checks are `TestClassifyUsesTestEvidence`, `TestScanUsesOnlySourceContracts`, `TestRepositoryScanCountsTestsAndScreens` and `TestGraphUsesOnlySourceContracts`.
+The checks include `TestClassifyUsesTestEvidence`, `TestBareScriptTestEvidence`, `TestRepositoryScanCountsTestsAndScreens`, `TestScanServiceNamesAndDrafts`, `TestScanContractEvidence`, `TestGraphKeepsContractPackageNames` and `TestGraphHonorsContractEvidence`.
