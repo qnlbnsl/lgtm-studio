@@ -15,6 +15,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
@@ -24,6 +25,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -36,7 +38,7 @@ func (filingCommands) ReplaceCommand(context.Context, *store.Tx, string, string,
 func TestUnfiled(t *testing.T) {
 	for _, backend := range []string{"PostgreSQL", "SQLite"} {
 		t.Run(backend, func(t *testing.T) {
-			parts := []store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations(), agents.Migrations(), Migrations(), board.Migrations()}
+			parts := []store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations(), agents.Migrations(), Migrations(), board.Migrations(), testruns.Migrations(), actions.Migrations()}
 			var db *store.Store
 			if backend == "SQLite" {
 				var err error
@@ -63,6 +65,7 @@ func testFilingSweep(t *testing.T, db *store.Store) {
 	restart := func() *agents.Service {
 		s := agents.NewService(db, nil, f.registry, filingCommands{f.commands}, nil, nil, t.Context())
 		s.WorkerBoard = b
+		s.SetStallHooks(agents.StallHooks{PendingRuns: []agents.RunPending{testruns.RunPending, actions.RunPending}})
 		b.SetWake(s.WakeAgent)
 		s.RegisterRequestHooks(agents.RequestHooks{TurnEnded: f.service.TurnEnded, Waiting: f.service.Waiting, Waits: f.service.Waits, AutomaticRefusal: f.service.AutomaticRefusal})
 		return s
@@ -86,12 +89,15 @@ func testFilingSweep(t *testing.T, db *store.Store) {
 		"verdict", "automatic refusal", "runner refusal", "builder claim", "owner cancel", "lead stop", "cancel alone",
 		"usage limit", "account empty", "signed out", "sign-in refused", "owner question", "lead question",
 		"stopped", "filed", "refused turn", "owner denial", "rule denial", "owner created rule", "different turn",
+		"test running", "test notice pending", "action running", "action notice pending",
+		"expired reminder", "review returned", "sprint takeover", "stopped lead", "failed lead",
+		"handoff", "answered handoff", "old question", "cancel then finish",
 	} {
 		t.Run(scenario, func(t *testing.T) {
 			w := f.agent(t, lead.id, levelReadOnly)
 			task := newID(t)
 			kind, assignment := linkv1.TaskKind_TASK_KIND_REVIEW, webv1.TaskEventKind_TASK_EVENT_KIND_ASSIGNED
-			if scenario == "builder claim" {
+			if scenario == "builder claim" || scenario == "review returned" {
 				kind, assignment = linkv1.TaskKind_TASK_KIND_BUILD, webv1.TaskEventKind_TASK_EVENT_KIND_CLAIMED
 			} else {
 				exec(t, "UPDATE agents SET role='reviewer' WHERE id=$1", w.id)
@@ -155,11 +161,36 @@ func testFilingSweep(t *testing.T, db *store.Store) {
 				if _, err := f.askOwner(t, w, &linkv1.AskOwnerRequest{Question: "Which input?"}); err != nil {
 					t.Fatal(err)
 				}
-			case "lead question":
+			case "cancel then finish":
+				cancelFilingTurn(t, db, s, w.id)
+			case "test running", "test notice pending":
+				exec(t, `INSERT INTO test_runs(id,repository_id,agent_id,agent_machine_id,class,scope,tree_id,with_changes,source_bytes,source_sha256,definition,definition_sha256,definition_differs,state)
+ SELECT $1,repository_id,$2,machine_id,'check',1,'tree',false,0,$3,'',$3,false,'running' FROM projects WHERE id=$4`, newID(t), w.id, make([]byte, 32), f.project)
+				if scenario == "test notice pending" {
+					exec(t, "UPDATE test_runs SET state='passed',finished_at=transaction_timestamp(),notice_pending=true WHERE agent_id=$1", w.id)
+				}
+			case "action running", "action notice pending":
+				exec(t, `INSERT INTO action_runs(id,repository_id,path,name,commit,branch,machine_id,checkout_path,starter,starter_agent_id,state)
+ SELECT $1,repository_id,'check.yml','Check',$2,'main',machine_id,$3,'agent',$4,2 FROM projects WHERE id=$5`, newID(t), strings.Repeat("a", 40), checkout, w.id, f.project)
+				if scenario == "action notice pending" {
+					exec(t, "UPDATE action_runs SET state=3,ended_at=transaction_timestamp(),notice_pending=true WHERE starter_agent_id=$1", w.id)
+				}
+			case "handoff", "answered handoff":
+				f.write(t, func(ctx context.Context, tx *store.Tx) error {
+					post, err := b.Post(ctx, tx, w.id, &linkv1.PostRequest{Kind: linkv1.PostKind_POST_KIND_HANDOFF, ActionRequired: true, ToLead: true, Text: "Merge the parser."})
+					if err == nil && scenario == "answered handoff" {
+						_, err = b.Post(ctx, tx, lead.id, &linkv1.PostRequest{Kind: linkv1.PostKind_POST_KIND_NOTE, ReplyToPostId: &post.PostId, Text: "Merged."})
+					}
+					return err
+				})
+			case "lead question", "old question":
 				f.write(t, func(ctx context.Context, tx *store.Tx) error {
 					_, err := b.Post(ctx, tx, w.id, &linkv1.PostRequest{Kind: linkv1.PostKind_POST_KIND_QUESTION, NeedsReply: true, ToLead: true, Text: "Which input?"})
 					return err
 				})
+				if scenario == "old question" {
+					exec(t, "UPDATE posts SET sent_at=sent_at - interval '1 hour' WHERE author_agent_id=$1", w.id)
+				}
 			case "filed":
 				exec(t, "UPDATE tasks SET state='done',holder_agent_id=NULL WHERE id=$1", task)
 			}
@@ -178,28 +209,88 @@ func testFilingSweep(t *testing.T, db *store.Store) {
 					return agents.StartStanding{Refused: "Refused."}, nil
 				}})
 			}
+			recipient := lead.id
+			now := time.Now()
 			check := func(reminders, notices int) uint64 {
 				t.Helper()
 				for range 2 {
-					if err := s.Sweep(t.Context(), time.Now()); err != nil {
+					if err := s.Sweep(t.Context(), now); err != nil {
 						t.Fatal(err)
 					}
 				}
 				var turn uint64
-				var count, posts int
+				var count, posts, notified int
 				f.write(t, func(ctx context.Context, tx *store.Tx) error {
 					if err := tx.QueryRow(ctx, `SELECT count(*),coalesce(max(turn),0) FROM thread_items WHERE agent_id=$1 AND origin='lgtm_studio' AND text LIKE '%finish_task%' AND text LIKE '%block%'`, w.id).Scan(&count, &turn); err != nil {
 						return err
 					}
+					if err := tx.QueryRow(ctx, "SELECT count(*) FROM task_filing_reminders WHERE task_id=$1 AND notified", task).Scan(&notified); err != nil {
+						return err
+					}
 					return tx.QueryRow(ctx, `SELECT count(*) FROM posts p JOIN thread_items i ON i.post_id=p.id
- WHERE p.task_id=$1 AND i.agent_id=$2 AND p.text LIKE '%Check parser%' AND p.text LIKE '%read_worker%'`, task, lead.id).Scan(&posts)
+ WHERE p.task_id=$1 AND i.agent_id=$2 AND p.text LIKE '%Check parser%' AND p.text LIKE '%read_worker%'`, task, recipient).Scan(&posts)
 				})
-				if count != reminders || posts != notices {
-					t.Fatalf("Got %d reminders and %d notices, want %d and %d.", count, posts, reminders, notices)
+				if count != reminders || posts != notices || notified != notices {
+					t.Fatalf("Got %d reminders and %d notices (%d marked notified), want %d and %d.", count, posts, notified, reminders, notices)
 				}
 				return turn
 			}
 			switch scenario {
+			case "test running", "test notice pending":
+				check(0, 0)
+				exec(t, "UPDATE test_runs SET state='passed',finished_at=transaction_timestamp(),notice_pending=false WHERE agent_id=$1", w.id)
+				turn := check(1, 0)
+				exec(t, "UPDATE test_runs SET state='running',finished_at=NULL WHERE agent_id=$1", w.id)
+				end(t, w, turn, finished)
+				check(1, 0)
+				exec(t, "UPDATE test_runs SET state='passed',finished_at=transaction_timestamp() WHERE agent_id=$1", w.id)
+				check(1, 1)
+			case "action running", "action notice pending":
+				check(0, 0)
+				exec(t, "UPDATE action_runs SET state=3,ended_at=transaction_timestamp(),notice_pending=false WHERE starter_agent_id=$1", w.id)
+				check(1, 0)
+			case "handoff":
+				check(0, 0)
+				now = now.Add(16 * time.Minute)
+				check(1, 0)
+			case "answered handoff", "old question":
+				check(1, 0)
+			case "expired reminder":
+				turn := check(1, 0)
+				cmd := f.commands.commands[f.commands.count()-1]
+				if cmd.GetPrompt().GetAgentId() != w.id || cmd.GetPrompt().GetTurn() != turn {
+					t.Fatal("Missing reminder prompt.")
+				}
+				f.write(t, func(ctx context.Context, tx *store.Tx) error {
+					return s.SettleCommand(ctx, tx, link.Settlement{MachineID: f.machine, Command: cmd, Outcome: link.OutcomeExpired})
+				})
+				s = restart()
+				check(1, 1)
+			case "review returned":
+				turn := check(1, 0)
+				exec(t, `INSERT INTO task_events(task_id,number,kind,agent_id,by_owner,at)
+ SELECT $1,2,$2,$3,false,began_at FROM thread_items WHERE agent_id=$4 AND turn=$5 AND kind='user'`, task, int32(webv1.TaskEventKind_TASK_EVENT_KIND_REVIEWED), lead.id, w.id, int64(turn))
+				end(t, w, turn, finished)
+				check(2, 0)
+			case "sprint takeover", "stopped lead", "failed lead":
+				turn := check(1, 0)
+				next := f.agent(t, lead.id, levelAsk)
+				end(t, next, 1, finished)
+				recipient = next.id
+				exec(t, "UPDATE agents SET role='team_lead' WHERE id=$1", next.id)
+				exec(t, "INSERT INTO teams(id,project_id,number,name,sprint_ids) VALUES($1,$2,$3,'Parser',$4)", next.id, f.project, i+1, []string{"sprint"})
+				defer exec(t, "DELETE FROM teams WHERE id=$1", next.id)
+				end(t, w, turn, finished)
+				if scenario != "sprint takeover" {
+					if scenario == "failed lead" {
+						exec(t, "UPDATE agents SET state='failed',failure_reason='machine_did_not_answer' WHERE id=$1", next.id)
+					} else {
+						exec(t, "UPDATE agents SET state='stopped' WHERE id=$1", next.id)
+					}
+					check(1, 0)
+					exec(t, "UPDATE agents SET state='idle',failure_reason=NULL WHERE id=$1", next.id)
+				}
+				check(1, 1)
 			case "verdict", "automatic refusal", "builder claim", "rule denial", "runner refusal":
 				turn := check(1, 0)
 				s = restart()
@@ -231,7 +322,7 @@ func testFilingSweep(t *testing.T, db *store.Store) {
 	}
 }
 
-// Exercise the authenticated cancellation path after the automatic denial.
+// Exercise the authenticated cancellation path even when the runner reports a normal finish.
 func cancelFilingTurn(t *testing.T, db *store.Store, service *agents.Service, worker string) {
 	t.Helper()
 	sessions := auth.NewSessions(db, auth.Password{})

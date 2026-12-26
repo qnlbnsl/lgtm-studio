@@ -64,9 +64,13 @@ type StallEvent struct {
 	Stalls int
 }
 
+// RunPending reports whether a worker is waiting for a run or its result message.
+type RunPending func(ctx context.Context, tx *store.Tx, agentID string) (bool, error)
+
 // StallHooks are the answers that the stall watch needs from other parts. The app wires them in,
 // so that this package imports neither the Settings part nor the Board part.
 type StallHooks struct {
+	PendingRuns []RunPending
 	// Watch reads the service's settings of the stall watch. Without it the sweep follows the rule
 	// of sprint 7 alone: a worker that stays silent for Limits.Stall is told to its lead.
 	Watch func(ctx context.Context, q machines.Querier) (*webv1.StallWatch, error)
@@ -300,7 +304,7 @@ func (s *Service) watchStalls(ctx context.Context, tx *store.Tx, machine machine
 	return sweepEach(ctx, tx, "stall watch", []watch{
 		{"usage holds", func(tx *store.Tx) error { return s.releaseUsageHolds(ctx, tx, machine.ID) }},
 		{"silent agents", func(tx *store.Tx) error { return s.watchSilence(ctx, tx, machine, checkedAt, rules) }},
-		{"unfiled work", func(tx *store.Tx) error { return s.watchUnfiled(ctx, tx, machine.ID) }},
+		{"unfiled work", func(tx *store.Tx) error { return s.watchUnfiled(ctx, tx, machine.ID, checkedAt) }},
 		{"assigned work", func(tx *store.Tx) error { return s.watchAssignedWork(ctx, tx, machine.ID, checkedAt, rules) }},
 		{"usage limits", func(tx *store.Tx) error { return s.watchUsageLimits(ctx, tx, machine, checkedAt, rules) }},
 		{"crashed programs", func(tx *store.Tx) error { return s.watchCrashes(ctx, tx, machine.ID, checkedAt, rules) }},

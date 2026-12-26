@@ -27950,9 +27950,19 @@ Studio never grants the command to keep the turn going.
 
 The server checks idle holders at startup and on each agent sweep.
 A finished turn or a cancellation after an automatic refusal earns one reminder per assignment.
+A review that returns the task for changes starts a new assignment.
 The reminder asks the worker to file the result or the blocker with `finish_task`.
-If the worker ends another such turn with the task still claimed, the lead gets one notice naming the task and the `read_worker` tool.
-Explicit cancellations, stops, exhausted accounts and refused sign-ins keep their existing handling.
-A worker waiting for a person or for a reply from its lead receives no reminder.
+If the worker ends another such turn with the task still claimed, the current sprint lead gets one notice.
+An undelivered reminder also triggers that notice.
+The notice names the task and points the lead to `read_worker` for the last answer.
+The notice waits while the current lead is stopped or has failed.
+
+A cancellation requested by the owner or lead suppresses the reminder even if the turn reports a normal finish.
+Stops, exhausted accounts and refused sign-ins keep their existing handling.
+The watch waits for a person to answer an open request.
+It also waits for a test or action run that the worker started to deliver its result.
+Only posts sent during the current assignment can delay the reminder.
+An open question delays it until the answer arrives.
+A handoff that requests action delays it until a recipient replies or 15 minutes pass.
 The fix applies in all four deployment modes.
 The checks are `TestUnfiled`, `TestReadOnlyFilingInstructions` and `TestCodexCommandRefusal`.
