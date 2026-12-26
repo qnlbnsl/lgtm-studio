@@ -5,6 +5,7 @@ import { studio } from './replay.mjs';
 const read = path => readFileSync(new URL(path, import.meta.url));
 const files = new Map([
   ['/', ['samples/index.html', 'text/html; charset=utf-8']],
+  ['/plain', ['samples/plain.html', 'text/html; charset=utf-8']],
   ['/fonts/inter.woff2', ['../../third_party/inter/InterVariable-latin.woff2', 'font/woff2']],
   ['/fonts/mono.woff2', ['../../third_party/jetbrains-mono/JetBrainsMono-latin.woff2', 'font/woff2']],
 ]);
@@ -15,6 +16,9 @@ export const samples = [
   { component: 'button', state: 'focused', script: { selector: '#button', focus: '#button' } },
   { component: 'composer', state: 'focused', script: { selector: '#composer', focus: '#composer textarea' } },
   { component: 'native', state: 'default', script: { selector: '#native', route: '/#native' } },
+  ...['white-card', 'gradient', 'over', 'search', 'long', 'panel', 'translucent', 'spill', 'corner', 'date', 'progress'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/plain' } })),
+  { component: 'search', state: 'focused', script: { selector: '#search', route: '/plain', focus: '#search input' } },
+  { component: 'body', state: 'default', script: { selector: 'body', route: '/plain#tinted' } },
   { component: 'page', state: 'default', script: {} },
 ];
 

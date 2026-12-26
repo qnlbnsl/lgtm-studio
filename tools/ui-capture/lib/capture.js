@@ -152,7 +152,11 @@
     const top = lines[0].top, bottom = lines[lines.length - 1].bottom;
     const size = parseFloat(cs.fontSize);
     const contentH = (bottom - top) / lines.length;
-    const lh = cs.lineHeight === 'normal' ? contentH : parseFloat(cs.lineHeight);
+    // The browser counts in steps of 1/64 pixel and drops the rest, so its lines are a little closer than
+    // the style says. Over many lines that is a whole pixel, so the distance is measured.
+    const styled = cs.lineHeight === 'normal' ? contentH : Math.floor(parseFloat(cs.lineHeight) * 64) / 64;
+    const advance = lines.length > 1 && lines.at(-1).end >= 0 ? (lines.at(-1).top - lines[0].top) / (lines.length - 1) : styled;
+    const lh = Math.abs(advance - styled) < 0.5 ? advance : styled;
     // The line box is centred on the glyph box of the first line.
     const lineTop = lines[0].top + (lines[0].bottom - lines[0].top - lh) / 2;
     const families = cs.fontFamily.split(',').map((f) => f.trim().replace(/^["']|["']$/g, ''));
@@ -185,7 +189,7 @@
       t: 'text', name: text.length > 24 ? text.slice(0, 24) + '…' : text, text,
       ax: left + scrollX, ay: lineTop + scrollY, w: trunc ? tw : right - left, h: lh * lines.length, lines: lines.length,
       ...face(families[0], cs.fontWeight), families, size, italic: cs.fontStyle === 'italic',
-      lh: R(lh), ls: R((cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing)) + lsAdd),
+      lh: P(lh), ls: R((cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing)) + lsAdd),
       color: color(cs.color) || '#000000', align: cs.textAlign === 'start' ? 'left' : cs.textAlign,
       ...decoration(el, cs, size), features: features(cs),
     }];
@@ -437,6 +441,14 @@
     };
   }
 
+  // Every change to the page, so that restore() can take it back.
+  const undo = [];
+  function mark(el, name, value) {
+    const was = el.getAttribute(name);
+    el.setAttribute(name, value);
+    undo.push(() => was === null ? el.removeAttribute(name) : el.setAttribute(name, was));
+  }
+
   function walk(el, ctx) {
     // Returns an array of specs: a flattened element returns its children's specs.
     if (el.nodeType !== 1) return [];
@@ -460,9 +472,9 @@
     }
     // The browser paints these controls itself, so no style says how they look. A picture is the true shape.
     if (tag === 'INPUT' && ['checkbox', 'radio', 'range', 'color', 'file', 'date', 'time', 'month', 'week', 'datetime-local'].includes(el.type) && cs.appearance !== 'none' || tag === 'PROGRESS' || tag === 'METER') {
-      const f = { t: 'frame', name: nameOf(el), ...abs(r), children: [], absolute: abspos, bg: null, raster: 'uic' + (++counter), shadow: null, radius: null, border: null, opacity: 1, clip: false, layout: null };
-      el.setAttribute('data-uic', f.raster);
-      el.setAttribute('data-uic-icon', '1');
+      const f = { t: 'frame', name: nameOf(el), ...abs(r), children: [], absolute: abspos, bg: null, raster: 'uic' + (++counter), substitute: true, shadow: null, radius: null, border: null, opacity: 1, clip: false, layout: null };
+      mark(el, 'data-uic', f.raster);
+      mark(el, 'data-uic-icon', '1');
       return [f, ...outline(el, cs, r)];
     }
     const p = paintOf(el, cs, r);
@@ -473,8 +485,8 @@
     const childClip = clips ? { left: Math.max(r.left, ctx.clip ? ctx.clip.left : -1e9), right: Math.min(r.right, ctx.clip ? ctx.clip.right : 1e9), top: Math.max(r.top, ctx.clip ? ctx.clip.top : -1e9), bottom: Math.min(r.bottom, ctx.clip ? ctx.clip.bottom : 1e9) } : ctx.clip;
     // An icon font glyph or an emoji (private-use or pictographic characters only) cannot be drawn by the design tool: keep it as a picture of the element.
     if (!el.children.length && /^[\uE000-\uF8FF\p{Extended_Pictographic}\uFE0F\u200D\s]+$/u.test(el.textContent) && el.textContent.trim()) {
-      const f = { t: 'frame', name: 'icon', ...abs(r), children: [], absolute: false, bg: null, raster: 'uic' + (++counter), shadow: null, radius: null, border: null, opacity: 1, clip: false, layout: null };
-      el.setAttribute('data-uic', f.raster); el.setAttribute('data-uic-icon', '1');
+      const f = { t: 'frame', name: 'icon', ...abs(r), children: [], absolute: false, bg: null, raster: 'uic' + (++counter), substitute: true, shadow: null, radius: null, border: null, opacity: 1, clip: false, layout: null };
+      mark(el, 'data-uic', f.raster); mark(el, 'data-uic-icon', '1');
       return [f];
     }
     // Children.
@@ -547,7 +559,12 @@
     // The arrow of a list that the browser paints itself has no style either, and its picture holds the box too.
     const list = tag === 'SELECT' && cs.appearance !== 'none';
     if (list) f.border = f.radius = f.bg = null;
-    if (p.rasterBg || list) { f.raster = 'uic' + (++counter); el.setAttribute('data-uic', f.raster); }
+    if (p.rasterBg || list) {
+      f.raster = 'uic' + (++counter);
+      // An image file that the page shows is an image in the drawing too. Anything else is a stand-in for a drawing.
+      f.substitute = list || /gradient\(|paint\(|element\(/.test(cs.backgroundImage);
+      mark(el, 'data-uic', f.raster);
+    }
     // The two lines in the corner of a text area that a person can pull larger.
     if (tag === 'TEXTAREA' && cs.resize !== 'none') {
       const right = Math.round(r.right - parseFloat(cs.borderRightWidth)) + scrollX, bottom = Math.round(r.bottom - parseFloat(cs.borderBottomWidth)) + scrollY;
@@ -621,11 +638,12 @@
   }
 
   // Turn ::before and ::after boxes into elements, so that they are measured like any other box. A box stays
-  // as it was when an element beside it would move or change its style.
-  function realise(root) {
+  // as it was when an element beside it would move or change its style, unless only its room is measured.
+  function realise(root, measure) {
     const rule = document.createElement('style');
     rule.textContent = '[data-uic-before]::before,[data-uic-after]::after{content:none!important}';
     document.head.append(rule);
+    undo.push(() => rule.remove());
     const look = (el) => [el, ...el.children, ...(el === root ? [] : el.parentElement?.children ?? [])].filter((n) => n.tagName !== 'UIC-PSEUDO').map((n) => {
       const b = n.getBoundingClientRect(), s = getComputedStyle(n);
       return [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 20)).join() + s.color + s.backgroundColor + s.fontWeight + s.display + s.borderTopWidth + s.borderLeftWidth;
@@ -645,7 +663,8 @@
         box.textContent = text;
         el.setAttribute('data-uic-' + at, '');
         if (at === 'before') el.prepend(box); else el.append(box);
-        if (look(el) !== was) { box.remove(); el.removeAttribute('data-uic-' + at); }
+        const back = () => { box.remove(); el.removeAttribute('data-uic-' + at); };
+        if (!measure && look(el) !== was) back(); else undo.push(back);
       }
     }
   }
@@ -664,33 +683,64 @@
   window.uiCapture = {
     /** Freeze everything that changes without the user: animations, transitions, the caret. Letters are drawn in
      *  their own shapes, as on a dense screen, because the design tool does not fit them to the pixels as Linux does. */
-    freeze() {
+    freeze(focus) {
       this.frozen = true;
       const st = document.createElement('style');
-      st.textContent = '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important;text-rendering:geometricPrecision!important;scroll-behavior:auto!important}';
+      st.textContent = '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important;text-rendering:geometricPrecision!important;scroll-behavior:auto!important}' +
+        // The outline that a click leaves behind is not a style of the page. A state that is captured focused keeps it.
+        (focus ? '' : ':focus:not(:focus-visible){outline:none!important}');
       document.head.appendChild(st);
+      undo.push(() => st.remove());
       // A program that puts a text together from parts leaves a node for each part, and the browser starts
       // each part on a step of its own. The drawing holds one text, so the picture shows one as well.
       document.body.normalize();
     },
     /** Say that an element is an instance of a component; screens captured later place the instance. */
-    markInstance(el, of, variant, text, locator) { instances.set(el, { of, variant, text, locator }); el.setAttribute('data-uic-instance', of); },
+    markInstance(el, of, variant, text, locator) { instances.set(el, { of, variant, text, locator }); mark(el, 'data-uic-instance', of); },
     clearInstances() { instances.clear(); },
     ascents,
-    /** The room around an element's box that its own shadow and outline paint, and at most 64 pixels. */
-    inkRoom(el) {
-      const cs = getComputedStyle(el), room = { l: 0, r: 0, t: 0, b: 0 };
-      const grow = (x, y, by) => {
-        room.l = Math.max(room.l, by - x); room.r = Math.max(room.r, by + x);
-        room.t = Math.max(room.t, by - y); room.b = Math.max(room.b, by + y);
+    /** Takes back what the capture changed on the page. Text that a program put in parts stays joined. */
+    restore(to = 0) { while (undo.length > to) undo.pop()(); },
+    /** What an element and everything visible in it paints, with shadows, outlines and overflow, in the window. */
+    ink(root) {
+      // A box of ::before or ::after has no measures of its own, so it is an element while this looks.
+      const before = undo.length;
+      realise(root, true);
+      try { return this.inkOf(root); } finally { this.restore(before); }
+    },
+    inkOf(root) {
+      const all = root.getBoundingClientRect(), box = { left: all.left, top: all.top, right: all.right, bottom: all.bottom };
+      const add = (r, clip) => {
+        const left = Math.max(r.left, clip.left), top = Math.max(r.top, clip.top), right = Math.min(r.right, clip.right), bottom = Math.min(r.bottom, clip.bottom);
+        if (right <= left || bottom <= top) return;
+        box.left = Math.min(box.left, left); box.top = Math.min(box.top, top); box.right = Math.max(box.right, right); box.bottom = Math.max(box.bottom, bottom);
       };
-      for (const s of (shadows(cs.boxShadow) || '').split(', ')) {
-        const [x, y, blur, spread] = s.split(' ').map(parseFloat);
-        if (Number.isFinite(x)) grow(x, y, blur + spread);
-      }
-      if (cs.outlineStyle !== 'none') grow(0, 0, parseFloat(cs.outlineWidth) + Math.max(0, parseFloat(cs.outlineOffset)));
-      for (const k in room) room[k] = Math.min(64, room[k]);
-      return room;
+      // Nothing left of or above the page is ever shown.
+      (function visit(el, clip) {
+        const cs = getComputedStyle(el), r = el.getBoundingClientRect();
+        if (cs.display === 'none' || +cs.opacity === 0) return;
+        if (cs.visibility === 'visible' && cs.display !== 'contents') {
+          const p = paintOf(el, cs, r), wide = (x, y, by) => add({ left: r.left + x - by, top: r.top + y - by, right: r.right + x + by, bottom: r.bottom + y + by }, clip);
+          if (p.bg || p.rasterBg || p.border || /^(IMG|svg|INPUT|TEXTAREA|SELECT|PROGRESS|METER|CANVAS|VIDEO)$/.test(el.tagName)) wide(0, 0, 0);
+          for (const s of (p.shadow || '').split(', ')) {
+            const [x, y, blur, spread] = s.split(' ').map(parseFloat);
+            if (Number.isFinite(x)) wide(x, y, blur + spread);
+          }
+          if (outline(el, cs, r).length) wide(0, 0, parseFloat(cs.outlineWidth) + (parseFloat(cs.outlineOffset) || 0));
+          for (const n of el.childNodes) if (n.nodeType === 3 && n.data.trim()) {
+            const range = document.createRange();
+            range.selectNodeContents(n);
+            for (const line of range.getClientRects()) add(line, clip);
+          }
+        }
+        if (el.tagName === 'svg') return;
+        const cut = (v) => ['hidden', 'auto', 'scroll', 'clip'].includes(v), inner = { ...clip };
+        if (cut(cs.overflowX) || cut(cs.overflowY)) {
+          inner.left = Math.max(clip.left, r.left); inner.top = Math.max(clip.top, r.top); inner.right = Math.min(clip.right, r.right); inner.bottom = Math.min(clip.bottom, r.bottom);
+        }
+        for (const child of el.children) visit(child, inner);
+      })(root, { left: -scrollX, top: -scrollY, right: 1e9, bottom: 1e9 });
+      return box;
     },
     /** Capture an element as one node tree. The root is placed at 0,0. */
     node(el, opts = {}) {
@@ -708,7 +758,7 @@
         return root;
       }
       const r = el.getBoundingClientRect();
-      const ctx = { root: el, clip: opts.clip === false ? null : { left: r.left, right: r.right, top: r.top, bottom: r.bottom } };
+      const ctx = { root: el, clip: opts.clip === false ? null : this.ink(el) };
       // The element itself must not be taken for an instance of the component it defines.
       const own = instances.get(el); instances.delete(el);
       realise(el);

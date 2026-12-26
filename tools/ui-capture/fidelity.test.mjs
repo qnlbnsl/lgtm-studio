@@ -6,6 +6,9 @@
 // The test needs Docker and an editor image of this checkout, built from deploy/editor.Dockerfile.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { chromium } from '@playwright/test';
+import { decode } from './lib/png.mjs';
 import { pool, replay, table } from './replay.mjs';
 import { captureSample, samples } from './samples.mjs';
 
@@ -51,7 +54,23 @@ const faults = [
   ['a soft shadow is a quarter weaker', 'dialog', 'default', s => { s.shadow = s.shadow.replace('0.22', '0.165'); }],
   ['a border is missing', 'card', 'default', s => { s.border = null; }],
   ['the corners are square', 'card', 'default', s => { s.radius = null; }],
+  // Faults that a picture of the drawing could hide.
+  ['a red box on a gradient has no fill', 'gradient', 'default', s => { layer(s, 'i').bg = null; }, true],
+  ['the upper edge of a focus ring outside the component is missing', 'search', 'focused', s => { layer(s, 'outline').border.w.t = 0; }],
+  ['a label that hangs out of the component is missing', 'spill', 'default', s => drop(s, layer(s, 'b')), true],
+  ['a badge of ::after that hangs out of the component is missing', 'corner', 'default', s => drop(s, layer(s, 'pseudo::after')), true],
+  ['a white card has no fill on a white page', 'white-card', 'default', s => { s.bg = null; }, true],
+  ['a white card is half transparent on a white page', 'white-card', 'default', s => { s.bg = '#ffffff80'; }, true],
+  ['a coloured body has no fill', 'body', 'default', s => { s.bg = null; }, true],
+  ['a tint has another opacity', 'translucent', 'default', s => { s.bg = 'rgba(36,87,214,0.2)'; }, true],
 ];
+// The drawing has no true equal for these, so a person decides on the difference that the check reports.
+const forPerson = {
+  native: 'In a font of the machine',
+  bar: 'A picture supplies 100% of this: bar',
+  date: 'A picture supplies 100% of this: date',
+  progress: 'A picture supplies 100% of this: progress',
+};
 
 test('faithful drawings pass and faulty drawings do not', async t => {
   const right = await pool(samples, jobs, captureSample);
@@ -64,14 +83,24 @@ test('faithful drawings pass and faulty drawings do not', async t => {
     assert.notEqual(JSON.stringify(spec), before, `"${fault}" changes nothing.`);
     return { component, state: fault, capture, spec };
   });
-  const items = [...right, ...wrong], rows = await replay(items, { jobs });
+  const { capture: { spec: { picture, ...bare }, ...rest } } = right.find(i => i.component === 'button' && i.state === 'default');
+  const old = { component: 'button', state: 'without its page', capture: { ...rest, spec: bare } };
+  const items = [...right, ...wrong, old], rows = await replay(items, { jobs });
   t.diagnostic('\n' + table(rows, items));
+  await t.test('a capture without the page behind it asks for a new one', () => {
+    assert.match(rows.at(-1).error ?? '', /Capture it again/);
+  });
+  await t.test('the capture keeps nothing of the page that the element covers', () => {
+    const { spec: { picture } } = right.find(i => i.component === 'panel').capture, { w, h, data } = decode(Buffer.from(picture.backdrop, 'base64'));
+    for (let y = 8; y < h - 8; y++) for (let x = 8; x < w - 8; x++) assert.ok([0, 255].includes(data[(y * w + x) * 4]), `${x},${y}`);
+  });
   for (const row of rows.slice(0, right.length)) {
     await t.test(`${row.component} ${row.state} is drawn faithfully`, () => {
       assert.equal(row.error, undefined);
       assert.equal(row.placement, true, row.problem);
-      // The editor does not have a font that the page took from the machine. Only a person can accept another one.
-      assert.equal(row.regions.length > 0, row.component === 'native', JSON.stringify(row.regions.map(r => [r.x, r.y, r.w, r.h, r.scores, r.element])));
+      if (forPerson[row.component]) {
+        assert.ok(row.regions.length && row.regions.every(r => r.verdict === 'review' && r.element.includes(forPerson[row.component])), JSON.stringify(row.regions.map(r => r.element)));
+      } else assert.deepEqual(row.regions, [], JSON.stringify(row.regions.map(r => [r.x, r.y, r.w, r.h, r.scores, r.element])));
     });
   }
   for (const [i, [fault, , , , moved]] of faults.entries()) {
@@ -83,4 +112,29 @@ test('faithful drawings pass and faulty drawings do not', async t => {
       if (moved) assert.equal(row.placement, false);
     });
   }
+});
+
+test('a component that is larger than the server takes is refused before its picture', async () => {
+  await assert.rejects(captureSample({ component: 'huge', state: 'default', script: { selector: '#huge', route: '/plain#huge' } }), /"tooLarge":true/);
+});
+
+test('the page is as before after a capture', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(), html = () => page.evaluate(() => document.documentElement.outerHTML);
+    await page.setContent('<style>b::before{content:"new ";color:#b3261e}</style><b id="a" style="color:#1d2433">order <input type="checkbox"></b><i>beside</i>');
+    await page.evaluate(readFileSync(new URL('lib/capture.js', import.meta.url), 'utf8'));
+    const before = await html();
+    const during = await page.evaluate(() => {
+      const el = document.querySelector('#a');
+      window.uiCapture.freeze();
+      window.uiCapture.markInstance(document.querySelector('i'), 'other', {}, {}, 'i');
+      window.uiCapture.component(el, 'a', {});
+      const html = document.documentElement.outerHTML;
+      window.uiCapture.restore();
+      return html;
+    });
+    assert.match(during, /uic-pseudo/);
+    assert.equal(await html(), before);
+  } finally { await browser.close(); }
 });

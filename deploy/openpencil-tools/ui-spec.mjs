@@ -229,6 +229,34 @@ export function replaceTree(graph, old, fresh, links) {
 // The generated vector paths and expanded instance children are implementation
 // details. Their containing boxes are the captured elements. The answer names the
 // first layer that is not where the browser had it, or is empty.
+// The part of a pixel that the first visible fill covers. The tool keeps the opacity of a colour in both places.
+const cover = n => { const f = n.fills?.find(f => f.visible); return f ? Math.min(f.opacity,f.color?.a ?? 1) : 0; };
+const alpha = colour => {
+  const part = colour.match(/^rgba\((?:[^,]+,){3}([^)]+)\)$/)?.[1];
+  return part ? Number(part) : /^#[0-9a-f]{8}$/i.test(colour) ? parseInt(colour.slice(7),16)/255 : 1;
+};
+
+// A white card without its fill looks the same on a white page. So the drawing itself must have every
+// fill of the capture, at the same opacity. Its colour is left to the pictures, which show it.
+function fillProblem(n,s) {
+  const near = (x,y) => Math.abs(x-y)<=0.02;
+  if (!n.visible) return ' is hidden.';
+  if (!near(n.opacity,s.opacity ?? 1)) return ' has another opacity.';
+  const image = s.image || s.t==='image' && s.src;
+  if (image) return n.fills.some(f => f.visible && f.type==='IMAGE' && near(f.opacity,1)) ? '' : ' has no image.';
+  const colour = s.t==='text' ? s.text && s.color : s.t==='frame' && s.bg;
+  if (!colour || near(cover(n),alpha(colour))) return '';
+  return cover(n) ? ' has a fill of another opacity.' : ' has no fill.';
+}
+
+// Says which parts of the drawing are only pictures, and how much of the visible area they supply.
+export function pictureNote(job) {
+  const all = job.Capture.spec.picture?.pictures ?? [];
+  if (!all.length) return '';
+  const list = all.slice(0,8).map(p => '"' + p.name + '" (' + Math.round(p.share*100) + '%)').join(', ');
+  return 'These layers are pictures and not drawn, with their share of the visible area: ' + list + (all.length>8 ? ' and ' + (all.length-8) + ' more.' : '.');
+}
+
 export function placementProblem(graph,root,job) {
   const expected = job.Kind==='component' ? 'COMPONENT' : 'FRAME';
   const spec = job.Capture.spec;
@@ -247,6 +275,8 @@ export function placementProblem(graph,root,job) {
     if (!s.foreign && !near(n.width,box.w) || !near(n.height,s.h)) {
       return name + ' is ' + round(n.width) + ' by ' + round(n.height) + ' instead of ' + round(box.w) + ' by ' + round(s.h) + '.';
     }
+    const fill = s.t!=='instance' && fillProblem(n,s);
+    if (fill) return name + fill;
     if (s.t==='instance') return n.componentId===job.Masters[s.of] ? '' : name + ' is an instance of another component.';
     const children = graph.getChildren(n.id);
     if (s.t==='svg') return children.length ? '' : name + ' has no drawing.';

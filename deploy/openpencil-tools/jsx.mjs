@@ -107,7 +107,7 @@ function svgEl(n, inLayout) {
     m = m.replace(/ viewBox="[^"]*"/, '').replace(/(<svg[^>]*>)([\s\S]*)(<\/svg>)/, (_, a, b, c) => `${a}<g transform="translate(${-vx * k} ${-vy * k}) scale(${k})">${b}</g>${c}`);
   }
   const pos = (!inLayout || n.absolute) ? ` x={${num(n.x)}} y={${num(n.y)}}` : '';
-  return `<Frame name={${q(n.name)}} w={${num(n.w)}} h={${num(n.h)}}${pos}${inLayout && n.absolute ? ' position="absolute"' : ''}${n.rotate ? ` rotate={${n.rotate}}` : ''}>${m}</Frame>`;
+  return `<Frame name={${q(n.name)}} w={${num(n.w)}} h={${num(n.h)}}${pos}${inLayout && n.absolute ? ' position="absolute"' : ''}${n.rotate ? ` rotate={${n.rotate}}` : ''}${n.opacity < 1 ? ` opacity={${n.opacity}}` : ''}>${m}</Frame>`;
 }
 
 export function toJsx(n, inLayout = false) {

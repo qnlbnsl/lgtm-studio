@@ -51,7 +51,8 @@ function row(renderer, node, top, height, fonts) {
     line.layout(1e6);
     const metrics = line.getLineMetrics()[0], up = Math.abs(metrics.ascent), down = Math.abs(metrics.descent);
     const [a, d] = fonts?.[fontKey(node)] ?? [Math.round(up), Math.round(down)];
-    const baseline = Math.round(top + (height - a - d) / 2 + a);
+    // The letters start on a step of 1/64 pixel. A saved number is a little off it, which matters at half a pixel.
+    const baseline = Math.round(Math.round((top + (height - a - d) / 2) * 64) / 64 + a);
     return { baseline, top: baseline - Math.round((height - up - down) / 2 + up) };
   } finally { line.delete(); }
 }

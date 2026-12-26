@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
 import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@open-pencil/scene-graph';
-import { flowSource, importedRoot, instances, markForeignText, placementProblem, renderSpec, replaceTree, snapshot } from './ui-spec.mjs';
+import { flowSource, importedRoot, instances, markForeignText, pictureNote, placementProblem, renderSpec, replaceTree, snapshot } from './ui-spec.mjs';
 import { renderLayer } from './ui-render.mjs';
 import './ui-fonts.mjs';
 
@@ -41,6 +41,8 @@ async function main() {
     return [key,master.name];
   }));
   if (job.Action === 'check') {
+    // What the page showed around the element decides whether a missing part can be seen.
+    if (job.Kind==='component' && !job.Capture.spec.picture?.backdrop) return { error:'This state was captured without the page behind it. Capture it again.' };
     const problem = placementProblem(graph,root,job);
     const ignored = {...job.Deferred,...job.Retired};
     const links = listPrototypeLinks(graph,root.id).filter(l => l.trigger==='ON_CLICK' && l.navigation==='NAVIGATE' &&
@@ -51,7 +53,8 @@ async function main() {
     if (copy) graph = await save(graph);
     const renders = [];
     for (const id of [root.id,...(copy ? [copy.id] : [])]) renders.push(await renderLayer(graph,graph.getNode(id),job.Capture.spec.picture));
-    return { placement:!problem,...(problem && { problem }),interaction,renders };
+    const pictures = pictureNote(job);
+    return { placement:!problem,...(problem && { problem }),...(pictures && { pictures }),interaction,renders };
   }
   const current = root && snapshot(graph,root);
   if (root && (job.Node || job.PendingSnapshot) && current !== job.Snapshot && current !== job.PendingSnapshot) {
