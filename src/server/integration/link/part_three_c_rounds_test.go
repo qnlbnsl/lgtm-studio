@@ -314,6 +314,6 @@ func (r *passingReviewer) pass(t *testing.T, f *partThreeCFixture, leadStart, sp
 		}
 	}
 	f.writeArguments(t, r.start, name+"-pass-args", map[string]any{"task_id": task, "outcome": "complete",
-		"verdict": "pass", "summary": "Reviewed the agreed behavior.", "grade": 9})
+		"verdict": "pass", "summary": f.passedProduct(t, scalar[string](t, f.db, "SELECT project_id FROM sprints WHERE id = $1", sprintID), sprintID, "Reviewed the agreed behavior."), "grade": 9})
 	f.succeeded(t, r.start, name+"-pass")
 }

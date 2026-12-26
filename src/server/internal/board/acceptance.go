@@ -61,37 +61,49 @@ func saveChecks(ctx context.Context, tx *store.Tx, id string, checks []*acceptan
 	return err
 }
 
-// Bind a subject verdict to the current work. Single legacy prose checks
-// accept a single narrative result. Multiple checks always require their keys.
-func reviewedChecks(ctx context.Context, tx *store.Tx, review taskRow, worker string, req *linkv1.FinishTaskRequest) ([]*acceptance.Check, error) {
+// Bind a subject verdict to the current work. Every check requires its key.
+// The second result is the summary to record, which holds the findings as well.
+func reviewedChecks(ctx context.Context, tx *store.Tx, review taskRow, worker string, req *linkv1.FinishTaskRequest) ([]*acceptance.Check, string, error) {
+	summary := req.GetSummary()
 	if review.SubjectID == nil || req.GetOutcome() != linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE {
-		return nil, nil
+		return nil, summary, nil
 	}
 	subject, found, err := readTask(ctx, tx, review.ProjectID, *review.SubjectID)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if !found || subject.State != stateReview || subject.Holder == nil || *subject.Holder == worker {
-		return nil, invalid("Only an independent reviewer can verify the current submission.")
+		return nil, "", invalid("Only an independent reviewer can verify the current submission.")
 	}
 	checks := taskChecks(subject.ID, subject.Title, subject.DoneWhen)
 	candidate := review.ID
 	if subject.Commit != nil {
 		candidate = *subject.Commit
 	}
-	if req.GetVerdict() == linkv1.ReviewVerdict_REVIEW_VERDICT_PASS {
+	pass := req.GetVerdict() == linkv1.ReviewVerdict_REVIEW_VERDICT_PASS
+	findings, problems := taskFindings(req.GetFindings(), pass)
+	if pass {
 		acceptance.Set(checks, "verified", worker, candidate)
-		summary := strings.TrimSpace(req.GetSummary())
-		if err := productEvidence(checks, summary); err != nil {
-			return nil, invalid("Return one evidence line per assigned check in the review summary. " + err.Error() + ".")
-		}
-	} else {
-		acceptance.Set(checks, "repairing", worker, candidate)
-		for _, c := range checks {
-			c.Evidence = cut(req.GetSummary(), 1024)
+		// A finding is never the evidence of a check, so only the reviewer's own summary counts.
+		if err := acceptance.Evidence(checks, summary); err != nil {
+			problems = append(problems, evidenceRefusal(err))
 		}
 	}
-	return checks, nil
+	// One refusal names everything, so that the second try can succeed.
+	if len(problems) > 0 {
+		return nil, "", invalid(cut(strings.Join(problems, " "), 1024))
+	}
+	summary = findings + summary
+	if !validText(summary, maxSummaryBytes) {
+		return nil, "", invalid("The summary and the findings must be text of at most 20,480 bytes together.")
+	}
+	if !pass {
+		acceptance.Set(checks, "repairing", worker, candidate)
+		for _, c := range checks {
+			c.Evidence = excerpt(summary, 1024, review.ID)
+		}
+	}
+	return checks, summary, nil
 }
 
 func sprintChecks(ctx context.Context, q querier, sprints []*webv1.Sprint, raw map[string]string, imports map[string]bool) error {

@@ -28082,3 +28082,30 @@ The import lead must rebuild the import branch if the files came from there.
 The import lead, team leads and builders receive the same list of allowed paths in their briefs.
 The fix applies in all four deployment modes.
 The checks include `TestImportDeliveryProbe`, `TestImportPathsBeforeReview`, `TestLocalImportChecksTheEntireHistory` and `TestVerifiedImportPush`.
+
+## 2714. The result of a task review is refused when it has findings or an explanation
+
+Found on 2026-12-26 in a real import. State: closed.
+`finish_task` offered a field for findings, but the server refused it for the review of a single task.
+A passed review was refused as soon as its summary had a line that was not an evidence line.
+In one import 29 of 31 reviewers were refused at least once.
+
+The review of a single task now takes findings.
+Studio puts them before the summary, so they reach every post and record that carries the summary, and `read_task` shows them.
+A review round gets no finding record for them.
+Each finding needs a severity or a risk score, and a pass takes only minor findings.
+A request for changes, and a pass with findings, also reach the lead of an ordinary project in a post that wakes nobody.
+A text that is cut names the task that holds all of it.
+
+A pass still needs one line of evidence for each assigned check, also when a task has a single check.
+The evidence stands on the line of the identifier.
+Marks before and around the identifier do not count, such as a list, a checkbox, a quotation, bold text or code.
+Every other line is kept as the explanation, also a line that continues the evidence.
+A repeated identifier, an identifier of no assigned check and a placeholder are refused.
+One refusal shows the line to send for each missing check, and it names every other kind of problem.
+A refusal holds at most 1,024 bytes, so a long list ends with the number of the others.
+The same rules apply to the pass of a product review, also when its sprint has a single check.
+The review of a plan names no checks, so its pass needs no evidence line.
+A reviewer that gives a verdict or findings with the outcome `blocked` is told how to ask for changes.
+The fix applies in all four deployment modes.
+The checks include `TestTaskReviewWithFindingsAndExplanation`, `TestTaskPassNeedsTheIdentifierOfItsCheck`, `TestPassRefusalKeepsEveryKindOfProblem`, `TestProductPassRefusesPlaceholders`, `TestFindingsOfATaskReview` and `TestChecklist`.

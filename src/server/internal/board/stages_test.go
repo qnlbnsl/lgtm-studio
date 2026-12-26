@@ -282,6 +282,7 @@ func TestReviewClosedNeedsThisSprintsProductReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	clean := plan("Clean", 1)
+	check := f.sprint("p1", clean).GetAcceptance()[0].GetId()
 	waiting := plan("Waiting", 1)
 	f.write("Record a product review and a plan review", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO review_series (id, project_id, sprint_id, kind, state)
@@ -300,7 +301,8 @@ VALUES ('clean',1,1,$1,transaction_timestamp())`, candidate)
 		}
 		_, err = tx.Exec(ctx, `
 INSERT INTO tasks (id,project_id,sprint_id,number,title,brief,kind,files,depends_on,done_when,complexity,state,added_by_owner,series_id,round,verdict,completed_by_agent_id,summary)
-VALUES ('verdict','p1',$1,1,'Review','Review reports.',3,'{}','{}','',1,'done',false,'clean',1,1,'reviewer-1','I opened the report.')`, clean)
+VALUES ('verdict','p1',$1,1,'Review','Review reports.',3,'{}','{}','',1,'done',false,'clean',1,1,'reviewer-1',$2)`, clean,
+			check+": I opened the report.")
 		if err != nil {
 			return err
 		}
@@ -469,17 +471,6 @@ func TestHandoverAndDoneBothRecheckTasks(t *testing.T) {
 				t.Fatal("The lead bypassed the late task.")
 			}
 		})
-	}
-}
-
-func TestProductEvidenceRejectsStaleIdentifiers(t *testing.T) {
-	t.Parallel()
-	checks := productChecks(&webv1.Sprint{Id: "sprint", Goal: "Find every report."}, nil, nil)
-	if err := productEvidence(checks, "0123456789abcdef-1: The previous result passed."); err == nil {
-		t.Fatal("A stale product check counted as a single prose summary.")
-	}
-	if err := productEvidence(checks, "I confirmed the search returned every report."); err != nil {
-		t.Fatalf("The single prose check was rejected. %v", err)
 	}
 }
 

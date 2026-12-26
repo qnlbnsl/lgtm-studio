@@ -963,7 +963,7 @@ WHERE id = $1 AND state = $3 AND coalesce(holder_agent_id, '') = $4`, task.ID, w
 	if err := addEvent(ctx, tx, task.ID, e); err != nil {
 		return err
 	}
-	return b.taskPost(ctx, tx, task, worker, linkv1.PostKind_POST_KIND_NOTE, "Started.")
+	return b.taskPost(ctx, tx, task, worker, linkv1.PostKind_POST_KIND_NOTE, false, "Started.")
 }
 
 func (b *Board) checkOriginals(ctx context.Context, q querier, task taskRow, files []string) error {
@@ -1510,10 +1510,11 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	if commitForm.MatchString(req.GetHeadCommit()) {
 		task.HeadCommit = req.HeadCommit
 	}
-	verified, err := reviewedChecks(ctx, tx, task, worker.ID, req)
+	verified, summary, err := reviewedChecks(ctx, tx, task, worker.ID, req)
 	if err != nil {
 		return nil, err
 	}
+	req.Summary = summary
 	var tested *taskTestEvidence
 	if state == stateDone {
 		// Tool refusals commit. Check the run before giving the assignment completion credit.
@@ -1610,7 +1611,7 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 		checks := verdictCheck(task.ID)
 		acceptance.Set(checks, "verified", worker.ID, task.ID)
 		for _, c := range checks {
-			c.Evidence = cut(req.GetSummary(), 1024)
+			c.Evidence = excerpt(req.GetSummary(), 1024, task.ID)
 		}
 		if err := saveChecks(ctx, tx, task.ID, checks, false); err != nil {
 			return nil, err
@@ -1667,7 +1668,10 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 			detail = "Check the newly ready work or advance the sprint. " + detail
 		}
 	}
-	if err := b.taskPost(ctx, tx, task, worker, kind, detail); err != nil {
+	// The author hears a request for changes, and nobody else has work from it. The lead can read it,
+	// and the findings of a pass, in the channel.
+	forLead := task.SubjectID != nil && (req.GetVerdict() == linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES || len(req.GetFindings()) > 0)
+	if err := b.taskPost(ctx, tx, task, worker, kind, forLead, detail); err != nil {
 		return nil, err
 	}
 	return &linkv1.FinishTaskResult{State: stateValues[state]}, nil

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -222,7 +221,7 @@ SELECT t.sprint_id FROM tasks t JOIN review_series r ON r.id=t.series_id WHERE t
 	// the opening message. The reviewer can read all pages of the scope.
 	text := acceptance.Instructions(checks)
 	if len(text) > 8192 && index.Len() > 0 {
-		text = "\nRead the complete statements with read_task, starting at scope_after 0 and following each next page. Verify each statement's checks in order. On a pass, give one summary line per check as <identifier>: <observed evidence>.\n" + index.String()
+		text = "\nRead the complete statements with read_task, starting at scope_after 0 and following each next page. Verify each statement's checks in order. On a pass, give one summary line per check as " + acceptance.Format + ", with a specific observed result in place of the placeholder.\n" + index.String()
 	}
 	return text, nil
 }
@@ -250,25 +249,21 @@ func CheckProductPass(ctx context.Context, q Querier, sprintID, summary string) 
 	if err != nil {
 		return err
 	}
-	if err := productEvidence(checks, summary); err != nil {
-		return invalid("Give one evidence line per product check in the review summary. " + err.Error() + ".")
+	if err := acceptance.Evidence(checks, summary); err != nil {
+		return invalid(evidenceRefusal(err))
 	}
 	return nil
 }
 
-// A stale keyed result must not be mistaken for a legacy prose summary.
-var evidenceKey = regexp.MustCompile(`(?m)^\s*[a-f0-9]{16}-[0-9]+:`)
-
-func productEvidence(checks []*acceptance.Check, summary string) error {
-	summary = strings.TrimSpace(summary)
-	if len(checks) == 1 && !evidenceKey.MatchString(summary) {
-		if len(summary) < 8 {
-			return errors.New("give the observed result of the check")
-		}
-		checks[0].Evidence = cut(summary, 2048)
-		return nil
+// evidenceRefusal tells a reviewer how to complete the evidence of a pass at the next try.
+func evidenceRefusal(err error) string {
+	problem := err.Error()
+	var incomplete *acceptance.Incomplete
+	if errors.As(err, &incomplete) {
+		problem = incomplete.Repair()
 	}
-	return acceptance.Evidence(checks, summary)
+	return "A pass needs one line per assigned check in the summary, as " + acceptance.Format +
+		", with a specific result in place of the placeholder. Other lines are allowed. " + problem
 }
 
 // Display the first dissenting verdict ahead of any passes. All assignments
@@ -316,7 +311,7 @@ ORDER BY r.number DESC, t.verdict DESC, t.number LIMIT 1`, sprint.Id).Scan(&stat
 		status, reason = "pending", "The sprint changed. Repeat the product review on the current work."
 	case state == int(webv1.ReviewSeriesState_REVIEW_SERIES_STATE_ACCEPTED):
 		status, reason = "legacy", "The owner ended the review without a passing verdict."
-	case state == int(webv1.ReviewSeriesState_REVIEW_SERIES_STATE_CLEAN) && verdict == 1 && reviewer != "" && productEvidence(checks, summary) == nil:
+	case state == int(webv1.ReviewSeriesState_REVIEW_SERIES_STATE_CLEAN) && verdict == 1 && reviewer != "" && acceptance.Evidence(checks, summary) == nil:
 		acceptance.Set(checks, "verified", reviewer, candidate)
 		return nil
 	case state == int(webv1.ReviewSeriesState_REVIEW_SERIES_STATE_STUCK) || state == int(webv1.ReviewSeriesState_REVIEW_SERIES_STATE_WAITING_FOR_APPROVAL):

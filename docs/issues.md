@@ -7071,16 +7071,6 @@ What must hold: a faithful capture of an ordinary web interface passes its check
 Every deployment mode behaves in the same way.
 Where: `tools/ui-capture`; `deploy/openpencil-tools`; `src/server/internal/mockups/ui_check.go`.
 
-## 2714. The result of a task review is refused when it has findings or an explanation
-
-Found on 2026-12-26 in a real import. State: open. Priority: P1.
-`finish_task` offers a field for findings, but the server refuses it for the review of a single task.
-The evidence of a passed review is refused as soon as it has a line that is not an evidence line.
-In one import 29 of 31 reviewers were refused at least once, with 39 refusals in all.
-What must hold: a reviewer files a verdict at the first try, and its findings and its explanation reach the worker and the lead.
-Every deployment mode behaves in the same way.
-Where: `src/server/internal/reviews/reviews.go`; `Evidence` in `src/server/internal/acceptance/checks.go`; `finish_task` in `src/runner/internal/agents/tools.go`.
-
 ## 2715. The lead of an import team runs the type check for every builder
 
 Found on 2026-12-26 in a real import. State: open. Priority: P2.

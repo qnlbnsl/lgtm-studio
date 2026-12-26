@@ -261,7 +261,7 @@ func executionBrief(ctx context.Context, q querier, id string) (string, error) {
 	}
 	// Include independent observations and their commits from Studio itself.
 	// Keep the original inventory first, even if the task index must be cut.
-	rows, err := q.Query(ctx, `SELECT t.number,t.title,coalesce(t.commit,''),r.number,r.summary
+	rows, err := q.Query(ctx, `SELECT t.number,t.title,coalesce(t.commit,''),r.number,r.id,r.summary
  FROM tasks t JOIN tasks r ON r.subject_task_id=t.id
  WHERE t.sprint_id=$1 AND t.state='done' AND r.state='done' AND r.verdict=$2
  ORDER BY t.number`, id, int32(linkv1.ReviewVerdict_REVIEW_VERDICT_PASS))
@@ -271,11 +271,11 @@ func executionBrief(ctx context.Context, q querier, id string) (string, error) {
 	defer rows.Close()
 	for rows.Next() {
 		var task, review int
-		var title, commit, summary string
-		if err := rows.Scan(&task, &title, &commit, &review, &summary); err != nil {
+		var title, commit, reviewID, summary string
+		if err := rows.Scan(&task, &title, &commit, &review, &reviewID, &summary); err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&text, "Task %d, %s (%s), verified by review task %d: %s\n", task, title, commit, review, cut(summary, 240))
+		fmt.Fprintf(&text, "Task %d, %s (%s), verified by review task %d: %s\n", task, title, commit, review, excerpt(summary, 320, reviewID))
 		if text.Len() > 16384 {
 			text.WriteString("Read remaining evidence with read_task.\n")
 			break
@@ -285,14 +285,15 @@ func executionBrief(ctx context.Context, q querier, id string) (string, error) {
 }
 
 // Team activity stays visible. Need-to-know work stays in a direct channel.
-// Only an actual transition with a next actor enters delivery.
-func (b *Board) taskPost(ctx context.Context, tx *store.Tx, t taskRow, a Agent, kind linkv1.PostKind, text string) error {
+// Only an actual transition with a next actor enters delivery. An ordinary project has no other posts
+// than those, unless the text is for the lead to read. Such a post wakes nobody.
+func (b *Board) taskPost(ctx context.Context, tx *store.Tx, t taskRow, a Agent, kind linkv1.PostKind, forLead bool, text string) error {
 	p, found, err := readProject(ctx, tx, t.ProjectID)
 	if err != nil || !found {
 		return err
 	}
 	action := kind == linkv1.PostKind_POST_KIND_HANDOFF || kind == linkv1.PostKind_POST_KIND_BLOCKED
-	if !p.Import && !action {
+	if !p.Import && !action && !forLead {
 		return nil
 	}
 	lead, err := sprintTeam(ctx, tx, t.SprintID)
@@ -316,7 +317,7 @@ func (b *Board) taskPost(ctx context.Context, tx *store.Tx, t taskRow, a Agent, 
 	if err != nil {
 		return err
 	}
-	d := draft{project: p, channel: channel, author: &a, kind: int32(kind), task: &t, text: cut(t.Title+" — "+text, maxPostBytes), actionRequired: action}
+	d := draft{project: p, channel: channel, author: &a, kind: int32(kind), task: &t, text: excerpt(t.Title+" — "+text, maxPostBytes, t.ID), actionRequired: action}
 	if action {
 		d.eventKey, err = taskEventKey(ctx, tx, t.ID)
 		if err != nil {
