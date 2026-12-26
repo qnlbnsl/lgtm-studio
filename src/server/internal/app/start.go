@@ -477,6 +477,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// The stall watch follows the service's settings, tells leads through the notices, and returns
 	// a replaced worker's task to the queue. Stage 2, part 9, sprint D.
 	agentService.SetStallHooks(agents.StallHooks{
+		PendingRuns: []agents.RunPending{testruns.RunPending, actions.RunPending},
 		Watch: func(ctx context.Context, q machines.Querier) (*lgtmv1.StallWatch, error) {
 			current, err := settings.Read(ctx, q)
 			if err != nil {

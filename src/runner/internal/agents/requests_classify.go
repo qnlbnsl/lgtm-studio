@@ -300,7 +300,7 @@ func (s *acpSession) describePermission(p *acpPermission, call requestCall, leve
 		return nil, nil
 	}
 	asked := &linkv1.PermissionAsked{Action: action}
-	held := &heldRequest{action: action, allow: p.allow, deny: requestDenyOption(p.options), planExit: planExit(p)}
+	held := &heldRequest{action: action, allow: p.allow, deny: p.option, planExit: planExit(p)}
 	var cut bool
 	asked.Title, cut = s.requestDisplay(p.title, requestTitleLimit)
 	asked.Cut = cut || p.optionsCut
@@ -392,24 +392,6 @@ func (s *acpSession) describePermission(p *acpPermission, call requestCall, leve
 		}
 	}
 	return asked, held
-}
-
-// requestDenyOption returns the option of the kind reject_once that lets the turn continue:
-// Codex's decline before its cancel, and otherwise the first option of that kind.
-func requestDenyOption(options []requestOption) string {
-	first := ""
-	for _, option := range options {
-		if option.kind != "reject_once" {
-			continue
-		}
-		if option.id == "decline" {
-			return option.id
-		}
-		if first == "" {
-			first = option.id
-		}
-	}
-	return first
 }
 
 // requestFiles resolves the paths of a request against the session's folder. A path that cannot

@@ -16,12 +16,13 @@ import (
 // AnswerRequest to it, and tells it of a removed machine.
 func registerRequestHooks(state *link.State, service *requests.Service, agentService *agents.Service) error {
 	agentService.RegisterRequestHooks(agents.RequestHooks{
-		TurnEnded:    service.TurnEnded,
-		StartEnded:   service.StartEnded,
-		StartAdopted: service.StartAdopted,
-		Waiting:      service.Waiting,
-		WorkerLevel:  service.WorkerLevel,
-		Waits:        service.Waits,
+		TurnEnded:        service.TurnEnded,
+		StartEnded:       service.StartEnded,
+		StartAdopted:     service.StartAdopted,
+		Waiting:          service.Waiting,
+		AutomaticRefusal: service.AutomaticRefusal,
+		WorkerLevel:      service.WorkerLevel,
+		Waits:            service.Waits,
 	})
 	return state.RegisterPart(link.PartHooks{
 		ReportApplied: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{

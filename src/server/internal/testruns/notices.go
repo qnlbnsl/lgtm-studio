@@ -23,6 +23,14 @@ const listedFailures = 20
 // outputExcerpt is the most bytes of one result's output in an account.
 const outputExcerpt = 2 << 10
 
+// RunPending reports whether a run started by this agent still owes it a result.
+func RunPending(ctx context.Context, tx *store.Tx, agentID string) (bool, error) {
+	var pending bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM test_runs
+ WHERE agent_id=$1 AND (finished_at IS NULL OR notice_pending))`, agentID).Scan(&pending)
+	return pending, err
+}
+
 // deliverNotices sends the end of each finished run to the agent that made it, one write for each
 // run, with the lock of the agent's machine. Without a delivery installed, the notices wait.
 func (p *Part) deliverNotices(ctx context.Context) error {
