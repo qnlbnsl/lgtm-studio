@@ -57,10 +57,12 @@ awk 'FILENAME == ARGV[1] { if ($1 + 0 > longest[$2]) longest[$2] = $1 + 0; next 
 : > "$work/queue"
 compile() {
     xargs -a "$work/ordered" -P "$compilers" -L 1 bash -c '
+        set -eo pipefail
         cd -- "$2"
         go test $GO_TEST_POOL_RACE -c -o "$GO_TEST_POOL_WORK/bin/$1.test" . > "$GO_TEST_POOL_WORK/out/build-$1.log" 2>&1 || {
             printf "FAIL\t%s\t[build failed]\n" "$3" >&2; cat -- "$GO_TEST_POOL_WORK/out/build-$1.log" >&2; exit 1; }
-        [[ -x $GO_TEST_POOL_WORK/bin/$1.test ]] || exit 0
+        # Every package here has test files, so a missing program is an error and not an empty package.
+        [[ -x $GO_TEST_POOL_WORK/bin/$1.test ]] || { printf "FAIL\t%s\t[no test program]\n" "$3" >&2; exit 1; }
         "$GO_TEST_POOL_WORK/bin/$1.test" -test.list "^Test" > "$GO_TEST_POOL_WORK/out/names-$1" 2>&1 || {
             printf "FAIL\t%s\t[the tests could not be listed]\n" "$3" >&2; cat -- "$GO_TEST_POOL_WORK/out/names-$1" >&2; exit 1; }
         awk -v number="$1" -v folder="$2" -v package="$3" "
