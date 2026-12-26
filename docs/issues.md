@@ -6898,13 +6898,14 @@ What must hold: the lead hears of one report once, whichever turn answered last.
 ## 2693. The whole import tests still fail intermittently under load on SQLite
 
 Found on 2026-12-25 while checking issue 2692 with six tests at a time under the race detector.
-In one run of `TestImportAsksNothingBeforeItsMap`, the test client timed out waiting for `RepositorySetup`.
-In another run, `TestImportDiscoverySettlesItsExplorers` saw the stopped explorer of tests marked as interrupted, but the products part stayed pending.
-Neither run reported a closed runner stream.
-In a separate run the server closed the stream during the third explorer start and reported an unreachable database.
-That run did not capture which operation failed.
-Three runs with tracing then passed all six imports and showed five writer waits recovering on the same stream.
-With an extra 150 milliseconds on every SQLite write commit, the separate connection that `TestWholeImport` uses to update the sprint could not acquire the writer in five seconds.
-The server kept the runner connected until the test shut it down.
-The next check is to record the state of the lead and its waiting notices when the products part stays pending.
-The tests are in `src/server/internal/app/import_architecture_test.go` and `src/server/internal/app/import_whole_test.go`.
+A review on 2026-12-26 measured 48 import cases and separated several causes.
+Two paths in `src/server/internal/link/stream_write.go` can still end a healthy runner stream on a very slow disk.
+The first is a claim or a send that takes longer than two seconds after it holds the writer, its commit included.
+The second is the check of the server's identity after a wait, when that read takes longer than two seconds.
+No work is lost: the runner connects again, and its receipts stop a command that is sent again from running twice.
+In `TestImportDiscoverySettlesItsExplorers` the products part stayed pending in one of six rounds.
+A notice that reaches the lead after the test clears its notices gives the same picture, so this is probably a fault of the test: its lead never ends its turn, and the end of a turn settles the part.
+The state of the natural failure was not recorded.
+One timeout of `TestImportAsksNothingBeforeItsMap` while it waited for `RepositorySetup` was not seen again.
+With 150 milliseconds added to every commit, the second database connection of `TestWholeImport` cannot get the writer in five seconds.
+With 300 milliseconds, the creation of a join token fails as well, and a person can repeat it.
