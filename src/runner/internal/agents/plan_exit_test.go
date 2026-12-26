@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"testing"
-	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -84,74 +83,121 @@ func TestReadOnlyClaudeStartHasNoPlanTools(t *testing.T) {
 	}
 }
 
-// A session that was lowered to Read only still has ExitPlanMode. The runner never allows it, and it
-// refuses with the outcome cancelled, which refuses the call and lets the turn go on to its report.
-// The option reject would end the turn as cancelled.
+// planExitFixture is a Claude Code session at Automatic review in a running turn, whose level the
+// test lowers while the session asks to leave the plan mode.
+type planExitFixture struct {
+	acpFixture
+	session  *acpSession
+	asked    chan uint64
+	recorded *outputEventRecorder
+	terminal <-chan linkv1.TurnOutcome
+}
+
+// planExitRequest is Claude Code's request to leave the plan mode, with the choices of the pinned adapter.
+func planExitRequest(id int) acpFields {
+	return acpFields{"id": id, "method": "session/request_permission", "params": acpFields{
+		"sessionId": acpFixtureSession,
+		"toolCall":  acpFields{"toolCallId": "exit", "title": "Ready to code?", "kind": "switch_mode", "rawInput": acpFields{"plan": "The report."}},
+		"options": []acpFields{acpPermissionOption("exit-plan-auto", "allow_always"), acpPermissionOption("exit-plan-bypass", "allow_always"),
+			acpPermissionOption("exit-plan-default", "allow_once"), acpPermissionOption("reject", "reject_once")},
+	}}
+}
+
+// lowered expects the change of the mode to the plan mode and confirms it.
+func (s acpScript) lowered() acpScript {
+	return s.expect(acpSetConfigMethod, acpSelection("mode", "plan")).
+		reply(acpConfigResult(acpFixtureConfig("plan", "local", "medium")))
+}
+
+func startPlanExit(t *testing.T, build acpFixtureBuild, steps func(acpScript) acpScript) *planExitFixture {
+	t.Helper()
+	f := &planExitFixture{asked: make(chan uint64, 4), recorded: new(outputEventRecorder)}
+	f.acpFixture = build.start(t, steps(acpAutoScript().turn(acpFixtureGoal)).promptReply(acpFields{"stopReason": "end_turn"}))
+	f.session = f.autoSession(t)
+	f.session.requests.beginTurn(requestTurn{agent: "fixture-agent", start: "fixture-start", run: "fixture-run", number: 1,
+		emit: func(_ context.Context, event *linkv1.Event) error {
+			f.asked <- event.GetRequestAsked().GetRequest()
+			return nil
+		}})
+	f.terminal = requireACPPrompt(t, f.acpFixture, f.session, acpFixtureGoal, acpPermissionOutput(f.recorded))
+	return f
+}
+
+func (f *planExitFixture) next(t *testing.T) uint64 {
+	t.Helper()
+	select {
+	case number := <-f.asked:
+		return number
+	case <-f.ctx.Done():
+		t.Fatal("the runner reported no request")
+		return 0
+	}
+}
+
+func (f *planExitFixture) lower(t *testing.T) {
+	t.Helper()
+	if !f.session.setLevel(f.ctx, linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY) {
+		t.Fatal("the lowering was not confirmed")
+	}
+}
+
+func planExitChoice(number uint64, choice uint32) *linkv1.AnswerRequest {
+	return &linkv1.AnswerRequest{AgentId: "fixture-agent", StartId: "fixture-start",
+		Request: number, Answer: &linkv1.AnswerRequest_Choice{Choice: choice}}
+}
+
+func (f *planExitFixture) answer(t *testing.T, answer *linkv1.AnswerRequest) bool {
+	t.Helper()
+	answered, err := f.session.answerRequest(f.ctx, answer)
+	if err != nil {
+		t.Fatalf("the answer could not be written: %v", err)
+	}
+	return answered
+}
+
+// The runner refuses to leave the plan mode at Read only with the outcome cancelled, which refuses
+// the call and lets the turn go on to its report. The option reject would end the turn as
+// cancelled. It holds for a request of a lowered session, which still has ExitPlanMode, and for
+// each answer to a request that waited through the lowering.
 func TestPlanExitAfterLoweringKeepsTheTurn(t *testing.T) {
 	t.Parallel()
 	build := buildACPFixture(t)
-	config := func(mode string) acpFields { return acpConfigResult(acpFixtureConfig(mode, "local", "medium")) }
-	exit := func(id int) acpFields {
-		return acpFields{"id": id, "method": "session/request_permission", "params": acpFields{
-			"sessionId": acpFixtureSession,
-			"toolCall":  acpFields{"toolCallId": "exit", "title": "Ready to code?", "kind": "switch_mode", "rawInput": acpFields{"plan": "The report."}},
-			"options": []acpFields{acpPermissionOption("exit-plan-auto", "allow_always"), acpPermissionOption("exit-plan-bypass", "allow_always"),
-				acpPermissionOption("exit-plan-default", "allow_once"), acpPermissionOption("reject", "reject_once")},
-		}}
-	}
-	script := acpAutoScript().turn(acpFixtureGoal).
-		// The owner declines the first request, and the level is lowered while the second one waits.
-		frame(exit(41)).permissionReply("reject").
-		frame(exit(42)).
-		expect(acpSetConfigMethod, acpSelection("mode", "plan")).reply(config("plan")).
-		permissionReply("").
-		// The runner refuses a request at Read only by itself.
-		frame(exit(43)).permissionReply("").
-		promptReply(acpFields{"stopReason": "end_turn"})
-	f := build.start(t, script)
-	session := f.autoSession(t)
-	asked := make(chan uint64, 4)
-	session.requests.beginTurn(requestTurn{agent: "fixture-agent", start: "fixture-start", run: "fixture-run", number: 1,
-		emit: func(_ context.Context, event *linkv1.Event) error {
-			asked <- event.GetRequestAsked().GetRequest()
-			return nil
-		}})
-	terminal := requireACPPrompt(t, f, session, acpFixtureGoal, acpPermissionOutput(new(outputEventRecorder)))
-	next := func() uint64 {
-		t.Helper()
-		select {
-		case number := <-asked:
-			return number
-		case <-time.After(5 * time.Second):
-			t.Fatal("the runner reported no request")
-			return 0
-		}
-	}
-	choose := func(number uint64, choice uint32) bool {
-		t.Helper()
-		answered, err := session.answerRequest(f.ctx, &linkv1.AnswerRequest{AgentId: "fixture-agent", StartId: "fixture-start",
-			Request: number, Answer: &linkv1.AnswerRequest_Choice{Choice: choice}})
-		if err != nil {
-			t.Fatalf("the answer could not be written: %v", err)
-		}
-		return answered
-	}
-
-	if !choose(next(), 3) {
-		t.Fatal("the owner could not decline to leave the plan mode")
-	}
-	f.requirePermissionReply(t, "41", "reject")
-	waiting := next()
-	if !session.setLevel(f.ctx, linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY) {
-		t.Fatal("the lowering was not confirmed")
-	}
-	if choose(waiting, 0) {
-		t.Fatal("a choice above the lowered level was taken")
-	}
-	f.requirePermissionReply(t, "42", "")
-	f.requirePermissionReply(t, "43", "")
-	requireACPOutcome(t, f.ctx, terminal, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
-	if len(asked) != 0 {
-		t.Fatal("the owner was asked for a mode above Read only")
+	for _, tc := range []struct {
+		name   string
+		answer func(uint64) *linkv1.AnswerRequest
+		taken  bool
+	}{
+		{"a choice above the level", func(n uint64) *linkv1.AnswerRequest { return planExitChoice(n, 0) }, false},
+		{"no, keep planning", func(n uint64) *linkv1.AnswerRequest { return planExitChoice(n, 3) }, true},
+		{"the server's denial", func(n uint64) *linkv1.AnswerRequest {
+			return &linkv1.AnswerRequest{AgentId: "fixture-agent", StartId: "fixture-start", Request: n,
+				Answer: &linkv1.AnswerRequest_Decision{Decision: linkv1.RequestDecision_REQUEST_DECISION_DENY}}
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := startPlanExit(t, build, func(s acpScript) acpScript {
+				// Above Read only, the owner's rejection keeps its meaning.
+				return s.frame(planExitRequest(41)).permissionReply("reject").
+					frame(planExitRequest(42)).lowered().permissionReply("").
+					// The runner refuses a request at Read only by itself.
+					frame(planExitRequest(43)).permissionReply("")
+			})
+			if !f.answer(t, planExitChoice(f.next(t), 3)) {
+				t.Fatal("the owner could not decline to leave the plan mode")
+			}
+			f.requirePermissionReply(t, "41", "reject")
+			waiting := f.next(t)
+			f.lower(t)
+			if taken := f.answer(t, tc.answer(waiting)); taken != tc.taken {
+				t.Fatalf("the answer after the lowering was taken: %t, want %t", taken, tc.taken)
+			}
+			f.requirePermissionReply(t, "42", "")
+			f.requirePermissionReply(t, "43", "")
+			requireACPOutcome(t, f.ctx, f.terminal, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+			if len(f.asked) != 0 {
+				t.Fatal("the owner was asked for a mode above Read only")
+			}
+		})
 	}
 }

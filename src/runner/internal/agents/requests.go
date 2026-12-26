@@ -245,10 +245,11 @@ func (s *acpSession) answerRequest(ctx context.Context, answer *linkv1.AnswerReq
 	option, offered := held.option(answer, level)
 	if !offered {
 		option = held.deny
-		if held.planExit && level == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
-			// The level was lowered while the request waited (refusesPlanExit).
-			option = ""
-		}
+	}
+	if held.planExit && level == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+		// The level was lowered while the request waited. Every answer is a refusal then, also the
+		// owner's own rejection, and none may end the turn (refusesPlanExit).
+		option = ""
 	}
 	err := s.writeRequestOutcome(ctx, held.id, option)
 	return offered && err == nil, err
