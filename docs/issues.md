@@ -7085,15 +7085,6 @@ The two views therefore contradict each other, and neither says that the remaini
 What must hold: the progress of an import shows built, captured and checked work separately, and a sprint card agrees with it.
 The new presentation needs the owner's approval before it goes live.
 
-## 2719. The agent does not learn which layer fails the placement of an imported state
-
-Found on 2026-12-26 while issue 2713 was fixed. State: open. Priority: P2.
-The editor now names the layer that is missing, moved or of another size, for example "The layer "Save" is at 12.6,4.3 instead of 10.6,4.3.".
-The server drops this sentence and tells the agent only that the frame, dimensions or component placements differ.
-What must hold: the answer of the check names the layer, also when the agent reads the stored result later.
-Every deployment mode behaves in the same way.
-Where: `uiCheck` and `uiPage` in `src/server/internal/mockups/ui_check.go`; `placementProblem` in `deploy/openpencil-tools/ui-spec.mjs`.
-
 ## 2720. The comparison of imported states knows only the letters of Chromium on Linux
 
 Found on 2026-12-26 while issue 2713 was fixed. State: open. Priority: P2.
@@ -7114,6 +7105,9 @@ The drawing takes the nearest shape for them, their placement still passes, and 
 - A soft shadow with a spread on a box without an opaque background loses its spread.
 - A text that is a component property and runs over several lines beside other elements is drawn as one block.
 - The controls and gradients that the browser paints itself are pictures in the drawing, so they cannot be edited as shapes.
+  The answer of the check names each of them with its share of the visible area.
+  A state that is a picture for 90 percent or more goes to the lead.
+- A box of `::before` or `::after` that changes its neighbours when it becomes an element is left out of the drawing.
 
 What must hold: each of them is either drawn truly or named to the lead as a known difference.
 Every deployment mode behaves in the same way.

@@ -28100,23 +28100,36 @@ The comparison used to set two different pictures against each other.
 The export of the design tool cut the picture to its ink and drew it at twice its size, and it left out the page behind the element.
 The editor now draws a captured layer on the browser's own picture of the page, at the browser's size, with edges and baselines on the browser's pixels.
 The capture records what this needs in the captured tree: the room around the element, the page behind it and the measures of its fonts.
+The room is measured from everything visible in the element, so a focus ring, a shadow or a badge outside its box is compared too.
+The page behind an opaque part of the element is not kept, because it can hold text that the page did not show.
+A component that is larger than the server accepts is refused before its picture is taken.
 
 The capture now also records focus rings, pseudo elements, form controls, dashed lines, list markers and the lines of a table.
 The drawing uses the font files of the website for measuring and for drawing.
 Automatic layout is kept only where it puts every child on its captured place.
 Text in a font that the page did not load no longer fails the placement, because its width depends on the replacement font. The comparison of the pictures still shows it.
+The distance between the lines of a text is measured, because the browser rounds it down to a 64th of a pixel.
+
+A picture that stands in for a drawing is equal to itself, so it must not decide a check.
+Such a picture is taken without the layers in it and over it, so a missing layer shows.
+The answer of the check names these pictures and their share of the visible area.
+When they supply 90 percent or more of a state, the state goes to the lead for a decision.
+An image file that the page itself shows is not such a picture.
+The check also compares each fill and its opacity in the saved drawing, because a white card without its fill looks the same on a white page.
+A fill of another colour is still left to the comparison of the pictures.
+
 The limits of the four comparators did not change.
 A pixel that differs by one step of 255 in each colour now counts as equal, because the browser and the design tool round a soft shadow in another order.
 The comparators mark a whole area from three steps on, with this rule and without it.
 The crops for the agent are now as large as their 16 kilobytes allow, instead of at most 60 by 60 pixels.
 
 The 64 states were rebuilt from the components of this repository and captured again, and all 64 pass.
-A state that was captured before the fix must be captured again. Its stored capture can still be checked, and 19 of the 64 stored captures pass without a new one.
-The fix needs a new runner and a new editor image, which must be installed together, and a new server for the larger crops.
+A state that was captured before the fix must be captured again, and its check says so.
+The fix needs a new runner and a new editor image, which must be installed together, and a new server for the larger crops and the sentences of the check. The server adds two columns to its table of states.
 The fix applies in all four deployment modes.
-The checks include `tools/ui-capture/fidelity.test.mjs` with 34 sample states and 30 deliberate faults, `TestUICropStaysReadable` and `TestUIImportEndToEnd`.
+The checks include `tools/ui-capture/fidelity.test.mjs` with 47 sample states and 38 deliberate faults, `TestUICropStaysReadable` and `TestUIImportEndToEnd`.
 `tools/ui-capture/replay.mjs` replays stored captures without a server.
-Issues 2719 to 2721 record what remains.
+Issues 2720 and 2721 record what remains.
 
 ## 2714. The result of a task review is refused when it has findings or an explanation
 
@@ -28144,3 +28157,13 @@ The review of a plan names no checks, so its pass needs no evidence line.
 A reviewer that gives a verdict or findings with the outcome `blocked` is told how to ask for changes.
 The fix applies in all four deployment modes.
 The checks include `TestTaskReviewWithFindingsAndExplanation`, `TestTaskPassNeedsTheIdentifierOfItsCheck`, `TestPassRefusalKeepsEveryKindOfProblem`, `TestProductPassRefusesPlaceholders`, `TestFindingsOfATaskReview` and `TestChecklist`.
+
+## 2719. The agent does not learn which layer fails the placement of an imported state
+
+Found on 2026-12-26 while issue 2713 was fixed. State: closed.
+The editor named the layer that is missing, moved or of another size, but the server dropped this sentence.
+The agent learned only that the frame, dimensions or component placements differ, so it had to guess.
+The server now stores the sentence with the result of the check and gives it to the agent, also when the agent reads the result later.
+It does the same for the sentence that names the layers which are only pictures.
+Every deployment mode behaves in the same way.
+The check is `checkUIRules` in `src/server/internal/mockups/ui_check_test.go`.
