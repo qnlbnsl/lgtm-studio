@@ -33,7 +33,7 @@ func (b *Board) checkImportPaths(ctx context.Context, q querier, project, agent,
  WHERE a.id=$1 AND a.project_id=$2`, agent, project).Scan(&machine, &folder); err != nil {
 		return err
 	}
-	unavailable := &Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Passes: true, Sentence: "Studio could not check the import history. Make sure the runner is connected and the checkout contains the import source commit, then try again."}
+	unavailable := &Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Passes: true, Sentence: "Studio could not check the import history. Make sure the runner is connected and the checkout contains the commit " + source + ". Merge that commit if it is missing, then try again."}
 	if folder == "" || !commitForm.MatchString(source) || b.ImportHistory == nil {
 		return unavailable
 	}

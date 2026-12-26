@@ -7029,3 +7029,14 @@ Some answers belong to one machine, such as a harness that is missing or cannot 
 What must hold: an account has one state in Studio, and a machine shows a state of its own only for a fault of that machine.
 Every deployment mode behaves in the same way, and the personal mode has only one machine.
 Where: `StartStanding` in `src/server/internal/signins/choice.go`; `readStanding` in `src/client/ui/src/server/sign-in-standing.ts`.
+
+## 2710. The path check of an import can use an older base than its delivery
+
+Found on 2026-12-26 in a review. State: open. Priority: P2.
+GitHub merges a first delivery together with commits of the owner, and the owner then returns the import to work twice before the second pull request merges.
+The second return leaves `refresh_base` empty, so the check starts at the first source commit and reports the files of the owner.
+Every completed task is then refused, although the delivery would accept the history.
+A local import that ended as partial and resumes after an unrelated commit of the owner probably has the same mismatch in the other direction.
+What must hold: the check, the brief and the delivery of an import always use the same base.
+Every deployment mode with GitHub is affected by the first case.
+Where: `returnToImport` in `src/server/internal/board/import_previews.go`; `src/server/internal/board/import_prompts.go`.

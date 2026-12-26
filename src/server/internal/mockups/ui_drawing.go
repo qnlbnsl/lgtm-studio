@@ -243,9 +243,6 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 		}
 	}
 	if !importpaths.Deliverable(job.Path) {
-		if capReq == nil {
-			return nil, errUIScope
-		}
 		return nil, errUIPath
 	}
 	if !validPath(job.Path) || !strings.HasSuffix(job.Path, ".fig") {
