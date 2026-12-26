@@ -837,8 +837,8 @@ message ImportBuildWork {
   string sprint_id = 1;
   // The saved interface path that contains them.
   string component = 2;
-  // Its tasks that are done, without the reviews and the dropped tasks. They estimate how many screens
-  // are built where no record says so. Absent for an assignment without screens.
+  // Its tasks that are done, without the reviews and the dropped tasks. They stand for the built
+  // screens where no record says so. Absent for an assignment without screens.
   ImportMeasure tasks = 3;
 }
 

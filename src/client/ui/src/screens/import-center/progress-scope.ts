@@ -14,7 +14,7 @@ export interface Part {
   componentsBuilt?: MeasureInput; componentsRecorded?: MeasureInput; componentsVerified?: MeasureInput;
   testsMapped?: MeasureInput; testsRun?: MeasureInput;
 }
-/** An assignment that owns a part of an interface path. Its finished tasks, without the reviews, estimate its built screens. */
+/** An assignment that owns a part of an interface path. Its finished tasks, without the reviews, stand for its built screens. */
 export interface BuildWork { sprintId: string; component: string; tasks?: MeasureInput }
 export interface Decision { suites: readonly string[] }
 export interface Scope {

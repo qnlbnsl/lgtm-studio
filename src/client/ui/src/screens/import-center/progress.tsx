@@ -6,7 +6,7 @@ import type { StepProps } from './index';
 import { t } from '../../texts';
 import { resultRoute } from '../../data';
 import { Icon, href } from '../../lib';
-import { buildProgress, type Asset, type MeasureRow, type Overall, type ProgressItem, type ProgressGroup } from './progress-model';
+import { buildProgress, type Asset, type MeasureRow, type Overall, type ProgressItem, type ProgressGroup, type Step } from './progress-model';
 import { progressInputOf } from './progress-input';
 import { useServerProgress } from './progress-server';
 import '../../css/import-progress.css';
@@ -61,7 +61,7 @@ function Group({ g }: { g: ProgressGroup }) {
   const name = t(`import_center.progress.group.${g.id}`);
   return <div class="ip-group" data-group={g.id}>
     <div class="ip-head"><Icon name={GROUP_ICON[g.id]} size={13} />{name}<span class="n">{g.items.length}</span></div>
-    <ul class="ip-card" aria-label={name}>{g.items.map((x) => <Item key={x.id} x={x} />)}</ul>
+    <ul class="ip-card" aria-label={name}>{g.items.map((x) => x.capability === 'interface' ? <InterfaceItem key={x.id} x={x} /> : <Item key={x.id} x={x} />)}</ul>
   </div>;
 }
 
@@ -74,21 +74,50 @@ function titleOf(x: ProgressItem): string {
   return x.part ? t(`import_center.progress.part.${x.part}` as 'import_center.progress.part.products') : x.title;
 }
 
-const measureName = (id: NonNullable<ProgressItem['primary']>) => t(`import_center.progress.measures.${id}`);
+const measureName = (id: Exclude<ProgressItem['primary'], 'interface' | undefined>) => t(`import_center.progress.measures.${id}`);
 const amount = (m: MeasureRow) => m.total !== undefined ? t('import_center.progress.measures.of', { count: m.count, total: m.total }) : String(m.count);
 
-/** The steps of the components or of the screens, from the first to the last. */
-function Steps({ asset, steps }: { asset: Asset; steps: MeasureRow[] }) {
-  return <span class="ip-steps" data-asset={asset}>
-    <span class="asset">{t(`import_center.progress.assets.${asset}`)}</span>
-    {steps.map(m => {
-      const step = m.estimated ? 'about' : m.id.slice(asset.length + 1) as 'built' | 'recorded' | 'verified';
-      return <span class="step" key={m.id} data-measure={m.id}>{t(`import_center.progress.steps.${step}`, { amount: amount(m), b })}</span>;
-    })}
+const ASSETS: Asset[] = ['components', 'screens'];
+const STEPS: Step[] = ['built', 'recorded', 'verified'];
+
+/** The components and the screens in rows, and their steps in columns. A step that nothing measures has no column. */
+function StepTable({ measures }: { measures: MeasureRow[] }) {
+  const find = (asset: Asset, step: Step) => measures.find(m => m.id === `${asset}_${step}`);
+  const assets = ASSETS.filter(asset => measures.some(m => m.asset === asset && m.total !== 0));
+  const steps = STEPS.filter(step => assets.some(asset => find(asset, step)));
+  if (!assets.length) return null;
+  return <table class="ip-table">
+    <thead><tr><td />{steps.map(step => <th key={step} scope="col">{t(`import_center.progress.steps.${step}`)}</th>)}</tr></thead>
+    <tbody>{assets.map(asset => <tr key={asset} data-asset={asset}>
+      <th scope="row">{t(`import_center.progress.assets.${asset}`)}</th>
+      {steps.map(step => { const m = find(asset, step); return <td key={step} data-measure={m?.id}>{m && <Count m={m} />}</td>; })}
+    </tr>)}</tbody>
+  </table>;
+}
+
+function Count({ m }: { m: MeasureRow }) {
+  return <span class={`ip-frac${m.count ? '' : ' zero'}`}>
+    <span>{m.total === undefined ? <b>{m.count}</b>
+      : t(m.tasks ? 'import_center.progress.steps.of_tasks' : 'import_center.progress.steps.of', { count: m.count, total: m.total, b })}</span>
+    {m.count > 0 && m.count === m.total && <Icon name="check" size={13} />}
   </span>;
 }
 
-const Estimate = ({ x }: { x: NonNullable<ProgressItem['estimate']> }) => <>{t('import_center.progress.measure.estimate', { low: x.low, high: x.high })}</>;
+/** The work on one interface path. Its bar and its percentage follow the counts of its table. */
+function InterfaceItem({ x }: { x: ProgressItem }) {
+  const title = titleOf(x);
+  return <li class={`ip-item interface ${x.state}`} data-item={x.id}>
+    <StateIcon x={x} />
+    <span class="name">{title}<StateTag x={x} /></span>
+    {x.pct !== undefined && <>
+      <b class="pct">{x.pct}%</b>
+      <div class="ip-bar" role="progressbar" aria-label={title} aria-valuenow={x.pct}><i class={x.state === 'done' ? 'ok' : undefined} style={{ width: x.pct + '%' }} /></div>
+    </>}
+    <StepTable measures={x.measures ?? []} />
+    {(x.reason || !x.measures?.length) && <span class="measure">{t(`import_center.progress.measure.${x.reason ?? 'pending'}`)}</span>}
+    {!!x.requests?.length && <span class="asks"><Requests x={x} /></span>}
+  </li>;
+}
 
 function Measure({ x }: { x: ProgressItem }) {
   if (x.part) {
@@ -104,10 +133,6 @@ function Measure({ x }: { x: ProgressItem }) {
   }
   if (x.request && x.who) return <>{t('import_center.progress.measure.asked_by', { who: x.who })}{x.stage && ' ' + t('import_center.progress.measure.sprint', { sprint: x.stage })}</>;
   if (x.capability) return <>
-    {(['components', 'screens'] as const).map(asset => {
-      const steps = x.measures?.filter(m => m.asset === asset) ?? [];
-      return steps.length > 0 && <Steps key={asset} asset={asset} steps={steps} />;
-    })}
     {x.measures?.map(m => (m.id === 'tests_mapped' || m.id === 'tests_run') && <span class="ip-count" key={m.id + ':' + (m.suite ?? '')} data-measure={m.id}>
       {m.suite && <>{t('import_center.progress.measure.shared', { suite: m.suite })} </>}
       {measureName(m.id)} <b>{amount(m)}</b>
@@ -116,10 +141,7 @@ function Measure({ x }: { x: ProgressItem }) {
     {x.sharedSuites?.map(suite => <span class="ip-count" key={suite}>{t('import_center.progress.measure.shared', { suite })}</span>)}
     {!x.measures?.length && !x.sharedSuites && !x.reason && t('import_center.progress.measure.pending')}
     {x.reason && t(`import_center.progress.measure.${x.reason}`)}
-    {x.primary === 'interface' ? (x.stage && x.state !== 'done' || x.estimate) && <span>
-      {x.stage && x.state !== 'done' && t('import_center.progress.measure.stage', { stage: x.stage }) + ' '}
-      {x.estimate && <Estimate x={x.estimate} />}
-    </span> : x.stage && x.state !== 'done' && ' ' + t('import_center.progress.measure.stage', { stage: x.stage })}
+    {x.stage && x.state !== 'done' && ' ' + t('import_center.progress.measure.stage', { stage: x.stage })}
   </>;
   const counted = x.total !== undefined;
   return <>
@@ -129,23 +151,27 @@ function Measure({ x }: { x: ProgressItem }) {
   </>;
 }
 
+const StateIcon = ({ x }: { x: ProgressItem }) => <span class="st"><Icon name={ITEM_ICON[x.state]} size={16} class={x.state === 'run' ? 'ip-spin' : undefined} /></span>;
+const StateTag = ({ x }: { x: ProgressItem }) => x.state === 'deferred' ? null
+  : <span class={`ip-tag ${x.state}`}>{t(`import_center.progress.state.${x.state}` as 'import_center.progress.state.run')}</span>;
+const Requests = ({ x }: { x: ProgressItem }) => <>{x.requests?.map(r => <a key={r.id} class="btn sm" href={href(r.route)}><Icon name="message-square" size={13} />{r.title}</a>)}</>;
+
 function Item({ x }: { x: ProgressItem }) {
-  const word = x.state === 'deferred' ? '' : t(`import_center.progress.state.${x.state}` as 'import_center.progress.state.run');
   const title = titleOf(x);
-  const basis = x.primary ? measureName(x.primary) : t('import_center.progress.overall.tasks');
+  const basis = x.primary && x.primary !== 'interface' ? measureName(x.primary) : t('import_center.progress.overall.tasks');
   const actionText = x.conversation ? 'import_center.progress.action.answer'
     : x.request ? 'import_center.progress.action.request' : 'import_center.progress.action.conversation';
   const action = x.route && x.state === 'blocked'
     ? <a class="btn sm" href={href(x.route)}><Icon name="message-square" size={13} />{t(actionText)}</a> : null;
-  return <li class={`ip-item ${x.state}${x.primary === 'interface' ? ' steps' : ''}`} data-item={x.id}>
-    <span class="st"><Icon name={ITEM_ICON[x.state]} size={16} class={x.state === 'run' ? 'ip-spin' : undefined} /></span>
-    <span class="name">{x.route && x.state !== 'blocked' ? <a href={href(x.route)}>{title}</a> : title}{word && <span class={`ip-tag ${x.state}`}>{word}</span>}</span>
+  return <li class={`ip-item ${x.state}`} data-item={x.id}>
+    <StateIcon x={x} />
+    <span class="name">{x.route && x.state !== 'blocked' ? <a href={href(x.route)}>{title}</a> : title}<StateTag x={x} /></span>
     <span class="measure"><Measure x={x} />{x.pct !== undefined && !x.primary && <> <span class="num">({x.pct}%)</span></>}</span>
     <span class="right">
-      {x.estimate && x.primary !== 'interface' && <span><Estimate x={x.estimate} /></span>}
+      {x.estimate && <span>{t('import_center.progress.measure.estimate', { low: x.estimate.low, high: x.estimate.high })}</span>}
       {x.pct !== undefined && <><span class="num">{x.primary ? basis + ' · ' + x.pct + '%' : x.pct + '% ' + basis}</span><div class="ip-bar" role="progressbar" aria-label={title + ' · ' + basis} aria-valuenow={x.pct}><i class={x.state === 'done' ? 'ok' : 'run'} style={{ width: x.pct + '%' }} /></div></>}
       {action}
-      {x.requests?.map(r => <a key={r.id} class="btn sm" href={href(r.route)}><Icon name="message-square" size={13} />{r.title}</a>)}
+      <Requests x={x} />
     </span>
   </li>;
 }

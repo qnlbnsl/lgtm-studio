@@ -2293,8 +2293,8 @@ export declare type ImportBuildWork = Message<"lgtm.v1.ImportBuildWork"> & {
   component: string;
 
   /**
-   * Its tasks that are done, without the reviews and the dropped tasks. They estimate how many screens
-   * are built where no record says so. Absent for an assignment without screens.
+   * Its tasks that are done, without the reviews and the dropped tasks. They stand for the built
+   * screens where no record says so. Absent for an assignment without screens.
    *
    * @generated from field: lgtm.v1.ImportMeasure tasks = 3;
    */

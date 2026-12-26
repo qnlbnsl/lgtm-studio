@@ -525,13 +525,13 @@ test('captured components and built screens count before any check passes', () =
     { id: 'components_built', asset: 'components', count: 64, total: 64 },
     { id: 'components_recorded', asset: 'components', count: 64, total: 64 },
     { id: 'components_verified', asset: 'components', count: 0, total: 64 },
-    { id: 'screens_built', asset: 'screens', count: 40, total: 45, estimated: true },
+    { id: 'screens_built', asset: 'screens', count: 27, total: 30, tasks: true },
     { id: 'screens_recorded', asset: 'screens', count: 0, total: 45 },
     { id: 'screens_verified', asset: 'screens', count: 0, total: 45 },
   ]);
-  // 27 of 30 tasks estimate 40 of 45 screens. The five counts above are 168 of 3 × 109 steps.
-  expect(item).toMatchObject({ primary: 'interface', state: 'run', done: 0, total: 109, pct: 51 });
-  expect(overall).toMatchObject({ basis: 'selected', pct: 51, deliverablesDone: 0 });
+  // Two thirds of 64 states, and 27/30 of a third of 45 screens, of 109.
+  expect(item).toMatchObject({ primary: 'interface', state: 'run', done: 0, total: 109, pct: 52 });
+  expect(overall).toMatchObject({ basis: 'selected', pct: 52, deliverablesDone: 0 });
   expect(where).toBe('running');
 });
 
@@ -543,11 +543,12 @@ test('the components alone are two thirds complete, and only the last check comp
   expect(only(checked(64))).toMatchObject({ item: { pct: 100, state: 'done' }, overall: { pct: 100, deliverablesDone: 1 }, group: 'done' });
 });
 
-test('a screen without a record is neither built nor unbuilt, and one finished step never rounds to zero', () => {
+test('one finished step never rounds to zero, and neither does the first finished task', () => {
   const screens = paused.parts.filter(p => p.screenId);
   const silent = only({ ...paused, buildWork: [], parts: screens }).item;
-  expect(silent.measures?.map(m => m.id)).toEqual(['screens_recorded', 'screens_verified']);
+  expect(silent.measures?.[0]).toEqual({ id: 'screens_built', asset: 'screens', count: 0, total: 45 });
   expect(silent.pct).toBe(0);
+  expect(only(screensOf([{ sprint: 'website', count: 3, tasks: [1, 90] }])).item).toMatchObject({ pct: 1, measures: [{ count: 1, total: 90, tasks: true }, {}, {}] });
   const one = { count: 1, total: 1, totalKnown: true };
   const recorded = only({ ...paused, buildWork: [], parts: screens.map((p, i) => i ? p : { ...p, screensBuilt: one }) }).item;
   expect(recorded.measures?.[0]).toEqual({ id: 'screens_built', asset: 'screens', count: 1, total: 45 });
@@ -557,7 +558,7 @@ test('a screen without a record is neither built nor unbuilt, and one finished s
   expect(all.pct).toBe(33);
 });
 
-const screenSteps = (input: ProgressInput) => only(input).item.measures!.filter(m => m.asset === 'screens').map(m => `${m.estimated ? 'about ' : ''}${m.count}/${m.total}`);
+const screenSteps = (input: ProgressInput) => only(input).item.measures!.filter(m => m.asset === 'screens').map(m => `${m.count}/${m.total}${m.tasks ? ' tasks' : ''}`);
 /** The interface of `paused` without its components, with the given screens and finished tasks. */
 const screensOf = (screens: { sprint: string; count: number; tasks: [number, number]; built?: number }[]): ProgressInput => {
   const [unknown] = paused.parts.filter(p => p.screenId);
@@ -584,7 +585,7 @@ test('the title of a sprint never decides whether its tasks count as separate wo
 test('recording a page never moves the progress backwards', () => {
   const at = (built: number) => screensOf([{ sprint: 'website', count: 42, tasks: [18, 21] }, { sprint: 'desktop', count: 3, tasks: [9, 9], built }]);
   for (const built of [0, 1, 2, 3]) {
-    expect(screenSteps(at(built))).toEqual(['about 40/45', '0/45', '0/45']);
+    expect(screenSteps(at(built))).toEqual(['27/30 tasks', '0/45', '0/45']);
     expect(only(at(built)).overall.pct).toBe(30);
   }
   // Ten screens, where the recorded pages belong to the sprint that is finished.
@@ -592,15 +593,16 @@ test('recording a page never moves the progress backwards', () => {
   expect([0, 1, 2].map(n => ten(n).overall.pct)).toEqual([10, 10, 10]);
 });
 
-test('the recorded pages show as soon as they exceed what the tasks say', () => {
+test('the first step shows the larger share of the finished tasks and the recorded pages', () => {
   const at = (built: number, done: number) => screensOf([{ sprint: 'website', count: 10, tasks: [done, 21], built }]);
   expect(screenSteps(at(0, 0))).toEqual(['0/10', '0/10', '0/10']);
   expect(screenSteps(at(2, 0))).toEqual(['2/10', '0/10', '0/10']);
   expect(only(at(2, 0)).item.pct).toBe(7);
   // Never both added.
-  expect(screenSteps(at(2, 7))).toEqual(['about 3/10', '0/10', '0/10']);
-  expect(screenSteps(at(3, 7))).toEqual(['3/10', '0/10', '0/10']);
-  expect(screenSteps(at(2, 21))).toEqual(['about 10/10', '0/10', '0/10']);
+  expect(screenSteps(at(2, 7))).toEqual(['7/21 tasks', '0/10', '0/10']);
+  expect(only(at(2, 7)).item.pct).toBe(11);
+  expect(screenSteps(at(4, 7))).toEqual(['4/10', '0/10', '0/10']);
+  expect(screenSteps(at(2, 21))).toEqual(['21/21 tasks', '0/10', '0/10']);
 });
 
 test('the progress never falls while an import runs in its normal order, and only its end is 100%', () => {
@@ -632,10 +634,12 @@ test('the progress never falls while an import runs in its normal order, and onl
     const seen = new Map<string, number>([['overall', model.overall!.pct!]]);
     for (const item of model.groups.flatMap(g => g.items)) {
       seen.set(item.id, item.pct!);
-      for (const m of item.measures ?? []) seen.set(item.id + m.id, m.count);
+      for (const m of item.measures ?? []) seen.set(item.id + m.id, m.total ? m.count / m.total : m.count);
       if (item.primary !== 'interface') continue;
       // The visible counts are the percentage.
-      const steps = item.measures!.reduce((n, m) => n + m.count, 0) / 3 / item.total!;
+      const of = { components: 0, screens: 0 };
+      for (const m of item.measures!) if (!m.tasks) of[m.asset!] = m.total!;
+      const steps = item.measures!.reduce((n, m) => n + m.count / m.total! * of[m.asset!], 0) / 3 / item.total!;
       expect(Math.abs(item.pct! - steps * 100)).toBeLessThanOrEqual(1);
       if (item.state === 'done') expect(item.pct).toBe(100);
     }

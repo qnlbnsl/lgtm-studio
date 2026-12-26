@@ -5,7 +5,8 @@ import { scopeWork, type Capability, type Decision, type Estimate, type Measures
 export type ItemState = 'blocked' | 'run' | 'queued' | 'found' | 'done' | 'deferred' | 'unresolved' | 'documentation';
 export type GroupId = 'needs' | 'running' | 'unresolved' | 'done' | 'left';
 export type Asset = 'components' | 'screens';
-export type MeasureId = `${Asset}_${'built' | 'recorded' | 'verified'}` | 'tests_mapped' | 'tests_run';
+export type Step = 'built' | 'recorded' | 'verified';
+export type MeasureId = `${Asset}_${Step}` | 'tests_mapped' | 'tests_run';
 export interface SprintInput {
   id: string; name: string; stage: string; phaseId: string; sprintIds?: string[];
   counts?: { done: number; total: number };
@@ -37,7 +38,7 @@ export interface Overall {
   pct?: number; done: number; total: number; deliverablesDone: number; deliverables: number; agents: number;
   basis: 'tasks' | 'estimated' | 'selected' | 'mixed' | 'empty';
 }
-export interface MeasureRow { id: MeasureId; count: number; estimated?: true; total?: number; pct?: number; suite?: string; asset?: Asset }
+export interface MeasureRow { id: MeasureId; count: number; /** The count is of finished tasks, because they say more than the recorded pages. */ tasks?: true; total?: number; pct?: number; suite?: string; asset?: Asset }
 export interface ProgressModel { decision?: Decision; groups: ProgressGroup[]; overall: Overall | null; loading: boolean }
 
 const OK = new Set(['reported', 'reused', 'mapped']);
@@ -46,28 +47,27 @@ const percent = (done: number, total: number) => done === total ? 100 : done > 1
 
 // A component state or a screen has three equal steps: built, captured and checked. It is complete only
 // after the last one, and the row shows the same counts that its percentage uses. No task names its
-// screen, so the finished tasks of the assignments only estimate how many screens are built. The larger
-// of the recorded pages and that estimate counts, so a page that is recorded later never lowers it.
+// screen, so the finished tasks of the assignments stand for the screens that no page confirms. The larger
+// share of the two decides the first step, so a page that is recorded later never lowers it.
 function interfaceSteps(measures: Measures, tasks?: MeasureInput) {
   const rows: MeasureRow[] = [];
-  const share = (total: number) => tasks?.total ? Math.floor(total * tasks.count / tasks.total) : 0;
   let checked = 0, progress = 0;
   let total: number | undefined = 0;
   for (const asset of ['components', 'screens'] as const) {
     const recorded = measures[`${asset}_recorded`], verified = measures[`${asset}_verified`];
     if (!recorded || !verified) continue;
     const of = verified.totalKnown ? { total: verified.total } : {};
-    const row = (step: 'built' | 'recorded' | 'verified', count: number, known = of) => rows.push({ id: `${asset}_${step}`, asset, count, ...known });
+    const row = (step: Step, count: number) => rows.push({ id: `${asset}_${step}`, asset, count, ...of });
     const built = measures[`${asset}_built`];
     let steps = [recorded.count, verified.count];
     if (!built) {
       // Without a saved Extras grid nothing is captured, and the recorded sample page is the built work.
       row('built', recorded.count);
     } else {
-      const estimate = !built.totalKnown && verified.totalKnown ? share(verified.total) : 0;
-      const count = Math.max(built.count, estimate);
-      steps = [count, ...steps];
-      if (count || built.totalKnown || verified.totalKnown && tasks?.total) rows.push({ id: `${asset}_built`, asset, count, ...of, ...(estimate > built.count && { estimated: true }) });
+      const byTasks = asset === 'screens' && verified.totalKnown && tasks?.total && tasks.count * verified.total > built.count * tasks.total ? tasks : undefined;
+      steps = [byTasks ? verified.total * byTasks.count / byTasks.total : built.count, ...steps];
+      if (byTasks) rows.push({ id: 'screens_built', asset, count: byTasks.count, total: byTasks.total, tasks: true });
+      else row('built', built.count);
       row('recorded', recorded.count);
     }
     row('verified', verified.count);

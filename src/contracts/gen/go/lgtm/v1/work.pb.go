@@ -5246,8 +5246,8 @@ type ImportBuildWork struct {
 	SprintId string `protobuf:"bytes,1,opt,name=sprint_id,json=sprintId,proto3" json:"sprint_id,omitempty"`
 	// The saved interface path that contains them.
 	Component string `protobuf:"bytes,2,opt,name=component,proto3" json:"component,omitempty"`
-	// Its tasks that are done, without the reviews and the dropped tasks. They estimate how many screens
-	// are built where no record says so. Absent for an assignment without screens.
+	// Its tasks that are done, without the reviews and the dropped tasks. They stand for the built
+	// screens where no record says so. Absent for an assignment without screens.
 	Tasks         *ImportMeasure `protobuf:"bytes,3,opt,name=tasks,proto3" json:"tasks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

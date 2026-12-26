@@ -26,8 +26,8 @@ type assignedInterface struct {
 // A screen with neither stays unknown. A task names no screen, so nothing here guesses one from a title.
 //
 // Every assignment is named with its interface paths and its tasks, whatever is recorded already. The
-// website estimates the built screens from these tasks, and an assignment that left the list after its
-// last page would move that estimate backwards.
+// website counts these tasks for the screens without a record, and an assignment that left the list after
+// its last page would move that count backwards.
 func builtInterface(ctx context.Context, q querier, project string, extras *web.ImportExtras, assigned []assignedInterface, out *web.GetImportProgressResponse) error {
 	if len(out.Parts) == 0 {
 		return nil

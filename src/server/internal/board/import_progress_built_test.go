@@ -101,7 +101,7 @@ func testProgressBuiltInterface(t *testing.T, f *fixture) {
 		if components != 64 || captured != 64 || unknown != 45 || out.ComponentsVerified.Count != 0 || out.ScreensRecorded.Count != 0 {
 			t.Fatal(components, captured, unknown, out.ComponentsVerified, out.ScreensRecorded)
 		}
-		// Every assignment stays named, so that the estimate of the website never loses its finished tasks.
+		// Every assignment stays named, so that the first step on the website never loses its finished tasks.
 		// The reviews and the dropped tasks build nothing, and the components have their own record.
 		assignments := func(moment string, out *web.GetImportProgressResponse) {
 			t.Helper()

@@ -7114,12 +7114,13 @@ What must hold: the progress of an import shows built, captured and checked work
 The new presentation needs the owner's approval before it goes live.
 
 What was changed on 2026-12-26: every component state and every screen now has three equal steps, which are built, captured and checked.
-A row of the interface shows one count for each step, separately for the components and for the screens, and its percentage follows exactly these counts.
+A row of the interface shows its percentage, one bar and a table, with the components and the screens in rows and the three steps in columns.
+The percentage follows exactly the counts of the table.
 Only passed checks complete a row, and an unknown total still has no percentage.
 A captured state counts as built, and so does a screen or a component whose page or demo is in the mockup record.
 A task names no screen, so the server cannot know which other screens are built.
-The finished build tasks of the sprints that own the screens, without their reviews, therefore estimate how many screens are built.
-The row counts the larger of the recorded pages and this estimate, and it writes "about" before an estimate.
+The finished build tasks of the sprints that own the screens, without their reviews, therefore stand for the first step.
+The table shows the larger share of these tasks and of the recorded pages, as "27/30 tasks" or as "42/45", and the step counts with that share.
 The server names these sprints for as long as the import runs, so a page that is recorded later never lowers the progress, and their tasks never count again as separate work.
 Only new work that the lead adds, or finished work that is opened again, lowers the progress.
 The behaviour is the same on PostgreSQL and SQLite, and in every deployment mode.
