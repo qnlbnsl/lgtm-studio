@@ -25,7 +25,7 @@ type uiArgs = map[string]any
 
 const detailPath = "src/detail/Detail.jsx"
 const masterPath = "src/Button.jsx"
-const drawing = "design.fig"
+const drawing = "design/import-interface.fig"
 
 type uiFixture struct {
 	*restAFixture

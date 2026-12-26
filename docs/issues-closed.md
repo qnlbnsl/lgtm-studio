@@ -7036,7 +7036,6 @@ A repeated request returns its original project without another launch.
 Historical invalid settings remain decodable and pass the real rebuild check.
 The original independent bad/control artifacts and interrupted full checks remain preserved.
 
-
 ## 545. Main review had no explicit owner approval and merge path
 
 State: fixed. Read on 2026-11-15, not checked against the code. Entry describes the review preparation, evidence report and owner approval path as added by the bounded correction.
@@ -7914,7 +7913,6 @@ An owner-controlled repository can configure Git content filters or merge driver
 The current security boundary accepts that repository-configuration scope.
 This unit documents the limit and does not claim to sandbox owner-controlled Git configuration or introduce a different threat model.
 
-
 ## 589. Credential-name exclusion blocked owner Git operations and whole agent reads
 
 State: fixed. Read on 2026-11-15, not checked against the code. Entry states the predicate now applies only to agent-visible reads, with controls passing on the signed source.
@@ -8158,7 +8156,6 @@ It now requires the preceding empty acknowledged draft and the real enabled Stop
 The original fault, four identical prompt frames, complete body and key, owner authority, eight-view matrix and lifecycle/session consequences remain unchanged.
 The exact blocked guard at the original keypress was not measured, and no production timing defect is claimed.
 
-
 ## 606. Previously inspected worktree summaries hide fresh row counts
 
 State: fixed. Read on 2026-11-15, not checked against the code. Entry states the correction keeps working data authoritative only for the inspected row and uses count generation otherwise.
@@ -8235,7 +8232,6 @@ The final remote check passed all TypeScript checks, all 532 unit test files, al
 The unit suite retained its two pre-existing skips.
 The fixes are in signed commits `eeab43a` and `3e5f892`.
 
-
 ## 610. The merged shell constrained the Git workspace width
 
 State: fixed. Read on 2026-11-15, not checked against the code. packages/web/src/styles.css line 116 excludes .conversation and .git-workspace from the max-width rule, as the entry describes.
@@ -8251,7 +8247,6 @@ The lead runs the complete Git browser file after this correction.
 The manager owns the subsequent merged full and service check.
 The requested complete Git browser file passed remotely, with all 11 cases passing in 3.3 minutes and wrapper exit 0.
 The existing layout assertion passed without an assertion or deadline change.
-
 
 ## 612. The built web page prints raw engine data and has weak component design
 
@@ -8470,7 +8465,6 @@ The final remote check passed all TypeScript checks, all 532 unit test files, al
 The unit suite retained its two pre-existing skips.
 The fixes are in signed commits `eeab43a` and `3e5f892`.
 
-
 ## 635. A failed logout claimed that the engine had ended the session.
 
 Found: 2026-11-13, in the review of the first live website connection.
@@ -8582,7 +8576,6 @@ It included 20 repetitions each of bulk staging, lost-reply recovery, synchroniz
 The final remote check passed all TypeScript checks, all 532 unit test files, all 48 browser cases, and the credit check.
 The unit suite retained its two pre-existing skips.
 The fixes are in signed commits `eeab43a` and `3e5f892`.
-
 
 ## 644. A fast first response could leave the live page on its checking screen.
 
@@ -9046,7 +9039,6 @@ The chat roster needs the engine name to identify a worker and its controls.
 The merged mapping keeps worker names and retains the area's project lead and team lead labels.
 The browser journey checks the same worker in the blocked lane and the table.
 
-
 ## 683. A plain-word approval description was read as a command.
 
 State: fixed. Read on 2026-11-15, not checked against the code. Entry states the description now stands in for the command only when input is cut, with a unit test.
@@ -9101,7 +9093,6 @@ The website now places a channel under the project named by its project lead anc
 Team channels continue to use their team's project.
 Channels without a project lead anchor continue to use their members.
 
-
 ## 689. The Git browser journey filled a disabled field before staging finished.
 
 State: fixed. Read on 2026-11-15, not checked against the code. Entry states the shared file-action helper now waits for the Git view to finish each action.
@@ -9115,7 +9106,6 @@ The field remained disabled until the browser's ten-second action timeout expire
 The shared file-action helper now waits for the Git view to finish each action.
 The merge step also waits for Stage all before it fills the message.
 The wait uses the journey's existing thirty-second assertion budget.
-
 
 ## 690. Default project channels did not respect the board's membership rules.
 
@@ -9190,7 +9180,6 @@ The alert now clears when its review is decided or replaced.
 An existing open review enters the first alert baseline without a new push.
 The lifecycle test covers an opened and then refused review.
 
-
 ## 696. A service-page read can show a connection notice during reload.
 
 Found: 2026-11-13, while inspecting the live Notifications screenshot.
@@ -9213,7 +9202,6 @@ Other engine kinds fall back to identifiers such as `board.post` and `roles.stal
 Their switches work through the client application programming interface.
 Every existing kind now has a plain label in the same voice as the sample kinds.
 The notification browser journey checks those labels.
-
 
 ## 698. Saving carrier settings changed its enabled state and repeated delivered alerts.
 
@@ -9524,7 +9512,6 @@ The page now waits for the live connection before its first list request.
 It preserves an already loaded draft when the connection recovers.
 A deterministic Studio unit test covers startup and reconnection.
 
-
 ## 734. Merge abort and conflict reopening were not connected.
 
 State: fixed. Read on 2026-11-15, not checked against the code. Entry says the engine now exposes owner-only merge abort and conflict reopening requests, with refusals for stale or unsafe input.
@@ -9578,7 +9565,6 @@ These harness findings are outside this Git assignment.
 The complete bounded output is retained in the worker's result logs.
 The assignment's earlier reference count was nineteen of twenty-three.
 
-
 ## 740. Competing review decisions need one workspace operation lane.
 
 State: fixed. Read on 2026-11-15, not checked against the code. Entry says the decline now acquires the same workspace operation lane and a queued decline refuses after approval.
@@ -9588,7 +9574,6 @@ A regression held an owner merge open and showed that a decline could record sen
 The decline now acquires the same workspace operation lane as prepare and approve.
 It rechecks the stored review after the earlier operation ends.
 A completed approval makes the queued decline refuse without posting a reason.
-
 
 ## 741. The Git journey clicked approval during a background refresh.
 
@@ -9732,7 +9717,6 @@ Exact wire assertions found that the blank reason, unavailable lead, invalid par
 The public allowlist now includes their fixed messages and abort_blocked.
 No caller text, filesystem path, or subprocess diagnostic is exposed by these additions.
 
-
 ## 755. The Git journey staged a file before its preceding discard completed.
 
 State: fixed. Read on 2026-11-15, not checked against the code. Entry says the journey now waits for the preceding action's aria-busy state to clear after confirmation.
@@ -9747,7 +9731,6 @@ The journey now waits for that preceding action's existing aria-busy state to be
 This is separate from the removed merge-review background-read wait.
 No timeout is raised and automatic reads still do not disable owner controls.
 The final full-check failure is retained in the handoff.
-
 
 ## 756. The Git journey reopened review before send-back completed.
 
@@ -10077,7 +10060,6 @@ The live copy now includes the shared harness defaults editor for that explicit 
 The ordinary Service settings address and the standalone sample keep their current layouts.
 The editor uses the same asynchronous model reports on both addresses.
 The browser journey is unchanged.
-
 
 ## 800. Service updates remain manual.
 
@@ -10530,7 +10512,6 @@ An owner sees that same progress and waits for the dialog to finish.
 This wait uses the existing expectation budget and raises no timeout.
 The page fix itself is unchanged.
 
-
 ## 841. Git action readback reread every unrelated worktree in sequence.
 
 State: fixed. Read on 2026-11-15, not checked against the code. The entry says readback now reads only the selected checkout and regressions cover it.
@@ -10548,7 +10529,6 @@ Other checkouts retain their cache across index-only changes.
 Explicit and automatic project refreshes retain their complete workspace reads.
 Regressions hold an unrelated checkout during staging, retain all sibling reads after integration, and require fresh Git state through the Git picker.
 No engine gate, authorization check, Git command, or timeout is changed.
-
 
 ## 843. The mock connection hooks do not match the complete engine contract
 
@@ -11962,7 +11942,6 @@ It never splits the payload into hunks to deduplicate it.
 Regression tests check that the engine stores two identical parts and that the row renders both.
 A later repeat of that whole two-part snapshot renders once.
 
-
 ## 990. Three permission events were missing from independent test inventories.
 
 Found: 2026-11-15, in the orchestrator's full check after merging s11 and s12.
@@ -11994,7 +11973,6 @@ No production behavior, expected event list or delivery assertion changed.
 Both cases still require exactly one task notification, one queued delivery and one sent prompt to the actual project lead.
 They still retry the same request and check that a lost committed reply creates no duplicate delivery.
 They still verify that the other project's child receives nothing.
-
 
 ## 1010. Codex tool row titles exposed adapter names, quotes and shell wrappers.
 
@@ -12081,7 +12059,6 @@ Every one of these journeys passed when it ran alone.
 The unit s15-chat2 does not change the Files screen or the projects screen.
 The fixed five-second waits in these journeys are too short for a loaded computer.
 
-
 ## 1015. Stored event reads could reveal a deleted project's history.
 
 State: fixed. Read on 2026-11-15, not checked against the code. Entry says tombstones apply before the owner read allowance; packages/engine/src/project/deleted.ts exists.
@@ -12145,7 +12122,6 @@ The shared component now keeps the dismiss control outside the tooltip and track
 The shared styles live in the shared stylesheet, and the help panel touches its button.
 The website lead row has its own two-column rule, and the phone rule wins for both sample and live controls.
 This is fixed.
-
 
 ## 1024. Deletion documentation overstated access to retained posts and designs.
 
@@ -12853,7 +12829,6 @@ A failed child now reaches its close event before the launcher chooses the failu
 Tests order the exit and reason events both ways.
 Successful starts retain their original lock and socket check.
 
-
 ## 1082. A successful child exit without a listener left the launcher waiting forever.
 
 Found: 2026-11-15, during fix round 2 of unit s17-firstrun.
@@ -13034,7 +13009,6 @@ If it is the only blocker, the task remains blocked without a visible question e
 This follows from keeping the stored question open.
 No task projection or stored event was changed for this observation.
 
-
 ## 1101. A cancelled website read kept its caller busy forever.
 
 State: fixed in s18-smallfix round 3.
@@ -13085,7 +13059,6 @@ Issue 1114 records launch forms that the lease does not follow.
 The teardown waits for owned services before removing the lease folder.
 Regressions cover normal teardown, a killed worker, early parent death, and service restart.
 
-
 ## 1105. A same-screen address normalization cancelled Harnesses reads.
 
 State: superseded in s18-smallfix round 4.
@@ -13106,7 +13079,6 @@ The ownership preload now runs first.
 A failing regression kills the worker while its service is blocked before main.
 The service now ends itself even in that startup window.
 
-
 ## 1109. Test ownership metadata crossed the runner’s environment boundary.
 
 State: fixed in s18-smallfix round 3.
@@ -13120,7 +13092,6 @@ The hook now adds ownership only to the identified service or CLI entry.
 Every other child keeps its supplied environment unchanged.
 Services already own their agent children through scoped runner teardown.
 The existing environment and replay assertions remain unchanged.
-
 
 ## 1110. The ownership regression omitted the engine test registration.
 
@@ -13400,7 +13371,6 @@ Each of the six passed when it was run alone with one worker.
 This is the same load sensitivity that issues 966, 1014, 1044, 1066, 1079 and 1122 record.
 
 State: open. Recorded on 2026-11-16.
-
 
 ## 1140. Chat cannot recover an unloadable session and mislabels a crash
 
@@ -14381,7 +14351,6 @@ Read: encoded markers follow the same rule for characters containing only public
 Read: the private remainder is never published merely to make the shapes equal.
 Ran: the differential guard checks original source spans rather than assuming equal rendered shapes.
 
-
 ## 1267. An intermediate whole-form expression exceeded the constrained heap test's compilation limit.
 
 Found: 2026-11-16, during the round-three performance correction.
@@ -14403,7 +14372,6 @@ Ran: direct use of the constructor as an Array.map callback failed typechecking 
 Read: its second parameter is an options object rather than an array index.
 Read: an explicit callback now passes only the planted value.
 Ran: the complete typecheck passes after that correction.
-
 
 ## 1269. An inner public prefix displaced the real beginning of a streamed token.
 
@@ -14508,7 +14476,6 @@ Ran: the three-value, 1500-character warmed whole-text rows exceed twice the ori
 Read: their absolute extra time is small compared with the removed multi-second compilation cost for large sets.
 Read: the final result reports every warmed row and does not claim the older twice-baseline target was met in those rows.
 Read: no required secret form was removed to improve the measurement.
-
 
 ## 1278. A copied reference test retained whitespace on an otherwise empty line.
 
@@ -14856,7 +14823,6 @@ Issue 1295 already records this load-sensitive failure.
 The same test passed immediately when run alone.
 This change does not modify the command-line shutdown code or its test.
 
-
 ## 1335. Signing out left composer drafts in the browser.
 
 Triage (2026-11-23): reported fixed, not verified (medium confidence); kept here until someone checks. Signing out left unsent drafts in the browser. Basis: Entry text: sign-out, expiry and unconfirmed logout now clear memory and storage.
@@ -15099,7 +15065,6 @@ This round changes no Git merge implementation or existing browser assertion.
 The round-three comparison did not reproduce the named historical failures on the base or either tested unit revision.
 Issue 1398 records the round-three whole-run failures and their separate passing reruns.
 
-
 ## 1389. Owner model edits prevented the automatic permission upgrade.
 
 State: Fixed in round 3 of unit s26 under the owner's explicit default decision.
@@ -15171,7 +15136,6 @@ Production mode validation remains unchanged.
 The existing assertions and time limits remain unchanged.
 Frozen historical factory fixtures retain their old shapes.
 
-
 ## 1396. The boundary fix mistook a broad own registration for a foreign project.
 
 State: Fixed in round 3 of unit s26.
@@ -15183,7 +15147,6 @@ The boundary comparison now distinguishes that membership from a grant for a hom
 The ordinary protected-folder and containment checks still apply to the child's actual directory.
 The existing resume assertions remain unchanged.
 The foreign-checkout regressions still require refusal.
-
 
 ## 1398. Seven browser journeys failed in the whole run and passed separately.
 
@@ -15550,7 +15513,6 @@ The whole unit and browser runs overlapped for part of the run.
 This observation does not establish the cause of the failures.
 Issues 1367 and 1375 record similar earlier observations.
 
-
 ## 1429. Pull request metadata did not prove the live base branch head.
 
 State: fixed in round 2.
@@ -15608,7 +15570,6 @@ Approval independently validates that the request is in the same repository.
 Separate numeric-branch tests run with and without a matching fork request.
 Tests also cover a stalled create and a lost response after the merge.
 
-
 ## 1434. The unit result omitted visible effects of the GitHub delivery change.
 
 State: fixed in round 2.
@@ -15616,7 +15577,6 @@ Found: 2026-11-17, in the independent s27 review.
 The first list omitted the network effects of Open merge review.
 It also omitted forbidden-remote refusals, the replacement of branch-deletion advice, and the longer refusal reason.
 The result file now lists the whole unit against base d4fb1877 after walking the screen, dialog, live actions, typed mapping, API, and command-line consumers.
-
 
 ## 1435. Twelve browser journeys failed in the round 2 whole run.
 
@@ -15639,7 +15599,6 @@ The website Git journey and the hosted GitHub journey both passed alone.
 The unit suite had finished before this browser run began.
 Every existing assertion and timeout was retained.
 These observations do not establish the cause of the failures.
-
 
 ## 1436. A dirty local base could block every later hosted approval.
 
@@ -15873,7 +15832,6 @@ The tests are in `board/error-recovery.test.ts`, `board/reactor.test.ts`, `harne
 All five files passed when run alone, with 288 tests.
 Eight browser journeys failed in the same whole run and passed alone.
 
-
 ## 1460. The active service uses a source worktree behind the latest merged code fixes
 
 Found: 2026-11-19, while preparing LAN HTTPS access and evaluating the current project status.
@@ -15911,7 +15869,6 @@ Creation records the resolved lead in its existing durable intent and does not c
 The engine regression tests observed the original incorrect launch before the fix.
 They now check the launched lead, unchanged defaults, duplicate prevention, and refusal of an unavailable account before filesystem allocation.
 The browser journey uses the built website at a test engine's root, changes the harness and account, checks model-dependent efforts, and checks the launched lead.
-
 
 ## 1463. New project spread a short form across a wide two-column dialog
 
@@ -17795,6 +17752,7 @@ Where: the certificate copy and `preflight` in `deploy/up.sh`; `deploy/test/stac
 It did not block the build. Item 10d of the plan carried the repair.
 
 Closed on 2026-11-29: the launcher refuses two equal web ports before its first phase, and a failed copy of the root certificate leaves no copy, also none from an earlier run. Tests guard the retry, the empty answer, the failure message and the example settings file. The three guides name both port settings, the package of `certutil`, the copy command for the certificate and the way to the port forward.
+
 ## 1812. The smoke check C12 cannot pass since the server's link tests run longer than ten minutes
 
 Found on 2026-11-29 when the older smoke checks were run again after sprint 5. C12 runs every Go test against the real database with the default limit of ten minutes for one package. The tests of the server's link package take about thirteen minutes on a quiet computer since sprint 5, so Go ends them with a timeout. The whole-tree gate sets its own limit of sixty minutes and passes.
@@ -26826,7 +26784,6 @@ What must hold: `go.mod` lists the module as a direct dependency, so that the ch
 Where: `go.mod`.
 It does not block the move.
 
-
 ## 2104. A refused harness installation reports a database outage
 
 Found on 2026-12-08 while checking issue 2101. Fixed on 2026-12-22.
@@ -28133,6 +28090,47 @@ The sweep respects a person's stop, a pause, an outstanding decision, a usage li
 The fix applies in all four deployment modes.
 The checks include `TestRecovery`, `TestUnfiled`, `TestStopProjectAgents` and `TestReviewGrantStartsOneReviewer`.
 
+## 2713. Captured components do not match the running product in the drawing
+
+Found on 2026-12-26 in a real import. State: closed.
+All 64 states of 17 components were captured, but only one of them passed its check when the stored captures were replayed.
+The placement held for 29 of them, and nobody can accept a failed placement.
+
+The comparison used to set two different pictures against each other.
+The export of the design tool cut the picture to its ink and drew it at twice its size, and it left out the page behind the element.
+The editor now draws a captured layer on the browser's own picture of the page, at the browser's size, with edges and baselines on the browser's pixels.
+The capture records what this needs in the captured tree: the room around the element, the page behind it and the measures of its fonts.
+The room is measured from everything visible in the element, so a focus ring, a shadow or a badge outside its box is compared too.
+The page behind an opaque part of the element is not kept, because it can hold text that the page did not show.
+A component that is larger than the server accepts is refused before its picture is taken.
+
+The capture now also records focus rings, pseudo elements, form controls, dashed lines, list markers and the lines of a table.
+The drawing uses the font files of the website for measuring and for drawing.
+Automatic layout is kept only where it puts every child on its captured place.
+Text in a font that the page did not load no longer fails the placement, because its width depends on the replacement font. The comparison of the pictures still shows it.
+The distance between the lines of a text is measured, because the browser rounds it down to a 64th of a pixel.
+
+A picture that stands in for a drawing is equal to itself, so it must not decide a check.
+Such a picture is taken without the layers in it and over it, so a missing layer shows.
+The answer of the check names these pictures and their share of the visible area.
+When they supply 90 percent or more of a state, the state goes to the lead for a decision.
+An image file that the page itself shows is not such a picture.
+The check also compares each fill and its opacity in the saved drawing, because a white card without its fill looks the same on a white page.
+A fill of another colour is still left to the comparison of the pictures.
+
+The limits of the four comparators did not change.
+A pixel that differs by one step of 255 in each colour now counts as equal, because the browser and the design tool round a soft shadow in another order.
+The comparators mark a whole area from three steps on, with this rule and without it.
+The crops for the agent are now as large as their 16 kilobytes allow, instead of at most 60 by 60 pixels.
+
+The 64 states were rebuilt from the components of this repository and captured again, and all 64 pass.
+A state that was captured before the fix must be captured again, and its check says so.
+The fix needs a new runner and a new editor image, which must be installed together, and a new server for the larger crops and the sentences of the check. The server adds two columns to its table of states.
+The fix applies in all four deployment modes.
+The checks include `tools/ui-capture/fidelity.test.mjs` with 47 sample states and 38 deliberate faults, `TestUICropStaysReadable` and `TestUIImportEndToEnd`.
+`tools/ui-capture/replay.mjs` replays stored captures without a server.
+Issues 2720 and 2721 record what remains.
+
 ## 2714. The result of a task review is refused when it has findings or an explanation
 
 Found on 2026-12-26 in a real import. State: closed.
@@ -28186,3 +28184,13 @@ The behaviour is the same on PostgreSQL and SQLite, and in every deployment mode
 The change covers only the progress of the import.
 The sprint cards of the board still count the reviews among their tasks on purpose.
 Where: `src/server/internal/board/import_progress_built.go`; `src/client/ui/src/screens/import-center/progress-scope.ts`; `src/client/ui/src/screens/import-center/progress-model.ts`.
+
+## 2719. The agent does not learn which layer fails the placement of an imported state
+
+Found on 2026-12-26 while issue 2713 was fixed. State: closed.
+The editor named the layer that is missing, moved or of another size, but the server dropped this sentence.
+The agent learned only that the frame, dimensions or component placements differ, so it had to guess.
+The server now stores the sentence with the result of the check and gives it to the agent, also when the agent reads the result later.
+It does the same for the sentence that names the layers which are only pictures.
+Every deployment mode behaves in the same way.
+The check is `checkUIRules` in `src/server/internal/mockups/ui_check_test.go`.

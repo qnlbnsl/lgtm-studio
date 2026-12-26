@@ -39,7 +39,7 @@ STUDIO_BROWSER_BIND=127.0.0.1 STUDIO_FRAME_HOST=127.0.0.1 node "$scratch/browser
 browser=$!
 network=$(docker network create "$name")
 editor=$(docker create --pull never --name "$name-editor" --network "$network" \
-    --read-only --tmpfs /tmp --user 10004:10004 -p 127.0.0.1::8081 lgtm-editor:editorfix)
+    --read-only --tmpfs /tmp --user 10004:10004 -p 127.0.0.1::8081 "${LGTM_UI_EDITOR_IMAGE:-lgtm-editor:editorfix}")
 docker start "$editor" >/dev/null
 export LGTM_UI_TEST_EDITOR="$editor"
 binding=$(docker port "$editor" 8081/tcp)

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Sample components for the capture test</title>
+<style>
+@font-face { font-family: "Inter"; src: url("/fonts/inter.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "JetBrains Mono"; src: url("/fonts/mono.woff2") format("woff2"); font-weight: 400 800; }
+:root { --ink: #1d2433; --soft: #5b6475; --line: #d5dae3; --panel: #ffffff; --page: #f4f6fa; --blue: #2457d6; --red: #b3261e; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 17.3px 24px 40px; background: var(--page); color: var(--ink); font: 13px/1.5 "Inter", sans-serif; }
+section { margin: 0 0 21.4px; display: flex; flex-wrap: wrap; gap: 16px 22.6px; align-items: flex-start; }
+button { font: inherit; font-weight: 500; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; display: inline-flex; align-items: center; gap: 7px; }
+button.main { background: var(--blue); border-color: var(--blue); color: #fff; }
+button:disabled { opacity: .55; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+svg { display: block; }
+.badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; line-height: 16px; padding: 1px 7px; border-radius: 99px; background: #dcebdf; color: #21633a; }
+.badge i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.face { width: 28px; height: 28px; border-radius: 8px; background: #e3e8f7; color: var(--blue); display: grid; place-items: center; position: relative; }
+.face i { position: absolute; right: -3px; bottom: -3px; width: 9px; height: 9px; border-radius: 50%; background: #2c9a57; border: 1.5px solid var(--page); }
+.tab { padding: 9px 12px; display: inline-flex; gap: 6px; align-items: center; position: relative; font-weight: 500; }
+.tab::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; background: var(--ink); }
+.meter { display: inline-flex; gap: 7px; align-items: center; font-size: 12px; color: var(--soft); }
+.ring { width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(var(--soft) 0 31%, var(--line) 31% 100%); -webkit-mask: radial-gradient(circle, transparent 4.5px, #000 5px); mask: radial-gradient(circle, transparent 4.5px, #000 5px); }
+.card { width: 344px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.card h3 { margin: 0 0 4px; font-size: 15px; line-height: 1.35; letter-spacing: -.01em; font-weight: 600; }
+.card p { margin: 0; color: var(--soft); }
+.toast { width: 420.5px; background: #20283a; color: #fff; border-radius: 8px; padding: 9px 14px; display: flex; justify-content: space-between; box-shadow: 0 8px 24px rgba(20, 26, 40, .28), 0 1px 3px rgba(20, 26, 40, .2); }
+.dialog { width: 380px; background: var(--panel); border-radius: 12px; border: 1px solid var(--line); box-shadow: 0 18px 48px rgba(20, 26, 40, .22); }
+.dialog header { padding: 14px 18px 10px; font-weight: 600; font-size: 15px; border-bottom: 1px solid var(--line); }
+.dialog div { padding: 14px 18px; color: var(--soft); }
+.dialog footer { padding: 10px 18px 14px; display: flex; justify-content: flex-end; gap: 8px; }
+.code { width: 420px; font: 12px/1.55 "JetBrains Mono", monospace; background: #e9edf4; border: 1px solid var(--line); border-radius: 6px; padding: 9px 11px; margin: 0; white-space: pre; }
+.prose { width: 430px; line-height: 1.6; }
+.prose p { margin: 0 0 9px; }
+.prose code { font: 12px "JetBrains Mono", monospace; background: #e3e8f0; border-radius: 4px; padding: 1px 4px; }
+.prose a { color: var(--blue); }
+.prose ul { margin: 0; padding-left: 20px; }
+fieldset { width: 372px; border: 1px solid var(--line); border-radius: 8px; margin: 0; padding: 12px 14px; background: var(--panel); display: grid; gap: 9px; }
+fieldset label { display: flex; align-items: center; gap: 8px; }
+fieldset input[type="radio"], fieldset input[type="checkbox"] { margin: 0; accent-color: var(--blue); }
+.input { width: 100%; font: inherit; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; background: var(--panel); }
+.input::placeholder { color: #8b93a3; }
+.composer { width: 460px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 9px; }
+.composer:focus-within { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(36, 87, 214, .18); }
+.composer textarea { display: block; width: 100%; height: 40px; border: 0; outline: 0; resize: none; font: inherit; color: var(--ink); background: transparent; padding: 2px 3px; }
+.composer .row { display: flex; justify-content: space-between; align-items: center; }
+.switch { width: 34px; height: 20px; border-radius: 99px; background: var(--blue); position: relative; }
+.switch::before { content: ""; position: absolute; width: 14px; height: 14px; border-radius: 50%; background: #fff; right: 3px; top: 3px; }
+.steps { width: 260px; list-style: none; margin: 0; padding: 0 0 0 18px; border-left: 2px solid var(--line); }
+.steps li { position: relative; padding: 3px 0; }
+.steps li::before { content: ""; position: absolute; left: -23px; top: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--panel); border: 2px solid var(--blue); }
+table { border-collapse: collapse; width: 372px; background: var(--panel); }
+td, th { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); font-weight: 400; }
+th { color: var(--soft); font-size: 12px; font-weight: 500; }
+td:last-child, th:last-child { text-align: right; font-feature-settings: "tnum"; }
+.menu { width: 188px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 6px 20px rgba(20, 26, 40, .16); }
+.menu div { padding: 5px 9px; border-radius: 5px; display: flex; justify-content: space-between; }
+.menu div.on { background: #e8edfa; }
+.menu span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quote { width: 330px; border-left: 3px solid #b9c6ea; padding: 2px 0 2px 12px; color: var(--soft); font-style: normal; }
+.bar { width: 210px; height: 8px; border-radius: 99px; background: linear-gradient(90deg, #2457d6 0%, #7a9cf0 62%, #dbe2ef 62%); }
+#native { display: none; }
+#native:target { display: flex; }
+.fields { width: 240px; display: grid; gap: 7px; }
+.fields * { font: inherit; }
+.note { width: 262px; margin: 0; font-size: 13px; line-height: 1.55; }
+.price { margin: 0; font-size: 15px; }
+.glass { padding: 9px 14px; border: 1px solid rgba(20, 60, 160, 0.3); border-radius: 10px; background: rgba(120, 160, 255, 0.18); }
+.notice { padding: 14px 18px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 2px 6px -1px rgba(0, 0, 0, 0.1), 0 14px 34px rgba(10, 20, 60, 0.14); }
+</style>
+<section>
+  <button id="button">Save changes</button>
+  <button id="button-main" class="main"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>New project</button>
+  <button id="button-off" disabled>Unavailable</button>
+  <span id="badge" class="badge"><i></i>Ready</span>
+  <span id="face" class="face"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/></svg><i></i></span>
+  <svg id="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5b6475" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Search"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+  <span id="tab" class="tab">Overview <span class="badge">12</span></span>
+  <svg id="gauge" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke-width="2.5"><circle cx="9" cy="9" r="7" stroke="#d5dae3"/><circle cx="9" cy="9" r="7" stroke="#2457d6" stroke-dasharray="16 44" transform="rotate(-90 9 9)"/></svg>
+  <svg id="route" width="60" height="20" viewBox="0 0 60 20" fill="none" stroke="#b3261e" stroke-width="1.5" stroke-dasharray="5 3" aria-label="Route"><path d="M2 16C14 16 18 4 30 4h28"/></svg>
+  <span id="meter" class="meter"><i class="ring"></i>Storage 31% used</span>
+  <span id="switch" class="switch"></span>
+</section>
+<section>
+  <article id="card" class="card"><h3>Weekly summary</h3><p>Three deliveries arrived on time, and one was moved to Monday because the depot was closed.</p></article>
+  <div id="toast" class="toast"><span>The report was sent.</span><span>Undo</span></div>
+  <div id="menu" class="menu"><div class="on"><span>Rename</span><span>F2</span></div><div><span>Duplicate this very long entry name</span></div><div><span>Delete</span></div></div>
+</section>
+<section>
+  <div id="dialog" class="dialog"><header>Remove the address?</header><div>The address is no longer offered at checkout. Past orders keep it.</div><footer><button>Keep</button><button class="main">Remove</button></footer></div>
+  <pre id="code" class="code">npm run build -- --mode production
+export const limit = 24;</pre>
+</section>
+<section>
+  <div id="prose" class="prose"><p>The planner reads <code>routes.json</code> and keeps the <strong>shortest path</strong> between two stops. See the <a href="#guide">planning guide</a> for the exceptions that apply on public holidays.</p><ul><li>Stops without a time window come first.</li><li>Late stops are marked.</li></ul></div>
+  <form id="form"><fieldset><label><input type="radio" name="r" checked>Deliver to the front desk</label><label><input type="radio" name="r">Leave with a neighbour</label><label><input type="checkbox" checked>Send a message on arrival</label><label><input type="checkbox">Ask for a signature</label><input class="input" placeholder="Another instruction"></fieldset></form>
+</section>
+<section>
+  <div id="composer" class="composer"><textarea aria-label="Message">Write to the driver</textarea><div class="row"><span class="badge">Driver</span><button class="main">Send</button></div></div>
+  <table id="table"><tr><th>Stop</th><th>Parcels</th></tr><tr><td>Harbour road</td><td>18</td></tr><tr><td>Old mill</td><td>7</td></tr></table>
+</section>
+<section>
+  <ol id="steps" class="steps"><li>Collected</li><li>Sorted at the depot</li><li>Out for delivery</li></ol>
+  <blockquote id="quote" class="quote" style="margin:0">Ring twice, the bell on the left is broken.</blockquote>
+  <div id="bar" class="bar"></div>
+</section>
+<section>
+  <div id="fields" class="fields"><select><option>Morning</option></select><input type="date" value="2026-03-14"><input value="Gate 4"><textarea rows="3">Leave the parcel
+behind the blue gate.
+
+Thank you.</textarea></div>
+  <p id="note" class="note">The depot closes at six on weekdays and at noon on Saturdays, so a late parcel stays in the van until the next round starts.</p>
+  <p id="price" class="price"><s>12.40</s> 9.80 <u>per parcel</u></p>
+</section>
+<section>
+  <div id="glass" class="glass">Behind glass</div>
+  <div id="notice" class="notice">A wide and soft shadow</div>
+  <svg id="at" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#55645a" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>
+  <p id="greeting" class="note"></p>
+  <div id="native"><span class="badge" style="font-family: Arial">In a font of the machine</span><span>Beside it</span></div>
+</section>
+<script>document.querySelector('#greeting').append('Good morning', ' \u00b7 ', 'the', ' third ', 'van is late.');</script>
+</html>
