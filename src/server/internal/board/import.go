@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -182,7 +184,7 @@ func (b *Board) prepareImportAssignments(ctx context.Context, tx *store.Tx, p pr
 	if err != nil {
 		return "", err
 	}
-	budget, err := projectInventoryBudget(ctx, tx, p.ID)
+	budget, err := projectInventoryBudget(ctx, tx, p.ID, items)
 	if err != nil {
 		return "", err
 	}
@@ -327,15 +329,50 @@ func localImport(ctx context.Context, tx *store.Tx, id string) (bool, error) {
 	return local, err
 }
 
-// A refresh needs an explicit delivery move once the new map is available.
+// A refresh needs an explicit delivery move once the new map is settled, by the same rule as the
+// discovery: it has its result, or the owner goes on without it.
 func pendingImportRefresh(ctx context.Context, q querier, id string) (base string, waiting bool, err error) {
-	err = q.QueryRow(ctx, `SELECT refresh_base, EXISTS(SELECT 1 FROM import_discovery
- WHERE project_id=$1 AND part='architecture' AND state IN ('pending','working'))
- FROM import_options WHERE project_id=$1 AND refresh_base<>''`, id).Scan(&base, &waiting)
-	if err == pgx.ErrNoRows {
+	err = q.QueryRow(ctx, "SELECT refresh_base FROM import_options WHERE project_id=$1 AND refresh_base<>''", id).Scan(&base)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return "", false, nil
 	}
-	return base, waiting, err
+	if err != nil {
+		return "", false, err
+	}
+	d, err := importscope.ReadDiscovery(ctx, q, id)
+	return base, !d.Mapped, err
+}
+
+// mergedImportBase returns the merge commit on GitHub from which the next delivery starts. The reason
+// is present while the machine does not have the commit yet.
+func mergedImportBase(ctx context.Context, q querier, id string) (commit, waiting string, err error) {
+	var phase, problem string
+	err = q.QueryRow(ctx, `SELECT m.github_merge_commit,m.delivery_phase,m.delivery_error FROM project_merges m JOIN import_github_delivery d ON d.project_id=m.project_id
+ WHERE m.project_id=$1 AND m.state='merged' AND m.github_merge_commit<>'' AND m.github_merge_commit=d.base_commit`, id).Scan(&commit, &phase, &problem)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", nil
+	}
+	if phase != "" {
+		waiting = strings.TrimSpace("Studio is fetching the merge commit " + commit + " from GitHub. " + problem)
+	}
+	return commit, waiting, err
+}
+
+// ImportMergeFetched tells the lead to integrate the merge commit of the last delivery.
+func (b *Board) ImportMergeFetched(ctx context.Context, tx *store.Tx, id string) error {
+	p, found, err := readProject(ctx, tx, id)
+	if err != nil || !found || !p.Import {
+		return err
+	}
+	commit, waiting, err := mergedImportBase(ctx, tx, id)
+	if err != nil || commit == "" || waiting != "" {
+		return err
+	}
+	return b.tellProjectLead(ctx, tx, p, "GitHub merged the last delivery. The next one starts from its merge commit, which is now in this repository. In the import worktree, "+integrateMerge(commit)+" Keep the work of both sides.")
+}
+
+func integrateMerge(commit string) string {
+	return "merge the commit " + commit + " into the import branch."
 }
 
 func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stage stageRow, next string, out *output) error {
@@ -355,12 +392,19 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 		return refuse("The owner chooses how to deliver the verified import.")
 	}
 	if next == "delivery" {
-		_, waiting, err := pendingImportRefresh(ctx, tx, p.ID)
+		base, waiting, err := pendingImportRefresh(ctx, tx, p.ID)
 		if err != nil {
 			return err
 		}
+		if base != "" {
+			if _, problem, err := mergedImportBase(ctx, tx, p.ID); err != nil {
+				return err
+			} else if problem != "" {
+				return refuse(problem)
+			}
+		}
 		if waiting {
-			return refuse("The refreshed Architecture map is still pending.")
+			return refuse("The refreshed Architecture map has no result yet. The owner can try it again or go on without it in Discover.")
 		}
 		_, problem, err := staleImport(ctx, tx, p.ID)
 		if err != nil {
@@ -465,7 +509,7 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 // Publication failures do not invalidate the independent deliverable reviews.
 func (b *Board) ImportBlocked(ctx context.Context, tx *store.Tx, id string) error {
 	changed, err := tx.Exec(ctx, `UPDATE project_stages SET phase_id='delivery',phase_entered_at=transaction_timestamp()
-        WHERE project_id=$1 AND phase_id='publishing' AND EXISTS(SELECT 1 FROM import_github_delivery WHERE project_id=$1)`, id)
+        WHERE project_id=$1 AND phase_id='publishing' AND EXISTS(SELECT 1 FROM projects WHERE id=$1 AND import_request_id IS NOT NULL)`, id)
 	if err != nil || changed.RowsAffected() == 0 {
 		return err
 	}
@@ -500,7 +544,8 @@ func (b *Board) ImportPublished(ctx context.Context, tx *store.Tx, id, commit st
 	return b.moveProject(ctx, tx, p, stage, w, workflow.Phase(w, "handover"), output{confirmed: true, text: "Pull request opened for " + commit}, "Studio opened the import pull request. Merge approval remains separate.")
 }
 
-const capacityProblem = "A combined mockup record holds at most 64 screens, 128 components, 256 fields, 16 states per screen and 60 KiB total. Splitting assignments cannot raise these limits. Agree a smaller scope or explicitly defer overflow before starting work."
+var capacityProblem = fmt.Sprintf("A combined mockup record holds at most %d screens, %d components, %d fields and 16 states per screen. Splitting assignments cannot raise these limits. Agree a smaller scope or explicitly defer overflow before starting work.",
+	importlimits.Screens, importlimits.Components, importlimits.Fields)
 
 // Each count describes the final combined record. Named screens from
 // different assignments all have to survive the last registration.
@@ -523,7 +568,7 @@ func checkImportCapacity(items map[int]statementRow, budget inventoryBudget) err
 				required[value] = true
 			case "screens":
 				n, err := strconv.Atoi(value)
-				if err != nil || n < 1 || n > 64 {
+				if err != nil || n < 1 || n > importlimits.Screens {
 					return invalid(capacityProblem)
 				}
 				count = max(count, n)
@@ -534,10 +579,10 @@ func checkImportCapacity(items map[int]statementRow, budget inventoryBudget) err
 			}
 		}
 		if budget.screenBytes(required, max(count, len(required))) > maxInventoryBytes {
-			return invalid("The screen list and selected interface paths exceed the 8,192-byte inventory budget for this assignment. A smaller selection fits.")
+			return invalid("The screen list and selected interface paths exceed the 8,192-byte inventory budget for this assignment. Divide the screens over several assignments.")
 		}
 	}
-	if len(names) > 64 {
+	if len(names) > importlimits.Screens {
 		return invalid(capacityProblem)
 	}
 	return nil

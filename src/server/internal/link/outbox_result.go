@@ -92,6 +92,8 @@ WHERE id = $1`, id, outcome, int64(watermark), command.pushResult); err != nil {
 }
 
 type commandToSettle struct {
+	// runnerTooOld tells that the command was withheld because this runner would do something else.
+	runnerTooOld       bool
 	id                 string
 	kind               CommandKind
 	payload            []byte
@@ -206,6 +208,7 @@ WHERE id = $1 AND outcome IS NULL`
 		PushBranch:          push,
 		PushInstallationID:  pending.pushInstallationID,
 		DeferForAgentStarts: cause.deferForAgentStarts(pending.kind),
+		RunnerTooOld:        pending.runnerTooOld,
 	})
 }
 

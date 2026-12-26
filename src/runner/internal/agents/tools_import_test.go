@@ -108,11 +108,11 @@ func TestImportToolScopeAndResults(t *testing.T) {
 	if refusal != "" || !slices.Equal(req.GetRunTests().GetSuites(), []string{"frontend"}) {
 		t.Fatal(req, refusal)
 	}
-	req, refusal = toolRequest("start_import_preview", json.RawMessage(`{"name":"UI","command":"npm start","port":5100}`))
-	if refusal != "" || req.GetStartImportPreview().GetPort() != 5100 {
+	req, refusal = toolRequest("start_import_preview", json.RawMessage(`{"name":"UI","component":"web","command":"npm start","port":5100}`))
+	if refusal != "" || req.GetStartImportPreview().GetPort() != 5100 || req.GetStartImportPreview().GetComponent() != "web" {
 		t.Fatal(req, refusal)
 	}
-	if _, why := toolRequest("start_import_preview", json.RawMessage(`{"name":"UI","command":"npm start","port":5100,"machine_id":"other"}`)); why == "" {
+	if _, why := toolRequest("start_import_preview", json.RawMessage(`{"name":"UI","component":"web","command":"npm start","port":5100,"machine_id":"other"}`)); why == "" {
 		t.Fatal("The agent selected a different machine.")
 	}
 	result := &link.CallToolResponse{Result: &link.CallToolResponse_StartImportPreview{StartImportPreview: &link.StartImportPreviewResult{PreviewId: "one", State: "starting"}}}

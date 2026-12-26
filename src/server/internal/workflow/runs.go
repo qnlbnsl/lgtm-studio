@@ -39,6 +39,9 @@ type Refusal struct {
 	// Passes is true for a shortage that ends without a change of the workflow, a profile or the
 	// repository. A start that meets one keeps its place in the queue.
 	Passes bool
+	// Failure is the failure reason of a first agent that does not start because of the refusal. Without
+	// one, the agent is stopped.
+	Failure string
 }
 
 func (r *Refusal) Error() string { return r.Sentence }
@@ -91,21 +94,26 @@ type run struct {
 	parentAttempt             int
 	startedAt                 time.Time
 	endedAt                   *time.Time
-	// revoked is true when the owner revoked the version of the workflow that the run keeps.
-	revoked  bool
+	// revoked says that the owner revoked the version of the workflow that the run keeps, or that a run
+	// above it keeps. It is empty otherwise.
+	revoked  string
 	workflow *webv1.Workflow
 }
 
 const runColumns = `id, project_id, state, number, workflow_sha256, workflow_id, workflow_scope, workflow_repository_id,
     workflow_version, coalesce(parent_run_id, ''), coalesce(parent_step_id, ''), coalesce(parent_attempt, 0), started_at, ended_at,
-    EXISTS (SELECT 1 FROM definitions d WHERE d.kind = 'workflow' AND d.scope = workflow_scope AND d.repository_id = workflow_repository_id
-        AND d.id = workflow_id AND d.version = workflow_version AND d.state = 'revoked')`
+    coalesce((WITH RECURSIVE line (parent_id, scope, repository_id, id, version) AS (
+        SELECT l.parent_run_id, l.workflow_scope, l.workflow_repository_id, l.workflow_id, l.workflow_version FROM workflow_runs l WHERE l.id = workflow_runs.id
+        UNION ALL SELECT l.parent_run_id, l.workflow_scope, l.workflow_repository_id, l.workflow_id, l.workflow_version FROM line JOIN workflow_runs l ON l.id = line.parent_id)
+    SELECT CASE WHEN line.parent_id IS NULL THEN 'top ' ELSE 'below ' END || CAST(d.version AS text) || ' ' || d.name FROM line JOIN definitions d ON d.kind = 'workflow'
+        AND d.scope = line.scope AND d.repository_id = line.repository_id AND d.id = line.id AND d.version = line.version AND d.state = 'revoked' LIMIT 1), '')`
 
 func scanRun(ctx context.Context, q Querier, row pgx.Row) (run, bool, error) {
 	var r run
 	var version int32
+	var revoked string
 	err := row.Scan(&r.id, &r.projectID, &r.state, &r.number, &r.sum, &r.workflowID, &r.scope, &r.repoID, &version,
-		&r.parentRun, &r.parentStep, &r.parentAttempt, &r.startedAt, &r.endedAt, &r.revoked)
+		&r.parentRun, &r.parentStep, &r.parentAttempt, &r.startedAt, &r.endedAt, &revoked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return run{}, false, nil
 	}
@@ -113,6 +121,9 @@ func scanRun(ctx context.Context, q Querier, row pgx.Row) (run, bool, error) {
 		return run{}, false, err
 	}
 	r.version = uint32(version)
+	if word := strings.SplitN(revoked, " ", 3); len(word) == 3 {
+		r.revoked = revokedSentence("workflow", word[1], word[2], word[0] == "below")
+	}
 	r.workflow, err = keptParsed(ctx, q, r.sum)
 	return r, err == nil, err
 }
@@ -186,50 +197,65 @@ func (s *Service) OpenRun(ctx context.Context, tx *store.Tx, projectID, workflow
 // OpenRunOf starts a run of one version of a workflow. The profiles come from the repository, the
 // server and the shipped ones, in this order.
 func (s *Service) OpenRunOf(ctx context.Context, tx *store.Tx, projectID, repositoryID string, e Effective) error {
-	sum, err := Keep(ctx, tx, e)
+	profiles, err := pinProfiles(ctx, tx, repositoryID, e.Workflow, nil)
 	if err != nil {
 		return err
+	}
+	if first := e.Workflow.GetAgents()[0]; profiles[first.GetId()].profile == nil {
+		return notAssigned("The workflow's first agent uses the profile " + first.GetProfile() + ", which does not exist.")
+	}
+	_, err = s.open(ctx, tx, projectID, e, profiles, nil)
+	return err
+}
+
+// open stores a new run with its limits and the profile of each place. The steps of a place without a
+// profile are blocked, and the others go on. A run that a step starts has a parent.
+func (s *Service) open(ctx context.Context, tx *store.Tx, projectID string, e Effective, profiles map[string]pinnedProfile, parent *parentStep) (string, error) {
+	sum, err := Keep(ctx, tx, e)
+	if err != nil {
+		return "", err
 	}
 	id, err := store.NewID()
 	if err != nil {
-		return err
+		return "", err
 	}
-	at := s.now()
+	root, number := id, 0
+	var above, step, request *string
+	var attempt *int
+	if parent != nil {
+		above, step, request, attempt = &parent.runID, &parent.stepID, &parent.request, &parent.attempt
+		err = tx.QueryRow(ctx, "SELECT root_run_id, number FROM workflow_runs WHERE id = $1", parent.runID).Scan(&root, &number)
+	} else {
+		err = tx.QueryRow(ctx, "SELECT coalesce(max(number), 0) + 1 FROM workflow_runs WHERE project_id = $1", projectID).Scan(&number)
+	}
+	if err != nil {
+		return "", err
+	}
 	if _, err := tx.Exec(ctx, `
-INSERT INTO workflow_runs (id, project_id, number, workflow_id, workflow_scope, workflow_repository_id, workflow_version,
-    workflow_sha256, state, started_at)
-VALUES ($1, $2, coalesce((SELECT max(number) FROM workflow_runs WHERE project_id = $2), 0) + 1, $3, $4, $5, $6, $7, 'open', $8)`,
-		id, projectID, e.Ref.GetId(), scopeColumn(e.Ref.GetScope()), e.Ref.GetRepositoryId(), int32(e.Version), sum, at); err != nil {
-		return err
+INSERT INTO workflow_runs (id, project_id, number, root_run_id, parent_run_id, parent_step_id, parent_attempt, parent_request, workflow_id, workflow_scope,
+    workflow_repository_id, workflow_version, workflow_sha256, state, started_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'open', $14)`,
+		id, projectID, number, root, above, step, attempt, request, e.Ref.GetId(), scopeColumn(e.Ref.GetScope()), e.Ref.GetRepositoryId(), int32(e.Version), sum, s.now()); err != nil {
+		return "", err
 	}
 	if err := saveLimits(ctx, tx, id, e.Workflow); err != nil {
-		return err
+		return "", err
 	}
-	if err := pinProfiles(ctx, tx, id, repositoryID, e.Workflow); err != nil {
-		return err
+	if err := keepProfiles(ctx, tx, id, profiles); err != nil {
+		return "", err
 	}
-	return record(tx, projectID)
+	return id, record(tx, projectID)
 }
 
-// pinProfiles stores the current version of each place's profile for a run.
-func pinProfiles(ctx context.Context, tx *store.Tx, runID, repositoryID string, w *webv1.Workflow) error {
-	for i, place := range w.GetAgents() {
-		p, found, err := findProfile(ctx, tx, repositoryID, place.GetProfile())
-		if err != nil {
-			return err
-		}
-		if !found {
-			if i == 0 {
-				return notAssigned("The workflow's first agent uses the profile " + place.GetProfile() + ", which does not exist.")
-			}
-			// The steps of this place are blocked, and the others go on.
-			continue
-		}
+// keepProfiles stores the profile of each place for a run.
+func keepProfiles(ctx context.Context, tx *store.Tx, runID string, profiles map[string]pinnedProfile) error {
+	for place, p := range profiles {
 		if _, err := tx.Exec(ctx, `
 INSERT INTO workflow_run_agents (run_id, place, profile_id, profile_scope, profile_repository_id, profile_version, body)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (run_id, place) DO UPDATE SET profile_id = EXCLUDED.profile_id, profile_scope = EXCLUDED.profile_scope,
-    profile_repository_id = EXCLUDED.profile_repository_id, profile_version = EXCLUDED.profile_version, body = EXCLUDED.body`, runID, place.GetId(), p.profile.GetId(), p.scope, p.repo, int32(p.version), p.body); err != nil {
+    profile_repository_id = EXCLUDED.profile_repository_id, profile_version = EXCLUDED.profile_version, body = EXCLUDED.body`,
+			runID, place, p.profile.GetId(), p.scope, p.repo, int32(p.version), p.body); err != nil {
 			return err
 		}
 	}
@@ -249,10 +275,14 @@ func (s *Service) RenewProfiles(ctx context.Context, tx *store.Tx, agentID strin
 	if err := tx.QueryRow(ctx, "SELECT repository_id FROM projects WHERE id = $1", a.run.projectID).Scan(&repositoryID); err != nil {
 		return err
 	}
-	if err := pinProfiles(ctx, tx, a.RunID, repositoryID, a.run.workflow); err != nil {
+	profiles, err := pinProfiles(ctx, tx, repositoryID, a.run.workflow, nil)
+	if err != nil {
 		return err
 	}
-	_, err = s.Assign(ctx, tx, a.run.projectID, agentID, a.PlaceID, "", 0)
+	if err := keepProfiles(ctx, tx, a.RunID, profiles); err != nil {
+		return err
+	}
+	_, err = s.Assign(ctx, tx, a.RunID, agentID, a.PlaceID, "", 0)
 	return err
 }
 
@@ -288,7 +318,7 @@ FROM projects p WHERE p.id = $1`, projectID).Scan(&repositoryID, &importing, &re
 		e, _ := ShippedWorkflow(id)
 		return e, repositoryID, nil
 	}
-	if id == RepositoryImport || id == repositoryAgent {
+	if onlyStudio(id) {
 		return Effective{}, "", errNoWorkflow
 	}
 	e, found, err := findWorkflow(ctx, q, repositoryID, id)
@@ -337,14 +367,11 @@ type Assignment struct {
 	run     run
 	step    stepAttempt
 	revoked string
-	// over refuses an agent of a run whose parent went on without it.
-	over error
 }
 
-// Assign gives an agent a place of its project's newest run. It replaces the agent's earlier
-// assignment.
-func (s *Service) Assign(ctx context.Context, tx *store.Tx, projectID, agentID, placeID, stepID string, attempt int) (*Assignment, error) {
-	r, found, err := newestRun(ctx, tx, projectID)
+// Assign gives an agent a place of a run. It replaces the agent's earlier assignment.
+func (s *Service) Assign(ctx context.Context, tx *store.Tx, runID, agentID, placeID, stepID string, attempt int) (*Assignment, error) {
+	r, found, err := readRun(ctx, tx, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -373,18 +400,19 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 ON CONFLICT (agent_id) DO UPDATE SET run_id = EXCLUDED.run_id, place = EXCLUDED.place, profile_id = EXCLUDED.profile_id,
     profile_scope = EXCLUDED.profile_scope, profile_repository_id = EXCLUDED.profile_repository_id,
     profile_version = EXCLUDED.profile_version, body = EXCLUDED.body, step_id = EXCLUDED.step_id, attempt = EXCLUDED.attempt,
-    read_only = EXCLUDED.read_only, assigned_at = EXCLUDED.assigned_at`, agentID, r.id, placeID, profileID, scope, repositoryID, version, body, stepID, attempt,
+    read_only = EXCLUDED.read_only, assigned_at = EXCLUDED.assigned_at, stop_refused = ''`, agentID, r.id, placeID, profileID, scope, repositoryID, version, body, stepID, attempt,
 		startedPlace(r.workflow, placeID, profile).ReadOnly() != "", s.now()); err != nil {
 		return nil, err
 	}
-	if err := record(tx, projectID); err != nil {
+	if err := record(tx, r.projectID); err != nil {
 		return nil, err
 	}
 	return ReadAssignment(ctx, tx, agentID)
 }
 
 // AssignFirst gives the lead of a new project the first place of its workflow, and begins the first
-// step when the workflow has steps. It returns the message with that step's instructions.
+// step when the workflow has steps. When that step starts a workflow, the lead gets the first step of the
+// new run, and so on down. It returns the message with the step's instructions.
 func (s *Service) AssignFirst(ctx context.Context, tx *store.Tx, projectID, agentID string) (*Assignment, *webv1.PhaseSteps, error) {
 	r, found, err := newestRun(ctx, tx, projectID)
 	if err != nil {
@@ -395,14 +423,18 @@ func (s *Service) AssignFirst(ctx context.Context, tx *store.Tx, projectID, agen
 	}
 	place := r.workflow.GetAgents()[0].GetId()
 	if len(r.workflow.GetSteps()) == 0 {
-		a, err := s.Assign(ctx, tx, projectID, agentID, place, "", 0)
+		a, err := s.Assign(ctx, tx, r.id, agentID, place, "", 0)
 		if err == nil {
-			_, err = s.Reserve(ctx, tx, r.id, place, agentID)
+			_, err = s.Reserve(ctx, tx, r.id, place, agentID, false)
 		}
 		return a, nil, err
 	}
+	if r, err = s.firstRun(ctx, tx, r); err != nil {
+		return nil, nil, err
+	}
 	step := r.workflow.GetSteps()[0]
-	a, err := s.Assign(ctx, tx, projectID, agentID, place, step.GetId(), 1)
+	place = step.GetAgent()
+	a, err := s.Assign(ctx, tx, r.id, agentID, place, step.GetId(), 1)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -413,14 +445,15 @@ func (s *Service) AssignFirst(ctx context.Context, tx *store.Tx, projectID, agen
 	if err := a.checkPart(ctx, tx, step.GetId(), sharesMap, false); err != nil {
 		return nil, nil, err
 	}
-	if _, err := s.Reserve(ctx, tx, r.id, place, agentID); err != nil {
+	if _, err := s.Reserve(ctx, tx, r.id, place, agentID, false); err != nil {
 		return nil, nil, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO workflow_run_steps (run_id, step_id, attempt, state, agent_id, started_at) VALUES ($1, $2, 1, 'working', $3, $4)`,
 		r.id, step.GetId(), agentID, s.now()); err != nil {
 		return nil, nil, err
 	}
-	return a, &webv1.PhaseSteps{PhaseName: step.GetName(), Text: "Your step is " + step.GetName() + ".\n\n" + step.GetInstructions()}, nil
+	message, err := openingStep(ctx, tx, r, step)
+	return a, message, err
 }
 
 // AssignConversation gives an agent outside a run the current version of a profile.
@@ -472,12 +505,9 @@ FROM workflow_assignments a WHERE a.agent_id = $1`, agentID).Scan(&runID, &a.Pla
 	if a.run, found, err = readRun(ctx, q, *runID); err != nil || !found {
 		return nil, err
 	}
-	if a.over = checkParents(ctx, q, a.run); a.over != nil && a.over != error(errStepNotCurrent) {
-		return nil, a.over
-	}
 	a.place = Place(a.run.workflow, a.PlaceID)
-	if a.run.revoked {
-		a.revoked = "The owner revoked this version of the workflow " + a.run.workflow.GetName() + "."
+	if a.run.revoked != "" {
+		a.revoked = a.run.revoked
 	}
 	return a, a.readStep(ctx, q)
 }
@@ -520,8 +550,6 @@ func (a *Assignment) Current() error {
 		return notAssigned(a.revoked)
 	case a.RunID != "" && a.run.state != "open":
 		return notAssigned("The run of this agent's assignment has ended.")
-	case a.over != nil:
-		return a.over
 	}
 	return nil
 }
@@ -582,7 +610,7 @@ func (a *Assignment) StartPlace(ctx context.Context, q Querier, place string, ki
 		if err != nil {
 			return nil, err
 		}
-		if place == "" && KindOf(a.run.workflow, id) != kind {
+		if place == "" && a.run.kindOf(id) != kind {
 			continue
 		}
 		if found != "" {
@@ -618,6 +646,16 @@ SELECT EXISTS (SELECT 1 FROM workflow_assignments w JOIN workflow_run_agents p O
     AND p.profile_scope = w.profile_scope AND p.profile_repository_id = w.profile_repository_id AND p.profile_id = w.profile_id AND p.profile_version = w.profile_version
     WHERE w.agent_id = $1 AND w.run_id = $2 AND w.place = $3)`, agentID, a.RunID, place).Scan(&same)
 	return same, err
+}
+
+// RunOfStep returns the assignment by which the server starts the agent of a step of a run. It has no agent
+// of its own.
+func RunOfStep(ctx context.Context, q Querier, runID string) (*Assignment, error) {
+	r, found, err := readRun(ctx, q, runID)
+	if err != nil || !found {
+		return nil, err
+	}
+	return &Assignment{RunID: r.id, run: r}, nil
 }
 
 // PlaceOfStep returns a place with the profile that the run of an assignment pinned for it. The server uses
@@ -672,7 +710,7 @@ func (s *Service) Adopt(ctx context.Context, tx *store.Tx) error {
 		holds                         bool
 	}
 	rows, err = tx.Query(ctx, `
-SELECT a.id, a.role, a.architecture_chat, a.holds_folder, coalesce(a.project_id, ''), coalesce(p.repository_id, c.repository_id, '') FROM agents a
+SELECT a.id, a.role, a.architecture_chat, a.holds_folder OR a.resume_mark IS NOT NULL, coalesce(a.project_id, ''), coalesce(p.repository_id, c.repository_id, '') FROM agents a
 LEFT JOIN projects p ON p.id = a.project_id LEFT JOIN chats c ON c.id = a.chat_id
 WHERE NOT EXISTS (SELECT 1 FROM workflow_assignments w WHERE w.agent_id = a.id) AND NOT coalesce(p.deleted, false) ORDER BY a.id`)
 	if err != nil {
@@ -718,18 +756,67 @@ WHERE NOT EXISTS (SELECT 1 FROM workflow_assignments w WHERE w.agent_id = a.id) 
 			if !found || r.state != "open" || place == "" {
 				continue
 			}
-			if _, err := s.Assign(ctx, tx, a.project, a.id, place, "", 0); err != nil {
+			if _, err := s.Assign(ctx, tx, r.id, a.id, place, "", 0); err != nil {
 				return err
 			}
 			if a.holds {
 				// The agent has its place already, also when the new limit is lower than what runs now.
-				if err := s.takePlace(ctx, tx, r.id, place, a.id); err != nil {
+				if err := s.takePlaces(ctx, tx, r.id, place, a.id, false); err != nil {
 					return err
 				}
 			}
 			continue
 		}
 		if _, err := s.AssignConversation(ctx, tx, a.id, a.repository, a.role); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// AdoptWork takes over the work that an earlier server left open. That server gave the place of a test job back
+// when it sent the stop to a runner that was away. The runner can still run the job, so the job has its place
+// again. It also kept no run with the tests and the actions that agents asked for. Work goes on when the
+// assignment of its agent is older than the work, and so are those of the agents above it as far as a step. In
+// every other case the run is lost, and the work is cancelled. Later work always has its run, so a later start of
+// the server finds nothing here. The server calls it at its start, after the migrations of every part.
+func (s *Service) AdoptWork(ctx context.Context, tx *store.Tx) error {
+	if _, err := tx.Exec(ctx, `UPDATE workflow_reservations AS v SET released_at = NULL WHERE v.released_at IS NOT NULL
+    AND EXISTS (SELECT 1 FROM test_jobs j WHERE j.left_running AND (v.resource = 'runner_request' AND j.id = v.holder OR v.resource = 'test' AND j.run_id = v.holder))`); err != nil {
+		return err
+	}
+	// The second attempt of an action has the authority of the first one, so it counts from that one.
+	rows, err := tx.Query(ctx, `WITH RECURSIVE asked (resource, holder, agent_id, at) AS (
+    SELECT 'test', t.id, t.agent_id, t.created_at FROM test_runs t WHERE t.agent_id IS NOT NULL
+        AND (t.finished_at IS NULL OR EXISTS (SELECT 1 FROM test_mutations m JOIN test_runs p ON p.id = m.run_id WHERE m.parent_id = t.id AND p.finished_at IS NULL))
+    UNION ALL SELECT 'action', x.id, x.starter_agent_id, CASE WHEN x.attempt = 1 THEN x.created_at ELSE o.created_at END
+    FROM action_runs x LEFT JOIN action_runs o ON o.id = x.retry_of WHERE x.starter_agent_id IS NOT NULL AND x.state <= 2
+), line (resource, holder, agent_id, step_id, assigned_at) AS (
+    SELECT k.resource, k.holder, v.agent_id, v.step_id, v.assigned_at FROM asked k JOIN workflow_assignments v ON v.agent_id = k.agent_id
+    UNION ALL SELECT l.resource, l.holder, v.agent_id, v.step_id, v.assigned_at FROM line l JOIN agents c ON c.id = l.agent_id
+    JOIN workflow_assignments v ON v.agent_id = c.started_by_agent_id WHERE l.step_id = '')
+SELECT k.resource, k.holder, k.agent_id,
+    k.at IS NULL OR EXISTS (SELECT 1 FROM line l WHERE l.resource = k.resource AND l.holder = k.holder AND l.assigned_at > k.at)
+FROM asked k WHERE NOT EXISTS (SELECT 1 FROM workflow_work w WHERE w.resource = k.resource AND w.holder = k.holder)`)
+	if err != nil {
+		return err
+	}
+	type asked struct {
+		Resource, Holder, AgentID string
+		Lost                      bool
+	}
+	open, err := pgx.CollectRows(rows, pgx.RowToStructByPos[asked])
+	if err != nil {
+		return err
+	}
+	for _, w := range open {
+		if !w.Lost {
+			err = s.Ask(ctx, tx, w.Resource, w.Holder, w.AgentID)
+		} else {
+			_, err = tx.Exec(ctx, `INSERT INTO workflow_work (resource, holder, step_id, attempt, profile_id, profile_scope, profile_repository_id, profile_version, lost)
+VALUES ($1, $2, '', 0, '', '', '', 0, true)`, w.Resource, w.Holder)
+		}
+		if err != nil {
 			return err
 		}
 	}

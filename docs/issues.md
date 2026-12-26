@@ -3307,13 +3307,14 @@ It does not block the move.
 ## 2583. Tests with fixed time limits can fail on a machine that is busy
 
 Found on 2026-12-24 in complete test runs beside other work. State: open.
-`TestWatchSendsEveryChangeOfJobGraphCorrectionsAnswersAndFreshness` and `TestRunnertestSharesApp` each missed a time limit once and passed twice alone.
+`TestRunnertestSharesApp` missed a time limit once and passed twice alone.
+The Architecture watch test that also missed a limit showed a real fault, which issue 2667 records.
 The package `src/server/internal/app` missed the 15 seconds of a start when it started one server for each of 78 processors at the same time.
 With `-parallel 16` it passed.
 Commit `7fbc4b153` repaired five other tests of that package and the scan test of the runner, which failed for the same reason.
 Issues 2054, 2094 and 1895 hold other checks that fail under load.
 What must hold: these tests pass in a full run, and a longer fixed wait does not hide a fault.
-Where: `src/server/internal/architecture/watch_test.go`; `src/runner/runnertest/runnertest_test.go`; `src/server/internal/app/start_test.go`.
+Where: `src/runner/runnertest/runnertest_test.go`; `src/server/internal/app/start_test.go`.
 It does not block the move.
 
 ## 2584. Studio follows an approved suggestion by its text and not by its edit
@@ -3385,6 +3386,211 @@ What must hold: an agent with a real local model finishes a small task, uses the
 The same check runs once with the model on a second computer.
 Where: `src/runner/internal/agents/opencode_relay.go`.
 Until this check has passed, no release describes OpenCode with a local model as proven.
+
+## 2592. The Machines page does not say that a runner speaks another link revision
+
+Found on 2026-12-25 during an update of a Studio in use. State: open.
+A managed runner of another revision now takes its update from the server.
+A runner that is not managed is refused with `link_revision_mismatch`, stops, and shows as offline.
+Only the runner's own log and the diagnostics name the reason.
+What must hold: the Machines page says that this runner needs an update.
+This needs a field in the website contract.
+Where: `src/server/internal/link/handshake.go`; `deploy/README.md` holds the steps until then.
+
+## 2593. A container whose restart failed stays down
+
+Found on 2026-12-25 when the server stayed down after the computer ran out of memory. State: open.
+Docker restarts a container that stopped, but it does not try again when that restart failed itself.
+The service `lgtm-stack.service` ends its work after the start, so it does not notice the missing container.
+A person brings the server back with `systemctl --user restart lgtm-stack.service`, which creates the containers again and keeps the data.
+A script that removes and creates containers by itself was tried and taken out on the same day, because it could remove a container that worked.
+The cause of the missing data network of that evening could not be read again, because the update had removed the container and the log of Docker needs an administrator.
+What must hold: the server comes back without a person after the memory is free again, and nothing removes a container that works.
+Where: `deploy/lgtm-stack.service`; `deploy/up.sh`; `deploy/compose.yaml`.
+
+## 2594. An import whose lead cannot start does not offer another harness
+
+Found on 2026-12-25 when the saved sign-in of an import's harness was no longer accepted. State: open.
+The start of an import now offers the harness of its lead, and a start whose sign-in is known to be refused creates nothing.
+An import that stops later names the reason and the machine in its status, with the sign-in and Resume beside it.
+A lead keeps its harness, so an owner who cannot sign in again archives the import project and starts the import with another harness.
+The import center does not name this way, and the repository page still reads as importing until the project is archived.
+What must hold: the import center starts the lead again with another harness and keeps the import and what it found.
+Where: `src/client/ui/src/screens/import-center/stopped.tsx`; `src/server/internal/agents/resume.go`.
+
+## 2595. How the earlier desktop app came to a white window is not proven
+
+Found on 2026-12-24 when desktop version 0.0.2887 met a newer server and showed an empty white window. State: open.
+Version 0.1.0 works with the same server.
+The desktop now explains a missing interface, a missing script, a failed Reload and an answer without a website, and it offers a restart or another try.
+It says the same when the website has drawn nothing 30 seconds after it loaded.
+What must hold: the cause of the white window in version 0.0.2887 is known, and a test of the current version covers it.
+Where: `src/client/electron/main.mjs`, the function `painted`.
+
+## 2596. An interface capture that ends by force can leave a browser on Windows and a profile elsewhere
+
+Found on 2026-12-25 while the end of a hanging capture was repaired. State: open.
+On Linux and macOS the runner ends the browser of a capture that takes too long, also when Node hangs.
+On Windows the runner ends only Node, so a browser that hangs can stay.
+When Node hangs too, nothing removes the browser's temporary profile folder, on every system.
+What must hold: a capture that ends by force leaves no process and no folder on any system.
+Where: `src/runner/internal/serve/ui_capture_windows.go`; `src/runner/internal/serve/ui_capture_unix.go`.
+
+## 2597. Another step of the Import center drops choices that are not saved
+
+Found on 2026-12-25 by reading, while the conversation of the Import lead was repaired. State: open.
+The Import center is built again for each step, so a change on Products or Extras is lost when the owner looks at another step before saving.
+Opening and closing the conversation keeps the choices on every width.
+What must hold: a choice stays until the owner saves it or leaves the project.
+Where: `src/client/ui/src/app.tsx`, the key of `ImportWorkspace`.
+
+## 2598. A conversation offers Resume while its agent waits for a renewed sign-in
+
+Found on 2026-12-25 by reading. State: open.
+An agent whose sign-in got a new secret is stopped until the machine has checked that secret, and then starts again by itself.
+The Import center no longer says that the import stopped in that time.
+The conversation and the list of agents still show the agent as stopped, and the conversation offers Resume.
+What must hold: every screen that shows the agent says that its sign-in is being renewed.
+Where: `Agent.renewing_sign_in` in `src/contracts/proto/lgtm/v1/agents.proto`; `src/client/ui/src/ui.tsx`.
+
+## 2599. The runner does not build for Windows
+
+Found on 2026-12-25 with `GOOS=windows go build ./src/runner/...`. State: open.
+The build stops at `syscall.Stat_t`, which Windows does not have.
+What must hold: the runner builds for Windows, and a check of each pull request builds it.
+Where: `src/runner/internal/agents/project_folder.go`.
+
+## 2620. A process number on macOS can change hands just before capture cleanup
+
+Found on 2026-12-25. State: open.
+When Node hangs, the runner checks each browser process against its start time, parent and group.
+On macOS, the system accepts a process number for the signal.
+If the process exits and its number is reused between the check and the signal, the runner could end an unrelated process.
+On Linux, the runner sends the signal through a file descriptor that stays bound to the checked process.
+What must hold: cleanup on macOS can end only processes of this capture.
+Where: `src/runner/internal/serve/ui_capture_darwin.go`.
+
+## 2601. A runner test of the secure connection can stop with a sleeping lock
+
+Found on 2026-12-25 in one of two complete runs of the package. State: open.
+`TestRetryWaitsForCanceledHTTPSDial` runs with a simulated clock, and the runner's database waits for its file lock with a sleep.
+A process that another test starts at that moment can hold the lock for a short time.
+The simulated clock then stops the whole package.
+Sixty runs of the test alone passed.
+What must hold: the test does not depend on what other tests start.
+Where: `src/runner/internal/link/https_dial_retirement_test.go`.
+It does not block the move.
+
+## 2602. The stop of an idle chat or an idle team does not look at unsent text
+
+Found on 2026-12-25 while issue 2600 was repaired, by reading. State: open.
+Studio stops a chat and a team that were idle for a long time.
+That stop looks at the turns, the messages and the reported state of the terminal, and not at text that the owner typed and did not send.
+Such text is lost, as it was with an agent of a finished step.
+The runner can already refuse a stop that nobody asked for, so these two stops can use the same field `may_refuse`.
+The server then needs a place for the reason and for the time of the next look, because a chat has no step of a workflow.
+Where: `stopIdleChat` in `src/server/internal/agents/chat_idle.go`; `stopClosed` in `src/server/internal/agents/closing.go`.
+It does not block the move.
+
+## 2603. An update can cancel a test or an action whose run is certain
+
+Found on 2026-12-25 in the review of issue 2590. State: open.
+An update from a version before link revision 9 looks at the assignment of the agent and of the agents above it.
+When the lead of a workflow with phases began a new conversation, its assignment has a newer time, although nothing changed in it.
+The test, the proof or the action that one of its agents asked for before that is then cancelled with a reason.
+This happens once, at that update, and the work can be asked for again.
+It is accepted, because the other choice is to guess a run.
+Where: `AdoptWork` in `src/server/internal/workflow/runs.go`; `RenewProfiles` in `src/server/internal/workflow/shipped.go`.
+It does not block the move.
+
+## 2610. A team or a workflow step that finds no working sign-in names the models and not the sign-in
+
+Found on 2026-12-25 by reading, while the starts of the owner learned to name a refused sign-in. State: open.
+The owner does not choose a harness for a team or a step, because the model order chooses it.
+When every sign-in of the order is refused, the refused start lists the models that were rejected.
+The bell and Home name the refused sign-in, but the board and the workflow page do not.
+What must hold: a team or a step that waits for a sign-in names the harness and the machine and offers the sign-in there.
+Where: `src/server/internal/teams/queue.go`; `src/server/internal/agents/workers.go`; `src/client/ui/src/screens/workflows/run.tsx`.
+
+## 2611. The server starts an architecture scan without asking for the standing of its sign-in
+
+Found on 2026-12-25 by reading. State: open.
+The architecture pages hold a scan, a blueprint and a question whose sign-in is refused on the machine.
+The server saves such a job when another caller sends it, and the job then errors on the machine.
+New project, the repository agent, a chat and an import have the check on the server.
+What must hold: the server refuses the job with the same reason, and saves nothing.
+Where: `src/server/internal/architecture/`; `StartStanding` in `src/server/internal/signins/choice.go`.
+
+## 2613. A partial import that is resumed and errors before its runner accepted it shows no reason
+
+Found on 2026-12-25 in the review of the sign-in notice. State: open.
+An import that ended as partial keeps that state in its repository.
+When the owner resumes it and the lead errors before the runner accepted it, the state of the repository stays partial.
+The import center then shows "partial" and neither the reason of the stop nor Resume.
+What must hold: a resumed import whose lead ended shows the reason and Resume, whatever its earlier result was.
+Where: `src/server/internal/board/import_status.go`; `leadEnded` in `src/client/ui/src/screens/import-center/index.tsx`.
+
+## 2614. Only a new project without a chosen model waits for the answer about its sign-in
+
+Found on 2026-12-25 while the waiting start was built. State: open.
+A new project, an import and a repository agent are accepted while the machine still checks the sign-in, and the lead starts when the answer arrives.
+The chat of Studio, an architecture chat, a chat that becomes a project, a recovered conversation and Resume have no waiting start.
+The server refuses them with the sentence that the sign-in is being checked, and the owner presses the button again later.
+A start with a model that the owner picked is refused too, because the model is compared with the list of the account.
+What must hold: every start of the owner either waits for the answer or is held by the page until it arrives.
+Where: `src/server/internal/agents/chat.go`; `src/server/internal/agents/resume.go`; `src/server/internal/agents/model_lead.go`; `waitingLeadChoice` in `src/client/ui/src/project-lead.tsx`.
+
+## 2615. The Architecture pages replace the remembered account when it cannot be used
+
+Found on 2026-12-25 by reading, while an account that the owner picked became fixed for a new project. State: open.
+The Architecture pages remember the last account, and they use the preferred account when the remembered one cannot be used on the runner.
+The page shows the account that it uses, but it does not say that the other one was replaced.
+The page also remembers an account that it chose itself, so it cannot tell a choice of the owner from its own.
+What must hold: an account that the owner picked for an architecture job stays, and a refusal of it is named.
+Where: `useAccount` in `src/client/ui/src/screens/architecture/account.tsx`.
+
+## 2616. An unreadable model choice of a running agent is hidden without a log line
+
+Found on 2026-12-25 by reading, while one unreadable agent record stopped ending the agents watch. State: open.
+The agents watch leaves out a saved model choice that it cannot read.
+The server logs this only for an agent that could resume, because only then it reads the record a second time.
+A running agent with such a record shows no model choice, and nothing says why.
+Where: `scanAgentCollectionRecord` in `src/server/internal/agents/collection_watch.go`.
+
+## 2660. A screen leaves a combined mockup record only when the whole record is written again
+
+Found on 2026-12-25 while large imports learned to record their screens in parts. State: open.
+A part with `add_to_record` adds or replaces entries, and it cannot remove one.
+An agent that wants to remove a screen must record the first part without this setting and then add all other parts again.
+Each of these calls makes a revision, and the screens are missing from the record until their part returns.
+What must hold: a part can name the screens that left the source.
+Where: `combineMocks` in `src/server/internal/mockups/record_parts.go`.
+
+## 2662. One design registration names at most 128 source files
+
+Found on 2026-12-25 by reading, while the limits of an import were raised. State: open.
+The tool `record_design` accepts at most 128 source files, 64 flows and 128 components in one call, and it has no parts.
+The list of source files names supporting files, so an import with many screens can still register its drawing.
+A larger design system must leave out some of its files, and its record does not say so.
+Where: `designPaths` in `src/server/internal/mockups/design.go`.
+
+## 2665. A preview can show code that an agent changed after the source commit
+
+Found on 2026-12-25 while captures were bound to their source commit. State: open.
+The runner starts a preview only from a worktree whose branch contains the import's source commit.
+It does not compare the files of the application with that commit, so later commits or unsaved edits of the agent are also shown.
+A live check of the reviewer with `read_design_record` does not compare the source commit of the preview at all.
+Where: `containsCommit` in `src/runner/internal/previews/run.go`; `src/server/internal/mockups/live_browser.go`.
+
+## 2666. A new state name that was saved without its earlier name cannot be joined later
+
+Found on 2026-12-25 while a corrected mockup record learned to keep its agreed states. State: open.
+An agent can give an agreed state of an import a different name and forget `renamed_from`.
+The record then holds the new name, and the earlier name stays agreed as a second state.
+A later call with `renamed_from` is refused, because Studio cannot tell this case from an attempt to join two agreed states.
+Only the owner can then leave one of the names out.
+A name that changes only its case is not affected.
+Where: `omittedStates` in `src/server/internal/mockups/record_parts.go`.
 
 ## 2673. The tool guide overstates which harnesses disable helpers
 
@@ -6622,3 +6828,62 @@ That range now has more room.
 `scripts/go-test-pool.sh` waits while less than a quarter of the memory is free, but it starts the test after two minutes anyway.
 It also does not count the tests that already run and still grow.
 The tests should be the first processes that the kernel stops, and the pool should start fewer tests when little memory is free.
+
+## 2640. A manual import branch can change while a push waits for the runner
+
+Found on 2026-12-25 by reading the manual publication path in all deployment modes.
+
+The server checks the verified commit before it queues a manual push.
+The runner receives a branch name for that push.
+A change to the branch before the runner pushes it can reach the remote.
+The server checks the reported commit and blocks the handover if it differs.
+The remote branch can already have changed by then.
+
+The manual command needs a way to require the verified commit at the moment of the push.
+The existing verified import command requires the automatic destination.
+See `src/contracts/proto/lgtm/link/v1/folders.proto` and `src/server/internal/projects/merge_delivery.go`.
+
+## 2643. Losing contact with the machine can block manual publication immediately
+
+Found on 2026-12-25 in `src/server/internal/projects/merge_delivery.go`.
+The server returns the import to Delivery when it cannot confirm the branch before dispatch.
+The owner has to retry even when the machine is unreachable only briefly.
+
+## 2644. A manual import pull request keeps its original verified revision
+
+Found on 2026-12-25 in `src/server/internal/projects/merge_delivery.go`.
+After the pull request opens, Studio leaves later commits on the import branch.
+A later revision needs verification before Studio can publish it.
+
+## 2645. A scouting builder needs a task even when it can only read
+
+Found on 2026-12-25 in `src/server/internal/agents/workers.go`.
+An import refuses a scouting builder without a task.
+The earlier permission tests for an unassigned scouting builder were removed.
+Discovery uses a read-only explorer during Define.
+
+## 2646. Delivery choices require a resume after a Partial import
+
+Found on 2026-12-25 in `src/server/internal/board/stages.go`.
+The owner has to resume the lead before choosing delivery for a verified branch after a Partial end.
+The saved revision alone does not enable the choices.
+
+## 2647. A pending import end cannot be withdrawn
+
+Found on 2026-12-25 in `src/server/internal/board/import_end.go` and `src/server/internal/teams/tools.go`.
+The owner cannot withdraw a confirmed end while waiting for the report.
+A worker trying to submit its last result with `finish_task` receives a refusal during that wait.
+
+## 2648. A baseline test run can start before the owner approves work
+
+Found on 2026-12-25 in `src/server/internal/testruns/import_candidate.go`.
+The selected suites can run after the owner chooses Extras and before the owner approves the assignments.
+The worker approval check does not cover that run.
+
+## 2649. Completing a pending import end can wait for a second machine lock
+
+Found on 2026-12-25 in `src/server/internal/board/import_end.go` and `src/server/internal/agents/project_stop.go`.
+The report handler already holds the lead machine's lock when it calls `FinishPendingImport`.
+Stopping workers can require a lock on another machine.
+Concurrent reports can take the locks in opposite orders.
+The store retries a deadlock.

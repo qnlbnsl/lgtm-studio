@@ -391,7 +391,10 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 		}
 	}
 	_, current, err := s.uiDocument(ctx, j)
-	if err != nil || !bytes.Equal(base, current) {
+	if err != nil {
+		return pencilRefusal(err)
+	}
+	if !bytes.Equal(base, current) {
 		return pencilRefusal(errPencilChanged)
 	}
 	var reply *pb.CallToolResponse

@@ -7,7 +7,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -23,7 +25,7 @@ func (s *Service) LockForStart(ctx context.Context, tx *store.Tx, machineID stri
 	if err != nil {
 		return "", err
 	}
-	const away = "The machine is not connected."
+	away := "The machine " + machine.Name + " is not connected."
 	if s.commands == nil {
 		return away, nil
 	}
@@ -42,7 +44,7 @@ func (s *Service) LockForStart(ctx context.Context, tx *store.Tx, machineID stri
 			return "", err
 		}
 		if !ready {
-			return "The machine is not ready for a start.", nil
+			return "The machine " + machine.Name + " is not ready for a start.", nil
 		}
 	}
 	return "", nil
@@ -58,29 +60,38 @@ func (s *Service) LockMachine(ctx context.Context, tx *store.Tx, machineID strin
 }
 
 // CancelFirstStart ends the lead of a project whose first start waited for a place and does not come.
-// The owner can resume it. The caller holds the lock of the machine.
-func (s *Service) CancelFirstStart(ctx context.Context, tx *store.Tx, agentID, _ string) error {
+// The owner can resume it. A lead whose start was refused failed for that reason, and any other one is
+// stopped. The caller holds the lock of the machine.
+func (s *Service) CancelFirstStart(ctx context.Context, tx *store.Tx, agentID, failure, reason string) error {
 	var waits bool
 	var turn int64
 	if err := tx.QueryRow(ctx, "SELECT state = 'starting' AND start_id IS NULL, last_turn FROM agents WHERE id = $1", agentID).Scan(&waits, &turn); err != nil || !waits {
 		return err
 	}
+	if failure != "" {
+		return s.finishLeadState(ctx, tx, agentID, "failed", failure, true, false, turn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED, truncateSubject(reason))
+	}
 	return s.finishLeadState(ctx, tx, agentID, "stopped", "", false, false, turn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED, "")
 }
 
 // MakeRoom ends the finished agents of a run, its lead among them, for a start of the run that nothing but
-// the full machine refuses now. It returns why the start still waits. The caller tried the start in this
-// write and holds the lock of the machine.
-func (s *Service) MakeRoom(ctx context.Context, tx *store.Tx, runID, machineID string) (string, error) {
+// the full machine or a full limit refuses now. An agent stays when its place is not the one that the start
+// needs. MakeRoom returns why the start still waits. The caller tried the start in this write and holds the lock of the machine.
+func (s *Service) MakeRoom(ctx context.Context, tx *store.Tx, runID, machineID string, full workflow.Full) (string, error) {
 	ids, err := workflow.Finished(ctx, tx, runID, machineID, "")
 	if err != nil {
 		return "", err
 	}
-	reason := workflow.MachineFull
+	reason := full.Reason
 	for _, id := range ids {
+		if holds, err := full.HeldBy(ctx, tx, id); err != nil {
+			return "", err
+		} else if !holds {
+			continue
+		}
 		if keeps, err := s.StopFinished(ctx, tx, id, runID); err != nil {
 			return "", err
-		} else if keeps != "" {
+		} else if keeps != "" && keeps != workflow.MachineFull {
 			reason = keeps
 		}
 	}
@@ -89,7 +100,7 @@ func (s *Service) MakeRoom(ctx context.Context, tx *store.Tx, runID, machineID s
 
 // StopFinished stops an idle agent whose work is over, and returns why it keeps its place when it does. It
 // is the one point where the server ends such an agent, so anything that the agent still has to do goes
-// before the stop here. The stop leaves the folder as it is while the run goes on. After the run,
+// before the stop here. Its runner can still refuse the stop, for what only the terminal shows. The stop leaves the folder as it is while the run goes on. After the run,
 // StopFinished gives back the folder of an agent that ended before.
 //
 // The caller can have found the agent in an earlier read, so its work must still be over under the lock of
@@ -118,6 +129,13 @@ func (s *Service) StopFinished(ctx context.Context, tx *store.Tx, agentID, runID
 		if keeps, err := s.unfinished(ctx, tx, agentID); err != nil || keeps != "" {
 			return keeps, err
 		}
+		now, err := stopRequestTime(ctx, tx)
+		if err != nil {
+			return "", err
+		}
+		if name, holds, err := workflow.RefusedStop(ctx, tx, agentID, now.Add(-stopRetry)); err != nil || holds != "" {
+			return "No place is free, and " + name + " stays. " + holds, err
+		}
 		if step, err := s.settleSession(ctx, tx, machine.ID, agentID, false); err != nil || step != closingSettled {
 			return workflow.MachineFull, err
 		}
@@ -127,7 +145,7 @@ func (s *Service) StopFinished(ctx context.Context, tx *store.Tx, agentID, runID
 	if target.keepCheckout, err = workflow.KeepFolder(ctx, tx, agentID); err != nil {
 		return "", err
 	}
-	if !target.final() {
+	if target.finished = !target.final(); target.finished {
 		return "", s.stopAgent(ctx, tx, machine, target)
 	}
 	if target.keepCheckout {
@@ -141,30 +159,51 @@ func (s *Service) StopFinished(ctx context.Context, tx *store.Tx, agentID, runID
 }
 
 // unfinished says what an idle agent still has open that its stop would end: a request or a dialog that
-// waits for the owner, a message or an answer of the owner that it has not read, or a change of its run
+// waits for the owner, also a dialog that is too new to be shown as a wait, a message or an answer of the owner that it has not read, or a change of its run
 // mode or its sign-in that is under way.
 func (s *Service) unfinished(ctx context.Context, tx *store.Tx, agentID string) (string, error) {
 	var name string
-	var unread, changing bool
+	var dialog, unread, changing bool
 	if err := tx.QueryRow(ctx, `
-SELECT a.name, EXISTS (SELECT 1 FROM agent_waiting_messages m WHERE m.agent_id = a.id)
+SELECT a.name, a.terminal_state = $2, EXISTS (SELECT 1 FROM agent_waiting_messages m WHERE m.agent_id = a.id)
     OR EXISTS (SELECT 1 FROM agent_waiting_notices n WHERE n.lead_id = a.id AND n.origin = 'owner'),
     a.handoff_mode IS NOT NULL OR a.sign_in_renewal IS NOT NULL
-FROM agents a WHERE a.id = $1`, agentID).Scan(&name, &unread, &changing); err != nil {
+FROM agents a WHERE a.id = $1`, agentID, linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING).Scan(&name, &dialog, &unread, &changing); err != nil {
 		return "", err
 	}
 	waits, err := s.waitsOf(ctx, tx, []string{agentID}, []string{agentID})
 	switch {
 	case err != nil:
 		return "", err
-	case len(waits[agentID]) > 0:
-		return "The machine is full, and " + name + " waits for the owner's answer.", nil
+	case dialog || len(waits[agentID]) > 0:
+		return "No place is free, and " + name + " waits for the owner's answer.", nil
 	case unread:
-		return "The machine is full, and " + name + " has a message of the owner to answer.", nil
+		return "No place is free, and " + name + " has a message of the owner to answer.", nil
 	case changing:
 		return workflow.MachineFull, nil
 	}
 	return "", nil
+}
+
+// stopRefused keeps a finished agent whose terminal holds something that the stop would end, such as unsent
+// text of the owner. The agent keeps its place, and the server asks again later. A stop that somebody asked
+// for meanwhile stays.
+func (s *Service) stopRefused(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentIdleClose) error {
+	intent, err := readStopIntent(ctx, tx, machineID, report.GetAgentId(), report.GetStartId())
+	if err != nil || !intent.mayRefuse() {
+		return err
+	}
+	if err := s.deleteStopIntent(ctx, tx, machineID, report.GetAgentId(), report.GetStartId()); err != nil {
+		return err
+	}
+	now, err := stopRequestTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if err := workflow.RefuseStop(ctx, tx, report.GetAgentId(), report.GetCause(), now); err != nil {
+		return err
+	}
+	return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", report.GetAgentId())
 }
 
 // lockedTarget locks the machine of an agent and reads the agent under it.

@@ -288,6 +288,9 @@ func toolAnswerText(request stored, question *linkv1.QuestionAsked, msg *webv1.A
 					parts = append(parts, questions[0].GetOptions()[option].GetLabel())
 				}
 			}
+			if answer.GetNone() {
+				parts = append(parts, noProducts)
+			}
 			if answer.Text != nil {
 				parts = append(parts, answer.GetText())
 			}

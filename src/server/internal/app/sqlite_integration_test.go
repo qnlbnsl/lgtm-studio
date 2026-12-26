@@ -161,6 +161,7 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 		Online: hub.Online, RequireRunnerPolicy: true, ReadUsage: modelPolicyUsage,
 	})
 	leads.SetModelPolicy(policy)
+	leads.SetSignIns(signins.AgentHooks(nil))
 	state.SetCommandPolicy(leads.CheckCommandModel)
 	repos.SetAgentLifecycle(leads)
 	library := &roles.Library{}
@@ -210,8 +211,11 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	maps, err := architecture.New(architecture.Options{Store: db, Sessions: sessions, Follower: follower, Shutdown: ctx})
 	sqliteCheck(t, err)
 	leads.SetMapConsent(maps.MapForAgents)
+	work.StopImport = leads.StopProjectAgents
+	work.CancelImportMap = maps.CancelImport
 	files := checkouts.New(db, calls, machinecalls.NewReceipts(db), leads)
 	files.SetRemoteCommands(state)
+	files.SetModelPolicy(policy)
 	files.SetStartImport(repos.StartImport, testruns.StageImport)
 	var workers sync.WaitGroup
 	workers.Go(func() { stream.Run(ctx, follower) })
@@ -221,7 +225,8 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	server.Config.Handler = api.NewHandler(api.Options{
 		Sessions: sessions, Origins: origins, Session: api.NewSessionService(pw, sessions),
 		Clients: clients, Link: stream, Projects: repos, Agents: leads, Settings: site, Requests: reqs, Files: files.Files(),
-		Architecture: maps,
+		Work:         board.NewService(work, workflows, sessions, follower, ctx),
+		Architecture: maps, SignIns: signins.NewService(signins.Options{Store: db, Sessions: sessions, Registry: registry, Commands: state, Follower: follower, Shutdown: ctx}),
 	})
 	server.Start()
 	return &projectApp{
@@ -230,6 +235,12 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 		machines: lgtmv1connect.NewRunnerServiceClient(owner, url),
 		session:  lgtmv1connect.NewSessionServiceClient(owner, url),
 		link:     linkv1connect.NewLinkServiceClient(&http.Client{Transport: owner.Transport}, url),
+		tryQueue: func(ctx context.Context) error {
+			tools.SetWorkflows(workflows)
+			tools.SetFirstStart(repos.LaunchFirst)
+			workflows.FirstCancelled = leads.CancelFirstStart
+			return tools.TryQueue(ctx, db, leads)
+		},
 	}
 }
 

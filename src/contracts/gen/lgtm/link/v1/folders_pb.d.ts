@@ -687,6 +687,14 @@ export declare type GitHubMergeSync = Message<"lgtm.link.v1.GitHubMergeSync"> & 
    * @generated from field: string repository = 3;
    */
   repository: string;
+
+  /**
+   * Only fetch the commit into the repository. No branch, index or working file changes. An import
+   * continues from its merged delivery this way.
+   *
+   * @generated from field: bool fetch_only = 283;
+   */
+  fetchOnly: boolean;
 };
 
 /**

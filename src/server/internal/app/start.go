@@ -91,7 +91,9 @@ const (
 	admissionBudget     = 10 * time.Second
 	migrationBudget     = 5 * time.Minute
 	prerequisitesBudget = 2 * time.Minute
-	probeBudget         = 5 * time.Second
+	// A busy machine can take many seconds to answer one probe. The Store stops every write after five
+	// seconds without an answer, so a longer wait never lets two servers write.
+	probeBudget = time.Minute
 )
 
 const (
@@ -563,7 +565,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	work := board.New(s, registry, workflows)
 	notices.SetImportBoard(work)
-	agentService.ContinueImport = work.ContinueImport
+	agentService.LeadChanged = notices.LeadChanged
 	agentService.WorkerBoard = work
 	work.SetModelPolicy(modelPolicy)
 	work.SetLeadMessages(func(ctx context.Context, tx *store.Tx, machineID, leadID, text string) error {
@@ -710,7 +712,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// The Tests part keeps test definitions, budgets, sources and runs, spreads each run over the
 	// machines with the role "Tests", and tells the agent of a run its end. Stage 2, part 11.
 	testService := testruns.New(testruns.Options{
-		Store: s, Sessions: sessions, Registry: registry, Commands: state, Follower: follower, Shutdown: st.life,
+		Store: s, Sessions: sessions, Registry: registry, Commands: state, Follower: follower, Workflows: workflows, Shutdown: st.life,
 	})
 	if err := testService.Register(state); err != nil {
 		return nil, []string{err.Error()}
@@ -763,7 +765,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// loop picks up the jobs that were running when the server last stopped. A new import also schedules one analysis from its pinned worktree.
 	architectureService, err := architecture.New(architecture.Options{
 		ImportModels: modelPolicy, ImportNotices: work,
-		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls, Logger: log, TeamWork: true,
+		SettleDiscovery: func(ctx context.Context) error { return teams.SettleDiscovery(ctx, s) },
+		Store:           s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls, Logger: log, TeamWork: true,
 	})
 	if err != nil {
 		return nil, []string{err.Error()}
@@ -773,6 +776,12 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	// The dedicated Architecture agent: its conversation is a chat of the Chats part, and the tool
 	// route sends the calls of its eight tools to the Architecture part.
+	work.StopImport = agentService.StopProjectAgents
+	work.ImportOnline = hub.Online
+	work.CancelImportMap = architectureService.CancelImport
+	agentService.FinishPendingImport = work.FinishPendingImport
+	agentService.CancelImportMap = architectureService.CancelImport
+	projectService.CancelImportMap = architectureService.CancelImport
 	architectureService.SetConversations(chats.NewArchitectureConversations(agentService))
 	tools.SetArchitecture(architectureService.CallTool)
 	tools.SetMapLookup(architectureService.MapLookup)
@@ -782,7 +791,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// Stage 2, part 9, sprint F: the action files of projects and repositories run on their
 	// machines, one at a time on each machine, started by the owner, an agent or a trigger.
 	actionService := actions.New(actions.Options{
-		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Commands: state,
+		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Commands: state, Workflows: workflows,
 		Lock: func(ctx context.Context, tx *store.Tx, machineID string) error {
 			_, err := registry.Lock(ctx, tx, machineID)
 			if errors.Is(err, machines.ErrNoMachine) {
@@ -951,7 +960,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	checkoutService.SetRemoteCommands(state)
 	checkoutService.SetImportAssets(mockupService.ImportAssets)
 	checkoutService.SetRegisterTests(testruns.RegisterDefinition)
-	work.SetTaskExtras(testruns.RegisterTaskSuites, importscope.BeforeEdit)
+	work.SetTaskExtras(testruns.RegisterTaskSuites, importscope.OriginalGuard{Machines: machineCalls}.BeforeEdit)
 	checkoutService.SetStartImport(projectService.StartImport, testruns.StageImport)
 	labelService.SetMachines(machineCalls, machinecalls.NewReceipts(s))
 	// The service's settings: the account that pushes and the removal of credits reach the starts,
@@ -979,6 +988,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	work.SetImportDelivery(mockupService.CheckImport, projectService.PublishImport)
 	work.SetLocalImportDelivery(mockupService.DeliverLocal)
 	projectService.SetImportPublished(work.ImportPublished)
+	projectService.SetImportMergeFetched(work.ImportMergeFetched)
 	projectService.SetImportBlocked(work.ImportBlocked)
 	work.SetNeedToKnowDefault(func(ctx context.Context, q machines.Querier) (bool, error) {
 		return settings.NeedToKnow(ctx, q)
@@ -1029,8 +1039,14 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// Install launch authority and all agent sweep dependencies before the sweep can read them.
 	// release waits for this worker before it closes the follower and the Store.
 	st.workers.Go(func() { chatService.RunSweep(st.life, report) })
-	// The projects and the agents of an older database get their runs and assignments once.
-	if err := s.Write(st.life, workflows.Adopt); err != nil {
+	// The projects and the agents of an older database get their runs and assignments once, and its work the
+	// places that it still has.
+	if err := s.Write(st.life, func(ctx context.Context, tx *store.Tx) error {
+		if err := workflows.Adopt(ctx, tx); err != nil {
+			return err
+		}
+		return workflows.AdoptWork(ctx, tx)
+	}); err != nil {
 		report(err)
 		return nil, []string{"The server could not read the workflows of its projects."}
 	}

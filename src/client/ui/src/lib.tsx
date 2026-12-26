@@ -155,6 +155,22 @@ function restoreScroll(entry: string): void {
   };
   requestAnimationFrame(step);
 }
+/**
+ * Brings the target of an address into view. Records may arrive after the navigation, so it stays in view while `list`
+ * grows, until the owner begins interacting.
+ */
+export function keepInView(target: Element, list: Element, block: ScrollLogicalPosition): () => void {
+  const reveal = () => target.scrollIntoView({ block });
+  const observer = new ResizeObserver(reveal);
+  observer.observe(list);
+  const controller = new AbortController();
+  const stop = () => { observer.disconnect(); controller.abort(); };
+  for (const event of ['wheel', 'touchstart', 'keydown', 'pointerdown']) {
+    window.addEventListener(event, stop, { capture: true, passive: true, signal: controller.signal });
+  }
+  reveal();
+  return stop;
+}
 const routeGuards = new Set<() => boolean>();
 /** Checks a pending screen change before any route or scroll state advances. */
 export function beforeRouteChange(guard: () => boolean): () => void {

@@ -5080,9 +5080,13 @@ type ArchitectureComponent struct {
 	// At least one tracked, non-test view file supplies interface components, even without routes.
 	HasInterfaceComponents bool `protobuf:"varint,9,opt,name=has_interface_components,json=hasInterfaceComponents,proto3" json:"has_interface_components,omitempty"`
 	// Tracked folders inside this group. Their counts are already included above.
-	Subpaths      []*ImportSubpath `protobuf:"bytes,10,rep,name=subpaths,proto3" json:"subpaths,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Subpaths []*ImportSubpath `protobuf:"bytes,10,rep,name=subpaths,proto3" json:"subpaths,omitempty"`
+	// Shared workspace lockfiles for this folder in the starting scan.
+	WorkspaceLockfiles []string `protobuf:"bytes,11,rep,name=workspace_lockfiles,json=workspaceLockfiles,proto3" json:"workspace_lockfiles,omitempty"`
+	// Repository-relative manifests of the packages that own this cell's interface files.
+	PackageManifests []string `protobuf:"bytes,12,rep,name=package_manifests,json=packageManifests,proto3" json:"package_manifests,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ArchitectureComponent) Reset() {
@@ -5181,6 +5185,20 @@ func (x *ArchitectureComponent) GetHasInterfaceComponents() bool {
 func (x *ArchitectureComponent) GetSubpaths() []*ImportSubpath {
 	if x != nil {
 		return x.Subpaths
+	}
+	return nil
+}
+
+func (x *ArchitectureComponent) GetWorkspaceLockfiles() []string {
+	if x != nil {
+		return x.WorkspaceLockfiles
+	}
+	return nil
+}
+
+func (x *ArchitectureComponent) GetPackageManifests() []string {
+	if x != nil {
+		return x.PackageManifests
 	}
 	return nil
 }
@@ -5480,6 +5498,9 @@ type RepositoryInventory struct {
 	TargetedImport bool `protobuf:"varint,26,opt,name=targeted_import,json=targetedImport,proto3" json:"targeted_import,omitempty"`
 	// Sent to the server for a full restore, never sent on a chat check.
 	AssetIndex []byte `protobuf:"bytes,27,opt,name=asset_index,json=assetIndex,proto3" json:"asset_index,omitempty"`
+	// The size of an asset index that follows the machine's reply as bytes. The field asset_index is
+	// then empty. Zero when the reply alone carries it.
+	AssetIndexSize uint64 `protobuf:"varint,280,opt,name=asset_index_size,json=assetIndexSize,proto3" json:"asset_index_size,omitempty"`
 	// Test cases found by the scan, and screens found by the architecture analyzers, summed over all components.
 	Tests       uint32 `protobuf:"varint,28,opt,name=tests,proto3" json:"tests,omitempty"`
 	ScreenFiles uint32 `protobuf:"varint,29,opt,name=screen_files,json=screenFiles,proto3" json:"screen_files,omitempty"`
@@ -5722,6 +5743,13 @@ func (x *RepositoryInventory) GetAssetIndex() []byte {
 	return nil
 }
 
+func (x *RepositoryInventory) GetAssetIndexSize() uint64 {
+	if x != nil {
+		return x.AssetIndexSize
+	}
+	return 0
+}
+
 func (x *RepositoryInventory) GetTests() uint32 {
 	if x != nil {
 		return x.Tests
@@ -5825,7 +5853,8 @@ type RepositorySetupRequest struct {
 	ExpectedBranch *string                `protobuf:"bytes,7,opt,name=expected_branch,json=expectedBranch,proto3,oneof" json:"expected_branch,omitempty"`
 	// For the initial read in repository chat. Actions always rescan in full.
 	SetupOnly bool `protobuf:"varint,8,opt,name=setup_only,json=setupOnly,proto3" json:"setup_only,omitempty"`
-	// Omit for the configured high-complexity planning order.
+	// Omit for the configured high-complexity planning order. A choice of only a harness, or of a
+	// harness and its sign-in, takes the best model of that order for it.
 	ImportLead *ImportLeadChoice `protobuf:"bytes,9,opt,name=import_lead,json=importLead,proto3" json:"import_lead,omitempty"`
 	// The invitation showed the local base and explained delivery after review.
 	MergeLocalImport bool `protobuf:"varint,11,opt,name=merge_local_import,json=mergeLocalImport,proto3" json:"merge_local_import,omitempty"`
@@ -5990,8 +6019,11 @@ type RepositorySetupResponse struct {
 	ProposedDefinitions uint32 `protobuf:"varint,100,opt,name=proposed_definitions,json=proposedDefinitions,proto3" json:"proposed_definitions,omitempty"`
 	// The files of the .lgtm folder that are not valid at that commit, each with its reason.
 	DefinitionProblems []string `protobuf:"bytes,101,rep,name=definition_problems,json=definitionProblems,proto3" json:"definition_problems,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The harnesses that can lead the import on this machine, best first by the planning order. One
+	// whose only obstacle is its sign-in there is included. Present for a scan that can start an import.
+	ImportLeadHarnesses []string `protobuf:"bytes,132,rep,name=import_lead_harnesses,json=importLeadHarnesses,proto3" json:"import_lead_harnesses,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *RepositorySetupResponse) Reset() {
@@ -6129,6 +6161,13 @@ func (x *RepositorySetupResponse) GetDefinitionProblems() []string {
 	return nil
 }
 
+func (x *RepositorySetupResponse) GetImportLeadHarnesses() []string {
+	if x != nil {
+		return x.ImportLeadHarnesses
+	}
+	return nil
+}
+
 // A product may occupy only one folder inside a scanner group.
 // Each name is repository-relative. Its counts include its descendants.
 type ImportSubpath struct {
@@ -6138,8 +6177,12 @@ type ImportSubpath struct {
 	Screens                uint32                 `protobuf:"varint,3,opt,name=screens,proto3" json:"screens,omitempty"`
 	CountsPartial          bool                   `protobuf:"varint,4,opt,name=counts_partial,json=countsPartial,proto3" json:"counts_partial,omitempty"`
 	HasInterfaceComponents bool                   `protobuf:"varint,5,opt,name=has_interface_components,json=hasInterfaceComponents,proto3" json:"has_interface_components,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// Shared workspace lockfiles for this folder in the starting scan.
+	WorkspaceLockfiles []string `protobuf:"bytes,6,rep,name=workspace_lockfiles,json=workspaceLockfiles,proto3" json:"workspace_lockfiles,omitempty"`
+	// Repository-relative manifests of the packages that own this cell's interface files.
+	PackageManifests []string `protobuf:"bytes,7,rep,name=package_manifests,json=packageManifests,proto3" json:"package_manifests,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ImportSubpath) Reset() {
@@ -6205,6 +6248,20 @@ func (x *ImportSubpath) GetHasInterfaceComponents() bool {
 		return x.HasInterfaceComponents
 	}
 	return false
+}
+
+func (x *ImportSubpath) GetWorkspaceLockfiles() []string {
+	if x != nil {
+		return x.WorkspaceLockfiles
+	}
+	return nil
+}
+
+func (x *ImportSubpath) GetPackageManifests() []string {
+	if x != nil {
+		return x.PackageManifests
+	}
+	return nil
 }
 
 var File_lgtm_v1_checkouts_proto protoreflect.FileDescriptor
@@ -6490,7 +6547,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x1dGenerateCommitMessageResponse\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12C\n" +
 	"\x10model_resolution\x18\x02 \x01(\v2\x18.lgtm.v1.ModelResolutionR\x0fmodelResolution\x12N\n" +
-	"\x12observed_selection\x18\x03 \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\"\xdc\x02\n" +
+	"\x12observed_selection\x18\x03 \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\"\xba\x03\n" +
 	"\x15ArchitectureComponent\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05files\x18\x02 \x01(\rR\x05files\x12\x14\n" +
@@ -6502,7 +6559,9 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x0ecounts_partial\x18\b \x01(\bR\rcountsPartial\x128\n" +
 	"\x18has_interface_components\x18\t \x01(\bR\x16hasInterfaceComponents\x122\n" +
 	"\bsubpaths\x18\n" +
-	" \x03(\v2\x16.lgtm.v1.ImportSubpathR\bsubpaths\"\xf0\x01\n" +
+	" \x03(\v2\x16.lgtm.v1.ImportSubpathR\bsubpaths\x12/\n" +
+	"\x13workspace_lockfiles\x18\v \x03(\tR\x12workspaceLockfiles\x12+\n" +
+	"\x11package_manifests\x18\f \x03(\tR\x10packageManifests\"\xf0\x01\n" +
 	"\x12ImportPartEstimate\x12'\n" +
 	"\x04part\x18\x01 \x01(\x0e2\x13.lgtm.v1.ImportPartR\x04part\x12\x1c\n" +
 	"\tcomponent\x18\x02 \x01(\tR\tcomponent\x12\x14\n" +
@@ -6522,7 +6581,8 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\brevision\x18\x02 \x01(\tR\brevision\"M\n" +
 	"\x0eStudioWorkflow\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12'\n" +
-	"\x0fworkflow_sha256\x18\x02 \x01(\tR\x0eworkflowSha256\"\xfb\t\n" +
+	"\x0fworkflow_sha256\x18\x02 \x01(\tR\x0eworkflowSha256\"\xa6\n" +
+	"\n" +
 	"\x13RepositoryInventory\x12F\n" +
 	"\x0faction_triggers\x18\x82\x01 \x03(\v2\x1c.lgtm.v1.StudioActionTriggerR\x0eactionTriggers\x12C\n" +
 	"\x10studio_workflows\x18\x83\x01 \x03(\v2\x17.lgtm.v1.StudioWorkflowR\x0fstudioWorkflows\x12\"\n" +
@@ -6558,7 +6618,8 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x11outstanding_parts\x18\x19 \x03(\tR\x10outstandingParts\x12'\n" +
 	"\x0ftargeted_import\x18\x1a \x01(\bR\x0etargetedImport\x12\x1f\n" +
 	"\vasset_index\x18\x1b \x01(\fR\n" +
-	"assetIndex\x12\x14\n" +
+	"assetIndex\x12)\n" +
+	"\x10asset_index_size\x18\x98\x02 \x01(\x04R\x0eassetIndexSize\x12\x14\n" +
 	"\x05tests\x18\x1c \x01(\rR\x05tests\x12!\n" +
 	"\fscreen_files\x18\x1d \x01(\rR\vscreenFiles\x129\n" +
 	"\testimates\x18\x1e \x03(\v2\x1b.lgtm.v1.ImportPartEstimateR\testimatesB\x12\n" +
@@ -6591,7 +6652,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\fimport_parts\x18\x0f \x03(\tR\vimportParts\x127\n" +
 	"\x18resume_import_project_id\x18\x10 \x01(\tR\x15resumeImportProjectIdB\x12\n" +
 	"\x10_expected_branchJ\x04\b\n" +
-	"\x10\vJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fR\x15expected_basic_commitR\x11basic_destinationR\x15expected_basic_remote\"\xed\x05\n" +
+	"\x10\vJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fR\x15expected_basic_commitR\x11basic_destinationR\x15expected_basic_remote\"\xa2\x06\n" +
 	"\x17RepositorySetupResponse\x12L\n" +
 	"\x11approved_triggers\x18\x82\x01 \x03(\v2\x1e.lgtm.v1.StudioTriggerApprovalR\x10approvedTriggers\x12$\n" +
 	"\rmain_checkout\x18\x83\x01 \x01(\bR\fmainCheckout\x12:\n" +
@@ -6609,15 +6670,18 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\rdirect_import\x18\v \x01(\bR\fdirectImport\x12=\n" +
 	"\x1bresumable_import_project_id\x18\x12 \x01(\tR\x18resumableImportProjectId\x121\n" +
 	"\x14proposed_definitions\x18d \x01(\rR\x13proposedDefinitions\x12/\n" +
-	"\x13definition_problems\x18e \x03(\tR\x12definitionProblemsJ\x04\b\n" +
+	"\x13definition_problems\x18e \x03(\tR\x12definitionProblems\x123\n" +
+	"\x15import_lead_harnesses\x18\x84\x01 \x03(\tR\x13importLeadHarnessesJ\x04\b\n" +
 	"\x10\vJ\x04\b\f\x10\x12R\n" +
-	"basic_baseR\fbasic_branchR\x11basic_publicationR\fbasic_remoteR\rbasic_problemR\x11basic_destination\"\xb4\x01\n" +
+	"basic_baseR\fbasic_branchR\x11basic_publicationR\fbasic_remoteR\rbasic_problemR\x11basic_destination\"\x92\x02\n" +
 	"\rImportSubpath\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05tests\x18\x02 \x01(\rR\x05tests\x12\x18\n" +
 	"\ascreens\x18\x03 \x01(\rR\ascreens\x12%\n" +
 	"\x0ecounts_partial\x18\x04 \x01(\bR\rcountsPartial\x128\n" +
-	"\x18has_interface_components\x18\x05 \x01(\bR\x16hasInterfaceComponents*\x92\x01\n" +
+	"\x18has_interface_components\x18\x05 \x01(\bR\x16hasInterfaceComponents\x12/\n" +
+	"\x13workspace_lockfiles\x18\x06 \x03(\tR\x12workspaceLockfiles\x12+\n" +
+	"\x11package_manifests\x18\a \x03(\tR\x10packageManifests*\x92\x01\n" +
 	"\fCheckoutKind\x12\x1d\n" +
 	"\x19CHECKOUT_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12CHECKOUT_KIND_MAIN\x10\x01\x12\x19\n" +

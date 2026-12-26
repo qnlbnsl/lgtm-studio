@@ -67,6 +67,7 @@ message lgtm.link.v1.StopAgent
   1 agent_id string
   2 start_id string
   3 keep_checkout bool
+  200 may_refuse bool
 message lgtm.link.v1.DescribeHarness
   1 harness string
   2 sign_in_id string optional

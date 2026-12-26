@@ -810,7 +810,9 @@ type TestRun struct {
 	// Why an errored run errored, when a fixed reason is known.
 	Failure TestRunFailure `protobuf:"varint,20,opt,name=failure,proto3,enum=lgtm.v1.TestRunFailure" json:"failure,omitempty"`
 	// The server's explanation of its proof that the selected tests can fail.
-	ProofStatus   string `protobuf:"bytes,21,opt,name=proof_status,json=proofStatus,proto3" json:"proof_status,omitempty"`
+	ProofStatus string `protobuf:"bytes,21,opt,name=proof_status,json=proofStatus,proto3" json:"proof_status,omitempty"`
+	// Which limit of the agent's workflow run holds back the next job, as a sentence. Empty without one.
+	WaitsFor      string `protobuf:"bytes,200,opt,name=waits_for,json=waitsFor,proto3" json:"waits_for,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -988,6 +990,13 @@ func (x *TestRun) GetFailure() TestRunFailure {
 func (x *TestRun) GetProofStatus() string {
 	if x != nil {
 		return x.ProofStatus
+	}
+	return ""
+}
+
+func (x *TestRun) GetWaitsFor() string {
+	if x != nil {
+		return x.WaitsFor
 	}
 	return ""
 }
@@ -3146,7 +3155,7 @@ const file_lgtm_v1_tests_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"3\n" +
 	"\vTestRunList\x12$\n" +
-	"\x04runs\x18\x01 \x03(\v2\x10.lgtm.v1.TestRunR\x04runs\"\xdb\x06\n" +
+	"\x04runs\x18\x01 \x03(\v2\x10.lgtm.v1.TestRunR\x04runs\"\xf9\x06\n" +
 	"\aTestRun\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\"\n" +
@@ -3173,7 +3182,8 @@ const file_lgtm_v1_tests_proto_rawDesc = "" +
 	"\x11definition_sha256\x18\x12 \x01(\tR\x10definitionSha256\x12-\n" +
 	"\x12definition_differs\x18\x13 \x01(\bR\x11definitionDiffers\x121\n" +
 	"\afailure\x18\x14 \x01(\x0e2\x17.lgtm.v1.TestRunFailureR\afailure\x12!\n" +
-	"\fproof_status\x18\x15 \x01(\tR\vproofStatusB\r\n" +
+	"\fproof_status\x18\x15 \x01(\tR\vproofStatus\x12\x1c\n" +
+	"\twaits_for\x18\xc8\x01 \x01(\tR\bwaitsForB\r\n" +
 	"\v_project_idB\v\n" +
 	"\t_agent_idB\t\n" +
 	"\a_commit\"\x9b\x03\n" +

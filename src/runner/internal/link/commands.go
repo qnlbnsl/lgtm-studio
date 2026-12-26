@@ -809,8 +809,7 @@ func (h *commandHandler) runTestCommand(msg *linkv1.Command) linkv1.CommandOutco
 		return outcomeUnsupported
 	}
 	if stop := msg.GetStopTestJob(); stop != nil {
-		h.tests.Stop(stop.GetJobId())
-		return outcomeDone
+		return h.tests.Stop(stop.GetJobId())
 	}
 	_, tests, _, slots := h.machineRoles()
 	if !tests {

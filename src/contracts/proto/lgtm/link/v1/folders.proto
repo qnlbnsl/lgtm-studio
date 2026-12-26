@@ -348,6 +348,9 @@ message GitHubMergeSync {
   string commit = 2;
   // The GitHub owner and repository separated by a slash.
   string repository = 3;
+  // Only fetch the commit into the repository. No branch, index or working file changes. An import
+  // continues from its merged delivery this way.
+  bool fetch_only = 283;
 }
 
 // BranchMerged reports the result of one merge command. The server checks the machine, operation

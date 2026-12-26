@@ -102,6 +102,11 @@ func TestUIRuntimeDiagnostics(t *testing.T) {
 			t.Fatal(tc, err)
 		}
 	}
+	// A browser that does not answer in time says nothing about the installation.
+	write("index.js", `exports.chromium = {executablePath:()=>process.execPath,launch:()=>new Promise(()=>setTimeout(()=>{},60000))};`)
+	if err := CheckUIRuntime(t.Context()); err != ErrUIBusy {
+		t.Fatalf("a check that ran out of time returned %v", err)
+	}
 	// Exercise the document size check without opening a real browser.
 	write("index.js", `
 		global.innerWidth=1280;global.innerHeight=800;

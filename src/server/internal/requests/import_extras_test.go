@@ -17,19 +17,19 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func TestExtrasPathsAndAnswers(t *testing.T) {
+func TestExtrasPaths(t *testing.T) {
 	t.Parallel()
 	e := &web.ImportExtras{}
 	msg := &web.FinishImportExtrasRequest{Extras: e}
-	if !validExtras(msg) || extrasAnswer("testing", e).Options[0] != 0 || extrasAnswer("coverage", e).Options[0] != 3 {
+	if !validExtras(msg) {
 		t.Fatal("empty grid lost")
 	}
 	e.Cells = []*web.ImportExtraChoice{
 		{Component: "apps/web", Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_AS_YOU_GO},
 		{Component: "services/web", Part: web.ImportPart_IMPORT_PART_INTERFACE, Timing: web.ImportExtraChoice_TIMING_SKIP},
 	}
-	if !validExtras(msg) || extrasAnswer("previews", e).GetText() != "No previews up front." || extrasAnswer("testing", e).Options[0] != 0 {
-		t.Fatal("deferred or skipped cells authorized execution")
+	if !validExtras(msg) {
+		t.Fatal("deferred or skipped cells were refused")
 	}
 	ui := &web.ImportExtraChoice{Component: "apps/web", Part: web.ImportPart_IMPORT_PART_INTERFACE}
 	e.Cells = append(e.Cells, ui)
@@ -43,28 +43,23 @@ func TestExtrasPathsAndAnswers(t *testing.T) {
 	if !validExtras(msg) {
 		t.Fatal("valid selection refused")
 	}
-	a := extrasAnswer("coverage", e)
-	if a.GetText() != "apps/web" || a.Options[0] != 2 {
-		t.Fatal(a)
-	}
-	if preview := extrasAnswer("previews", e); len(preview.Options) > 0 || !strings.Contains(preview.GetText(), "sample data") {
-		t.Fatal(preview)
-	}
-	if extrasAnswer("design_source", e).Options[0] != 1 || extrasAnswer("products", e) != nil || extrasAnswer("environment", e) != nil {
-		t.Fatal("wrong scope")
-	}
 	e.Suites = []string{"untrusted"}
 	if validExtras(msg) {
 		t.Fatal("caller set server-owned suite keys")
 	}
 	e.Suites = nil
+	e.TestDefinitionSha256 = "untrusted"
+	if validExtras(msg) {
+		t.Fatal("caller set the server-owned digest")
+	}
+	e.TestDefinitionSha256 = ""
 	e.Cells = append(e.Cells, e.Cells[0])
 	if validExtras(msg) {
 		t.Fatal("duplicate cell accepted")
 	}
 }
 
-func TestFinishImportExtrasRollsBackAndSettlesSerialQuestions(t *testing.T) {
+func TestFinishImportExtrasRollsBackAndRepeats(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	lead := f.agent(t, "", levelAsk)
@@ -75,15 +70,12 @@ func TestFinishImportExtrasRollsBackAndSettlesSerialQuestions(t *testing.T) {
 	storetest.Exec(t, f.observer, `INSERT INTO import_options(project_id,test_definition) VALUES($1,'{"suites":[{"key":"web","kind":"go","go":{"packages":["./apps/web/..."]}}]}')`, f.project)
 	var delivery error
 	var sent int
-	f.service.SetAgentMessages(func(context.Context, *store.Tx, string, string, string, string) error {
+	f.service.SetExtrasNotice(func(context.Context, *store.Tx, string, string, string, string) error {
 		if delivery == nil {
 			sent++
 		}
 		return delivery
 	})
-	ask := func(kind string) (string, error) {
-		return f.askOwner(t, lead, &link.AskOwnerRequest{ImportChoice: kind, Question: "What should this import include?"})
-	}
 	msg := &web.FinishImportExtrasRequest{ProjectId: f.project, Extras: &web.ImportExtras{}}
 	finish := func() error {
 		return f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -97,9 +89,6 @@ func TestFinishImportExtrasRollsBackAndSettlesSerialQuestions(t *testing.T) {
 	if err := finish(); err == nil {
 		t.Fatal("accepted Extras before product discovery")
 	}
-	if _, err := ask("coverage"); err == nil {
-		t.Fatal("asked about scope before products")
-	}
 	product, err := f.askOwner(t, lead, &link.AskOwnerRequest{Question: "Which product is active?", ImportChoice: "products", Options: []*link.QuestionOption{{Label: "Site", Description: "Current build.", ComponentPaths: []string{"apps/web"}}, {Label: "Legacy", Description: "Retired.", ComponentPaths: []string{"legacy"}}}})
 	if err != nil {
 		t.Fatal(err)
@@ -110,26 +99,16 @@ func TestFinishImportExtrasRollsBackAndSettlesSerialQuestions(t *testing.T) {
 	choose := func() *web.AnswerRequestRequest {
 		return &web.AnswerRequestRequest{Answer: &web.AnswerRequestRequest_Answers{Answers: &web.QuestionAnswers{Answers: []*web.QuestionAnswer{{Options: []uint32{0}}}}}}
 	}
+	f.service.SetAgentMessages(func(context.Context, *store.Tx, string, string, string, string) error { return nil })
 	f.answer(t, "products", product, choose())
-	storetest.Exec(t, f.observer, `INSERT INTO import_choices(project_id,kind,request_id) VALUES($1,'testing',$2)`, f.project, newID(t))
-	if err := finish(); !errors.Is(err, errNotWaiting) {
-		t.Fatal("Finish must wait for a replacement for the missing testing question", err)
-	}
 	sent = 0
-	id, err := ask("testing")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := range uint32(3) {
-		standalone := choose()
-		standalone.GetAnswers().Answers[0].Options[0] = i
-		f.requireRefused(t, id, standalone, errNotOffered)
-	}
+	// A permission from before the selection covers nothing.
+	storetest.Exec(t, f.observer, `UPDATE import_options SET setup_policy='prepare' WHERE project_id=$1`, f.project)
 	delivery = errors.New("delivery failed")
 	if err := finish(); err == nil {
 		t.Fatal("lost delivery error")
 	}
-	if !storetest.Scalar[bool](t, f.observer, `SELECT p.import_extras='' AND o.testing='' AND r.open FROM projects p JOIN import_options o ON o.project_id=p.id JOIN requests r ON r.project_id=p.id WHERE r.id=$1`, id) {
+	if !storetest.Scalar[bool](t, f.observer, `SELECT p.import_extras='' AND o.testing='' AND o.setup_policy='prepare' FROM projects p JOIN import_options o ON o.project_id=p.id WHERE p.id=$1`, f.project) {
 		t.Fatal("partial write")
 	}
 	delivery = nil
@@ -139,9 +118,8 @@ func TestFinishImportExtrasRollsBackAndSettlesSerialQuestions(t *testing.T) {
 	if err := finish(); err != nil || sent != 1 {
 		t.Fatal("repeat changed the outcome", sent, err)
 	}
-	f.requireClosed(t, id, web.RequestOutcome_REQUEST_OUTCOME_ANSWERED)
-	if _, err := ask("testing"); err == nil || !strings.Contains(err.Error(), "read_import_extras") {
-		t.Fatal("lead did not get saved decision", err)
+	if policy := storetest.Scalar[string](t, f.observer, `SELECT setup_policy FROM import_options WHERE project_id=$1`, f.project); policy != "" {
+		t.Fatal("the selection kept an earlier permission", policy)
 	}
 	msg.Extras.Cells = []*web.ImportExtraChoice{{Component: "apps/web", Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_NOW}}
 	if err := finish(); err == nil {
@@ -149,27 +127,66 @@ func TestFinishImportExtrasRollsBackAndSettlesSerialQuestions(t *testing.T) {
 	}
 }
 
+func TestFinishConfirmsTheShownTestDefinition(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.agent(t, "", levelAsk)
+	storetest.Exec(t, f.observer, `CREATE TABLE project_stages(project_id text PRIMARY KEY, phase_id text NOT NULL)`)
+	storetest.Exec(t, f.observer, `INSERT INTO project_stages VALUES($1,'define')`, f.project)
+	storetest.Exec(t, f.observer, `CREATE TABLE test_definitions(repository_id text PRIMARY KEY,definition text,sha256 bytea)`)
+	storetest.Exec(t, f.observer, `UPDATE projects SET kind='import',branch='import',merge_target='main',import_start_commit='head',
+	import_extras_inventory='{"head":"head","components":[{"name":"apps/web","tests":2}]}' WHERE id=$1`, f.project)
+	storetest.Exec(t, f.observer, `INSERT INTO import_options(project_id,test_definition) VALUES($1,'')`, f.project)
+	storetest.Exec(t, f.observer, `INSERT INTO import_discovery(project_id,part,state,single_product) VALUES($1,'products','reported',true)`, f.project)
+	inventory := func() (shown *web.GetImportExtrasInventoryResponse) {
+		if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) (err error) {
+			shown, err = readExtrasInventory(ctx, tx, f.project)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return shown
+	}
+	finish := func(digest string) (*web.FinishImportExtrasResponse, error) {
+		var result *web.FinishImportExtrasResponse
+		err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) (err error) {
+			result, err = f.service.finishExtras(ctx, tx, &web.FinishImportExtrasRequest{ProjectId: f.project, TestDefinitionSha256: digest,
+				Extras: &web.ImportExtras{Cells: []*web.ImportExtraChoice{{Component: "apps/web", Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_NOW}}}})
+			return err
+		})
+		return result, err
+	}
+	empty := inventory()
+	if len(empty.TestSuites) != 0 || empty.TestDefinitionSha256 != "" {
+		t.Fatal("suites without a definition", empty)
+	}
+	// A definition that arrives after the page loaded was never on the screen.
+	storetest.Exec(t, f.observer, `UPDATE import_options SET test_definition='{"suites":[{"key":"web","kind":"go","go":{"packages":["./apps/web/..."]}}]}' WHERE project_id=$1`, f.project)
+	if _, err := finish(empty.TestDefinitionSha256); !errors.Is(err, errDefinitionChanged) {
+		t.Fatal("confirmed unseen commands", err)
+	}
+	shown := inventory()
+	if len(shown.TestSuites) != 1 || !slices.Equal(shown.TestSuites[0].Components, []string{"apps/web"}) || !slices.Equal(shown.TestSuites[0].Commands, []string{"go test ./apps/web/..."}) {
+		t.Fatal("wrong suites on the screen", shown)
+	}
+	result, err := finish(shown.TestDefinitionSha256)
+	if err != nil || !slices.Equal(result.Extras.Suites, []string{"web"}) || result.Extras.TestDefinitionSha256 != shown.TestDefinitionSha256 {
+		t.Fatal(result, err)
+	}
+	if _, err := finish(empty.TestDefinitionSha256); !errors.Is(err, errNotWaiting) {
+		t.Fatal("a retry with another definition returned the decision", err)
+	}
+}
+
 func TestSingleProductExtrasInventory(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	lead := f.agent(t, "", levelAsk)
-	storetest.Exec(t, f.observer, `CREATE TABLE project_stages(project_id text PRIMARY KEY, phase_id text NOT NULL)`)
-	storetest.Exec(t, f.observer, `INSERT INTO project_stages VALUES($1,'define')`, f.project)
+	f.agent(t, "", levelAsk)
 	storetest.Exec(t, f.observer, `UPDATE projects SET kind='import',branch='import',merge_target='main',import_start_commit='head',
 	import_extras_inventory='{"head":"head","components":[{"name":"apps/web","tests":2},{"name":"packages/ui","screens":1}]}' WHERE id=$1`, f.project)
 	storetest.Exec(t, f.observer, `INSERT INTO import_options(project_id) VALUES($1)`, f.project)
-	storetest.Exec(t, f.observer, `INSERT INTO import_discovery(project_id,part,single_product) VALUES($1,'products',true)`, f.project)
-	if _, err := f.askOwner(t, lead, &link.AskOwnerRequest{Question: "Which screens?", ImportChoice: "coverage"}); err != nil {
-		t.Fatal(err)
-	}
-	_, err := f.askOwner(t, lead, &link.AskOwnerRequest{Question: "Which products?", ImportChoice: "products", Options: []*link.QuestionOption{
-		{Label: "Site", Description: "Current build.", ComponentPaths: []string{"apps/web"}},
-		{Label: "Kit", Description: "Shared components.", ComponentPaths: []string{"packages/ui"}},
-	}})
-	if err == nil || !strings.Contains(err.Error(), "already waiting") {
-		t.Fatal("the open coverage question must prevent a competing checklist", err)
-	}
-	err = f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+	storetest.Exec(t, f.observer, `INSERT INTO import_discovery(project_id,part,state,single_product) VALUES($1,'products','reported',true)`, f.project)
+	err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
 		got, err := readExtrasInventory(ctx, tx, f.project)
 		if err != nil {
 			return err
@@ -215,8 +232,12 @@ func TestConfirmedPaths(t *testing.T) {
 		t.Fatal(got)
 	}
 	r.Answer.GetAnswers().Answers[0] = &web.QuestionAnswer{Text: proto.String("See my notes.")}
+	if got = confirmedPaths(r); got != nil {
+		t.Fatal("a text settled Products", got)
+	}
+	r.Answer.GetAnswers().Answers[0].None = true
 	if got = confirmedPaths(r); got == nil || len(got.ComponentPaths) != 0 {
-		t.Fatal("a text answer must settle Products without authorizing components", got)
+		t.Fatal("no product must settle Products without a component", got)
 	}
 }
 
@@ -310,20 +331,20 @@ func TestTargetedExtrasFinish(t *testing.T) {
 		}
 		if _, err := tx.Exec(ctx, `
 CREATE TABLE projects(id text, machine_id text, lead_agent_id text, kind text, deleted boolean, archived boolean,
- import_start_commit text, import_extras_inventory text, import_extras text, repository_id text);
+ import_start_commit text, import_extras_inventory text, import_extras text, repository_id text,import_status integer,import_end_requested boolean);
 CREATE TABLE project_stages(project_id text,phase_id text);
-CREATE TABLE import_options(project_id text,parts text,testing text,test_definition text,prior_definition text);
+CREATE TABLE import_options(project_id text,parts text,testing text,test_definition text,prior_definition text,setup_policy text NOT NULL DEFAULT '');
 CREATE TABLE test_definitions(repository_id text,definition text,sha256 blob);
-CREATE TABLE import_discovery(project_id text,part text,single_product boolean);
+CREATE TABLE import_discovery(project_id text,part text,single_product boolean,state text DEFAULT 'reported',waived boolean DEFAULT false);
 CREATE TABLE import_choices(project_id text,kind text,request_id text);
-CREATE TABLE requests(id text,project_id text,open boolean,outcome integer);
+CREATE TABLE requests(id text,project_id text,open boolean,outcome integer,closed_at text);
 INSERT INTO project_stages VALUES('p','define');
-INSERT INTO import_options VALUES('p','','','','');
-INSERT INTO import_discovery VALUES('p','products',true);`); err != nil {
+INSERT INTO import_options VALUES('p','','','','','');
+INSERT INTO import_discovery(project_id,part,single_product) VALUES('p','products',true);`); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO projects VALUES('p',$1,'lead','import',false,false,'head',
- '{"head":"head","components":[{"name":"web","tests":2,"screens":1}]}','','repo')`, machine.ID); err != nil {
+ '{"head":"head","components":[{"name":"web","tests":2,"screens":1}]}','','repo',1,false)`, machine.ID); err != nil {
 			return err
 		}
 		const tests, ui = web.ImportPart_IMPORT_PART_TESTS, web.ImportPart_IMPORT_PART_INTERFACE
@@ -374,13 +395,13 @@ INSERT INTO import_discovery VALUES('p','products',true);`); err != nil {
 		// A second import combines all three timings and pins only the Now suite.
 		if _, err := tx.Exec(ctx, `
 INSERT INTO projects SELECT 'mix',machine_id,lead_agent_id,kind,deleted,archived,import_start_commit,
- '{"head":"head","components":[{"name":"web","tests":2,"screens":1},{"name":"api","tests":1},{"name":"kit","tests":2}]}','',repository_id FROM projects WHERE id='p';
+ '{"head":"head","components":[{"name":"web","tests":2,"screens":1},{"name":"api","tests":1},{"name":"kit","tests":2}]}','',repository_id,import_status,import_end_requested FROM projects WHERE id='p';
 INSERT INTO project_stages VALUES('mix','define');
-INSERT INTO import_discovery VALUES('mix','products',true);
+INSERT INTO import_discovery(project_id,part,single_product) VALUES('mix','products',true);
 INSERT INTO import_options VALUES('mix','','','{"suites":[
  {"key":"web","kind":"go","go":{"packages":["./web"]}},
  {"key":"api","kind":"go","go":{"packages":["./api"]}},
- {"key":"kit","kind":"go","go":{"packages":["./kit"]}}]}','');`); err != nil {
+ {"key":"kit","kind":"go","go":{"packages":["./kit"]}}]}','','');`); err != nil {
 			return err
 		}
 		msg = &web.FinishImportExtrasRequest{ProjectId: "mix", Extras: &web.ImportExtras{Cells: []*web.ImportExtraChoice{
@@ -389,6 +410,28 @@ INSERT INTO import_options VALUES('mix','','','{"suites":[
 			{Component: "api", Part: tests, Timing: web.ImportExtraChoice_TIMING_AS_YOU_GO},
 			{Component: "kit", Part: tests, Timing: web.ImportExtraChoice_TIMING_SKIP},
 		}}}
+		shown, err := readExtrasInventory(ctx, tx, "mix")
+		if err != nil || len(shown.TestSuites) != 3 || shown.TestDefinitionSha256 == "" {
+			t.Fatal("the owner did not see the suites", shown, err)
+		}
+		// Finish confirms the definition on the screen and no other one.
+		for _, digest := range []string{"", strings.Repeat("0", 64)} {
+			msg.TestDefinitionSha256 = digest
+			if _, err := s.finishExtras(ctx, tx, msg); !errors.Is(err, errDefinitionChanged) {
+				t.Fatalf("confirmed another definition %q: %v", digest, err)
+			}
+		}
+		msg.TestDefinitionSha256 = shown.TestDefinitionSha256
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET test_definition=test_definition || ' ' WHERE project_id='mix'"); err != nil {
+			return err
+		}
+		if _, err := s.finishExtras(ctx, tx, msg); !errors.Is(err, errDefinitionChanged) {
+			t.Fatal("a changed definition kept its confirmation", err)
+		}
+		if shown, err = readExtrasInventory(ctx, tx, "mix"); err != nil {
+			return err
+		}
+		msg.TestDefinitionSha256 = shown.TestDefinitionSha256
 		for range 2 {
 			result, err := s.finishExtras(ctx, tx, msg)
 			if err != nil || !slices.Equal(result.GetExtras().GetSuites(), []string{"web"}) {
@@ -399,7 +442,7 @@ INSERT INTO import_options VALUES('mix','','','{"suites":[
 				return err
 			}
 			saved, err := importscope.DecodeExtras(raw)
-			if err != nil || !proto.Equal(saved, result.Extras) || len(saved.Cells) != 4 {
+			if err != nil || !proto.Equal(saved, result.Extras) || len(saved.Cells) != 4 || saved.TestDefinitionSha256 != shown.TestDefinitionSha256 {
 				t.Fatal("saved choices", saved, err)
 			}
 		}

@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
@@ -212,6 +213,16 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 	if err = s.checkChatMachine(ctx, tx, machine, agent.Harness, agent.PermissionLevel); err != nil {
 		return "", err
 	}
+	if c.ownerDefault || req.SignInId != "" {
+		known, err := s.startStanding(ctx, tx, agent.RunnerId, "", agent.GetSignInId())
+		if err != nil {
+			return "", err
+		}
+		// A chat has no queue, so it also names the answer that it would have to wait for.
+		if known.Refused = cmp.Or(known.Refused, known.Waits); known.Refused != "" {
+			return "", workflowRefusal(refusedSignIn(known))
+		}
+	}
 	if c.ownerDefault {
 		if err = modelpolicy.CheckOwnerOptions(ctx, tx, agent.RunnerId, agent.ModelId != nil || agent.EffortId != nil); err != nil {
 			return "", errChoiceUnavailable
@@ -353,7 +364,7 @@ func (s *Service) chatModel(ctx context.Context, tx *store.Tx, a *webv1.Agent, c
 		if e != nil {
 			return e
 		}
-		r, err = s.resolveResumeModels(ctx, tx, a.RunnerId, *c.parent, a.ProjectId, a.RunMode, a.GetSignInId(), parent)
+		r, err = s.resolveResumeModels(ctx, tx, a.RunnerId, *c.parent, a.ProjectId, a.RunMode, a.GetSignInId(), parent, false)
 	} else {
 		if err = modelpolicy.CheckRunner(ctx, tx, a.RunnerId, false); err != nil {
 			return errChoiceUnavailable

@@ -87,6 +87,9 @@ type LeadMessageFunc func(ctx context.Context, tx *store.Tx, machineID, leadID, 
 
 // Board is the Board part.
 type Board struct {
+	StopImport      func(context.Context, *store.Tx, string) error
+	CancelImportMap func(context.Context, *store.Tx, string) error
+	ImportOnline    func(string) bool
 	OnTaskCompleted func(context.Context, *store.Tx, string, string) error
 	registerSuites  func(context.Context, *store.Tx, string, []string) error
 	effectiveLevel  levelReader
@@ -136,6 +139,8 @@ type Refusal struct {
 	PreviewFailure *webv1.ImportPreviewFailure
 	Kind           linkv1.ToolRefusalKind
 	Sentence       string
+	// Passes is true for a refusal that another try can lift without a change of the task.
+	Passes bool
 }
 
 func (r *Refusal) Error() string { return r.Sentence }

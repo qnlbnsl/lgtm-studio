@@ -613,6 +613,19 @@ func TestStopWithLargeAgentHistory(t *testing.T) {
 	f.requireCheckout(t, lead, false, nil)
 }
 
+// The model order can give an ended lead another harness, so a page that is open hears of the login of each one.
+func TestLoginOfAnotherHarnessReachesEndedLeads(t *testing.T) {
+	t.Parallel()
+	f := newLeadReportsFixture(t)
+	peer, _ := f.signedMachine(t)
+	lead := f.lead(t, peer.ID, "stopped", false)
+	head := recordsFeedHead(t, f.observer)
+	f.apply(t, peer.ID, func(ctx context.Context, tx *store.Tx) error {
+		return recordResumableLeads(ctx, tx, peer.ID, "opencode")
+	})
+	f.requireAgentReferences(t, head, "agents//"+lead.agent)
+}
+
 func testLeadStartupStopWatermark(t *testing.T) {
 	t.Parallel()
 	f := newLeadReportsFixture(t)

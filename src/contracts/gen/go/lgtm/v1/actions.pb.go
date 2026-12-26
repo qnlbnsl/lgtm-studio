@@ -427,7 +427,7 @@ func (x *ListActionsResponse) GetReviewContent() []byte {
 // ActionFile is one action file of a checkout.
 type ActionFile struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// A mixed file may support a manual run even when some triggers are unsupported.
+	// True when nobody can start the file by hand. A file with an unsupported trigger can still allow it.
 	ManualUnavailable bool `protobuf:"varint,130,opt,name=manual_unavailable,json=manualUnavailable,proto3" json:"manual_unavailable,omitempty"`
 	// The file relative to the checkout's root.
 	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
@@ -1128,7 +1128,8 @@ type ActionRun struct {
 	Branch string `protobuf:"bytes,7,opt,name=branch,proto3" json:"branch,omitempty"`
 	// The run's state.
 	State RunState `protobuf:"varint,8,opt,name=state,proto3,enum=lgtm.v1.RunState" json:"state,omitempty"`
-	// A fixed sentence about the end. Empty before the end.
+	// A fixed sentence about the end, or before the end the limit of the agent's workflow run that holds the
+	// run back. Empty otherwise.
 	Reason string `protobuf:"bytes,9,opt,name=reason,proto3" json:"reason,omitempty"`
 	// When the run was made.
 	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`

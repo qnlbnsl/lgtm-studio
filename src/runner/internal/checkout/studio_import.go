@@ -16,8 +16,10 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/studioevents"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/previewpackages"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/testsource"
 	"google.golang.org/protobuf/proto"
 )
@@ -40,7 +42,7 @@ type setupDocument struct {
 }
 
 func validSetup(d setupDocument) bool {
-	if !studioevents.Valid(d.ActionTriggers) || len(d.Deferred) > 6 || len(d.Index) > 384<<10 {
+	if !studioevents.Valid(d.ActionTriggers) || len(d.Deferred) > 6 || len(d.Index) > importlimits.IndexBytes {
 		return false
 	}
 	for _, part := range d.Deferred {
@@ -50,7 +52,7 @@ func validSetup(d setupDocument) bool {
 			return false
 		}
 	}
-	if d.Version != 1 || strings.TrimSpace(d.Summary) == "" || len(d.Summary) > 16384 || !utf8.ValidString(d.Summary) || strings.ContainsRune(d.Summary, 0) || !validObjectName(d.Source) || len(d.Screens) > 64 {
+	if d.Version != 1 || strings.TrimSpace(d.Summary) == "" || len(d.Summary) > 16384 || !utf8.ValidString(d.Summary) || strings.ContainsRune(d.Summary, 0) || !validObjectName(d.Source) || len(d.Screens) > importlimits.Screens {
 		return false
 	}
 	if d.Design != "" && (!designName(d.Design) || !assetName(d.Design)) {
@@ -393,6 +395,7 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 	// Index tracked paths only. Never execute a build, parse a user script, or read ignored files.
 	firstOmitted := map[string]string{}
 	groups := map[string]*web.ArchitectureComponent{}
+	packages := previewpackages.Files{}
 	sources := map[string]string{}
 	var files []string
 	// Only retained paths and their terminators spend the path budget.
@@ -421,8 +424,13 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 		if screenName(file) && len(inv.Mockups) < 32 {
 			inv.Mockups = append(inv.Mockups, file)
 		}
+		base := path.Base(file)
+		manifest := committed && packageDeclaration(base)
+		if committed && (manifest || packageMarker(base)) {
+			packages[file] = nil
+		}
 		if !importSourceFile(file) {
-			return file == "go.mod"
+			return manifest || file == "go.mod"
 		}
 		group := importpaths.Group(file)
 		g := groups[group]
@@ -459,7 +467,7 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 		}
 	}
 	folders := productFolders(inv, files, sources)
-	source.countTestsAndScreens(ctx, inv, groups, files, sources, folders)
+	screens := source.countTestsAndScreens(ctx, inv, groups, files, sources, folders)
 	budget := dependencyByteBudget
 	for i, file := range files {
 		if ctx.Err() != nil {
@@ -501,9 +509,22 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 			}
 		}
 	}
+	// A long asset index follows the reply as bytes, so it takes no room from the components.
+	index := inv.AssetIndex
+	if len(index) > importlimits.InlineBytes {
+		inv.AssetIndex = nil
+	}
+	defer func() { inv.AssetIndex = index }()
 	for proto.Size(inv) > 58<<10 && len(inv.Components) > 0 {
 		inv.Partial = true
 		inv.Components = inv.Components[:len(inv.Components)-1]
+	}
+	// Only the components retained by the original size trim receive package data.
+	if committed {
+		for file := range packages {
+			packages[file] = source.blobs[file]
+		}
+		addPreviewPackages(inv, packages, files, sources, screens, folders)
 	}
 	// The bounded reply keeps whole components before optional subdivisions.
 	for _, name := range slices.Sorted(maps.Keys(folders)) {

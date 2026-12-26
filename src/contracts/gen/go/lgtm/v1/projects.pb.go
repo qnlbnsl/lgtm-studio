@@ -1913,6 +1913,9 @@ type Project struct {
 	ImportScopeReady bool `protobuf:"varint,28,opt,name=import_scope_ready,json=importScopeReady,proto3" json:"import_scope_ready,omitempty"`
 	// Only import projects have a status. Studio derives it from verified work.
 	ImportStatus ImportStatus `protobuf:"varint,29,opt,name=import_status,json=importStatus,proto3,enum=lgtm.v1.ImportStatus" json:"import_status,omitempty"`
+	// Each part of the discovery has its result, or the owner goes on without it. Before that the
+	// server takes no scope choice, neither a question of the lead nor an answer of the owner.
+	ImportDiscoverySettled bool `protobuf:"varint,260,opt,name=import_discovery_settled,json=importDiscoverySettled,proto3" json:"import_discovery_settled,omitempty"`
 	// True for a project that has no repository. Its agents work in a private folder that the machine
 	// keeps for the project, and repository_id names no repository that a list shows.
 	WithoutRepository bool `protobuf:"varint,100,opt,name=without_repository,json=withoutRepository,proto3" json:"without_repository,omitempty"`
@@ -1920,9 +1923,11 @@ type Project struct {
 	WorkflowId string `protobuf:"bytes,101,opt,name=workflow_id,json=workflowId,proto3" json:"workflow_id,omitempty"`
 	// Where the newest run of a workflow of steps is. Absent for a workflow of phases, whose stage says
 	// where the project is.
-	Run           *ProjectRun `protobuf:"bytes,102,opt,name=run,proto3" json:"run,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Run *ProjectRun `protobuf:"bytes,102,opt,name=run,proto3" json:"run,omitempty"`
+	// True while the owner has ended the current import and the lead owes a report.
+	ImportEndRequested bool `protobuf:"varint,276,opt,name=import_end_requested,json=importEndRequested,proto3" json:"import_end_requested,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Project) Reset() {
@@ -2151,6 +2156,13 @@ func (x *Project) GetImportStatus() ImportStatus {
 	return ImportStatus_IMPORT_STATUS_UNSPECIFIED
 }
 
+func (x *Project) GetImportDiscoverySettled() bool {
+	if x != nil {
+		return x.ImportDiscoverySettled
+	}
+	return false
+}
+
 func (x *Project) GetWithoutRepository() bool {
 	if x != nil {
 		return x.WithoutRepository
@@ -2170,6 +2182,13 @@ func (x *Project) GetRun() *ProjectRun {
 		return x.Run
 	}
 	return nil
+}
+
+func (x *Project) GetImportEndRequested() bool {
+	if x != nil {
+		return x.ImportEndRequested
+	}
+	return false
 }
 
 // ProjectRun says where a project is whose workflow has steps and no phases.
@@ -2245,12 +2264,14 @@ type ImportDiscoveryPart struct {
 	State string `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
 	// The current scout, if one has started.
 	WorkerId string `protobuf:"bytes,3,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
-	// A safe progress description.
+	// A safe progress description. For a part that waits or ended without a result, the reason.
 	Detail string `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
 	// The Architecture analysis job, when applicable.
 	JobId string `protobuf:"bytes,5,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
 	// Only on products. The lead confirmed one product without an owner question.
 	SingleProduct bool `protobuf:"varint,6,opt,name=single_product,json=singleProduct,proto3" json:"single_product,omitempty"`
+	// The owner goes on without the result of this part. A later result still replaces the state.
+	Waived        bool `protobuf:"varint,260,opt,name=waived,proto3" json:"waived,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2323,6 +2344,13 @@ func (x *ImportDiscoveryPart) GetJobId() string {
 func (x *ImportDiscoveryPart) GetSingleProduct() bool {
 	if x != nil {
 		return x.SingleProduct
+	}
+	return false
+}
+
+func (x *ImportDiscoveryPart) GetWaived() bool {
+	if x != nil {
+		return x.Waived
 	}
 	return false
 }
@@ -2862,8 +2890,12 @@ type CreateProjectRequest struct {
 	// True for a project without a repository. repository_id, merge_target and plan_goal_id are then
 	// absent.
 	WithoutRepository bool `protobuf:"varint,101,opt,name=without_repository,json=withoutRepository,proto3" json:"without_repository,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// True when the owner picked no account, and sign_in_id only names the one that Studio showed.
+	// Another account of the harness can then lead the project. Without it, sign_in_id is the owner's
+	// choice, and the lead starts, waits and resumes with that account only.
+	SignInPreferred bool `protobuf:"varint,102,opt,name=sign_in_preferred,json=signInPreferred,proto3" json:"sign_in_preferred,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *CreateProjectRequest) Reset() {
@@ -3032,6 +3064,13 @@ func (x *CreateProjectRequest) GetWorkflowId() string {
 func (x *CreateProjectRequest) GetWithoutRepository() bool {
 	if x != nil {
 		return x.WithoutRepository
+	}
+	return false
+}
+
+func (x *CreateProjectRequest) GetSignInPreferred() bool {
+	if x != nil {
+		return x.SignInPreferred
 	}
 	return false
 }
@@ -5119,9 +5158,12 @@ type ImportExtras struct {
 	// One choice for every offered component and part, including skipped cells.
 	Cells []*ImportExtraChoice `protobuf:"bytes,2,rep,name=cells,proto3" json:"cells,omitempty"`
 	// Server-resolved suite keys. Empty means no baseline is authorized.
-	Suites        []string `protobuf:"bytes,3,rep,name=suites,proto3" json:"suites,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Suites []string `protobuf:"bytes,3,rep,name=suites,proto3" json:"suites,omitempty"`
+	// Server-resolved. The SHA-256 in hexadecimal of the test definition that the owner confirmed for
+	// these suites. Another definition never runs in the import.
+	TestDefinitionSha256 string `protobuf:"bytes,260,opt,name=test_definition_sha256,json=testDefinitionSha256,proto3" json:"test_definition_sha256,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *ImportExtras) Reset() {
@@ -5166,6 +5208,13 @@ func (x *ImportExtras) GetSuites() []string {
 		return x.Suites
 	}
 	return nil
+}
+
+func (x *ImportExtras) GetTestDefinitionSha256() string {
+	if x != nil {
+		return x.TestDefinitionSha256
+	}
+	return ""
 }
 
 // ImportExtraChoice is the owner's choice for one cell of the Extras step: a component and a kind of extra.
@@ -5807,7 +5856,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\";\n" +
 	"\vProjectList\x12,\n" +
-	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\xa4\v\n" +
+	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\x92\f\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1b\n" +
@@ -5838,11 +5887,13 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x18import_github_repository\x18\x1a \x01(\tR\x16importGithubRepository\x12A\n" +
 	"\x0eimport_choices\x18\x1b \x03(\v2\x1a.lgtm.v1.ImportScopeChoiceR\rimportChoices\x12,\n" +
 	"\x12import_scope_ready\x18\x1c \x01(\bR\x10importScopeReady\x12:\n" +
-	"\rimport_status\x18\x1d \x01(\x0e2\x15.lgtm.v1.ImportStatusR\fimportStatus\x12-\n" +
+	"\rimport_status\x18\x1d \x01(\x0e2\x15.lgtm.v1.ImportStatusR\fimportStatus\x129\n" +
+	"\x18import_discovery_settled\x18\x84\x02 \x01(\bR\x16importDiscoverySettled\x12-\n" +
 	"\x12without_repository\x18d \x01(\bR\x11withoutRepository\x12\x1f\n" +
 	"\vworkflow_id\x18e \x01(\tR\n" +
 	"workflowId\x12%\n" +
-	"\x03run\x18f \x01(\v2\x13.lgtm.v1.ProjectRunR\x03runB\t\n" +
+	"\x03run\x18f \x01(\v2\x13.lgtm.v1.ProjectRunR\x03run\x121\n" +
+	"\x14import_end_requested\x18\x94\x02 \x01(\bR\x12importEndRequestedB\t\n" +
 	"\a_branchB\b\n" +
 	"\x06_mergeB\x16\n" +
 	"\x14_started_by_agent_idB\x0f\n" +
@@ -5854,14 +5905,15 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x05state\x18\x01 \x01(\x0e2\x19.lgtm.v1.WorkflowRunStateR\x05state\x12\x1b\n" +
 	"\tstep_name\x18\x02 \x01(\tR\bstepName\x129\n" +
 	"\n" +
-	"step_state\x18\x03 \x01(\x0e2\x1a.lgtm.v1.WorkflowStepStateR\tstepState\"\xb2\x01\n" +
+	"step_state\x18\x03 \x01(\x0e2\x1a.lgtm.v1.WorkflowStepStateR\tstepState\"\xcb\x01\n" +
 	"\x13ImportDiscoveryPart\x12\x12\n" +
 	"\x04part\x18\x01 \x01(\tR\x04part\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1b\n" +
 	"\tworker_id\x18\x03 \x01(\tR\bworkerId\x12\x16\n" +
 	"\x06detail\x18\x04 \x01(\tR\x06detail\x12\x15\n" +
 	"\x06job_id\x18\x05 \x01(\tR\x05jobId\x12%\n" +
-	"\x0esingle_product\x18\x06 \x01(\bR\rsingleProduct\"\x8f\b\n" +
+	"\x0esingle_product\x18\x06 \x01(\bR\rsingleProduct\x12\x17\n" +
+	"\x06waived\x18\x84\x02 \x01(\bR\x06waived\"\x8f\b\n" +
 	"\fProjectMerge\x120\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x1a.lgtm.v1.ProjectMergeStateR\x05state\x12\x16\n" +
 	"\x06target\x18\x02 \x01(\tR\x06target\x12\x1a\n" +
@@ -5929,7 +5981,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\tpublished\x18\xac\x01 \x01(\bR\tpublished\x12\x19\n" +
 	"\apending\x18\xad\x01 \x01(\bR\apending\x12&\n" +
 	"\x0efolder_created\x18\xae\x01 \x01(\bR\rfolderCreated\x12.\n" +
-	"\x12publication_failed\x18\xaf\x01 \x01(\bR\x11publicationFailed\"\x88\b\n" +
+	"\x12publication_failed\x18\xaf\x01 \x01(\bR\x11publicationFailed\"\xb4\b\n" +
 	"\x14CreateProjectRequest\x12\x1b\n" +
 	"\trunner_id\x18\x01 \x01(\tR\brunnerId\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x12\n" +
@@ -5954,7 +6006,8 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x1drecover_disconnected_start_id\x18\x12 \x01(\tR\x1arecoverDisconnectedStartId\x12\x1f\n" +
 	"\vworkflow_id\x18d \x01(\tR\n" +
 	"workflowId\x12-\n" +
-	"\x12without_repository\x18e \x01(\bR\x11withoutRepositoryB\v\n" +
+	"\x12without_repository\x18e \x01(\bR\x11withoutRepository\x12*\n" +
+	"\x11sign_in_preferred\x18f \x01(\bR\x0fsignInPreferredB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x13\n" +
@@ -6122,10 +6175,11 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"_github_asB\x0f\n" +
 	"\r_check_actionB\x12\n" +
 	"\x10_full_run_actionB\x17\n" +
-	"\x15_new_agents_runner_idJ\x04\b\x04\x10\x05R\x0flead_cap_points\"X\n" +
+	"\x15_new_agents_runner_idJ\x04\b\x04\x10\x05R\x0flead_cap_points\"\x8f\x01\n" +
 	"\fImportExtras\x120\n" +
 	"\x05cells\x18\x02 \x03(\v2\x1a.lgtm.v1.ImportExtraChoiceR\x05cells\x12\x16\n" +
-	"\x06suites\x18\x03 \x03(\tR\x06suites\"\xee\x01\n" +
+	"\x06suites\x18\x03 \x03(\tR\x06suites\x125\n" +
+	"\x16test_definition_sha256\x18\x84\x02 \x01(\tR\x14testDefinitionSha256\"\xee\x01\n" +
 	"\x11ImportExtraChoice\x12\x1c\n" +
 	"\tcomponent\x18\x01 \x01(\tR\tcomponent\x12'\n" +
 	"\x04part\x18\x02 \x01(\x0e2\x13.lgtm.v1.ImportPartR\x04part\x129\n" +

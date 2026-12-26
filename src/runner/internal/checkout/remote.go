@@ -288,6 +288,18 @@ func (c *Checkout) remoteAncestor(ctx context.Context, ancestor, tip string) boo
 	return err == nil
 }
 
+// Contains reports whether the checkout's branch holds a commit. A commit that the repository does
+// not have is not in it.
+func (c *Checkout) Contains(ctx context.Context, commit string) bool {
+	head, ok := c.resolveCommit(ctx, "HEAD")
+	return ok && c.remoteAncestor(ctx, commit, head)
+}
+
+// MissingBase refuses a scan of a branch that does not contain the commit it has to start from.
+func MissingBase() error {
+	return refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED, "The branch does not contain the commit that its delivery starts from.")
+}
+
 // RemoteResult builds a typed outcome and includes a head only where one was observed.
 func RemoteResult(state linkv1.GitRemoteState, head string) *linkv1.GitRemoteResult {
 	result := &linkv1.GitRemoteResult{State: state}

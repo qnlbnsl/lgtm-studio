@@ -171,7 +171,7 @@ func (b *Board) WriteEndResult(ctx context.Context, tx *store.Tx, callerID strin
 			}
 			draft[n] = statementRow{Text: spec.Text, Exclusion: spec.Exclusion}
 		}
-		budget, err := projectInventoryBudget(ctx, tx, p.ID)
+		budget, err := projectInventoryBudget(ctx, tx, p.ID, draft)
 		if err != nil {
 			return nil, err
 		}
@@ -534,6 +534,9 @@ func (b *Board) ownerStage(ctx context.Context, tx *store.Tx, projectID string) 
 	}
 	if !found {
 		return p, stageRow{}, notFound
+	}
+	if err := checkImportActive(ctx, tx, p); err != nil {
+		return p, stageRow{}, err
 	}
 	stage, found, err := b.stageOrLateEntry(ctx, tx, p)
 	if err == nil && !found {

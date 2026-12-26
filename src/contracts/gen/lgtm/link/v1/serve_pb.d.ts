@@ -3779,6 +3779,13 @@ export declare type RepositoryScan = Message<"lgtm.link.v1.RepositoryScan"> & {
    * @generated from field: bool import_snapshot = 2;
    */
   importSnapshot: boolean;
+
+  /**
+   * Refuse the scan as changed when the checkout's branch does not contain this commit.
+   *
+   * @generated from field: string contains_commit = 283;
+   */
+  containsCommit: string;
 };
 
 /**
@@ -3884,6 +3891,14 @@ export declare type CommitSetup = Message<"lgtm.link.v1.CommitSetup"> & {
    * @generated from field: bool require_guide = 15;
    */
   requireGuide: boolean;
+
+  /**
+   * The size of the bytes that follow the call. They hold a CommitSetup with the screens, the asset
+   * paths and the asset index, which are then empty here. Zero when the call alone carries them.
+   *
+   * @generated from field: uint64 assets_size = 280;
+   */
+  assetsSize: bigint;
 };
 
 /**

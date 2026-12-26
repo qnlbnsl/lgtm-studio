@@ -471,16 +471,16 @@ WHERE $1 = '' OR repository_id = $1 ORDER BY repository_id, kind, id`, repositor
 // change is a proposed version with everything that its commit changes together with it.
 type change struct {
 	// versions are the versions that one approval puts in force: the version itself, and then the
-	// workflows and the profiles that they name, which wait in the same commit.
+	// workflows and the profiles that name them or that they name, which wait in the same commit.
 	versions []stored
-	// uses holds, for each of the versions, the profiles in force that the commit has no file of.
+	// uses holds, for each of the versions, the definitions in force that it names and that the commit has no file of.
 	uses [][]*webv1.DefinitionVersionRef
 	// blockers are the other halves of the change that are not in force and do not wait.
 	blockers []*webv1.DefinitionBlocker
 }
 
 // changeOf finds what a proposed version changes together with others. A workflow goes with every
-// profile that it names, and a profile with every workflow that names it. When the commit has one of
+// profile and every workflow that it names, and each of them with every workflow that names it. When the commit has one of
 // them in a version that is neither in force nor waiting, a run would mix the commit with older
 // content, so that definition blocks the approval, whichever commit brought it.
 func (c commits) changeOf(ctx context.Context, q RowsQuerier, d stored) (change, error) {
@@ -504,53 +504,49 @@ func (c commits) changeOf(ctx context.Context, q RowsQuerier, d stored) (change,
 		if v.waits() || v.state != stateProposed {
 			continue
 		}
-		if v.kind == "workflow" {
-			w, err := Parse(v.body)
+		names, err := v.names()
+		if err != nil {
+			return all, err
+		}
+		for _, k := range names {
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+			if p, ok := c.proposed[k]; ok {
+				all.versions = append(all.versions, p)
+				continue
+			}
+			ref, _, sum, err := inForce(ctx, q, k)
 			if err != nil {
 				return all, err
 			}
-			for _, agent := range w.GetAgents() {
-				k := definitionKey{"agent", v.scope, v.repositoryID, agent.GetProfile()}
-				if seen[k] {
-					continue
-				}
-				seen[k] = true
-				if p, ok := c.proposed[k]; ok {
-					all.versions = append(all.versions, p)
-					continue
-				}
-				ref, _, sum, err := inForce(ctx, q, k)
-				if err != nil {
+			f := slices.IndexFunc(c.files, func(f commitFile) bool { return f.definitionKey == k })
+			if f < 0 && ref != nil {
+				all.uses[i] = append(all.uses[i], ref)
+			}
+			if f >= 0 && (c.files[f].problem != "" || !bytes.Equal(c.files[f].sum, sum)) {
+				if err := block(c.files[f]); err != nil {
 					return all, err
 				}
-				f := slices.IndexFunc(c.files, func(f commitFile) bool { return f.definitionKey == k })
-				if f < 0 && ref != nil {
-					all.uses[i] = append(all.uses[i], ref)
-				}
-				if f >= 0 && (c.files[f].problem != "" || !bytes.Equal(c.files[f].sum, sum)) {
-					if err := block(c.files[f]); err != nil {
-						return all, err
-					}
-				}
 			}
-			continue
 		}
 		for _, f := range c.files {
 			if f.kind != "workflow" || f.repositoryID != v.repositoryID || seen[f.definitionKey] {
 				continue
 			}
 			if w, ok := c.proposed[f.definitionKey]; ok {
-				named, err := namesProfile(w.body, v.id)
+				names, err := w.names()
 				if err != nil {
 					return all, err
 				}
-				if named {
+				if slices.Contains(names, v.definitionKey) {
 					seen[f.definitionKey] = true
 					all.versions = append(all.versions, w)
 				}
 				continue
 			}
-			// A workflow that no run can start mixes nothing, and neither does one that never names the profile.
+			// A workflow that no run can start mixes nothing, and neither does one that never names the definition.
 			ref, body, sum, err := inForce(ctx, q, f.definitionKey)
 			if err != nil {
 				return all, err
@@ -562,15 +558,15 @@ func (c commits) changeOf(ctx context.Context, q RowsQuerier, d stored) (change,
 			if err != nil {
 				return all, err
 			}
-			before, err := namesProfile(body, v.id)
+			before, err := stored{definitionKey: f.definitionKey, body: body}.names()
 			if err != nil {
 				return all, err
 			}
-			after, err := namesProfile(w.body, v.id)
+			after, err := w.names()
 			if err != nil {
 				return all, err
 			}
-			if before && after {
+			if slices.Contains(before, v.definitionKey) && slices.Contains(after, v.definitionKey) {
 				seen[f.definitionKey] = true
 				if err := block(f); err != nil {
 					return all, err
@@ -587,9 +583,23 @@ func versionWith(ctx context.Context, q RowsQuerier, k definitionKey, sum []byte
 WHERE kind = $1 AND scope = $2 AND repository_id = $3 AND id = $4 AND sha256 = $5 ORDER BY version DESC LIMIT 1`, k.kind, k.scope, k.repositoryID, k.id, sum))
 }
 
-func namesProfile(body []byte, id string) (bool, error) {
-	w, err := Parse(body)
-	return slices.ContainsFunc(w.GetAgents(), func(a *webv1.WorkflowAgent) bool { return a.GetProfile() == id }), err
+// names returns the profiles and the workflows that a workflow names, as its own repository would have
+// them. A profile names nothing.
+func (d stored) names() ([]definitionKey, error) {
+	if d.kind != "workflow" {
+		return nil, nil
+	}
+	w, err := Parse(d.body)
+	var list []definitionKey
+	for _, agent := range w.GetAgents() {
+		list = append(list, definitionKey{"agent", d.scope, d.repositoryID, agent.GetProfile()})
+	}
+	for _, step := range w.GetSteps() {
+		if step.GetWorkflow() != "" {
+			list = append(list, definitionKey{"workflow", d.scope, d.repositoryID, step.GetWorkflow()})
+		}
+	}
+	return list, err
 }
 
 // inForce returns the version of a definition that the runs of its repository use now, its content and
@@ -631,6 +641,15 @@ func checkBase(req *webv1.SaveDefinitionRequest, ref *webv1.DefinitionVersionRef
 // show writes into a proposed version what its approval puts in force and what keeps it from it.
 func (c change) show(ctx context.Context, q RowsQuerier, wire *webv1.DefinitionVersion) error {
 	wire.Blockers = c.blockers
+	t, err := c.tree()
+	if err != nil {
+		return err
+	}
+	if d := c.versions[0]; d.kind == "workflow" {
+		if wire.Starts, err = t.starts(ctx, q, d.id); err != nil {
+			return err
+		}
+	}
 	for i, v := range c.versions {
 		active, _, sum, err := inForce(ctx, q, v.definitionKey)
 		if err != nil {
@@ -643,6 +662,22 @@ func (c change) show(ctx context.Context, q RowsQuerier, wire *webv1.DefinitionV
 		wire.Replaces = append(wire.Replaces, &webv1.DefinitionReplacement{Version: v.versionRef(), Active: active, ActiveSha256: sum, SourceCommit: v.commit, FilesSha256: files, Uses: c.uses[i]})
 	}
 	return nil
+}
+
+// tree returns the workflows of the change over those in force.
+func (c change) tree() (*tree, error) {
+	t := &tree{repositoryID: c.versions[0].repositoryID, changed: map[string]treeWorkflow{}}
+	for _, d := range c.versions {
+		if d.kind != "workflow" {
+			continue
+		}
+		w, err := Parse(d.body)
+		if err != nil {
+			return nil, err
+		}
+		t.changed[d.id] = treeWorkflow{w, d.versionRef()}
+	}
+	return t, nil
 }
 
 // proposedWire returns a proposed version with its whole change.

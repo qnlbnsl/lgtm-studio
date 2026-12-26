@@ -89,7 +89,10 @@ func (s *Service) recordDesign(ctx context.Context, tx *store.Tx, c caller, req 
 			return nil, err
 		}
 		if inventoried {
-			info, _ := s.statDesignFile(ctx, c.place, req.File, &req.Commit)
+			info, kind := s.statDesignFile(ctx, c.place, req.File, &req.Commit)
+			if info == nil && kind == linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER {
+				return nil, errDesignUnread
+			}
 			if info.GetSize() == 0 || len(info.GetSha256()) != sha256.Size {
 				return nil, errNoDesign
 			}

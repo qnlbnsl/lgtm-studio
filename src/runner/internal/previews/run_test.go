@@ -483,6 +483,7 @@ func TestPreviewPreflightReasons(t *testing.T) {
 				req.FolderTarget = nil
 			case "packages":
 				req.PreparePackages = true
+				req.ComponentPath = "."
 				if err := os.WriteFile(req.CheckoutPath+"/package.json", []byte("{}"), 0600); err != nil {
 					t.Fatal(err)
 				}
@@ -496,5 +497,21 @@ func TestPreviewPreflightReasons(t *testing.T) {
 				t.Fatal(reports)
 			}
 		})
+	}
+}
+
+func TestManagedPreviewChecksTheFolderWithoutInstalling(t *testing.T) {
+	t.Parallel()
+	r, err := New(Options{StateDir: t.TempDir(), SandboxProgram: func(context.Context) (string, error) { return "", fmt.Errorf("unexpected sandbox") }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Shutdown()
+	req := &linkv1.RunPreview{PreviewId: previewOne, CheckoutPath: t.TempDir(), Command: "exit 0", FolderTarget: inWorktree(), ComponentPath: "missing"}
+	got := newReports()
+	r.Run(req, got.emit)
+	reports := got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED)
+	if reports[0].FailureReason != web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT {
+		t.Fatal(reports)
 	}
 }

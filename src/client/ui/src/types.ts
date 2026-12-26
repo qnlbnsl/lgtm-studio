@@ -87,9 +87,12 @@ export interface Project {
   localImportBase?: string;
   importGithubRepository?: string;
   importStatus?: ImportStatus;
+  importEndRequested?: boolean;
   importScopeReady?: boolean;
   importChoices?: { kind: string; answered: boolean; productLabels: string[] }[];
-  importDiscovery?: { part: string; state: string; workerId: string; detail: string; jobId: string; singleProduct?: boolean }[];
+  importDiscovery?: { part: string; state: string; workerId: string; detail: string; jobId: string; singleProduct?: boolean; waived?: boolean }[];
+  /** Each part of the discovery has its result, or the owner goes on without it. */
+  importDiscoverySettled?: boolean;
   id: Id; repo: Id; name: string; prefix: string; goal: string; stage: Stage; phase: string; branch: string; folder: string;
   machine: Id; lead: Id; shell?: string; createdAt: Ms; hasMocks?: boolean; tests?: string; agentReview?: string;
   archived?: boolean; archiving?: boolean; naming?: boolean; base?: string; fresh?: boolean; merged?: boolean;
@@ -120,6 +123,8 @@ export interface Agent {
   configuration?: { status: string; reason?: string }; models?: (string | { id: string; label?: string })[]; efforts?: (string | { id: string; label?: string })[];
   /** The dialog at which the program of an interactive agent waits in its terminal, and since when (issue 1931). */
   dialog?: string; dialogSince?: Ms;
+  /** The agent is stopped only until the machine has checked the new secret of its sign-in. */
+  renewingSignIn?: boolean;
   [more: string]: unknown;
 }
 

@@ -577,6 +577,11 @@ message StopAgent {
   // no removed worktree. A later stop of the same start without this field releases the checkout as
   // an ordinary stop does, and AgentEnded is reported again.
   bool keep_checkout = 3;
+  // True for a stop that nobody asked for: the work of the agent is over and its place can be used. The
+  // runner refuses it while an interactive start has a turn, unsent text or an open dialog in its
+  // terminal. It then changes nothing, reports AgentIdleClose with IDLE_CLOSE_OUTCOME_NOT_IDLE and the
+  // cause, and answers failed. Without this field a stop is never refused for what the terminal holds.
+  bool may_refuse = 200;
 }
 
 // CloseWhenIdle closes the program of an interactive start at its next idle moment, for a change
@@ -595,7 +600,8 @@ message CloseWhenIdle {
 }
 
 // AgentIdleClose is the keeper's answer to CloseWhenIdle. It is ordered before the start's
-// AgentEnded. The interactive parity design, rule 4.
+// AgentEnded. The interactive parity design, rule 4. With NOT_IDLE and a cause it is also the keeper's
+// refusal of a StopAgent with may_refuse, whose command then ends as failed.
 message AgentIdleClose {
   // The identifier of the agent.
   string agent_id = 1;

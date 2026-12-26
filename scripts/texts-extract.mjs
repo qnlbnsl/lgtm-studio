@@ -76,7 +76,7 @@ const DECISIONS = [
   { file: 'font-preferences.ts', text: 'JetBrains Mono', decision: 'keep', why: 'font family name' },
   { file: 'screens/browser.tsx', text: 'mono pv-port', decision: 'keep', why: 'stylesheet classes for the preview port input' },
   { file: 'screens/workflows/map.tsx', text: 'top left', decision: 'keep', why: 'transform origin' },
-  { file: 'server/work-records.ts', decision: 'keep', why: 'procedure names stored with a replay', match: /^(MoveSprint|RankSprint|AddTask|SetPostAnswered|PurgePost|AgreeEndResult|ReopenEndResult|MoveProject|DeleteTeam|DecideStatement|ApproveReviewRound)$/ },
+  { file: 'server/work-records.ts', decision: 'keep', why: 'procedure names stored with a replay', match: /^(MoveSprint|RankSprint|AddTask|SetPostAnswered|PurgePost|AgreeEndResult|ReopenEndResult|MoveProject|EndImport|DeleteTeam|DecideStatement|ApproveReviewRound)$/ },
   { file: 'screens/harness-catalog.ts', within: 'SUPPORTED', decision: 'keep', why: 'literal launch commands from the harness registry', match: /^(agy acp --disable-telemetry --sandbox|cursor-agent acp|opencode acp|copilot --acp|kiro-cli acp --agent-engine=v3|grok agent stdio)$/ },
   { file: 'screens/harness-catalog.ts', within: 'SUPPORTED', decision: 'keep', why: 'licence identifiers in the harness registry', match: /^(Proprietary|Apache-2\.0)$/ },
   { file: 'harnesses.tsx', within: 'pinFacts', decision: 'keep', why: 'product name and licence identifiers of the pinned programs', match: /^(OpenCode|MIT \/ Unlicense)$/ },

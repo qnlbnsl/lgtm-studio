@@ -2,6 +2,7 @@ package teams
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 
 	"errors"
@@ -112,6 +113,9 @@ WHERE agent_id = $1 AND start_id = $2 AND call_id = $3`,
 	}
 
 	reply, err := p.call(ctx, tx, machineID, req)
+	if start := req.GetStartWorker(); err == nil && start.GetDiscoveryPart() != "" {
+		err = discoveryWaits(ctx, tx, req.GetAgentId(), start, cmp.Or(reply.GetRefusal().GetSentence(), reply.GetStartWorker().GetQueuedReason()))
+	}
 	if errors.Is(err, link.ErrAgentStartsNotReady) {
 		// The start gate opens again shortly, and the runner tries the call again.
 		return nil, connect.NewError(connect.CodeUnavailable, errStartsNotReady)
@@ -275,11 +279,11 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 	if p.parts().repositories != nil {
 		var closed bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects p JOIN agents a ON a.project_id=p.id
- WHERE a.id=$1 AND p.kind='import' AND p.import_status<>$2 AND a.session_id IS NULL AND p.lead_agent_id=a.id)`, leadID, int32(webv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&closed); err != nil {
+ WHERE a.id=$1 AND p.kind='import' AND (p.import_status<>$2 OR (p.import_end_requested AND $3)))`, leadID, int32(webv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS), req.GetFinishImport() == nil && req.GetReadImportExtras() == nil && req.GetReadDesignRecord() == nil).Scan(&closed); err != nil {
 			return nil, err
 		}
 		if closed {
-			return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, Sentence: "The Import lead is archived."}
+			return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, Sentence: "This import is ending or archived. Only the final report can end the active session."}
 		}
 	}
 	switch tool := req.GetTool().(type) {
@@ -547,8 +551,18 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			return nil, err
 		}
 		if discoveryProject != "" {
-			if err = bindDiscovery(ctx, tx, discoveryProject, request.DiscoveryPart, started.ID); err != nil {
+			former, err := bindDiscovery(ctx, tx, discoveryProject, request.DiscoveryPart, started.ID)
+			if err != nil {
 				return nil, err
+			}
+			if former != "" {
+				err := tx.Savepoint(ctx, func(tx *store.Tx) error {
+					_, err := p.workers.StopWorker(ctx, tx, machineID, leadID, former)
+					return err
+				})
+				if refusal := new(agents.WorkerRefusal); err != nil && !errors.As(err, &refusal) {
+					return nil, err
+				}
 			}
 		}
 		if verification.Sprint != "" {
@@ -1344,7 +1358,7 @@ func (p *Part) reviewChoice(ctx context.Context, tx *store.Tx, request *linkv1.S
 	if review.StartPoint == "" && !request.GetInLeadCheckout() {
 		return nil, errReviewRevision
 	}
-	return &agents.ReviewChoice{SubjectVendor: review.SubjectVendor, Rule: review.Rule, StartPoint: review.StartPoint}, nil
+	return &agents.ReviewChoice{SubjectVendor: review.SubjectVendor, Rule: review.Rule, StartPoint: review.StartPoint, SubjectAgent: review.SubjectAgent}, nil
 }
 
 // storedRole maps a role of the tools to the stored role of a worker, which the Board reads.

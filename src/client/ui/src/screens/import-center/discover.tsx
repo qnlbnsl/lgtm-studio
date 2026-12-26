@@ -1,9 +1,13 @@
 // The Discover step of the Import center shows the assignment's map and the scouts' reports.
+import { useState } from 'preact/hooks';
+import { ImportDiscoveryDecision } from '@lgtm/api/architecture';
+import { ImportStatus } from '@lgtm/api/projects';
 import type { Project, State } from '../../types';
 import { machineOf } from '../../data';
 import { cx, href, Icon } from '../../lib';
 import { t } from '../../texts';
-import { jobRunning } from '../../server/architecture';
+import { decideDiscovery, jobRunning } from '../../server/architecture';
+import { captureSession, reason } from '../../server/sync';
 import { failureText, jobEndedBadly, scanShare } from '../architecture/logic';
 import { selectedProducts } from './products-logic';
 import { DiscoveryMap, useDiscoveryMap } from './discover-map';
@@ -18,15 +22,22 @@ export const DISCOVERY_PARTS = ['products', 'dependencies', 'interface', 'tests'
 const UNCERTAIN = new Set(['partial', 'failed', 'interrupted', 'blocked']);
 const STATE_TONE: Record<string, string> = { reported: 'ok', mapped: 'ok', reused: 'ok', working: 'run', failed: 'bad', interrupted: 'bad', blocked: 'warn', partial: 'warn' };
 
-/** Whether the scouts are still reading the repository. */
+const active = (part: Part) => part.state === 'pending' || part.state === 'working';
+
+/** Whether a part of the discovery has the result that the later steps need. */
+export const hasResult = (part: Part): boolean => part.state === 'reused' || part.state === (part.part === 'architecture' ? 'mapped' : 'reported');
+
+/** Whether the import still waits for the scouts. */
 export function discoveryRunning(project: Project): boolean {
   const parts = project.importDiscovery ?? [];
   if (!parts.length) return true;
-  return parts.some((part) => part.state === 'pending' || part.state === 'working');
+  return parts.some((part) => active(part) && !part.waived);
 }
 
+/** A lead whose sign-in is renewed starts again without the owner, so its import has not stopped. */
 export function discoveryStopped(s: State, project: Project): boolean {
   const lead = s.agents.find(a => a.id === project.lead);
+  if (lead?.renewingSignIn) return false;
   return lead?.state === 'failed' || lead?.state === 'stopped' || lead?.state === 'stopping';
 }
 
@@ -46,6 +57,34 @@ function stateName({ part, state }: Part): string {
   return state in STATE_TEXTS ? t(STATE_TEXTS[state as keyof typeof STATE_TEXTS]) : state;
 }
 
+/** One part without its result: why, another try, and the way on without it. */
+function OpenPart({ project, part, decides, goOn }: { project: Project; part: Part; decides: boolean; goOn: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const id = 'dc-open-' + part.part;
+  const decide = async (decision: ImportDiscoveryDecision) => {
+    const scope = captureSession();
+    if (!scope || busy) return;
+    setBusy(true); setError('');
+    try { await decideDiscovery(scope, project.id, part.part, decision, (part.part === 'architecture' ? part.jobId : part.workerId) ?? ''); } catch (e) { setError(reason(e)); }
+    setBusy(false);
+  };
+  return <div class="dc-unsure" data-part={part.part}>
+    <Icon name={active(part) ? 'loader-circle' : 'circle-help'} size={14} />
+    <span class="dc-open"><b id={id}>{partName(part.part)}</b>
+      <span class={cx('dc-tag dc-end', STATE_TONE[part.state])}>{stateName(part)}</span></span>
+    {part.detail && <small>{part.detail}</small>}
+    {part.waived && <small>{t('import_center.discover.without')}</small>}
+    {decides && <span class="dc-acts">
+      <button type="button" class="btn sm" disabled={busy} aria-describedby={id} onClick={() => decide(ImportDiscoveryDecision.RETRY)}>
+        <Icon name="refresh-cw" size={13} />{t('import_center.discover.retry')}</button>
+      {goOn && <button type="button" class="btn sm ghost" disabled={busy} aria-describedby={id} onClick={() => decide(ImportDiscoveryDecision.GO_ON)}>
+        {t('import_center.discover.go_on')}</button>}
+    </span>}
+    {error && <small class="dc-refused" role="alert">{error}</small>}
+  </div>;
+}
+
 export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: StepProps & { nextStep?: StepId; settled: boolean; skipped: boolean }) {
   const parts: Part[] = [...(project.importDiscovery ?? [])].sort((a, b) => DISCOVERY_PARTS.indexOf(a.part as never) - DISCOVERY_PARTS.indexOf(b.part as never));
   const architecture = parts.find(p => p.part === 'architecture');
@@ -58,23 +97,31 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
   const job = architecture && map.job;
   const stopped = !settled && discoveryStopped(s, project);
   const failed = job && jobEndedBadly(job) ? failureText(job) : '';
-  const incomplete = failed || (architecture && UNCERTAIN.has(architecture.state) ? architecture.detail || stateName(architecture) : '');
+  // The part keeps the reason that the server stored. A job that just ended precedes it.
+  const incomplete = architecture && UNCERTAIN.has(architecture.state) ? architecture.detail || failed || stateName(architecture) : failed;
   const running = !settled && !stopped && !incomplete && discoveryRunning(project);
-  const mapped = map.available && !running && !stopped && !incomplete && (architecture?.state === 'mapped' || architecture?.state === 'reused');
+  const machineRecord = machineOf(s, project.machine);
+  // The owner decides about each part that has no result, also while it waits or runs, so no part can hold the import.
+  const held = parts.filter(p => !hasResult(p) && !p.waived);
+  const mapped = map.available && !held.length && !running && !stopped && !incomplete && (architecture?.state === 'mapped' || architecture?.state === 'reused');
   const title = stopped ? 'import_center.discover.stopped' : incomplete ? 'import_center.discover.incomplete'
     : running ? (architecture ? 'import_center.discover.running' : 'import_center.discover.reading')
     : mapped ? 'import_center.discover.done' : 'import_center.discover.ended';
-  const machine = machineOf(s, project.machine)?.name ?? project.machine;
-  const sub = stopped ? t('import_center.discover.lead_stopped') : incomplete ||
+  const machine = machineRecord?.name ?? project.machine;
+  // The status of the import above names the reason of a stop.
+  const sub = stopped ? '' : incomplete ||
     (mapped ? t('import_center.discover.done_sub') : t('import_center.discover.sub', { machine, branch: project.branch }));
   const share = job && jobRunning(job) ? scanShare(job) : null;
-  const uncertain = [...map.uncertain, ...parts.filter(p => UNCERTAIN.has(p.state)).map(p => ({ label: partName(p.part), detail: p.detail }))];
+  const without = parts.filter(p => !hasResult(p) && p.waived);
+  const uncertain = map.uncertain.length + without.length;
+  // Studio repeats the map also after Define. The explorers belong to Define.
+  const decides = (part: Part) => !project.importEndRequested && (!settled || part.part === 'architecture' && project.importStatus === ImportStatus.IN_PROGRESS);
 
   return <section class="dc" aria-label={t('import_center.discover.title')} data-running={running ? 'true' : 'false'}>
     <header class="dc-head">
       <div class="dc-title">
         <h2>{t(title, { name })}</h2>
-        <p class="muted">{sub}</p>
+        {sub && <p class="muted">{sub}</p>}
       </div>
       {running && job && jobRunning(job) && <div class="dc-progress">
         <span class="muted num">{job.filesTotal
@@ -87,6 +134,10 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
     </header>
     {architecture && <DiscoveryMap map={map} />}
     <aside class="dc-panel">
+      {held.length > 0 && <section class="dc-sec" aria-label={t('import_center.discover.open')}>
+        <h3>{t('import_center.discover.open')}<span class="dc-end num">{held.length}</span></h3>
+        {held.map(part => <OpenPart key={part.part} project={project} part={part} decides={decides(part)} goOn />)}
+      </section>}
       <section class="dc-sec">
         <details>
           <summary>{t('import_center.discover.found')}</summary>
@@ -120,11 +171,13 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
           : <p class="muted">{t('import_center.discover.nothing')}</p>}
       </section>
       <section class="dc-sec">
-        <h3>{t('import_center.discover.uncertain')}{uncertain.length > 0 && <span class="dc-end num">{uncertain.length}</span>}</h3>
-        {uncertain.length ? uncertain.map(({ label, detail }) => <div key={label} class="dc-unsure">
+        <h3>{t('import_center.discover.uncertain')}{uncertain > 0 && <span class="dc-end num">{uncertain}</span>}</h3>
+        {without.map(part => <OpenPart key={part.part} project={project} part={part} decides={decides(part)} goOn={false} />)}
+        {map.uncertain.map(({ label, detail }) => <div key={label} class="dc-unsure">
           <Icon name="circle-help" size={14} /><span>{label}</span>
           {detail && <small>{detail}</small>}
-        </div>) : <p class="muted">{t('import_center.discover.nothing')}</p>}
+        </div>)}
+        {!uncertain && <p class="muted">{t('import_center.discover.nothing')}</p>}
       </section>
       {map.tools.length > 0 && <section class="dc-sec">
         <h3>{t('import_center.discover.toolchains')}</h3>

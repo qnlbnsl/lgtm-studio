@@ -244,19 +244,23 @@ func TestExplicitRegistryChatChecksNamedAccountOnTarget(t *testing.T) {
 				t.Fatal(err)
 			}
 			storetest.Exec(t, f.obs, `INSERT INTO sign_ins(id,harness,name,position,enabled,registry_id,kind,has_token,sync_session,document_revision,added_at,secret_changed_at) VALUES ($1,'cursor','Selected',1,true,'cursor','subscription',true,true,2,now(),now())`, id)
-			storetest.Exec(t, f.obs, `INSERT INTO sign_in_machines(sign_in_id,harness,machine_id,state,session_revision,description_revision,harness_description) VALUES($1,'cursor',$2,'works',2,1,$3)`, id, machine.ID, desc)
-			if _, err = f.web.CreateProject(t.Context(), projectRequest(req, "stale-choice")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
-				t.Fatalf("stale: %v", err)
-			}
-			storetest.Exec(t, f.obs, "UPDATE sign_in_machines SET description_revision=2 WHERE sign_in_id=$1", id)
+			// The retry of the next century keeps the server from asking the machine for the list itself.
+			storetest.Exec(t, f.obs, `INSERT INTO sign_in_machines(sign_in_id,harness,machine_id,state,session_revision,description_revision,harness_description,retry_revision,retry_after) VALUES($1,'cursor',$2,'works',2,2,$3,2,'2099-01-01 00:00:00+00')`, id, machine.ID, desc)
 			wide := proto.CloneOf(req)
 			wide.PermissionLevel = webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS.Enum()
 			if _, err = f.web.CreateProject(t.Context(), projectRequest(wide, "unsupported-level")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 				t.Fatalf("unsupported permission: %v", err)
 			}
-			if _, err = f.web.CreateProject(t.Context(), projectRequest(req, "explicit-choice")); err != nil {
+			// A list of an earlier secret chooses nothing. The start waits for the list of this one.
+			storetest.Exec(t, f.obs, "UPDATE sign_in_machines SET description_revision=1 WHERE sign_in_id=$1", id)
+			created, err := f.web.CreateProject(t.Context(), projectRequest(req, "explicit-choice"))
+			if err != nil {
 				t.Fatal(err)
 			}
+			if state := storetest.Scalar[string](t, f.obs, "SELECT q.state || ' ' || a.state || ' ' || coalesce(a.start_id,'no start') FROM workflow_queued_starts q JOIN agents a ON a.id=q.lead_agent_id WHERE a.id=$1", created.Msg.LeadAgentId); state != "waiting starting no start" {
+				t.Fatalf("The start with a stale list: %s", state)
+			}
+			storetest.Exec(t, f.obs, "UPDATE sign_in_machines SET description_revision=2 WHERE sign_in_id=$1", id)
 			frame := peer.receive(t)
 			start := frame.GetCommand().GetStartAgent()
 			if start.GetHarness() != "cursor" || start.GetSignInId() != id || start.GetOwnerAccountRevision() != 2 || start.LaunchPolicy != nil || start.ModelId != nil {

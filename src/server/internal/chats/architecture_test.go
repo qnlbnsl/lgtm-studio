@@ -125,7 +125,7 @@ func (f *fixture) ended(c *chats.ArchitectureConversations, chatID string) bool 
 	var ended bool
 	if err := f.db.Read(f.t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
 		var err error
-		ended, err = c.Ended(ctx, tx, chatID)
+		ended, _, err = c.Ended(ctx, tx, chatID)
 		return err
 	}); err != nil {
 		f.t.Fatal(err)
@@ -332,6 +332,22 @@ func testArchitectureConversationReplacesAndSends(t *testing.T, f *fixture) {
 	}
 	if f.agentState(first.AgentID) != "stopped" || f.agentState(second.AgentID) != "working" || f.agentState(elsewhere.AgentID) != "working" {
 		t.Fatal("The earlier conversation was not ended alone.")
+	}
+	// The steps that reach an agent lock these machines first. An agent that ended counts only when its
+	// own conversation is named.
+	f.exec("UPDATE agents SET machine_id = 'earlier' WHERE id = $1", first.AgentID)
+	for chatID, want := range map[string][]string{"": {runnerID}, second.ChatID: {runnerID}, first.ChatID: {runnerID, "earlier"}} {
+		var got []string
+		if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) (err error) {
+			got, err = c.Machines(ctx, tx, repoID, chatID)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Fatalf("The conversations of the repository need the machines %q, want %q.", got, want)
+		}
 	}
 	rows := f.listArchitecture(repoID)
 	if len(rows) != 2 {

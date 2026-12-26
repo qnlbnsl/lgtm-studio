@@ -106,7 +106,7 @@ func (s *Store) withFeedRead(ctx context.Context, read func(context.Context, *Re
 	if s.sqlite != nil {
 		return readSQLite(ctx, s.sqlite.pages, read)
 	}
-	return withTransaction(ctx, s.pagePool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly},
+	return withTransaction(ctx, s.pagePool, nil, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly},
 		func(ctx context.Context, tx pgx.Tx) error { return read(ctx, &ReadTx{tx: tx}) })
 }
 

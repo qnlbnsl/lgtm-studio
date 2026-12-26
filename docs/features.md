@@ -1544,7 +1544,9 @@ A user can also make a workflow from nothing.
 The definition store, typed API, terminal commands, and visual clone editor are implemented.
 The format and storage rules are in [the workflow document](workflows.md).
 The visual editor can add and remove every phase and block in a copy.
-A separate creation action and project workflow selection remain planned.
+A separate creation action remains planned.
+A step can start another workflow, and the limits of a run hold for every run below it (since 2026-12-24).
+An action that starts another action, and a runner that asks another runner by itself, are not built.
 
 ## Model choices before an agent starts
 
@@ -3489,6 +3491,8 @@ The instruction names the exact platform binary in that server release.
 Each Studio release includes a snapshot of the Agent Client Protocol registry.
 
 In every mode, an owner who explicitly selects a verified registry account for a new project or repository chat may use the harness's default model for that chat.
+A lead that started this way keeps the account that the owner picked, until that account is removed.
+When the owner picked only the harness, the server uses any account of the harness that works, at the start and at every Resume.
 The server checks the selected account on the machine that will run the chat.
 The server still applies its role policy when assigning work automatically.
 
@@ -4024,3 +4028,71 @@ Studio would keep the edit that each version made, with its position and with th
 The page could then follow every suggestion, also with equal texts and with removed text.
 A withdrawal could prepare its edit in every case.
 Issue 2584 describes the limits of the comparison by text.
+
+## Who may start work and end an import
+
+State: **agreed** on 2026-12-25.
+
+In every deployment mode, only read-only explorers and the Architecture agent may start during Define.
+The owner approves work before builders can take tasks or agents can change registered assets.
+A reviewer needs a review subject.
+The owner can use **End import** in the Import center to see the remaining work before confirming.
+Only that confirmation lets the lead report a Partial result for the current session.
+The Import center shows when Studio is waiting for the report.
+A quota refusal cannot restart a lead that the owner stopped or whose import the owner ended.
+Studio records a report if the lead is unavailable.
+The lead can report Complete once Studio verifies every selected part.
+
+Stopping, archiving or ending the import cancels its own map job and chat.
+The map keeps running through a lead restart, a change of mode or a sign-in renewal.
+When the runner accepts a resume after a stop, Studio queues the interrupted map again.
+Studio keeps a finished map.
+Archiving or deleting the last unfinished import allows another import when there is no delivered setup.
+Work on earlier branches stays in place.
+A declined or blocked publication returns to Delivery with the verified commit.
+The owner can retry publication or keep the work on the branch when manual delivery is available.
+
+## Import a repository with many screens, refresh it, and decide after a refusal of previews
+
+State: **built** (2026-12-25).
+These rules are the same in Personal and in Connect.
+
+An import can hold up to 512 screens and 1,024 interface components.
+An agent records them in parts, and Studio combines the parts into one record.
+A part above the limits is refused with its reason, and nothing of it is saved.
+An agent declares the states of the interface in one call, and it reads the saved states back in pages of at most 128.
+All states of one screen are on the same page.
+The reviewer of an assignment gets the whole declared interface, grouped by path, commit and source file.
+A long one is read in pages of one version, and the review text names its totals and its digest.
+Each route names the agreed screens that it shows.
+The delivery and the end of the import compare the agreed screens with the captured routes.
+An agreed screen without a captured route stays open, and Studio names it.
+Only a route of an application that the agreed inventory names for the screen counts.
+Studio refuses a route that names a screen of another application, and it names the expected path.
+Each state of an agreed screen in the mockups also needs a captured and checked state of the application.
+A state with another name in the application names the agreed state that it shows.
+One captured state counts for at most one agreed state of a screen.
+A correction of the mockups does not remove an agreed state from this comparison.
+An agent can give an agreed state a new name in the mockups, and the agreement then follows the new name.
+An agreed state stays open, and Studio names it, until it is captured and checked or until the owner drops the proposal to import it.
+
+Every capture belongs to the commit whose source it shows.
+When a repository changes outside Studio, the next start of the import drops the captures of the affected parts.
+The assignments that own these parts open again, and new captures use the new commit.
+The drawings stay in the design file, and the captures of the other parts stay valid.
+A capture counts only when its application was started from a worktree that contains this commit.
+Studio stops an application that was started before the refresh when an agent asks for its preview again.
+A component or a route leaves the import only when it is gone from the source file that Studio recorded for it.
+Only the screens that show it or link to it lose their checks.
+
+An owner can select an interface for now and then skip the previews.
+The Import center then says which parts are still selected, and it offers two choices.
+Import the interface later moves these parts to As you go, and the import can become complete.
+The refusal stays then, and no agent can ask about the previews again.
+Change the selection opens the interface choices in Extras again, and Studio asks for the preview permission again if a part stays on Now.
+The confirmed choices about tests stay as they are.
+A partial import that is resumed for this decision alone keeps its finished stages.
+When an interface is selected again after a delivery, the next delivery starts from the delivered commit and writes a new setup file.
+After a merge on GitHub it starts from the merge commit, which Studio fetches into the repository without changing a branch or a file of the owner.
+The Import lead merges this commit into the import branch, and the import is verified only when the branch contains it.
+A runner that is too old for this fetch does not get it, and the delivery waits and names the reason until the runner is updated.

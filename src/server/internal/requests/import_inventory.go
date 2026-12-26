@@ -14,6 +14,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 )
 
 // GetImportExtrasInventory never consults a live checkout. Both the website
@@ -54,7 +55,29 @@ func readPinnedInventory(ctx context.Context, q machines.Querier, project string
 	return inv, nil
 }
 
+// readExtrasInventory is all that Extras offers: the cells, and the suites that they run.
 func readExtrasInventory(ctx context.Context, q machines.Querier, project string) (*web.GetImportExtrasInventoryResponse, error) {
+	result, err := readExtrasCells(ctx, q, project)
+	if err != nil || result.Inventory == nil || !slices.Contains(result.AllowedParts, web.ImportPart_IMPORT_PART_TESTS) {
+		return result, err
+	}
+	var definition string
+	if err := q.QueryRow(ctx, `SELECT test_definition FROM import_options WHERE project_id=$1`, project).Scan(&definition); err != nil {
+		return nil, err
+	}
+	var components []string
+	for _, c := range result.Inventory.Components {
+		if hasTestsCell(c) {
+			components = append(components, c.Name)
+		}
+	}
+	result.TestSuites, result.TestDefinitionSha256, err = testruns.ImportSuites(definition, components)
+	return result, err
+}
+
+func hasTestsCell(c *web.ArchitectureComponent) bool { return c.CountsPartial || c.Tests > 0 }
+
+func readExtrasCells(ctx context.Context, q machines.Querier, project string) (*web.GetImportExtrasInventoryResponse, error) {
 	inv, err := readPinnedInventory(ctx, q, project)
 	if err != nil {
 		return nil, err
@@ -166,8 +189,8 @@ func confirmedPaths(r *web.Request) *web.GetImportExtrasInventoryResponse {
 	if r.GetQuestion().GetImportChoice() != "products" || len(questions) != 1 || len(answers) != 1 {
 		return nil
 	}
-	// A text-only answer settles Products but does not select any component for up-front work.
-	if len(answers[0].Options) == 0 && answers[0].GetText() == "" {
+	// The owner can select none of the products. Extras then offers nothing.
+	if len(answers[0].Options) == 0 && !answers[0].GetNone() {
 		return nil
 	}
 	options := questions[0].Options
@@ -210,7 +233,7 @@ func matchesInventory(offer *web.GetImportExtrasInventoryResponse, msg *web.Fini
 	}
 	expected := map[key]bool{}
 	for _, c := range offer.Inventory.Components {
-		if tests && (c.CountsPartial || c.Tests > 0) {
+		if tests && hasTestsCell(c) {
 			expected[key{c.Name, web.ImportPart_IMPORT_PART_TESTS}] = true
 		}
 		if ui && (c.CountsPartial || c.Screens > 0 || c.HasInterfaceComponents) {

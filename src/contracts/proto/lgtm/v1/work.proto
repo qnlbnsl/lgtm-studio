@@ -16,7 +16,7 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // WorkService follows the work of projects and lets the owner act on it. Every call requires a
 // website session under the rules of AgentService. Each call that changes something requires
 // Lgtm-Request-Key under the rules of AgentService: CreatePost, SetPostAnswered, MarkChannelRead,
-// MoveSprint, RankSprint, AddTask, DeleteTeam, AgreeEndResult, ReopenEndResult, MoveProject,
+// MoveSprint, RankSprint, AddTask, DeleteTeam, AgreeEndResult, ReopenEndResult, MoveProject, EndImport,
 // DecideStatement and ApproveReviewRound.
 //
 // The server ships one workflow, the build loop. A file of the server's settings may replace it
@@ -74,6 +74,8 @@ service WorkService {
   // GetImportProgress counts the screens and the tests of an import project from the records the
   // server already keeps, and lists what the owner's answers left out of the import.
   rpc GetImportProgress(GetImportProgressRequest) returns (GetImportProgressResponse);
+  // EndImport previews the remaining work or confirms that preview for this session.
+  rpc EndImport(EndImportRequest) returns (EndImportResponse);
 
   // WatchTeams sends every team of a project, then each change.
   rpc WatchTeams(WatchTeamsRequest) returns (stream WatchTeamsResponse);
@@ -843,6 +845,31 @@ message GetImportProgressResponse {
   repeated string empty_screen_sprint_ids = 9;
 }
 
+// EndImportRequest names the import and optionally confirms the current preview.
+message EndImportRequest {
+  // The current import project.
+  string project_id = 270;
+  // Leave empty for a preview. A changed remainder requires a new preview.
+  string confirmation = 271;
+}
+
+// EndImportResponse lists the outstanding assignments and selected parts.
+// A successful confirmation has an empty response.
+message EndImportResponse {
+  // The session and remainder to confirm.
+  string confirmation = 270;
+  // The map is unfinished.
+  bool architecture = 271;
+  // Verification or delivery is outstanding.
+  bool delivery = 272;
+  // Components awaiting interface verification.
+  repeated string interfaces = 273;
+  // Components awaiting test verification.
+  repeated string tests = 274;
+  // Names of unfinished assignments in board order.
+  repeated string assignments = 275;
+}
+
 // GetWorkflowRequest names a project.
 message GetWorkflowRequest {
   // The project whose workflow the caller wants.
@@ -894,11 +921,20 @@ message Workflow {
   // project. A place joins a profile with what its agent may do in this workflow. No other field and
   // no role grants a start, a delegation, a result or an approval.
   repeated WorkflowAgent agents = 101;
-  // The steps that the server runs itself, at most 32. A workflow has phases, steps, or both.
+  // The steps that the server runs itself, at most 32. A workflow has phases or steps, and not both.
   repeated WorkflowStep steps = 102;
   // The most agents that a run has at one time, over every delegation. Zero uses the server's
   // default. It is apart from the capacity of a machine.
   uint32 agent_limit = 103;
+  // The most test runs that the agents of a run have at one time. Zero sets no limit. This limit and the
+  // two below hold over the run and every run that its steps started.
+  uint32 test_limit = 200;
+  // The most action runs that the agents of a run have at one time. Zero sets no limit.
+  uint32 action_limit = 201;
+  // The most places that a run has at one time on other machines: its agents beside the machine of the
+  // project or of the agent that started them, and the test jobs of agents beside their own machine. Zero
+  // sets no limit.
+  uint32 runner_request_limit = 202;
 }
 
 // WorkflowAgent is one place of a workflow: a profile and its authority in this workflow.
@@ -970,7 +1006,8 @@ message WorkflowStep {
   string id = 1;
   // The step's name.
   string name = 2;
-  // The place whose agent does the step. Empty for a step that the owner decides.
+  // The place whose agent does the step. Empty for a step that the owner decides, and for a step that
+  // starts a workflow.
   string agent = 3;
   // What the agent does in this step, at most 11 kibibytes.
   string instructions = 4;
@@ -983,6 +1020,10 @@ message WorkflowStep {
   bool decision = 7;
   // The most attempts of the step. Zero means three.
   uint32 max_attempts = 8;
+  // The identifier of the workflow that the step starts. It is found in the order repository, global,
+  // shipped when the step begins. Its run works for the same project, and its result is the result of
+  // the step. Empty for a step of an agent or of the owner.
+  string workflow = 200;
 }
 
 // WorkflowPhase is one phase of a workflow.

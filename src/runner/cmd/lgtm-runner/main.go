@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"syscall"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/linkrevision"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/app"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/config"
@@ -105,6 +106,10 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 			return 0
 		case "version":
 			fmt.Fprintln(stdout, version)
+			return 0
+		case "link-revision":
+			// deploy/stack-service.sh compares it with the revision of the stack that it installs.
+			fmt.Fprintln(stdout, linkrevision.Current)
 			return 0
 		case "run":
 			return app.Run(ctx, opts)

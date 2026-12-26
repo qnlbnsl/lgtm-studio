@@ -186,6 +186,7 @@ message lgtm.link.v1.StartImportPreviewRequest
   2 command string
   3 port uint32
   4 retry_failed bool
+  260 component string
 message lgtm.link.v1.StartImportPreviewResult
   1 preview_id string
   2 state string
@@ -458,6 +459,7 @@ message lgtm.link.v1.RecordUiInventoryRequest
   1 cell string
   2 components lgtm.link.v1.UiComponent repeated
   3 screens lgtm.link.v1.UiScreen repeated
+  280 offset uint32
 message lgtm.link.v1.UiComponent
   1 source_path string
   2 name string
@@ -466,6 +468,12 @@ message lgtm.link.v1.UiScreen
   1 route string
   2 states string repeated
   3 source_path string
+  280 screen_ids string repeated
+  283 agreed_states lgtm.link.v1.UiAgreedState repeated
+message lgtm.link.v1.UiAgreedState
+  1 screen_id string
+  2 agreed_state string
+  3 state string
 message lgtm.link.v1.UiItem
   1 key string
   2 source_path string
@@ -475,6 +483,8 @@ message lgtm.link.v1.UiItem
   6 node_id string
 message lgtm.link.v1.RecordUiInventoryResult
   1 items lgtm.link.v1.UiItem repeated
+  280 next_offset uint32
+  281 total uint32
 message lgtm.link.v1.CaptureUiPageRequest
   1 preview_id string
   2 key string
@@ -555,6 +565,11 @@ message lgtm.link.v1.ImportRemainder
   3 changed_paths string repeated
   4 delivery bool
   5 revision string
+  280 unaffected_cells lgtm.v1.ImportExtraChoice repeated
+  281 missing_screens string repeated
+  282 missing_screen_count uint32
+  284 missing_states string repeated
+  285 missing_state_count uint32
 message lgtm.link.v1.SaveHandoffRequest
   1 text string
 message lgtm.link.v1.SaveHandoffResult

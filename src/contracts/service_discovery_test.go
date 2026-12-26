@@ -114,8 +114,8 @@ func TestSprintFiveServiceDiscovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`(?i)\bwebsite contract\b[^.]*\brevision 3(?:\.(?:\s|$)|\s|$)`).MatchString(string(readme)) {
-		t.Error("README.md must keep the website contract at revision 3")
+	if !regexp.MustCompile(`(?i)\bwebsite contract\b[^.]*\brevision 4(?:\.(?:\s|$)|\s|$)`).MatchString(string(readme)) {
+		t.Error("README.md must keep the website contract at revision 4")
 	}
 
 	if lgtmv1connect.AgentServiceName != agent || lgtmv1connect.ProjectServiceName != project {

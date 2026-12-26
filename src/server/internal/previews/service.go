@@ -22,6 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
@@ -110,7 +111,7 @@ func publicError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errors.Is(err, errNotConnected):
 		return connect.NewError(connect.CodeUnavailable, err)
-	case errors.Is(err, errPreviewRole), errors.Is(err, errNoCheckout), errors.Is(err, errNotRunning), errors.Is(err, errStopFirst):
+	case errors.Is(err, errPreviewRole), errors.Is(err, errNoCheckout), errors.Is(err, errNotPermitted), errors.Is(err, errNotRunning), errors.Is(err, errStopFirst):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, store.ErrInvalidRequestKey):
 		return connect.NewError(connect.CodeInvalidArgument, err)
@@ -331,6 +332,10 @@ func (s *Service) RemovePreview(ctx context.Context, req *connect.Request[lgtmv1
 func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.StartPreviewRequest]) (*connect.Response[lgtmv1.StartPreviewResponse], error) {
 	_, err := s.write(ctx, req.Header(), lgtmv1connect.PreviewServiceStartPreviewProcedure, req.Msg,
 		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+			// A launch of an agent takes the project before the preview, so this start does too.
+			if _, err := tx.Exec(ctx, "SELECT id FROM projects WHERE id=(SELECT project_id FROM previews WHERE id=$1) FOR UPDATE", req.Msg.GetId()); err != nil {
+				return nil, err
+			}
 			r, err := readRecord(ctx, tx, req.Msg.GetId(), true)
 			if err != nil {
 				return nil, err
@@ -343,9 +348,9 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 				return nil, err
 			}
 			if r.command == "" {
-				return []byte{}, s.enqueuePreview(ctx, tx, r, "", nil, false)
+				return []byte{}, s.enqueuePreview(ctx, tx, r, "", nil, "", importscope.PreviewScope{})
 			}
-			path, policy, err := s.restartCheckout(ctx, tx, r)
+			path, scope, err := s.restartCheckout(ctx, tx, r)
 			if err != nil {
 				return nil, err
 			}
@@ -355,30 +360,26 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 			if err != nil {
 				return nil, err
 			}
-			var prepare bool
-			if policy != "" {
+			// Only a launch for a permitted component prepares packages. A preview that the owner defines
+			// belongs to none.
+			var source string
+			if scope.Folder != "" {
 				if target.GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE {
 					return nil, errNoCheckout
 				}
-				prepare = policy == "prepare"
 				id, err := store.NewID()
 				if err != nil {
 					return nil, err
 				}
-				if _, err = tx.Exec(ctx, "UPDATE import_preview_launches SET launch_id=$1 WHERE preview_id=$2", id, r.id); err != nil {
+				if source, err = sourceCommit(ctx, tx, r.place.projectID); err != nil {
 					return nil, err
 				}
-			} else if s.options.ImportSetup && r.place.projectID != "" {
-				err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_options o JOIN projects p ON p.id=o.project_id
-      JOIN project_stages ps ON p.id=ps.project_id JOIN agents a ON p.lead_agent_id=a.id
-      WHERE o.project_id=$1 AND p.machine_id=$2 AND a.worktree_path=$3 AND o.setup_policy='prepare'
-       AND NOT p.archived AND NOT p.deleted AND ps.phase_id IN ('define','import'))`, r.place.projectID, r.machineID, path).Scan(&prepare)
-				if err != nil {
+				if _, err = tx.Exec(ctx, "UPDATE import_preview_launches SET launch_id=$1,source_commit=$3 WHERE preview_id=$2", id, r.id, source); err != nil {
 					return nil, err
 				}
 			}
 
-			return []byte{}, s.enqueuePreview(ctx, tx, r, path, target, prepare)
+			return []byte{}, s.enqueuePreview(ctx, tx, r, path, target, source, scope)
 		})
 	if err != nil {
 		return nil, publicError(err)
@@ -386,10 +387,11 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 	return connect.NewResponse(&lgtmv1.StartPreviewResponse{}), nil
 }
 
-func (s *Service) enqueuePreview(ctx context.Context, tx *store.Tx, r record, path string, target *linkv1.FolderTarget, prepare bool) error {
+func (s *Service) enqueuePreview(ctx context.Context, tx *store.Tx, r record, path string, target *linkv1.FolderTarget, source string, scope importscope.PreviewScope) error {
 	if _, err := s.options.Commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{
 		Action: &linkv1.Command_RunPreview{RunPreview: &linkv1.RunPreview{
-			UseRunningSite: r.command == "", PreparePackages: prepare, PreviewId: r.id, CheckoutPath: path, Command: r.command, Port: uint32(r.port), FolderTarget: target,
+			UseRunningSite: r.command == "", PreparePackages: scope.Prepare, ComponentPath: scope.Folder, WorkspaceLockfiles: scope.Lockfiles, PackageManifests: scope.Manifests,
+			PreviewId: r.id, CheckoutPath: path, Command: r.command, Port: uint32(r.port), FolderTarget: target, SourceCommit: source,
 		}},
 	}, commandLife); err != nil {
 		return err
@@ -588,6 +590,10 @@ func (s *Service) settleRun(ctx context.Context, tx *store.Tx, settlement link.S
 		return nil
 	}
 	reason := lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_START
+	if settlement.RunnerTooOld && run.PreparePackages {
+		reason = lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_RUNNER_UPDATE
+		return setState(ctx, tx, r, stateFailed, failureSentence(reason, r.port), reason, false)
+	}
 	switch settlement.Outcome {
 	case link.OutcomeRemoved, link.OutcomeInterrupted:
 		reason = lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED

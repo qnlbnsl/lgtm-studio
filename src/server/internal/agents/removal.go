@@ -56,7 +56,7 @@ UPDATE agents SET state = CASE WHEN state = 'stopped' THEN state ELSE 'failed' E
         WHEN state IN ('failed', 'stopped') THEN failure_before_start
         ELSE run_id IS NULL
     END,
-    active_turn = NULL, holds_folder = false, state_thread_revision = thread_revision,
+    active_turn = NULL, holds_folder = false, resume_mark = NULL, state_thread_revision = thread_revision,
     run_mode_change = CASE WHEN run_mode_change = 2 THEN 1 ELSE run_mode_change END,
     handoff_mode = NULL, handoff_stop_id = NULL,
     handoff_closing = false, handoff_replacement = false

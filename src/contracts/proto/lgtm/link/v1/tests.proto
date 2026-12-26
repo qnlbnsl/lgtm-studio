@@ -216,7 +216,8 @@ message TestBudgetException {
   uint32 budget_milliseconds = 2;
 }
 
-// StopTestJob stops a job.
+// StopTestJob stops a job. The runner answers when it took the stop. TestPartEnded follows when no process of
+// the job runs any more, also for a job that the runner does not have.
 message StopTestJob {
   // The identifier of the job.
   string job_id = 1;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
@@ -22,7 +23,7 @@ func (s *Service) CheckCommandModel(ctx context.Context, tx *store.Tx, machine s
 			return true, nil
 		}
 		if start.OwnerAccountRevision != 0 {
-			return checkOwnerLaunch(ctx, tx, machine, command.Id, start)
+			return s.checkOwnerLaunch(ctx, tx, machine, command.Id, start)
 		}
 		err := s.modelPolicy.ValidateLaunch(ctx, tx, machine, command.Id, start)
 		if errors.Is(err, modelpolicy.ErrAssignment) {
@@ -107,29 +108,33 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id=$1 AND start_id=$2 AND nu
 	return err == nil, err
 }
 
-// A queued command can outlive a sign-out, account refresh, or capability change.
-func checkOwnerLaunch(ctx context.Context, tx *store.Tx, machine, command string, start *linkv1.StartAgent) (bool, error) {
+// A queued command can outlive a sign-out, account refresh, or capability change. The start carries
+// the account's name of the model. It goes out only while that name still means the owner's choice.
+func (s *Service) checkOwnerLaunch(ctx context.Context, tx *store.Tx, machine, command string, start *linkv1.StartAgent) (bool, error) {
 	if err := modelpolicy.CheckOwnerOptions(ctx, tx, machine, start.ModelId != nil || start.EffortId != nil); err != nil {
 		return false, nil
 	}
-	var bound bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (
- SELECT FROM agents a LEFT JOIN projects p ON p.id=a.project_id
+	var chosen *string
+	err := tx.QueryRow(ctx, `SELECT a.owner_model_id
+ FROM agents a LEFT JOIN projects p ON p.id=a.project_id
  JOIN sign_ins s ON s.id=a.sign_in_id AND s.harness=a.harness
  WHERE a.id=$1 AND a.start_id=$2 AND a.machine_id=$3 AND a.sign_in_id=$4
  AND a.harness=$5 AND a.sign_in_revision=$6 AND s.document_revision=$6 AND s.enabled
- AND coalesce(a.owner_model_id,'')=$10 AND coalesce(a.owner_effort_id,'')=$11
+ AND coalesce(a.owner_effort_id,'')=$10
  AND a.owner_harness_default AND a.permission_level=$7 AND a.state='starting'
  AND NOT a.chat_retired AND coalesce(a.chat_id,'')=$8 AND (a.role='global_chat')=$9
  AND ((a.role='lead' AND p.lead_agent_id=a.id)
    OR (a.role IN ('repository_chat','project_chat') AND p.lead_agent_id=a.started_by_agent_id AND NOT p.archived AND NOT p.deleted)
-   OR a.role='global_chat'))`,
-		start.AgentId, command, machine, start.GetSignInId(), start.Harness, start.OwnerAccountRevision, start.PermissionLevel, start.ChatId, start.GlobalChat, start.GetModelId(), start.GetEffortId()).Scan(&bound)
-	if err != nil || !bound {
+   OR a.role='global_chat')`,
+		start.AgentId, command, machine, start.GetSignInId(), start.Harness, start.OwnerAccountRevision, start.PermissionLevel, start.ChatId, start.GlobalChat, start.GetEffortId()).Scan(&chosen)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
 		return false, err
 	}
 	description, err := readOwnerHarnessDescription(ctx, tx, machine, start.Harness, start.GetSignInId())
-	return err == nil && supportsLeadSelection(start.Harness, description, start.GetModelId(), start.GetEffortId()) && selection.LevelsOf(description).Offers(webv1.PermissionLevel(start.PermissionLevel)), err
+	return err == nil && deref(s.offeredModel(start.Harness, description, chosen)) == start.GetModelId() && supportsLeadSelection(start.Harness, description, start.GetModelId(), start.GetEffortId()) && selection.LevelsOf(description).Offers(webv1.PermissionLevel(start.PermissionLevel)), err
 }
 
 // Never replay a passive post, a superseded question or an old direct

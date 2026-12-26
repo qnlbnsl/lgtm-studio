@@ -20,6 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // The topics of the part's watches.
@@ -224,6 +225,11 @@ VALUES ($1, $2, $3, $4, $5, 'check', $6, $7, $8, $9, $10, $11, $12, $13, $14, $1
 		changedPathsForRun(source), usedPreset)
 	if err != nil {
 		return nil, err
+	}
+	if p.workflows != nil {
+		if err := p.workflows.Ask(ctx, tx, workflow.ResourceTest, runID, agentID); err != nil {
+			return nil, err
+		}
 	}
 	if importing {
 		if _, err = tx.Exec(ctx, "UPDATE import_options SET run_id=$2,failed_baseline_commit='' WHERE project_id=$1", projectID, runID); err != nil {
@@ -495,7 +501,7 @@ WHERE l.run_id = $1 AND l.suite_key = a.suite_key AND l.state = 'passed' AND l.s
 	}
 	bell := class == "full" && outcome != legPassed && outcome != legStopped
 	if _, err := tx.Exec(ctx, `
-UPDATE test_runs SET state = $2, finished_at = clock_timestamp(), started_at = coalesce(started_at, created_at),
+UPDATE test_runs SET state = $2, finished_at = clock_timestamp(), started_at = coalesce(started_at, created_at), waits_for = '',
     notice_pending = agent_id IS NOT NULL, bell = $3
 WHERE id = $1`, runID, outcome, bell); err != nil {
 		return err
@@ -583,7 +589,7 @@ func readRuns(ctx context.Context, q machines.Querier, filter runFilter) ([]*lgt
 	rows, err := q.Query(ctx, `
 SELECT r.id, r.repository_id, r.project_id, r.agent_id, r.scope, r.commit, r.tree_id, r.with_changes, r.state,
        r.created_at, r.started_at, r.finished_at, r.definition_sha256, r.definition_differs, coalesce(r.failure, ''),
-       r.mutation_state, r.mutation_findings, r.selection_error, coalesce(r.selection->'Uncovered', '[]')
+       r.mutation_state, r.mutation_findings, r.selection_error, coalesce(r.selection->'Uncovered', '[]'), r.waits_for
 FROM test_runs r
 WHERE r.class <> 'mutation' AND ($1 = '' OR r.repository_id = $1) AND ($2::text IS NULL OR r.project_id = $2) AND ($3 = '' OR r.id = $3)
 ORDER BY r.created_at DESC, r.id DESC LIMIT $4`, filter.repositoryID, filter.projectID, filter.runID, filter.limit)
@@ -607,7 +613,7 @@ ORDER BY r.created_at DESC, r.id DESC LIMIT $4`, filter.repositoryID, filter.pro
 		var findings, uncovered []string
 		if err := rows.Scan(&row.run.Id, &row.run.RepositoryId, &row.projectID, &row.agentID, &row.scope, &row.commitP,
 			&row.run.TreeId, &row.run.WithChanges, &row.state, &row.createdAt, &row.startedAt, &row.finishedAt,
-			&row.definitionSHA, &row.run.DefinitionDiffers, &row.failure, &proof, &findings, &problem, &uncovered); err != nil {
+			&row.definitionSHA, &row.run.DefinitionDiffers, &row.failure, &proof, &findings, &problem, &uncovered, &row.run.WaitsFor); err != nil {
 			rows.Close()
 			return nil, err
 		}

@@ -164,21 +164,26 @@ func TestChatManagedAccountDispatch(t *testing.T) {
 	for _, scope := range []webv1.ChatScope{webv1.ChatScope_CHAT_SCOPE_GLOBAL, webv1.ChatScope_CHAT_SCOPE_PROJECT, webv1.ChatScope_CHAT_SCOPE_REPOSITORY} {
 		t.Run(scope.String(), func(t *testing.T) {
 			t.Parallel()
-			testOwnerDefaultChat(t, scope, false, false)
+			testOwnerDefaultChat(t, scope, "", false)
 		})
 		t.Run(scope.String()+"_explicit", func(t *testing.T) {
 			t.Parallel()
-			testOwnerDefaultChat(t, scope, true, false)
+			testOwnerDefaultChat(t, scope, "live", false)
+		})
+		t.Run(scope.String()+"_catalog_name", func(t *testing.T) {
+			t.Parallel()
+			testOwnerDefaultChat(t, scope, "claude-opus-5-6", false)
 		})
 	}
 }
 
 func TestStudioWorkspaceChat(t *testing.T) {
 	t.Parallel()
-	testOwnerDefaultChat(t, webv1.ChatScope_CHAT_SCOPE_REPOSITORY, true, true)
+	testOwnerDefaultChat(t, webv1.ChatScope_CHAT_SCOPE_REPOSITORY, "live", true)
 }
 
-func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, explicit, workspace bool) {
+// The account of the test offers the model claude-opus-5-6 of the catalog under the name opus only.
+func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, chosen string, workspace bool) {
 	t.Helper()
 	f, account := chatFixture(t, 8)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations(), roles.Migrations()); err != nil {
@@ -188,7 +193,8 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, explicit, workspa
 	f.service.SetRoles(&roles.Library{})
 	storetest.Exec(t, f.observer, `CREATE TABLE sign_ins(id text PRIMARY KEY, harness text, enabled boolean, document_revision bigint, sync_session boolean);
  CREATE TABLE sign_in_machines(sign_in_id text,machine_id text,state text,session_revision bigint,description_revision bigint,harness_description bytea)`)
-	desc, err := proto.Marshal(&webv1.HarnessDescription{AdapterVersion: "test", SignedIn: true, Models: []*webv1.HarnessModel{{Id: "live", Efforts: []*webv1.HarnessOption{{Id: "high"}}}, {Id: "other"}}, Modes: []*webv1.HarnessOption{{Id: "auto"}}})
+	efforts := []*webv1.HarnessOption{{Id: "high"}}
+	desc, err := proto.Marshal(&webv1.HarnessDescription{AdapterVersion: "0.119.2", SignedIn: true, Models: []*webv1.HarnessModel{{Id: "live", Efforts: efforts}, {Id: "opus", Efforts: efforts}, {Id: "other"}}, Modes: []*webv1.HarnessOption{{Id: "auto"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,13 +230,16 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, explicit, workspa
 		storetest.Exec(t, f.observer, "UPDATE agents SET permission_level=4, harness='codex' WHERE id=$1", f.leadReport.agent)
 	}
 	var model, effort string
-	if explicit {
-		model, effort = "live", "high"
+	if chosen != "" {
+		model, effort = chosen, "high"
 		storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=3 WHERE machine_id=$1", f.connected)
 		if workspace || scope == webv1.ChatScope_CHAT_SCOPE_GLOBAL {
 			req.ModelId, req.EffortId = model, effort
 		} else {
 			storetest.Exec(t, f.observer, "UPDATE agents SET owner_model_id=$2, owner_effort_id=$3 WHERE id=$1", f.leadReport.agent, model, effort)
+		}
+		if chosen == "claude-opus-5-6" {
+			model = "opus"
 		}
 	}
 	chatID := recordsID(t)
@@ -265,6 +274,29 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, explicit, workspa
 		t.Fatal("wrong start authority or instructions")
 	}
 	check(true)
+	keepsChoice := func() {
+		t.Helper()
+		// The short name belongs to one version of the adapter. The agent keeps the owner's name.
+		if got := storetest.Scalar[string](t, f.observer, "SELECT coalesce(model_id,'')||' '||coalesce(owner_model_id,'') FROM agents WHERE id=$1", id); got != model+" "+chosen {
+			t.Fatalf("The agent keeps the models %q.", got)
+		}
+	}
+	keepsChoice()
+	// describe names the adapter whose list the account reported last.
+	describe := func(version string) {
+		t.Helper()
+		data, err := proto.Marshal(&webv1.HarnessDescription{AdapterVersion: version, SignedIn: true, Models: []*webv1.HarnessModel{{Id: "live", Efforts: efforts}, {Id: "opus", Efforts: efforts}, {Id: "other"}}, Modes: []*webv1.HarnessOption{{Id: "auto"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		storetest.Exec(t, f.observer, "UPDATE sign_in_machines SET harness_description=$1", data)
+	}
+	if model != chosen {
+		// The other version means an earlier model by the same short name.
+		describe("0.113.0")
+		check(false)
+		describe("0.119.2")
+	}
 	oldModel := start.ModelId
 	start.ModelId = proto.String("other")
 	check(false)
@@ -291,6 +323,13 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, explicit, workspa
 		t.Fatalf("stale sign-in description got %v", err)
 	}
 	storetest.Exec(t, f.observer, "UPDATE sign_in_machines SET session_revision=$1, description_revision=$1", revision)
+	if model != chosen {
+		describe("0.113.0")
+		if _, err = f.resume(t, id, "Continue."); !errors.Is(err, projects.ErrLeadChoiceUnavailable) {
+			t.Fatalf("The earlier model of the same short name got %v.", err)
+		}
+		describe("0.119.2")
+	}
 	if _, err = f.resume(t, id, "Continue."); err != nil {
 		t.Fatal(err)
 	}
@@ -299,6 +338,85 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, explicit, workspa
 		t.Fatal("reopened a different session")
 	}
 	check(true)
+	keepsChoice()
+}
+
+// A first agent that waited for its start names the model as the account offers it, and keeps the
+// owner's name. A change of the effort alone keeps that name too, and a change of the model does not.
+func TestOwnerDefaultLeadNamesTheModelOfTheAccount(t *testing.T) {
+	t.Parallel()
+	f, account := chatFixture(t, 8)
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations(), roles.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireRunnerPolicy: true}))
+	storetest.Exec(t, f.observer, `CREATE TABLE sign_ins(id text PRIMARY KEY, harness text, enabled boolean, document_revision bigint, sync_session boolean);
+ CREATE TABLE sign_in_machines(sign_in_id text,machine_id text,state text,session_revision bigint,description_revision bigint,harness_description bytea)`)
+	efforts := []*webv1.HarnessOption{{Id: "high"}}
+	desc, err := proto.Marshal(&webv1.HarnessDescription{AdapterVersion: "0.119.2", SignedIn: true, Models: []*webv1.HarnessModel{{Id: "opus", Efforts: efforts}, {Id: "sonnet", Efforts: efforts}}, Modes: []*webv1.HarnessOption{{Id: "auto"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	storetest.Exec(t, f.observer, "INSERT INTO sign_ins VALUES ($1,'claude',true,1,true)", account)
+	storetest.Exec(t, f.observer, "INSERT INTO sign_in_machines VALUES ($1,$2,'works',1,1,$3)", account, f.connected, desc)
+	storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=3 WHERE machine_id=$1", f.connected)
+	f.service.signIns.Usable = func(context.Context, machines.Querier, string, string, string) (SignInChoice, bool, error) {
+		return SignInChoice{ID: account, Revision: 1}, true, nil
+	}
+	lead := f.leadReport.agent
+	names := func() string {
+		return storetest.Scalar[string](t, f.observer, "SELECT model_id||' '||owner_model_id FROM agents WHERE id=$1", lead)
+	}
+	storetest.Exec(t, f.observer, `UPDATE agents SET harness='claude', sign_in_id=$2, owner_harness_default=true, model_id='claude-opus-5-6', owner_model_id='claude-opus-5-6',
+ effort_id='high', owner_effort_id='high', state='starting', start_id=NULL, active_turn=NULL WHERE id=$1`, lead, account)
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		ready, owner, err := f.service.RefreshWaitingLead(ctx, tx, lead)
+		if err == nil && (!owner || ready.GetModelId() != "opus") {
+			t.Errorf("The waiting agent starts with %q.", ready.GetModelId())
+		}
+		return err
+	})
+	if got := names(); got != "opus claude-opus-5-6" {
+		t.Fatalf("The waiting agent keeps %q.", got)
+	}
+	// Two other accounts work as well. The account of the last start does not offer the owner's model,
+	// so the lead takes the one that offers it by its short name.
+	other, err := proto.Marshal(&webv1.HarnessDescription{AdapterVersion: "0.119.2", SignedIn: true, Models: []*webv1.HarnessModel{{Id: "sonnet", Efforts: efforts}}, Modes: []*webv1.HarnessOption{{Id: "auto"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last, preferred := recordsID(t), recordsID(t)
+	for _, id := range []string{last, preferred} {
+		storetest.Exec(t, f.observer, "INSERT INTO sign_ins VALUES ($1,'claude',true,1,true)", id)
+		storetest.Exec(t, f.observer, "INSERT INTO sign_in_machines VALUES ($1,$2,'works',1,1,$3)", id, f.connected, other)
+	}
+	f.service.signIns.Usable = func(_ context.Context, _ machines.Querier, _, _, id string) (SignInChoice, bool, error) {
+		return SignInChoice{ID: id, Revision: 1}, true, nil
+	}
+	f.service.signIns.Preferred = func(context.Context, machines.Querier, string, string) (SignInChoice, bool, error) {
+		return SignInChoice{ID: preferred, Revision: 1}, true, nil
+	}
+	f.service.signIns.Candidates = func(context.Context, machines.Querier, string, string) ([]SignInChoice, error) {
+		return []SignInChoice{{ID: last, Revision: 1}, {ID: preferred, Revision: 1}, {ID: account, Revision: 1}}, nil
+	}
+	storetest.Exec(t, f.observer, "UPDATE agents SET sign_in_id=$2 WHERE id=$1", lead, last)
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		ready, _, err := f.service.RefreshWaitingLead(ctx, tx, lead)
+		if err != nil || ready.GetSignInId() != account || ready.GetModelId() != "opus" {
+			t.Errorf("The agent takes the account %q with %q: %v", ready.GetSignInId(), ready.GetModelId(), err)
+			return nil
+		}
+		return nil
+	})
+	storetest.Exec(t, f.observer, "UPDATE agents SET state='stopped' WHERE id=$1", lead)
+	for _, change := range []struct{ model, keeps string }{{"opus", "opus claude-opus-5-6"}, {"sonnet", "sonnet sonnet"}} {
+		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.setAgentChoices(ctx, tx, lead, change.model, new("high"))
+		})
+		if got := names(); got != change.keeps {
+			t.Fatalf("The agent changed to %s keeps %q.", change.model, got)
+		}
+	}
 }
 
 func TestChatScopeBoundaries(t *testing.T) {

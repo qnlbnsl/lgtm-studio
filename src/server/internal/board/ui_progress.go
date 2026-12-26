@@ -76,6 +76,32 @@ func uiMeasures(ctx context.Context, q querier, project string, extras *web.Impo
 	if err = rows.Err(); err != nil {
 		return err
 	}
+	rows.Close()
+	missing, err := missingInterface(ctx, q, project, extras)
+	if err != nil {
+		return err
+	}
+	absent := func(id string, cells []string) {
+		screens.add(false, false)
+		var none uiCounts
+		none.add(false, false)
+		for _, cell := range cells {
+			part := &web.ImportProgressPart{Component: cell, Capability: kind, Directory: cell, ScreenId: id}
+			part.ScreensRecorded, part.ScreensVerified = none.measures()
+			out.Parts = append(out.Parts, part)
+		}
+	}
+	// A declared state of a route already counts above.
+	for _, screen := range missing.screens {
+		if !screen.declared {
+			absent(screen.id, screen.cells)
+		}
+	}
+	for _, state := range missing.states {
+		if !state.declared {
+			absent(state.name, state.cells)
+		}
+	}
 	out.ScreensRecorded, out.ScreensVerified = screens.measures()
 	out.ComponentsRecorded, out.ComponentsVerified = components.measures()
 	return nil
@@ -121,9 +147,15 @@ func uiDeliveryGap(ctx context.Context, q querier, project string) (string, erro
 	if len(missing) == 0 {
 		return "", nil
 	}
-	var skipped bool
-	if err = q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_options WHERE project_id=$1 AND setup_policy='skip')", project).Scan(&skipped); err != nil || skipped {
+	if skipped, err := previewsRefused(ctx, q, project); err != nil || skipped {
 		return "", err
+	}
+	uncaptured, err := missingInterface(ctx, q, project, extras)
+	if err != nil {
+		return "", err
+	}
+	if gap := uncaptured.gap(extras); gap != "" {
+		return gap, nil
 	}
 	file, digest, err := registeredUIDrawing(ctx, q, project)
 	if err != nil {

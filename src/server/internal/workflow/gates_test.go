@@ -196,6 +196,12 @@ func TestImportStepsDescribeCurrentDeliveryAndBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, id := range []string{"define", "import", "delivery", "handover"} {
+		steps := workflow.Phase(w, id).Steps
+		if !strings.Contains(steps, "every selected part is verified and delivered") || !strings.Contains(steps, "owner chose End import") || strings.Contains(steps, "Only when the owner explicitly says") {
+			t.Errorf("%s gives the wrong conditions for finish_import", id)
+		}
+	}
 	for _, id := range []string{"define", "import"} {
 		steps := workflow.Phase(w, id).Steps
 		message := workflow.StepsMessage(w, id, "Resume")

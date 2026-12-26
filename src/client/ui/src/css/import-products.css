@@ -1,7 +1,7 @@
 /* The Products step of the Import center: the cards on the left and the map on the right. */
 .icp { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; height: 100%; overflow: hidden; background: var(--color-bg); }
 .icp:has(.icp-map) { grid-template-columns: minmax(360px, 460px) minmax(0, 1fr); }
-.icp-left { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--color-line); }
+.icp-left { position: relative; z-index: 1; background: var(--color-bg); display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--color-line); }
 .icp-scroll { padding: 18px 20px; display: grid; gap: 12px; align-content: start; flex: 1; overflow: auto; }
 .icp-scroll header { display: grid; gap: 4px; }
 .icp-scroll h2 { margin: 0; font-size: var(--text-xl); font-weight: var(--weight-strong); }
@@ -28,6 +28,9 @@
 .icp-reason { margin: 0; font-size: var(--text-sm); color: var(--color-muted); }
 .icp-foot { padding: 12px 20px; border-top: 1px solid var(--color-line); display: flex; align-items: center; gap: 12px; }
 .icp-foot .btn { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.icp-foot .btn + .btn { margin-left: 0; }
 .icp-error { color: var(--color-error); font-size: var(--text-sm); }
-.icp-map { position: relative; min-height: 0; min-width: 0; display: flex; }
+.icp-map { position: relative; isolation: isolate; min-height: 0; min-width: 0; display: flex; }
 .icp-map > * { flex: 1; min-width: 0; }
+.icp-empty { padding: 18px 20px; gap: 12px; align-content: start; justify-items: start; }
+.icp-empty h2, .icp-empty p { margin: 0; }

@@ -2231,6 +2231,20 @@ export declare type ArchitectureComponent = Message<"lgtm.v1.ArchitectureCompone
    * @generated from field: repeated lgtm.v1.ImportSubpath subpaths = 10;
    */
   subpaths: ImportSubpath[];
+
+  /**
+   * Shared workspace lockfiles for this folder in the starting scan.
+   *
+   * @generated from field: repeated string workspace_lockfiles = 11;
+   */
+  workspaceLockfiles: string[];
+
+  /**
+   * Repository-relative manifests of the packages that own this cell's interface files.
+   *
+   * @generated from field: repeated string package_manifests = 12;
+   */
+  packageManifests: string[];
 };
 
 /**
@@ -2529,6 +2543,14 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
   assetIndex: Uint8Array;
 
   /**
+   * The size of an asset index that follows the machine's reply as bytes. The field asset_index is
+   * then empty. Zero when the reply alone carries it.
+   *
+   * @generated from field: uint64 asset_index_size = 280;
+   */
+  assetIndexSize: bigint;
+
+  /**
    * Test cases found by the scan, and screens found by the architecture analyzers, summed over all components.
    *
    * @generated from field: uint32 tests = 28;
@@ -2641,7 +2663,8 @@ export declare type RepositorySetupRequest = Message<"lgtm.v1.RepositorySetupReq
   setupOnly: boolean;
 
   /**
-   * Omit for the configured high-complexity planning order.
+   * Omit for the configured high-complexity planning order. A choice of only a harness, or of a
+   * harness and its sign-in, takes the best model of that order for it.
    *
    * @generated from field: lgtm.v1.ImportLeadChoice import_lead = 9;
    */
@@ -2771,6 +2794,14 @@ export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupRe
    * @generated from field: repeated string definition_problems = 101;
    */
   definitionProblems: string[];
+
+  /**
+   * The harnesses that can lead the import on this machine, best first by the planning order. One
+   * whose only obstacle is its sign-in there is included. Present for a scan that can start an import.
+   *
+   * @generated from field: repeated string import_lead_harnesses = 132;
+   */
+  importLeadHarnesses: string[];
 };
 
 /**
@@ -2810,6 +2841,20 @@ export declare type ImportSubpath = Message<"lgtm.v1.ImportSubpath"> & {
    * @generated from field: bool has_interface_components = 5;
    */
   hasInterfaceComponents: boolean;
+
+  /**
+   * Shared workspace lockfiles for this folder in the starting scan.
+   *
+   * @generated from field: repeated string workspace_lockfiles = 6;
+   */
+  workspaceLockfiles: string[];
+
+  /**
+   * Repository-relative manifests of the packages that own this cell's interface files.
+   *
+   * @generated from field: repeated string package_manifests = 7;
+   */
+  packageManifests: string[];
 };
 
 /**

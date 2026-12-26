@@ -64,6 +64,8 @@ type projectApp struct {
 	link     linkv1connect.LinkServiceClient
 	// limits reaches the server on every start, also after a restart.
 	limits Limits
+	// tryQueue tries every waiting start once. The assembled server does so by itself.
+	tryQueue func(context.Context) error
 }
 
 // projectShortFolderWait replaces the production folder wait of 25 seconds in a case that waits for it to end.
@@ -403,7 +405,7 @@ func testProjectAppGuards(t *testing.T) {
 	public := lgtmv1connect.NewSessionServiceClient(&http.Client{Transport: f.http.Transport}, f.cfg.PublicURL)
 	for i, session := range []lgtmv1connect.SessionServiceClient{public, f.session} {
 		got, err := session.GetServer(t.Context(), connect.NewRequest(&webv1.GetServerRequest{}))
-		if err != nil || got.Msg.GetContract() != 3 || got.Msg.GetSignedIn() != (i == 1) {
+		if err != nil || got.Msg.GetContract() != 4 || got.Msg.GetSignedIn() != (i == 1) {
 			t.Fatal("Discovery did not preserve the real server's revision and session state.")
 		}
 		count := 0

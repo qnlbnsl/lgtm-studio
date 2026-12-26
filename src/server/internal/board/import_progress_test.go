@@ -327,7 +327,7 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 	})
 }
 
-const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture bytea,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean,inventory_project text DEFAULT 'p1',checked_digest bytea,route text DEFAULT '/');`
+const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture bytea,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean,inventory_project text DEFAULT 'p1',checked_digest bytea,route text DEFAULT '/',screen_ids text DEFAULT '',state text DEFAULT 'Ready',agreed_states text DEFAULT '');`
 
 func TestProgressSkipPreviews(t *testing.T) {
 	t.Parallel()
@@ -608,7 +608,7 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 		}
 		gap("empty", true)
 		for i, cell := range []string{"web", "lib"} {
-			if _, err := tx.Exec(ctx, `INSERT INTO ui_items VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,'p1',$2,'/')`, cell, digest); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO ui_items VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,'p1',$2,'/','','Ready','')`, cell, digest); err != nil {
 				return err
 			}
 			gap("selected coverage", i == 0)
@@ -675,17 +675,27 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 func TestSQLiteUIReviewInventory(t *testing.T) {
 	f := personalWorkflow(t)
 	f.write("independent interface inventory", func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, `CREATE TABLE ui_items(repository_id text, inventory_project text, inventory_team text,cell text,source_path text,component_name text,route text,state text);
- UPDATE projects SET import_extras='{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1},
+		if _, err := tx.Exec(ctx, `CREATE TABLE ui_items(repository_id text, inventory_project text, inventory_team text,cell text,source_path text,component_name text,route text,state text,source_commit text DEFAULT 'start',screen_ids text DEFAULT '',agreed_states text DEFAULT '');
+ UPDATE projects SET import_start_commit='start',import_extras='{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1},
  {"component":"later","part":"IMPORT_PART_INTERFACE","timing":2},
  {"component":"skip","part":"IMPORT_PART_INTERFACE","timing":3}]}' WHERE id='p1';
  INSERT INTO import_options(project_id,setup_policy) VALUES('p1','manual');
- INSERT INTO ui_items VALUES('r1','p1','','web','web/router.ts','','/home','Ready'),('r1','p1','','web','web/Button.ts','Button','','Active'),('r1','p1','','later','later/page.ts','','/later','Deferred'),('r1','p1','','skip','skip/page.ts','','/skip','Skipped'),('r1','p1','','','other/unknown.ts','Unlinked','','Ready'),('r1','previous','','web','web/old.ts','Old','','Past')`); err != nil {
+ INSERT INTO ui_items(repository_id,inventory_project,inventory_team,cell,source_path,component_name,route,state) VALUES('r1','p1','','web','web/router.ts','','/home','Ready'),('r1','p1','','web','web/Button.ts','Button','','Active'),('r1','p1','','later','later/page.ts','','/later','Deferred'),('r1','p1','','skip','skip/page.ts','','/skip','Skipped'),('r1','p1','','','other/unknown.ts','Unlinked','','Ready'),('r1','previous','','web','web/old.ts','Old','','Past')`); err != nil {
 			return err
 		}
 		got, err := reviewUIInventory(ctx, tx, "p1", "s1")
 		if err != nil || !strings.Contains(got, "Unmapped") || !strings.Contains(got, "Unlinked") || !strings.Contains(got, "Button") || !strings.Contains(got, "/home") || !strings.Contains(got, "Ready") || strings.Contains(got, "Past") || strings.Contains(got, "Deferred") || strings.Contains(got, "Skipped") {
 			t.Fatal(got, err)
+		}
+		if strings.Contains(got, " at commit ") || strings.Contains(got, "no evidence") {
+			t.Fatal("an import without a refresh changed its accepted scope", got)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET source_commit=CASE WHEN route='/home' THEN '' ELSE 'later' END"); err != nil {
+			return err
+		}
+		moved, err := reviewUIInventory(ctx, tx, "p1", "s1")
+		if err != nil || !strings.Contains(moved, `"Active" at commit later`) || !strings.Contains(moved, `"Ready" has no evidence`) {
+			t.Fatal("the review is not bound to the source commit", moved, err)
 		}
 		return nil
 	})

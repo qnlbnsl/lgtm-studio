@@ -15,12 +15,14 @@ import { ServerRequestCard } from '../../thread';
 import type { ServerRequest } from '../../server/requests';
 import * as server from '../../server/sync';
 import { agentFilesOffered, RepositoryFileApprovalRow, useRepositoryFileBellEntries, type RepositoryFileBellEntry } from '../../agent-files';
+import { useRefusedSignIns, type RefusedSignIn } from '../../sign-in-notice';
 import type { Id, Request, Route, State } from '../../types';
 import { t as tx } from '../../texts';
 import { compareBy, FIRST_SORT, inScope as scopeHolds, nextSort, shownColumns, type ColumnId, type ScopeLike, type Size, type Sort } from './layout';
 
 const KINDS = ['question', 'approval', 'merge', 'failed'];
 const REPOSITORY_FILE = 'repository-file';
+const SIGN_IN = 'sign-in';
 // The old Questions and Approvals tabs are now the Type filter on this page.
 const KIND_FROM_ROUTE: Record<string, string> = { questions: 'question', approvals: 'approval' };
 
@@ -45,11 +47,13 @@ const COLS: Col[] = [
   { id: 'waiting', label: tx('home.request_columns.waiting'), key: (s, r) => -r.createdAt, num: true },
 ];
 
-/** The open requests and repository files inside a command center's scope. The widget's count reads it. */
+/** The open requests, repository files and refused sign-ins inside a command center's scope. The widget's count reads it. */
 export function useAttention(s: State, scope: ScopeLike | undefined) {
   const all = ownerDecisions(s).filter((r) => scopeHolds(scope, repositoryOf(s, r), r.kind));
   const files = useRepositoryFileBellEntries(s).filter((file) => !scope?.kinds.length && scopeHolds(scope, file.repositoryId, REPOSITORY_FILE));
-  return { all, files };
+  // A sign-in belongs to every repository, so a center that is narrowed to repositories or types leaves it out.
+  const signIns = useRefusedSignIns(s).filter(() => !scope?.kinds.length && !scope?.repositoryIds.length);
+  return { all, files, signIns };
 }
 
 interface FilterItem { id: Id; label: string; n: number }
@@ -120,6 +124,24 @@ function RepositoryFileRow({ file, ex, toggle }: { file: RepositoryFileBellEntry
   </>;
 }
 
+function SignInRow({ entry }: { entry: RefusedSignIn }) {
+  const now = useNow(30_000);
+  return <tr class="click rq s-error" onClick={entry.onSelect}>
+    <td class="state-cell rq-title">
+      <button type="button" class="rq-toggle" aria-label={tx('home.request_row.toggle_label', { action: tx('home.request_row.open'), title: entry.label })} onClick={(e) => { e.stopPropagation(); entry.onSelect(); }}>
+        <Icon name="chevron-right" size={14} />
+      </button>
+      <span class="truncate" title={entry.label + '. ' + entry.hint}>{entry.label}</span>
+    </td>
+    <td data-col="type"><span class="kind failed">{tx('home.sign_in_row.kind')}</span></td>
+    <td data-col="repo" />
+    <td data-col="project" class="rq-project" />
+    <td data-col="stage" />
+    <td data-col="agent" class="truncate">{entry.harnessName}<span class="faint"> · {entry.account}</span></td>
+    <td data-col="waiting" class="num rq-wait">{entry.at ? ago(entry.at, now) : ''}</td>
+  </tr>;
+}
+
 /** The address of Home with a command center and a type filter. Default and no filter is plain `/home`. */
 export function homePath(center: string, type: string | null): string {
   const query = new URLSearchParams();
@@ -146,12 +168,15 @@ export function NeedsAttention({ s, route, center, scope, size, panelOpen, atten
   const kind = KIND_FROM_ROUTE[route.parts[1]!] || route.query.get('type') || null;
   const setKind = (k: string | null) => go(homePath(center, k));
 
-  const { all, files } = attention;
+  const { all, files, signIns } = attention;
   const fileKind = tx('agent_files.repository_file');
   const filesInScope = (skip?: string) => files.filter((file) => !f.project
     && (skip === 'kind' || !kind || kind === REPOSITORY_FILE)
     && (skip === 'repo' || !f.repo || file.repositoryId === f.repo)
     && (!q || `${file.label} ${file.row.name} ${file.repositoryName} ${fileKind}`.toLowerCase().includes(q.toLowerCase())));
+  const signInKind = tx('home.sign_in_row.kind');
+  const signInsInScope = (skip?: string) => signIns.filter((entry) => !f.project && !f.repo && (skip === 'kind' || !kind || kind === SIGN_IN)
+    && (!q || `${entry.label} ${entry.hint} ${signInKind}`.toLowerCase().includes(q.toLowerCase())));
   const inFilters = (r: Request, skip?: string) => {
     const p = projectOf(s, r.project);
     if (!scopeHolds(scope, p?.repo, r.kind)) return false;
@@ -165,6 +190,7 @@ export function NeedsAttention({ s, route, center, scope, size, panelOpen, atten
   const kindItems = KINDS.filter((k) => !scope?.kinds.length || scope.kinds.includes(k))
     .map((k) => ({ id: k, label: KIND_LABEL[k]!, n: all.filter((r) => r.kind === k && inFilters(r, 'kind')).length }));
   if (agentFilesOffered() && !scope?.kinds.length) kindItems.push({ id: REPOSITORY_FILE, label: fileKind, n: filesInScope('kind').length });
+  if (signIns.length || kind === SIGN_IN) kindItems.push({ id: SIGN_IN, label: signInKind, n: signInsInScope('kind').length });
   const repoFiles = filesInScope('repo');
   const repoItems = s.repos.filter((r) => !scope?.repositoryIds.length || scope.repositoryIds.includes(r.id))
     .map((r) => ({ id: r.id, label: r.name, n: all.filter((x) => projectOf(s, x.project)?.repo === r.id && inFilters(x, 'repo')).length
@@ -182,6 +208,10 @@ export function NeedsAttention({ s, route, center, scope, size, panelOpen, atten
     ...filesInScope().map((file) => {
       const values: Record<string, string | number> = { title: file.label.toLowerCase(), type: KINDS.length, repo: file.repositoryName, stage: -1, waiting: -file.seenAt };
       return { file, value: values[col.id] ?? '' };
+    }),
+    ...signInsInScope().map((signIn) => {
+      const values: Record<string, string | number> = { title: signIn.label.toLowerCase(), type: KINDS.length + 1, agent: signIn.harnessName, stage: -1, waiting: -signIn.at };
+      return { signIn, value: values[col.id] ?? '' };
     }),
   ].sort(({ value: x }, { value: y }) => compareBy(sort.dir)(x, y));
   const anyFilter = kind || f.repo || f.project || q;
@@ -235,7 +265,8 @@ export function NeedsAttention({ s, route, center, scope, size, panelOpen, atten
         </tr>
       </thead>
       <tbody>
-        {rows.map((entry) => 'file' in entry
+        {rows.map((entry) => 'signIn' in entry ? <SignInRow key={entry.signIn.id} entry={entry.signIn} />
+          : 'file' in entry
           ? <RepositoryFileRow key={entry.file.id} file={entry.file} ex={openIds.has(entry.file.id)} toggle={() => toggle(entry.file.id)} />
           : <RequestRow key={entry.r.id} s={s} r={entry.r} now={now} ex={openIds.has(entry.r.id)} onToggle={() => toggle(entry.r.id)} />)}
         {rows.length === 0 && <tr class="rq-none">

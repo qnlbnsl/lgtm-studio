@@ -2,11 +2,14 @@ package linktest
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
+	"golang.org/x/sys/unix"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -257,5 +260,109 @@ func TestWorkflowRevocationWithTheMachineAway(t *testing.T) {
 	}
 	if n := len(f.helpers(t, project.GetProjectId())); n != 1 {
 		t.Fatalf("The project has %d helpers, want the stopped one alone.", n)
+	}
+}
+
+// The run allows one agent, and the second step has the place. The owner starts the stopped agent of the
+// first step again, which worked in the run itself or in a run that the step started and that finished. The
+// start is refused with the limit before anything begins, and the agent keeps its session and its folder. It
+// starts on that session once the place is free, and again by itself after a restart of the machine.
+func TestWorkflowLimitHoldsForAFinishedStep(t *testing.T) {
+	t.Parallel()
+	for name, below := range map[string]bool{"a step of the run": false, "a finished run below": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			limitHoldsForAFinishedStep(t, below)
+		})
+	}
+}
+
+func limitHoldsForAFinishedStep(t *testing.T, below bool) {
+	f := newWorkflowsFixture(t)
+	f.saveProfile(t, 0, starterProfile("starter", "Do your step."))
+	firstSteps, full := oneStep("main"), "The run has 1 agent, which is its limit."
+	if below {
+		f.saveWorkflow(t, 0, &webv1.Workflow{Id: "inner", Name: "Inner", Agents: []*webv1.WorkflowAgent{ownPlace("main", "starter", nil)}, Steps: firstSteps})
+		firstSteps, full = []*webv1.WorkflowStep{startsWorkflow("do", "Do", "inner")}, "The run above this run has 1 agent, which is its limit."
+	}
+	f.saveWorkflow(t, 0, &webv1.Workflow{Id: "turns", Name: "Turns", AgentLimit: 1, Agents: []*webv1.WorkflowAgent{ownPlace("main", "starter", nil)},
+		Steps: append(firstSteps, &webv1.WorkflowStep{Id: "more", Name: "More", Agent: "main", After: []string{"do"}, Instructions: "Go on."},
+			&webv1.WorkflowStep{Id: "accept", Name: "Accept", Decision: true, After: []string{"more"}})})
+	f.stepTurns(map[string][]sprintSevenAction{"Do": {{Where: "where"}, returnResult("result", "Done."), sevenText("Finished")},
+		"More": {sevenWait("go"), returnResult("result", "Done."), sevenText("Finished")}})
+	steps := f.plan7
+	f.plan7 = func(n int, id string, start *linkv1.StartAgent) sprintSevenConfig {
+		config := steps(n, id, start)
+		config.SessionID = "turns-" + start.GetAgentId()
+		config.Sessions = []string{config.SessionID}
+		if start.GetResumeSessionId() != "" {
+			config.Turns = [][]sprintSevenAction{{sevenWait("end")}}
+		}
+		return config
+	}
+	project := f.create(t, "turns", "One at a time", true)
+	first := project.GetLeadAgentId()
+	start, _ := f.startAgentOf(t, first)
+	folder := f.where(t, start, "where").Folder
+	second := runStep(f.waitRun(t, project.GetProjectId(), "the second step", stepIs("more", stepWorking, 1)), "more").GetAgentId()
+	secondStart, _ := f.startAgentOf(t, second)
+	f.waitAgent(t, first, webv1.AgentState_AGENT_STATE_STOPPED)
+	stored := func() string {
+		return scalar[string](t, f.db, "SELECT state || ' ' || start_id || ' ' || session_id || ' ' || coalesce(worktree_path, '') FROM agents WHERE id = $1", first)
+	}
+	starts := func() int {
+		return scalar[int](t, f.db, "SELECT count(*) FROM link_commands WHERE action = 'start_agent'")
+	}
+	before, count := stored(), starts()
+	_, err := f.agents.ResumeAgent(t.Context(), partThreeBKeyed(&webv1.ResumeAgentRequest{AgentId: first, Text: new("Is it done?")}))
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), full) {
+		t.Fatalf("The start over the limit was answered with %v.", err)
+	}
+	if now := stored(); now != before || starts() != count {
+		t.Fatalf("The refused start changed the agent from %q to %q, with %d starts after %d.", before, now, starts(), count)
+	}
+	f.release(t, secondStart, "go")
+	f.waitAgent(t, second, webv1.AgentState_AGENT_STATE_STOPPED)
+	if _, err := f.agents.ResumeAgent(t.Context(), partThreeBKeyed(&webv1.ResumeAgentRequest{AgentId: first, Text: new("Is it done?")})); err != nil {
+		t.Fatalf("The start with a free place was refused: %v", err)
+	}
+	f.waitAgent(t, first, webv1.AgentState_AGENT_STATE_WORKING)
+	if text := fileText(filepath.Join(folder, ".git")); text == "missing" {
+		t.Error("The agent lost its folder.")
+	}
+
+	// The machine restarts, and Studio starts the agent again on the place that it holds.
+	start, _ = f.startAgentOf(t, first)
+	keeper, guard := survivalKeeperOf(t, f.opts.StateDir, start), survivalGuard(t, f.opts.StateDir, start)
+	f.run.stop(t)
+	_ = unix.Kill(keeper.KeeperPID, unix.SIGKILL)
+	_ = unix.Kill(guard.SupervisorPID, unix.SIGKILL)
+	_ = unix.Kill(-guard.GroupID, unix.SIGKILL)
+	survivalNewBoot(t, f.opts.StateDir)
+	f.run = startRunner(t, f.opts)
+	f.leg = f.nextWelcomed(t, "the stream of the runner after the restart of the machine")
+	waitFor(t, sprintSixWait, "the agent to start again", func() bool {
+		id, _ := f.startAgentOf(t, first)
+		return id != start
+	})
+	f.waitAgent(t, first, webv1.AgentState_AGENT_STATE_WORKING)
+	if n := scalar[int](t, f.db, "SELECT count(*) FROM workflow_reservations WHERE resource = 'agent' AND released_at IS NULL"); n != 1 {
+		t.Errorf("The run holds %d places, want one.", n)
+	}
+
+	// Its turn ends. The server ends the agent of a step of the open run. The agent whose run finished before the
+	// owner started it again stays, because the owner can be typing in its terminal.
+	// The lead of a project always stays, so the other agent leads here.
+	execute(t, f.db, "UPDATE projects SET lead_agent_id = $1", second)
+	again, _ := f.startAgentOf(t, first)
+	f.release(t, again, "end")
+	if !below {
+		f.waitAgent(t, first, webv1.AgentState_AGENT_STATE_STOPPED)
+		return
+	}
+	f.waitAgent(t, first, webv1.AgentState_AGENT_STATE_IDLE)
+	time.Sleep(7 * time.Second) // The queue looks for finished agents every three seconds.
+	if state := scalar[string](t, f.db, "SELECT state FROM agents WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM agent_stop_intents i WHERE i.agent_id = agents.id)", first); state != "idle" {
+		t.Errorf("The agent of the finished run is %q.", state)
 	}
 }

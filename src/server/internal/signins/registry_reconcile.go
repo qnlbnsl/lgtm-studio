@@ -45,7 +45,7 @@ RETURNING state`, id, machine, revision).Scan(&state)
 	if err != nil {
 		return true, err
 	}
-	if err := recordChange(tx, id, store.Saved); err != nil || state == "works" {
+	if err := recordStanding(ctx, tx, id, store.Saved); err != nil || state == "works" {
 		return true, err
 	}
 	return true, enqueueSignInCheck(ctx, tx, commands, machine, r)

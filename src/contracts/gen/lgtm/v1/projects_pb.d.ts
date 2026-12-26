@@ -829,6 +829,14 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
   importStatus: ImportStatus;
 
   /**
+   * Each part of the discovery has its result, or the owner goes on without it. Before that the
+   * server takes no scope choice, neither a question of the lead nor an answer of the owner.
+   *
+   * @generated from field: bool import_discovery_settled = 260;
+   */
+  importDiscoverySettled: boolean;
+
+  /**
    * True for a project that has no repository. Its agents work in a private folder that the machine
    * keeps for the project, and repository_id names no repository that a list shows.
    *
@@ -850,6 +858,13 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: lgtm.v1.ProjectRun run = 102;
    */
   run?: ProjectRun | undefined;
+
+  /**
+   * True while the owner has ended the current import and the lead owes a report.
+   *
+   * @generated from field: bool import_end_requested = 276;
+   */
+  importEndRequested: boolean;
 };
 
 /**
@@ -920,7 +935,7 @@ export declare type ImportDiscoveryPart = Message<"lgtm.v1.ImportDiscoveryPart">
   workerId: string;
 
   /**
-   * A safe progress description.
+   * A safe progress description. For a part that waits or ended without a result, the reason.
    *
    * @generated from field: string detail = 4;
    */
@@ -939,6 +954,13 @@ export declare type ImportDiscoveryPart = Message<"lgtm.v1.ImportDiscoveryPart">
    * @generated from field: bool single_product = 6;
    */
   singleProduct: boolean;
+
+  /**
+   * The owner goes on without the result of this part. A later result still replaces the state.
+   *
+   * @generated from field: bool waived = 260;
+   */
+  waived: boolean;
 };
 
 /**
@@ -1468,6 +1490,15 @@ export declare type CreateProjectRequest = Message<"lgtm.v1.CreateProjectRequest
    * @generated from field: bool without_repository = 101;
    */
   withoutRepository: boolean;
+
+  /**
+   * True when the owner picked no account, and sign_in_id only names the one that Studio showed.
+   * Another account of the harness can then lead the project. Without it, sign_in_id is the owner's
+   * choice, and the lead starts, waits and resumes with that account only.
+   *
+   * @generated from field: bool sign_in_preferred = 102;
+   */
+  signInPreferred: boolean;
 };
 
 /**
@@ -2563,6 +2594,14 @@ export declare type ImportExtras = Message<"lgtm.v1.ImportExtras"> & {
    * @generated from field: repeated string suites = 3;
    */
   suites: string[];
+
+  /**
+   * Server-resolved. The SHA-256 in hexadecimal of the test definition that the owner confirmed for
+   * these suites. Another definition never runs in the import.
+   *
+   * @generated from field: string test_definition_sha256 = 260;
+   */
+  testDefinitionSha256: string;
 };
 
 /**

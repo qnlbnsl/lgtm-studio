@@ -9,9 +9,11 @@ import (
 
 	"connectrpc.com/connect"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 func TestDirectImportDiscoveryAssignments(t *testing.T) {
@@ -143,6 +145,43 @@ func TestImportWatchKeepsRepeatedProjectMergesSQLite(t *testing.T) {
 		}
 		return nil
 	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestArchivePartialSQLite(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "archive.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = db.Migrate(ctx, machines.Migrations(), Migrations(), workflow.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	service := Service{registry: machines.NewRegistry()}
+	err = db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TABLE agents(project_id text,state text);
+ INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('repo','Example','main',true);
+ INSERT INTO repository_folders(id,repository_id,machine_id,resolved_path) VALUES ('folder','repo','machine','/main');
+ INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_status)
+ VALUES ('import','repo','folder','machine','lead','Import','Goal','import','topic','main',3);
+ INSERT INTO repository_imports(repository_id,folder_id,state) VALUES('repo','folder','ready')`); err != nil {
+			return err
+		}
+		if _, err := service.archiveProject(ctx, tx, "import"); err != nil {
+			return err
+		}
+		var blocked bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM repository_imports)").Scan(&blocked); err != nil {
+			return err
+		}
+		if blocked {
+			t.Error("An archived Partial still blocks the first setup.")
+		}
+		return nil
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 }

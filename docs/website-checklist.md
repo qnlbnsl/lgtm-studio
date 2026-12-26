@@ -321,6 +321,12 @@ The older counts and their history are in Git.
       Where: Git → Review merge, Repository → Command center. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F. Git shows the evidence and approves the merge. A decline with a note is on the repository’s Command center.
 - [x] See an errored start, run the sign-in flow, or resume once the account is ready.
       Where: Needs attention, Agent thread, Sign in. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
+- [x] See at the choice of a harness that its sign-in does not work on the chosen machine, sign in there, and keep what was typed.
+      Where: Start importing, Repository setup, New project, Repository agent, Studio chat, Architecture. When: real since 2026-12-25. A sign-in that another machine refused is checked on the chosen machine first. All checks together hold the start for at most 30 seconds, also when another harness takes over in that time. After that a new project, an import and a repository agent start, and the lead waits for the answer. Only a known refusal of the sign-in that would be used holds a start, and another account of the harness that works holds nothing. An account that the owner picked stays the only one: it is named when it is refused or turned off, and no other account takes its place. A pick of only a harness binds no account. Resume of an ended lead counts the machine's own login of another harness of the model order as well.
+- [x] See why an import stopped and on which machine, sign in, and resume it from the status of the import.
+      Where: Import center. When: real since 2026-12-25. Resume is offered whenever the server accepts it.
+- [x] See each sign-in that a provider refused as one entry, open it on Harnesses at its machine, and see the entry leave once it works.
+      Where: Open requests (the bell), Home → Needs attention. When: real since 2026-12-25.
 - [x] Allow or deny a request for a Personal file and see its path before deciding.
       Where: Open requests (the bell), Questions. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint J.
 
@@ -443,6 +449,12 @@ The older counts and their history are in Git.
       Where: Workflows → Agents tab. Since 2026-12-24.
 - [x] Set the steps of a workflow and the actions that each needs, and see which step its agent cannot do.
       Where: Workflows → Steps tab. Since 2026-12-24.
+- [x] Let a step start another workflow.
+      Where: Workflows → Steps tab. Since 2026-12-24.
+- [x] Limit the test runs, the action runs and the jobs on other machines of a workflow.
+      Where: Workflows → Agents tab. Since 2026-12-24.
+- [x] See the runs that the steps of a run started, what each step waits for and who can end the wait.
+      Where: Project → Status. Since 2026-12-24.
 - [x] See a project's run: its steps, its agents against their limits, and the starts that wait with their reasons.
       Where: Project → Status. Since 2026-12-24.
 - [x] Accept or refuse a step, start it again, and cancel a waiting start.

@@ -5,7 +5,7 @@
 // widgets, and a fixed greeting written by Studio in the agent's column. The Repository agent starts when
 // the owner sends a message, and the import starts when the owner presses Start importing. Both read one state of
 // the repository, so a loading or failed scan never reads as not imported.
-import { StudioTriggers, type Mapping } from './studio-triggers';
+import { StudioTriggers } from './studio-triggers';
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { type RepositorySetupResponse } from '@lgtm/api/checkouts';
@@ -16,8 +16,11 @@ import { actionOptions, requestKey } from '../server/agent-actions';
 import { expireSession, reason } from '../server/sync';
 import type { StartView } from './repository-entry';
 import { reportDefinitions } from './repository-import';
-import { holdStart, type StartState } from './start-state';
+import { holdStart, useImportChoices, type StartState } from './start-state';
 import type { Repo, State } from '../types';
+import { ImportLeadField, useImportLead } from './import-lead';
+import { useResumedLead } from './import-center/stopped';
+import { StandingNotice } from '../sign-in-notice';
 
 // ---- what the panel shows ------------------------------------------------------------
 
@@ -136,7 +139,7 @@ export function StartImportGate({ s, repo, state, children }: { s: State; repo: 
     case 'importing': return <><ImportingNote name={repo.name} project={view.project} />{children}</>;
     case 'finish': return <><p class="si-finish">{t('start_import.finish', { name: repo.name })} <a class="link" href={href(`/r/${repo.id}/settings/import`)}>{t('start_import.review_setup')}</a></p>{children}</>;
     default:
-      return <RealPanel key={state.scan.folder + state.scan.data?.inventory?.head} repo={repo} machine={machine} state={state}
+      return <RealPanel key={state.scan.folder + state.scan.data?.inventory?.head} s={s} repo={repo} machine={machine} state={state}
           error={failure?.folder === state.scan.folder ? failure.message : ''}
           report={message => report(message ? { folder: state.scan.folder, message } : undefined)} />;
   }
@@ -168,18 +171,20 @@ function deliveryLines(inv: { localImportDelivery: boolean; importGithubReposito
 }
 const IMPORT_BRANCH = 'lgtm-studio-import';
 
-function RealPanel({ repo, state, machine, error, report }: {
-  repo: Repo; state: StartState; machine: string; error: string; report: (message: string) => void;
+function RealPanel({ s, repo, state, machine, error, report }: {
+  s: State; repo: Repo; state: StartState; machine: string; error: string; report: (message: string) => void;
 }) {
   // The gate only opens this panel for a successful, actionable full inventory.
   const { scan: { folder, scope, data, refresh }, held } = state;
   const agentState = state.busyAgent();
   const [busy, setBusy] = useState(false);
   const inv = data?.inventory;
-  const [actionTriggers, stage] = useState<Mapping[]>([]);
+  const { choices: { triggers }, keep, done } = useImportChoices(folder);
   const disabled = busy || held || !!agentState;
+  const lead = useImportLead(s, scope, data, state.client, folder, error, () => report(''));
+  const resumed = useResumedLead(s, scope, data?.resumableImportProjectId);
   const send = async (action: 'start_import' | 'restore') => {
-    if (!scope || !inv || disabled) return;
+    if (!scope || !inv || disabled || action === 'start_import' && (data.resumableImportProjectId ? resumed.held : lead.held)) return;
     const release = holdStart(repo.id);
     if (!release) return;
     setBusy(true);
@@ -189,9 +194,10 @@ function RealPanel({ repo, state, machine, error, report }: {
         checkout: { place: { case: 'folderId', value: folder } }, action, head: inv.head, expectedBranch: inv.branch,
         ...(action === 'start_import' && (data.resumableImportProjectId
           ? { resumeImportProjectId: data.resumableImportProjectId }
-          : { actionTriggers, mergeLocalImport: inv.localImportDelivery, expectedImportRepository: inv.importGithubRepository })),
+          : { ...lead.request, actionTriggers: triggers ?? [], mergeLocalImport: inv.localImportDelivery, expectedImportRepository: inv.importGithubRepository })),
       }, actionOptions(scope, requestKey(), scope.signal));
       if (!scope.isCurrent()) return;
+      if (reply.activeImportProjectId) done();
       refresh();
       reportDefinitions(reply);
       if (action === 'start_import' && reply.activeImportProjectId) go('/p/' + reply.activeImportProjectId + '/center');
@@ -207,8 +213,9 @@ function RealPanel({ repo, state, machine, error, report }: {
   if (state.view.kind === 'resume') return <div class="si-finish" data-start-import>
     <p>{t('start_import.resume', { name: repo.name, machine, branch: inv.branch })}</p>
     {agentState && <p role="status">{t('start_import.agent_busy', { state: agentState })}</p>}
+    <StandingNotice s={s} scope={scope} standing={resumed.standing} />
     {error && <p role="alert">{error}</p>}
-    <button type="button" class="btn primary" disabled={disabled} aria-busy={busy} onClick={() => void send('start_import')}>
+    <button type="button" class="btn primary" disabled={disabled || resumed.held} aria-busy={busy} onClick={() => void send('start_import')}>
       {busy ? t('start_import.starting') : t('start_import.start')}
     </button>
   </div>;
@@ -219,10 +226,11 @@ function RealPanel({ repo, state, machine, error, report }: {
         <StudioTriggers data={data} disabled={disabled} folder={folder} refresh={refresh} /></>}
       facts={agentState && <p class="si-finish" role="status">{t('start_import.agent_busy', { state: agentState })}</p>} />;
   }
-  return <StartImportPanel {...common}
-    start={{ busy, disabled, run: () => void send('start_import') }}
+  return <StartImportPanel {...common} error={lead.failure}
+    start={{ busy, disabled: disabled || lead.held, run: () => void send('start_import') }}
     facts={<>
-      <StudioTriggers data={data} disabled={disabled} stage={stage} />
+      <ImportLeadField s={s} lead={lead} disabled={disabled} />
+      <StudioTriggers data={data} disabled={disabled} stage={(items) => keep({ triggers: items })} staged={triggers} />
       <ul class="si-delivery" data-delivery>{deliveryLines(inv, machine).map((line) => <li key={line}>{line}</li>)}</ul>
       {agentState && <p class="si-finish" role="status">{t('start_import.agent_busy', { state: agentState })}</p>}
     </>} />;

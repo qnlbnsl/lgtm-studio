@@ -145,6 +145,9 @@ ORDER BY role <> 'lead', id`, projectID)
 			return err
 		}
 	}
+	if s.CancelImportMap != nil {
+		return s.CancelImportMap(ctx, tx, projectID)
+	}
 	return nil
 }
 

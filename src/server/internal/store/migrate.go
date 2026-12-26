@@ -77,7 +77,7 @@ func (s *Store) Migrate(ctx context.Context, parts ...Migrations) error {
 	if s.sqlite != nil {
 		return s.sqlite.migrate(ctx, manifest)
 	}
-	return withTransaction(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadWrite},
+	return withTransaction(ctx, s.pool, &s.gate, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadWrite},
 		func(ctx context.Context, tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '5min'; SET LOCAL lock_timeout = 0"); err != nil {
 				return err

@@ -230,7 +230,7 @@ func (f *uiFixture) startImport() *uiActor {
 		f.project = project
 		// Stand in for discovery and the independent review of the repository guide.
 		// No manual writes to interface records, progress, delivery or session status.
-		f.sql(`UPDATE import_discovery SET state=CASE WHEN part='architecture' THEN 'mapped' ELSE 'done' END,
+		f.sql(`UPDATE import_discovery SET state=CASE WHEN part='architecture' THEN 'mapped' ELSE 'reported' END,
     screen_paths=CASE WHEN part='architecture' THEN '["src/detail/Detail.jsx"]' ELSE '[]' END WHERE project_id=$1`, project)
 		streams := copyProjectHTTPClient(f.server.HTTPClient)
 		streams.Timeout = 0
@@ -318,7 +318,7 @@ func (a *uiActor) launch(name string, failFirst bool) string {
 	if failFirst {
 		command = "test -f ready && " + command
 	}
-	args := uiArgs{"name": name, "command": command, "port": restGFreePort(t)}
+	args := uiArgs{"name": name, "component": "shop", "command": command, "port": restGFreePort(t)}
 	start := func() *pb.StartImportPreviewResult {
 		return a.call("start_import_preview", args).GetStartImportPreview()
 	}
@@ -378,6 +378,31 @@ func (f *uiFixture) session(status web.ImportStatus) *pb.ImportRemainder {
 		return scalar[bool](t, f.db, "SELECT a.state='stopped' FROM agents a JOIN projects p ON p.lead_agent_id=a.id WHERE p.id=$1", f.project)
 	})
 	return session.Remaining
+}
+
+// end lets the owner confirm the end of an unfinished import. The page names the open work first, and
+// it must be the work that the session keeps. Until then the lead cannot finish.
+func (a *uiActor) end(left *pb.ImportRemainder) {
+	t := a.t
+	t.Helper()
+	a.refused("finish_import", uiArgs{"session_report": "The order drawing is registered."}, "Only the owner can end an unfinished import.")
+	if status := scalar[int32](t, a.db, "SELECT import_status FROM projects WHERE id=$1", a.project); status != int32(web.ImportStatus_IMPORT_STATUS_IN_PROGRESS) {
+		t.Fatal("the refused finish changed the import", status)
+	}
+	open := restAChange(t, "read the open work", a.work.work.EndImport, &web.EndImportRequest{ProjectId: a.project})
+	want := &web.EndImportResponse{Architecture: left.Architecture, Delivery: left.Delivery, Confirmation: open.Confirmation,
+		Assignments: []string{scalar[string](t, a.db, "SELECT name FROM sprints WHERE id=$1", a.sprint)}}
+	for _, cell := range left.Cells {
+		if cell.Part == web.ImportPart_IMPORT_PART_TESTS {
+			want.Tests = append(want.Tests, cell.Component)
+		} else {
+			want.Interfaces = append(want.Interfaces, cell.Component)
+		}
+	}
+	if open.Confirmation == "" || !proto.Equal(open, want) {
+		t.Fatalf("the owner sees %v, wanted %v", open, want)
+	}
+	restAChange(t, "end the unfinished import", a.work.work.EndImport, &web.EndImportRequest{ProjectId: a.project, Confirmation: open.Confirmation})
 }
 
 func (a *uiActor) finish(want web.ImportStatus) *pb.ImportRemainder {

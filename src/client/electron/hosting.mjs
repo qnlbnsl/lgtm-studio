@@ -52,6 +52,9 @@ export async function packagedInterface(resources, required) {
   return bundle(resources, 'web');
 }
 
+/** False when the packaged interface is gone, because the app was moved or replaced while it runs. */
+export const interfacePresent = async root => !!await asset(root, '/');
+
 /** Answers a path of the interface with a file of the bundle, or 404. */
 export async function serveInterface(root, path, req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {

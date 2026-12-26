@@ -81,7 +81,7 @@ ALTER TABLE projects ADD COLUMN import_start_commit text;
 ALTER TABLE projects ADD COLUMN import_request_id text;
 ALTER TABLE projects ADD COLUMN machine_id text;
 CREATE TABLE project_stages(project_id text PRIMARY KEY,phase_id text);
-CREATE TABLE import_discovery(project_id text, part text, single_product boolean DEFAULT false);
+CREATE TABLE import_discovery(project_id text, part text, single_product boolean DEFAULT false, state text DEFAULT 'reported', waived boolean DEFAULT false);
 CREATE TABLE import_choices(project_id text, kind text, request_id text);
 CREATE TABLE requests(id text, project_id text, open boolean, outcome integer);
 INSERT INTO import_discovery(project_id,part) VALUES('other','products');
@@ -207,6 +207,10 @@ INSERT INTO chats VALUES
 	setScope(fmt.Sprintf("UPDATE requests SET open=false,outcome=%d", webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED))
 	refused(single("work", "answered"), invalid)
 	setScope(fmt.Sprintf("UPDATE requests SET outcome=%d", webv1.RequestOutcome_REQUEST_OUTCOME_WITHDRAWN))
+	// A single product is the owner's Products step, so it follows every report.
+	setScope("UPDATE import_discovery SET state='failed'")
+	refused(single("work", "unsettled"), invalid)
+	setScope("UPDATE import_discovery SET waived=true")
 	if reply, err := f.call(t, single("work", "single")); err != nil || reply.GetSetReadUp() == nil {
 		t.Fatalf("Single product: %v %v", reply, err)
 	}

@@ -186,8 +186,16 @@ WHERE id = $1 RETURNING active_turn`, report.AgentId, report.RunId, report.Sessi
 	if err != nil {
 		return err
 	}
-	if err := board.AcceptImportStart(ctx, tx, report.AgentId); err != nil {
+	// The owner may have ended the import while this start was in flight.
+	// Its acknowledgement cannot count as a request to resume the session.
+	stopping, err := Stopping(ctx, tx, machineID, report.AgentId, report.StartId)
+	if err != nil {
 		return err
+	}
+	if !stopping {
+		if err := board.AcceptImportStart(ctx, tx, report.AgentId); err != nil {
+			return err
+		}
 	}
 	if s.Workflows != nil {
 		if err := s.Workflows.Received(ctx, tx, report.AgentId); err != nil {
@@ -254,9 +262,16 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			return err
 		}
 		if selection != nil {
-			retryResolution = selection.Requested.Id
-			if err := s.modelPolicy.RefuseAttempt(ctx, tx, retryResolution, reason); err != nil {
+			if err := s.modelPolicy.RefuseAttempt(ctx, tx, selection.Requested.Id, reason); err != nil {
 				return err
+			}
+			// Releasing the failed start consumes its stop intent.
+			stopping, err := Stopping(ctx, tx, machineID, report.AgentId, report.StartId)
+			if err != nil {
+				return err
+			}
+			if !stopping {
+				retryResolution = selection.Requested.Id
 			}
 		}
 	}
@@ -315,9 +330,9 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			return nil
 		}
 		_, err = s.resumeLocked(ctx, tx, machineID, report.AgentId, resumeRequest{modelRetry: r})
-		if errors.Is(err, errResumeSessionChanged) {
-			// A chat cannot take a retry on a different model or account.
-			// Keep the definitive failure and slot release from the old start.
+		if automaticResumeRefused(err) || errors.Is(err, errResumeNotReady) {
+			// The replacement could not start. End its reservation without
+			// rolling back the machine's report or the original slot release.
 			_, err = s.modelPolicy.EndAttempt(ctx, tx, r.Id)
 			return err
 		}
@@ -659,6 +674,11 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 	}
 	if state != "failed" && state != "stopped" {
 		return nil
+	}
+	if s.FinishPendingImport != nil {
+		if err := s.FinishPendingImport(ctx, tx, agentID); err != nil {
+			return err
+		}
 	}
 	if err := s.startEnded(ctx, tx, agentID, state, reason); err != nil {
 		return err

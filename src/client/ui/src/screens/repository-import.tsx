@@ -1,15 +1,17 @@
-import { StudioTriggers, type Mapping } from './studio-triggers';
+import { StudioTriggers } from './studio-triggers';
 import { go, href } from '../lib';
 import { repositoryEntry } from './repository-entry';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { GitRemoteOperation, GitRemoteState, type RepositorySetupResponse } from '@lgtm/api/checkouts';
+import { ConnectError } from '@connectrpc/connect';
 import { actionOptions, requestKey } from '../server/agent-actions';
 import { toast } from '../actions';
 import { t } from '../texts';
 import { filesOffered } from '../server/checkouts';
-import { captureSession } from '../server/sync';
-import { holdStart, type StartState } from './start-state';
+import { captureSession, reason } from '../server/sync';
+import { holdStart, useImportChoices, type StartState } from './start-state';
 import type { Repo, State } from '../types';
+import { ImportLeadField, useImportLead } from './import-lead';
 
 const ref = (value: string) => ({ place: { case: 'folderId' as const, value } });
 
@@ -62,20 +64,23 @@ export function RepositorySetupSettings({ s, repo, start }: { s: State; repo: Re
     </label>}
     {scan.loading && <p role="status">{t('repository_import.repository_setup_settings.reading_saved_setup')}</p>}
     {scan.error && <p role="alert">{scan.error} <button class="btn" type="button" onClick={scan.refresh}>{t('repository_import.repository_setup_settings.retry_scan')}</button></p>}
-    {folder && data && <ImportPanel repoId={repo.id} key={JSON.stringify([folder.id, data.state, data.inventory?.head, data.summary])}
+    {folder && data && <ImportPanel s={s} client={folder.runnerId} repoId={repo.id} key={JSON.stringify([folder.id, data.state, data.inventory?.head, data.summary])}
       scan={{ ...scan, data }} start={start} busyAgent={start.busyAgent(data.agentState)} machine={machine(folder.runnerId)} />}
   </section>;
 }
 
-function ImportPanel({ scan: { scope, folder, data, error, loading, refresh }, start, busyAgent, machine, repoId }: { scan: Scan; start: StartState; busyAgent: string; machine?: string; repoId: string }) {
+function ImportPanel({ s, client, scan: { scope, folder, data, error, loading, refresh }, start, busyAgent, machine, repoId }: { scan: Scan; start: StartState; busyAgent: string; machine?: string; repoId: string; s: State; client: string }) {
   const inv = data?.inventory;
   const [busy, pending] = useState('');
   const [message, report] = useState('');
-  const [actionTriggers, stage] = useState<Mapping[]>([]);
-  const [parts, changeParts] = useState<string[]>([]);
-  const [summary, edit] = useState(data?.summary || '');
-  const [design, choose] = useState(inv?.design || '');
-  const [screens, select] = useState(inv?.screens || []);
+  // This panel is mounted again for every new state of the checkout. What the owner chose or wrote stays.
+  const { choices, keep, done } = useImportChoices(folder);
+  const parts = choices.parts ?? [];
+  const summary = choices.summary ?? data?.summary ?? '';
+  const design = choices.design ?? inv?.design ?? '';
+  const screens = choices.screens ?? inv?.screens ?? [];
+  const actionTriggers = choices.triggers ?? [];
+  const lead = useImportLead(s, scope, data, client, folder, message, () => report(''));
   if (!inv || !data) return null;
   const disabled = !!busy || start.held || loading || !!error;
   const entry = repositoryEntry(data);
@@ -88,7 +93,7 @@ function ImportPanel({ scan: { scope, folder, data, error, loading, refresh }, s
   const committed = data.state === 'committed';
   const running = !!busyAgent;
   const apply = async (action: string) => {
-    if (!scope || disabled) return;
+    if (!scope || disabled || action === 'start_import' && lead.held) return;
     const starting = action === 'start_import' || action === 'restore';
     const release = starting ? holdStart(repoId) : undefined;
     if (starting && !release) return;
@@ -109,10 +114,12 @@ function ImportPanel({ scan: { scope, folder, data, error, loading, refresh }, s
         const result = await scope.clients.files.repositorySetup({ checkout, action, head: inv.head, expectedBranch: inv.branch,
           mergeLocalImport: action === 'start_import' && inv.localImportDelivery,
           ...(action === 'start_import' && inv.targetedImport && inv.summary && { importParts: parts }),
+          ...(action === 'start_import' && lead.request),
           expectedImportRepository: action === 'start_import' ? inv.importGithubRepository : undefined,
           ...(action === 'commit' && { summary, design, screens, actionTriggers }),
           ...(action === 'start_import' && !inv.summary && { actionTriggers }) }, options);
         if (scope.isCurrent()) reportDefinitions(result);
+        if (result.activeImportProjectId || action === 'commit') done();
         if (result.activeImportProjectId && scope.isCurrent()) {
           refresh();
           go('/p/' + result.activeImportProjectId + '/center');
@@ -120,10 +127,10 @@ function ImportPanel({ scan: { scope, folder, data, error, loading, refresh }, s
         }
       }
       refresh();
-    } catch (e) { report(e instanceof Error ? e.message : t('repository_import.import_panel.could_not_update_the_setup')); }
+    } catch (e) { report(e instanceof ConnectError ? reason(e) : e instanceof Error ? e.message : t('repository_import.import_panel.could_not_update_the_setup')); }
     finally { release?.(); pending(''); }
   };
-  const button = (label: string, action: string, unavailable = false) => <button type="button" class="btn" disabled={disabled || unavailable}
+  const button = (label: string, action: string, unavailable = false) => <button type="button" class="btn" disabled={disabled || unavailable || action === 'start_import' && lead.held}
     onClick={() => void apply(action)}>{busy === action ? t('repository_import.import_panel.working') : label}</button>;
   // The first import of a repository starts from the Start importing panel of its Command center.
   if (entry.kind === 'resume') return <a class="link" href={href(`/r/${repoId}/center`)}>{t('repository_import.import_panel.continue_the_import_in_the_command')}</a>;
@@ -134,7 +141,7 @@ function ImportPanel({ scan: { scope, folder, data, error, loading, refresh }, s
     {!!inv.settings.length && <p>{inv.settings.join(' · ')}</p>}
     {machine && running && <p>{t('repository_import.import_panel.machine_stays_online_until_the_import', { machine })}</p>}
     {inv.summary ? <StudioTriggers data={data} disabled={disabled || committed} folder={folder} refresh={refresh} />
-      : <StudioTriggers data={data} disabled={disabled} stage={stage} />}
+      : <StudioTriggers data={data} disabled={disabled} stage={(items) => keep({ triggers: items })} staged={choices.triggers} />}
     {ready ? <p style="white-space:pre-wrap">{data.summary}</p>
       : committed ? <>
         <p>{t('repository_import.import_panel.commit_slice_contains_the_reviewed_lgtm', { slice: data.commit.slice(0, 8) })}</p>
@@ -148,12 +155,12 @@ function ImportPanel({ scan: { scope, folder, data, error, loading, refresh }, s
         {button(t('repository_import.import_panel.use_saved_setup'), 'restore', running)}
       </> : !data.state ? <p>{t('repository_import.import_panel.this_checkout_has_no_repository_agent')}</p>
         : running ? <p role="status">{t('repository_import.import_panel.the_repository_agent_is_busy_agent', { busy_agent: busyAgent })}</p> : <>
-          <label>{t('repository_import.import_panel.repository_summary')}<textarea class="textarea" rows={6} value={summary} onInput={e => edit(e.currentTarget.value)} /></label>
-          {!!inv.designs.length && <label>{t('repository_import.import_panel.design_file')}<select class="select" value={design} onChange={e => choose(e.currentTarget.value)}>
+          <label>{t('repository_import.import_panel.repository_summary')}<textarea class="textarea" rows={6} value={summary} onInput={e => keep({ summary: e.currentTarget.value })} /></label>
+          {!!inv.designs.length && <label>{t('repository_import.import_panel.design_file')}<select class="select" value={design} onChange={e => keep({ design: e.currentTarget.value })}>
             <option value="">{t('repository_import.import_panel.skip_design')}</option>{inv.designs.map(name => <option value={name}>{name}</option>)}
           </select></label>}
           {!!inv.mockups.length && <details><summary>{t('repository_import.import_panel.sample_screens', { screens: screens.length })}</summary>{inv.mockups.map(name =>
-            <label><input type="checkbox" checked={screens.includes(name)} onChange={e => select(e.currentTarget.checked ? [...screens, name] : screens.filter(x => x !== name))} /> {name}</label>)}</details>}
+            <label><input type="checkbox" checked={screens.includes(name)} onChange={e => keep({ screens: e.currentTarget.checked ? [...screens, name] : screens.filter(x => x !== name) })} /> {name}</label>)}</details>}
           {button(t('repository_import.import_panel.commit_setup'), 'commit', !summary.trim() || !inv.head)}
         </>}
     {inv.repositoryGuide && <details><summary>{t('repository_import.import_panel.repository_guide')}</summary>
@@ -164,6 +171,7 @@ function ImportPanel({ scan: { scope, folder, data, error, loading, refresh }, s
         <p>{t('repository_import.import_panel.start_another_import_from_branch_the', { branch: inv.branch })}</p>
         {inv.importGithubRepository && <span>{t('repository_import.import_panel.after_review_studio_will_push_to', { import_github_repository: inv.importGithubRepository, branch: inv.branch })}</span>}
         {inv.localImportDelivery && <span>{t('repository_import.import_panel.after_review_studio_will_update_the', { branch: inv.branch })}</span>}
+        <ImportLeadField s={s} lead={lead} disabled={disabled} />
         {button(t('repository_import.import_panel.start_importing'), 'start_import', running || inv.changed)}
       </div>}
     {!start.hasLiveImport && data.directImport && inv.targetedImport && inv.summary && !committed &&
@@ -172,14 +180,15 @@ function ImportPanel({ scan: { scope, folder, data, error, loading, refresh }, s
           <legend>{t('repository_import.import_panel.keep_the_other_parts_unchanged')}</legend>
           {Object.entries({ guide: t('repository_import.import_panel.repository_guide'), architecture: t('repository_import.import_panel.architecture'), dependencies: t('repository_import.import_panel.dependencies'), tests: t('repository_import.import_panel.tests'), interface: t('repository_import.import_panel.interface') }).map(([id, label]) =>
             <label class="row" key={id}><input type="checkbox" checked={parts.includes(id)}
-              onChange={e => changeParts(e.currentTarget.checked ? [...parts, id] : parts.filter(p => p !== id))} />{label}</label>)}
+              onChange={e => keep({ parts: e.currentTarget.checked ? [...parts, id] : parts.filter(p => p !== id) })} />{label}</label>)}
           {inv.importGithubRepository && <span>{t('repository_import.import_panel.after_review_studio_will_push_to', { import_github_repository: inv.importGithubRepository, branch: inv.branch })}</span>}
           {inv.localImportDelivery && <span>{t('repository_import.import_panel.after_review_studio_will_update_the', { branch: inv.branch })}</span>}
           {inv.changed && <p>{t('repository_import.import_panel.local_changes_are_not_saved_so')}</p>}
+          <ImportLeadField s={s} lead={lead} disabled={disabled} />
           {button(t('repository_import.import_panel.start_selected_import'), 'start_import', running || !parts.length || inv.changed)}
         </fieldset>
       </details>}
     <div><button type="button" class="btn" disabled={disabled} onClick={refresh}>{t('repository_import.import_panel.refresh_scan')}</button></div>
-    {message && <p role="alert">{message}</p>}
+    {lead.failure && <p role="alert">{lead.failure}</p>}
   </div>;
 }

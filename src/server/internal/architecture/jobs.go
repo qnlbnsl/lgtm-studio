@@ -11,6 +11,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -167,7 +168,13 @@ func (s *Service) StartArchitectureAnalysis(ctx context.Context, req *connect.Re
 			if !exists {
 				return nil, errNoRepository
 			}
-			repo, err := lockRepo(ctx, tx, repositoryID)
+			// A retry can end the wait of an import, and the lead of that import then hears about its map.
+			repo, err := lockMachinesAndRepo(ctx, tx, repositoryID, func() ([]string, error) {
+				if !msg.GetRetry() || s.importModels == nil {
+					return nil, nil
+				}
+				return waitingImportMachines(ctx, tx, repositoryID)
+			})
 			if err != nil {
 				return nil, err
 			}
@@ -225,10 +232,18 @@ func (s *Service) StartArchitectureAnalysis(ctx context.Context, req *connect.Re
 			if msg.GetRefresh() && hasGraph {
 				job.refresh, job.baseGraphID = true, newest.id
 			}
+			var project string
 			if msg.GetRetry() {
 				source.apply(&job)
+				if project, err = s.retryForImport(ctx, tx, &job); err != nil {
+					return nil, err
+				}
 			}
 			if err := s.queueJob(ctx, tx, job, source); err != nil {
+				return nil, err
+			}
+			// The import that waits for this retry owns it, so an end of the import stops it.
+			if err := ownJob(ctx, tx, id, project); err != nil {
 				return nil, err
 			}
 			return proto.Marshal(&lgtmv1.StartArchitectureAnalysisResponse{Job: &lgtmv1.ArchitectureJob{Id: id}})
@@ -268,54 +283,7 @@ func (s *Service) CancelArchitectureAnalysis(ctx context.Context, req *connect.R
 	}
 	_, err := s.writeOnce(ctx, req.Header(), lgtmv1connect.ArchitectureServiceCancelArchitectureAnalysisProcedure, req.Msg,
 		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-			peek, err := readJob(ctx, tx, id, false)
-			if err != nil {
-				return nil, err
-			}
-			repo, err := lockRepo(ctx, tx, peek.repositoryID)
-			if err != nil {
-				return nil, err
-			}
-			job, err := readJob(ctx, tx, id, true)
-			if err != nil {
-				return nil, err
-			}
-			if !job.running() {
-				return []byte{}, nil
-			}
-			if job.planningStartedAt != nil {
-				if err := s.interruptPlanning(ctx, tx, repo); err != nil {
-					return nil, err
-				}
-			}
-			now := s.now()
-			if job.describing() && job.graphID != "" {
-				// The saved graph keeps the descriptions so far and says that it is incomplete.
-				job.updatedAt = now
-				if err := s.closeDescribing(ctx, tx, &job, repo, incompleteCancelled, lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_CANCELLED); err != nil {
-					return nil, err
-				}
-			} else {
-				job.state = lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_CANCELLED
-				job.activity, job.finishedAt, job.updatedAt = activityCancelled, &now, now
-				if err := s.closeJob(ctx, tx, &job, repo); err != nil {
-					return nil, err
-				}
-			}
-			if err := saveJob(ctx, tx, job); err != nil {
-				return nil, err
-			}
-			if err := changed(tx, job.repositoryID); err != nil {
-				return nil, err
-			}
-			tx.AfterCommit(func() {
-				s.stopDriver(id)
-				// A blueprint asked the runner for no scan, so there is none to stop.
-				if !job.blueprint {
-					s.release(job)
-				}
-			})
-			return []byte{}, nil
+			return []byte{}, s.cancelJob(ctx, tx, id)
 		})
 	if err != nil {
 		return nil, publicError(err)
@@ -381,9 +349,9 @@ func (s *Service) release(job jobRow) {
 }
 
 // checkAvailable prevents switching the tool context of a turn that still has work to do.
-func (s *Service) checkAvailable(ctx context.Context, tx *store.Tx, repo repoRow) error {
+func (s *Service) checkAvailable(ctx context.Context, q machines.Querier, repo repoRow) error {
 	if chats := s.chats(); chats != nil && repo.chatID != "" {
-		busy, err := chats.Busy(ctx, tx, repo.chatID)
+		busy, err := chats.Busy(ctx, q, repo.chatID)
 		if err != nil {
 			return err
 		}
@@ -435,5 +403,56 @@ UPDATE architecture_jobs SET scan = NULL WHERE repository_id = $1 AND id <> $2 A
 		return err
 	}
 	tx.AfterCommit(func() { s.drive(id) })
+	return nil
+}
+
+func (s *Service) cancelJob(ctx context.Context, tx *store.Tx, id string) error {
+	peek, err := readJob(ctx, tx, id, false)
+	if err != nil {
+		return err
+	}
+	repo, err := s.lockForAgent(ctx, tx, peek.repositoryID)
+	if err != nil {
+		return err
+	}
+	job, err := readJob(ctx, tx, id, true)
+	if err != nil {
+		return err
+	}
+	if !job.running() {
+		return nil
+	}
+	if job.planningStartedAt != nil {
+		if err := s.interruptPlanning(ctx, tx, repo); err != nil {
+			return err
+		}
+	}
+	now := s.now()
+	if job.describing() && job.graphID != "" {
+		// The saved graph keeps the descriptions so far and says that it is incomplete.
+		job.updatedAt = now
+		if err := s.closeDescribing(ctx, tx, &job, repo, incompleteCancelled, lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_CANCELLED); err != nil {
+			return err
+		}
+	} else {
+		job.state = lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_CANCELLED
+		job.activity, job.finishedAt, job.updatedAt = activityCancelled, &now, now
+		if err := s.closeJob(ctx, tx, &job, repo); err != nil {
+			return err
+		}
+	}
+	if err := saveJob(ctx, tx, job); err != nil {
+		return err
+	}
+	if err := changed(tx, job.repositoryID); err != nil {
+		return err
+	}
+	tx.AfterCommit(func() {
+		s.stopDriver(id)
+		// A blueprint asked the runner for no scan, so there is none to stop.
+		if !job.blueprint {
+			s.release(job)
+		}
+	})
 	return nil
 }

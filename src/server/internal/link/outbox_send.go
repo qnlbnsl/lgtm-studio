@@ -205,10 +205,24 @@ FROM link_commands
 		// A role may have been removed since enqueue or claim. Check the stored
 		// payload under the machine lock, including retries after a reconnect.
 		allowed := commandrole.Allowed(command, machine.RunsAgents, machine.RunsTests, machine.RunsPreviews)
+		runnerTooOld := false
+		// Older runners ignore the digest of an action and the limit of a fetch. Require explicit
+		// support on this stream.
+		session, _ := ctx.Value(commandSessionKey{}).(*commandSession)
+		supports := func(feature func(*Handle) bool) bool {
+			return session != nil && session.handle != nil && feature(session.handle)
+		}
 		if command.GetRunAction() != nil {
-			// Older runners ignore the digest. Require explicit support on this stream.
-			session, _ := ctx.Value(commandSessionKey{}).(*commandSession)
-			allowed = allowed && session != nil && session.handle != nil && session.handle.verifiesActionWorkflow
+			allowed = allowed && supports(func(h *Handle) bool { return h.verifiesActionWorkflow })
+		}
+		if allowed && command.GetMergeBranch().GetGithubSync().GetFetchOnly() && !supports(func(h *Handle) bool { return h.fetchesMergeCommit }) {
+			allowed, runnerTooOld = false, true
+		}
+		// Never send an unscoped queued preparation or let a previous runner
+		// silently install at the checkout root, even after a reconnect.
+		if run := command.GetRunPreview(); allowed && run.GetPreparePackages() {
+			runnerTooOld = !supports(func(h *Handle) bool { return h.scopesPreviewPackages })
+			allowed = !runnerTooOld && commandrole.ValidPreviewScope(run)
 		}
 		if allowed && s.commandPolicy != nil {
 			allowed, err = s.commandPolicy(ctx, tx, machineID, command)
@@ -225,6 +239,7 @@ FROM link_commands
 				return err
 			}
 			for _, p := range pending {
+				p.runnerTooOld = runnerTooOld
 				if err = s.finishCommand(ctx, tx, machineID, p, OutcomeFailed, nil, ""); err != nil {
 					return err
 				}

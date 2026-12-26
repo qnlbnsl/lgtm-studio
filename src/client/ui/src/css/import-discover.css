@@ -30,8 +30,12 @@
 .dc-tag.run { background: var(--color-primary-soft); color: var(--color-primary); }
 .dc-unsure { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 2px 8px; padding: 4px 0; border-top: 1px solid var(--color-line); }
 .dc-unsure:first-of-type { border-top: 0; }
-.dc-unsure .icon { margin-top: 2px; color: var(--color-warn); }
+.dc-unsure > .icon { margin-top: 2px; color: var(--color-warn); }
 .dc-unsure small { grid-column: 2; color: var(--color-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.dc-open { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dc-open b { font-weight: var(--weight-medium); }
+.dc-acts { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0; }
+.dc-unsure .dc-refused { color: var(--color-error); }
 .dc-tools { display: flex; flex-wrap: wrap; gap: 4px; }
 .dc-next { position: sticky; bottom: 0; background: var(--color-surface); border-top: 1px solid var(--color-line); margin-top: auto; padding: 14px 16px; display: grid; gap: 8px; }
 .dc-next p { margin: 0; font-size: var(--text-sm); }

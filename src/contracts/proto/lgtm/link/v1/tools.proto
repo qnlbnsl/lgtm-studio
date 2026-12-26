@@ -368,6 +368,9 @@ message StartImportPreviewRequest {
   uint32 port = 3;
   // Explicitly retry a failed launch after addressing its cause. A status check never restarts it.
   bool retry_failed = 4;
+  // The path of the interface cell set to Now that this command runs, exactly as ImportExtras has
+  // it. The owner's permission covers only these components, so every other path is refused.
+  string component = 260;
 }
 
 // StartImportPreviewResult identifies the preview in the project.
@@ -393,7 +396,8 @@ message DeferImportBaselineResult {}
 
 // ReadDesignRecordRequest takes its scope from the authenticated caller.
 message ReadDesignRecordRequest {
-  // Use design for the repository design or mockups for the current scope.
+  // Use design for the repository design or mockups for the current scope. An import reviewer uses
+  // interface for the declared components, routes and states of its assignment.
   string kind = 1;
   // Pass the previous page's next_cursor without modification.
   optional string cursor = 2;
@@ -1984,22 +1988,37 @@ message RemovePlanGoalRequest {
 // RemovePlanGoalResult says that the line is removed.
 message RemovePlanGoalResult {}
 
-// RecordMocksRequest records the mockups of the project's design at a commit. The whole request is
-// at most 60 KiB. Stage 2, part 9.
+// RecordMocksRequest records the mockups of the project's design at a commit. One request is at most
+// 60 KiB. A larger record is saved in parts. Stage 2, part 9.
 message RecordMocksRequest {
   // The commit that holds the mockups.
   string commit = 1;
-  // The screens, at most 64.
+  // The screens, at most 64 in one request.
   repeated MockScreenRecord screens = 2;
-  // The components, at most 128.
+  // The components, at most 128 in one request.
   repeated MockComponentRecord components = 3;
-  // The fields of the records that the screens show, at most 256.
+  // The fields of the records that the screens show, at most 256 in one request.
   repeated MockFieldRecord fields = 4;
   // A note for the owner, at most 4 KiB.
   string note = 5;
   // The path of the OpenPencil file of the mockups in the commit. Empty without one. "Edit design"
   // opens it, and a save there writes it into the caller's checkout. Stage 2, part 9, sprint H.
   string design_file = 6;
+  // Add these entries to the saved record. A screen or a component replaces the entry with the same
+  // identifier, a field replaces the one with the same record and name, and every other entry stays.
+  // All paths must exist at this request's commit. Without it the request replaces the whole record.
+  bool add_to_record = 280;
+  // The states of an earlier record of this import that this record leaves out. Only Studio sets
+  // them, and a value from an agent is ignored. They stay agreed until the owner excludes them.
+  repeated MockOmittedState omitted_states = 286;
+}
+
+// MockOmittedState is a state that an earlier record gave to a screen.
+message MockOmittedState {
+  // The screen's identifier. The record can lack the screen itself.
+  string screen_id = 1;
+  // The state's name.
+  string name = 2;
 }
 
 // MockScreenRecord is one screen of the mockups. Stage 2, part 9.
@@ -2024,6 +2043,8 @@ message MockStateRecord {
   string name = 1;
   // The path of the state's page in the commit.
   string path = 2;
+  // The name of this state in an earlier record of the import. The new name replaces it.
+  string renamed_from = 287;
 }
 
 // ScreenKind is the kind of device of a screen. Stage 2, part 9.
@@ -2547,6 +2568,8 @@ message RecordUiInventoryRequest {
   repeated UiComponent components = 2;
   // Screens discovered from product routes.
   repeated UiScreen screens = 3;
+  // Read the items of the same saved declaration from here, as next_offset gave it. Nothing changes.
+  uint32 offset = 280;
 }
 // One source component and its variants.
 message UiComponent {
@@ -2554,18 +2577,35 @@ message UiComponent {
   string source_path = 1;
   // The component name in the source.
   string name = 2;
-  // Distinct named states to draw and check.
+  // Distinct named states to draw and check. Empty when the component left the source.
   repeated string states = 3;
 }
 // One root-relative route and its states.
 message UiScreen {
   // The root-relative preview route.
   string route = 1;
-  // Distinct named states to draw and check.
+  // Distinct named states to draw and check. Empty when the route left the product.
   repeated string states = 2;
-  // The router or page file at the original import commit.
+  // The router or page file at the commit that the import covers.
   string source_path = 3;
+  // The identifiers of the agreed screens that this route shows, as the assignment's Screens: line
+  // gives them. An agreed screen without a captured route stays open.
+  repeated string screen_ids = 280;
+  // The states of this route that show an agreed state under another name. A state with the name of
+  // an agreed state of these screens needs no entry.
+  repeated UiAgreedState agreed_states = 283;
 }
+
+// UiAgreedState names the state of a route that shows a named state of an agreed screen.
+message UiAgreedState {
+  // One of the route's screen_ids.
+  string screen_id = 1;
+  // The name of the state in the mockup record of this screen.
+  string agreed_state = 2;
+  // One of the route's states.
+  string state = 3;
+}
+
 // A stable inventory entry in this repository.
 message UiItem {
   // The stable key returned by inventory.
@@ -2583,8 +2623,13 @@ message UiItem {
 }
 // The entries in request order.
 message RecordUiInventoryResult {
-  // The inventoried component and screen states.
+  // The inventoried component and screen states, at most 128. The states of one component or route
+  // are never divided over two replies.
   repeated UiItem items = 1;
+  // The offset that reads the next items. Zero after the last one.
+  uint32 next_offset = 280;
+  // The number of items in the whole declaration.
+  uint32 total = 281;
 }
 // Draw one component or screen using a managed preview.
 message CaptureUiPageRequest {
@@ -2770,6 +2815,17 @@ message ImportRemainder {
   bool delivery = 4;
   // The watched base commit for changed paths. Empty for a partial import without outside changes.
   string revision = 5;
+  // The entries of cells that the changed paths do not touch. They keep their evidence.
+  repeated lgtm.v1.ImportExtraChoice unaffected_cells = 280;
+  // The first agreed screens without a captured route, at most 64.
+  repeated string missing_screens = 281;
+  // The number of agreed screens without a captured route.
+  uint32 missing_screen_count = 282;
+  // The first agreed states without a captured and checked state, at most 64, each as the screen's
+  // identifier, a slash and the state's name. The states of a missing screen are not listed.
+  repeated string missing_states = 284;
+  // The number of agreed states without a captured and checked state.
+  uint32 missing_state_count = 285;
 }
 
 // SaveHandoffRequest answers the owner's last request of a handoff. It is valid for the turn that

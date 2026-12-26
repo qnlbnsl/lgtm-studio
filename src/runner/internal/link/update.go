@@ -18,7 +18,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/transport"
 )
 
-var errRunnerUpdated = errors.New("server-authorized runner update installed")
 var errUpdateFailed = errors.New("could not install the runner release selected by the server")
 
 type managedRunner struct {
@@ -26,6 +25,14 @@ type managedRunner struct {
 	digest         []byte
 	file           os.FileInfo
 }
+
+// updateOffer ends a handshake in which the server selected another runner. Its signature is verified.
+type updateOffer struct {
+	runner managedRunner
+	digest []byte
+}
+
+func (*updateOffer) Error() string { return "the server selected another runner release" }
 
 func currentManagedRunner() managedRunner {
 	path := os.Getenv("LGTM_MANAGED_RUNNER")

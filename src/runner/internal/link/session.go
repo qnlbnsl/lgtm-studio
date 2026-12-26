@@ -536,7 +536,16 @@ func (r *runnerRun) attempt(ctx context.Context, welcomed func()) error {
 	bounds := r.store.historyBounds()
 	s, err := openSessionWithRevisionFence(ctx, client, r.opts.Server, r.opts.Credential, r.announcement, bounds, r.store.fenceWrites)
 	if err != nil {
-		if errors.Is(err, errRunnerUpdated) {
+		var offer *updateOffer
+		if errors.As(err, &offer) {
+			// The download has its own limit. The limit of a connection attempt is too short for it
+			// on a busy machine or a slow network.
+			if err := offer.runner.install(r.ctx, r.opts.Server, offer.digest); err != nil {
+				if r.ctx.Err() == nil {
+					r.reportFailure("runner_update_failed")
+				}
+				return err
+			}
 			r.restart = true
 			r.cancel()
 			return err

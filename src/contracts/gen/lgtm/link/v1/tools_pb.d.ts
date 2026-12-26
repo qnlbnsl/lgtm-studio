@@ -1229,6 +1229,14 @@ export declare type StartImportPreviewRequest = Message<"lgtm.link.v1.StartImpor
    * @generated from field: bool retry_failed = 4;
    */
   retryFailed: boolean;
+
+  /**
+   * The path of the interface cell set to Now that this command runs, exactly as ImportExtras has
+   * it. The owner's permission covers only these components, so every other path is refused.
+   *
+   * @generated from field: string component = 260;
+   */
+  component: string;
 };
 
 /**
@@ -1319,7 +1327,8 @@ export declare const DeferImportBaselineResultSchema: GenMessage<DeferImportBase
  */
 export declare type ReadDesignRecordRequest = Message<"lgtm.link.v1.ReadDesignRecordRequest"> & {
   /**
-   * Use design for the repository design or mockups for the current scope.
+   * Use design for the repository design or mockups for the current scope. An import reviewer uses
+   * interface for the declared components, routes and states of its assignment.
    *
    * @generated from field: string kind = 1;
    */
@@ -5261,8 +5270,8 @@ export declare type RemovePlanGoalResult = Message<"lgtm.link.v1.RemovePlanGoalR
 export declare const RemovePlanGoalResultSchema: GenMessage<RemovePlanGoalResult>;
 
 /**
- * RecordMocksRequest records the mockups of the project's design at a commit. The whole request is
- * at most 60 KiB. Stage 2, part 9.
+ * RecordMocksRequest records the mockups of the project's design at a commit. One request is at most
+ * 60 KiB. A larger record is saved in parts. Stage 2, part 9.
  *
  * @generated from message lgtm.link.v1.RecordMocksRequest
  */
@@ -5275,21 +5284,21 @@ export declare type RecordMocksRequest = Message<"lgtm.link.v1.RecordMocksReques
   commit: string;
 
   /**
-   * The screens, at most 64.
+   * The screens, at most 64 in one request.
    *
    * @generated from field: repeated lgtm.link.v1.MockScreenRecord screens = 2;
    */
   screens: MockScreenRecord[];
 
   /**
-   * The components, at most 128.
+   * The components, at most 128 in one request.
    *
    * @generated from field: repeated lgtm.link.v1.MockComponentRecord components = 3;
    */
   components: MockComponentRecord[];
 
   /**
-   * The fields of the records that the screens show, at most 256.
+   * The fields of the records that the screens show, at most 256 in one request.
    *
    * @generated from field: repeated lgtm.link.v1.MockFieldRecord fields = 4;
    */
@@ -5309,6 +5318,23 @@ export declare type RecordMocksRequest = Message<"lgtm.link.v1.RecordMocksReques
    * @generated from field: string design_file = 6;
    */
   designFile: string;
+
+  /**
+   * Add these entries to the saved record. A screen or a component replaces the entry with the same
+   * identifier, a field replaces the one with the same record and name, and every other entry stays.
+   * All paths must exist at this request's commit. Without it the request replaces the whole record.
+   *
+   * @generated from field: bool add_to_record = 280;
+   */
+  addToRecord: boolean;
+
+  /**
+   * The states of an earlier record of this import that this record leaves out. Only Studio sets
+   * them, and a value from an agent is ignored. They stay agreed until the owner excludes them.
+   *
+   * @generated from field: repeated lgtm.link.v1.MockOmittedState omitted_states = 286;
+   */
+  omittedStates: MockOmittedState[];
 };
 
 /**
@@ -5316,6 +5342,33 @@ export declare type RecordMocksRequest = Message<"lgtm.link.v1.RecordMocksReques
  * Use `create(RecordMocksRequestSchema)` to create a new message.
  */
 export declare const RecordMocksRequestSchema: GenMessage<RecordMocksRequest>;
+
+/**
+ * MockOmittedState is a state that an earlier record gave to a screen.
+ *
+ * @generated from message lgtm.link.v1.MockOmittedState
+ */
+export declare type MockOmittedState = Message<"lgtm.link.v1.MockOmittedState"> & {
+  /**
+   * The screen's identifier. The record can lack the screen itself.
+   *
+   * @generated from field: string screen_id = 1;
+   */
+  screenId: string;
+
+  /**
+   * The state's name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.MockOmittedState.
+ * Use `create(MockOmittedStateSchema)` to create a new message.
+ */
+export declare const MockOmittedStateSchema: GenMessage<MockOmittedState>;
 
 /**
  * MockScreenRecord is one screen of the mockups. Stage 2, part 9.
@@ -5391,6 +5444,13 @@ export declare type MockStateRecord = Message<"lgtm.link.v1.MockStateRecord"> & 
    * @generated from field: string path = 2;
    */
   path: string;
+
+  /**
+   * The name of this state in an earlier record of the import. The new name replaces it.
+   *
+   * @generated from field: string renamed_from = 287;
+   */
+  renamedFrom: string;
 };
 
 /**
@@ -6929,6 +6989,13 @@ export declare type RecordUiInventoryRequest = Message<"lgtm.link.v1.RecordUiInv
    * @generated from field: repeated lgtm.link.v1.UiScreen screens = 3;
    */
   screens: UiScreen[];
+
+  /**
+   * Read the items of the same saved declaration from here, as next_offset gave it. Nothing changes.
+   *
+   * @generated from field: uint32 offset = 280;
+   */
+  offset: number;
 };
 
 /**
@@ -6958,7 +7025,7 @@ export declare type UiComponent = Message<"lgtm.link.v1.UiComponent"> & {
   name: string;
 
   /**
-   * Distinct named states to draw and check.
+   * Distinct named states to draw and check. Empty when the component left the source.
    *
    * @generated from field: repeated string states = 3;
    */
@@ -6985,18 +7052,34 @@ export declare type UiScreen = Message<"lgtm.link.v1.UiScreen"> & {
   route: string;
 
   /**
-   * Distinct named states to draw and check.
+   * Distinct named states to draw and check. Empty when the route left the product.
    *
    * @generated from field: repeated string states = 2;
    */
   states: string[];
 
   /**
-   * The router or page file at the original import commit.
+   * The router or page file at the commit that the import covers.
    *
    * @generated from field: string source_path = 3;
    */
   sourcePath: string;
+
+  /**
+   * The identifiers of the agreed screens that this route shows, as the assignment's Screens: line
+   * gives them. An agreed screen without a captured route stays open.
+   *
+   * @generated from field: repeated string screen_ids = 280;
+   */
+  screenIds: string[];
+
+  /**
+   * The states of this route that show an agreed state under another name. A state with the name of
+   * an agreed state of these screens needs no entry.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiAgreedState agreed_states = 283;
+   */
+  agreedStates: UiAgreedState[];
 };
 
 /**
@@ -7004,6 +7087,40 @@ export declare type UiScreen = Message<"lgtm.link.v1.UiScreen"> & {
  * Use `create(UiScreenSchema)` to create a new message.
  */
 export declare const UiScreenSchema: GenMessage<UiScreen>;
+
+/**
+ * UiAgreedState names the state of a route that shows a named state of an agreed screen.
+ *
+ * @generated from message lgtm.link.v1.UiAgreedState
+ */
+export declare type UiAgreedState = Message<"lgtm.link.v1.UiAgreedState"> & {
+  /**
+   * One of the route's screen_ids.
+   *
+   * @generated from field: string screen_id = 1;
+   */
+  screenId: string;
+
+  /**
+   * The name of the state in the mockup record of this screen.
+   *
+   * @generated from field: string agreed_state = 2;
+   */
+  agreedState: string;
+
+  /**
+   * One of the route's states.
+   *
+   * @generated from field: string state = 3;
+   */
+  state: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiAgreedState.
+ * Use `create(UiAgreedStateSchema)` to create a new message.
+ */
+export declare const UiAgreedStateSchema: GenMessage<UiAgreedState>;
 
 /**
  * A stable inventory entry in this repository.
@@ -7067,11 +7184,26 @@ export declare const UiItemSchema: GenMessage<UiItem>;
  */
 export declare type RecordUiInventoryResult = Message<"lgtm.link.v1.RecordUiInventoryResult"> & {
   /**
-   * The inventoried component and screen states.
+   * The inventoried component and screen states, at most 128. The states of one component or route
+   * are never divided over two replies.
    *
    * @generated from field: repeated lgtm.link.v1.UiItem items = 1;
    */
   items: UiItem[];
+
+  /**
+   * The offset that reads the next items. Zero after the last one.
+   *
+   * @generated from field: uint32 next_offset = 280;
+   */
+  nextOffset: number;
+
+  /**
+   * The number of items in the whole declaration.
+   *
+   * @generated from field: uint32 total = 281;
+   */
+  total: number;
 };
 
 /**
@@ -7691,6 +7823,42 @@ export declare type ImportRemainder = Message<"lgtm.link.v1.ImportRemainder"> & 
    * @generated from field: string revision = 5;
    */
   revision: string;
+
+  /**
+   * The entries of cells that the changed paths do not touch. They keep their evidence.
+   *
+   * @generated from field: repeated lgtm.v1.ImportExtraChoice unaffected_cells = 280;
+   */
+  unaffectedCells: ImportExtraChoice[];
+
+  /**
+   * The first agreed screens without a captured route, at most 64.
+   *
+   * @generated from field: repeated string missing_screens = 281;
+   */
+  missingScreens: string[];
+
+  /**
+   * The number of agreed screens without a captured route.
+   *
+   * @generated from field: uint32 missing_screen_count = 282;
+   */
+  missingScreenCount: number;
+
+  /**
+   * The first agreed states without a captured and checked state, at most 64, each as the screen's
+   * identifier, a slash and the state's name. The states of a missing screen are not listed.
+   *
+   * @generated from field: repeated string missing_states = 284;
+   */
+  missingStates: string[];
+
+  /**
+   * The number of agreed states without a captured and checked state.
+   *
+   * @generated from field: uint32 missing_state_count = 285;
+   */
+  missingStateCount: number;
 };
 
 /**

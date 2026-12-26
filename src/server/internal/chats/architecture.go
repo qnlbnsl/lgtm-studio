@@ -9,6 +9,7 @@ import (
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/architecture"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -144,13 +145,21 @@ WHERE c.id = $1 AND NOT r.removed`, chatID).Scan(&agentID)
 
 // Busy checks the live agent before a job or a different graph takes over its tools.
 // The caller holds the repository lock shared with question delivery.
-func (c *ArchitectureConversations) Busy(ctx context.Context, tx *store.Tx, chatID string) (bool, error) {
+func (c *ArchitectureConversations) Busy(ctx context.Context, q machines.Querier, chatID string) (bool, error) {
 	var busy bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (
+	err := q.QueryRow(ctx, `SELECT EXISTS (
  SELECT 1 FROM chats c JOIN agents a ON a.id = c.agent_id
  WHERE c.id = $1 AND c.architecture_repository_id IS NOT NULL AND a.state IN ('starting','working')
 )`, chatID).Scan(&busy)
 	return busy, err
+}
+
+// Machines returns the machines of the agent of a conversation and of every agent of the repository
+// that still lives. A start ends those, and a message or a stop reaches the first.
+func (c *ArchitectureConversations) Machines(ctx context.Context, q machines.Querier, repositoryID, chatID string) ([]string, error) {
+	return architectureAgents(ctx, q, `
+SELECT DISTINCT a.machine_id FROM chats c JOIN agents a ON a.id = c.agent_id
+WHERE c.architecture_repository_id = $1 AND (c.id = $2 OR a.state NOT IN ('stopped', 'failed'))`, repositoryID, chatID)
 }
 
 // Interrupt asks the agent of a conversation to stop, for a person who cancels an analysis while
@@ -176,22 +185,42 @@ func (c *ArchitectureConversations) Interrupt(ctx context.Context, tx *store.Tx,
 
 // Ended reports whether the agent of a conversation failed or stopped. A runner that cannot run
 // the Architecture tools, such as an older one, refuses the start, and its agent fails without a
-// turn. The job then stops waiting for the agent's plan.
-func (c *ArchitectureConversations) Ended(ctx context.Context, tx *store.ReadTx, chatID string) (bool, error) {
+// turn. The job then stops waiting for the agent's plan, and the sentence names the cause.
+func (c *ArchitectureConversations) Ended(ctx context.Context, tx *store.ReadTx, chatID string) (bool, string, error) {
 	if !identifier.MatchString(chatID) {
-		return true, nil
+		return true, "", nil
 	}
-	var state string
+	var state, reason string
 	err := tx.QueryRow(ctx, `
-SELECT a.state FROM chats c JOIN agents a ON a.id = c.agent_id
-WHERE c.id = $1 AND c.architecture_repository_id IS NOT NULL`, chatID).Scan(&state)
+SELECT a.state, coalesce(a.failure_reason, '') FROM chats c JOIN agents a ON a.id = c.agent_id
+WHERE c.id = $1 AND c.architecture_repository_id IS NOT NULL`, chatID).Scan(&state, &reason)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return true, nil
+		return true, "", nil
 	}
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
-	return state == "failed" || state == "stopped", nil
+	return state == "failed" || state == "stopped", architectureFailures[reason], nil
+}
+
+// architectureFailures are the sentences of the reasons for which an agent does not start. The chat
+// of the agent shows the same ones.
+var architectureFailures = map[string]string{
+	"adapter_missing":        "The machine has no adapter for the agent.",
+	"account_changed":        "Studio could not verify the selected account on this machine.",
+	"choice_refused":         "The harness refused the selected agent choice.",
+	"folder_changed":         "The repository folder changed.",
+	"folder_missing":         "The repository folder is missing.",
+	"instructions_missing":   "The machine could not fetch the role instructions.",
+	"isolation_unavailable":  "Isolation unavailable on this machine.",
+	"machine_did_not_answer": "The machine did not answer.",
+	"machine_removed":        "The machine was removed.",
+	"process_ended":          "The agent's process ended.",
+	"signed_out":             "The harness is signed out on this machine.",
+	"start_interrupted":      "The agent's start was interrupted.",
+	"start_not_delivered":    "The machine did not take the start command.",
+	"start_report_refused":   "The adapter reported an unexpected tool server, plugin, or skill.",
+	"start_timed_out":        "The agent did not start in time.",
 }
 
 type agentQuerier interface {

@@ -33,6 +33,20 @@ func NewNotices(service *agents.Service) *Notices {
 	return &Notices{stall: service}
 }
 
+// LeadChanged moves an import on after a change of its lead.
+func (n *Notices) LeadChanged(ctx context.Context, tx *store.Tx, c agents.WorkerChange) error {
+	if n.importBoard == nil {
+		return nil
+	}
+	if err := discoveryNotStarted(ctx, tx, c); err != nil {
+		return err
+	}
+	if c.Kind == agents.WorkerTurnEnded && c.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
+		return n.importBoard.ContinueImport(ctx, tx, c.WorkerID)
+	}
+	return nil
+}
+
 // WorkerChanged observes a committed lifecycle transition. Normal turn
 // completion is history, never a message. Only typed review processing,
 // discovery and actionable recovery can create work here.
@@ -42,8 +56,10 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 		return nil
 	}
 	finished := c.Kind == agents.WorkerTurnEnded && c.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED
-	if c.ProjectLead && finished {
-		return b.ContinueImport(ctx, tx, c.WorkerID)
+	if c.ProjectLead {
+		if err := n.LeadChanged(ctx, tx, c); err != nil || finished {
+			return err
+		}
 	}
 	a, err := board.ReadAgent(ctx, tx, c.WorkerID)
 	if err != nil {
@@ -63,6 +79,7 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 			return err
 		}
 	}
+	again := ""
 	if a.Role == "explorer" || a.Role == "builder" {
 		var discovery bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_discovery WHERE worker_id=$1 AND state IN ('working','interrupted'))", a.ID).Scan(&discovery); err != nil {
@@ -81,6 +98,9 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 			}
 			if finished && strings.TrimSpace(report) != "" {
 				return b.WorkerEvent(ctx, tx, a.ID, c.LeadID, "", "discovery/"+a.ID, "Discovery is ready. Use read_worker for "+a.ID+" to review the evidence and unresolved questions.", linkv1.PostKind_POST_KIND_HANDOFF)
+			}
+			if c.Kind == agents.WorkerStalled {
+				again = " Its discovery is open again. A new explorer for the same discovery_part replaces it."
 			}
 			if finished {
 				return b.WorkerEvent(ctx, tx, a.ID, c.LeadID, "", "empty/"+a.ID, "Discovery returned no evidence. Recover assignment "+a.ID+".", linkv1.PostKind_POST_KIND_BLOCKED)
@@ -117,7 +137,7 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 	reason := ""
 	switch c.Kind {
 	case agents.WorkerStalled:
-		reason = stallNotice(a.Name, n.stall.WorkerStall())
+		reason = stallNotice(a.Name, n.stall.WorkerStall()) + again
 	case agents.WorkerTurnEnded:
 		switch c.Outcome {
 		case linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED, linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT:

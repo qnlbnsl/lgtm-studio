@@ -29,8 +29,8 @@ import (
 )
 
 // SprintFiveAppRevision pins active application fixtures to the joint cutover.
-// From sprint 6 the joint cutover is link revision 7.
-const SprintFiveAppRevision = 7
+// From sprint 6 the joint cutover is link revision 9.
+const SprintFiveAppRevision = 9
 
 // ConnectSprintFiveAppPeer uses the existing enrollment fixture with a revision 4 signed Open.
 func ConnectSprintFiveAppPeer(t *testing.T, ctx context.Context, client linkv1connect.LinkServiceClient, machine *machinetest.Machine) (
@@ -43,7 +43,7 @@ func ConnectSprintFiveAppPeer(t *testing.T, ctx context.Context, client linkv1co
 	if _, err := rand.Read(nonce); err != nil {
 		t.Fatal("The application peer could not generate its challenge nonce.")
 	}
-	hello := &linkv1.Hello{
+	hello := &linkv1.Hello{ScopesPreviewPackages: true,
 		MachineId: machine.ID, LinkRevision: SprintFiveAppRevision, MachineNonce: nonce, StartAgentModelPolicyVersion: 2, GenerateTextModelPolicyVersion: 2,
 		RunId: machine.RunID, FirstEventNumber: machine.FirstEventNumber,
 		AcknowledgedEventNumber: machine.AcknowledgedEventNumber, LastEventNumber: machine.LastEventNumber,

@@ -35,6 +35,7 @@ func TestSQLiteOriginalScreen(t *testing.T) {
 }
 func checkOriginalScreen(t *testing.T, db *store.Store) {
 	ctx := t.Context()
+	guard := importscope.OriginalGuard{}
 	const file = "apps/web/Inbox.tsx"
 	const decision = `{"cells":[{"component":"apps/web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_AS_YOU_GO"},
   {"component":"apps/web-old","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"},
@@ -61,10 +62,10 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text)
 VALUES ('lead',1,1,transaction_timestamp(),1,'user','Work.');`); err != nil {
 			return err
 		}
-		if why, err := importscope.BeforeEdit(ctx, tx, "work", []string{"./" + file}); err != nil || why == "" {
+		if why, err := guard.BeforeEdit(ctx, tx, "work", []string{"./" + file}); err != nil || why == "" {
 			t.Fatal("missing preview permitted", why, err)
 		}
-		if why, err := importscope.BeforeEdit(ctx, tx, "work", []string{"apps/web-old/Inbox.tsx", "apps/skip/Inbox.tsx"}); err != nil || why != "" {
+		if why, err := guard.BeforeEdit(ctx, tx, "work", []string{"apps/web-old/Inbox.tsx", "apps/skip/Inbox.tsx"}); err != nil || why != "" {
 			t.Fatal(why, err)
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO mockup_revisions(scope,revision,agent_id,machine_id,checkout_path,record) VALUES('project:work',1,'lead','machine','checkout',$1)`, raw)
@@ -84,7 +85,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Work.');`); err != nil {
 	check := func(project string, blocked bool) {
 		t.Helper()
 		if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-			why, err := importscope.BeforeEdit(ctx, tx, project, []string{file})
+			why, err := guard.BeforeEdit(ctx, tx, project, []string{file})
 			if (why != "") != blocked {
 				t.Fatalf("blocked=%v: %q", blocked, why)
 			}
@@ -92,6 +93,49 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Work.');`); err != nil {
 		}); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// An import without the architecture map does not know its screens. Then every file that can draw
+	// one waits for its original, and a verified map without screens asks for none.
+	why := func(tx *store.Tx, file string) string {
+		t.Helper()
+		why, err := guard.BeforeEdit(ctx, tx, "work", []string{file})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return why
+	}
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "CREATE TABLE kept AS SELECT * FROM import_discovery"); err != nil {
+			return err
+		}
+		for _, tc := range []struct {
+			name, sql string
+			known     bool
+		}{
+			{"no map", "DELETE FROM import_discovery", false},
+			{"a waived map", "INSERT INTO import_discovery(project_id,part,state,waived) VALUES('import','architecture','failed',true)", false},
+			{"a partial map", "UPDATE import_discovery SET state='partial',waived=false", false},
+			{"a verified map", "UPDATE import_discovery SET state='mapped'", true},
+			{"a reused map", "UPDATE import_discovery SET state='reused'", true},
+		} {
+			if _, err := tx.Exec(ctx, tc.sql); err != nil {
+				return err
+			}
+			for _, file := range []string{"apps/web/Settings.tsx", "apps/web/Page.vue", "apps/web/index.html", "apps/web/pages/home.js", "apps/web/app/orders/page.js"} {
+				if refused := why(tx, file); (refused == "") != tc.known {
+					t.Errorf("With %s, the edit of %s gets %q.", tc.name, file, refused)
+				}
+			}
+			for _, file := range []string{"apps/web/api.go", "apps/web/lib/api.js", "apps/web/Settings.test.tsx", "apps/web-old/Settings.tsx", "apps/skip/Settings.tsx"} {
+				if refused := why(tx, file); refused != "" {
+					t.Errorf("With %s, the edit of %s gets %q.", tc.name, file, refused)
+				}
+			}
+		}
+		_, err := tx.Exec(ctx, "DELETE FROM import_discovery; INSERT INTO import_discovery SELECT * FROM kept; DROP TABLE kept")
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 	save(previewAttempt{"lead", 1, 2}, []byte("stale"))
 	check("work", true)
@@ -171,7 +215,7 @@ VALUES ('another',1,1,transaction_timestamp(),1,'user','Work.'), ('builder',1,1,
 		t.Fatal(err)
 	}
 	b := board.New(db, nil, nil)
-	b.SetTaskExtras(nil, importscope.BeforeEdit)
+	b.SetTaskExtras(nil, guard.BeforeEdit)
 	claim := func(want string) {
 		t.Helper()
 		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {

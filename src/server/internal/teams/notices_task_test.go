@@ -38,7 +38,7 @@ func TestTaskHandoffAndRecovery(t *testing.T) {
 		})
 	}
 	exec("The stand-in tables could not be made", `
-CREATE TABLE import_discovery(worker_id text,state text);
+CREATE TABLE import_discovery(worker_id text,state text,project_id text,detail text NOT NULL DEFAULT '');
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
     deleted boolean NOT NULL DEFAULT false, import_request_id text, kind text);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,

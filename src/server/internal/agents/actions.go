@@ -40,6 +40,8 @@ type actionLead struct {
 	activeTurn *int64
 	// keepCheckout asks a stop to leave the checkout as it is.
 	keepCheckout bool
+	// finished marks a stop that nobody asked for. The runner may refuse it, so the owner can still type.
+	finished bool
 }
 
 // SendMessage stores the owner's message and its command in one keyed write. Send now gives a
@@ -316,11 +318,27 @@ func (s *Service) StopAgent(ctx context.Context, req *connect.Request[webv1.Stop
 		return nil, err
 	}
 	response := new(webv1.StopAgentResponse)
-	err := s.writeAgentAction(ctx, req.Header(), lgtmv1connect.AgentServiceStopAgentProcedure, agentID, response, s.stopAgent)
+	err := s.writeAgentAction(ctx, req.Header(), lgtmv1connect.AgentServiceStopAgentProcedure, agentID, response, s.ownerStopAgent)
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(response), nil
+}
+
+// Internal stops can replace the lead without stopping the import.
+func (s *Service) ownerStopAgent(ctx context.Context, tx *store.Tx, machine machines.Machine, lead actionLead) error {
+	if s.CancelImportMap != nil {
+		var project string
+		if err := tx.QueryRow(ctx, "SELECT coalesce((SELECT id FROM projects WHERE lead_agent_id=$1 AND kind='import'),'')", lead.agentID).Scan(&project); err != nil {
+			return err
+		}
+		if project != "" {
+			if err := s.CancelImportMap(ctx, tx, project); err != nil {
+				return err
+			}
+		}
+	}
+	return s.stopAgent(ctx, tx, machine, lead)
 }
 
 func (s *Service) stopAgent(ctx context.Context, tx *store.Tx, machine machines.Machine, lead actionLead) error {
@@ -341,7 +359,7 @@ func (s *Service) stopAgent(ctx context.Context, tx *store.Tx, machine machines.
 		}
 		return s.finishLeadState(ctx, tx, lead.agentID, "stopped", "", false, false, turn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED, "")
 	}
-	if c.terminalID != nil {
+	if c.terminalID != nil && !lead.finished {
 		if err := terminals.RevokeAgentInput(ctx, tx, *c.terminalID, lead.agentID); err != nil {
 			return err
 		}
@@ -360,20 +378,23 @@ func (s *Service) stopFirstStart(ctx context.Context, tx *store.Tx, agentID stri
 	return s.Workflows.CancelFirst(ctx, tx, agentID)
 }
 
-// requestStop stores the owner's stop of a start and sends it when the machine is connected.
+// requestStop stores the stop of a start and sends it when the machine is connected.
 func (s *Service) requestStop(ctx context.Context, tx *store.Tx, machine machines.Machine, lead actionLead) error {
 	intent, err := readStopIntent(ctx, tx, machine.ID, lead.agentID, *lead.startID)
 	if err != nil {
 		return err
 	}
-	if intent != nil && intent.ownerRequestedBy != nil && intent.keepCheckout {
+	owner, takesOver := actionOwner, intent.mayRefuse() && !lead.finished
+	if lead.finished {
+		owner = stopOwnerFinished
+	}
+	if intent != nil && intent.ownerRequestedBy != nil && intent.keepCheckout && !takesOver {
 		return nil
 	}
 	requestedAt, err := stopRequestTime(ctx, tx)
 	if err != nil {
 		return err
 	}
-	owner := actionOwner
 	if err := s.putStopIntent(ctx, tx, machine.ID, lead.agentID, *lead.startID, false, &owner, requestedAt); err != nil {
 		return err
 	}
@@ -384,7 +405,7 @@ func (s *Service) requestStop(ctx context.Context, tx *store.Tx, machine machine
 	// A stop that is on its way may remove the checkout. Another one that keeps it takes its place.
 	// When the machine already has the first one, the second still counts until the removal begins.
 	upgrade := intent != nil && keep && !intent.keepCheckout
-	if intent != nil && intent.ownerRequestedBy != nil && !upgrade {
+	if intent != nil && intent.ownerRequestedBy != nil && !upgrade && !takesOver {
 		return nil
 	}
 	if upgrade && intent.commandID != nil {

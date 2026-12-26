@@ -44,6 +44,7 @@
   /* The floating chat button sits below the browser in this arrangement. */
   .mc.browser-split .bw-origin { min-height: 28px; padding: var(--space-1) var(--space-2); }
 }
+.mc-pane[hidden] { display: none; }
 .mc-cols.solo .mc-pane { border-left: 0; }
 .mc-pane .mc-doc { flex: 1; border-left: 0; }
 /* The two panel buttons of a project: the conversation's at the left end of the row of views, the list's at the right end. */

@@ -42,6 +42,8 @@ import { RepoView } from './screens/repo';
 import { AgentFilesPage, agentFilesOffered, useRepositoryFileBellEntries } from './agent-files';
 import { MachineWorktrees, ProjectCenter, ProjectWidgets, resetFilter } from './screens/center';
 import { ImportCenter, ImportSteps, ImportTreeState, importNavigation, isImportProject } from './screens/import-center';
+import { discoveryStopped } from './screens/import-center/discover';
+import { useRefusedSignIns } from './sign-in-notice';
 import { MessagesTab, AgentsTab } from './screens/messages';
 import { WorkflowSettings, ActionsTab, isFinishedPhase, ServerFinished, ServerStatusNav, ServerOverview, ServerReviews, useReviewBellEntries, useFailedFullRun } from './screens/workflow';
 import { actionsOffered } from './server/actions';
@@ -500,6 +502,8 @@ function Bell({ s }: { s: State }) {
   const testBell = useTestBellEntries(s);
   // One entry for each repository file that waits for the owner's approval (stage 2, part 10, rule 34b).
   const repositoryFiles = useRepositoryFileBellEntries(s);
+  // One entry for each sign-in that the provider refused. It opens the sign-in in Harnesses and goes when it works again.
+  const signIns = useRefusedSignIns(s);
   // One entry for each agent whose program waits at a dialog in its terminal, beside the open requests, longest wait
   // first. It opens the agent's terminal in the place that shows it. An agent with an open request shows by the request
   // (issue 1931). The requests keep their cap and Home lists the rest; every dialog stays selectable here, because Home
@@ -514,7 +518,7 @@ function Bell({ s }: { s: State }) {
   });
   const waits = [...requestWaits, ...dialogWaits].sort((x, y) => x.at - y.at).map((w) => w.entry);
   const shownWaits = [...requestWaits.slice(0, 6), ...dialogWaits].sort((x, y) => x.at - y.at).map((w) => w.entry);
-  const count = lost.length + waits.length + failed.length + usage.length + reviews.entries.length + testBell.entries.length + repositoryFiles.length;
+  const count = lost.length + waits.length + failed.length + usage.length + reviews.entries.length + testBell.entries.length + repositoryFiles.length + signIns.length;
   const openLabel = waits.length ? tx('app.bell.count_open_requests', { count: waits.length }) : tx('app.bell.no_open_requests');
   const label = [
     lost.length && tx('app.bell.agents_lost_in_count_projects', { count: lost.length }),
@@ -525,12 +529,14 @@ function Bell({ s }: { s: State }) {
     testBell.proposals && tx('tests.bell.proposals_count', { count: testBell.proposals }),
     testBell.failed && tx('tests.bell.failed_count', { count: testBell.failed }),
     repositoryFiles.length && tx('agent_files.bell.count', { count: repositoryFiles.length }),
+    signIns.length && tx('signins.bell.count', { count: signIns.length }),
     openLabel,
   ].filter(Boolean).join(', ');
   return <Menu class="icon-btn bell" label={count > 0 ? count + ' · ' + label : label} align="end" width={360}
-    trigger={<><Icon name="bell" size={16} />{count > 0 && <span class={cx('count', lost.length || failed.length ? 'error' : 'warn')}>{count}</span>}</>}
+    trigger={<><Icon name="bell" size={16} />{count > 0 && <span class={cx('count', lost.length || failed.length || signIns.length ? 'error' : 'warn')}>{count}</span>}</>}
     items={[
       ...lost,
+      ...signIns.map(({ id, label, hint, onSelect }) => ({ id, label, hint, onSelect })),
       ...failed,
       ...usage,
       ...reviews.entries,
@@ -722,12 +728,15 @@ function RealProjectSettingsPages({ s, project, page }: { s: State; project: Pro
       : <NotConnected what={page === 'previews' ? tx('app.project_view.page_name.previews') : 'Settings'} />}
   </div>;
 }
-// The lead starts beside progress only. A manual toggle belongs to this step and
-// never changes the conversation preference shared by ordinary projects.
+// The lead starts beside progress, and beside a discovery that its end stopped, because its reason and Resume are
+// there. A manual toggle belongs to this step and never changes the conversation preference shared by ordinary projects.
 function ImportWorkspace({ s, project, path, tabs, navigation, children }: {
   s: State; project: Project; path: string; tabs: TabItem[]; navigation: ReturnType<typeof importNavigation>; children: ComponentChildren;
 }) {
-  const [talk, setTalk] = useState(navigation.shown === 'import');
+  const beside = useMedia('(min-width: 1101px)');
+  const stopped = beside && !navigation.settled && discoveryStopped(s, project);
+  const [talk, setTalk] = useState(navigation.shown === 'import' || stopped);
+  useEffect(() => { if (stopped) setTalk(true); }, [stopped]);
   const [requested, setRequested] = useQuery('req');
   useEffect(() => {
     if (!requested || navigation.shown !== 'import') return;
@@ -1005,13 +1014,15 @@ function App() {
   // The website has no server until one answers at an address. Before the first address, the welcome asks how Studio runs.
   if (s.server.status === 'ask' && !welcomePassed()) return <><Welcome s={s} /><Toasts s={s} /></>;
   if (s.server.status !== 'ready') return <><Connect s={s} /><Toasts s={s} /></>;
-  if (s.session.status === 'in' && !s.server.synced) return <main class="auth" aria-busy={!s.conn.watchError}>
-    {s.conn.watchError && <div class="auth-card" role="status">
+  if (s.session.status === 'in' && !s.server.synced && s.conn.watchError) return <main class="auth">
+    <div class="auth-card" role="status">
       <Empty icon="wifi-off" title={tx('app.app.records_did_not_arrive')}>{s.conn.watchError}</Empty>
-    </div>}
+    </div>
   </main>;
   // The live website asks the engine whether this browser is signed in before it shows anything.
-  if (s.session.status === 'checking') return <main class="auth" aria-busy="true" />;
+  if (s.session.status === 'checking' || (s.session.status === 'in' && !s.server.synced)) return <main class="auth" aria-busy="true">
+    <div role="status"><Empty title={tx('app.app.loading')} /></div>
+  </main>;
   if (top === 'login' || (s.session.status !== 'in')) return <><Login s={s} /><Toasts s={s} /></>;
   if (top === 'setup' && serverFirstRunPending()) return <><FirstRun s={s} /><DialogHost s={s} /><Toasts s={s} /></>;
   const project = top === 'p' ? projectOf(s, route.parts[1]) : null;

@@ -7998,6 +7998,8 @@ type RepositoryScan struct {
 	SetupOnly bool `protobuf:"varint,1,opt,name=setup_only,json=setupOnly,proto3" json:"setup_only,omitempty"`
 	// Scan the committed tree of the import source, independently of the index and working files.
 	ImportSnapshot bool `protobuf:"varint,2,opt,name=import_snapshot,json=importSnapshot,proto3" json:"import_snapshot,omitempty"`
+	// Refuse the scan as changed when the checkout's branch does not contain this commit.
+	ContainsCommit string `protobuf:"bytes,283,opt,name=contains_commit,json=containsCommit,proto3" json:"contains_commit,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -8060,6 +8062,13 @@ func (x *RepositoryScan) GetImportSnapshot() bool {
 	return false
 }
 
+func (x *RepositoryScan) GetContainsCommit() string {
+	if x != nil {
+		return x.ContainsCommit
+	}
+	return ""
+}
+
 // CommitSetup is limited to the versioned Studio document.
 type CommitSetup struct {
 	state          protoimpl.MessageState    `protogen:"open.v1"`
@@ -8086,7 +8095,10 @@ type CommitSetup struct {
 	// Bounded, portable design and mockup metadata with no installation state.
 	AssetIndex []byte `protobuf:"bytes,14,opt,name=asset_index,json=assetIndex,proto3" json:"asset_index,omitempty"`
 	// Require a committed repository guide before completing a direct import.
-	RequireGuide  bool `protobuf:"varint,15,opt,name=require_guide,json=requireGuide,proto3" json:"require_guide,omitempty"`
+	RequireGuide bool `protobuf:"varint,15,opt,name=require_guide,json=requireGuide,proto3" json:"require_guide,omitempty"`
+	// The size of the bytes that follow the call. They hold a CommitSetup with the screens, the asset
+	// paths and the asset index, which are then empty here. Zero when the call alone carries them.
+	AssetsSize    uint64 `protobuf:"varint,280,opt,name=assets_size,json=assetsSize,proto3" json:"assets_size,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8224,6 +8236,13 @@ func (x *CommitSetup) GetRequireGuide() bool {
 		return x.RequireGuide
 	}
 	return false
+}
+
+func (x *CommitSetup) GetAssetsSize() uint64 {
+	if x != nil {
+		return x.AssetsSize
+	}
+	return 0
 }
 
 // The owner shell holds a clipboard image transferred through CallBytes.
@@ -9114,13 +9133,14 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\rtemplate_kind\x18\x02 \x01(\tR\ftemplateKind\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\"&\n" +
 	"\x10AddonFolderReply\x12\x12\n" +
-	"\x04size\x18\x01 \x01(\x04R\x04size\"\xa8\x01\n" +
+	"\x04size\x18\x01 \x01(\x04R\x04size\"\xd2\x01\n" +
 	"\x0eRepositoryScan\x12&\n" +
 	"\x0etrigger_branch\x18\x82\x01 \x01(\tR\rtriggerBranch\x12&\n" +
 	"\x0etrigger_commit\x18\x83\x01 \x01(\tR\rtriggerCommit\x12\x1d\n" +
 	"\n" +
 	"setup_only\x18\x01 \x01(\bR\tsetupOnly\x12'\n" +
-	"\x0fimport_snapshot\x18\x02 \x01(\bR\x0eimportSnapshot\"\x86\x05\n" +
+	"\x0fimport_snapshot\x18\x02 \x01(\bR\x0eimportSnapshot\x12(\n" +
+	"\x0fcontains_commit\x18\x9b\x02 \x01(\tR\x0econtainsCommit\"\xa8\x05\n" +
 	"\vCommitSetup\x12F\n" +
 	"\x0faction_triggers\x18\x82\x01 \x03(\v2\x1c.lgtm.v1.StudioActionTriggerR\x0eactionTriggers\x12&\n" +
 	"\x0etrigger_branch\x18\x83\x01 \x01(\tR\rtriggerBranch\x12\x12\n" +
@@ -9138,7 +9158,9 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"assetPaths\x12\x1f\n" +
 	"\vasset_index\x18\x0e \x01(\fR\n" +
 	"assetIndex\x12#\n" +
-	"\rrequire_guide\x18\x0f \x01(\bR\frequireGuideJ\x04\b\a\x10\bJ\x04\b\n" +
+	"\rrequire_guide\x18\x0f \x01(\bR\frequireGuide\x12 \n" +
+	"\vassets_size\x18\x98\x02 \x01(\x04R\n" +
+	"assetsSizeJ\x04\b\a\x10\bJ\x04\b\n" +
 	"\x10\vR\x11basic_base_branchR\n" +
 	"basic_only\"D\n" +
 	"\rTerminalImage\x12\x1f\n" +

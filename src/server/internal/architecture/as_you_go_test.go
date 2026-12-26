@@ -31,7 +31,7 @@ INSERT INTO import_discovery VALUES('import','architecture','[]');`); err != nil
 		if _, err := tx.Exec(ctx, `INSERT INTO architecture_graphs VALUES('repo','job','base',1,$1),('repo','other','base',2,$2)`, packScan(t, scan), []byte("not the import")); err != nil {
 			return err
 		}
-		if err := service.keepScreenPaths(ctx, tx, "import", "repo", "job", "base"); err != nil {
+		if _, err := service.keepScreenPaths(ctx, tx, "import", "repo", "job", "base"); err != nil {
 			return err
 		}
 		var paths string

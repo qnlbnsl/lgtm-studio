@@ -52,6 +52,9 @@ func (p *Part) pass(ctx context.Context) error {
 	if err := p.expirePackingRuns(ctx); err != nil {
 		return err
 	}
+	if err := p.stopUseless(ctx); err != nil {
+		return err
+	}
 	if err := p.sendStops(ctx); err != nil {
 		return err
 	}

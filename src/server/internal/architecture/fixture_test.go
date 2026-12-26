@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -289,6 +290,24 @@ type sent struct {
 	choice                     AgentChoice
 }
 
+// logBuffer keeps the log of a service that writes from several goroutines.
+type logBuffer struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.Write(p)
+}
+
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.String()
+}
+
 // fakeChats records what the part asks of the conversations and hands out agents.
 type fakeChats struct {
 	mu     sync.Mutex
@@ -301,12 +320,31 @@ type fakeChats struct {
 	// refuseAgent makes every started agent fail without a turn, as an older runner does.
 	busy        bool
 	refuseAgent bool
-	startErr    error
-	sendErr     error
-	seq         int
+	// endCause names why an agent that ended did.
+	endCause string
+	startErr error
+	sendErr  error
+	seq      int
+	// contact runs inside every write that reaches an agent, where the real conversations lock its machine.
+	contact func(ctx context.Context, tx *store.Tx) error
+	// living holds the machines on which agents of the repository still live.
+	living []string
 }
 
-func (c *fakeChats) Start(_ context.Context, _ *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error) {
+func (c *fakeChats) reach(ctx context.Context, tx *store.Tx) error {
+	c.mu.Lock()
+	contact := c.contact
+	c.mu.Unlock()
+	if contact == nil {
+		return nil
+	}
+	return contact(ctx, tx)
+}
+
+func (c *fakeChats) Start(ctx context.Context, tx *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error) {
+	if err := c.reach(ctx, tx); err != nil {
+		return Conversation{}, err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.startErr != nil {
@@ -324,23 +362,39 @@ func (c *fakeChats) Start(_ context.Context, _ *store.Tx, repositoryID string, c
 	return conversation, nil
 }
 
-func (c *fakeChats) Busy(context.Context, *store.Tx, string) (bool, error) {
+func (c *fakeChats) Busy(context.Context, machines.Querier, string) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.busy, nil
 }
 
-func (c *fakeChats) Interrupt(_ context.Context, _ *store.Tx, chatID string) error {
+func (c *fakeChats) Interrupt(ctx context.Context, tx *store.Tx, chatID string) error {
+	if err := c.reach(ctx, tx); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.interrupts = append(c.interrupts, chatID)
 	return nil
 }
 
-func (c *fakeChats) Ended(_ context.Context, _ *store.ReadTx, chatID string) (bool, error) {
+func (c *fakeChats) Ended(_ context.Context, _ *store.ReadTx, chatID string) (bool, string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.ended[chatID] || slices.Contains(c.interrupts, chatID), nil
+	return c.ended[chatID] || slices.Contains(c.interrupts, chatID), c.endCause, nil
+}
+
+// Machines adds the machine of the newest conversation, as the real one reads it from the agent.
+func (c *fakeChats) Machines(ctx context.Context, q machines.Querier, repositoryID, chatID string) ([]string, error) {
+	c.mu.Lock()
+	found := slices.Clone(c.living)
+	c.mu.Unlock()
+	if chatID == "" {
+		return found, nil
+	}
+	var current string
+	err := q.QueryRow(ctx, "SELECT runner_id FROM architecture_repositories WHERE repository_id=$1", repositoryID).Scan(&current)
+	return append(found, current), err
 }
 
 func (c *fakeChats) interrupted() []string {
@@ -349,7 +403,10 @@ func (c *fakeChats) interrupted() []string {
 	return append([]string(nil), c.interrupts...)
 }
 
-func (c *fakeChats) Send(_ context.Context, _ *store.Tx, chatID, text string) error {
+func (c *fakeChats) Send(ctx context.Context, tx *store.Tx, chatID, text string) error {
+	if err := c.reach(ctx, tx); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.sendErr != nil {
@@ -751,6 +808,8 @@ func (r *fakeReader) Export(format lgtmv1.ArchitectureExportFormat, _ *lgtmv1.Ar
 
 // fixture is one database with two repositories, each with a saved folder on its own client.
 type fixture struct {
+	// log holds what the service logged.
+	log    logBuffer
 	t      *testing.T
 	db     *store.Store
 	hub    *fakeHub
@@ -927,7 +986,7 @@ func (f *fixture) startStoppable(limits Limits) (*Service, func()) {
 	if f.real {
 		engine = Engine{}
 	}
-	svc, err := New(Options{Store: f.db, Shutdown: life, Machines: f.hub, Conversations: f.chats, Engine: engine, Limits: limits, TeamWork: f.teamWork, ImportModels: f.importModels})
+	svc, err := New(Options{Store: f.db, Shutdown: life, Machines: f.hub, Conversations: f.chats, Engine: engine, Limits: limits, TeamWork: f.teamWork, ImportModels: f.importModels, Logger: slog.New(slog.NewTextHandler(&f.log, nil))})
 	if err != nil {
 		f.t.Fatal(err)
 	}
