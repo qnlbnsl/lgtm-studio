@@ -31,6 +31,9 @@ fi
 (( pool <= capacity )) || pool=$capacity
 # Linking with the race detector needs about one gigabyte for each package, and tests run beside it.
 compilers=$(( pool < 12 ? pool : 12 ))
+# A test of ten seconds or more starts whole servers and runners. Too many of them at once starve each other, so
+# they take at most three of five places, and short tests fill the others.
+export GO_TEST_POOL_LONG=$(( pool * 3 / 5 > 0 ? pool * 3 / 5 : 1 ))
 known=${GO_TEST_POOL_TIMES:-${XDG_CACHE_HOME:-$HOME/.cache}/lgtm-studio/go-test-times}
 
 work=$(mktemp -d)
@@ -55,6 +58,7 @@ awk 'FILENAME == ARGV[1] { if ($1 + 0 > longest[$2]) longest[$2] = $1 + 0; next 
 
 # Compile each package once, and add its tests to the queue as "seconds number folder test", the longest first.
 : > "$work/queue"
+: > "$work/long"
 compile() {
     xargs -a "$work/ordered" -P "$compilers" -L 1 bash -c '
         set -eo pipefail
@@ -67,7 +71,7 @@ compile() {
             printf "FAIL\t%s\t[the tests could not be listed]\n" "$3" >&2; cat -- "$GO_TEST_POOL_WORK/out/names-$1" >&2; exit 1; }
         awk -v number="$1" -v folder="$2" -v package="$3" "
             FILENAME == ARGV[1] { if (\$2 == package) seconds[\$3] = \$1; next }
-            /^Test/ { print (\$1 in seconds ? seconds[\$1] : 1e9), number, folder, \$1 }" \
+            /^Test/ { print (\$1 in seconds ? seconds[\$1] : 9), number, folder, \$1 }" \
             "$GO_TEST_POOL_WORK/known" "$GO_TEST_POOL_WORK/out/names-$1" |
             sort -k1,1gr > "$GO_TEST_POOL_WORK/out/list-$1"
         exec 9> "$GO_TEST_POOL_WORK/lock"
@@ -88,8 +92,19 @@ seq "$pool" | xargs -P "$pool" -L 1 bash -c '
         ended=; [[ ! -e $GO_TEST_POOL_WORK/compiled ]] || ended=yes
         exec 9> "$GO_TEST_POOL_WORK/lock"
         flock 9
-        line=
-        read -r line < "$GO_TEST_POOL_WORK/queue" && sed -i 1d "$GO_TEST_POOL_WORK/queue"
+        # The file named long has one line for each long test that runs. When the places for long tests are
+        # taken, the worker takes the longest short test, or waits.
+        most=1e9
+        (( $(wc -l < "$GO_TEST_POOL_WORK/long") < GO_TEST_POOL_LONG )) || most=10
+        at=$(awk -v most="$most" "\$1 + 0 < most + 0 { print NR; exit }" "$GO_TEST_POOL_WORK/queue")
+        line= long=
+        if [[ -n $at ]]; then
+            line=$(sed -n "${at}p" "$GO_TEST_POOL_WORK/queue")
+            sed -i "${at}d" "$GO_TEST_POOL_WORK/queue"
+            [[ ${line%%[. ]*} -lt 10 ]] || { long=yes; echo x >> "$GO_TEST_POOL_WORK/long"; }
+        elif [[ -s $GO_TEST_POOL_WORK/queue ]]; then
+            ended=
+        fi
         exec 9>&-
         if [[ -z $line ]]; then
             [[ -z $ended ]] || exit $failed
@@ -110,6 +125,12 @@ seq "$pool" | xargs -P "$pool" -L 1 bash -c '
         printf "%.1f %s %s %s %s\n" "$(echo "$(date +%s.%N) - $begin" | awk "{print \$1 - \$3}")" "$result" "$number" \
             "${folder##*/}" "$name" >> "$GO_TEST_POOL_WORK/done"
         [[ $result == ok ]] || failed=1
+        if [[ -n $long ]]; then
+            exec 9> "$GO_TEST_POOL_WORK/lock"
+            flock 9
+            sed -i 1d "$GO_TEST_POOL_WORK/long"
+            exec 9>&-
+        fi
     done
 ' _ || status=1
 wait
