@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"math/rand/v2"
 	"testing"
 
@@ -150,4 +151,42 @@ func checkUINoisyPages(t *testing.T, ctx context.Context, tx *store.Tx) error {
 		t.Fatal("shared review", reply, err)
 	}
 	return nil
+}
+
+func TestUICropStaysReadable(t *testing.T) {
+	// A wide crop with a one pixel line, on a ground that a PNG cannot pack.
+	const w, h = 1232, 88
+	src := image.NewNRGBA(image.Rect(0, 0, w, h))
+	rng := rand.New(rand.NewPCG(5, 77))
+	for i := range src.Pix {
+		src.Pix[i] = 240 + byte(rng.Uint32()&15)
+		if i%4 == 3 || i/src.Stride == 40 {
+			src.Pix[i] = 255 * byte(i%4/3)
+		}
+	}
+	var data bytes.Buffer
+	if err := png.Encode(&data, src); err != nil {
+		t.Fatal(err)
+	}
+	small, err := uiCrop(data.Bytes(), w, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := png.Decode(bytes.NewReader(small))
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := got.Bounds()
+	if len(small) > uiCropBytes || size.Dx() < 200 || math.Abs(float64(size.Dx())/float64(size.Dy())-float64(w)/h) > 1 {
+		t.Fatal("the crop is unreadable", len(small), size)
+	}
+	dark := 0
+	for y := range size.Dy() {
+		if r, _, _, _ := got.At(size.Dx()/2, y).RGBA(); r>>8 < 225 {
+			dark++
+		}
+	}
+	if dark == 0 {
+		t.Fatal("the line is lost")
+	}
 }

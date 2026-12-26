@@ -10,7 +10,7 @@ const files = new Map([
 ]);
 
 export const samples = [
-  ...['button', 'button-main', 'button-off', 'badge', 'face', 'icon', 'tab', 'meter', 'switch', 'card', 'toast', 'menu', 'dialog',
+  ...['button', 'button-main', 'button-off', 'badge', 'face', 'icon', 'tab', 'meter', 'gauge', 'route', 'switch', 'card', 'toast', 'menu', 'dialog',
     'code', 'prose', 'form', 'composer', 'table', 'steps', 'quote', 'bar', 'fields', 'note', 'price', 'glass', 'notice', 'at', 'greeting'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id } })),
   { component: 'button', state: 'focused', script: { selector: '#button', focus: '#button' } },
   { component: 'composer', state: 'focused', script: { selector: '#composer', focus: '#composer textarea' } },

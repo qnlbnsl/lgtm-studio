@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"image/draw"
 	"image/png"
+	"math"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -69,7 +71,12 @@ func (s *Service) compareUI(ctx context.Context, j *uiJob, raw []byte) (uiCheck,
 	return check, nil
 }
 
-// Keep full-size crops for identity and shrink only the copy sent to the agent.
+// Two copies of this size fit into one answer to the agent.
+const uiCropBytes = 16 << 10
+
+// Keep full-size crops for identity and shrink only the copy sent to the agent, by no more than its
+// size needs. Every pixel of the copy is the average of those that it stands for, so that a line of
+// text or a thin border stays visible in it.
 func uiCrop(data []byte, w, h int) ([]byte, error) {
 	if !uiPNG(data) {
 		return nil, errMachineReply
@@ -78,18 +85,46 @@ func uiCrop(data []byte, w, h int) ([]byte, error) {
 	if err != nil || src.Bounds().Dx() != w || src.Bounds().Dy() != h {
 		return nil, errMachineReply
 	}
-	if len(data) <= 16<<10 {
+	if len(data) <= uiCropBytes {
 		return data, nil
 	}
-	dst := image.NewNRGBA(image.Rect(0, 0, min(w, 60), min(h, 60)))
-	for y := 0; y < dst.Rect.Dy(); y++ {
-		for x := 0; x < dst.Rect.Dx(); x++ {
-			dst.Set(x, y, src.At(x*w/dst.Rect.Dx(), y*h/dst.Rect.Dy()))
+	scale := min(0.95, 1.5*math.Sqrt(uiCropBytes/float64(len(data))))
+	for {
+		dst := shrink(src, max(1, int(float64(w)*scale)), max(1, int(float64(h)*scale)))
+		var b bytes.Buffer
+		if err = png.Encode(&b, dst); err != nil || b.Len() <= uiCropBytes {
+			return b.Bytes(), err
+		}
+		scale *= 0.9
+	}
+}
+
+func shrink(src image.Image, w, h int) image.Image {
+	from := src.Bounds()
+	all, ok := src.(*image.NRGBA)
+	if !ok {
+		all = image.NewNRGBA(from)
+		draw.Draw(all, from, src, from.Min, draw.Src)
+	}
+	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		top, bottom := y*from.Dy()/h, max((y+1)*from.Dy()/h, y*from.Dy()/h+1)
+		for x := range w {
+			left, right := x*from.Dx()/w, max((x+1)*from.Dx()/w, x*from.Dx()/w+1)
+			var sum [4]int
+			for v := top; v < bottom; v++ {
+				for u := left; u < right; u++ {
+					for c := range sum {
+						sum[c] += int(all.Pix[v*all.Stride+u*4+c])
+					}
+				}
+			}
+			for c, value := range sum {
+				dst.Pix[y*dst.Stride+x*4+c] = byte(value / ((bottom - top) * (right - left)))
+			}
 		}
 	}
-	var b bytes.Buffer
-	err = png.Encode(&b, dst)
-	return b.Bytes(), err
+	return dst
 }
 
 func (r uiRegion) evidence() (string, string, string, error) {

@@ -295,9 +295,36 @@
     }
     return out;
   }
+  // The design tool drops the dashes of an icon's line, and a gauge that is one long dash would become a
+  // full ring. Every dash becomes a line of its own, as a path.
+  function dashes(el, s) {
+    if (!el.getTotalLength || s.strokeDasharray === 'none' || s.stroke === 'none') return null;
+    const all = el.getTotalLength(), scale = el.pathLength?.baseVal > 0 ? all / el.pathLength.baseVal : 1;
+    let parts = s.strokeDasharray.split(/[\s,]+/).map((v) => parseFloat(v) * scale);
+    if (!all || parts.some((v) => !(v >= 0)) || !parts.some((v) => v > 0)) return null;
+    if (parts.length % 2) parts = [...parts, ...parts];
+    const turn = parts.reduce((a, b) => a + b, 0), circle = el.tagName === 'circle', r = circle && el.r.baseVal.value;
+    if (all / turn > 500) return null;
+    const point = (at) => { const p = el.getPointAtLength(at); return `${P(p.x)} ${P(p.y)}`; };
+    let out = '', at = -((((parseFloat(s.strokeDashoffset) || 0) * scale) % turn + turn) % turn);
+    for (let i = 0; at < all; at += parts[i++ % parts.length]) {
+      const from = Math.max(0, at), to = Math.min(all, at + parts[i % parts.length]);
+      if (i % 2 || to < from || at + parts[i % parts.length] < 0) continue;
+      if (circle) {
+        const cx = el.cx.baseVal.value, cy = el.cy.baseVal.value, on = (v) => `${P(cx + r * Math.cos(v / r))} ${P(cy + r * Math.sin(v / r))}`;
+        out += `M${on(from)}`;
+        for (let k = 1; k <= 3; k++) out += `A${r} ${r} 0 0 1 ${on(from + (to - from) * k / 3)}`;
+      } else {
+        const steps = Math.max(1, Math.ceil((to - from) * 2));
+        out += `M${point(from)}`;
+        for (let k = 1; k <= steps; k++) out += `L${point(from + (to - from) * k / steps)}`;
+      }
+    }
+    return out;
+  }
   function svgSpec(el, cs) {
     const r = el.getBoundingClientRect();
-    const clone = el.cloneNode(true);
+    const clone = el.cloneNode(true), cut = [];
     const resolve = (src, dst) => {
       const s = getComputedStyle(src);
       for (const a of ['stroke', 'fill']) {
@@ -309,9 +336,20 @@
         const value = s.getPropertyValue(a), initial = { 'stroke-width': '1px', 'stroke-linecap': 'butt', 'stroke-linejoin': 'miter' }[a] ?? '1';
         if (value && (value !== initial || dst.hasAttribute(a)) && !(a === 'opacity' && src === el)) dst.setAttribute(a, value.replace(/px$/, ''));
       }
+      const lines = dashes(src, s);
+      if (lines !== null) cut.push([dst, lines]);
       [...src.children].forEach((c, i) => dst.children[i] && resolve(c, dst.children[i]));
     };
     resolve(el, clone);
+    for (const [shape, d] of cut) {
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      for (const { name, value } of shape.attributes) if (/^(stroke(-width|-linecap|-linejoin|-opacity)?|opacity|transform)$/.test(name)) line.setAttribute(name, value);
+      line.setAttribute('fill', 'none');
+      line.setAttribute('d', d);
+      if (d) shape.after(line);
+      if (shape.getAttribute('fill') === 'none') shape.remove();
+      else shape.setAttribute('stroke', 'none');
+    }
     for (const path of clone.querySelectorAll('path[d]')) if (/a/i.test(path.getAttribute('d'))) path.setAttribute('d', curves(path.getAttribute('d')));
     for (const a of ['class', 'aria-hidden', 'role', 'style', 'data-uic']) clone.removeAttribute(a);
     for (const a of ['stroke', 'fill']) {

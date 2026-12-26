@@ -9,9 +9,10 @@ const key = name => new Bun.CryptoHasher('sha256').update(name).digest('hex');
 const queue = [];
 let wake = () => {}, closed = false;
 
-async function draw({ id, component, state, capture }) {
+// `spec` is a drawing with a fault, for a test of the comparison. The check still knows the true one.
+async function draw({ id, component, state, capture, spec }) {
   const job = { Kind: capture.script.selector ? 'component' : 'screen', Key: key(component + state), Name: `${component} ${state}`, Masters: {}, Links: {}, Capture: capture };
-  const drawn = await runUIImport({ ...job, Action: 'capture' }, null, true, signal);
+  const drawn = await runUIImport({ ...job, Action: 'capture', Capture: { ...capture, spec: spec ?? capture.spec } }, null, true, signal);
   if (drawn.result.error) return { id, error: drawn.result.error };
   const file = new File([drawn.document], 'document.fig');
   const { result } = await runUIImport({ ...job, Action: 'check', Node: drawn.result.node, Snapshot: drawn.result.snapshot }, file, false, signal);

@@ -111,6 +111,23 @@ test('A nested displacement fails placement even at the correct root size',async
   assert.ok(!placementMatches(graph,root,screen));
 });
 
+test('A text in a font that the page did not load is placed by itself and may have another width',async()=>{
+  const {markForeignText,placementMatches}=await import('./ui-spec.mjs');
+  const text={...frame,t:'text',name:'Save',text:'Save',font:'Arial',size:13,weight:400,lh:20,color:'#000000',align:'left',w:30,h:20};
+  const spec={...frame,children:[text],layout:{dir:'row',gap:0,pad:{t:0,r:0,b:0,l:0},justify:'start',items:'start'}};
+  const child={type:'TEXT',x:0,y:0,width:36,height:20},root={type:'FRAME',id:'root',width:100,height:20};
+  const graph={getChildren:n=>n==='root'?[child]:[]};
+  const job=fonts=>({Kind:'screen',Key:'0'.repeat(64),Name:'Page',Capture:{script:{},fonts,spec:structuredClone(spec)}});
+  const own=job([{family:'arial'}]),other=job([{family:'Inter'}]);
+  for (const j of [own,other]) markForeignText(j);
+  assert.ok(!placementMatches(graph,root,own));
+  assert.ok(placementMatches(graph,root,other));
+  assert.match(renderSpec(own,new Map()).jsx,/flex="row"/);
+  assert.doesNotMatch(renderSpec(other,new Map()).jsx,/flex="row"/);
+  child.x=2;
+  assert.ok(!placementMatches(graph,root,other));
+});
+
 test('Removing a flow after recreating its master still requires the original screen',()=>{
   const graph={getChildren:()=>[{type:'INSTANCE',id:'old',componentId:'deleted'}]};
   const job={Masters:{button:'new'},Flow:{instance_id:'old'}};
