@@ -96,13 +96,22 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 		})
 }
 
-func loadMigrations(parts []Migrations) (map[string][]migrationFile, error) {
-	builtin, err := fs.Sub(storeMigrations, "migrations")
+// OwnMigrations returns the store's own part, which Migrate always adds to the given parts.
+func OwnMigrations() (Migrations, error) {
+	files, err := fs.Sub(storeMigrations, "migrations")
 	if err != nil {
-		return nil, errManifest
+		return Migrations{}, errManifest
+	}
+	return Migrations{Part: storePart, Files: files}, nil
+}
+
+func loadMigrations(parts []Migrations) (map[string][]migrationFile, error) {
+	own, err := OwnMigrations()
+	if err != nil {
+		return nil, err
 	}
 	manifest := make(map[string][]migrationFile, len(parts)+1)
-	for _, part := range append([]Migrations{{Part: storePart, Files: builtin}}, parts...) {
+	for _, part := range append([]Migrations{own}, parts...) {
 		if !migrationPartName.MatchString(part.Part) || part.Files == nil {
 			return nil, errManifest
 		}

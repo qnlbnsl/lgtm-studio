@@ -3,6 +3,8 @@ package migrated
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -74,6 +76,19 @@ func TestNewMigratedStore(t *testing.T) {
 	}
 	if exists {
 		t.Fatalf("database %q still exists after the test finished", databaseName)
+	}
+}
+
+// A change of the store's own migrations changes the schema too, so the key covers them.
+func TestKeyCoversTheStoresOwnMigrations(t *testing.T) {
+	t.Parallel()
+	key, err := Key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	nothing := sha256.Sum256(nil)
+	if key == hex.EncodeToString(nothing[:])[:32] {
+		t.Fatal("the key without other parts names no contents, want the store's own migrations in it")
 	}
 }
 

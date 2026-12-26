@@ -31,10 +31,15 @@ func NewStore(t testing.TB, schema string, parts ...store.Migrations) *store.Sto
 	return s
 }
 
-// Key names the schema that the migrations make, by their parts, names and contents.
+// Key names the schema that Migrate makes, by the parts, names and contents of the store's own migrations
+// and the given ones.
 func Key(parts ...store.Migrations) (string, error) {
+	own, err := store.OwnMigrations()
+	if err != nil {
+		return "", err
+	}
 	hash := sha256.New()
-	for _, part := range parts {
+	for _, part := range append([]store.Migrations{own}, parts...) {
 		fmt.Fprintf(hash, "part %q\n", part.Part)
 		err := fs.WalkDir(part.Files, ".", func(path string, entry fs.DirEntry, err error) error {
 			if err != nil || entry.IsDir() {
