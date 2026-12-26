@@ -60,19 +60,10 @@ type classifiedEvent struct {
 
 func (s *State) applyEventClassified(ctx context.Context, machineID, streamID string, event *linkv1.Event, beforeCommit func(context.Context, string, uint64) error) (classifiedEvent, error) {
 	var result classifiedEvent
-	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		machine, err := s.registry.Lock(ctx, tx, machineID)
-		if err == machines.ErrNoMachine {
-			return ErrUnknownMachine
-		}
-		if err != nil {
-			return err
-		}
-		s.locked(ctx, machineID)
-
+	err := s.writeStream(ctx, machineID, streamID, 0, func(ctx context.Context, tx *store.Tx, machine machines.Machine) error {
 		var mark, cutoff uint64
 		var inventoryReceived bool
-		err = tx.QueryRow(ctx, `
+		err := tx.QueryRow(ctx, `
 SELECT m.event_mark, c.fresh_report_after, c.agent_starts_received
 FROM link_machines m JOIN link_connections c USING (machine_id)
 WHERE m.machine_id = $1 AND c.stream_id = $2`, machineID, streamID).Scan(&mark, &cutoff, &inventoryReceived)

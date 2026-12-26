@@ -233,14 +233,16 @@ func (s *streamingService) checkFrame(ctx context.Context, machineID, streamID s
 	return false, nil
 }
 
-// The controls observe the reader and let tests drive its monotonic watchdog.
+// Tests can observe the reader, drive its watchdog and shorten writer waits.
 type streamControlsKey struct{}
 
 type streamControls struct {
-	now          func() time.Time
-	timer        func(time.Duration) (<-chan time.Time, func())
-	afterReceive func(*linkv1.OpenRequest, error)
-	readerDone   func()
+	writerWait    time.Duration
+	onWriterRetry func()
+	now           func() time.Time
+	timer         func(time.Duration) (<-chan time.Time, func())
+	afterReceive  func(*linkv1.OpenRequest, error)
+	readerDone    func()
 }
 
 func steadyControls(ctx context.Context) streamControls {

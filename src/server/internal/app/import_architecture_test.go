@@ -360,11 +360,6 @@ func (w wholeServer) enroll(t *testing.T) *machinetest.Machine {
 	return machine
 }
 
-// The first schema copy releases all the waiting SQLite servers at once.
-// With six concurrent imports under the race detector, a runner lost its
-// database connection. Keep at most three of these whole servers live.
-var localImportSlots = make(chan struct{}, 3)
-
 // wholeServers runs a test against the assembled server on both databases.
 func wholeServers(t *testing.T, test func(*testing.T, wholeServer)) {
 	t.Run("PostgreSQL", func(t *testing.T) {
@@ -377,8 +372,6 @@ func wholeServers(t *testing.T, test func(*testing.T, wholeServer)) {
 	})
 	t.Run("SQLite", func(t *testing.T) {
 		t.Parallel()
-		localImportSlots <- struct{}{}
-		t.Cleanup(func() { <-localImportSlots })
 		cfg, keys := localConfig(t), new(testUserKeys)
 		sqliteCheck(t, makeWorkspace(cfg.DataFolder))
 		path := filepath.Join(cfg.DataFolder, "studio.sqlite")

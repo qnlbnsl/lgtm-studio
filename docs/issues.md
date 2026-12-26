@@ -6894,3 +6894,17 @@ The delayed call arrives after that, and the lead gets a second message about th
 No text is lost, because `read_worker` then returns the report and the later answer.
 Every deployment mode behaves in the same way.
 What must hold: the lead hears of one report once, whichever turn answered last.
+
+## 2693. The whole import tests still fail intermittently under load on SQLite
+
+Found on 2026-12-25 while checking issue 2692 with six tests at a time under the race detector.
+In one run of `TestImportAsksNothingBeforeItsMap`, the test client timed out waiting for `RepositorySetup`.
+In another run, `TestImportDiscoverySettlesItsExplorers` saw the stopped explorer of tests marked as interrupted, but the products part stayed pending.
+Neither run reported a closed runner stream.
+In a separate run the server closed the stream during the third explorer start and reported an unreachable database.
+That run did not capture which operation failed.
+Three runs with tracing then passed all six imports and showed five writer waits recovering on the same stream.
+With an extra 150 milliseconds on every SQLite write commit, the separate connection that `TestWholeImport` uses to update the sprint could not acquire the writer in five seconds.
+The server kept the runner connected until the test shut it down.
+The next check is to record the state of the lead and its waiting notices when the products part stays pending.
+The tests are in `src/server/internal/app/import_architecture_test.go` and `src/server/internal/app/import_whole_test.go`.

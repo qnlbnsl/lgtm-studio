@@ -27890,3 +27890,16 @@ The answer to a later question and the report stay readable side by side.
 An explorer that ends its turn with a text answer still counts as reported.
 Every deployment mode behaves in the same way, because the report is stored by the server on PostgreSQL and on SQLite.
 The checks are `TestDiscoveryReport`, `TestDiscoveryReportNamesItsTurn` and `TestDiscoveryReportOutlivesItsTurn`.
+
+## 2692. A busy database disconnects a healthy runner during an import
+
+Found on 2026-12-25 in `claimNext` and `sendClaimed` in `src/server/internal/link/`. State: closed.
+Waiting for the single SQLite writer could use up the two seconds for a command before the server ran its first query.
+The server closed the stream and reported that it could not reach its database.
+Calls with the old connection token then failed until the runner reconnected.
+The fix applies to all four deployment modes on SQLite and PostgreSQL.
+When the wait for a writer or the machine lock expires, the server checks that the database still answers and the stream is current.
+It then retries the same step with the same command in its place in the queue.
+Once the server holds the lock, it runs the step only once, even if it loses the reply to a commit.
+Heartbeats, events, results and the writes after the welcome use the same check.
+The checks are `TestStreamWriterWait`, `TestStreamWriterCannotReachDatabase` and `TestImportDiscoverySettlesItsExplorers`.

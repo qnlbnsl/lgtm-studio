@@ -3,7 +3,6 @@ package link
 import (
 	"container/list"
 	"context"
-	"errors"
 	"sync"
 	"time"
 
@@ -104,7 +103,7 @@ func (s *State) SendNext(ctx context.Context, machineID, streamID string, send f
 	}
 	command, more, err := s.claimNext(ctx, machineID, streamID, &session.cursor)
 	if err != nil {
-		return false, commandStoreError(ctx, err)
+		return false, err
 	}
 	var sent bool
 	if command != nil {
@@ -139,18 +138,11 @@ WHERE id = $1 AND machine_id = $2 AND sent_stream_id = $3 AND attempt = $4
   AND outcome IS NULL AND staged_outcome IS NULL AND NOT dispatched`
 
 func (s *State) sendClaimed(ctx context.Context, machineID, streamID string, command *linkv1.Command, send func(context.Context) error) (bool, error) {
-	budget, cancel := context.WithTimeout(ctx, commandSendLimit)
-	defer cancel()
-
 	var sent bool
 	var sendErr error
 	var handoffCommitted, needsTransport bool
 	claim := []any{command.GetId(), machineID, streamID, int64(command.GetAttempt())}
-	writeAttempt := func(ctx context.Context, tx *store.Tx) error {
-		machine, err := s.lockCommandStream(ctx, tx, machineID, streamID)
-		if err != nil {
-			return err
-		}
+	writeAttempt := func(ctx context.Context, tx *store.Tx, machine machines.Machine) error {
 		ready, err := runReady(ctx, tx, machineID)
 		if err != nil || !ready {
 			return err
@@ -265,26 +257,19 @@ FROM link_commands
 		sent = err == nil
 		return err
 	}
-	err := s.store.Write(budget, writeAttempt)
+	err := s.writeStream(ctx, machineID, streamID, commandSendLimit, writeAttempt)
 	if err == nil && needsTransport {
 		handoffCommitted = true
 		if afterHandoff, _ := ctx.Value(afterCommandHandoffKey{}).(func(context.Context, *linkv1.Command) error); afterHandoff != nil {
-			if err := afterHandoff(budget, command); err != nil {
-				return false, commandStoreError(ctx, err)
+			if err := afterHandoff(ctx, command); err != nil {
+				return false, err
 			}
 		}
-		err = s.store.Write(budget, writeAttempt)
+		err = s.writeStream(ctx, machineID, streamID, commandSendLimit, writeAttempt)
 	}
 	// The store sanitizes callback errors. Keep the transport error for Open's fixed status mapping.
 	if sendErr != nil {
 		return false, sendErr
 	}
-	return sent && err == nil, commandStoreError(ctx, err)
-}
-
-func commandStoreError(ctx context.Context, err error) error {
-	if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
-		return errDatabaseUnavailable
-	}
-	return err
+	return sent && err == nil, err
 }
