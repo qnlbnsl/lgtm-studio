@@ -769,6 +769,9 @@ func (s *jsScan) docAt(i int) string {
 // methodCall reads a call of a method.
 func (s *jsScan) methodCall(i int, word string) {
 	name := s.receiver(i)
+	if word == "test" && (name == "Deno" || name == "QUnit") && architecture.BareTestScript(s.file) {
+		s.testCalls = true
+	}
 	if _, verb := jsVerbs[word]; verb {
 		if s.redisLike(name) {
 			s.redisCall(i, word)
