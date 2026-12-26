@@ -6847,3 +6847,30 @@ The drawing holds the screen twice, once under each name.
 No test shows this yet, because it was found by reading.
 Where: `recoverUIDrawing` in `src/server/internal/mockups/ui_drawing.go`, and `deploy/openpencil-tools/ui-import.mjs`.
 A repair would look for the identifier of the node in the stored record first, and for the name only after it.
+
+## 2686. A runner that waits for approval keeps its old version after the approval
+
+Found on 2026-12-25 during an update of a running server.
+The server offers an update to a managed runner only when an approved machine connects.
+A machine that waits for its approval is connected already, and the approval does not end that connection.
+The runner then works with its old version until its next connection, for instance after a restart of the server.
+An import that starts in this time reads the repository with the old runner.
+Where: `src/server/internal/link/handshake.go`, and `ApproveRunner` in `src/server/internal/machines/records.go`.
+A repair would offer the update on the open connection at the approval, or let the runner connect again.
+
+## 2687. The first download of the agent programs is invisible
+
+Found on 2026-12-25 on a new machine.
+After the approval, the runner downloads the pinned programs of Claude Code and Codex, which are several hundred megabytes.
+During that time the machine reports no models for them, and no page says that a download runs or how far it is.
+An import that starts in this time cannot use these harnesses.
+Where: `describer.Describe` in `src/runner/internal/agents/describe.go`, and the Machines page.
+A repair would report the progress as an installation from the settings page does, and New project would name it.
+
+## 2688. A very slow download of an agent program is never tried again
+
+Found on 2026-12-25 on a new machine.
+A download from GitHub ran at about twenty kilobytes a second, while another file from GitHub came at eight megabytes a second.
+The runner keeps such a connection until the limit of the whole transfer.
+Where: `adapterCache.fetch` in `src/runner/internal/agents/adapter.go`.
+A repair would open a new connection when the speed stays below a lower limit for some seconds.
