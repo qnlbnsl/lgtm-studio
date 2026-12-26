@@ -6958,12 +6958,13 @@ The import stops until the owner approves these requirements as well.
 The import workflow of 2026-12-18 states that there is no separate plan approval.
 The page shows "Import in progress" while the import waits for the owner, although no agent works.
 The approval has no tab of its own, and only the button "Import requirements" at the end of the Extras step leads to it.
-The tab "Deliverables" lists finished work only, so it is empty at this point and does not lead to the approval.
+The tab "Deliverables" of an import opens a page without any content at every stage, so it shows neither the deliverables nor the approval.
 Every deployment mode behaves in the same way.
 What must hold: saving the Extras approves the import, and the work starts once the lead has written the requirements.
 The requirements stay readable, and the owner can still change them or end the import.
 Studio asks again only for something outside the choice, such as another component, a package installation without permission, or tests that were not chosen.
 The owner sees the size of the work before saving, and the button says that it starts the import.
+The tab "Deliverables" shows the deliverables of the import and their state.
 While an import waits for the owner, the page says so and leads to the decision.
 The owner sees a picture of changed wording before it goes live.
 Where: `src/client/ui/src/screens/import-center/extras.tsx` and `index.tsx`; `EndResultView` in `src/client/ui/src/screens/mission.tsx`; the tabs of an import in `src/client/ui/src/app.tsx`; `AgreeEndResult` on the server.
