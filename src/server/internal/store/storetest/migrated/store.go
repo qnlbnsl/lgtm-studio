@@ -3,6 +3,10 @@ package migrated
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io/fs"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -27,10 +31,34 @@ func NewStore(t testing.TB, schema string, parts ...store.Migrations) *store.Sto
 	return s
 }
 
+// Key names the schema that the migrations make, by their parts, names and contents.
+func Key(parts ...store.Migrations) (string, error) {
+	hash := sha256.New()
+	for _, part := range parts {
+		fmt.Fprintf(hash, "part %q\n", part.Part)
+		err := fs.WalkDir(part.Files, ".", func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			data, err := fs.ReadFile(part.Files, path)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(hash, "file %q %d\n", path, len(data))
+			_, err = hash.Write(data)
+			return err
+		})
+		if err != nil {
+			return "", err
+		}
+	}
+	return hex.EncodeToString(hash.Sum(nil))[:32], nil
+}
+
 // Template prepares a schema once. Each caller of NewDatabase gets its own
 // PostgreSQL database, without any of the previous caller's data or sessions.
 func Template(parts ...store.Migrations) *storetest.Template {
-	return &storetest.Template{Prepare: func(ctx context.Context, config *pgxpool.Config) error {
+	return &storetest.Template{Key: func() (string, error) { return Key(parts...) }, Prepare: func(ctx context.Context, config *pgxpool.Config) error {
 		db, err := store.Open(ctx, config, store.ConnectionPolicy{})
 		if err != nil {
 			return err

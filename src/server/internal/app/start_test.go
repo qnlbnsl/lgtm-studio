@@ -33,6 +33,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/porttest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	schematest "github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault/vaulttest"
 )
@@ -91,14 +92,7 @@ func testAddress(t *testing.T) string {
 
 // migrated is a database with the current tables. The migrations are most of the work of a first start.
 // When every test repeats them at the same time, the deadlines of a start run out on a busy host.
-var migrated = storetest.Template{Prepare: func(ctx context.Context, config *pgxpool.Config) error {
-	s, err := store.Open(ctx, config, store.ConnectionPolicy{})
-	if err != nil {
-		return err
-	}
-	defer s.Close()
-	return s.Migrate(ctx, migrations()...)
-}}
+var migrated = schematest.Template(migrations()...)
 
 func appConfig(t *testing.T) (config.Config, *pgx.Conn) {
 	t.Helper()
