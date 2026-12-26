@@ -171,6 +171,50 @@ it('keeps projects and an open request available when an imported checkout is of
   await vi.waitFor(() => expect(s.ui.ccEdit).toBe(false));
 });
 
+it('keeps a setup-only read out of Settings during and after a failed full read', async () => {
+  const commit = 'a'.repeat(40);
+  const inventory = { head: commit, branch: 'main', setupRead: RepositorySetupRead.VALID, summary: 'Guide' };
+  let fail!: () => void;
+  const full = new Promise<never>((_, reject) => { fail = () => reject(Error('Full read failed.')); });
+  const read = vi.fn(async ({ setupOnly }: { setupOnly?: boolean }) => setupOnly
+    ? create(RepositorySetupResponseSchema, { state: 'ready', commit, inventory }) : full);
+  const page = repositoryPage(read);
+  await vi.waitFor(() => expect(page.state.view.kind).toBe('imported'));
+  page.open('setup');
+  await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  expect(root.textContent).toContain('Reading saved setup');
+  expect(root.textContent).not.toContain('0 source files');
+  expect(page.state.scan.data).toBeUndefined();
+  page.draw();
+  fail();
+  await vi.waitFor(() => expect(root.textContent).toContain('Full read failed.'));
+  expect(root.textContent).not.toContain('0 source files');
+  expect(page.state.scan.data).toBeUndefined();
+  expect(root.querySelector('button')?.textContent).toBe('Retry scan');
+});
+
+it('keeps a setup-only read from another tab out of the start panel until the full inventory arrives', async () => {
+  const inventory = { head: 'a'.repeat(40), branch: 'main', setupRead: RepositorySetupRead.MISSING };
+  let finish!: () => void;
+  const full = new Promise<void>(resolve => { finish = resolve; });
+  const page = repositoryPage(async ({ setupOnly }) => {
+    if (setupOnly) return create(RepositorySetupResponseSchema, { directImport: true, inventory });
+    await full;
+    return create(RepositorySetupResponseSchema, { directImport: true, inventory: { ...inventory, files: 42 }, importLeadHarnesses: ['codex'] });
+  });
+  page.s.machines.push({ id: 'laptop', status: 'online', harnesses: { codex: '1' } } as State['machines'][number]);
+  page.open('other');
+  await vi.waitFor(() => expect(page.state.view.kind).toBe('new'));
+  page.open('center');
+  page.draw();
+  expect(root.querySelector('[data-start-import]')).toBeNull();
+  expect(root.textContent).toContain('Reading the repository');
+  finish();
+  await vi.waitFor(() => expect(root.textContent).toContain('42 files'));
+  expect(root.querySelector<HTMLSelectElement>('[data-import-lead] select')?.value).toBe('codex');
+  expect(root.querySelector('button')?.disabled).toBe(false);
+});
+
 it('withholds restore after a failed full scan until a fresh inventory confirms the saved setup', async () => {
   const inventory = { head: 'a'.repeat(40), branch: 'main', setupRead: RepositorySetupRead.VALID, summary: 'Guide' };
   let fail = true;

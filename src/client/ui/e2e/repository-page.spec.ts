@@ -409,6 +409,27 @@ pageTest.describe('repository import on a laptop', () => {
     pageTest.skip(info.project.name !== 'desktop', 'The repository and conversation are visible together on a laptop.');
   });
 
+  pageTest('opening the Command center from Board waits for the file count and import leads', async ({ page, peer }) => {
+    peer.setup.enabled = true;
+    const calls = peer.setup.read.calls;
+    const inventory = { head: 'a'.repeat(40), branch: 'main', setupRead: RepositorySetupRead.MISSING };
+    await open(page, peer, `/r/${repository.id}/board`, [], []);
+    await expect.poll(() => calls.length).toBe(1);
+    expect(calls[0]!.body.setupOnly).toBe(true);
+    calls[0]!.reply({ directImport: true, inventory });
+    await expect(await agentColumn(page, false)).toContainText('Nothing is imported yet');
+    await page.getByRole('link', { name: 'Command center', ...exact }).click();
+    await expect.poll(() => calls.length).toBe(2);
+    expect(calls[1]!.body.setupOnly).toBe(false);
+    await expect(page.getByText('Reading the repository', exact)).toBeVisible();
+    const panel = page.locator('[data-start-import]');
+    await expect(panel).toHaveCount(0);
+    calls[1]!.reply({ directImport: true, inventory: { ...inventory, files: 42 }, importLeadHarnesses: ['claude'] });
+    await expect(panel).toContainText('42 files');
+    await expect(panel.getByLabel('Import lead', exact)).toHaveValue('claude');
+    await expect(panel.getByRole('button', { name: 'Start importing', ...exact })).toBeEnabled();
+  });
+
   pageTest('a failed full scan never reads as not imported, and the retry reads the checkout again', async ({ page, peer }) => {
     peer.setup.enabled = true;
     let failing = true;

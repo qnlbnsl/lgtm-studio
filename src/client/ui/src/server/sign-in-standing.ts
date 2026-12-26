@@ -40,7 +40,7 @@ export interface Standing {
 const REFUSALS: readonly StandingKind[] = ['refused', 'signed_out', 'off', 'never', 'machine_only'];
 export const isRefusal = (kind: StandingKind | undefined): boolean => !!kind && REFUSALS.includes(kind);
 
-/** The time that all checks on a machine together hold a start. It begins again only after a sign-in that works. */
+// Measure elapsed time on the monotonic clock so a wall clock correction cannot prolong either wait.
 const HOLD_MS = 30_000;
 // CheckSignIn returns no command id. Only profile preparation has a pending flag on the watch.
 // Bound an unanswered check by describeLifetime in the server's signins package.
@@ -57,30 +57,54 @@ const sessionOf = (scope: SessionScope): Session => {
   return session;
 };
 const keyOf = (signIn: SignIn, runnerId: string) => signIn.id + '\0' + runnerId;
-/** Changes with every answer of the machine and with every new secret. */
+/** Identifies the last reported state of the account on this machine. */
 function markOf(signIn: SignIn, runnerId: string): string {
   const entry = machineEntry(signIn, runnerId);
   return [checkedAt(entry), entry?.state, entry?.checkFailure, entry?.profilePending, entry?.description?.signedIn,
     entry?.refusedElsewhere, signIn.secretChangedAt ? timestampMs(signIn.secretChangedAt) : 0].join(' ');
 }
 
+/** Renewal clears the old result before the machine sends its answer. Keep the original deadline. */
+function observeCheck(session: Session, signIn: SignIn, runnerId: string): Check | undefined {
+  // Turning off an account invalidates its checks on every machine.
+  if (!signIn.enabled) {
+    for (const key of session.checks.keys()) {
+      if (!key.startsWith(signIn.id + '\0')) continue;
+      session.checks.delete(key);
+      session.holds.set(key, 0);
+    }
+    return;
+  }
+  const key = keyOf(signIn, runnerId);
+  const check = session.checks.get(key);
+  if (!check) return;
+  const mark = markOf(signIn, runnerId);
+  if (check.mark === mark || stateOn(signIn, runnerId) === SignInMachineState.NOT_CHECKED) {
+    check.mark = mark;
+    return check;
+  }
+  session.checks.delete(key);
+}
+
 /** Asks one machine to check a sign-in. A machine that is asked already is not asked again. */
 export function checkStanding(scope: SessionScope, signIn: SignIn, runnerId: string): void {
-  const { holds, checks } = sessionOf(scope);
+  const session = sessionOf(scope);
+  const { holds, checks } = session;
   const key = keyOf(signIn, runnerId);
+  const open = observeCheck(session, signIn, runnerId);
+  const now = performance.now();
+  if (!signIn.enabled || open && open.ends > now) return;
   const mark = markOf(signIn, runnerId);
-  const open = checks.get(key);
-  if (open && open.mark === mark && open.ends > Date.now()) return;
-  const check: Check = { mark, ends: Date.now() + CHECK_MS };
+  const check: Check = { mark, ends: now + CHECK_MS };
   checks.set(key, check);
   if (!holds.has(key)) {
-    holds.set(key, Date.now() + HOLD_MS);
-    setTimeout(emit, HOLD_MS);
+    holds.set(key, now + HOLD_MS);
+    setTimeout(emit, HOLD_MS + 20);
   }
   emit();
-  setTimeout(emit, CHECK_MS);
+  setTimeout(emit, CHECK_MS + 1000);
   // The server already started the profile check. Its deadline still applies if the watch goes quiet.
-  if (registryIssue(signIn, runnerId) === 'preparing' && open?.mark !== mark) return;
+  if (!open && registryIssue(signIn, runnerId) === 'preparing') return;
   checkSignIn(scope, signIn.id, runnerId).catch(() => {
     // The machine did not take the check, so no answer comes.
     if (checks.get(key) === check) { checks.delete(key); holds.set(key, 0); }
@@ -118,13 +142,12 @@ function accountStanding(scope: SessionScope | null, signIn: SignIn, runnerId: s
     if (session?.checks.delete(key)) session.holds.set(key, 0);
     return { kind, held: refusal };
   }
-  const now = Date.now();
+  const now = performance.now();
   const check = session?.checks.get(key);
   const hold = session?.holds.get(key);
   // The check of the first look begins in an effect. The start is held from the first moment.
   const first = asks && hold === undefined && owesAnswer(signIn, runnerId);
-  const current = check?.mark === markOf(signIn, runnerId);
-  const checking = current ? check.ends > now : asks && registryIssue(signIn, runnerId) === 'preparing';
+  const checking = check ? check.ends > now : asks && registryIssue(signIn, runnerId) === 'preparing';
   if (first || checking) return { kind: 'checking', held: refusal || limit > now && (first || (hold ?? 0) > now) };
   return { kind, held: refusal };
 }
@@ -141,6 +164,11 @@ const RANK: readonly StandingKind[] = ['works', 'checking', 'unknown', 'errored'
 export function readStanding(scope: SessionScope | null, s: State, rows: readonly SignIn[], harness: string, runnerId: string, picked?: string, asks = false, limit?: number): Standing | undefined {
   const online = s.machines.find((m) => m.id === runnerId)?.status === 'online';
   const accounts = ofHarness(rows, harness);
+  // The server discards answers for disabled accounts. Observe them before filtering for the start.
+  if (scope) {
+    const session = sessionOf(scope);
+    for (const account of accounts) observeCheck(session, account, runnerId);
+  }
   const own = accounts.filter((x) => picked ? x.id === picked : x.enabled);
   if (picked && !own.length) return undefined;
   const choice = scope ? currentChoices(scope)?.find((c) => c.runnerId === runnerId && c.harness === harness) : undefined;
@@ -185,7 +213,7 @@ export function useStanding(scope: SessionScope | null, s: State, place: string,
     if (!x.enabled || picked && x.id !== picked || !owesAnswer(x, runnerId)) return false;
     const { holds, checks } = sessionOf(scope);
     const key = keyOf(x, runnerId);
-    return !holds.has(key) || registryIssue(x, runnerId) === 'preparing' && checks.get(key)?.mark !== markOf(x, runnerId);
+    return !holds.has(key) || registryIssue(x, runnerId) === 'preparing' && !checks.has(key);
   });
   useEffect(() => {
     for (const signIn of ask) checkStanding(scope!, signIn, runnerId);
@@ -196,7 +224,7 @@ export function useStanding(scope: SessionScope | null, s: State, place: string,
     const { limits } = sessionOf(scope);
     if (phase === 'works') limits.delete(spot);
     else if (!limits.has(spot)) {
-      limits.set(spot, Date.now() + HOLD_MS);
+      limits.set(spot, performance.now() + HOLD_MS);
       setTimeout(emit, HOLD_MS + 20);
     }
   }, [scope, spot, phase]);

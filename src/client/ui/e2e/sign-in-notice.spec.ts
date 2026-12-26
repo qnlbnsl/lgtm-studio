@@ -253,6 +253,27 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     await expect.poll(() => peer.actions.length).toBe(1);
   });
 
+  noticeTest('renewal keeps the check open and turning the account off ends it', async ({ page, peer }) => {
+    peer.state.leads = ['codex'];
+    peer.state.signIns = [codex(doubtful, refused), { ...spare(refused), enabled: false }];
+    await page.goto(peer.web + '/#/r/shop');
+    const lead = panel(page).locator('[data-import-lead]');
+    const again = lead.getByRole('button', { name: 'Check again', ...exact });
+    await expect.poll(() => peer.check.calls.length).toBe(1);
+    peer.check.calls[0]!.reply({});
+    await expect(lead).toContainText('Checking Codex sign-in Work');
+    // The changed name confirms that the page has processed the renewal frame.
+    const renewed = { ...codex({ state: SignInMachineState.NOT_CHECKED }), name: 'Personal', secretChangedAt: at(2) };
+    peer.saveSignIn(renewed);
+    await expect(lead).toContainText('Checking Codex sign-in Personal');
+    await expect(again).toHaveCount(0);
+    peer.saveSignIn({ ...renewed, enabled: false });
+    await expect(lead.locator('[data-standing]')).toHaveCount(0);
+    peer.saveSignIn(renewed);
+    await expect(again).toBeEnabled();
+    expect(peer.check.calls).toHaveLength(1);
+  });
+
   noticeTest('a slow check releases the start, expires and can be tried again', async ({ page, peer }) => {
     await page.emulateMedia({ colorScheme: 'dark' });
     peer.state.runners = [{ ...studio, name: 'buildserver' }];

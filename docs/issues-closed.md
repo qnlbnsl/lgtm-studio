@@ -27913,13 +27913,18 @@ The website reads the checkout once when the agent finishes work.
 If a read is already running, the next read waits for it to finish.
 A failed refresh leaves the page visible with the option to retry.
 Only a fresh inventory can authorize a write.
+The website keeps the level of detail of each saved read.
+A read of the setup alone cannot supply file counts or import leads while the full inventory is unavailable.
 The server still checks the head and the branch when an import starts.
 
 The sign-in notice used the 30-second limit for holding a start as the end of the check.
 It offered another check while the machine was still working.
 The notice now follows the answer, a disconnection or a failed request.
+Renewing a credential can clear the previous result while the check is still running.
+Turning off the account ends the check on every machine.
 When the server reports no outcome, the website uses the same five-minute limit as the server's `describe_harness` command.
 The checks together still hold a start for at most 30 seconds.
+The website measures both waits with a monotonic clock so that correcting the machine's clock cannot extend them.
 The four revised notices name the account only when the harness has more than one account.
 The fixes apply in all four deployment modes.
 The checks are in `start-state.test.ts`, `repository-entry.test.ts`, `sign-in-standing.test.ts`, `repository-page.spec.ts` and `sign-in-notice.spec.ts`.

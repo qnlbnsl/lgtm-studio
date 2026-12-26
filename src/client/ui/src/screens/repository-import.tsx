@@ -46,18 +46,18 @@ export function useInventory(folder: string, setupOnly = false, epoch = '') {
     scope.clients.files.repositorySetup(request, { signal: controller.signal, timeoutMs: 30000 })
       .then(data => finish({ data }), e => finish({ error: e.message || t('repository_import.use_inventory.scan_failed') }));
   }, [enabled, request, scope, result]);
-  return { scope, folder, data: response?.data, error: response?.error, loading: enabled && !response };
+  return { scope, folder, setupOnly, data: response?.data, error: response?.error, loading: enabled && !response };
 }
 
 /** Only the repository pages retain a display copy. The workflow editor only gets a current response. */
 export function useDisplayedInventory(scan: ReturnType<typeof useInventory>) {
-  const previous = useRef<Pick<typeof scan, 'scope' | 'folder' | 'data'> | null>(null);
+  const previous = useRef<typeof scan | null>(null);
   const last = previous.current;
-  const { scope, folder } = scan;
-  const same = last && last.scope === scope && last.folder === folder;
-  const data = scan.data ?? (same && (scan.loading || scan.error) ? last.data : undefined);
-  useLayoutEffect(() => { previous.current = { scope, folder, data }; }, [scope, folder, data]);
-  return { ...scan, data };
+  const same = last && last.scope === scan.scope && last.folder === scan.folder;
+  // Retain the successful response with its own level of detail across pending and failed reads.
+  const kept = scan.data ? scan : same && (scan.loading || scan.error) ? last : null;
+  useLayoutEffect(() => { previous.current = kept; }, [kept]);
+  return { ...scan, data: kept?.setupOnly && !scan.setupOnly ? undefined : kept?.data };
 }
 
 type Scan = StartState['scan'];
