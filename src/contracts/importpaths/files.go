@@ -47,3 +47,29 @@ func PreviewFolder(name string) bool {
 	}
 	return true
 }
+
+// DocumentationSource reports whether a source file belongs to a written specification
+// or is a copy of a contract kept with documentation, plans or drafts. A specs folder
+// outside documentation can hold a test suite.
+func DocumentationSource(name string) bool {
+	contract := strings.EqualFold(path.Ext(name), ".proto")
+	inDocs := false
+	for part := range strings.SplitSeq(path.Dir(name), "/") {
+		switch strings.ToLower(part) {
+		case "doc", "docs", "documentation":
+			if contract {
+				return true
+			}
+			inDocs = true
+		case "spec", "specs":
+			if inDocs {
+				return true
+			}
+		case ".plans", "plans", "planning", ".planning", "draft", "drafts", ".drafts":
+			if contract {
+				return true
+			}
+		}
+	}
+	return false
+}

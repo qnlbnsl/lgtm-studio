@@ -4,6 +4,8 @@ import (
 	"path"
 	"sort"
 	"strings"
+
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 )
 
 // protoAnalyzer reads Protocol Buffers files. It also resolves their imports.
@@ -436,7 +438,7 @@ func (*protoAnalyzer) Analyze(_, _ string, content []byte) *FileFacts {
 func (a *protoAnalyzer) Prepare(repo Repository) []PackageFact {
 	a.byBase = map[string][]string{}
 	for _, name := range repo.Files() {
-		if strings.HasSuffix(name, ".proto") {
+		if strings.HasSuffix(name, ".proto") && !importpaths.DocumentationSource(name) {
 			a.byBase[path.Base(name)] = append(a.byBase[path.Base(name)], name)
 		}
 	}

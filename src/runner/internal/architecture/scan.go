@@ -28,7 +28,7 @@ const ScanVersion = 1
 // engineVersion is the version of how this package reads and classifies one file. A cache entry
 // of another version is ignored. Raise it when the reading of a file changes without a change of
 // FactsVersion.
-const engineVersion = 3
+const engineVersion = 4
 
 // The steps of a scan, as ArchitectureScanStatus.step names them.
 const (
@@ -171,7 +171,7 @@ func readPriority(category linkv1.ArchitectureFileCategory) int {
 // project wrote, lock files and data are counted and not parsed.
 func analyzed(category linkv1.ArchitectureFileCategory) bool {
 	switch category {
-	case catVendored, catLock, catData, catAsset, catPrivate:
+	case catVendored, catLock, catData, catAsset, catPrivate, catDocumentation:
 		return false
 	}
 	return true
@@ -307,6 +307,9 @@ func Scan(ctx context.Context, root string, opts Options) (*linkv1.ArchitectureS
 				} else {
 					readFile(handle, open, file, bounds.fileBytes)
 				}
+				if testEvidence(file.facts) && ambiguousScript(file.rec.Path, file.category) {
+					file.category = catTest
+				}
 				if opts.Progress != nil {
 					preview.parsed(file)
 				}
@@ -386,15 +389,15 @@ func analyzeContent(file *scanFile, content []byte) {
 	file.lines = countLines(content)
 	file.generated = looksGenerated(content)
 	if !analyzed(file.category) {
+		if file.category == catDocumentation && file.language == LangMarkdown {
+			file.doc = markdownTitle(content)
+		}
 		return
 	}
 	analyzer := AnalyzerFor(file.language)
 	if analyzer == nil {
 		if programmingLanguages[file.language] {
 			file.skipped = skipUnsupported
-		}
-		if file.language == LangMarkdown {
-			file.doc = markdownTitle(content)
 		}
 		return
 	}

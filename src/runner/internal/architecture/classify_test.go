@@ -227,3 +227,57 @@ func TestNameWordsSplitsAtSeparatorsAndCapitals(t *testing.T) {
 		}
 	}
 }
+
+func TestClassifyUsesTestEvidence(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, content string
+		want          linkv1.ArchitectureFileCategory
+	}{
+		{"docs/specs/design.md", "", catDocumentation},
+		{"pkg/docs/specs/mockups/demo.js", "", catDocumentation},
+		{"docs/specs/mockups/demo.html", "", catDocumentation},
+		{"docs/specs/mockups/demo.png", "", catAsset},
+		{"tests/README", "", catDocumentation},
+		{"testdata/README.txt", "", catDocumentation},
+		{"testdata/golden/orders.txt", "", catTest},
+		{"fixtures/expected.txt", "", catTest},
+		{"specs/guide.txt", "", catDocumentation},
+		{"docs/specs/view.test.ts", "", catTest},
+		{"docs/specs/view_test.go", "", catTest},
+		{"spec/guide.rst", "", catDocumentation},
+		{"tests/guide.test.mdx", "", catDocumentation},
+		{"src/server/tests.ts", "import { TestService } from './api/tests'", catCode},
+		{"src/test.ts", "// import { test } from 'vitest'", catCode},
+		{"src/tests.js", "export const tests = []", catCode},
+		{"src/test.js", "const help = \"require('node:test')\"", catCode},
+		{"src/tests.ts", "import { expect } from 'vitest'", catTest},
+		{"src/test.js", "const test = require('node:test')", catTest},
+		{"src/test.ts", "describe('settings', () => {})", catTest},
+		{"src/tests.ts", "import { test } from '@playwright/test'", catTest},
+		{"src/tests/test.ts", "", catTest},
+		{"specs/helper.ts", "", catTest},
+		{"app/specs/view.spec.tsx", "", catTest},
+		{"worker/tests.py", "", catTest},
+		{"src/service_test.go", "", catTest},
+		{"src/service_spec.rb", "", catTest},
+		{"src/ServiceTest.java", "", catTest},
+		{"src/ServiceTests.cs", "", catTest},
+		{"src/ServiceTests.swift", "", catTest},
+		{"src/ServiceSpec.kt", "", catTest},
+		{"src/worker_test.rs", "", catTest},
+		{"tests/ServiceTest.php", "", catTest},
+		{"test/service_test.cpp", "", catTest},
+		{"tests/run.sh", "", catTest},
+		{"doc/orders.proto", "", catDocumentation},
+		{"api/planning/orders.proto", "", catDocumentation},
+		{"docs/specs/orders.proto", "", catDocumentation},
+		{".plans/v1/orders.proto", "", catDocumentation},
+		{"contracts/Drafts/orders.proto", "", catDocumentation},
+		{"src/floorplans/orders.proto", "", catCode},
+	} {
+		if got, _ := Classify(c.name, []byte(c.content)); got != c.want {
+			t.Errorf("Classify(%q, %q) = %v, want %v", c.name, c.content, got, c.want)
+		}
+	}
+}

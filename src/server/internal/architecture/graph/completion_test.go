@@ -207,3 +207,59 @@ func TestPlanDescriptionsPassTheSameChecksAsBatches(t *testing.T) {
 		t.Fatalf("A plan description counted though two saved items carry its sentence: %d", counted)
 	}
 }
+
+func TestGraphUsesOnlySourceContracts(t *testing.T) {
+	t.Parallel()
+	const live, draft = "covered/api.proto", ".plans/old.proto"
+	client := scanFile("covered/tests.ts", catCode, "typescript", "", 3)
+	scan := &linkv1.ArchitectureScan{
+		Files: []*linkv1.ArchitectureScanFile{
+			client, scanFile(live, catCode, "proto", "", 1), scanFile(draft, catCode, "proto", "", 1),
+			scanFile("guide/sample.proto", catDoc, "proto", "", 1),
+		},
+		Endpoints: []*linkv1.ArchitectureScanEndpoint{
+			{Id: "ping", Kind: epMessage, DeclaredPath: draft},
+			{Id: "ping", Kind: epMessage, DeclaredPath: live},
+			{Id: "old", Kind: epMessage, DeclaredPath: "guide/sample.proto"},
+			{Id: "receive", Kind: epMessage, DeclaredPath: draft, DeclaredLine: 4, Path: client.Path},
+		},
+		RemoteCalls: []*linkv1.ArchitectureScanRemoteCall{
+			{Path: client.Path, EndpointId: "ping", Address: "ping", Kind: epMessage},
+			{Path: client.Path, EndpointId: "old", Address: "old", Kind: epMessage},
+		},
+	}
+	plan := coveragePlan()
+	if problems, _ := CheckPlan(scan, plan); coverageProblem(problems) != nil {
+		t.Errorf("draft counted against the plan: %v", problems)
+	}
+	g := buildReviewed(t, scan, plan)
+	if c := g.Completion(); c.CodeFiles != 2 || c.Required != 4 || c.Unassigned != 0 {
+		t.Errorf("completion = %+v", c)
+	}
+	if g.Info().Coverage.CodeFiles != 2 || g.Info().Counts.Endpoints != 2 || len(g.edges) != 1 || g.n[g.edges[0].to].path != live {
+		t.Errorf("counts = %v, edges = %v", g.Info().Counts, g.edges)
+	}
+	if g.resolve("e:old") >= 0 || g.resolve("e:receive") < 0 {
+		t.Error("the graph should keep a real handler and drop the documentation-only endpoint")
+	}
+	for _, ep := range g.scan.Endpoints {
+		if ep.DeclaredPath == draft || ep.DeclaredLine != 0 {
+			t.Errorf("draft evidence survived: %v", ep)
+		}
+	}
+	if call := g.scan.RemoteCalls[1]; call.EndpointId != "" || call.Match != "none" {
+		t.Errorf("the draft-only call still has a match: %v", call)
+	}
+	var unanswered int
+	for _, finding := range g.summary.Findings {
+		if finding.Kind == "unanswered_call" {
+			unanswered++
+		}
+	}
+	if unanswered != 1 {
+		t.Errorf("findings = %v", g.summary.Findings)
+	}
+	if scan.Endpoints[0].DeclaredPath != draft || scan.Files[2].Category != catCode {
+		t.Error("building the graph changed the input scan")
+	}
+}

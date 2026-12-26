@@ -829,3 +829,50 @@ func TestReadingPublishesBoundedImportFacts(t *testing.T) {
 		t.Fatalf("entry %t, import %t", sawEntry, sawImport)
 	}
 }
+
+func TestScanUsesOnlySourceContracts(t *testing.T) {
+	t.Parallel()
+	const live = "src/v1/link.proto"
+	const draft = ".plans/v1/link.proto"
+	root := smallCheckout(t, map[string]string{
+		"src/tests.ts":         "import { TestService } from './api/tests'",
+		"src/test.js":          "import { test } from 'node:test'",
+		"docs/specs/readme.md": "# Guide",
+		live:                   "package shop.v1; message WorkerCall { oneof kind { Ping ping = 1; } }",
+		draft:                  "package shop.v1; message WorkerCall { oneof kind { Ping ping = 1; Old old = 2; } }",
+		"docs/old.proto":       "service Old { rpc Obsolete(Request) returns (Response); }",
+		"api.proto":            `import "v1/link.proto";`,
+		"send.go": `package shop
+import "shop/v1"
+func Ping() { send(&v1.WorkerCall_Ping{Ping: nil}) }
+func Old() { send(&v1.WorkerCall_Old{Old: nil}) }
+`,
+	})
+	opts := Options{StateDir: t.TempDir()}
+	for pass := range 2 {
+		scan := scanFixture(t, root, opts)
+		if pass == 1 && scan.FilesReused == 0 {
+			t.Fatal("the second scan read no cached files")
+		}
+		for name, want := range map[string]linkv1.ArchitectureFileCategory{
+			"src/tests.ts": catCode, "src/test.js": catTest, "docs/specs/readme.md": catDocumentation,
+			live: catCode, draft: catDocumentation,
+		} {
+			if got := fileOf(scan, name).GetCategory(); got != want {
+				t.Errorf("%s has category %v, want %v", name, got, want)
+			}
+		}
+		if imports := fileOf(scan, "api.proto").GetImports(); len(imports) != 1 || !slices.Equal(imports[0].Files, []string{live}) {
+			t.Errorf("import resolved to %v", imports)
+		}
+		if len(scan.Endpoints) != 1 || scan.Endpoints[0].DeclaredPath != live {
+			t.Errorf("endpoints = %v", scan.Endpoints)
+		}
+		if call := callFrom(scan, "Ping"); call == nil || call.EndpointId != "message shop.v1.WorkerCall.ping" {
+			t.Errorf("live call = %v", call)
+		}
+		if call := callFrom(scan, "Old"); call == nil || call.EndpointId != "" || call.Match != matchNone {
+			t.Errorf("draft-only call = %v", call)
+		}
+	}
+}

@@ -27903,3 +27903,22 @@ It then retries the same step with the same command in its place in the queue.
 Once the server holds the lock, it runs the step only once, even if it loses the reply to a commit.
 Heartbeats, events, results and the writes after the welcome use the same check.
 The checks are `TestStreamWriterWait`, `TestStreamWriterCannotReachDatabase` and `TestImportDiscoverySettlesItsExplorers`.
+
+## 2696. The architecture map treated documentation as tests and draft contracts as live declarations
+
+Found on 2026-12-26 in the architecture scanner and the server graph. State: closed.
+The scanner treated the specifications in `docs/specs/` as tests because of the folder name.
+It also treated the website module `src/client/ui/src/server/tests.ts` as a test because of its name.
+The map reported that shipped code depended on tests.
+A draft in `.plans/` could claim a message before the product contract did.
+The map then drew connections from the server and the runner to the documentation.
+
+The scanner now recognizes written specifications and their mockups before applying test folder rules.
+A JavaScript or TypeScript module named `test` or `tests` needs evidence such as a test folder, a framework import or a test call.
+The import counts use the same evidence.
+The scanner leaves contract drafts out of import resolution and endpoint declarations.
+The graph keeps a real handler when its only declaration is in documentation.
+A call with only a draft and no handler remains unresolved.
+Drafts do not count towards product coverage or the descriptions needed to complete the map.
+The fix applies in all four deployment modes.
+The checks are `TestClassifyUsesTestEvidence`, `TestScanUsesOnlySourceContracts`, `TestRepositoryScanCountsTestsAndScreens` and `TestGraphUsesOnlySourceContracts`.

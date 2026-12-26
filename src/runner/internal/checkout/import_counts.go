@@ -86,8 +86,8 @@ func testPattern(file string, isTest bool) *regexp.Regexp {
 }
 
 // isTestFile asks the architecture scanner, so that the import and the Architecture page agree.
-func isTestFile(file string) bool {
-	category, _ := architecture.Classify(file, nil)
+func isTestFile(file string, content []byte) bool {
+	category, _ := architecture.Classify(file, content)
 	return category == linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_TEST
 }
 
@@ -129,7 +129,7 @@ func productFolders(inv *web.RepositoryInventory, files []string, sources map[st
 func hasInterfaceFile(file string) bool {
 	switch strings.ToLower(path.Ext(file)) {
 	case ".tsx", ".jsx", ".svelte", ".vue":
-		return !isTestFile(file)
+		return !isTestFile(file, nil)
 	}
 	return false
 }
@@ -154,7 +154,7 @@ func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.Repo
 	queues := map[string][]string{}
 	var order []string
 	for _, file := range files {
-		isTest := isTestFile(file)
+		isTest := isTestFile(file, nil)
 		if testPattern(file, isTest) == nil && !screenCandidate(file, isTest) {
 			continue
 		}
@@ -192,7 +192,7 @@ func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.Repo
 				record(file, 0, 0, true)
 				continue
 			}
-			isTest := isTestFile(file)
+			isTest := isTestFile(file, b)
 			if re := testPattern(file, isTest); re != nil {
 				n := len(re.FindAllIndex(b, countPerFile+1))
 				record(file, uint32(min(n, countPerFile)), 0, n > countPerFile)
