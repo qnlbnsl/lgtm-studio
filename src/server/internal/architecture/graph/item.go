@@ -7,6 +7,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 )
 
 // The limits of the details of one item.
@@ -345,8 +346,14 @@ func (g *Graph) detailsOf(at int32) string {
 		if f.GetSkipped() != "" {
 			parts = append(parts, "The scan did not read inside this file. The reason is: "+strings.ReplaceAll(f.GetSkipped(), "_", " ")+".")
 		}
-		if len(f.GetHints()) > 0 {
-			parts = append(parts, "The scan marks it as: "+strings.Join(f.GetHints(), ", ")+".")
+		var hints []string
+		for _, hint := range f.GetHints() {
+			if hint != importpaths.ContractSource {
+				hints = append(hints, hint)
+			}
+		}
+		if len(hints) > 0 {
+			parts = append(parts, "The scan marks it as: "+strings.Join(hints, ", ")+".")
 		}
 	case kindSymbol:
 		s := g.scan.GetFiles()[n.file].GetSymbols()[n.ref]

@@ -1005,6 +1005,10 @@ func (s *jsScan) addImport(spec string, tokIndex int, alias string, names []stri
 	case "vitest", "jest", "@jest/globals", "mocha", "node:test", "@playwright/test", "ava", "tap", "chai",
 		"@testing-library/react", "@testing-library/preact", "@testing-library/vue", "@testing-library/svelte", "bun:test":
 		s.isTest = true
+	case "assert", "assert/strict", "node:assert", "node:assert/strict", "tape", "uvu", "uvu/assert", "supertest", "tsd", "@angular/core/testing":
+		if architecture.BareTestScript(s.file) {
+			s.isTest = true
+		}
 	case "msw", "msw/node", "msw/browser":
 		s.f.hint("mock")
 	}

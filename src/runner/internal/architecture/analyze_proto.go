@@ -2,13 +2,16 @@ package architecture
 
 import (
 	"path"
+	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 )
 
 // protoAnalyzer reads Protocol Buffers files. It also resolves their imports.
 type protoAnalyzer struct {
-	// bySuffix lists the proto files of the checkout by their base name.
+	// byBase lists the proto files of the checkout by their base name.
 	byBase map[string][]string
 }
 
@@ -432,11 +435,92 @@ func (*protoAnalyzer) Analyze(_, _ string, content []byte) *FileFacts {
 	return facts
 }
 
+// Generated Go, Python and JavaScript bindings name their input in a header.
+var protoHeader = regexp.MustCompile(`(?m)^(?://|#)[ \t]*(?:[Ss]ource:|@generated from file)[ \t]+([^\s]+\.proto)(?:\s|$)`)
+
+func generatedProtoSource(content []byte) string {
+	if m := protoHeader.FindSubmatch(content[:min(len(content), 16<<10)]); m != nil {
+		return string(m[1])
+	}
+	return ""
+}
+
+// resolveContracts starts at product contracts and generated bindings. Only these
+// roots and their transitive imports can establish a source inside a draft folder.
+// An unqualified suffix must identify a single draft and no ordinary source.
+func resolveContracts(files []*scanFile) {
+	byBase := map[string][]*scanFile{}
+	byPath := map[string]*scanFile{}
+	var queue []string
+	for _, f := range files {
+		if f.protoSource != "" && !importpaths.InDraftFolder(f.rec.Path) {
+			queue = append(queue, f.protoSource)
+		}
+		if f.language != LangProto {
+			continue
+		}
+		byPath[f.rec.Path] = f
+		base := path.Base(f.rec.Path)
+		byBase[base] = append(byBase[base], f)
+	}
+	for _, f := range files {
+		if f.category != catCode || f.facts == nil {
+			continue
+		}
+		for _, imp := range f.facts.Imports {
+			if f.language == LangProto {
+				queue = append(queue, imp.Spec)
+			} else if strings.HasSuffix(imp.Spec, ".proto") && (strings.HasPrefix(imp.Spec, "./") || strings.HasPrefix(imp.Spec, "../")) {
+				// A relative import in product code must point to the exact file.
+				name := path.Join(path.Dir(f.rec.Path), imp.Spec)
+				if byPath[name] != nil {
+					queue = append(queue, name)
+				}
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for len(queue) > 0 {
+		spec := queue[0]
+		queue = queue[1:]
+		if seen[spec] {
+			continue
+		}
+		seen[spec] = true
+		draft := byPath[spec]
+		if draft == nil {
+			for _, f := range byBase[path.Base(spec)] {
+				if !strings.HasSuffix(f.rec.Path, "/"+spec) {
+					continue
+				}
+				if draft != nil {
+					draft = nil
+					break
+				}
+				draft = f
+			}
+		}
+		if draft == nil || draft.category != catDocumentation || draft.facts == nil {
+			continue
+		}
+		draft.category = catCode
+		draft.hints = append(draft.hints, importpaths.ContractSource)
+		for _, imp := range draft.facts.Imports {
+			queue = append(queue, imp.Spec)
+		}
+	}
+	for _, f := range files {
+		if f.language == LangProto && f.category == catDocumentation {
+			f.draft, f.facts = f.facts, nil
+		}
+	}
+}
+
 // Prepare implements Resolver. It lists the proto files by their base names.
 func (a *protoAnalyzer) Prepare(repo Repository) []PackageFact {
 	a.byBase = map[string][]string{}
 	for _, name := range repo.Files() {
-		if strings.HasSuffix(name, ".proto") {
+		if strings.HasSuffix(name, ".proto") && (!importpaths.DocumentationSource(name) || repo.Facts(name) != nil) {
 			a.byBase[path.Base(name)] = append(a.byBase[path.Base(name)], name)
 		}
 	}
@@ -448,7 +532,10 @@ func (a *protoAnalyzer) Prepare(repo Repository) []PackageFact {
 func (a *protoAnalyzer) Resolve(_ Repository, name string, imp Import) Resolution {
 	var candidates []string
 	for _, candidate := range a.byBase[path.Base(imp.Spec)] {
-		if candidate == imp.Spec || strings.HasSuffix(candidate, "/"+imp.Spec) {
+		if candidate == imp.Spec {
+			return Resolution{Files: []string{candidate}}
+		}
+		if strings.HasSuffix(candidate, "/"+imp.Spec) {
 			candidates = append(candidates, candidate)
 		}
 	}

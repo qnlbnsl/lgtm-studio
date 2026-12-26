@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 )
 
 // ImportSnapshot reads the same commit as the candidate test definition. A
@@ -46,8 +47,11 @@ func (s scanSource) size(name string) int64 {
 }
 
 func importSourceFile(file string) bool {
-	return sourceExtensions[strings.ToLower(path.Ext(file))] && !strings.HasPrefix(file, "third_party/") &&
-		!strings.Contains("/"+file, "/vendor/") && !strings.Contains("/"+file, "/node_modules/") && !strings.Contains(file, "/gen/") && !strings.Contains(file, ".min.")
+	if !sourceExtensions[strings.ToLower(path.Ext(file))] || strings.HasPrefix(file, "third_party/") ||
+		strings.Contains("/"+file, "/vendor/") || strings.Contains("/"+file, "/node_modules/") || strings.Contains(file, "/gen/") || strings.Contains(file, ".min.") {
+		return false
+	}
+	return !importpaths.DocumentationSource(file) || isTestFile(file, nil)
 }
 
 // Stream whole NUL-terminated records and check Git's exit even after the

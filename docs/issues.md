@@ -6917,3 +6917,55 @@ Found on 2026-12-26 in a run of `TestSprintFiveHeldStarts` beside six other test
 The case `HandedRunnerBehind` read another number of the last event from the server than the one it had saved before the cut of the link.
 Five runs side by side passed directly afterwards.
 A report of the runner that arrives between the reading and the cut would give this picture, but this was not proved.
+
+## 2698. The model of an agent that Models chose cannot be changed
+
+Found on 2026-12-26 while an import lead was working. State: open.
+The message box of a lead shows its model and effort, and both menus are disabled.
+The heading of the menu says that a model applies from the next turn, as decided on 2026-12-02.
+Since 2026-12-08 the server refuses `SetAgentChoices` for every agent that has a saved model selection, and the website disables the menus for the same agents.
+Every lead whose model comes from Models has such a selection, so the menus are disabled while it works and while it is idle.
+The screen does not say why.
+Every deployment mode behaves in the same way.
+What must hold: the owner can choose another model and effort of the same harness at any time, and the choice applies from the next turn of the agent.
+The current turn continues without an interruption.
+The choice applies to this agent only, and Models and the other agents keep their settings.
+The agent keeps the choice when it is stopped and resumed.
+The machine and the account must offer the chosen model, and the checks of a start still apply to it.
+Another harness needs a new session and is not part of this issue.
+Where: `setAgentChoicesAndSignIn` in `src/server/internal/agents/agent_choices.go`; `resolveResumeModels` in `src/server/internal/agents/model_resume.go`; `readOnly` of `agentChoiceMenus` in `src/client/ui/src/server/agent-records.ts`.
+
+## 2699. A lead cannot give one task to another connected machine
+
+Found on 2026-12-26 by reading the code. State: open.
+A person who connects a second computer expects the builders of a project to use it, for example a Mac that builds the disk image of the desktop application.
+The setting "Runs on" of a project moves all new agents to one machine, and that machine needs its own folder of the repository.
+The tool `start_worker` has no machine, so a lead cannot send a single builder to the Mac while the others stay on the server.
+A test suite can already ask for macOS and for a tool such as `xcodebuild`, and then a connected Mac runs it.
+The files that such a run makes do not come back, so a finished disk image stays on the Mac.
+It was not checked whether the confinement of a test run on macOS lets the packaging make a disk image.
+In the personal mode one computer does all the work, so this concerns a server with more than one connected machine.
+What must hold: a lead sees the connected machines of its repository with their systems and tools, and can start a builder on the one that a task needs.
+The machine gets the commit of the task when it has no folder of the repository.
+The result, such as a disk image, reaches the owner from the website.
+The permission level, the approval of the machine and its limit of agents apply as on every other machine.
+Where: `StartWorker` in `src/server/internal/agents/workers.go`; `StartWorkerRequest` in `src/contracts/proto/lgtm/link/v1/tools.proto`; `src/server/internal/testruns/legs.go`.
+
+## 2700. An import asks for approval twice and hides the second approval
+
+Found on 2026-12-26 in a real import. State: open. Priority: P0, decided on 2026-12-26.
+The owner saves the Extras, and the lead then writes the detailed requirements from that choice.
+The import stops until the owner approves these requirements as well.
+The import workflow of 2026-12-18 states that there is no separate plan approval.
+The page shows "Import in progress" while the import waits for the owner, although no agent works.
+The approval has no tab of its own, and only the button "Import requirements" at the end of the Extras step leads to it.
+The tab "Deliverables" of an import opens a page without any content at every stage, so it shows neither the deliverables nor the approval.
+Every deployment mode behaves in the same way.
+What must hold: saving the Extras approves the import, and the work starts once the lead has written the requirements.
+The requirements stay readable, and the owner can still change them or end the import.
+Studio asks again only for something outside the choice, such as another component, a package installation without permission, or tests that were not chosen.
+The owner sees the size of the work before saving, and the button says that it starts the import.
+The tab "Deliverables" shows the deliverables of the import and their state.
+While an import waits for the owner, the page says so and leads to the decision.
+The owner sees a picture of changed wording before it goes live.
+Where: `src/client/ui/src/screens/import-center/extras.tsx` and `index.tsx`; `EndResultView` in `src/client/ui/src/screens/mission.tsx`; the tabs of an import in `src/client/ui/src/app.tsx`; `AgreeEndResult` on the server.

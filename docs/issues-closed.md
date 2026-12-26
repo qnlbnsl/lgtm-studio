@@ -27922,3 +27922,31 @@ Several agents describe a large map, each with a share of the areas, at most fou
 The [design](specs/2026-12-15-architecture-agent.md) has the rules.
 Every deployment mode behaves in the same way, because the server checks the texts and stores the shares on PostgreSQL and on SQLite.
 The checks are `TestFillInTextsAreRefused`, `TestHonestDescriptionsOfSimilarFilesAreAccepted`, `TestOnlyImportantItemsNeedADescription`, `TestSeveralAgentsDescribeALargeMap` and `TestAShareOfAFailedAgentIsGivenAgain`.
+
+## 2696. The architecture map treated documentation as tests and draft contracts as live declarations
+
+Found on 2026-12-26 in the architecture scanner and the server graph. State: closed.
+The scanner treated the specifications in `docs/specs/` as tests because of the folder name.
+It also treated the website module `src/client/ui/src/server/tests.ts` as a test because of its name.
+The map reported that shipped code depended on tests.
+A draft in `.plans/` could claim a message before the product contract did.
+The map then drew connections from the server and the runner to the documentation.
+
+The scanner now distinguishes written specifications under `docs/` from product code and tests.
+A fixture folder takes precedence over a document extension.
+A JavaScript or TypeScript module named `test` or `tests` needs evidence such as a test folder, a framework import or a test call.
+The import counts use the same evidence.
+
+The scanner treats a contract in a top-level documentation or planning folder as a possible draft.
+The hidden folders `.plans`, `.planning` and `.drafts` indicate possible drafts at any depth.
+A package name such as `acme.plans.v1` can belong to a live service.
+A product import or a generated binding can identify a source contract in a draft folder.
+The repository import counts contracts by path alone, so it omits a contract that the scan accepts on other evidence.
+The scanner excludes the remaining drafts from import resolution and endpoint declarations.
+A method name alone cannot redirect a call from a discarded service to another service.
+The graph keeps a real handler when its only declaration is in documentation.
+Drafts do not count towards product coverage or the descriptions needed to complete the map.
+
+An existing map needs a new scan to recover calls that pointed to a draft.
+The fix applies in all four deployment modes.
+The checks include `TestClassifyUsesTestEvidence`, `TestBareScriptTestEvidence`, `TestRepositoryScanCountsTestsAndScreens`, `TestScanServiceNamesAndDrafts`, `TestScanContractEvidence`, `TestGraphKeepsContractPackageNames` and `TestGraphHonorsContractEvidence`.
