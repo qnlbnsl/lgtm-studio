@@ -4,6 +4,7 @@
 // Each percentage sits beside the work it measures, and a part that the server does not offer is left out.
 import type { StepProps } from './index';
 import { t } from '../../texts';
+import { resultRoute } from '../../data';
 import { Icon, href } from '../../lib';
 import { buildProgress, type MeasureId, type Overall, type ProgressItem, type ProgressGroup } from './progress-model';
 import { progressInputOf } from './progress-input';
@@ -14,10 +15,10 @@ const GROUP_ICON = { needs: 'triangle-alert', running: 'loader-circle', unresolv
 const ITEM_ICON = { blocked: 'triangle-alert', run: 'loader-circle', queued: 'circle-dot', found: 'scan-search', done: 'circle-check', deferred: 'circle-dot', unresolved: 'circle-alert', documentation: 'file-text' } as const;
 const b = (c: unknown) => <b>{c as string}</b>;
 
-export function ImportPercentage({ s, project }: Pick<StepProps, 's' | 'project'>) {
+export function ImportPercentage({ s, project, unmeasured }: Pick<StepProps, 's' | 'project'> & { unmeasured: string }) {
   const input = progressInputOf(s, project, useServerProgress(s, project));
   const pct = buildProgress(input).overall?.pct;
-  return <>{pct === undefined ? t('import_center.status.active') : pct + '%'}</>;
+  return <>{pct === undefined ? unmeasured : pct + '%'}</>;
 }
 
 export function ProgressStep({ s, project, blockedSprints }: StepProps & { blockedSprints: string[] }) {
@@ -27,7 +28,7 @@ export function ProgressStep({ s, project, blockedSprints }: StepProps & { block
   return <section class="ic-progress" aria-label={t('import_center.progress.title')}>
     {overall && <OverallCard o={overall} extras={extras} />}
     <div class="ip-scope">
-      <a class="link" href={href(`/p/${project.id}/end-result`)}>{t('import_center.extras.requirements')}</a>
+      <a class="link" href={href(resultRoute(project.id))}>{t('import_center.extras.requirements')}</a>
     </div>
     {loading && <p class="ip-empty">{t('import_center.progress.loading')}</p>}
     {!loading && !decision && groups.length === 0 && <p class="ip-empty">{t('import_center.progress.empty')}</p>}

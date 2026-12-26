@@ -50,5 +50,5 @@ func DiscoveryPrompt(head string, parts []string) string {
 	}
 	return strings.Join(append(sections,
 		"Each explorer hands in its report with submit_discovery_report. Each report must include the commit, supporting paths and gaps. Read only during discovery. No installs, test runs, app launches, product edits or product plans. Never claim a complete architecture map from a folder listing.",
-		scope+" Wait for Finish in Extras, completed discovery and answers to all applicable scope questions. Then confirm the final Define draft with import_scope_ready true in write_end_result. Only owner approval starts Import. Preserve explicit skips. Studio writes .lgtm/studio.json. Never request approval for that file or ask whether to start this project again."), "\n\n")
+		scope+" Wait for Finish in Extras, completed discovery and answers to all applicable scope questions. Then confirm the final Define draft with import_scope_ready true in write_end_result. The confirmation starts Import when every requirement lies inside the saved Extras. Name the exact paths of the Now cells in each statement. Otherwise owner_decides in the result names what the owner still approves in Deliverables. Preserve explicit skips. Studio writes .lgtm/studio.json. Never request approval for that file or ask whether to start this project again."), "\n\n")
 }

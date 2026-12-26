@@ -419,7 +419,7 @@ func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage 
 					return err
 				}
 				if local {
-					heading = "The setup is verified on its branch. The local merge could not finish. Do not retry in a loop or claim the base was updated. The owner can retry in Import deliverables."
+					heading = "The setup is verified on its branch. The local merge could not finish. Do not retry in a loop or claim the base was updated. The owner can retry in Deliverables."
 				}
 			}
 			// Delivery verifies the assets. The lead ends the session with finish_import.

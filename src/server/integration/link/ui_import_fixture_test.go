@@ -284,6 +284,10 @@ func (a *uiActor) chooseExtras() {
 	draft := a.call("write_end_result", uiArgs{
 		"import_scope_ready": true, "next_steps": "Import the selected order screens and document the receipt test in the guide.",
 	}).GetWriteEndResult()
+	// The seeded guide says nothing of the chosen interfaces, so the approval stays with the owner.
+	if draft.ApprovedByExtras || len(draft.OwnerDecides) == 0 {
+		t.Fatal("the saved Extras approved requirements that leave out a chosen interface", draft)
+	}
 	restAChange(t, "agree the import scope", a.work.work.AgreeEndResult, &web.AgreeEndResultRequest{ProjectId: a.project, Revision: draft.Revision})
 	a.sprint = scalar[string](t, a.db, "SELECT id FROM sprints WHERE project_id=$1 AND number=1", a.project)
 }

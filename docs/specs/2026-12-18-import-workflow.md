@@ -243,6 +243,20 @@ The lead plans the split and shows a short list of deliverables with the expecte
 Show the full acceptance checks under **Details**.
 Keep worker instructions out of task titles.
 There is no separate plan approval.
+On 2026-12-26, the owner decided how this rule applies to an import with Extras.
+Saving Extras approves everything inside that choice, and the button says that it starts the import.
+The lead then writes the requirements and confirms the scope with `write_end_result`.
+In the same write, the server compares each requirement with the saved choice.
+When every requirement lies inside the choice, the server agrees the revision and the project enters Import.
+The record says that the agreement came from the saved Extras.
+A requirement of the user interface must name a part that is set to Now.
+A requirement about tests must name a test part that is set to Now.
+The server reads the text of each statement, and it never relies on a claim of the lead.
+The owner still decides about another component, an installation without permission, a suite that was not chosen, a proposal, product work and a requirement that the server cannot place.
+The tool returns these findings to the lead, and the Deliverables tab shows them beside the approval.
+The approval never widens a permission, because each preview, installation and test run checks its own permission again.
+The owner can reopen the requirements after the start, and then the next approval is the owner's own.
+The rule is the same in every [deployment mode](../modes.md), on PostgreSQL and on SQLite, and it needs no open website.
 
 New projects start on their own branches from the selected base.
 They can read the verified guide through Studio while detailed analysis and other imports continue.

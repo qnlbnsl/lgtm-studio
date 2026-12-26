@@ -1288,6 +1288,11 @@ message EndResult {
   repeated Statement statements = 6;
   // The next steps, at most 4,096 bytes.
   string next_steps = 7;
+  // True when the agreement comes from the saved Extras of the import, and not from a decision of its own.
+  bool agreed_by_extras = 8;
+  // What the saved Extras do not approve in the confirmed scope of an import, one sentence for each
+  // finding, at most 16. Empty when nothing waits for the owner's approval.
+  repeated string approval_reasons = 9;
 }
 
 // Statement is one numbered statement of an end result.

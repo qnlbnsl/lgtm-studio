@@ -120,7 +120,7 @@ test('a pending inventory withholds the percentage in the Import step and projec
     const overall = step.getByRole('group', { name: 'Import progress' });
     await expect(overall).toContainText('The total work is still unknown.');
     await expect(overall.getByRole('progressbar')).toHaveCount(0);
-    await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText('Import in progress');
+    await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText('Waiting for you');
     await expect(step.getByRole('listitem').filter({ hasText: 'Sign-in' })).toContainText('The assignment is waiting for a confirmed count.');
     await expect(step.getByRole('listitem').filter({ hasText: 'outside' })).toContainText('Unmapped');
 });

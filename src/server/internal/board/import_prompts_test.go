@@ -21,7 +21,7 @@ func TestImportChoicesInOpeningAndReview(t *testing.T) {
 		_, err := tx.Exec(ctx, `
 ALTER TABLE agents ADD COLUMN branch text, ADD COLUMN holds_folder boolean DEFAULT false, ADD COLUMN resume_mark text;
 ALTER TABLE projects ADD COLUMN import_deliverables text;
-CREATE TABLE requests (id text, project_id text, open boolean, outcome smallint);
+CREATE TABLE requests (id text, project_id text, agent_id text, kind text, open boolean, outcome smallint);
 CREATE TABLE import_choices(project_id text,kind text,request_id text);
 ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
 UPDATE projects SET goal='The repository guide describes the interface.', import_start_commit='original',import_request_id='import',import_deliverables='["Recreate the approved page"]' WHERE id='p1';
@@ -85,12 +85,9 @@ INSERT INTO import_options(project_id,parts) VALUES('p1','interface');`)
 		if err = b.AgreeEndResult(ctx, tx, "p1", 1); err == nil {
 			t.Fatal("seeded requirements alone started import")
 		}
-		result, err := b.WriteEndResult(ctx, tx, lead, &linkv1.WriteEndResultRequest{ImportScopeReady: true})
-		if err != nil {
-			return err
-		}
-		if err = b.AgreeEndResult(ctx, tx, "p1", result.Revision); err != nil {
-			return err
+		// The saved Extras approve the guide, so the confirmed draft starts the import.
+		if result, err := b.WriteEndResult(ctx, tx, lead, &linkv1.WriteEndResultRequest{ImportScopeReady: true}); err != nil || !result.ApprovedByExtras {
+			t.Fatal("the saved Extras did not start the import", result, err)
 		}
 		current, err := b.OpeningSteps(ctx, tx, lead)
 		if err != nil {
@@ -164,7 +161,7 @@ func TestDirectImportScopeGate(t *testing.T) {
 	f := fixtureOn(t, db, workflow.Migrations(), roles.Migrations(), Migrations())
 	f.write("check direct import approvals", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_deliverables text;
- CREATE TABLE requests(id text, project_id text, open boolean, outcome smallint);
+ CREATE TABLE requests(id text, project_id text, open boolean, outcome smallint, agent_id text, kind text);
  CREATE TABLE import_choices(project_id text,kind text,request_id text);
  UPDATE projects SET import_start_commit='original',import_request_id='import',import_deliverables='["Document the repository"]' WHERE id='p1';
  DELETE FROM project_stages WHERE project_id='p1';
@@ -172,6 +169,10 @@ func TestDirectImportScopeGate(t *testing.T) {
 			return err
 		}
 		if _, err := f.board.EnterFirstPhase(ctx, tx, "p1"); err != nil {
+			return err
+		}
+		// Extras hold no such work, so each confirmed draft of this test waits for the owner.
+		if _, err := f.board.WriteEndResult(ctx, tx, lead, &linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{{Text: "The team keeps a list of its meetings."}}}); err != nil {
 			return err
 		}
 		confirm := func() (*linkv1.WriteEndResultResult, error) {
@@ -204,6 +205,9 @@ func TestDirectImportScopeGate(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		if len(result.OwnerDecides) != 1 || !strings.Contains(result.OwnerDecides[0], "Statement 2 names no part of the import.") {
+			t.Fatalf("the owner decides about %v", result.OwnerDecides)
+		}
 		next := "Review the repository guide."
 		edited, err := f.board.WriteEndResult(ctx, tx, lead, &linkv1.WriteEndResultRequest{NextSteps: &next})
 		if err != nil {
@@ -224,7 +228,7 @@ func TestDirectImportScopeGate(t *testing.T) {
 		}
 		blocked(result.Revision)
 		if _, err = tx.Exec(ctx, `INSERT INTO import_choices VALUES('p1','environment','first');
- INSERT INTO requests VALUES('first','p1',true,0)`); err != nil {
+ INSERT INTO requests(id,project_id,open,outcome) VALUES('first','p1',true,0)`); err != nil {
 			return err
 		}
 		blocked(result.Revision)
@@ -241,7 +245,7 @@ func TestDirectImportScopeGate(t *testing.T) {
 		if _, err = confirm(); err == nil {
 			t.Fatal("confirmed with a missing replacement")
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO requests VALUES('second','p1',false,$1)`, int16(web.RequestOutcome_REQUEST_OUTCOME_ANSWERED)); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO requests(id,project_id,open,outcome) VALUES('second','p1',false,$1)`, int16(web.RequestOutcome_REQUEST_OUTCOME_ANSWERED)); err != nil {
 			return err
 		}
 		blocked(result.Revision)

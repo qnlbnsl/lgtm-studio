@@ -7,14 +7,14 @@
 import { ImportStatus } from '@lgtm/api/projects';
 import type { Project, State } from '../../types';
 import { useEffect, useState } from 'preact/hooks';
-import { go, Icon, swap } from '../../lib';
+import { go, href, Icon, swap } from '../../lib';
 import { confirm } from '../../actions';
 import { endImport, projectStage, stageLoaded, workBusy, workOffered } from '../../server/work-records';
 import { useRun } from '../../server/workflows';
 import { questionSubmission, requestRecordsReady, requestsOffered } from '../../server/requests';
 import { captureSession } from '../../server/sync';
 import { t } from '../../texts';
-import { DiscoverStep, discoveryStopped } from './discover';
+import { DiscoverStep, discoveryHeld, discoveryStopped } from './discover';
 import { ProductsStep } from './products';
 import { skipsProducts as singleProduct } from './products-logic';
 import { ExtrasStep } from './extras';
@@ -22,6 +22,7 @@ import { PreviewFailures, usePreviewFailures } from './preview-failures';
 import { PreviewDecision, useRefusedCells } from './preview-decision';
 import { ProgressStep, ImportPercentage } from './progress';
 import { ImportStopped, StopWord } from './stopped';
+import { ownerWait, type OwnerWait } from './waits';
 import '../../css/import-center.css';
 
 export type StepId = 'discover' | 'products' | 'extras' | 'import';
@@ -135,18 +136,37 @@ const leadEnded = (s: State, project: Project) => discoveryStopped(s, project)
   && (!project.importStatus || project.importStatus === ImportStatus.IN_PROGRESS)
   && !['delivery', 'publishing', 'handover'].includes(projectStage(project.id)?.phaseId ?? '');
 
+const waitText = { answer: 'import_center.status.answer', approval: 'import_center.status.approval', decision: 'import_center.status.decision' } as const;
+
+/** What the owner decides in the wizard comes first, because the import has no work before it. */
+function importWait(s: State, project: Project): OwnerWait & { step?: StepId } | undefined {
+  const step = reachedStep(s, project);
+  if (step === 'products' || step === 'extras' && !project.importExtras || step === 'discover' && discoveryHeld(project))
+    return { for: 'decision', to: stepPath(project, step), step };
+  return ownerWait(s, project);
+}
+
+/** Whether the project tree marks an import that waits for the owner. */
+export function importWaits(s: State, project: Project): boolean {
+  return !project.importEndRequested && (!project.importStatus || project.importStatus === ImportStatus.IN_PROGRESS)
+    && !leadEnded(s, project) && !!importWait(s, project);
+}
+
 /** Revisiting an earlier step leaves the project's actual state in the tree. */
 export function ImportTreeState({ s, project }: Pick<StepProps, 's' | 'project'>) {
   if (project.importEndRequested) return <>{t('import_center.status.ending')}</>;
   const status = project.importStatus;
   if (status && status !== ImportStatus.IN_PROGRESS) return <>{t(statusText[status])}</>;
   if (leadEnded(s, project)) return <StopWord s={s} project={project} />;
-  switch (reachedStep(s, project)) {
-    case 'discover': return <>{t('import_center.progress.state.found')}</>;
-    case 'products': return <>{t('import_center.sidebar.products')}</>;
-    case 'extras': return <>{t('import_center.sidebar.extras')}</>;
-    case 'import': return <ImportPercentage s={s} project={project} />;
-  }
+  const wait = importWait(s, project);
+  if (wait?.step === 'products') return <>{t('import_center.sidebar.products')}</>;
+  if (wait?.step === 'extras') return <>{t('import_center.sidebar.extras')}</>;
+  const step = reachedStep(s, project);
+  // The rest of the work goes on while one part waits, so a measured import keeps its percentage.
+  if (step === 'import') return <ImportPercentage s={s} project={project} unmeasured={t(wait ? 'chats.waiting' : statusText[ImportStatus.IN_PROGRESS])} />;
+  // The row has room for a short word. The header says what the import waits for.
+  if (wait) return <span title={t(waitText[wait.for])}>{t('chats.waiting')}</span>;
+  return <>{t(step === 'discover' ? 'import_center.progress.state.found' : statusText[ImportStatus.IN_PROGRESS])}</>;
 }
 
 /** The state of an import that has not stopped. A lead that waits for its start says what it waits for. */
@@ -155,6 +175,11 @@ function ImportState({ s, project }: Pick<StepProps, 's' | 'project'>) {
   const starts = s.agents.find((a) => a.id === project.lead)?.state === 'starting';
   const { run } = useRun(starts ? scope : null, project.id);
   const waits = starts && run?.queue[0]?.reason;
+  const active = !project.importStatus || project.importStatus === ImportStatus.IN_PROGRESS;
+  const wait = active && !project.archived ? importWait(s, project) : undefined;
+  if (wait) return <div class="ic-status" role="status">
+    <a class="ic-wait" href={href(wait.to)}>{t(waitText[wait.for])}{wait.step && ' · ' + t(STEP_NAMES[wait.step])}</a>
+  </div>;
   return <div class="ic-status" role="status">
     {waits ? t('import_center.status.waits') + ' · ' + waits : t(statusText[project.importStatus ?? ImportStatus.IN_PROGRESS])}
   </div>;

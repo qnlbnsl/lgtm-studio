@@ -1452,6 +1452,7 @@ message WriteEndResultRequest {
   // The answer to "Screens change?" for the agreed end result. Send this field alone.
   optional bool screens_change = 4;
   // The direct import lead confirms the final scope, including any questions skipped as inapplicable.
+  // The same write starts the import when the saved Extras approve every requirement.
   bool import_scope_ready = 5;
 }
 
@@ -1479,6 +1480,11 @@ message WriteEndResultResult {
   uint32 revision = 1;
   // The number of every statement, in order.
   repeated uint32 numbers = 2;
+  // True when this write started the import, because the saved Extras approve every requirement.
+  bool approved_by_extras = 3;
+  // What the saved Extras do not approve, one sentence for each finding, at most 16. The confirmed
+  // scope of an import then waits for the owner.
+  repeated string owner_decides = 4;
 }
 
 // MoveProjectRequest moves the project between project phases by a move that the workflow gives

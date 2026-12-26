@@ -442,6 +442,8 @@ message lgtm.v1.EndResult
   5 agreed_at google.protobuf.Timestamp optional
   6 statements lgtm.v1.Statement repeated
   7 next_steps string
+  8 agreed_by_extras bool
+  9 approval_reasons string repeated
 message lgtm.v1.Statement
   1 number uint32
   2 text string

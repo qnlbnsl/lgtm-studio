@@ -1654,7 +1654,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 		{"write_end_result", object("As project lead, write the draft end result, exclusions and next steps. "+
 			"Never edit or remove the owner's exclusions. After agreement, send screens_change alone or only new "+
 			"proposals without numbers. Proposals wait for explicit owner approval. Returns the revision and every "+
-			"statement's number.", map[string]any{
+			"statement's number. For an import, approved_by_extras tells that the work has started.", map[string]any{
 			"statements": list(128, map[string]any{"type": "object", "additionalProperties": false, "required": []string{"text"},
 				"properties": map[string]any{
 					"number":    map[string]any{"type": "integer", "minimum": 1, "description": "The statement to change. Absent adds a statement."},
@@ -1668,7 +1668,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 				}}, "The statements to add or change."),
 			"remove_numbers":     list(128, statementNumber, "The numbers of the statements to remove."),
 			"next_steps":         text(4096, "The next steps. Absent leaves them unchanged."),
-			"import_scope_ready": flag("Direct import lead only. Resolve Products first. Confirm the final Define draft only after read_import_extras shows a saved decision, discovery ends and all applicable choices including environment for selected previews are answered. Resolve cancelled decisions, including a replacement question when needed. Confirm again after edits or new scope questions. Wait for owner approval before Import."),
+			"import_scope_ready": flag("Direct import lead only. Resolve Products first. Confirm the final Define draft only after read_import_extras shows a saved decision, discovery ends and all applicable choices including environment for selected previews are answered. Resolve cancelled decisions, including a replacement question when needed. Confirm again after edits or new scope questions. The confirmation starts Import when the saved Extras approve every requirement. Otherwise owner_decides in the result names what waits for the owner."),
 			"screens_change":     flag("True when the agreed end result changes screens, false when it does not."),
 		})},
 		{"move_project", object("Move your project to another of its phases, by a move of its workflow that is yours to "+

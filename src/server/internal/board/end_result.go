@@ -3,6 +3,8 @@ package board
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"strconv"
 	"time"
 
@@ -98,6 +100,11 @@ func (b *Board) WriteEndResult(ctx context.Context, tx *store.Tx, callerID strin
 		}
 		if !scope.Direct || scope.Waiting {
 			return nil, invalid("Finish discovery and resolve every scope question before confirming the direct import. Replace cancelled questions.")
+		}
+		if asked, err := importscope.Asked(ctx, tx, p.ID); err != nil {
+			return nil, err
+		} else if asked {
+			return nil, invalid("The owner has not answered your open question. Confirm the final scope after the answer.")
 		}
 	}
 	if req.ScreensChange != nil {
@@ -231,7 +238,46 @@ VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9)`,
 			return nil, err
 		}
 	}
-	return endResultWriteResult(ctx, tx, p.ID, revision)
+	result, err := endResultWriteResult(ctx, tx, p.ID, revision)
+	if err != nil || !req.ImportScopeReady {
+		return result, err
+	}
+	result.OwnerDecides, err = b.approveByExtras(ctx, tx, p, revision)
+	result.ApprovedByExtras = err == nil && len(result.OwnerDecides) == 0
+	return result, err
+}
+
+// approveByExtras starts an import whose confirmed requirements lie inside the saved Extras, in the write
+// that confirms them. Saving Extras is the owner's approval, so this is the agreement of that approval.
+// It returns what the owner still decides, and then nothing starts.
+func (b *Board) approveByExtras(ctx context.Context, tx *store.Tx, p project, revision int) ([]string, error) {
+	reasons, err := approvalReasons(ctx, tx, p.ID)
+	if err != nil || len(reasons) > 0 {
+		return reasons, err
+	}
+	err = tx.Savepoint(ctx, func(inner *store.Tx) error {
+		return b.agree(ctx, inner, &webv1.AgreeEndResultRequest{ProjectId: p.ID, Revision: uint32(revision)}, true)
+	})
+	// An import that cannot start stays with the owner, who gets the same answer from the approval.
+	if refused := (ownerError{}); errors.As(err, &refused) {
+		return []string{refused.sentence}, nil
+	}
+	return nil, err
+}
+
+// approvalReasons returns what the saved Extras do not approve in the draft of an import.
+func approvalReasons(ctx context.Context, q querier, projectID string) ([]string, error) {
+	statements, err := readStatements(ctx, q, projectID)
+	if err != nil {
+		return nil, err
+	}
+	requirements := make([]importscope.Requirement, 0, len(statements))
+	for _, number := range slices.Sorted(maps.Keys(statements)) {
+		if s := statements[number]; !s.Removed && !s.Dropped {
+			requirements = append(requirements, importscope.Requirement{Number: number, Text: s.Text, Exclusion: s.Exclusion, Pending: s.Pending})
+		}
+	}
+	return importscope.Outside(ctx, q, projectID, requirements)
 }
 
 func endResultWriteResult(ctx context.Context, tx *store.Tx, projectID string, revision int) (*linkv1.WriteEndResultResult, error) {
@@ -431,6 +477,11 @@ func lockImportScope(ctx context.Context, tx *store.Tx, id string) (importscope.
 }
 
 func (b *Board) agreeEndResult(ctx context.Context, tx *store.Tx, req *webv1.AgreeEndResultRequest) error {
+	return b.agree(ctx, tx, req, false)
+}
+
+// agree is the agreement of both ways: the owner's own decision, and the approval that the saved Extras gave.
+func (b *Board) agree(ctx context.Context, tx *store.Tx, req *webv1.AgreeEndResultRequest, byExtras bool) error {
 	p, stage, err := b.ownerStage(ctx, tx, req.ProjectId)
 	if err != nil {
 		return err
@@ -465,10 +516,18 @@ UPDATE project_stages SET end_result_agreed = true, agreed_revision = $2, agreed
 WHERE project_id = $1`, p.ID, current, len(req.AcceptNumbers) > 0); err != nil {
 		return err
 	}
+	if byExtras {
+		if _, err := tx.Exec(ctx, "UPDATE project_stages SET agreed_by_extras = true WHERE project_id = $1", p.ID); err != nil {
+			return err
+		}
+	}
 	if err := recordScope(ctx, tx, p.ID); err != nil {
 		return err
 	}
 	agreed := "The owner agreed revision " + strconv.Itoa(current) + " of the end result" + decisionWords(req)
+	if byExtras {
+		agreed = "The Extras that the owner saved approve revision " + strconv.Itoa(current) + " of the end result"
+	}
 	if p.Import {
 		assignments, err := b.prepareImportAssignments(ctx, tx, p, stage)
 		if err != nil {
@@ -511,7 +570,7 @@ func (b *Board) reopenEndResult(ctx context.Context, tx *store.Tx, projectID str
 		return ownerError{code: codeFailedPrecondition, sentence: "The end result is a draft already."}
 	}
 	if _, err := tx.Exec(ctx, `
-UPDATE project_stages SET end_result_agreed = false, agreed_revision = NULL, agreed_at = NULL,
+UPDATE project_stages SET end_result_agreed = false, agreed_revision = NULL, agreed_at = NULL, agreed_by_extras = false,
     screens_change = NULL, screen_change_after_mockup_revision = NULL WHERE project_id = $1`,
 		p.ID); err != nil {
 		return err
@@ -640,11 +699,12 @@ func loadEndResult(ctx context.Context, q querier, projectID string) (*webv1.End
 	var revision int32
 	var agreedRevision *int32
 	var agreedAt *time.Time
+	var phase string
 	err := q.QueryRow(ctx, `
 SELECT coalesce((SELECT goal FROM projects WHERE id = s.project_id), ''), s.end_result_revision, s.end_result_agreed,
-    s.agreed_revision, s.agreed_at, s.next_steps
+    s.agreed_revision, s.agreed_at, s.next_steps, s.agreed_by_extras, s.phase_id
 FROM project_stages s WHERE s.project_id = $1`, projectID).
-		Scan(&result.Goal, &revision, &result.Agreed, &agreedRevision, &agreedAt, &result.NextSteps)
+		Scan(&result.Goal, &revision, &result.Agreed, &agreedRevision, &agreedAt, &result.NextSteps, &result.AgreedByExtras, &phase)
 	if err != nil {
 		return nil, err
 	}
@@ -654,6 +714,11 @@ FROM project_stages s WHERE s.project_id = $1`, projectID).
 	}
 	if agreedAt != nil {
 		result.AgreedAt = timestamppb.New(*agreedAt)
+	}
+	if !result.Agreed && phase == "define" {
+		if result.ApprovalReasons, err = waitingApproval(ctx, q, projectID); err != nil {
+			return nil, err
+		}
 	}
 	rows, err := q.Query(ctx, `
 SELECT number, text, exclusion, removed, proposed, failure_prevented, owner_work, can_defer, pending, dropped_by_owner
@@ -693,6 +758,19 @@ SELECT number, revision, text, until FROM end_result_wordings WHERE project_id =
 		s.Earlier = append(s.Earlier, &earlier)
 	}
 	return result, rows.Err()
+}
+
+// waitingApproval returns why the confirmed scope of an import waits for the owner's approval.
+func waitingApproval(ctx context.Context, q querier, projectID string) ([]string, error) {
+	p, found, err := readProject(ctx, q, projectID)
+	if err != nil || !found || !p.Import {
+		return nil, err
+	}
+	scope, err := importscope.Scope(ctx, q, projectID)
+	if err != nil || !scope.Direct || !scope.Ready() {
+		return nil, err
+	}
+	return approvalReasons(ctx, q, projectID)
 }
 
 // AgreeEndResult agrees the newest revision of a project's end result.

@@ -418,6 +418,8 @@ message lgtm.link.v1.StatementSpec
 message lgtm.link.v1.WriteEndResultResult
   1 revision uint32
   2 numbers uint32 repeated
+  3 approved_by_extras bool
+  4 owner_decides string repeated
 message lgtm.link.v1.MoveProjectRequest
   1 to_phase_id string
   2 output string

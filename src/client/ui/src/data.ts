@@ -219,8 +219,12 @@ export function openRequests(s: State, filter: RequestFilter = {}, includeHeld =
     && (!filter.kind || r.kind === filter.kind)).sort(byAttention);
 }
 export const answerableRequests = (s: State, filter: RequestFilter = {}): ServerRequest[] => openRequests(s, filter, true);
+/** Where the requirements of a project stand: the Deliverables of an import, and the End result of any other project. */
+export function resultRoute(project: Id): string {
+  return `/p/${project}/` + (byId(store.state.projects, project)?.kind === 'import' ? 'deliverables' : 'end-result');
+}
 export function proposalRoute(project: Id, number: number): string {
-  return `/p/${project}/end-result?proposal=${number}`;
+  return `${resultRoute(project)}?proposal=${number}`;
 }
 export function importRetries(s: State, p: Project): Sprint[] {
   return p.kind === 'import' && !p.archived && !p.archiving
@@ -350,5 +354,5 @@ export const questionRoute = (r: Request): string => `/p/${r.project}/questions/
 // Where a link to a request leads. A question or an approval opens in the Questions view,
 // wherever the link is. One that a lead holds for its team, and every other request, opens
 // in the asking agent's thread.
-export const routeForRequest = (s: State, r: Request): string => r.importRetry ? `/p/${r.project}/end-result` : r.proposalNumber !== undefined ? proposalRoute(r.project, r.proposalNumber) : threadRouteForRequest(s, r);
+export const routeForRequest = (s: State, r: Request): string => r.importRetry ? resultRoute(r.project) : r.proposalNumber !== undefined ? proposalRoute(r.project, r.proposalNumber) : threadRouteForRequest(s, r);
 export const taskByLabel = (s: State, pid: Id, label: string): Task | undefined => s.tasks.find((t) => t.project === pid && t.label === label);

@@ -4097,6 +4097,7 @@ export declare type WriteEndResultRequest = Message<"lgtm.link.v1.WriteEndResult
 
   /**
    * The direct import lead confirms the final scope, including any questions skipped as inapplicable.
+   * The same write starts the import when the saved Extras approve every requirement.
    *
    * @generated from field: bool import_scope_ready = 5;
    */
@@ -4190,6 +4191,21 @@ export declare type WriteEndResultResult = Message<"lgtm.link.v1.WriteEndResultR
    * @generated from field: repeated uint32 numbers = 2;
    */
   numbers: number[];
+
+  /**
+   * True when this write started the import, because the saved Extras approve every requirement.
+   *
+   * @generated from field: bool approved_by_extras = 3;
+   */
+  approvedByExtras: boolean;
+
+  /**
+   * What the saved Extras do not approve, one sentence for each finding, at most 16. The confirmed
+   * scope of an import then waits for the owner.
+   *
+   * @generated from field: repeated string owner_decides = 4;
+   */
+  ownerDecides: string[];
 };
 
 /**

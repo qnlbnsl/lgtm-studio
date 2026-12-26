@@ -29,9 +29,8 @@ export function Time({ low, high }: { low: number; high: number }) {
 }
 
 /** What one extra counts: the tests or the screens of a component. */
-export function countText(cap: Cap, estimate: Estimate): string {
-  return cap === 'tests' ? t('import_center.extras.count_tests', { count: estimate.count }) : t('import_center.extras.count_screens', { count: estimate.count });
-}
+export const countText = (cap: Cap, estimate: Estimate): string => countOf(cap, estimate.count);
+export const countOf = (cap: Cap, count: number): string => t(cap === 'tests' ? 'import_center.extras.count_tests' : 'import_center.extras.count_screens', { count });
 
 function Section({ icon, title, children }: { icon: string; title: string; children: ComponentChildren }) {
   return <section class="ex-sec"><h4><Icon name={icon} size={13} />{title}</h4>{children}</section>;

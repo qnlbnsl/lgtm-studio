@@ -40,7 +40,7 @@ const suites = (timeout: string) => {
   ] };
 };
 const suite = (page: Page, key: string) => page.locator(`.ex-side [data-suite="${key}"]`);
-const save = (page: Page) => page.getByRole('button', { name: 'Save extras', exact: true });
+const save = (page: Page) => page.getByRole('button', { name: 'Save and start import', exact: true });
 const more = (page: Page) => page.getByRole('button', { name: 'Show more commands', exact: true });
 /** Reads the commands beside Save to their end. */
 const readToSave = async (page: Page) => {
@@ -54,7 +54,7 @@ const inventory = (testSuites: ReturnType<typeof suites>['list'], testDefinition
 });
 const tests = (page: Page, component: string, choice: string) => page.getByRole('radio', { name: `${choice} for Tests of ${component}`, exact: true });
 
-for (const width of [1440, 900]) wizard(`a tests cell shows the commands that Save extras confirms at ${width} pixels`, async ({ page, studio }, info) => {
+for (const width of [1440, 900]) wizard(`a tests cell shows the commands that the save confirms at ${width} pixels`, async ({ page, studio }, info) => {
   wizard.skip(info.project.name !== 'desktop', 'The case sets its own widths.');
   await page.setViewportSize({ width, height: 900 });
   const { server } = studio;
@@ -106,7 +106,7 @@ for (const width of [1440, 900]) wizard(`a tests cell shows the commands that Sa
   expect(confirmed).toEqual(['10m', '90m']);
 });
 
-for (const width of [1440, 900]) wizard(`Save extras stands beside every command that runs at ${width} pixels`, async ({ page, studio }, info) => {
+for (const width of [1440, 900]) wizard(`the save stands beside every command that runs at ${width} pixels`, async ({ page, studio }, info) => {
   wizard.skip(info.project.name !== 'desktop', 'The case sets its own widths.');
   await page.setViewportSize({ width, height: 900 });
   const { server } = studio;
@@ -163,7 +163,7 @@ const watchMarks = (page: Page) => page.evaluate(() => {
 });
 const marks = (page: Page) => page.evaluate(() => [...(window as unknown as { marks: Set<string> }).marks].sort());
 
-for (const width of [1440, 900]) wizard(`a jump of the focus past a command keeps Save extras off at ${width} pixels`, async ({ page, studio }, info) => {
+for (const width of [1440, 900]) wizard(`a jump of the focus past a command keeps the save off at ${width} pixels`, async ({ page, studio }, info) => {
   wizard.skip(info.project.name !== 'desktop', 'The case sets its own widths.');
   await page.setViewportSize({ width, height: 900 });
   const [api] = suites('10m').list;

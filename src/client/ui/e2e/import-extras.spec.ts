@@ -54,7 +54,7 @@ test.describe('Extras step', () => {
       await expect(grid.getByRole('radio', { name: 'Skip for Tests of packages/ui', ...exact })).toBeChecked();
       await expect(grid.locator('.ex-time')).toHaveCount(6);
       await expect(page.locator('.ex')).not.toContainText(/token|allowance|remaining|%/i);
-      await expect(page.getByRole('button', { name: 'Save extras', ...exact })).toBeEnabled();
+      await expect(page.getByRole('button', { name: 'Save and start import', ...exact })).toBeEnabled();
   });
 
   test('the detail panel and grid share one choice and the saved mix survives a return', async ({ page, studio }) => {
@@ -72,7 +72,7 @@ test.describe('Extras step', () => {
       await service.check();
       await expect(panel).toContainText('test database');
       await expect(panel.getByRole('radio', { name: /^As you go/ })).toBeChecked();
-      await page.getByRole('button', { name: 'Save extras', ...exact }).click();
+      await page.getByRole('button', { name: 'Save and start import', ...exact }).click();
       await expectImport(page);
       await expect(page.locator('.ic-progress')).not.toContainText('Now 3 · As you go 1 · Skip 2');
       await expect(page.locator('[data-group="left"] li')).toHaveCount(3);
@@ -107,7 +107,7 @@ test.describe('Extras step', () => {
         await openExtras(page, studio);
         await page.getByRole('button', { name: skip ? 'Skip all extras' : 'As you go for every extra', ...exact }).click();
         await expect(page.locator('.ex-foot')).toContainText('Nothing up front');
-        await page.getByRole('button', { name: 'Save extras', ...exact }).click();
+        await page.getByRole('button', { name: 'Save and start import', ...exact }).click();
         await expectImport(page);
         const left = page.locator('[data-group="left"] li');
         await expect(left).toHaveCount(6);

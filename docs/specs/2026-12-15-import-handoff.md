@@ -6,7 +6,7 @@ Decision on 2026-12-15. The first repository message is editable. The survey che
 
 The agent reports its findings first. Its last action should be a single question carrying an ordered list of deliverables. Only the explicit project choice may start an import. The server binds the new project to the question. When the project and its lead arrive, the window that submitted the answer opens Define. Other windows stay where they were.
 
-The owner and the lead refine the requirements in Define. Approval starts ordered import work without a planning phase. A lead may delegate a large deliverable such as screen reconstruction. The main checkout must remain clean during the survey. Architecture has its own agent and starts only from its tab.
+The owner and the lead refine the requirements in Define. Approval starts ordered import work without a planning phase. Since 2026-12-26, the saved Extras are that approval, as [the import workflow](2026-12-18-import-workflow.md) describes. The owner approves only what lies outside them. A lead may delegate a large deliverable such as screen reconstruction. The main checkout must remain clean during the survey. Architecture has its own agent and starts only from its tab.
 
 ## Why a report may follow a question
 

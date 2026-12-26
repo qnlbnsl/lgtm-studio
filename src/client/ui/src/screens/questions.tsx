@@ -4,7 +4,7 @@ import type { ComponentChildren } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { Icon, cx, href, useMedia, ago, clock, dayLabel, useNow, HOUR } from '../lib';
 import { WorkLabel } from '../work-label';
-import { agentOf, agentLabel, requestLabel, questionRoute, taskPathById, threadRouteForRequest } from '../data';
+import { agentOf, agentLabel, requestLabel, questionRoute, resultRoute, taskPathById, threadRouteForRequest } from '../data';
 import { PermissionAnswers, QuestionForm, RequestSubject, RuleChoice, requestActionWord, requestOutcomeText, ruleText } from '../thread';
 import { questionFeedback } from '../answer-feedback';
 import * as act from '../actions';
@@ -81,7 +81,7 @@ function QuestionDoc({ s, r, declined }: { s: State; r: ServerRequest; declined:
   const asker = <span>{agentLabel(s, a, { withTeam: true })}</span>;
   const discuss = <a class="btn sm qd-thread" href={href(threadRouteForRequest(s, r))}><Icon name="message-square" size={13} />{t('questions.question_doc.discuss')}</a>;
   const blocks = r.blocks && (r.task ? <a class="link mono" href={href(taskPathById(r.project, r.task))}>{r.blocks}</a> : <span class="mono">{r.blocks}</span>);
-  const about = st && <a class="link" href={href(`/p/${r.project}/end-result`)}>{r.statement}. {st}</a>;
+  const about = st && <a class="link" href={href(resultRoute(r.project))}>{r.statement}. {st}</a>;
   const state: [string, ComponentChildren, string?] = off ? [t('questions.request_state.status'), t('questions.request_state.cancelled')] : done ? [t('questions.question_labels.answered'), when || t('questions.request_state.yes'), 'num']
     : [t('questions.question_labels.waiting'), ago(r.createdAt, now), cx('num', now - r.createdAt >= HOUR && 'long')];
   // One line of facts under the title. The owner chose it over a list of labelled rows on 2026-11-23.

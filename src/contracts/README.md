@@ -504,3 +504,9 @@ The report stays when the turn is cancelled or errors afterwards.
 When a later turn of the explorer answered, `last_answer` carries that answer, and field 22, `discovery_report`, carries the report.
 Field 141 of the tool calls, `turn`, names the turn that handed the report in, so a late call never replaces a newer report.
 The rules are the same in every deployment mode.
+
+On 2026-12-26, an amendment to link revision 9 added two fields to `WriteEndResultResult`.
+Field 3, `approved_by_extras`, tells the import lead that its confirmed scope lies inside the saved Extras and that the import has started.
+Field 4, `owner_decides`, names what the saved Extras do not approve, and the import then waits for the owner.
+Fields 8 and 9 of `EndResult` give the website the same two facts, `agreed_by_extras` and `approval_reasons`.
+The rules are the same in every deployment mode.

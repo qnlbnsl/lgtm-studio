@@ -136,8 +136,10 @@ The owner decided these on 2026-12-21. Where they differ from the decisions abov
 ### The Deliverables tab
 
 - The Deliverables tab stays beside the Import center.
-- On an import project, the Command center is shown as the Import center, and Deliverables is not filled in.
-  Import has its own narrow set of deliverables for the selected parts.
+- On an import project, the Command center is shown as the Import center.
+- Since 2026-12-26, the Deliverables tab holds the requirements that the import lead wrote, and later the state, the tasks and the evidence of each one.
+- The approval stands in this tab when a requirement reaches outside the saved Extras, and the tab then carries a mark.
+- The address of the end result opens this tab for an import, so there is one page with this content.
 
 ### Which Extras screen shows the per-cell choice
 
@@ -242,6 +244,7 @@ This unit touches the website and does not depend on the import.
 - A User interface cell means copying that component's screens or parts into the design file, as [the user interface import](ui-import.md) describes.
 - The grid's selection answers the existing questions about tests, design and previews.
 - The import project stores the timing of each cell.
+- Since 2026-12-26, saving the grid also approves the import, as [the import workflow](../2026-12-18-import-workflow.md) describes.
 
 **Unit 8. Import as you go.**
 This unit is the least defined, so it starts with a short design inside the unit.

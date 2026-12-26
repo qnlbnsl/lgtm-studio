@@ -27903,3 +27903,23 @@ It then retries the same step with the same command in its place in the queue.
 Once the server holds the lock, it runs the step only once, even if it loses the reply to a commit.
 Heartbeats, events, results and the writes after the welcome use the same check.
 The checks are `TestStreamWriterWait`, `TestStreamWriterCannotReachDatabase` and `TestImportDiscoverySettlesItsExplorers`.
+
+## 2700. An import asks for approval twice and hides the second approval
+
+Found on 2026-12-26 in a real import. State: closed. Priority: P0, decided on 2026-12-26.
+The owner saved the Extras, and the lead then wrote the detailed requirements from that choice.
+The import stopped until the owner approved these requirements as well, although the import workflow of 2026-12-18 has no separate plan approval.
+The page said "Import in progress" while no agent worked, and only a button at the end of the Extras step led to the approval.
+The tab "Deliverables" was a placeholder of 2026-12-21 without any content.
+Fixed: saving the Extras is the approval, and the button of the step says that it starts the import.
+The server compares each confirmed requirement with the saved choice in the write that confirms them.
+When every requirement lies inside the choice, the same write agrees them, records that the approval came from the saved Extras and starts the work.
+Everything else waits for the owner, such as another component, an installation without permission, a suite that was not chosen, a proposal, or a requirement that the server cannot place.
+The lead gets the findings with the result of `write_end_result`, so it can correct a requirement that is too broad.
+The tab "Deliverables" holds the requirements, the findings with the approval, and later the state, the tasks and the evidence of each deliverable.
+The earlier address of the end result opens the same tab for an import, and a mark on the tab shows that an approval waits there.
+The header of the Import center and the project tree say what waits for the owner, and the header leads to it.
+The Extras step shows the number of selected screens and tests beside the time before the owner saves.
+An import that waited under the earlier rule keeps waiting, and its approval stands in the tab "Deliverables".
+Every deployment mode behaves in the same way, on PostgreSQL and on SQLite.
+The checks are `TestSavedExtrasStartTheImport`, `TestRequirementsOutsideExtrasWait`, `TestSavedExtrasNeedACurrentConfirmation`, `TestWholeImport` and `import-approval.spec.ts`.

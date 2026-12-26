@@ -9115,6 +9115,7 @@ type WriteEndResultRequest struct {
 	// The answer to "Screens change?" for the agreed end result. Send this field alone.
 	ScreensChange *bool `protobuf:"varint,4,opt,name=screens_change,json=screensChange,proto3,oneof" json:"screens_change,omitempty"`
 	// The direct import lead confirms the final scope, including any questions skipped as inapplicable.
+	// The same write starts the import when the saved Extras approve every requirement.
 	ImportScopeReady bool `protobuf:"varint,5,opt,name=import_scope_ready,json=importScopeReady,proto3" json:"import_scope_ready,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
@@ -9291,7 +9292,12 @@ type WriteEndResultResult struct {
 	// The revision of the end result after the write.
 	Revision uint32 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
 	// The number of every statement, in order.
-	Numbers       []uint32 `protobuf:"varint,2,rep,packed,name=numbers,proto3" json:"numbers,omitempty"`
+	Numbers []uint32 `protobuf:"varint,2,rep,packed,name=numbers,proto3" json:"numbers,omitempty"`
+	// True when this write started the import, because the saved Extras approve every requirement.
+	ApprovedByExtras bool `protobuf:"varint,3,opt,name=approved_by_extras,json=approvedByExtras,proto3" json:"approved_by_extras,omitempty"`
+	// What the saved Extras do not approve, one sentence for each finding, at most 16. The confirmed
+	// scope of an import then waits for the owner.
+	OwnerDecides  []string `protobuf:"bytes,4,rep,name=owner_decides,json=ownerDecides,proto3" json:"owner_decides,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9336,6 +9342,20 @@ func (x *WriteEndResultResult) GetRevision() uint32 {
 func (x *WriteEndResultResult) GetNumbers() []uint32 {
 	if x != nil {
 		return x.Numbers
+	}
+	return nil
+}
+
+func (x *WriteEndResultResult) GetApprovedByExtras() bool {
+	if x != nil {
+		return x.ApprovedByExtras
+	}
+	return false
+}
+
+func (x *WriteEndResultResult) GetOwnerDecides() []string {
+	if x != nil {
+		return x.OwnerDecides
 	}
 	return nil
 }
@@ -17383,10 +17403,12 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\tcan_defer\x18\a \x01(\bH\x01R\bcanDefer\x88\x01\x01B\t\n" +
 	"\a_numberB\f\n" +
 	"\n" +
-	"_can_defer\"L\n" +
+	"_can_defer\"\x9f\x01\n" +
 	"\x14WriteEndResultResult\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\rR\brevision\x12\x18\n" +
-	"\anumbers\x18\x02 \x03(\rR\anumbers\"\x7f\n" +
+	"\anumbers\x18\x02 \x03(\rR\anumbers\x12,\n" +
+	"\x12approved_by_extras\x18\x03 \x01(\bR\x10approvedByExtras\x12#\n" +
+	"\rowner_decides\x18\x04 \x03(\tR\fownerDecides\"\x7f\n" +
 	"\x12MoveProjectRequest\x12\x1e\n" +
 	"\vto_phase_id\x18\x01 \x01(\tR\ttoPhaseId\x12\x16\n" +
 	"\x06output\x18\x02 \x01(\tR\x06output\x12\"\n" +

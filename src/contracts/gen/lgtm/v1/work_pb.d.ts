@@ -3538,6 +3538,21 @@ export declare type EndResult = Message<"lgtm.v1.EndResult"> & {
    * @generated from field: string next_steps = 7;
    */
   nextSteps: string;
+
+  /**
+   * True when the agreement comes from the saved Extras of the import, and not from a decision of its own.
+   *
+   * @generated from field: bool agreed_by_extras = 8;
+   */
+  agreedByExtras: boolean;
+
+  /**
+   * What the saved Extras do not approve in the confirmed scope of an import, one sentence for each
+   * finding, at most 16. Empty when nothing waits for the owner's approval.
+   *
+   * @generated from field: repeated string approval_reasons = 9;
+   */
+  approvalReasons: string[];
 };
 
 /**
