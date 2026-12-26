@@ -7040,3 +7040,33 @@ A local import that ended as partial and resumes after an unrelated commit of th
 What must hold: the check, the brief and the delivery of an import always use the same base.
 Every deployment mode with GitHub is affected by the first case.
 Where: `returnToImport` in `src/server/internal/board/import_previews.go`; `src/server/internal/board/import_prompts.go`.
+
+## 2711. One unreadable account identity stops other agents of the same sign-in
+
+Found on 2026-12-26 in a real import. State: open. Priority: P0.
+A new Claude agent read its account once without an identity and failed with `account_changed`.
+The server then cleared the description of the whole sign-in on that machine until the next check had passed.
+For about 22 seconds every message and every task result of the running agents of that sign-in was refused.
+What must hold: a check in progress does not stop running agents, and one unreadable identity is read again and is not reported as a changed account.
+Every deployment mode behaves in the same way.
+Where: `recheckRegistry` in `src/server/internal/agents/registry_reconcile.go`; `checkStartAccount` in `src/runner/internal/agents/usage.go`.
+
+## 2712. Stalled work of a team needs a person to notice and repair it
+
+Found on 2026-12-26 in a real import. State: open. Priority: P0.
+A reviewer failed before its start, the report to the idle lead was refused for good, and its sprint stopped without a message to anyone.
+Earlier on the same day two reviews stopped in silence for about 50 minutes.
+What must hold: Studio notices work without a working holder by itself, repairs it within minutes, and asks the owner only when its repair has failed.
+The owner then sees which work has stopped, the real cause and what Studio already tried.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/board/sweep.go`; `src/server/internal/agents/model_dispatch.go`; `src/server/internal/agents/unfiled.go`.
+
+## 2713. Captured components do not match the running product in the drawing
+
+Found on 2026-12-26 in a real import. State: open. Priority: P0.
+All 64 states of 17 components were captured, but only one of the first 24 checked states passed.
+The drawing replaces fonts of the website, moves cropped backgrounds and shadows, and leaves out form controls, ring arcs, pseudo elements and focus rings.
+A failed placement cannot be accepted, so an import with interface work cannot finish.
+What must hold: a faithful capture of an ordinary web interface passes its check, and a real difference still fails it.
+Every deployment mode behaves in the same way.
+Where: `tools/ui-capture`; `deploy/openpencil-tools`; `src/server/internal/mockups/ui_check.go`.
