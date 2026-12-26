@@ -58,6 +58,39 @@ async function launch() {
   send(problem);
 }
 
+// The picture of one element: its box, with the room that its own shadow and outline need. A second
+// picture without the element is what shows through and around it, so the comparison can put
+// the drawing on the same background instead of guessing a colour.
+async function element(page, root) {
+  await root.scrollIntoViewIfNeeded();
+  // What stands beside the element can lie under its shadow, or over it.
+  await root.evaluate(el => {
+    for (let n = el; n.parentElement; n = n.parentElement) {
+      for (const other of n.parentElement.children) if (other !== n) other.style?.setProperty('opacity', '0', 'important');
+    }
+  });
+  const area = await root.evaluate(el => {
+    const r = el.getBoundingClientRect(), room = window.uiCapture.inkRoom(el);
+    // The capture is of the document, so the window may have scrolled by a fraction.
+    const box = { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height };
+    const near = Math.max(0, Math.floor(box.x - room.l + 0.001)), top = Math.max(0, Math.floor(box.y - room.t + 0.001));
+    const far = Math.min(Math.max(innerWidth, document.documentElement.scrollWidth), Math.ceil(box.x + box.w + room.r - 0.001));
+    const end = Math.min(Math.max(innerHeight, document.documentElement.scrollHeight), Math.ceil(box.y + box.h + room.b - 0.001));
+    return { x: near, y: top, w: Math.max(1, far - near), h: Math.max(1, end - top), box };
+  });
+  const clip = { x: area.x, y: area.y, width: area.w, height: area.h };
+  const shot = await page.screenshot({ clip, fullPage: true });
+  const hide = await root.evaluateHandle(el => {
+    const prior = el.getAttribute('style');
+    el.style.setProperty('opacity', '0', 'important');
+    return () => prior === null ? el.removeAttribute('style') : el.setAttribute('style', prior);
+  });
+  let backdrop;
+  try { backdrop = await page.screenshot({ clip, fullPage: true }); } finally { await hide.evaluate(show => show()); }
+  const round = n => Math.round(n * 10000) / 10000;
+  return { shot, picture: { x: round(area.box.x - area.x), y: round(area.box.y - area.y), w: area.w, h: area.h, backdrop: base64(backdrop) } };
+}
+
 async function capture(script) {
   const browser = await launch();
   if (!browser) return;
@@ -133,13 +166,14 @@ async function capture(script) {
       const h = Math.max(innerHeight, document.documentElement.scrollHeight);
       return w > 4096 || h > 16384 || w * h > 4096 * 2048;
     })) return { tooLarge:true };
-    const shot = screen ? await page.screenshot({ fullPage: true }) : await root.screenshot();
+    const { shot, picture } = screen ? { shot: await page.screenshot({ fullPage: true }) } : await element(page, root);
     const spec = await root.evaluate((el, script) => {
       const lib = window.uiCapture;
       if (!script.selector) return lib.node(el, { viewport: true });
       const props = Object.fromEntries((script.defaults || []).map((t, i) => [t.property, i]));
       return lib.component(el, 'master', {}, props).spec;
     }, script);
+    if (picture) spec.picture = { ...picture, fonts: await page.evaluate(() => window.uiCapture.ascents) };
     async function raster(n) {
       if (n.raster) {
         if (!/^uic\d+$/.test(n.raster)) throw Error('raster');
@@ -147,7 +181,12 @@ async function capture(script) {
         const style = await page.addStyleTag({ content:
           '[data-uic="' + n.raster + '"] > * { visibility:hidden!important } ' +
           '[data-uic="' + n.raster + '"]:not([data-uic-icon]) { color:transparent!important }' });
-        try { n.image = base64(await el.screenshot()); } finally { await style.evaluate(s => s.remove()); }
+        // The browser paints the box on whole pixels, so the picture has exactly those.
+        const clip = await el.evaluate(el => {
+          const r = el.getBoundingClientRect(), x = Math.round(r.left + scrollX), y = Math.round(r.top + scrollY);
+          return { x, y, width: Math.max(1, Math.round(r.right + scrollX) - x), height: Math.max(1, Math.round(r.bottom + scrollY) - y) };
+        });
+        try { n.image = base64(await page.screenshot({ clip, fullPage: true })); } finally { await style.evaluate(s => s.remove()); }
       }
       for (const child of n.children || []) await raster(child);
     }
@@ -192,15 +231,64 @@ function crop(image, r, step) {
   return { w, h, data };
 }
 
+// Put the drawing on what the browser shows behind the element.
+function place(design, backdrop) {
+  const data = Buffer.from(design.data);
+  for (let y = 0; y < design.h; y++) for (let x = 0; x < design.w; x++) {
+    const o = (y * design.w + x) * 4, alpha = data[o + 3] / 255;
+    if (alpha === 1) continue;
+    const under = backdrop(x, y);
+    for (let c = 0; c < 3; c++) data[o + c] = Math.round(data[o + c] * alpha + under[c] * (1 - alpha));
+    data[o + 3] = 255;
+  }
+  return { ...design, data };
+}
+
+// A capture from before the backdrop was recorded. The most frequent colour outside every
+// box that the capture says is painted is the page's. A background that the drawing lost is
+// inside such a box, so it cannot be mistaken for the page.
+function pageColour(image, spec) {
+  const painted = [];
+  (function visit(n, x, y) {
+    x += n.x || 0; y += n.y || 0;
+    if (n.bg || n.raster || n.image || n.src) painted.push([x - 1, y - 1, x + n.w + 1, y + n.h + 1]);
+    for (const child of n.children || []) visit(child, x, y);
+  })({ ...spec, x: 0, y: 0 }, 0, 0);
+  const seen = new Map();
+  let best = [255, 255, 255], most = 0;
+  const count = (x, y) => {
+    const o = (y * image.w + x) * 4, colour = [image.data[o], image.data[o + 1], image.data[o + 2]], key = colour.join();
+    const n = (seen.get(key) || 0) + 1;
+    seen.set(key, n);
+    if (n > most) { most = n; best = colour; }
+  };
+  for (let y = 0; y < image.h; y++) for (let x = 0; x < image.w; x++) {
+    if (!painted.some(([l, t, r, b]) => x >= l && x < r && y >= t && y < b)) count(x, y);
+  }
+  // Only the corners of a rounded box show the page.
+  if (!most) count(0, 0);
+  return best;
+}
+
 async function compare({ browser, design, spec, kind }) {
   const { clusterRegions, compareAll } = await import('./lib/compare-all.mjs');
-  const a = decode(Buffer.from(browser, 'base64')), b = decode(Buffer.from(design, 'base64'));
+  const a = decode(Buffer.from(browser, 'base64')), drawn = decode(Buffer.from(design, 'base64'));
+  let under;
+  if (spec.picture?.backdrop) {
+    const image = decode(Buffer.from(spec.picture.backdrop, 'base64'));
+    under = (x, y) => { const o = (Math.min(y, image.h - 1) * image.w + Math.min(x, image.w - 1)) * 4; return image.data.subarray(o, o + 3); };
+  } else {
+    const colour = pageColour(a, spec);
+    under = () => colour;
+  }
+  const b = place(drawn, under);
   // Fractional bounds round to adjacent integers. A larger size change
   // remains visible in the padded image and the separate placement check.
   const extent = (x, y) => Math.abs(x - y) <= 1 ? Math.min(x, y) : Math.max(x, y);
   const bounds = { x: 0, y: 0, w: extent(a.w, b.w), h: extent(a.h, b.h) };
   const A = crop(a, bounds, 1), B = crop(b, bounds, 1);
-  const regions = clusterRegions(compareAll(A, B, { kind }), boxesOf(spec));
+  const { x = 0, y = 0 } = spec.picture || {};
+  const regions = clusterRegions(compareAll(A, B, { kind }), boxesOf({ ...spec, x, y }));
   return regions.map(r => {
     const pair = [A, B].map(img => encode(crop(img, r, 1)));
     return { ...r, browser: base64(pair[0]), design: base64(pair[1]) };

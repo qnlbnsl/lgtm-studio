@@ -1,6 +1,9 @@
 // Turns node specs (from lib/capture.js) into OpenPencil design JSX for the `render` tool.
 const q = (s) => JSON.stringify(s);
-const num = (n) => Math.round(n * 100) / 100;
+const num = (n) => Math.round(n * 10000) / 10000;
+
+// The browser blurs a shadow with half of its radius, and the design tool with 0.43 of it.
+const blurred = (shadow) => shadow.replace(/((?:inset )?\S+ \S+ )(\S+)( \S+ #)/g, (_, before, blur, after) => before + num(blur * 0.5 / 0.43) + after);
 
 function frameProps(n, inLayout, rasterOk) {
   const p = [`name={${q(n.name)}}`];
@@ -19,10 +22,10 @@ function frameProps(n, inLayout, rasterOk) {
     if (tl === tr && tr === br && br === bl) p.push(`rounded={${tl}}`);
     else p.push(`roundedTL={${tl}} roundedTR={${tr}} roundedBR={${br}} roundedBL={${bl}}`);
   }
-  if (n.shadow) p.push(`shadow=${q(n.shadow)}`);
+  if (n.shadow) p.push(`shadow=${q(blurred(n.shadow))}`);
   if (n.opacity !== undefined && n.opacity < 1) p.push(`opacity={${n.opacity}}`);
   if (n.clip) p.push('overflow="hidden"');
-  if (n.layout) {
+  if (exactLayout(n)) {
     const l = n.layout;
     p.push(`flex=${q(l.dir)} gap={${l.gap}} pt={${num(l.pad.t)}} pr={${num(l.pad.r)}} pb={${num(l.pad.b)}} pl={${num(l.pad.l)}}`);
     p.push(`justify=${q(l.justify)} items=${q(l.items)}`);
@@ -30,16 +33,52 @@ function frameProps(n, inLayout, rasterOk) {
   return p.join(' ');
 }
 
+// Centred and right-aligned text gets a little room, so that it never wraps differently. The room is
+// taken on the side that keeps the letters where the browser put them.
+export function textBox(n, inLayout = false) {
+  const side = n.trunc || inLayout && !n.absolute ? undefined : { center: 0.5, right: 1, end: 1 }[n.align];
+  if (side === undefined) return { x: n.x, w: n.w };
+  const w = Math.ceil(n.w) + 4;
+  return { x: n.x - (w - n.w) * side, w };
+}
+
+// Auto layout is kept only where it puts every child on the captured place. The tool gives text whole
+// sizes, so a row that a browser centres on half a pixel, or a badge after a word, would move.
+export function exactLayout(n) {
+  const l = n.layout, kids = (n.children || []).filter(c => !c.absolute);
+  if (!l || !kids.length) return false;
+  const row = l.dir === 'row', size = c => {
+    const text = c.t === 'text' && !c.trunc;
+    const w = text ? Math.ceil(c.w - 0.02) : c.w, h = text ? Math.ceil(c.h - 0.02) : c.h;
+    return row ? [w, h] : [h, w];
+  };
+  const [width, height] = row ? [n.w, n.h] : [n.h, n.w];
+  const { t, r, b, l: left } = l.pad, [start, end, top, bottom] = row ? [left, r, t, b] : [t, b, left, r];
+  const total = kids.reduce((sum, c) => sum + size(c)[0], 0), free = width - start - end - total;
+  const gap = l.justify === 'between' ? kids.length > 1 ? free / (kids.length - 1) : 0 : l.gap;
+  let at = start + { center: (free - gap * (kids.length - 1)) / 2, end: free - gap * (kids.length - 1) }[l.justify] || start;
+  return kids.every(c => {
+    const [main, cross] = size(c), room = height - top - bottom - cross;
+    const across = top + ({ center: room / 2, end: room }[l.items] ?? 0);
+    const ok = Math.abs((row ? c.x : c.y) - at) < 0.06 && Math.abs((row ? c.y : c.x) - across) < 0.06;
+    at += main + gap;
+    return ok;
+  });
+}
+
 function textEl(n, inLayout, ctx) {
-  const p = [`name={${q(n.name)}}`];
-  if (!inLayout || n.absolute) p.push(`x={${num(n.x)}} y={${num(n.y)}}`);
+  const p = [`name={${q(n.name)}}`], box = textBox(n, inLayout);
+  if (!inLayout || n.absolute) p.push(`x={${num(box.x)}} y={${num(n.y)}}`);
   if (inLayout && n.absolute) p.push('position="absolute"');
   // Lines are cut where the browser cut them, so the text never wraps differently.
-  if (n.trunc) {
+  if (!n.text) {
+    // The tool gives text without letters a size of its own.
+    p.push(`w={1} h={${num(n.h)}} textAutoResize="none"`);
+  } else if (n.trunc) {
     // Cut with an ellipsis where the browser cut it.
     p.push(`w={${Math.floor(n.w)}} h={${n.h}} textAutoResize="none" maxLines={1} textTruncation="ending"`);
-  } else if (n.align === 'center' || n.align === 'right' || n.align === 'end') {
-    p.push(`w={${Math.ceil(n.w) + 4}} textAutoResize="height" textAlign=${q(n.align === 'end' ? 'right' : n.align)}`);
+  } else if (box.w !== n.w) {
+    p.push(`w={${num(box.w)}} textAutoResize="height" textAlign=${q(n.align === 'end' ? 'right' : n.align)}`);
   } else {
     p.push('textAutoResize="width"');
   }
@@ -47,6 +86,8 @@ function textEl(n, inLayout, ctx) {
   if (n.ls) p.push(`letterSpacing={${n.ls}}`);
   if (n.italic) p.push('italic');
   if (n.deco) p.push(`textDecoration=${q(n.deco.includes('underline') ? 'underline' : 'strikethrough')}`);
+  if (n.deco && n.decoWidth) p.push(`textDecorationThickness={${num(n.decoWidth)}} textUnderlineOffset={${num(n.decoOffset)}}`);
+  if (n.deco && n.decoColor) p.push(`textDecorationColor=${q(n.decoColor)}`);
   if (n.features) p.push(`fontFeatures={{ ${Object.entries(n.features).map(([k, v]) => `${k}: ${v}`).join(', ')} }}`);
   if (n.prop) p.push(`text={property(${q(n.prop)}, ${q(n.text)})}`);
   return `<Text ${p.join(' ')}>{${q(n.text)}}</Text>`;
@@ -83,7 +124,7 @@ export function toJsx(n, inLayout = false) {
       return `<Instance ${p.join(' ')} />`;
     }
     default: {
-      const lay = !!n.layout;
+      const lay = exactLayout(n);
       const kids = (n.children || []).map((c) => toJsx(c, lay)).join('\n');
       return `<Frame ${frameProps(n, inLayout)}>\n${kids}\n</Frame>`;
     }
@@ -94,7 +135,7 @@ export function toJsx(n, inLayout = false) {
 export function componentSetJsx(name, variants, x, y) {
   const parts = variants.map((v) => {
     const s = v.spec;
-    const lay = !!s.layout;
+    const lay = exactLayout(s);
     const kids = (s.children || []).map((c) => toJsx(c, lay)).join('\n');
     return `<Component ${frameProps({ ...s, name: Object.entries(v.variant).map(([k, val]) => `${k}=${val}`).join(', '), absolute: false }, true)}>\n${kids}\n</Component>`;
   });

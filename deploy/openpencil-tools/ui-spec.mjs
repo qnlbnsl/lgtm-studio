@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { toJsx } from './jsx.mjs';
+import { exactLayout, textBox, toJsx } from './jsx.mjs';
 
 const property = /^[A-Za-z][A-Za-z0-9_]{0,47}$/;
 function valid(condition) {
@@ -22,7 +22,7 @@ export function renderSpec(job, masterNames) {
   let count = 0;
   function visit(n, depth) {
     valid(depth < 96 && ++count <= 12000 && ['frame','text','svg','image','instance'].includes(n.t));
-    for (const v of [n.w,n.h,n.x,n.y,n.size,n.weight,n.lh,n.ls,n.opacity,n.rotate,n.layout?.gap,
+    for (const v of [n.w,n.h,n.x,n.y,n.size,n.weight,n.lh,n.ls,n.opacity,n.rotate,n.layout?.gap,n.decoWidth,n.decoOffset,
       ...Object.values(n.border?.w || {}), ...(n.radius || [])]) {
       if (v != null) valid(Number.isFinite(v) && Math.abs(v) <= 1e6);
     }
@@ -33,7 +33,9 @@ export function renderSpec(job, masterNames) {
       valid(typeof n.text === 'string');
       if (n.prop && defaults.has(n.prop)) {
         valid(property.test(n.prop));
-        n.text = defaults.get(n.prop);
+        // The captured text has the browser's line breaks, which the plain value does not know.
+        const value = defaults.get(n.prop), plain = t => t.replace(/\s+/g,' ').trim();
+        if (plain(n.text) !== plain(value)) n.text = value;
         defaults.delete(n.prop);
       } else delete n.prop;
     }
@@ -214,22 +216,39 @@ export function replaceTree(graph, old, fresh, links) {
 
 // Compare local coordinates in each parent, independent of image similarity.
 // The generated vector paths and expanded instance children are implementation
-// details. Their containing boxes are the captured elements.
-export function placementMatches(graph,root,job) {
+// details. Their containing boxes are the captured elements. The answer names the
+// first layer that is not where the browser had it, or is empty.
+export function placementProblem(graph,root,job) {
   const expected = job.Kind==='component' ? 'COMPONENT' : 'FRAME';
   const spec = job.Capture.spec;
   const tree = spec.t==='frame' && !spec.image ? spec : {t:'frame',w:spec.w,h:spec.h,children:[spec]};
-  function matches(n,s,top=false) {
+  const near = (x,y) => Math.abs(x-y)<=1;
+  const round = n => Math.round(n*10)/10;
+  function check(n,s,top=false,inLayout=false) {
+    const name = top ? 'The component' : 'The layer "' + (s.name || s.t).slice(0,60) + '"';
+    if (!n) return name + ' is missing.';
     const kind = top ? expected : ({text:'TEXT',instance:'INSTANCE'})[s.t] || 'FRAME';
-    if (!n || n.type!==kind) return false;
-    const near = (x,y) => Math.abs(x-y)<=1;
-    if (!top && (!near(n.x,s.x)||!near(n.y,s.y))) return false;
-    const width = s.t==='text' && !s.trunc && ['center','right','end'].includes(s.align) ? Math.ceil(s.w)+4 : s.w;
-    if (!near(n.width,width) || !near(n.height,s.h)) return false;
-    if (s.t==='instance') return n.componentId===job.Masters[s.of];
-    if (s.t==='svg') return graph.getChildren(n.id).length>0;
+    if (n.type!==kind) return name + ' is ' + n.type + ' instead of ' + kind + '.';
+    const box = s.t==='text' ? textBox(s,inLayout) : s;
+    if (!top && (!near(n.x,box.x)||!near(n.y,s.y))) {
+      return name + ' is at ' + round(n.x) + ',' + round(n.y) + ' instead of ' + round(box.x) + ',' + round(s.y) + '.';
+    }
+    if (!near(n.width,box.w) || !near(n.height,s.h)) {
+      return name + ' is ' + round(n.width) + ' by ' + round(n.height) + ' instead of ' + round(box.w) + ' by ' + round(s.h) + '.';
+    }
+    if (s.t==='instance') return n.componentId===job.Masters[s.of] ? '' : name + ' is an instance of another component.';
     const children = graph.getChildren(n.id);
-    return children.length===(s.children||[]).length && children.every((child,i)=>matches(child,s.children[i]));
+    if (s.t==='svg') return children.length ? '' : name + ' has no drawing.';
+    const wanted = s.children || [];
+    if (children.length!==wanted.length) return name + ' has ' + children.length + ' layers instead of ' + wanted.length + '.';
+    const flow = exactLayout(s);
+    for (const [i,child] of children.entries()) {
+      const problem = check(child,wanted[i],false,flow);
+      if (problem) return problem;
+    }
+    return '';
   }
-  return matches(root,tree,true);
+  return check(root,tree,true);
 }
+
+export const placementMatches = (graph,root,job) => !placementProblem(graph,root,job);
