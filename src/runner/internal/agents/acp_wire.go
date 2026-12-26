@@ -1110,7 +1110,7 @@ func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, 
 		// A global chat without tools never gets here: allowsTool needs the start's own tool server,
 		// which only the dedicated Architecture agent has among global chats.
 		option = request.allow
-	} else if s.setup.globalChat || s.refusesPlanExit(&request) {
+	} else if s.setup.globalChat {
 		option = ""
 	}
 	// The note "permission refused" reports a refusal that the runner decided by itself. An allowed
@@ -1124,7 +1124,8 @@ func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, 
 		cancelled := !active || !pending.proved || pending.cancelled
 		s.mu.Unlock()
 		outcome := map[string]string{"outcome": "cancelled"}
-		if !cancelled && option != "" {
+		// The level is read here, because a lowering can pass while the answer waits (answerRequest).
+		if !cancelled && option != "" && (allowed || !s.refusesPlanExit(&request)) {
 			outcome = map[string]string{"outcome": "selected", "optionId": option}
 		}
 		return map[string]any{

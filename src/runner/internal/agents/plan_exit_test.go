@@ -3,7 +3,9 @@ package agents
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -200,4 +202,67 @@ func TestPlanExitAfterLoweringKeepsTheTurn(t *testing.T) {
 			}
 		})
 	}
+}
+
+// until waits, without a pause, for a state that another goroutine reaches.
+func (f *planExitFixture) until(t *testing.T, what string, reached func() bool) {
+	t.Helper()
+	for !reached() {
+		if f.ctx.Err() != nil {
+			t.Fatalf("the runner did not reach the state: %s", what)
+		}
+		runtime.Gosched()
+	}
+}
+
+// The level that bounds an answer is the level at the answer's write. The test holds the writer
+// while the runner has the answer in hand, and lowers the level before it lets the answer through.
+func TestPlanExitAnswerTakesTheLevelOfItsWrite(t *testing.T) {
+	t.Parallel()
+	build := buildACPFixture(t)
+	readOnly := linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
+
+	t.Run("the owner's approval", func(t *testing.T) {
+		t.Parallel()
+		f := startPlanExit(t, build, func(s acpScript) acpScript {
+			return s.frame(planExitRequest(41)).permissionReply("").lowered()
+		})
+		number := f.next(t)
+		f.session.writer <- struct{}{}
+		taken := make(chan bool, 1)
+		go func() {
+			answered, err := f.session.answerRequest(f.ctx, planExitChoice(number, 0))
+			taken <- answered || err != nil
+		}()
+		f.until(t, "the approval waits for the writer", func() bool { return len(f.session.requests.heldNumbers()) == 0 })
+		// setLevel lowers this bound first, and then writes the new mode.
+		f.session.requests.setLevel(readOnly)
+		<-f.session.writer
+		f.requirePermissionReply(t, "41", "")
+		if <-taken {
+			t.Fatal("an approval above the lowered level was taken")
+		}
+		f.lower(t)
+		requireACPOutcome(t, f.ctx, f.terminal, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	})
+
+	t.Run("the runner's own refusal", func(t *testing.T) {
+		t.Parallel()
+		f := startPlanExit(t, build, func(s acpScript) acpScript {
+			return s.mark("ready").wait("ask").frame(planExitRequest(41)).permissionReply("").lowered()
+		})
+		f.requireMarker(t, "ready")
+		// A request that cannot be reported is refused by the runner above Read only as well.
+		f.session.requests.mu.Lock()
+		f.session.requests.turn.emit = func(context.Context, *linkv1.Event) error { return errors.New("no link") }
+		f.session.requests.mu.Unlock()
+		f.session.writer <- struct{}{}
+		f.release(t, "ask")
+		f.until(t, "the refusal waits for the writer", func() bool { return len(f.recorded.snapshot()) != 0 })
+		f.session.requests.setLevel(readOnly)
+		<-f.session.writer
+		f.requirePermissionReply(t, "41", "")
+		f.lower(t)
+		requireACPOutcome(t, f.ctx, f.terminal, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	})
 }
