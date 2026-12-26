@@ -27819,3 +27819,16 @@ The loop also forgot a change when the write that tells the pages failed.
 Where: `watchNote` and `sweepOnline` in `src/server/internal/architecture/watch.go`.
 Fixed: a load that sees a difference leaves it to the loop, and a failed write is tried again at the next look.
 The checks are `TestWatchAsksARunnerThatAPageSawReturn` and `TestWatchRepeatsATurnThatItCouldNotTell`.
+
+## 2668. A capture blames the drawing when the machine lost its connection
+
+Found on 2026-12-25 in the test of a whole import. State: closed.
+When the machine did not answer while Studio read the shared drawing, a capture or a check said that the mockups name no design file.
+When the machine did not confirm a save, a capture said that the design file had changed.
+Both sentences were false, and an agent could look for a fault in the drawing.
+No page was lost, because the next attempt finds a drawing that the machine did save.
+Where: `uiDocument` and `prepareUI` in `src/server/internal/mockups/ui_drawing.go`, and `finishUICheck` in `ui_check.go`.
+Fixed: the sentence now says that the machine did not answer or did not confirm the save, and it asks for another attempt.
+The runner of the test sent no heartbeat, so the server ended its connection after 30 seconds.
+It now sends heartbeats as a real runner does, and the test reports a connection that the server ends.
+The check is `TestWholeImportWithItsInterface`.

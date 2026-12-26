@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 
+	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -29,6 +30,7 @@ const uiBytes = 16 << 20
 var uiProperty = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{0,47}$")
 var errUIMaster = store.NewDomainError("The component master and a fresh instance must pass before the screen check.")
 var errUISave = store.NewDomainError("Studio cannot save the shared drawing at the current permission level. Pause the edit until the owner allows edits without a prompt.")
+var errUIUnconfirmed = store.NewDomainError("The machine did not confirm that it saved the drawing. Try again.")
 var errUIScope = store.NewDomainError("The interface item, assignment or drawing is unavailable. The item must belong to the selected import and its components must be drawn first.")
 
 var errUIReleased = store.NewDomainError("The source of this item changed since its evidence was recorded. Declare it again with record_ui_inventory, then capture it.")
@@ -397,7 +399,14 @@ func (s *Service) uiDocument(ctx context.Context, j *uiJob) ([]byte, []byte, err
 	}
 	doc, err := s.readDesignBytes(ctx, j.owner, nil, j.Path)
 	if err != nil {
-		return nil, nil, err
+		var known *connect.Error
+		switch {
+		case connect.CodeOf(err) == connect.CodeNotFound:
+			return nil, nil, errNoDesign
+		case errors.As(err, &known) && known.Code() == connect.CodeResourceExhausted:
+			return nil, nil, errors.New(known.Message())
+		}
+		return nil, nil, errDesignUnread
 	}
 	sum := sha256.Sum256(doc)
 	return doc, sum[:], nil
@@ -474,7 +483,7 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 			}
 		}
 		if err != nil {
-			return pencilRefusal(errNoDesign)
+			return pencilRefusal(err)
 		}
 		work := *job
 		var drawing uiDrawing
@@ -570,10 +579,15 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 			if recovered {
 				return nil
 			}
-			if _, status := s.writeDesignBytes(ctx, job.owner, req.CallId, job.Path, base, updated); status != http.StatusNoContent {
+			switch _, status := s.writeDesignBytes(ctx, job.owner, req.CallId, job.Path, base, updated); status {
+			case http.StatusNoContent:
+				return nil
+			case http.StatusBadGateway:
+				// The file may be saved. The kept intent lets the next attempt find out.
+				return errUIUnconfirmed
+			default:
 				return errPencilChanged
 			}
-			return nil
 		})
 		if err != nil {
 			return job.saveRefusal(err)
@@ -607,7 +621,7 @@ func uiRefusal(err error) (*pb.CallToolResponse, error) {
 		return previewBlocked(failed.failure), nil
 	}
 	switch err {
-	case errUIMaster, errUIScope, errUIReleased, errUIPreview, errPencilChanged, errInvalid, errUISave, errMachineReply, previews.ErrImportStarting:
+	case errUIMaster, errUIScope, errUIReleased, errUIPreview, errPencilChanged, errUIUnconfirmed, errInvalid, errUISave, errMachineReply, previews.ErrImportStarting:
 		return pencilRefusal(err)
 	}
 	var db *store.Error

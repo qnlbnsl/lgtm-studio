@@ -28,6 +28,22 @@ const siteScreens = 66
 type importSite struct {
 	mu               sync.Mutex
 	picture, drawing []byte
+	// lost picks calls that the machine carries out without a usable answer.
+	lost func(*linkv1.MachineCall) bool
+}
+
+// lose lets the machine lose its answers to these calls until the next change.
+func (s *importSite) lose(lost func(*linkv1.MachineCall) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lost = lost
+}
+
+// saved returns the drawing as the checkout holds it.
+func (s *importSite) saved() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.drawing
 }
 
 func sitePicture(t *testing.T) []byte {
@@ -50,6 +66,11 @@ func (s *importSite) answers(call *linkv1.MachineCall) bool {
 func (s *importSite) answer(call *linkv1.MachineCall, upload []byte, reply *linkv1.CallReply) []byte {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.lost != nil && s.lost(call) {
+		defer func() {
+			reply.Result = &linkv1.CallReply_Error{Error: &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: "The answer was lost."}}
+		}()
+	}
 	info := func(data []byte) *linkv1.FileInfo {
 		sum := sha256.Sum256(data)
 		return &linkv1.FileInfo{Size: uint64(len(data)), Sha256: sum[:]}
@@ -275,16 +296,41 @@ func TestWholeImportWithItsInterface(t *testing.T) {
 		if len(declared) != siteScreens {
 			t.Fatalf("The import declared %d pages.", len(declared))
 		}
+		page := func(n int) *linkv1.CallToolRequest {
+			return &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_CaptureUiPage{CaptureUiPage: &linkv1.CaptureUiPageRequest{
+				Key: declared[siteRoute(n)], PreviewId: preview, Script: &linkv1.UiPageScript{Route: siteRoute(n)}}}}
+		}
 		capture := func(n int) {
 			t.Helper()
-			i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_CaptureUiPage{CaptureUiPage: &linkv1.CaptureUiPageRequest{
-				Key: declared[siteRoute(n)], PreviewId: preview, Script: &linkv1.UiPageScript{Route: siteRoute(n)}}}})
+			i.call(page(n))
 		}
-		for n := range siteScreens - 1 {
+		// A machine that loses its answers loses no page, and the lead hears what happened.
+		site := i.checkouts.site
+		capture(0)
+		for _, c := range []struct {
+			want string
+			lost func(*linkv1.MachineCall) bool
+		}{
+			{"The machine did not say whether the design file exists. Try again.", func(c *linkv1.MachineCall) bool { return c.GetReadFile() != nil }},
+			{"The machine did not confirm that it saved the drawing. Try again.", func(c *linkv1.MachineCall) bool { return c.GetWriteFile() != nil }},
+		} {
+			site.lose(c.lost)
+			if got := i.tool(i.lead, page(1)).GetRefusal().GetSentence(); got != c.want {
+				t.Fatalf("The lead hears %q, want %q.", got, c.want)
+			}
+		}
+		site.lose(nil)
+		for n := 1; n < siteScreens-1; n++ {
 			capture(n)
 		}
 		i.refused()
 		capture(siteScreens - 1)
+		drawing := site.saved()
+		for n := range siteScreens {
+			if count := bytes.Count(drawing, []byte(siteRoute(n)+"\n")); count != 1 {
+				t.Fatalf("The drawing holds page %d %d times.", n, count)
+			}
+		}
 		for n := range siteScreens {
 			result := i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_CheckUiItem{CheckUiItem: &linkv1.CheckUiItemRequest{Key: declared[siteRoute(n)]}}}).GetCheckUiItem()
 			if !result.GetPlacementOk() || !result.GetVisualOk() || !result.GetInteractionOk() {
