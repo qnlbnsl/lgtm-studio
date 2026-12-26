@@ -390,7 +390,7 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 func (s *Service) enqueuePreview(ctx context.Context, tx *store.Tx, r record, path string, target *linkv1.FolderTarget, source string, scope importscope.PreviewScope) error {
 	if _, err := s.options.Commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{
 		Action: &linkv1.Command_RunPreview{RunPreview: &linkv1.RunPreview{
-			UseRunningSite: r.command == "", PreparePackages: scope.Prepare, ComponentPath: scope.Folder, WorkspaceLockfiles: scope.Lockfiles,
+			UseRunningSite: r.command == "", PreparePackages: scope.Prepare, ComponentPath: scope.Folder, WorkspaceLockfiles: scope.Lockfiles, PackageManifests: scope.Manifests,
 			PreviewId: r.id, CheckoutPath: path, Command: r.command, Port: uint32(r.port), FolderTarget: target, SourceCommit: source,
 		}},
 	}, commandLife); err != nil {
@@ -591,7 +591,8 @@ func (s *Service) settleRun(ctx context.Context, tx *store.Tx, settlement link.S
 	}
 	reason := lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_START
 	if settlement.RunnerTooOld && run.PreparePackages {
-		return setState(ctx, tx, r, stateFailed, "This runner cannot limit package installation to the approved app.", lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_UNAVAILABLE, false)
+		reason = lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_RUNNER_UPDATE
+		return setState(ctx, tx, r, stateFailed, failureSentence(reason, r.port), reason, false)
 	}
 	switch settlement.Outcome {
 	case link.OutcomeRemoved, link.OutcomeInterrupted:

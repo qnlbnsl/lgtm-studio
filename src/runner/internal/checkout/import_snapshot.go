@@ -106,8 +106,12 @@ func (s *scanSource) indexPaths(ctx context.Context, head string, committed bool
 		size      int
 	}
 	var batch []blob
-	const batchBytes = dependencyByteBudget + countByteBudget
-	budget := batchBytes
+	// Workspace declarations often sort after the last sampled source file.
+	// Bound their bytes independently. Lockfiles only need a tracked name.
+	const manifestBytes = 8 << 20
+	const batchBytes = dependencyByteBudget + countByteBudget + manifestBytes
+	sourceBytes, sourceFiles := dependencyByteBudget+countByteBudget, dependencyFileLimit+countFileLimit
+	remainingManifests, manifestFiles := manifestBytes, 8192
 	s.blobs = make(map[string][]byte)
 	err := c.scanGitRecords(ctx, func(record []byte) error {
 		meta, raw, ok := bytes.Cut(record, []byte{'\t'})
@@ -126,10 +130,15 @@ func (s *scanSource) indexPaths(ctx context.Context, head string, committed bool
 		if err != nil || n < 0 || !validObjectName(fields[2]) {
 			return gitFailed()
 		}
-		if n > countFileBytes || n > budget || len(batch) >= dependencyFileLimit+countFileLimit {
+		budget, limit := &sourceBytes, &sourceFiles
+		if packageDeclaration(path.Base(name)) || name == "go.mod" {
+			budget, limit = &remainingManifests, &manifestFiles
+		}
+		if n > countFileBytes || n > *budget || *limit == 0 {
 			return nil
 		}
-		budget -= n
+		*budget -= n
+		*limit -= 1
 		batch = append(batch, blob{name, fields[2], n})
 		input.WriteString(fields[2] + "\n")
 		return nil

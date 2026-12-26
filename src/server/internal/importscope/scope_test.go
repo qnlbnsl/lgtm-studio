@@ -19,7 +19,7 @@ func TestExecutionScope(t *testing.T) {
 func TestPreviewFolderFromSelection(t *testing.T) {
 	t.Parallel()
 	p := Permission{Policy: "prepare", Components: []string{"Root", "clients/web", "../outside", "."}, inventory: PinnedInventory(
-		`{"head":"start","components":[{"name":"clients","subpaths":[{"name":"clients/web","workspaceLockfiles":["clients/yarn.lock"]}]}]}`, "start")}
+		`{"head":"start","components":[{"name":"clients","subpaths":[{"name":"clients/web","packageManifests":["clients/web/package.json"],"workspaceLockfiles":["clients/yarn.lock"]}]}]}`, "start")}
 	if p.Refusal("Root") != "" || p.Scope("Root").Folder != "." || p.Refusal(".") == "" || p.Refusal("../outside") == "" {
 		t.Fatal("invalid checkout root selection")
 	}

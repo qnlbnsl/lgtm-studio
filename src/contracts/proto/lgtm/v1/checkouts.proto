@@ -855,6 +855,8 @@ message ArchitectureComponent {
   repeated ImportSubpath subpaths = 10;
   // Shared workspace lockfiles for this folder in the starting scan.
   repeated string workspace_lockfiles = 11;
+  // Repository-relative manifests of the packages that own this cell's interface files.
+  repeated string package_manifests = 12;
 }
 
 // A part of the import that takes time. Only time is estimated, never tokens or a share of an allowance.
@@ -1046,4 +1048,6 @@ message ImportSubpath {
   bool has_interface_components = 5;
   // Shared workspace lockfiles for this folder in the starting scan.
   repeated string workspace_lockfiles = 6;
+  // Repository-relative manifests of the packages that own this cell's interface files.
+  repeated string package_manifests = 7;
 }

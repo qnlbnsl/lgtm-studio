@@ -46,7 +46,26 @@ func TestPreviewCommandsReachTheRunner(t *testing.T) {
 	if kind, err := runnerCommandKind(run(nil)); err != nil || kind != runnerPreviewRun {
 		t.Fatalf("a valid start: %v, %v", kind, err)
 	}
+	scoped := func(r *linkv1.RunPreview) {
+		r.FolderTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE}
+		r.ComponentPath, r.PreparePackages = "src/client", true
+		r.PackageManifests = []string{"src/client/ui/package.json"}
+		r.WorkspaceLockfiles = []string{"pnpm-lock.yaml"}
+	}
+	if kind, err := runnerCommandKind(run(scoped)); err != nil || kind != runnerPreviewRun {
+		t.Fatalf("nested application: %v, %v", kind, err)
+	}
 	for name, change := range map[string]func(*linkv1.RunPreview){
+		"sibling": func(r *linkv1.RunPreview) {
+			scoped(r)
+			r.PackageManifests = append(r.PackageManifests, "src/other/package.json")
+		},
+		"sibling lockfile": func(r *linkv1.RunPreview) { scoped(r); r.WorkspaceLockfiles = []string{"src/other/pnpm-lock.yaml"} },
+		"no manifests":     func(r *linkv1.RunPreview) { scoped(r); r.PackageManifests = nil },
+		"manifest traversal": func(r *linkv1.RunPreview) {
+			scoped(r)
+			r.PackageManifests = []string{"src/client/../other/package.json"}
+		},
 		"unscoped preparation": func(r *linkv1.RunPreview) { r.PreparePackages = true },
 		"unapproved workspace": func(r *linkv1.RunPreview) { r.WorkspaceLockfiles = []string{"pnpm-lock.yaml"} },
 		"traversal": func(r *linkv1.RunPreview) {

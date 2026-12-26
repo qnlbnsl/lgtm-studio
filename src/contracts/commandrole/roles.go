@@ -34,25 +34,38 @@ func Allowed(command *linkv1.Command, agents, tests, previews bool) bool {
 
 // RegisteredSite excludes every launch option from a viewing request.
 func RegisteredSite(run *linkv1.RunPreview) bool {
-	return run.GetUseRunningSite() && run.Command == "" && run.CheckoutPath == "" && run.FolderTarget == nil && !run.PreparePackages && run.ComponentPath == "" && len(run.WorkspaceLockfiles) == 0
+	return run.GetUseRunningSite() && run.Command == "" && run.CheckoutPath == "" && run.FolderTarget == nil && !run.PreparePackages && run.ComponentPath == "" && len(run.WorkspaceLockfiles) == 0 && len(run.PackageManifests) == 0
 }
 
-// ValidPreviewScope requires an explicit worktree folder for every installation.
-// A shared lockfile can only belong to a strict ancestor of that folder.
+// A package must contain the cell or be contained by it. Workspace
+// lockfiles can only be shared from above a selected package.
 func ValidPreviewScope(run *linkv1.RunPreview) bool {
-	if !run.PreparePackages && len(run.WorkspaceLockfiles) != 0 {
+	if run.PreparePackages != (len(run.PackageManifests) > 0) || !run.PreparePackages && len(run.WorkspaceLockfiles) > 0 {
 		return false
 	}
-	if run.ComponentPath == "" {
+	cell := run.ComponentPath
+	if cell == "" {
 		return !run.PreparePackages
 	}
-	if run.UseRunningSite || run.GetFolderTarget().GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE ||
-		!importpaths.PreviewFolder(run.ComponentPath) || len(run.WorkspaceLockfiles) > 2 {
+	if run.UseRunningSite || run.GetFolderTarget().GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE || !importpaths.PreviewFolder(cell) {
 		return false
 	}
-	for _, file := range run.WorkspaceLockfiles {
+	ancestors := map[string]bool{}
+	for _, file := range run.PackageManifests {
+		if !importpaths.PreviewFolder(file) || file == "." {
+			return false
+		}
 		dir := path.Dir(file)
-		if !importpaths.PreviewFolder(file) || file == "." || run.ComponentPath == "." || dir != "." && !strings.HasPrefix(run.ComponentPath, dir+"/") {
+		if dir != cell && dir != "." && !strings.HasPrefix(cell, dir+"/") && !strings.HasPrefix(dir, cell+"/") {
+			return false
+		}
+		for dir != "." {
+			dir = path.Dir(dir)
+			ancestors[dir] = true
+		}
+	}
+	for _, file := range run.WorkspaceLockfiles {
+		if !importpaths.PreviewFolder(file) || file == "." || !ancestors[path.Dir(file)] {
 			return false
 		}
 	}

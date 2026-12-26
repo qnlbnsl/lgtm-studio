@@ -66,6 +66,7 @@ enum PreviewFailureReason {
   PREVIEW_FAILURE_REASON_STYLESHEET = 14;
   PREVIEW_FAILURE_REASON_RUNTIME = 15;
   PREVIEW_FAILURE_REASON_BROWSER = 16;
+  PREVIEW_FAILURE_REASON_RUNNER_UPDATE = 17;
 }
 
 // An unresolved prerequisite for the interface import. The sentence is safe to show to the owner.

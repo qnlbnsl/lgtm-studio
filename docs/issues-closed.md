@@ -27637,8 +27637,14 @@ The server sends the approved folder on each launch, including retries and resta
 It withholds package preparation from runners that do not advertise support for that limit.
 The runner checks the folder and workspace membership again before installation.
 It uses only the app's own packages and approved workspaces, with a member filter where the package manager supports one.
-An app without package inputs reports a preparation failure.
-The checks include `TestManagedImportPreview`, `TestPreviewPreparationRequiresCapability`, `TestPreviewWorkspaceSnapshot`, `TestScopedWorkspacePackages` and `TestOfflineWorkspacePreview`.
+The starting snapshot records the nearest package for each screen, even when the interface cell is above or below its package.
+The approval names those package folders.
+The scan reads workspace declarations separately from the source file sample.
+It adds the package information after it has chosen the components that fit.
+An app with no packages starts without preparation.
+A missing approved manifest still blocks installation.
+The Import center says when the runner on this machine needs an update.
+The checks include `TestManagedImportPreview`, `TestPreviewPreparationRequiresCapability`, `TestLargeWorkspaceKeepsAllPackageScopes`, `TestSnapshotToRunningNestedPreview` and `TestOfflineWorkspacePreview`.
 
 ## 2631. An import without a map refused every new screen file
 

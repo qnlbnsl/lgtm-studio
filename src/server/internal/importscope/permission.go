@@ -57,29 +57,33 @@ func (p Permission) Refusal(component string) string {
 type PreviewScope struct {
 	Folder    string
 	Lockfiles []string
+	Manifests []string
 	Prepare   bool
 }
 
 func (p Permission) Scope(component string) PreviewScope {
-	scope := PreviewScope{Folder: component, Prepare: p.Policy == "prepare"}
+	scope := PreviewScope{Folder: component}
 	if component == "Root" {
 		scope.Folder = "."
-		return scope
 	}
 	if p.Policy == "manual" {
 		return scope
 	}
 	for _, group := range p.inventory.GetComponents() {
 		if group.Name == component {
-			scope.Lockfiles = group.WorkspaceLockfiles
+			scope.Lockfiles, scope.Manifests = group.WorkspaceLockfiles, group.PackageManifests
 			break
 		}
 		for _, sub := range group.Subpaths {
 			if sub.Name == component {
-				scope.Lockfiles = sub.WorkspaceLockfiles
+				scope.Lockfiles, scope.Manifests = sub.WorkspaceLockfiles, sub.PackageManifests
 				break
 			}
 		}
+	}
+	scope.Prepare = p.Policy == "prepare" && len(scope.Manifests) > 0
+	if len(scope.Manifests) == 0 {
+		scope.Lockfiles = nil
 	}
 	return scope
 }

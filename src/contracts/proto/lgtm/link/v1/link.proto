@@ -590,8 +590,10 @@ message Hello {
   // True when the runner obeys GitHubMergeSync.fetch_only. The server never sends such a sync to
   // another runner, because it would merge the commit into the main checkout.
   bool fetches_merge_commit = 283;
-  // This runner restricts preview installation to the approved app and its shared lockfiles.
-  bool scopes_preview_packages = 284;
+  // Earlier runners prepared only the cell folder and ignored package_manifests.
+  reserved 284;
+  // This runner installs only the approved packages of a preview cell.
+  bool scopes_preview_packages = 285;
 }
 
 // Challenge proves the server and gives the machine a value to sign.

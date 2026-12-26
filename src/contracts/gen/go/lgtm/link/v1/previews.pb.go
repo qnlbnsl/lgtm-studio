@@ -112,8 +112,10 @@ type RunPreview struct {
 	ComponentPath string `protobuf:"bytes,281,opt,name=component_path,json=componentPath,proto3" json:"component_path,omitempty"`
 	// Shared lockfiles shown for this app when the owner approved preparation.
 	WorkspaceLockfiles []string `protobuf:"bytes,282,rep,name=workspace_lockfiles,json=workspaceLockfiles,proto3" json:"workspace_lockfiles,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Only these packages may be prepared for the selected cell.
+	PackageManifests []string `protobuf:"bytes,283,rep,name=package_manifests,json=packageManifests,proto3" json:"package_manifests,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *RunPreview) Reset() {
@@ -212,6 +214,13 @@ func (x *RunPreview) GetComponentPath() string {
 func (x *RunPreview) GetWorkspaceLockfiles() []string {
 	if x != nil {
 		return x.WorkspaceLockfiles
+	}
+	return nil
+}
+
+func (x *RunPreview) GetPackageManifests() []string {
+	if x != nil {
+		return x.PackageManifests
 	}
 	return nil
 }
@@ -339,7 +348,7 @@ var File_lgtm_link_v1_previews_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_previews_proto_rawDesc = "" +
 	"\n" +
-	"\x1blgtm/link/v1/previews.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\x1a\x15lgtm/v1/preview.proto\"\x94\x03\n" +
+	"\x1blgtm/link/v1/previews.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\x1a\x15lgtm/v1/preview.proto\"\xc2\x03\n" +
 	"\n" +
 	"RunPreview\x12\x1d\n" +
 	"\n" +
@@ -352,7 +361,8 @@ const file_lgtm_link_v1_previews_proto_rawDesc = "" +
 	"\x10use_running_site\x18x \x01(\bR\x0euseRunningSite\x12$\n" +
 	"\rsource_commit\x18\x98\x02 \x01(\tR\fsourceCommit\x12&\n" +
 	"\x0ecomponent_path\x18\x99\x02 \x01(\tR\rcomponentPath\x120\n" +
-	"\x13workspace_lockfiles\x18\x9a\x02 \x03(\tR\x12workspaceLockfiles\"3\n" +
+	"\x13workspace_lockfiles\x18\x9a\x02 \x03(\tR\x12workspaceLockfiles\x12,\n" +
+	"\x11package_manifests\x18\x9b\x02 \x03(\tR\x10packageManifests\"3\n" +
 	"\x12StopPreviewCommand\x12\x1d\n" +
 	"\n" +
 	"preview_id\x18\x01 \x01(\tR\tpreviewId\"\xc1\x01\n" +

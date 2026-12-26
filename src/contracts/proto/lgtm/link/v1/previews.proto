@@ -35,6 +35,8 @@ message RunPreview {
   string component_path = 281;
   // Shared lockfiles shown for this app when the owner approved preparation.
   repeated string workspace_lockfiles = 282;
+  // Only these packages may be prepared for the selected cell.
+  repeated string package_manifests = 283;
 }
 
 // StopPreviewCommand stops a preview. The command expires after 2 minutes.

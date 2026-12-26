@@ -22,6 +22,9 @@ func TestPreviewPreparationRequiresCapability(t *testing.T) {
 		run := &linkv1.RunPreview{PreviewId: actionRun, CheckoutPath: "/work/import", Command: "go run ./web", Port: 4310,
 			FolderTarget:  &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE},
 			ComponentPath: "web", SourceCommit: strings.Repeat("a", 40), PreparePackages: tc.prepare}
+		if tc.prepare {
+			run.PackageManifests = []string{"web/ui/package.json"}
+		}
 		row := seedClaimRow(t, f, m.ID, &linkv1.Command{Action: &linkv1.Command_RunPreview{RunPreview: run}}, time.Now().Add(time.Minute))
 		command := claimAt(t, f, m.ID, stream.ID, cursor)
 		wrote := false

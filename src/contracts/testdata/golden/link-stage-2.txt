@@ -910,6 +910,7 @@ message lgtm.link.v1.RunPreview
   280 source_commit string
   281 component_path string
   282 workspace_lockfiles string repeated
+  283 package_manifests string repeated
 message lgtm.link.v1.StopPreviewCommand
   1 preview_id string
 message lgtm.link.v1.PreviewObserved

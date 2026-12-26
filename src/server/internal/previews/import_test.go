@@ -5,16 +5,21 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
+	serverlink "github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -42,7 +47,7 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 		_, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_request_id text DEFAULT 'request';
         ALTER TABLE projects ADD COLUMN machine_id text DEFAULT '`+desk+`';
         ALTER TABLE projects ADD COLUMN import_start_commit text DEFAULT 'head';
-        ALTER TABLE projects ADD COLUMN import_extras_inventory text DEFAULT '{"head":"head","components":[{"name":"web","workspaceLockfiles":["pnpm-lock.yaml"]}]}';
+        ALTER TABLE projects ADD COLUMN import_extras_inventory text DEFAULT '{"head":"head","components":[{"name":"web","packageManifests":["web/ui/package.json","web/admin/package.json"],"workspaceLockfiles":["pnpm-lock.yaml"]},{"name":"static"}]}';
         ALTER TABLE projects ADD COLUMN import_checked_commit text DEFAULT '';
         ALTER TABLE projects ADD COLUMN import_extras text DEFAULT '`+previewSelection+`';
         ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
@@ -114,6 +119,9 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 		t.Helper()
 		if run.ComponentPath != "web" || !run.PreparePackages || len(run.WorkspaceLockfiles) != 1 || run.WorkspaceLockfiles[0] != "pnpm-lock.yaml" {
 			t.Fatalf("lost approved package scope: %v", run)
+		}
+		if strings.Join(run.PackageManifests, ",") != "web/ui/package.json,web/admin/package.json" {
+			t.Error("the launch lost a package", run)
 		}
 	}
 	checkScope(preview)
@@ -273,6 +281,43 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 	if got := sent[len(sent)-1].command.GetRunPreview().GetSourceCommit(); got != "latest" {
 		t.Fatal("restarted without the new source commit", got)
 	}
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		if err := f.service.settleRun(ctx, tx, serverlink.Settlement{MachineID: desk, Command: sent[len(sent)-1].command, Outcome: serverlink.OutcomeFailed, RunnerTooOld: true}); err != nil {
+			return err
+		}
+		failure, err := ImportFailure(ctx, tx, "p1")
+		if !strings.Contains(failure.GetSentence(), "runner on this machine needs an update") {
+			t.Errorf("Import center reported %v", failure)
+		}
+		return err
+	})
+	selection(strings.ReplaceAll(previewSelection, "web", "static"))
+	msg.Name, msg.Port, msg.Component = "Static", 3321, "static"
+	if got := call("prepare", desk, lead).GetStartImportPreview(); got.GetState() != "starting" || f.link.sent()[len(sent)].command.GetRunPreview().PreparePackages {
+		t.Error("package-free preview requested preparation", got)
+	}
+	selection(strings.ReplaceAll(previewSelection, "web", "src/client"))
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE projects SET import_extras_inventory='{"head":"head","components":[{"name":"src/client","packageManifests":["src/client/ui/package.json"],"workspaceLockfiles":["pnpm-lock.yaml"]}]}'`)
+		return err
+	})
+	msg.Name, msg.Port, msg.Component = "Client", 3322, "src/client"
+	if got := call("prepare", desk, lead).GetStartImportPreview(); got.GetState() != "starting" {
+		t.Fatal(got)
+	}
+	raw, err := os.ReadFile("../../../contracts/testdata/preview-package.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := new(link.RunPreview)
+	if err := protojson.Unmarshal(raw, expected); err != nil {
+		t.Fatal(err)
+	}
+	actual := proto.CloneOf(f.link.sent()[len(sent)+1].command.GetRunPreview())
+	actual.PreviewId, actual.CheckoutPath, actual.SourceCommit, actual.Command, actual.Port, actual.FolderTarget = "", "", "", "", 0, nil
+	if !proto.Equal(actual, expected) {
+		t.Errorf("scope sent to the runner: %v", actual)
+	}
 }
 
 func TestImportTeamBrowserAccess(t *testing.T) {
@@ -307,7 +352,7 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
 		_, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_request_id text DEFAULT 'request';
         ALTER TABLE projects ADD COLUMN machine_id text DEFAULT '`+desk+`';
         ALTER TABLE projects ADD COLUMN import_start_commit text DEFAULT 'head';
-        ALTER TABLE projects ADD COLUMN import_extras_inventory text DEFAULT '{"head":"head","components":[{"name":"web","workspaceLockfiles":["pnpm-lock.yaml"]}]}';
+        ALTER TABLE projects ADD COLUMN import_extras_inventory text DEFAULT '{"head":"head","components":[{"name":"web","packageManifests":["web/ui/package.json","web/admin/package.json"],"workspaceLockfiles":["pnpm-lock.yaml"]},{"name":"static"}]}';
         ALTER TABLE projects ADD COLUMN import_checked_commit text DEFAULT '';
         ALTER TABLE projects ADD COLUMN import_extras text DEFAULT '`+previewSelection+`';
         ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;

@@ -94,6 +94,13 @@ export declare type RunPreview = Message<"lgtm.link.v1.RunPreview"> & {
    * @generated from field: repeated string workspace_lockfiles = 282;
    */
   workspaceLockfiles: string[];
+
+  /**
+   * Only these packages may be prepared for the selected cell.
+   *
+   * @generated from field: repeated string package_manifests = 283;
+   */
+  packageManifests: string[];
 };
 
 /**

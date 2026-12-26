@@ -2238,6 +2238,13 @@ export declare type ArchitectureComponent = Message<"lgtm.v1.ArchitectureCompone
    * @generated from field: repeated string workspace_lockfiles = 11;
    */
   workspaceLockfiles: string[];
+
+  /**
+   * Repository-relative manifests of the packages that own this cell's interface files.
+   *
+   * @generated from field: repeated string package_manifests = 12;
+   */
+  packageManifests: string[];
 };
 
 /**
@@ -2841,6 +2848,13 @@ export declare type ImportSubpath = Message<"lgtm.v1.ImportSubpath"> & {
    * @generated from field: repeated string workspace_lockfiles = 6;
    */
   workspaceLockfiles: string[];
+
+  /**
+   * Repository-relative manifests of the packages that own this cell's interface files.
+   *
+   * @generated from field: repeated string package_manifests = 7;
+   */
+  packageManifests: string[];
 };
 
 /**

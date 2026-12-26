@@ -59,6 +59,15 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 		for _, component := range permission.Components {
 			scope := permission.Scope(component)
 			location := previewFolderLabel(scope.Folder)
+			var dirs []string
+			for _, file := range scope.Manifests {
+				dirs = append(dirs, previewFolderLabel(path.Dir(file)))
+			}
+			if len(dirs) == 0 {
+				location += " needs no package installation"
+			} else {
+				location = "Studio installs missing packages for " + location + " from " + strings.Join(dirs, ", ")
+			}
 			for _, file := range scope.Lockfiles {
 				location += fmt.Sprintf(" (%s in %s)", path.Base(file), previewFolderLabel(path.Dir(file)))
 				switch path.Base(file) {
@@ -70,7 +79,7 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 			}
 			locations = append(locations, location)
 		}
-		description := "Studio runs the previews in isolation and installs missing packages for " + strings.Join(locations, ", ") + "."
+		description := "Studio runs the previews in isolation. " + strings.Join(locations, ". ") + "."
 		if pnpm {
 			description += " The pnpm installation can include dependencies of the workspace root."
 		}

@@ -35,7 +35,7 @@ func TestImportPreparation(t *testing.T) {
 			files[name] = inputs[name]
 		}
 		dir := packageFixture(t, files)
-		plan, err := packageSteps(dir, ".", nil)
+		plan, err := packageSteps(dir, []string{strings.Fields(tc.names)[0]}, nil)
 		if tc.step == "error" {
 			if err == nil {
 				t.Fatal(tc.names)
@@ -48,9 +48,31 @@ func TestImportPreparation(t *testing.T) {
 	}
 }
 
-func TestMissingPreviewPackages(t *testing.T) {
+func TestOneInstallForScreenPackages(t *testing.T) {
 	t.Parallel()
-	if _, err := packageSteps(t.TempDir(), ".", nil); err == nil {
+	dir := packageFixture(t, map[string]string{
+		"package.json":            `{"name":"root","private":true,"workspaces":["apps/*"]}`,
+		"package-lock.json":       `{"name":"root","lockfileVersion":3,"packages":{"":{"workspaces":["apps/*"]},"apps/help":{"name":"help"},"apps/site":{"name":"site"},"apps/tools":{"name":"tools"}}}`,
+		"requirements.txt":        "unrelated==1.0",
+		"apps/help/package.json":  `{"name":"help"}`,
+		"apps/site/package.json":  `{"name":"site"}`,
+		"apps/tools/package.json": `{"name":"tools"}`,
+	})
+	plan, err := packageSteps(dir, []string{"apps/help/package.json", "apps/site/package.json"}, []string{"package-lock.json"})
+	steps := strings.Join(plan, " ")
+	if err != nil || strings.Count(steps, "npm ci") != 1 || !strings.Contains(steps, "--workspace='./apps/help' --workspace='./apps/site'") || strings.Contains(steps, "tools") || strings.Contains(steps, "pip install") {
+		t.Fatal(steps, err)
+	}
+	plan, err = packageSteps(dir, []string{"package.json"}, nil)
+	steps = strings.Join(plan, " ")
+	if err != nil || !strings.Contains(steps, "--workspaces=false") || strings.Contains(steps, "pip install") {
+		t.Fatal(steps, err)
+	}
+}
+
+func TestMissingApprovedManifest(t *testing.T) {
+	t.Parallel()
+	if _, err := packageSteps(t.TempDir(), []string{"package.json"}, nil); err == nil {
 		t.Fatal("an empty package plan silently starts an unprepared application")
 	}
 }
@@ -93,18 +115,22 @@ func TestScopedWorkspacePackages(t *testing.T) {
 				}
 			}
 			dir := packageFixture(t, files)
-			plan, err := packageSteps(dir, "suite/apps/site", []string{"suite/" + tc.lock})
+			manifest := "/package.json"
+			if tc.lock == "uv.lock" {
+				manifest = "/pyproject.toml"
+			}
+			plan, err := packageSteps(dir, []string{"suite/apps/site" + manifest}, []string{"suite/" + tc.lock})
 			got := strings.ReplaceAll(strings.Join(plan, "\n"), "'", "")
 			if err != nil || !strings.Contains(got, tc.filter) || !strings.Contains(got, "./suite") || strings.Contains(got, "pip install") {
 				t.Fatalf("%s: %v", got, err)
 			}
-			if _, err := packageSteps(dir, "suite/apps/site", nil); err == nil {
+			if _, err := packageSteps(dir, []string{"suite/apps/site" + manifest}, nil); err == nil {
 				t.Fatal("installed an unapproved workspace")
 			}
 			if err := os.Rename(filepath.Join(dir, "suite/apps/site"), filepath.Join(dir, "suite/apps/admin")); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := packageSteps(dir, "suite/apps/admin", []string{"suite/" + tc.lock}); err == nil {
+			if _, err := packageSteps(dir, []string{"suite/apps/admin" + manifest}, []string{"suite/" + tc.lock}); err == nil {
 				t.Fatal("installed an excluded member")
 			}
 		})
@@ -115,11 +141,11 @@ func TestPreviewFolderRechecked(t *testing.T) {
 	t.Parallel()
 	dir := packageFixture(t, map[string]string{"requirements.txt": "wrong==1.0", "web/requirements.txt": "demo==1.0"})
 	for _, folder := range []string{"", "missing", "../outside", "/web", "web/../web", "web\\other", ".git"} {
-		if _, err := packageSteps(dir, folder, nil); err == nil {
+		if _, err := packageSteps(dir, []string{folder + "/requirements.txt"}, nil); err == nil {
 			t.Errorf("accepted %q", folder)
 		}
 	}
-	if _, err := packageSteps(dir, "web", nil); err != nil {
+	if _, err := packageSteps(dir, []string{"web/requirements.txt"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(filepath.Join(dir, "web"), filepath.Join(dir, "old")); err != nil {
@@ -129,7 +155,7 @@ func TestPreviewFolderRechecked(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(dir, "web")); err != nil {
 		t.Skip(err)
 	}
-	if _, err := packageSteps(dir, "web", nil); err == nil {
+	if _, err := packageSteps(dir, []string{"web/requirements.txt"}, nil); err == nil {
 		t.Fatal("accepted a replacement symlink")
 	}
 }
@@ -141,7 +167,7 @@ func TestPreviewRestartWithInstalledPackages(t *testing.T) {
 		"web/node_modules/sample/package.json": `{"name":"sample","version":"1.0.0"}`,
 		"requirements.txt":                     "unrelated==1.0",
 	})
-	plan, err := packageSteps(dir, "web", nil)
+	plan, err := packageSteps(dir, []string{"web/package.json"}, nil)
 	if err != nil || !strings.Contains(strings.Join(plan, " "), "node_modules") || strings.Contains(strings.Join(plan, " "), "pip install") {
 		t.Fatal(plan, err)
 	}
@@ -157,7 +183,7 @@ func TestUnrelatedRootIsNotAWorkspace(t *testing.T) {
 		"empty/index.html":  "<p>Site</p>",
 	})
 	for _, app := range []string{"web", "empty"} {
-		if plan, err := packageSteps(dir, app, nil); err == nil {
+		if plan, err := packageSteps(dir, []string{app + "/package.json"}, nil); err == nil {
 			t.Fatalf("%s used the root: %v", app, plan)
 		}
 	}
@@ -172,7 +198,7 @@ func TestEmptyModuleFolderDoesNotSkipPreparation(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "web/node_modules"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	steps, err := packageSteps(dir, "web", nil)
+	steps, err := packageSteps(dir, []string{"web/package.json"}, nil)
 	if err != nil || !strings.Contains(strings.Join(steps, " "), "npm ci") {
 		t.Fatal(steps, err)
 	}

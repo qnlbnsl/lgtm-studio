@@ -23,21 +23,16 @@ func (f Files) Has(name string) bool {
 	return ok
 }
 
-// Shared finds the nearest owning workspace for each app manifest without
-// crossing an independent project with its own lockfile.
-func (f Files) Shared(app string) []string {
-	var locks []string
-	if f.Has(path.Join(app, "package.json")) {
-		if lock := f.owner(app, NodeLocks); lock != "" {
-			locks = append(locks, lock)
-		}
+// SharedFor returns the nearest shared lockfile of one manifest.
+func (f Files) SharedFor(manifest string) string {
+	switch path.Base(manifest) {
+	case "package.json":
+		return f.owner(path.Dir(manifest), NodeLocks)
+	case "pyproject.toml":
+		return f.owner(path.Dir(manifest), []string{"uv.lock"})
+	default:
+		return ""
 	}
-	if f.Has(path.Join(app, "pyproject.toml")) {
-		if lock := f.owner(app, []string{"uv.lock"}); lock != "" {
-			locks = append(locks, lock)
-		}
-	}
-	return locks
 }
 
 func (f Files) owner(app string, locks []string) string {

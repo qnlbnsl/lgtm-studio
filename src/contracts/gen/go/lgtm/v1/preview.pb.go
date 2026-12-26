@@ -81,23 +81,24 @@ func (PreviewState) EnumDescriptor() ([]byte, []int) {
 type PreviewFailureReason int32
 
 const (
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_UNSPECIFIED  PreviewFailureReason = 0
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT     PreviewFailureReason = 1
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES     PreviewFailureReason = 2
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_TOOLS        PreviewFailureReason = 3
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_SANDBOX      PreviewFailureReason = 4
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE  PreviewFailureReason = 5
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_START        PreviewFailureReason = 6
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED       PreviewFailureReason = 7
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_TIMEOUT      PreviewFailureReason = 8
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED PreviewFailureReason = 9
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_UNAVAILABLE  PreviewFailureReason = 10
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_STOPPED      PreviewFailureReason = 11
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_DOCUMENT     PreviewFailureReason = 12
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_SCRIPT       PreviewFailureReason = 13
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_STYLESHEET   PreviewFailureReason = 14
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_RUNTIME      PreviewFailureReason = 15
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_BROWSER      PreviewFailureReason = 16
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_UNSPECIFIED   PreviewFailureReason = 0
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT      PreviewFailureReason = 1
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES      PreviewFailureReason = 2
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_TOOLS         PreviewFailureReason = 3
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_SANDBOX       PreviewFailureReason = 4
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE   PreviewFailureReason = 5
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_START         PreviewFailureReason = 6
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED        PreviewFailureReason = 7
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_TIMEOUT       PreviewFailureReason = 8
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED  PreviewFailureReason = 9
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_UNAVAILABLE   PreviewFailureReason = 10
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_STOPPED       PreviewFailureReason = 11
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_DOCUMENT      PreviewFailureReason = 12
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_SCRIPT        PreviewFailureReason = 13
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_STYLESHEET    PreviewFailureReason = 14
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_RUNTIME       PreviewFailureReason = 15
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_BROWSER       PreviewFailureReason = 16
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_RUNNER_UPDATE PreviewFailureReason = 17
 )
 
 // Enum value maps for PreviewFailureReason.
@@ -120,25 +121,27 @@ var (
 		14: "PREVIEW_FAILURE_REASON_STYLESHEET",
 		15: "PREVIEW_FAILURE_REASON_RUNTIME",
 		16: "PREVIEW_FAILURE_REASON_BROWSER",
+		17: "PREVIEW_FAILURE_REASON_RUNNER_UPDATE",
 	}
 	PreviewFailureReason_value = map[string]int32{
-		"PREVIEW_FAILURE_REASON_UNSPECIFIED":  0,
-		"PREVIEW_FAILURE_REASON_CHECKOUT":     1,
-		"PREVIEW_FAILURE_REASON_PACKAGES":     2,
-		"PREVIEW_FAILURE_REASON_TOOLS":        3,
-		"PREVIEW_FAILURE_REASON_SANDBOX":      4,
-		"PREVIEW_FAILURE_REASON_PORT_IN_USE":  5,
-		"PREVIEW_FAILURE_REASON_START":        6,
-		"PREVIEW_FAILURE_REASON_EXITED":       7,
-		"PREVIEW_FAILURE_REASON_TIMEOUT":      8,
-		"PREVIEW_FAILURE_REASON_DISCONNECTED": 9,
-		"PREVIEW_FAILURE_REASON_UNAVAILABLE":  10,
-		"PREVIEW_FAILURE_REASON_STOPPED":      11,
-		"PREVIEW_FAILURE_REASON_DOCUMENT":     12,
-		"PREVIEW_FAILURE_REASON_SCRIPT":       13,
-		"PREVIEW_FAILURE_REASON_STYLESHEET":   14,
-		"PREVIEW_FAILURE_REASON_RUNTIME":      15,
-		"PREVIEW_FAILURE_REASON_BROWSER":      16,
+		"PREVIEW_FAILURE_REASON_UNSPECIFIED":   0,
+		"PREVIEW_FAILURE_REASON_CHECKOUT":      1,
+		"PREVIEW_FAILURE_REASON_PACKAGES":      2,
+		"PREVIEW_FAILURE_REASON_TOOLS":         3,
+		"PREVIEW_FAILURE_REASON_SANDBOX":       4,
+		"PREVIEW_FAILURE_REASON_PORT_IN_USE":   5,
+		"PREVIEW_FAILURE_REASON_START":         6,
+		"PREVIEW_FAILURE_REASON_EXITED":        7,
+		"PREVIEW_FAILURE_REASON_TIMEOUT":       8,
+		"PREVIEW_FAILURE_REASON_DISCONNECTED":  9,
+		"PREVIEW_FAILURE_REASON_UNAVAILABLE":   10,
+		"PREVIEW_FAILURE_REASON_STOPPED":       11,
+		"PREVIEW_FAILURE_REASON_DOCUMENT":      12,
+		"PREVIEW_FAILURE_REASON_SCRIPT":        13,
+		"PREVIEW_FAILURE_REASON_STYLESHEET":    14,
+		"PREVIEW_FAILURE_REASON_RUNTIME":       15,
+		"PREVIEW_FAILURE_REASON_BROWSER":       16,
+		"PREVIEW_FAILURE_REASON_RUNNER_UPDATE": 17,
 	}
 )
 
@@ -1326,7 +1329,7 @@ const file_lgtm_v1_preview_proto_rawDesc = "" +
 	"\x15PREVIEW_STATE_STOPPED\x10\x01\x12\x1a\n" +
 	"\x16PREVIEW_STATE_STARTING\x10\x02\x12\x19\n" +
 	"\x15PREVIEW_STATE_RUNNING\x10\x03\x12\x18\n" +
-	"\x14PREVIEW_STATE_FAILED\x10\x04*\x8b\x05\n" +
+	"\x14PREVIEW_STATE_FAILED\x10\x04*\xb5\x05\n" +
 	"\x14PreviewFailureReason\x12&\n" +
 	"\"PREVIEW_FAILURE_REASON_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fPREVIEW_FAILURE_REASON_CHECKOUT\x10\x01\x12#\n" +
@@ -1345,7 +1348,8 @@ const file_lgtm_v1_preview_proto_rawDesc = "" +
 	"\x1dPREVIEW_FAILURE_REASON_SCRIPT\x10\r\x12%\n" +
 	"!PREVIEW_FAILURE_REASON_STYLESHEET\x10\x0e\x12\"\n" +
 	"\x1ePREVIEW_FAILURE_REASON_RUNTIME\x10\x0f\x12\"\n" +
-	"\x1ePREVIEW_FAILURE_REASON_BROWSER\x10\x102\xb0\x04\n" +
+	"\x1ePREVIEW_FAILURE_REASON_BROWSER\x10\x10\x12(\n" +
+	"$PREVIEW_FAILURE_REASON_RUNNER_UPDATE\x10\x112\xb0\x04\n" +
 	"\x0ePreviewService\x12P\n" +
 	"\rWatchPreviews\x12\x1d.lgtm.v1.WatchPreviewsRequest\x1a\x1e.lgtm.v1.WatchPreviewsResponse0\x01\x12K\n" +
 	"\fStartPreview\x12\x1c.lgtm.v1.StartPreviewRequest\x1a\x1d.lgtm.v1.StartPreviewResponse\x12H\n" +

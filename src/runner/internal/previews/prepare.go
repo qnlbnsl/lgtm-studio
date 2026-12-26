@@ -3,8 +3,8 @@ package previews
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -23,18 +23,18 @@ var errInputs = errors.New("The preview package folder or its inputs are missing
 
 // Keep the checkout as the sandbox boundary and restore it before starting
 // the original command. Only the package managers change working directory.
-func preparePreview(ctx context.Context, cmd *exec.Cmd, state, app string, approved []string) ([]string, error) {
+func preparePreview(ctx context.Context, cmd *exec.Cmd, state string, manifests, approved []string) ([]string, error) {
 	if runtime.GOOS == "windows" {
 		return nil, errors.New("Use an isolated Linux runner or prepare this preview manually on Windows.")
 	}
-	plan, err := packageSteps(cmd.Dir, app, approved)
+	plan, err := packageSteps(cmd.Dir, manifests, approved)
 	if err != nil {
 		return nil, err
 	}
 	var tools []string
-	dirs := []string{app}
-	for _, lock := range approved {
-		if dir := path.Dir(lock); !slices.Contains(dirs, dir) {
+	var dirs []string
+	for _, file := range slices.Concat(manifests, approved) {
+		if dir := path.Dir(file); !slices.Contains(dirs, dir) {
 			dirs = append(dirs, dir)
 		}
 	}
@@ -75,7 +75,7 @@ func checkAppFolder(root *os.Root, app string) error {
 	return nil
 }
 
-func packageInputs(dir, app string) (previewpackages.Files, error) {
+func packageInputs(dir, app, manifest string) (previewpackages.Files, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, errInputs
@@ -142,10 +142,21 @@ func packageInputs(dir, app string) (previewpackages.Files, error) {
 		}
 		return nil
 	}
-	if err := inspect(app, "package.json", "pyproject.toml", "requirements.txt", "uv.lock", ".venv", "go.mod", "go.sum", "Cargo.lock"); err != nil {
-		return nil, err
+	var names []string
+	switch manifest {
+	case "package.json", "Cargo.lock":
+		names = []string{manifest}
+	case "pyproject.toml", "requirements.txt":
+		names = []string{manifest, ".venv"}
+	case "go.mod":
+		names = []string{manifest, "go.sum"}
+	default:
+		return nil, errInputs
 	}
-	node, python := files.Has(path.Join(app, "package.json")), files.Has(path.Join(app, "pyproject.toml"))
+	if err := inspect(app, names...); err != nil || !files.Has(path.Join(app, manifest)) {
+		return nil, errInputs
+	}
+	node, python := manifest == "package.json", manifest == "pyproject.toml"
 	for folder := app; ; folder = path.Dir(folder) {
 		if node {
 			if err := inspect(folder, "package.json", "pnpm-workspace.yaml", "node_modules", ".npmrc", ".pnpmfile.cjs", ".yarnrc.yml", ".yarnrc"); err != nil {
@@ -179,93 +190,123 @@ func shellWord(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
 }
 
-func packageSteps(dir, app string, approved []string) ([]string, error) {
-	files, err := packageInputs(dir, app)
-	if err != nil {
-		return nil, err
+// Resolve every approved manifest before starting any installation. Group
+// members of one workspace into a single invocation, since npm ci clears
+// the previous installation.
+func packageSteps(dir string, manifests, approved []string) ([]string, error) {
+	type install struct {
+		folder, kind string
+		files        previewpackages.Files
+		apps         []string
 	}
-	shared := files.Shared(app)
-	if !slices.Equal(shared, approved) {
+	var installs []*install
+	groups := map[string]*install{}
+	var locks []string
+	for _, file := range manifests {
+		if !importpaths.PreviewFolder(file) {
+			return nil, errInputs
+		}
+		app, kind := path.Dir(file), path.Base(file)
+		files, err := packageInputs(dir, app, kind)
+		if err != nil {
+			return nil, err
+		}
+		folder := app
+		if shared := files.SharedFor(file); shared != "" {
+			folder = path.Dir(shared)
+			locks = append(locks, shared)
+		}
+		if kind == "package.json" && files.Has(path.Join(app, "node_modules")) {
+			kind, folder = "node_modules", app
+		}
+		if (kind == "pyproject.toml" || kind == "requirements.txt") && files.Has(path.Join(app, ".venv")) {
+			kind, folder = ".venv", app
+		}
+		key := path.Join(folder, kind)
+		step := groups[key]
+		if step == nil {
+			step = &install{folder: folder, kind: kind, files: files}
+			groups[key] = step
+			installs = append(installs, step)
+		} else {
+			maps.Copy(step.files, files)
+		}
+		step.apps = append(step.apps, app)
+	}
+	slices.Sort(locks)
+	if !slices.Equal(slices.Compact(locks), approved) {
 		return nil, errors.New("The workspace lockfiles for the preview app differ from the approved selection.")
 	}
-	nodeDir, pythonDir := app, app
-	for _, lock := range shared {
-		if path.Base(lock) == "uv.lock" {
-			pythonDir = path.Dir(lock)
-		} else {
-			nodeDir = path.Dir(lock)
-		}
+	if len(installs) == 0 {
+		return nil, errInputs
 	}
-	has := func(name string) bool { return files.Has(path.Join(app, name)) }
-	var steps []string
-	current := ""
+	steps := []string{`checkout=$(pwd -P)`}
 	cd := func(folder string) {
-		if current == folder {
-			return
-		}
-		current = folder
 		target := `"$checkout"`
 		if folder != "." {
 			target += "/" + shellWord(folder)
 		}
 		steps = append(steps, `cd -P "$checkout"`, "cd -P "+shellWord("./"+folder), `test "$(pwd -P)" = `+target)
-		steps = append(steps, `printf 'Preview folder: %s\n' `+shellWord(folder))
 	}
-	// Check the app itself inside the sandbox even for a shared install.
-	if len(shared) > 0 {
-		cd(app)
-	}
-	if has("package.json") && has("node_modules") {
-		// A previous start may have prepared this checkout already.
-		cd(app)
-		steps = append(steps, `test -d node_modules`, `test ! -L node_modules`, `printf '%s\n' 'Using existing packages in node_modules.'`)
-	} else if has("package.json") {
-		step, err := nodeInstall(files, nodeDir, app)
-		if err != nil {
-			return nil, err
-		}
-		cd(nodeDir)
-		steps = append(steps, step)
-	}
-	if has("requirements.txt") || files.Has(path.Join(pythonDir, "uv.lock")) {
-		if has(".venv") {
-			cd(app)
-			steps = append(steps, `export VIRTUAL_ENV="$PWD/.venv"`)
-		} else {
-			cd(pythonDir)
-			steps = append(steps, `export VIRTUAL_ENV="$HOME/venv"`)
-			if files.Has(path.Join(pythonDir, "uv.lock")) {
-				step := `UV_PROJECT_ENVIRONMENT="$VIRTUAL_ENV" uv sync --frozen --no-build --no-install-project`
-				if pythonDir != app {
-					name, err := files.MemberName(app, true)
-					if err != nil {
-						return nil, err
-					}
-					step += " --package " + shellWord(name)
-				}
-				steps = append(steps, step)
-			} else {
-				steps = append(steps, `python3 -m venv "$VIRTUAL_ENV"`, `"$VIRTUAL_ENV/bin/python" -m pip install --only-binary=:all: -r requirements.txt`)
+	for _, step := range installs {
+		for _, app := range step.apps {
+			if app != step.folder {
+				cd(app)
+				steps = append(steps, `printf 'Preview package folder: %s\n' `+shellWord(app))
 			}
 		}
-		steps = append(steps, `test -x "$VIRTUAL_ENV/bin/python"`, `export PATH="$VIRTUAL_ENV/bin:$PATH"`)
+		cd(step.folder)
+		steps = append(steps, `printf 'Preview package folder: %s\n' `+shellWord(step.folder))
+		switch step.kind {
+		case "node_modules":
+			steps = append(steps, `test -d node_modules`, `test ! -L node_modules`, `printf '%s\n' 'Using existing packages in node_modules.'`)
+		case "package.json":
+			command, err := nodeInstall(step.files, step.folder, step.apps)
+			if err != nil {
+				return nil, err
+			}
+			steps = append(steps, command)
+		case "go.mod":
+			if !step.files.Has(path.Join(step.folder, "go.sum")) {
+				return nil, errInputs
+			}
+			steps = append(steps, "GOTOOLCHAIN=local go mod download", "go mod verify")
+		case "Cargo.lock":
+			steps = append(steps, "cargo fetch --locked")
+		case "pyproject.toml", "requirements.txt", ".venv":
+			if step.kind == ".venv" {
+				steps = append(steps, `export VIRTUAL_ENV="$PWD/.venv"`)
+			} else {
+				steps = append(steps, `export VIRTUAL_ENV="$HOME/venv"`)
+				if step.kind == "requirements.txt" {
+					steps = append(steps, `python3 -m venv "$VIRTUAL_ENV"`, `"$VIRTUAL_ENV/bin/python" -m pip install --only-binary=:all: -r requirements.txt`)
+				} else {
+					if !step.files.Has(path.Join(step.folder, "uv.lock")) {
+						return nil, errInputs
+					}
+					for _, app := range step.apps {
+						command := `UV_PROJECT_ENVIRONMENT="$VIRTUAL_ENV" uv sync --frozen --no-build --no-install-project`
+						if app != step.folder {
+							name, err := step.files.MemberName(app, true)
+							if err != nil {
+								return nil, err
+							}
+							command += " --package " + shellWord(name)
+						}
+						if len(step.apps) > 1 {
+							command += " --inexact"
+						}
+						steps = append(steps, command)
+					}
+				}
+			}
+			steps = append(steps, `test -x "$VIRTUAL_ENV/bin/python"`, `export PATH="$VIRTUAL_ENV/bin:$PATH"`)
+		}
 	}
-	if has("go.mod") && has("go.sum") {
-		cd(app)
-		steps = append(steps, "GOTOOLCHAIN=local go mod download", "go mod verify")
-	}
-	if has("Cargo.lock") {
-		cd(app)
-		steps = append(steps, "cargo fetch --locked")
-	}
-	if len(steps) == 0 {
-		return nil, fmt.Errorf("There are no packages to prepare for %q.", app)
-	}
-	steps = append(steps, `cd -P "$checkout"`)
-	return append([]string{`checkout=$(pwd -P)`}, steps...), nil
+	return append(steps, `cd -P "$checkout"`), nil
 }
 
-func nodeInstall(files previewpackages.Files, dir, app string) (string, error) {
+func nodeInstall(files previewpackages.Files, dir string, apps []string) (string, error) {
 	var locks []string
 	for _, name := range previewpackages.NodeLocks {
 		if files.Has(path.Join(dir, name)) {
@@ -275,48 +316,70 @@ func nodeInstall(files previewpackages.Files, dir, app string) (string, error) {
 	if len(locks) != 1 {
 		return "", errors.New("The preview app needs one package manager lockfile.")
 	}
-	for _, folder := range []string{app, dir} {
+	for _, folder := range append(slices.Clone(apps), dir) {
 		for _, file := range []string{".pnpmfile.cjs", ".yarnrc.yml", ".yarnrc"} {
 			if files.Has(path.Join(folder, file)) {
 				return "", errors.New("The preview has custom package manager configuration.")
 			}
 		}
 	}
-	member := app != dir
-	rel := "./" + strings.TrimPrefix(app, dir+"/")
-	if member && strings.ContainsAny(rel, "*?![]{}()^") {
-		return "", errInputs
+	var filters []string
+	for _, app := range apps {
+		rel := "."
+		if app != dir {
+			rel = "./" + strings.TrimPrefix(app, dir+"/")
+			if strings.ContainsAny(rel, "*?![]{}()^") {
+				return "", errInputs
+			}
+		}
+		filters = append(filters, rel)
 	}
 	switch locks[0] {
 	case "pnpm-lock.yaml":
 		step := "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile"
-		if member {
-			return step + " --filter " + shellWord("{"+rel+"}...") + " --fail-if-no-match", nil
+		if !files.Has(path.Join(dir, "pnpm-workspace.yaml")) {
+			return step + " --ignore-workspace", nil
 		}
-		if files.Has(path.Join(dir, "pnpm-workspace.yaml")) {
-			return step + " --filter '{.}...' --fail-if-no-match", nil
+		for _, rel := range filters {
+			step += " --filter " + shellWord("{"+rel+"}...")
 		}
-		return step + " --ignore-workspace", nil
+		return step + " --fail-if-no-match", nil
 	case "package-lock.json":
 		step := "npm ci --ignore-scripts --no-audit --no-fund"
-		if member {
-			return step + " --workspace=" + shellWord(rel) + " --include-workspace-root=false", nil
+		if len(filters) == 1 && filters[0] == "." {
+			return step + " --prefix . --workspaces=false", nil
 		}
-		return step + " --prefix . --workspaces=false", nil
+		root := "false"
+		for _, rel := range filters {
+			if rel == "." {
+				root = "true"
+			} else {
+				step += " --workspace=" + shellWord(rel)
+			}
+		}
+		return step + " --include-workspace-root=" + root, nil
 	case "yarn.lock":
-		if strings.Contains(string(files[path.Join(dir, "yarn.lock")]), "__metadata:") {
+		if !strings.Contains(string(files[path.Join(dir, "yarn.lock")]), "__metadata:") {
+			// Yarn Classic has no frozen workspace subset installation.
+			return "yarn install --frozen-lockfile --ignore-scripts", nil
+		}
+		step := "YARN_ENABLE_IMMUTABLE_INSTALLS=true yarn workspaces focus"
+		for _, app := range apps {
 			name, err := files.MemberName(app, false)
 			if err != nil {
 				return "", err
 			}
-			return "YARN_ENABLE_IMMUTABLE_INSTALLS=true yarn workspaces focus " + shellWord(name), nil
+			step += " " + shellWord(name)
 		}
-		// Yarn Classic has no frozen workspace subset installation.
-		return "yarn install --frozen-lockfile --ignore-scripts", nil
+		return step, nil
 	default:
-		if !member {
-			rel = "./"
+		step := "bun install --frozen-lockfile --ignore-scripts"
+		for _, rel := range filters {
+			if rel == "." {
+				rel = "./"
+			}
+			step += " --filter " + shellWord(rel)
 		}
-		return "bun install --frozen-lockfile --ignore-scripts --filter " + shellWord(rel), nil
+		return step, nil
 	}
 }

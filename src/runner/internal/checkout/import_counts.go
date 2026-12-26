@@ -136,7 +136,8 @@ func hasInterfaceFile(file string) bool {
 
 // countTestsAndScreens fills the counts of every component. A component whose candidate files were
 // not all read has partial counts, and it gets no estimate for tests or screens.
-func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.RepositoryInventory, groups map[string]*web.ArchitectureComponent, files []string, sources map[string]string, folders map[string]*web.ImportSubpath) {
+func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.RepositoryInventory, groups map[string]*web.ArchitectureComponent, files []string, sources map[string]string, folders map[string]*web.ImportSubpath) map[string]bool {
+	screens := map[string]bool{}
 	record := func(file string, tests, screens uint32, partial bool) {
 		g := groups[sources[file]]
 		g.Tests += tests
@@ -198,6 +199,9 @@ func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.Repo
 			}
 			if screenCandidate(file, isTest) {
 				n, ok := screensOf(file, b)
+				if n > 0 {
+					screens[file] = true
+				}
 				record(file, 0, uint32(n), !ok)
 			}
 		}
@@ -210,6 +214,7 @@ func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.Repo
 			inv.Partial = true
 		}
 	}
+	return screens
 }
 
 // screenCap is the number of screens at which the analyzer stops collecting them in one file.

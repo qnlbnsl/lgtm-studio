@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
@@ -213,6 +215,11 @@ func TestPreviewWorkspaceSnapshot(t *testing.T) {
 	}
 	found := false
 	for _, group := range inv.Components {
+		if group.Name == "clients" && len(group.WorkspaceLockfiles) == 0 {
+			t.Error("the parent cell lost the workspace of its screens")
+		}
+	}
+	for _, group := range inv.Components {
 		for _, sub := range group.Subpaths {
 			switch sub.Name {
 			case "clients/web":
@@ -226,5 +233,123 @@ func TestPreviewWorkspaceSnapshot(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("missing pinned workspace: %v", inv.Components)
+	}
+}
+
+func TestLargeWorkspaceKeepsAllPackageScopes(t *testing.T) {
+	t.Parallel()
+	for _, total := range []int{5600, 15000} {
+		for _, mode := range []string{"shared", "local"} {
+			t.Run(fmt.Sprint(total, "/", mode), func(t *testing.T) {
+				f := newFixture(t)
+				c := f.open(t, f.main)
+				blob := func(s string) string { return scanObject(t, c, s, "hash-object", "-w", "--stdin") }
+				screen := blob("export default function Page(){return <main/>}")
+				var root, lock strings.Builder
+				localLock := blob("lockfileVersion: '9.0'\nimporters:\n  .: {}\n")
+				lock.WriteString("lockfileVersion: '9.0'\nimporters:\n  .: {}\n")
+				for d := range 80 {
+					name := fmt.Sprintf("a%079d", d)
+					var tree strings.Builder
+					for i := d; i < total; i += 80 {
+						fmt.Fprintf(&tree, "100644 blob %s\tAccountOverviewScreenWithALongNameThatFillsTheExamplesOfItsComponent%05d.tsx\n", screen, i)
+					}
+					fmt.Fprintf(&tree, "100644 blob %s\tpackage.json\n", blob(fmt.Sprintf(`{"name":"site-%d"}`, d)))
+					if mode == "local" {
+						fmt.Fprintf(&tree, "100644 blob %s\tpnpm-lock.yaml\n", localLock)
+					}
+					fmt.Fprintf(&root, "040000 tree %s\t%s\n", scanObject(t, c, tree.String(), "mktree"), name)
+					fmt.Fprintf(&lock, "  %s: {}\n", name)
+				}
+				fmt.Fprintf(&root, "100644 blob %s\tpackage.json\n100644 blob %s\tpnpm-workspace.yaml\n100644 blob %s\tpnpm-lock.yaml\n", blob(`{"name":"root","private":true}`), blob("packages: ['a*']\n"), blob(lock.String()))
+				installScanTree(t, c, scanObject(t, c, root.String(), "mktree"))
+				inv, err := c.ImportSnapshot(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				var shared []string
+				if mode == "shared" {
+					shared = []string{"pnpm-lock.yaml"}
+				}
+				locked := 0
+				for _, g := range inv.Components {
+					if slices.Equal(g.PackageManifests, []string{g.Name + "/package.json"}) && slices.Equal(g.WorkspaceLockfiles, shared) {
+						locked++
+					}
+				}
+				t.Logf("%d files, %d components, %d correct package scopes, %d bytes", inv.Files, len(inv.Components), locked, proto.Size(inv))
+				if inv.Files != uint32(total) || len(inv.Components) != 80 || locked != 80 || proto.Size(inv) > 58<<10 {
+					t.Fatalf("%d files, %d components, %d with lockfiles, %d bytes", inv.Files, len(inv.Components), locked, proto.Size(inv))
+				}
+			})
+		}
+	}
+}
+
+func TestPackageFreeInterface(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	write(t, f.main+"/pyproject.toml", "[project]\nname='tool'\nversion='1.0'\n")
+	write(t, f.main+"/uv.lock", "version = 1\nrevision = 3\nrequires-python = '>=3.12'\n")
+	write(t, f.main+"/static/index.html", "<main>Ready</main>")
+	run(t, f.main, "add", ".")
+	run(t, f.main, "commit", "-m", "Static preview")
+	inv, err := f.open(t, f.main).ImportSnapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range inv.Components {
+		if g.Name == "static" {
+			if len(g.PackageManifests) != 0 {
+				t.Fatal("static page would install", g.PackageManifests)
+			}
+			return
+		}
+	}
+	t.Fatal("missing static site")
+}
+
+func TestPreviewPackagesFollowScreens(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for name, data := range map[string]string{
+		"package.json":             `{"name":"vite"}`,
+		"requirements.txt":         "unrelated==1.0",
+		"src/index.tsx":            "export default function Page(){return <main/>}",
+		"app/page.tsx":             "export default function Page(){return <main/>}",
+		"web/account/package.json": `{"name":"account"}`,
+		"web/account/app/page.tsx": "export default function Page(){return <main/>}",
+		"web/help/package.json":    `{"name":"help"}`,
+		"web/help/app/page.tsx":    "export default function Page(){return <main/>}",
+		"web/tools/package.json":   `{"name":"tools"}`,
+		"web/widgets/package.json": `{"name":"widgets"}`,
+		"web/widgets/Button.tsx":   "export function Button(){return <button/>}",
+		"web/tools/build.ts":       "export const version=1",
+	} {
+		write(t, f.main+"/"+name, data)
+	}
+	run(t, f.main, "add", ".")
+	run(t, f.main, "commit", "-m", "Screen packages")
+	inv, err := f.open(t, f.main).ImportSnapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"src": "package.json", "app": "package.json", "web": "web/account/package.json,web/help/package.json", "web/account/app": "web/account/package.json"}
+	check := func(name string, files []string) {
+		if expected, ok := want[name]; ok {
+			if strings.Join(files, ",") != expected {
+				t.Errorf("%s owns %v, want %s", name, files, expected)
+			}
+			delete(want, name)
+		}
+	}
+	for _, g := range inv.Components {
+		check(g.Name, g.PackageManifests)
+		for _, sub := range g.Subpaths {
+			check(sub.Name, sub.PackageManifests)
+		}
+	}
+	if len(want) > 0 {
+		t.Fatal(want)
 	}
 }

@@ -425,8 +425,8 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 			inv.Mockups = append(inv.Mockups, file)
 		}
 		base := path.Base(file)
-		manifest := committed && (base == "package.json" || base == "pyproject.toml" || base == "pnpm-workspace.yaml")
-		if committed && (manifest || base == "uv.lock" || slices.Contains(previewpackages.NodeLocks, base)) {
+		manifest := committed && packageDeclaration(base)
+		if committed && (manifest || packageMarker(base)) {
 			packages[file] = nil
 		}
 		if !importSourceFile(file) {
@@ -467,21 +467,7 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 		}
 	}
 	folders := productFolders(inv, files, sources)
-	source.countTestsAndScreens(ctx, inv, groups, files, sources, folders)
-	if committed {
-		// Only the bounded Git snapshot supplies workspace declarations.
-		for file := range packages {
-			packages[file] = source.blobs[file]
-		}
-		for name, group := range groups {
-			if name != "Root" {
-				group.WorkspaceLockfiles = packages.Shared(name)
-			}
-		}
-		for name, folder := range folders {
-			folder.WorkspaceLockfiles = packages.Shared(name)
-		}
-	}
+	screens := source.countTestsAndScreens(ctx, inv, groups, files, sources, folders)
 	budget := dependencyByteBudget
 	for i, file := range files {
 		if ctx.Err() != nil {
@@ -532,6 +518,13 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 	for proto.Size(inv) > 58<<10 && len(inv.Components) > 0 {
 		inv.Partial = true
 		inv.Components = inv.Components[:len(inv.Components)-1]
+	}
+	// Only the components retained by the original size trim receive package data.
+	if committed {
+		for file := range packages {
+			packages[file] = source.blobs[file]
+		}
+		addPreviewPackages(inv, packages, files, sources, screens, folders)
 	}
 	// The bounded reply keeps whole components before optional subdivisions.
 	for _, name := range slices.Sorted(maps.Keys(folders)) {

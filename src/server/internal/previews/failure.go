@@ -29,6 +29,8 @@ func failureSentence(reason web.PreviewFailureReason, port int) string {
 		return fmt.Sprintf("The preview did not serve a web page on port %d within two minutes.", port)
 	case web.PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED:
 		return "The repository machine is disconnected."
+	case web.PreviewFailureReason_PREVIEW_FAILURE_REASON_RUNNER_UPDATE:
+		return "The runner on this machine needs an update to prepare packages for the selected app."
 	case web.PreviewFailureReason_PREVIEW_FAILURE_REASON_UNAVAILABLE:
 		return "Managed previews are unavailable on this server."
 	case web.PreviewFailureReason_PREVIEW_FAILURE_REASON_STOPPED:

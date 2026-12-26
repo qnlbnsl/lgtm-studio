@@ -164,7 +164,7 @@ func (i *wholeImport) preview() string {
 		i.t.Fatalf("The preview did not start: %v", started)
 	}
 	command := i.next(func(c *linkv1.Command) bool { return c.GetRunPreview() != nil })
-	if run := command.GetRunPreview(); run.PreviewId != id || run.CheckoutPath != "/work/import" || run.SourceCommit != i.head || run.ComponentPath != "web" || !run.PreparePackages || len(run.WorkspaceLockfiles) != 1 || run.WorkspaceLockfiles[0] != "pnpm-lock.yaml" {
+	if run := command.GetRunPreview(); run.PreviewId != id || run.CheckoutPath != "/work/import" || run.SourceCommit != i.head || run.ComponentPath != "web" || len(run.PackageManifests) != 1 || run.PackageManifests[0] != "web/ui/package.json" || !run.PreparePackages || len(run.WorkspaceLockfiles) != 1 || run.WorkspaceLockfiles[0] != "pnpm-lock.yaml" {
 		i.t.Fatalf("The runner got the preview %v.", run)
 	}
 	i.event(&linkv1.Event{Report: &linkv1.Event_PreviewObserved{PreviewObserved: &linkv1.PreviewObserved{PreviewId: id, State: linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING}}})
