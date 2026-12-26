@@ -170,8 +170,14 @@ func submitDiscoveryReport(ctx context.Context, tx *store.Tx, work *board.Board,
 	if req.GetTurn() != 0 {
 		turn = int64(req.GetTurn())
 	}
-	// The identifiers of the calls of a start order them by their time.
-	if before != "" && (turn < beforeTurn || turn == beforeTurn && req.GetCallId() < beforeCall) {
+	// The later turn has the newer report. Within a turn, the identifiers order the calls by their time.
+	older := turn == beforeTurn && req.GetCallId() < beforeCall
+	if before != "" && turn != beforeTurn {
+		if older, err = agents.TurnRanAfter(ctx, tx, worker, beforeTurn, turn); err != nil {
+			return nil, err
+		}
+	}
+	if older {
 		if report == before {
 			return saved, nil
 		}
@@ -180,8 +186,8 @@ func submitDiscoveryReport(ctx context.Context, tx *store.Tx, work *board.Board,
 	key, notice, known := "discovery/"+worker, discoveryReady(worker), false
 	if state == "reported" {
 		if known = report == before; !known && before == "" {
-			// The last message of the turn can have brought the same report to the lead.
-			text, err := agents.TurnText(ctx, tx, worker, turn)
+			// Without a report from the tool, the lead was given the last answer, whichever turn wrote it.
+			text, err := agents.LastTurnText(ctx, tx, worker)
 			if err != nil {
 				return nil, err
 			}
@@ -217,16 +223,23 @@ func discoveryReady(worker string) string {
 // in. The report is the last answer until a later turn answered. The last message of the turn that
 // handed the report in only repeats it. The two stay apart, so that neither shortens the other.
 func discoveryAnswer(ctx context.Context, tx *store.Tx, worker, answer string, cut bool) (last string, lastCut bool, report string, err error) {
-	var later bool
-	err = tx.QueryRow(ctx, `SELECT r.report,coalesce(a.last_answer_turn,0)>r.turn FROM import_discovery_reports r JOIN agents a ON a.id=r.worker_id
- WHERE r.worker_id=$1`, worker).Scan(&report, &later)
+	var turn, answered int64
+	err = tx.QueryRow(ctx, `SELECT r.report,r.turn,coalesce(a.last_answer_turn,0) FROM import_discovery_reports r JOIN agents a ON a.id=r.worker_id
+ WHERE r.worker_id=$1`, worker).Scan(&report, &turn, &answered)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return answer, cut, "", nil
 	case err != nil:
 		return "", false, "", err
-	case !later || strings.TrimSpace(answer) == "" || strings.TrimSpace(answer) == report:
+	}
+	later, err := agents.TurnRanAfter(ctx, tx, worker, answered, turn)
+	switch {
+	case err != nil:
+		return "", false, "", err
+	case !later || strings.TrimSpace(answer) == "":
 		return report, false, "", nil
+	case strings.Contains(answer, report):
+		return answer, cut, "", nil
 	}
 	return answer, cut, report, nil
 }

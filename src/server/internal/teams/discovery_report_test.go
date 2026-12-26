@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -78,7 +79,7 @@ func checkDiscoveryReport(t *testing.T, db *store.Store) {
 		t.Helper()
 		write(func(ctx context.Context, tx *store.Tx) error {
 			if _, err := tx.Exec(ctx, `INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,holds_folder,start_id,run_id,active_turn,last_turn,last_item_number,thread_revision,state_thread_revision,role,started_by_agent_id,task)
-VALUES ($1,'project','machine-1',$1,'claude',1,'working',true,$1,'run',1,1,1,1,1,'explorer','lead','Explore.')`, id); err != nil {
+VALUES ($1,'project','machine-1',$1,'claude',1,'working',true,$1,'run',1,1,40,1,1,'explorer','lead','Explore.')`, id); err != nil {
 				return err
 			}
 			_, err := tx.Exec(ctx, `INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) VALUES ($1,1,1,transaction_timestamp(),1,'user','Explore.')`, id)
@@ -137,9 +138,17 @@ ON CONFLICT (project_id,part) DO UPDATE SET state='working',worker_id=excluded.w
 			t.Fatalf("The lead got %s messages about %s, want %s.", got, id, want)
 		}
 	}
+	// open opens a turn, in the order of the calls and not of the numbers, as Send now does.
+	opened := 0
+	open := func(id string, turn int) {
+		t.Helper()
+		opened++
+		exec(`INSERT INTO thread_items(agent_id,number,turn,began_at,turn_opened_at,revision,kind,text) VALUES ($1,$2,$2,transaction_timestamp(),$3,1,'user','Go on.')`,
+			id, turn, time.Now().Add(time.Duration(opened)*time.Minute))
+	}
 	say := func(id string, turn int, text string) {
 		t.Helper()
-		exec(`INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) VALUES ($1,$2,$3,transaction_timestamp(),1,'agent',$4)`, id, turn+1, turn, text)
+		exec(`INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) VALUES ($1,$2,$3,transaction_timestamp(),1,'agent',$4)`, id, turn+20, turn, text)
 	}
 	end := func(id string, change agents.WorkerChange) {
 		t.Helper()
@@ -148,7 +157,7 @@ ON CONFLICT (project_id,part) DO UPDATE SET state='working',worker_id=excluded.w
 		if change.Kind == agents.WorkerEnded {
 			next = change.State
 		} else if change.Outcome == link.TurnOutcome_TURN_OUTCOME_FINISHED {
-			exec("UPDATE agents SET last_turn=$2,last_item_number=3,last_answer_turn=$2 WHERE id=$1", id, change.Turn)
+			exec("UPDATE agents SET last_turn=$2,last_answer_turn=$2 WHERE id=$1", id, change.Turn)
 		}
 		exec("UPDATE agents SET state=$2,active_turn=NULL,failure_reason=nullif($3,'') WHERE id=$1", id, next, change.FailureReason)
 		write(func(ctx context.Context, tx *store.Tx) error { return notices.WorkerChanged(ctx, tx, change) })
@@ -189,6 +198,7 @@ ON CONFLICT (project_id,part) DO UPDATE SET state='working',worker_id=excluded.w
 	end("repeats", turn(link.TurnOutcome_TURN_OUTCOME_FINISHED))
 	posts("repeats", "2")
 	answer("repeats", "Corrected report")
+	open("repeats", 2)
 	say("repeats", 2, "The second product is retired.")
 	later := turn(link.TurnOutcome_TURN_OUTCOME_FINISHED)
 	later.Turn = 2
@@ -217,7 +227,7 @@ ON CONFLICT (project_id,part) DO UPDATE SET state='working',worker_id=excluded.w
 	// one turn the later call wins.
 	explorer("stale", "order")
 	end("stale", turn(link.TurnOutcome_TURN_OUTCOME_CANCELLED))
-	exec("UPDATE agents SET last_turn=2,last_item_number=2 WHERE id='stale'")
+	open("stale", 2)
 	made = 2
 	saved("stale", "2", "The corrected report")
 	made = 1
@@ -231,6 +241,7 @@ ON CONFLICT (project_id,part) DO UPDATE SET state='working',worker_id=excluded.w
 	// A late call counts for its own turn, so the answer of the turn in which it arrives stays readable.
 	explorer("delayed", "delay")
 	end("delayed", turn(link.TurnOutcome_TURN_OUTCOME_CANCELLED))
+	open("delayed", 2)
 	say("delayed", 2, "The answer of the second turn")
 	second := turn(link.TurnOutcome_TURN_OUTCOME_FINISHED)
 	second.Turn = 2
@@ -251,9 +262,47 @@ ON CONFLICT (project_id,part) DO UPDATE SET state='working',worker_id=excluded.w
 	explorer("full", "full")
 	saved("full", "1", strings.Repeat("r", 16384))
 	end("full", turn(link.TurnOutcome_TURN_OUTCOME_FINISHED))
+	open("full", 2)
 	say("full", 2, strings.Repeat("a", 16384))
 	end("full", second)
 	both("full", strings.Repeat("a", 16384), strings.Repeat("r", 16384))
+
+	// Send now runs turn 4 before the waiting turn 3. A delayed report of turn 4 does not replace the
+	// correction of turn 3.
+	explorer("sent", "sent")
+	end("sent", turn(link.TurnOutcome_TURN_OUTCOME_CANCELLED))
+	open("sent", 4)
+	open("sent", 3)
+	made = 3
+	saved("sent", "2", "The correction of turn 3")
+	made = 4
+	refused("sent", "1", "The report of turn 4", "a newer report")
+	answer("sent", "The correction of turn 3")
+	posts("sent", "1")
+
+	// The answer of the waiting turn 3 is newer than the report of turn 4, and stays readable.
+	explorer("waited", "waited")
+	end("waited", turn(link.TurnOutcome_TURN_OUTCOME_CANCELLED))
+	open("waited", 4)
+	saved("waited", "1", "The report of turn 4")
+	open("waited", 3)
+	say("waited", 3, "The answer of turn 3")
+	third := turn(link.TurnOutcome_TURN_OUTCOME_FINISHED)
+	third.Turn = 3
+	end("waited", third)
+	both("waited", "The answer of turn 3", "The report of turn 4")
+
+	// Turn 2 gave the lead the text that the cancelled turn 1 had submitted. The lead hears of it once.
+	explorer("again", "again")
+	end("again", turn(link.TurnOutcome_TURN_OUTCOME_CANCELLED))
+	open("again", 2)
+	say("again", 2, "The submitted report")
+	end("again", second)
+	posts("again", "1")
+	made = 1
+	saved("again", "1", "The submitted report")
+	posts("again", "1")
+	both("again", "The submitted report", "")
 	made = 0
 
 	// Only the explorer that holds the part reports it. The lead still reads the earlier report.

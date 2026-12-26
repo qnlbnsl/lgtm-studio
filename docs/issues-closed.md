@@ -27885,6 +27885,7 @@ Fixed: an explorer that holds a part has the tool `submit_discovery_report`, and
 The server stores the report in the same write that marks the part as reported, so a later end of the turn changes nothing.
 The import lead reads the stored report with `read_worker`, and Studio tells the lead about it once.
 A call that arrives late counts for the turn that made it, and it never replaces a newer report.
+The order of the turns is the time at which each one opened, because Send now runs a later message first.
 The answer to a later question and the report stay readable side by side.
 An explorer that ends its turn with a text answer still counts as reported.
 Every deployment mode behaves in the same way, because the report is stored by the server on PostgreSQL and on SQLite.

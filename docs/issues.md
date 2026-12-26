@@ -6884,3 +6884,13 @@ The server then denies the request, and the runner cannot tell this denial from 
 When the denial reaches the runner before `SetLevel`, the runner sends the option `reject`, the adapter ends the turn as cancelled, and the report in the plan is lost.
 Where: `ApplyRequestAsked` in `src/server/internal/requests/apply.go`, and `answerRequest` in `src/runner/internal/agents/requests.go`.
 A repair would say in the command `AnswerRequest` that the level refused the request, or send it after the lowering is applied.
+
+## 2691. A very late explorer report can bring the lead a second message
+
+Found on 2026-12-25 in the review of issue 2690. State: open, and rare.
+An explorer submits its report, and the call is delayed on its way to the server.
+The explorer ends the same turn with the same report as text, and a later turn then gives another answer.
+The delayed call arrives after that, and the lead gets a second message about the report.
+No text is lost, because `read_worker` then returns the report and the later answer.
+Every deployment mode behaves in the same way.
+What must hold: the lead hears of one report once, whichever turn answered last.

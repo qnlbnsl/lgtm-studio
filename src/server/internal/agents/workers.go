@@ -1637,11 +1637,15 @@ WHERE a.id = $1`, agentID).Scan(&answer)
 	return answer, err
 }
 
-// TurnText returns the messages of an agent in one of its turns.
-func TurnText(ctx context.Context, q machines.Querier, agentID string, turn int64) (string, error) {
-	var text string
-	err := q.QueryRow(ctx, `SELECT coalesce(string_agg(text, E'\n\n' ORDER BY number), '') FROM thread_items WHERE agent_id = $1 AND turn = $2 AND kind = 'agent'`, agentID, turn).Scan(&text)
-	return text, err
+// TurnRanAfter reports whether a turn of an agent ran after another one. The numbers do not say it,
+// because Send now runs a later message before the ones that wait.
+func TurnRanAfter(ctx context.Context, q machines.Querier, agentID string, turn, other int64) (after bool, err error) {
+	err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM thread_items t JOIN thread_items o ON o.agent_id = t.agent_id
+    WHERE t.agent_id = $1 AND t.number = $2 AND o.number = $3
+        AND (coalesce(t.turn_opened_at, t.began_at) > coalesce(o.turn_opened_at, o.began_at)
+            OR coalesce(t.turn_opened_at, t.began_at) = coalesce(o.turn_opened_at, o.began_at) AND t.number > o.number))`,
+		agentID, turn, other).Scan(&after)
+	return after, err
 }
 
 // AnswerPreview limits a notification without splitting a Unicode character.
