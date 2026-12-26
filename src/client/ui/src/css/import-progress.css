@@ -42,6 +42,27 @@
 @keyframes ip-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ip-spin { animation: none; } }
 
+/* An interface path: its percentage, one bar over the full width, and a table of its steps. */
+.ip-group { container-type: inline-size; }
+.ip-item.interface { grid-template-columns: 20px minmax(0, 1fr) auto; }
+.ip-item.interface .st { grid-row: 1; padding-top: 2px; }
+.ip-item.interface .pct { font-size: var(--text-xl); font-weight: var(--weight-strong); line-height: 1; font-variant-numeric: tabular-nums; }
+.ip-item.interface > :is(.ip-bar, .ip-table, .measure, .asks) { grid-column: 2 / -1; }
+.ip-item.interface .ip-bar { height: 6px; margin: 5px 0 3px; }
+.ip-item.interface .asks { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 3px; }
+.ip-item.interface .asks .btn { white-space: normal; height: auto; text-align: left; }
+.ip-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; white-space: nowrap; overflow-wrap: normal; }
+.ip-table :is(th, td) { width: 25%; padding: 7px 8px 7px 0; text-align: left; font-weight: var(--weight-body); }
+.ip-table :is(th, td):last-child { padding-right: 0; }
+.ip-table thead th { padding-bottom: 2px; font-size: var(--text-xs); color: var(--color-muted); }
+.ip-table tbody tr + tr > * { border-top: 1px solid var(--color-line); }
+.ip-table tbody tr:last-child > * { padding-bottom: 2px; }
+.ip-frac { display: inline-flex; align-items: center; gap: 5px; color: var(--color-muted); }
+.ip-frac b { color: var(--color-text); font-weight: var(--weight-medium); }
+.ip-frac.zero b { color: inherit; font-weight: inherit; }
+.ip-frac svg { flex: none; color: var(--color-success); stroke-width: 2.5; }
+@container (max-width: 380px) { .ip-item.interface .ip-table { grid-column: 1 / -1; } }
+
 /* A measured import that waits for the owner, in the row of the project tree. */
 .ip-waits { display: inline-flex; align-items: center; gap: 4px; }
 .ip-waits > span { display: inline-flex; }

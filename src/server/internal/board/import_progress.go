@@ -73,7 +73,11 @@ func importProgressFor(ctx context.Context, q querier, project string, extras *w
 		if err := uiMeasures(ctx, q, project, extras, out, file, digest); err != nil {
 			return err
 		}
-		if err := drawingAssignments(ctx, q, project, out); err != nil {
+		assigned, err := drawingAssignments(ctx, q, project, out)
+		if err != nil {
+			return err
+		}
+		if err := builtInterface(ctx, q, project, extras, assigned, out); err != nil {
 			return err
 		}
 	} else if selected {
@@ -86,19 +90,20 @@ func importProgressFor(ctx context.Context, q querier, project string, extras *w
 
 // Drawing states count once across teams. A guide or registration-only
 // assignment still needs its own board row, even if its title names a screen.
-func drawingAssignments(ctx context.Context, q querier, project string, out *webv1.GetImportProgressResponse) error {
+func drawingAssignments(ctx context.Context, q querier, project string, out *webv1.GetImportProgressResponse) ([]assignedInterface, error) {
 	rows, err := q.Query(ctx, `SELECT s.id,s.goal,
  coalesce((SELECT text FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='inventory' AND NOT by_owner ORDER BY number DESC LIMIT 1),'')
  FROM sprints s WHERE s.project_id=$1 ORDER BY s.number`, project)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	type assignment struct{ ID, Goal, Inventory string }
 	sprints, err := pgx.CollectRows(rows, pgx.RowToStructByPos[assignment])
 	if err != nil {
-		return err
+		return nil, err
 	}
 	empty := true
+	var assigned []assignedInterface
 	for _, sp := range sprints {
 		checks := acceptance.Checks("sprint/"+sp.ID, sp.Goal, "")
 		selected, known := screenInventory(checks, sp.Inventory)
@@ -107,7 +112,14 @@ func drawingAssignments(ctx context.Context, q querier, project string, out *web
 			out.Parts = append(out.Parts, pendingComponents(sp.ID, false))
 			clearTotals(out.ComponentsRecorded, out.ComponentsVerified)
 		}
+		var components []string
+		if standalone {
+			components = acceptance.InventoryComponents(sp.Inventory)
+		}
 		if !selected {
+			if len(components) > 0 {
+				assigned = append(assigned, assignedInterface{sprint: sp.ID, components: components})
+			}
 			continue
 		}
 		if !known {
@@ -118,10 +130,13 @@ func drawingAssignments(ctx context.Context, q querier, project string, out *web
 		}
 		ids, err := assignedScreens(ctx, q, project, sp.ID, sp.Inventory, checks)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if len(ids) > 0 {
 			empty = false
+		}
+		if len(ids) > 0 || len(components) > 0 {
+			assigned = append(assigned, assignedInterface{sprint: sp.ID, screens: ids, components: components})
 		} else if !standalone {
 			out.EmptyScreenSprintIds = append(out.EmptyScreenSprintIds, sp.ID)
 		}
@@ -130,7 +145,7 @@ func drawingAssignments(ctx context.Context, q querier, project string, out *web
 		out.ScreensRecorded.TotalKnown = true
 		out.ScreensVerified.TotalKnown = true
 	}
-	return nil
+	return assigned, nil
 }
 
 // The drawing can already contain verified items from another assignment.

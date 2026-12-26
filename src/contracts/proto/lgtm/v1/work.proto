@@ -772,7 +772,8 @@ message ImportProgressPart {
   string suite = 2;
   // The repository directory of the test files or screen source, when known.
   string directory = 3;
-  // Both screen counts use the full assigned inventory.
+  // The screens that are captured in the drawing, or without an Extras grid, that have a sample page.
+  // All screen counts use the full assigned inventory.
   ImportMeasure screens_recorded = 4;
   // The screens that passed browser verification.
   ImportMeasure screens_verified = 5;
@@ -821,6 +822,24 @@ message ImportProgressPart {
   // This part represents an assignment awaiting its inventory. Its total
   // remains unknown even when all recorded items have been verified.
   bool inventory_pending = 19;
+  // For a saved Extras grid, the screen has a capture or a sample page in the mockup record. The total
+  // is unknown without either, because no record then says whether the page exists.
+  ImportMeasure screens_built = 20;
+  // For a saved Extras grid, the component state has a capture, or its component has a demo in the
+  // mockup record.
+  ImportMeasure components_built = 21;
+}
+
+// ImportBuildWork names an assignment that owns a part of the selected interface, with its tasks. It stays
+// in the answer after all of its pages are recorded.
+message ImportBuildWork {
+  // The assignment that owns the screens or the standalone components.
+  string sprint_id = 1;
+  // The saved interface path that contains them.
+  string component = 2;
+  // Its tasks that are done, without the reviews and the dropped tasks. They stand for the built
+  // screens where no record says so. Absent for an assignment without screens.
+  ImportMeasure tasks = 3;
 }
 
 // GetImportProgressResponse holds server-derived counts of an import project.
@@ -843,6 +862,8 @@ message GetImportProgressResponse {
   ImportMeasure components_verified = 8;
   // These assignments have no screens to verify. Their board status stands on its own.
   repeated string empty_screen_sprint_ids = 9;
+  // The assignments of the selected interface. A sprint in this list never counts as separate work.
+  repeated ImportBuildWork build_work = 10;
 }
 
 // EndImportRequest names the import and optionally confirms the current preview.

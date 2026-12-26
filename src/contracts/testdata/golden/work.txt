@@ -307,6 +307,12 @@ message lgtm.v1.ImportProgressPart
   17 shared_components string repeated
   18 suite_components string repeated
   19 inventory_pending bool
+  20 screens_built lgtm.v1.ImportMeasure
+  21 components_built lgtm.v1.ImportMeasure
+message lgtm.v1.ImportBuildWork
+  1 sprint_id string
+  2 component string
+  3 tasks lgtm.v1.ImportMeasure
 message lgtm.v1.GetImportProgressResponse
   1 screens_recorded lgtm.v1.ImportMeasure
   2 screens_verified lgtm.v1.ImportMeasure
@@ -317,6 +323,7 @@ message lgtm.v1.GetImportProgressResponse
   7 components_recorded lgtm.v1.ImportMeasure
   8 components_verified lgtm.v1.ImportMeasure
   9 empty_screen_sprint_ids string repeated
+  10 build_work lgtm.v1.ImportBuildWork repeated
 message lgtm.v1.EndImportRequest
   270 project_id string
   271 confirmation string
