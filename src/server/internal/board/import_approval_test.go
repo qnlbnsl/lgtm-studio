@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -160,6 +161,49 @@ func TestSavedExtrasStartTheImport(t *testing.T) {
 		})
 		if er := f.importStage().EndResult; !er.Agreed || er.AgreedByExtras {
 			t.Fatalf("The owner's own agreement holds %v.", er)
+		}
+	})
+}
+
+// A changed choice about refused previews takes the confirmation of the scope back during the work.
+// The owner still decides about a proposal, which has no confirmation of its own after Define.
+func TestImportProposalNeedsNoConfirmationAfterDefine(t *testing.T) {
+	t.Parallel()
+	bothStores(t, func(t *testing.T, f *fixture) {
+		approvalFixture(t, f)
+		f.confirmScope(&link.WriteEndResultRequest{Statements: []*link.StatementSpec{guide("The guide describes the repository."), site(siteStatement)}})
+		f.exec("UPDATE projects SET import_scope_ready=false WHERE id='p1'")
+		proposal := addition("The guide has a search.")
+		proposal.Scope = &link.StatementScope{Guide: true}
+		revision := must(f, "propose an addition", func(ctx context.Context, tx *store.Tx) (*link.WriteEndResultResult, error) {
+			return f.board.WriteEndResult(ctx, tx, lead, &link.WriteEndResultRequest{Statements: []*link.StatementSpec{proposal}})
+		}).Revision
+		if err := f.decideProposals(revision, []uint32{3}, nil); err != nil {
+			t.Fatalf("The owner could not accept the proposal: %v", err)
+		}
+		if stage := f.importStage(); stage.PhaseId != "import" || !stage.EndResult.Agreed || stage.EndResult.Statements[2].Pending {
+			t.Fatalf("The import holds %v.", stage)
+		}
+	})
+}
+
+// The approval of a revision fails after the phase Import, so the requirements stay agreed there.
+func TestImportRequirementsStayAgreedAfterTheWork(t *testing.T) {
+	t.Parallel()
+	bothStores(t, func(t *testing.T, f *fixture) {
+		approvalFixture(t, f)
+		f.confirmScope(&link.WriteEndResultRequest{Statements: []*link.StatementSpec{guide("The guide describes the repository."), site(siteStatement)}})
+		for _, phase := range []string{"delivery", "publishing", "handover"} {
+			f.exec("UPDATE project_stages SET phase_id='" + phase + "' WHERE project_id='p1'")
+			_, err := call(f, func(ctx context.Context, tx *store.Tx) (string, error) {
+				return "", f.board.reopenEndResult(ctx, tx, "p1")
+			})
+			if refused := (ownerError{}); !errors.As(err, &refused) || refused.sentence != "The import has already left the phase Import, so its requirements cannot be reopened." {
+				t.Fatalf("Reopening in %s gave %v.", phase, err)
+			}
+			if er := f.importStage().EndResult; !er.Agreed || !er.AgreedByExtras {
+				t.Fatalf("The refused reopening in %s left %v.", phase, er)
+			}
 		}
 	})
 }

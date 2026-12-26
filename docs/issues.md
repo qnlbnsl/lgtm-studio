@@ -6962,3 +6962,28 @@ The scan counts no components of a user interface, so the size leaves them out.
 Every deployment mode behaves in the same way, because the machine that holds the folder scans it.
 What must hold: a component whose screens were all read has an estimate for its user interface, even when some of its tests were not read.
 Where: `countByteBudget` in `src/runner/internal/checkout/import_counts.go`; `Estimate` in `src/server/internal/importscope/estimate.go`; `cellOf` in `src/client/ui/src/screens/import-center/extras-model.ts`.
+
+## 2705. A managed preview can start a component that Extras leave out
+
+Found on 2026-12-26 in a review of the import approval. State: open.
+The tool `start_import_preview` takes the path of a component and a command that starts the application.
+The server checks that the user interface of the named component is set to Now and that the owner permits previews.
+The runner then starts the command in the checkout, and it does not check which component the command starts.
+A call that names one component on Now can therefore start another component that the owner set to Skip.
+A review confirmed this on the runner with two components.
+A command that an agent runs in its own shell has the same limit, because only the permission level and its requests apply to it.
+Every deployment mode behaves in the same way.
+What must hold: a managed preview runs only the application of the component that it names, and that component has the owner's permission.
+Another component needs its own call, and Studio refuses it unless its user interface is set to Now.
+Where: `StartImportPreview` in `src/server/internal/previews/import.go`; `Refusal` in `src/server/internal/importscope/permission.go`; the start of the command in `src/runner/internal/previews/run.go`.
+
+## 2706. The lead can still propose a requirement after the import has left its phase Import
+
+Found on 2026-12-26 in the work on issue 2700. State: open.
+During the delivery of an import the server accepts a new proposal of the lead.
+The owner can then neither accept nor drop it, because both answers say that the import is already complete.
+The page can say that it waits for the owner, although no answer is possible.
+A proposal that is still open when the delivery starts has the same end.
+What must hold: the server refuses a proposal after the phase Import, and a proposal that is open at the start of the delivery gets a clear end.
+Every deployment mode behaves in the same way.
+Where: the tools of the end result in `src/server/internal/board/end_result.go`; the phases of an import in `src/server/internal/board/import.go`.

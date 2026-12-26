@@ -320,7 +320,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
             : agreed && <><Icon name="circle-check" size={15} class="success-text" /><b>{tx('mission.end_result.agreed')}</b></>}
       </span>
       {agreed && <>
-        {active && <button type="button" class="btn" disabled={busy} aria-busy={busy} onClick={() => void work.reopenEndResult(project.id)}>
+        {active && (!importing || phase === 'import') && <button type="button" class="btn" disabled={busy} aria-busy={busy} onClick={() => void work.reopenEndResult(project.id)}>
           <Icon name="pencil" size={13} />
           {tx('board.end_result.reopen')}
         </button>}

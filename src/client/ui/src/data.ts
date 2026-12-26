@@ -237,8 +237,11 @@ export function importRetries(s: State, p: Project): Sprint[] {
     ? s.sprints.filter(sp => sp.project === p.id && sp.phaseId === 'paused') : [];
 }
 export function pendingProposals(s: State, p: Project): number[] {
-  // The owner decides about the proposals of an import after the lead confirmed the draft.
-  return (p.kind === 'import' ? importActive(p) && !!p.importScopeReady : !p.archived && !p.archiving) ? s.pendingProposals?.get(p.id) ?? [] : [];
+  const pending = s.pendingProposals?.get(p.id);
+  if (!pending || p.archived || p.archiving) return [];
+  // In Define, the owner decides about the proposals of an import after the lead confirmed the draft.
+  if (p.kind === 'import' && (!importActive(p) || pending.phaseId === 'define' && !p.importScopeReady)) return [];
+  return pending.numbers;
 }
 // Combine only for navigation. Answer forms and agent controls must only see actual requests.
 // A proposal has no creation timestamp in the contract. Show its destination instead of an age.

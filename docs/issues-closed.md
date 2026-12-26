@@ -27955,7 +27955,9 @@ Every deployment mode behaves in the same way, on PostgreSQL and on SQLite.
 A review on the same day found seven more places where the page hid a decision or named the wrong person, and each is repaired.
 A local merge that did not finish and reopened requirements now wait for the owner in the header, in the project tree and on the tab.
 A proposal waits only after the lead confirmed the draft, and an import that ends offers no decision.
+The confirmation of the draft matters only in Define, so a proposal during the work also waits in the header, in the project tree and on the tab.
+The requirements can be reopened only until the import leaves the phase Import, because no later revision can be approved after it.
 A later approval by the owner replaces the record of the approval by Extras.
 A requirement outside the choice is no longer shown as requested by the owner.
 A measured import keeps its percentage in the project tree and shows a mark beside it while something waits.
-The checks are `TestSavedExtrasStartTheImport`, `TestRealPlanStartsByItself`, `TestScopeBeyondExtrasWaits`, `TestIncompleteScopeIsRefused`, `TestSavedExtrasNeedACurrentConfirmation`, `TestOwnerDecisionReplacesTheApprovalOfExtras`, `TestImportBriefsCarryTheLimits`, `TestWholeImport`, `TestImportEndsWithRefusedPreviews` and `import-approval.spec.ts`.
+The checks are `TestSavedExtrasStartTheImport`, `TestRealPlanStartsByItself`, `TestScopeBeyondExtrasWaits`, `TestIncompleteScopeIsRefused`, `TestSavedExtrasNeedACurrentConfirmation`, `TestOwnerDecisionReplacesTheApprovalOfExtras`, `TestImportProposalNeedsNoConfirmationAfterDefine`, `TestImportRequirementsStayAgreedAfterTheWork`, `TestImportBriefsCarryTheLimits`, `TestWholeImport`, `TestImportEndsWithRefusedPreviews` and `import-approval.spec.ts`.

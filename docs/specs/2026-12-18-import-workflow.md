@@ -266,7 +266,8 @@ Studio checks the owner's preview decision at each start of a preview and at eac
 Studio accepts one test run, from the import lead, with exactly the chosen suites on the baseline commit.
 Only the delivery of the import merges its branch, because the merge tool refuses a direct import.
 A command that an agent runs in its own shell is limited by its permission level and by the requests of that level, and not by the saved Extras.
-The owner can reopen the requirements after the start, and then the next approval is the owner's own.
+The owner can reopen the requirements during the phase Import, and then the next approval is the owner's own.
+Studio refuses to reopen them after that phase, because it can approve no later revision then.
 The rule is the same in every [deployment mode](../modes.md), on PostgreSQL and on SQLite, and it needs no open website.
 
 New projects start on their own branches from the selected base.

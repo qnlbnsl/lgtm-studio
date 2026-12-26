@@ -630,7 +630,7 @@ WHERE project_id = $1`, p.ID, current, len(req.AcceptNumbers) > 0, byExtras); er
 }
 
 // reopenEndResult makes an agreed end result a draft again, so that the lead can change it. The
-// project stays in its phase.
+// project stays in its phase. No revision of an import can be approved after the phase Import.
 func (b *Board) reopenEndResult(ctx context.Context, tx *store.Tx, projectID string) error {
 	p, stage, err := b.ownerStage(ctx, tx, projectID)
 	if err != nil {
@@ -638,6 +638,9 @@ func (b *Board) reopenEndResult(ctx context.Context, tx *store.Tx, projectID str
 	}
 	if !stage.Agreed {
 		return ownerError{code: codeFailedPrecondition, sentence: "The end result is a draft already."}
+	}
+	if p.Import && stage.PhaseID != "define" && stage.PhaseID != "import" {
+		return importProblem("The import has already left the phase Import, so its requirements cannot be reopened.")
 	}
 	if _, err := tx.Exec(ctx, `
 UPDATE project_stages SET end_result_agreed = false, agreed_revision = NULL, agreed_at = NULL, agreed_by_extras = false,

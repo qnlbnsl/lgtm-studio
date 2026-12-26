@@ -216,6 +216,12 @@ test('a proposal waits for the owner only after the lead confirmed the draft', a
   await expect(status(page)).toHaveText('Waiting for your decision');
   await expect(tree(page)).toHaveText('Waiting for you');
   await expect(tab(page)).toHaveText(/Deliverables\s*1/);
+  // Another choice about refused previews takes the confirmation back. A proposal during the work still waits.
+  saveExtras(studio, false);
+  stage(studio, 'import', { ...written, revision: 3, statements: [...statements, proposal], agreed: true, agreedRevision: 2, agreedByExtras: true });
+  await expect(status(page).getByRole('link', { name: 'Waiting for your decision', ...exact })).toHaveAttribute('href', `#${root}/deliverables?proposal=6`);
+  await expect(tree(page)).toHaveText('Waiting for you');
+  await expect(tab(page)).toHaveText(/Deliverables\s*1/);
 });
 
 test('an import that ends takes no decision about its deliverables', async ({ page, studio }) => {
@@ -248,7 +254,8 @@ test('an import that ends takes no decision about its deliverables', async ({ pa
   await expect(view.getByText('Imported locally', exact)).toBeVisible();
   await expect(actions).toHaveCount(0);
   change({ importStatus: ImportStatus.IN_PROGRESS });
-  await expect(actions).toHaveCount(3);
+  // The requirements stay agreed after the work, so the delivery offers no reopening.
+  await expect(actions).toHaveText(['Keep on branch', 'Push and open pull request']);
 });
 
 test('a local merge that did not finish waits for the owner', async ({ page, studio }) => {
@@ -261,6 +268,7 @@ test('a local merge that did not finish waits for the owner', async ({ page, stu
   await status(page).getByRole('link').click();
   await expect(page).toHaveURL(new RegExp(`#${root}/deliverables$`));
   await expect(page.getByRole('button', { name: 'Retry local merge', ...exact })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reopen', ...exact })).toHaveCount(0);
   await shoot(page, '8-local-merge-pending');
 });
 
