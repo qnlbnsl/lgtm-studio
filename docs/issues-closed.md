@@ -28159,3 +28159,30 @@ The review of a plan names no checks, so its pass needs no evidence line.
 A reviewer that gives a verdict or findings with the outcome `blocked` is told how to ask for changes.
 The fix applies in all four deployment modes.
 The checks include `TestTaskReviewWithFindingsAndExplanation`, `TestTaskPassNeedsTheIdentifierOfItsCheck`, `TestPassRefusalKeepsEveryKindOfProblem`, `TestProductPassRefusesPlaceholders`, `TestFindingsOfATaskReview` and `TestChecklist`.
+
+## 2718. The progress of an import hides the work that is finished
+
+Found on 2026-12-26 in a real import. State: closed.
+The Import step measures an interface only by drawings that passed every check.
+All 64 component states were captured, and none had passed every check, so the interface counted as zero.
+The website pages were built, reviewed and merged, but none was captured yet, so they also counted as zero.
+The sprint cards count tasks, and they include review tasks, so the same sprints looked almost finished there.
+The two views therefore contradict each other, and neither says that the remaining work is the capture and the checks.
+
+What must hold: the progress of an import shows built, captured and checked work separately.
+The owner chose the table on 2026-12-26.
+
+What was changed on 2026-12-26: every component state and every screen now has three equal steps, which are built, captured and checked.
+A row of the interface shows its percentage, one bar and a table, with the components and the screens in rows and the three steps in columns.
+The percentage follows exactly the counts of the table.
+Only passed checks complete a row, and an unknown total still has no percentage.
+A captured state counts as built, and so does a screen or a component whose page or demo is in the mockup record.
+A task names no screen, so the server cannot know which other screens are built.
+The finished build tasks of the sprints that own the screens, without their reviews, therefore stand for the first step.
+The table shows the larger share of these tasks and of the recorded pages, as "27/30 tasks" or as "42/45", and the step counts with that share.
+The server names these sprints for as long as the import runs, so a page that is recorded later never lowers the progress, and their tasks never count again as separate work.
+Only new work that the lead adds, or finished work that is opened again, lowers the progress.
+The behaviour is the same on PostgreSQL and SQLite, and in every deployment mode.
+The change covers only the progress of the import.
+The sprint cards of the board still count the reviews among their tasks on purpose.
+Where: `src/server/internal/board/import_progress_built.go`; `src/client/ui/src/screens/import-center/progress-scope.ts`; `src/client/ui/src/screens/import-center/progress-model.ts`.
