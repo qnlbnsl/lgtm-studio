@@ -16,9 +16,9 @@ import (
 // A map that no agent drew claims no analysis: it is a folder map when the agent failed on a first
 // analysis, and a scan otherwise. A map with boundaries that an earlier graph lent it stays
 // partial. Any other map of the agent is complete when graph.Completion says so: the areas place
-// all but less than a tenth of the product code, the scan read every file, and every file and route
-// of product code has a current description. Otherwise it is partial, with the cause that stopped
-// it and the counts that are missing now.
+// all but less than a tenth of the product code, the scan read every file, every important file and
+// route has a current description, and the agents left few of them out. Otherwise it is partial,
+// with the cause that stopped it and the counts that are missing now.
 func judge(reader graph.Reader, row graphRow) (lgtmv1.ArchitectureAnalysis, string) {
 	switch {
 	case !row.agentReviewed && row.analysis == lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_FOLDERS:

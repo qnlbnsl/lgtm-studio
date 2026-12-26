@@ -1,0 +1,432 @@
+package architecture
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/architecture/graph"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// sharing starts an analysis whose map needs count descriptions, with the real limit for the split,
+// and returns its job once the boundaries are accepted.
+func (f *fixture) sharing(count int) (string, []string) {
+	f.t.Helper()
+	f.stop()
+	f.limits.SplitAbove = 0
+	f.restart()
+	scan, paths := largeScan(count)
+	f.hub.set(func(h *fakeHub) { h.next = scan })
+	f.engine.mu.Lock()
+	f.engine.described = paths
+	f.engine.mu.Unlock()
+	started := f.startJob(true, false)
+	f.planning(started.GetId())
+	if result := f.submit("agent-1", goodPlan()); !result.GetAccepted() {
+		f.t.Fatalf("The plan was refused: %v", result)
+	}
+	f.until("the job describes", func() bool { return f.job(started.GetId()).describing() })
+	return started.GetId(), paths
+}
+
+func (f *fixture) shares(jobID string) []shareRow {
+	f.t.Helper()
+	var out []shareRow
+	if err := f.db.Read(f.t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		var err error
+		out, err = listShares(ctx, tx, jobID)
+		return err
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+	return out
+}
+
+// inState counts the shares of a job in a state.
+func (f *fixture) inState(jobID, state string) int {
+	n := 0
+	for _, share := range f.shares(jobID) {
+		if share.state == state {
+			n++
+		}
+	}
+	return n
+}
+
+func (f *fixture) describers() []sent {
+	f.chats.mu.Lock()
+	defer f.chats.mu.Unlock()
+	return slices.Clone(f.chats.describers)
+}
+
+// describeShare describes every item of the share of an agent, as its agent does, and ends the turn.
+func (f *fixture) describeShare(share shareRow) {
+	f.t.Helper()
+	for start := 0; start < len(share.items); start += 40 {
+		if result := f.describe(share.agentID, batch(trimmed(share.items[start:min(start+40, len(share.items))]))...).GetArchitecture(); !result.GetAccepted() {
+			f.t.Fatalf("A batch of the share was refused: %s", result.GetText())
+		}
+	}
+	f.turnEnds(share.agentID, f.machine)
+}
+
+func trimmed(items []string) []string {
+	var out []string
+	for _, item := range items {
+		out = append(out, strings.TrimPrefix(item, "f:"))
+	}
+	return out
+}
+
+func TestSeveralAgentsDescribeALargeMap(t *testing.T) {
+	t.Parallel()
+	onBothStores(t, severalAgentsDescribeALargeMap)
+}
+
+// severalAgentsDescribeALargeMap follows five shares: at most four agents run, each with the choice
+// of the job, each describes its own items only, the dedicated agent describes none of them, and the
+// map is complete when the last share is.
+func severalAgentsDescribeALargeMap(t *testing.T, f *fixture) {
+	job, _ := f.sharing(300)
+	f.until("four agents work", func() bool { return f.inState(job, shareWorking) == shareAgents })
+	shares := f.shares(job)
+	if len(shares) != 5 || shares[4].state != shareWaiting || len(shares[0].items) != 60 {
+		t.Fatalf("300 items were not split into five shares with four agents: %+v", shares)
+	}
+	start, choice := f.describers()[0], f.chats.lastStart().choice
+	if start.choice != choice || !strings.Contains(start.text, "It has 60 items") || start.repositoryID != f.repo {
+		t.Fatalf("A describing agent started with %+v, want the choice %+v of the dedicated agent", start, choice)
+	}
+	if activity := f.job(job).activity; activity != fmt.Sprintf(activitySharing, 0, 300) {
+		t.Fatalf("The job says %q", activity)
+	}
+
+	// An agent describes only its own share, and marks no package and writes no plan and no note.
+	first, second := shares[0], shares[1]
+	foreign := f.describe(first.agentID, batch(trimmed(second.items[:1]))...).GetArchitecture()
+	if foreign.GetAccepted() || !strings.Contains(foreign.GetText(), toolNotYourShare) {
+		t.Fatalf("An agent described an item of another share: %v", foreign)
+	}
+	if result := f.submit(first.agentID, goodPlan()); result.GetAccepted() || result.GetText() != toolShareOnly {
+		t.Fatalf("A describing agent sent a plan: %v", result)
+	}
+	if result := f.notes(first.agentID, &linkv1.ArchitectureChangeNote{Item: "server/part000.go", Note: "Now keeps a record."}); result.GetAccepted() {
+		t.Fatalf("A describing agent wrote a note: %v", result)
+	}
+	if text := f.lookup(first.agentID).GetArchitecture().GetText(); text == "" {
+		t.Fatal("A describing agent cannot look at the map.")
+	}
+	listed := f.describe(first.agentID).GetArchitecture().GetText()
+	if !strings.Contains(listed, strings.TrimPrefix(first.items[0], "f:")) || strings.Contains(listed, strings.TrimPrefix(second.items[0], "f:")) ||
+		!strings.Contains(listed, "0 of 60") {
+		t.Fatalf("The list is not that of the share: %s", listed)
+	}
+	// Another machine cannot use the agent's tools.
+	if refusal := f.tool(first.agentID, f.otherMachine, &linkv1.ArchitectureToolRequest{Action: &linkv1.ArchitectureToolRequest_Describe{
+		Describe: &linkv1.ArchitectureDescriptionBatch{}}}).GetRefusal(); refusal.GetSentence() != toolNotYours {
+		t.Fatalf("Another machine used the tools: %v", refusal)
+	}
+	// The dedicated agent leaves the items to them, and the end of its turn ends nothing.
+	if result := f.describe("agent-1", batch(trimmed(first.items[:1]))...).GetArchitecture(); result.GetAccepted() || !strings.Contains(result.GetText(), toolSharesRunning) {
+		t.Fatalf("The dedicated agent described an item of a share: %v", result)
+	}
+	f.turnEnds("agent-1", f.machine)
+
+	// The first share is done, its agent is stopped, and the fifth share gets the free place.
+	f.describeShare(first)
+	f.until("the fifth share starts", func() bool { return f.shares(job)[4].state == shareWorking })
+	if !slices.Contains(f.chats.interrupted(), first.chatID) || f.shares(job)[0].state != shareDone {
+		t.Fatalf("The agent of the finished share still runs: %+v", f.shares(job)[0])
+	}
+	for _, share := range f.shares(job)[1:] {
+		f.describeShare(share)
+	}
+	ended := f.ended(job)
+	if ended.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE || ended.descriptionsDone != 300 {
+		t.Fatalf("The described map is not complete: %v %q %d", ended.analysis, ended.incompleteSentence, ended.descriptionsDone)
+	}
+	if starts, sends := f.chats.counts(); starts != 1 || sends != 0 {
+		t.Fatalf("The dedicated agent was started %d times and got %d messages, want 1 and 0", starts, sends)
+	}
+}
+
+func TestAShareOfAFailedAgentIsGivenAgain(t *testing.T) {
+	t.Parallel()
+	onBothStores(t, aShareOfAFailedAgentIsGivenAgain)
+}
+
+// aShareOfAFailedAgentIsGivenAgain lets one agent fail three times and the others finish. The map
+// then ends partial and says which part is missing, and the usage of every agent is counted.
+func aShareOfAFailedAgentIsGivenAgain(t *testing.T, f *fixture) {
+	job, _ := f.sharing(120)
+	f.until("both agents work", func() bool { return f.inState(job, shareWorking) == 2 })
+	shares := f.shares(job)
+	f.usage(shares[1].agentID, 1, 100, 100, "2000000")
+	f.describeShare(shares[1])
+	for attempt := 1; attempt <= shareAttempts; attempt++ {
+		var share shareRow
+		f.until("an agent tries the first share", func() bool {
+			share = f.shares(job)[0]
+			return share.state == shareWorking && share.attempts == attempt
+		})
+		f.usage(share.agentID, 1, 10, 10, "1000000")
+		if attempt == 2 {
+			// It stops without a turn that ends, as when its process is gone.
+			f.chats.mu.Lock()
+			f.chats.ended = map[string]bool{share.chatID: true}
+			f.chats.mu.Unlock()
+			continue
+		}
+		f.turnEndsWith(share.agentID, linkv1.TurnOutcome_TURN_OUTCOME_FAILED)
+	}
+	ended := f.ended(job)
+	want := fmt.Sprintf(incompleteShares, 1, 2)
+	if ended.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL || ended.descriptionsDone != 60 ||
+		!strings.Contains(ended.incompleteSentence, want) || !strings.Contains(ended.incompleteSentence, "The agent's turn errored.") {
+		t.Fatalf("The map does not say what is missing: %v %d %q", ended.analysis, ended.descriptionsDone, ended.incompleteSentence)
+	}
+	if n := len(f.describers()); n != 4 {
+		t.Fatalf("%d agents started, want one for the finished share and three for the other", n)
+	}
+	if ended.tokens != 130 {
+		t.Fatalf("The job counts %d tokens, want the 130 of all describing agents", ended.tokens)
+	}
+}
+
+// TestADescribingAgentThatStopsGoesOnAfterAMessage reminds an agent whose turn ended early, and gives
+// the share to another agent when the reminders bring nothing.
+func TestADescribingAgentThatStopsGoesOnAfterAMessage(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	job, _ := f.sharing(50)
+	f.until("the agent works", func() bool { return f.inState(job, shareWorking) == 1 })
+	first := f.shares(job)[0]
+	f.describe(first.agentID, batch(trimmed(first.items[:10]))...)
+	f.turnEnds(first.agentID, f.machine)
+	f.until("the agent is asked to go on", func() bool { _, sends := f.chats.counts(); return sends == 1 })
+	if message := f.chats.lastSend(); message.chatID != first.chatID || !strings.Contains(message.text, "40 items of your share") {
+		t.Fatalf("The message is %+v", message)
+	}
+	for round := 2; f.shares(job)[0].agentID == first.agentID && f.shares(job)[0].state == shareWorking; round++ {
+		if round > describeStalls+2 {
+			t.Fatal("An agent without progress keeps its share.")
+		}
+		f.turnEnds(first.agentID, f.machine)
+		f.until("the server reacts", func() bool {
+			share := f.shares(job)[0]
+			return share.state != shareWorking || share.turnsEnded == 0
+		})
+	}
+	f.until("another agent has the share", func() bool { share := f.shares(job)[0]; return share.state == shareWorking && share.attempts == 2 })
+	// It sees only what is missing.
+	second := f.shares(job)[0]
+	if text := f.describers()[1].text; !strings.Contains(text, "It has 40 items") {
+		t.Fatalf("The second agent is told %s", text)
+	}
+	if text := f.describe(first.agentID, batch(trimmed(first.items[10:11]))...).GetRefusal().GetSentence(); text != toolNotYours {
+		t.Fatalf("The agent that lost its share still describes: %q", text)
+	}
+	f.describe(second.agentID, batch(trimmed(second.items[10:]))...)
+	f.turnEnds(second.agentID, f.machine)
+	if ended := f.ended(job); ended.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE {
+		t.Fatalf("The map is not complete: %q", ended.incompleteSentence)
+	}
+}
+
+// TestAnAccountWithoutUsageEndsTheWaitingShares asks no further agent of an account that cannot
+// answer, lets the running ones finish, and says why the map is partial.
+func TestAnAccountWithoutUsageEndsTheWaitingShares(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	job, _ := f.sharing(300)
+	f.until("four agents work", func() bool { return f.inState(job, shareWorking) == shareAgents })
+	shares := f.shares(job)
+	f.turnEndsWith(shares[0].agentID, linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT)
+	f.until("the waiting share is left", func() bool { return f.shares(job)[4].state == shareLeft })
+	for _, share := range shares[1:4] {
+		f.describeShare(share)
+	}
+	ended := f.ended(job)
+	if len(f.describers()) != 4 || ended.descriptionsDone != 180 || !strings.Contains(ended.incompleteSentence, "The agent's account has no usage left.") {
+		t.Fatalf("%d agents started, %d descriptions, %q", len(f.describers()), ended.descriptionsDone, ended.incompleteSentence)
+	}
+}
+
+func TestSharesContinueAfterARestartAndEndWithACancel(t *testing.T) {
+	t.Parallel()
+	onBothStores(t, sharesContinueAfterARestartAndEndWithACancel)
+}
+
+// sharesContinueAfterARestartAndEndWithACancel keeps the agents over a restart of the server, starts
+// none twice, and stops them all when the person cancels.
+func sharesContinueAfterARestartAndEndWithACancel(t *testing.T, f *fixture) {
+	job, _ := f.sharing(120)
+	f.until("both agents work", func() bool { return f.inState(job, shareWorking) == 2 })
+	before := f.shares(job)
+	f.stop()
+	f.describe(before[0].agentID, batch(trimmed(before[0].items[:5]))...)
+	f.restart()
+	f.until("the job goes on", func() bool { return f.job(job).owner == f.svc.instance })
+	f.describeShare(before[0])
+	f.until("the first share is done", func() bool { return f.shares(job)[0].state == shareDone })
+	if n := len(f.describers()); n != 2 {
+		t.Fatalf("%d agents started, want no second start after the restart", n)
+	}
+	f.cancel(job)
+	ended := f.ended(job)
+	if !slices.Contains(f.chats.interrupted(), before[1].chatID) || f.shares(job)[1].open() {
+		t.Fatalf("The cancel left an agent running: %v %+v", f.chats.interrupted(), f.shares(job)[1])
+	}
+	if ended.state != lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_CANCELLED {
+		t.Fatalf("The job ended as %v", ended.state)
+	}
+	if text := f.describe(before[1].agentID, batch(trimmed(before[1].items[:1]))...); text.GetArchitecture().GetAccepted() {
+		t.Fatal("An agent of a cancelled job still describes.")
+	}
+	// The last turn of a stopped agent still counts.
+	f.usage(before[1].agentID, 1, 70, 70, "1000000")
+	f.turnEnds(before[1].agentID, f.machine)
+	if tokens := f.job(job).tokens; tokens != 70 {
+		t.Fatalf("The job counts %d tokens, want 70", tokens)
+	}
+}
+
+// TestAFullMachineCostsAShareNoAttempt waits for a free place on the machine.
+func TestAFullMachineCostsAShareNoAttempt(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.chats.describerErr = &unreached{cause: machines.ErrAgentLimitReached}
+	job, _ := f.sharing(50)
+	time.Sleep(4 * f.limits.OfflineGrace)
+	if share := f.shares(job)[0]; share.state != shareWaiting || share.attempts != 0 {
+		t.Fatalf("A full machine cost an attempt: %+v", share)
+	}
+	f.chats.mu.Lock()
+	f.chats.describerErr = nil
+	f.chats.mu.Unlock()
+	f.until("the agent starts", func() bool { return f.inState(job, shareWorking) == 1 })
+}
+
+// TestASmallMapStartsNoExtraAgent leaves one batch to the dedicated agent.
+func TestASmallMapStartsNoExtraAgent(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	job, paths := f.sharing(40)
+	if result := f.describe("agent-1", batch(paths)...).GetArchitecture(); !result.GetAccepted() {
+		t.Fatalf("The dedicated agent may not describe a small map: %s", result.GetText())
+	}
+	if ended := f.ended(job); ended.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE || len(f.describers()) != 0 || len(f.shares(job)) != 0 {
+		t.Fatalf("A small map used %d extra agents: %q", len(f.describers()), ended.incompleteSentence)
+	}
+}
+
+// TestSplitSharesKeepsAreasTogether groups small areas, and cuts only an area larger than a share.
+func TestSplitSharesKeepsAreasTogether(t *testing.T) {
+	t.Parallel()
+	var pending []graph.PendingItem
+	for _, area := range []struct {
+		name string
+		n    int
+	}{{"Pages", 20}, {"Forms", 30}, {"Orders", 25}, {"Jobs", 130}, {"Tools", 5}, {"", 3}} {
+		for i := range area.n {
+			pending = append(pending, graph.PendingItem{Item: fmt.Sprintf("f:%s/%d", area.name, i), Area: area.name})
+		}
+	}
+	var got []string
+	total := 0
+	for _, share := range splitShares(pending) {
+		got = append(got, fmt.Sprintf("%s=%d", share.area, len(share.items)))
+		total += len(share.items)
+	}
+	want := []string{"Pages, Forms=50", "Orders=25", "Jobs=43", "Jobs=43", "Jobs=44", "Tools, Files outside every area=8"}
+	if !slices.Equal(got, want) || total != len(pending) {
+		t.Fatalf("The shares are %q, want %q", got, want)
+	}
+}
+
+func TestAnItemMayBeLeftWithoutADescription(t *testing.T) {
+	t.Parallel()
+	realOnBothStores(t, anItemMayBeLeftWithoutADescription)
+}
+
+// anItemMayBeLeftWithoutADescription lets an agent leave out what it cannot describe. A few such
+// items keep the map complete. Many make it partial with an honest sentence, and a retry asks again.
+func anItemMayBeLeftWithoutADescription(t *testing.T, f *fixture) {
+	scan, workers := workerScan("1111111111111111111111111111111111111111")
+	f.hub.set(func(h *fakeHub) { h.next = scan })
+	started := f.startJob(true, false)
+	f.planning(started.GetId())
+	if result := f.submit("agent-1", realPlan()); !result.GetAccepted() {
+		t.Fatalf("The plan was refused: %s", result.GetText())
+	}
+	f.until("the job describes", func() bool { return f.job(started.GetId()).describing() })
+	var blank []*lgtmv1.ArchitecturePlanDescription
+	for _, path := range workers[:20] {
+		blank = append(blank, &lgtmv1.ArchitecturePlanDescription{Item: path})
+	}
+	result := f.describe("agent-1", blank...).GetArchitecture()
+	if !result.GetAccepted() || !strings.Contains(result.GetText(), "Left 20 items without one") || !strings.Contains(result.GetText(), "0 of 80") {
+		t.Fatalf("Items without a description were not accepted: %s", result.GetText())
+	}
+	if text := f.describe("agent-1").GetArchitecture().GetText(); strings.Contains(text, workers[0]+"\n") || strings.Contains(text, workers[0]+" ") {
+		t.Fatalf("An item that was left out is asked for again: %s", text)
+	}
+	four := []string{"web/src/main.tsx", "web/src/api/client.ts", "server/main.go", "server/orders/store.go"}
+	describeEvery(t, f, "agent-1", append(four, workers[20:]...))
+	job := f.ended(started.GetId())
+	const sentence = "The agent left 20 of 100 important files and routes without a description."
+	if job.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL || !strings.Contains(job.incompleteSentence, sentence) {
+		t.Fatalf("The map does not say that 20 items have no description: %v %q", job.analysis, job.incompleteSentence)
+	}
+
+	// The retry asks for them again, and one that stays out does not keep the map partial.
+	retried, err := f.retry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := retried.GetJob().GetId()
+	f.until("the retry describes", func() bool { return f.job(id).describing() && f.job(id).describeRounds == 1 })
+	if needed := f.job(id).descriptionsNeeded; needed != 100 {
+		t.Fatalf("The retry needs %d descriptions, want all 100", needed)
+	}
+	agent := f.state(f.repo).GetAgentId()
+	f.describe(agent, blank[:1]...)
+	describeEvery(t, f, agent, workers[1:20])
+	if again := f.ended(id); again.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE {
+		t.Fatalf("One item without a description keeps the map partial: %q", again.incompleteSentence)
+	}
+}
+
+// TestFillInDescriptionsAreRefusedByTheTool refuses a batch in which only the names differ, says
+// what to do, and accepts the batch when the agent leaves the items out.
+func TestFillInDescriptionsAreRefusedByTheTool(t *testing.T) {
+	t.Parallel()
+	f := newRealFixture(t)
+	scan, workers := workerScan("1111111111111111111111111111111111111111")
+	f.hub.set(func(h *fakeHub) { h.next = scan })
+	started := f.startJob(true, false)
+	f.planning(started.GetId())
+	f.submit("agent-1", realPlan())
+	f.until("the job describes", func() bool { return f.job(started.GetId()).describing() })
+	names := strings.Fields("invoice coupon parcel refund basket voucher pallet receipt stamp order crate rebate sample ticket swap gift ledger tariff permit badge")
+	var filled []*lgtmv1.ArchitecturePlanDescription
+	for i, name := range names {
+		filled = append(filled, description(workers[i], strings.ToUpper(name[:1])+name[1:]+" coordination helpers",
+			"Coordinates the "+name+" behavior needed for organized project work."))
+	}
+	result := f.describe("agent-1", filled...).GetArchitecture()
+	if result.GetAccepted() || !strings.Contains(result.GetText(), "Refused 20") || !strings.Contains(result.GetText(), "architecture_read_source") ||
+		!strings.Contains(result.GetText(), "without a name and a sentence") {
+		t.Fatalf("Fill-in descriptions were accepted: %s", result.GetText())
+	}
+	if n := f.count(`SELECT count(*) FROM architecture_descriptions WHERE repository_id = $1`, f.repo); n != 0 {
+		t.Fatalf("%d fill-in descriptions were saved", n)
+	}
+}

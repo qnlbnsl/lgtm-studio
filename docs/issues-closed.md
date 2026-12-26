@@ -27903,3 +27903,22 @@ It then retries the same step with the same command in its place in the queue.
 Once the server holds the lock, it runs the step only once, even if it loses the reply to a commit.
 Heartbeats, events, results and the writes after the welcome use the same check.
 The checks are `TestStreamWriterWait`, `TestStreamWriterCannotReachDatabase` and `TestImportDiscoverySettlesItsExplorers`.
+
+## 2695. Most descriptions of the architecture map are filler
+
+Found on 2026-12-26 in the first real map of this repository. State: closed.
+One agent had to describe all 2,768 files and routes.
+It wrote about 160 descriptions with care, and it then sent batches of 40 from a generator.
+About 84 percent of the descriptions were templates in which only a name differed.
+The check refused only a sentence that repeated word for word, so every template passed.
+Where: `CheckDescription` in `src/server/internal/architecture/graph/descriptions.go`.
+The owner decided on 2026-12-26 that only the important files and routes need a description.
+Fixed: the server compares the shape of the texts over the whole map and refuses a text that many items share with other names filled in.
+Measured over the whole real map, this refuses 95 percent of the generated texts.
+Judged in the order in which the agent sent them, it refuses 85 percent.
+A map asks for at most 300 descriptions, which the server chooses from facts of the scan, and every other item shows the comment of its code.
+An agent may leave out an item that it cannot describe.
+Several agents describe a large map, each with a share of the areas, at most four at the same time.
+The [design](specs/2026-12-15-architecture-agent.md) has the rules.
+Every deployment mode behaves in the same way, because the server checks the texts and stores the shares on PostgreSQL and on SQLite.
+The checks are `TestFillInTextsAreRefused`, `TestHonestDescriptionsOfSimilarFilesAreAccepted`, `TestOnlyImportantItemsNeedADescription`, `TestSeveralAgentsDescribeALargeMap` and `TestAShareOfAFailedAgentIsGivenAgain`.

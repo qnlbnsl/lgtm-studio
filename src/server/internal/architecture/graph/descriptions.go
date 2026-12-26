@@ -18,10 +18,11 @@ import (
 // refresh keeps them for files that did not change, and an interrupted job resumes with the items
 // that are still missing.
 //
-// Every file of product code needs a description, and every route that such a file answers,
-// whether an area claims the file or not and whatever status its area has. The owner's brief of
-// 2026-12-18 asks for a plain name and a useful sentence for each, and the sentence that the scan
-// derives from a file's definitions never counts.
+// Only the important files and routes need a description (importance.go), and only they show one.
+// Every other file or route shows the leading comment of its code, or nothing beyond its real name.
+// A description that is filler (wording.go) neither shows nor counts. An agent that cannot
+// describe an item leaves it out: the server saves an empty description for the item's content, the
+// map shows the comment of the code, and nobody asks for the item again until it changes.
 //
 // The server keeps a few descriptions of one item, one for each content that was described. A
 // graph takes the one of its own content, so an earlier graph keeps its descriptions after a later
@@ -48,6 +49,11 @@ type Description struct {
 	Review bool
 }
 
+// leftOut says that the agent left the item without a description.
+func (d *Description) leftOut() bool {
+	return strings.TrimSpace(d.Label) == "" && strings.TrimSpace(d.Summary) == ""
+}
+
 // The state of a required item's description.
 const (
 	describedNone = iota
@@ -56,19 +62,9 @@ const (
 	// describedReview is a description whose item changed what it offers: it is shown, and it
 	// needs a new look before the item counts as described.
 	describedReview
+	// describedLeft is an item that the agent left without a description.
+	describedLeft
 )
-
-// requiresDescription reports whether a node of a file or a route needs a description of its own.
-// Every file of product code needs one, and every route that such a file answers, whether an area
-// claims the file or not and whatever status the plan gives its area, as Floorplan describes every
-// included file. Only a map that no agent drew needs none, because no analysis ran.
-func (g *Graph) requiresDescription(i int32) bool {
-	n := &g.n[i]
-	if g.derived || (n.kind != kindFile && n.kind != kindEndpoint) || n.file < 0 {
-		return false
-	}
-	return g.scan.GetFiles()[n.file].GetCategory() == linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE
-}
 
 // fingerprintOf returns the fingerprint and the signature of a file or a route as it is now.
 func (g *Graph) fingerprintOf(i int32) (fingerprint, signature string) {
@@ -125,48 +121,109 @@ func (b *builder) applyDescriptions() {
 		}
 	}
 	moved := b.followMoves(byItem)
+
+	// What each item would show, and which of these texts are filler.
+	type choice struct {
+		d *Description
+		// plan is the index of the plan's description, or -1 for a saved one.
+		plan           int
+		moved, changed bool
+	}
+	chosen := map[int32]choice{}
+	wording := NewWording()
 	for i := range g.n {
 		at := int32(i)
-		kind := g.n[at].kind
-		if kind != kindFile && kind != kindEndpoint {
+		if kind := g.n[at].kind; kind != kindFile && kind != kindEndpoint {
 			continue
 		}
-		required := g.requiresDescription(at)
 		fingerprint, signature := g.fingerprintOf(at)
-		d := pickDescription(byItem[g.n[at].id], fingerprint, signature)
-		review := false
-		if c, ok := moved[at]; d == nil && ok {
-			d, review = c.d, c.changed
-			// The description is saved under the new identifier, so that it stays when the old
-			// identifier's descriptions go. One that the item outgrew on the way keeps its mark.
-			g.fromPlan = append(g.fromPlan, Description{Item: g.n[at].id, Fingerprint: fingerprint, Signature: signature,
-				Label: strings.TrimSpace(d.Label), Summary: strings.TrimSpace(d.Summary), Technical: strings.TrimSpace(d.Technical), Review: review})
+		c := choice{d: pickDescription(byItem[g.n[at].id], fingerprint, signature), plan: -1}
+		if m, ok := moved[at]; c.d == nil && ok {
+			c.d, c.moved, c.changed = m.d, true, m.changed
 		}
-		if d == nil {
-			if required {
-				g.described[at] = describedNone
-				if b.planDescribes(at, fingerprint, signature) {
-					g.described[at] = describedYes
-				}
+		if index, ok := b.planned[at]; c.d == nil && ok {
+			p := g.plan.GetDescriptions()[index]
+			c.plan = index
+			c.d = &Description{Item: g.n[at].id, Fingerprint: fingerprint, Signature: signature, Label: strings.TrimSpace(p.GetLabel()),
+				Summary: strings.TrimSpace(p.GetSummary()), Technical: strings.TrimSpace(p.GetTechnical())}
+		}
+		if c.d == nil {
+			continue
+		}
+		chosen[at] = c
+		if !c.d.leftOut() {
+			if target, ok := g.DescriptionTarget(g.n[at].id); ok {
+				g.worded = append(g.worded, wordedItem{target, c.d})
+				wording.Put(target, c.d.Label, c.d.Summary, c.d.Technical)
+			}
+		}
+	}
+	accepted := map[string]bool{}
+	g.filler = map[int32]string{}
+	for at, c := range chosen {
+		if c.d.leftOut() {
+			continue
+		}
+		reason := ""
+		if c.plan >= 0 {
+			reason = b.checkPlanned(at, c.d)
+		}
+		if reason == "" {
+			reason = wording.Refuse(g.n[at].id)
+		}
+		if reason != "" {
+			g.filler[at] = reason
+			continue
+		}
+		accepted[g.n[at].id] = true
+	}
+	b.chooseRequired(accepted)
+
+	for i := range g.n {
+		at := int32(i)
+		c, ok := chosen[at]
+		if !g.required[at] {
+			if ok && c.plan >= 0 {
+				b.refusePlanned(c.plan, "The map needs no description of this item and shows the comment of its code.")
 			}
 			continue
 		}
-		if label := strings.TrimSpace(d.Label); label != "" {
-			g.n[at].label = label
+		state := uint8(describedNone)
+		fingerprint, signature := g.fingerprintOf(at)
+		shows := false
+		switch {
+		case !ok:
+		case c.d.leftOut():
+			if c.d.Fingerprint == fingerprint || c.d.Signature == signature {
+				state = describedLeft
+			}
+		case g.filler[at] != "":
+			if c.plan >= 0 {
+				b.refusePlanned(c.plan, g.filler[at])
+			}
+		default:
+			shows, state = true, describedYes
+			if c.changed || !c.moved && (c.d.Review || c.d.Fingerprint != fingerprint && c.d.Signature != signature) {
+				state = describedReview
+			}
 		}
-		if summary := strings.TrimSpace(d.Summary); summary != "" {
-			g.n[at].summary = summary
-		}
-		if technical := strings.TrimSpace(d.Technical); technical != "" {
-			g.technical[at] = technical
-		}
-		g.n[at].by = byAgent
-		state := uint8(describedYes)
-		if review || d.Review || d.Fingerprint != fingerprint && d.Signature != signature {
-			state = describedReview
-		}
-		if required {
+		if !g.derived {
+			// Only a map that an agent drew asks for descriptions.
 			g.described[at] = state
+		}
+		if !shows {
+			continue
+		}
+		if c.moved || c.plan >= 0 {
+			// The description is saved under the item's own identifier with the item's content, so that
+			// it stays when the identifier or the plan that it came from goes. One that the item outgrew
+			// on the way keeps its mark.
+			g.fromPlan = append(g.fromPlan, Description{Item: g.n[at].id, Fingerprint: fingerprint, Signature: signature,
+				Label: strings.TrimSpace(c.d.Label), Summary: strings.TrimSpace(c.d.Summary), Technical: strings.TrimSpace(c.d.Technical), Review: c.changed})
+		}
+		g.n[at].label, g.n[at].summary, g.n[at].by = strings.TrimSpace(c.d.Label), strings.TrimSpace(c.d.Summary), byAgent
+		if technical := strings.TrimSpace(c.d.Technical); technical != "" {
+			g.technical[at] = technical
 		}
 	}
 	b.applyServiceMarks(byItem)
@@ -462,46 +519,52 @@ func pickDescription(versions []*Description, fingerprint, signature string) *De
 	return nil
 }
 
-// planDescribes says whether the plan of an agent-reviewed graph describes an item well enough to
-// count, by the same check as a description of architecture_describe. Such a description is kept
-// in PlanDescriptions, so that the server saves it with the fingerprint of the item.
-func (b *builder) planDescribes(at int32, fingerprint, signature string) bool {
-	index, ok := b.planned[at]
-	if !ok || !b.in.AgentReviewed || b.g.derived {
-		return false
-	}
-	g := b.g
-	d := g.plan.GetDescriptions()[index]
-	target, ok := g.DescriptionTarget(g.n[at].id)
-	label, summary := strings.TrimSpace(d.GetLabel()), strings.TrimSpace(d.GetSummary())
+// checkPlanned says why the plan's description of an item does not count, by the same checks as a
+// description of architecture_describe, or returns "".
+func (b *builder) checkPlanned(at int32, d *Description) string {
+	target, ok := b.g.DescriptionTarget(d.Item)
 	if !ok {
-		return false
+		return "It names no file or route."
 	}
-	technical := strings.TrimSpace(d.GetTechnical())
-	reason := CheckDescription(target, label, summary)
-	if reason == "" {
-		reason = CheckTechnical(summary, technical)
+	if reason := CheckDescription(target, d.Label, d.Summary); reason != "" {
+		return reason
 	}
-	if reason == "" {
-		others := 0
-		for item := range b.sentences[strings.ToLower(summary)] {
-			if item != g.n[at].id {
-				others++
-			}
-		}
-		if others >= SharedSummaryLimit {
-			reason = "Other items carry the same sentence. Say what this one does on its own."
+	if reason := CheckTechnical(d.Summary, d.Technical); reason != "" {
+		return reason
+	}
+	others := 0
+	for item := range b.sentences[strings.ToLower(d.Summary)] {
+		if item != b.g.n[at].id {
+			others++
 		}
 	}
-	if reason != "" {
-		if g.planRefused == nil {
-			g.planRefused = map[int]string{}
-		}
-		g.planRefused[index] = reason
-		return false
+	if others >= SharedSummaryLimit {
+		return "Other items carry the same sentence. Say what this one does on its own."
 	}
-	g.fromPlan = append(g.fromPlan, Description{Item: g.n[at].id, Fingerprint: fingerprint, Signature: signature, Label: label, Summary: summary, Technical: technical})
-	return true
+	return ""
+}
+
+// refusePlanned keeps why a description of the plan does not count.
+func (b *builder) refusePlanned(index int, reason string) {
+	if b.g.planRefused == nil {
+		b.g.planRefused = map[int]string{}
+	}
+	b.g.planRefused[index] = reason
+}
+
+// wordedItem is an item with the description that the map holds for it.
+type wordedItem struct {
+	target DescriptionTarget
+	d      *Description
+}
+
+// Wording returns the shapes of the descriptions that the map holds, to check new ones against.
+func (g *Graph) Wording() *Wording {
+	w := NewWording()
+	for _, item := range g.worded {
+		w.Put(item.target, item.d.Label, item.d.Summary, item.d.Technical)
+	}
+	return w
 }
 
 // PlanDescriptions returns the descriptions that count for items without a saved one of their
@@ -509,9 +572,12 @@ func (b *builder) planDescribes(at int32, fingerprint, signature string) bool {
 func (g *Graph) PlanDescriptions() []Description { return g.fromPlan }
 
 // DescriptionProgress counts the items that need a description, those that have one that matches
-// them, and those whose description needs a new look.
+// them, and those whose description needs a new look. An item that the agent left out needs none.
 func (g *Graph) DescriptionProgress() (done, required, review int) {
 	for _, state := range g.described {
+		if state == describedLeft {
+			continue
+		}
 		required++
 		switch state {
 		case describedYes:
@@ -560,7 +626,7 @@ func (g *Graph) DescriptionTarget(reference string) (DescriptionTarget, bool) {
 	if n.kind != kindFile && n.kind != kindEndpoint {
 		return DescriptionTarget{}, false
 	}
-	t := DescriptionTarget{Item: n.id, Path: n.path, Kind: "file", Required: g.requiresDescription(at), names: map[string]bool{}}
+	t := DescriptionTarget{Item: n.id, Path: n.path, Kind: "file", Required: g.required[at] && !g.derived, names: map[string]bool{}}
 	if n.kind == kindEndpoint {
 		t.Kind = "route"
 	}
@@ -743,11 +809,15 @@ type PendingItem struct {
 
 // PendingDescriptions lists the required items without a matching description, in the order of
 // the tree, so that one batch covers the files of one area. It lists at most limit items and
-// returns how many there are in all.
-func (g *Graph) PendingDescriptions(limit int) ([]PendingItem, int) {
+// returns how many there are in all. A list of items that is not nil narrows both to those items.
+func (g *Graph) PendingDescriptions(limit int, only []string) ([]PendingItem, int) {
 	var waiting []int32
+	held := make(map[string]bool, len(only))
+	for _, item := range only {
+		held[item] = true
+	}
 	for at, state := range g.described {
-		if state != describedYes {
+		if state != describedYes && state != describedLeft && (only == nil || held[g.n[at].id]) {
 			waiting = append(waiting, at)
 		}
 	}
@@ -762,6 +832,9 @@ func (g *Graph) PendingDescriptions(limit int) ([]PendingItem, int) {
 		item := PendingItem{Item: n.id, Path: n.path, Kind: "file", Review: g.described[at] == describedReview}
 		if area := g.areaNodeOf(at); area > 0 {
 			item.Area = g.n[area].label
+		}
+		if g.filler[at] != "" {
+			item.Facts = append(item.Facts, "its last description did not count. "+g.filler[at])
 		}
 		files := g.scan.GetFiles()
 		if n.kind == kindEndpoint {

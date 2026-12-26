@@ -39,6 +39,8 @@ func testLimits() Limits {
 		PollMin: 3 * time.Millisecond, PollMax: 15 * time.Millisecond, Tick: 20 * time.Millisecond,
 		Lease: 3 * time.Second, OfflineGrace: 120 * time.Millisecond, PlanningLimit: 20 * time.Second,
 		CallTimeout: 5 * time.Second, ProbeTTL: time.Hour,
+		// The tests of the dedicated agent describe large maps with it alone. shares_test.go splits them.
+		SplitAbove: 10_000,
 	}
 }
 
@@ -313,6 +315,9 @@ type fakeChats struct {
 	mu     sync.Mutex
 	starts []sent
 	sends  []sent
+	// describers are the starts of agents that describe a share, and describerErr refuses them.
+	describers   []sent
+	describerErr error
 	// interrupts holds the chats whose agent was stopped.
 	interrupts []string
 	// ended holds the chats whose agent failed without a turn.
@@ -359,6 +364,22 @@ func (c *fakeChats) Start(ctx context.Context, tx *store.Tx, repositoryID string
 		}
 		c.ended[conversation.ChatID] = true
 	}
+	return conversation, nil
+}
+
+// StartDescriber numbers the chats apart from those of Start, as describer-1 with describer-agent-1.
+func (c *fakeChats) StartDescriber(ctx context.Context, tx *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error) {
+	if err := c.reach(ctx, tx); err != nil {
+		return Conversation{}, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.describerErr != nil {
+		return Conversation{}, c.describerErr
+	}
+	n := len(c.describers) + 1
+	conversation := Conversation{ChatID: fmt.Sprintf("describer-%d", n), AgentID: fmt.Sprintf("describer-agent-%d", n)}
+	c.describers = append(c.describers, sent{repositoryID: repositoryID, chatID: conversation.ChatID, text: title + "\n" + opening, choice: choice})
 	return conversation, nil
 }
 
@@ -631,11 +652,13 @@ func (r *fakeReader) Completion() graph.Completion {
 	return graph.Completion{Done: done, Required: required, Review: review}
 }
 
-func (r *fakeReader) PendingDescriptions(limit int) ([]graph.PendingItem, int) {
+func (r *fakeReader) Wording() *graph.Wording { return graph.NewWording() }
+
+func (r *fakeReader) PendingDescriptions(limit int, only []string) ([]graph.PendingItem, int) {
 	var out []graph.PendingItem
 	total := 0
 	for _, path := range r.described {
-		if r.has(path) {
+		if r.has(path) || only != nil && !slices.Contains(only, "f:"+path) {
 			continue
 		}
 		total++
@@ -1200,4 +1223,15 @@ VALUES ($1, 'start', $2, $3, 'claude', '', $4, 'account', $5, 'v1', true, $6, $7
 			agentID, int64(turn), f.machine, f.repo, time.Now().UTC(), tokens, priced, cost)
 		return err
 	})
+}
+
+// distinctText is a name and a sentence for the item with a number, in words that few other numbers
+// share, as an agent writes that read each file.
+func distinctText(n int) (label, summary string) {
+	does := strings.Fields("Prices Packs Ships Counts Sorts Prints Weighs Labels Books Refunds Tracks Greets Bills Stacks Audits Taxes Quotes Routes Grades Merges Holds")
+	what := strings.Fields("parcels baskets invoices coupons pallets returns receipts samples vouchers gifts stamps crates orders tickets rebates carts swaps")
+	who := strings.Fields("drivers clerks buyers auditors suppliers couriers cashiers managers packers students tenants farmers bakers")
+	when := strings.Fields("overnight weekly twice abroad early late indoors monthly offline daily yearly")
+	verb, thing, person, moment := does[n%len(does)], what[n*7%len(what)], who[n*5%len(who)], when[n*3%len(when)]
+	return strings.TrimSuffix(verb, "s") + " " + thing + " " + moment, verb + " " + moment + " " + thing + " so that " + person + " find them " + when[n/11%len(when)] + "."
 }

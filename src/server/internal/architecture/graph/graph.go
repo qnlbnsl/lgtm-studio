@@ -163,8 +163,13 @@ type Graph struct {
 	details map[int32]string
 	// technical holds the sentence in developer terms of an item that has one.
 	technical map[int32]string
-	// described is the state of the description of every item that needs one (descriptions.go).
+	// required holds the items that need a description (importance.go). described is the state of
+	// the description of every required item, filler says why a description is not used, and worded
+	// are the descriptions that the map holds (descriptions.go).
+	required  map[int32]bool
 	described map[int32]uint8
+	filler    map[int32]string
+	worded    []wordedItem
 	// fromPlan are the plan's descriptions that passed the check and that no saved description replaced.
 	fromPlan []Description
 	// planRefused gives the plan's descriptions that did not count the reason, by their index.

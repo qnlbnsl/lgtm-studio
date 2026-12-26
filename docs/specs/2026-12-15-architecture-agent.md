@@ -110,6 +110,47 @@ The proposal is not built, because it needs decisions of the owner:
 
 The proposal would differ by deployment mode. In SNLM, the one client is the client of the checkout, so no other client exists, and the question stays refused. In MNLM and MNRM, another client may be online, and the proposal would apply there. In SNRM, the person has one client, so the question stays refused, as in SNLM.
 
+## Which files and routes get a description
+
+The owner decided on 2026-12-26 that an agent describes only the important files and routes of a map, and that it describes them with care. This replaces the brief of 2026-12-18, by which every file and route needed a description. In the first real map of this repository, one agent had to describe 2,768 items, and about 84 percent of its texts came from a generator.
+
+Every other item shows the leading comment of its code when the scan found one. Without such a comment, it shows nothing beyond its real name. The map never shows a sentence that nobody wrote for the item.
+
+The server chooses the important items from facts of the scan (`graph/importance.go`):
+
+- A repository with at most 300 files of product code and routes needs a description for all of them.
+- A larger repository needs at most 300 descriptions.
+- The first items are the files where a program, a server or a screen starts.
+- The next items are the files that answer requests, the files whose definitions at least five other files use, and the routes that at least five places call.
+- Every area gets at least five items, so that no area stays without an explanation.
+- Migrations, fixtures, mocks, examples, scripts and code that does not ship come last.
+- The variants of a contract message never need a description, because the comments of the contract explain them.
+
+The server refuses a description that is a fill-in text (`graph/wording.go`). It takes the words of the item out of each text and compares what stays over the whole map. A text of which most words also stand in the texts of at least six other items is refused. The check holds no list of phrases, so it does not depend on the agent that wrote them. The refusal tells the agent to read the source or to leave the item out.
+
+An agent leaves an item out when it sends the item without a name and a sentence. No agent is asked for that item again until its content changes or the person retries. The map stays complete while the agents left out at most one in ten of the important items. Above that, the map is partial and says how many items have no description.
+
+A description that an earlier job saved and that is a fill-in text neither shows nor counts. The next job asks for it again and says why.
+
+### Several agents describe a large map
+
+After the boundaries are accepted, the server splits the missing descriptions into shares when they are more than one batch of 40. A share holds the items of one area, or of a few small areas, and at most 60 items. At most four agents describe at the same time, and each has one share. They use the harness, the account, the model, the effort and the read-only tools of the Architecture agent. An agent can describe only the items of its own share, and it cannot write a plan or a note.
+
+The dedicated Architecture agent stays the one that the person talks to. It waits while the shares are open, and it then writes the notes of the changed cards. A map that lacks at most 40 descriptions, such as after most refreshes, is described by the dedicated agent alone.
+
+The server stores every share, so a restart continues with the same agents.
+
+- An agent that fails, is stopped or makes no progress gives its share back, and another agent gets it. A share gets three agents at most.
+- An account without usage left or without a sign-in ends the shares that wait, because no other agent of the account can answer.
+- A machine that already runs its most agents costs no attempt. The share waits for a free place.
+- A client that is offline keeps its agents and its shares until the time for the descriptions is over.
+- A share that no agent finished makes the map partial, and the job says how many shares were not finished and why.
+- A cancel stops all agents of the job.
+
+The job counts the usage of all its agents. The conversations of the describing agents do not appear in the list of the Architecture page.
+
+The rules are the same in every deployment mode. In SNLM the agents run on the local client. In MNLM, MNRM and SNRM they run on the client that holds the checkout, and the server keeps the shares. The server stores them on PostgreSQL and on SQLite in the same way.
+
 ## Recent work traced through the commits of tasks
 
 This section records the Floorplan parity work of 2026-12-18 and 2026-12-19. Its rules are the choices of that work, and its last paragraph is a proposal.
@@ -128,7 +169,7 @@ Each changed card gets its own distinct note, as the recent work of Floorplan 0.
 
 The dedicated agent writes the notes during the analysis or refresh that found the changes, with `architecture_describe`, in its field `notes`. The answer of that tool lists the candidates without a note, with each task's label, title and record of what was done, the task's commits that touched the card's file, and the other paths of those commits. The agent reads the changed source with `architecture_read_source`, with its usual limits and masking. The server checks each note. It refuses a note on a card that is no candidate and no area with changed cards, a note on a test, and a note beyond the fifteenth of the graph. It also refuses a note that another card carries, one that copies the sprint goal or the task's title, summary or request, one longer than 300 bytes or two sentences, and one that names a file, folder or address outside its card, a secret or a line of source. The server cleans each accepted note like every other sentence and stores it for that graph. A card without an accepted note shows none, and no other sentence takes its place.
 
-The notes never decide whether a map is complete, because they explain history and not the code. Once every file and route has a description, the job asks for notes until three cards carry one, or every candidate when fewer changed, at most twice. A turn that ends without a new note ends the job at once, and an agent that never sends notes, such as one with an older tool, ends it after those rounds. The job then ends complete, and its warning says how many notes the cards carry and how many the job asked for. An import's analysis never waits for notes. A refresh without the agent writes no notes, so its cards show none, and the map still counts as complete.
+The notes never decide whether a map is complete, because they explain history and not the code. Once every important file and route has a description, the job asks for notes until three cards carry one, or every candidate when fewer changed, at most twice. A turn that ends without a new note ends the job at once, and an agent that never sends notes, such as one with an older tool, ends it after those rounds. The job then ends complete, and its warning says how many notes the cards carry and how many the job asked for. An import's analysis never waits for notes. A refresh without the agent writes no notes, so its cards show none, and the map still counts as complete.
 
 The exported page and the JSON export carry the notes only when the person chooses Recent work. Each note passes the same rule as a sentence of a task, so a note that names a path of the computer or holds code is left out. Without Recent work, neither file names a task or a note, and the JSON export leaves out the changed routes, because only a task's commit says that a route changed.
 

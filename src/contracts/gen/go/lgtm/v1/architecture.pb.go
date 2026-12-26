@@ -110,8 +110,8 @@ const (
 	ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_PLANNING ArchitectureJobStage = 3
 	// The server checks the boundaries against the scan and saves the graph.
 	ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_BUILDING ArchitectureJobStage = 4
-	// The graph is saved with the accepted boundaries, and the dedicated agent names and describes
-	// the files and routes in bounded batches. The graph can be read during this step.
+	// The graph is saved with the accepted boundaries, and one or several agents name and describe
+	// the important files and routes in bounded batches. The graph can be read during this step.
 	ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING ArchitectureJobStage = 5
 )
 
@@ -170,11 +170,12 @@ const (
 	// A graph saved before this field existed. Its agent_reviewed field says whether an agent chose
 	// its boundaries.
 	ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_UNSPECIFIED ArchitectureAnalysis = 0
-	// The agent's boundaries were accepted, and every mapped source file and route has a plain name
-	// and a description that the server accepted.
+	// The agent's boundaries were accepted, and every important file and route has a plain name and a
+	// description that the server accepted. The agents may have left at most one in ten of them without
+	// a description.
 	ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE ArchitectureAnalysis = 1
-	// The agent's boundaries were accepted, and some mapped source files or routes still lack a
-	// description. The counts on the graph say how many.
+	// The agent's boundaries were accepted, and important files or routes still lack a description.
+	// The counts on the graph say how many.
 	ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL ArchitectureAnalysis = 2
 	// The agent gave no accepted boundaries, so the boundaries follow the folders. The sentence on
 	// the graph says why.
@@ -1011,7 +1012,8 @@ type ArchitectureJob struct {
 	// True when the job ended without a complete analysis and kept its scan, so that the agent's
 	// step can run again on the same scan without scanning the checkout again.
 	RetryAvailable bool `protobuf:"varint,31,opt,name=retry_available,json=retryAvailable,proto3" json:"retry_available,omitempty"`
-	// The mapped source files and routes that have an accepted description, and those that need one.
+	// The important files and routes that have an accepted description, and those that need one. An
+	// item that the agents left without a description counts in neither.
 	DescriptionsDone     uint32 `protobuf:"varint,32,opt,name=descriptions_done,json=descriptionsDone,proto3" json:"descriptions_done,omitempty"`
 	DescriptionsRequired uint32 `protobuf:"varint,33,opt,name=descriptions_required,json=descriptionsRequired,proto3" json:"descriptions_required,omitempty"`
 	// True when the job runs the agent again on the scan that an earlier job kept.
@@ -1825,7 +1827,8 @@ type ArchitectureGraphInfo struct {
 	// How far the agent got with this graph, and why it is incomplete.
 	Analysis           ArchitectureAnalysis `protobuf:"varint,19,opt,name=analysis,proto3,enum=lgtm.v1.ArchitectureAnalysis" json:"analysis,omitempty"`
 	IncompleteSentence string               `protobuf:"bytes,20,opt,name=incomplete_sentence,json=incompleteSentence,proto3" json:"incomplete_sentence,omitempty"`
-	// The mapped source files and routes that have an accepted description, and those that need one.
+	// The important files and routes that have an accepted description, and those that need one. An
+	// item that the agents left without a description counts in neither.
 	DescriptionsDone     uint32 `protobuf:"varint,21,opt,name=descriptions_done,json=descriptionsDone,proto3" json:"descriptions_done,omitempty"`
 	DescriptionsRequired uint32 `protobuf:"varint,22,opt,name=descriptions_required,json=descriptionsRequired,proto3" json:"descriptions_required,omitempty"`
 	// True for a blueprint: a map planned from a specification before its code exists. Every card

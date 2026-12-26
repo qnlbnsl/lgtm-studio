@@ -5509,6 +5509,7 @@ A large repository could not be described in one call, and a thin plan passed.
 State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
 The server now saves the graph as soon as the boundaries are accepted.
 The agent then describes the mapped source files and routes with `architecture_describe`, at most 40 in one call.
+Since 2026-12-26, only the important ones need a description (issue 2695).
 The server refuses a name that repeats the file name, an identifier or a path, and a sentence that only restates the scan.
 Each description is saved once for each item, with the content hash and the interface signature of its file.
 A refresh keeps the descriptions of unchanged files and asks for a new look at a changed interface.

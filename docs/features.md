@@ -347,7 +347,7 @@ This check is deferred in both modes.
 - **Architecture coverage** (proposal, 2026-12-18).
   Show the initial folder map while the Architecture agent groups code by responsibility.
   Verify that each active source file belongs to an area or has an explicit exclusion.
-  Save descriptions of files and routes in small batches and show the remaining count.
+  Save descriptions of the important files and routes in small batches and show the remaining count.
   Carry verified descriptions through renames and revisit changed interfaces.
   Opening a screen should trace its requests, server handlers and data on one board.
 

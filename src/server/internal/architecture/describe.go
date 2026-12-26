@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,14 +16,18 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// The descriptions of single files and routes, in bounded batches. The owner's brief of 2026-12-18
-// separates the checked boundaries from resumable batches of explanations: one whole plan was
-// limited to 60 KiB and 400 descriptions, and a thin plan could pass. After the boundaries are
-// accepted, the server saves the graph so that the person can read it at once, and the agent
-// describes every file of product code and every route with architecture_describe, 40 at a time. The server
-// checks each description, saves it apart from the plan, and keeps the job open until every item
-// has one, the agent stops making progress, or the time runs out. The modes do not differ: the
-// agent runs on the runner that holds the checkout, and the server saves the descriptions.
+// The descriptions of single files and routes, in bounded batches. After the boundaries are
+// accepted, the server saves the graph so that the person can read it at once. Agents then describe
+// the important files and routes, which graph/importance.go chooses, with architecture_describe, at
+// most 40 at a time. The dedicated agent writes them when they fit one batch, and otherwise several
+// agents write a share each (shares.go). The server checks each description, saves it apart from
+// the plan, and keeps the job open until every item has one or was left out, the agents stop making
+// progress, or the time runs out. The modes do not differ: the agents run on the runner that holds
+// the checkout, and the server saves the descriptions.
+//
+// An agent that cannot describe an item sends it without a name and a sentence. The map then shows
+// the comment of the code, and no agent is asked for the item again until its content changes or the
+// person retries. A map with more than one in ten such items is not complete.
 
 const (
 	// describeBatch is the most descriptions of one call, and describeShown the most items that
@@ -43,12 +48,14 @@ const (
 )
 
 const (
-	activityDescribing  = "The agent describes the files and routes: %d of %d."
+	activityDescribing  = "The agent describes the important files and routes: %d of %d."
 	activityDescribeAsk = "The agent was asked to continue the descriptions: %d of %d."
 	activityNoting      = "The agent writes the notes of the changed cards: %d, of at least %d."
 	activityNoteAsk     = "The agent was asked for more notes of the changed cards: %d, of at least %d."
 	toolDescribeLater   = "The server is still saving the graph with your boundaries. Call architecture_describe again in a moment with the same batch."
 	toolDescribeNoPlan  = "No graph with accepted boundaries exists yet. Submit the boundaries with architecture_submit_plan first."
+	toolNotNeeded       = "needs no description. The map shows the comment of its code. Describe only the items that the answer lists."
+	toolLeftPackage     = "is a package. Send it with the name of the service, or leave it out of the batch."
 	toolDescribeTooMany = "The batch holds more than 40 descriptions. Send at most 40 per call."
 	toolNotesTooMany    = "The batch holds more than 15 notes, the most that a graph carries. Send at most 15 notes, for the files and routes whose behaviour changed most for the task."
 	toolNotesFull       = "The graph already carries 15 notes, the most. Keep the notes for the files and routes whose behaviour changed most for the task."
@@ -64,7 +71,7 @@ const (
 	incompleteNoReminder  = "The agent ended its turn without boundaries, and the reminder could not reach it."
 	incompleteToolRefused = "The runner refused %d of the agent's tool calls, the last one %q."
 	incompleteRefused     = "The server refused the agent's boundaries %d times. The last problems: %s"
-	incompleteDescribe    = "%d of %d files and routes still have no accepted description."
+	incompleteDescribe    = "%d of %d important files and routes still have no accepted description."
 	incompleteStopped     = "The agent stopped describing before it finished."
 	incompleteOutOfTime   = "The time for the descriptions ran out."
 	incompleteUnreachable = "The agent could not be reached to continue the descriptions."
@@ -79,8 +86,9 @@ func (s *Service) describeLimit() time.Duration {
 }
 
 // toolDescribe checks and saves one batch of descriptions, and answers with the progress and the
-// next items that still need one.
-func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, batch *linkv1.ArchitectureDescriptionBatch) (*linkv1.CallToolResponse, error) {
+// next items that still need one. A share limits a describing agent to its own items. While shares
+// are open, the dedicated agent may only mark packages.
+func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, batch *linkv1.ArchitectureDescriptionBatch, share *shareRow) (*linkv1.CallToolResponse, error) {
 	if len(batch.GetDescriptions()) > describeBatch {
 		return toolText(toolDescribeTooMany, false)
 	}
@@ -104,6 +112,8 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 		}
 	case running && job.useAgent && (job.planAccepted || job.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_BUILDING):
 		return toolText(toolDescribeLater, false)
+	case share != nil:
+		return toolText(toolShareDone, false)
 	case running:
 		// The running job has no accepted boundaries yet, so nothing can be described.
 		return toolText(toolDescribeNoPlan, false)
@@ -123,6 +133,19 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 	}
 	if err != nil {
 		return nil, err
+	}
+	sharing := false
+	if running && share == nil {
+		shares, err := listShares(ctx, tx, job.id)
+		if err != nil {
+			return nil, err
+		}
+		if sharing = slices.ContainsFunc(shares, shareRow.open); sharing && len(batch.GetNotes()) > 0 {
+			return toolText(toolSharesRunning, false)
+		}
+	}
+	if share != nil && len(batch.GetNotes()) > 0 {
+		return toolText(toolShareOnly, false)
 	}
 	// The sentences that the graph's items carry, folded by Unicode: the newest saved description of
 	// each item that the graph still has, so a deleted file counts for nothing.
@@ -147,10 +170,20 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 		}
 	}
 	var refused []string
-	saved := 0
+	// skipped counts the items that a describing agent has.
+	saved, leftOut, skipped := 0, 0, 0
 	inBatch := map[string]int{}
+	// The shapes of all descriptions of the map with those of this batch, so that a batch that a
+	// generator wrote is refused as a whole.
+	wording := entry.reader.Wording()
 	for _, d := range batch.GetDescriptions() {
-		inBatch[strings.ToLower(cleanSentence(d.GetSummary(), 400))]++
+		label, summary := cleanSentence(d.GetLabel(), 120), cleanSentence(d.GetSummary(), 400)
+		if summary != "" {
+			inBatch[strings.ToLower(summary)]++
+		}
+		if target, ok := entry.reader.DescriptionTarget(d.GetItem()); ok && target.Required && summary != "" {
+			wording.Put(target, label, summary, cleanSentence(d.GetTechnical(), 600))
+		}
 	}
 	now := s.now()
 	for index, d := range batch.GetDescriptions() {
@@ -163,6 +196,35 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 		label, summary := cleanSentence(d.GetLabel(), 120), cleanSentence(d.GetSummary(), 400)
 		technical := cleanSentence(d.GetTechnical(), 600)
 		reason := ""
+		empty := label == "" && summary == ""
+		switch isPackage := target.Kind == "package"; {
+		case isPackage && share != nil:
+			reason = toolSharePackage
+		case isPackage && empty:
+			reason = toolLeftPackage
+		case isPackage:
+		case sharing:
+			skipped++
+			continue
+		case !target.Required:
+			reason = toolNotNeeded
+		case share != nil && !share.holds(target.Item):
+			reason = toolNotYourShare
+		}
+		if reason != "" {
+			refused = append(refused, place+" "+reason)
+			continue
+		}
+		if empty {
+			// The agent leaves the item without a description.
+			if err := saveDescription(ctx, tx, repo.repositoryID, job.id, graph.Description{
+				Item: target.Item, Fingerprint: target.Fingerprint, Signature: target.Signature,
+			}, now); err != nil {
+				return nil, err
+			}
+			leftOut++
+			continue
+		}
 		if target.Kind == "package" {
 			// A description of a package marks it as an outside service of this repository only.
 			reason = graph.CheckServiceMark(label, summary+" "+technical)
@@ -186,6 +248,9 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 			if others >= graph.SharedSummaryLimit {
 				reason = "Other items already carry the same sentence. Say what this one does on its own."
 			}
+		}
+		if reason == "" {
+			reason = wording.Refuse(target.Item)
 		}
 		if reason != "" {
 			refused = append(refused, place+": "+reason)
@@ -251,7 +316,7 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 			notesSaved++
 		}
 	}
-	if saved > 0 || notesSaved > 0 {
+	if saved > 0 || leftOut > 0 || notesSaved > 0 {
 		// The saved descriptions and notes change what the graph shows, as a correction does.
 		if err := bumpCorrections(ctx, tx, repo.repositoryID); err != nil {
 			return nil, err
@@ -281,22 +346,40 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 		job.descriptionsDone, job.descriptionsNeeded = int64(done), int64(required)
 		job.notesDone, job.notesNeeded = int64(notesDone), int64(notesNeeded)
 		job.activity, job.updatedAt = describeActivity(job, false), now
+		if share != nil || sharing {
+			job.activity = fmt.Sprintf(activitySharing, done, required)
+		}
 		if err := saveJob(ctx, tx, job); err != nil {
 			return nil, err
 		}
-		if done >= required {
+		if done >= required || share != nil {
 			// The step decides whether the notes still hold it.
 			jobID := job.id
 			tx.AfterCommit(func() { s.wake(jobID) })
 		}
 	}
-	if saved > 0 || notesSaved > 0 || running {
+	if saved > 0 || leftOut > 0 || notesSaved > 0 || running {
 		if err := changed(tx, repo.repositoryID); err != nil {
 			return nil, err
 		}
 	}
-	pending, total := entry.reader.PendingDescriptions(describeShown)
-	answer := describeAnswer(saved, refused, done, required, review, pending, total, notesDone, notesNeeded)
+	if sharing {
+		answer := toolSharesRunning
+		if saved > 0 || len(refused) > 0 {
+			answer = savedLines(saved, leftOut, refused) + answer
+		}
+		return toolText(answer, len(refused) == 0 && skipped == 0)
+	}
+	if share != nil {
+		// The progress of a describing agent is that of its share.
+		pending, total := entry.reader.PendingDescriptions(describeShown, share.items)
+		if total == 0 {
+			return toolText(savedLines(saved, leftOut, refused)+toolShareDone, len(refused) == 0)
+		}
+		return toolText(describeAnswer(saved, leftOut, refused, len(share.items)-total, len(share.items), 0, pending, total, 0, 0), len(refused) == 0)
+	}
+	pending, total := entry.reader.PendingDescriptions(describeShown, nil)
+	answer := describeAnswer(saved, leftOut, refused, done, required, review, pending, total, notesDone, notesNeeded)
 	if notesNeeded > 0 {
 		answer += noteAnswer(notesSaved, notesDone, notesNeeded, entry.reader)
 	}
@@ -355,22 +438,33 @@ func nonEmpty(text, fallback string) string {
 	return text
 }
 
+// savedLines says what a batch saved, what it left out and what was refused, with the reasons.
+func savedLines(saved, leftOut int, refused []string) string {
+	if saved == 0 && leftOut == 0 && len(refused) == 0 {
+		return ""
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "Saved %d descriptions.", saved)
+	if leftOut > 0 {
+		fmt.Fprintf(&out, " Left %d items without one.", leftOut)
+	}
+	if len(refused) == 0 {
+		out.WriteString("\n")
+		return out.String()
+	}
+	fmt.Fprintf(&out, " Refused %d. Correct these and send them again:\n", len(refused))
+	for _, line := range refused {
+		out.WriteString("- " + line + "\n")
+	}
+	return out.String()
+}
+
 // describeAnswer writes what the agent reads after a batch: what was saved, what was refused and
 // why, the progress, and the next items with their facts.
-func describeAnswer(saved int, refused []string, done, required, review int, pending []graph.PendingItem, total, notesDone, notesNeeded int) string {
+func describeAnswer(saved, leftOut int, refused []string, done, required, review int, pending []graph.PendingItem, total, notesDone, notesNeeded int) string {
 	var out strings.Builder
-	if saved > 0 || len(refused) > 0 {
-		fmt.Fprintf(&out, "Saved %d descriptions.", saved)
-		if len(refused) > 0 {
-			fmt.Fprintf(&out, " Refused %d. Correct these and send them again:\n", len(refused))
-			for _, line := range refused {
-				out.WriteString("- " + line + "\n")
-			}
-		} else {
-			out.WriteString("\n")
-		}
-	}
-	fmt.Fprintf(&out, "Progress: %d of %d files and routes have an accepted description.", done, required)
+	out.WriteString(savedLines(saved, leftOut, refused))
+	fmt.Fprintf(&out, "Progress: %d of %d important files and routes are settled.", done, required)
 	if review > 0 {
 		fmt.Fprintf(&out, " %d of the missing ones changed since their description was written.", review)
 	}
@@ -383,7 +477,7 @@ func describeAnswer(saved int, refused []string, done, required, review int, pen
 		out.WriteString("Nothing is missing. The descriptions are complete. Answer in one short paragraph what you found.")
 		return out.String()
 	}
-	fmt.Fprintf(&out, "\nThe next %d of %d items that need a description. Name each in two to six plain words and say in one sentence what it does for the product. Read source only when the facts do not settle it.\n", len(pending), total)
+	fmt.Fprintf(&out, "\nThe next %d of %d items that need a description. Name each in two to six plain words and say in one sentence what only this item does for the product. Read the source when the facts do not settle it. Send an item that you cannot describe without label and summary, and the map shows the comment of its code.\n", len(pending), total)
 	for _, p := range pending {
 		head := "- " + p.Item
 		if p.Area != "" {
@@ -411,8 +505,8 @@ func describeMessage(j jobRow, first bool) string {
 			lead = "Your turn ended before the notes of the changed cards were complete."
 		}
 	}
-	text := fmt.Sprintf(`%s %d of %d files of product code and routes have an accepted description.
-Call architecture_describe with no descriptions to read the next items and their facts. Then describe them in batches of up to 40: a plain name of two to six words and one sentence on what each does for the product today. Keep going until the answer says that nothing is missing. Each accepted description is saved at once, so nothing is lost when your turn ends.`, lead, done, required)
+	text := fmt.Sprintf(`%s %d of %d important files and routes have an accepted description.
+Call architecture_describe with no descriptions to read the next items and their facts. Then describe them in batches of up to 40: a plain name of two to six words and one sentence on what each does for the product today. Read the source of an item whose facts do not say it, and leave out an item that you cannot describe. Keep going until the answer says that nothing is missing. Each accepted description is saved at once, so nothing is lost when your turn ends.`, lead, done, required)
 	if j.notesDone < j.notesNeeded {
 		text += fmt.Sprintf(`
 %d changed cards carry a note. The answer of architecture_describe lists the files and routes that changed through a task of a team, with the task and its commits that touched each. Choose the ones whose behaviour changed for the task, usually 3 to 15 and at least %d, and skip tests and drive-by edits. Give each chosen card its own note in the field notes: one or two plain sentences on how the card relates to what the task asked for.`, j.notesDone, j.notesNeeded)
@@ -520,6 +614,10 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 			if err != nil {
 				return err
 			}
+			// The person asks again, so the items that an agent left out get another try.
+			if err := dropLeftOut(ctx, tx, j.repositoryID); err != nil {
+				return err
+			}
 			entry, err := s.graphFor(ctx, tx, row)
 			if err != nil {
 				if isDomain(err) {
@@ -540,6 +638,15 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 				j.noteRounds = 1
 			}
 			j.describeDoneAtRound, j.turnsEnded, j.turnOutcome = j.descriptionsDone+j.notesDone, 0, linkv1.TurnOutcome_TURN_OUTCOME_UNSPECIFIED
+			if err := s.makeShares(ctx, tx, j.id, entry.reader, now); err != nil {
+				return err
+			}
+			if shares, err := listShares(ctx, tx, j.id); err != nil {
+				return err
+			} else if len(shares) > 0 {
+				j.activity = fmt.Sprintf(activitySharing, done, required)
+				return nil
+			}
 			if err := s.reachDescriber(ctx, tx, chats, j, repo); err != nil {
 				outcome, refused = withCause(incompleteNoStart, err), err
 				return nil
@@ -580,11 +687,32 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 			return nil
 		}
 		deadline := current.describingStartedAt.Add(s.describeLimit())
-		// Once every file and route has a description, the map is complete, and only the notes of
-		// the changed cards may still be missing. They never make the map look incomplete, so
-		// whatever ends the step then ends it without a cause.
+		// Once every important file and route has a description, the map is complete, and only the
+		// notes of the changed cards may still be missing. They never make the map look incomplete,
+		// so whatever ends the step then ends it without a cause.
 		described := current.descriptionsDone >= current.descriptionsNeeded
-		gone, why := s.agentEnded(ctx, chats, current)
+		open, left, shared, why := false, 0, 0, ""
+		if time.Now().Before(deadline) {
+			if open, left, shared, why, err = s.driveShares(ctx, chats, current); isDomain(err) {
+				return s.finishDescribing(ctx, current, incompleteUnreachable)
+			} else if err != nil {
+				return err
+			}
+			if shared > 0 && !open {
+				// The last batch may have come after the job was read.
+				if current, err = s.loadJob(ctx, job.id); err != nil {
+					return err
+				}
+				described = current.descriptionsDone >= current.descriptionsNeeded
+			}
+		}
+		if !open && left > 0 && !described {
+			return s.finishDescribing(ctx, current, strings.TrimSpace(fmt.Sprintf(incompleteShares, left, shared)+" "+why))
+		}
+		gone := false
+		if !open {
+			gone, why = s.agentEnded(ctx, chats, current)
+		}
 		cause := func(reason string) string {
 			if described {
 				return ""
@@ -592,11 +720,26 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 			return reason
 		}
 		switch {
-		case described && (current.notesDone >= current.notesNeeded || imported):
+		case !open && described && (current.notesDone >= current.notesNeeded || imported):
 			// Also a retry on a graph that has nothing left to describe ends at once.
 			return s.finishDescribing(ctx, current, "")
 		case !time.Now().Before(deadline):
 			return s.finishDescribing(ctx, current, cause(incompleteOutOfTime))
+		case open:
+			// The describing agents work, and the dedicated agent waits for them.
+		case shared > 0 && current.describeRounds == 0:
+			// The shares are done. The dedicated agent writes what no share held and the notes.
+			outcome, waiting, err := s.reachAfterShares(ctx, chats, current)
+			if err != nil {
+				return err
+			}
+			if outcome != nil {
+				s.logRefusal(ctx, current, outcome)
+				return s.finishDescribing(ctx, current, cause(withCause(incompleteUnreachable, outcome)))
+			}
+			if !waiting {
+				continue
+			}
 		case current.turnsEnded > 0 && failedTurn(current.turnOutcome):
 			return s.finishDescribing(ctx, current, cause(turnSentence(current.turnOutcome)+toolSentence(current)))
 		case current.turnsEnded > 0:
@@ -695,10 +838,38 @@ func (s *Service) reachDescriber(ctx context.Context, tx *store.Tx, chats Conver
 	return saveConversation(ctx, tx, job.repositoryID, conversation, choice, "")
 }
 
+// reachAfterShares gives the dedicated agent what is left once the shares are done. It waits while
+// that agent still answers, such as when its planning turn goes on. A refusal is returned apart from
+// an error of the server.
+func (s *Service) reachAfterShares(ctx context.Context, chats Conversations, job jobRow) (refused error, waiting bool, err error) {
+	_, err = s.mutate(ctx, job.id, holdAgent, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+		if !j.describing() || j.describeRounds > 0 {
+			return nil
+		}
+		if repo.chatID != "" {
+			var err error
+			if waiting, err = chats.Busy(ctx, tx, repo.chatID); err != nil || waiting {
+				return err
+			}
+		}
+		j.describeDoneAtRound, j.turnsEnded, j.turnOutcome = j.descriptionsDone+j.notesDone, 0, linkv1.TurnOutcome_TURN_OUTCOME_UNSPECIFIED
+		if refused = s.reachDescriber(ctx, tx, chats, j, repo); refused != nil {
+			return nil
+		}
+		j.describeRounds = 1
+		if j.descriptionsDone >= j.descriptionsNeeded {
+			j.noteRounds = 1
+		}
+		j.activity = describeActivity(*j, false)
+		return nil
+	})
+	return refused, waiting, err
+}
+
 // finishDescribing ends a describing job. The graph keeps everything that was saved, and says
 // whether it is complete and, when it is not, why.
 func (s *Service) finishDescribing(ctx context.Context, job jobRow, reason string) error {
-	_, err := s.mutate(ctx, job.id, holdRepository, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+	_, err := s.mutate(ctx, job.id, holdAgent, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 		return s.closeDescribing(ctx, tx, j, repo, reason, lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_SUCCEEDED)
 	})
 	return err

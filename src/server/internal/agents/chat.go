@@ -31,7 +31,7 @@ var (
 	errChatPromoting    = chats.ErrPromotionReserved
 	errChatParent       = store.NewDomainError("The chat needs an active repository agent or project on this machine.")
 	errChatMachine      = store.NewDomainError("The machine is not configured to run agents.")
-	errChatCapacity     = store.NewDomainError("The machine has reached its agent limit.")
+	errChatCapacity     = machines.ErrAgentLimitReached
 	errChatIsolation    = store.NewDomainError("This machine has not verified isolation for the chat.")
 	errGlobalChatAction = store.NewDomainError("Overall chats require a managed Codex or Claude sign-in and support read-only text conversations.")
 	errChatOpening      = store.NewDomainError("The message and the chat introduction must fit in 32,768 bytes.")

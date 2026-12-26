@@ -44,6 +44,11 @@ type Conversations interface {
 	// It must work in a context that carries no web session, because a job starts the agent after
 	// its scan arrives. A repository has at most one live conversation: Start ends an earlier one.
 	Start(ctx context.Context, tx *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error)
+	// StartDescriber starts an agent that describes a share of the map beside that conversation,
+	// with the same choice, tools and rules. It ends no other agent, and no list shows its chat. It
+	// returns machines.ErrAgentLimitReached while the runner runs its most agents. Send, Interrupt
+	// and Ended take its chat like the one of Start.
+	StartDescriber(ctx context.Context, tx *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error)
 	// Send adds a message to the conversation and wakes its agent. It returns ErrNoConversation
 	// when the chat is gone or its agent can no longer take a message.
 	Send(ctx context.Context, tx *store.Tx, chatID, text string) error

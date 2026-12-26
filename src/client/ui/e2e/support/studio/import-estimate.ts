@@ -33,7 +33,7 @@ export function estimateImport(files: number, components: EstimateComponent[]) {
 
 /** The agent step of the architecture analysis, in minutes. */
 export function agentMinutes(files: number) {
-  return { low: Math.min(5 + Math.floor(files / 1000), 30), high: Math.min(15 + Math.floor(files / 200), 120) };
+  return { low: Math.min(5 + Math.floor(files / 1000), 15), high: Math.min(15 + Math.floor(files / 200), 60) };
 }
 
 /** Sample counts, components and estimates for a checkout of the given number of files. */

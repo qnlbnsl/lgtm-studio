@@ -633,6 +633,16 @@ DELETE FROM architecture_descriptions WHERE repository_id = $1 AND item = $2 AND
 	return err
 }
 
+// dropLeftOut forgets which items the agents left without a description, and lets the graphs be
+// drawn again.
+func dropLeftOut(ctx context.Context, tx *store.Tx, repositoryID string) error {
+	tag, err := tx.Exec(ctx, `DELETE FROM architecture_descriptions WHERE repository_id = $1 AND label = '' AND summary = ''`, repositoryID)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return bumpCorrections(ctx, tx, repositoryID)
+}
+
 // savePlanDescriptions saves the plan's descriptions that a graph counted, with the fingerprints
 // of their items, so that a later refresh asks again for a file whose interface changed.
 func savePlanDescriptions(ctx context.Context, tx *store.Tx, repositoryID, jobID string, reader graph.Reader, at time.Time) error {

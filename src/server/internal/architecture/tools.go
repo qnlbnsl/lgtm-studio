@@ -92,7 +92,10 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 	if err != nil {
 		return nil, err
 	}
-	if !known || repo.runnerID != machineID {
+	if !known {
+		return s.callShareTool(ctx, tx, machineID, agentID, request)
+	}
+	if repo.runnerID != machineID {
 		return toolRefusal(toolNotYours)
 	}
 	if repo.chatID == "" {
@@ -163,7 +166,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 	case *linkv1.ArchitectureToolRequest_Answer:
 		return s.toolAnswer(ctx, tx, repo, action.Answer)
 	case *linkv1.ArchitectureToolRequest_Describe:
-		return s.toolDescribe(ctx, tx, repo, action.Describe)
+		return s.toolDescribe(ctx, tx, repo, action.Describe, nil)
 	case *linkv1.ArchitectureToolRequest_SubmitReview:
 		return toolText(toolNoReview, false)
 	}
@@ -383,7 +386,7 @@ func (s *Service) toolSubmitPlan(ctx context.Context, tx *store.Tx, repo repoRow
 		}
 		jobID := job.id
 		tx.AfterCommit(func() { s.wake(jobID) })
-		return toolText(planAccepted("The plan was accepted. The server is saving the graph with your boundaries. Next, call architecture_describe with no descriptions to read the files and routes that need a plain name and a description, and describe them in batches of up to 40.", advice), true)
+		return toolText(planAccepted("The plan was accepted. The server is saving the graph with your boundaries. Next, call architecture_describe with no descriptions. The answer lists the important files and routes that need a plain name and a description, or says that other agents describe them.", advice), true)
 	}
 	return s.redrawWithPlan(ctx, tx, repo, plan)
 }
@@ -586,7 +589,17 @@ func (s *Service) ThreadOutput(ctx context.Context, tx *store.Tx, machineID stri
 		return nil
 	}
 	repo, known, err := repoOfAgent(ctx, tx, out.GetAgentId())
-	if err != nil || !known || repo.runnerID != machineID {
+	if err == nil && !known {
+		// An agent that describes a share counts for its job in the same way.
+		_, job, describes, err := s.describerJob(ctx, tx, machineID, out.GetAgentId())
+		if err != nil || !describes || !job.describing() {
+			return err
+		}
+		job.toolsRefused++
+		job.refusedTool = cleanSentence(out.GetNote().GetSubject(), 160)
+		return saveJob(ctx, tx, job)
+	}
+	if err != nil || repo.runnerID != machineID {
 		return err
 	}
 	var jobID string
@@ -611,15 +624,18 @@ SELECT id FROM architecture_jobs WHERE repository_id = $1 AND cost_open ORDER BY
 // TurnEnded hears the end of each turn of every agent, inside the link's write. For the dedicated
 // agent of a repository it does three things. It tells a job that waits for a plan that the agent
 // stopped. It copies the cost of the agent since the job started to the job. It clears the cancellation
-// marker once the stopped agent finishes. For every other agent it reads one row and does
-// nothing.
+// marker once the stopped agent finishes. For an agent that describes a share it records the end of
+// the turn on the share. For every other agent it reads two rows and does nothing.
 func (s *Service) TurnEnded(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 	agentID := event.GetTurnEnded().GetAgentId()
 	if !validIdentifier(agentID) {
 		return nil
 	}
 	repo, known, err := repoOfAgent(ctx, tx, agentID)
-	if err != nil || !known || repo.runnerID != machineID {
+	if err == nil && !known {
+		return s.describerTurnEnded(ctx, tx, machineID, event.GetTurnEnded())
+	}
+	if err != nil || repo.runnerID != machineID {
 		return err
 	}
 	var jobID string
