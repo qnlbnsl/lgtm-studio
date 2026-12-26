@@ -17,6 +17,7 @@ import (
 func registerRequestHooks(state *link.State, service *requests.Service, agentService *agents.Service) error {
 	agentService.RegisterRequestHooks(agents.RequestHooks{
 		AskOwner:         service.AskOwner,
+		CloseRecovery:    service.CloseRecovery,
 		TurnEnded:        service.TurnEnded,
 		StartEnded:       service.StartEnded,
 		StartAdopted:     service.StartAdopted,

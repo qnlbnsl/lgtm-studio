@@ -2286,6 +2286,13 @@ export enum AgentFailureReason {
    * @generated from enum value: AGENT_FAILURE_REASON_MODEL_UNAVAILABLE = 180;
    */
   MODEL_UNAVAILABLE = 180,
+
+  /**
+   * Two account readings returned no identity before launch.
+   *
+   * @generated from enum value: AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE = 181;
+   */
+  ACCOUNT_UNREADABLE = 181,
 }
 
 /**

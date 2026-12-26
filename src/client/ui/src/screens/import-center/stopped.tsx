@@ -15,7 +15,7 @@ import type { Agent, Project, State } from '../../types';
 import { useRealLeadActions } from '../../ui';
 import { agentFailure } from '../chat';
 
-const SIGN_IN_FAILURES: readonly AgentFailureReason[] = [AgentFailureReason.SIGNED_OUT, AgentFailureReason.ACCOUNT_CHANGED];
+const SIGN_IN_FAILURES: readonly AgentFailureReason[] = [AgentFailureReason.SIGNED_OUT, AgentFailureReason.ACCOUNT_CHANGED, AgentFailureReason.ACCOUNT_UNREADABLE];
 
 /** The lead's record, the machine it ran on, and what is known about its sign-in there. */
 function useStop(s: State, scope: SessionScope | null, lead: Agent) {

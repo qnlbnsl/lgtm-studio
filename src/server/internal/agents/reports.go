@@ -618,7 +618,7 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 	}
 	// Only the report that released this start may act on its account. An old
 	// failure can otherwise invalidate the sign-in of a later start.
-	if startFailed && reason == "account_changed" {
+	if startFailed && (reason == "account_changed" || reason == "account_unreadable") {
 		if lead.signInID != nil && lead.signInRevision != nil && s.signIns.RecheckRegistry != nil {
 			if handled, err := s.signIns.RecheckRegistry(ctx, tx, s.commands, machineID, *lead.signInID, *lead.signInRevision); err != nil || handled {
 				return err

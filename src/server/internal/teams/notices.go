@@ -114,16 +114,15 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 	if finished {
 		return nil
 	}
-	if c.Kind == agents.WorkerEnded && c.FailureReason == "account_unreadable" {
-		// An unreadable identity has a delayed replacement before escalation.
-		return nil
-	}
 	var task, detail string
 	lead := c.LeadID
 	if !c.ProjectLead {
 		held, ok, err := board.HeldTask(ctx, tx, c.WorkerID)
 		if err != nil {
 			return err
+		}
+		if c.Kind == agents.WorkerEnded && c.OwnerStoppedStart != "" {
+			return b.WorkerEvent(ctx, tx, a.ID, lead, held.ID, "owner-stop/"+c.OwnerStoppedStart, "The owner stopped "+a.Name+".", linkv1.PostKind_POST_KIND_BLOCKED)
 		}
 		if ok && (c.Kind == agents.WorkerEnded || c.Kind == agents.WorkerTurnEnded && c.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FAILED) {
 			// The sweep owns this assignment, including its one replacement.
@@ -140,6 +139,11 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 		if current != "" {
 			lead = current
 			detail = " " + recovery
+		}
+	}
+	if c.Kind == agents.WorkerEnded && c.FailureReason == "account_unreadable" {
+		if supervised, err := agents.SupervisesStart(ctx, tx, a.ID); err != nil || supervised {
+			return err
 		}
 	}
 	reason := ""

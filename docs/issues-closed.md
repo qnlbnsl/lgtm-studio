@@ -28093,6 +28093,8 @@ Other agents using the same sign-in could no longer receive messages or file res
 The runner reads an empty identity once more.
 It reports an unreadable identity separately from a different account.
 An empty reading leaves the saved usage binding alone.
+The server queues a check of the sign-in that the failed start used.
+The website treats the unreadable identity as a sign-in fault.
 The runner still refuses a different account before starting the agent.
 A check of the same credential revision keeps the last verified profile until the sign-in is refused.
 A message waits for verification of its original assignment.
@@ -28114,11 +28116,19 @@ The new process keeps the task, role and settings.
 It must qualify for a fresh assignment without reusing a grant.
 The sweep records the next step in the same transaction as the action.
 A server restart cannot renew the replacement budget.
+Only a continuous stall keeps its deadline.
+A new claim keeps the recovery count of the task.
+A filed result or a review resets that count.
+The sweep allows three recovery attempts before it goes straight to the owner.
+An idle lead has a separate budget for the sprint.
 
 If the work remains stalled, the sweep tries the team lead and then the project lead.
 It allows two minutes after each attempt.
 The final step opens one request in the existing requests list and bell.
 The request names the work, the cause and the steps already tried.
+The sweep withdraws its request when the stall ends.
+A question about another task leaves this task free to continue.
+The sweep waits for the machine to be online and able to run agents.
 The sweep respects a person's stop, a pause, an outstanding decision, a usage limit and a living writer.
 The fix applies in all four deployment modes.
 The checks include `TestRecovery`, `TestUnfiled`, `TestStopProjectAgents` and `TestReviewGrantStartsOneReviewer`.

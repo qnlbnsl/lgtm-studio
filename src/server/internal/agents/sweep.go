@@ -266,17 +266,17 @@ ORDER BY id`, machineID, checkedAt)
 				return err
 			}
 		}
-		if s.WorkerBoard != nil && s.requests.AskOwner != nil {
-			if err := s.superviseWork(ctx, tx, machineID, checkedAt); err != nil {
-				return err
-			}
-		}
 		if err := s.queueHeldStops(ctx, tx, machine); err != nil {
 			return err
 		}
 		held, err := s.actionMachineHeld(ctx, tx, machine)
 		if err != nil || !held {
 			return err
+		}
+		if machine.RunsAgents && s.WorkerBoard != nil && s.requests.AskOwner != nil {
+			if err := s.superviseWork(ctx, tx, machineID, checkedAt); err != nil {
+				return err
+			}
 		}
 		type part struct {
 			name string

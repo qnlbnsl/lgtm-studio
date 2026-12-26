@@ -2,6 +2,7 @@ package requests
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,13 +16,21 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 
 	"google.golang.org/protobuf/proto"
 )
 
 func TestRecovery(t *testing.T) {
 	filingBackends(t, func(t *testing.T, db *store.Store) {
-		for _, scenario := range []string{"blank", "repeated", "paused", "writer", "cancelled", "waiting", "usage", "unclaimed", "stopped", "output", "reminder", "ownerStop", "lead", "standalone", "teamDown", "pausedIdle", "permission", "importReview", "heldReview", "reopened", "changed", "failedTurn", "pausedCrash", "unstarted"} {
+		for _, scenario := range []string{
+			"blank", "repeated", "laterBlocked", "busyRefusal", "paused", "writer", "cancelled", "waiting", "usage", "unclaimed",
+			"stopped", "output", "reminder", "ownerStop", "ownerStopFree", "lead", "standalone", "teamDown", "pausedIdle",
+			"permission", "importReview", "heldReview", "reopened", "changed", "failedTurn", "pausedCrash",
+			"unstarted", "offline", "machinePaused", "unrelated", "unrelatedIdle", "recovered", "brief",
+			"queued", "blocked", "waitingLead", "decompose", "cap", "idleCap", "leadCap", "automatic",
+			"quotaReset", "accountBlocked", "importLead",
+		} {
 			t.Run(scenario, func(t *testing.T) {
 				f := fixtureOnStore(t, db, nil)
 				lead := f.agent(t, "", levelAsk)
@@ -53,22 +62,32 @@ func TestRecovery(t *testing.T) {
 				if scenario == "blank" {
 					policy = reviewAssignment(t, f, w, task, sprint, exec)
 				}
+				var checks int
 				restart := func() *agents.Service {
 					b := board.New(db, f.registry, nil)
 					ps := projects.NewService(db, nil, f.registry, nil, nil, t.Context())
 					s := agents.NewService(db, nil, f.registry, filingCommands{f.commands}, ps, nil, t.Context())
 					s.WorkerBoard = b
+					if scenario == "ownerStop" || scenario == "ownerStopFree" {
+						notices := teams.NewNotices(s)
+						notices.SetImportBoard(b)
+						s.RegisterWorkerChanges(notices.WorkerChanged)
+					}
 					if scenario == "pausedCrash" {
 						s.SetStallHooks(agents.StallHooks{Watch: func(context.Context, machines.Querier) (*webv1.StallWatch, error) {
 							return &webv1.StallWatch{On: true, CrashRestarts: 2}, nil
 						}})
 					}
 					if policy != nil {
+						s.SetSignIns(agents.SignInHooks{RecheckRegistry: func(context.Context, *store.Tx, agents.CommandLink, string, string, int64) (bool, error) {
+							checks++
+							return true, nil
+						}})
 						s.SetModelPolicy(policy)
 						b.SetModelPolicy(policy)
 					}
 					b.SetWake(s.WakeAgent)
-					s.RegisterRequestHooks(agents.RequestHooks{AskOwner: f.service.AskOwner, Waits: f.service.Waits})
+					s.RegisterRequestHooks(agents.RequestHooks{AskOwner: f.service.AskOwner, CloseRecovery: f.service.CloseRecovery, AutomaticRefusal: f.service.AutomaticRefusal, Waits: f.service.Waits})
 					return s
 				}
 				s := restart()
@@ -76,8 +95,36 @@ func TestRecovery(t *testing.T) {
 					f.write(t, func(ctx context.Context, tx *store.Tx) error {
 						return s.ApplyAgentStartFailed(ctx, tx, f.machine, &linkv1.AgentStartFailed{AgentId: id, StartId: start, RunId: w.run, Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER, ErrorMessage: agentreports.IdentityUnreadable})
 					})
+					f.commands.commands = slices.DeleteFunc(f.commands.commands, func(c *linkv1.Command) bool { return c.GetDescribeHarness() != nil })
+				}
+				if scenario == "ownerStop" || scenario == "ownerStopFree" {
+					exec("UPDATE agents SET owner_stopped_start=start_id WHERE id=$1", w.id)
+				}
+				if scenario == "ownerStopFree" {
+					exec("DELETE FROM task_events WHERE task_id=$1", task)
+					exec("DELETE FROM tasks WHERE id=$1", task)
+					exec("UPDATE sprints SET phase_id='done' WHERE id=$1", sprint)
 				}
 				fail(w.id, w.start)
+				if scenario == "blank" && checks != 1 {
+					t.Fatalf("Queued %d sign-in checks", checks)
+				}
+				now := time.Now()
+				openRequests := func() int {
+					t.Helper()
+					var n int
+					f.write(t, func(ctx context.Context, tx *store.Tx) error {
+						return tx.QueryRow(ctx, "SELECT count(*) FROM requests WHERE project_id=$1 AND open", f.project).Scan(&n)
+					})
+					return n
+				}
+				blockedTask := func() string {
+					other := newID(t)
+					exec(`INSERT INTO tasks(id,project_id,sprint_id,number,title,brief,kind,files,depends_on,done_when,complexity,state,added_by_owner)
+ SELECT $2,project_id,sprint_id,2,'Other',brief,1,files,depends_on,done_when,1,'blocked',false FROM tasks WHERE id=$1`, task, other)
+					return other
+				}
+				ready := func() { exec("UPDATE tasks SET state='queued',kind=1,holder_agent_id=NULL WHERE id=$1", task) }
 				switch scenario {
 				case "permission":
 					exec("UPDATE agents SET state='working',active_turn=last_turn WHERE id=$1", team.id)
@@ -97,13 +144,13 @@ func TestRecovery(t *testing.T) {
 					if scenario == "heldReview" {
 						exec("INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES($1,2,'verify','Independent review paused. Check the input.',false)", sprint)
 					}
-				case "ownerStop":
-					exec("UPDATE agents SET owner_stopped_start=start_id WHERE id=$1", w.id)
+
 				case "standalone":
+					exec("UPDATE sprints SET phase_id='done' WHERE id=$1", sprint)
 					exec("DELETE FROM task_events WHERE task_id=$1", task)
 					exec("DELETE FROM tasks WHERE id=$1", task)
 				case "lead":
-					exec("UPDATE tasks SET state='queued',kind=1,holder_agent_id=NULL WHERE id=$1", task)
+					ready()
 				case "teamDown":
 					exec("UPDATE agents SET state='stopped' WHERE id=$1", team.id)
 					exec("UPDATE agents SET last_output_at=now() WHERE id=$1", w.id)
@@ -120,11 +167,65 @@ func TestRecovery(t *testing.T) {
 				case "cancelled":
 					exec("UPDATE agents SET cancel_requested_turn=last_turn WHERE id=$1", w.id)
 				case "waiting":
-					if _, err := f.askOwner(t, lead, &linkv1.AskOwnerRequest{Question: "Which input?"}); err != nil {
+					if _, err := f.askOwner(t, lead, &linkv1.AskOwnerRequest{Question: "Which input?", TaskId: &task}); err != nil {
 						t.Fatal(err)
 					}
-				case "usage":
-					exec("UPDATE agents SET failure_reason='quota_exhausted' WHERE id=$1", w.id)
+				case "usage", "quotaReset":
+					deadline := now.Add(time.Hour)
+					if scenario == "quotaReset" {
+						deadline = now.Add(3 * time.Minute)
+					}
+					exec("UPDATE agents SET failure_reason='quota_exhausted',usage_hold_account_id='a',usage_hold_until=$2 WHERE id=$1", w.id, deadline)
+				case "accountBlocked":
+					exec("UPDATE agents SET failure_reason='account_blocked' WHERE id=$1", w.id)
+				case "busyRefusal":
+					limited, _ := proto.Marshal(&linkv1.Facts{AgentLimit: 1})
+					exec("UPDATE machines SET facts=$1 WHERE id=$2", limited, f.machine)
+					exec("UPDATE agents SET state='working',active_turn=last_turn,holds_folder=true WHERE id=$1", team.id)
+				case "offline":
+					f.commands.setHeld(f.machine, false)
+				case "machinePaused":
+					exec("UPDATE machines SET runs_agents=false,runs_tests=true WHERE id=$1", f.machine)
+				case "unrelated", "unrelatedIdle":
+					other := blockedTask()
+					if _, err := f.askOwner(t, lead, &linkv1.AskOwnerRequest{Question: "Another task?", TaskId: &other}); err != nil {
+						t.Fatal(err)
+					}
+					if scenario == "unrelatedIdle" {
+						exec("UPDATE agents SET state='idle',failure_reason=NULL,failure_before_start=false,last_answer_turn=last_turn,last_output_at=transaction_timestamp() WHERE id=$1", w.id)
+					}
+				case "brief", "leadCap", "waitingLead", "blocked", "automatic":
+					ready()
+					if scenario == "waitingLead" || scenario == "blocked" {
+						other := blockedTask()
+						if scenario == "waitingLead" {
+							exec("UPDATE tasks SET depends_on=$2 WHERE id=$1", task, []string{other})
+							exec("UPDATE tasks SET state='dropped' WHERE id=$1", other)
+						}
+					}
+					if scenario == "automatic" {
+						exec("UPDATE agents SET permission_level=$2,state='working',active_turn=last_turn WHERE id=$1", team.id, int32(levelReadOnly))
+						f.denyFilingCommand(t, team, 1, 1)
+						f.commands.commands = nil
+						f.write(t, func(ctx context.Context, tx *store.Tx) error {
+							return s.ApplyTurnEnded(ctx, tx, f.machine, &linkv1.TurnEnded{AgentId: team.id, StartId: team.start, RunId: team.run, Turn: 1, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED})
+						})
+					}
+				case "queued", "decompose", "importLead":
+					exec("UPDATE agents SET failure_reason='process_ended' WHERE id=$1", w.id)
+					exec("DELETE FROM task_events WHERE task_id=$1", task)
+					exec("DELETE FROM tasks WHERE id=$1", task)
+					if scenario == "importLead" {
+						exec("UPDATE projects SET import_request_id=$2 WHERE id=$1", f.project, newID(t))
+						exec("UPDATE sprints SET phase_id='done' WHERE id=$1", sprint)
+						exec("UPDATE agents SET state='failed',failure_reason='account_unreadable',failure_before_start=true,run_id=NULL,session_id=NULL,started_at=NULL WHERE id=$1", lead.id)
+					} else {
+						exec("UPDATE sprints SET phase_id=$2 WHERE id=$1", sprint, scenario)
+					}
+				case "idleCap":
+					exec("UPDATE agents SET state='idle',failure_reason=NULL,failure_before_start=false,last_answer_turn=last_turn,last_output_at=transaction_timestamp() WHERE id=$1", w.id)
+				case "cap", "recovered":
+					exec("UPDATE agents SET last_output_at=transaction_timestamp() WHERE id=$1", w.id)
 				case "unclaimed":
 					exec("UPDATE tasks SET state='queued',holder_agent_id=NULL WHERE id=$1", task)
 				case "stopped":
@@ -140,7 +241,7 @@ func TestRecovery(t *testing.T) {
 					}
 					exec("UPDATE agents SET state='idle',failure_reason=NULL,failure_before_start=false,last_answer_turn=last_turn,last_output_at=transaction_timestamp() WHERE id=$1", w.id)
 				}
-				now := time.Now()
+
 				sweep := func(at time.Duration) {
 					t.Helper()
 					s = restart()
@@ -157,14 +258,122 @@ func TestRecovery(t *testing.T) {
 					}
 					return out
 				}
-				sweep(0)
+				if scenario != "idleCap" {
+					sweep(0)
+				}
+				idle := func() { exec("UPDATE agents SET state='idle',active_turn=NULL WHERE id=$1 OR id=$2", lead.id, team.id) }
+				switch scenario {
+				case "brief":
+					for i := range 3 {
+						at := time.Duration(i) * time.Hour
+						idle()
+						sweep(at)
+						exec("UPDATE agents SET state='working',active_turn=last_turn WHERE id=$1", team.id)
+						sweep(at + time.Second)
+					}
+					if f.commands.count() != 0 || openRequests() != 0 {
+						t.Fatal("Brief idle periods accumulated")
+					}
+					return
+				case "cap", "idleCap", "leadCap":
+					for i := range 8 {
+						at := time.Duration(i*5) * time.Minute
+						idle()
+						if scenario == "cap" || scenario == "idleCap" && i > 0 {
+							exec("INSERT INTO task_events(task_id,number,kind,agent_id,by_owner) VALUES($1,$2,4,$3,false)", task, i+2, w.id)
+							exec("UPDATE tasks SET last_event_number=$2 WHERE id=$1", task, i+2)
+						}
+						if scenario == "idleCap" {
+							exec("UPDATE agents SET state='idle',active_turn=NULL,last_answer_turn=last_turn,last_output_at=transaction_timestamp() WHERE id=$1", w.id)
+						}
+						sweep(at)
+						sweep(at + time.Minute)
+						if (i == 3 || i > 3 && scenario != "leadCap") && openRequests() != 1 {
+							t.Fatalf("The owner did not have one open request at stall %d", i+1)
+						}
+						if scenario == "leadCap" {
+							exec("UPDATE agents SET state='working',active_turn=last_turn WHERE id=$1", team.id)
+							sweep(at + 2*time.Minute)
+						}
+
+					}
+					if f.commands.count() != 3 {
+						t.Fatalf("Budget allowed %d wakes", f.commands.count())
+					}
+					if scenario == "cap" {
+						exec("INSERT INTO task_events(task_id,number,kind,agent_id,by_owner) VALUES($1,10,5,$2,false),($1,11,4,$2,false)", task, w.id)
+						exec("UPDATE tasks SET last_event_number=11 WHERE id=$1", task)
+						sweep(time.Hour)
+						sweep(time.Hour + time.Minute)
+						if f.commands.count() != 4 || openRequests() != 0 {
+							t.Fatal("A filed result did not reset the budget")
+						}
+					}
+					return
+				}
 				if len(starts()) != 0 {
 					t.Fatal("No delay before retry")
 				}
 				sweep(time.Minute)
-				sweep(time.Minute)
+				if scenario == "lead" {
+					// The wake returned without moving the sprint before the next sweep.
+					idle()
+				}
+				if scenario != "laterBlocked" {
+					sweep(time.Minute)
+				}
 				switch scenario {
-				case "blank", "repeated", "standalone":
+				case "busyRefusal":
+					exec("UPDATE machines SET facts=$1 WHERE id=$2", facts, f.machine)
+					idle()
+					sweep(3 * time.Minute)
+					if len(starts()) > 0 || f.commands.count() != 1 || !strings.Contains(f.commands.commands[0].GetPrompt().GetText(), "could not start a replacement") {
+						t.Fatal("The refused attempt was lost while the lead was busy")
+					}
+					return
+				case "quotaReset":
+					if len(starts()) != 0 {
+						t.Fatal("Started before reset")
+					}
+					sweep(3 * time.Minute)
+					sweep(4 * time.Minute)
+					if len(starts()) != 1 {
+						t.Fatal("Quota suppressed recovery after reset")
+					}
+					return
+				case "unrelated", "unrelatedIdle", "ownerStop", "ownerStopFree", "automatic", "queued", "blocked", "decompose", "accountBlocked":
+					target := team.id
+					if scenario == "unrelatedIdle" {
+						target = w.id
+					}
+					if scenario == "queued" {
+						target = lead.id
+					}
+					if scenario == "ownerStop" || scenario == "ownerStopFree" {
+						sweep(20 * time.Minute)
+					}
+					if scenario == "unrelated" {
+						if len(starts()) != 1 {
+							t.Fatal("Other question blocked recovery")
+						}
+					} else if f.commands.count() != 1 || f.commands.commands[0].GetPrompt().GetAgentId() != target {
+						t.Fatalf("Missing or wrong wake: %v", f.commands.commands)
+					} else if (scenario == "ownerStop" || scenario == "ownerStopFree") && !strings.Contains(f.commands.commands[0].GetPrompt().GetText(), "The owner stopped") {
+						t.Fatal("The lead did not hear who stopped the worker")
+					}
+					return
+				case "importLead":
+					if len(starts()) == 1 {
+						fail(lead.id, starts()[0].Id)
+					}
+					for i := 2; i <= 10; i++ {
+						sweep(time.Duration(i) * time.Minute)
+					}
+					if len(starts()) > 1 || openRequests() != 1 {
+						t.Fatal("Silent import failure")
+					}
+					return
+				case "blank", "repeated", "laterBlocked", "standalone":
 					if len(starts()) != 1 {
 						t.Fatalf("Expected one replacement, got %v", f.commands.commands)
 					}
@@ -232,11 +441,14 @@ func TestRecovery(t *testing.T) {
 						return
 					}
 					fail(a.AgentId, cmd.Id)
-				case "ownerStop", "heldReview", "reopened", "pausedCrash", "paused", "pausedIdle", "permission", "writer", "cancelled", "waiting", "usage":
+					if scenario == "laterBlocked" {
+						exec("UPDATE agents SET failure_reason='account_blocked' WHERE id=$1", w.id)
+					}
+				case "offline", "machinePaused", "waitingLead", "heldReview", "reopened", "pausedCrash", "paused", "pausedIdle", "permission", "writer", "cancelled", "waiting", "usage":
 					sweep(20 * time.Minute)
 					f.write(t, func(ctx context.Context, tx *store.Tx) error {
 						var n int
-						if err := tx.QueryRow(ctx, "SELECT count(*) FROM work_recoveries WHERE work_key=$1 OR work_key=$2", "task/"+task+"/1", "review/"+sprint+"/1").Scan(&n); err != nil {
+						if err := tx.QueryRow(ctx, "SELECT count(*) FROM work_recoveries WHERE work_key=$1 OR work_key=$2", "task/"+task, "review/"+sprint).Scan(&n); err != nil {
 							return err
 						}
 						if n != 0 {
@@ -322,11 +534,25 @@ func TestRecovery(t *testing.T) {
 						return err
 					}
 					text := q.Questions[0].Text
+					if scenario == "laterBlocked" && !strings.Contains(text, "The account was blocked.") {
+						t.Fatal(text)
+					}
+					if strings.Contains(text, "(") || strings.Contains(text, "Check the") || strings.Count(text, ".") != 3 {
+						t.Error(text)
+					}
 					if (scenario != "lead" && scenario != "importReview" && !strings.Contains(text, "Check parser") || scenario == "lead" && !strings.Contains(text, "Parsing")) || !strings.Contains(text, "lead") || scenario == "repeated" && (!strings.Contains(text, "unreadable") || !strings.Contains(text, "replacement")) {
 						t.Fatal(text)
 					}
 					return nil
 				})
+				if scenario == "recovered" {
+					exec("UPDATE tasks SET state='done',holder_agent_id=NULL WHERE id=$1", task)
+					exec("UPDATE sprints SET phase_id='done' WHERE id=$1", sprint)
+					sweep(time.Hour)
+					if openRequests() != 0 {
+						t.Fatal("The question remained open after the work moved")
+					}
+				}
 			})
 		}
 	})

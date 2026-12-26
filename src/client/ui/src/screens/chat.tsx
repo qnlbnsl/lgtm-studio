@@ -74,6 +74,7 @@ const AGENT_FAILURE: Partial<Record<AgentFailureReason, string>> = {
   [AgentFailureReason.INSTRUCTIONS_MISSING]: tx('mission.lead_failure.instructions_missing'),
   [AgentFailureReason.WORKTREE_REFUSED]: tx('mission.lead_failure.worktree_refused'),
   [AgentFailureReason.ACCOUNT_CHANGED]: tx('usage.live.account_changed'),
+  [AgentFailureReason.ACCOUNT_UNREADABLE]: tx('usage.live.account_changed'),
   [AgentFailureReason.ISOLATION_UNAVAILABLE]: tx('mission.lead_failure.isolation_unavailable'),
   [AgentFailureReason.MEMORY_LIMIT]: tx('mission.lead_failure.memory_limit'),
   [AgentFailureReason.MODEL_UNAVAILABLE]: tx('mission.lead_failure.model_unavailable'),

@@ -171,7 +171,7 @@ SELECT a.machine_id FROM agents a WHERE ($1::timestamptz IS NULL OR true) AND ` 
 	if s.WorkerBoard != nil {
 		arms = append(arms, "\nSELECT a.machine_id"+unfiledWork)
 		if s.requests.AskOwner != nil {
-			arms = append(arms, "\nSELECT DISTINCT machine_id FROM ("+recoveryWork+") candidates")
+			arms = append(arms, "\nSELECT DISTINCT machine_id FROM work_recoveries", "\nSELECT DISTINCT machine_id FROM ("+recoveryWork+") candidates")
 		}
 	}
 	if threshold := rules.silenceThreshold(); threshold > 0 {
@@ -296,6 +296,9 @@ SELECT a.start_id FROM agents a WHERE a.id = $1 AND a.session_id IS NOT NULL AND
 // watchStalls applies every rule of the stall watch to the agents of one machine. The caller's
 // write holds the machine's lock, and the machine can receive commands.
 func (s *Service) watchStalls(ctx context.Context, tx *store.Tx, machine machines.Machine, checkedAt time.Time, rules stallRules) error {
+	if !machine.RunsAgents {
+		return nil
+	}
 	if !rules.on {
 		// Filing, waiting messages and crash queues are independent of the silence timers.
 		rules = stallRules{}
@@ -608,7 +611,7 @@ ORDER BY t.id`, machineID, checkedAt, rules.assigned.Microseconds(),
 			if err := tx.QueryRow(ctx, "SELECT sprint_id FROM tasks WHERE id=$1", task.TaskID).Scan(&sprint); err != nil {
 				return err
 			}
-			if wait, err := s.recoveryWait(ctx, tx, sprint, task.HolderID); err != nil || wait {
+			if wait, err := s.recoveryWait(ctx, tx, stalledWork{Sprint: sprint, Task: task.TaskID, Worker: task.HolderID}, checkedAt); err != nil || wait {
 				return err
 			}
 		}
@@ -731,18 +734,18 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 		if s.WorkerBoard != nil && s.requests.AskOwner != nil {
 			// Recovery alone owns an unstarted claim. Crash recovery may
 			// continue a saved session only if that work can still run.
-			var sprint string
+			var sprint, task string
 			var before, stopped bool
 			err := tx.QueryRow(ctx, `SELECT coalesce(
  (SELECT t.sprint_id FROM tasks t WHERE t.holder_agent_id=a.id AND t.state='claimed' LIMIT 1),
  (SELECT r.sprint_id FROM import_reviews r WHERE r.worker_id=a.id LIMIT 1),''),
- a.failure_before_start, a.owner_stopped_start IS NOT DISTINCT FROM a.start_id
- FROM agents a WHERE a.id=$1`, agent.ID).Scan(&sprint, &before, &stopped)
+ coalesce((SELECT t.id FROM tasks t WHERE t.holder_agent_id=a.id AND t.state='claimed' LIMIT 1),''),a.failure_before_start, a.owner_stopped_start IS NOT DISTINCT FROM a.start_id
+ FROM agents a WHERE a.id=$1`, agent.ID).Scan(&sprint, &task, &before, &stopped)
 			if err != nil || stopped || sprint != "" && before {
 				return err
 			}
 			if sprint != "" {
-				if wait, err := s.recoveryWait(ctx, tx, sprint, agent.ID); err != nil || wait {
+				if wait, err := s.recoveryWait(ctx, tx, stalledWork{Sprint: sprint, Task: task, Worker: agent.ID}, checkedAt); err != nil || wait {
 					return err
 				}
 			}

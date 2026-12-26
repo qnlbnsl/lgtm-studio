@@ -83,20 +83,26 @@ func (s *Service) watchUnfiled(ctx context.Context, tx *store.Tx, machine string
 	return sweepEach(ctx, tx, "unfiled task", tasks, func(t unfiledTask) string { return t.Task }, func(tx *store.Tx, t unfiledTask) error {
 		var wait bool
 		var err error
-		if s.requests.AskOwner != nil {
-			wait, err = s.recoveryWait(ctx, tx, t.Sprint, t.Worker)
+		work := stalledWork{Kind: "task", Sprint: t.Sprint, Task: t.Task, Worker: t.Worker}
+		supervised := s.requests.AskOwner != nil
+		if supervised {
+			if t.Reminded {
+				return nil
+			}
+			wait, err = s.recoveryWait(ctx, tx, work, checkedAt)
 		} else {
-			wait, err = s.recoveryAgentWaits(ctx, tx, []string{t.Worker})
+			wait, err = s.recoveryAgentWaits(ctx, tx, []string{t.Worker}, []string{t.Worker})
 		}
 		if err != nil || wait {
 			return err
 		}
-		if t.Cancelled && !t.RefusedLocally {
-			if s.requests.AutomaticRefusal == nil {
-				return nil
+		var budget recovery
+		if supervised {
+			if err := s.loadBudget(ctx, tx, work, &budget); err != nil || budget.Attempts >= recoveryLimit {
+				return err
 			}
-			auto, err := s.requests.AutomaticRefusal(ctx, tx, t.Worker, t.Turn)
-			if err != nil || !auto {
+		} else if t.Cancelled && !t.RefusedLocally {
+			if wait, err := s.personCancelled(ctx, tx, t.Worker, t.Turn); err != nil || wait {
 				return err
 			}
 		}
@@ -105,11 +111,6 @@ func (s *Service) watchUnfiled(ctx context.Context, tx *store.Tx, machine string
 			return err
 		}
 		if t.Reminded {
-			// The supervisor may already have skipped an unavailable lead.
-			var escalated bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM work_recoveries WHERE work_key=$1 AND step>=$2)`, fmt.Sprintf("task/%s/%d", t.Task, t.Event), tellProject).Scan(&escalated); err != nil || escalated {
-				return err
-			}
 			lead, err := board.ActiveSprintLead(ctx, tx, t.Sprint)
 			if err != nil || lead == "" {
 				return err
@@ -129,6 +130,11 @@ func (s *Service) watchUnfiled(ctx context.Context, tx *store.Tx, machine string
 		}
 		if err != nil {
 			return err
+		}
+		if supervised {
+			if _, err := tx.Exec(ctx, "UPDATE work_recovery_budgets SET attempts=attempts+1,tried=$2,reminder_revision=$3,reported=false WHERE work_id=$1", work.id(), budget.Tried|reminded, t.Event); err != nil {
+				return err
+			}
 		}
 		_, err = tx.Exec(ctx, "INSERT INTO task_filing_reminders(task_id,event_number,reminder_turn) VALUES($1,$2,$3)", t.Task, t.Event, int64(sent.Turn))
 		return err
