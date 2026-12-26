@@ -413,12 +413,21 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 			continue
 		}
 		for _, ep := range file.draft.Endpoints {
-			if ep.Kind == KindRPC && l.byAddress[groupKey(ep)] == nil {
-				for _, key := range ep.Keys {
-					if strings.HasPrefix(key, "rpc-method:") {
-						l.draftMethods[key] = true
-					}
+			if ep.Kind != KindRPC {
+				continue
+			}
+			// A draft may name an older package of the same service and method.
+			var method, service string
+			for _, key := range ep.Keys {
+				switch {
+				case strings.HasPrefix(key, "rpc-method:"):
+					method = key
+				case strings.HasPrefix(key, "rpc:"):
+					service = key
 				}
+			}
+			if method != "" && len(l.byKey[KindRPC+"\x00"+service]) == 0 {
+				l.draftMethods[method] = true
 			}
 		}
 	}

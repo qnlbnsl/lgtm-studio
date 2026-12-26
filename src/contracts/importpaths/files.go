@@ -52,31 +52,55 @@ func PreviewFolder(name string) bool {
 // the path heuristic. The graph must honor the evidence gathered by the runner.
 const ContractSource = "contract_source"
 
-// DocumentationSource identifies likely contract drafts and the assets of written
-// specifications. Below a source root, names like plans and docs can be packages.
-func DocumentationSource(name string) bool {
+// DocumentationRoot reports whether the first folder holds written documentation.
+func DocumentationRoot(root string) bool {
+	switch strings.ToLower(root) {
+	case "doc", "docs", "documentation":
+		return true
+	}
+	return false
+}
+
+// InDraftFolder applies the same path rule to contracts and their generated bindings.
+// Below a source root, names like plans and docs can be packages.
+func InDraftFolder(name string) bool {
 	dir := strings.ToLower(path.Dir(name))
 	root, _, _ := strings.Cut(dir, "/")
-	if strings.EqualFold(path.Ext(name), ".proto") {
-		switch root {
-		case "doc", "docs", "documentation", "plans", "planning", "draft", "drafts":
+	if DocumentationRoot(root) {
+		return true
+	}
+	switch root {
+	case "plans", "planning", "draft", "drafts":
+		return true
+	}
+	for part := range strings.SplitSeq(dir, "/") {
+		switch part {
+		case ".plans", ".planning", ".drafts":
 			return true
 		}
-		for part := range strings.SplitSeq(dir, "/") {
-			switch part {
-			case ".plans", ".planning", ".drafts":
-				return true
-			}
-		}
+	}
+	return false
+}
+
+// DocumentationSource identifies likely contract drafts and the assets of written specifications.
+func DocumentationSource(name string) bool {
+	ext := strings.ToLower(path.Ext(name))
+	if ext == ".proto" {
+		return InDraftFolder(name)
+	}
+	root, _, _ := strings.Cut(name, "/")
+	if !DocumentationRoot(root) {
 		return false
 	}
-	if root != "docs" {
+	dir := "/" + strings.ToLower(path.Dir(name)) + "/"
+	if !strings.Contains(dir, "/spec/") && !strings.Contains(dir, "/specs/") {
 		return false
 	}
-	switch strings.ToLower(path.Ext(name)) {
-	case ".js", ".css", ".html", ".htm":
-		dir = "/" + dir + "/"
-		return strings.Contains(dir, "/mockups/") && (strings.Contains(dir, "/spec/") || strings.Contains(dir, "/specs/"))
+	switch ext {
+	case ".html", ".css":
+		return true
+	case ".htm", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx":
+		return strings.Contains(dir, "/mockups/")
 	}
 	return false
 }

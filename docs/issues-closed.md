@@ -27922,6 +27922,7 @@ The scanner treats a contract in a top-level documentation or planning folder as
 The hidden folders `.plans`, `.planning` and `.drafts` indicate possible drafts at any depth.
 A package name such as `acme.plans.v1` can belong to a live service.
 A product import or a generated binding can identify a source contract in a draft folder.
+The repository import counts contracts by path alone, so it omits a contract that the scan accepts on other evidence.
 The scanner excludes the remaining drafts from import resolution and endpoint declarations.
 A method name alone cannot redirect a call from a discarded service to another service.
 The graph keeps a real handler when its only declaration is in documentation.

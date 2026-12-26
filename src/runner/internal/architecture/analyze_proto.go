@@ -453,7 +453,7 @@ func resolveContracts(files []*scanFile) {
 	byPath := map[string]*scanFile{}
 	var queue []string
 	for _, f := range files {
-		if f.protoSource != "" {
+		if f.protoSource != "" && !importpaths.InDraftFolder(f.rec.Path) {
 			queue = append(queue, f.protoSource)
 		}
 		if f.language != LangProto {
