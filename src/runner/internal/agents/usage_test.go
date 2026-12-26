@@ -111,9 +111,7 @@ func TestClaudeDescriptionReadsAccountUsage(t *testing.T) {
 		}
 	}
 
-	// Finding M1 of review s1-conform-account-usage. A read that succeeded without an account
-	// address sends an empty identifier, so that the server ends the slot's earlier binding. A
-	// failed read leaves the identifier out, so that the server keeps it.
+	// Missing identity must leave a previous binding intact.
 	describeWith := func(t *testing.T, lines ...string) *linkv1.HarnessDescription {
 		t.Helper()
 		f := build.describe(t, script, nil, "fixture")
@@ -138,7 +136,7 @@ func TestClaudeDescriptionReadsAccountUsage(t *testing.T) {
 	t.Run("without_an_address", func(t *testing.T) {
 		t.Parallel()
 		description := describeWith(t, claudeCompanionLines("")...)
-		if description.AccountId == nil || description.GetAccountId() != "" || description.GetAccountUsage() != nil {
+		if description.AccountId != nil || description.GetAccountUsage() != nil {
 			t.Fatalf("A sign-in without an address was not reported as an unknown identity: %v.", description)
 		}
 	})
@@ -153,7 +151,7 @@ func TestClaudeDescriptionReadsAccountUsage(t *testing.T) {
 }
 
 // A start that the server bound to an account checks it before launch: the same account goes on,
-// another or an unverifiable one fails with account changed, and a resume or an unbound start is
+// another fails with account changed, and a resume or an unbound start is
 // not checked. The runner's agent supervisor rereads the limits once after an unexplained exhaustion.
 func TestStartChecksBoundAccount(t *testing.T) {
 	t.Parallel()
@@ -212,11 +210,28 @@ func TestStartChecksBoundAccount(t *testing.T) {
 	unverified.Members = map[string][32]byte{build.agent: build.digest}
 	addUsageCompanion(t, &unverified, claimTestRoot(t), claudeCompanionLines("")...)
 	r.opts.Launch = func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return unverified, nil }
-	if got := r.checkStartAccount(ctx, l, &linkv1.StartAgent{Harness: "claude", AccountId: proto.String(bound)}); got != linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED {
-		t.Errorf("An unverifiable account gave %v.", got)
-	} else if !strings.Contains(l.preparationRefusal, "no account identity") {
-		t.Errorf("Missing identity reported as %q", l.preparationRefusal)
+	reads := 0
+	startGuard := r.opts.StartGuard
+	r.opts.StartGuard = func(ctx context.Context, spec guardSpec) (*guardProcess, error) {
+		reads++
+		return startGuard(ctx, spec)
 	}
+	request := &linkv1.StartAgent{Harness: "claude", AccountId: proto.String(bound)}
+	if got := r.checkStartAccount(ctx, l, request); got != reasonOther || reads != 2 || !strings.Contains(l.preparationRefusal, "unreadable") {
+		t.Errorf("After %d reads an empty identity gave %v, %q.", reads, got, l.preparationRefusal)
+	}
+	reads = 0
+	r.opts.StartGuard = func(ctx context.Context, spec guardSpec) (*guardProcess, error) {
+		reads++
+		if reads == 2 {
+			spec.Launch, _ = usageLaunchFor("claude", launch)
+		}
+		return startGuard(ctx, spec)
+	}
+	if got := r.checkStartAccount(ctx, l, request); got != startPrepared || reads != 2 {
+		t.Errorf("A second read returned the bound account after %d reads, got %v", reads, got)
+	}
+	r.opts.StartGuard = startGuard
 	r.opts.Launch = func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return launch, nil }
 
 	// A live rejection with a reset ahead explains an exhaustion, and no reread follows.

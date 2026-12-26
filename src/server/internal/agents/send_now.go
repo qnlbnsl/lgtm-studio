@@ -84,8 +84,14 @@ ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startI
 			_, err = s.modelPolicy.ValidateContinuation(ctx, tx, binding)
 		}
 		if errors.Is(err, modelpolicy.ErrAssignment) {
-			if err = s.refuseQueuedWake(ctx, tx, agentID, item); err != nil {
-				return false, err
+			if post != nil {
+				out, err := s.modelPolicy.ValidateWake(ctx, tx, *post, agentID)
+				if err != nil {
+					return false, err
+				}
+				if out.Refusal == 0 && out.Validation == nil && binding != nil && binding.AssignmentId == out.Binding.GetAssignmentId() && binding.ActiveLaunchId == startID {
+					return false, nil
+				}
 			}
 			if _, _, err = giveUpMessage(ctx, tx, agentID, startID, item, false, undeliveredReplaced); err != nil {
 				return false, err

@@ -9,6 +9,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -157,12 +158,20 @@ func TestOwnerResumeKeepsConversation(t *testing.T) {
 // Use the production inventory and real assignment, sign-in and outbox tables.
 func idleRegistryTeamLead(t *testing.T) (*workersFixture, StartedWorker, reportLead, *linkv1.AgentStarted) {
 	t.Helper()
+	return registryTeamLead(t, false)
+}
+
+func registryTeamLead(t *testing.T, withBoard bool) (*workersFixture, StartedWorker, reportLead, *linkv1.AgentStarted) {
 	f := newWorkersFixture(t, 8)
 	// Load the sign-in schema without importing the package that depends on agents.
 	signIns := store.Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}
-	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
+	parts := []store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(),
 		projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations(),
-		signIns, harnesssettings.Migrations(), usage.Migrations()); err != nil {
+		signIns, harnesssettings.Migrations(), usage.Migrations()}
+	if withBoard {
+		parts = append(parts, board.Migrations())
+	}
+	if err := f.db.Migrate(t.Context(), parts...); err != nil {
 		t.Fatal(err)
 	}
 	const model = "claude-opus-5-5"

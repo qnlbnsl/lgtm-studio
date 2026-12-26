@@ -346,6 +346,13 @@ func (s *Service) ownerStopAgent(ctx context.Context, tx *store.Tx, machine mach
 			return err
 		}
 	}
+	return s.stopByOwner(ctx, tx, machine, lead)
+}
+
+func (s *Service) stopByOwner(ctx context.Context, tx *store.Tx, machine machines.Machine, lead actionLead) error {
+	if _, err := tx.Exec(ctx, "UPDATE agents SET owner_stopped_start=start_id WHERE id=$1", lead.agentID); err != nil {
+		return err
+	}
 	return s.stopAgent(ctx, tx, machine, lead)
 }
 

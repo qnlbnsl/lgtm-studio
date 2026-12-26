@@ -19,22 +19,32 @@ import (
 // be mistaken for an unanswered task from an earlier turn.
 // A review returning a claimed task starts a new assignment. Questions and
 // handoffs can omit the task, so only count posts since that assignment.
-// A delivery failure (note 8) counts only for the reminder itself.
+// A delivery failure (note 8) counts only for the reminder itself. An idle
+// seat with no turn result at all gets one minute to receive the assignment.
 const unfiledWork = `
  FROM tasks t JOIN agents a ON a.id = t.holder_agent_id
+ JOIN sprints sp ON sp.id=t.sprint_id AND sp.phase_id NOT IN ('paused','done')
+ JOIN projects p ON p.id=t.project_id AND NOT p.deleted AND NOT p.archived
+ AND (p.import_request_id IS NULL OR (p.import_status=1 AND NOT p.import_end_requested))
  JOIN task_events e ON e.task_id = t.id AND e.number = (
     SELECT max(ev.number) FROM task_events ev WHERE ev.task_id = t.id AND ev.kind IN (3, 4, 8))
  LEFT JOIN task_filing_reminders r ON r.task_id = t.id AND r.event_number = e.number
- WHERE t.state = 'claimed' AND a.state = 'idle' AND a.started_by_agent_id IS NOT NULL
+ WHERE t.state = 'claimed' AND a.owner_stopped_start IS DISTINCT FROM a.start_id AND a.state = 'idle' AND a.started_by_agent_id IS NOT NULL
  AND a.start_id IS NOT NULL AND a.active_turn IS NULL AND a.chat_id IS NULL AND a.handoff_mode IS NULL
  AND (r.task_id IS NULL OR (NOT r.notified AND a.last_turn >= r.reminder_turn))
- AND (e.kind = 3 OR a.last_output_at >= e.at OR EXISTS (
+ AND (
+   (r.task_id IS NULL AND e.at <= COALESCE($1::timestamptz,statement_timestamp()) - interval '1 minute'
+    AND a.last_answer_turn IS NULL AND a.last_output_at IS NULL
+    AND NOT EXISTS(SELECT 1 FROM thread_items i WHERE i.agent_id=a.id AND i.turn=a.last_turn
+        AND i.kind='note' AND i.note_kind IN (1,2,3,4,6)))
+ OR ((e.kind = 3 OR a.last_output_at >= e.at OR EXISTS (
     SELECT 1 FROM thread_items i WHERE i.agent_id = a.id AND i.turn = a.last_turn
     AND coalesce(i.turn_opened_at, i.began_at) >= e.at))
- AND a.cancel_requested_turn IS DISTINCT FROM a.last_turn
  AND (a.last_answer_turn = a.last_turn OR EXISTS (
     SELECT 1 FROM thread_items i WHERE i.agent_id = a.id AND i.turn = a.last_turn AND i.kind = 'note'
-    AND (i.note_kind = 1 OR (i.note_kind = 8 AND i.turn = r.reminder_turn))))
+    AND (i.note_kind IN (1,5) OR (i.note_kind = 8 AND i.turn = r.reminder_turn))))
+ ))
+ AND a.cancel_requested_turn IS DISTINCT FROM a.last_turn
  AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.author_agent_id = a.id AND p.sent_at >= e.at AND NOT p.purged
     AND (p.status = 2 OR (p.woke AND p.action_required AND p.event_key IS NULL
         AND p.sent_at > COALESCE($1::timestamptz, statement_timestamp()) - interval '15 minutes'
@@ -71,33 +81,36 @@ func (s *Service) watchUnfiled(ctx context.Context, tx *store.Tx, machine string
 		return err
 	}
 	return sweepEach(ctx, tx, "unfiled task", tasks, func(t unfiledTask) string { return t.Task }, func(tx *store.Tx, t unfiledTask) error {
-		for _, pending := range s.stallHooks().PendingRuns {
-			if waits, err := pending(ctx, tx, t.Worker); err != nil || waits {
-				return err
-			}
-		}
-		if t.Cancelled && !t.RefusedLocally {
-			if s.requests.AutomaticRefusal == nil {
+		var wait bool
+		var err error
+		work := stalledWork{Kind: "task", Sprint: t.Sprint, Task: t.Task, Worker: t.Worker}
+		supervised := s.requests.AskOwner != nil
+		if supervised {
+			if t.Reminded {
 				return nil
 			}
-			auto, err := s.requests.AutomaticRefusal(ctx, tx, t.Worker, t.Turn)
-			if err != nil || !auto {
+			wait, err = s.recoveryWait(ctx, tx, work, checkedAt)
+		} else {
+			wait, err = s.recoveryAgentWaits(ctx, tx, []string{t.Worker}, []string{t.Worker})
+		}
+		if err != nil || wait {
+			return err
+		}
+		var budget recovery
+		if supervised {
+			if err := s.loadBudget(ctx, tx, work, &budget); err != nil || budget.Attempts >= recoveryLimit {
 				return err
 			}
-		}
-		ids := []string{t.Worker}
-		waits, err := s.waitsOf(ctx, tx, ids, ids)
-		if err != nil || len(waits[t.Worker]) > 0 {
-			return err
+		} else if t.Cancelled && !t.RefusedLocally {
+			if wait, err := s.personCancelled(ctx, tx, t.Worker, t.Turn); err != nil || wait {
+				return err
+			}
 		}
 		standing, err := s.startStanding(ctx, tx, machine, t.Harness, t.SignIn)
 		if err != nil || standing.Refused != "" {
 			return err
 		}
 		if t.Reminded {
-			if out, err := s.accountOutOfUsage(ctx, tx, t.Worker); err != nil || out {
-				return err
-			}
 			lead, err := board.ActiveSprintLead(ctx, tx, t.Sprint)
 			if err != nil || lead == "" {
 				return err
@@ -117,6 +130,11 @@ func (s *Service) watchUnfiled(ctx context.Context, tx *store.Tx, machine string
 		}
 		if err != nil {
 			return err
+		}
+		if supervised {
+			if _, err := tx.Exec(ctx, "UPDATE work_recovery_budgets SET attempts=attempts+1,tried=$2,reminder_revision=$3,reported=false WHERE work_id=$1", work.id(), budget.Tried|reminded, t.Event); err != nil {
+				return err
+			}
 		}
 		_, err = tx.Exec(ctx, "INSERT INTO task_filing_reminders(task_id,event_number,reminder_turn) VALUES($1,$2,$3)", t.Task, t.Event, int64(sent.Turn))
 		return err

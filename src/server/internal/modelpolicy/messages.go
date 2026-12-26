@@ -39,16 +39,16 @@ func (s *Service) MessageBinding(ctx context.Context, q Querier, agent string, i
 	return b, err
 }
 func (s *Service) SaveWake(ctx context.Context, tx *store.Tx, post, agent string, b *v1.ModelContinuationBinding) (*v1.ModelWakeOutcome, error) {
-	return s.saveWake(ctx, tx, post, agent, b, true)
-}
-
-func (s *Service) saveWake(ctx context.Context, tx *store.Tx, post, agent string, b *v1.ModelContinuationBinding, queue bool) (*v1.ModelWakeOutcome, error) {
 	out := &v1.ModelWakeOutcome{PostId: post, Binding: proto.CloneOf(b)}
 	if b == nil || b.RecipientAgentId != agent {
 		out.Refusal = v1.ModelRejectionCode_MODEL_REJECTION_CODE_STALE_BINDING
 	} else {
-		v, err := s.validateContinuation(ctx, tx, b, queue)
-		if errors.Is(err, ErrAssignment) {
+		v, err := s.validateContinuation(ctx, tx, b)
+		if err == errVerificationPending {
+			// A retained binding without a validation stays in the notice queue.
+		} else if err == errAccountUnavailable {
+			out.Refusal = v1.ModelRejectionCode_MODEL_REJECTION_CODE_ACCOUNT_BLOCKED
+		} else if errors.Is(err, ErrAssignment) {
 			out.Refusal = v1.ModelRejectionCode_MODEL_REJECTION_CODE_STALE_BINDING
 		} else if err != nil {
 			return nil, err
@@ -71,8 +71,8 @@ func storeWake(ctx context.Context, tx *store.Tx, post, agent string, out *v1.Mo
 			return err
 		}
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO model_policy_wakes(post_id,agent_id,binding,outcome) VALUES($1,$2,$3,$4) ON CONFLICT(post_id,agent_id) DO UPDATE SET binding=excluded.binding,outcome=excluded.outcome`, post, agent, binding, data)
-	if err != nil {
+	tag, err := tx.Exec(ctx, `INSERT INTO model_policy_wakes(post_id,agent_id,binding,outcome) VALUES($1,$2,$3,$4) ON CONFLICT(post_id,agent_id) DO UPDATE SET binding=excluded.binding,outcome=excluded.outcome WHERE model_policy_wakes.outcome IS DISTINCT FROM excluded.outcome`, post, agent, binding, data)
+	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
 	var project string
@@ -104,7 +104,7 @@ func (s *Service) ValidateWake(ctx context.Context, tx *store.Tx, post, agent st
 	if err != nil || out.Refusal != 0 {
 		return out, err
 	}
-	return s.saveWake(ctx, tx, post, agent, out.Binding, false)
+	return s.SaveWake(ctx, tx, post, agent, out.Binding)
 }
 func (s *Service) WakeOutcomes(ctx context.Context, q Querier, post string) ([]*v1.ModelWakeOutcome, error) {
 	rows, err := q.Query(ctx, `SELECT outcome FROM model_policy_wakes WHERE post_id=$1 ORDER BY agent_id`, post)

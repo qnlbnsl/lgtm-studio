@@ -186,3 +186,8 @@ func (s *Service) AutomaticRefusal(ctx context.Context, tx *store.Tx, agent stri
 	}
 	return answer.By == webv1.RequestAnswerer_REQUEST_ANSWERER_RULE, nil
 }
+
+// CloseRecovery withdraws only the outstanding question created by the sweep.
+func (s *Service) CloseRecovery(ctx context.Context, tx *store.Tx, id string) error {
+	return s.closeWhere(ctx, tx, link.UseFeedRefresh(ctx), webv1.RequestOutcome_REQUEST_OUTCOME_WITHDRAWN, "id=$2 AND by_tool AND kind='question'", id)
+}

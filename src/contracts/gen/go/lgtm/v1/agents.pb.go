@@ -319,6 +319,8 @@ const (
 	AgentFailureReason_AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED AgentFailureReason = 26
 	// A restart could not reuse the saved model assignment.
 	AgentFailureReason_AGENT_FAILURE_REASON_MODEL_UNAVAILABLE AgentFailureReason = 180
+	// Two account readings returned no identity before launch.
+	AgentFailureReason_AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE AgentFailureReason = 181
 )
 
 // Enum value maps for AgentFailureReason.
@@ -352,6 +354,7 @@ var (
 		25:  "AGENT_FAILURE_REASON_START_REPORT_REFUSED",
 		26:  "AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED",
 		180: "AGENT_FAILURE_REASON_MODEL_UNAVAILABLE",
+		181: "AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE",
 	}
 	AgentFailureReason_value = map[string]int32{
 		"AGENT_FAILURE_REASON_UNSPECIFIED":            0,
@@ -382,6 +385,7 @@ var (
 		"AGENT_FAILURE_REASON_START_REPORT_REFUSED":   25,
 		"AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED":      26,
 		"AGENT_FAILURE_REASON_MODEL_UNAVAILABLE":      180,
+		"AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE":     181,
 	}
 )
 
@@ -4981,7 +4985,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x13AGENT_STATE_WORKING\x10\x02\x12\x14\n" +
 	"\x10AGENT_STATE_IDLE\x10\x03\x12\x17\n" +
 	"\x13AGENT_STATE_STOPPED\x10\x04\x12\x16\n" +
-	"\x12AGENT_STATE_FAILED\x10\x05*\xbb\t\n" +
+	"\x12AGENT_STATE_FAILED\x10\x05*\xe9\t\n" +
 	"\x12AgentFailureReason\x12$\n" +
 	" AGENT_FAILURE_REASON_UNSPECIFIED\x10\x00\x12(\n" +
 	"$AGENT_FAILURE_REASON_ADAPTER_MISSING\x10\x01\x12#\n" +
@@ -5011,7 +5015,8 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"!AGENT_FAILURE_REASON_MEMORY_LIMIT\x10\x18\x12-\n" +
 	")AGENT_FAILURE_REASON_START_REPORT_REFUSED\x10\x19\x12*\n" +
 	"&AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED\x10\x1a\x12+\n" +
-	"&AGENT_FAILURE_REASON_MODEL_UNAVAILABLE\x10\xb4\x01*f\n" +
+	"&AGENT_FAILURE_REASON_MODEL_UNAVAILABLE\x10\xb4\x01\x12,\n" +
+	"'AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE\x10\xb5\x01*f\n" +
 	"\x0eAttachmentKind\x12\x1f\n" +
 	"\x1bATTACHMENT_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15ATTACHMENT_KIND_IMAGE\x10\x01\x12\x18\n" +

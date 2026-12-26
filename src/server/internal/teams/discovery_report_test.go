@@ -166,6 +166,10 @@ ON CONFLICT (project_id,part) DO UPDATE SET state='working',worker_id=excluded.w
 		return agents.WorkerChange{Kind: agents.WorkerTurnEnded, Outcome: outcome}
 	}
 
+	explorer("unreadable", "unreadable")
+	end("unreadable", agents.WorkerChange{Kind: agents.WorkerEnded, State: "failed", FailureReason: "account_unreadable"})
+	posts("unreadable", "1")
+
 	// The report outlives every other end of the turn and of the explorer, and the lead hears of it once.
 	for name, change := range map[string]agents.WorkerChange{
 		"cancelled": turn(link.TurnOutcome_TURN_OUTCOME_CANCELLED),

@@ -1465,7 +1465,8 @@ const (
 // WorkerChange is one change of a worker, passed to the registered function in the write that
 // applies it.
 type WorkerChange struct {
-	Kind WorkerChangeKind
+	OwnerStoppedStart string
+	Kind              WorkerChangeKind
 	// MachineID runs both the worker and its lead.
 	MachineID string
 	// WorkerID is the worker, and LeadID is the lead that started it.
@@ -1505,8 +1506,8 @@ func (s *Service) workerChanged(ctx context.Context, tx *store.Tx, agentID strin
 	var leadID *string
 	var resumesByItself bool
 	if err := tx.QueryRow(ctx, `
-SELECT machine_id, CASE WHEN chat_id IS NULL THEN started_by_agent_id END, role = 'lead', resume_mark IS NOT NULL FROM agents WHERE id = $1`, agentID).
-		Scan(&change.MachineID, &leadID, &change.ProjectLead, &resumesByItself); err != nil {
+SELECT machine_id, CASE WHEN chat_id IS NULL THEN started_by_agent_id END, role = 'lead', resume_mark IS NOT NULL, coalesce(CASE WHEN owner_stopped_start=start_id THEN start_id END,'') FROM agents WHERE id = $1`, agentID).
+		Scan(&change.MachineID, &leadID, &change.ProjectLead, &resumesByItself, &change.OwnerStoppedStart); err != nil {
 		return err
 	}
 	if change.Kind == WorkerEnded && resumesByItself {

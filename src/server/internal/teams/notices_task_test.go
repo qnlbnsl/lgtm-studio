@@ -16,7 +16,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
-// A submitted task needs a reviewer. A later failed process needs recovery once.
+// A submitted task needs a reviewer. Recovery of the next claim belongs to the sweep.
 func TestTaskHandoffAndRecovery(t *testing.T) {
 	t.Parallel()
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "teams_notice_tasks"), store.ConnectionPolicy{})
@@ -114,7 +114,17 @@ INSERT INTO agents VALUES
 			return n.WorkerChanged(ctx, tx, agents.WorkerChange{Kind: kind, WorkerID: "builder-1", LeadID: "lead-1", Turn: 2, State: "failed", Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FAILED})
 		})
 	}
+	if len(woke) != 1 {
+		t.Fatalf("A claimed task woke the lead before the sweep could remind or replace its holder: %v", woke)
+	}
+	// An unrelated failure without a claim still needs its original notice.
+	exec("Release the claim", "UPDATE tasks SET state='queued',holder_agent_id=NULL WHERE holder_agent_id='builder-1'")
+	for range 2 {
+		write("Recovery without a claim", func(ctx context.Context, tx *store.Tx) error {
+			return n.WorkerChanged(ctx, tx, agents.WorkerChange{Kind: agents.WorkerEnded, WorkerID: "builder-1", LeadID: "lead-1", Turn: 3, State: "failed"})
+		})
+	}
 	if len(woke) != 2 {
-		t.Fatalf("Expected one recovery after the review handoff, got %v", woke)
+		t.Fatalf("Expected one recovery for the unassigned worker, got %v", woke)
 	}
 }

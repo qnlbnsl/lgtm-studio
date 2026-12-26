@@ -212,6 +212,27 @@ func pendingWorkflowDelivery(ctx context.Context, q querier, p postRow) (bool, e
 		}
 		return key == importStepKey(fields[1], phase, revision), err
 	}
+	if strings.HasPrefix(key, "supervisor/task/") || strings.HasPrefix(key, "unfiled/") {
+		// A queued repair belongs only to the original, still open claim.
+		var event int
+		var sprint string
+		err := q.QueryRow(ctx, `SELECT s.id,coalesce((SELECT max(e.number) FROM task_events e
+ WHERE e.task_id=t.id AND e.kind IN (3,4,8)),0)
+ FROM tasks t JOIN sprints s ON s.id=t.sprint_id JOIN agents a ON a.id=t.holder_agent_id
+ WHERE t.id=$1 AND t.state='claimed' AND a.id=$2 AND s.phase_id NOT IN ('paused','done','queued')
+ AND a.owner_stopped_start IS DISTINCT FROM a.start_id AND a.cancel_requested_turn IS DISTINCT FROM a.last_turn`, deref(p.TaskID), deref(p.Author)).Scan(&sprint, &event)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if held, err := ReviewOnHold(ctx, q, sprint); held || err != nil {
+			return false, err
+		}
+		id := fmt.Sprintf("%s/%d", deref(p.TaskID), event)
+		return key == "unfiled/"+id || key == "supervisor/task/"+id+"/"+p.ToAgents[0], nil
+	}
 	if strings.HasPrefix(key, "task/") {
 		return pendingTaskDelivery(ctx, q, p)
 	}
