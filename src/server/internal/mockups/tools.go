@@ -209,7 +209,7 @@ func toolRefusal(err error) (*linkv1.CallToolResponse, error) {
 		kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOCK_PATH_MISSING
 	case errUnknownComment:
 		kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_MOCK_COMMENT
-	case errInvalid, errPartSize, errRecordSize, errNoCheckout, errMachineReply, errDesignCheckout, errDesignProject, errPreviewOptions, errLiveSelection, errSavedSelection, errPreviewOnly:
+	case errDrawingCopy, errInvalid, errPartSize, errRecordSize, errNoCheckout, errMachineReply, errDesignCheckout, errDesignProject, errPreviewOptions, errLiveSelection, errSavedSelection, errPreviewOnly:
 	default:
 		return nil, publicError(err)
 	}
@@ -336,7 +336,13 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 			caller.projectID = ""
 			caller.checkout = checkout
 		}
-		result, err := s.recordDesign(ctx, tx, caller, tool.RecordDesign)
+		// The revision lives at the repository checkout. Only the import
+		// lead's own worktree holds the current shared drawing.
+		var drawing *place
+		if origin.kind == "import" && role == "lead" {
+			drawing = &origin.place
+		}
+		result, err := s.recordDesign(ctx, tx, caller, tool.RecordDesign, drawing)
 		if err != nil {
 			return toolRefusal(err)
 		}
@@ -381,7 +387,7 @@ func (s *Service) ImportAssets(ctx context.Context, tx *store.Tx, repo, machine,
 		if d == nil {
 			d = &linkv1.RecordDesignRequest{File: design, Commit: head}
 		}
-		if _, err := s.recordDesign(ctx, tx, c, d); err != nil {
+		if _, err := s.recordDesign(ctx, tx, c, d, nil); err != nil {
 			return publicError(err)
 		}
 	}

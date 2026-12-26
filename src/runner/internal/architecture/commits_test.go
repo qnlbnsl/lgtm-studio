@@ -234,3 +234,41 @@ func TestImportProbeOwnerMergesKeptBranch(t *testing.T) {
 		}
 	}
 }
+
+func TestImportDeliveryProbe(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	gitIn(t, root, "init", "-q")
+	commit := func() string {
+		gitIn(t, root, "add", "-A")
+		gitIn(t, root, "commit", "-qm", "Import work")
+		return strings.TrimSpace(gitIn(t, root, "rev-parse", "HEAD"))
+	}
+	writeFile(t, root, "app.go", "existing")
+	base := commit()
+	req := &linkv1.ArchitectureProbe{ImportSince: base, Revision: base}
+	check := func(head string, want ...string) {
+		t.Helper()
+		got, err := probe(t.Context(), root, "", req, nil)
+		if err != nil || !got.GetImportCompared() || !got.Compared || got.Revision != head || int(got.ChangedFiles) != len(want) || !slices.Equal(got.ChangedPaths, want) {
+			t.Errorf("Expected %q at %s, got %v, %v", want, head, got, err)
+		}
+	}
+	for _, name := range []string{".lgtm/repository.md", ".lgtm/tests.json", "design/demo.fig", "docs/import/report.md", "src/frontend/mockups/a.html"} {
+		writeFile(t, root, name, "allowed")
+	}
+	check(commit())
+	writeFile(t, root, "docs/verification/a report.md", "outside")
+	writeFile(t, root, ".lgtm/other", "outside")
+	commit()
+	gitIn(t, root, "mv", "docs/verification/a report.md", "docs/import/a report.md")
+	gitIn(t, root, "rm", ".lgtm/other")
+	head := commit()
+	writeFile(t, root, "app.go", "uncommitted")
+	check(head, ".lgtm/other", "docs/verification/a report.md")
+	req.ImportSince = strings.Repeat("f", 40)
+	req.Revision = req.ImportSince
+	if reply, err := probe(t.Context(), root, "", req, nil); err == nil && reply.GetImportCompared() {
+		t.Fatal("An unreadable base passed the check.")
+	}
+}

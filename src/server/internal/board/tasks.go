@@ -1370,13 +1370,9 @@ func kindWord(kind linkv1.TaskKind) string {
 // checkWorkSaved refuses a completion that leaves nothing to check. It holds with the tests of the
 // project off, because a commit is then the only record of the work. An assignment that may not write
 // leaves no work.
-func checkWorkSaved(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.FinishTaskRequest) error {
+func checkWorkSaved(importing bool, task taskRow, req *linkv1.FinishTaskRequest) error {
 	if task.ReadOnlyBoundary {
 		return nil
-	}
-	var importing bool
-	if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id = $1", task.ProjectID).Scan(&importing); err != nil {
-		return err
 	}
 	if importing {
 		if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW {
@@ -1420,13 +1416,9 @@ func checkHeadKnown(req *linkv1.FinishTaskRequest) error {
 // uncommitted, so the text of the agent alone is never the record of a change. A review that names
 // a commit claims to have read it there, so it needs the same proof, also with tests turned off. The
 // work of an import passed checkObservedHead before.
-func checkWorkObserved(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.FinishTaskRequest) error {
-	if req.GetCommit() == "" || commitForm.MatchString(req.GetTreeId()) || task.ReadOnlyBoundary {
+func checkWorkObserved(importing bool, task taskRow, req *linkv1.FinishTaskRequest) error {
+	if importing || req.GetCommit() == "" || commitForm.MatchString(req.GetTreeId()) || task.ReadOnlyBoundary {
 		return nil
-	}
-	var importing bool
-	if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id = $1", task.ProjectID).Scan(&importing); err != nil || importing {
-		return err
 	}
 	if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW && len(req.GetFilesChanged()) == 0 {
 		return invalid("The runner did not find this commit as the head of a clean checkout. Check out the commit that you reviewed, or finish the review without a commit.")
@@ -1484,10 +1476,14 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	if err := checkReviewFinish(task, req); err != nil {
 		return nil, err
 	}
+	var importing bool
+	if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id = $1", task.ProjectID).Scan(&importing); err != nil {
+		return nil, err
+	}
 	var state string
 	switch req.GetOutcome() {
 	case linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE:
-		if err := checkWorkSaved(ctx, tx, task, req); err != nil {
+		if err := checkWorkSaved(importing, task, req); err != nil {
 			return nil, err
 		}
 		if err := b.checkOriginals(ctx, tx, task, req.FilesChanged); err != nil {
@@ -1503,6 +1499,11 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 		state = stateQueued
 	default:
 		return nil, invalid("The outcome must be complete, blocked or handoff.")
+	}
+	if importing && req.Commit != nil {
+		if err := b.checkImportPaths(ctx, tx, task.ProjectID, worker.ID, req.GetCommit()); err != nil {
+			return nil, err
+		}
 	}
 	task.Commit, task.HeadCommit = req.Commit, nil
 	if commitForm.MatchString(req.GetHeadCommit()) {
@@ -1522,7 +1523,7 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 		if err != nil {
 			return nil, err
 		}
-		if err := checkWorkObserved(ctx, tx, task, req); err != nil {
+		if err := checkWorkObserved(importing, task, req); err != nil {
 			return nil, err
 		}
 		if err := checkPropertyAdmission(ctx, tx, task, tested, req); err != nil {

@@ -28042,3 +28042,37 @@ The website measures both waits with a monotonic clock so that correcting the ma
 The four revised notices name the account only when the harness has more than one account.
 The fixes apply in all four deployment modes.
 The checks are in `start-state.test.ts`, `repository-entry.test.ts`, `sign-in-standing.test.ts`, `repository-page.spec.ts` and `sign-in-notice.spec.ts`.
+
+## 2708. The first capture of an import can bind the shared drawing to a file that cannot be delivered
+
+Found on 2026-12-26 in a real import. State: closed.
+The first capture used `design.fig` in the root of the checkout when the import lead had registered no drawing.
+The delivery could not accept that file.
+The first capture now uses `design/import-interface.fig` unless the import lead has registered a drawing that the delivery accepts.
+The runner creates the folder if it is missing.
+A team lead can register the original design without redirecting captures.
+
+The import lead can register an unchanged copy of the drawing at another allowed path.
+Studio compares the committed copy with the live drawing in the import lead’s checkout.
+If they differ, Studio explains how to register an unchanged copy.
+An old path outside the allowed folders cannot prevent the repair.
+The same write saves the revision and moves the captured states of that repository to the new path.
+Each state keeps its node, snapshot and capture.
+The fix applies in all four deployment modes.
+The checks include `TestImportOpenPencil`, `TestSQLiteImportOpenPencil`, `TestDesignFileFirstSaveIsExclusive` and `TestWholeImportWithItsInterface`.
+
+## 2709. An import learns only at its delivery that a commit has a file outside the allowed folders
+
+Found on 2026-12-26 in a real import. State: closed.
+A team committed evidence in `docs/verification/`.
+The work passed review before delivery refused the branch.
+The runner now checks the history from the source commit of the import when a worker calls `finish_task` with a commit.
+It checks the integrated team checkout again before the sprint enters Verify.
+Both checks use the same path rule as local and remote delivery.
+Only delivery requires the setup file that Studio creates after review.
+
+The refusal names the files and the allowed paths.
+It tells the team to rebuild the affected commits because a later move leaves the original paths in the history.
+The import lead, team leads and builders receive the same list of allowed paths in their briefs.
+The fix applies in all four deployment modes.
+The checks include `TestImportDeliveryProbe`, `TestImportPathsBeforeReview`, `TestLocalImportChecksTheEntireHistory` and `TestVerifiedImportPush`.

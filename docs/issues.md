@@ -7029,25 +7029,3 @@ Some answers belong to one machine, such as a harness that is missing or cannot 
 What must hold: an account has one state in Studio, and a machine shows a state of its own only for a fault of that machine.
 Every deployment mode behaves in the same way, and the personal mode has only one machine.
 Where: `StartStanding` in `src/server/internal/signins/choice.go`; `readStanding` in `src/client/ui/src/server/sign-in-standing.ts`.
-
-## 2708. The first capture of an import can bind the shared drawing to a file that cannot be delivered
-
-Found on 2026-12-26 in a real import. State: open. Priority: P0.
-A team lead registered the original design, and the import lead had registered no drawing.
-The first capture then used the default `design.fig` in the root of the checkout.
-Studio stores that path with the captured state and uses it for every later capture of the repository.
-The delivery of an import accepts no file in the root, so the drawing cannot be delivered.
-No tool changes the stored path, so the captures stop.
-What must hold: the shared drawing of an import always has a path that the delivery accepts, and the import lead can move it to another such path without losing captures.
-Every deployment mode behaves in the same way.
-Where: `sharedUIPath` in `src/server/internal/mockups/ui_drawing.go`; `recordDesign` in `src/server/internal/mockups/design.go`.
-
-## 2709. An import learns only at its delivery that a commit has a file outside the allowed folders
-
-Found on 2026-12-26 in a real import. State: open. Priority: P0.
-The delivery accepts only files in `design/`, `docs/import/` and a few other places, and it checks every commit of the branch.
-A team committed two evidence documents in `docs/verification/`, and two task reviews and the independent review passed them.
-Moving the documents in a later commit does not help, because the earlier commits stay in the history.
-What must hold: a team hears of a file outside the allowed folders before its work is reviewed, with the names of the file and the allowed folders.
-Every deployment mode behaves in the same way.
-Where: `ImportHistory` in `src/runner/internal/checkout/local_import.go`; the phases of an import sprint in `src/server/internal/board`.

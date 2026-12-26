@@ -21,6 +21,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -87,6 +88,7 @@ type LeadMessageFunc func(ctx context.Context, tx *store.Tx, machineID, leadID, 
 
 // Board is the Board part.
 type Board struct {
+	ImportHistory   func(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
 	StopImport      func(context.Context, *store.Tx, string) error
 	CancelImportMap func(context.Context, *store.Tx, string) error
 	ImportOnline    func(string) bool

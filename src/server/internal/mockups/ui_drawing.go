@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
@@ -145,16 +146,19 @@ func (e *uiPreviewFailure) Error() string { return e.failure.Sentence }
 func sharedUIPath(ctx context.Context, q querier, c caller) (string, bool, error) {
 	var file string
 	err := q.QueryRow(ctx, "SELECT design_path FROM ui_items WHERE repository_id=$1 AND design_path<>'' LIMIT 1", c.repositoryID).Scan(&file)
+	if err == nil && !importpaths.Deliverable(file) {
+		return importpaths.DefaultDrawing, true, nil
+	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return file, false, err
 	}
 	var data []byte
 	err = q.QueryRow(ctx, `SELECT d.record FROM design_file_revisions d
  WHERE d.repository_id=$1 AND NOT EXISTS(SELECT 1 FROM agents a
- WHERE a.project_id=$2 AND a.id=d.agent_id AND a.role='team_lead')
- ORDER BY d.revision DESC LIMIT 1`, c.repositoryID, c.projectID).Scan(&data)
+ WHERE a.id=d.agent_id AND a.role='team_lead')
+ ORDER BY d.revision DESC LIMIT 1`, c.repositoryID).Scan(&data)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "design.fig", false, nil
+		return importpaths.DefaultDrawing, false, nil
 	}
 	if err != nil {
 		return "", false, err
@@ -163,8 +167,8 @@ func sharedUIPath(ctx context.Context, q querier, c caller) (string, bool, error
 	if err = proto.Unmarshal(data, &record); err != nil {
 		return "", false, err
 	}
-	if !strings.HasSuffix(record.File, ".fig") {
-		return "design.fig", true, nil
+	if !strings.HasSuffix(record.File, ".fig") || !importpaths.Deliverable(record.File) {
+		return importpaths.DefaultDrawing, true, nil
 	}
 	return record.File, false, nil
 }
@@ -231,7 +235,7 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 	if item.Route != "" {
 		job.Kind, job.Name = "screen", item.Route+" · "+item.State
 	}
-	if job.Path == "" {
+	if job.Path == "" || !importpaths.Deliverable(job.Path) {
 		if capReq == nil {
 			return nil, errUIScope
 		}

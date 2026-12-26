@@ -57,8 +57,8 @@ func siteRoute(n int) string { return fmt.Sprintf("/page-%02d", n) }
 
 // answers tells whether the site answers a call of the server.
 func (s *importSite) answers(call *linkv1.MachineCall) bool {
-	return s != nil && (call.GetHttpExchange() != nil || call.GetResolveObjects() != nil ||
-		call.GetStatFile().GetPath() == "design.fig" || call.GetReadFile().GetPath() == "design.fig" || call.GetWriteFile() != nil ||
+	return s != nil && (call.GetArchitecture().GetProbe().GetImportSince() != "" || call.GetHttpExchange() != nil || call.GetResolveObjects() != nil ||
+		call.GetStatFile().GetPath() == "design/import-interface.fig" || call.GetReadFile().GetPath() == "design/import-interface.fig" || call.GetWriteFile() != nil ||
 		call.GetReadFile().GetPath() == "web/routes.ts")
 }
 
@@ -76,6 +76,9 @@ func (s *importSite) answer(call *linkv1.MachineCall, upload []byte, reply *link
 		return &linkv1.FileInfo{Size: uint64(len(data)), Sha256: sum[:]}
 	}
 	switch kind := call.GetKind().(type) {
+	case *linkv1.MachineCall_Architecture:
+		probe := &linkv1.ArchitectureProbeReply{Revision: strings.Repeat("b", 40), Compared: true, ImportCompared: true}
+		reply.Result = &linkv1.CallReply_Architecture{Architecture: &linkv1.ArchitectureCallReply{Result: &linkv1.ArchitectureCallReply_Probe{Probe: probe}}}
 	case *linkv1.MachineCall_ResolveObjects:
 		objects := make([]string, len(kind.ResolveObjects.Paths))
 		for at := range objects {
@@ -255,7 +258,7 @@ func TestWholeImportWithItsInterface(t *testing.T) {
 		i.write("UPDATE machines SET runs_agents=true,runs_previews=true WHERE id=$1", i.machine.ID)
 		i.mapped()
 		i.define(preparePreviews)
-		i.approved(i.delivers("The guide describes the repository."), &linkv1.StatementSpec{Text: "The drawing shows the pages of the site.\n- [design-edit:design.fig] The drawing holds each page with its states.",
+		i.approved(i.delivers("The guide describes the repository."), &linkv1.StatementSpec{Text: "The drawing shows the pages of the site.\n- [design-edit:design/import-interface.fig] The drawing holds each page with its states.",
 			Scope: &linkv1.StatementScope{Cells: []*linkv1.StatementCell{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE}}}})
 		var sprint string
 		i.read("SELECT id FROM sprints WHERE project_id=$1 AND number=2", []any{i.project}, &sprint)
@@ -270,7 +273,7 @@ func TestWholeImportWithItsInterface(t *testing.T) {
 		for n := range siteScreens {
 			id := fmt.Sprintf("page-%02d", n)
 			ids = append(ids, id)
-			mocks = append(mocks, &linkv1.MockScreenRecord{Id: id, Name: "Page " + id, Kind: linkv1.ScreenKind_SCREEN_KIND_DESKTOP, Path: "mockups/" + id + ".html"})
+			mocks = append(mocks, &linkv1.MockScreenRecord{Id: id, Name: "Page " + id, Kind: linkv1.ScreenKind_SCREEN_KIND_DESKTOP, Path: "design/mockups/" + id + ".html"})
 			screens = append(screens, &linkv1.UiScreen{Route: siteRoute(n), SourcePath: "web/routes.ts", States: []string{"Default"}, ScreenIds: []string{id}})
 		}
 		move := func(phase, output string) {
@@ -338,10 +341,10 @@ func TestWholeImportWithItsInterface(t *testing.T) {
 				t.Fatalf("The check of page %d says %v.", n, result)
 			}
 		}
-		i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_RecordDesign{RecordDesign: &linkv1.RecordDesignRequest{File: "design.fig", Commit: strings.Repeat("b", 40)}}})
+		i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_RecordDesign{RecordDesign: &linkv1.RecordDesignRequest{File: "design/import-interface.fig", Commit: strings.Repeat("b", 40)}}})
 		for at := 0; at < siteScreens; at += 40 {
 			i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_RecordMocks{RecordMocks: &linkv1.RecordMocksRequest{
-				Commit: strings.Repeat("b", 40), DesignFile: "design.fig", Screens: mocks[at:min(at+40, siteScreens)], AddToRecord: at > 0}}})
+				Commit: strings.Repeat("b", 40), DesignFile: "design/import-interface.fig", Screens: mocks[at:min(at+40, siteScreens)], AddToRecord: at > 0}}})
 		}
 		move("collect", "The drawing holds the 66 pages.")
 		move("verify", "The drawing holds the 66 pages.")

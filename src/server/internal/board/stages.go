@@ -108,6 +108,7 @@ func (b *Board) EnterFirstPhase(ctx context.Context, tx *store.Tx, projectID str
 		return nil, err
 	}
 	if p.Import {
+		steps = importPathBrief + steps
 		if err := seedImport(ctx, tx, p.ID); err != nil {
 			return nil, err
 		}

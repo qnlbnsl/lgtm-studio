@@ -315,7 +315,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	}
 	exec("DELETE FROM agent_stop_intents")
 	saved := call(uiLead, 5, capture)
-	if !saved.GetCaptureUiPage().GetUsedFallback() || saved.GetCaptureUiPage().GetDesignPath() != "design.fig" || saved.GetCaptureUiPage().GetNodeId() != "1:2" || !proto.Equal(saved, call(uiLead, 5, capture)) || peer.writes != 1 {
+	if !saved.GetCaptureUiPage().GetUsedFallback() || saved.GetCaptureUiPage().GetDesignPath() != "design/import-interface.fig" || saved.GetCaptureUiPage().GetNodeId() != "1:2" || !proto.Equal(saved, call(uiLead, 5, capture)) || peer.writes != 1 {
 		t.Fatal(saved, peer.writes)
 	}
 	check := &pb.CallToolRequest{Tool: &pb.CallToolRequest_CheckUiItem{CheckUiItem: &pb.CheckUiItemRequest{Key: key}}}
@@ -405,7 +405,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	if reply := call(uiLead, 111, flow); reply.GetRefusal() == nil {
 		t.Fatal("deleted unknown placement", reply)
 	}
-	register := &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordDesign{RecordDesign: &pb.RecordDesignRequest{File: "design.fig", Commit: strings.Repeat("a", 40)}}}
+	register := &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordDesign{RecordDesign: &pb.RecordDesignRequest{File: "design/import-interface.fig", Commit: strings.Repeat("a", 40)}}}
 	exec("UPDATE sprints SET phase_id='build'")
 	exec("UPDATE agents SET start_id=$1 WHERE id=$2", uiStart, uiTeam)
 	capture.GetCaptureUiPage().Key = pages[0].Key

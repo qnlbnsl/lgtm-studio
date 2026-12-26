@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -432,6 +433,11 @@ func (c *Checkout) WriteFile(request *linkv1.WriteFile, text []byte) (*linkv1.Wr
 		// flushed temporary file without replacing a concurrent save.
 		if design && (path.Ext(name) != ".fig" || len(text) == 0) {
 			return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailBadPath)
+		}
+		if design && name == importpaths.DefaultDrawing {
+			if err := c.root.Mkdir(path.Dir(name), 0755); err != nil && !errors.Is(err, fs.ErrExist) {
+				return nil, fileError(err)
+			}
 		}
 		if err := c.create(name, text, 0644); err != nil {
 			return nil, err

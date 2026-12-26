@@ -36,7 +36,7 @@ func importPreviewInstructions(ctx context.Context, q querier, project string) (
 	case "skip":
 		policy = "Preview permission: Skip previews. Defer runtime checks.\n" + policy
 	}
-	policy = limits + policy
+	policy = importPathBrief + limits + policy
 	if detail == "" {
 		return policy, nil
 	}
@@ -92,6 +92,7 @@ func importLimits(ctx context.Context, q querier, project string) (string, error
 // Later phases need the live sprint and team identifiers from the board.
 func importOpening(ctx context.Context, q querier, stage stageRow, goal string) (string, error) {
 	var b strings.Builder
+	b.WriteString(importPathBrief)
 	if stage.PhaseID == "define" {
 		b.WriteString(goal + "\nReuse the reports and choices below. Start only outstanding discovery assignments.\n")
 	}

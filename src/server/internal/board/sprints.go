@@ -581,6 +581,11 @@ func (b *Board) moveSprint(ctx context.Context, tx *store.Tx, p project, sprint 
 		if err := checkImportOrder(ctx, tx, sprint); err != nil {
 			return err
 		}
+		if phase.GetId() == "verify" {
+			if err := b.checkImportPaths(ctx, tx, p.ID, out.actor, ""); err != nil {
+				return err
+			}
+		}
 		if phase.GetId() == "done" && out.text == "" && out.url == nil {
 			return invalid("Provide the verified result of this import deliverable.")
 		}

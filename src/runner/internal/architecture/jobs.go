@@ -151,6 +151,10 @@ func probe(ctx context.Context, root, stateDir string, request *linkv1.Architect
 			return nil, err
 		}
 		reply := &linkv1.ArchitectureProbeReply{Revision: strings.TrimSpace(string(head)), Branch: strings.TrimSpace(string(branch))}
+		if request.Revision == since && len(request.ImportTips) == 0 {
+			checkDelivery(ctx, resolved, since, reply)
+			return reply, nil
+		}
 		commits, partial, compared := importCommits(ctx, resolved, request, reply.Revision)
 		reply.ImportCompared = compared
 		reply.ImportCommitsTruncated = partial
