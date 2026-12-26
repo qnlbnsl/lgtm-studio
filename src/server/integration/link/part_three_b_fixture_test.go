@@ -103,6 +103,21 @@ func (f *partThreeBFixture) sprint(t *testing.T, projectID, sprintID string) *we
 	return nil
 }
 
+// passedProduct returns the evidence lines that the pass of a product review needs, one for each check
+// of the sprint.
+func (f *partThreeAFixture) passedProduct(t *testing.T, projectID, sprintID, result string) string {
+	t.Helper()
+	var lines []string
+	for _, sprint := range f.sprints(t, projectID) {
+		if sprint.GetId() == sprintID {
+			for _, check := range sprint.GetAcceptance() {
+				lines = append(lines, check.GetId()+": "+result)
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 // passedChecks returns the evidence lines that a pass needs, one for each check of the review's brief.
 func passedChecks(review *webv1.Task, result string) string {
 	var lines []string

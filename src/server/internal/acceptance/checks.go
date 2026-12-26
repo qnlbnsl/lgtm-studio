@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -102,16 +101,6 @@ func Instructions(checks []*Check) string {
 // explanation. The rule is the same for an assigned, a repeated and an unknown identifier.
 var evidenceLine = regexp.MustCompile("^[^\\pL\\pN#]*(?:[0-9]+[.)][^\\pL\\pN#]*)?(?:\\[[xX]\\][^\\pL\\pN#]*)?([a-f0-9]{16}-[0-9]+)[^\\pL\\pN:]*:(?:[*_`~]+(?:\\s|$))?(.*)$")
 
-// Keyed reports whether a text has a line for a check, assigned or not.
-func Keyed(text string) bool {
-	for line := range strings.Lines(text) {
-		if evidenceLine.MatchString(strings.TrimSpace(line)) {
-			return true
-		}
-	}
-	return false
-}
-
 // Evidence takes the result of each check from the evidence lines of a summary. The evidence is the
 // rest of the identifier's own line, and any other line is explanation. The error names every check
 // that still lacks a result, and every line that belongs to no check or repeats one.
@@ -134,7 +123,7 @@ func Evidence(checks []*Check, summary string) error {
 		check := assigned[id]
 		switch {
 		case check == nil:
-			unknown = append(unknown, id)
+			unknown = append(unknown, id[:min(len(id), 32)])
 		case seen[id]:
 			repeated = append(repeated, id)
 		case Vague(evidence):
@@ -149,49 +138,80 @@ func Evidence(checks []*Check, summary string) error {
 			missing = append(missing, c.Id)
 		}
 	}
-	// The list of missing checks is the longest, so it takes the room that the other kinds leave.
+	if len(missing)+len(vague)+len(repeated)+len(unknown) > 0 {
+		return &Incomplete{missing, vague, repeated, unknown}
+	}
+	return nil
+}
+
+// Incomplete names the checks of a pass that lack a result, and the lines that give none.
+type Incomplete struct{ missing, vague, repeated, unknown []string }
+
+func (e *Incomplete) Error() string {
+	text := e.others()
+	if len(e.missing) == 0 {
+		return text
+	}
+	if text != "" {
+		text += ". "
+	}
+	text += "No evidence line for "
+	return text + List(e.missing, ", ", maxProblemBytes-len(text))
+}
+
+// Repair returns the problems of a summary and the exact line to send for each missing check.
+func (e *Incomplete) Repair() string {
+	text := e.others()
+	if text != "" {
+		text += ". "
+	}
+	if len(e.missing) == 0 {
+		return strings.TrimSpace(text)
+	}
+	text += "Add these lines:\n"
+	lines := make([]string, len(e.missing))
+	for i, id := range e.missing {
+		lines[i] = id + ": " + Placeholder
+	}
+	return text + List(lines, "\n", maxProblemBytes-len(text))
+}
+
+// others names every kind of problem except the missing checks. Those form the longest list, so
+// they take the room that the others leave.
+func (e *Incomplete) others() string {
 	var problems []string
-	room := maxProblemBytes
 	for _, p := range []struct {
 		what string
 		ids  []string
-		room int
 	}{
-		{"Not an assigned check: ", unknown, 100},
-		{"More than one line for ", repeated, 100},
-		{"No specific result of 8 to 2,048 bytes for ", vague, 120},
-		{"No evidence line for ", missing, maxProblemBytes},
+		{"No specific result of 8 to 2,048 bytes for ", e.vague},
+		{"More than one line for ", e.repeated},
+		{"Not an assigned check: ", e.unknown},
 	} {
 		if len(p.ids) > 0 {
-			problem := p.what + List(p.ids, min(p.room, room)-len(p.what))
-			problems = append(problems, problem)
-			room -= len(problem) + len(". ")
+			problems = append(problems, p.what+List(p.ids, ", ", 60))
 		}
 	}
-	if len(problems) > 0 {
-		slices.Reverse(problems)
-		return errors.New(strings.Join(problems, ". "))
-	}
-	return nil
+	return strings.Join(problems, ". ")
 }
 
 // maxProblemBytes is the share of the evidence in a refusal, which holds at most 1,024 bytes.
 const maxProblemBytes = 600
 
 // List joins names within a number of bytes. A longer list ends with the number of the others, and
-// it always holds the first name, cut to 32 bytes.
-func List(names []string, room int) string {
-	text := names[0][:min(len(names[0]), 32)]
+// it always holds the first name.
+func List(names []string, separator string, room int) string {
+	text := names[0]
 	for i, name := range names[1:] {
 		more := fmt.Sprintf(" and %d more", len(names)-1-i)
 		reserve := len(more)
 		if i == len(names)-2 {
 			reserve = 0
 		}
-		if len(text)+len(", ")+len(name)+reserve > room {
+		if len(text)+len(separator)+len(name)+reserve > room {
 			return text + more
 		}
-		text += ", " + name
+		text += separator + name
 	}
 	return text
 }

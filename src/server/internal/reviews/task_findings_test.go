@@ -39,6 +39,21 @@ func TestProductPassRefusesPlaceholders(t *testing.T) {
 	t.Parallel()
 	run := func(t *testing.T, f *fixture) {
 		sprint := f.productSprint()
+		// A sprint without statements has one check, its goal, and that check needs its line as well.
+		round := f.start(sprint, prodK)
+		single := f.addReview(sprint, reviewers[1])
+		refusal := refused(f, "a grade in place of evidence", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, func(ctx context.Context, tx *store.Tx) (*Finish, error) {
+			return CheckFinish(ctx, tx, reviewers[1], &linkv1.FinishTaskRequest{TaskId: single, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE,
+				Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, Summary: "ship\nGrade: 8 B/M/m: 0/0/0 Flags: none"})
+		})
+		goal := acceptance.Checks("sprint/"+sprint, "Review the work.", "")[0].Id
+		if !strings.HasSuffix(refusal, "Add these lines:\n"+goal+": "+acceptance.Placeholder) {
+			t.Fatalf("The refusal does not end with the line to send: %q", refusal)
+		}
+		if err := f.finish(reviewers[1], single); err != nil {
+			t.Fatalf("A product review with the evidence of its one check was refused: %v", err)
+		}
+		f.close(round.GetSeriesId(), round.GetRound())
 		f.write("lengthen the scope", func(ctx context.Context, tx *store.Tx) error {
 			_, err := tx.Exec(ctx, "UPDATE end_result_statements SET text=text || $1", strings.Repeat(" More.", 330))
 			return err

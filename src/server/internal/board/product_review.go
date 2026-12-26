@@ -7,10 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/jackc/pgx/v5"
 
@@ -251,7 +249,7 @@ func CheckProductPass(ctx context.Context, q Querier, sprintID, summary string) 
 	if err != nil {
 		return err
 	}
-	if err := productEvidence(checks, summary); err != nil {
+	if err := acceptance.Evidence(checks, summary); err != nil {
 		return invalid(evidenceRefusal(err))
 	}
 	return nil
@@ -259,38 +257,13 @@ func CheckProductPass(ctx context.Context, q Querier, sprintID, summary string) 
 
 // evidenceRefusal tells a reviewer how to complete the evidence of a pass at the next try.
 func evidenceRefusal(err error) string {
-	return "A pass needs one line per assigned check in the summary, in the format " + acceptance.Format +
-		" with a specific result on the same line. Other lines are allowed. " + err.Error() + "."
-}
-
-// productEvidence takes the evidence of a product review. A sprint with a single check may have a
-// verdict in plain prose from before the checks had identifiers. The review of a single task has no
-// such exception. A stale keyed result is no prose, and neither is a text that only names the
-// verdict, the grade or the flags.
-func productEvidence(checks []*acceptance.Check, summary string) error {
-	if len(checks) != 1 || acceptance.Keyed(summary) {
-		return acceptance.Evidence(checks, summary)
+	problem := err.Error()
+	var incomplete *acceptance.Incomplete
+	if errors.As(err, &incomplete) {
+		problem = incomplete.Repair()
 	}
-	summary = strings.TrimSpace(summary)
-	var said []string
-	for line := range strings.Lines(summary) {
-		if !onlyVerdict(line) {
-			said = append(said, strings.TrimSpace(line))
-		}
-	}
-	if acceptance.Vague(cut(strings.Join(said, "\n"), 2048)) {
-		return errors.New("Give the observed result of check " + checks[0].Id)
-	}
-	checks[0].Evidence = cut(summary, 2048)
-	return nil
-}
-
-var verdictWord = regexp.MustCompile(`^(?i:verdict|grade|score|flags?|review|result|outcome|pass(?:ed)?|changes|complete|none|no|out|of|the|is|[0-9]+)$`)
-
-// onlyVerdict reports whether a line names nothing but a verdict, a grade or flags.
-func onlyVerdict(line string) bool {
-	return !slices.ContainsFunc(strings.FieldsFunc(line, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }),
-		func(word string) bool { return !verdictWord.MatchString(word) })
+	return "A pass needs one line per assigned check in the summary, as " + acceptance.Format +
+		", with a specific result in place of the placeholder. Other lines are allowed. " + problem
 }
 
 // Display the first dissenting verdict ahead of any passes. All assignments
@@ -338,7 +311,7 @@ ORDER BY r.number DESC, t.verdict DESC, t.number LIMIT 1`, sprint.Id).Scan(&stat
 		status, reason = "pending", "The sprint changed. Repeat the product review on the current work."
 	case state == int(webv1.ReviewSeriesState_REVIEW_SERIES_STATE_ACCEPTED):
 		status, reason = "legacy", "The owner ended the review without a passing verdict."
-	case state == int(webv1.ReviewSeriesState_REVIEW_SERIES_STATE_CLEAN) && verdict == 1 && reviewer != "" && productEvidence(checks, summary) == nil:
+	case state == int(webv1.ReviewSeriesState_REVIEW_SERIES_STATE_CLEAN) && verdict == 1 && reviewer != "" && acceptance.Evidence(checks, summary) == nil:
 		acceptance.Set(checks, "verified", reviewer, candidate)
 		return nil
 	case state == int(webv1.ReviewSeriesState_REVIEW_SERIES_STATE_STUCK) || state == int(webv1.ReviewSeriesState_REVIEW_SERIES_STATE_WAITING_FOR_APPROVAL):

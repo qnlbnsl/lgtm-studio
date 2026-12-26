@@ -67,13 +67,13 @@ func taskFindings(findings []*linkv1.Finding, pass bool) (string, []string) {
 	// Each sentence has a fixed share, so that a refusal with every kind of problem stays whole.
 	var problems []string
 	if len(unclear) > 0 {
-		problems = append(problems, "No text of 1 to 384 bytes in finding "+acceptance.List(unclear, 24)+".")
+		problems = append(problems, "No text of 1 to 384 bytes in finding "+acceptance.List(unclear, ", ", 24)+".")
 	}
 	if len(unrated) > 0 {
-		problems = append(problems, "No severity in finding "+acceptance.List(unrated, 24)+".")
+		problems = append(problems, "No severity in finding "+acceptance.List(unrated, ", ", 24)+".")
 	}
 	if len(blocking) > 0 {
-		problems = append(problems, "A pass takes only minor findings, so give the verdict changes for finding "+acceptance.List(blocking, 24)+".")
+		problems = append(problems, "A pass takes only minor findings, so give the verdict changes for finding "+acceptance.List(blocking, ", ", 24)+".")
 	}
 	list.WriteByte('\n')
 	return list.String(), problems

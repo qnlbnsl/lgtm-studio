@@ -108,7 +108,7 @@ func testTaskReviewFindings(t *testing.T, f *fixture) {
 	if err == nil {
 		t.Fatal("A pass with missing evidence and a major finding was accepted.")
 	}
-	holds("The refusal", err.Error(), checks[1].Id, checks[2].Id, "More than one line for "+checks[0].Id, "0123456789abcdef-1",
+	holds("The refusal", err.Error(), checks[1].Id+": <evidence>\n"+checks[2].Id+": <evidence>", "More than one line for "+checks[0].Id, "0123456789abcdef-1",
 		"<identifier>: <evidence>", "A pass takes only minor findings")
 	// A finding never stands in for the evidence of a check.
 	if finish(second, pass, evidence(0)+"\n"+evidence(1), &linkv1.Finding{Severity: linkv1.FindingSeverity_FINDING_SEVERITY_MINOR, Text: evidence(2)}) == nil {
@@ -206,7 +206,7 @@ func TestPassRefusalKeepsEveryKindOfProblem(t *testing.T) {
 	_, problems := taskFindings(findings, true)
 	text := strings.Join(append(problems, evidenceRefusal(acceptance.Evidence(checks, summary.String()))), " ")
 	for _, part := range []string{"No text of 1 to 384 bytes in finding 1,", "No severity in finding 1,", "for finding 2,", acceptance.Format,
-		"No evidence line for " + checks[200].Id + ",", "No specific result", "More than one line for " + checks[0].Id, "Not an assigned check: 0123456789abcdef-1", " more."} {
+		"Add these lines:\n" + checks[200].Id + ": <evidence>\n", "No specific result", "More than one line for " + checks[0].Id, "Not an assigned check: 0123456789abcdef-1", " more."} {
 		if !strings.Contains(text, part) {
 			t.Errorf("The refusal lacks %q.", part)
 		}
