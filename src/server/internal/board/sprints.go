@@ -514,6 +514,12 @@ func (b *Board) MoveSprint(ctx context.Context, tx *store.Tx, callerID string, r
 			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET, sentence)
 		}
 	}
+	// Only a tool call can ask the runner. A turn ending can reopen an existing submission.
+	if p.Import && phase.GetId() == "verify" {
+		if err := b.checkImportPaths(ctx, tx, p.ID, callerID, ""); err != nil {
+			return nil, err
+		}
+	}
 	heading := "Sprint " + sprint.label() + ", " + sprint.Name + ", entered " + phase.GetName() + "."
 	if err := b.moveSprint(ctx, tx, p, sprint, w, phase, output{actor: callerID, text: req.GetOutput(), url: req.OutputUrl}, heading); err != nil {
 		return nil, err

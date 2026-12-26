@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/importhistory"
 )
 
 // The limits of the commits that a scan lists between the scan before it and its own commit.
@@ -137,4 +138,28 @@ func readCommitPaths(ctx context.Context, dir string, revisions ...string) ([]*l
 		commits = append(commits, commit)
 	}
 	return commits, partial, true
+}
+
+// A comparison against the import source asks for the delivery check on this
+// checkout. A refresh instead supplies only ImportSince and any known tips.
+// Count all violations even when the probe can show only the first names.
+func checkDelivery(ctx context.Context, dir, source string, reply *linkv1.ArchitectureProbeReply) {
+	if !objectName.MatchString(source) || !objectName.MatchString(reply.Revision) {
+		return
+	}
+	if _, err := gitOutput(ctx, dir, "--no-replace-objects", "merge-base", "--is-ancestor", source, reply.Revision); err != nil {
+		return
+	}
+	history, ok := importhistory.Check(source, reply.Revision, func(args ...string) (string, error) {
+		out, err := gitOutput(ctx, dir, args...)
+		return string(out), err
+	})
+	if !ok {
+		return
+	}
+	reply.ImportCompared, reply.Compared = true, true
+	reply.ChangedFiles = uint32(len(history.Outside))
+	for _, name := range history.Outside[:min(len(history.Outside), maxProbePaths)] {
+		reply.ChangedPaths = append(reply.ChangedPaths, strings.ToValidUTF8(name, "�"))
+	}
 }

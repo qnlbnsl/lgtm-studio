@@ -571,6 +571,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return agentService.MapToolsAtStart(ctx, q, projectID)
 	}
 	work := board.New(s, registry, workflows)
+	work.ImportHistory = machineCalls.Call
 	notices.SetImportBoard(work)
 	agentService.LeadChanged = notices.LeadChanged
 	agentService.WorkerBoard = work

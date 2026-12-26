@@ -447,7 +447,7 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 		// Record verification for every direct import, including a branch
 		// the owner keeps and merges later without a Studio merge request.
 		if _, err := tx.Exec(ctx, `INSERT INTO studio_history(repository_id,commit_id,delivery_base)
- SELECT p.repository_id,$2,coalesce(nullif(o.refresh_base,''),p.import_start_commit)
+ SELECT p.repository_id,$2,`+importDeliveryBase+`
  FROM projects p LEFT JOIN import_options o ON o.project_id=p.id
  WHERE p.id=$1 AND p.import_start_commit IS NOT NULL
  ON CONFLICT(repository_id,commit_id) DO NOTHING`, p.ID, head); err != nil {

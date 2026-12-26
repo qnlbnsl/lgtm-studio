@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -14,6 +16,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -70,7 +73,50 @@ func (s *Service) validateDesign(ctx context.Context, location place, req *linkv
 	return err
 }
 
-func (s *Service) recordDesign(ctx context.Context, tx *store.Tx, c caller, req *linkv1.RecordDesignRequest) (*linkv1.RecordDesignResult, error) {
+var errDrawingMissing = errors.New("The shared drawing is missing.")
+var errDrawingCopy = errors.New("Make an unchanged copy of the shared drawing at the new path, commit it, then call record_design again.")
+
+// Match the committed copy against the live file, including captures made
+// since the last registration. An old undeliverable path may already be gone.
+func (s *Service) registerDrawing(ctx context.Context, tx *store.Tx, c caller, owner place, req *linkv1.RecordDesignRequest) ([]byte, error) {
+	rows, err := tx.Query(ctx, "SELECT DISTINCT design_path FROM ui_items WHERE repository_id=$1 AND design_path<>''", c.repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	paths, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(paths) == 0 {
+		return nil, err
+	}
+	info, kind := s.statDesignFile(ctx, c.place, req.File, &req.Commit)
+	if info == nil && kind == linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER {
+		return nil, errDesignUnread
+	}
+	if info.GetSize() == 0 || len(info.GetSha256()) != sha256.Size {
+		return nil, errNoDesign
+	}
+	for _, path := range paths {
+		if path == req.File {
+			continue
+		}
+		current, kind := s.statDesignFile(ctx, owner, path, nil)
+		if kind == linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND {
+			if !importpaths.Deliverable(path) {
+				continue
+			}
+			return nil, fmt.Errorf("%w Restore %q in the Import lead's checkout, then call record_design again.", errDrawingMissing, path)
+		}
+		if len(current.GetSha256()) != sha256.Size {
+			return nil, errDesignUnread
+		}
+		if !bytes.Equal(current.Sha256, info.Sha256) {
+			return nil, errDrawingCopy
+		}
+	}
+	_, err = tx.Exec(ctx, "UPDATE ui_items SET design_path=$2 WHERE repository_id=$1 AND design_path<>'' AND design_path<>$2", c.repositoryID, req.File)
+	return info.Sha256, err
+}
+
+func (s *Service) recordDesign(ctx context.Context, tx *store.Tx, c caller, req *linkv1.RecordDesignRequest, drawing *place) (*linkv1.RecordDesignResult, error) {
 	if err := s.validateDesign(ctx, c.place, req); err != nil {
 		return nil, err
 	}
@@ -83,20 +129,10 @@ func (s *Service) recordDesign(ctx context.Context, tx *store.Tx, c caller, req 
 		return nil, err
 	}
 	var digest []byte
-	if c.kind == "import" {
-		var inventoried bool
-		if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM ui_items WHERE repository_id=$1 AND design_path=$2)", c.repositoryID, req.File).Scan(&inventoried); err != nil {
+	if drawing != nil && strings.HasSuffix(req.File, ".fig") && importpaths.Deliverable(req.File) {
+		digest, err = s.registerDrawing(ctx, tx, c, *drawing, req)
+		if err != nil {
 			return nil, err
-		}
-		if inventoried {
-			info, kind := s.statDesignFile(ctx, c.place, req.File, &req.Commit)
-			if info == nil && kind == linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER {
-				return nil, errDesignUnread
-			}
-			if info.GetSize() == 0 || len(info.GetSha256()) != sha256.Size {
-				return nil, errNoDesign
-			}
-			digest = info.Sha256
 		}
 	}
 	result := new(linkv1.RecordDesignResult)
