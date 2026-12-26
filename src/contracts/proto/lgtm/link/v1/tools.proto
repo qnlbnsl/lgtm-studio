@@ -1452,7 +1452,7 @@ message WriteEndResultRequest {
   // The answer to "Screens change?" for the agreed end result. Send this field alone.
   optional bool screens_change = 4;
   // The direct import lead confirms the final scope, including any questions skipped as inapplicable.
-  // The same write starts the import when the saved Extras approve every requirement.
+  // The same write starts the import when the declared scope of every statement lies inside the saved Extras.
   bool import_scope_ready = 5;
 }
 
@@ -1472,6 +1472,27 @@ message StatementSpec {
   string owner_work = 6;
   // Whether the change could wait. Required for an addition.
   optional bool can_defer = 7;
+  // What the statement covers. Required in a direct import, except for an exclusion and an addition.
+  optional StatementScope scope = 8;
+}
+
+// StatementScope declares what a statement of a direct import covers. Studio compares this declaration with the
+// saved Extras and never judges the text. A scope covers at least one thing, and one statement can cover several.
+message StatementScope {
+  // The repository guide.
+  bool guide = 1;
+  // The design files that the repository already holds, recorded without a change.
+  bool original_design = 2;
+  // The cells of Extras that the statement delivers, at most 512.
+  repeated StatementCell cells = 3;
+}
+
+// StatementCell is one component of the pinned inventory with one extra.
+message StatementCell {
+  // The exact name of a component or a subpath in the inventory.
+  string component = 1;
+  // The tests or the interface.
+  lgtm.v1.ImportPart part = 2;
 }
 
 // WriteEndResultResult names the current revision and every statement's number.
@@ -1480,9 +1501,9 @@ message WriteEndResultResult {
   uint32 revision = 1;
   // The number of every statement, in order.
   repeated uint32 numbers = 2;
-  // True when this write started the import, because the saved Extras approve every requirement.
+  // True when this write started the import, because the saved Extras hold everything that the statements declare.
   bool approved_by_extras = 3;
-  // What the saved Extras do not approve, one sentence for each finding, at most 16. The confirmed
+  // The proposals and the declared cells outside the saved Extras, one sentence for each, at most 16. The confirmed
   // scope of an import then waits for the owner.
   repeated string owner_decides = 4;
 }

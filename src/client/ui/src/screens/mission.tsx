@@ -4,7 +4,7 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { Icon, cx, href, update, clock, useMedia, useQuery } from '../lib';
-import { ROLES, importRetries, agentsOfProject, leadOf, teamsOf, teamName, agentLabel, answerableRequests, routeForRequest, agentWaitWord } from '../data';
+import { ROLES, importActive, importRetries, agentsOfProject, leadOf, teamsOf, teamName, agentLabel, answerableRequests, routeForRequest, agentWaitWord } from '../data';
 import { Avatar, Resizer, Menu } from '../ui';
 import { ProjectAcceptance } from './acceptance';
 import { GoalText, RequirementText, WordingDiff, amendmentOf, proposalSummary } from './requirement-text';
@@ -106,7 +106,7 @@ function ServerStatement({ s, project, x, agreed, lead, questions, children, sta
           <WordingDiff amendment={amendment} />
         </details>}
         <div class="mc-origin">
-          {x.proposed ? tx('board.end_result.proposed') : tx('board.end_result.requested')}
+          {x.proposed ? tx('board.end_result.proposed') : x.outsideExtras ? tx('mission.result_revision.outside_extras') : tx('board.end_result.requested')}
           {x.droppedByOwner ? <> · <b>{tx('board.end_result.dropped')}</b></>
             : x.proposed && !x.removed && !x.exclusion && <> · <b>{tx('board.end_result.accepted')}</b></>}
         </div>
@@ -169,8 +169,11 @@ function ServerEndResult({ s, project, lead }: ResultProps) {
 function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded: boolean; er: work.ProjectStage['endResult'] }) {
   const [choices, setChoices] = useState<Record<number, 'accept' | 'drop'>>({});
   const all = [...(er?.statements ?? [])].sort((a, b) => a.number - b.number);
-  const statements = all.filter((x) => !x.exclusion && !x.pending);
-  const proposals = all.filter((x) => x.pending && !x.removed && !x.droppedByOwner);
+  const importing = project.kind === 'import';
+  // An import that ends takes no more decisions, so its proposals stay in the list of the statements.
+  const active = !importing || importActive(project);
+  const statements = all.filter((x) => !x.exclusion && !(x.pending && active));
+  const proposals = all.filter((x) => active && x.pending && !x.removed && !x.droppedByOwner);
   const accept = proposals.filter((x) => choices[x.number] === 'accept').map((x) => x.number);
   const drop = proposals.filter((x) => choices[x.number] === 'drop').map((x) => x.number);
   const remaining = proposals.length - accept.length - drop.length;
@@ -212,12 +215,11 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
     : agreed ? ['success', tx('mission.end_result.agreed')] : ['', tx('board.end_result.draft', { revision: er!.revision })];
   // How far the agreed end result is, in the words its statements carry.
   const tally: [number, string][] = !agreed ? [] : (['holds', 'building', 'review', 'open'] as const).map((k): [number, string] => [
-    statements.filter((x) => !x.removed && work.statementDelivery(work.sprintsOfStatement(project.id, x.number)) === k).length, RESULT_WORD[k]![1].toLowerCase(),
+    statements.filter((x) => !x.removed && !x.pending && work.statementDelivery(work.sprintsOfStatement(project.id, x.number)) === k).length, RESULT_WORD[k]![1].toLowerCase(),
   ]).filter(([n]) => n > 0);
-  const importing = project.kind === 'import';
   const phase = importing ? work.projectStage(project.id)?.phaseId : undefined;
   const approval = approvalWaits(project);
-  const waitingForScope = importing && !agreed && (!phase || phase === 'define') && !project.importScopeReady;
+  const waitingForScope = importing && active && !agreed && (!phase || phase === 'define') && !project.importScopeReady;
   const delivering = work.workBusy('project:' + project.id);
   const merge = importing ? projectRecord(project.id)?.merge : undefined;
   const pull = merge?.delivery?.method.case === 'github' ? merge.delivery.method.value : undefined;
@@ -236,21 +238,21 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
         {project.importGithubRepository && phase === 'delivery' ? <>
           <h3 class="mc-label">{tx('mission.result_revision.github_delivery_paused')}</h3>
           <p>{tx('mission.result_revision.the_verified_work_is_safe_on', { import_github_repository: project.importGithubRepository })}</p>
-          <button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'publishing')}>{tx('mission.result_revision.retry_github_delivery')}</button>
+          {active && <button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'publishing')}>{tx('mission.result_revision.retry_github_delivery')}</button>}
         </> : project.importGithubRepository && phase === 'handover' ? <p>{tx('mission.result_revision.github_merged_the_import_into_import', { import_github_repository: project.importGithubRepository })}</p>
         : project.localImportBase && phase === 'delivery' ? <>
           <h3 class="mc-label">{tx('mission.result_revision.local_merge_pending')}</h3>
           <p>{tx('mission.result_revision.the_verified_setup_is_safe_on', { local_import_base: project.localImportBase })}</p>
-          <div><button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'handover')}>{tx('mission.result_revision.retry_local_merge')}</button></div>
+          {active && <div><button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'handover')}>{tx('mission.result_revision.retry_local_merge')}</button></div>}
         </> : project.localImportBase && phase === 'handover' ? <p>{tx('mission.result_revision.studio_merged_the_verified_import_into', { local_import_base: project.localImportBase })}</p>
         : phase === 'delivery' ? <>
           <h3 class="mc-label">{tx('mission.result_revision.imported_locally')}</h3>
           <p>{tx('mission.result_revision.the_verified_setup_is_on_the')}</p>
-          <div class="row" style={{ flexWrap: 'wrap' }}>
+          {active && <div class="row" style={{ flexWrap: 'wrap' }}>
             <button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'handover')}>{tx('mission.result_revision.keep_on_branch')}</button>
             <button type="button" class="btn sm" disabled={delivering} onClick={() => void work.moveProject(project.id, 'publishing')}>{tx('mission.result_revision.push_and_open_pull_request')}</button>
-          </div>
-        </> : approval ? null : <p class="muted">{phase === 'publishing' ? (pull ? tx('mission.result_revision.github_pull_request_pull_is_awaiting', { pull: pull.number }) : tx('mission.result_revision.imported_locally_studio_is_preparing_the'))
+          </div>}
+        </> : approval || !active && !project.importEndRequested && !['publishing', 'handover'].includes(phase ?? '') ? null : <p class="muted">{project.importEndRequested ? tx('import_center.status.ending') : phase === 'publishing' ? (pull ? tx('mission.result_revision.github_pull_request_pull_is_awaiting', { pull: pull.number }) : tx('mission.result_revision.imported_locally_studio_is_preparing_the'))
           : phase === 'handover' ? tx('mission.result_revision.the_verified_import_is_on_its')
           : agreed ? tx('mission.result_revision.an_independent_reviewer_checks_each_deliverable')
           : tx('mission.result_revision.the_import_lead_is_preparing_the')}</p>}
@@ -295,7 +297,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
         <h3 class="mc-label">{importing ? tx('mission.result_revision.deliverables') : tx('mission.end_result.statements', { statements: <span class="num">{statements.length || ''}</span> })}</h3>
         <ol class="mc-sts">
           {loaded && statements.length === 0 && <li class="mc-st none" data-empty><span class="n" /><div class="t"><p class="muted">{tx('mission.end_result.no_statements')}</p></div></li>}
-          {statements.map((x) => <ServerStatement statements={all} key={x.number} s={s} project={project} x={x} agreed={agreed} lead={lead} questions={questionsFor(x.number)} />)}
+          {statements.map((x) => <ServerStatement statements={all} key={x.number} s={s} project={project} x={x} agreed={agreed && !x.pending} lead={lead} questions={questionsFor(x.number)} />)}
         </ol>
       </section>
       {written && <section>
@@ -309,7 +311,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
       </section>}
       <ServerResultTeams s={s} project={project} />
     </div>
-    {written && (agreed || proposals.length > 0 || statements.some((x) => !x.removed)) && <footer class="mc-doc-foot">
+    {written && (agreed || active && (proposals.length > 0 || statements.some((x) => !x.removed))) && <footer class="mc-doc-foot">
       <span class="mc-foot-say" aria-live="polite">
         {waitingForScope ? tx('mission.result_revision.discovery_and_scope_decisions_are_still') : remaining > 0 ? <button type="button" class="btn sm mc-remaining" onClick={jumpToDecision}>
           <Icon name="arrow-up" size={14} />{tx('board.end_result.remaining', { count: remaining })}
@@ -318,16 +320,16 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
             : agreed && <><Icon name="circle-check" size={15} class="success-text" /><b>{tx('mission.end_result.agreed')}</b></>}
       </span>
       {agreed && <>
-        <button type="button" class="btn" disabled={busy} aria-busy={busy} onClick={() => void work.reopenEndResult(project.id)}>
+        {active && <button type="button" class="btn" disabled={busy} aria-busy={busy} onClick={() => void work.reopenEndResult(project.id)}>
           <Icon name="pencil" size={13} />
           {tx('board.end_result.reopen')}
-        </button>
+        </button>}
         <a class="btn" href={href(`/p/${project.id}/board`)}>{tx('mission.end_result.open_the_board')}</a>
       </>}
-      {(!agreed && !waitingForScope || agreed && proposals.length > 0) &&
+      {active && (!agreed && !waitingForScope || agreed && proposals.length > 0) &&
         <button type="button" class="btn primary" disabled={!loaded || busy || !!remaining} aria-busy={busy} onClick={() => void work.agreeEndResult(project.id, er!.revision, accept, drop)}>
           <Icon name="check" size={13} />
-          {agreed ? tx('board.end_result.save') : importing ? tx('mission.result_revision.approve_requirements_and_start_import') : next ? tx('board.end_result.agree_and_enter', { phase: next }) : tx('board.end_result.agree')}
+          {agreed ? tx('board.end_result.save') : importing ? tx(!phase || phase === 'define' ? 'mission.result_revision.approve_requirements_and_start_import' : 'mission.result_revision.approve_revised_requirements') : next ? tx('board.end_result.agree_and_enter', { phase: next }) : tx('board.end_result.agree')}
         </button>}
     </footer>}
   </aside>;

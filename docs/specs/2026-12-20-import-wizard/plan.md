@@ -138,7 +138,8 @@ The owner decided these on 2026-12-21. Where they differ from the decisions abov
 - The Deliverables tab stays beside the Import center.
 - On an import project, the Command center is shown as the Import center.
 - Since 2026-12-26, the Deliverables tab holds the requirements that the import lead wrote, and later the state, the tasks and the evidence of each one.
-- The approval stands in this tab when a requirement reaches outside the saved Extras, and the tab then carries a mark.
+- The approval stands in this tab when a requirement declares a part outside the saved Extras, when the lead proposes something, and after the owner reopened the requirements.
+- The tab carries a mark while a decision waits there.
 - The address of the end result opens this tab for an import, so there is one page with this content.
 
 ### Which Extras screen shows the per-cell choice

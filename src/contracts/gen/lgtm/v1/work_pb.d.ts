@@ -3547,8 +3547,8 @@ export declare type EndResult = Message<"lgtm.v1.EndResult"> & {
   agreedByExtras: boolean;
 
   /**
-   * What the saved Extras do not approve in the confirmed scope of an import, one sentence for each
-   * finding, at most 16. Empty when nothing waits for the owner's approval.
+   * The proposals and the declared cells outside the saved Extras of an import, one sentence for each, at most 16.
+   * Empty while the scope is not confirmed and after the agreement.
    *
    * @generated from field: repeated string approval_reasons = 9;
    */
@@ -3643,6 +3643,13 @@ export declare type Statement = Message<"lgtm.v1.Statement"> & {
    * @generated from field: bool dropped_by_owner = 11;
    */
   droppedByOwner: boolean;
+
+  /**
+   * True when the import lead declared a cell that the saved Extras do not import now.
+   *
+   * @generated from field: bool outside_extras = 12;
+   */
+  outsideExtras: boolean;
 };
 
 /**

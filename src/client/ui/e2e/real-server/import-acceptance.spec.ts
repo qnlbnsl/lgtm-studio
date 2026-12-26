@@ -37,7 +37,7 @@ test('an approved import requires all three checks even without child tasks', as
     { call: { tool: 'read_import_extras', result: 'extras', arguments: {} } },
     { call: { tool: 'write_end_result', result: 'requirements', arguments: {
       import_scope_ready: true,
-      statements: [{ number: 1, text: checks.map(check => '- ' + check).join('\n') }, { text: exclusion, exclusion: true }],
+      statements: [{ number: 1, scope: { guide: true }, text: checks.map(check => '- ' + check).join('\n') }, { text: exclusion, exclusion: true }],
     } } },
     text('The three checks are ready.'),
     startWorker('team'), startWorker('partial'), startWorker('complete'),

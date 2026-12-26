@@ -19,7 +19,7 @@ import {
 } from './lib';
 import { holdSideSlot, setSideSlot } from './side-slot';
 import {
-  emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, ownerDecisions, pendingProposals, importRetries, agentStatus, projectStatus,
+  emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, ownerDecisions, pendingProposals, agentStatus, projectStatus,
   KIND_LABEL, requestLabel, routeForRequest, routeForAgent, byId, selectHarnessCatalog, MAIN, isMain,
   agentTerminalPlace, stageWord,
 } from './data';
@@ -41,7 +41,7 @@ import { ServerDesignTab } from './screens/mocks';
 import { RepoView } from './screens/repo';
 import { AgentFilesPage, agentFilesOffered, useRepositoryFileBellEntries } from './agent-files';
 import { MachineWorktrees, ProjectCenter, ProjectWidgets, resetFilter } from './screens/center';
-import { approvalWaits } from './screens/import-center/waits';
+import { deliverableDecisions } from './screens/import-center/waits';
 import { ImportCenter, ImportSteps, ImportTreeState, importNavigation, importWaits, isImportProject } from './screens/import-center';
 import { discoveryStopped } from './screens/import-center/discover';
 import { useRefusedSignIns } from './sign-in-notice';
@@ -815,10 +815,9 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   if (!tab) return <div class="page" data-main aria-busy="true" />;
   const other = s.ui.panelAgent && agentOf(s, s.ui.panelAgent);
   const side = other && other.project === project.id && other.id !== chatAgent?.id ? other : null;
-  const proposals = pendingProposals(s, project).length + importRetries(s, project).length;
   const tabs: TabItem[] = importing ? [
     { id: 'center', label: tx('import_center.tab'), icon: 'layers' },
-    { id: 'deliverables', label: tx('workflow.result.deliverables'), count: proposals + (approvalWaits(project) ? 1 : 0), tone: 'warn' },
+    { id: 'deliverables', label: tx('workflow.result.deliverables'), count: deliverableDecisions(s, project), tone: 'warn' },
     { id: 'board', label: tx('app.project_navigation.board') },
     { id: 'design/architecture', label: tx('import_center.map') },
     { id: 'questions', label: tx('app.project_navigation.questions'), count: waitingQuestions(s, project.id).length, tone: 'warn' },
@@ -832,7 +831,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     { id: 'center', label: tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: true },
     chatsOffered() && { id: 'chats', label: tx('chats.tab') },
     { id: 'board', label: tx('app.project_navigation.board') },
-    (proposals || homeTab(s, project) === 'end-result') && { id: 'end-result', count: proposals, tone: 'warn', label: tx('app.project_navigation.end_result') },
+    (pendingProposals(s, project).length || homeTab(s, project) === 'end-result') && { id: 'end-result', count: pendingProposals(s, project).length, tone: 'warn', label: tx('app.project_navigation.end_result') },
     // The mock has a view for the questions of a project. The live website does not have it yet.
     { id: 'questions', label: tx('app.project_navigation.questions'), count: waitingQuestions(s, project.id).length, tone: 'warn' },
     // The view says where the project is, so its tab carries the stage. The address keeps its old name.

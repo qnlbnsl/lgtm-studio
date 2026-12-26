@@ -48,10 +48,10 @@ import type { CheckoutRecovery, PermissionLevel, ToolKind, ToolStatus } from "./
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { QuestionOption, RequestAction, RequestDecision } from "./requests_pb.js";
 import type { PostStatus } from "../../v1/work_pb.js";
+import type { ImportPart, RepositoryInventory } from "../../v1/checkouts_pb.js";
 import type { RunState } from "./actions_pb.js";
 import type { TestScope, TestSource } from "./tests_pb.js";
 import type { ImportExtraChoice, ImportExtras, ImportStatus } from "../../v1/projects_pb.js";
-import type { RepositoryInventory } from "../../v1/checkouts_pb.js";
 import type { UiPageScript } from "./serve_pb.js";
 
 /**
@@ -4097,7 +4097,7 @@ export declare type WriteEndResultRequest = Message<"lgtm.link.v1.WriteEndResult
 
   /**
    * The direct import lead confirms the final scope, including any questions skipped as inapplicable.
-   * The same write starts the import when the saved Extras approve every requirement.
+   * The same write starts the import when the declared scope of every statement lies inside the saved Extras.
    *
    * @generated from field: bool import_scope_ready = 5;
    */
@@ -4164,6 +4164,13 @@ export declare type StatementSpec = Message<"lgtm.link.v1.StatementSpec"> & {
    * @generated from field: optional bool can_defer = 7;
    */
   canDefer?: boolean | undefined;
+
+  /**
+   * What the statement covers. Required in a direct import, except for an exclusion and an addition.
+   *
+   * @generated from field: optional lgtm.link.v1.StatementScope scope = 8;
+   */
+  scope?: StatementScope | undefined;
 };
 
 /**
@@ -4171,6 +4178,68 @@ export declare type StatementSpec = Message<"lgtm.link.v1.StatementSpec"> & {
  * Use `create(StatementSpecSchema)` to create a new message.
  */
 export declare const StatementSpecSchema: GenMessage<StatementSpec>;
+
+/**
+ * StatementScope declares what a statement of a direct import covers. Studio compares this declaration with the
+ * saved Extras and never judges the text. A scope covers at least one thing, and one statement can cover several.
+ *
+ * @generated from message lgtm.link.v1.StatementScope
+ */
+export declare type StatementScope = Message<"lgtm.link.v1.StatementScope"> & {
+  /**
+   * The repository guide.
+   *
+   * @generated from field: bool guide = 1;
+   */
+  guide: boolean;
+
+  /**
+   * The design files that the repository already holds, recorded without a change.
+   *
+   * @generated from field: bool original_design = 2;
+   */
+  originalDesign: boolean;
+
+  /**
+   * The cells of Extras that the statement delivers, at most 512.
+   *
+   * @generated from field: repeated lgtm.link.v1.StatementCell cells = 3;
+   */
+  cells: StatementCell[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.StatementScope.
+ * Use `create(StatementScopeSchema)` to create a new message.
+ */
+export declare const StatementScopeSchema: GenMessage<StatementScope>;
+
+/**
+ * StatementCell is one component of the pinned inventory with one extra.
+ *
+ * @generated from message lgtm.link.v1.StatementCell
+ */
+export declare type StatementCell = Message<"lgtm.link.v1.StatementCell"> & {
+  /**
+   * The exact name of a component or a subpath in the inventory.
+   *
+   * @generated from field: string component = 1;
+   */
+  component: string;
+
+  /**
+   * The tests or the interface.
+   *
+   * @generated from field: lgtm.v1.ImportPart part = 2;
+   */
+  part: ImportPart;
+};
+
+/**
+ * Describes the message lgtm.link.v1.StatementCell.
+ * Use `create(StatementCellSchema)` to create a new message.
+ */
+export declare const StatementCellSchema: GenMessage<StatementCell>;
 
 /**
  * WriteEndResultResult names the current revision and every statement's number.
@@ -4193,14 +4262,14 @@ export declare type WriteEndResultResult = Message<"lgtm.link.v1.WriteEndResultR
   numbers: number[];
 
   /**
-   * True when this write started the import, because the saved Extras approve every requirement.
+   * True when this write started the import, because the saved Extras hold everything that the statements declare.
    *
    * @generated from field: bool approved_by_extras = 3;
    */
   approvedByExtras: boolean;
 
   /**
-   * What the saved Extras do not approve, one sentence for each finding, at most 16. The confirmed
+   * The proposals and the declared cells outside the saved Extras, one sentence for each, at most 16. The confirmed
    * scope of an import then waits for the owner.
    *
    * @generated from field: repeated string owner_decides = 4;

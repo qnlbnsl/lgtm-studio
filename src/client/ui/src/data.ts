@@ -1,3 +1,4 @@
+import { ImportStatus } from '@lgtm/api/projects';
 import type { ServerRequest } from './server/requests';
 import { agentsOfProject } from './worker-history';
 import { t as tx } from './texts';
@@ -226,12 +227,18 @@ export function resultRoute(project: Id): string {
 export function proposalRoute(project: Id, number: number): string {
   return `${resultRoute(project)}?proposal=${number}`;
 }
+/** The server takes decisions about an import until it ends. */
+export function importActive(p: Project): boolean {
+  return p.kind === 'import' && !p.archived && !p.archiving && !p.importEndRequested
+    && (!p.importStatus || p.importStatus === ImportStatus.IN_PROGRESS);
+}
 export function importRetries(s: State, p: Project): Sprint[] {
-  return p.kind === 'import' && !p.archived && !p.archiving
+  return importActive(p)
     ? s.sprints.filter(sp => sp.project === p.id && sp.phaseId === 'paused') : [];
 }
 export function pendingProposals(s: State, p: Project): number[] {
-  return !p.archived && !p.archiving ? s.pendingProposals?.get(p.id) ?? [] : [];
+  // The owner decides about the proposals of an import after the lead confirmed the draft.
+  return (p.kind === 'import' ? importActive(p) && !!p.importScopeReady : !p.archived && !p.archiving) ? s.pendingProposals?.get(p.id) ?? [] : [];
 }
 // Combine only for navigation. Answer forms and agent controls must only see actual requests.
 // A proposal has no creation timestamp in the contract. Show its destination instead of an age.
@@ -275,7 +282,8 @@ export function agentStatus(s: State, a: Agent): Status {
   if (need) return { dot: 'waiting', word: needWord!, tone: 'warn' };
   // A dialog of the program in the agent's terminal waits for the owner like a question (issue 1931).
   if (a.dialog !== undefined) return { dot: 'waiting', word: KIND_LABEL.question!, tone: 'warn' };
-  if (a.role === 'project-lead' && (s.pendingProposals?.get(a.project)?.length || s.sprints.some(sp => sp.project === a.project && sp.phaseId === 'paused' && projectOf(s, a.project)?.kind === 'import'))) return { dot: 'waiting', word: tx('chats.waiting'), tone: 'warn' };
+  const led = a.role === 'project-lead' && projectOf(s, a.project);
+  if (led && (pendingProposals(s, led).length || importRetries(s, led).length)) return { dot: 'waiting', word: tx('chats.waiting'), tone: 'warn' };
   if (a.role === 'project-lead' || a.role === 'team-lead') {
     const scope = a.role === 'project-lead' ? openRequests(s, { project: a.project }) : openRequests(s, { team: a.team });
     if (scope.length) return { dot: 'waiting', word: tx('data.agent_status.waiting_on_requests', { count: scope.length }), tone: 'warn' };

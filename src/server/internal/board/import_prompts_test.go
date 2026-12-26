@@ -24,7 +24,7 @@ ALTER TABLE projects ADD COLUMN import_deliverables text;
 CREATE TABLE requests (id text, project_id text, agent_id text, kind text, open boolean, outcome smallint);
 CREATE TABLE import_choices(project_id text,kind text,request_id text);
 ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
-UPDATE projects SET goal='The repository guide describes the interface.', import_start_commit='original',import_request_id='import',import_deliverables='["Recreate the approved page"]' WHERE id='p1';
+UPDATE projects SET goal='The repository guide describes the interface.', import_start_commit='original',import_request_id='import',import_deliverables='["Recreate the approved page"]',import_extras_inventory='{"head":"original","components":[{"name":"web"}]}' WHERE id='p1';
 DELETE FROM project_stages WHERE project_id='p1';
 UPDATE agents SET role='team_lead' WHERE id='builder-1';
 INSERT INTO import_discovery(project_id, part, state, single_product) VALUES('p1','products','reported',true);
@@ -86,7 +86,8 @@ INSERT INTO import_options(project_id,parts) VALUES('p1','interface');`)
 			t.Fatal("seeded requirements alone started import")
 		}
 		// The saved Extras approve the guide, so the confirmed draft starts the import.
-		if result, err := b.WriteEndResult(ctx, tx, lead, &linkv1.WriteEndResultRequest{ImportScopeReady: true}); err != nil || !result.ApprovedByExtras {
+		if result, err := b.WriteEndResult(ctx, tx, lead, &linkv1.WriteEndResultRequest{ImportScopeReady: true, Statements: []*linkv1.StatementSpec{
+			{Number: new(uint32(1)), Text: "Recreate the approved page", Scope: &linkv1.StatementScope{Guide: true}}}}); err != nil || !result.ApprovedByExtras {
 			t.Fatal("the saved Extras did not start the import", result, err)
 		}
 		current, err := b.OpeningSteps(ctx, tx, lead)
@@ -163,7 +164,7 @@ func TestDirectImportScopeGate(t *testing.T) {
 		if _, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_deliverables text;
  CREATE TABLE requests(id text, project_id text, open boolean, outcome smallint, agent_id text, kind text);
  CREATE TABLE import_choices(project_id text,kind text,request_id text);
- UPDATE projects SET import_start_commit='original',import_request_id='import',import_deliverables='["Document the repository"]' WHERE id='p1';
+ UPDATE projects SET import_start_commit='original',import_request_id='import',import_deliverables='["The guide describes the repository"]',import_extras_inventory='{"head":"original","components":[{"name":"web"},{"name":"tool"}]}' WHERE id='p1';
  DELETE FROM project_stages WHERE project_id='p1';
  INSERT INTO import_discovery(project_id,part) VALUES('p1','products');`); err != nil {
 			return err
@@ -171,8 +172,11 @@ func TestDirectImportScopeGate(t *testing.T) {
 		if _, err := f.board.EnterFirstPhase(ctx, tx, "p1"); err != nil {
 			return err
 		}
-		// Extras hold no such work, so each confirmed draft of this test waits for the owner.
-		if _, err := f.board.WriteEndResult(ctx, tx, lead, &linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{{Text: "The team keeps a list of its meetings."}}}); err != nil {
+		// Extras do not hold these tests, so each confirmed draft of this test waits for the owner.
+		if _, err := f.board.WriteEndResult(ctx, tx, lead, &linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{
+			{Number: new(uint32(1)), Text: "The guide describes the repository.", Scope: &linkv1.StatementScope{Guide: true}},
+			{Text: "The tests of the tool are matched to suites. The interface of web is in OpenPencil.", Scope: &linkv1.StatementScope{Cells: []*linkv1.StatementCell{
+				{Component: "tool", Part: web.ImportPart_IMPORT_PART_TESTS}, {Component: "web", Part: web.ImportPart_IMPORT_PART_INTERFACE}}}}}}); err != nil {
 			return err
 		}
 		confirm := func() (*linkv1.WriteEndResultResult, error) {
@@ -205,7 +209,7 @@ func TestDirectImportScopeGate(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if len(result.OwnerDecides) != 1 || !strings.Contains(result.OwnerDecides[0], "Statement 2 names no part of the import.") {
+		if len(result.OwnerDecides) != 2 || result.OwnerDecides[0] != "Statement 2 includes the tests of tool, which Extras do not hold." {
 			t.Fatalf("the owner decides about %v", result.OwnerDecides)
 		}
 		next := "Review the repository guide."

@@ -246,15 +246,26 @@ There is no separate plan approval.
 On 2026-12-26, the owner decided how this rule applies to an import with Extras.
 Saving Extras approves everything inside that choice, and the button says that it starts the import.
 The lead then writes the requirements and confirms the scope with `write_end_result`.
-In the same write, the server compares each requirement with the saved choice.
-When every requirement lies inside the choice, the server agrees the revision and the project enters Import.
+Each requirement declares what it covers as data in the field `scope`.
+A scope names the repository guide, the original design, or pairs of a component of the saved inventory and an extra, which is the user interface or the tests.
+An exclusion declares no scope, and a proposal may declare one.
+The server compares only this data with the saved choice, and it does not judge the text of a requirement.
+The tool refuses a missing scope, an unknown component, a missing guide and a part set to Now that no requirement covers.
+The refusal gives the exact reason, so the lead corrects the draft itself and nothing waits for the owner.
+When no requirement is a proposal and every declared part is set to Now, the same write agrees the revision and the project enters Import.
 The record says that the agreement came from the saved Extras.
-A requirement of the user interface must name a part that is set to Now.
-A requirement about tests must name a test part that is set to Now.
-The server reads the text of each statement, and it never relies on a claim of the lead.
-The owner still decides about another component, an installation without permission, a suite that was not chosen, a proposal, product work and a requirement that the server cannot place.
+The owner still decides about each proposal and each declared part that is not set to Now.
 The tool returns these findings to the lead, and the Deliverables tab shows them beside the approval.
-The approval never widens a permission, because each preview, installation and test run checks its own permission again.
+The lead sends everything beyond the saved Extras as a proposal, such as a product change or another preview strategy.
+
+The saved Extras are the limit of the work, whatever a requirement says.
+The briefs of the teams and of the reviewers carry the saved choice as data, and they say that it wins over the text of a requirement.
+Work beyond the choice stays undone, and a team reports it to its lead.
+The approval gives no permission.
+Studio checks the owner's preview decision at each start of a preview and at each installation that it runs.
+Studio accepts one test run, from the import lead, with exactly the chosen suites on the baseline commit.
+Only the delivery of the import merges its branch, because the merge tool refuses a direct import.
+A command that an agent runs in its own shell is limited by its permission level and by the requests of that level, and not by the saved Extras.
 The owner can reopen the requirements after the start, and then the next approval is the owner's own.
 The rule is the same in every [deployment mode](../modes.md), on PostgreSQL and on SQLite, and it needs no open website.
 

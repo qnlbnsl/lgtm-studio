@@ -162,8 +162,7 @@ export function ImportTreeState({ s, project }: Pick<StepProps, 's' | 'project'>
   if (wait?.step === 'products') return <>{t('import_center.sidebar.products')}</>;
   if (wait?.step === 'extras') return <>{t('import_center.sidebar.extras')}</>;
   const step = reachedStep(s, project);
-  // The rest of the work goes on while one part waits, so a measured import keeps its percentage.
-  if (step === 'import') return <ImportPercentage s={s} project={project} unmeasured={t(wait ? 'chats.waiting' : statusText[ImportStatus.IN_PROGRESS])} />;
+  if (step === 'import') return <ImportPercentage s={s} project={project} waits={wait && t(waitText[wait.for])} />;
   // The row has room for a short word. The header says what the import waits for.
   if (wait) return <span title={t(waitText[wait.for])}>{t('chats.waiting')}</span>;
   return <>{t(step === 'discover' ? 'import_center.progress.state.found' : statusText[ImportStatus.IN_PROGRESS])}</>;

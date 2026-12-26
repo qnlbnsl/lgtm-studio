@@ -73,8 +73,9 @@ If a requested preview requires product refactoring, record a recommendation for
 - Use `proposed` only for new scope or an explicit amendment. Explain the benefit, owner effort and deferral option. Never use a proposal to record routine execution, verification, packaging, local commits or publishing.
 - Studio creates and verifies `.lgtm/studio.json` automatically. Leave it out of the draft, tasks, questions and team assignments. Keep the baseline separate from sprint requirements. Leave further runs to the owner in Tests.
 - Set `import_scope_ready` to true in the final `write_end_result` during Define. Resolve cancelled or missing decisions before confirmation. A single-product finding can settle a cancelled Products question. Wait until discovery has ended and every applicable scope question has an answer. Confirm even if no questions apply. Confirm again after any draft edit or new scope question.
-- The confirmation starts Import when Studio finds every requirement inside the saved Extras. In each visual or test statement, name in backticks the exact path of every Now cell that it delivers. Cover every Now interface cell when previews are permitted. Leave out other components, suites, product changes and installations.
-- When `approved_by_extras` is true, continue with the assignments. Otherwise correct each statement that `owner_decides` finds too broad and confirm again. The owner approves a real extension in Deliverables. If a real decision is missing, summarize the implications and make `ask_owner` the last call of the turn.
+- Declare in `scope` what each positive statement covers: `guide`, `original_design`, or the `cells` that it delivers. Cover the guide and every Now cell. The guide statement can declare the tests cells that it documents.
+- The saved Extras limit the work, whatever a statement says. Send anything beyond them as a proposal.
+- When `approved_by_extras` is true, Import has started: continue with the assignments. Otherwise `owner_decides` names what the owner decides in Deliverables. If a decision is missing, make `ask_owner` the last call of the turn.
 
 ## Check the running interface before saving mockups
 

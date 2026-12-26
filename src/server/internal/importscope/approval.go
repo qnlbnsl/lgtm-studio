@@ -2,282 +2,211 @@ package importscope
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/encoding/protojson"
 
+	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 )
 
-// maxFindings bounds what one approval names.
-const maxFindings = 16
+// maxFindings bounds what one approval names, and maxStatementCells what one statement declares.
+const (
+	maxFindings       = 16
+	maxStatementCells = 512
+)
 
-// Requirement is one statement of the final draft of an import.
+// Requirement is what one statement of a direct import declares. Its text plays no part here: the
+// limits of the work are the saved Extras and the permissions, and each of them is checked where
+// the work happens.
 type Requirement struct {
-	Number    int
-	Text      string
+	Number int
+	Scope  *link.StatementScope
+	// Exclusion is a statement of what the import leaves out. It declares no scope.
 	Exclusion bool
-	// Pending is a proposal that the owner has not decided.
+	// Pending is a proposal that the owner has not decided. It may declare a scope.
 	Pending bool
 }
 
-// approval is what the saved Extras of an import approve.
-type approval struct {
+// Choice is what the owner chose for a direct import, and the scan that the choice was made from.
+type Choice struct {
+	// Direct is false for a project without a starting commit, which has no Extras.
+	Direct    bool
 	extras    *web.ImportExtras
 	inventory *web.RepositoryInventory
-	// policy is the owner's permission to run the applications: prepare, manual, skip, or empty.
-	policy string
-	// unchosen are the test suites of the definition that the owner did not choose.
-	unchosen []string
-	// seeded counts the statements with which Studio started the draft. They describe the guide.
-	seeded int
 }
 
-// Outside returns what the saved Extras of an import do not approve in its confirmed requirements, one
-// sentence for each finding. The owner approves the requirements with Extras when it returns nothing.
-// It judges the text that the owner reads, never a claim of the lead, and it grants nothing: the start
-// of a preview, an installation and a test run each check the owner's permission again.
-func Outside(ctx context.Context, q rowReader, project string, requirements []Requirement) ([]string, error) {
-	var a approval
-	var raw, inventory, head, deliverables, definition string
-	err := q.QueryRow(ctx, `SELECT p.import_extras,p.import_extras_inventory,coalesce(p.import_start_commit,''),p.import_deliverables,
- coalesce((SELECT o.setup_policy FROM import_options o WHERE o.project_id=p.id),''),
- coalesce((SELECT o.test_definition FROM import_options o WHERE o.project_id=p.id),'')
- FROM projects p WHERE p.id=$1`, project).
-		Scan(&raw, &inventory, &head, &deliverables, &a.policy, &definition)
+func ReadChoice(ctx context.Context, q rowReader, project string) (c Choice, err error) {
+	var raw, inventory, head string
+	err = q.QueryRow(ctx, "SELECT coalesce(import_start_commit,''),coalesce(import_extras,''),coalesce(import_extras_inventory,'') FROM projects WHERE id=$1", project).
+		Scan(&head, &raw, &inventory)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return []string{"The import was not found."}, nil
+		return c, nil
 	}
 	if err != nil {
-		return nil, err
+		return c, err
 	}
-	if a.extras, err = DecodeExtras(raw); err != nil {
-		return nil, err
-	}
-	if a.extras == nil {
-		return []string{"The owner has not saved Extras."}, nil
-	}
-	a.inventory = PinnedInventory(inventory, head)
-	var seeded []string
-	if err := json.Unmarshal([]byte(deliverables), &seeded); err != nil {
-		return nil, err
-	}
-	a.seeded = len(seeded)
-	if definition != "" {
-		var suites struct {
-			Suites []struct {
-				Key string `json:"key"`
-			} `json:"suites"`
-		}
-		if err := json.Unmarshal([]byte(definition), &suites); err != nil {
-			return []string{"Studio cannot read the test definition of this import."}, nil
-		}
-		for _, suite := range suites.Suites {
-			if !slices.Contains(a.extras.Suites, suite.Key) {
-				a.unchosen = append(a.unchosen, suite.Key)
-			}
-		}
-	}
-	return a.outside(requirements), nil
+	c.Direct = head != ""
+	c.inventory = PinnedInventory(inventory, head)
+	c.extras, err = DecodeExtras(raw)
+	return c, err
 }
 
-var (
-	// target is a verification target at the start of a check, such as [screens:12].
-	target = regexp.MustCompile(`(?m)^\s*(?:-\s+)?\[(?:design|design-edit|screens?|components|state):[^\]\n]*\]`)
-	tag    = regexp.MustCompile(`\[[a-z-]+:[^\]\n]*\]`)
-	quoted = regexp.MustCompile("`([^`\n]+)`")
-	// slashed is a path outside backticks. A single word counts as a path only in backticks.
-	slashed = regexp.MustCompile(`[\w@.\-\[\]()]+(?:/[\w@.\-\[\]()]+)+`)
-	tests   = regexp.MustCompile(`(?i)\b(?:tests?|suites?)\b`)
-	runs    = regexp.MustCompile(`(?i)\b(?:runs?|execut(?:e|es)|reruns?)\b`)
+// Extras is the saved selection, and nil before the owner saved one.
+func (c Choice) Extras() *web.ImportExtras { return c.extras }
 
-	// An instruction opens a sentence or a check. A description such as "the guide lists the install
-	// command" is none.
-	opening = `(?im)(?:^|[.;:]\s)\s*(?:[-*]\s+|\d+\.\s+)?(?:(?:then|also|first|next)\s+)?`
-	install = regexp.MustCompile(opening + `(?:install|download)\b` +
-		`|(?i)\b(?:studio|agents?|teams?|the (?:lead|team|import|agents?))\s+(?:(?:then|first|also|may|can|will)\s+)?(?:installs?|downloads?)\b` +
-		`|(?i)\b(?:run|runs|execute|executes)\b[^.\n]*\b(?:npm (?:ci|i|install)|pnpm (?:i|install|add)|yarn(?: install| add)?|bun (?:i|install|add)|pip3? install|go install)\b`)
-	host = regexp.MustCompile(`(?i)\b(?:run|runs|execute|executes|with|install|installs)\b[^.\n]*\b(?:brew|apt|apt-get|dnf|pacman|(?:npm|pnpm)\s[^.\n]*(?:-g|--global))\b`)
-	work = regexp.MustCompile(opening + `(?:refactor|rewrite|fix|repair|upgrade|migrate|delete|remove|replace|publish|push|merge|deploy|release|implement|redesign)\b`)
-)
+// Declaration says why the tool refuses what a statement declares. name is how the refusal calls the statement.
+func (c Choice) Declaration(name string, r Requirement) string {
+	switch {
+	case !c.Direct:
+		if r.Scope != nil {
+			return name + " declares a scope. Only a direct import takes one."
+		}
+		return ""
+	case r.Exclusion:
+		if r.Scope != nil {
+			return name + " is an exclusion, which declares no scope."
+		}
+		return ""
+	case !r.Scope.GetGuide() && !r.Scope.GetOriginalDesign() && len(r.Scope.GetCells()) == 0:
+		if r.Pending {
+			return ""
+		}
+		return name + " declares no scope. Set scope to guide, original_design or the cells that it delivers. Send work beyond the saved Extras as a proposal."
+	case len(r.Scope.Cells) > maxStatementCells:
+		return fmt.Sprintf("%s declares more than %d cells.", name, maxStatementCells)
+	}
+	for _, cell := range r.Scope.Cells {
+		if part(cell.Part) == "" {
+			return name + " declares a cell without the part tests or interface."
+		}
+		if c.inventory == nil {
+			return "The scan of the starting commit is missing, so " + name + " cannot name a component."
+		}
+		if !c.known(cell.Component) {
+			return fmt.Sprintf("%s declares %q, which is no component of the inventory in read_import_extras. Use the exact name.", name, cut(cell.Component))
+		}
+	}
+	return ""
+}
 
-func (a approval) outside(requirements []Requirement) []string {
+// Incomplete says why the lead cannot confirm these requirements yet. The lead corrects them itself, so
+// nothing here waits for the owner.
+func (c Choice) Incomplete(requirements []Requirement) string {
+	if c.inventory == nil {
+		return "The scan of the starting commit is missing, so the scope cannot be confirmed."
+	}
+	guide := false
+	covered := map[string]bool{}
+	for _, r := range requirements {
+		if refusal := c.Declaration(fmt.Sprintf("Statement %d", r.Number), r); refusal != "" {
+			return refusal
+		}
+		// A proposal covers its cells too: the owner decides whether this work changes.
+		guide = guide || r.Scope.GetGuide() && !r.Pending
+		for _, cell := range r.Scope.GetCells() {
+			covered[key(cell.Component, cell.Part)] = true
+		}
+	}
+	if !guide {
+		return "No statement covers the repository guide. Set guide in the scope of the statement that delivers it."
+	}
+	for _, cell := range c.extras.GetCells() {
+		if cell.Timing == web.ImportExtraChoice_TIMING_NOW && !covered[key(cell.Component, cell.Part)] {
+			return fmt.Sprintf("No statement covers the %s of %s, which Extras import now.", part(cell.Part), cell.Component)
+		}
+	}
+	return ""
+}
+
+// Outside returns the proposals and the declared cells that the saved Extras do not hold, one sentence for
+// each. The saved Extras approve the requirements when it returns nothing.
+func (c Choice) Outside(requirements []Requirement) []string {
 	var found []string
 	add := func(format string, args ...any) {
 		if sentence := fmt.Sprintf(format, args...); len(found) < maxFindings && !slices.Contains(found, sentence) {
 			found = append(found, sentence)
 		}
 	}
-	const ui, suite = web.ImportPart_IMPORT_PART_INTERFACE, web.ImportPart_IMPORT_PART_TESTS
-	screens := NowPaths(a.extras, ui)
-	permitted := a.policy == "prepare" || a.policy == "manual"
-	delivered := map[string]bool{}
 	for _, r := range requirements {
 		if r.Pending {
 			add("Statement %d is a proposal.", r.Number)
 			continue
 		}
-		visual := target.MatchString(r.Text)
-		paths := namedPaths(r.Text)
-		if r.Exclusion {
-			// An exclusion may not take back a part that the owner imports now.
-			for _, name := range paths {
-				for _, part := range []web.ImportPart{ui, suite} {
-					if cell := a.cell(name, part); cell != nil && cell.Timing == web.ImportExtraChoice_TIMING_NOW && (part == suite || permitted) {
-						add("Statement %d excludes work on %s, which Extras import now.", r.Number, cell.Component)
-					}
-				}
+		for _, cell := range c.beyond(r) {
+			held := slices.ContainsFunc(c.extras.Cells, func(saved *web.ImportExtraChoice) bool {
+				return saved.Component == cell.Component && saved.Part == cell.Part
+			})
+			end := "hold"
+			if held {
+				end = "import now"
 			}
-			if visual && permitted && len(screens) > 0 {
-				add("Statement %d excludes a part of the user interface, which Extras import now.", r.Number)
-			}
-			continue
-		}
-		if host.MatchString(r.Text) {
-			add("Statement %d installs a tool on the machine.", r.Number)
-		} else if a.policy != "prepare" && install.MatchString(r.Text) {
-			add("Statement %d installs packages, which the owner has not permitted.", r.Number)
-		}
-		if work.MatchString(r.Text) {
-			add("Statement %d asks for work that is no part of an import.", r.Number)
-		}
-		guide := !visual && r.Number > 0 && r.Number <= a.seeded
-		for _, key := range a.unchosen {
-			if runsSuite(r.Text, key, guide) {
-				add("Statement %d uses the test suite %s, which the owner did not choose.", r.Number, key)
-			}
-		}
-		if a.inventory == nil && (visual || !guide && tests.MatchString(r.Text)) {
-			add("Studio cannot check statement %d without the scan of the starting commit.", r.Number)
-			continue
-		}
-		switch {
-		case visual:
-			if len(screens) > 0 && !permitted {
-				add("Statement %d needs the running application, which the owner has not permitted.", r.Number)
-			}
-			var names bool
-			for _, name := range paths {
-				cell := a.cell(name, ui)
-				switch {
-				case cell != nil && cell.Timing == web.ImportExtraChoice_TIMING_NOW:
-					names, delivered[cell.Component] = true, true
-				case cell != nil:
-					add("Statement %d includes the user interface of %s, which Extras do not import now.", r.Number, cell.Component)
-				default:
-					if group := a.measured(name, ui); group != "" {
-						add("Statement %d includes the user interface of %s, which Extras do not hold.", r.Number, group)
-					}
-				}
-			}
-			if !names {
-				add("Statement %d names no user interface that Extras import now.", r.Number)
-			}
-		case guide:
-			// Studio started the draft with this statement, and every import writes the guide.
-		case tests.MatchString(r.Text):
-			var names bool
-			for _, name := range paths {
-				cell := a.cell(name, suite)
-				switch {
-				case cell != nil && cell.Timing == web.ImportExtraChoice_TIMING_NOW:
-					names = true
-				case cell != nil:
-					add("Statement %d includes the tests of %s, which Extras do not import now.", r.Number, cell.Component)
-				default:
-					if group := a.measured(name, suite); group != "" {
-						add("Statement %d includes the tests of %s, which Extras do not hold.", r.Number, group)
-					}
-				}
-			}
-			if !names {
-				add("Statement %d names no tests that Extras import now.", r.Number)
-			}
-		default:
-			add("Statement %d names no part of the import.", r.Number)
-		}
-	}
-	if permitted {
-		for _, name := range screens {
-			if !delivered[name] {
-				add("No statement delivers the user interface of %s.", name)
-			}
+			add("Statement %d includes the %s of %s, which Extras do not %s.", r.Number, part(cell.Part), cell.Component, end)
 		}
 	}
 	return found
 }
 
-// runsSuite reports a use of a test suite. The guide may name every suite, but it runs none.
-func runsSuite(text, key string, guide bool) bool {
-	named := "`" + key + "`"
-	if !guide {
-		return strings.Contains(text, named)
+// Beyond reports that a requirement declares a cell that the saved Extras do not import now.
+func (c Choice) Beyond(r Requirement) bool { return len(c.beyond(r)) > 0 }
+
+func (c Choice) beyond(r Requirement) []*link.StatementCell {
+	if c.extras == nil || r.Exclusion {
+		return nil
 	}
-	for _, sentence := range strings.FieldsFunc(text, func(r rune) bool { return r == '\n' || r == ';' }) {
-		if strings.Contains(sentence, named) && runs.MatchString(strings.ReplaceAll(sentence, named, "")) {
+	return slices.DeleteFunc(slices.Clone(r.Scope.GetCells()), func(cell *link.StatementCell) bool {
+		return slices.ContainsFunc(c.extras.Cells, func(saved *web.ImportExtraChoice) bool {
+			return saved.Component == cell.Component && saved.Part == cell.Part && saved.Timing == web.ImportExtraChoice_TIMING_NOW
+		})
+	})
+}
+
+func (c Choice) known(name string) bool {
+	for _, group := range c.inventory.GetComponents() {
+		if group.Name == name || slices.ContainsFunc(group.Subpaths, func(sub *web.ImportSubpath) bool { return sub.Name == name }) {
 			return true
 		}
 	}
 	return false
 }
 
-// namedPaths returns the repository paths that a statement names. A path stands in backticks or holds a slash.
-func namedPaths(text string) []string {
-	text = tag.ReplaceAllString(text, " ")
-	var names []string
-	add := func(name string) {
-		name = strings.TrimPrefix(strings.TrimRight(strings.TrimSpace(name), "/.,"), "./")
-		if clean, ok := importpaths.File(name); ok && !slices.Contains(names, clean) {
-			names = append(names, clean)
-		}
+func key(component string, p web.ImportPart) string { return fmt.Sprintf("%d %s", p, component) }
+
+// part names an extra, and nothing for a part that Extras do not offer.
+func part(p web.ImportPart) string {
+	switch p {
+	case web.ImportPart_IMPORT_PART_INTERFACE:
+		return "user interface"
+	case web.ImportPart_IMPORT_PART_TESTS:
+		return "tests"
 	}
-	for _, match := range quoted.FindAllStringSubmatch(text, -1) {
-		add(match[1])
-	}
-	for _, match := range slashed.FindAllString(quoted.ReplaceAllString(text, " "), -1) {
-		add(match)
-	}
-	return names
+	return ""
 }
 
-func holds(component, name string) bool {
-	return component == name || component != "Root" && strings.HasPrefix(name, component+"/")
+// cut bounds a name that the lead wrote before a refusal repeats it.
+func cut(name string) string {
+	if runes := []rune(name); len(runes) > 128 {
+		return string(runes[:128])
+	}
+	return name
 }
 
-// cell returns the closest cell of Extras that holds a path. A cell of a nested folder precedes its parent.
-func (a approval) cell(name string, part web.ImportPart) *web.ImportExtraChoice {
-	var closest *web.ImportExtraChoice
-	for _, c := range a.extras.GetCells() {
-		if c.Part == part && holds(c.Component, name) && (closest == nil || len(c.Component) > len(closest.Component)) {
-			closest = c
-		}
+// EncodeScope is the stored form of a declaration. An absent declaration is stored as empty text.
+func EncodeScope(scope *link.StatementScope) (string, error) {
+	if scope == nil {
+		return "", nil
 	}
-	return closest
+	raw, err := protojson.Marshal(scope)
+	return string(raw), err
 }
 
-// measured returns the scanned folder with screens or tests that holds a path outside every cell.
-func (a approval) measured(name string, part web.ImportPart) string {
-	var closest string
-	consider := func(folder string, tests, screens uint32, components bool) {
-		has := tests > 0
-		if part == web.ImportPart_IMPORT_PART_INTERFACE {
-			has = screens > 0 || components
-		}
-		if has && holds(folder, name) && len(folder) > len(closest) {
-			closest = folder
-		}
+func DecodeScope(raw string) (*link.StatementScope, error) {
+	if raw == "" {
+		return nil, nil
 	}
-	for _, c := range a.inventory.GetComponents() {
-		consider(c.Name, c.Tests, c.Screens, c.HasInterfaceComponents)
-		for _, sub := range c.Subpaths {
-			consider(sub.Name, sub.Tests, sub.Screens, sub.HasInterfaceComponents)
-		}
-	}
-	return closest
+	scope := new(link.StatementScope)
+	return scope, protojson.Unmarshal([]byte(raw), scope)
 }

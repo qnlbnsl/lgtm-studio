@@ -41,3 +41,7 @@
 .ip-spin { animation: ip-spin 1.2s linear infinite; }
 @keyframes ip-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ip-spin { animation: none; } }
+
+/* A measured import that waits for the owner, in the row of the project tree. */
+.ip-waits { display: inline-flex; align-items: center; gap: 4px; }
+.ip-waits > span { display: inline-flex; }

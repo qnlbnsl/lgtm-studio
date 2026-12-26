@@ -40,12 +40,14 @@ type statementRow struct {
 	Proposed  bool
 	Pending   bool
 	Dropped   bool
+	// Scope is what a statement of a direct import declares, in its stored form.
+	Scope string
 }
 
 // readStatements returns the statements of a project's end result, by their numbers.
 func readStatements(ctx context.Context, q querier, projectID string) (map[int]statementRow, error) {
 	rows, err := q.Query(ctx, `
-SELECT number, text, exclusion, removed, revision, proposed, pending, dropped_by_owner FROM end_result_statements WHERE project_id = $1`, projectID)
+SELECT number, text, exclusion, removed, revision, proposed, pending, dropped_by_owner, scope FROM end_result_statements WHERE project_id = $1`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -120,6 +122,21 @@ func (b *Board) WriteEndResult(ctx context.Context, tx *store.Tx, callerID strin
 	}
 	// Every number is checked before the first change, because a refused call commits.
 	named := append([]uint32{}, req.GetRemoveNumbers()...)
+	var choice importscope.Choice
+	if p.Import {
+		if choice, err = importscope.ReadChoice(ctx, tx, p.ID); err != nil {
+			return nil, err
+		}
+	}
+	for i, spec := range req.GetStatements() {
+		name := "statements[" + strconv.Itoa(i+1) + "]"
+		if spec.Number != nil {
+			name = "Statement " + strconv.Itoa(int(spec.GetNumber()))
+		}
+		if refusal := choice.Declaration(name, declared(0, spec)); refusal != "" {
+			return nil, invalid(refusal)
+		}
+	}
 	for _, spec := range req.GetStatements() {
 		if p.Import {
 			if err := checkImportAmendment(spec.Text, spec.Proposed, stage.Agreed, statements); err != nil {
@@ -189,6 +206,15 @@ func (b *Board) WriteEndResult(ctx context.Context, tx *store.Tx, callerID strin
 	if err := checkScopeEdits(ctx, tx, p.ID, statements, req); err != nil {
 		return nil, err
 	}
+	if req.ImportScopeReady {
+		requirements, err := requirementsAfter(statements, req)
+		if err != nil {
+			return nil, err
+		}
+		if refusal := choice.Incomplete(requirements); refusal != "" {
+			return nil, invalid(refusal)
+		}
+	}
 	var revision int
 	if err := tx.QueryRow(ctx, `
 UPDATE project_stages SET end_result_revision = end_result_revision + 1, next_steps = coalesce($2, next_steps)
@@ -207,21 +233,25 @@ WHERE project_id = $1 RETURNING end_result_revision`, p.ID, req.NextSteps).Scan(
 		}
 	}
 	for _, spec := range req.GetStatements() {
+		scope, err := importscope.EncodeScope(spec.Scope)
+		if err != nil {
+			return nil, err
+		}
 		if spec.Number != nil {
 			if err := changeStatement(ctx, tx, p.ID, statements[int(spec.GetNumber())], spec.GetText(), spec.GetExclusion(), revision); err != nil {
 				return nil, err
 			}
 			if _, err := tx.Exec(ctx, `
-UPDATE end_result_statements SET proposed = $3, pending = $3, failure_prevented = $4, owner_work = $5, can_defer = $6
-WHERE project_id = $1 AND number = $2`, p.ID, int(spec.GetNumber()), spec.Proposed, spec.FailurePrevented, spec.OwnerWork, spec.CanDefer); err != nil {
+UPDATE end_result_statements SET proposed = $3, pending = $3, failure_prevented = $4, owner_work = $5, can_defer = $6, scope = $7
+WHERE project_id = $1 AND number = $2`, p.ID, int(spec.GetNumber()), spec.Proposed, spec.FailurePrevented, spec.OwnerWork, spec.CanDefer, scope); err != nil {
 				return nil, err
 			}
 			continue
 		}
 		if _, err := tx.Exec(ctx, `
-INSERT INTO end_result_statements (project_id, number, text, exclusion, revision, proposed, pending, failure_prevented, owner_work, can_defer)
-VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9)`,
-			p.ID, next, spec.GetText(), spec.GetExclusion(), revision, spec.Proposed, spec.FailurePrevented, spec.OwnerWork, spec.CanDefer); err != nil {
+INSERT INTO end_result_statements (project_id, number, text, exclusion, revision, proposed, pending, failure_prevented, owner_work, can_defer, scope)
+VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9, $10)`,
+			p.ID, next, spec.GetText(), spec.GetExclusion(), revision, spec.Proposed, spec.FailurePrevented, spec.OwnerWork, spec.CanDefer, scope); err != nil {
 			return nil, err
 		}
 		next++
@@ -247,8 +277,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9)`,
 	return result, err
 }
 
-// approveByExtras starts an import whose confirmed requirements lie inside the saved Extras, in the write
-// that confirms them. Saving Extras is the owner's approval, so this is the agreement of that approval.
+// approveByExtras starts an import whose declared scope lies inside the saved Extras, in the write that
+// confirms it. Saving Extras is the owner's approval, so this is the agreement of that approval.
 // It returns what the owner still decides, and then nothing starts.
 func (b *Board) approveByExtras(ctx context.Context, tx *store.Tx, p project, revision int) ([]string, error) {
 	reasons, err := approvalReasons(ctx, tx, p.ID)
@@ -271,13 +301,58 @@ func approvalReasons(ctx context.Context, q querier, projectID string) ([]string
 	if err != nil {
 		return nil, err
 	}
+	requirements, err := activeRequirements(statements)
+	if err != nil {
+		return nil, err
+	}
+	choice, err := importscope.ReadChoice(ctx, q, projectID)
+	return choice.Outside(requirements), err
+}
+
+// activeRequirements are the declarations of the statements that still hold, by their numbers.
+func activeRequirements(statements map[int]statementRow) ([]importscope.Requirement, error) {
 	requirements := make([]importscope.Requirement, 0, len(statements))
 	for _, number := range slices.Sorted(maps.Keys(statements)) {
-		if s := statements[number]; !s.Removed && !s.Dropped {
-			requirements = append(requirements, importscope.Requirement{Number: number, Text: s.Text, Exclusion: s.Exclusion, Pending: s.Pending})
+		s := statements[number]
+		if s.Removed || s.Dropped {
+			continue
 		}
+		scope, err := importscope.DecodeScope(s.Scope)
+		if err != nil {
+			return nil, err
+		}
+		requirements = append(requirements, importscope.Requirement{Number: number, Scope: scope, Exclusion: s.Exclusion, Pending: s.Pending})
 	}
-	return importscope.Outside(ctx, q, projectID, requirements)
+	return requirements, nil
+}
+
+func declared(number int, spec *linkv1.StatementSpec) importscope.Requirement {
+	return importscope.Requirement{Number: number, Scope: spec.Scope, Exclusion: spec.Exclusion, Pending: spec.Proposed}
+}
+
+// requirementsAfter are the declarations that a write leaves. A new statement gets the next free number.
+func requirementsAfter(statements map[int]statementRow, req *linkv1.WriteEndResultRequest) ([]importscope.Requirement, error) {
+	kept := maps.Clone(statements)
+	next := 1
+	for number := range statements {
+		next = max(next, number+1)
+	}
+	for _, number := range req.RemoveNumbers {
+		delete(kept, int(number))
+	}
+	var changed []importscope.Requirement
+	for _, spec := range req.Statements {
+		number := int(spec.GetNumber())
+		if spec.Number == nil {
+			number, next = next, next+1
+		}
+		delete(kept, number)
+		changed = append(changed, declared(number, spec))
+	}
+	requirements, err := activeRequirements(kept)
+	requirements = append(requirements, changed...)
+	slices.SortFunc(requirements, func(a, b importscope.Requirement) int { return a.Number - b.Number })
+	return requirements, err
 }
 
 func endResultWriteResult(ctx context.Context, tx *store.Tx, projectID string, revision int) (*linkv1.WriteEndResultResult, error) {
@@ -438,7 +513,7 @@ func (b *Board) DecideStatement(ctx context.Context, tx *store.Tx, projectID str
 	var revision int
 	if err := tx.QueryRow(ctx, `
 UPDATE project_stages SET end_result_revision = end_result_revision + 1,
-    agreed_revision = CASE WHEN end_result_agreed THEN end_result_revision + 1 ELSE agreed_revision END,
+    agreed_revision = CASE WHEN end_result_agreed THEN end_result_revision + 1 ELSE agreed_revision END, agreed_by_extras = false,
     screens_change = NULL, screen_change_after_mockup_revision = NULL
 WHERE project_id = $1 RETURNING end_result_revision`, projectID).Scan(&revision); err != nil {
 		return err
@@ -510,16 +585,11 @@ func (b *Board) agree(ctx context.Context, tx *store.Tx, req *webv1.AgreeEndResu
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-UPDATE project_stages SET end_result_agreed = true, agreed_revision = $2, agreed_at = transaction_timestamp(),
+UPDATE project_stages SET end_result_agreed = true, agreed_revision = $2, agreed_at = transaction_timestamp(), agreed_by_extras = $4,
     screens_change = CASE WHEN $3 THEN NULL ELSE screens_change END,
     screen_change_after_mockup_revision = CASE WHEN $3 THEN NULL ELSE screen_change_after_mockup_revision END
-WHERE project_id = $1`, p.ID, current, len(req.AcceptNumbers) > 0); err != nil {
+WHERE project_id = $1`, p.ID, current, len(req.AcceptNumbers) > 0, byExtras); err != nil {
 		return err
-	}
-	if byExtras {
-		if _, err := tx.Exec(ctx, "UPDATE project_stages SET agreed_by_extras = true WHERE project_id = $1", p.ID); err != nil {
-			return err
-		}
 	}
 	if err := recordScope(ctx, tx, p.ID); err != nil {
 		return err
@@ -699,12 +769,11 @@ func loadEndResult(ctx context.Context, q querier, projectID string) (*webv1.End
 	var revision int32
 	var agreedRevision *int32
 	var agreedAt *time.Time
-	var phase string
 	err := q.QueryRow(ctx, `
 SELECT coalesce((SELECT goal FROM projects WHERE id = s.project_id), ''), s.end_result_revision, s.end_result_agreed,
-    s.agreed_revision, s.agreed_at, s.next_steps, s.agreed_by_extras, s.phase_id
+    s.agreed_revision, s.agreed_at, s.next_steps, s.agreed_by_extras
 FROM project_stages s WHERE s.project_id = $1`, projectID).
-		Scan(&result.Goal, &revision, &result.Agreed, &agreedRevision, &agreedAt, &result.NextSteps, &result.AgreedByExtras, &phase)
+		Scan(&result.Goal, &revision, &result.Agreed, &agreedRevision, &agreedAt, &result.NextSteps, &result.AgreedByExtras)
 	if err != nil {
 		return nil, err
 	}
@@ -715,27 +784,47 @@ FROM project_stages s WHERE s.project_id = $1`, projectID).
 	if agreedAt != nil {
 		result.AgreedAt = timestamppb.New(*agreedAt)
 	}
-	if !result.Agreed && phase == "define" {
+	if !result.Agreed {
 		if result.ApprovalReasons, err = waitingApproval(ctx, q, projectID); err != nil {
 			return nil, err
 		}
 	}
 	rows, err := q.Query(ctx, `
-SELECT number, text, exclusion, removed, proposed, failure_prevented, owner_work, can_defer, pending, dropped_by_owner
+SELECT number, text, exclusion, removed, proposed, failure_prevented, owner_work, can_defer, pending, dropped_by_owner, scope
 FROM end_result_statements WHERE project_id = $1 ORDER BY number`, projectID)
 	if err != nil {
 		return nil, err
 	}
 	byNumber := map[int32]*webv1.Statement{}
+	scopes := map[int32]string{}
 	result.Statements, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.Statement, error) {
 		var s webv1.Statement
 		var number int32
-		err := row.Scan(&number, &s.Text, &s.Exclusion, &s.Removed, &s.Proposed, &s.FailurePrevented, &s.OwnerWork, &s.CanDefer, &s.Pending, &s.DroppedByOwner)
+		var declared string
+		if err := row.Scan(&number, &s.Text, &s.Exclusion, &s.Removed, &s.Proposed, &s.FailurePrevented, &s.OwnerWork, &s.CanDefer, &s.Pending, &s.DroppedByOwner, &declared); err != nil {
+			return nil, err
+		}
+		if declared != "" && !s.Exclusion {
+			scopes[number] = declared
+		}
 		s.Number, byNumber[number] = uint32(number), &s
-		return &s, err
+		return &s, nil
 	})
 	if err != nil || len(result.Statements) == 0 {
 		return result, err
+	}
+	if len(scopes) > 0 {
+		choice, err := importscope.ReadChoice(ctx, q, projectID)
+		if err != nil {
+			return nil, err
+		}
+		for number, raw := range scopes {
+			scope, err := importscope.DecodeScope(raw)
+			if err != nil {
+				return nil, err
+			}
+			byNumber[number].OutsideExtras = choice.Beyond(importscope.Requirement{Scope: scope})
+		}
 	}
 	rows, err = q.Query(ctx, `
 SELECT number, revision, text, until FROM end_result_wordings WHERE project_id = $1 ORDER BY number, revision DESC`, projectID)

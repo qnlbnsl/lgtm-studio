@@ -7,7 +7,7 @@
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentService, AgentState } from '@lgtm/api/agents';
 import { ImportPart } from '@lgtm/api/checkouts';
-import { ImportExtraChoice_Timing as Timing, ProjectService } from '@lgtm/api/projects';
+import { ImportExtraChoice_Timing as Timing, ImportStatus, ProjectService } from '@lgtm/api/projects';
 import { RequestService, RequestState } from '@lgtm/api/requests';
 import { SprintLane, TaskState, WorkService } from '@lgtm/api/work';
 import { expect, type Page } from '@playwright/test';
@@ -32,7 +32,7 @@ const statements = [
   { number: 4, text: 'The tests of apps/web and services/api are matched to their suites.' },
 ];
 const reason = 'Statement 5 includes the user interface of services/examples, which Extras do not hold.';
-const example = { number: 5, text: 'The sample pages in services/examples are in OpenPencil.\n- [screens:3] Each page opens in the preview.' };
+const example = { number: 5, text: 'The sample pages in services/examples are in OpenPencil.\n- [screens:3] Each page opens in the preview.', outsideExtras: true };
 const written = { goal: '', revision: 2, statements, nextSteps: 'The teams of the website and of the library work side by side.' };
 
 function saveExtras(studio: StudioSite, ready: boolean) {
@@ -113,6 +113,8 @@ test('requirements outside Extras wait in Deliverables, and every place leads th
   const view = page.getByRole('complementary', { name: 'Import requirements', ...exact });
   await expect(view.getByRole('region', { name: 'Outside the saved Extras', ...exact }).getByRole('listitem')).toHaveText([reason]);
   await expect(view.locator('.mc-st')).toHaveCount(5);
+  // The lead wrote that statement beyond the choice, so the owner did not request it.
+  await expect(view.locator('.mc-origin')).toHaveText([...Array(4).fill('Requested by you'), 'Outside the saved Extras']);
   await shoot(page, '4-deliverables-before-the-start');
   // The earlier address keeps working, with its query.
   await goTo(page, root + '/end-result?proposal=7');
@@ -184,4 +186,96 @@ test('every other decision of the owner has its place in the header', async ({ p
     statements: [1], label: 'LS-A04-1', projectCode: 'A04', repositoryLetters: 'LS', taskCounts: {} } as { id: string });
   await expect(status(page).getByRole('link', { name: 'Waiting for your decision', ...exact })).toHaveAttribute('href', `#${root}/deliverables`);
   await expect(tab(page)).toHaveText(/Deliverables\s*1/);
+});
+
+test('reopened requirements wait for the approval of their revision', async ({ page, studio }) => {
+  saveExtras(studio, true);
+  // Extras approved revision 2. The owner reopened it, and the lead wrote revision 3.
+  stage(studio, 'import', { ...written, revision: 3, agreed: false });
+  await open(page, studio, '/deliverables');
+  await expect(tree(page)).toHaveText('Waiting for you');
+  await expect(tab(page)).toHaveText(/Deliverables\s*1/);
+  const view = page.getByRole('complementary', { name: 'Import requirements', ...exact });
+  await expect(view.getByText('The import lead is preparing the requirements.', exact)).toHaveCount(0);
+  await shoot(page, '6-reopened-requirements');
+  await view.getByRole('button', { name: 'Approve revised requirements', ...exact }).click();
+  await expect.poll(() => studio.server.callsOf(WorkService.method.agreeEndResult).map(call => call.request)).toMatchObject([{ projectId: id, revision: 3 }]);
+  await goTo(page, root + '/center');
+  await expect(status(page).getByRole('link', { name: 'Waiting for your approval', ...exact })).toHaveAttribute('href', `#${root}/deliverables`);
+});
+
+test('a proposal waits for the owner only after the lead confirmed the draft', async ({ page, studio }) => {
+  saveExtras(studio, false);
+  const proposal = { number: 6, text: 'Add a search to the guide.', proposed: true, pending: true };
+  stage(studio, 'define', { ...written, statements: [...statements, proposal], approvalReasons: ['Statement 6 is a proposal.'] });
+  await open(page, studio, '/center/extras');
+  await expect(status(page)).toHaveText('Import in progress');
+  await expect(tree(page)).toHaveText('Import in progress');
+  await expect(tab(page)).toHaveText('Deliverables');
+  saveExtras(studio, true);
+  await expect(status(page)).toHaveText('Waiting for your decision');
+  await expect(tree(page)).toHaveText('Waiting for you');
+  await expect(tab(page)).toHaveText(/Deliverables\s*1/);
+});
+
+test('an import that ends takes no decision about its deliverables', async ({ page, studio }) => {
+  saveExtras(studio, true);
+  const change = (value: object) => studio.server.change(ProjectService.method.watchProjects, id, value);
+  const view = page.getByRole('complementary', { name: /^Import (requirements|deliverables)$/ });
+  const actions = view.getByRole('button', { name: /^(Approve|Reopen|Retry|Keep on|Push and|Allow one)/ });
+  const proposal = { number: 6, text: 'Add a search to the guide.', proposed: true, pending: true };
+  change({ importEndRequested: true });
+  stage(studio, 'define', { ...written, statements: [...statements, proposal], approvalReasons: ['Statement 6 is a proposal.'] });
+  await open(page, studio, '/deliverables');
+  await expect(view.getByText('Waiting for the import report', exact)).toBeVisible();
+  await expect(view.getByText('The import lead is preparing the requirements.', exact)).toHaveCount(0);
+  await expect(view.getByRole('radio')).toHaveCount(0);
+  await expect(view.getByText('needs your decision')).toHaveCount(0);
+  await expect(view.locator('.mc-st')).toHaveCount(5);
+  await expect(actions).toHaveCount(0);
+  await expect(tab(page)).toHaveText('Deliverables');
+  await shoot(page, '7-import-ends');
+  // The report ended the import before its work.
+  change({ importEndRequested: false, importStatus: ImportStatus.PARTIAL });
+  await expect(view.getByText('Waiting for the import report', exact)).toHaveCount(0);
+  await expect(view.getByText('The import lead is preparing the requirements.', exact)).toHaveCount(0);
+  await expect(actions).toHaveCount(0);
+  // An import that stopped during its work or its delivery offers no action either.
+  stage(studio, 'import', { ...written, agreed: true, agreedRevision: 2 });
+  await expect(view.locator('.mc-doc-foot')).toContainText('Agreed');
+  await expect(actions).toHaveCount(0);
+  stage(studio, 'delivery', { ...written, agreed: true, agreedRevision: 2 });
+  await expect(view.getByText('Imported locally', exact)).toBeVisible();
+  await expect(actions).toHaveCount(0);
+  change({ importStatus: ImportStatus.IN_PROGRESS });
+  await expect(actions).toHaveCount(3);
+});
+
+test('a local merge that did not finish waits for the owner', async ({ page, studio }) => {
+  saveExtras(studio, true);
+  studio.server.change(ProjectService.method.watchProjects, id, { localImportBase: 'main' });
+  stage(studio, 'delivery', { ...written, agreed: true, agreedRevision: 2, agreedByExtras: true });
+  await open(page, studio, '/center/import');
+  await expect(status(page)).toHaveText('Waiting for your decision');
+  await expect(tab(page)).toHaveText(/Deliverables\s*1/);
+  await status(page).getByRole('link').click();
+  await expect(page).toHaveURL(new RegExp(`#${root}/deliverables$`));
+  await expect(page.getByRole('button', { name: 'Retry local merge', ...exact })).toBeVisible();
+  await shoot(page, '8-local-merge-pending');
+});
+
+test('a measured import keeps its percentage in the tree and marks what waits', async ({ page, studio }) => {
+  // The owner skipped all extras, so the tasks of the guide measure the import.
+  studio.server.change(ProjectService.method.watchProjects, id, { importScopeReady: true, settings: { importExtras: { suites: [], cells: [] } } });
+  stage(studio, 'import', { ...written, statements: statements.slice(0, 1), agreed: true, agreedRevision: 2, agreedByExtras: true });
+  const sprint = { id: 'guide', projectId: id, number: 1, name: 'Repository guide', goal: 'Guide', phaseId: 'execute', lane: SprintLane.IN_PROGRESS,
+    statements: [1], label: 'LS-A04-1', projectCode: 'A04', repositoryLetters: 'LS', taskCounts: { done: 3, queued: 2 } };
+  studio.server.save(WorkService.method.watchSprints, sprint as { id: string });
+  await open(page, studio, '/center/import');
+  await expect(tree(page)).toHaveText('60%');
+  await expect(tree(page).getByRole('img')).toHaveCount(0);
+  studio.server.save(WorkService.method.watchSprints, { ...sprint, phaseId: 'paused' } as { id: string });
+  await expect(tree(page).getByRole('img', { name: 'Waiting for your decision', ...exact })).toBeVisible();
+  await expect(tree(page)).toHaveText('60%');
+  await shoot(page, '9-percentage-and-wait');
 });

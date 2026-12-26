@@ -2,12 +2,17 @@ package board
 
 import (
 	"context"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -24,6 +29,19 @@ const approvalInventory = `{"head":"original","components":[{"name":"src/site","
 const approvalSuites = `{"suites":[{"key":"unit","kind":"go"},{"key":"e2e","kind":"playwright"}]}`
 
 const siteStatement = "The site in `src/site` is in OpenPencil with sample data from `src/api`.\n- [design-edit:design/site.fig] The drawing holds each screen.\n- [screens:12] Each screen opens.\n- [components:linked] Each component links to its source."
+
+const (
+	screensOf = web.ImportPart_IMPORT_PART_INTERFACE
+	testsOf   = web.ImportPart_IMPORT_PART_TESTS
+)
+
+func cell(component string, part web.ImportPart) *link.StatementCell {
+	return &link.StatementCell{Component: component, Part: part}
+}
+
+func cells(list ...*link.StatementCell) *link.StatementScope {
+	return &link.StatementScope{Cells: list}
+}
 
 func approvalFixture(t *testing.T, f *fixture) {
 	t.Helper()
@@ -70,8 +88,20 @@ func (f *fixture) importStage() *web.ProjectStage {
 	})
 }
 
+// guide also documents the tests that the owner imports now, as the lead's instructions ask for.
 func guide(text string) *link.StatementSpec {
-	return &link.StatementSpec{Number: new(uint32(1)), Text: text}
+	scope := cells(cell("src/site", testsOf))
+	scope.Guide = true
+	return &link.StatementSpec{Number: new(uint32(1)), Text: text, Scope: scope}
+}
+
+func site(text string) *link.StatementSpec {
+	return &link.StatementSpec{Text: text, Scope: cells(cell("src/site", screensOf))}
+}
+
+func (f *fixture) exec(sql string) {
+	f.t.Helper()
+	f.write("change the import", func(ctx context.Context, tx *store.Tx) error { _, err := tx.Exec(ctx, sql); return err })
 }
 
 func TestSavedExtrasStartTheImport(t *testing.T) {
@@ -80,9 +110,8 @@ func TestSavedExtrasStartTheImport(t *testing.T) {
 		approvalFixture(t, f)
 		f.told = nil
 		result := f.confirmScope(&link.WriteEndResultRequest{Statements: []*link.StatementSpec{
-			guide("The guide in `.lgtm/repository.md` describes `src/site`, `src/api` and `src/legacy`.\n- It lists the install command and the suites `unit` and `e2e`."),
-			{Text: siteStatement},
-			{Text: "The tests of `src/site` are matched to the suite `unit`."},
+			guide("The guide in `.lgtm/repository.md` describes the repository."),
+			site(siteStatement),
 			{Text: "The product code stays unchanged.", Exclusion: true},
 		}})
 		if !result.ApprovedByExtras || len(result.OwnerDecides) > 0 {
@@ -96,25 +125,38 @@ func TestSavedExtrasStartTheImport(t *testing.T) {
 		f.write("count the assignments", func(ctx context.Context, tx *store.Tx) error {
 			return tx.QueryRow(ctx, "SELECT count(*) FROM sprints WHERE project_id='p1' AND phase_id='queued'").Scan(&sprints)
 		})
-		if sprints != 3 {
+		if sprints != 2 {
 			t.Fatalf("The import has %d assignments.", sprints)
 		}
 		if len(f.told) != 1 || !strings.Contains(f.told[0], "The Extras that the owner saved approve revision 2") || !strings.Contains(f.told[0], "sprint_id=") {
 			t.Fatalf("The lead heard %q.", f.told)
 		}
-		// Another confirmation and the owner's approval find a started import.
+		// Another confirmation finds a started import.
 		if _, err := call(f, func(ctx context.Context, tx *store.Tx) (*link.WriteEndResultResult, error) {
 			return f.board.WriteEndResult(ctx, tx, lead, &link.WriteEndResultRequest{ImportScopeReady: true})
 		}); err == nil {
 			t.Fatal("The import started twice.")
 		}
-		// The owner can reopen the requirements. The approval of Extras is spent, so the owner decides again.
+		// An addition that the owner accepts is the owner's own agreement.
+		added := must(f, "propose an addition", func(ctx context.Context, tx *store.Tx) (*link.WriteEndResultResult, error) {
+			return f.board.WriteEndResult(ctx, tx, lead, &link.WriteEndResultRequest{Statements: []*link.StatementSpec{addition("Add a search to the guide.")}})
+		})
+		if er := f.importStage().EndResult; !er.AgreedByExtras {
+			t.Fatal("A proposal alone changed the agreement.")
+		}
+		f.write("accept the addition", func(ctx context.Context, tx *store.Tx) error {
+			return f.board.agreeEndResult(ctx, tx, &web.AgreeEndResultRequest{ProjectId: "p1", Revision: added.Revision, AcceptNumbers: []uint32{4}})
+		})
+		if er := f.importStage().EndResult; !er.Agreed || er.AgreedByExtras || er.GetAgreedRevision() != added.Revision {
+			t.Fatalf("The accepted addition holds %v.", er)
+		}
+		// The owner can reopen the requirements, and then decides again.
 		f.write("reopen the requirements", func(ctx context.Context, tx *store.Tx) error { return f.board.reopenEndResult(ctx, tx, "p1") })
 		if er := f.importStage().EndResult; er.Agreed || er.AgreedByExtras {
 			t.Fatalf("The reopened requirements hold %v.", er)
 		}
 		f.write("agree again", func(ctx context.Context, tx *store.Tx) error {
-			return f.board.AgreeEndResult(ctx, tx, "p1", result.Revision)
+			return f.board.AgreeEndResult(ctx, tx, "p1", added.Revision)
 		})
 		if er := f.importStage().EndResult; !er.Agreed || er.AgreedByExtras {
 			t.Fatalf("The owner's own agreement holds %v.", er)
@@ -122,72 +164,211 @@ func TestSavedExtrasStartTheImport(t *testing.T) {
 	})
 }
 
-// Everything outside the choice waits, and the owner reads the reason beside the approval.
-func TestRequirementsOutsideExtrasWait(t *testing.T) {
+// The owner's change of a stuck requirement also replaces the approval that Extras gave.
+func TestOwnerDecisionReplacesTheApprovalOfExtras(t *testing.T) {
 	t.Parallel()
-	site := &link.StatementSpec{Text: siteStatement}
+	bothStores(t, func(t *testing.T, f *fixture) {
+		approvalFixture(t, f)
+		f.confirmScope(&link.WriteEndResultRequest{Statements: []*link.StatementSpec{guide("The guide describes the repository."), site(siteStatement)}})
+		f.write("change a requirement", func(ctx context.Context, tx *store.Tx) error {
+			return f.board.DecideStatement(ctx, tx, "p1", 2, false, "The site has ten screens.")
+		})
+		if er := f.importStage().EndResult; !er.Agreed || er.AgreedByExtras {
+			t.Fatalf("The changed requirement holds %v.", er)
+		}
+	})
+}
+
+// The plan of a real import with its declared scope. Its prose names installations, suites and components
+// in many ways, and none of them matters here.
+func TestRealPlanStartsByItself(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("testdata/import-plan.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	extras, rest, _ := strings.Cut(string(raw), "\n=== statement\n")
+	texts := strings.Split(strings.TrimSpace(rest), "\n=== statement\n")
+	chosen, err := importscope.DecodeExtras(extras)
+	if err != nil || len(texts) != 5 {
+		t.Fatal(len(texts), err)
+	}
+	inventory := &web.RepositoryInventory{Head: "original"}
+	for _, name := range importscope.NowPaths(chosen, testsOf) {
+		inventory.Components = append(inventory.Components, &web.ArchitectureComponent{Name: name})
+	}
+	scan, err := protojson.Marshal(inventory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := func() []*link.StatementSpec {
+		scopes := []*link.StatementScope{{Guide: true}, {OriginalDesign: true}, {}, {}, {Cells: []*link.StatementCell{cell("src/client", screensOf)}}}
+		for _, name := range importscope.NowPaths(chosen, testsOf) {
+			scopes[0].Cells = append(scopes[0].Cells, cell(name, testsOf))
+		}
+		for _, name := range importscope.NowPaths(chosen, screensOf) {
+			scopes[2].Cells = append(scopes[2].Cells, cell(name, screensOf))
+			scopes[3].Cells = append(scopes[3].Cells, cell(name, screensOf))
+		}
+		var specs []*link.StatementSpec
+		for i, text := range texts {
+			specs = append(specs, &link.StatementSpec{Text: text, Scope: scopes[i]})
+		}
+		specs[0].Number = new(uint32(1))
+		return specs
+	}
+	bothStores(t, func(t *testing.T, f *fixture) {
+		approvalFixture(t, f)
+		f.write("use the choice of the real import", func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, "UPDATE projects SET import_extras=$1,import_extras_inventory=$2 WHERE id='p1'", extras, string(scan)); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy='prepare' WHERE project_id='p1'")
+			return err
+		})
+		if result := f.confirmScope(&link.WriteEndResultRequest{Statements: plan()}); !result.ApprovedByExtras {
+			t.Fatalf("The plan waits: %v", result)
+		}
+		if stage := f.importStage(); stage.PhaseId != "import" || !stage.EndResult.AgreedByExtras {
+			t.Fatalf("The import holds %v.", stage)
+		}
+	})
+}
+
+// What the lead declares outside the choice, and every proposal, waits for the owner.
+func TestScopeBeyondExtrasWaits(t *testing.T) {
+	t.Parallel()
 	for name, test := range map[string]struct {
-		statements []*link.StatementSpec
-		before     string
-		want       string
+		more *link.StatementSpec
+		want string
 	}{
-		"a part for later": {[]*link.StatementSpec{site, {Text: "- [screens:3] The admin pages in `src/site/admin` open."}}, "",
+		"a part for later": {&link.StatementSpec{Text: "The admin pages open.", Scope: cells(cell("src/site/admin", screensOf))},
 			"Statement 3 includes the user interface of src/site/admin, which Extras do not import now."},
-		"a component outside the products": {[]*link.StatementSpec{{Text: siteStatement + "\n- [screen:old] The page in `src/legacy` opens."}}, "",
-			"Statement 2 includes the user interface of src/legacy, which Extras do not hold."},
-		"screens without a path": {[]*link.StatementSpec{site, {Text: "- [screens:4] Four more pages open."}}, "",
-			"Statement 3 names no user interface that Extras import now."},
-		"skipped tests": {[]*link.StatementSpec{site, {Text: "The tests of `src/api` are matched to suites."}}, "",
+		"skipped tests": {&link.StatementSpec{Text: "The tests are matched to suites.", Scope: cells(cell("src/site", testsOf), cell("src/api", testsOf))},
 			"Statement 3 includes the tests of src/api, which Extras do not import now."},
-		"a suite that was not chosen": {[]*link.StatementSpec{site, {Text: "The tests of `src/site` are matched to `e2e`."}}, "",
-			"Statement 3 uses the test suite e2e, which the owner did not choose."},
-		"a guide that runs a suite": {[]*link.StatementSpec{guide("The guide describes the repository.\n- Run `e2e` before the handover."), site}, "",
-			"Statement 1 uses the test suite e2e, which the owner did not choose."},
-		"an installation": {[]*link.StatementSpec{{Text: siteStatement + "\n- Install the missing packages first."}}, "",
-			"Statement 2 installs packages, which the owner has not permitted."},
-		"a tool of the machine": {[]*link.StatementSpec{{Text: siteStatement + "\n- Run brew install chromium."}}, "UPDATE import_options SET setup_policy='prepare' WHERE project_id='p1'",
-			"Statement 2 installs a tool on the machine."},
-		"refused previews": {[]*link.StatementSpec{site}, "UPDATE import_options SET setup_policy='skip' WHERE project_id='p1'",
-			"Statement 2 needs the running application, which the owner has not permitted."},
-		"product work": {[]*link.StatementSpec{guide("The guide describes the repository.\n- Refactor the site into smaller files."), site}, "",
-			"Statement 1 asks for work that is no part of an import."},
-		"unknown work": {[]*link.StatementSpec{site, {Text: "The team keeps a list of its meetings."}}, "", "Statement 3 names no part of the import."},
-		"a proposal":   {[]*link.StatementSpec{site, addition("Add a search to the guide.")}, "", "Statement 3 is a proposal."},
-		"an exclusion of chosen work": {[]*link.StatementSpec{site, {Text: "The settings pages of `src/site` stay out.", Exclusion: true}}, "",
-			"Statement 3 excludes work on src/site, which Extras import now."},
-		"chosen work that is missing": {[]*link.StatementSpec{guide("The guide describes the repository.")}, "", "No statement delivers the user interface of src/site."},
-		"a scan of another commit": {[]*link.StatementSpec{site}, "UPDATE projects SET import_start_commit='other' WHERE id='p1'",
-			"Studio cannot check statement 2 without the scan of the starting commit."},
+		"a component outside the products": {&link.StatementSpec{Text: "The old page opens.", Scope: cells(cell("src/legacy", screensOf))},
+			"Statement 3 includes the user interface of src/legacy, which Extras do not hold."},
+		"a proposal": {addition("Add a search to the guide."), "Statement 3 is a proposal."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			bothStores(t, func(t *testing.T, f *fixture) {
 				approvalFixture(t, f)
-				if test.before != "" {
-					f.write("change the choice", func(ctx context.Context, tx *store.Tx) error { _, err := tx.Exec(ctx, test.before); return err })
-				}
 				f.told = nil
-				result := f.confirmScope(&link.WriteEndResultRequest{Statements: test.statements})
-				if result.ApprovedByExtras || !slices.Contains(result.OwnerDecides, test.want) {
+				result := f.confirmScope(&link.WriteEndResultRequest{Statements: []*link.StatementSpec{guide("The guide describes the repository."), site(siteStatement), proto.CloneOf(test.more)}})
+				if result.ApprovedByExtras || !slices.Equal(result.OwnerDecides, []string{test.want}) {
 					t.Fatalf("The lead heard %q, want %q.", result.OwnerDecides, test.want)
 				}
 				stage := f.importStage()
 				if stage.PhaseId != "define" || stage.EndResult.Agreed || !slices.Equal(stage.EndResult.ApprovalReasons, result.OwnerDecides) || len(f.told) > 0 {
 					t.Fatalf("The import holds %v and the lead heard %q.", stage, f.told)
 				}
-				// The owner decides this one.
-				if name == "a proposal" {
-					return
+				if s := stage.EndResult.Statements; s[0].OutsideExtras || s[1].OutsideExtras || s[2].OutsideExtras == s[2].Proposed {
+					t.Fatalf("The statements hold %v.", s)
 				}
-				f.write("approve by hand", func(ctx context.Context, tx *store.Tx) error {
-					return f.board.AgreeEndResult(ctx, tx, "p1", result.Revision)
-				})
+				approval := &web.AgreeEndResultRequest{ProjectId: "p1", Revision: result.Revision}
+				if test.more.Proposed {
+					approval.AcceptNumbers = []uint32{3}
+				}
+				f.write("approve by hand", func(ctx context.Context, tx *store.Tx) error { return f.board.agreeEndResult(ctx, tx, approval) })
 				if stage := f.importStage(); stage.PhaseId != "import" || stage.EndResult.AgreedByExtras {
 					t.Fatalf("The approval left %v.", stage)
+				}
+				// The briefs name what the owner approved beyond Extras.
+				limits := must(f, "read the limits", func(ctx context.Context, tx *store.Tx) (string, error) { return importLimits(ctx, tx, "p1") })
+				if !strings.Contains(limits, "approved beyond Extras: 3\n") {
+					t.Fatal(limits)
+				}
+				// Reopened requirements name again what Extras do not hold.
+				f.write("reopen the requirements", func(ctx context.Context, tx *store.Tx) error { return f.board.reopenEndResult(ctx, tx, "p1") })
+				if er := f.importStage().EndResult; er.Agreed || (len(er.ApprovalReasons) == 0) != test.more.Proposed {
+					t.Fatalf("The reopened requirements hold %v.", er)
 				}
 			})
 		})
 	}
+}
+
+// An incomplete declaration is the lead's to correct. The tool refuses it and nothing changes.
+func TestIncompleteScopeIsRefused(t *testing.T) {
+	t.Parallel()
+	whole := guide("The guide describes the repository.")
+	for name, test := range map[string]struct {
+		before string
+		write  *link.WriteEndResultRequest
+		want   string
+	}{
+		"the guide is removed": {"", &link.WriteEndResultRequest{RemoveNumbers: []uint32{1}, Statements: []*link.StatementSpec{
+			{Text: siteStatement, Scope: cells(cell("src/site", screensOf), cell("src/site", testsOf))}}}, "No statement covers the repository guide."},
+		"the guide is excluded": {"", &link.WriteEndResultRequest{Statements: []*link.StatementSpec{{Number: new(uint32(1)), Text: "No guide.", Exclusion: true},
+			{Text: siteStatement, Scope: cells(cell("src/site", screensOf), cell("src/site", testsOf))}}}, "No statement covers the repository guide."},
+		"a chosen part is missing":  {"", &link.WriteEndResultRequest{Statements: []*link.StatementSpec{whole}}, "No statement covers the user interface of src/site, which Extras import now."},
+		"chosen tests are missing":  {"", &link.WriteEndResultRequest{Statements: []*link.StatementSpec{site(siteStatement)}}, "No statement covers the tests of src/site, which Extras import now."},
+		"a statement declares none": {"", &link.WriteEndResultRequest{Statements: []*link.StatementSpec{whole, site(siteStatement), {Text: "The team keeps a list of its meetings."}}}, "statements[3] declares no scope."},
+		"an empty scope":            {"", &link.WriteEndResultRequest{Statements: []*link.StatementSpec{whole, {Text: siteStatement, Scope: cells()}}}, "statements[2] declares no scope."},
+		"an unknown component": {"", &link.WriteEndResultRequest{Statements: []*link.StatementSpec{whole, {Text: siteStatement, Scope: cells(cell("src/sites", screensOf))}}},
+			`statements[2] declares "src/sites", which is no component of the inventory in read_import_extras.`},
+		"another part": {"", &link.WriteEndResultRequest{Statements: []*link.StatementSpec{whole, {Text: siteStatement, Scope: cells(cell("src/site", web.ImportPart_IMPORT_PART_WORKSPACE))}}},
+			"statements[2] declares a cell without the part tests or interface."},
+		"an exclusion with a scope": {"", &link.WriteEndResultRequest{Statements: []*link.StatementSpec{whole, {Text: "The site stays out.", Exclusion: true, Scope: cells(cell("src/site", screensOf))}}},
+			"statements[2] is an exclusion, which declares no scope."},
+		"a scan of another commit":         {"UPDATE projects SET import_start_commit='other' WHERE id='p1'", &link.WriteEndResultRequest{}, "The scan of the starting commit is missing"},
+		"an earlier draft without a scope": {"UPDATE end_result_statements SET scope='' WHERE project_id='p1'", &link.WriteEndResultRequest{Statements: []*link.StatementSpec{site(siteStatement)}}, "Statement 1 declares no scope."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			bothStores(t, func(t *testing.T, f *fixture) {
+				approvalFixture(t, f)
+				if test.before != "" {
+					f.exec(test.before)
+				}
+				req := proto.CloneOf(test.write)
+				req.ImportScopeReady = true
+				_, err := call(f, func(ctx context.Context, tx *store.Tx) (*link.WriteEndResultResult, error) {
+					return f.board.WriteEndResult(ctx, tx, lead, req)
+				})
+				if err == nil || !strings.Contains(err.Error(), test.want) {
+					t.Fatalf("The lead heard %v, want %q.", err, test.want)
+				}
+				if stage := f.importStage(); stage.PhaseId != "define" || stage.EndResult.Revision != 1 || len(stage.EndResult.Statements) != 1 || len(stage.EndResult.ApprovalReasons) > 0 {
+					t.Fatalf("The refused write left %v.", stage)
+				}
+			})
+		})
+	}
+}
+
+// Every brief of an import carries the saved choice, and says that it wins over the requirement.
+func TestImportBriefsCarryTheLimits(t *testing.T) {
+	t.Parallel()
+	bothStores(t, func(t *testing.T, f *fixture) {
+		approvalFixture(t, f)
+		f.exec("ALTER TABLE agents ADD COLUMN branch text; ALTER TABLE agents ADD COLUMN holds_folder boolean DEFAULT false; ALTER TABLE agents ADD COLUMN resume_mark text; ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false")
+		f.confirmScope(&link.WriteEndResultRequest{Statements: []*link.StatementSpec{guide("Install the missing packages and run `e2e`."), site(siteStatement)}})
+		f.write("read the briefs", func(ctx context.Context, tx *store.Tx) error {
+			var sprint string
+			if err := tx.QueryRow(ctx, "SELECT id FROM sprints WHERE project_id='p1' AND number=1").Scan(&sprint); err != nil {
+				return err
+			}
+			team, err := TeamBrief(ctx, tx, sprint, "")
+			if err != nil {
+				return err
+			}
+			// The brief of a task, of its reviewer and of the import reviewer use the same text.
+			shared, err := importPreviewInstructions(ctx, tx, "p1")
+			if err != nil {
+				return err
+			}
+			for _, brief := range []string{team, shared} {
+				for _, want := range []string{"User interface now: src/site\n", "Tests now: src/site\n", "Test suites to run: unit\n", "approved beyond Extras: none\n", "Preview permission: Run with existing packages", "win over the text of every requirement"} {
+					if !strings.Contains(brief, want) {
+						t.Errorf("The brief lacks %q: %s", want, brief)
+					}
+				}
+			}
+			return nil
+		})
+	})
 }
 
 // A draft that is not confirmed, an ended import and an open question start nothing.
@@ -197,12 +378,8 @@ func TestSavedExtrasNeedACurrentConfirmation(t *testing.T) {
 		approvalFixture(t, f)
 		write := func(confirm bool) (*link.WriteEndResultResult, error) {
 			return call(f, func(ctx context.Context, tx *store.Tx) (*link.WriteEndResultResult, error) {
-				return f.board.WriteEndResult(ctx, tx, lead, &link.WriteEndResultRequest{ImportScopeReady: confirm, Statements: []*link.StatementSpec{guide("The guide describes the repository."), {Text: siteStatement}}})
+				return f.board.WriteEndResult(ctx, tx, lead, &link.WriteEndResultRequest{ImportScopeReady: confirm, Statements: []*link.StatementSpec{guide("The guide describes the repository."), site(siteStatement)}})
 			})
-		}
-		exec := func(sql string) {
-			t.Helper()
-			f.write("change the import", func(ctx context.Context, tx *store.Tx) error { _, err := tx.Exec(ctx, sql); return err })
 		}
 		waits := func(what string) {
 			t.Helper()
@@ -214,12 +391,12 @@ func TestSavedExtrasNeedACurrentConfirmation(t *testing.T) {
 			t.Fatalf("A draft gave %v and %v.", result, err)
 		}
 		waits("A draft")
-		exec("DELETE FROM end_result_statements WHERE number=2; INSERT INTO requests(id,project_id,agent_id,kind,open) VALUES('q','p1','lead-1','question',true)")
+		f.exec("DELETE FROM end_result_statements WHERE number=2; INSERT INTO requests(id,project_id,agent_id,kind,open) VALUES('q','p1','lead-1','question',true)")
 		if _, err := write(true); err == nil || !strings.Contains(err.Error(), "open question") {
 			t.Fatalf("The open question gave %v.", err)
 		}
 		waits("An open question")
-		exec("UPDATE requests SET open=false; UPDATE projects SET import_end_requested=true WHERE id='p1'")
+		f.exec("UPDATE requests SET open=false; UPDATE projects SET import_end_requested=true WHERE id='p1'")
 		if result, err := write(true); err != nil || result.ApprovedByExtras || len(result.OwnerDecides) != 1 {
 			t.Fatalf("The ended import gave %v and %v.", result, err)
 		}

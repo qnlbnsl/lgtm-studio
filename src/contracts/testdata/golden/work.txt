@@ -456,6 +456,7 @@ message lgtm.v1.Statement
   9 can_defer bool optional
   10 pending bool
   11 dropped_by_owner bool
+  12 outside_extras bool
 message lgtm.v1.EarlierWording
   1 revision uint32
   2 text string

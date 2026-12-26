@@ -15,10 +15,13 @@ const GROUP_ICON = { needs: 'triangle-alert', running: 'loader-circle', unresolv
 const ITEM_ICON = { blocked: 'triangle-alert', run: 'loader-circle', queued: 'circle-dot', found: 'scan-search', done: 'circle-check', deferred: 'circle-dot', unresolved: 'circle-alert', documentation: 'file-text' } as const;
 const b = (c: unknown) => <b>{c as string}</b>;
 
-export function ImportPercentage({ s, project, unmeasured }: Pick<StepProps, 's' | 'project'> & { unmeasured: string }) {
+/** The rest of the work goes on while one part waits, so a measured import keeps its percentage and marks the wait. */
+export function ImportPercentage({ s, project, waits }: Pick<StepProps, 's' | 'project'> & { waits?: string }) {
   const input = progressInputOf(s, project, useServerProgress(s, project));
   const pct = buildProgress(input).overall?.pct;
-  return <>{pct === undefined ? unmeasured : pct + '%'}</>;
+  if (!waits) return <>{pct === undefined ? t('import_center.status.active') : pct + '%'}</>;
+  if (pct === undefined) return <span title={waits}>{t('chats.waiting')}</span>;
+  return <span class="ip-waits" title={waits}><span role="img" aria-label={waits}><Icon name={GROUP_ICON.needs} size={12} /></span>{pct}%</span>;
 }
 
 export function ProgressStep({ s, project, blockedSprints }: StepProps & { blockedSprints: string[] }) {

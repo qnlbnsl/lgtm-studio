@@ -7391,8 +7391,8 @@ type EndResult struct {
 	NextSteps string `protobuf:"bytes,7,opt,name=next_steps,json=nextSteps,proto3" json:"next_steps,omitempty"`
 	// True when the agreement comes from the saved Extras of the import, and not from a decision of its own.
 	AgreedByExtras bool `protobuf:"varint,8,opt,name=agreed_by_extras,json=agreedByExtras,proto3" json:"agreed_by_extras,omitempty"`
-	// What the saved Extras do not approve in the confirmed scope of an import, one sentence for each
-	// finding, at most 16. Empty when nothing waits for the owner's approval.
+	// The proposals and the declared cells outside the saved Extras of an import, one sentence for each, at most 16.
+	// Empty while the scope is not confirmed and after the agreement.
 	ApprovalReasons []string `protobuf:"bytes,9,rep,name=approval_reasons,json=approvalReasons,proto3" json:"approval_reasons,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
@@ -7516,8 +7516,10 @@ type Statement struct {
 	Pending bool `protobuf:"varint,10,opt,name=pending,proto3" json:"pending,omitempty"`
 	// The owner excluded this statement. A lead cannot change or remove it.
 	DroppedByOwner bool `protobuf:"varint,11,opt,name=dropped_by_owner,json=droppedByOwner,proto3" json:"dropped_by_owner,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// True when the import lead declared a cell that the saved Extras do not import now.
+	OutsideExtras bool `protobuf:"varint,12,opt,name=outside_extras,json=outsideExtras,proto3" json:"outside_extras,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Statement) Reset() {
@@ -7623,6 +7625,13 @@ func (x *Statement) GetPending() bool {
 func (x *Statement) GetDroppedByOwner() bool {
 	if x != nil {
 		return x.DroppedByOwner
+	}
+	return false
+}
+
+func (x *Statement) GetOutsideExtras() bool {
+	if x != nil {
+		return x.OutsideExtras
 	}
 	return false
 }
@@ -9685,7 +9694,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x10approval_reasons\x18\t \x03(\tR\x0fapprovalReasonsB\x12\n" +
 	"\x10_agreed_revisionB\f\n" +
 	"\n" +
-	"_agreed_at\"\xfe\x02\n" +
+	"_agreed_at\"\xa5\x03\n" +
 	"\tStatement\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\rR\x06number\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1c\n" +
@@ -9699,7 +9708,8 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\tcan_defer\x18\t \x01(\bH\x00R\bcanDefer\x88\x01\x01\x12\x18\n" +
 	"\apending\x18\n" +
 	" \x01(\bR\apending\x12(\n" +
-	"\x10dropped_by_owner\x18\v \x01(\bR\x0edroppedByOwnerB\f\n" +
+	"\x10dropped_by_owner\x18\v \x01(\bR\x0edroppedByOwner\x12%\n" +
+	"\x0eoutside_extras\x18\f \x01(\bR\routsideExtrasB\f\n" +
 	"\n" +
 	"_can_defer\"r\n" +
 	"\x0eEarlierWording\x12\x1a\n" +

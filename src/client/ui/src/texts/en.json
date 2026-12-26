@@ -6445,6 +6445,7 @@
   "mission.result_revision.deliverables": "Deliverables",
   "mission.result_revision.discovery_and_scope_decisions_are_still": "Discovery and scope decisions are still pending.",
   "mission.result_revision.approve_requirements_and_start_import": "Approve requirements and start import",
+  "mission.result_revision.approve_revised_requirements": "Approve revised requirements",
   "model_defaults.models_page.project_id": "Project: {project_id}",
   "model_defaults.models_page.repository_id": "Repository: {repository_id}",
   "model_defaults.models_page.service_settings": "Service settings",

@@ -1499,6 +1499,18 @@ func boardToolDefinitions(str func(string) map[string]any,
 	}
 	path := map[string]any{"type": "string"}
 	statementNumber := map[string]any{"type": "integer", "minimum": 1}
+	importScope := map[string]any{"type": "object", "additionalProperties": false,
+		"description": "What the statement covers. A direct import requires it on every statement except an exclusion or a proposal. " +
+			"One statement can cover several. Studio compares it with the saved Extras and never judges the text.",
+		"properties": map[string]any{
+			"guide":           flag("True for the statement that delivers the repository guide."),
+			"original_design": flag("True for a statement that records design files of the repository without a change."),
+			"cells": list(512, map[string]any{"type": "object", "additionalProperties": false, "required": []string{"component", "part"},
+				"properties": map[string]any{
+					"component": map[string]any{"type": "string", "description": "The exact name of a component or subpath in the inventory of read_import_extras."},
+					"part":      words("The extra of this component.", "tests", "interface"),
+				}}, "The cells of extras.cells that this statement delivers."),
+		}}
 	statements := func(description string) map[string]any {
 		return list(128, statementNumber, description)
 	}
@@ -1660,7 +1672,9 @@ func boardToolDefinitions(str func(string) map[string]any,
 					"number":    map[string]any{"type": "integer", "minimum": 1, "description": "The statement to change. Absent adds a statement."},
 					"text":      text(2048, "The statement's text. For imports, begin a check with [design:path] for registration and inspection of an unchanged original or [design-edit:path] for any drawing creation or edit. Both require registration."),
 					"exclusion": flag("True when the statement says what the project does not do. Only the owner may exclude a proposal."),
+					"scope":     importScope,
 					"proposed": flag("Set true for new scope suggested by the agent. Omit routine workflow steps entirely. Studio creates the import settings file automatically. False or absent means the owner requested it. " +
+						"In a direct import, set it for everything beyond the saved Extras: a component or extra that is not set to Now, a product change, an unselected suite, an installation without permission or another preview strategy. " +
 						"Proposals require failure_prevented, owner_work and can_defer. Include them for requests when known."),
 					"failure_prevented": text(512, "The concrete failure this would prevent, in at most 512 bytes."),
 					"owner_work":        text(512, "The ongoing work this would create for the owner, or none, in at most 512 bytes."),
@@ -1668,7 +1682,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 				}}, "The statements to add or change."),
 			"remove_numbers":     list(128, statementNumber, "The numbers of the statements to remove."),
 			"next_steps":         text(4096, "The next steps. Absent leaves them unchanged."),
-			"import_scope_ready": flag("Direct import lead only. Resolve Products first. Confirm the final Define draft only after read_import_extras shows a saved decision, discovery ends and all applicable choices including environment for selected previews are answered. Resolve cancelled decisions, including a replacement question when needed. Confirm again after edits or new scope questions. The confirmation starts Import when the saved Extras approve every requirement. Otherwise owner_decides in the result names what waits for the owner."),
+			"import_scope_ready": flag("Direct import lead only. Resolve Products first. Confirm the final Define draft only after read_import_extras shows a saved decision, discovery ends and all applicable choices including environment for selected previews are answered. Resolve cancelled decisions, including a replacement question when needed. Confirm again after edits or new scope questions. Every cell set to Now and the guide need a statement. The confirmation starts Import when no statement is a proposal and every declared cell is set to Now. Otherwise owner_decides in the result names what waits for the owner."),
 			"screens_change":     flag("True when the agreed end result changes screens, false when it does not."),
 		})},
 		{"move_project", object("Move your project to another of its phases, by a move of its workflow that is yours to "+
