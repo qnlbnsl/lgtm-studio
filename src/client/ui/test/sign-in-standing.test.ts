@@ -112,7 +112,7 @@ it.each([30_020, 301_000])('redraws a quiet page after a backward clock correcti
   }
 });
 
-it('follows profile preparation without sending another check and expires a silent watch', () => {
+it('follows profile preparation without sending another check and expires a silent watch', async () => {
   const { ask, entry, check, read } = fixture();
   Object.assign(entry, { state: Machine.WORKS, profilePending: true });
   ask();
@@ -121,8 +121,12 @@ it('follows profile preparation without sending another check and expires a sile
   expect(read()).toMatchObject({ kind: 'checking', held: false });
   vi.advanceTimersByTime(210_000);
   expect(read().kind).toBe('unknown');
+  check.mockRejectedValueOnce(Error('Unavailable'));
   ask();
   expect(check).toHaveBeenCalledOnce();
+  // The expired preparation of the old row is not followed again after a retry that failed.
+  await Promise.resolve();
+  expect(read()).toMatchObject({ kind: 'unknown', held: false });
 });
 
 it('ends a check on disconnect and on a rejected request', async () => {

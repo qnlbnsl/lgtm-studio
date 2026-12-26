@@ -107,7 +107,7 @@ export function checkStanding(scope: SessionScope, signIn: SignIn, runnerId: str
   if (!open && registryIssue(signIn, runnerId) === 'preparing') return;
   checkSignIn(scope, signIn.id, runnerId).catch(() => {
     // The machine did not take the check, so no answer comes.
-    if (checks.get(key) === check) { checks.delete(key); holds.set(key, 0); }
+    if (checks.get(key) === check) { check.ends = 0; holds.set(key, 0); }
     emit();
   });
 }
