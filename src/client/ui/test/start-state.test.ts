@@ -10,7 +10,7 @@ import { emptyState } from '../src/data';
 import { homeTab } from '../src/define';
 import { store } from '../src/lib';
 import { RepoCenter } from '../src/screens/center';
-import { RepositorySetupSettings } from '../src/screens/repository-import';
+import { RepositorySetupSettings, useInventory } from '../src/screens/repository-import';
 import { StartImportGate } from '../src/screens/start-import';
 import { ImportCenter, importNavigation } from '../src/screens/import-center';
 import { holdStart, useStartState, waitForRepositoryAgent, type StartState } from '../src/screens/start-state';
@@ -171,6 +171,50 @@ it('keeps projects and an open request available when an imported checkout is of
   await vi.waitFor(() => expect(s.ui.ccEdit).toBe(false));
 });
 
+it('keeps a setup-only read out of Settings during and after a failed full read', async () => {
+  const commit = 'a'.repeat(40);
+  const inventory = { head: commit, branch: 'main', setupRead: RepositorySetupRead.VALID, summary: 'Guide' };
+  let fail!: () => void;
+  const full = new Promise<never>((_, reject) => { fail = () => reject(Error('Full read failed.')); });
+  const read = vi.fn(async ({ setupOnly }: { setupOnly?: boolean }) => setupOnly
+    ? create(RepositorySetupResponseSchema, { state: 'ready', commit, inventory }) : full);
+  const page = repositoryPage(read);
+  await vi.waitFor(() => expect(page.state.view.kind).toBe('imported'));
+  page.open('setup');
+  await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  expect(root.textContent).toContain('Reading saved setup');
+  expect(root.textContent).not.toContain('0 source files');
+  expect(page.state.scan.data).toBeUndefined();
+  page.draw();
+  fail();
+  await vi.waitFor(() => expect(root.textContent).toContain('Full read failed.'));
+  expect(root.textContent).not.toContain('0 source files');
+  expect(page.state.scan.data).toBeUndefined();
+  expect(root.querySelector('button')?.textContent).toBe('Retry scan');
+});
+
+it('keeps a setup-only read from another tab out of the start panel until the full inventory arrives', async () => {
+  const inventory = { head: 'a'.repeat(40), branch: 'main', setupRead: RepositorySetupRead.MISSING };
+  let finish!: () => void;
+  const full = new Promise<void>(resolve => { finish = resolve; });
+  const page = repositoryPage(async ({ setupOnly }) => {
+    if (setupOnly) return create(RepositorySetupResponseSchema, { directImport: true, inventory });
+    await full;
+    return create(RepositorySetupResponseSchema, { directImport: true, inventory: { ...inventory, files: 42 }, importLeadHarnesses: ['codex'] });
+  });
+  page.s.machines.push({ id: 'laptop', status: 'online', harnesses: { codex: '1' } } as State['machines'][number]);
+  page.open('other');
+  await vi.waitFor(() => expect(page.state.view.kind).toBe('new'));
+  page.open('center');
+  page.draw();
+  expect(root.querySelector('[data-start-import]')).toBeNull();
+  expect(root.textContent).toContain('Reading the repository');
+  finish();
+  await vi.waitFor(() => expect(root.textContent).toContain('42 files'));
+  expect(root.querySelector<HTMLSelectElement>('[data-import-lead] select')?.value).toBe('codex');
+  expect(root.querySelector('button')?.disabled).toBe(false);
+});
+
 it('withholds restore after a failed full scan until a fresh inventory confirms the saved setup', async () => {
   const inventory = { head: 'a'.repeat(40), branch: 'main', setupRead: RepositorySetupRead.VALID, summary: 'Guide' };
   let fail = true;
@@ -184,7 +228,7 @@ it('withholds restore after a failed full scan until a fresh inventory confirms 
   fail = false;
   root.querySelector('button')!.click();
   await vi.waitFor(() => expect(root.querySelector('button')?.textContent).toBe('Use saved setup'));
-  expect(scan.mock.calls.map(([request]) => request.setupOnly)).toEqual([true, false, true, false]);
+  expect(scan.mock.calls.map(([request]) => request.setupOnly)).toEqual([true, false, false]);
 });
 
 it('shares the full scan failure and follows the watched import through archive', async () => {
@@ -212,6 +256,30 @@ it('shares the full scan failure and follows the watched import through archive'
   activeImportProjectId = '';
   page.draw();
   await vi.waitFor(() => expect(page.state.view.kind).toBe('new'));
+});
+
+it('refreshes the displayed checkout when the import phase, status or project changes', async () => {
+  const inventory = { head: 'a'.repeat(40), branch: 'main', setupRead: RepositorySetupRead.MISSING };
+  const read = vi.fn(async () => create(RepositorySetupResponseSchema, { directImport: true, inventory }));
+  const page = repositoryPage(read);
+  await vi.waitFor(() => expect(page.state.view.kind).toBe('new'));
+  const project = { id: 'first', repo: page.repo.id, kind: 'import', importRequestId: 'request' } as Project;
+  const phase = vi.spyOn(work, 'projectStage');
+  page.s.projects.push(project);
+  for (const change of [
+    () => phase.mockReturnValue({ phaseId: 'define' } as work.ProjectStage),
+    () => phase.mockReturnValue({ phaseId: 'execute' } as work.ProjectStage),
+    () => { project.importStatus = ImportStatus.COMPLETE; },
+    () => { project.id = 'second'; },
+  ]) {
+    const before = read.mock.calls.length;
+    change();
+    page.draw();
+    expect(page.state.view.kind).toBe('new');
+    expect(page.state.scan.loading).toBe(true);
+    await vi.waitFor(() => expect(page.state.scan.loading).toBe(false));
+    expect(read).toHaveBeenCalledTimes(before + 1);
+  }
 });
 
 it('keeps a failed full scan across tabs until the checkout changes', async () => {
@@ -293,6 +361,88 @@ it('keeps the selected parts and pending action while Settings rechecks the same
   await vi.waitFor(() => expect(start()?.disabled).toBe(false));
 });
 
+it('reads once after work, queues a later turn and keeps the start panel until the latest answer', async () => {
+  const inventory = { head: 'a'.repeat(40), branch: 'main', setupRead: RepositorySetupRead.MISSING };
+  const pending: (() => void)[] = [];
+  const read = vi.fn(async ({ setupOnly }: { setupOnly?: boolean }) => {
+    const head = inventory.head;
+    if (head !== 'a'.repeat(40)) await new Promise<void>(resolve => pending.push(resolve));
+    return create(RepositorySetupResponseSchema, { directImport: true, inventory: { ...inventory, head } });
+  });
+  const page = repositoryPage(read);
+  await vi.waitFor(() => expect(page.state.view.kind).toBe('new'));
+  const panel = root.querySelector('[data-start-import]');
+  const agent = repositoryAgent('lead', page.repo.id);
+  page.s.agents.push(agent);
+  for (const state of ['starting', 'working', 'waiting'] as const) {
+    agent.state = state;
+    page.draw();
+    expect(page.state.scan.loading).toBe(false);
+    expect(root.querySelector('button')?.disabled).toBe(true);
+  }
+  inventory.head = 'b'.repeat(40);
+  agent.state = 'idle';
+  page.draw();
+  await vi.waitFor(() => expect(pending).toHaveLength(1));
+  expect(read.mock.calls.map(([request]) => request.setupOnly)).toEqual([true, false, false]);
+  expect(root.querySelector('[data-start-import]')).toBe(panel);
+  expect(root.textContent).toContain('aaaaaaaa');
+  expect(root.querySelector('button')?.disabled).toBe(true);
+  agent.state = 'working';
+  page.draw();
+  inventory.head = 'c'.repeat(40);
+  agent.state = 'idle';
+  page.draw();
+  page.draw();
+  expect(read).toHaveBeenCalledTimes(3);
+  pending.shift()!();
+  await vi.waitFor(() => expect(pending).toHaveLength(1));
+  expect(root.querySelector('button')?.disabled).toBe(true);
+  pending.shift()!();
+  await vi.waitFor(() => expect(root.textContent).toContain('cccccccc'));
+  expect(root.querySelector('button')?.disabled).toBe(false);
+  expect(read).toHaveBeenCalledTimes(4);
+});
+
+it.each(['center', 'setup'] as const)('keeps a saved setup visible but prevents writes after a failed refresh in %s', async tab => {
+  const inventory = { head: 'a'.repeat(40), branch: 'main', setupRead: RepositorySetupRead.VALID, summary: 'Guide' };
+  let fail = false;
+  const read = vi.fn(async () => {
+    if (fail) throw Error('Read interrupted.');
+    return create(RepositorySetupResponseSchema, { inventory, approvedTriggers: [{ trigger: { event: 'studio:task_completed', workflow: 'test' } }] });
+  });
+  const page = repositoryPage(read);
+  page.open(tab);
+  const button = (name: string) => Array.from(root.querySelectorAll('button')).find(x => x.textContent === name);
+  await vi.waitFor(() => expect(button('Use saved setup')?.disabled).toBe(false));
+  fail = true;
+  page.state.scan.refresh();
+  await vi.waitFor(() => expect(root.textContent).toContain('Read interrupted.'));
+  expect(button('Use saved setup')?.disabled).toBe(true);
+  expect(button('Withdraw trigger')?.disabled).toBe(true);
+  fail = false;
+  button(tab === 'center' ? 'Retry the scan' : 'Retry scan')!.click();
+  await vi.waitFor(() => expect(button('Use saved setup')?.disabled).toBe(false));
+  expect(button('Withdraw trigger')?.disabled).toBe(false);
+});
+
+it('exposes only current inventory to the workflow trigger editor', async () => {
+  const read = vi.fn(async () => create(RepositorySetupResponseSchema, { mainCheckout: true }));
+  repositoryPage(read);
+  let scan!: ReturnType<typeof useInventory>;
+  function Editor({ revision }: { revision: string }) {
+    scan = useInventory('folder', true, revision);
+    return null;
+  }
+  render(h(Editor, { revision: '1' }), root);
+  await vi.waitFor(() => expect(scan.data?.mainCheckout).toBe(true));
+  read.mockRejectedValueOnce(Error('Read interrupted.'));
+  render(h(Editor, { revision: '2' }), root);
+  expect(scan.data).toBeUndefined();
+  await vi.waitFor(() => expect(scan.error).toBe('Read interrupted.'));
+  expect(scan.data).toBeUndefined();
+});
+
 it('uses the watched idle state even if a new scan still reports a busy agent', async () => {
   const inventory = { head: 'a'.repeat(40), branch: 'main', setupRead: RepositorySetupRead.MISSING };
   const page = repositoryPage(async () => create(RepositorySetupResponseSchema, { directImport: true, agentState: 'working', inventory }));
@@ -302,7 +452,7 @@ it('uses the watched idle state even if a new scan still reports a busy agent', 
   await vi.waitFor(() => expect(root.querySelector('button')?.disabled).toBe(true));
   agent.state = 'idle';
   page.draw();
-  expect(page.state.view.kind).toBe('loading');
+  expect(page.state.view.kind).toBe('new');
   await vi.waitFor(() => expect(root.querySelector('button')?.disabled).toBe(false));
 });
 

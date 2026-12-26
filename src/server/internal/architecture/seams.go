@@ -34,7 +34,7 @@ type Conversation struct {
 
 // The sentences of Conversations.Ended after which no other agent of the same choice can go on.
 const (
-	HarnessSignedOut = "The harness is signed out on this machine."
+	HarnessSignedOut = "The harness is signed out."
 	MachineRemoved   = "The machine was removed."
 )
 

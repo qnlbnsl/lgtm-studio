@@ -22,7 +22,7 @@ import (
 const (
 	workSignIn  = "0199aaaa-0000-7000-8000-000000000001"
 	spareSignIn = "0199aaaa-0000-7000-8000-000000000002"
-	checkedText = "The sign-in Work is being checked on "
+	checkedText = "The sign-in Work is being checked."
 )
 
 // signInWait is a machine with Codex whose accounts Studio holds, and the queue of waiting starts.
@@ -147,8 +147,7 @@ func TestStartWaitsForTheAnswerAboutItsSignIn(t *testing.T) {
 	t.Parallel()
 	signInWaits(t, 8, func(t *testing.T, w *signInWait) {
 		w.account(workSignIn, "Work", 1)
-		name := w.text("SELECT name FROM machines WHERE id=$1", w.machine)
-		waits := checkedText + name + "."
+		waits := checkedText
 		for _, start := range []struct {
 			key    string
 			change func(*webv1.CreateProjectRequest)
@@ -168,7 +167,7 @@ func TestStartWaitsForTheAnswerAboutItsSignIn(t *testing.T) {
 			if start.key == "harness" {
 				// A check that errored is no refusal. Neither is an account whose list of models is on its way.
 				w.state(workSignIn, "refused", webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_OPEN_SESSION, nil)
-				w.queued(t, created.LeadAgentId, "waiting", "The check of the sign-in Work errored on "+name+".")
+				w.queued(t, created.LeadAgentId, "waiting", "The check of the sign-in Work errored on "+w.text("SELECT name FROM machines WHERE id=$1", w.machine)+".")
 				w.state(workSignIn, "works", 0, nil)
 				w.queued(t, created.LeadAgentId, "waiting", waits)
 			}
@@ -194,11 +193,10 @@ func TestStartThatWaitedIsRefusedWithItsSignIn(t *testing.T) {
 	t.Parallel()
 	signInWaits(t, 4, func(t *testing.T, w *signInWait) {
 		w.account(workSignIn, "Work", 1)
-		name := w.text("SELECT name FROM machines WHERE id=$1", w.machine)
 		created := w.create(t, "refused", func(*webv1.CreateProjectRequest) {})
-		w.queued(t, created.LeadAgentId, "waiting", checkedText+name+".")
+		w.queued(t, created.LeadAgentId, "waiting", checkedText)
 		w.state(workSignIn, "refused", authRefused, nil)
-		refusal := "Codex is signed out on " + name + ". The provider refused the sign-in Work."
+		refusal := "Codex is signed out. The provider refused the sign-in Work."
 		w.queued(t, created.LeadAgentId, "refused", refusal)
 		w.failed(t, created)
 		_, err := w.agents().ResumeAgent(t.Context(), projectRequest(&webv1.ResumeAgentRequest{AgentId: created.LeadAgentId}, "resume-refused"))
@@ -243,7 +241,7 @@ func TestFullMachineNamesTheRefusedSignIn(t *testing.T) {
 		w.queued(t, younger.LeadAgentId, "waiting", full)
 		w.state(workSignIn, "refused", authRefused, nil)
 		w.exec("UPDATE agents SET state='stopped', holds_folder=false, active_turn=NULL WHERE id=$1", first.LeadAgentId)
-		w.queued(t, older.LeadAgentId, "refused", "Codex is signed out on "+w.text("SELECT name FROM machines WHERE id=$1", w.machine)+". The provider refused the sign-in Work.")
+		w.queued(t, older.LeadAgentId, "refused", "Codex is signed out. The provider refused the sign-in Work.")
 		w.failed(t, older)
 		w.queued(t, younger.LeadAgentId, "started", "")
 		if lead := w.peer.receive(t).GetCommand().GetStartAgent(); lead.GetAgentId() != younger.LeadAgentId {
@@ -342,18 +340,17 @@ func TestChosenAccountIsNeverSwapped(t *testing.T) {
 		w.account(workSignIn, "Work", 1)
 		w.account(spareSignIn, "Spare", 2)
 		w.exec("UPDATE sign_in_machines SET preferred=true WHERE sign_in_id=$1", spareSignIn)
-		name := w.text("SELECT name FROM machines WHERE id=$1", w.machine)
-		refusal := "Codex is signed out on " + name + ". The provider refused the sign-in Work."
+		refusal := "Codex is signed out. The provider refused the sign-in Work."
 		pick := func(m *webv1.CreateProjectRequest) { m.SignInId = proto.String(workSignIn) }
 		chosen := w.create(t, "chosen", pick)
 		shown := w.create(t, "shown", func(m *webv1.CreateProjectRequest) { pick(m); m.SignInPreferred = true })
-		w.queued(t, chosen.LeadAgentId, "waiting", checkedText+name+".")
+		w.queued(t, chosen.LeadAgentId, "waiting", checkedText)
 		w.state(spareSignIn, "works", 0, w.models)
 		w.queued(t, shown.LeadAgentId, "started", "")
 		if start := w.peer.receive(t).GetCommand().GetStartAgent(); start.GetAgentId() != shown.LeadAgentId || start.GetSignInId() != spareSignIn {
 			t.Fatalf("The start without a pick: %v", start)
 		}
-		w.queued(t, chosen.LeadAgentId, "waiting", checkedText+name+".")
+		w.queued(t, chosen.LeadAgentId, "waiting", checkedText)
 		w.state(workSignIn, "refused", authRefused, nil)
 		w.queued(t, chosen.LeadAgentId, "refused", refusal)
 		w.failed(t, chosen)
@@ -402,9 +399,8 @@ func TestPickedHarnessTakesAnyAccount(t *testing.T) {
 	signInWaits(t, 8, func(t *testing.T, w *signInWait) {
 		w.account(workSignIn, "Work", 1)
 		w.account(spareSignIn, "Spare", 2)
-		name := w.text("SELECT name FROM machines WHERE id=$1", w.machine)
 		waiting := w.create(t, "waiting", ownerDefault(false)).LeadAgentId
-		w.queued(t, waiting, "waiting", checkedText+name+".")
+		w.queued(t, waiting, "waiting", checkedText)
 		w.state(spareSignIn, "works", 0, w.models)
 		w.queued(t, waiting, "started", "")
 		w.starts(t, waiting, spareSignIn)
@@ -413,9 +409,9 @@ func TestPickedHarnessTakesAnyAccount(t *testing.T) {
 		w.state(spareSignIn, "not_checked", 0, nil)
 		ended := w.create(t, "ended", ownerDefault(false))
 		w.state(workSignIn, "refused", authRefused, nil)
-		w.queued(t, ended.LeadAgentId, "waiting", "The sign-in Spare is being checked on "+name+".")
+		w.queued(t, ended.LeadAgentId, "waiting", "The sign-in Spare is being checked.")
 		w.state(spareSignIn, "refused", authRefused, nil)
-		refusal := "Codex is signed out on " + name + ". The provider refused the sign-in Work."
+		refusal := "Codex is signed out. The provider refused the sign-in Work."
 		w.queued(t, ended.LeadAgentId, "refused", refusal)
 		w.failed(t, ended)
 		w.refusesResume(t, ended.LeadAgentId, "both-refused", refusal)
@@ -437,11 +433,10 @@ func TestPickedAccountBindsTheHarnessDefault(t *testing.T) {
 		w.account(spareSignIn, "Spare", 2)
 		w.exec("UPDATE sign_in_machines SET preferred=true WHERE sign_in_id=$1", spareSignIn)
 		w.state(spareSignIn, "works", 0, w.models)
-		name := w.text("SELECT name FROM machines WHERE id=$1", w.machine)
 		lead := w.create(t, "picked", ownerDefault(true)).LeadAgentId
-		w.queued(t, lead, "waiting", checkedText+name+".")
+		w.queued(t, lead, "waiting", checkedText)
 		w.state(workSignIn, "refused", authRefused, nil)
-		refusal := "Codex is signed out on " + name + ". The provider refused the sign-in Work."
+		refusal := "Codex is signed out. The provider refused the sign-in Work."
 		w.queued(t, lead, "refused", refusal)
 		w.refusesResume(t, lead, "refused", refusal)
 		w.exec("DELETE FROM sign_in_machines WHERE sign_in_id=$1", workSignIn)
@@ -465,11 +460,10 @@ VALUES($1,'claude','Work',1,'claude-acp','subscription',true,true,1,now(),now())
 		says("claude", &webv1.HarnessDescription{})
 		w.exec("INSERT INTO sign_in_machines(sign_in_id,harness,machine_id,state,session_revision,checked_at,retry_revision,retry_after) VALUES($1,'claude',$2,'not_checked',1,now(),1,'2099-01-01 00:00:00+00')", workSignIn, w.machine)
 		w.machineSays(t, &webv1.HarnessDescription{})
-		name := w.text("SELECT name FROM machines WHERE id=$1", w.machine)
 		lead := w.create(t, "claude", func(m *webv1.CreateProjectRequest) { m.Harness = "" }).LeadAgentId
-		w.queued(t, lead, "waiting", checkedText+name+".")
+		w.queued(t, lead, "waiting", checkedText)
 		w.exec("UPDATE sign_in_machines SET state='refused',check_failure=$2 WHERE sign_in_id=$1", workSignIn, int32(authRefused))
-		refusal := "Claude Code is signed out on " + name + ". The provider refused the sign-in Work."
+		refusal := "Claude Code is signed out. The provider refused the sign-in Work."
 		w.queued(t, lead, "refused", refusal)
 		w.refusesResume(t, lead, "no-login", refusal)
 		// The model order of a lead has no model of this harness.
@@ -537,7 +531,7 @@ func TestResumeFollowsTheSignInThatIsUsed(t *testing.T) {
 		w.machineSays(t, &webv1.HarnessDescription{})
 		created := w.create(t, "old", func(*webv1.CreateProjectRequest) {})
 		w.state(workSignIn, "refused", authRefused, nil)
-		w.queued(t, created.LeadAgentId, "refused", "Codex is signed out on "+w.text("SELECT name FROM machines WHERE id=$1", w.machine)+". The provider refused the sign-in Work.")
+		w.queued(t, created.LeadAgentId, "refused", "Codex is signed out. The provider refused the sign-in Work.")
 		w.state(workSignIn, "works", 0, w.models)
 		w.resumesWith(t, created.LeadAgentId, "resume-old", workSignIn)
 	})
@@ -631,7 +625,7 @@ func TestWaitThatCannotEndIsEnded(t *testing.T) {
 			signInWaits(t, 4, func(t *testing.T, w *signInWait) {
 				w.account(workSignIn, "Work", 1)
 				created := w.create(t, "waits", test.create)
-				w.queued(t, created.LeadAgentId, "waiting", checkedText+w.text("SELECT name FROM machines WHERE id=$1", w.machine)+".")
+				w.queued(t, created.LeadAgentId, "waiting", checkedText)
 				test.change(t, w)
 				got := ""
 				storetest.Poll(t, "the end of the wait", func() bool {

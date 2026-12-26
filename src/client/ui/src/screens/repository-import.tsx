@@ -24,20 +24,40 @@ export function reportDefinitions(reply: RepositorySetupResponse): void {
 /** `epoch` makes every reader of a checkout scan it again when it changes. */
 export function useInventory(folder: string, setupOnly = false, epoch = '') {
   const scope = captureSession();
-  const request = useMemo(() => ({ checkout: ref(folder), setupOnly }), [scope, folder, setupOnly, epoch]);
-  const [result, setResult] = useState<{ request: typeof request; data?: RepositorySetupResponse; error?: string }>();
   const enabled = !!scope && !!folder && filesOffered();
-  useEffect(() => {
-    if (!enabled || !scope) return;
-    const controller = new AbortController();
-    const current = () => !controller.signal.aborted && scope.isCurrent();
-    scope.clients.files.repositorySetup(request, { signal: controller.signal, timeoutMs: 30000 })
-      .then(data => { if (current()) setResult({ request, data }); })
-      .catch(e => { if (current()) setResult({ request, error: e.message || t('repository_import.use_inventory.scan_failed') }); });
-    return () => controller.abort();
-  }, [enabled, request, scope]);
+  const request = useMemo(() => ({ checkout: ref(folder), setupOnly }), [scope, folder, setupOnly, enabled, epoch]);
+  const [result, setResult] = useState<{ request: typeof request; data?: RepositorySetupResponse; error?: string }>();
+  const reading = useRef<AbortController | null>(null);
+  // Changing checkout cancels the old read. A new epoch of the same checkout waits for it to finish.
+  useEffect(() => () => {
+    reading.current?.abort();
+    reading.current = null;
+  }, [scope, folder, setupOnly, enabled]);
   const response = enabled && result?.request === request ? result : undefined;
-  return { scope, folder, data: response?.data, error: response?.error, loading: enabled && !response };
+  useEffect(() => {
+    if (!enabled || !scope || response || reading.current) return;
+    const controller = new AbortController();
+    reading.current = controller;
+    const finish = (answer: { data?: RepositorySetupResponse; error?: string }) => {
+      if (controller.signal.aborted || !scope.isCurrent()) return;
+      reading.current = null;
+      setResult({ request, ...answer });
+    };
+    scope.clients.files.repositorySetup(request, { signal: controller.signal, timeoutMs: 30000 })
+      .then(data => finish({ data }), e => finish({ error: e.message || t('repository_import.use_inventory.scan_failed') }));
+  }, [enabled, request, scope, result]);
+  return { scope, folder, setupOnly, data: response?.data, error: response?.error, loading: enabled && !response };
+}
+
+/** Only the repository pages retain a display copy. The workflow editor only gets a current response. */
+export function useDisplayedInventory(scan: ReturnType<typeof useInventory>) {
+  const previous = useRef<typeof scan | null>(null);
+  const last = previous.current;
+  const same = last && last.scope === scan.scope && last.folder === scan.folder;
+  // Retain the successful response with its own level of detail across pending and failed reads.
+  const kept = scan.data ? scan : same && (scan.loading || scan.error) ? last : null;
+  useLayoutEffect(() => { previous.current = kept; }, [kept]);
+  return { ...scan, data: kept?.setupOnly && !scan.setupOnly ? undefined : kept?.data };
 }
 
 type Scan = StartState['scan'];
@@ -47,13 +67,9 @@ export function RepositorySetupSettings({ s, repo, start }: { s: State; repo: Re
   const folder = folders.find(f => f.id === picked) ?? start.folder;
   // Settings can inspect another checkout without moving the agent. Setup changes affect the whole repository.
   const separate = folder?.id !== start.folder?.id;
-  const other = useInventory(separate ? folder?.id ?? '' : '', false, start.revision);
+  const other = useDisplayedInventory(useInventory(separate ? folder?.id ?? '' : '', false, start.revision));
   const scan = separate ? { ...other, refresh: start.scan.refresh } : start.scan;
-  // Keep this checkout's form mounted across background reads. Only a fresh result can authorize a write.
-  const previous = useRef<Pick<Scan, 'scope' | 'folder' | 'data'> | null>(null);
-  const last = previous.current;
-  const data = scan.data ?? (last && last.scope === scan.scope && last.folder === scan.folder ? last.data : undefined);
-  useLayoutEffect(() => { previous.current = { scope: scan.scope, folder: scan.folder, data }; }, [scan.scope, scan.folder, data]);
+  const { data } = scan;
   const machine = (id: string) => s.machines.find(m => m.id === id)?.name ?? t('repository_import.repository_setup_settings.unavailable_runner');
   return <section class="page af-page" aria-label={t('repository_import.repository_setup_settings.repository_setup')}>
     <h2>{t('repository_import.repository_setup_settings.repository_setup')}</h2>
@@ -65,7 +81,7 @@ export function RepositorySetupSettings({ s, repo, start }: { s: State; repo: Re
     {scan.loading && <p role="status">{t('repository_import.repository_setup_settings.reading_saved_setup')}</p>}
     {scan.error && <p role="alert">{scan.error} <button class="btn" type="button" onClick={scan.refresh}>{t('repository_import.repository_setup_settings.retry_scan')}</button></p>}
     {folder && data && <ImportPanel s={s} client={folder.runnerId} repoId={repo.id} key={JSON.stringify([folder.id, data.state, data.inventory?.head, data.summary])}
-      scan={{ ...scan, data }} start={start} busyAgent={start.busyAgent(data.agentState)} machine={machine(folder.runnerId)} />}
+      scan={scan} start={start} busyAgent={start.busyAgent(data.agentState)} machine={machine(folder.runnerId)} />}
   </section>;
 }
 
@@ -140,7 +156,7 @@ function ImportPanel({ s, client, scan: { scope, folder, data, error, loading, r
     <p>{t('repository_import.import_panel.files_source_files_components_designs_mockups', { count: inv.designs.length, files: inv.files, components: inv.components.length, designs: inv.designs.length, mockups: inv.mockups.length })}</p>
     {!!inv.settings.length && <p>{inv.settings.join(' · ')}</p>}
     {machine && running && <p>{t('repository_import.import_panel.machine_stays_online_until_the_import', { machine })}</p>}
-    {inv.summary ? <StudioTriggers data={data} disabled={disabled || committed} folder={folder} refresh={refresh} />
+    {inv.summary ? <StudioTriggers data={data} disabled={disabled || committed} folder={loading || error ? undefined : folder} refresh={refresh} />
       : <StudioTriggers data={data} disabled={disabled} stage={(items) => keep({ triggers: items })} staged={choices.triggers} />}
     {ready ? <p style="white-space:pre-wrap">{data.summary}</p>
       : committed ? <>

@@ -19,7 +19,7 @@ test('the repository opens an independent import project from the Start importin
   await expect(page).toHaveURL(/#\/p\/[^/]+\/center(?:\/discover)?$/);
   const steps = page.getByRole('list', { name: 'Import steps' });
   await expect(steps.getByRole('button', { name: /Discover/ })).toHaveAttribute('aria-current', 'step');
-  await page.getByRole('link', { name: 'Import requirements', ...exact }).click();
+  await page.getByRole('link', { name: 'Review Deliverables', ...exact }).click();
   await expect(page).toHaveURL(/#\/p\/[^/]+\/deliverables$/);
   const draft = page.getByRole('complementary', { name: 'Import requirements' });
   await expect(draft).toContainText('The guide describes the repository');

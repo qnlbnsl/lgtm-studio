@@ -27,6 +27,10 @@ export function useImportLead(s: State, scope: SessionScope | null, data: Reposi
   const harness = picked ?? first?.harness;
   const standing = useStanding(scope, s, 'import:' + folder, harness, runnerId);
   const kind = standing?.kind;
+  // The server's refusal starts with its signed-out sentence and names the account even for a single sign-in.
+  const refused = standing?.kind === 'refused' && standing.signIn && machine &&
+    failure.startsWith(t('signins.standing.signed_out', { harness: HARNESSES[standing.harness]?.name ?? standing.harness }))
+    && failure.endsWith(' ' + standing.signIn.name + '.');
   const last = useRef(kind);
   useEffect(() => {
     if (failure && kind && last.current && last.current !== kind) forget();
@@ -35,7 +39,7 @@ export function useImportLead(s: State, scope: SessionScope | null, data: Reposi
   return {
     scope, options, harness, standing,
     /** The reason of the last refused start, unless the state of the sign-in below the choice says the same. */
-    failure: standing && offered.length && failure === standingText(s, standing) ? '' : failure,
+    failure: standing && offered.length && (refused || failure === standingText(s, standing)) ? '' : failure,
     /** True while the start cannot work, and for a short time while its sign-in is checked on the machine. */
     held: !!standing?.held,
     pick: (id: string) => keep({ harness: id }),

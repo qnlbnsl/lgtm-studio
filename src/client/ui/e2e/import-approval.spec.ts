@@ -81,9 +81,9 @@ test('the lead writes the requirements while nothing waits for the owner', async
   await expect(status(page).getByRole('link')).toHaveCount(0);
   await expect(tree(page)).toHaveText('Import in progress');
   await expect(tab(page)).toHaveText('Deliverables');
-  await expect(page.locator('.ex-foot')).toContainText('Extras are saved. The lead is preparing the final requirements.');
+  await expect(page.locator('.ex-foot')).toContainText('Import requirements saved. Preparing deliverables');
   await shoot(page, '2-lead-writes-requirements');
-  await page.locator('.ex-foot').getByRole('link', { name: 'Import requirements', ...exact }).click();
+  await page.locator('.ex-foot').getByRole('link', { name: 'Review Deliverables', ...exact }).click();
   await expect(page).toHaveURL(new RegExp(`#${root}/deliverables$`));
   // A draft offers no approval before the lead has confirmed it.
   stage(studio, 'define', { ...written, revision: 1 });
@@ -105,7 +105,7 @@ test('requirements outside Extras wait in Deliverables, and every place leads th
   await expect(status(page)).toHaveText('Waiting for your approval');
   await expect(tree(page)).toHaveText('Waiting for you');
   await expect(tab(page)).toHaveText(/Deliverables\s*1/);
-  await expect(page.locator('.ex-foot').getByRole('link', { name: 'Import requirements', ...exact })).toHaveAttribute('href', `#${root}/deliverables`);
+  await expect(page.locator('.ex-foot').getByRole('link', { name: 'Review Deliverables', ...exact })).toHaveAttribute('href', `#${root}/deliverables`);
   await shoot(page, '3-waits-for-decision');
   await status(page).getByRole('link', { name: 'Waiting for your approval', ...exact }).click();
   await expect(page).toHaveURL(new RegExp(`#${root}/deliverables$`));

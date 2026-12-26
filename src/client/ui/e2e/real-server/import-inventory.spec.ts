@@ -23,7 +23,7 @@ test('a direct import drafts its requirements from the checkout and refuses clea
   await page.getByRole('button', { name: 'Start importing', ...exact }).click();
   await expect(page).toHaveURL(/#\/p\/[^/]+\/center/);
   await page.getByRole('list', { name: 'Import steps' }).getByRole('button', { name: /Discover/ }).click();
-  await page.getByRole('link', { name: 'Import requirements', ...exact }).click();
+  await page.getByRole('link', { name: 'Review Deliverables', ...exact }).click();
   const refused = await record(request, 'cleanup') as { result?: { isError?: boolean } };
   expect(refused.result?.isError, JSON.stringify(refused)).toBe(true);
   expect(JSON.stringify(refused)).toContain('outside import');

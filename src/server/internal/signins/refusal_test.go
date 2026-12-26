@@ -36,7 +36,7 @@ func TestRefusedSignInIsKnownBeforeAStart(t *testing.T) {
 			}
 			return f.checkID(t, machine, id), nil
 		}
-		if got := known(f.peer, "gemini", ""); got.Refused != "" || got.SignInID != id || !strings.HasPrefix(got.Waits, "The sign-in Work is being checked on ") {
+		if got := known(f.peer, "gemini", ""); got.Refused != "" || got.SignInID != id || !strings.HasPrefix(got.Waits, "The sign-in Work is being checked.") {
 			t.Fatalf("before the first check: %+v", got)
 		}
 		f.result(t, f.writer, f.checkID(t, f.writer, id), 1, 0)
@@ -47,7 +47,7 @@ func TestRefusedSignInIsKnownBeforeAStart(t *testing.T) {
 		if f.machineState(t, id, f.writer).GetRefusedElsewhere() {
 			t.Fatal("a check that errored counts as a refusal of the provider")
 		}
-		if got := known(f.peer, "", id); got.Refused != "" || !strings.Contains(got.Waits, "The check of the sign-in Work errored on") {
+		if got := known(f.peer, "", id); got.Refused != "" || !strings.Contains(got.Waits, "The check of the sign-in Work errored on ") {
 			t.Fatalf("after a check that errored: %+v", got)
 		}
 		again, err := check(f.peer)
@@ -55,7 +55,7 @@ func TestRefusedSignInIsKnownBeforeAStart(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.result(t, f.peer, again, 1, refused)
-		if got := reason(f.peer, "gemini", ""); !strings.Contains(got, "gemini is signed out on") || !strings.Contains(got, "The provider refused the sign-in Work.") {
+		if got := reason(f.peer, "gemini", ""); !strings.Contains(got, "gemini is signed out.") || !strings.Contains(got, "The provider refused the sign-in Work.") {
 			t.Fatalf("after the refusal: %q", got)
 		}
 		if there := f.machineState(t, id, f.writer); !there.GetRefusedElsewhere() || there.GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS || reason(f.writer, "gemini", "") != "" {

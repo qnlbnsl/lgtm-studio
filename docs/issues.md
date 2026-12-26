@@ -7016,3 +7016,16 @@ A proposal that is still open when the delivery starts has the same end.
 What must hold: the server refuses a proposal after the phase Import, and a proposal that is open at the start of the delivery gets a clear end.
 Every deployment mode behaves in the same way.
 Where: the tools of the end result in `src/server/internal/board/end_result.go`; the phases of an import in `src/server/internal/board/import.go`.
+
+## 2707. Studio checks a sign-in once on each machine and keeps a state for each
+
+Found on 2026-12-26 while the wording of the sign-in states became general. State: open.
+A text names a machine only when the matter belongs to that machine, decided on 2026-12-26.
+The server holds every sign-in and gives it to the runners.
+The check that a sign-in works still runs in the harness on each machine, and Studio keeps its answer for each machine.
+A new machine therefore starts with an unknown state for an account that already works elsewhere.
+An answer such as "refused" is about the account, but Studio shows it only where the check ran.
+Some answers belong to one machine, such as a harness that is missing or cannot start.
+What must hold: an account has one state in Studio, and a machine shows a state of its own only for a fault of that machine.
+Every deployment mode behaves in the same way, and the personal mode has only one machine.
+Where: `StartStanding` in `src/server/internal/signins/choice.go`; `readStanding` in `src/client/ui/src/server/sign-in-standing.ts`.

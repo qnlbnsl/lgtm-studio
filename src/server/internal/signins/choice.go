@@ -172,10 +172,6 @@ func StartStanding(ctx context.Context, q machines.Querier, machineID, harness, 
 	if err != nil {
 		return out, err
 	}
-	var machine string
-	if err := q.QueryRow(ctx, "SELECT coalesce(nullif(name,''),host_name) FROM machines WHERE id=$1", machineID).Scan(&machine); err != nil {
-		return out, err
-	}
 	if id != "" && (len(all) == 0 || !all[0].Enabled) {
 		out = agents.StartStanding{SignInID: id, Harness: harness, Gone: true, Refused: "The sign-in of this start was removed."}
 		if len(all) > 0 {
@@ -207,7 +203,7 @@ func StartStanding(ctx context.Context, q machines.Querier, machineID, harness, 
 			continue
 		}
 		usable = true
-		waits, err := awaitedAnswer(ctx, q, s, there, machine)
+		waits, err := awaitedAnswer(ctx, q, s, there)
 		if err != nil {
 			return out, err
 		}
@@ -225,11 +221,11 @@ func StartStanding(ctx context.Context, q machines.Querier, machineID, harness, 
 	out = agents.StartStanding{SignInID: refused.Id, Harness: refused.Harness}
 	switch worst {
 	case webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_REFUSED:
-		out.Refused = name + " is signed out on " + machine + ". The provider refused the sign-in " + refused.Name + "."
+		out.Refused = name + " is signed out. The provider refused the sign-in " + refused.Name + "."
 	case webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_SIGNED_OUT:
-		out.Refused = name + " is signed out on " + machine + "."
+		out.Refused = name + " is signed out."
 	default:
-		out.Refused = name + " was never signed in on " + machine + "."
+		out.Refused = name + " was never signed in."
 	}
 	return out, nil
 }
@@ -256,11 +252,15 @@ func checkErrored(s *webv1.SignIn, there *webv1.SignInMachine) bool {
 // awaitedAnswer names the answer that a machine still owes about an account: whether it works there, or
 // its list of models. Studio asks for both by itself (reconcileRegistryMachine). A sign-in that is no
 // account of the registry is tried without an answer.
-func awaitedAnswer(ctx context.Context, q machines.Querier, s *webv1.SignIn, there *webv1.SignInMachine, machine string) (string, error) {
+func awaitedAnswer(ctx context.Context, q machines.Querier, s *webv1.SignIn, there *webv1.SignInMachine) (string, error) {
 	if s.RegistryId == "" {
 		return "", nil
 	}
 	if checkErrored(s, there) {
+		var machine string
+		if err := q.QueryRow(ctx, "SELECT coalesce(nullif(name,''),host_name) FROM machines WHERE id=$1", there.RunnerId).Scan(&machine); err != nil {
+			return "", err
+		}
 		return "The check of the sign-in " + s.Name + " errored on " + machine + ".", nil
 	}
 	if there.State == webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS {
@@ -273,7 +273,7 @@ FROM sign_ins s JOIN sign_in_machines m ON m.sign_in_id=s.id WHERE s.id=$1 AND m
 			return "", nil
 		}
 	}
-	return "The sign-in " + s.Name + " is being checked on " + machine + ".", nil
+	return "The sign-in " + s.Name + " is being checked.", nil
 }
 
 // refusalRank puts the refusal that says most about a harness first, and is negative for a state that refuses nothing.

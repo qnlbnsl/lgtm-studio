@@ -171,7 +171,7 @@ fixture('skips, cancellations and gaps use the project snapshot after old reques
     await page.goto(base + id + '/center/import');
     await expect(page).toHaveURL(base + id + '/center/extras');
     await expect(step(page, 'Import')).toBeDisabled();
-    await expect(page.locator('.ex-foot')).toContainText(id === 'finished' ? 'Extras are saved.' : 'The requirements are ready for approval.');
+    await expect(page.locator('.ex-foot')).toContainText(id === 'finished' ? 'Import requirements saved.' : 'The requirements are ready for approval.');
     // The expired request leaves only candidate names. The inventory confirms the guide independently.
     const items = page.locator('.ex-done li');
     await expect(items).toHaveText(id === 'confirmed' ? ['Architecture map', 'Repository guide', 'Workspace on Machine']

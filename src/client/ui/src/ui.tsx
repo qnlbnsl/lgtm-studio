@@ -1324,7 +1324,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
         </div>
         {failed && machineName && (leadActions.signedOut || lapsed) && <button type="button" class="btn"
           onClick={refusedSignIn && signInsOffered() ? () => act.openDialog({ type: 'sign-in-machine', signIn: refusedSignIn, machine: machineId }) : unavailable}>
-          {tx('ui.composer.sign_in_on_machine_name', { machine_name: machineName })}
+          {tx('service.sub_row.sign_in')}
         </button>}
         <button type="button" class="btn primary" disabled={!!account || !leadActions.canResume} onClick={() => leadActions.resume()}>
           <Icon name="play" size={13} />

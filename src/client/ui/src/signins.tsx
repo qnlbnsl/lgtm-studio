@@ -1135,17 +1135,16 @@ export function LeadSignInMenu({ lead, onPick, trigger }: {
 }
 
 // ---- the note of a refused start ------------------------------------------------------------------------
-/** The note of a start that the harness refused: it names the sign-in and opens it, and offers "Sign in on {machine}". */
+/** The note of a start that the harness refused: it names the sign-in and opens it, and offers "Sign in". */
 export function RefusedStartNote({ s, signInId, runnerId }: { s: State; signInId: string; runnerId: string }) {
   const [scope] = useState(captureSession);
   const { rows } = useSignIns(scope);
   const x = rows.find((y) => y.id === signInId);
   if (!x) return null;
-  const machine = machineName(s, runnerId);
   return <div class="callout warn" role="note" aria-label={t('signins.refused_note_label')}>
     <Icon name="key-round" size={15} />
-    <span class="grow">{t('signins.refused_note', { name: <a class="link" href={href('/harnesses?sign-in=' + x.id)}>{x.name}</a>, machine })}</span>
-    <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'sign-in-machine', signIn: x.id, machine: runnerId })}>{t('signins.sign_in_on', { machine })}</button>
+    <span class="grow">{t('signins.refused_note', { name: <a class="link" href={href('/harnesses?sign-in=' + x.id)}>{x.name}</a> })}</span>
+    <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'sign-in-machine', signIn: x.id, machine: runnerId })}>{t('service.sub_row.sign_in')}</button>
   </div>;
 }
 

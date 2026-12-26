@@ -355,7 +355,7 @@ signInTest('a saved registry session must verify its chat profile and a refused 
   await expect(dialog.getByRole('button', { name: 'Done', ...exact })).toBeVisible();
   await expect(dialog.getByRole('alert')).toHaveCount(0);
   await picker.selectOption(desk.id);
-  await expect(dialog.getByRole('alert')).toContainText('Sign in again to use this account on this machine.');
+  await expect(dialog.getByRole('alert')).toContainText('Sign in again to use this account.');
   await answerSignIns(rig, [{ ...saved, machines: [{ runnerId: laptop.id, ...ready },
     { runnerId: desk.id, state: SignInMachineState.WORKS, profilePending: true }] }]);
   await expect(dialog.getByRole('status')).toContainText('Signed in · Preparing chat on this machine');
@@ -384,7 +384,7 @@ signInTest('an account check failure preserves the safe diagnostic without claim
   await expect(page.getByText(/Studio could not verify the selected account on this machine/).first()).toBeVisible();
 
   // The later check finds that the account needs a sign-in. The owner reaches it from the agent that failed.
-  const signIn = page.getByRole('button', { name: `Sign in on ${desk.name}`, ...exact });
+  const signIn = page.getByRole('button', { name: 'Sign in', ...exact });
   await expect(signIn).toHaveCount(0);
   const account = { ...max, registryId: 'claude-acp' };
   await answerSignIns(rig, [{ ...account, machines: [{ runnerId: desk.id, state: SignInMachineState.REFUSED, checkFailure: RegistryCheckFailure.RUNTIME }] }]);
@@ -722,9 +722,9 @@ signInTest('New project chooses the preferred sign-in, and a refused start names
   // The note of the refused start reads the sign-ins once the thread shows the failed start.
   await answerSignIns(rig, [max, team, { ...spare, machines: [{ runnerId: desk.id, state: SignInMachineState.WORKS }] }]);
   const note = page.getByRole('note', { name: 'Sign-in refused', ...exact });
-  await expect(note).toContainText('The harness on Desk machine refused the sign-in Max.');
+  await expect(note).toContainText('The harness refused the sign-in Max.');
   await expect(note.getByRole('link', { name: 'Max', ...exact })).toHaveAttribute('href', `#/harnesses?sign-in=${MAX}`);
-  await note.getByRole('button', { name: 'Sign in on Desk machine', ...exact }).click();
+  await note.getByRole('button', { name: 'Sign in', ...exact }).click();
   await expect(page.getByRole('dialog', { name: 'Sign in · Max', ...exact })).toBeVisible();
   await page.getByRole('dialog', { name: 'Sign in · Max', ...exact }).getByRole('button', { name: 'Done', ...exact }).click();
 

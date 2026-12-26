@@ -9,7 +9,7 @@ import { filesOffered } from '../server/checkouts';
 import { currentProjectSnapshot, placeOf, repositoryAgentOf } from '../server/agent-records';
 import { defaultFolderMachine } from '../server/folders';
 import { startView, type StartView } from './repository-entry';
-import { useInventory } from './repository-import';
+import { useDisplayedInventory, useInventory } from './repository-import';
 import type { Repo, State } from '../types';
 import type { Mapping } from './studio-triggers';
 
@@ -126,16 +126,22 @@ export function useStartState(s: State, repo: Repo, page: 'center' | 'setup' | '
   const real = filesOffered();
   const projects = real ? s.projects.filter(p => p.repo === repo.id && p.kind === 'import' && !p.archived) : [];
   const imports = projects.map(p => [p.id, p.importRequestId, p.importStatus, projectStage(p.id)?.phaseId]);
-  const revision = JSON.stringify([epochs.get(repo.id), folder?.id, agent?.id, agent && AGENT_BUSY.includes(agent.state), imports]);
+  // Refresh on the busy-to-idle transition. A second turn can finish during the first read.
+  const busy = !!agent && AGENT_BUSY.includes(agent.state);
+  const previous = useRef({ folder: folder?.id, busy, turns: 0 });
+  const last = previous.current;
+  const turns = last.turns + Number(last.folder === folder?.id && last.busy && !busy);
+  useLayoutEffect(() => { previous.current = { folder: folder?.id, busy, turns }; }, [folder?.id, busy, turns]);
+  const revision = JSON.stringify([epochs.get(repo.id), folder?.id, turns, imports]);
   // Once requested, the full read (including a failure) stays authoritative across tabs for this checkout.
   const fullFor = useRef('');
-  const expanded = page === 'setup' || fullFor.current === revision;
+  const expanded = page === 'setup' || !!folder && fullFor.current === folder.id;
   const quick = useInventory(real && !expanded && (page === 'center' || !agent) ? folder?.id ?? '' : '', true, revision);
   const initial = startView(quick);
   const needsFull = expanded || (page === 'center' && (initial.kind === 'new' || initial.kind === 'restore' || initial.kind === 'resume'));
-  useLayoutEffect(() => { fullFor.current = needsFull ? revision : ''; }, [needsFull, revision]);
+  useLayoutEffect(() => { fullFor.current = needsFull && folder ? folder.id : ''; }, [needsFull, folder?.id]);
   const full = useInventory(needsFull ? folder?.id ?? '' : '', false, revision);
-  const scan = { ...(needsFull ? full : quick), refresh: () => rescan(repo.id) };
+  const scan = { ...useDisplayedInventory(needsFull ? full : quick), refresh: () => rescan(repo.id) };
   let view: StartView;
   if (!real || !folder) view = { kind: 'none' };
   else view = startView(scan);

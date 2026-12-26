@@ -29,6 +29,7 @@ interface Props {
   // A new import stages these choices with its other options, and `staged` are the ones that it has.
   stage?: (items: Mapping[]) => void;
   staged?: Mapping[] | undefined;
+  /** Only a fresh scan supplies the write target, including for withdrawals. */
   folder?: string;
   refresh?: () => void;
 }
@@ -65,7 +66,7 @@ export function StudioTriggers({ data, disabled, stage, staged, folder, refresh 
       <b>{events.find(([event]) => event === trigger.event)?.[1]}</b>
       <span class="mono">{trigger.workflow}</span>
       <span>{setupChanged ? t('triggers.changed') : t('triggers.active', { revision: revision.slice(0, 12) })}</span>
-      <button type="button" class="btn sm" disabled={busy} onClick={() => void send('withdraw_trigger', [trigger])}>
+      <button type="button" class="btn sm" disabled={!folder || busy} onClick={() => void send('withdraw_trigger', [trigger])}>
         {t('triggers.withdraw')}
       </button>
     </div>);

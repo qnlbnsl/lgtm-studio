@@ -28,6 +28,8 @@ export interface Standing {
   runnerId: string;
   /** The sign-in that the start would use, or the one that keeps it from starting. */
   signIn?: SignIn;
+  /** Count all accounts of this harness, even when the owner picked one. */
+  multiple: boolean;
   /** True when the server would start with this sign-in now, also while an answer about it is on its way. */
   usable: boolean;
   /** True while a start with it cannot work, and for a short time while the answer about it is on its way. */
@@ -38,8 +40,11 @@ export interface Standing {
 const REFUSALS: readonly StandingKind[] = ['refused', 'signed_out', 'off', 'never', 'machine_only'];
 export const isRefusal = (kind: StandingKind | undefined): boolean => !!kind && REFUSALS.includes(kind);
 
-/** The time that all checks on a machine together hold a start. It begins again only after a sign-in that works. */
+// Measure elapsed time on the monotonic clock so a wall clock correction cannot prolong either wait.
 const HOLD_MS = 30_000;
+// CheckSignIn returns no command id. Only profile preparation has a pending flag on the watch.
+// Bound an unanswered check by describeLifetime in the server's signins package.
+const CHECK_MS = 5 * 60_000;
 interface Check { mark: string; ends: number }
 /** `holds` ends the wait for one sign-in, and `limits` the wait of one place that starts agents, over all its sign-ins. */
 interface Session { holds: Map<string, number>; limits: Map<string, number>; checks: Map<string, Check> }
@@ -52,25 +57,57 @@ const sessionOf = (scope: SessionScope): Session => {
   return session;
 };
 const keyOf = (signIn: SignIn, runnerId: string) => signIn.id + '\0' + runnerId;
-/** Changes with every answer of the machine and with every new secret. */
-const markOf = (signIn: SignIn, runnerId: string) =>
-  [checkedAt(machineEntry(signIn, runnerId)), stateOn(signIn, runnerId), signIn.secretChangedAt ? timestampMs(signIn.secretChangedAt) : 0].join(' ');
+/** Identifies the last reported state of the account on this machine. */
+function markOf(signIn: SignIn, runnerId: string): string {
+  const entry = machineEntry(signIn, runnerId);
+  return [checkedAt(entry), entry?.state, entry?.checkFailure, entry?.profilePending, entry?.description?.signedIn,
+    entry?.refusedElsewhere, signIn.secretChangedAt ? timestampMs(signIn.secretChangedAt) : 0].join(' ');
+}
+
+/** Renewal clears the old result before the machine sends its answer. Keep the original deadline. */
+function observeCheck(session: Session, signIn: SignIn, runnerId: string): Check | undefined {
+  // Turning off an account invalidates its checks on every machine.
+  if (!signIn.enabled) {
+    for (const key of session.checks.keys()) {
+      if (!key.startsWith(signIn.id + '\0')) continue;
+      session.checks.delete(key);
+      session.holds.set(key, 0);
+    }
+    return;
+  }
+  const key = keyOf(signIn, runnerId);
+  const check = session.checks.get(key);
+  if (!check) return;
+  const mark = markOf(signIn, runnerId);
+  if (check.mark === mark || stateOn(signIn, runnerId) === SignInMachineState.NOT_CHECKED) {
+    check.mark = mark;
+    return check;
+  }
+  session.checks.delete(key);
+}
 
 /** Asks one machine to check a sign-in. A machine that is asked already is not asked again. */
 export function checkStanding(scope: SessionScope, signIn: SignIn, runnerId: string): void {
-  const { holds, checks } = sessionOf(scope);
+  const session = sessionOf(scope);
+  const { holds, checks } = session;
   const key = keyOf(signIn, runnerId);
+  const open = observeCheck(session, signIn, runnerId);
+  const now = performance.now();
+  if (!signIn.enabled || open && open.ends > now) return;
   const mark = markOf(signIn, runnerId);
-  const open = checks.get(key);
-  if (open && open.mark === mark && open.ends > Date.now()) return;
-  const check: Check = { mark, ends: Date.now() + HOLD_MS };
+  const check: Check = { mark, ends: now + CHECK_MS };
   checks.set(key, check);
-  if (!holds.has(key)) holds.set(key, check.ends);
+  if (!holds.has(key)) {
+    holds.set(key, now + HOLD_MS);
+    setTimeout(emit, HOLD_MS + 20);
+  }
   emit();
-  setTimeout(emit, HOLD_MS + 20);
+  setTimeout(emit, CHECK_MS + 1000);
+  // The server already started the profile check. Its deadline still applies if the watch goes quiet.
+  if (!open && registryIssue(signIn, runnerId) === 'preparing') return;
   checkSignIn(scope, signIn.id, runnerId).catch(() => {
     // The machine did not take the check, so no answer comes.
-    if (checks.get(key) === check) { checks.delete(key); holds.set(key, 0); }
+    if (checks.get(key) === check) { check.ends = 0; holds.set(key, 0); }
     emit();
   });
 }
@@ -101,14 +138,17 @@ function accountStanding(scope: SessionScope | null, signIn: SignIn, runnerId: s
   const key = keyOf(signIn, runnerId);
   const session = scope ? sessionOf(scope) : undefined;
   if (session && (refusal || kind === 'works')) session.holds.delete(key);
-  if (!online) return { kind, held: refusal };
-  const now = Date.now();
+  if (!online) {
+    if (session?.checks.delete(key)) session.holds.set(key, 0);
+    return { kind, held: refusal };
+  }
+  const now = performance.now();
   const check = session?.checks.get(key);
   const hold = session?.holds.get(key);
   // The check of the first look begins in an effect. The start is held from the first moment.
-  const waits = owesAnswer(signIn, runnerId) && (hold === undefined ? asks : hold > now);
-  const open = !!check && check.ends > now && check.mark === markOf(signIn, runnerId);
-  if (waits || open) return { kind: 'checking', held: refusal || limit > now && (waits || (hold ?? 0) > now) };
+  const first = asks && hold === undefined && owesAnswer(signIn, runnerId);
+  const checking = check ? check.ends > now : asks && registryIssue(signIn, runnerId) === 'preparing';
+  if (first || checking) return { kind: 'checking', held: refusal || limit > now && (first || (hold ?? 0) > now) };
   return { kind, held: refusal };
 }
 
@@ -123,11 +163,17 @@ const RANK: readonly StandingKind[] = ['works', 'checking', 'unknown', 'errored'
  */
 export function readStanding(scope: SessionScope | null, s: State, rows: readonly SignIn[], harness: string, runnerId: string, picked?: string, asks = false, limit?: number): Standing | undefined {
   const online = s.machines.find((m) => m.id === runnerId)?.status === 'online';
-  const own = ofHarness(rows, harness).filter((x) => picked ? x.id === picked : x.enabled);
+  const accounts = ofHarness(rows, harness);
+  // The server discards answers for disabled accounts. Observe them before filtering for the start.
+  if (scope) {
+    const session = sessionOf(scope);
+    for (const account of accounts) observeCheck(session, account, runnerId);
+  }
+  const own = accounts.filter((x) => picked ? x.id === picked : x.enabled);
   if (picked && !own.length) return undefined;
   const choice = scope ? currentChoices(scope)?.find((c) => c.runnerId === runnerId && c.harness === harness) : undefined;
   const of = (kind: StandingKind, signIn: SignIn | undefined, held = isRefusal(kind)): Standing =>
-    ({ kind, harness, runnerId, held, usable: kind === 'works', ...(signIn && { signIn }) });
+    ({ kind, harness, runnerId, held, multiple: accounts.length > 1, usable: kind === 'works', ...(signIn && { signIn }) });
   if (picked && !own[0]!.enabled) return of('off', own[0]);
   // Without a session of Studio on the machine, a start uses the machine's own login, unless the owner picked a sign-in.
   if (own.every((x) => answered(x, runnerId) === 'never')) {
@@ -163,16 +209,22 @@ export function useStanding(scope: SessionScope | null, s: State, place: string,
   const spot = place + '\0' + runnerId;
   const standing = known ? readStanding(scope, s, rows, harness, runnerId, picked, true, sessionOf(scope).limits.get(spot)) : undefined;
   const online = s.machines.find((m) => m.id === runnerId)?.status === 'online';
-  const ask = !known || !online ? [] : ofHarness(rows, harness).filter((x) => x.enabled && (!picked || x.id === picked)
-    && owesAnswer(x, runnerId) && !sessionOf(scope).holds.has(keyOf(x, runnerId)));
-  useEffect(() => { for (const signIn of ask) checkStanding(scope!, signIn, runnerId); }, [ask.map((x) => x.id).join(' '), scope, runnerId]);
+  const ask = !known || !online ? [] : ofHarness(rows, harness).filter(x => {
+    if (!x.enabled || picked && x.id !== picked || !owesAnswer(x, runnerId)) return false;
+    const { holds, checks } = sessionOf(scope);
+    const key = keyOf(x, runnerId);
+    return !holds.has(key) || registryIssue(x, runnerId) === 'preparing' && !checks.has(key);
+  });
+  useEffect(() => {
+    for (const signIn of ask) checkStanding(scope!, signIn, runnerId);
+  }, [ask.map(x => x.id + markOf(x, runnerId)).join(' '), scope, runnerId]);
   const phase = standing?.kind === 'works' ? 'works' : standing?.kind === 'checking' && standing.held ? 'waits' : '';
   useEffect(() => {
     if (!scope || !phase) return;
     const { limits } = sessionOf(scope);
     if (phase === 'works') limits.delete(spot);
     else if (!limits.has(spot)) {
-      limits.set(spot, Date.now() + HOLD_MS);
+      limits.set(spot, performance.now() + HOLD_MS);
       setTimeout(emit, HOLD_MS + 20);
     }
   }, [scope, spot, phase]);

@@ -507,7 +507,7 @@ describe('how far the agent got', () => {
     expect(incompleteView(folders)).toEqual({ title: 'Folder map available · Analysis incomplete', sentence: 'The agent could not start on the chosen runner and account.' });
     const partial = info({ analysis: ArchitectureAnalysis.PARTIAL, agentReviewed: true, descriptionsDone: 120, descriptionsRequired: 450, incompleteSentence: '330 of 450 important files and routes still have no accepted description.' });
     expect(incompleteView(partial)?.title).toBe('Map available · Descriptions incomplete');
-    expect(freshnessView(partial, undefined).lines).toContain('The agent drew the boundaries and described 120 of 450 files and routes.');
+    expect(freshnessView(partial, undefined).lines).toContain('The agent drew the boundaries and described 120 of 450 important files and routes.');
     expect(incompleteView(info({ analysis: ArchitectureAnalysis.COMPLETE, agentReviewed: true }))).toBeNull();
   });
 });

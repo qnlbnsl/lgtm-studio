@@ -1,4 +1,4 @@
-// Stage 2, part 6, item s2-signin-web-2: the composer's Subscription menu, "Sign in on {machine}" in the composer of a
+// Stage 2, part 6, item s2-signin-web-2: the composer's Subscription menu, "Sign in" in the composer of a
 // lead whose start was refused for its sign-in, and the sign-in's name on an account row of live usage, against a
 // scripted server that offers the SignInService.
 import { WEB_CONTRACT } from '@lgtm/api/revision';
@@ -265,14 +265,14 @@ composerTest('project settings use the selected account’s models and discard a
   picked.reply({});
 });
 
-composerTest('a lead whose start was refused for its sign-in offers "Sign in on {machine}" in its composer', async ({ page, rig }) => {
+composerTest('a lead whose start was refused for its sign-in offers "Sign in" in its composer', async ({ page, rig }) => {
   const refused: Agent = { ...lead, state: AgentState.FAILED, threadRevision: 1n, failure: { beforeStart: true, reason: AgentFailureReason.SIGNED_OUT } };
   await openLead(page, rig, refused, [max, team, spare]);
   const state = composer(page).locator('.composer-state');
   await expect(state).toContainText(lead.name + ' errored while starting.');
   // The failed lead keeps the Subscription menu, so the owner can pick another sign-in for its next start.
   await expect(subscription(page)).toHaveText('Max');
-  await state.getByRole('button', { name: 'Sign in on Desk machine', ...exact }).click();
+  await state.getByRole('button', { name: 'Sign in', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'Sign in · Max', ...exact });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('combobox', { name: 'Machine', ...exact }), 'The dialog opens on the machine of the refused start.').toHaveValue(desk.id);
