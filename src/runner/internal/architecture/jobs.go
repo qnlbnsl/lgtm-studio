@@ -146,15 +146,16 @@ func probe(ctx context.Context, root, stateDir string, request *linkv1.Architect
 		if err != nil {
 			return nil, err
 		}
-		branch, err := gitOutput(ctx, resolved, "symbolic-ref", "-q", "--short", "HEAD")
-		if err != nil {
-			return nil, err
-		}
-		reply := &linkv1.ArchitectureProbeReply{Revision: strings.TrimSpace(string(head)), Branch: strings.TrimSpace(string(branch))}
+		reply := &linkv1.ArchitectureProbeReply{Revision: strings.TrimSpace(string(head))}
 		if request.Revision == since && len(request.ImportTips) == 0 {
 			checkDelivery(ctx, resolved, since, reply)
 			return reply, nil
 		}
+		branch, err := gitOutput(ctx, resolved, "symbolic-ref", "-q", "--short", "HEAD")
+		if err != nil {
+			return nil, err
+		}
+		reply.Branch = strings.TrimSpace(string(branch))
 		commits, partial, compared := importCommits(ctx, resolved, request, reply.Revision)
 		reply.ImportCompared = compared
 		reply.ImportCommitsTruncated = partial

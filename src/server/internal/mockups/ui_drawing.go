@@ -30,6 +30,7 @@ const uiBytes = 16 << 20
 
 var uiProperty = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{0,47}$")
 var errUIMaster = store.NewDomainError("The component master and a fresh instance must pass before the screen check.")
+var errUIPath = store.NewDomainError("Ask the Import lead to register an unchanged copy of the shared drawing at a deliverable path such as " + importpaths.DefaultDrawing + " with record_design before capturing another state.")
 var errUISave = store.NewDomainError("Studio cannot save the shared drawing at the current permission level. Pause the edit until the owner allows edits without a prompt.")
 var errUIStopping = store.NewDomainError("This agent is stopping. No further tool call is accepted.")
 var errUIUnconfirmed = store.NewDomainError("The machine did not confirm that it saved the drawing. Try again.")
@@ -146,9 +147,6 @@ func (e *uiPreviewFailure) Error() string { return e.failure.Sentence }
 func sharedUIPath(ctx context.Context, q querier, c caller) (string, bool, error) {
 	var file string
 	err := q.QueryRow(ctx, "SELECT design_path FROM ui_items WHERE repository_id=$1 AND design_path<>'' LIMIT 1", c.repositoryID).Scan(&file)
-	if err == nil && !importpaths.Deliverable(file) {
-		return importpaths.DefaultDrawing, true, nil
-	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return file, false, err
 	}
@@ -235,7 +233,7 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 	if item.Route != "" {
 		job.Kind, job.Name = "screen", item.Route+" · "+item.State
 	}
-	if job.Path == "" || !importpaths.Deliverable(job.Path) {
+	if job.Path == "" {
 		if capReq == nil {
 			return nil, errUIScope
 		}
@@ -243,6 +241,12 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 		if err != nil {
 			return nil, err
 		}
+	}
+	if !importpaths.Deliverable(job.Path) {
+		if capReq == nil {
+			return nil, errUIScope
+		}
+		return nil, errUIPath
 	}
 	if !validPath(job.Path) || !strings.HasSuffix(job.Path, ".fig") {
 		return nil, errUIScope
@@ -547,6 +551,10 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 		}
 		var reply *pb.CallToolResponse
 		err = s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			// Serialize the final plan check and capture with recordDesign moving the drawing.
+			if _, e := resolveTarget(ctx, tx, target{repositoryID: c.repositoryID}, true); e != nil {
+				return e
+			}
 			fresh, e := toolCaller(ctx, tx, c.machine, c.agent)
 			if e != nil || fresh != c {
 				return errUIScope
@@ -633,7 +641,7 @@ func uiRefusal(err error) (*pb.CallToolResponse, error) {
 		return previewBlocked(failed.failure), nil
 	}
 	switch err {
-	case errUIMaster, errUIScope, errUIReleased, errUIPreview, errPencilChanged, errUIUnconfirmed, errInvalid, errUISave, errUIStopping, errMachineReply, previews.ErrImportStarting:
+	case errUIPath, errUIMaster, errUIScope, errUIReleased, errUIPreview, errPencilChanged, errUIUnconfirmed, errInvalid, errUISave, errUIStopping, errMachineReply, previews.ErrImportStarting:
 		return pencilRefusal(err)
 	}
 	var db *store.Error

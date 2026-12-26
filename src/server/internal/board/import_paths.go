@@ -13,15 +13,18 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 )
 
+// A pending delivery can start at the merge of the previous delivery on GitHub.
+const importDeliveryBase = "coalesce(nullif(o.refresh_base,'')," + importscope.SourceCommit + ")"
+
 var importPathBrief = "Limit every import commit to " + importpaths.DeliveryPaths() + ". Moving a file in a later commit does not remove it from the history.\n"
 
 // Check the submitting agent's checkout before recording any review work.
-// The task names its exact commit. Verify submits the integrated team head.
+// The runner observes the task head. Verify submits the integrated team head.
 func (b *Board) checkImportPaths(ctx context.Context, q querier, project, agent, commit string) error {
 	var source string
 	var direct bool
-	if err := q.QueryRow(ctx, `SELECT p.import_start_commit IS NOT NULL, `+importscope.SourceCommit+`
- FROM projects p WHERE p.id=$1`, project).Scan(&direct, &source); err != nil || !direct {
+	if err := q.QueryRow(ctx, `SELECT p.import_start_commit IS NOT NULL, `+importDeliveryBase+`
+ FROM projects p LEFT JOIN import_options o ON o.project_id=p.id WHERE p.id=$1`, project).Scan(&direct, &source); err != nil || !direct {
 		return err
 	}
 	var machine, folder string
@@ -75,5 +78,5 @@ func (b *Board) checkImportPaths(ctx context.Context, q querier, project, agent,
 	if left := int(got.ChangedFiles) - len(names); left > 0 {
 		files += fmt.Sprintf(" and %d more files", left)
 	}
-	return invalid("The import history includes " + files + ". " + strings.TrimSpace(importPathBrief) + " Rebuild each affected commit without those files before submitting again.")
+	return invalid("The import history since source commit " + source + " includes " + files + ". " + strings.TrimSpace(importPathBrief) + " Rebuild each affected commit without those files before submitting again. If the files came from the import branch, the Import lead must rebuild that branch without them.")
 }

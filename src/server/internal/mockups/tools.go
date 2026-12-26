@@ -209,9 +209,11 @@ func toolRefusal(err error) (*linkv1.CallToolResponse, error) {
 		kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOCK_PATH_MISSING
 	case errUnknownComment:
 		kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_MOCK_COMMENT
-	case errDrawingCopy, errInvalid, errPartSize, errRecordSize, errNoCheckout, errMachineReply, errDesignCheckout, errDesignProject, errPreviewOptions, errLiveSelection, errSavedSelection, errPreviewOnly:
+	case errDrawingCopy, errDesignUnread, errInvalid, errPartSize, errRecordSize, errNoCheckout, errMachineReply, errDesignCheckout, errDesignProject, errPreviewOptions, errLiveSelection, errSavedSelection, errPreviewOnly:
 	default:
-		return nil, publicError(err)
+		if !errors.Is(err, errDrawingMissing) {
+			return nil, publicError(err)
+		}
 	}
 	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{
 		Refusal: &linkv1.ToolRefusal{Kind: kind, Sentence: err.Error()},

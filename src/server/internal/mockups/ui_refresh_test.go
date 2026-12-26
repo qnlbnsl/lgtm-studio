@@ -133,7 +133,7 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 		if _, err := tx.Exec(ctx, "UPDATE projects SET import_checked_commit=$1 WHERE id='import'", refreshed); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE ui_items SET source_commit='',node_id='1:2',design_path='design.fig',snapshot='snapshot'"); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET source_commit='',node_id='1:2',design_path='design/import-interface.fig',snapshot='snapshot'"); err != nil {
 			return err
 		}
 		plan := &link.CallToolRequest{AgentId: "lead", StartId: "start", RunId: "run", Tool: &link.CallToolRequest_CheckUiItem{CheckUiItem: &link.CheckUiItemRequest{Key: button}}}

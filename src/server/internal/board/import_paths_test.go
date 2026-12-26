@@ -31,7 +31,7 @@ func TestImportPathsBeforeReview(t *testing.T) {
  ('reviewer-1','p1','m1','Reviewer','reviewer','builder-1','codex','gpt','high','idle')`)
 		brief := func(text string) {
 			t.Helper()
-			for _, path := range []string{"design/", "docs/import/", "src/frontend/mockups/"} {
+			for _, path := range []string{"design/", "docs/", "src/frontend/mockups/"} {
 				if strings.Count(text, path) != 1 {
 					t.Errorf("Expected %s once in the brief, found it %d times", path, strings.Count(text, path))
 				}
@@ -85,7 +85,7 @@ func TestImportPathsBeforeReview(t *testing.T) {
 		}
 		start, source, head := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
 		f.exec("UPDATE projects SET import_start_commit='" + start + "',import_checked_commit='" + source + "' WHERE id='p1'")
-		paths := []string{"docs/verification/a.md", "docs/verification/b.md"}
+		paths := []string{"notes/a.md", "notes/b.md"}
 		reply := &link.ArchitectureProbeReply{Revision: head, Compared: true, ImportCompared: true, ChangedPaths: paths, ChangedFiles: 2}
 		checkout := "/worker"
 		var during func()
@@ -101,7 +101,7 @@ func TestImportPathsBeforeReview(t *testing.T) {
 		}
 		refused := func(err error) {
 			t.Helper()
-			for _, want := range []string{paths[0], paths[1], "design/", "docs/import/", "src/frontend/mockups/", ".lgtm/repository.md", ".lgtm/tests.json", ".lgtm/studio.json", "rebuild", "later"} {
+			for _, want := range []string{paths[0], paths[1], "design/", "docs/", "src/frontend/mockups/", ".lgtm/repository.md", ".lgtm/tests.json", ".lgtm/studio.json", "rebuild", "later", source, "import branch", "import lead"} {
 				if err == nil || !strings.Contains(strings.ToLower(err.Error()), want) {
 					t.Fatalf("Missing %q in refusal: %v", want, err)
 				}
@@ -123,34 +123,46 @@ func TestImportPathsBeforeReview(t *testing.T) {
 			questions.Answer(t.Context())
 			return try()
 		}
-		finish := func() error {
+		finish := func(commit *string) error {
 			return submit(func(ctx context.Context, tx *store.Tx) error {
-				_, err := b.FinishTask(ctx, tx, builder2, &link.FinishTaskRequest{TaskId: task, Commit: &head, HeadCommit: &head, TreeId: &head, Summary: "Recorded the guide.", Outcome: link.TaskOutcome_TASK_OUTCOME_COMPLETE})
+				_, err := b.FinishTask(ctx, tx, builder2, &link.FinishTaskRequest{TaskId: task, Commit: commit, HeadCommit: &head, TreeId: &head, Summary: "Recorded the guide.", Outcome: link.TaskOutcome_TASK_OUTCOME_COMPLETE})
 				return err
 			})
 		}
-		refused(finish())
+		refused(finish(&head))
+		refused(finish(nil))
+		checked := source
+		source = strings.Repeat("d", 40)
+		f.exec("INSERT INTO import_options(project_id,refresh_base) VALUES('p1','" + source + "')")
+		refused(finish(&head))
+		f.exec("UPDATE import_options SET refresh_base='' WHERE project_id='p1'")
+		source = checked
 		if state := f.task(task); state.State != web.TaskState_TASK_STATE_CLAIMED || len(state.GetReviewTaskIds()) != 0 {
 			t.Fatal(state)
 		}
 		reply.ChangedPaths, reply.ChangedFiles = nil, 0
 		reply.Revision = start
-		if err := finish(); err == nil {
+		if err := finish(nil); err == nil {
 			t.Fatal("Another commit passed.")
 		}
 		reply.Revision = head
 		during = func() { f.exec("UPDATE projects SET import_checked_commit='' WHERE id='p1'") }
-		if err := finish(); err == nil {
+		if err := finish(&head); err == nil {
 			t.Fatal("A comparison against the earlier source passed.")
 		}
 		during = nil
 		source = start
 		f.exec("UPDATE agents SET worktree_path=NULL,branch=NULL WHERE id='builder-2'")
 		checkout = "/team"
-		if err := finish(); err != nil {
+		if err := finish(&head); err != nil {
 			t.Fatal(err)
 		}
-		f.passReview(task)
+		review := f.task(task).GetReviewTaskIds()[0]
+		if _, err := f.claim("reviewer-1", &review); err != nil {
+			t.Fatal(err)
+		}
+		f.finish("reviewer-1", &link.FinishTaskRequest{TaskId: review, Commit: &head, Outcome: link.TaskOutcome_TASK_OUTCOME_COMPLETE,
+			Summary: "Checked.", Verdict: link.ReviewVerdict_REVIEW_VERDICT_PASS})
 		f.write("check the team's integration", func(ctx context.Context, tx *store.Tx) error {
 			advanceImport(t, b, ctx, tx, sprint, "collect", "Integrated the guide.")
 			return nil
@@ -173,4 +185,25 @@ func TestImportPathsBeforeReview(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+func TestImportPathExemptions(t *testing.T) {
+	t.Parallel()
+	for _, outcome := range []link.TaskOutcome{link.TaskOutcome_TASK_OUTCOME_BLOCKED, link.TaskOutcome_TASK_OUTCOME_HANDOFF, link.TaskOutcome_TASK_OUTCOME_COMPLETE} {
+		t.Run(outcome.String(), func(t *testing.T) {
+			bothStores(t, func(t *testing.T, f *fixture) {
+				task := f.add(f.plan(lead, "Inspect").SprintId, build("Inspect", nil))[0].TaskId
+				if _, err := f.claim(builder1, &task); err != nil {
+					t.Fatal(err)
+				}
+				f.exec(`ALTER TABLE agents ADD COLUMN branch text;
+ ALTER TABLE agents ADD COLUMN worktree_path text;
+ UPDATE projects SET import_request_id='import',import_start_commit='` + buildCommit + `' WHERE id='p1'`)
+				if outcome == link.TaskOutcome_TASK_OUTCOME_COMPLETE {
+					f.exec("UPDATE tasks SET read_only_boundary=true WHERE id='" + task + "'")
+				}
+				f.finish(builder1, &link.FinishTaskRequest{TaskId: task, Commit: &testsCommit, Outcome: outcome, Summary: "Found a file outside the allowed folders."})
+			})
+		})
+	}
 }

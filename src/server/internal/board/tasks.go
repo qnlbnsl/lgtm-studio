@@ -1489,6 +1489,12 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 		if err := b.checkOriginals(ctx, tx, task, req.FilesChanged); err != nil {
 			return nil, err
 		}
+		if importing && task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW && !task.ReadOnlyBoundary {
+			// checkWorkSaved also binds any named commit to the observed head.
+			if err := b.checkImportPaths(ctx, tx, task.ProjectID, worker.ID, req.GetHeadCommit()); err != nil {
+				return nil, err
+			}
+		}
 		state = stateDone
 	case linkv1.TaskOutcome_TASK_OUTCOME_BLOCKED:
 		if task.State == stateBlocked {
@@ -1499,11 +1505,6 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 		state = stateQueued
 	default:
 		return nil, invalid("The outcome must be complete, blocked or handoff.")
-	}
-	if importing && req.Commit != nil {
-		if err := b.checkImportPaths(ctx, tx, task.ProjectID, worker.ID, req.GetCommit()); err != nil {
-			return nil, err
-		}
 	}
 	task.Commit, task.HeadCommit = req.Commit, nil
 	if commitForm.MatchString(req.GetHeadCommit()) {

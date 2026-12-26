@@ -28055,7 +28055,8 @@ A team lead can register the original design without redirecting captures.
 The import lead can register an unchanged copy of the drawing at another allowed path.
 Studio compares the committed copy with the live drawing in the import lead’s checkout.
 If they differ, Studio explains how to register an unchanged copy.
-An old path outside the allowed folders cannot prevent the repair.
+Captures wait while the stored path is outside the allowed folders.
+If the runner confirms that the file at such a path is missing, the import lead can register the replacement without a comparison.
 The same write saves the revision and moves the captured states of that repository to the new path.
 Each state keeps its node, snapshot and capture.
 The fix applies in all four deployment modes.
@@ -28066,13 +28067,18 @@ The checks include `TestImportOpenPencil`, `TestSQLiteImportOpenPencil`, `TestDe
 Found on 2026-12-26 in a real import. State: closed.
 A team committed evidence in `docs/verification/`.
 The work passed review before delivery refused the branch.
-The runner now checks the history from the source commit of the import when a worker calls `finish_task` with a commit.
-It checks the integrated team checkout again before the sprint enters Verify.
+When a worker completes a writable import task, the runner checks the history from the base of the pending delivery to the observed head.
+The check also applies when the worker omits the commit from `finish_task`.
+Reviews, read-only tasks, blocked tasks and handoffs need no history check.
+The runner checks the integrated team checkout when the team lead moves the sprint to Verify.
+Reopening a review automatically requires no runner call.
 Both checks use the same path rule as local and remote delivery.
+The owner decided on 2026-12-26 that an import may change every file in the root folder `docs/`, and not only files in `docs/import/`.
 Only delivery requires the setup file that Studio creates after review.
 
-The refusal names the files and the allowed paths.
+The refusal names the source commit, the files and the allowed paths.
 It tells the team to rebuild the affected commits because a later move leaves the original paths in the history.
+The import lead must rebuild the import branch if the files came from there.
 The import lead, team leads and builders receive the same list of allowed paths in their briefs.
 The fix applies in all four deployment modes.
 The checks include `TestImportDeliveryProbe`, `TestImportPathsBeforeReview`, `TestLocalImportChecksTheEntireHistory` and `TestVerifiedImportPush`.

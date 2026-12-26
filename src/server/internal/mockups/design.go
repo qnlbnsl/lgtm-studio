@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -72,6 +73,7 @@ func (s *Service) validateDesign(ctx context.Context, location place, req *linkv
 	return err
 }
 
+var errDrawingMissing = errors.New("The shared drawing is missing.")
 var errDrawingCopy = errors.New("Make an unchanged copy of the shared drawing at the new path, commit it, then call record_design again.")
 
 // Match the committed copy against the live file, including captures made
@@ -93,11 +95,20 @@ func (s *Service) registerDrawing(ctx context.Context, tx *store.Tx, c caller, o
 		return nil, errNoDesign
 	}
 	for _, path := range paths {
-		if path == req.File || !importpaths.Deliverable(path) {
+		if path == req.File {
 			continue
 		}
-		current, _ := s.statDesignFile(ctx, owner, path, nil)
-		if !bytes.Equal(current.GetSha256(), info.Sha256) {
+		current, kind := s.statDesignFile(ctx, owner, path, nil)
+		if kind == linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND {
+			if !importpaths.Deliverable(path) {
+				continue
+			}
+			return nil, fmt.Errorf("%w Restore %q in the Import lead's checkout, then call record_design again.", errDrawingMissing, path)
+		}
+		if len(current.GetSha256()) != sha256.Size {
+			return nil, errDesignUnread
+		}
+		if !bytes.Equal(current.Sha256, info.Sha256) {
 			return nil, errDrawingCopy
 		}
 	}

@@ -99,6 +99,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
  ALTER TABLE projects ADD COLUMN import_deliverables text;
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
  ALTER TABLE agents ADD COLUMN branch text;
+ ALTER TABLE agents ADD COLUMN worktree_path text;
  ALTER TABLE agents ADD COLUMN start_id text;
  ALTER TABLE agents ADD COLUMN holds_folder boolean DEFAULT false;
  ALTER TABLE agents ADD COLUMN resume_mark text;
@@ -112,7 +113,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
  ALTER TABLE projects ADD COLUMN folder_id text DEFAULT 'original';
  CREATE TABLE repository_imports(repository_id text PRIMARY KEY,state text,folder_id text,commit_id text DEFAULT '');
  INSERT INTO repository_imports(repository_id,state,folder_id) VALUES('r1','importing','original');
- UPDATE agents SET role='team_lead' WHERE id='builder-1';
+ UPDATE agents SET role='team_lead',worktree_path='/team' WHERE id='builder-1';
  UPDATE agents SET role='reviewer' WHERE id='builder-2';`)
 				if err != nil {
 					t.Fatal(err)
@@ -278,6 +279,10 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				if _, err = b.UpdateSprint(ctx, tx, "lead-1", &linkv1.UpdateSprintRequest{SprintId: sprint, Goal: new("Just open the site")}); err == nil {
 					t.Fatal("a lead replaced an agreed requirement")
 				}
+				wantBase := strings.Repeat("c", 40)
+				if _, err := tx.Exec(ctx, "UPDATE projects SET import_start_commit=$1 WHERE id='p1'", wantBase); err != nil {
+					return err
+				}
 				if delivery == "local" {
 					if _, err = tx.Exec(ctx, "UPDATE sprints SET accepted_sha256=NULL WHERE id=$1", sprint); err != nil {
 						return err
@@ -288,7 +293,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					before = len(f.told)
 					for range 2 {
 						if err = b.ContinueImport(ctx, tx, "lead-1"); err != nil {
-							return err
+							t.Fatal("Reopening the review failed", err)
 						}
 					}
 					if len(f.told) != before+1 || !strings.HasPrefix(f.told[before], lead+": ") {
@@ -304,9 +309,6 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					if handled, err := b.ApplyImportReview(ctx, tx, "builder-2", good); !handled || err != nil {
 						t.Fatal("recheck failed", err)
 					}
-				}
-				if _, err := tx.Exec(ctx, "UPDATE projects SET import_start_commit='original' WHERE id='p1'"); err != nil {
-					return err
 				}
 				head := strings.Repeat("a", 40)
 				published := false
@@ -336,7 +338,12 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					published = true
 					return nil
 				})
-				wantBase := "original"
+				if delivery == "local" || delivery == "handover" {
+					wantBase = strings.Repeat("b", 40)
+					if _, err := tx.Exec(ctx, "UPDATE projects SET import_checked_commit=$1 WHERE id='p1'", wantBase); err != nil {
+						return err
+					}
+				}
 				if delivery == "handover" {
 					wantBase = "refreshed"
 					if _, err := tx.Exec(ctx, `INSERT INTO import_options(project_id,refresh_base) VALUES('p1','refreshed');

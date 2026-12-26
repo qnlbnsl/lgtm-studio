@@ -254,18 +254,20 @@ func TestImportDeliveryProbe(t *testing.T) {
 			t.Errorf("Expected %q at %s, got %v, %v", want, head, got, err)
 		}
 	}
-	for _, name := range []string{".lgtm/repository.md", ".lgtm/tests.json", "design/demo.fig", "docs/import/report.md", "src/frontend/mockups/a.html"} {
+	for _, name := range []string{".lgtm/repository.md", ".lgtm/tests.json", "design/demo.fig", "docs/import/report.md", "docs/verification/report.md", "src/frontend/mockups/a.html"} {
 		writeFile(t, root, name, "allowed")
 	}
 	check(commit())
-	writeFile(t, root, "docs/verification/a report.md", "outside")
+	writeFile(t, root, "notes/a report.md", "outside")
 	writeFile(t, root, ".lgtm/other", "outside")
 	commit()
-	gitIn(t, root, "mv", "docs/verification/a report.md", "docs/import/a report.md")
+	gitIn(t, root, "mv", "notes/a report.md", "docs/import/a report.md")
 	gitIn(t, root, "rm", ".lgtm/other")
 	head := commit()
 	writeFile(t, root, "app.go", "uncommitted")
-	check(head, ".lgtm/other", "docs/verification/a report.md")
+	check(head, ".lgtm/other", "notes/a report.md")
+	gitIn(t, root, "switch", "--detach", head)
+	check(head, ".lgtm/other", "notes/a report.md")
 	req.ImportSince = strings.Repeat("f", 40)
 	req.Revision = req.ImportSince
 	if reply, err := probe(t.Context(), root, "", req, nil); err == nil && reply.GetImportCompared() {

@@ -11,7 +11,7 @@ const (
 )
 
 // An import may change any file in these folders, but only the named files in .lgtm.
-var deliveryFolders = []string{"design/", "src/frontend/mockups/", "docs/import/"}
+var deliveryFolders = []string{"design/", "src/frontend/mockups/", "docs/"}
 var deliveryFiles = []string{Setup, ".lgtm/repository.md", ".lgtm/tests.json"}
 
 // Deliverable checks a repository-relative Git path without rewriting its bytes.
