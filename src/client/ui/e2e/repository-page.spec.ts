@@ -7,7 +7,7 @@ import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { AgentRole, AgentService, AgentState, PermissionLevel, type AgentSchema } from '@lgtm/api/agents';
+import { AgentRole, AgentService, AgentState, PermissionLevel, ThreadItemKind, type AgentSchema } from '@lgtm/api/agents';
 import { FileService, RepositorySetupRead } from '@lgtm/api/checkouts';
 import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import {
@@ -90,6 +90,7 @@ async function servePeer(pageOrigin: string, repositories: RepositoryRecord[]) {
   const setup = { enabled: false, read: controlledAgentUnary(FileService.method.repositorySetup) };
   const projectWatch = controlledAgentWatch(ProjectService.method.watchProjects);
   const agentWatch = controlledAgentWatch(AgentService.method.watchAgents);
+  const thread = controlledAgentWatch(AgentService.method.watchThread);
   const createProject = controlledAgentUnary(ProjectService.method.createProject);
   const approve = controlledAgentUnary(ProjectService.method.approveMerge);
   const decline = controlledAgentUnary(ProjectService.method.declineMerge);
@@ -120,10 +121,10 @@ async function servePeer(pageOrigin: string, repositories: RepositoryRecord[]) {
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.listSessionBackups, () => ({ backups: [] }));
-      for (const endpoint of [projectWatch, agentWatch, createProject, approve, decline, baseBranch, sprints]) endpoint.register(router);
+      for (const endpoint of [projectWatch, agentWatch, thread, createProject, approve, decline, baseBranch, sprints]) endpoint.register(router);
     },
   });
-  return { setup, origin: server.origin, close: server.stop, projects: projectWatch, agents: agentWatch, createProject, approve, decline, baseBranch, sprints };
+  return { setup, origin: server.origin, close: server.stop, projects: projectWatch, agents: agentWatch, thread, createProject, approve, decline, baseBranch, sprints };
 }
 
 type Peer = Awaited<ReturnType<typeof servePeer>> & { websiteOrigin: string };
@@ -586,6 +587,45 @@ pageTest.describe('repository import on a laptop', () => {
   });
 
   const localInventory = { head: '9'.repeat(40), branch: 'main', setupRead: RepositorySetupRead.MISSING, localImportDelivery: true };
+
+  pageTest('the Command center stays visible during the read after a turn and after a failed read', async ({ page, peer }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    peer.setup.enabled = true;
+    await open(page, peer, `/r/${repository.id}`);
+    const calls = peer.setup.read.calls;
+    await expect.poll(() => calls.length).toBe(1);
+    const ready = { state: 'ready', inventory: localInventory, summary: 'The shop.' };
+    calls[0]!.reply(ready);
+    await expect.poll(() => peer.baseBranch.calls.length).toBeGreaterThan(0);
+    for (const call of peer.baseBranch.calls) call.reply({ commits: [], branchMissing: false });
+    const projects = widget(page, 'Projects');
+    await expect(projects.getByText('Search page', exact)).toBeVisible();
+    const grid = await page.locator('.cc-grid').elementHandle();
+    const watch = peer.agents.attempts.at(-1)!;
+    watch.send({ change: { case: 'saved', value: { ...repoAgent, state: AgentState.WORKING } } });
+    await expect(page.getByRole('img', { name: /working · Repository agent/ })).toBeVisible();
+    await expect.poll(() => peer.thread.attempts.length).toBeGreaterThan(0);
+    peer.thread.attempts.at(-1)!.send({ change: { case: 'all', value: { threadRevision: 1n, items: [
+      { number: 1n, turn: 1n, threadRevision: 1n, kind: ThreadItemKind.USER, content: { case: 'text', value: 'Which projects are waiting for a merge?' } },
+      { number: 2n, turn: 1n, threadRevision: 1n, kind: ThreadItemKind.AGENT, content: { case: 'text', value: 'Search page and Cart totals are waiting for approval to merge into main.' } },
+    ] } } });
+    await expect(page.getByText(/waiting for approval to merge/)).toBeVisible();
+    expect(calls).toHaveLength(1);
+    watch.send({ change: { case: 'saved', value: repoAgent } });
+    await expect.poll(() => calls.length).toBe(2);
+    await expect(page.getByText('Reading the repository', exact)).toHaveCount(0);
+    await expect(projects).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    if (process.env.LGTM_SHOTS) await page.screenshot({ path: `${process.env.LGTM_SHOTS}/background-read.png`, animations: 'disabled' });
+    calls[1]!.refuse(new ConnectError('Read interrupted.', Code.Internal));
+    await expect(page.getByText(/Read interrupted/)).toBeVisible();
+    await expect(projects).toBeVisible();
+    await page.getByRole('button', { name: 'Retry the scan', ...exact }).click();
+    await expect.poll(() => calls.length).toBe(3);
+    expect(await grid.evaluate(element => element.isConnected)).toBe(true);
+    calls[2]!.reply(ready);
+    await expect(page.getByText(/Read interrupted/)).toHaveCount(0);
+  });
 
   pageTest('an idle watch supersedes a busy scan and enables the fresh local merge', async ({ page, peer }) => {
     peer.setup.enabled = true;

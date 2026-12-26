@@ -27903,3 +27903,23 @@ It then retries the same step with the same command in its place in the queue.
 Once the server holds the lock, it runs the step only once, even if it loses the reply to a commit.
 Heartbeats, events, results and the writes after the welcome use the same check.
 The checks are `TestStreamWriterWait`, `TestStreamWriterCannotReachDatabase` and `TestImportDiscoverySettlesItsExplorers`.
+
+## 2697. The Command center disappears during a message and a sign-in check looks finished too soon
+
+Found on 2026-12-26 in the repository page and the sign-in notice in `src/client/ui/`. State: closed.
+The website discarded the inventory when the repository agent began work and again when it finished.
+The Command center now keeps the last successful read of the same checkout on screen.
+The website reads the checkout once when the agent finishes work.
+If a read is already running, the next read waits for it to finish.
+A failed refresh leaves the page visible with the option to retry.
+Only a fresh inventory can authorize a write.
+The server still checks the head and the branch when an import starts.
+
+The sign-in notice used the 30-second limit for holding a start as the end of the check.
+It offered another check while the machine was still working.
+The notice now follows the answer, a disconnection or a failed request.
+When the server reports no outcome, the website uses the same five-minute limit as the server's `describe_harness` command.
+The checks together still hold a start for at most 30 seconds.
+The four revised notices name the account only when the harness has more than one account.
+The fixes apply in all four deployment modes.
+The checks are in `start-state.test.ts`, `repository-entry.test.ts`, `sign-in-standing.test.ts`, `repository-page.spec.ts` and `sign-in-notice.spec.ts`.

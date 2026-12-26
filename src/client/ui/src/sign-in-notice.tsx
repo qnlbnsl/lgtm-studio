@@ -27,11 +27,12 @@ const WORD: Record<StandingKind, string> = {
 export const standingWord = (kind: StandingKind): string => t(WORD[kind] as 'signins.state.works');
 
 /** What is known about the sign-in, as one or two statements that name the harness and the machine. */
-export function standingText(s: State, { kind, harness, runnerId, signIn }: Standing): string {
+export function standingText(s: State, { kind, harness, runnerId, signIn, multiple }: Standing): string {
   if (kind === 'machine_only') return t('signins.standing.machine_only', { harness: harnessName(harness), machine: machineName(s, runnerId) });
-  const text = t(TEXT[kind] as 'signins.standing.works', { harness: harnessName(harness), machine: machineName(s, runnerId), name: signIn?.name ?? '' });
+  const text = t(TEXT[kind] as 'signins.standing.works', { harness: harnessName(harness), machine: machineName(s, runnerId),
+    name: signIn?.name ?? '', account: multiple && signIn ? ' ' + signIn.name : '' });
   const why = kind === 'errored' && signIn ? checkFailureText(machineEntry(signIn, runnerId)?.checkFailure) : '';
-  return why ? text + ' ' + why : text;
+  return why ? text + '. ' + why : text;
 }
 
 /** Sign in, turn on, or check again, for what is known about a sign-in. `returnTo` is the dialog that opens again afterwards. */
