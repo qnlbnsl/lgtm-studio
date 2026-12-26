@@ -7112,3 +7112,15 @@ The drawing takes the nearest shape for them, their placement still passes, and 
 What must hold: each of them is either drawn truly or named to the lead as a known difference.
 Every deployment mode behaves in the same way.
 Where: `tools/ui-capture/lib/capture.js`; `deploy/openpencil-tools/jsx.mjs`; `deploy/openpencil-tools/ui-render.mjs`.
+
+## 2723. The share of pictures in an imported drawing is measured by boxes
+
+Found on 2026-12-26 in the review of issue 2713. State: open. Priority: P2.
+The check of an imported state names each layer that is only a picture, with its share of the visible area.
+It subtracts the whole box of every child, also of an invisible child, and it counts the border of a gradient as part of the picture.
+A gradient with an invisible overlay therefore reported 0%, although every visible pixel came from the picture.
+A gradient button reported 84% instead of 96%, so the state passed without a decision of the lead.
+The drawing looks right in these cases, but the lead does not learn that the layer cannot be edited as a shape.
+What must hold: the share follows the visible pixels, and the limit of 90% applies before rounding.
+Every deployment mode behaves in the same way.
+Where: `tools/ui-capture/studio.mjs`.
