@@ -1110,7 +1110,7 @@ func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, 
 		// A global chat without tools never gets here: allowsTool needs the start's own tool server,
 		// which only the dedicated Architecture agent has among global chats.
 		option = request.allow
-	} else if s.setup.globalChat {
+	} else if s.setup.globalChat || s.refusesPlanExit(&request) {
 		option = ""
 	}
 	// The note "permission refused" reports a refusal that the runner decided by itself. An allowed

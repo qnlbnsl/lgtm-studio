@@ -275,6 +275,8 @@ type acpSessionSetup struct {
 	// mcp.json, which session/new names beside lgtm.
 	UserSettings bool
 	Servers      []acpMCPServer
+	// readOnly says that the session opens at the level Read only (claudePlanTools).
+	readOnly bool
 }
 
 // acpToolServer is the tool server that the harness starts as a child process.
@@ -466,6 +468,15 @@ func codexSessionParams(s *acpSession, directory string) map[string]any {
 	return params
 }
 
+// claudePlanTools are the tools of Claude Code that ask to leave and to enter the plan mode. The
+// plan mode carries the level Read only, so no answer to ExitPlanMode is possible there, and the
+// pinned adapter 0.119.2 ends the turn as cancelled when it is refused. The report that the agent
+// gave as its plan was then lost. Without ExitPlanMode, Claude Code 2.1.355 names no plan file and
+// tells the agent to give the whole answer in its last message. EnterPlanMode goes with it: after a
+// raise of the level, the agent could otherwise enter the plan mode and have no way out. The next
+// start at a higher level has both tools again.
+var claudePlanTools = []string{"ExitPlanMode", "EnterPlanMode"}
+
 // claudeSessionParams are the parameters of a Claude Code session.
 func claudeSessionParams(s *acpSession, directory string) map[string]any {
 	params := acpNewSessionParams(directory, s.setup.RemoveCredits)
@@ -473,6 +484,9 @@ func claudeSessionParams(s *acpSession, directory string) map[string]any {
 	options := meta["claudeCode"].(map[string]any)["options"].(map[string]any)
 	if s.setup.globalChat {
 		options["tools"] = []string{}
+	}
+	if s.setup.readOnly {
+		options["disallowedTools"] = claudePlanTools
 	}
 	if tools := s.setup.Tools; tools != nil {
 		params["mcpServers"] = []any{map[string]any{

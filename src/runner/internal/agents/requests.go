@@ -72,6 +72,8 @@ type heldRequest struct {
 	mode    bool
 	choices []string
 	levels  []linkv1.PermissionLevel
+	// planExit marks a request to leave Claude Code's plan mode.
+	planExit bool
 	// question is a harness's form, which the owner answers with answers (elicitation.go).
 	question *heldQuestion
 }
@@ -243,9 +245,25 @@ func (s *acpSession) answerRequest(ctx context.Context, answer *linkv1.AnswerReq
 	option, offered := held.option(answer, level)
 	if !offered {
 		option = held.deny
+		if held.planExit && level == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+			// The level was lowered while the request waited (refusesPlanExit).
+			option = ""
+		}
 	}
 	err := s.writeRequestOutcome(ctx, held.id, option)
 	return offered && err == nil, err
+}
+
+// refusesPlanExit reports whether the request asks to leave Claude Code's plan mode at the level
+// Read only. A session that opened at a higher level still has the tool after it was lowered
+// (claudePlanTools). The option reject would end the turn as cancelled, because the pinned adapter
+// 0.119.2 stops the turn at "No, keep planning". The outcome cancelled refuses the call alone, so
+// the agent stays in the plan mode and gives its answer as text.
+func (s *acpSession) refusesPlanExit(p *acpPermission) bool {
+	s.requests.mu.Lock()
+	level := s.requests.level
+	s.requests.mu.Unlock()
+	return level == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY && planExit(p)
 }
 
 // option returns the adapter's option that an answer selects. The runner never selects an option
