@@ -28093,17 +28093,19 @@ In one import 29 of 31 reviewers were refused at least once.
 The review of a single task now takes findings.
 Studio puts them before the summary, so they reach every post and record that carries the summary, and `read_task` shows them.
 A review round gets no finding record for them.
-Each finding needs a severity or a risk score, as in a round.
-A pass takes only minor findings.
-A post that is too long for the whole result names the task to read.
+The tool asks for the severity of each finding, and a pass takes only minor findings.
+A request for changes, and a pass with findings, also reach the lead of an ordinary project in a post that wakes nobody.
+A text that is cut names the task that holds all of it.
 
-A pass still needs one line of evidence for each assigned check.
-The evidence stands on the line of the identifier, which may be a list item, bold text or code.
+A pass still needs one line of evidence for each assigned check, also when a task has a single check.
+The evidence stands on the line of the identifier.
+Marks before and around the identifier do not count, such as a list, a checkbox, a quotation, bold text or code.
 Every other line is kept as the explanation, also a line that continues the evidence.
-A repeated identifier and an identifier of no assigned check are still refused.
-One refusal names every missing check and every other problem, and it repeats the format.
-The refusal lists up to 24 missing checks and gives the number of the others.
-The same rule applies to the pass of a product review.
+A repeated identifier, an identifier of no assigned check and a placeholder are refused.
+One refusal names the missing checks and every other kind of problem, and it repeats the format.
+A refusal holds at most 1,024 bytes, so a long list ends with the number of the others.
+The same rules apply to the pass of a product review.
+A sprint with a single check may still have a product verdict in plain prose, unless it holds only the grade, the verdict or a placeholder.
 A reviewer that gives a verdict or findings with the outcome `blocked` is told how to ask for changes.
 The fix applies in all four deployment modes.
-The checks include `TestTaskReviewWithFindingsAndExplanation`, `TestFindingsOfATaskReview` and `TestChecklist`.
+The checks include `TestTaskReviewWithFindingsAndExplanation`, `TestTaskPassNeedsTheIdentifierOfItsCheck`, `TestPassRefusalKeepsEveryKindOfProblem`, `TestProductPassRefusesPlaceholders`, `TestFindingsOfATaskReview` and `TestChecklist`.

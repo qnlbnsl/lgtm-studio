@@ -478,6 +478,11 @@ func TestProductEvidenceRejectsStaleIdentifiers(t *testing.T) {
 	if err := productEvidence(checks, "0123456789abcdef-1: The previous result passed."); err == nil {
 		t.Fatal("A stale product check counted as a single prose summary.")
 	}
+	for _, empty := range []string{"Grade: 9/10", "**Verdict:** pass\nGrade: 9 out of 10\nFlags: none", "<evidence>", "The result: <observed evidence>"} {
+		if err := productEvidence(checks, empty); err == nil {
+			t.Errorf("%q counted as the result of a check.", empty)
+		}
+	}
 	if err := productEvidence(checks, "I confirmed the search returned every report."); err != nil {
 		t.Fatalf("The single prose check was rejected. %v", err)
 	}

@@ -345,7 +345,7 @@ func (b *Board) settleSubject(ctx context.Context, tx *store.Tx, review taskRow,
 	if err != nil {
 		return err
 	}
-	return b.transition(ctx, tx, p, reviewer, recipient, &subject, key, cutPost(text, review.ID), kind)
+	return b.transition(ctx, tx, p, reviewer, recipient, &subject, key, excerpt(text, maxPostBytes, review.ID), kind)
 }
 
 // maxMessageBytes is the longest message that an agent receives.

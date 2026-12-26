@@ -1521,12 +1521,12 @@ func boardToolDefinitions(str func(string) map[string]any,
 	complexity := words("The task's size, which chooses the model and effort of its worker: low, medium or high. "+
 		"Your role text says what each size means.", "low", "medium", "high")
 	taskStates := []string{"queued", "claimed", "review", "blocked", "done", "dropped"}
-	finding := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"text"},
+	finding := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"text", "severity"},
 		"properties": map[string]any{
 			"statement": text(16, "The statement that the finding concerns, from the list of your brief: E and a number "+
 				"for the end result, P and a number for a line of the plan, or O and a number for an answer of the owner. "+
 				"Empty for none, and then the finding counts no points."),
-			"severity": words("For a finding of a plan review or of the review of a single task: minor, major or blocker.", "minor", "major", "blocker"),
+			"severity": words("How serious the finding is: minor, major or blocker. In a product review the risk score decides.", "minor", "major", "blocker"),
 			"risk_score": map[string]any{"type": "integer", "minimum": 0, "description": "For a finding of a product review: " +
 				"its risk score. Under 150 is a minor, 150 to 399 a major, and 400 or more a blocker."},
 			"text": text(384, "The finding, on one line."),

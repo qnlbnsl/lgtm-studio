@@ -61,8 +61,7 @@ func saveChecks(ctx context.Context, tx *store.Tx, id string, checks []*acceptan
 	return err
 }
 
-// Bind a subject verdict to the current work. Single legacy prose checks
-// accept a single narrative result. Multiple checks always require their keys.
+// Bind a subject verdict to the current work. Every check requires its key.
 // The second result is the summary to record, which holds the findings as well.
 func reviewedChecks(ctx context.Context, tx *store.Tx, review taskRow, worker string, req *linkv1.FinishTaskRequest) ([]*acceptance.Check, string, error) {
 	summary := req.GetSummary()
@@ -86,7 +85,7 @@ func reviewedChecks(ctx context.Context, tx *store.Tx, review taskRow, worker st
 	if pass {
 		acceptance.Set(checks, "verified", worker, candidate)
 		// A finding is never the evidence of a check, so only the reviewer's own summary counts.
-		if err := productEvidence(checks, summary); err != nil {
+		if err := acceptance.Evidence(checks, summary); err != nil {
 			problems = append(problems, evidenceRefusal(err))
 		}
 	}
@@ -101,7 +100,7 @@ func reviewedChecks(ctx context.Context, tx *store.Tx, review taskRow, worker st
 	if !pass {
 		acceptance.Set(checks, "repairing", worker, candidate)
 		for _, c := range checks {
-			c.Evidence = cut(summary, 1024)
+			c.Evidence = excerpt(summary, 1024, review.ID)
 		}
 	}
 	return checks, summary, nil

@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 
@@ -221,7 +223,7 @@ SELECT t.sprint_id FROM tasks t JOIN review_series r ON r.id=t.series_id WHERE t
 	// the opening message. The reviewer can read all pages of the scope.
 	text := acceptance.Instructions(checks)
 	if len(text) > 8192 && index.Len() > 0 {
-		text = "\nRead the complete statements with read_task, starting at scope_after 0 and following each next page. Verify each statement's checks in order. On a pass, give one summary line per check as <identifier>: <observed evidence>.\n" + index.String()
+		text = "\nRead the complete statements with read_task, starting at scope_after 0 and following each next page. Verify each statement's checks in order. On a pass, give one summary line per check as " + acceptance.Format + ", with a specific observed result in place of the placeholder.\n" + index.String()
 	}
 	return text, nil
 }
@@ -261,17 +263,34 @@ func evidenceRefusal(err error) string {
 		" with a specific result on the same line. Other lines are allowed. " + err.Error() + "."
 }
 
-// A stale keyed result must not be mistaken for a legacy prose summary.
+// productEvidence takes the evidence of a product review. A sprint with a single check may have a
+// verdict in plain prose from before the checks had identifiers. The review of a single task has no
+// such exception. A stale keyed result is no prose, and neither is a text that only names the
+// verdict, the grade or the flags.
 func productEvidence(checks []*acceptance.Check, summary string) error {
-	summary = strings.TrimSpace(summary)
-	if len(checks) == 1 && !acceptance.Keyed(summary) {
-		if len(summary) < 8 {
-			return errors.New("Give the observed result of the check")
-		}
-		checks[0].Evidence = cut(summary, 2048)
-		return nil
+	if len(checks) != 1 || acceptance.Keyed(summary) {
+		return acceptance.Evidence(checks, summary)
 	}
-	return acceptance.Evidence(checks, summary)
+	summary = strings.TrimSpace(summary)
+	var said []string
+	for line := range strings.Lines(summary) {
+		if !onlyVerdict(line) {
+			said = append(said, strings.TrimSpace(line))
+		}
+	}
+	if acceptance.Vague(cut(strings.Join(said, "\n"), 2048)) {
+		return errors.New("Give the observed result of check " + checks[0].Id)
+	}
+	checks[0].Evidence = cut(summary, 2048)
+	return nil
+}
+
+var verdictWord = regexp.MustCompile(`^(?i:verdict|grade|score|flags?|review|result|outcome|pass(?:ed)?|changes|complete|none|no|out|of|the|is|[0-9]+)$`)
+
+// onlyVerdict reports whether a line names nothing but a verdict, a grade or flags.
+func onlyVerdict(line string) bool {
+	return !slices.ContainsFunc(strings.FieldsFunc(line, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }),
+		func(word string) bool { return !verdictWord.MatchString(word) })
 }
 
 // Display the first dissenting verdict ahead of any passes. All assignments

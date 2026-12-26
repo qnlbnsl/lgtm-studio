@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 )
 
 // The findings of the review of a single task. They belong to no review round, so they count no
@@ -63,16 +64,16 @@ func taskFindings(findings []*linkv1.Finding, pass bool) (string, []string) {
 		}
 		fmt.Fprintf(&list, "- %s: %s\n", word, text)
 	}
+	// Each sentence has a fixed share, so that a refusal with every kind of problem stays whole.
 	var problems []string
 	if len(unclear) > 0 {
-		problems = append(problems, "These findings need a nonblank text of at most 384 bytes: "+strings.Join(unclear, ", ")+".")
+		problems = append(problems, "No text of 1 to 384 bytes in finding "+acceptance.List(unclear, 24)+".")
 	}
 	if len(unrated) > 0 {
-		problems = append(problems, "These findings need the severity minor, major or blocker: "+strings.Join(unrated, ", ")+".")
+		problems = append(problems, "No severity in finding "+acceptance.List(unrated, 24)+".")
 	}
 	if len(blocking) > 0 {
-		problems = append(problems, "A pass takes only minor findings, and these are major or blocker: "+strings.Join(blocking, ", ")+
-			". Give the verdict changes when the work needs repair.")
+		problems = append(problems, "A pass takes only minor findings, so give the verdict changes for finding "+acceptance.List(blocking, 24)+".")
 	}
 	list.WriteByte('\n')
 	return list.String(), problems
@@ -84,11 +85,11 @@ var severityWords = map[linkv1.FindingSeverity]string{
 	linkv1.FindingSeverity_FINDING_SEVERITY_BLOCKER: "blocker",
 }
 
-// cutPost cuts the text of a post about a task's result and tells the reader where the rest is.
-func cutPost(text, taskID string) string {
-	if len(text) <= maxPostBytes {
+// excerpt cuts a text of a task's result to a number of bytes, and names the task that holds all of it.
+func excerpt(text string, limit int, taskID string) string {
+	if len(text) <= limit {
 		return text
 	}
-	tail := "\n\nThis post is cut here. Read the whole result with read_task " + taskID + "."
-	return cut(text, maxPostBytes-len(tail)) + tail
+	tail := "… The text is cut here. Task " + taskID + " holds all of it."
+	return cut(text, limit-len(tail)) + tail
 }

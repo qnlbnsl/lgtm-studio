@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -69,10 +70,21 @@ func Set(checks []*Check, state, verifier, candidate string) {
 	}
 }
 
-// Format is the form of an evidence line. A line that still holds its placeholder is no evidence.
-const Format = "<identifier>: " + placeholder
+// Placeholder stands for the evidence in every brief and refusal, and Format is the form of an
+// evidence line. A result that still holds a placeholder is no evidence.
+const (
+	Placeholder = "<evidence>"
+	Format      = "<identifier>: " + Placeholder
 
-const placeholder = "<evidence>"
+	// Briefs before issue 2714 was closed used this one for a long list of checks.
+	oldPlaceholder = "<observed evidence>"
+)
+
+// Vague reports whether a text is no specific result of a check.
+func Vague(result string) bool {
+	return len(result) < 8 || len(result) > 2048 || strings.ContainsRune(result, 0) ||
+		strings.Contains(result, Placeholder) || strings.Contains(result, oldPlaceholder)
+}
 
 // Evidence lines use the same order and keys the server sent to this reviewer.
 // Every other line of the summary is a free-form explanation.
@@ -80,14 +92,15 @@ func Instructions(checks []*Check) string {
 	var b strings.Builder
 	b.WriteString("\nAcceptance checklist. Independently verify each check against the actual candidate. On a pass, the summary needs one line per check in this exact format, replacing the placeholder with a specific observed result or reference on the same line. Other lines are kept as your explanation. For a [suite:key] check start the evidence with the Studio run identifier and a space.\n")
 	for _, c := range checks {
-		fmt.Fprintf(&b, "%s: "+placeholder+"  (%s)\n", c.Id, c.ExpectedResult)
+		fmt.Fprintf(&b, "%s: "+Placeholder+"  (%s)\n", c.Id, c.ExpectedResult)
 	}
 	return b.String()
 }
 
-// evidenceLine is a line whose first part has the form of a check's identifier. A list marker and
-// the Markdown marks of bold text or code around the identifier do not count.
-var evidenceLine = regexp.MustCompile("^(?:(?:[-*+]|[0-9]+[.)])\\s+)?[*_`]*([a-f0-9]{16}-[0-9]+)[*_`]*\\s*:(?:\\*\\*)?(.*)$")
+// evidenceLine is a line whose first part has the form of a check's identifier. Marks around the
+// identifier do not count: a list item, a checkbox, a quotation, bold text or code. A heading is
+// explanation. The rule is the same for an assigned, a repeated and an unknown identifier.
+var evidenceLine = regexp.MustCompile("^[^\\pL\\pN#]*(?:[0-9]+[.)][^\\pL\\pN#]*)?(?:\\[[xX]\\][^\\pL\\pN#]*)?([a-f0-9]{16}-[0-9]+)[^\\pL\\pN:]*:(?:[*_`~]+(?:\\s|$))?(.*)$")
 
 // Keyed reports whether a text has a line for a check, assigned or not.
 func Keyed(text string) bool {
@@ -124,7 +137,7 @@ func Evidence(checks []*Check, summary string) error {
 			unknown = append(unknown, id)
 		case seen[id]:
 			repeated = append(repeated, id)
-		case len(evidence) < 8 || len(evidence) > 2048 || strings.Contains(evidence, placeholder) || strings.ContainsRune(evidence, 0):
+		case Vague(evidence):
 			vague = append(vague, id)
 		default:
 			check.Evidence = evidence
@@ -136,34 +149,51 @@ func Evidence(checks []*Check, summary string) error {
 			missing = append(missing, c.Id)
 		}
 	}
+	// The list of missing checks is the longest, so it takes the room that the other kinds leave.
 	var problems []string
+	room := maxProblemBytes
 	for _, p := range []struct {
 		what string
 		ids  []string
-		most int
+		room int
 	}{
-		{"No evidence line for ", missing, 24},
-		{"No specific result of 8 to 2,048 bytes for ", vague, 4},
-		{"More than one line for ", repeated, 3},
-		{"Not an assigned check: ", unknown, 3},
+		{"Not an assigned check: ", unknown, 100},
+		{"More than one line for ", repeated, 100},
+		{"No specific result of 8 to 2,048 bytes for ", vague, 120},
+		{"No evidence line for ", missing, maxProblemBytes},
 	} {
 		if len(p.ids) > 0 {
-			problems = append(problems, p.what+list(p.ids, p.most))
+			problem := p.what + List(p.ids, min(p.room, room)-len(p.what))
+			problems = append(problems, problem)
+			room -= len(problem) + len(". ")
 		}
 	}
 	if len(problems) > 0 {
+		slices.Reverse(problems)
 		return errors.New(strings.Join(problems, ". "))
 	}
 	return nil
 }
 
-// list joins identifiers. A refusal holds at most 1,024 bytes, so a long list ends with the number
-// of the others.
-func list(ids []string, most int) string {
-	if len(ids) <= most {
-		return strings.Join(ids, ", ")
+// maxProblemBytes is the share of the evidence in a refusal, which holds at most 1,024 bytes.
+const maxProblemBytes = 600
+
+// List joins names within a number of bytes. A longer list ends with the number of the others, and
+// it always holds the first name, cut to 32 bytes.
+func List(names []string, room int) string {
+	text := names[0][:min(len(names[0]), 32)]
+	for i, name := range names[1:] {
+		more := fmt.Sprintf(" and %d more", len(names)-1-i)
+		reserve := len(more)
+		if i == len(names)-2 {
+			reserve = 0
+		}
+		if len(text)+len(", ")+len(name)+reserve > room {
+			return text + more
+		}
+		text += ", " + name
 	}
-	return fmt.Sprintf("%s and %d more", strings.Join(ids[:most], ", "), len(ids)-most)
+	return text
 }
 
 // Stored results apply only to the same checks, in their original order.

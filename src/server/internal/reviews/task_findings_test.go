@@ -9,6 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -29,6 +30,64 @@ func TestFindingsOfATaskReview(t *testing.T) {
 			t.Fatal(err)
 		}
 		testTaskReviewFindings(t, fixtureWithDatabase(t, db, board.Migrations()))
+	})
+}
+
+// The brief of a product review with many statements shows the same placeholder as every other brief,
+// and a result that still holds a placeholder passes nothing (issue 2714).
+func TestProductPassRefusesPlaceholders(t *testing.T) {
+	t.Parallel()
+	run := func(t *testing.T, f *fixture) {
+		sprint := f.productSprint()
+		f.write("lengthen the scope", func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE end_result_statements SET text=text || $1", strings.Repeat(" More.", 330))
+			return err
+		})
+		must(f, "assign the statements", func(ctx context.Context, tx *store.Tx) (*linkv1.UpdateSprintResult, error) {
+			return f.work.UpdateSprint(ctx, tx, lead, &linkv1.UpdateSprintRequest{SprintId: sprint, Statements: &linkv1.StatementNumbers{Numbers: []uint32{1, 2, 3, 4}}})
+		})
+		f.start(sprint, prodK)
+		task := f.addReview(sprint, reviewers[0])
+		pass := func(summary string) error {
+			_, err := call(f, func(ctx context.Context, tx *store.Tx) (*Finish, error) {
+				return CheckFinish(ctx, tx, reviewers[0], &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE,
+					Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, Summary: summary})
+			})
+			return err
+		}
+		brief := must(f, "read the brief", func(ctx context.Context, tx *store.Tx) (string, error) { return board.Brief(ctx, tx, task) })
+		if !strings.Contains(brief, "starting at scope_after 0") || !strings.Contains(brief, acceptance.Format) || strings.Contains(brief, "<observed evidence>") {
+			t.Fatalf("The brief of the long review is %q.", brief)
+		}
+		var ids []string
+		for line := range strings.Lines(brief) {
+			if fields := strings.Fields(line); len(fields) == 2 && strings.HasPrefix(fields[0], "E") {
+				ids = append(ids, fields[1])
+			}
+		}
+		if len(ids) != 4 {
+			t.Fatalf("The brief names the checks %v.", ids)
+		}
+		lines := func(result string) string { return strings.Join(ids, ": "+result+"\n") + ": " + result }
+		if pass(lines(acceptance.Placeholder)) == nil || pass(lines("<observed evidence>")) == nil {
+			t.Fatal("A placeholder passed as evidence.")
+		}
+		if err := pass(lines("Opened the page.")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Run("PostgreSQL", func(t *testing.T) { t.Parallel(); run(t, newFixture(t)) })
+	t.Run("SQLite", func(t *testing.T) {
+		t.Parallel()
+		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "reviews.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Migrate(t.Context()); err != nil {
+			db.Close()
+			t.Fatal(err)
+		}
+		run(t, fixtureWithDatabase(t, db, board.Migrations()))
 	})
 }
 
@@ -76,6 +135,7 @@ func testTaskReviewFindings(t *testing.T, f *fixture) {
 	f.write("find the review", func(ctx context.Context, tx *store.Tx) error {
 		return tx.QueryRow(ctx, "SELECT id FROM tasks WHERE subject_task_id=$1", task).Scan(&review)
 	})
+	evidence := acceptance.Checks("task/"+task, "The store keeps a record.", "")[0].Id
 	claim(reviewers[0], review)
 	refusal := refused(f, "findings of a blocked review", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, func(ctx context.Context, tx *store.Tx) (*linkv1.FinishTaskResult, error) {
 		return finish(ctx, tx, reviewers[0], &linkv1.FinishTaskRequest{TaskId: review, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_BLOCKED, Summary: "It fails.", Findings: found})
@@ -85,7 +145,7 @@ func testTaskReviewFindings(t *testing.T, f *fixture) {
 	}
 	must(f, "pass with a minor finding", func(ctx context.Context, tx *store.Tx) (*linkv1.FinishTaskResult, error) {
 		return finish(ctx, tx, reviewers[0], &linkv1.FinishTaskRequest{TaskId: review, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE,
-			Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, Grade: proto.Uint32(8), Summary: "The store kept the record.", Findings: found})
+			Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, Grade: proto.Uint32(8), Summary: evidence + ": The store kept the record.", Findings: found})
 	})
 	saved := must(f, "read_task", func(ctx context.Context, tx *store.Tx) (*linkv1.ReadTaskResult, error) {
 		return f.work.ReadTask(ctx, tx, lead, &linkv1.ReadTaskRequest{TaskId: review})

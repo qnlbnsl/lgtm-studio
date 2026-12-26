@@ -213,6 +213,10 @@ func (f *fixture) finish(workerID string, req *linkv1.FinishTaskRequest) *linkv1
 	if req.Commit != nil && req.TreeId == nil {
 		req.TreeId = proto.String(strings.Repeat("c", 40))
 	}
+	// A pass of a single task needs the evidence line of each check.
+	if subject := f.task(req.GetTaskId()).GetSubjectTaskId(); subject != "" && req.GetVerdict() == linkv1.ReviewVerdict_REVIEW_VERDICT_PASS {
+		req.Summary += f.evidence(subject)
+	}
 	// It also names the head of a clean checkout.
 	if req.HeadCommit == nil {
 		req.HeadCommit = proto.String(strings.Repeat("a", 40))
@@ -223,6 +227,16 @@ func (f *fixture) finish(workerID string, req *linkv1.FinishTaskRequest) *linkv1
 	return must(f, "finish_task", func(ctx context.Context, tx *store.Tx) (*linkv1.FinishTaskResult, error) {
 		return f.board.FinishTask(ctx, tx, workerID, req)
 	})
+}
+
+// evidence returns an evidence line for each check of a task, to append to the summary of its review.
+func (f *fixture) evidence(taskID string) string {
+	f.t.Helper()
+	text := ""
+	for _, check := range f.task(taskID).GetAcceptance() {
+		text += "\n" + check.GetId() + ": Observed the expected result."
+	}
+	return text
 }
 
 func (f *fixture) task(id string) *webv1.Task {

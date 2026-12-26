@@ -10,6 +10,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -72,6 +73,7 @@ func testTaskReviewFindings(t *testing.T, f *fixture) {
 
 	// The first review asks for changes. Its long summary does not push the finding out of the post.
 	first := submit()
+	before := len(f.told)
 	if err := finish(first, changes, "**Verdict: changes**\n"+strings.Repeat("The blank record was saved again.\n", 400), major, minor); err != nil {
 		t.Fatalf("A request for changes with findings was refused: %v", err)
 	}
@@ -80,7 +82,18 @@ func testTaskReviewFindings(t *testing.T, f *fixture) {
 	for _, post := range f.readPosts(builder1, true) {
 		heard += post.GetText() + "\n"
 	}
-	holds("The builder's post", heard, "asks for changes", "- major: A blank record is saved.", "**Verdict: changes**", "read_task "+first)
+	holds("The builder's post", heard, "asks for changes", "- major: A blank record is saved.", "**Verdict: changes**", "Task "+first+" holds all of it.")
+	holds("The verdict of the review task", f.task(first).GetAcceptance()[0].GetEvidence(), "Task "+first+" holds all of it.")
+	if slices.ContainsFunc(f.told[before:], func(told string) bool { return strings.HasPrefix(told, lead+": ") }) {
+		t.Errorf("The request for changes woke the lead: %v", f.told[before:])
+	}
+	heard = ""
+	for _, post := range f.readPosts(lead, true) {
+		if !post.GetActionRequired() {
+			heard += post.GetText() + "\n"
+		}
+	}
+	holds("The lead's passive post", heard, "- major: A blank record is saved.")
 
 	second := submit()
 	checks := f.task(task).GetAcceptance()
@@ -105,7 +118,7 @@ func testTaskReviewFindings(t *testing.T, f *fixture) {
 	if finish(second, pass, all, major) == nil || finish(second, pass, all, &linkv1.Finding{RiskScore: proto.Uint32(ReviewMajor), Text: "It loses data."}) == nil {
 		t.Fatal("A pass with a major finding was accepted.")
 	}
-	if err := finish(second, pass, all, &linkv1.Finding{Text: "It has no severity."}); err == nil || !strings.Contains(err.Error(), "minor, major or blocker: 1") {
+	if err := finish(second, pass, all, &linkv1.Finding{Text: "It has no severity."}); err == nil || !strings.Contains(err.Error(), "No severity in finding 1.") {
 		t.Fatalf("A finding without a severity got %v.", err)
 	}
 	if got := f.task(task); got.GetState() != webv1.TaskState_TASK_STATE_REVIEW {
@@ -128,4 +141,80 @@ func testTaskReviewFindings(t *testing.T, f *fixture) {
 		told += post.GetText() + "\n"
 	}
 	holds("The lead's post", told, "- minor, E3: The error text names no field.", "**Verdict: pass**")
+}
+
+// A pass needs the result of each check on the line of its identifier, also for a single check, and
+// marks around an identifier hide nothing (issue 2714).
+func TestTaskPassNeedsTheIdentifierOfItsCheck(t *testing.T) {
+	t.Parallel()
+	for name, fixture := range map[string]func(*testing.T) *fixture{"SQLite": personalWorkflow, "PostgreSQL": newFixture} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := fixture(t)
+			f.write("add the reviewer", func(ctx context.Context, tx *store.Tx) error {
+				_, err := tx.Exec(ctx, `INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id, harness, model_id, effort_id, state) VALUES ('reviewer-1','p1','m1','Reviewer','reviewer','lead-1','codex','gpt','high','idle')`)
+				return err
+			})
+			task := f.add(f.plan(lead, "Verify").GetSprintId(), build("Store", []string{"store.go"}))[0].GetTaskId()
+			if _, err := f.claim(builder1, &task); err != nil {
+				t.Fatal(err)
+			}
+			f.finish(builder1, &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Built."})
+			review := f.task(task).GetReviewTaskIds()[0]
+			if _, err := f.claim("reviewer-1", &review); err != nil {
+				t.Fatal(err)
+			}
+			finish := func(summary string) error {
+				_, err := call(f, func(ctx context.Context, tx *store.Tx) (*linkv1.FinishTaskResult, error) {
+					return f.board.FinishTask(ctx, tx, "reviewer-1", &linkv1.FinishTaskRequest{TaskId: review, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE,
+						Summary: summary, Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS})
+				})
+				return err
+			}
+			id := f.task(task).GetAcceptance()[0].GetId()
+			good := "- [x] `" + id + "`: Read the record back."
+			plain := id + ": Read the record back."
+			for _, bad := range []string{"Grade: 9/10", "Verdict: pass", "<evidence>", "I looked at the store.", id + ": <evidence>", id + ": <observed evidence>",
+				plain + "\n- [x] " + id + ": Read it again.", plain + "\n- [x] **0123456789abcdef-1**: Read another record.", plain + "\n> 1. [ ] 0123456789abcdef-1: Read another record."} {
+				if finish(bad) == nil {
+					t.Fatalf("The pass was accepted with the summary %q.", bad)
+				}
+			}
+			if err := finish("Verdict: pass\n\n" + good); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.task(task).GetAcceptance()[0].GetEvidence(); got != "Read the record back." {
+				t.Fatalf("The evidence is %q.", got)
+			}
+		})
+	}
+}
+
+// The refusal of a pass holds at most 1,024 bytes and loses no kind of problem.
+func TestPassRefusalKeepsEveryKindOfProblem(t *testing.T) {
+	t.Parallel()
+	checks := taskChecks("task", "Work", strings.Repeat("- One check\n", 300))
+	var summary strings.Builder
+	for i, check := range checks[:100] {
+		summary.WriteString(check.Id + ": Observed the result.\n" + check.Id + ": Observed it again.\n")
+		summary.WriteString(checks[100+i].Id + ": short\n0123456789abcdef-1234567890" + strings.Repeat("0", i) + ": Another task.\n")
+	}
+	var findings []*linkv1.Finding
+	for range maxTaskFindings / 2 {
+		findings = append(findings, &linkv1.Finding{}, &linkv1.Finding{Text: "Lost.", Severity: linkv1.FindingSeverity_FINDING_SEVERITY_BLOCKER})
+	}
+	_, problems := taskFindings(findings, true)
+	text := strings.Join(append(problems, evidenceRefusal(acceptance.Evidence(checks, summary.String()))), " ")
+	for _, part := range []string{"No text of 1 to 384 bytes in finding 1,", "No severity in finding 1,", "for finding 2,", acceptance.Format,
+		"No evidence line for " + checks[200].Id + ",", "No specific result", "More than one line for " + checks[0].Id, "Not an assigned check: 0123456789abcdef-1", " more."} {
+		if !strings.Contains(text, part) {
+			t.Errorf("The refusal lacks %q.", part)
+		}
+	}
+	if len(text) > 1024 {
+		t.Errorf("The refusal holds %d bytes.", len(text))
+	}
+	if t.Failed() {
+		t.Log(text)
+	}
 }

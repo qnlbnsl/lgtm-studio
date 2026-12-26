@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
@@ -126,6 +127,20 @@ func TestReviewFinishNamesTheReviewedCommit(t *testing.T) {
 	}
 }
 
+// reviewEvidence returns the summary of a passed review: one line for each check of its subject.
+func reviewEvidence(t *testing.T, ctx context.Context, tx *store.Tx, review string) string {
+	t.Helper()
+	var id, title, doneWhen string
+	if err := tx.QueryRow(ctx, "SELECT s.id, s.title, s.done_when FROM tasks r JOIN tasks s ON s.id = r.subject_task_id WHERE r.id = $1", review).Scan(&id, &title, &doneWhen); err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, check := range acceptance.Checks("task/"+id, doneWhen, title) {
+		lines = append(lines, check.Id+": The tests fail for the right reason.")
+	}
+	return strings.Join(lines, "\n")
+}
+
 // newReviewGate returns the finish of a review whose subject waits at the commit of the request.
 func newReviewGate(t *testing.T) (*fixture, *linkv1.FinishTaskRequest, func() error) {
 	t.Helper()
@@ -142,7 +157,11 @@ SELECT $1, project_id, sprint_id, 2, 'Tests', 'Write the tests.', $3, '{}', '{}'
 		_, err = tx.Exec(ctx, "UPDATE tasks SET subject_task_id = $2 WHERE id = $1", req.TaskId, subject)
 		return err
 	})
-	req.Summary, req.Verdict, req.Grade = "The tests fail for the right reason.", linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, proto.Uint32(10)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		req.Summary = reviewEvidence(t, ctx, tx, req.TaskId)
+		return nil
+	})
+	req.Verdict, req.Grade = linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, proto.Uint32(10)
 	return f, req, finish
 }
 

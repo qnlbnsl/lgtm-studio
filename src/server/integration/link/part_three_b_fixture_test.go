@@ -103,6 +103,17 @@ func (f *partThreeBFixture) sprint(t *testing.T, projectID, sprintID string) *we
 	return nil
 }
 
+// passedChecks returns the evidence lines that a pass needs, one for each check of the review's brief.
+func passedChecks(review *webv1.Task, result string) string {
+	var lines []string
+	for line := range strings.SplitSeq(review.GetBrief(), "\n") {
+		if check, _, ok := strings.Cut(line, ": <evidence>"); ok {
+			lines = append(lines, check+": "+result)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 // reviewOf waits until the project holds a review task of the subject that no holder finished yet,
 // other than the review tasks in skip, and returns it.
 func (f *partThreeBFixture) reviewOf(t *testing.T, projectID, subjectID string, skip ...string) *webv1.Task {

@@ -146,7 +146,7 @@ func TestReviews(t *testing.T) {
 	finishReview := func(id string, verdict linkv1.ReviewVerdict, grade *uint32, flags ...linkv1.LedgerFlag) (*linkv1.FinishTaskResult, error) {
 		return call(f, func(ctx context.Context, tx *store.Tx) (*linkv1.FinishTaskResult, error) {
 			return f.board.FinishTask(ctx, tx, "reviewer-1", &linkv1.FinishTaskRequest{TaskId: id,
-				Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "The review of " + id + ".", Verdict: verdict, Grade: grade, Flags: flags})
+				Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "The review of " + id + "." + f.evidence(f.task(id).GetSubjectTaskId()), Verdict: verdict, Grade: grade, Flags: flags})
 		})
 	}
 	for name, try := range map[string]func() (*linkv1.FinishTaskResult, error){

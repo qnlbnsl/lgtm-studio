@@ -48,7 +48,7 @@ func TestChecklist(t *testing.T) {
 	if n := len(hundred); n != 100 {
 		t.Fatalf("lost checks, got %d", n)
 	}
-	if err := Evidence(hundred, "Verdict: pass"); err == nil || len(err.Error()) > 700 || !strings.Contains(err.Error(), "and 76 more") {
+	if err := Evidence(hundred, "Verdict: pass"); err == nil || len(err.Error()) > maxProblemBytes || !strings.Contains(err.Error(), " more") {
 		t.Fatalf("The refusal of 100 missing checks is %v", err)
 	}
 }

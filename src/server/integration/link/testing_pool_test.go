@@ -379,7 +379,7 @@ func TestTestingPoolGatesTheBuildTree(t *testing.T) {
 	reviewer := partThreeAText(board.succeeded(t, lead, "reviewer"), "worker_id")
 	reviewStart := f.nextStart(t, reviewer, 0)
 	f.writeArguments(t, reviewStart, "args-verdict", map[string]any{
-		"task_id": review.GetId(), "outcome": "complete", "summary": "The tested tree is correct.", "verdict": "pass", "grade": 9,
+		"task_id": review.GetId(), "outcome": "complete", "summary": passedChecks(review, "The tested tree is correct."), "verdict": "pass", "grade": 9,
 	})
 	board.succeeded(t, reviewStart, "verdict")
 	board.task(t, project, task.GetLabel(), "the reviewed build task to be done", func(saved *webv1.Task) bool {
