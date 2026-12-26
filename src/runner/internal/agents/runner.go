@@ -1001,6 +1001,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	role, repositoryText := l.roleInstructions, l.repositoryText
 	setup.promotion = request.GetPromotionSourceAgentId() != ""
 	setup.globalChat = request.GetGlobalChat()
+	setup.readOnly = request.GetPermissionLevel() == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 	setup.Context = r.startContextReporter(l)
 	setup.Attachments = attachments
 	var revision uint64

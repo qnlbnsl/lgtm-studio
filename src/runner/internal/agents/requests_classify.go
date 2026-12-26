@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -234,10 +235,8 @@ func classifyPermission(p *acpPermission, call requestCall) linkv1.RequestAction
 	if kind == "" {
 		kind = call.kind
 	}
-	for _, option := range p.options {
-		if strings.HasPrefix(option.id, "exit-plan-") {
-			kind = "switch_mode"
-		}
+	if planExit(p) {
+		kind = "switch_mode"
 	}
 	if kind != "switch_mode" && (p.input.url != "" || p.input.host != "") {
 		return linkv1.RequestAction_REQUEST_ACTION_FETCH
@@ -263,6 +262,13 @@ func classifyPermission(p *acpPermission, call requestCall) linkv1.RequestAction
 	}
 }
 
+// planExit reports whether a request asks to leave Claude Code's plan mode, as its options say.
+func planExit(p *acpPermission) bool {
+	return slices.ContainsFunc(p.options, func(option requestOption) bool {
+		return strings.HasPrefix(option.id, "exit-plan-")
+	})
+}
+
 // describePermission makes the report of a request and the record that the runner holds. It
 // returns nil for a request that the runner refuses by itself: a shape that it does not know, a
 // subject that it cannot read, or a request to change the mode without an allowing choice at or
@@ -277,7 +283,7 @@ func (s *acpSession) describePermission(p *acpPermission, call requestCall, leve
 		return nil, nil
 	}
 	asked := &linkv1.PermissionAsked{Action: action}
-	held := &heldRequest{allow: p.allow, deny: requestDenyOption(p.options)}
+	held := &heldRequest{allow: p.allow, deny: requestDenyOption(p.options), planExit: planExit(p)}
 	var cut bool
 	asked.Title, cut = s.requestDisplay(p.title, requestTitleLimit)
 	asked.Cut = cut || p.optionsCut
