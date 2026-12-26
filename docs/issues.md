@@ -6952,7 +6952,7 @@ Where: `StartWorker` in `src/server/internal/agents/workers.go`; `StartWorkerReq
 
 ## 2700. An import asks for approval twice and hides the second approval
 
-Found on 2026-12-26 in a real import. State: open.
+Found on 2026-12-26 in a real import. State: open. Priority: P0, decided on 2026-12-26.
 The owner saves the Extras, and the lead then writes the detailed requirements from that choice.
 The import stops until the owner approves these requirements as well.
 The import workflow of 2026-12-18 states that there is no separate plan approval.
