@@ -32,7 +32,9 @@ func (s toolScope) guide(server string) string {
 	text.WriteString(toolGuideTitle + "\n\nThe MCP server `" + server + "` offers these tools and no other. " +
 		"If your program loads tools on demand, load a tool by its name before you call it.\n\n## Required steps\n\n")
 	if slices.Contains(names, "finish_task") {
-		text.WriteString("- When you hold a task of the board, call `finish_task` before your last answer.\n")
+		text.WriteString("- You may use the listed Studio tools, including `finish_task`, at Read only and in plan mode. " +
+			"Filing updates Studio records and leaves the checkout unchanged.\n" +
+			"- When you hold a task of the board, call `finish_task` before your last answer. File the result or report what blocks you.\n")
 	}
 	if slices.Contains(names, "submit_session_report") {
 		text.WriteString("- When a message from Studio asks for your closing report, call `submit_session_report` once with a concrete lesson, " +

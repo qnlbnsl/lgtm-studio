@@ -155,7 +155,7 @@ func (r stallRules) silenceThreshold() time.Duration {
 
 // stallMachines returns the machines on which the stall watch may have something to do at the
 // supplied time, or at the database's time when it is nil.
-func stallMachines(ctx context.Context, tx *store.ReadTx, rules stallRules, now *time.Time) ([]string, error) {
+func (s *Service) stallMachines(ctx context.Context, tx *store.ReadTx, rules stallRules, now *time.Time) ([]string, error) {
 	if !rules.on {
 		// The messages that wait for an account's usage leave without the stall watch. Issue 134.
 		rules = stallRules{}
@@ -164,6 +164,9 @@ func stallMachines(ctx context.Context, tx *store.ReadTx, rules stallRules, now 
 	arms := []string{`
 SELECT a.machine_id FROM agents a WHERE ($1::timestamptz IS NULL OR true) AND ` + usageWaitingAgents}
 	args := []any{now}
+	if s.WorkerBoard != nil {
+		arms = append(arms, "\nSELECT a.machine_id"+unfiledWork)
+	}
 	if threshold := rules.silenceThreshold(); threshold > 0 {
 		args = append(args, threshold.Microseconds())
 		arms = append(arms, `
@@ -287,7 +290,7 @@ SELECT a.start_id FROM agents a WHERE a.id = $1 AND a.session_id IS NOT NULL AND
 // write holds the machine's lock, and the machine can receive commands.
 func (s *Service) watchStalls(ctx context.Context, tx *store.Tx, machine machines.Machine, checkedAt time.Time, rules stallRules) error {
 	if !rules.on {
-		// Only the waiting messages and the queues of crashed agents are handled then.
+		// Filing, waiting messages and crash queues are independent of the silence timers.
 		rules = stallRules{}
 	}
 	type watch struct {
@@ -297,6 +300,7 @@ func (s *Service) watchStalls(ctx context.Context, tx *store.Tx, machine machine
 	return sweepEach(ctx, tx, "stall watch", []watch{
 		{"usage holds", func(tx *store.Tx) error { return s.releaseUsageHolds(ctx, tx, machine.ID) }},
 		{"silent agents", func(tx *store.Tx) error { return s.watchSilence(ctx, tx, machine, checkedAt, rules) }},
+		{"unfiled work", func(tx *store.Tx) error { return s.watchUnfiled(ctx, tx, machine.ID) }},
 		{"assigned work", func(tx *store.Tx) error { return s.watchAssignedWork(ctx, tx, machine.ID, checkedAt, rules) }},
 		{"usage limits", func(tx *store.Tx) error { return s.watchUsageLimits(ctx, tx, machine, checkedAt, rules) }},
 		{"crashed programs", func(tx *store.Tx) error { return s.watchCrashes(ctx, tx, machine.ID, checkedAt, rules) }},
@@ -574,6 +578,7 @@ WHERE a.machine_id = $1 AND t.state = 'claimed' AND a.started_by_agent_id IS NOT
     AND a.state IN ('starting', 'working', 'idle')
     AND e.at <= $2::timestamptz - $3::bigint * interval '1 microsecond'
     AND (a.last_output_at IS NULL OR a.last_output_at < e.at)
+    AND NOT EXISTS (SELECT FROM task_filing_reminders r WHERE r.task_id = t.id AND r.event_number = e.number)
     AND NOT EXISTS (SELECT FROM task_assignment_stalls s WHERE s.task_id = t.id AND s.event_number = e.number)
 ORDER BY t.id`, machineID, checkedAt, rules.assigned.Microseconds(),
 		int32(webv1.TaskEventKind_TASK_EVENT_KIND_CLAIMED), int32(webv1.TaskEventKind_TASK_EVENT_KIND_ASSIGNED))

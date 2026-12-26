@@ -208,3 +208,19 @@ func TestToolGuideNamesTheRegisteredServer(t *testing.T) {
 		})
 	}
 }
+
+func TestReadOnlyFilingInstructions(t *testing.T) {
+	t.Parallel()
+	start := withTools(&linkv1.StartAgent{ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY})
+	guide := withToolGuide("Review the work.", start, toolsServerName)
+	session := &acpSession{setup: acpSessionSetup{readOnly: true, Tools: &acpToolServer{}, Instructions: guide}}
+	meta := claudeSessionParams(session, "/work")["_meta"].(map[string]any)
+	prompt := meta["systemPrompt"].(map[string]string)["append"]
+	for _, text := range []string{guide, prompt} {
+		for _, want := range []string{"Read only", "plan mode", "including `finish_task`", "Studio records", "checkout"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("The filing instructions omit %q.", want)
+			}
+		}
+	}
+}

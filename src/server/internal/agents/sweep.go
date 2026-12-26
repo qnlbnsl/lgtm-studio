@@ -87,7 +87,7 @@ func (s *Service) sweep(ctx context.Context, now *time.Time) error {
 		if rules, err = s.readStallRules(ctx, tx); err != nil {
 			return err
 		}
-		watched, err := stallMachines(ctx, tx, rules, now)
+		watched, err := s.stallMachines(ctx, tx, rules, now)
 		if err != nil {
 			return err
 		}

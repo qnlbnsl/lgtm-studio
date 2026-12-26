@@ -935,7 +935,8 @@ func (p *acpPermission) read(d *acpDecoder, pending *acpPending) error {
 
 // readOptions reads the request's options. It keeps the first sixteen with their names, and
 // finds the first option of the kind allow_once and the option of the kind reject_once that lets
-// the turn continue among all of them.
+// the turn continue among all of them. Both local and server denials use this choice.
+// Codex can offer both cancel and decline as reject_once. Only decline continues the turn.
 func (p *acpPermission) readOptions(d *acpDecoder) error {
 	if next, err := d.peek(); err != nil || next != '[' {
 		return d.value(2)

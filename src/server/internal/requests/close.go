@@ -165,3 +165,24 @@ WHERE command_id = $1 AND machine_id = $2 AND NOT open AND answer IS NOT NULL RE
 	}
 	return nil
 }
+
+// AutomaticRefusal checks the most recent permission of this turn. A denial
+// that also created a rule can still have come from the owner.
+func (s *Service) AutomaticRefusal(ctx context.Context, tx *store.Tx, agent string, turn int64) (bool, error) {
+	var outcome webv1.RequestOutcome
+	var data []byte
+	err := tx.QueryRow(ctx, `SELECT outcome, answer FROM requests
+ WHERE agent_id=$1 AND turn=$2 AND kind='permission'
+ ORDER BY asked_at DESC, number DESC LIMIT 1`, agent, turn).Scan(&outcome, &data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil || outcome != webv1.RequestOutcome_REQUEST_OUTCOME_DENIED_BY_RULE {
+		return outcome == webv1.RequestOutcome_REQUEST_OUTCOME_REFUSED_BY_LEVEL, err
+	}
+	var answer webv1.RequestAnswer
+	if err := proto.Unmarshal(data, &answer); err != nil {
+		return false, err
+	}
+	return answer.By == webv1.RequestAnswerer_REQUEST_ANSWERER_RULE, nil
+}

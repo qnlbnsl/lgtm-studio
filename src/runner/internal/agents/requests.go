@@ -283,7 +283,8 @@ func (s *acpSession) answerRequest(ctx context.Context, answer *linkv1.AnswerReq
 }
 
 // refusalOption returns the option of a refusal that the runner decides by itself, or "" for the
-// outcome cancelled. Such a refusal never ends the turn. The option reject of a request to leave
+// outcome cancelled. Codex needs decline to continue. If it offers only cancel, both that
+// option and cancelled end the turn. The option reject of a request to leave
 // Claude Code's plan mode would, because the pinned adapter 0.119.2 stops the turn at "No, keep
 // planning". The outcome cancelled refuses the call alone, so the agent stays in the plan mode and
 // gives its answer as text. A session that was lowered to Read only still has the tool

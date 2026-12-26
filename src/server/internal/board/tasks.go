@@ -1298,6 +1298,7 @@ func Brief(ctx context.Context, q querier, taskID string) (string, error) {
 		b.WriteString(repair)
 	}
 	if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW {
+		b.WriteString("You may use Studio tools, including finish_task, at Read only and in plan mode. Filing changes Studio records and leaves the checkout unchanged. File the verdict or report what blocks you with finish_task before your last answer.\n")
 		instructions, err := productReviewInstructions(ctx, q, task.ID)
 		if err != nil {
 			return "", err
