@@ -33,6 +33,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentreports"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -501,16 +502,13 @@ func (d *describer) readAccount(ctx context.Context, launch adapterLaunch, withL
 	return accountReads.do(ctx, key, read)
 }
 
-// attachUsage adds the account and its first complete reading to a signed-in description. A read
-// that succeeded without an identity sends an empty account identifier, so that the server ends
-// the slot's earlier binding. A failed read leaves the identifier out, and the server keeps it.
+// A missing identity cannot replace an earlier verified binding.
 func (d *describer) attachUsage(ctx context.Context, launch adapterLaunch, description *linkv1.HarnessDescription) error {
 	account, err := d.readAccount(ctx, launch, true)
 	if err != nil || !account.known {
 		return err
 	}
 	if account.subject == "" {
-		description.AccountId = proto.String("")
 		return nil
 	}
 	key, err := loadUsageKey(d.stateDir)
@@ -604,9 +602,8 @@ func (r *Runner) checkStartAccount(ctx context.Context, l *lead, request *linkv1
 	}
 	var account usageAccount
 	if err == nil && bound {
-		before := launch.SignIn.material()
 		account, err = d.readAccount(ctx, launch, false)
-		if err == nil && account.subject == "" && !bytes.Equal(before.ClaudeCredentials, launch.SignIn.material().ClaudeCredentials) {
+		if err == nil && account.subject == "" {
 			account, err = d.readAccount(ctx, launch, false)
 		}
 	}
@@ -630,12 +627,12 @@ func (r *Runner) checkStartAccount(ctx context.Context, l *lead, request *linkv1
 	if bound {
 		key, keyErr := loadUsageKey(r.opts.StateDir)
 		switch {
-		case !account.known && account.subject == "":
-			l.preparationRefusal = "Studio could not read the account from the harness. Retry the account check in Harnesses."
 		case account.subject == "":
-			l.preparationRefusal = "The harness returned no account identity. Check the selected sign-in in Harnesses."
+			l.preparationRefusal = agentreports.IdentityUnreadable
+			return reasonOther
 		case keyErr != nil:
 			l.preparationRefusal = "Studio could not read the local account verification key. Check the runner storage and retry."
+			return reasonOther
 		case !hmac.Equal([]byte(usageAccountID(key, harness, account.subject)), []byte(request.GetAccountId())):
 			l.preparationRefusal = "The harness returned a different account. Select the original sign-in in Harnesses."
 		}

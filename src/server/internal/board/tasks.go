@@ -1965,3 +1965,29 @@ SELECT EXISTS (
 	}
 	return nil
 }
+
+// ReplaceFailedClaim transfers the locked claim to a fresh process in the
+// same seat. Keep the task wording and vendor, and record the new assignment
+// so a reminder for the first process cannot count against its replacement.
+func ReplaceFailedClaim(ctx context.Context, tx *store.Tx, task, agent, start string) (int, error) {
+	worker, err := ReadAgent(ctx, tx, agent)
+	if err != nil {
+		return 0, err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE tasks SET state='queued',holder_agent_id=NULL
+ WHERE id=$1 AND state='claimed' AND holder_agent_id=$2 AND EXISTS (
+ SELECT 1 FROM agents WHERE id=$2 AND start_id=$3 AND state='failed'
+ AND failure_before_start AND NOT holds_folder AND resume_mark IS NULL)`, task, agent, start)
+	if err != nil {
+		return 0, err
+	}
+	if tag.RowsAffected() != 1 {
+		return 0, modelpolicy.ErrAssignment
+	}
+	var revision int
+	if err = tx.QueryRow(ctx, `UPDATE tasks SET state='claimed',holder_agent_id=$2
+ WHERE id=$1 AND state='queued' RETURNING last_event_number`, task, agent).Scan(&revision); err != nil {
+		return 0, err
+	}
+	return revision + 1, addEvent(ctx, tx, task, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_ASSIGNED, agent: &worker, withSeat: true})
+}

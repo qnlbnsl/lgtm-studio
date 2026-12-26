@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -21,6 +22,7 @@ const StartEndedForModeChange = "mode_change"
 // writes. Each field is optional. A hook runs in the caller's transaction, under the lock of the
 // agent's machine, and its error rolls the write back.
 type RequestHooks struct {
+	AskOwner func(context.Context, *store.Tx, string, string, *linkv1.AskOwnerRequest) (*linkv1.AskOwnerResult, error)
 	// TurnEnded runs in the write that applies TurnEnded, before a waiting message begins the next
 	// turn. It closes the open requests of the start's turn as "turn ended".
 	TurnEnded func(ctx context.Context, tx *store.Tx, agentID, startID string, turn int64) error

@@ -114,10 +114,19 @@ func (s *Service) Binding(ctx context.Context, q Querier, agentID string) (*v1.M
 // ValidateContinuation retains the original selection and authority, but reloads hard policy
 // against the exact running placement. Preferences alone cannot replace a granted assignment.
 func (s *Service) ValidateContinuation(ctx context.Context, tx *store.Tx, b *v1.ModelContinuationBinding) (*v1.ModelContinuationValidation, error) {
-	return s.validateContinuation(ctx, tx, b, false)
+	v, err := s.validateContinuation(ctx, tx, b)
+	if err == errVerificationPending || err == errAccountUnavailable {
+		return nil, ErrAssignment
+	}
+	return v, err
 }
 
-func (s *Service) validateContinuation(ctx context.Context, tx *store.Tx, b *v1.ModelContinuationBinding, queueWake bool) (*v1.ModelContinuationValidation, error) {
+var (
+	errVerificationPending = errors.New("pending verification")
+	errAccountUnavailable  = errors.New("account unavailable")
+)
+
+func (s *Service) validateContinuation(ctx context.Context, tx *store.Tx, b *v1.ModelContinuationBinding) (*v1.ModelContinuationValidation, error) {
 	if err := Lock(ctx, tx); err != nil {
 		return nil, err
 	}
@@ -140,7 +149,7 @@ func (s *Service) validateContinuation(ctx context.Context, tx *store.Tx, b *v1.
 	if state != "active" || start != b.ActiveLaunchId || agent != b.RecipientAgentId || r.Id != b.AssignmentResolutionId || r.ClassificationRevision != b.ClassificationRevision {
 		return nil, ErrAssignment
 	}
-	if err = s.VerifiedProcess(ctx, tx, agent, start); err != nil {
+	if err = s.verifiedProcess(ctx, tx, agent, start); err != nil {
 		return nil, err
 	}
 	if err = s.checkProcessBinding(ctx, tx, agent, start, r); err != nil {
@@ -156,8 +165,8 @@ func (s *Service) validateContinuation(ctx context.Context, tx *store.Tx, b *v1.
 	}
 	// A post may wait for the original machine to reconnect. The stored binding
 	// carries no validation until delivery checks the current placement and policy.
-	if queueWake && s.options.Online != nil && !s.options.Online(r.GetPlacement().GetMachineId()) {
-		return nil, nil
+	if s.options.Online != nil && !s.options.Online(r.GetPlacement().GetMachineId()) {
+		return nil, errVerificationPending
 	}
 	var original ResolveRequest
 	if err = json.Unmarshal(request, &original); err != nil {
@@ -187,6 +196,28 @@ func (s *Service) validateContinuation(ctx context.Context, tx *store.Tx, b *v1.
 	req.RunMode = r.Placement.RunMode
 	result, err := s.catalog().Resolve(req)
 	if err != nil || result.Selection == nil {
+		// Only an intact assignment can wait. A disabled account, an explicit
+		// refusal or a new login must not inherit the old process's authority.
+		if s.options.Inventory == nil && !strings.HasPrefix(r.Placement.SignInId, "local:") {
+			var pending, blocked bool
+			err := tx.QueryRow(ctx, `SELECT
+ s.registry_id<>'' AND s.enabled AND s.revision<=$3 AND s.document_revision>=$3
+ AND coalesce(m.state,'not_checked')<>'signed_out' AND NOT coalesce(m.state='refused' AND m.check_failure=$4,false)
+ AND (m.state IS DISTINCT FROM 'works' OR m.session_revision<>s.document_revision
+      OR m.description_revision<>s.document_revision OR m.harness_description IS NULL),
+ NOT s.enabled OR coalesce(m.state='signed_out' OR (m.state='refused' AND (s.registry_id='' OR m.check_failure=$4)),false)
+ FROM sign_ins s LEFT JOIN sign_in_machines m ON m.sign_in_id=s.id AND m.machine_id=$2
+ WHERE s.id=$1`, r.Placement.SignInId, r.Placement.MachineId, r.Placement.CredentialRevision, int32(v1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED)).Scan(&pending, &blocked)
+			if errors.Is(err, pgx.ErrNoRows) || blocked {
+				return nil, errAccountUnavailable
+			}
+			if err != nil {
+				return nil, err
+			}
+			if pending {
+				return nil, errVerificationPending
+			}
+		}
 		return nil, ErrAssignment
 	}
 	current := placementPB(result.Selection.Placement)
@@ -241,11 +272,24 @@ func SamePlacement(a, b *v1.ModelPlacement) bool {
 
 // VerifiedProcess requires actual observation evidence from this launch, even for idle reuse.
 func (s *Service) VerifiedProcess(ctx context.Context, q Querier, agent, start string) error {
+	err := s.verifiedProcess(ctx, q, agent, start)
+	if err == errVerificationPending {
+		return ErrAssignment
+	}
+	return err
+}
+
+func (s *Service) verifiedProcess(ctx context.Context, q Querier, agent, start string) error {
 	a, err := s.Selection(ctx, q, agent, start)
 	if err != nil {
 		return err
 	}
-	if a == nil || a.ModelDiscrepancy || len(a.Observations) == 0 || !s.MatchesObservation(a.Requested, a.Observations[len(a.Observations)-1]) {
+	// The runner has not yet identified the process. Its first observation
+	// must match before any message can leave the queue.
+	if a != nil && !a.ModelDiscrepancy && len(a.Observations) == 0 {
+		return errVerificationPending
+	}
+	if a == nil || a.ModelDiscrepancy || !s.MatchesObservation(a.Requested, a.Observations[len(a.Observations)-1]) {
 		return ErrAssignment
 	}
 	return nil

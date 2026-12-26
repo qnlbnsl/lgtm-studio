@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentreports"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
@@ -251,6 +252,9 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 		!validOptionalLeadReportText(report.FirstCommit, 128) {
 		return nil
 	}
+	if reason == "other" && report.GetAdapterRefusal() == "" && report.GetErrorMessage() == agentreports.IdentityUnreadable && report.ObservedSelection == nil {
+		reason = "account_unreadable"
+	}
 	var retryResolution string
 	if s.modelPolicy != nil && (reason == "quota_exhausted" || reason == "account_blocked") {
 		lead, err := readLeadForReport(ctx, tx, machineID, report.AgentId, report.StartId)
@@ -304,7 +308,7 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			if err != nil {
 				return err
 			}
-			if ended && reason == "worktree_refused" && report.ObservedSelection == nil {
+			if ended && (reason == "worktree_refused" || reason == "account_unreadable") && report.ObservedSelection == nil {
 				if err = s.modelPolicy.CancelRefusedStart(ctx, tx, report.AgentId, report.StartId); err != nil {
 					return err
 				}
@@ -852,7 +856,7 @@ func startFailureReason(reason linkv1.AgentReportReason) string {
 		// report was dropped, and the agent stayed starting until the sweep.
 		return "worktree_refused"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED:
-		// The identity check found another account or could not confirm the expected one.
+		// The identity check found another account.
 		return "account_changed"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED:
 		// The machine restarted before the start finished. The agent resumes by itself.

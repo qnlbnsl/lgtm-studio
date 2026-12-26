@@ -16,6 +16,7 @@ import (
 // AnswerRequest to it, and tells it of a removed machine.
 func registerRequestHooks(state *link.State, service *requests.Service, agentService *agents.Service) error {
 	agentService.RegisterRequestHooks(agents.RequestHooks{
+		AskOwner:         service.AskOwner,
 		TurnEnded:        service.TurnEnded,
 		StartEnded:       service.StartEnded,
 		StartAdopted:     service.StartAdopted,

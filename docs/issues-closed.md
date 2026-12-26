@@ -28082,3 +28082,43 @@ The import lead must rebuild the import branch if the files came from there.
 The import lead, team leads and builders receive the same list of allowed paths in their briefs.
 The fix applies in all four deployment modes.
 The checks include `TestImportDeliveryProbe`, `TestImportPathsBeforeReview`, `TestLocalImportChecksTheEntireHistory` and `TestVerifiedImportPush`.
+
+## 2711. One unreadable account identity stops other agents of the same sign-in
+
+Found on 2026-12-26 in a real import. State: closed.
+A blank account reading stopped a new reviewer.
+The server discarded the verified profile while it checked the sign-in again.
+Other agents using the same sign-in could no longer receive messages or file results.
+
+The runner reads an empty identity once more.
+It reports an unreadable identity separately from a different account.
+An empty reading leaves the saved usage binding alone.
+The runner still refuses a different account before starting the agent.
+A check of the same credential revision keeps the last verified profile until the sign-in is refused.
+A message waits for verification of its original assignment.
+A disabled account gives the post an account refusal.
+The fix applies in all four deployment modes.
+The checks include `TestStartChecksBoundAccount`, `TestClaudeDescriptionReadsAccountUsage`, `TestRegistryIdentityFailureRechecksTheCurrentAccount` and `TestWakeWaitsForVerification`.
+
+## 2712. Stalled work of a team needs a person to notice and repair it
+
+Found on 2026-12-26 in a real import. State: closed.
+A reviewer failed before it started.
+The server refused the message that should have woken the lead.
+The team had no further way to notice the unfinished review.
+
+The agent sweep uses the existing reminder for an idle holder that has filed no result.
+It checks for abandoned assignments, missing reviews and idle leads.
+After one minute it can replace a failed start that produced no work.
+The new process keeps the task, role and settings.
+It must qualify for a fresh assignment without reusing a grant.
+The sweep records the next step in the same transaction as the action.
+A server restart cannot renew the replacement budget.
+
+If the work remains stalled, the sweep tries the team lead and then the project lead.
+It allows two minutes after each attempt.
+The final step opens one request in the existing requests list and bell.
+The request names the work, the cause and the steps already tried.
+The sweep respects a person's stop, a pause, an outstanding decision, a usage limit and a living writer.
+The fix applies in all four deployment modes.
+The checks include `TestRecovery`, `TestUnfiled`, `TestStopProjectAgents` and `TestReviewGrantStartsOneReviewer`.

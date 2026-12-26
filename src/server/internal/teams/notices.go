@@ -114,12 +114,20 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 	if finished {
 		return nil
 	}
+	if c.Kind == agents.WorkerEnded && c.FailureReason == "account_unreadable" {
+		// An unreadable identity has a delayed replacement before escalation.
+		return nil
+	}
 	var task, detail string
 	lead := c.LeadID
 	if !c.ProjectLead {
 		held, ok, err := board.HeldTask(ctx, tx, c.WorkerID)
 		if err != nil {
 			return err
+		}
+		if ok && (c.Kind == agents.WorkerEnded || c.Kind == agents.WorkerTurnEnded && c.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FAILED) {
+			// The sweep owns this assignment, including its one replacement.
+			return nil
 		}
 		if ok {
 			task = held.ID
@@ -148,6 +156,12 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 		var retired bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM worker_retirements WHERE agent_id=$1)", a.ID).Scan(&retired); err != nil || retired {
 			return err
+		}
+		if a.Role == "reviewer" {
+			var assigned bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_reviews WHERE worker_id=$1)", a.ID).Scan(&assigned); err != nil || assigned {
+				return err
+			}
 		}
 		if c.State == "stopped" && detail == "" {
 			var unfinished bool

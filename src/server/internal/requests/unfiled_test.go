@@ -20,12 +20,17 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/signins"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -36,9 +41,13 @@ func (filingCommands) ReplaceCommand(context.Context, *store.Tx, string, string,
 }
 
 func TestUnfiled(t *testing.T) {
+	filingBackends(t, testFilingSweep)
+}
+
+func filingBackends(t *testing.T, run func(*testing.T, *store.Store)) {
 	for _, backend := range []string{"PostgreSQL", "SQLite"} {
 		t.Run(backend, func(t *testing.T) {
-			parts := []store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations(), agents.Migrations(), Migrations(), board.Migrations(), testruns.Migrations(), actions.Migrations()}
+			parts := []store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations(), agents.Migrations(), Migrations(), board.Migrations(), testruns.Migrations(), actions.Migrations(), modelpolicy.Migrations(), signins.Migrations(), settings.Migrations(), harnesssettings.Migrations(), usage.Migrations()}
 			var db *store.Store
 			if backend == "SQLite" {
 				var err error
@@ -53,7 +62,7 @@ func TestUnfiled(t *testing.T) {
 			} else {
 				db = migrated.NewStore(t, "unfiled", parts...)
 			}
-			testFilingSweep(t, db)
+			run(t, db)
 		})
 	}
 }

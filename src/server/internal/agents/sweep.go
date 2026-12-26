@@ -266,6 +266,11 @@ ORDER BY id`, machineID, checkedAt)
 				return err
 			}
 		}
+		if s.WorkerBoard != nil && s.requests.AskOwner != nil {
+			if err := s.superviseWork(ctx, tx, machineID, checkedAt); err != nil {
+				return err
+			}
+		}
 		if err := s.queueHeldStops(ctx, tx, machine); err != nil {
 			return err
 		}
@@ -555,6 +560,9 @@ func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID str
 			}
 			if out.Refusal != 0 {
 				return noticeRetired, nil
+			}
+			if out.Validation == nil {
+				return noticePending, modelpolicy.ErrAssignment
 			}
 			origin.Binding = out.Binding
 		} else {

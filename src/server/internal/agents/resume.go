@@ -188,6 +188,8 @@ func (s *Service) resumeAgent(ctx context.Context, tx *store.Tx, agentID, messag
 
 // resumeRequest says how a final agent resumes.
 type resumeRequest struct {
+	// A replacement keeps the failed launch's settings, without its grants.
+	replacement bool
 	// A review repair uses a new, independently resolved assignment.
 	reviewLead, reviewStartPoint string
 	modelRetry                   *webv1.ModelResolution
@@ -302,6 +304,9 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		if err != nil || fits == lead.permission {
 			return workflowRefusal(err)
 		}
+		if req.replacement {
+			return errResumeSessionChanged
+		}
 		lead.permission = fits
 		_, err = tx.Exec(ctx, "UPDATE agents SET permission_level = $2 WHERE id = $1", agentID, int32(fits))
 		return err
@@ -409,7 +414,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	}
 	if s.modelPolicy != nil && !ownerDefault {
 		var err error
-		exactStart := chatID != "" || req.crash && recovering || req.reviewLead != ""
+		exactStart := req.replacement || chatID != "" || req.crash && recovering || req.reviewLead != ""
 		previous, err := s.resumeSelection(ctx, tx, agentID, savedStart, exactStart)
 		if err != nil {
 			return 0, err
@@ -429,7 +434,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		if resolution == nil {
 			if localStart {
 				targetSignIn = previous.Requested.Placement.SignInId
-			} else if recovering {
+			} else if recovering || req.replacement {
 				targetSignIn = savedSignIn
 			}
 			resolution, err = s.resolveResumeModels(ctx, tx, machineID, agentID, lead.projectID, mode, targetSignIn, request, false)
@@ -612,7 +617,7 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 	}
 
 	start.SignInId = startSignInID(signIn)
-	if (req.reviewLead != "" || chatID != "" || recovering || req.automatic && req.withoutTurn) && start.GetSignInId() != savedSignIn {
+	if (req.replacement || req.reviewLead != "" || chatID != "" || recovering || req.automatic && req.withoutTurn) && start.GetSignInId() != savedSignIn {
 		return 0, errResumeSessionChanged
 	}
 	if (handoff || mode == modeInteractive && lead.sessionID != nil) && start.GetSignInId() != savedSignIn {
