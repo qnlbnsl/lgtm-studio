@@ -501,7 +501,9 @@ const paused = ((): ProgressInput => {
   const part = { kind: 'interface' as const, component: 'src/client', directory: 'src/client', sprintId: '', suite: '' };
   return { ...empty,
     cells: [{ kind: 'interface', component: 'src/client', timing: Timing.NOW }],
-    sprints: [{ id: 'website', name: 'Website screens of the client', phaseId: 'execute', stage: 'Parallel import', counts: { done: 18, total: 21 } }],
+    // No title names the interface. Only the server says which assignments own it.
+    sprints: [{ id: 'website', name: 'Website', phaseId: 'execute', stage: 'Parallel import', counts: { done: 35, total: 41 } },
+      { id: 'desktop', name: 'Desktop', phaseId: 'execute', stage: 'Parallel import', counts: { done: 18, total: 19 } }],
     parts: [
       ...Array.from({ length: 64 }, (_, i) => ({ ...part, componentId: 'state-' + i, componentsBuilt: known(1), componentsRecorded: known(1), componentsVerified: known(0) })),
       ...Array.from({ length: 45 }, (_, i) => ({ ...part, screenId: 'page-' + i, screensBuilt: unknown, screensRecorded: known(0), screensVerified: known(0) })),
@@ -523,13 +525,13 @@ test('captured components and built screens count before any check passes', () =
     { id: 'components_built', asset: 'components', count: 64, total: 64 },
     { id: 'components_recorded', asset: 'components', count: 64, total: 64 },
     { id: 'components_verified', asset: 'components', count: 0, total: 64 },
-    { id: 'build_tasks', asset: 'screens', count: 27, total: 30 },
+    { id: 'screens_built', asset: 'screens', count: 40, total: 45, estimated: true },
     { id: 'screens_recorded', asset: 'screens', count: 0, total: 45 },
     { id: 'screens_verified', asset: 'screens', count: 0, total: 45 },
   ]);
-  // Two thirds of 64 states and 27/30 of a third of 45 screens, of 109.
-  expect(item).toMatchObject({ primary: 'interface', state: 'run', done: 0, total: 109, pct: 52 });
-  expect(overall).toMatchObject({ basis: 'selected', pct: 52, deliverablesDone: 0 });
+  // 27 of 30 tasks estimate 40 of 45 screens. The five counts above are 168 of 3 × 109 steps.
+  expect(item).toMatchObject({ primary: 'interface', state: 'run', done: 0, total: 109, pct: 51 });
+  expect(overall).toMatchObject({ basis: 'selected', pct: 51, deliverablesDone: 0 });
   expect(where).toBe('running');
 });
 
@@ -548,9 +550,118 @@ test('a screen without a record is neither built nor unbuilt, and one finished s
   expect(silent.pct).toBe(0);
   const one = { count: 1, total: 1, totalKnown: true };
   const recorded = only({ ...paused, buildWork: [], parts: screens.map((p, i) => i ? p : { ...p, screensBuilt: one }) }).item;
-  expect(recorded.measures?.[0]).toEqual({ id: 'screens_built', asset: 'screens', count: 1 });
+  expect(recorded.measures?.[0]).toEqual({ id: 'screens_built', asset: 'screens', count: 1, total: 45 });
   expect(recorded.pct).toBe(1);
   const all = only({ ...paused, parts: screens.map(p => ({ ...p, screensBuilt: one })) }).item;
   expect(all.measures?.[0]).toEqual({ id: 'screens_built', asset: 'screens', count: 45, total: 45 });
   expect(all.pct).toBe(33);
+});
+
+const screenSteps = (input: ProgressInput) => only(input).item.measures!.filter(m => m.asset === 'screens').map(m => `${m.estimated ? 'about ' : ''}${m.count}/${m.total}`);
+/** The interface of `paused` without its components, with the given screens and finished tasks. */
+const screensOf = (screens: { sprint: string; count: number; tasks: [number, number]; built?: number }[]): ProgressInput => {
+  const [unknown] = paused.parts.filter(p => p.screenId);
+  return { ...paused,
+    sprints: screens.map(s => ({ id: s.sprint, name: s.sprint, phaseId: 'execute', stage: 'Parallel import', counts: { done: s.tasks[0], total: s.tasks[1] } })),
+    parts: screens.flatMap(s => Array.from({ length: s.count }, (_, i) => ({ ...unknown!, screenId: s.sprint + '-' + i,
+      ...(i < (s.built ?? 0) && { screensBuilt: { count: 1, total: 1, totalKnown: true } }) }))),
+    buildWork: screens.map(s => ({ sprintId: s.sprint, component: 'src/client', tasks: { count: s.tasks[0], total: s.tasks[1], totalKnown: true } })) };
+};
+
+test('the title of a sprint never decides whether its tasks count as separate work', () => {
+  for (const names of [['Website screens', 'Desktop screens'], ['Website', 'Desktop'], ['Unit tests of the website', 'Desktop']]) {
+    const input = screensOf([{ sprint: 'website', count: 42, tasks: [18, 21] }, { sprint: 'desktop', count: 3, tasks: [9, 9] }]);
+    const { item, overall } = only({ ...input, sprints: input.sprints.map((s, i) => ({ ...s, name: names[i]! })) });
+    expect(item.pct).toBe(30);
+    expect(overall).toMatchObject({ pct: 30, deliverables: 1 });
+  }
+  // The states of a component have their own record. Its assignment brings no tasks, and still does not count beside them.
+  const kit = { ...paused, sprints: [{ id: 'kit', name: 'Kit', phaseId: 'execute', stage: 'Parallel import', counts: { done: 26, total: 27 } }],
+    parts: paused.parts.filter(p => p.componentId), buildWork: [{ sprintId: 'kit', component: 'src/client' }] };
+  expect(only(kit)).toMatchObject({ item: { pct: 67 }, overall: { pct: 67, deliverables: 1 } });
+});
+
+test('recording a page never moves the progress backwards', () => {
+  const at = (built: number) => screensOf([{ sprint: 'website', count: 42, tasks: [18, 21] }, { sprint: 'desktop', count: 3, tasks: [9, 9], built }]);
+  for (const built of [0, 1, 2, 3]) {
+    expect(screenSteps(at(built))).toEqual(['about 40/45', '0/45', '0/45']);
+    expect(only(at(built)).overall.pct).toBe(30);
+  }
+  // Ten screens, where the recorded pages belong to the sprint that is finished.
+  const ten = (built: number) => only(screensOf([{ sprint: 'website', count: 8, tasks: [0, 21] }, { sprint: 'desktop', count: 2, tasks: [9, 9], built }]));
+  expect([0, 1, 2].map(n => ten(n).overall.pct)).toEqual([10, 10, 10]);
+});
+
+test('the recorded pages show as soon as they exceed what the tasks say', () => {
+  const at = (built: number, done: number) => screensOf([{ sprint: 'website', count: 10, tasks: [done, 21], built }]);
+  expect(screenSteps(at(0, 0))).toEqual(['0/10', '0/10', '0/10']);
+  expect(screenSteps(at(2, 0))).toEqual(['2/10', '0/10', '0/10']);
+  expect(only(at(2, 0)).item.pct).toBe(7);
+  // Never both added.
+  expect(screenSteps(at(2, 7))).toEqual(['about 3/10', '0/10', '0/10']);
+  expect(screenSteps(at(3, 7))).toEqual(['3/10', '0/10', '0/10']);
+  expect(screenSteps(at(2, 21))).toEqual(['about 10/10', '0/10', '0/10']);
+});
+
+test('the progress never falls while an import runs in its normal order, and only its end is 100%', () => {
+  type Step = 'built' | 'captured' | 'checked';
+  const known = (count: number) => ({ count, total: 1, totalKnown: true });
+  const states = Array.from({ length: 5 }, (_, i) => 'state-' + i);
+  // The shared page belongs to both interface paths, and only the first one counts it for the whole import.
+  const screens = [...Array.from({ length: 7 }, (_, i) => ({ id: 'page-' + i, sprint: 'website' })), ...Array.from({ length: 3 }, (_, i) => ({ id: 'window-' + i, sprint: 'desktop' })), { id: 'shared', sprint: 'desktop' }];
+  const paths = (id: string) => id === 'shared' ? ['src/client', 'src/desktop'] : [id.startsWith('window') ? 'src/desktop' : 'src/client'];
+  const total: Record<string, number> = { guide: 4, kit: 6, website: 11, desktop: 5 };
+  const done: Record<string, number> = { guide: 0, kit: 0, website: 0, desktop: 0 };
+  const reached: Record<Step, Set<string>> = { built: new Set(), captured: new Set(), checked: new Set() };
+  let phaseId = 'execute';
+  const now = () => buildProgress({ ...empty,
+    cells: ['src/client', 'src/desktop'].map(component => ({ kind: 'interface' as const, component, timing: Timing.NOW })),
+    sprints: Object.keys(total).map(id => ({ id, name: id, stage: '', phaseId, counts: { done: done[id]!, total: total[id]! } })),
+    parts: [...states, ...screens.map(s => s.id)].flatMap(id => paths(id).map(component => {
+      const has = (step: Step) => reached[step].has(id) ? 1 : 0;
+      const part = { kind: 'interface' as const, component, directory: component, sprintId: '', suite: '' };
+      return states.includes(id) ? { ...part, componentId: id, componentsBuilt: known(has('built')), componentsRecorded: known(has('captured')), componentsVerified: known(has('checked')) }
+        : { ...part, screenId: id, screensBuilt: has('built') ? known(1) : { count: 0, total: 0, totalKnown: false }, screensRecorded: known(has('captured')), screensVerified: known(has('checked')) };
+    })),
+    buildWork: [{ sprintId: 'kit', component: 'src/client' },
+      ...[['website', 'src/client'], ['desktop', 'src/client'], ['desktop', 'src/desktop']].map(([sprintId, component]) => (
+        { sprintId: sprintId!, component: component!, tasks: { count: done[sprintId!]!, total: total[sprintId!]!, totalKnown: true } }))] });
+  let last = new Map<string, number>();
+  const look = () => {
+    const model = now();
+    const seen = new Map<string, number>([['overall', model.overall!.pct!]]);
+    for (const item of model.groups.flatMap(g => g.items)) {
+      seen.set(item.id, item.pct!);
+      for (const m of item.measures ?? []) seen.set(item.id + m.id, m.count);
+      if (item.primary !== 'interface') continue;
+      // The visible counts are the percentage.
+      const steps = item.measures!.reduce((n, m) => n + m.count, 0) / 3 / item.total!;
+      expect(Math.abs(item.pct! - steps * 100)).toBeLessThanOrEqual(1);
+      if (item.state === 'done') expect(item.pct).toBe(100);
+    }
+    for (const [id, value] of last) expect(seen.get(id), id).toBeGreaterThanOrEqual(value);
+    last = seen;
+    return model.overall!.pct!;
+  };
+  expect(look()).toBe(0);
+  const moves: (() => void)[] = [];
+  const finish = (sprint: string, count: number) => { for (let i = 0; i < count; i++) moves.push(() => { done[sprint]!++; }); };
+  const reach = (step: Step, ids: string[]) => { for (const id of ids) moves.push(() => { reached[step].add(id); if (step === 'captured') reached.built.add(id); }); };
+  const pages = (sprint: string) => screens.filter(s => s.sprint === sprint).map(s => s.id);
+  // The desktop finishes and records its pages while the website still builds. The components are captured without a record of a demo.
+  finish('guide', 4); finish('desktop', 5); finish('website', 4); reach('built', pages('desktop')); finish('kit', 6); finish('website', 3);
+  reach('captured', states); reach('built', pages('website').slice(0, 6)); finish('website', 4); reach('built', pages('website').slice(6));
+  reach('captured', screens.map(s => s.id)); reach('checked', [...states, ...screens.map(s => s.id)]);
+  moves.forEach((move, i) => {
+    move();
+    const pct = look();
+    if (i < moves.length - 1) expect(pct).toBeLessThan(100);
+    else expect(pct).toBe(100);
+  });
+  phaseId = 'done';
+  expect(look()).toBe(100);
+  expect(now().overall).toMatchObject({ deliverables: 3, deliverablesDone: 3 });
+  // Only new work may lower the progress: the lead adds a screen to the agreed inventory.
+  screens.push({ id: 'page-7', sprint: 'website' });
+  expect(now().overall!.pct).toBeLessThan(100);
 });

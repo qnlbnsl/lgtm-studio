@@ -429,20 +429,6 @@ export declare type TaskCounts = Message<"lgtm.v1.TaskCounts"> & {
    * @generated from field: uint32 dropped = 6;
    */
   dropped: number;
-
-  /**
-   * The review tasks among the counts above, without the dropped ones.
-   *
-   * @generated from field: uint32 reviews = 7;
-   */
-  reviews: number;
-
-  /**
-   * The review tasks that are done.
-   *
-   * @generated from field: uint32 reviews_done = 8;
-   */
-  reviewsDone: number;
 };
 
 /**
@@ -2286,27 +2272,29 @@ export enum ImportProgressPart_TestingStage {
 export declare const ImportProgressPart_TestingStageSchema: GenEnum<ImportProgressPart_TestingStage>;
 
 /**
- * ImportBuildWork counts the work of an assignment whose screens have no record of a built page.
+ * ImportBuildWork names an assignment that owns a part of the selected interface, with its tasks. It stays
+ * in the answer after all of its pages are recorded.
  *
  * @generated from message lgtm.v1.ImportBuildWork
  */
 export declare type ImportBuildWork = Message<"lgtm.v1.ImportBuildWork"> & {
   /**
-   * The assignment that owns the screens.
+   * The assignment that owns the screens or the standalone components.
    *
    * @generated from field: string sprint_id = 1;
    */
   sprintId: string;
 
   /**
-   * The saved interface path of the screens.
+   * The saved interface path that contains them.
    *
    * @generated from field: string component = 2;
    */
   component: string;
 
   /**
-   * Its tasks that are done, without the reviews and the dropped tasks.
+   * Its tasks that are done, without the reviews and the dropped tasks. They estimate how many screens
+   * are built where no record says so. Absent for an assignment without screens.
    *
    * @generated from field: lgtm.v1.ImportMeasure tasks = 3;
    */
@@ -2389,7 +2377,7 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
   emptyScreenSprintIds: string[];
 
   /**
-   * The tasks that build the screens without a record of a built page.
+   * The assignments of the selected interface. A sprint in this list never counts as separate work.
    *
    * @generated from field: repeated lgtm.v1.ImportBuildWork build_work = 10;
    */

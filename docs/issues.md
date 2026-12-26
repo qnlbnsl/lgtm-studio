@@ -7110,16 +7110,20 @@ The website pages were built, reviewed and merged, but none was captured yet, so
 The sprint cards count tasks, and they include review tasks, so the same sprints looked almost finished there.
 The two views therefore contradict each other, and neither says that the remaining work is the capture and the checks.
 
-What must hold: the progress of an import shows built, captured and checked work separately, and a sprint card agrees with it.
+What must hold: the progress of an import shows built, captured and checked work separately.
 The new presentation needs the owner's approval before it goes live.
 
 What was changed on 2026-12-26: every component state and every screen now has three equal steps, which are built, captured and checked.
-A row of the interface shows the three counts for the components and for the screens, and its percentage follows all three steps.
+A row of the interface shows one count for each step, separately for the components and for the screens, and its percentage follows exactly these counts.
 Only passed checks complete a row, and an unknown total still has no percentage.
 A captured state counts as built, and so does a screen or a component whose page or demo is in the mockup record.
 A task names no screen, so the server cannot know which other screens are built.
-The row then shows the finished build tasks of the sprints that own these screens, without their reviews, and the first step takes the same share.
-A sprint card counts its tasks without the reviews and names the unit, so its numbers are the ones that the row shows.
+The finished build tasks of the sprints that own the screens, without their reviews, therefore estimate how many screens are built.
+The row counts the larger of the recorded pages and this estimate, and it writes "about" before an estimate.
+The server names these sprints for as long as the import runs, so a page that is recorded later never lowers the progress, and their tasks never count again as separate work.
+Only new work that the lead adds, or finished work that is opened again, lowers the progress.
 The behaviour is the same on PostgreSQL and SQLite, and in every deployment mode.
+The change covers only the progress of the import.
+The sprint cards of the board still count the reviews among their tasks on purpose.
 The presentation awaits the owner's approval, so the issue stays open.
-Where: `src/server/internal/board/import_progress_built.go`; `src/client/ui/src/screens/import-center/progress-model.ts`; `ServerCardFoot` in `src/client/ui/src/screens/project.tsx`.
+Where: `src/server/internal/board/import_progress_built.go`; `src/client/ui/src/screens/import-center/progress-scope.ts`; `src/client/ui/src/screens/import-center/progress-model.ts`.

@@ -112,7 +112,14 @@ func drawingAssignments(ctx context.Context, q querier, project string, out *web
 			out.Parts = append(out.Parts, pendingComponents(sp.ID, false))
 			clearTotals(out.ComponentsRecorded, out.ComponentsVerified)
 		}
+		var components []string
+		if standalone {
+			components = acceptance.InventoryComponents(sp.Inventory)
+		}
 		if !selected {
+			if len(components) > 0 {
+				assigned = append(assigned, assignedInterface{sprint: sp.ID, components: components})
+			}
 			continue
 		}
 		if !known {
@@ -127,7 +134,9 @@ func drawingAssignments(ctx context.Context, q querier, project string, out *web
 		}
 		if len(ids) > 0 {
 			empty = false
-			assigned = append(assigned, assignedInterface{sprint: sp.ID, screens: ids})
+		}
+		if len(ids) > 0 || len(components) > 0 {
+			assigned = append(assigned, assignedInterface{sprint: sp.ID, screens: ids, components: components})
 		} else if !standalone {
 			out.EmptyScreenSprintIds = append(out.EmptyScreenSprintIds, sp.ID)
 		}

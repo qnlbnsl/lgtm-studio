@@ -239,10 +239,6 @@ message TaskCounts {
   uint32 done = 5;
   // The tasks dropped.
   uint32 dropped = 6;
-  // The review tasks among the counts above, without the dropped ones.
-  uint32 reviews = 7;
-  // The review tasks that are done.
-  uint32 reviews_done = 8;
 }
 
 // GateState is one move out of a phase, with whether its gate is met.
@@ -834,13 +830,15 @@ message ImportProgressPart {
   ImportMeasure components_built = 21;
 }
 
-// ImportBuildWork counts the work of an assignment whose screens have no record of a built page.
+// ImportBuildWork names an assignment that owns a part of the selected interface, with its tasks. It stays
+// in the answer after all of its pages are recorded.
 message ImportBuildWork {
-  // The assignment that owns the screens.
+  // The assignment that owns the screens or the standalone components.
   string sprint_id = 1;
-  // The saved interface path of the screens.
+  // The saved interface path that contains them.
   string component = 2;
-  // Its tasks that are done, without the reviews and the dropped tasks.
+  // Its tasks that are done, without the reviews and the dropped tasks. They estimate how many screens
+  // are built where no record says so. Absent for an assignment without screens.
   ImportMeasure tasks = 3;
 }
 
@@ -864,7 +862,7 @@ message GetImportProgressResponse {
   ImportMeasure components_verified = 8;
   // These assignments have no screens to verify. Their board status stands on its own.
   repeated string empty_screen_sprint_ids = 9;
-  // The tasks that build the screens without a record of a built page.
+  // The assignments of the selected interface. A sprint in this list never counts as separate work.
   repeated ImportBuildWork build_work = 10;
 }
 

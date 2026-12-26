@@ -82,7 +82,7 @@ function Steps({ asset, steps }: { asset: Asset; steps: MeasureRow[] }) {
   return <span class="ip-steps" data-asset={asset}>
     <span class="asset">{t(`import_center.progress.assets.${asset}`)}</span>
     {steps.map(m => {
-      const step = m.id === 'build_tasks' ? m.id : m.id.slice(asset.length + 1) as 'built' | 'recorded' | 'verified';
+      const step = m.estimated ? 'about' : m.id.slice(asset.length + 1) as 'built' | 'recorded' | 'verified';
       return <span class="step" key={m.id} data-measure={m.id}>{t(`import_center.progress.steps.${step}`, { amount: amount(m), b })}</span>;
     })}
   </span>;

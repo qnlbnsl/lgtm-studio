@@ -56,6 +56,8 @@ func testProgressBuiltInterface(t *testing.T, f *fixture) {
 		}
 		inventory(website, screens("page", 42))
 		inventory(desktop, screens("window", 3))
+		exec("UPDATE sprints SET goal=$2 WHERE id=$1", kit, "- [components:standalone] Each component has a demo.")
+		exec("INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES($1,1,'inventory',$2,false)", kit, "Screens: none\nComponents: part-3, part-4")
 		tasks := func(sprint string, kind web.TaskKind, state string, first, count int) {
 			for i := range count {
 				exec(`INSERT INTO tasks(id,project_id,sprint_id,number,title,brief,kind,files,depends_on,done_when,complexity,state,added_by_owner)
@@ -99,26 +101,20 @@ func testProgressBuiltInterface(t *testing.T, f *fixture) {
 		if components != 64 || captured != 64 || unknown != 45 || out.ComponentsVerified.Count != 0 || out.ScreensRecorded.Count != 0 {
 			t.Fatal(components, captured, unknown, out.ComponentsVerified, out.ScreensRecorded)
 		}
-		if len(out.BuildWork) != 2 {
-			t.Fatal("want the tasks of both screen assignments", out.BuildWork)
-		}
-		for i, want := range []*web.ImportBuildWork{
-			{SprintId: website, Component: "src/client", Tasks: measure(18, 21, true)},
-			{SprintId: desktop, Component: "src/client", Tasks: measure(9, 9, true)},
-		} {
-			if !proto.Equal(out.BuildWork[i], want) {
-				t.Error("got", out.BuildWork[i], "want", want)
+		// Every assignment stays named, so that the estimate of the website never loses its finished tasks.
+		// The reviews and the dropped tasks build nothing, and the components have their own record.
+		assignments := func(moment string, out *web.GetImportProgressResponse) {
+			t.Helper()
+			want := &web.GetImportProgressResponse{BuildWork: []*web.ImportBuildWork{
+				{SprintId: kit, Component: "src/client"},
+				{SprintId: website, Component: "src/client", Tasks: measure(18, 21, true)},
+				{SprintId: desktop, Component: "src/client", Tasks: measure(9, 9, true)},
+			}}
+			if got := (&web.GetImportProgressResponse{BuildWork: out.BuildWork}); !proto.Equal(got, want) {
+				t.Error(moment, "got", got, "want", want)
 			}
 		}
-
-		// The sprint card subtracts the reviews from the same counts.
-		saved, err := listSprints(ctx, tx, "s.id=$1", website)
-		if err != nil {
-			return err
-		}
-		if c := saved[0].TaskCounts; c.Done != 35 || c.Queued != 6 || c.Dropped != 2 || c.Reviews != 20 || c.ReviewsDone != 17 {
-			t.Fatal("wrong task counts", c)
-		}
+		assignments("before any page is recorded", out)
 
 		// A sample page in the mockup record proves its own screen, and a demo proves its component.
 		record, err := proto.Marshal(&link.RecordMocksRequest{
@@ -144,6 +140,28 @@ func testProgressBuiltInterface(t *testing.T, f *fixture) {
 			if !proto.Equal(built[id], want) {
 				t.Errorf("%s is built %v, want %v", id, built[id], want)
 			}
+		}
+
+		// The pages arrive one by one, first those of the finished desktop sprint and then all others.
+		pages := new(link.RecordMocksRequest)
+		for i, id := range strings.Split(screens("window", 3)+","+screens("page", 42), ",") {
+			pages.Screens = append(pages.Screens, &link.MockScreenRecord{Id: id, Path: "design/" + id + ".html"})
+			if i > 3 && i < 44 {
+				continue
+			}
+			if record, err = proto.Marshal(pages); err != nil {
+				return err
+			}
+			exec("UPDATE mockup_revisions SET record=$1", record)
+			out := read()
+			var count int
+			for _, part := range out.Parts {
+				count += int(part.ScreensBuilt.GetCount())
+			}
+			if count != i+1 {
+				t.Error("built", count, "screens after page", i+1)
+			}
+			assignments("after "+id, out)
 		}
 		return nil
 	})

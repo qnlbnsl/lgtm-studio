@@ -191,7 +191,7 @@ boardTest('the board shows the server sprints, and the owner moves and orders th
   await expect(planned.locator('.sprint-card h3')).toHaveText([first.name!, second.name!]);
   await expect(inProgress.locator('.sprint-card h3')).toHaveText([third.name!]);
   const one = card(planned, first.name!);
-  for (const text of ['3 Plan', '1/3 tasks', 'Website']) await expect(one.getByText(text, exact)).toBeVisible();
+  for (const text of ['3 Plan', '1/3', 'Website']) await expect(one.getByText(text, exact)).toBeVisible();
   // A sprint counts no points since the owner's decision of 2026-12-06 (issue 1635).
   await expect(one).not.toContainText('points');
   await expect(one.getByTitle('Priority: High', exact)).toBeVisible();

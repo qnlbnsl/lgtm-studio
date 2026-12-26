@@ -5,7 +5,7 @@ import { scopeWork, type Capability, type Decision, type Estimate, type Measures
 export type ItemState = 'blocked' | 'run' | 'queued' | 'found' | 'done' | 'deferred' | 'unresolved' | 'documentation';
 export type GroupId = 'needs' | 'running' | 'unresolved' | 'done' | 'left';
 export type Asset = 'components' | 'screens';
-export type MeasureId = `${Asset}_${'built' | 'recorded' | 'verified'}` | 'build_tasks' | 'tests_mapped' | 'tests_run';
+export type MeasureId = `${Asset}_${'built' | 'recorded' | 'verified'}` | 'tests_mapped' | 'tests_run';
 export interface SprintInput {
   id: string; name: string; stage: string; phaseId: string; sprintIds?: string[];
   counts?: { done: number; total: number };
@@ -37,7 +37,7 @@ export interface Overall {
   pct?: number; done: number; total: number; deliverablesDone: number; deliverables: number; agents: number;
   basis: 'tasks' | 'estimated' | 'selected' | 'mixed' | 'empty';
 }
-export interface MeasureRow { id: MeasureId; count: number; total?: number; pct?: number; suite?: string; asset?: Asset }
+export interface MeasureRow { id: MeasureId; count: number; estimated?: true; total?: number; pct?: number; suite?: string; asset?: Asset }
 export interface ProgressModel { decision?: Decision; groups: ProgressGroup[]; overall: Overall | null; loading: boolean }
 
 const OK = new Set(['reported', 'reused', 'mapped']);
@@ -45,10 +45,12 @@ const BAD = new Set(['failed', 'interrupted', 'blocked']);
 const percent = (done: number, total: number) => done === total ? 100 : done > 1e-9 ? Math.min(99, Math.max(1, Math.round(done / total * 100))) : 0;
 
 // A component state or a screen has three equal steps: built, captured and checked. It is complete only
-// after the last one. A screen without a record of its page is unknown, not unbuilt, and it takes the
-// share of the finished tasks of its assignment for the first step.
+// after the last one, and the row shows the same counts that its percentage uses. No task names its
+// screen, so the finished tasks of the assignments only estimate how many screens are built. The larger
+// of the recorded pages and that estimate counts, so a page that is recorded later never lowers it.
 function interfaceSteps(measures: Measures, tasks?: MeasureInput) {
   const rows: MeasureRow[] = [];
+  const share = (total: number) => tasks?.total ? Math.floor(total * tasks.count / tasks.total) : 0;
   let checked = 0, progress = 0;
   let total: number | undefined = 0;
   for (const asset of ['components', 'screens'] as const) {
@@ -62,11 +64,10 @@ function interfaceSteps(measures: Measures, tasks?: MeasureInput) {
       // Without a saved Extras grid nothing is captured, and the recorded sample page is the built work.
       row('built', recorded.count);
     } else {
-      const unknown = !built.totalKnown && !!verified.totalKnown;
-      const share = unknown && tasks?.total ? tasks.count / tasks.total : 0;
-      steps = [built.count + (verified.total - built.count) * share, ...steps];
-      if (unknown && tasks?.total) rows.push({ id: 'build_tasks', asset, count: tasks.count, total: tasks.total });
-      else if (built.totalKnown || built.count) row('built', built.count, built.totalKnown ? of : {});
+      const estimate = !built.totalKnown && verified.totalKnown ? share(verified.total) : 0;
+      const count = Math.max(built.count, estimate);
+      steps = [count, ...steps];
+      if (count || built.totalKnown || verified.totalKnown && tasks?.total) rows.push({ id: `${asset}_built`, asset, count, ...of, ...(estimate > built.count && { estimated: true }) });
       row('recorded', recorded.count);
     }
     row('verified', verified.count);
@@ -75,6 +76,16 @@ function interfaceSteps(measures: Measures, tasks?: MeasureInput) {
     total = total === undefined || !verified.totalKnown ? undefined : total + verified.total;
   }
   return rows.length ? { rows, checked, progress, total } : undefined;
+}
+
+// The assets of a row that no earlier row counts already.
+function own(measures: Measures, repeated: Measures) {
+  const rest: Measures = {};
+  for (const [id, m] of Object.entries(measures) as [MeasureId, MeasureInput][]) {
+    const less = repeated[id];
+    rest[id] = less ? { ...m, count: m.count - less.count, total: Math.max(0, m.total - less.total) } : m;
+  }
+  return rest;
 }
 
 function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
@@ -153,14 +164,13 @@ function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
   return item;
 }
 
-function summary(items: (ProgressItem & { repeated?: ReturnType<typeof interfaceSteps> })[], agents: number): Overall | null {
+function summary(items: (ProgressItem & { own?: ReturnType<typeof interfaceSteps> })[], agents: number): Overall | null {
   if (!items.length) return null;
   // Each component displays its full inventory. Only the first assignment
   // contributes a shared screen to the overall counts and elapsed estimate.
   const counted = items.map(item => {
-    if (!item.repeated || !item.total) return item;
-    const total = item.total - (item.repeated.total ?? 0);
-    const done = item.done! - item.repeated.checked, progress = item.progress! - item.repeated.progress;
+    if (!item.own || !item.total) return item;
+    const { checked: done, progress, total = 0 } = item.own;
     const scale = total / item.total;
     const estimate = item.estimate && { ...item.estimate, low: item.estimate.low * scale, high: item.estimate.high * scale };
     return { ...item, done, progress, total, estimate };
@@ -202,7 +212,7 @@ export function buildProgress(input: ProgressInput, blockedSprints: readonly str
     const item = deliverable(row, asks);
     if (row.kind === 'interface' && item.state !== 'done' && row.sprintIds?.some(id => blockedSprints.includes(id))) item.state = 'blocked';
     (item.state === 'done' ? done : item.state === 'blocked' ? needs : item.state === 'unresolved' ? unresolved : running).push(item);
-    return { ...item, repeated: row.repeated && interfaceSteps(row.repeated, row.buildTasks) };
+    return { ...item, own: row.repeated && interfaceSteps(own(row.measures ?? {}, row.repeated), row.buildTasks) };
   }) : [];
   // Decisions for finished work, or with no matching assignment, remain actionable.
   for (const r of input.requests) {

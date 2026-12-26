@@ -79,8 +79,6 @@ message lgtm.v1.TaskCounts
   4 blocked uint32
   5 done uint32
   6 dropped uint32
-  7 reviews uint32
-  8 reviews_done uint32
 message lgtm.v1.GateState
   1 to_phase_id string
   2 by lgtm.v1.MoveActor

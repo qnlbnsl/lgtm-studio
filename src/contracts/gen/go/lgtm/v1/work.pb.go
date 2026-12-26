@@ -2084,11 +2084,7 @@ type TaskCounts struct {
 	// The tasks done.
 	Done uint32 `protobuf:"varint,5,opt,name=done,proto3" json:"done,omitempty"`
 	// The tasks dropped.
-	Dropped uint32 `protobuf:"varint,6,opt,name=dropped,proto3" json:"dropped,omitempty"`
-	// The review tasks among the counts above, without the dropped ones.
-	Reviews uint32 `protobuf:"varint,7,opt,name=reviews,proto3" json:"reviews,omitempty"`
-	// The review tasks that are done.
-	ReviewsDone   uint32 `protobuf:"varint,8,opt,name=reviews_done,json=reviewsDone,proto3" json:"reviews_done,omitempty"`
+	Dropped       uint32 `protobuf:"varint,6,opt,name=dropped,proto3" json:"dropped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2161,20 +2157,6 @@ func (x *TaskCounts) GetDone() uint32 {
 func (x *TaskCounts) GetDropped() uint32 {
 	if x != nil {
 		return x.Dropped
-	}
-	return 0
-}
-
-func (x *TaskCounts) GetReviews() uint32 {
-	if x != nil {
-		return x.Reviews
-	}
-	return 0
-}
-
-func (x *TaskCounts) GetReviewsDone() uint32 {
-	if x != nil {
-		return x.ReviewsDone
 	}
 	return 0
 }
@@ -5256,14 +5238,16 @@ func (x *ImportProgressPart) GetComponentsBuilt() *ImportMeasure {
 	return nil
 }
 
-// ImportBuildWork counts the work of an assignment whose screens have no record of a built page.
+// ImportBuildWork names an assignment that owns a part of the selected interface, with its tasks. It stays
+// in the answer after all of its pages are recorded.
 type ImportBuildWork struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The assignment that owns the screens.
+	// The assignment that owns the screens or the standalone components.
 	SprintId string `protobuf:"bytes,1,opt,name=sprint_id,json=sprintId,proto3" json:"sprint_id,omitempty"`
-	// The saved interface path of the screens.
+	// The saved interface path that contains them.
 	Component string `protobuf:"bytes,2,opt,name=component,proto3" json:"component,omitempty"`
-	// Its tasks that are done, without the reviews and the dropped tasks.
+	// Its tasks that are done, without the reviews and the dropped tasks. They estimate how many screens
+	// are built where no record says so. Absent for an assignment without screens.
 	Tasks         *ImportMeasure `protobuf:"bytes,3,opt,name=tasks,proto3" json:"tasks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5341,7 +5325,7 @@ type GetImportProgressResponse struct {
 	ComponentsVerified *ImportMeasure `protobuf:"bytes,8,opt,name=components_verified,json=componentsVerified,proto3" json:"components_verified,omitempty"`
 	// These assignments have no screens to verify. Their board status stands on its own.
 	EmptyScreenSprintIds []string `protobuf:"bytes,9,rep,name=empty_screen_sprint_ids,json=emptyScreenSprintIds,proto3" json:"empty_screen_sprint_ids,omitempty"`
-	// The tasks that build the screens without a record of a built page.
+	// The assignments of the selected interface. A sprint in this list never counts as separate work.
 	BuildWork     []*ImportBuildWork `protobuf:"bytes,10,rep,name=build_work,json=buildWork,proto3" json:"build_work,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -9310,7 +9294,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x02at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12\x19\n" +
 	"\bby_owner\x18\x05 \x01(\bR\abyOwner\x12'\n" +
 	"\x0fgate_overridden\x18\x06 \x01(\bR\x0egateOverriddenB\x06\n" +
-	"\x04_url\"\xdb\x01\n" +
+	"\x04_url\"\x9e\x01\n" +
 	"\n" +
 	"TaskCounts\x12\x16\n" +
 	"\x06queued\x18\x01 \x01(\rR\x06queued\x12\x18\n" +
@@ -9318,9 +9302,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x06review\x18\x03 \x01(\rR\x06review\x12\x18\n" +
 	"\ablocked\x18\x04 \x01(\rR\ablocked\x12\x12\n" +
 	"\x04done\x18\x05 \x01(\rR\x04done\x12\x18\n" +
-	"\adropped\x18\x06 \x01(\rR\adropped\x12\x18\n" +
-	"\areviews\x18\a \x01(\rR\areviews\x12!\n" +
-	"\freviews_done\x18\b \x01(\rR\vreviewsDone\"\x91\x01\n" +
+	"\adropped\x18\x06 \x01(\rR\adropped\"\x91\x01\n" +
 	"\tGateState\x12\x1e\n" +
 	"\vto_phase_id\x18\x01 \x01(\tR\ttoPhaseId\x12\"\n" +
 	"\x02by\x18\x02 \x01(\x0e2\x12.lgtm.v1.MoveActorR\x02by\x12\x12\n" +

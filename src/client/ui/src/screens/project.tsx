@@ -68,14 +68,14 @@ function SprintCard({ s, sp, hover, dnd, inRepo }: { s: State; sp: Sprint; hover
     <AcceptanceLink item={work.wireSprint(sp.id)} />
   </div>;
 }
-// A card of the server's Board names its phase and its team, and counts its tasks without the reviews.
+// A card of the server's Board names its phase and its team, and counts its tasks.
 function ServerCardFoot({ sp, team }: { sp: Sprint; team: Team | undefined }) {
   const c = work.sprintCounts(sp.id);
   return <div class="card-foot">
     <span class="stage-word">{sp.phase}</span>
     {team && <span class="muted truncate">{teamName(team)}</span>}
     <span class="grow" />
-    {c && c.total > 0 && <span class="faint num" title={tx('board.card.tasks_done', { done: c.done, total: c.total })}>{tx('board.card.tasks', { done: c.done, total: c.total })}</span>}
+    {c && c.total > 0 && <span class="faint num" title={tx('board.card.tasks_done', { done: c.done, total: c.total })}>{c.done}/{c.total}</span>}
   </div>;
 }
 function useBoardFilter(s: State, project: Project) {

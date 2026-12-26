@@ -14,7 +14,7 @@ export interface Part {
   componentsBuilt?: MeasureInput; componentsRecorded?: MeasureInput; componentsVerified?: MeasureInput;
   testsMapped?: MeasureInput; testsRun?: MeasureInput;
 }
-/** The finished tasks of an assignment, without its reviews, whose screens have no record of a built page. */
+/** An assignment that owns a part of an interface path. Its finished tasks, without the reviews, estimate its built screens. */
 export interface BuildWork { sprintId: string; component: string; tasks?: MeasureInput }
 export interface Decision { suites: readonly string[] }
 export interface Scope {
@@ -196,9 +196,13 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
         if (index > 0) add(row.repeated ??= {}, part);
       }
     }
-    if (kind === 'interface') for (const { component, tasks } of scope.buildWork ?? []) {
+    // The server names the assignments of a row, so their tasks never count again as separate work.
+    if (kind === 'interface') for (const { sprintId, component, tasks } of scope.buildWork ?? []) {
       const row = work.get(kind + ':component:' + component);
-      if (row && tasks) row.buildTasks = merge(row.buildTasks, tasks);
+      if (!row) continue;
+      const sp = sprints.find(s => s.id === sprintId);
+      if (sp) attach(row, sp);
+      if (tasks) row.buildTasks = merge(row.buildTasks, tasks);
     }
     for (const sp of candidates) {
       // A title mentioning screens or tests cannot override an explicit empty inventory.

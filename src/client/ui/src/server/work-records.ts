@@ -321,13 +321,13 @@ function toTask(task: WireTask): Task {
   };
 }
 
-/** The progress of a sprint: its tasks that are done of those not dropped. A review counts with the work that it checks. */
+/** The progress of a sprint: its tasks that are done of those not dropped. */
 export function sprintCounts(id: Id): { done: number; total: number } | undefined {
   const sp = wire.sprints.get(id);
   if (!sp) return undefined;
   const c = sp.taskCounts;
-  if (!c) return { done: 0, total: 0 };
-  return { done: c.done - c.reviewsDone, total: c.queued + c.claimed + c.review + c.blocked + c.done - c.reviews };
+  const total = c ? c.queued + c.claimed + c.review + c.blocked + c.done : 0;
+  return { done: c?.done ?? 0, total };
 }
 
 // ---- the owner's actions -----------------------------------------------------------------
