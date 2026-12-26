@@ -324,7 +324,7 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 	})
 }
 
-const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture bytea,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean,inventory_project text DEFAULT 'p1',checked_digest bytea,route text DEFAULT '/',screen_ids text DEFAULT '',state text DEFAULT 'Ready',agreed_states text DEFAULT '');`
+const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture bytea,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean,inventory_project text DEFAULT 'p1',checked_digest bytea,route text DEFAULT '/',screen_ids text DEFAULT '',state text DEFAULT 'Ready',agreed_states text DEFAULT '',component_name text DEFAULT '');`
 
 func TestProgressSkipPreviews(t *testing.T) {
 	t.Parallel()
@@ -444,7 +444,7 @@ func TestProgressPendingDrawingAssignments(t *testing.T) {
 			ScreensRecorded: measure(1, 1, true), ScreensVerified: measure(1, 1, true),
 			ComponentsRecorded: measure(1, 1, true), ComponentsVerified: measure(1, 1, true),
 		}
-		if err := drawingAssignments(ctx, tx, "p1", out); err != nil {
+		if _, err := drawingAssignments(ctx, tx, "p1", out); err != nil {
 			return err
 		}
 		if len(out.Parts) != 2 || !out.Parts[0].InventoryPending || out.Parts[0].SprintId != screen ||
@@ -605,7 +605,7 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 		}
 		gap("empty", true)
 		for i, cell := range []string{"web", "lib"} {
-			if _, err := tx.Exec(ctx, `INSERT INTO ui_items VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,'p1',$2,'/','','Ready','')`, cell, digest); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO ui_items VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,'p1',$2,'/','','Ready','','')`, cell, digest); err != nil {
 				return err
 			}
 			gap("selected coverage", i == 0)

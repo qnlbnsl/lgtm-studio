@@ -1,10 +1,11 @@
 // The Import dashboard is derived from the board, discovery and the selected
 // capabilities. Unknown denominators never become zero percent.
-import { scopeWork, type Capability, type Decision, type Estimate, type Scope, type Work } from './progress-scope.ts';
+import { scopeWork, type Capability, type Decision, type Estimate, type Measures, type Scope, type Work } from './progress-scope.ts';
 
 export type ItemState = 'blocked' | 'run' | 'queued' | 'found' | 'done' | 'deferred' | 'unresolved' | 'documentation';
 export type GroupId = 'needs' | 'running' | 'unresolved' | 'done' | 'left';
-export type MeasureId = 'screens_recorded' | 'screens_verified' | 'components_recorded' | 'components_verified' | 'interface_verified' | 'tests_mapped' | 'tests_run';
+export type Asset = 'components' | 'screens';
+export type MeasureId = `${Asset}_${'built' | 'recorded' | 'verified'}` | 'build_tasks' | 'tests_mapped' | 'tests_run';
 export interface SprintInput {
   id: string; name: string; stage: string; phaseId: string; sprintIds?: string[];
   counts?: { done: number; total: number };
@@ -20,7 +21,11 @@ export interface ProgressInput extends Scope {
 
 export interface ProgressItem {
   id: string; state: ItemState; title: string;
-  done?: number; total?: number; pct?: number; measures?: MeasureRow[]; primary?: MeasureId;
+  /** The items that passed every check, and the total. */
+  done?: number; total?: number;
+  /** The same in items, with a third for each finished step of an item. Equals `done` for tests and tasks. */
+  progress?: number;
+  pct?: number; measures?: MeasureRow[]; primary?: 'interface' | 'tests_mapped' | 'tests_run';
   sharedSuites?: string[];
   reason?: 'stale' | 'unmapped' | 'pending' | 'interrupted' | 'deferred' | 'documentation' | 'documented';
   stage?: string; detail?: string; who?: string; route?: string; request?: boolean; conversation?: boolean; requests?: RequestInput[];
@@ -32,13 +37,45 @@ export interface Overall {
   pct?: number; done: number; total: number; deliverablesDone: number; deliverables: number; agents: number;
   basis: 'tasks' | 'estimated' | 'selected' | 'mixed' | 'empty';
 }
-export interface MeasureRow { id: MeasureId; count: number; total?: number; pct?: number; suite?: string }
+export interface MeasureRow { id: MeasureId; count: number; total?: number; pct?: number; suite?: string; asset?: Asset }
 export interface ProgressModel { decision?: Decision; groups: ProgressGroup[]; overall: Overall | null; loading: boolean }
 
 const OK = new Set(['reported', 'reused', 'mapped']);
 const BAD = new Set(['failed', 'interrupted', 'blocked']);
-const MEASURES: MeasureId[] = ['screens_recorded', 'screens_verified', 'components_recorded', 'components_verified', 'tests_mapped', 'tests_run'];
-const percent = (done: number, total: number) => done === total ? 100 : Math.min(99, Math.round(done / total * 100));
+const percent = (done: number, total: number) => done === total ? 100 : done > 1e-9 ? Math.min(99, Math.max(1, Math.round(done / total * 100))) : 0;
+
+// A component state or a screen has three equal steps: built, captured and checked. It is complete only
+// after the last one. A screen without a record of its page is unknown, not unbuilt, and it takes the
+// share of the finished tasks of its assignment for the first step.
+function interfaceSteps(measures: Measures, tasks?: MeasureInput) {
+  const rows: MeasureRow[] = [];
+  let checked = 0, progress = 0;
+  let total: number | undefined = 0;
+  for (const asset of ['components', 'screens'] as const) {
+    const recorded = measures[`${asset}_recorded`], verified = measures[`${asset}_verified`];
+    if (!recorded || !verified) continue;
+    const of = verified.totalKnown ? { total: verified.total } : {};
+    const row = (step: 'built' | 'recorded' | 'verified', count: number, known = of) => rows.push({ id: `${asset}_${step}`, asset, count, ...known });
+    const built = measures[`${asset}_built`];
+    let steps = [recorded.count, verified.count];
+    if (!built) {
+      // Without a saved Extras grid nothing is captured, and the recorded sample page is the built work.
+      row('built', recorded.count);
+    } else {
+      const unknown = !built.totalKnown && !!verified.totalKnown;
+      const share = unknown && tasks?.total ? tasks.count / tasks.total : 0;
+      steps = [built.count + (verified.total - built.count) * share, ...steps];
+      if (unknown && tasks?.total) rows.push({ id: 'build_tasks', asset, count: tasks.count, total: tasks.total });
+      else if (built.totalKnown || built.count) row('built', built.count, built.totalKnown ? of : {});
+      row('recorded', recorded.count);
+    }
+    row('verified', verified.count);
+    checked += verified.count;
+    progress += steps.reduce((n, x) => n + x, 0) / steps.length;
+    total = total === undefined || !verified.totalKnown ? undefined : total + verified.total;
+  }
+  return rows.length ? { rows, checked, progress, total } : undefined;
+}
 
 function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
   const finished = row.phaseId === 'done';
@@ -55,21 +92,27 @@ function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
       item.estimate = undefined;
       return item;
     }
-    item.measures = [];
-    for (const id of MEASURES) {
+    const steps = row.kind === 'interface' ? interfaceSteps(row.measures ?? {}, row.buildTasks) : undefined;
+    item.measures = steps?.rows ?? [];
+    if (steps) {
+      item.primary = 'interface';
+      item.done = steps.checked;
+      item.progress = steps.progress;
+      item.total = steps.total;
+      item.pct = steps.total ? percent(steps.progress, steps.total) : undefined;
+    }
+    if (row.kind === 'tests') for (const id of ['tests_mapped', 'tests_run'] as const) {
       const m = row.measures?.[id];
       if (!m) continue;
       item.measures.push({ id, count: m.count, ...(m.totalKnown && { total: m.total }),
         ...(m.totalKnown && m.total > 0 && { pct: percent(m.count, m.total) }) });
-    }
-    // Recording alone cannot complete verification. Mapping alone cannot
-    // complete an authorized run. Both stages remain visible in the row.
-    let primary = item.measures.at(-1);
-    const screens = row.measures?.screens_verified, components = row.measures?.components_verified;
-    if (screens && components) {
-      const count = screens.count + components.count;
-      const total = screens.totalKnown && components.totalKnown ? screens.total + components.total : undefined;
-      primary = { id: 'interface_verified', count, total, pct: total ? percent(count, total) : undefined };
+      if (row.sharedSuites) continue;
+      // Mapping alone cannot complete an authorized run, so the last stage decides.
+      const last = item.measures.at(-1)!;
+      item.primary = id;
+      item.done = item.progress = last.count;
+      item.total = last.total;
+      item.pct = last.pct;
     }
     if (row.sharedSuites) {
       // The suite's unmapped executions cannot supply a per-package percentage.
@@ -78,16 +121,11 @@ function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
         if (counts.run !== undefined) item.measures.push({ id: 'tests_run', count: counts.run, suite });
         if (counts.mapped === undefined && counts.run === undefined) (item.sharedSuites ??= []).push(suite);
       }
-    } else if (primary) {
-      item.primary = primary.id;
-      item.done = primary.count;
-      item.total = primary.total;
-      item.pct = primary.pct;
     }
     // A repository drawing can span several assignments. Its state follows
     // the recorded checks when there is no single sprint to attach to it.
-    if (!row.sprintIds && row.kind === 'interface' && !blocked && primary?.total) {
-      item.state = primary.count === primary.total ? 'done' : 'run';
+    if (!row.sprintIds && row.kind === 'interface' && !blocked && item.total) {
+      item.state = item.done === item.total ? 'done' : 'run';
     }
     if (!row.sprintIds && row.kind === 'tests') {
       if (row.testingStage === 'configure') item.state = 'done';
@@ -98,36 +136,37 @@ function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
         else if (row.runState && row.runState !== 'queued') { item.state = 'unresolved'; item.reason = 'interrupted'; }
       }
     }
-    if (row.stale || (finished && row.kind === 'interface' && primary?.total !== undefined && primary.count < primary.total)) {
+    if (row.stale || (finished && row.kind === 'interface' && item.total !== undefined && item.done! < item.total)) {
       item.state = 'unresolved';
       item.reason = 'stale';
       item.stage = undefined;
-    } else if (row.reason || (finished && !primary && !row.sharedSuites)) {
+    } else if (row.reason || (finished && !item.primary && !row.sharedSuites)) {
       item.state = blocked ? 'blocked' : 'unresolved';
       item.reason = row.reason ?? 'pending';
       item.total = item.pct = undefined;
     }
   } else if (row.counts && row.counts.total > 0) {
-    item.done = row.counts.done;
+    item.done = item.progress = row.counts.done;
     item.total = row.counts.total;
     item.pct = percent(item.done, item.total);
   }
   return item;
 }
 
-function summary(items: (ProgressItem & { repeated?: MeasureInput })[], agents: number): Overall | null {
+function summary(items: (ProgressItem & { repeated?: ReturnType<typeof interfaceSteps> })[], agents: number): Overall | null {
   if (!items.length) return null;
   // Each component displays its full inventory. Only the first assignment
   // contributes a shared screen to the overall counts and elapsed estimate.
   const counted = items.map(item => {
     if (!item.repeated || !item.total) return item;
-    const total = item.total - item.repeated.total;
-    const done = item.done! - item.repeated.count;
+    const total = item.total - (item.repeated.total ?? 0);
+    const done = item.done! - item.repeated.checked, progress = item.progress! - item.repeated.progress;
     const scale = total / item.total;
     const estimate = item.estimate && { ...item.estimate, low: item.estimate.low * scale, high: item.estimate.high * scale };
-    return { ...item, done, total, estimate };
+    return { ...item, done, progress, total, estimate };
   }).filter(x => x.total);
   const done = counted.reduce((n,x) => n + x.done!, 0);
+  const progress = counted.reduce((n,x) => n + x.progress!, 0);
   const total = counted.reduce((n,x) => n + x.total!, 0);
   const estimated = counted.length > 0 && counted.every(x => x.estimate);
   const hasCapability = items.some(x => x.capability);
@@ -139,9 +178,9 @@ function summary(items: (ProgressItem & { repeated?: MeasureInput })[], agents: 
     // The midpoint weights work by estimated elapsed minutes. It does not
     // predict a finish time for concurrent assignments.
     const weight = (x: ProgressItem) => (x.estimate!.low + x.estimate!.high) / 2;
-    result.pct = percent(counted.reduce((n,x) => n + weight(x) * x.done! / x.total!, 0),
+    result.pct = percent(counted.reduce((n,x) => n + weight(x) * (x.progress! / x.total!), 0),
       counted.reduce((n,x) => n + weight(x), 0));
-  } else result.pct = percent(done, total);
+  } else result.pct = percent(progress, total);
   return result;
 }
 
@@ -163,7 +202,7 @@ export function buildProgress(input: ProgressInput, blockedSprints: readonly str
     const item = deliverable(row, asks);
     if (row.kind === 'interface' && item.state !== 'done' && row.sprintIds?.some(id => blockedSprints.includes(id))) item.state = 'blocked';
     (item.state === 'done' ? done : item.state === 'blocked' ? needs : item.state === 'unresolved' ? unresolved : running).push(item);
-    return { ...item, repeated: row.repeated };
+    return { ...item, repeated: row.repeated && interfaceSteps(row.repeated, row.buildTasks) };
   }) : [];
   // Decisions for finished work, or with no matching assignment, remain actionable.
   for (const r of input.requests) {

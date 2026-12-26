@@ -42,6 +42,14 @@
 @keyframes ip-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ip-spin { animation: none; } }
 
+/* The steps of an interface take the whole row under its bar, so the three counts stay on one line. */
+.ip-item.steps .right { grid-row: 1; }
+.ip-item.steps .name { align-self: start; }
+.ip-item.steps .measure { grid-column: 2 / -1; display: grid; gap: 3px; padding-top: 3px; }
+.ip-steps { display: flex; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.ip-steps .asset { width: 92px; }
+.ip-steps .step:not(:last-child)::after { content: '\00b7'; margin: 0 7px; color: var(--color-faint); }
+
 /* A measured import that waits for the owner, in the row of the project tree. */
 .ip-waits { display: inline-flex; align-items: center; gap: 4px; }
 .ip-waits > span { display: inline-flex; }

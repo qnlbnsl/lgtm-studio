@@ -7103,7 +7103,7 @@ Where: `deploy/review-browser/browser.mjs`; `src/server/internal/display/frames.
 
 ## 2718. The progress of an import hides the work that is finished
 
-Found on 2026-12-26 in a real import. State: open.
+Found on 2026-12-26 in a real import. State: open, changed and waiting for the owner's approval of the presentation.
 The Import step measures an interface only by drawings that passed every check.
 All 64 component states were captured, and none had passed every check, so the interface counted as zero.
 The website pages were built, reviewed and merged, but none was captured yet, so they also counted as zero.
@@ -7112,3 +7112,14 @@ The two views therefore contradict each other, and neither says that the remaini
 
 What must hold: the progress of an import shows built, captured and checked work separately, and a sprint card agrees with it.
 The new presentation needs the owner's approval before it goes live.
+
+What was changed on 2026-12-26: every component state and every screen now has three equal steps, which are built, captured and checked.
+A row of the interface shows the three counts for the components and for the screens, and its percentage follows all three steps.
+Only passed checks complete a row, and an unknown total still has no percentage.
+A captured state counts as built, and so does a screen or a component whose page or demo is in the mockup record.
+A task names no screen, so the server cannot know which other screens are built.
+The row then shows the finished build tasks of the sprints that own these screens, without their reviews, and the first step takes the same share.
+A sprint card counts its tasks without the reviews and names the unit, so its numbers are the ones that the row shows.
+The behaviour is the same on PostgreSQL and SQLite, and in every deployment mode.
+The presentation awaits the owner's approval, so the issue stays open.
+Where: `src/server/internal/board/import_progress_built.go`; `src/client/ui/src/screens/import-center/progress-model.ts`; `ServerCardFoot` in `src/client/ui/src/screens/project.tsx`.

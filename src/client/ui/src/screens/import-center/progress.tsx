@@ -6,7 +6,7 @@ import type { StepProps } from './index';
 import { t } from '../../texts';
 import { resultRoute } from '../../data';
 import { Icon, href } from '../../lib';
-import { buildProgress, type MeasureId, type Overall, type ProgressItem, type ProgressGroup } from './progress-model';
+import { buildProgress, type Asset, type MeasureRow, type Overall, type ProgressItem, type ProgressGroup } from './progress-model';
 import { progressInputOf } from './progress-input';
 import { useServerProgress } from './progress-server';
 import '../../css/import-progress.css';
@@ -74,7 +74,21 @@ function titleOf(x: ProgressItem): string {
   return x.part ? t(`import_center.progress.part.${x.part}` as 'import_center.progress.part.products') : x.title;
 }
 
-const measureName = (id: MeasureId) => t(`import_center.progress.measures.${id}`);
+const measureName = (id: NonNullable<ProgressItem['primary']>) => t(`import_center.progress.measures.${id}`);
+const amount = (m: MeasureRow) => m.total !== undefined ? t('import_center.progress.measures.of', { count: m.count, total: m.total }) : String(m.count);
+
+/** The steps of the components or of the screens, from the first to the last. */
+function Steps({ asset, steps }: { asset: Asset; steps: MeasureRow[] }) {
+  return <span class="ip-steps" data-asset={asset}>
+    <span class="asset">{t(`import_center.progress.assets.${asset}`)}</span>
+    {steps.map(m => {
+      const step = m.id === 'build_tasks' ? m.id : m.id.slice(asset.length + 1) as 'built' | 'recorded' | 'verified';
+      return <span class="step" key={m.id} data-measure={m.id}>{t(`import_center.progress.steps.${step}`, { amount: amount(m), b })}</span>;
+    })}
+  </span>;
+}
+
+const Estimate = ({ x }: { x: NonNullable<ProgressItem['estimate']> }) => <>{t('import_center.progress.measure.estimate', { low: x.low, high: x.high })}</>;
 
 function Measure({ x }: { x: ProgressItem }) {
   if (x.part) {
@@ -90,15 +104,22 @@ function Measure({ x }: { x: ProgressItem }) {
   }
   if (x.request && x.who) return <>{t('import_center.progress.measure.asked_by', { who: x.who })}{x.stage && ' ' + t('import_center.progress.measure.sprint', { sprint: x.stage })}</>;
   if (x.capability) return <>
-    {x.measures?.map(m => <span class="ip-count" key={m.id + ':' + (m.suite ?? '')} data-measure={m.id}>
+    {(['components', 'screens'] as const).map(asset => {
+      const steps = x.measures?.filter(m => m.asset === asset) ?? [];
+      return steps.length > 0 && <Steps key={asset} asset={asset} steps={steps} />;
+    })}
+    {x.measures?.map(m => (m.id === 'tests_mapped' || m.id === 'tests_run') && <span class="ip-count" key={m.id + ':' + (m.suite ?? '')} data-measure={m.id}>
       {m.suite && <>{t('import_center.progress.measure.shared', { suite: m.suite })} </>}
-      {measureName(m.id)} <b>{m.total !== undefined ? t('import_center.progress.measures.of', { count: m.count, total: m.total }) : m.count}</b>
+      {measureName(m.id)} <b>{amount(m)}</b>
       {m.pct !== undefined && ` (${m.pct}%)`}
     </span>)}
     {x.sharedSuites?.map(suite => <span class="ip-count" key={suite}>{t('import_center.progress.measure.shared', { suite })}</span>)}
     {!x.measures?.length && !x.sharedSuites && !x.reason && t('import_center.progress.measure.pending')}
     {x.reason && t(`import_center.progress.measure.${x.reason}`)}
-    {x.stage && x.state !== 'done' && ' ' + t('import_center.progress.measure.stage', { stage: x.stage })}
+    {x.primary === 'interface' ? (x.stage && x.state !== 'done' || x.estimate) && <span>
+      {x.stage && x.state !== 'done' && t('import_center.progress.measure.stage', { stage: x.stage }) + ' '}
+      {x.estimate && <Estimate x={x.estimate} />}
+    </span> : x.stage && x.state !== 'done' && ' ' + t('import_center.progress.measure.stage', { stage: x.stage })}
   </>;
   const counted = x.total !== undefined;
   return <>
@@ -116,12 +137,12 @@ function Item({ x }: { x: ProgressItem }) {
     : x.request ? 'import_center.progress.action.request' : 'import_center.progress.action.conversation';
   const action = x.route && x.state === 'blocked'
     ? <a class="btn sm" href={href(x.route)}><Icon name="message-square" size={13} />{t(actionText)}</a> : null;
-  return <li class={`ip-item ${x.state}`} data-item={x.id}>
+  return <li class={`ip-item ${x.state}${x.primary === 'interface' ? ' steps' : ''}`} data-item={x.id}>
     <span class="st"><Icon name={ITEM_ICON[x.state]} size={16} class={x.state === 'run' ? 'ip-spin' : undefined} /></span>
     <span class="name">{x.route && x.state !== 'blocked' ? <a href={href(x.route)}>{title}</a> : title}{word && <span class={`ip-tag ${x.state}`}>{word}</span>}</span>
     <span class="measure"><Measure x={x} />{x.pct !== undefined && !x.primary && <> <span class="num">({x.pct}%)</span></>}</span>
     <span class="right">
-      {x.estimate && <span>{t('import_center.progress.measure.estimate', { low: x.estimate.low, high: x.estimate.high })}</span>}
+      {x.estimate && x.primary !== 'interface' && <span><Estimate x={x.estimate} /></span>}
       {x.pct !== undefined && <><span class="num">{x.primary ? basis + ' · ' + x.pct + '%' : x.pct + '% ' + basis}</span><div class="ip-bar" role="progressbar" aria-label={title + ' · ' + basis} aria-valuenow={x.pct}><i class={x.state === 'done' ? 'ok' : 'run'} style={{ width: x.pct + '%' }} /></div></>}
       {action}
       {x.requests?.map(r => <a key={r.id} class="btn sm" href={href(r.route)}><Icon name="message-square" size={13} />{r.title}</a>)}

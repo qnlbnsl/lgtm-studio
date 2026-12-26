@@ -429,6 +429,20 @@ export declare type TaskCounts = Message<"lgtm.v1.TaskCounts"> & {
    * @generated from field: uint32 dropped = 6;
    */
   dropped: number;
+
+  /**
+   * The review tasks among the counts above, without the dropped ones.
+   *
+   * @generated from field: uint32 reviews = 7;
+   */
+  reviews: number;
+
+  /**
+   * The review tasks that are done.
+   *
+   * @generated from field: uint32 reviews_done = 8;
+   */
+  reviewsDone: number;
 };
 
 /**
@@ -2081,7 +2095,8 @@ export declare type ImportProgressPart = Message<"lgtm.v1.ImportProgressPart"> &
   directory: string;
 
   /**
-   * Both screen counts use the full assigned inventory.
+   * The screens that are captured in the drawing, or without an Extras grid, that have a sample page.
+   * All screen counts use the full assigned inventory.
    *
    * @generated from field: lgtm.v1.ImportMeasure screens_recorded = 4;
    */
@@ -2192,6 +2207,22 @@ export declare type ImportProgressPart = Message<"lgtm.v1.ImportProgressPart"> &
    * @generated from field: bool inventory_pending = 19;
    */
   inventoryPending: boolean;
+
+  /**
+   * For a saved Extras grid, the screen has a capture or a sample page in the mockup record. The total
+   * is unknown without either, because no record then says whether the page exists.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure screens_built = 20;
+   */
+  screensBuilt?: ImportMeasure | undefined;
+
+  /**
+   * For a saved Extras grid, the component state has a capture, or its component has a demo in the
+   * mockup record.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure components_built = 21;
+   */
+  componentsBuilt?: ImportMeasure | undefined;
 };
 
 /**
@@ -2253,6 +2284,40 @@ export enum ImportProgressPart_TestingStage {
  * Describes the enum lgtm.v1.ImportProgressPart.TestingStage.
  */
 export declare const ImportProgressPart_TestingStageSchema: GenEnum<ImportProgressPart_TestingStage>;
+
+/**
+ * ImportBuildWork counts the work of an assignment whose screens have no record of a built page.
+ *
+ * @generated from message lgtm.v1.ImportBuildWork
+ */
+export declare type ImportBuildWork = Message<"lgtm.v1.ImportBuildWork"> & {
+  /**
+   * The assignment that owns the screens.
+   *
+   * @generated from field: string sprint_id = 1;
+   */
+  sprintId: string;
+
+  /**
+   * The saved interface path of the screens.
+   *
+   * @generated from field: string component = 2;
+   */
+  component: string;
+
+  /**
+   * Its tasks that are done, without the reviews and the dropped tasks.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure tasks = 3;
+   */
+  tasks?: ImportMeasure | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportBuildWork.
+ * Use `create(ImportBuildWorkSchema)` to create a new message.
+ */
+export declare const ImportBuildWorkSchema: GenMessage<ImportBuildWork>;
 
 /**
  * GetImportProgressResponse holds server-derived counts of an import project.
@@ -2322,6 +2387,13 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
    * @generated from field: repeated string empty_screen_sprint_ids = 9;
    */
   emptyScreenSprintIds: string[];
+
+  /**
+   * The tasks that build the screens without a record of a built page.
+   *
+   * @generated from field: repeated lgtm.v1.ImportBuildWork build_work = 10;
+   */
+  buildWork: ImportBuildWork[];
 };
 
 /**

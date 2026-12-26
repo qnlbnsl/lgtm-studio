@@ -120,6 +120,7 @@ th.num .th-sort { flex-direction: row-reverse; }
 .sprint-card.done h3 { color: var(--color-muted); }
 .card-top, .card-foot { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-xs); }
 .card-foot .stage-word { color: var(--color-text); font-weight: var(--weight-medium); }
+.card-foot .num { white-space: nowrap; }
 .epic-chip { color: var(--color-muted); min-width: 0; }
 .sprint-card .need { display: flex; align-items: center; gap: 6px; color: var(--color-warn); font-size: var(--text-sm); font-weight: var(--weight-strong); }
 .sprint-card .need.error { color: var(--color-error); }

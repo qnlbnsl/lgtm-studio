@@ -847,7 +847,8 @@ SELECT s.id, s.project_id, s.number, s.name, s.goal, s.epic, s.priority, s.phase
     s.statements, p.code, r.letters, coalesce(s.acceptance_result,''),
     count(t.id) FILTER (WHERE t.state = 'queued'), count(t.id) FILTER (WHERE t.state = 'claimed'),
     count(t.id) FILTER (WHERE t.state = 'review'), count(t.id) FILTER (WHERE t.state = 'blocked'),
-    count(t.id) FILTER (WHERE t.state = 'done'), count(t.id) FILTER (WHERE t.state = 'dropped')
+    count(t.id) FILTER (WHERE t.state = 'done'), count(t.id) FILTER (WHERE t.state = 'dropped'),
+    count(t.id) FILTER (WHERE t.kind = 3 AND t.state <> 'dropped'), count(t.id) FILTER (WHERE t.kind = 3 AND t.state = 'done')
 FROM sprints s JOIN projects p ON p.id = s.project_id AND NOT p.deleted
 JOIN repositories r ON r.id = p.repository_id
 LEFT JOIN tasks t ON t.sprint_id = s.id`
@@ -869,7 +870,7 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 		var statements []int32
 		err := row.Scan(&s.Id, &s.ProjectId, &number, &s.Name, &s.Goal, &s.Epic, &priority, &s.PhaseId, &lane, &s.Rank,
 			&s.DependsOnSprintIds, &s.Plan, &s.PlanPath, &s.WorkflowSha256, &created, &entered, &s.Fix, &s.FixReason,
-			&statements, &s.ProjectCode, &s.RepositoryLetters, &savedChecks, &counts.Queued, &counts.Claimed, &counts.Review, &counts.Blocked, &counts.Done, &counts.Dropped)
+			&statements, &s.ProjectCode, &s.RepositoryLetters, &savedChecks, &counts.Queued, &counts.Claimed, &counts.Review, &counts.Blocked, &counts.Done, &counts.Dropped, &counts.Reviews, &counts.ReviewsDone)
 		results[s.Id] = savedChecks
 		s.Number, s.Label = uint32(number), strconv.Itoa(int(number))
 		s.Priority, s.Lane = webv1.SprintPriority(priority), webv1.SprintLane(lane)
