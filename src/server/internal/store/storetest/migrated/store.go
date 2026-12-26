@@ -2,7 +2,10 @@
 package migrated
 
 import (
+	"context"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
@@ -22,4 +25,17 @@ func NewStore(t testing.TB, schema string, parts ...store.Migrations) *store.Sto
 		t.Fatalf("Applying the PostgreSQL fixture migrations failed. %v", err)
 	}
 	return s
+}
+
+// Template prepares a schema once. Each caller of NewDatabase gets its own
+// PostgreSQL database, without any of the previous caller's data or sessions.
+func Template(parts ...store.Migrations) *storetest.Template {
+	return &storetest.Template{Prepare: func(ctx context.Context, config *pgxpool.Config) error {
+		db, err := store.Open(ctx, config, store.ConnectionPolicy{})
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		return db.Migrate(ctx, parts...)
+	}}
 }

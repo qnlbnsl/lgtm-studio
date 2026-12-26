@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -65,7 +64,7 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 	ctx := t.Context()
 	owner := appClient(t)
 	var db *store.Store
-	f := sqliteServices(t, filepath.Join(t.TempDir(), "import.sqlite"), owner, fixturePassword, func(d *store.Store, _ *requests.Service, _ *board.Board) { db = d })
+	f := sqliteServices(t, sqliteServicePath(t, "import.sqlite"), owner, fixturePassword, func(d *store.Store, _ *requests.Service, _ *board.Board) { db = d })
 	signIn(t, owner, f.cfg)
 	machine := f.join(t)
 	peer := f.onlineWithFacts(t, machine, &linkv1.Facts{Os: "Fixture", Cores: 4, AgentLimit: 4, Isolation: &linkv1.Isolation{

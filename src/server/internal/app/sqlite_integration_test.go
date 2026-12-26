@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -92,10 +93,38 @@ func TestSQLitePropertyRecoveryGuidance(t *testing.T) {
 	}
 }
 
-func sqliteMigrate(t *testing.T, db *store.Store) {
+// Save only the empty schema. Close the last connection before reading the
+// database so SQLite checkpoints the write-ahead log. Each case starts its
+// own services and checks the migration ledger on its own writable copy.
+var sqliteSchema struct {
+	once sync.Once
+	data []byte
+	err  error
+}
+
+func sqliteServicePath(t *testing.T, name string) string {
 	t.Helper()
-	ctx := t.Context()
-	parts := []store.Migrations{
+	sqliteSchema.once.Do(func() {
+		path := filepath.Join(t.TempDir(), "schema.sqlite")
+		db, err := store.OpenSQLite(t.Context(), path)
+		if err != nil {
+			sqliteSchema.err = err
+			return
+		}
+		sqliteSchema.err = db.Migrate(t.Context(), sqliteServiceParts()...)
+		db.Close()
+		if sqliteSchema.err == nil {
+			sqliteSchema.data, sqliteSchema.err = os.ReadFile(path)
+		}
+	})
+	sqliteCheck(t, sqliteSchema.err)
+	path := filepath.Join(t.TempDir(), name)
+	sqliteCheck(t, os.WriteFile(path, sqliteSchema.data, 0o600))
+	return path
+}
+
+func sqliteServiceParts() []store.Migrations {
+	return []store.Migrations{
 		auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(),
 		projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(),
 		connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(),
@@ -105,6 +134,12 @@ func sqliteMigrate(t *testing.T, db *store.Store) {
 		labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations(),
 		architecture.Migrations(),
 	}
+}
+
+func sqliteMigrate(t *testing.T, db *store.Store) {
+	t.Helper()
+	ctx := t.Context()
+	parts := sqliteServiceParts()
 	sqliteCheck(t, db.Migrate(ctx, parts...))
 	sqliteCheck(t, db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		for _, part := range parts {

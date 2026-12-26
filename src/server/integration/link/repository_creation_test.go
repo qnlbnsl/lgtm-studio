@@ -134,8 +134,11 @@ func createReviewed(ctx context.Context, f *itemSevenFixture, key, name string, 
 }
 
 func TestReviewedCreation(t *testing.T) {
-	t.Run("sqlite", func(t *testing.T) { reviewedCreation(t, true) })
-	t.Run("postgres", func(t *testing.T) { requirePostgres(t); reviewedCreation(t, false) })
+	t.Run("sqlite", parallel(func(t *testing.T) { reviewedCreation(t, true) }))
+	t.Run("postgres", parallel(func(t *testing.T) {
+		requirePostgres(t)
+		reviewedCreation(t, false)
+	}))
 }
 func reviewedCreation(t *testing.T, desktop bool) {
 	root := t.TempDir()
@@ -198,7 +201,15 @@ func reviewedCreation(t *testing.T, desktop bool) {
 	if entries, err := os.ReadDir(filepath.Join(f.outside, "race")); err != nil || len(entries) != 0 {
 		t.Fatal("overwrote folder")
 	}
-	restart := func() { t.Helper(); f.server.Restart(t); waitForInventory(t, &f.commandFixture, "1.0.0") }
+	restart := func() {
+		t.Helper()
+		// Reconnect attempts during a slow restart can fill the relay's queue
+		// of observed streams before the server is listening again.
+		f.relay.blockNew.Store(true)
+		f.server.Restart(t)
+		f.relay.blockNew.Store(false)
+		waitForInventory(t, &f.commandFixture, "1.0.0")
+	}
 	restart()
 	if err := os.Remove(filepath.Join(f.outside, "race")); err != nil {
 		t.Fatal(err)
@@ -585,6 +596,7 @@ func TestReviewedChatPromotion(t *testing.T) {
 	for _, local := range []bool{true, false} {
 		for _, kind := range []string{"clean", "starter", "uncommitted"} {
 			t.Run(map[bool]string{true: "sqlite", false: "postgres"}[local]+"-"+kind, func(t *testing.T) {
+				t.Parallel()
 				if !local {
 					requirePostgres(t)
 				}

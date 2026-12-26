@@ -79,13 +79,7 @@ func itemSevenTools(t *testing.T, scripts string, checkpoint func(context.Contex
 		BufferBytes: 256 << 10,
 		Checkpoint:  checkpoint,
 	}
-	ctx, cancel := fixtureContext(t, 3*time.Minute)
-	defer cancel()
-	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", runner.HelperExecutable, "../../../runner/cmd/lgtm-runner")
-	build.Env = append(os.Environ(), "GOPROXY=off")
-	if build.Run() != nil {
-		t.Fatal("Could not build the real runner helper.")
-	}
+	pairedRunner.install(t, runner.HelperExecutable)
 	agent, err := os.ReadFile(runner.AdapterPath)
 	if err != nil {
 		t.Fatal("Could not read the scripted agent for its digest.")
@@ -98,16 +92,48 @@ func itemSevenTools(t *testing.T, scripts string, checkpoint func(context.Contex
 	return runner
 }
 
+// Cache only the compiled bytes. Each fixture still owns a private executable,
+// so changing its permissions or deleting its folder cannot affect another case.
+type pairedProgram struct {
+	pkg     string
+	timeout time.Duration
+	once    sync.Once
+	data    []byte
+	err     error
+}
+
+var (
+	pairedRunner  = pairedProgram{pkg: "../../../runner/cmd/lgtm-runner", timeout: 3 * time.Minute}
+	scriptedAgent = pairedProgram{pkg: "../../../runner/runnertest/testdata/scripted-agent", timeout: 2 * time.Minute}
+	standIn       = pairedProgram{pkg: "./testdata/stand-in", timeout: 2 * time.Minute}
+)
+
+func (p *pairedProgram) install(t *testing.T, path string) {
+	t.Helper()
+	p.once.Do(func() {
+		ctx, cancel := fixtureContext(t, p.timeout)
+		defer cancel()
+		output := filepath.Join(t.TempDir(), "program")
+		build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", output, p.pkg)
+		build.Env = append(os.Environ(), "GOPROXY=off")
+		if log, err := build.CombinedOutput(); err != nil {
+			p.err = fmt.Errorf("building %s: %w: %s", p.pkg, err, log)
+			return
+		}
+		p.data, p.err = os.ReadFile(output)
+	})
+	if p.err != nil {
+		t.Fatal(p.err)
+	}
+	if err := os.WriteFile(path, p.data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func buildItemSevenAgent(t *testing.T, dir string) string {
 	t.Helper()
 	agent := filepath.Join(dir, "scripted-agent")
-	ctx, cancel := fixtureContext(t, 2*time.Minute)
-	defer cancel()
-	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", agent, "../../../runner/runnertest/testdata/scripted-agent")
-	build.Env = append(os.Environ(), "GOPROXY=off")
-	if build.Run() != nil {
-		t.Fatal("Could not build the scripted agent.")
-	}
+	scriptedAgent.install(t, agent)
 	return agent
 }
 

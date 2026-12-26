@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -58,7 +57,7 @@ func signInWaits(t *testing.T, limit uint32, run func(*testing.T, *signInWait)) 
 			} else {
 				owner := appClient(t)
 				var db *store.Store
-				w.projectApp = sqliteServices(t, filepath.Join(t.TempDir(), "waits.sqlite"), owner, fixturePassword, func(d *store.Store, _ *requests.Service, _ *board.Board) { db = d })
+				w.projectApp = sqliteServices(t, sqliteServicePath(t, "waits.sqlite"), owner, fixturePassword, func(d *store.Store, _ *requests.Service, _ *board.Board) { db = d })
 				signIn(t, owner, w.cfg)
 				w.exec = func(statement string, args ...any) {
 					t.Helper()

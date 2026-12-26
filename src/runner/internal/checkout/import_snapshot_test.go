@@ -152,43 +152,46 @@ func TestScanGitRecords(t *testing.T) {
 func TestImportSnapshotKeepsComponentsAmongManyScreens(t *testing.T) {
 	t.Parallel()
 	for _, files := range []int{5600, 15000} {
-		f := newFixture(t)
-		c := f.open(t, f.main)
-		blob := scanObject(t, c, "export const View = () => <main />;\n", "hash-object", "-w", "--stdin")
-		var want []string
-		var root strings.Builder
-		for d := range 80 {
-			name := fmt.Sprintf("customer-workspace-with-a-long-descriptive-name-%02d", d)
-			var tree strings.Builder
-			for i := d; i < files; i += 80 {
-				fmt.Fprintf(&tree, "100644 blob %s\tAccountOverviewScreenWithALongNameThatFillsTheExamplesOfItsComponent%05d.tsx\n", blob, i)
+		t.Run(fmt.Sprint(files), func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			c := f.open(t, f.main)
+			blob := scanObject(t, c, "export const View = () => <main />;\n", "hash-object", "-w", "--stdin")
+			var want []string
+			var root strings.Builder
+			for d := range 80 {
+				name := fmt.Sprintf("customer-workspace-with-a-long-descriptive-name-%02d", d)
+				var tree strings.Builder
+				for i := d; i < files; i += 80 {
+					fmt.Fprintf(&tree, "100644 blob %s\tAccountOverviewScreenWithALongNameThatFillsTheExamplesOfItsComponent%05d.tsx\n", blob, i)
+				}
+				fmt.Fprintf(&root, "040000 tree %s\t%s\n", scanObject(t, c, tree.String(), "mktree"), name)
+				want = append(want, name)
 			}
-			fmt.Fprintf(&root, "040000 tree %s\t%s\n", scanObject(t, c, tree.String(), "mktree"), name)
-			want = append(want, name)
-		}
-		head := installScanTree(t, c, scanObject(t, c, root.String(), "mktree"))
-		names := func(scan func(context.Context) (*web.RepositoryInventory, error)) (names []string) {
-			t.Helper()
-			inv, err := scan(t.Context())
-			if err != nil || inv.Head != head || inv.Files != uint32(files) {
-				t.Fatalf("The scan of %d files got %d files: %v", files, inv.GetFiles(), err)
+			head := installScanTree(t, c, scanObject(t, c, root.String(), "mktree"))
+			names := func(scan func(context.Context) (*web.RepositoryInventory, error)) (names []string) {
+				t.Helper()
+				inv, err := scan(t.Context())
+				if err != nil || inv.Head != head || inv.Files != uint32(files) {
+					t.Fatalf("The scan of %d files got %d files: %v", files, inv.GetFiles(), err)
+				}
+				for _, one := range inv.Components {
+					names = append(names, one.Name)
+				}
+				return names
 			}
-			for _, one := range inv.Components {
-				names = append(names, one.Name)
+			if got := names(c.ImportSnapshot); !slices.Equal(got, want) {
+				t.Errorf("The snapshot of %d files names %d of %d components.", files, len(got), len(want))
 			}
-			return names
-		}
-		if got := names(c.ImportSnapshot); !slices.Equal(got, want) {
-			t.Errorf("The snapshot of %d files names %d of %d components.", files, len(got), len(want))
-		}
-		if got := names(c.RepositoryScan); !slices.Equal(got, want) {
-			t.Errorf("The opening scan of %d files names %d of %d components.", files, len(got), len(want))
-		}
-		last := want[(files-1)%80] + fmt.Sprintf("/AccountOverviewScreenWithALongNameThatFillsTheExamplesOfItsComponent%05d.tsx", files-1)
-		found, err := c.ResolveObjects(t.Context(), &linkv1.ResolveObjects{Commit: head, Paths: []string{want[79] + "/BrandNew.tsx", last}})
-		if err != nil || !slices.Equal(found.Objects, []string{"", blob}) {
-			t.Errorf("Among %d files, the new and the tracked screen resolve to %q (%v).", files, found.GetObjects(), err)
-		}
+			if got := names(c.RepositoryScan); !slices.Equal(got, want) {
+				t.Errorf("The opening scan of %d files names %d of %d components.", files, len(got), len(want))
+			}
+			last := want[(files-1)%80] + fmt.Sprintf("/AccountOverviewScreenWithALongNameThatFillsTheExamplesOfItsComponent%05d.tsx", files-1)
+			found, err := c.ResolveObjects(t.Context(), &linkv1.ResolveObjects{Commit: head, Paths: []string{want[79] + "/BrandNew.tsx", last}})
+			if err != nil || !slices.Equal(found.Objects, []string{"", blob}) {
+				t.Errorf("Among %d files, the new and the tracked screen resolve to %q (%v).", files, found.GetObjects(), err)
+			}
+		})
 	}
 }
 
@@ -241,6 +244,7 @@ func TestLargeWorkspaceKeepsAllPackageScopes(t *testing.T) {
 	for _, total := range []int{5600, 15000} {
 		for _, mode := range []string{"shared", "local"} {
 			t.Run(fmt.Sprint(total, "/", mode), func(t *testing.T) {
+				t.Parallel()
 				f := newFixture(t)
 				c := f.open(t, f.main)
 				blob := func(s string) string { return scanObject(t, c, s, "hash-object", "-w", "--stdin") }

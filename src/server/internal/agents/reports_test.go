@@ -24,6 +24,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
@@ -889,12 +890,12 @@ func (p *reportProjectsFault) ReleaseLeadFolder(ctx context.Context, tx *store.T
 	return nil
 }
 
+var reportTemplate = migrated.Template(machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations())
+
 func newLeadReportsFixture(t *testing.T) *leadReportsFixture {
 	t.Helper()
-	config := storetest.NewDatabase(t, "agents_reports")
+	config := reportTemplate.NewDatabase(t)
 	db := openRecordsStore(t, config)
-	requireRecordsWrite(t, db.Migrate(t.Context(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations()),
-		"The fixture could not migrate Machines, Link, Projects and Agents together.")
 	f := &leadRecordsFixture{config: config, db: db, observer: openRecordsObserver(t, config), registry: machines.NewRegistry()}
 	p := &reportProjectsFault{Service: projects.NewService(f.db, nil, f.registry, nil, nil, t.Context())}
 	f.service = NewService(f.db, nil, f.registry, nil, p, nil, t.Context())

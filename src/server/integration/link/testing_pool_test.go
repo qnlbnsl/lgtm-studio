@@ -518,6 +518,15 @@ func TestTestingPoolProposesAndAcceptsABudget(t *testing.T) {
 		testingPoolBudget(t, f, "broken").GetProposedSuiteBudgetSeconds() != 0 {
 		t.Fatalf("The first full run did not propose an unapplied 60-second budget only for the passing suite. Got %v.", got)
 	}
+	// The budget counts the sum of the item durations across runners. Spread
+	// the two minute-long workloads over four runners after the real baseline
+	// has supplied the item estimates. Only the preparation estimates are seeded.
+	seedTestingPoolPreparation(t, f, firstID, "budget", f.runner)
+	for number := 2; number <= 4; number++ {
+		runner := f.startRunner(t, fmt.Sprintf("Budget runner %d", number), testingRunnerOptions{})
+		setTestingPoolSlots(t, f, runner, 4)
+		seedTestingPoolPreparation(t, f, firstID, "budget", runner)
+	}
 	slow, err := json.Marshal(testingPoolItems(16, "4s"))
 	if err != nil {
 		t.Fatal(err)

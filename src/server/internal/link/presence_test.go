@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 const presenceAddress = "10.2.3.4"
@@ -32,9 +33,11 @@ type presenceFixture struct {
 	state *State
 }
 
+var presenceTemplate = migrated.Template(machines.Migrations(), Migrations())
+
 func newPresenceFixture(t *testing.T, configure func(*pgxpool.Config)) *presenceFixture {
 	t.Helper()
-	conf := storetest.NewDatabase(t, "public")
+	conf := presenceTemplate.NewDatabase(t)
 	// Open the independent observer before installing any application fault.
 	obs, err := pgx.ConnectConfig(t.Context(), conf.ConnConfig.Copy())
 	if err != nil {
@@ -49,9 +52,6 @@ func newPresenceFixture(t *testing.T, configure func(*pgxpool.Config)) *presence
 		t.Fatal("The test store did not open.")
 	}
 	t.Cleanup(s.Close)
-	if err := s.Migrate(t.Context(), machines.Migrations(), Migrations()); err != nil {
-		t.Fatal("The machine and link migrations did not apply.")
-	}
 	r := machines.NewRegistry()
 	hub := NewHub()
 	return &presenceFixture{s: s, r: r, obs: obs, hub: hub, state: NewState(s, r, hub)}
