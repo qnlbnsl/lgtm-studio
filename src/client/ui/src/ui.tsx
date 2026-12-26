@@ -11,7 +11,7 @@ import {
 } from './lib';
 import {
   agentOf, projectOf, teamOf, teamName, agentStatus, roleIcon, roleLabel, HARNESSES, machineOf,
-  routeForAgent, agentLabel, taskPathById, CONTEXT_WARN_PERCENT,
+  resultRoute, routeForAgent, agentLabel, taskPathById, CONTEXT_WARN_PERCENT,
 } from './data';
 import * as act from './actions';
 import { bindRealLeadActions, type LeadActions, type MessageReference } from './server/agent-actions';
@@ -781,7 +781,7 @@ export function BriefCard({ s, r: shown, openThread, who }: CardProps) {
       {who && <><Avatar agent={a} s={s} size="sm" status={false} /><span>{tx('ui.brief_card.asked_by_agent_label', { agent_label: agentLabel(s, a, { withTeam: true }) })}</span></>}
       {blocks && <span>{tx('ui.brief_card.blocks', { blocks })}</span>}
       {askedSprint && <a class="link" href={href(`/p/${r.project}/sprint/${askedSprint.id}`)}>{tx('ui.brief_card.sprint', { label: askedSprint.label, name: askedSprint.name })}</a>}
-      {asked?.statement !== undefined && <a class="link" href={href(`/p/${r.project}/end-result`)}>{tx('ui.brief_card.statement', { n: asked.statement })}</a>}
+      {asked?.statement !== undefined && <a class="link" href={href(resultRoute(r.project))}>{tx('ui.brief_card.statement', { n: asked.statement })}</a>}
       {!isQ && r.tool && <span>{tx('ui.brief_card.tool', { tool: r.tool })}</span>}
     </p>
     {isQ && summary && r.body && <section class="qc-part q"><h5>{tx('ui.brief_card.question')}</h5><Rich mode="active" text={r.body} pid={r.project} /></section>}

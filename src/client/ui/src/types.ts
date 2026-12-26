@@ -314,8 +314,8 @@ export interface State {
   prefs: Prefs; drafts: Record<string, string>; expanded: Record<string, boolean>;
   inspecting: Record<Id, string>; toasts: Toast[]; dialog: DialogState | null;
   settings: Settings; ui: UiState; harnessCatalog: Record<string, Harness>;
-  // Only the numbers needed for navigation. The end result owns the wording and decisions.
-  pendingProposals?: Map<Id, number[]>;
+  // Only the numbers needed for navigation, with the phase of their project. The end result owns the wording and decisions.
+  pendingProposals?: Map<Id, { phaseId: string; numbers: number[] }>;
   // The records.
   session: Session; conn: Connection;
   server: ServerState; joining: JoiningRunner[];

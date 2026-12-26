@@ -291,7 +291,6 @@ func TestRefreshSharedSuiteSQLite(t *testing.T) {
  ALTER TABLE import_options ADD COLUMN verified_source text;
  ALTER TABLE import_options ADD COLUMN previous_source text;
  ALTER TABLE import_options ADD COLUMN promoted boolean DEFAULT true;
- ALTER TABLE import_options ADD COLUMN test_definition text;
  CREATE TABLE requests(id text,project_id text,open boolean,outcome smallint,body blob,answer blob);
  CREATE TABLE import_choices(project_id text,kind text,request_id text);
  CREATE TABLE test_runs(id text,project_id text,repository_id text,definition text,"commit" text,with_changes boolean,scope integer,class text,selection_error text,test_files text,state text,finished_at text);

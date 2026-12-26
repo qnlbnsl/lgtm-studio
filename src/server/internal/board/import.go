@@ -131,6 +131,17 @@ func importStatement(item string) string {
 	return item
 }
 
+// A direct import starts with the guide alone. The other seeded items name no component, so the lead declares them.
+func seededScope(item string) *linkv1.StatementScope {
+	switch item {
+	case importscope.Guide, importscope.GuideUpdate:
+		return &linkv1.StatementScope{Guide: true}
+	case importscope.Design:
+		return &linkv1.StatementScope{OriginalDesign: true}
+	}
+	return nil
+}
+
 // The approved proposal is a draft. A separate owner action agrees the exact
 // revision before any deliverable leads can be started.
 func seedImport(ctx context.Context, tx *store.Tx, projectID string) error {
@@ -142,9 +153,13 @@ func seedImport(ctx context.Context, tx *store.Tx, projectID string) error {
 		return err
 	}
 	for n, item := range items {
+		scope, err := importscope.EncodeScope(seededScope(item))
+		if err != nil {
+			return err
+		}
 		item = importStatement(item)
-		if _, err := tx.Exec(ctx, `INSERT INTO end_result_statements (project_id, number, text, exclusion, revision)
-		VALUES($1,$2,$3,false,1)`, projectID, n+1, item); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO end_result_statements (project_id, number, text, exclusion, revision, scope)
+		VALUES($1,$2,$3,false,1,$4)`, projectID, n+1, item, scope); err != nil {
 			return err
 		}
 	}

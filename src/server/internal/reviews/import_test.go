@@ -151,6 +151,7 @@ CREATE TABLE import_options (project_id text,testing text,setup_policy text,run_
 ALTER TABLE projects ADD COLUMN import_start_commit text;
 ALTER TABLE projects ADD COLUMN import_scope_ready boolean NOT NULL DEFAULT false;
 ALTER TABLE projects ADD COLUMN import_extras text NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN import_extras_inventory text NOT NULL DEFAULT '';
 ALTER TABLE projects ADD COLUMN import_deliverables text;
 ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
 ALTER TABLE projects ADD COLUMN import_status integer NOT NULL DEFAULT 1;

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
 import { create } from '@bufbuild/protobuf';
 import { ArchitectureComponentSchema, ImportPart, ImportPartEstimateSchema } from '@lgtm/api/checkouts';
-import { combine, componentsOf, duration, eligible, estimateOf, rowsOf, CAPS, keyOf } from '../src/screens/import-center/extras-model';
+import { combine, componentsOf, duration, eligible, estimateOf, rowsOf, sizeOf, CAPS, keyOf } from '../src/screens/import-center/extras-model';
 
 test('Only the chosen product and one copy of its shared kit can enter Extras', () => {
   const web = create(ArchitectureComponentSchema, { name: 'apps/web', tests: 5, countsPartial: true });
@@ -27,6 +27,9 @@ test('A short suite keeps its bounds and a partial count suppresses the whole es
     create(ArchitectureComponentSchema, { name: 'a', tests: 1 }),
     create(ArchitectureComponentSchema, { name: 'b', tests: 1, countsPartial: true }),
   ], [create(ImportPartEstimateSchema, { component: 'a', part: ImportPart.TESTS, count: 1, minutesLow: 1, minutesHigh: 2 })]);
+  // The size stays known: a partial scan gives a lower bound.
+  expect(sizeOf(rows.map(component => ({ component, cap: 'tests' })), 'tests')).toEqual({ count: 2, least: true });
+  expect(sizeOf([{ component: rows[0]!, cap: 'tests' }], 'tests')).toEqual({ count: 1, least: false });
   expect(duration(95, 96)).toBe('95–96 min');
   const draft = new Map<string, Timing>();
   const total = () => combine(rowsOf(rows, ['tests'], [], draft).filter(r => r.timing === Timing.NOW)

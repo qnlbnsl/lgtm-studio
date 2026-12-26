@@ -153,12 +153,43 @@ func (i *wholeImport) define(previews uint32) {
 	i.ask(&linkv1.AskOwnerRequest{Question: "May Studio start the site?", ImportChoice: "environment"}, previews)
 }
 
-// approve confirms the final draft of the lead and starts the work.
-func (i *wholeImport) approve(work ...*linkv1.StatementSpec) {
+// confirm sends the final draft of the lead.
+func (i *wholeImport) confirm(work []*linkv1.StatementSpec) *linkv1.WriteEndResultResult {
 	i.t.Helper()
-	revision := i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_WriteEndResult{WriteEndResult: &linkv1.WriteEndResultRequest{
-		Statements: work, ImportScopeReady: true, NextSteps: proto.String("Write the guide and record the tests.")}}}).GetWriteEndResult().GetRevision()
-	_, err := i.work.AgreeEndResult(i.t.Context(), projectRequest(&webv1.AgreeEndResultRequest{ProjectId: i.project, Revision: revision}, i.key()))
+	return i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_WriteEndResult{WriteEndResult: &linkv1.WriteEndResultRequest{
+		Statements: work, ImportScopeReady: true, NextSteps: proto.String("Write the guide and record the tests.")}}}).GetWriteEndResult()
+}
+
+// delivers is a statement that delivers the guide, the tests of the chosen components and the named interfaces.
+func (i *wholeImport) delivers(text string, interfaces ...string) *linkv1.StatementSpec {
+	scope := &linkv1.StatementScope{Guide: true}
+	for _, name := range allSuites {
+		scope.Cells = append(scope.Cells, &linkv1.StatementCell{Component: name, Part: webv1.ImportPart_IMPORT_PART_TESTS})
+	}
+	for _, name := range interfaces {
+		scope.Cells = append(scope.Cells, &linkv1.StatementCell{Component: name, Part: webv1.ImportPart_IMPORT_PART_INTERFACE})
+	}
+	return &linkv1.StatementSpec{Number: proto.Uint32(1), Text: text, Scope: scope}
+}
+
+// approved confirms a final draft that lies inside the saved Extras. The work starts without the owner.
+func (i *wholeImport) approved(work ...*linkv1.StatementSpec) {
+	i.t.Helper()
+	if draft := i.confirm(work); !draft.ApprovedByExtras {
+		i.t.Fatalf("The saved Extras left %q to the owner.", draft.OwnerDecides)
+	}
+	i.stage("import")
+}
+
+// decided confirms a final draft that reaches outside the saved Extras. The owner approves it by hand.
+func (i *wholeImport) decided(work ...*linkv1.StatementSpec) {
+	i.t.Helper()
+	draft := i.confirm(work)
+	if draft.ApprovedByExtras || len(draft.OwnerDecides) == 0 {
+		i.t.Fatalf("The saved Extras gave %v.", draft)
+	}
+	i.stage("define")
+	_, err := i.work.AgreeEndResult(i.t.Context(), projectRequest(&webv1.AgreeEndResultRequest{ProjectId: i.project, Revision: draft.Revision}, i.key()))
 	sqliteCheck(i.t, err)
 	i.stage("import")
 }
@@ -295,8 +326,8 @@ var (
 	webOnly   = []string{"web"}
 )
 
-// A whole import. The owner refuses the previews of 66 screens, moves them to later and approves the
-// rest. After the work and the delivery nothing is open, and the lead completes the import.
+// A whole import. The owner refuses the previews of 66 screens and moves them to later. The saved
+// Extras approve the rest. After the work and the delivery nothing is open, and the lead completes the import.
 func TestWholeImport(t *testing.T) {
 	t.Parallel()
 	wholeServers(t, func(t *testing.T, w wholeServer) {
@@ -306,7 +337,7 @@ func TestWholeImport(t *testing.T) {
 		i.open(false, true, webOnly, allSuites, 0)
 		i.extras(webv1.ImportExtraChoice_TIMING_AS_YOU_GO, true)
 		i.open(false, true, nil, allSuites, 0)
-		i.approve()
+		i.approved(i.delivers("The guide describes the repository."))
 		i.open(false, true, nil, allSuites, 1)
 		i.build()
 		i.open(false, true, nil, nil, 0)
@@ -330,7 +361,16 @@ func TestImportEndsWithRefusedPreviews(t *testing.T) {
 		i := startWholeImport(t, w)
 		i.mapped()
 		i.define(skipPreviews)
-		i.approve()
+		// The approval opens nothing that the text asks for. Each permission is checked where the work happens.
+		i.approved(i.delivers("The guide describes the repository. Install the packages, start the site, run every suite and merge the branch.", "web"))
+		for want, call := range map[string]*linkv1.CallToolRequest{
+			"has not authorized preview launches": {Tool: &linkv1.CallToolRequest_StartImportPreview{StartImportPreview: &linkv1.StartImportPreviewRequest{Name: "Site", Command: "npm run dev", Port: 4173, Component: "web"}}},
+			"project":                             {Tool: &linkv1.CallToolRequest_MergeProject{MergeProject: &linkv1.MergeProjectRequest{ProjectId: i.project}}},
+		} {
+			if sentence := i.tool(i.lead, call).GetRefusal().GetSentence(); !strings.Contains(sentence, want) {
+				t.Fatalf("%T gave %q.", call.Tool, sentence)
+			}
+		}
 		i.build()
 		i.deliver()
 		confirmation := i.open(false, false, webOnly, nil, 0)
@@ -355,7 +395,10 @@ func TestImportEndsWithoutItsMap(t *testing.T) {
 		i.decideMap(webv1.ImportDiscoveryDecision_IMPORT_DISCOVERY_DECISION_GO_ON)
 		i.define(skipPreviews)
 		i.extras(webv1.ImportExtraChoice_TIMING_AS_YOU_GO, true)
-		i.approve()
+		// The owner chose no tests of the legacy product, so their documentation waits for the owner.
+		legacy := i.delivers("The guide describes the repository and the tests of the legacy product.")
+		legacy.Scope.Cells = append(legacy.Scope.Cells, &linkv1.StatementCell{Component: "legacy", Part: webv1.ImportPart_IMPORT_PART_TESTS})
+		i.decided(legacy)
 		i.build()
 		i.deliver()
 		confirmation := i.open(true, false, nil, nil, 0)

@@ -176,7 +176,7 @@ fixture('skips, cancellations and gaps use the project snapshot after old reques
     const items = page.locator('.ex-done li');
     await expect(items).toHaveText(id === 'confirmed' ? ['Architecture map', 'Repository guide', 'Workspace on Machine']
       : ['Architecture map', 'Workspace on Machine']);
-    await expect(page.locator('.ex-foot a')).toHaveAttribute('href', '#/p/' + id + '/end-result');
+    await expect(page.locator('.ex-foot a')).toHaveAttribute('href', '#/p/' + id + '/deliverables');
   }
   for (const id of ['cancelled', 'gap', 'interrupted']) {
     await page.goto(base + id + '/center/import');

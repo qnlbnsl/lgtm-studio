@@ -415,9 +415,19 @@ message lgtm.link.v1.StatementSpec
   5 failure_prevented string
   6 owner_work string
   7 can_defer bool optional
+  8 scope lgtm.link.v1.StatementScope optional
+message lgtm.link.v1.StatementScope
+  1 guide bool
+  2 original_design bool
+  3 cells lgtm.link.v1.StatementCell repeated
+message lgtm.link.v1.StatementCell
+  1 component string
+  2 part lgtm.v1.ImportPart
 message lgtm.link.v1.WriteEndResultResult
   1 revision uint32
   2 numbers uint32 repeated
+  3 approved_by_extras bool
+  4 owner_decides string repeated
 message lgtm.link.v1.MoveProjectRequest
   1 to_phase_id string
   2 output string

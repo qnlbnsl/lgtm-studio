@@ -4,7 +4,7 @@
 // lead's column, and the layout `page` is the Chat screen and the side panel.
 import { Fragment, type ComponentChildren, type RefObject, type VNode } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { agentLabel, agentOf, byId, isMain, openRequests, placePath, projectOf, taskPath, threadRouteForRequest } from './data';
+import { agentLabel, agentOf, byId, isMain, openRequests, placePath, projectOf, resultRoute, taskPath, threadRouteForRequest } from './data';
 import { HOUR, Icon, ago, clock, cx, go, href, update, useNow, useRoute, useStore } from './lib';
 import { AnswerDelivery, type OwnerReply, questionFeedback } from './answer-feedback';
 import * as act from './actions';
@@ -474,7 +474,7 @@ export const messageRefs = (project: Id, items: MessageReferenceView[]): Message
 export function openStatement(project: Id, n: number): void {
   const id = `mc-st-${project}-${n}`;
   update((s) => { s.ui.mcPane = 'doc'; });
-  if (!document.getElementById(id)) go(`/p/${project}/end-result`);
+  if (!document.getElementById(id)) go(resultRoute(project));
   let tries = 0;
   const look = () => {
     const el = document.getElementById(id);
@@ -512,7 +512,7 @@ function ReferenceTags({ refs }: { refs: MessageRefs }) {
       if (r.kind === 'file') return <FileReferenceTag key={i} project={refs.project} agentId={r.checkoutAgentId} path={r.path} />;
       if (r.kind === 'statement') {
         const text = statements?.find((x) => x.number === r.number)?.text;
-        return <a key={i} class="tag" href={href(`/p/${refs.project}/end-result`)} title={text}
+        return <a key={i} class="tag" href={href(resultRoute(refs.project))} title={text}
           onClick={(e) => { e.preventDefault(); openStatement(refs.project, r.number); }}>
           {tx('board.composer.statement', { number: r.number })}
         </a>;

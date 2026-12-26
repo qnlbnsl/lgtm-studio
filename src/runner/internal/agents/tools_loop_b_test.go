@@ -210,7 +210,7 @@ func TestSprintBToolSets(t *testing.T) {
 			t.Fatalf("the lead's tool server lists %q, without %s", names, tool)
 		}
 	}
-	if text != `{"numbers":[1,2],"revision":2}` {
+	if text != `{"approved_by_extras":false,"numbers":[1,2],"owner_decides":[],"revision":2}` {
 		t.Fatalf("write_end_result reached the agent as %s", text)
 	}
 	if _, _, text = listAndCall(t, lead, "move_project", map[string]any{"to_phase_id": "design"}); text != `{"phase_id":"design"}` {

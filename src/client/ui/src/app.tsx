@@ -19,7 +19,7 @@ import {
 } from './lib';
 import { holdSideSlot, setSideSlot } from './side-slot';
 import {
-  emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, ownerDecisions, pendingProposals, importRetries, agentStatus, projectStatus,
+  emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, ownerDecisions, pendingProposals, agentStatus, projectStatus,
   KIND_LABEL, requestLabel, routeForRequest, routeForAgent, byId, selectHarnessCatalog, MAIN, isMain,
   agentTerminalPlace, stageWord,
 } from './data';
@@ -41,7 +41,8 @@ import { ServerDesignTab } from './screens/mocks';
 import { RepoView } from './screens/repo';
 import { AgentFilesPage, agentFilesOffered, useRepositoryFileBellEntries } from './agent-files';
 import { MachineWorktrees, ProjectCenter, ProjectWidgets, resetFilter } from './screens/center';
-import { ImportCenter, ImportSteps, ImportTreeState, importNavigation, isImportProject } from './screens/import-center';
+import { deliverableDecisions } from './screens/import-center/waits';
+import { ImportCenter, ImportSteps, ImportTreeState, importNavigation, importWaits, isImportProject } from './screens/import-center';
 import { discoveryStopped } from './screens/import-center/discover';
 import { useRefusedSignIns } from './sign-in-notice';
 import { MessagesTab, AgentsTab } from './screens/messages';
@@ -246,7 +247,7 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
           const teams = teamsOf(s, p.id).filter((t) => t.lead !== p.lead);
           const inTeamRow = new Set(teams.map((t) => t.id));
           return <div key={p.id}>
-            <TreeRow activity={activity.projects.get(p.id)} kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} {...mainLink} current={projectSelected} label={p.name} icon={null} state={importing ? <ImportTreeState s={s} project={p} /> : ps.n ? ps.n : <span class="faint">{stageWord(p.stage)}</span>} tone={!importing && ps.n ? 'warn' : null} action={<button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={pinned.includes(p.id) ? tx('app.project_tree.unpin_label', { name: p.name }) : tx('app.project_tree.pin_label', { name: p.name })} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
+            <TreeRow activity={activity.projects.get(p.id)} kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} {...mainLink} current={projectSelected} label={p.name} icon={null} state={importing ? <ImportTreeState s={s} project={p} /> : ps.n ? ps.n : <span class="faint">{stageWord(p.stage)}</span>} tone={(importing ? importWaits(s, p) : ps.n) ? 'warn' : null} action={<button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={pinned.includes(p.id) ? tx('app.project_tree.unpin_label', { name: p.name }) : tx('app.project_tree.pin_label', { name: p.name })} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
                 <Icon name={pinned.includes(p.id) ? 'pin-off' : 'pin'} size={13} />
               </button>} />
             {popen && <div class="tree-children" style="--guide:27px">
@@ -780,7 +781,9 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const chatAgent = tab === 'conversation' ? byId(s.agents, p3 || lead.id) : null;
   const chatName = chatAgent?.project === project.id ? chatAgent.name : undefined;
   // An address without a view moves to the project's first view once the project's stage names it.
-  const moved = (!route.parts[2] && home ? home + (q ? '?' + q : '') : null);
+  // The requirements of an import stand in its Deliverables, so their earlier address moves there.
+  const moved = !route.parts[2] && home ? home + (q ? '?' + q : '')
+    : importing && tab === 'end-result' ? 'deliverables' + (q ? '?' + q : '') : null;
   useEffect(() => {
     if (!moved) return;
     if (tab === 'terminal') act.setPref('termOpen', true);
@@ -812,10 +815,9 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   if (!tab) return <div class="page" data-main aria-busy="true" />;
   const other = s.ui.panelAgent && agentOf(s, s.ui.panelAgent);
   const side = other && other.project === project.id && other.id !== chatAgent?.id ? other : null;
-  const proposals = pendingProposals(s, project).length + importRetries(s, project).length;
   const tabs: TabItem[] = importing ? [
     { id: 'center', label: tx('import_center.tab'), icon: 'layers' },
-    { id: 'deliverables', label: tx('workflow.result.deliverables') },
+    { id: 'deliverables', label: tx('workflow.result.deliverables'), count: deliverableDecisions(s, project), tone: 'warn' },
     { id: 'board', label: tx('app.project_navigation.board') },
     { id: 'design/architecture', label: tx('import_center.map') },
     { id: 'questions', label: tx('app.project_navigation.questions'), count: waitingQuestions(s, project.id).length, tone: 'warn' },
@@ -829,7 +831,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     { id: 'center', label: tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: true },
     chatsOffered() && { id: 'chats', label: tx('chats.tab') },
     { id: 'board', label: tx('app.project_navigation.board') },
-    (proposals || homeTab(s, project) === 'end-result') && { id: 'end-result', count: proposals, tone: 'warn', label: tx('app.project_navigation.end_result') },
+    (pendingProposals(s, project).length || homeTab(s, project) === 'end-result') && { id: 'end-result', count: pendingProposals(s, project).length, tone: 'warn', label: tx('app.project_navigation.end_result') },
     // The mock has a view for the questions of a project. The live website does not have it yet.
     { id: 'questions', label: tx('app.project_navigation.questions'), count: waitingQuestions(s, project.id).length, tone: 'warn' },
     // The view says where the project is, so its tab carries the stage. The address keeps its old name.
@@ -859,7 +861,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     <ServerTerminalPanel s={s} place={{ projectId: project.id }} />
   </div> : view;
   const current = deliverables ? 'deliverables' : importing && tab === 'design' && p3 === 'architecture' ? 'design/architecture'
-    : (realPage && REAL_TABS.includes(tab) ? (tab === 'end-result' && realDefined && !importing ? 'status' : tab) : realPage && tab === 'sprint' ? 'board' : realPage && tab === 'team' ? 'status' : null);
+    : (realPage && REAL_TABS.includes(tab) ? (tab === 'end-result' && realDefined ? 'status' : tab) : realPage && tab === 'sprint' ? 'board' : realPage && tab === 'team' ? 'status' : null);
   const wizard = current === 'center' && tab === 'center' && importing ? importNavigation(s, project, p3) : null;
   const leadChat = importing && tab === 'conversation' && !viewed && !lost && (!!realPage);
   if (leadChat || realPage && (tab === 'chats' || tab === 'conversation' && !serverAgentDetails)) return <div class="workspace">
@@ -879,15 +881,12 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   </div>;
   const serverDesign = !!realPage && tab === 'design' && (mockupsOffered() || browserAvailable() || mapsOffered());
   let body: ComponentChildren;
-  // Import scope approval and review keep their own end-result address.
-  // The import project has a separate, empty Deliverables tab.
-  if (deliverables) body = <div class="page" data-main />;
+  if (deliverables) body = <EndResultView s={s} project={project} />;
   else if (wizard) body = <ImportCenter s={s} project={project} navigation={wizard} />;
   else body = realPage && finishedPage ? <div class="wf" data-main>
       <ServerStatusNav project={project} current="finished" />
       <ServerFinished key={project.id} s={s} p={project} />
     </div>
-    : realPage && importing && tab === 'end-result' ? <EndResultView s={s} project={project} />
     : realPage && (tab === 'end-result' && realDefined || tab === 'status' && p3 === 'result') ? <div class="ag-view">
       <ServerStatusNav project={project} current="result" />
       <EndResultView s={s} project={project} />
@@ -930,7 +929,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
       </Empty>
     </div>;
   const serverCode = !!realPage && (tab === 'files' && filesOffered() || tab === 'git' && gitOffered());
-  const flush = !!realPage && ['end-result', 'questions', 'board', 'sprint', 'message-board'].includes(tab) || serverCode || serverDesign;
+  const flush = deliverables || !!realPage && ['end-result', 'questions', 'board', 'sprint', 'message-board'].includes(tab) || serverCode || serverDesign;
   // With the terminal open, the view keeps the upper part and the terminal takes the lower part.
   const fill = !viewed && (!!wizard || flush || tab === 'conversation');
   body = withServerTerm(body, fill);

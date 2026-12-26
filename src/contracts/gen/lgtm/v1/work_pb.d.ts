@@ -3538,6 +3538,21 @@ export declare type EndResult = Message<"lgtm.v1.EndResult"> & {
    * @generated from field: string next_steps = 7;
    */
   nextSteps: string;
+
+  /**
+   * True when the agreement comes from the saved Extras of the import, and not from a decision of its own.
+   *
+   * @generated from field: bool agreed_by_extras = 8;
+   */
+  agreedByExtras: boolean;
+
+  /**
+   * The proposals and the declared cells outside the saved Extras of an import, one sentence for each, at most 16.
+   * Empty while the scope is not confirmed and after the agreement.
+   *
+   * @generated from field: repeated string approval_reasons = 9;
+   */
+  approvalReasons: string[];
 };
 
 /**
@@ -3628,6 +3643,13 @@ export declare type Statement = Message<"lgtm.v1.Statement"> & {
    * @generated from field: bool dropped_by_owner = 11;
    */
   droppedByOwner: boolean;
+
+  /**
+   * True when the import lead declared a cell that the saved Extras do not import now.
+   *
+   * @generated from field: bool outside_extras = 12;
+   */
+  outsideExtras: boolean;
 };
 
 /**

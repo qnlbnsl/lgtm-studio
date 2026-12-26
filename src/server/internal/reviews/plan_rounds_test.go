@@ -36,6 +36,16 @@ func TestUpgradeExistingPlanRounds(t *testing.T) {
 		}
 		before[file.Name()] = &fstest.MapFile{Data: data}
 	}
+	// The plans of the fixture use today's code, which writes the columns of migration 0028.
+	columns, err := fs.ReadFile(part.Files, "0028_extras_approval.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, file := range before {
+		if strings.HasPrefix(name, "0015_") {
+			file.Data = append(append(file.Data, '\n'), columns...)
+		}
+	}
 	f := newFixtureAt(t, store.Migrations{Part: part.Part, Files: before})
 	f.plan()
 	f.plan()
@@ -48,6 +58,10 @@ INSERT INTO review_rounds (series_id, number, mode, closed_at)
 SELECT id, r, 1, transaction_timestamp() FROM review_series CROSS JOIN generate_series(1, 2) r;
 INSERT INTO review_findings (id, series_id, round, number, review_task_id, statement, severity, text, settled)
 VALUES ('a', 'plan1', 2, 1, 't1', 'E1', 2, 'A major.', 2), ('b', 'plan2', 2, 1, 't2', 'E2', 3, 'A blocker.', 3)`)
+		return err
+	})
+	f.write("The columns that the upgrade adds could not be removed", func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "ALTER TABLE project_stages DROP COLUMN agreed_by_extras; ALTER TABLE end_result_statements DROP COLUMN scope")
 		return err
 	})
 	if err := f.db.Migrate(t.Context(), workflow.Migrations(), roles.Migrations(), part); err != nil {

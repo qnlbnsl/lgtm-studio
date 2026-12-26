@@ -504,3 +504,13 @@ The report stays when the turn is cancelled or errors afterwards.
 When a later turn of the explorer answered, `last_answer` carries that answer, and field 22, `discovery_report`, carries the report.
 Field 141 of the tool calls, `turn`, names the turn that handed the report in, so a late call never replaces a newer report.
 The rules are the same in every deployment mode.
+
+On 2026-12-26, an amendment to link revision 9 added the scope of a statement and two fields to `WriteEndResultResult`.
+Field 8 of `StatementSpec`, `scope`, declares what a statement of a direct import covers.
+A `StatementScope` names the repository guide, the original design and up to 512 cells, and a `StatementCell` is one component of the saved inventory with one extra.
+The server refuses a statement of a direct import without a scope, except an exclusion or a proposal.
+Field 3, `approved_by_extras`, tells the import lead that its confirmed scope lies inside the saved Extras and that the import has started.
+Field 4, `owner_decides`, names what the saved Extras do not approve, and the import then waits for the owner.
+Fields 8 and 9 of `EndResult` give the website the same two facts, `agreed_by_extras` and `approval_reasons`.
+Field 12 of `Statement`, `outside_extras`, marks a statement that declares a cell which the saved Extras do not import now.
+The rules are the same in every deployment mode.

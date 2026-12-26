@@ -3849,7 +3849,7 @@ To add the tool to an existing conversation, resume it from a new Super chat she
 
 On 2026-12-18, the owner chose a staged workflow for new repository imports.
 Personal installations and connected servers follow the same workflow.
-The import lead agrees the deliverables with the owner in Define.
+The import lead writes the deliverables in Define, and since 2026-12-26 the saved Extras approve what lies inside them.
 Independent teams can start together once their dependencies are complete.
 
 Each team inventories its assets and records how it will divide the work.

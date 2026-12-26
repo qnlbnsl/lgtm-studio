@@ -20,11 +20,11 @@ test('the repository opens an independent import project from the Start importin
   const steps = page.getByRole('list', { name: 'Import steps' });
   await expect(steps.getByRole('button', { name: /Discover/ })).toHaveAttribute('aria-current', 'step');
   await page.getByRole('link', { name: 'Import requirements', ...exact }).click();
-  await expect(page).toHaveURL(/#\/p\/[^/]+\/end-result/);
+  await expect(page).toHaveURL(/#\/p\/[^/]+\/deliverables$/);
   const draft = page.getByRole('complementary', { name: 'Import requirements' });
   await expect(draft).toContainText('The guide describes the repository');
   await expect(draft).not.toContainText(/Refine these requirements|Review the requirements|start_worker|Begin Define/);
-  await expect(page.getByRole('button', { name: 'Approve requirements and start import', ...exact })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Approve requirements and start import', ...exact })).toHaveCount(0);
   await expect(page.getByText('Discovery and scope decisions are still pending.', exact)).toBeVisible();
   await expect(page.getByText('Discovery has begun.', exact)).toBeVisible();
   await expect(page.locator('[data-waiting-dock]')).toHaveCount(0);

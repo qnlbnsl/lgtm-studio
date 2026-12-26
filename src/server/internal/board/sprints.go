@@ -623,7 +623,7 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 		return handoff(p.LeadID, "Deliverable "+sprint.label()+" is awaiting independent review. Integrate its commits into your local import branch first. "+importReviewerStart(team)+" Studio applies the verdict. Keep the team available for fixes. Team evidence:\n"+out.text)
 	}
 	if p.Import && phase.GetId() == "paused" {
-		return handoff(p.LeadID, "Deliverable "+sprint.label()+": "+out.text+" Continue independent work. The owner can allow one more fix and review in Import deliverables. Do not ask again, retry or amend requirements to authorize a repair.")
+		return handoff(p.LeadID, "Deliverable "+sprint.label()+": "+out.text+" Continue independent work. The owner can allow one more fix and review in Deliverables. Do not ask again, retry or amend requirements to authorize a repair.")
 	}
 	if p.Import && out.byOwner && out.text == retryAuthorized {
 		if _, err := tx.Exec(ctx, "UPDATE sprints SET acceptance_result=NULL WHERE id=$1", sprint.ID); err != nil {

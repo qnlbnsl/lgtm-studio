@@ -13,8 +13,8 @@ export type Level = 1 | 2 | 3 | 4 | 5;
 
 /** The range of elapsed time of one extra, in minutes, with its complexity and what it was counted from. */
 export interface Estimate { level: Level; low: number; high: number; count: number }
-/** Only a measured absence removes a cell. A partial count or a missing estimate leaves the choice available. */
-export type Cell = { estimate: Estimate } | { absent: 'none' | 'partial' | 'unknown' };
+/** Only a measured absence removes a cell. A partial count or a missing estimate leaves the choice available. `least` is what a partial scan found. */
+export type Cell = { estimate: Estimate } | { absent: 'none' | 'partial' | 'unknown'; least?: number };
 export interface ExtrasComponent { name: string; path: string; shared: boolean; database?: boolean; signIn?: boolean; tests: Cell; ui: Cell }
 
 export const keyOf = (component: ExtrasComponent, cap: Cap): string => component.path + ':' + cap;
@@ -28,7 +28,7 @@ export const eligible = (cell: Cell) => 'estimate' in cell || cell.absent !== 'n
 const toLevel = (n: number): Level => (n >= 5 ? 5 : n <= 1 ? 1 : n) as Level;
 const cellOf = (estimates: ImportPartEstimate[], part: ImportPart, component: ArchitectureComponent): Cell => {
   const found = estimates.find(e => e.part === part && e.component === component.name);
-  if (component.countsPartial) return { absent: 'partial' };
+  if (component.countsPartial) return { absent: 'partial', least: part === ImportPart.TESTS ? component.tests : component.screens };
   if (found) return { estimate: { level: toLevel(found.complexity), low: found.minutesLow, high: found.minutesHigh, count: found.count } };
   const available = part === ImportPart.TESTS ? component.tests > 0 : component.screens > 0 || component.hasInterfaceComponents;
   return { absent: available ? 'unknown' : 'none' };
@@ -84,6 +84,15 @@ export function rowsOf(components: ExtrasComponent[], caps: Cap[], initial: Pick
 
 /** One selected cell. */
 export interface Item { component: ExtrasComponent; cap: Cap; estimate?: Estimate }
+
+/** How many screens or tests a selection holds. A partial scan gives a lower bound, and a missing count gives none. */
+export function sizeOf(items: Pick<Item, 'component' | 'cap'>[], cap: Cap): { count: number; least: boolean } {
+  const cells = items.filter(i => i.cap === cap).map(i => i.component[cap]);
+  return {
+    count: cells.reduce((sum, cell) => sum + ('estimate' in cell ? cell.estimate.count : cell.least ?? 0), 0),
+    least: cells.some(cell => !('estimate' in cell)),
+  };
+}
 
 /** The estimate of a selection. */
 export interface Combined { items: Item[]; low: number; high: number; level: Level; agents: number; drivers: Item[] }

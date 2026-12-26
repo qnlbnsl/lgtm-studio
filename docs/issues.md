@@ -6951,24 +6951,18 @@ The result, such as a disk image, reaches the owner from the website.
 The permission level, the approval of the machine and its limit of agents apply as on every other machine.
 Where: `StartWorker` in `src/server/internal/agents/workers.go`; `StartWorkerRequest` in `src/contracts/proto/lgtm/link/v1/tools.proto`; `src/server/internal/testruns/legs.go`.
 
-## 2700. An import asks for approval twice and hides the second approval
+## 2702. The Extras step has no time estimate for a large component
 
-Found on 2026-12-26 in a real import. State: open. Priority: P0, decided on 2026-12-26.
-The owner saves the Extras, and the lead then writes the detailed requirements from that choice.
-The import stops until the owner approves these requirements as well.
-The import workflow of 2026-12-18 states that there is no separate plan approval.
-The page shows "Import in progress" while the import waits for the owner, although no agent works.
-The approval has no tab of its own, and only the button "Import requirements" at the end of the Extras step leads to it.
-The tab "Deliverables" of an import opens a page without any content at every stage, so it shows neither the deliverables nor the approval.
-Every deployment mode behaves in the same way.
-What must hold: saving the Extras approves the import, and the work starts once the lead has written the requirements.
-The requirements stay readable, and the owner can still change them or end the import.
-Studio asks again only for something outside the choice, such as another component, a package installation without permission, or tests that were not chosen.
-The owner sees the size of the work before saving, and the button says that it starts the import.
-The tab "Deliverables" shows the deliverables of the import and their state.
-While an import waits for the owner, the page says so and leads to the decision.
-The owner sees a picture of changed wording before it goes live.
-Where: `src/client/ui/src/screens/import-center/extras.tsx` and `index.tsx`; `EndResultView` in `src/client/ui/src/screens/mission.tsx`; the tabs of an import in `src/client/ui/src/app.tsx`; `AgreeEndResult` on the server.
+Found on 2026-12-26 in a scan of this repository. State: open.
+The scan of an import reads at most 16 megabytes of source to count the tests and the screens.
+This repository holds about 47 megabytes of source, so the counts of `src/client`, `src/server` and `src/runner` are partial.
+A partial count has no time estimate, and the choice of such a part starts at Skip.
+The step therefore shows the 46 screens that the scan found as a lower bound, and it says that a time estimate is unavailable.
+The requirements of the real import named 42 screens of the website, 3 screens of the desktop application and 17 components.
+The scan counts no components of a user interface, so the size leaves them out.
+Every deployment mode behaves in the same way, because the machine that holds the folder scans it.
+What must hold: a component whose screens were all read has an estimate for its user interface, even when some of its tests were not read.
+Where: `countByteBudget` in `src/runner/internal/checkout/import_counts.go`; `Estimate` in `src/server/internal/importscope/estimate.go`; `cellOf` in `src/client/ui/src/screens/import-center/extras-model.ts`.
 
 ## 2703. The usage of describing agents can reach the wrong job or no job
 
@@ -6997,3 +6991,28 @@ The second gap was found by reading and was not run.
 What must hold: every returned task gets its reminder on both databases, and the lead that receives the notice can read and stop the worker.
 Every deployment mode has the second gap, and personal mode with SQLite has the first.
 Where: `addEvent` in `src/server/internal/board`; `WorkerOf` in `src/server/internal/agents/workers.go`; `src/server/internal/agents/unfiled.go`.
+
+## 2705. A managed preview can start a component that Extras leave out
+
+Found on 2026-12-26 in a review of the import approval. State: open.
+The tool `start_import_preview` takes the path of a component and a command that starts the application.
+The server checks that the user interface of the named component is set to Now and that the owner permits previews.
+The runner then starts the command in the checkout, and it does not check which component the command starts.
+A call that names one component on Now can therefore start another component that the owner set to Skip.
+A review confirmed this on the runner with two components.
+A command that an agent runs in its own shell has the same limit, because only the permission level and its requests apply to it.
+Every deployment mode behaves in the same way.
+What must hold: a managed preview runs only the application of the component that it names, and that component has the owner's permission.
+Another component needs its own call, and Studio refuses it unless its user interface is set to Now.
+Where: `StartImportPreview` in `src/server/internal/previews/import.go`; `Refusal` in `src/server/internal/importscope/permission.go`; the start of the command in `src/runner/internal/previews/run.go`.
+
+## 2706. The lead can still propose a requirement after the import has left its phase Import
+
+Found on 2026-12-26 in the work on issue 2700. State: open.
+During the delivery of an import the server accepts a new proposal of the lead.
+The owner can then neither accept nor drop it, because both answers say that the import is already complete.
+The page can say that it waits for the owner, although no answer is possible.
+A proposal that is still open when the delivery starts has the same end.
+What must hold: the server refuses a proposal after the phase Import, and a proposal that is open at the start of the delivery gets a clear end.
+Every deployment mode behaves in the same way.
+Where: the tools of the end result in `src/server/internal/board/end_result.go`; the phases of an import in `src/server/internal/board/import.go`.

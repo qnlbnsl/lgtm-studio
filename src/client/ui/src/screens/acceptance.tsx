@@ -1,7 +1,7 @@
 // Acceptance is independent of the task outcome. One agreed check can cover several assignments.
 import { useState } from 'preact/hooks';
 import type { AcceptanceCheck } from '@lgtm/api/work';
-import { agentOf, answerableRequests, routeForRequest } from '../data';
+import { agentOf, answerableRequests, resultRoute, routeForRequest } from '../data';
 import { href } from '../lib';
 import { projectBoardLoaded, projectStage, sprintsOfProject, tasksOfProject, type WireSprint, type WireTask } from '../server/work-records';
 import { t } from '../texts';
@@ -111,7 +111,7 @@ export function ProjectAcceptance({ s, projectId }: { s: State; projectId: strin
     </div>
     {gaps.length > 0 && <details class="acceptance-row">
       <summary class="warn-text">{t('acceptance.unassigned')} <span class="count">{gaps.length}</span></summary>
-      {gaps.map(st => <p key={st.number}><a class="link" href={href(`/p/${projectId}/end-result`)}>{st.number}. {st.text}</a></p>)}
+      {gaps.map(st => <p key={st.number}><a class="link" href={href(resultRoute(projectId))}>{st.number}. {st.text}</a></p>)}
     </details>}
     {!shown.length && !gaps.length && <p class="cc-none muted" data-empty>{t('acceptance.no_decisions')}</p>}
     {states.map(status => {

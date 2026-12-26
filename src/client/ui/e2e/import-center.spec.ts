@@ -29,7 +29,7 @@ const steps = (page: Page) => page.getByRole('list', { name: 'Import steps', ...
 const step = (page: Page, name: string) => steps(page).getByRole('button', { name: new RegExp('^\\d?\\s*' + name) });
 
 wizard.describe('Import center', () => {
-  wizard('the Import lead toggle preserves the Extras draft and Deliverables stays empty', async ({ page, studio }, info) => {
+  wizard('the Import lead toggle preserves the Extras draft and Deliverables opens the requirements', async ({ page, studio }, info) => {
     wizard.skip(info.project.name !== 'desktop', 'The Import center is designed for the laptop.');
     await open(page, studio, '/p/importlgtm/center', 'lgtm');
     const lead = page.getByRole('button', { name: 'Import lead', ...exact });
@@ -43,7 +43,7 @@ wizard.describe('Import center', () => {
     const views = page.getByRole('navigation', { name: 'Project views', ...exact });
     await views.getByRole('link', { name: 'Deliverables', ...exact }).click();
     await expect(views.getByRole('link', { name: 'Deliverables' })).toHaveAttribute('aria-current', 'page');
-    await expect(page.locator('.view-body [data-main]')).toBeEmpty();
+    await expect(page.getByRole('complementary', { name: 'Import requirements', ...exact })).toBeVisible();
     await views.getByRole('link', { name: 'Map', ...exact }).click();
     await expect(page).toHaveURL(/importlgtm\/design\/architecture$/);
     await expect(views.getByRole('link', { name: 'Map' })).toHaveAttribute('aria-current', 'page');

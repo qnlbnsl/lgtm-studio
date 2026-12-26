@@ -1,4 +1,4 @@
-// The owner starts a direct import. The import lead turns the owner's request into three checks. The leads and the two reviewers use the scripted adapter.
+// The owner starts a direct import. The import lead turns the owner's request into three checks, and the saved Extras approve them. The leads and the two reviewers use the scripted adapter.
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { exact, plan, record, release, signIn, text, wait } from './support';
 
@@ -37,7 +37,7 @@ test('an approved import requires all three checks even without child tasks', as
     { call: { tool: 'read_import_extras', result: 'extras', arguments: {} } },
     { call: { tool: 'write_end_result', result: 'requirements', arguments: {
       import_scope_ready: true,
-      statements: [{ number: 1, text: checks.map(check => '- ' + check).join('\n') }, { text: exclusion, exclusion: true }],
+      statements: [{ number: 1, scope: { guide: true }, text: checks.map(check => '- ' + check).join('\n') }, { text: exclusion, exclusion: true }],
     } } },
     text('The three checks are ready.'),
     startWorker('team'), startWorker('partial'), startWorker('complete'),
@@ -68,18 +68,18 @@ test('an approved import requires all three checks even without child tasks', as
   const extras = steps.getByRole('button', { name: /Extras/ });
   await expect(extras).toBeEnabled({ timeout: 30000 });
   await extras.click();
-  const save = page.getByRole('button', { name: 'Save extras', ...exact });
+  const save = page.getByRole('button', { name: 'Save and start import', ...exact });
   await expect(save).toBeEnabled();
   const skip = page.getByRole('button', { name: 'Skip all extras', ...exact });
   if (await skip.count() && await skip.isEnabled()) await skip.click();
   await save.click();
   await expect(page.getByText('Extras skipped', exact)).toBeVisible();
   await release(request, 'extras-saved');
-  await page.getByRole('link', { name: 'Import requirements', ...exact }).click();
-  const requirements = page.getByRole('complementary', { name: 'Import requirements' });
-  await expect(requirements).toContainText(checks[2]!);
-  await requirements.getByRole('button', { name: 'Approve requirements and start import' }).click();
-  await expect(page.getByRole('heading', { name: 'Import deliverables', ...exact })).toBeVisible();
+  // No approval follows. The confirmed scope of the lead starts the work.
+  await page.getByRole('navigation', { name: 'Project views', ...exact }).getByRole('link', { name: 'Deliverables', ...exact }).click();
+  const deliverables = page.getByRole('complementary', { name: 'Import deliverables', ...exact });
+  await expect(deliverables).toContainText(checks[2]!, { timeout: 30000 });
+  await expect(deliverables).toContainText('approved by Extras at');
   const project = /#\/p\/([^/?]+)/.exec(page.url())![1];
   const acceptance = page.getByRole('region', { name: 'Acceptance' });
   await expect(acceptance).toContainText('0 of 3 verified');

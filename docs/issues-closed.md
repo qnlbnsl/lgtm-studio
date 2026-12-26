@@ -27953,6 +27953,36 @@ An existing map needs a new scan to recover calls that pointed to a draft.
 The fix applies in all four deployment modes.
 The checks include `TestClassifyUsesTestEvidence`, `TestBareScriptTestEvidence`, `TestRepositoryScanCountsTestsAndScreens`, `TestScanServiceNamesAndDrafts`, `TestScanContractEvidence`, `TestGraphKeepsContractPackageNames` and `TestGraphHonorsContractEvidence`.
 
+## 2700. An import asks for approval twice and hides the second approval
+
+Found on 2026-12-26 in a real import. State: closed. Priority: P0, decided on 2026-12-26.
+The owner saved the Extras, and the lead then wrote the detailed requirements from that choice.
+The import stopped until the owner approved these requirements as well, although the import workflow of 2026-12-18 has no separate plan approval.
+The page said "Import in progress" while no agent worked, and only a button at the end of the Extras step led to the approval.
+The tab "Deliverables" was a placeholder of 2026-12-21 without any content.
+Fixed: saving the Extras is the approval, and the button of the step says that it starts the import.
+Each requirement declares what it covers as data: the guide, the original design, or pairs of a component and an extra.
+The server compares this data with the saved choice in the write that confirms the requirements, and it does not judge their text.
+When every declared part is set to Now and no requirement is a proposal, the same write agrees them, records that the approval came from the saved Extras and starts the work.
+The tool refuses an incomplete declaration with its exact reason, so the lead corrects it and the owner is not asked.
+Only a proposal and a declared part outside the choice wait for the owner.
+The briefs of the teams and of the reviewers carry the saved choice, and they say that it wins over the text of a requirement.
+The tab "Deliverables" holds the requirements, the findings with the approval, and later the state, the tasks and the evidence of each deliverable.
+The earlier address of the end result opens the same tab for an import, and a mark on the tab shows that an approval waits there.
+The header of the Import center and the project tree say what waits for the owner, and the header leads to it.
+The Extras step shows the number of selected screens and tests beside the time before the owner saves.
+An import that waited under the earlier rule keeps waiting, and its approval stands in the tab "Deliverables".
+Every deployment mode behaves in the same way, on PostgreSQL and on SQLite.
+A review on the same day found seven more places where the page hid a decision or named the wrong person, and each is repaired.
+A local merge that did not finish and reopened requirements now wait for the owner in the header, in the project tree and on the tab.
+A proposal waits only after the lead confirmed the draft, and an import that ends offers no decision.
+The confirmation of the draft matters only in Define, so a proposal during the work also waits in the header, in the project tree and on the tab.
+The requirements can be reopened only until the import leaves the phase Import, because no later revision can be approved after it.
+A later approval by the owner replaces the record of the approval by Extras.
+A requirement outside the choice is no longer shown as requested by the owner.
+A measured import keeps its percentage in the project tree and shows a mark beside it while something waits.
+The checks are `TestSavedExtrasStartTheImport`, `TestRealPlanStartsByItself`, `TestScopeBeyondExtrasWaits`, `TestIncompleteScopeIsRefused`, `TestSavedExtrasNeedACurrentConfirmation`, `TestOwnerDecisionReplacesTheApprovalOfExtras`, `TestImportProposalNeedsNoConfirmationAfterDefine`, `TestImportRequirementsStayAgreedAfterTheWork`, `TestImportBriefsCarryTheLimits`, `TestWholeImport`, `TestImportEndsWithRefusedPreviews` and `import-approval.spec.ts`.
+
 ## 2701. A worker could leave a task claimed without filing its result or alerting its lead
 
 Found on 2026-12-26 during an import. State: closed.
