@@ -153,5 +153,5 @@ it('saves the same mixed Extras grid after a group edit, a panel edit and regrou
   project.importExtras = { cells, suites: ['web'] };
   show();
   expect(root.querySelectorAll('table input:disabled')).toHaveLength(9);
-  expect(root.querySelector('.ex-foot')?.textContent).toContain('Extras are saved');
+  expect(root.querySelector('.ex-foot')?.textContent).toContain('Import requirements saved');
 });
