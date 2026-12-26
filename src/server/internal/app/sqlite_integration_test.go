@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -20,38 +19,29 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agentfiles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/architecture"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/attachments"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/chats"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/checkouts"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/connections"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/labels"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/notify"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/signins"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	migratedstore "github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -93,53 +83,19 @@ func TestSQLitePropertyRecoveryGuidance(t *testing.T) {
 	}
 }
 
-// Save only the empty schema. Close the last connection before reading the
-// database so SQLite checkpoints the write-ahead log. Each case starts its
-// own services and checks the migration ledger on its own writable copy.
-var sqliteSchema struct {
-	once sync.Once
-	data []byte
-	err  error
-}
+var sqliteSchema = migratedstore.SQLiteTemplate(migrations()...)
 
 func sqliteServicePath(t *testing.T, name string) string {
 	t.Helper()
-	sqliteSchema.once.Do(func() {
-		path := filepath.Join(t.TempDir(), "schema.sqlite")
-		db, err := store.OpenSQLite(t.Context(), path)
-		if err != nil {
-			sqliteSchema.err = err
-			return
-		}
-		sqliteSchema.err = db.Migrate(t.Context(), sqliteServiceParts()...)
-		db.Close()
-		if sqliteSchema.err == nil {
-			sqliteSchema.data, sqliteSchema.err = os.ReadFile(path)
-		}
-	})
-	sqliteCheck(t, sqliteSchema.err)
 	path := filepath.Join(t.TempDir(), name)
-	sqliteCheck(t, os.WriteFile(path, sqliteSchema.data, 0o600))
+	sqliteSchema(t, path)
 	return path
-}
-
-func sqliteServiceParts() []store.Migrations {
-	return []store.Migrations{
-		auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(),
-		connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(),
-		requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(),
-		settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(),
-		actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(),
-		labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations(),
-		architecture.Migrations(),
-	}
 }
 
 func sqliteMigrate(t *testing.T, db *store.Store) {
 	t.Helper()
 	ctx := t.Context()
-	parts := sqliteServiceParts()
+	parts := migrations()
 	sqliteCheck(t, db.Migrate(ctx, parts...))
 	sqliteCheck(t, db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		for _, part := range parts {

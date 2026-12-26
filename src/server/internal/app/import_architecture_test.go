@@ -71,7 +71,10 @@ func (r *importRunner) event(event *linkv1.Event) {
 	event.Number = r.mark + 1
 	sqliteCheck(r.t, r.stream.Send(&linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Event{Event: event}}))
 	select {
-	case through := <-r.acks:
+	case through, ok := <-r.acks:
+		if !ok {
+			r.t.Fatal("The runner stream ended before the server acknowledged the event.")
+		}
 		if through != event.Number {
 			r.t.Fatalf("The event %d was acknowledged through %d.", event.Number, through)
 		}
@@ -94,7 +97,10 @@ func (r *importRunner) next(wanted func(*linkv1.Command) bool) *linkv1.Command {
 	limit := time.After(testtime.Wait(r.t, 30*time.Second))
 	for {
 		select {
-		case command := <-r.commands:
+		case command, ok := <-r.commands:
+			if !ok {
+				r.t.Fatal("The runner stream ended before the expected command arrived.")
+			}
 			if wanted(command) {
 				return command
 			}
@@ -265,6 +271,9 @@ func startImportRunner(t *testing.T, w wholeServer) (*importRunner, *webv1.Repos
 	r.stream, r.token, r.mark = stream, welcome.GetConnectionToken(), welcome.GetLastEventNumber()
 	r.write("UPDATE link_connections SET start_agent_policy_version=3 WHERE machine_id=$1", r.machine.ID)
 	go func() {
+		// No command or acknowledgement can arrive after the stream ends.
+		defer close(r.commands)
+		defer close(r.acks)
 		for {
 			frame, err := stream.Receive()
 			if err != nil {
@@ -351,6 +360,11 @@ func (w wholeServer) enroll(t *testing.T) *machinetest.Machine {
 	return machine
 }
 
+// The first schema copy releases all the waiting SQLite servers at once.
+// With six concurrent imports under the race detector, a runner lost its
+// database connection. Keep at most three of these whole servers live.
+var localImportSlots = make(chan struct{}, 3)
+
 // wholeServers runs a test against the assembled server on both databases.
 func wholeServers(t *testing.T, test func(*testing.T, wholeServer)) {
 	t.Run("PostgreSQL", func(t *testing.T) {
@@ -363,11 +377,16 @@ func wholeServers(t *testing.T, test func(*testing.T, wholeServer)) {
 	})
 	t.Run("SQLite", func(t *testing.T) {
 		t.Parallel()
+		localImportSlots <- struct{}{}
+		t.Cleanup(func() { <-localImportSlots })
 		cfg, keys := localConfig(t), new(testUserKeys)
+		sqliteCheck(t, makeWorkspace(cfg.DataFolder))
+		path := filepath.Join(cfg.DataFolder, "studio.sqlite")
+		sqliteSchema(t, path)
 		startLocal(t, cfg, keys)
 		owner := appClient(t)
 		signIn(t, owner, cfg)
-		db, err := store.OpenSQLite(t.Context(), filepath.Join(cfg.DataFolder, "studio.sqlite"))
+		db, err := store.OpenSQLite(t.Context(), path)
 		sqliteCheck(t, err)
 		t.Cleanup(db.Close)
 		test(t, wholeServer{keys: keys, db: db, projectApp: &projectApp{cfg: cfg, http: owner,
