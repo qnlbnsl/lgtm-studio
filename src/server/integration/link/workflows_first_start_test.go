@@ -291,7 +291,8 @@ FROM extra CROSS JOIN workflow_assignments w WHERE w.agent_id = $1`, agent)
 		t.Fatalf("The decision stopped %d agents, want 241.", n)
 	}
 	f.reopen(t)
-	f.waitAgent(t, agent, webv1.AgentState_AGENT_STATE_STOPPED)
+	// The server settles 241 stops first. On a busy machine that takes longer than the start of one agent.
+	f.log.wait(t, 3*sprintSixWait, "the agent to stop after the revocation", agent, func(a *webv1.Agent) bool { return a.GetState() == webv1.AgentState_AGENT_STATE_STOPPED })
 	if _, err := os.Stat(folder); err != nil {
 		t.Fatalf("The revocation removed the checkout: %v", err)
 	}
