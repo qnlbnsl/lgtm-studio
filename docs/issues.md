@@ -6874,3 +6874,13 @@ A download from GitHub ran at about twenty kilobytes a second, while another fil
 The runner keeps such a connection until the limit of the whole transfer.
 Where: `adapterCache.fetch` in `src/runner/internal/agents/adapter.go`.
 A repair would open a new connection when the speed stays below a lower limit for some seconds.
+
+## 2689. The server's refusal of a plan exit can end the turn while a lowering waits
+
+Found on 2026-12-25 by reading the code, and not seen in a run.
+The server judges a request by the lowered level as soon as the lowering waits, but the runner keeps the higher level until the command `SetLevel` reaches it.
+A Claude Code agent can ask to leave its plan mode in that time.
+The server then denies the request, and the runner cannot tell this denial from the owner's own.
+When the denial reaches the runner before `SetLevel`, the runner sends the option `reject`, the adapter ends the turn as cancelled, and the report in the plan is lost.
+Where: `ApplyRequestAsked` in `src/server/internal/requests/apply.go`, and `answerRequest` in `src/runner/internal/agents/requests.go`.
+A repair would say in the command `AnswerRequest` that the level refused the request, or send it after the lowering is applied.
