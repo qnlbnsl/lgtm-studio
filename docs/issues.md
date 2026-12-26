@@ -7100,3 +7100,15 @@ The rule protects the browser from foreign pages, so an exception needs its own 
 What must hold: an import says early that such a state cannot be shown, and it can end with that state recorded as a limitation.
 Every deployment mode behaves in the same way.
 Where: `deploy/review-browser/browser.mjs`; `src/server/internal/display/frames.go`.
+
+## 2718. The progress of an import hides the work that is finished
+
+Found on 2026-12-26 in a real import. State: open.
+The Import step measures an interface only by drawings that passed every check.
+All 64 component states were captured, and none had passed every check, so the interface counted as zero.
+The website pages were built, reviewed and merged, but none was captured yet, so they also counted as zero.
+The sprint cards count tasks, and they include review tasks, so the same sprints looked almost finished there.
+The two views therefore contradict each other, and neither says that the remaining work is the capture and the checks.
+
+What must hold: the progress of an import shows built, captured and checked work separately, and a sprint card agrees with it.
+The new presentation needs the owner's approval before it goes live.
