@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -83,7 +84,7 @@ func TestSecondImportDeliveryAfterAMergeOnGitHub(t *testing.T) {
 			if git("for-each-ref") != refs || git("status", "--porcelain=v1", "-b") != status {
 				t.Fatal("the fetch changed the owner's checkout")
 			}
-			if err := destination.fetchCommit(t.Context(), first[:39]+"0"); err == nil {
+			if err := destination.fetchCommit(t.Context(), strings.Repeat("0", 39)+"1"); err == nil {
 				t.Fatal("reported a commit that the remote does not have")
 			}
 			if err := os.Remove(filepath.Join(dir, "draft")); err != nil {

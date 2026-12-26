@@ -6909,3 +6909,10 @@ The state of the natural failure was not recorded.
 One timeout of `TestImportAsksNothingBeforeItsMap` while it waited for `RepositorySetup` was not seen again.
 With 150 milliseconds added to every commit, the second database connection of `TestWholeImport` cannot get the writer in five seconds.
 With 300 milliseconds, the creation of a join token fails as well, and a person can repeat it.
+
+## 2694. A held start test failed once at the history of the runner
+
+Found on 2026-12-26 in a run of `TestSprintFiveHeldStarts` beside six other tests.
+The case `HandedRunnerBehind` read another number of the last event from the server than the one it had saved before the cut of the link.
+Five runs side by side passed directly afterwards.
+A report of the runner that arrives between the reading and the cut would give this picture, but this was not proved.

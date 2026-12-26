@@ -163,6 +163,8 @@ const (
 // Since stage 2, part 10, every start of Claude Code carries the hash of its agent files, because
 // its settings.json is composed even when no level holds a document (rule 19). The session then
 // reads the source user, the agent's own harness folder, and no other source (rule 26).
+//
+// Since 2026-12-25, a start at the level Read only takes the two plan mode tools from Claude Code.
 func sprintFiveSessionNew(checkout string, starts ...*linkv1.StartAgent) map[string]any {
 	meta := map[string]any{"claudeCode": map[string]any{
 		"options": map[string]any{
@@ -181,6 +183,9 @@ func sprintFiveSessionNew(checkout string, starts ...*linkv1.StartAgent) map[str
 		}
 		if len(start.GetFilesSha256()) != 0 {
 			meta["claudeCode"].(map[string]any)["options"].(map[string]any)["settingSources"] = []any{"user"}
+		}
+		if start.GetHarness() == "claude" && start.GetPermissionLevel() == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+			meta["claudeCode"].(map[string]any)["options"].(map[string]any)["disallowedTools"] = []any{"ExitPlanMode", "EnterPlanMode"}
 		}
 	}
 	return map[string]any{"cwd": checkout, "mcpServers": []any{}, "_meta": meta}

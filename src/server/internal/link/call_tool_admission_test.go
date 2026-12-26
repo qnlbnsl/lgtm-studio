@@ -35,7 +35,8 @@ func TestValidCallToolAdmitsEveryTool(t *testing.T) {
 	// Any agent saves the handoff that a clean exit requested.
 	// An agent returns the result of its step, and another one accepts or refuses it.
 	// A read-only starter conversation proposes files for the owner.
-	const wantTools = 65
+	// A read-only explorer of an import hands in its report.
+	const wantTools = 66
 	if arms.Len() != wantTools {
 		t.Fatalf("The contract offers %d tools, want %d. Check that Link admits any new tool on purpose.", arms.Len(), wantTools)
 	}
