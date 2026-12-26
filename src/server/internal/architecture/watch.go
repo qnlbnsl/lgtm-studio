@@ -27,9 +27,12 @@ type probeState struct {
 // watched is one repository that at least one page watches.
 type watched struct {
 	watchers int
-	// machineID is the runner of the newest graph, and online is what the pages last heard of it.
+	// machineID is the runner of the newest graph, and online is what sweepOnline last saw of it.
 	machineID string
 	online    bool
+	// turned says that sweepOnline still has to tell the pages, although it may see no difference: a page
+	// saw the runner otherwise in between, or the last attempt failed.
+	turned bool
 }
 
 // loadState reads what the page needs of one repository. It makes no machine call.
@@ -244,12 +247,18 @@ func (s *Service) watchEnd(repositoryID string) {
 	}
 }
 
-// watchNote remembers what the pages of a repository last heard about the runner of its graph.
+// watchNote records what a page of a repository just heard about the runner of its graph. A page that
+// loads for another reason can see a turn of the runner first. It leaves the turn to sweepOnline, which
+// also tells the other pages and asks a runner that came back.
 func (s *Service) watchNote(repositoryID, machineID string, online bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if entry := s.watching[repositoryID]; entry != nil {
-		entry.machineID, entry.online = machineID, online
+		if entry.machineID != machineID {
+			entry.machineID, entry.online, entry.turned = machineID, online, false
+		} else if entry.online != online {
+			entry.turned = true
+		}
 	}
 }
 
@@ -263,6 +272,7 @@ func (s *Service) sweepOnline(ctx context.Context) {
 	}
 	type turn struct {
 		repositoryID string
+		entry        *watched
 		online       bool
 	}
 	var turns []turn
@@ -271,15 +281,19 @@ func (s *Service) sweepOnline(ctx context.Context) {
 		if entry.machineID == "" {
 			continue
 		}
-		if online := hub.Online(entry.machineID); online != entry.online {
-			entry.online = online
-			turns = append(turns, turn{repositoryID, online})
+		if online := hub.Online(entry.machineID); online != entry.online || entry.turned {
+			entry.online, entry.turned = online, false
+			turns = append(turns, turn{repositoryID, entry, online})
 		}
 	}
 	s.mu.Unlock()
 	for _, turned := range turns {
 		err := s.store.Write(ctx, func(_ context.Context, tx *store.Tx) error { return changed(tx, turned.repositoryID) })
-		if err == nil && turned.online {
+		if err != nil {
+			s.mu.Lock()
+			turned.entry.turned = true
+			s.mu.Unlock()
+		} else if turned.online {
 			s.probeSoon(turned.repositoryID)
 		}
 	}
