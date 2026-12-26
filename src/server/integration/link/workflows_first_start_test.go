@@ -213,10 +213,19 @@ func TestWorkflowNamesTheModelThatTheMachineLacks(t *testing.T) {
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("The model was answered with %v.", err)
 	}
-	for _, part := range []string{"The step Do cannot begin", "Profile starter", model, effort, "The owner can"} {
+	for _, part := range []string{"The step Do cannot begin", "Profile starter", "The machine does not offer claude with the model " + model + " with the effort " + effort + ".", "The owner can"} {
 		if !strings.Contains(err.Error(), part) {
 			t.Errorf("The refusal %q does not name %q.", err, part)
 		}
+	}
+	// A machine without the harness is named as the cause, and not the model.
+	if _, err := f.db.Exec(t.Context(), "UPDATE harness_choices SET present = false, result = NULL WHERE machine_id = $1 AND harness = 'claude'", f.id); err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.projects.CreateProject(t.Context(), partThreeBKeyed(&webv1.CreateProjectRequest{RunnerId: f.id, Goal: "Work", Harness: "claude", SignInId: &f.claudeAccount,
+		WorkflowId: "one", RepositoryId: f.repositoryID}))
+	if err == nil || !strings.Contains(err.Error(), "The step Do cannot begin") || !strings.Contains(err.Error(), "Claude Code is not installed on the machine.") {
+		t.Errorf("Without the harness the refusal is %v.", err)
 	}
 }
 

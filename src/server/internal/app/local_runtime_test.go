@@ -228,3 +228,31 @@ func TestLocalAccountSecretsSurviveRestart(t *testing.T) {
 		}
 	}
 }
+
+// A start that cannot read the change feed says so and logs what the database answered.
+func TestLocalStartNamesTheFeed(t *testing.T) {
+	t.Parallel()
+	cfg, keys := localConfig(t), new(testUserKeys)
+	server := startLocal(t, cfg, keys)
+	closeApp(t, server)
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(cfg.DataFolder, "studio.sqlite"))
+	sqliteCheck(t, err)
+	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "ALTER TABLE feed_retention RENAME TO feed_retention_gone")
+		return err
+	})
+	db.Close()
+	sqliteCheck(t, err)
+	output := &fixtureLog{}
+	server, err = StartWithLinkSeams(t.Context(), cfg, slog.New(slog.NewJSONHandler(output, nil)), LinkSeams{LocalKeys: keys})
+	if err == nil {
+		closeApp(t, server)
+		t.Fatal("The server started without its change feed.")
+	}
+	if err.Error() != "The server could not follow its SQLite change feed." {
+		t.Errorf("The start ended with %q.", err)
+	}
+	if !strings.Contains(output.String(), "The first read of the change feed errored: The database operation failed.") {
+		t.Errorf("The log does not name the cause: %s", output.String())
+	}
+}

@@ -421,9 +421,15 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		}
 	}
 	// The follower must stay open until in-flight requests have drained.
-	follower, err := store.StartFollowerWithLifetime(st.life, context.WithoutCancel(st.life), s, report)
+	follower, err := store.StartFollowerWithLifetime(prerequisites, context.WithoutCancel(st.life), s, report)
 	if err != nil {
-		return nil, []string{st.interrupted(prerequisites, lineFeed)}
+		log.Error(storeReportMessage, "error", err.Error())
+		lines := []string{st.interrupted(nil, lineFeed)}
+		// An expired deadline alone would not say what the start waited for.
+		if line := st.interrupted(prerequisites, lineFeed); line != lines[0] {
+			lines = append(lines, line)
+		}
+		return nil, lines
 	}
 	st.follower = follower
 	// Projects uses Link for commands, start readiness and the repository root.

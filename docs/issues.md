@@ -6818,3 +6818,19 @@ The report handler already holds the lead machine's lock when it calls `FinishPe
 Stopping workers can require a lock on another machine.
 Concurrent reports can take the locks in opposite orders.
 The store retries a deadlock.
+
+## 2680. A new terminal can write its number to memory that Go uses for something else
+
+Found on 2026-12-25 in `github.com/creack/pty` 1.1.24, which the runner uses in `src/runner/internal/agents/interactive_session.go` and `signin_terminal.go`.
+The library passes the address of a local variable to the kernel as a plain number.
+Go can move that variable before the kernel writes the number of the new terminal.
+A small program that opened terminals in twelve goroutines during constant garbage collection crashed.
+The kernel had written the terminal number 43 over a return address, and Go reported an unexpected fault address.
+In the milder case the number stays 0, and the open ends with `open /dev/pts/0: permission denied`.
+A runner would then refuse the interactive session or the terminal of a sign-in with that sentence, and another attempt can succeed.
+In the rare worse case the whole runner crashes, and it loses its connection until its service starts it again.
+No run of the real runner showed the crash.
+Version 1.1.24 is the newest release.
+The default branch of the library has the repair from pull request 215 since 2026-06-01, but no release contains it.
+The update is small once a release exists.
+Until then the runner could open the terminal with its own call through `golang.org/x/sys/unix`.

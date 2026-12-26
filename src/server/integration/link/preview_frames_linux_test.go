@@ -1,6 +1,7 @@
 package linktest
 
 import (
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -60,10 +61,22 @@ type echoFrame struct {
 
 func newEchoFrame(t *testing.T, frame string) echoFrame {
 	t.Helper()
+	e, status := readEchoFrame(t, frame)
+	if status != 200 {
+		t.Fatal("frame page", status)
+	}
+	return e
+}
+
+// readEchoFrame opens the page of a frame. Only a page with the status 200 has a frame.
+func readEchoFrame(t *testing.T, frame string) (echoFrame, int) {
+	t.Helper()
 	jar, _ := cookiejar.New(nil)
 	page := restGBrowser(jar)
-	if status, _, body := restGGet(t, page, frame, nil); status != 200 || body != "page" {
-		t.Fatal("frame page", status)
+	if status, _, body := restGGet(t, page, frame, nil); status != 200 {
+		return echoFrame{}, status
+	} else if body != "page" {
+		t.Fatal("frame page", body)
 	}
 	origin := strings.TrimSuffix(restGAt(t, frame, "/"), "/")
 	cfg, err := websocket.NewConfig("ws"+strings.TrimPrefix(origin, "http")+"/ws", origin)
@@ -71,7 +84,7 @@ func newEchoFrame(t *testing.T, frame string) echoFrame {
 		t.Fatal(err)
 	}
 	cfg.Header.Set("Cookie", restGCookieName(t, frame)+"="+restGFrameCookie(t, jar, frame))
-	return echoFrame{page, origin, cfg, frame}
+	return echoFrame{page, origin, cfg, frame}, 200
 }
 
 func (e echoFrame) open(t *testing.T) *websocket.Conn {
@@ -153,11 +166,40 @@ func TestPreviewSocketCapacity(t *testing.T) {
 	})
 }
 
-// Issue a real session against an earlier database clock, preserving its
-// binding. Only its remaining lifetime is short.
-func expiringViewer(t *testing.T, f *restGFixture, id string) echoFrame {
+// expiringViewer opens the frame and a socket in a session that ends soon, and returns how long the socket
+// can stay open. The end of a session is fixed when it is issued, so a slow machine can need longer than the
+// session has to open them. A new session then gets twice the time.
+func expiringViewer(t *testing.T, f *restGFixture, id string) (echoFrame, *websocket.Conn, time.Duration) {
 	t.Helper()
-	clock, obs, _ := authtest.ClockStore(t, time.Now().Add(-auth.SessionMaxAgeSeconds*time.Second+4*time.Second), auth.Migrations())
+	for left := 4 * time.Second; ; left *= 2 {
+		end := time.Now().Add(left)
+		token := installSession(t, f, end)
+		client := copyProjectHTTPClient(f.server.HTTPClient)
+		client.Jar, _ = cookiejar.New(nil)
+		address, _ := url.Parse(f.server.URL)
+		client.Jar.SetCookies(address, []*http.Cookie{{Name: restGSession, Value: token, Path: "/"}})
+		reply, err := api.NewPreviewServiceClient(client, f.server.URL).OpenPreview(t.Context(), connect.NewRequest(&web.OpenPreviewRequest{Id: id}))
+		if err == nil {
+			var ws *websocket.Conn
+			frame, status := readEchoFrame(t, reply.Msg.Frame.Url)
+			if status != 200 {
+				err = fmt.Errorf("the page returned %d", status)
+			} else if ws, err = frame.socket.DialContext(t.Context()); err == nil {
+				t.Cleanup(func() { ws.Close() })
+				return frame, ws, time.Until(end) + 2*time.Second
+			}
+		}
+		if time.Now().Before(end) || left > time.Minute {
+			t.Fatalf("The session that lasts %v did not open the frame: %v", left, err)
+		}
+	}
+}
+
+// installSession issues a real session against an earlier database clock, preserving its binding. Only its
+// remaining lifetime is short.
+func installSession(t *testing.T, f *restGFixture, end time.Time) string {
+	t.Helper()
+	clock, obs, _ := authtest.ClockStore(t, end.Add(-auth.SessionMaxAgeSeconds*time.Second), auth.Migrations())
 	pw, _ := auth.NewPassword(fixturePassword)
 	token, err := auth.NewSessions(clock, pw).Issue(t.Context())
 	if err != nil {
@@ -171,15 +213,7 @@ func expiringViewer(t *testing.T, f *restGFixture, id string) echoFrame {
 	if _, err := openObserver(t, f.server).Exec(t.Context(), "INSERT INTO web_sessions(verifier,created_at,password_salt,password_binding) VALUES($1,$2,$3,$4)", verifier, created, salt, binding); err != nil {
 		t.Fatal("could not install expiring session")
 	}
-	client := copyProjectHTTPClient(f.server.HTTPClient)
-	client.Jar, _ = cookiejar.New(nil)
-	address, _ := url.Parse(f.server.URL)
-	client.Jar.SetCookies(address, []*http.Cookie{{Name: restGSession, Value: token, Path: "/"}})
-	reply, err := api.NewPreviewServiceClient(client, f.server.URL).OpenPreview(t.Context(), connect.NewRequest(&web.OpenPreviewRequest{Id: id}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return newEchoFrame(t, reply.Msg.Frame.Url)
+	return token
 }
 
 func (e echoFrame) ended(t *testing.T, ws *websocket.Conn, within time.Duration) {
@@ -217,8 +251,8 @@ func TestPreviewFrameSessionEnds(t *testing.T) {
 	}
 	original := newEchoFrame(t, opened.Url)
 	live := original.open(t)
-	expiring := expiringViewer(t, f, id)
-	t.Run("expiry", func(t *testing.T) { expiring.ended(t, expiring.open(t), 6*time.Second) })
+	expiring, expiringSocket, left := expiringViewer(t, f, id)
+	t.Run("expiry", func(t *testing.T) { expiring.ended(t, expiringSocket, left) })
 	echoMessage(t, live)
 	f.server.Clients(t)
 	if _, err := renew(); connect.CodeOf(err) != connect.CodeNotFound {

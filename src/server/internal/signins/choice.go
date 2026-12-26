@@ -160,9 +160,6 @@ WHERE s.id = $2`, machineID, id).Scan(&state, &revision)
 	return state, revision, err
 }
 
-// harnessNames are the names of the harnesses in the reasons of a refused start.
-var harnessNames = map[string]string{"claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity CLI", "cursor": "Cursor", "opencode": "OpenCode"}
-
 // StartStanding returns what is known about the sign-in of id for a new agent on the machine, or
 // without an id, about every enabled sign-in of the harness. Only a known refusal refuses: one by the
 // provider, a sign-in that is signed out there, one that was never signed in there, and a named one that
@@ -237,7 +234,7 @@ func StartStanding(ctx context.Context, q machines.Querier, machineID, harness, 
 	return out, nil
 }
 
-func harnessName(id string) string { return cmp.Or(harnessNames[id], id) }
+func harnessName(id string) string { return cmp.Or(agents.HarnessNames[id], id) }
 
 // hasCredential reports whether an account of the registry was ever signed in. Studio checks an account only
 // after its first sign-in (reconcileRegistryMachine), so no answer about one without a document comes.

@@ -40,7 +40,7 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 		return err
 	}
 	if err := modelpolicy.CheckRunner(ctx, tx, lead.RunnerId, false); err != nil {
-		return projects.ErrLeadChoiceUnavailable
+		return s.leadUnavailable(ctx, tx, lead.RunnerId, msg.Harness, nil, nil, false)
 	}
 	_, fromAgent := projects.AgentStart(ctx)
 	if fromAgent {
@@ -85,7 +85,7 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 			return waits
 		}
 		if cause == nil {
-			cause = projects.ErrLeadChoiceUnavailable
+			cause = s.leadUnavailable(ctx, child, lead.RunnerId, msg.Harness, nil, r, false)
 		}
 		return s.modelPolicy.RefusedStart(ctx, child, r, cause)
 	})

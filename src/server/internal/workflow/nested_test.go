@@ -1158,3 +1158,36 @@ func TestNoCallOfAnAgentStartsAWorkflow(t *testing.T) {
 		}
 	})
 }
+
+// The owner stops an agent that asked for a helper. The start of the helper ends with that reason, which the
+// step keeps. A step that waits, and what another agent asked for, still wait.
+func TestStopOfAnAgentCancelsWhatItAskedFor(t *testing.T) {
+	t.Parallel()
+	onBothDatabases(t, func(t *testing.T, db *store.Store) {
+		f, service := newTreeFixture(t, db), workflow.NewService(db)
+		workflowtest.Save(t, db, builds("outer", 9, works("draft"), works("after", "draft")))
+		f.open("outer")
+		f.write(func(ctx context.Context, tx *store.Tx) error {
+			run, err := workflowtest.RunOf(ctx, tx, "project")
+			for _, w := range [][2]string{{"lead", "text:mine"}, {"other", "text:theirs"}, {"lead", "step:after:1"}} {
+				if err == nil {
+					_, _, err = service.Enqueue(ctx, tx, workflow.QueuedStart{RunID: run, MachineID: "desk", LeadID: w[0], Place: "main", Work: w[1], Reason: "The machine is full."})
+				}
+			}
+			if err != nil {
+				return err
+			}
+			return service.CancelAsked(ctx, tx, "lead")
+		})
+		if n := f.count("SELECT count(*) FROM workflow_queued_starts WHERE state = 'waiting' AND work <> 'text:mine'"); n != 2 {
+			t.Errorf("%d other starts wait, want 2.", n)
+		}
+		const kept = "The owner stopped the agent that asked for it."
+		if n := f.count("SELECT count(*) FROM workflow_queued_starts WHERE state = 'cancelled' AND work = 'text:mine' AND reason = '" + kept + "'"); n != 1 {
+			t.Error("The start of the helper does not end with the reason.")
+		}
+		if n := f.count("SELECT count(*) FROM workflow_run_steps WHERE step_id = 'draft' AND result = 'The start of the agent main was cancelled. " + kept + "'"); n != 1 {
+			t.Error("The step does not keep the reason.")
+		}
+	})
+}

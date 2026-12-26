@@ -76,7 +76,7 @@ func TestServerServesMachines(t *testing.T) {
 		if err := stream.CloseRequest(); err != nil && !errors.Is(err, io.EOF) {
 			t.Fatalf("Closing the request side of Open failed: %v", err)
 		}
-		requireAppOpenStatus(t, stream, connect.CodeInvalidArgument, "The link message broke a rule of the contract.")
+		requireAppOpenStatus(t, &appOpenStream{BidiStreamForClient: stream}, connect.CodeInvalidArgument, "The link message broke a rule of the contract.")
 	})
 
 	t.Run("the website issues a token and the machine joins without a cookie", func(t *testing.T) {

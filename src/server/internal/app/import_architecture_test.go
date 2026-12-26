@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -23,7 +22,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link/machinetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
@@ -47,8 +45,6 @@ type importRunner struct {
 	// objects answers a question about the files of a commit. The checkout has no such file without it.
 	objects func(*linkv1.ResolveObjects) *linkv1.CallReply
 
-	// sending guards the stream, because the heartbeats go beside the frames of the test.
-	sending  sync.Mutex
 	mark     uint64
 	acks     chan uint64
 	commands chan *linkv1.Command
@@ -69,32 +65,11 @@ func (r *importRunner) read(sql string, args []any, into ...any) {
 	}))
 }
 
-func (r *importRunner) send(frame *linkv1.OpenRequest) error {
-	r.sending.Lock()
-	defer r.sending.Unlock()
-	return r.stream.Send(frame)
-}
-
-// beat keeps the connection as a runner does. The server ends a connection without a heartbeat for
-// 30 seconds, whatever else arrives on it.
-func (r *importRunner) beat(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(link.HeartbeatTimeout / 3):
-			if r.send(&linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Heartbeat{Heartbeat: &linkv1.Heartbeat{}}}) != nil {
-				return
-			}
-		}
-	}
-}
-
 // event reports one event and waits for its acknowledgement.
 func (r *importRunner) event(event *linkv1.Event) {
 	r.t.Helper()
 	event.Number = r.mark + 1
-	sqliteCheck(r.t, r.send(&linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Event{Event: event}}))
+	sqliteCheck(r.t, r.stream.Send(&linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Event{Event: event}}))
 	select {
 	case through := <-r.acks:
 		if through != event.Number {
@@ -108,7 +83,7 @@ func (r *importRunner) event(event *linkv1.Event) {
 
 func (r *importRunner) done(command *linkv1.Command) {
 	r.t.Helper()
-	sqliteCheck(r.t, r.send(&linkv1.OpenRequest{Kind: &linkv1.OpenRequest_CommandResult{CommandResult: &linkv1.CommandResult{
+	sqliteCheck(r.t, r.stream.Send(&linkv1.OpenRequest{Kind: &linkv1.OpenRequest_CommandResult{CommandResult: &linkv1.CommandResult{
 		CommandId: command.GetId(), Attempt: command.GetAttempt(), Outcome: linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, LastEventNumber: r.mark,
 	}}}))
 }
@@ -288,7 +263,6 @@ func startImportRunner(t *testing.T, w wholeServer) (*importRunner, *webv1.Repos
 	stream, welcome, err := ConnectSprintFiveAppPeer(t, ctx, f.link, r.machine)
 	sqliteCheck(t, err)
 	r.stream, r.token, r.mark = stream, welcome.GetConnectionToken(), welcome.GetLastEventNumber()
-	go r.beat(ctx)
 	r.write("UPDATE link_connections SET start_agent_policy_version=3 WHERE machine_id=$1", r.machine.ID)
 	go func() {
 		for {

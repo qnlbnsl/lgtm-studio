@@ -134,7 +134,7 @@ func TestProjectCallEndsAfterHistoryRestore(t *testing.T) {
 			t.Fatal("Reset replaced the still-queued folder operation.")
 		}
 
-		current := &projectPeer{stream: link, mark: welcome.GetLastEventNumber()}
+		current := &projectPeer{stream: keepAppStream(ctx, link), mark: welcome.GetLastEventNumber()}
 		current.event(t, &linkv1.Event{Report: &linkv1.Event_Facts{Facts: &linkv1.Facts{Os: "Restored project peer", Cores: 2}}})
 		command := current.command(t, "/queued")
 		if command.GetId() != queued.command || command.GetLookAtFolder().GetOperationId() != queued.id {

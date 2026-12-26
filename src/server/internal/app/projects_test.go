@@ -158,7 +158,7 @@ func (f *projectApp) join(t *testing.T) *machinetest.Machine {
 	return peer
 }
 
-type projectLinkStream = connect.BidiStreamForClient[linkv1.OpenRequest, linkv1.OpenResponse]
+type projectLinkStream = SprintFiveAppStream
 
 type projectPeer struct {
 	token  string

@@ -460,30 +460,13 @@ func TestOpenCodeFailedConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := fixtureContext(t, 30*time.Second)
-	defer cancel()
-	progress, err := page.FollowHarnessInstall(ctx, connect.NewRequest(&webv1.FollowHarnessInstallRequest{InstallId: receipt.Msg.InstallId}))
-	if err != nil {
-		t.Fatal(err)
+	progress := installEnd(t, f, receipt.Msg.InstallId)
+	if progress.State != webv1.HarnessInstallState_HARNESS_INSTALL_STATE_FAILED || !strings.Contains(string(progress.Output), "unavailable") {
+		t.Errorf("wrong configuration state %v or missing reason", progress.State)
 	}
-	defer progress.Close()
-	for progress.Receive() {
-		state := progress.Msg().State
-		if state == webv1.HarnessInstallState_HARNESS_INSTALL_STATE_RUNNING {
-			continue
-		}
-		if state != webv1.HarnessInstallState_HARNESS_INSTALL_STATE_FAILED || !strings.Contains(string(progress.Msg().Output), "unavailable") {
-			t.Errorf("wrong configuration state %v or missing reason", state)
-		}
-		var raw []byte
-		if err := f.db.QueryRow(ctx, `SELECT result FROM harness_choices WHERE machine_id=$1 AND harness='opencode'`, f.m.id).Scan(&raw); err != nil {
-			t.Fatal(err)
-		}
-		var choice webv1.HarnessChoice
-		if proto.Unmarshal(raw, &choice) != nil || choice.GetDescription().GetLocalModelFailure() != webv1.LocalModelFailure_LOCAL_MODEL_FAILURE_MODELS_PATH {
-			t.Error("missing card reason for invalid server path")
-		}
-		return
+	raw := scalar[[]byte](t, f.db, `SELECT result FROM harness_choices WHERE machine_id=$1 AND harness='opencode'`, f.m.id)
+	var choice webv1.HarnessChoice
+	if proto.Unmarshal(raw, &choice) != nil || choice.GetDescription().GetLocalModelFailure() != webv1.LocalModelFailure_LOCAL_MODEL_FAILURE_MODELS_PATH {
+		t.Error("missing card reason for invalid server path")
 	}
-	t.Fatalf("missing final configuration state: %v", progress.Err())
 }

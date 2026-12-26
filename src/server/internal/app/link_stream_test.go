@@ -36,7 +36,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
-type appOpenStream = connect.BidiStreamForClient[linkv1.OpenRequest, linkv1.OpenResponse]
+type appOpenStream = app.SprintFiveAppStream
 
 func appOpenContext(t *testing.T) context.Context {
 	t.Helper()
@@ -47,7 +47,7 @@ func appOpenContext(t *testing.T) context.Context {
 
 func appOpen(t *testing.T, client linkv1connect.LinkServiceClient) *appOpenStream {
 	t.Helper()
-	s := client.Open(appOpenContext(t))
+	s := &appOpenStream{BidiStreamForClient: client.Open(appOpenContext(t))}
 	t.Cleanup(func() { _ = s.CloseResponse(); _ = s.CloseRequest() })
 	return s
 }

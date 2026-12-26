@@ -338,6 +338,11 @@ func (s *Service) ownerStopAgent(ctx context.Context, tx *store.Tx, machine mach
 			}
 		}
 	}
+	if s.Workflows != nil && !lead.final() {
+		if err := s.Workflows.CancelAsked(ctx, tx, lead.agentID); err != nil {
+			return err
+		}
+	}
 	return s.stopAgent(ctx, tx, machine, lead)
 }
 

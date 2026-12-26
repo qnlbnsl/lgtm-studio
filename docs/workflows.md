@@ -219,6 +219,8 @@ Studio does not copy a branch from one machine to another.
 While the machine with the branch is away, the start waits, and its reason names that machine.
 When that machine was removed, the step is blocked with that reason.
 A step that started a workflow shows why a start below it waits.
+When the owner stops an agent, the same write cancels the waiting starts that the agent asked for.
+The step of that agent names each cancelled start with the reason that the owner stopped the agent.
 Archiving a project is a pause.
 It cancels every waiting start, and the step of such a start is blocked with the reason, also at the step above.
 When an agent of a step asked for the start, that step names the cancelled start beside the agent that stopped.

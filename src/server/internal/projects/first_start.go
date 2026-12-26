@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -120,7 +121,7 @@ WHERE p.lead_agent_id = $1 AND NOT p.archived AND NOT p.deleted`, w.LeadID).Scan
 		return keep(waits.Reason)
 	}
 	if failure := firstStartFailure(err); failure != "" {
-		sentence, problem := workflow.StartProblem(ctx, tx, w, err.Error())
+		sentence, problem := workflow.StartProblem(ctx, tx, w, cmp.Or(unavailableReason(err), err.Error()))
 		if problem != nil {
 			return problem
 		}
@@ -152,6 +153,15 @@ func firstStartFailure(err error) string {
 	return ""
 }
 
+// unavailableReason is what Studio knows about a choice that the machine does not offer, or empty.
+func unavailableReason(err error) string {
+	var known *LeadUnavailable
+	if errors.As(err, &known) {
+		return known.Reason
+	}
+	return ""
+}
+
 func startInteractive(start *linkv1.StartAgent, lead *webv1.Agent) {
 	start.RunMode = linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE
 	start.TerminalId = &lead.Id
@@ -171,8 +181,8 @@ func firstChoiceProblem(ctx context.Context, tx *store.Tx, projectID string, lea
 	if lead.EffortId != nil {
 		choice = append(choice, "the effort "+lead.GetEffortId())
 	}
-	cause := err.Error()
-	if lead.GetHarness() != "" {
+	cause := cmp.Or(unavailableReason(err), err.Error())
+	if unavailableReason(err) == "" && lead.GetHarness() != "" {
 		cause = "The machine does not offer " + strings.Join(choice, " with ") + "."
 	}
 	sentence, problem := workflow.FirstStartProblem(ctx, tx, projectID, machine, cause)
@@ -180,6 +190,10 @@ func firstChoiceProblem(ctx context.Context, tx *store.Tx, projectID string, lea
 	case problem != nil:
 		return problem
 	case sentence == "":
+		// The store removes the details of a foreign error. It keeps this one, and the record of a refusal.
+		if _, foreign := err.(*LeadUnavailable); foreign {
+			return ErrLeadChoiceUnavailable
+		}
 		return err
 	}
 	return &workflow.Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE, Sentence: sentence}

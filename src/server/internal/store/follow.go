@@ -63,6 +63,8 @@ func StartFollower(ctx context.Context, s *Store, report func(error)) (*Follower
 }
 
 // StartFollowerWithLifetime reads the head under ctx and follows the feed under lifetime.
+// It repeats the first read until ctx ends, when the error of the read can pass. The report function
+// hears of each repeat.
 func StartFollowerWithLifetime(ctx, lifetime context.Context, s *Store, report func(error)) (*Follower, error) {
 	return startFollowerWithLifetime(ctx, lifetime, s, report, feedReaderOptions{})
 }
@@ -72,12 +74,8 @@ func startFollower(ctx context.Context, s *Store, report func(error), options fe
 }
 
 func startFollowerWithLifetime(ctx, lifetime context.Context, s *Store, report func(error), options feedReaderOptions) (*Follower, error) {
-	var head int64
-	if err := s.withFeedRead(ctx, func(ctx context.Context, tx *ReadTx) error {
-		var err error
-		head, err = readHead(ctx, tx)
-		return err
-	}); err != nil {
+	head, err := s.firstHead(ctx, report, options.readHead)
+	if err != nil {
 		return nil, err
 	}
 

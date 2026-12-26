@@ -487,6 +487,13 @@ func (s *Service) CancelFirst(ctx context.Context, tx *store.Tx, leadID string) 
 	return s.cancelWhere(ctx, tx, "lead_agent_id = $1 AND work = '"+firstWork+"'", leadID, "The owner stopped the agent before it began.")
 }
 
+// CancelAsked ends the waiting starts that an agent asked for, because the owner stops that agent. The
+// queue would refuse them for an agent that stops, and the owner's reason would be lost. The steps and
+// the first start of the project are no requests of the agent. The caller holds the lock of the machine.
+func (s *Service) CancelAsked(ctx context.Context, tx *store.Tx, agentID string) error {
+	return s.cancelWhere(ctx, tx, "lead_agent_id = $1 AND work <> '"+firstWork+"' AND work NOT LIKE 'step:%'", agentID, "The owner stopped the agent that asked for it.")
+}
+
 // MachineRemoved ends every start that waits for a machine that is removed, and records that its agents
 // end, which their runs show.
 func (s *Service) MachineRemoved(ctx context.Context, tx *store.Tx, machineID string) error {

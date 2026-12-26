@@ -84,6 +84,14 @@ type AgentLifecycle interface {
 // ErrLeadChoiceUnavailable reports that the requested harness choice is unavailable.
 var ErrLeadChoiceUnavailable = store.NewDomainError("The selected agent choice is not available on this machine.")
 
+// LeadUnavailable is ErrLeadChoiceUnavailable with what Studio knows about the cause. The refusal of a
+// first step shows the reason. It is empty when the machine lacks the chosen model itself.
+type LeadUnavailable struct{ Reason string }
+
+func (e *LeadUnavailable) Error() string { return ErrLeadChoiceUnavailable.Error() }
+
+func (e *LeadUnavailable) Unwrap() error { return ErrLeadChoiceUnavailable }
+
 // ErrLeadSignInUnavailable reports that the sign-in that New project names belongs to another
 // harness, is turned off, or cannot be used on the machine. Stage 2, part 6.
 var ErrLeadSignInUnavailable = store.NewDomainError("The selected sign-in cannot be used on this machine.")
@@ -775,7 +783,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	// CreateLead chooses the lead's sign-in and may give the lead its model for new agents.
 	if err := s.agents.CreateLead(ctx, tx, lead, msg.Goal, leadSteps); err != nil {
 		if errors.Is(err, ErrLeadChoiceUnavailable) {
-			return nil, firstChoiceProblem(ctx, tx, id, lead, machine.Name, ErrLeadChoiceUnavailable)
+			return nil, firstChoiceProblem(ctx, tx, id, lead, machine.Name, err)
 		}
 		if errors.Is(err, ErrLeadSignInUnavailable) {
 			return nil, ErrLeadSignInUnavailable

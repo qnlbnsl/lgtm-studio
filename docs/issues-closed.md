@@ -27832,3 +27832,45 @@ Fixed: the sentence now says that the machine did not answer or did not confirm 
 The runner of the test sent no heartbeat, so the server ended its connection after 30 seconds.
 It now sends heartbeats as a real runner does, and the test reports a connection that the server ends.
 The check is `TestWholeImportWithItsInterface`.
+
+## 2681. One slow read of the change feed ends the start of the server
+
+Found on 2026-12-25 in the tests of a busy machine. State: closed.
+The server read the head of the change feed once at its start, with a limit of two seconds.
+A slower read ended the start with the sentence that the server could not follow its change feed, and no log named the cause.
+The opening of the local SQLite database had the same kind of limit, with five seconds.
+Where: `startFollowerWithLifetime` in `src/server/internal/store/follow.go`, and `OpenSQLite` in `sqlite.go`.
+Fixed: the server repeats the read within the two minutes of its start, gives each new try more time, and logs each cause.
+It stops at once for an error that another try cannot help, such as a missing table.
+The opening of the SQLite database can take thirty seconds.
+The checks are in `src/server/internal/store/first_read_test.go`, and `TestLocalStartNamesTheFeed` checks the log.
+
+## 2682. A helper that waits loses the owner's reason when its agent stops
+
+Found on 2026-12-25 in `TestNestedArchiveCancelsAWaitingHelper`. State: closed.
+The queue tried the waiting start while the agent that asked for it stopped.
+It then refused the start because the agent was stopping, so the step did not name the stop of the owner.
+An archive cancels the waiting starts, but it is possible only after all agents stopped.
+Where: `ownerStopAgent` in `src/server/internal/agents/actions.go`.
+Fixed: the write that stores the owner's stop also cancels the starts that the agent asked for.
+The step says that the owner stopped the agent that asked for the helper.
+
+## 2683. A refused first start says that the machine lacks a harness that it has
+
+Found on 2026-12-25 in `firstChoiceProblem` in `src/server/internal/projects/first_start.go`. State: closed.
+Every refusal of a model said that the machine does not offer the harness, also for a machine that was away or for an account without usage left.
+No log named the rejections.
+Fixed: the refusal names a machine that is not connected or not ready, a harness that is not installed, a list of models that has not arrived, or the state of the account.
+It names the model and the effort only when no other cause is known.
+The server logs the machine, the reason and every rejection code.
+The checks are `TestLeadUnavailableNamesTheCause` and `TestWorkflowNamesTheModelThatTheMachineLacks`.
+
+## 2684. Tests with one slow step report faults that the product does not have
+
+Found on 2026-12-25 on a busy machine. State: closed.
+The test relay kept at most sixteen unread connections, so a runner that restarted many times could not connect again.
+A preview session had four seconds left before the test began to open its frame.
+A test of an installation ended after thirty seconds while the runner still unpacked the program.
+Another test read the progress of an installation once, before the installation ended.
+The scripted runners of the application tests sent no heartbeat, except in the test of a whole import.
+Fixed: the relay keeps every connection, the session gets more time when the machine is slow, both tests wait for the end of the installation, and all scripted runners share one heartbeat in `keepAppStream`.

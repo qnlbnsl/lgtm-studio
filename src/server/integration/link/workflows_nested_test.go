@@ -366,6 +366,10 @@ func TestNestedArchiveCancelsAWaitingHelper(t *testing.T) {
 	})
 	for _, agent := range []string{stepAt(run, "make", "build").GetAgentId(), project.GetLeadAgentId()} {
 		f.stopAgent(t, agent)
+		// The stop itself cancels the helper, so the queue has nothing left to try while the agent stops.
+		if queue := stepAt(f.runOf(t, id), "make").GetRun().GetQueue(); len(queue) != 0 {
+			t.Fatalf("The stop left %d waiting starts.", len(queue))
+		}
 		f.waitStopped(t, agent)
 	}
 	if _, err := f.projects.ArchiveProject(t.Context(), partThreeBKeyed(&webv1.ArchiveProjectRequest{ProjectId: id})); err != nil {
@@ -375,7 +379,7 @@ func TestNestedArchiveCancelsAWaitingHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	run = f.runOf(t, id)
-	const stopped, cancelled = "The agent stopped before it returned a result.", "The start of the agent helper was cancelled. The owner stopped the project."
+	const stopped, cancelled = "The agent stopped before it returned a result.", "The start of the agent helper was cancelled. The owner stopped the agent that asked for it."
 	for _, step := range []*webv1.WorkflowRunStep{stepAt(run, "make"), stepAt(run, "make", "build")} {
 		if !strings.Contains(step.GetWaitsFor(), stopped) || !strings.Contains(step.GetWaitsFor(), cancelled) || step.GetResolver() != "the owner" {
 			t.Errorf("The step %s says %q to %q.", step.GetName(), step.GetWaitsFor(), step.GetResolver())

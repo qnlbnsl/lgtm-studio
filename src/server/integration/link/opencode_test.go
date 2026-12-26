@@ -113,12 +113,9 @@ func TestOpenCodeLocalAssignment(t *testing.T) {
 	}
 	waitInstalledHarness(t, f, "opencode", "1.19.6", "")
 	waitInstalledChoice(t, f, "opencode")
-	progress, err := harnessSettingsPage(f).FollowHarnessInstall(t.Context(), connect.NewRequest(&webv1.FollowHarnessInstallRequest{InstallId: receipt.Msg.InstallId}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer progress.Close()
-	if !progress.Receive() || progress.Msg().State != webv1.HarnessInstallState_HARNESS_INSTALL_STATE_INSTALLED || !strings.Contains(string(progress.Msg().Output), "Local models available.") {
+	// The models can arrive before the runner reports the end of the installation.
+	progress := installEnd(t, f, receipt.Msg.InstallId)
+	if progress.State != webv1.HarnessInstallState_HARNESS_INSTALL_STATE_INSTALLED || !strings.Contains(string(progress.Output), "Local models available.") {
 		t.Fatal("the installation did not show the local inventory test result")
 	}
 	service := lgtmv1connect.NewSettingsServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)

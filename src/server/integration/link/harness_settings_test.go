@@ -173,6 +173,28 @@ func harnessSettingsPage(f *filesFixture) lgtmv1connect.HarnessSettingsServiceCl
 	return lgtmv1connect.NewHarnessSettingsServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
 }
 
+// installEnd follows an installation until it ends. The runner unpacks a program of about 200 megabytes, which
+// takes minutes on a busy disk, so only the budget of the test limits the stream.
+func installEnd(t *testing.T, f *filesFixture, id string) *webv1.FollowHarnessInstallResponse {
+	t.Helper()
+	ctx, cancel := fixtureContext(t, 5*time.Minute)
+	defer cancel()
+	client := copyProjectHTTPClient(f.server.HTTPClient)
+	client.Timeout = 0
+	progress, err := lgtmv1connect.NewHarnessSettingsServiceClient(client, f.server.URL).FollowHarnessInstall(ctx, connect.NewRequest(&webv1.FollowHarnessInstallRequest{InstallId: id}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer progress.Close()
+	for progress.Receive() {
+		if progress.Msg().State != webv1.HarnessInstallState_HARNESS_INSTALL_STATE_RUNNING {
+			return progress.Msg()
+		}
+	}
+	t.Fatalf("The installation has no final state: %v", progress.Err())
+	return nil
+}
+
 func settingsInventory(t *testing.T, f *filesFixture, runnerID, harness string) *webv1.InstalledHarness {
 	t.Helper()
 	clients, _ := snapshot(t, f.page)
