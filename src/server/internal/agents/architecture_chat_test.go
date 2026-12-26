@@ -519,6 +519,32 @@ func TestSQLiteArchitectureChatThroughLink(t *testing.T) {
 	}
 }
 
+// TestSQLiteArchitectureChatNamesARefusedAccount lets the Architecture part tell an account that is
+// signed out or out of usage from a refusal that passes, and keeps the sentence for the person.
+func TestSQLiteArchitectureChatNamesARefusedAccount(t *testing.T) {
+	t.Parallel()
+	f := newArchitectureChatFixture(t)
+	hooks := f.service.signIns
+	hooks.StartStanding = func(context.Context, machines.Querier, string, string, string) (StartStanding, error) {
+		return StartStanding{Refused: "The account is signed out."}, nil
+	}
+	f.service.SetSignIns(hooks)
+	err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := f.service.StartArchitectureChat(ctx, tx, recordsID(t), "repository", f.request("Read the scan."))
+		if !errors.Is(err, machines.ErrAccountRefused) {
+			t.Errorf("The refusal does not name the account: %v", err)
+		}
+		var public *connect.Error
+		if !errors.As(err, &public) || public.Message() != "The account is signed out." {
+			t.Errorf("The sentence for the person is lost: %v", err)
+		}
+		return err
+	})
+	if err == nil {
+		t.Fatal("The start was not refused.")
+	}
+}
+
 // TestSQLiteArchitectureChatWakesIdleAgent checks that a message to an agent that waits begins a
 // turn, as the person's message does.
 func TestSQLiteArchitectureChatWakesIdleAgent(t *testing.T) {

@@ -335,9 +335,10 @@ function GraphView(props: GraphViewProps) {
     setPlace((p) => ({ ...p, graph: '' }));
   }, [place.graph, !!earlier, newest.id]);
 
-  // A correction changes a graph that keeps its identifier, so the page counts its own changes and reads again.
+  // A correction or a batch of descriptions changes a graph that keeps its identifier. The page counts its own
+  // changes, hears of the others from the watch, and reads again.
   const [revision, setRevision] = useState(0);
-  const reader = useMemo(() => graphReader(scope, graphId), [scope, graphId, revision]);
+  const reader = useMemo(() => graphReader(scope, graphId, state.correctionsVersion), [scope, graphId, revision, state.correctionsVersion]);
 
   // ---- the lists of the graph, read once for each graph ----
   const [held, setHeld] = useState<ArchitectureGraph>();

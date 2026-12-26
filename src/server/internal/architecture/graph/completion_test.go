@@ -233,7 +233,8 @@ func TestGraphUsesOnlySourceContracts(t *testing.T) {
 		t.Errorf("draft counted against the plan: %v", problems)
 	}
 	g := buildReviewed(t, scan, plan)
-	if c := g.Completion(); c.CodeFiles != 2 || c.Required != 4 || c.Unassigned != 0 {
+	// The two files need a description. The messages of a contract never do.
+	if c := g.Completion(); c.CodeFiles != 2 || c.Required != 2 || c.Unassigned != 0 {
 		t.Errorf("completion = %+v", c)
 	}
 	if g.Info().Coverage.CodeFiles != 2 || g.Info().Counts.Endpoints != 2 || len(g.edges) != 1 || g.n[g.edges[0].to].path != live {

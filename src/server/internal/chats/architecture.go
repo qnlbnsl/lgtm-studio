@@ -52,8 +52,19 @@ const architectureTitle = "Architecture"
 
 // Start creates the conversation of a repository and starts its agent with the opening message,
 // in the caller's transaction. It first ends every earlier live conversation of the repository,
-// so that a repository has at most one. The earlier conversations stay readable as history.
+// so that a repository has at most one. The earlier conversations stay readable as history. The
+// agents that describe shares of the map are not conversations of the person, and they stay.
 func (c *ArchitectureConversations) Start(ctx context.Context, tx *store.Tx, repositoryID string, choice architecture.AgentChoice, title, opening string) (architecture.Conversation, error) {
+	return c.start(ctx, tx, repositoryID, choice, title, opening, false)
+}
+
+// StartDescriber starts an agent that describes a share of the map, beside the conversation of the
+// repository. It has the same tools and rules, and no list shows its conversation.
+func (c *ArchitectureConversations) StartDescriber(ctx context.Context, tx *store.Tx, repositoryID string, choice architecture.AgentChoice, title, opening string) (architecture.Conversation, error) {
+	return c.start(ctx, tx, repositoryID, choice, title, opening, true)
+}
+
+func (c *ArchitectureConversations) start(ctx context.Context, tx *store.Tx, repositoryID string, choice architecture.AgentChoice, title, opening string, describer bool) (architecture.Conversation, error) {
 	none := architecture.Conversation{}
 	if c == nil || c.runtime == nil {
 		return none, errUnavailable
@@ -83,8 +94,8 @@ func (c *ArchitectureConversations) Start(ctx context.Context, tx *store.Tx, rep
 	}
 	earlier, err := architectureAgents(ctx, tx, `
 SELECT c.agent_id FROM chats c JOIN agents a ON a.id = c.agent_id
-WHERE c.architecture_repository_id = $1 AND a.state NOT IN ('stopped', 'failed')
-ORDER BY c.id`, repositoryID)
+WHERE c.architecture_repository_id = $1 AND a.state NOT IN ('stopped', 'failed') AND NOT c.architecture_describer AND NOT $2
+ORDER BY c.id`, repositoryID, describer)
 	if err != nil {
 		return none, err
 	}
@@ -102,8 +113,8 @@ ORDER BY c.id`, repositoryID)
 		return none, err
 	}
 	if _, err := tx.Exec(ctx, `
-INSERT INTO chats (id, scope, agent_id, title, architecture_repository_id) VALUES ($1, 'global', $2, $3, $4)`,
-		id, agentID, title, repositoryID); err != nil {
+INSERT INTO chats (id, scope, agent_id, title, architecture_repository_id, architecture_describer) VALUES ($1, 'global', $2, $3, $4, $5)`,
+		id, agentID, title, repositoryID, describer); err != nil {
 		return none, err
 	}
 	return architecture.Conversation{ChatID: id, AgentID: agentID}, nil
@@ -214,9 +225,9 @@ var architectureFailures = map[string]string{
 	"instructions_missing":   "The machine could not fetch the role instructions.",
 	"isolation_unavailable":  "Isolation unavailable on this machine.",
 	"machine_did_not_answer": "The machine did not answer.",
-	"machine_removed":        "The machine was removed.",
+	"machine_removed":        architecture.MachineRemoved,
 	"process_ended":          "The agent's process ended.",
-	"signed_out":             "The harness is signed out on this machine.",
+	"signed_out":             architecture.HarnessSignedOut,
 	"start_interrupted":      "The agent's start was interrupted.",
 	"start_not_delivered":    "The machine did not take the start command.",
 	"start_report_refused":   "The adapter reported an unexpected tool server, plugin, or skill.",

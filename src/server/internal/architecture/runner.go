@@ -336,7 +336,12 @@ func (s *Service) mutate(ctx context.Context, jobID string, holds hold,
 
 // fail ends a job as failed with a sentence for the page. An earlier graph stays readable.
 func (s *Service) fail(ctx context.Context, job jobRow, kind lgtmv1.ArchitectureFailureKind, sentence string) error {
-	_, err := s.mutate(ctx, job.id, holdRepository, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+	holds := holdRepository
+	if job.describing() {
+		// Agents may still describe shares, and the end of the job stops them.
+		holds = holdAgent
+	}
+	_, err := s.mutate(ctx, job.id, holds, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 		now := s.now()
 		j.state = lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_FAILED
 		j.failure, j.failureSentence = kind, cleanSentence(sentence, 400)

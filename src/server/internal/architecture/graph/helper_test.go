@@ -3,6 +3,7 @@ package graph
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -304,4 +305,15 @@ func part(l *lgtmv1.ArchitectureLink, kind lgtmv1.ArchitectureLinkKind) (observe
 		}
 	}
 	return 0, 0
+}
+
+// distinctText is a name and a sentence for the item with a number, in words that few other numbers
+// share, as an agent writes that read each file.
+func distinctText(n int) (label, summary string) {
+	does := strings.Fields("Prices Packs Ships Counts Sorts Prints Weighs Labels Books Refunds Tracks Greets Bills Stacks Audits Taxes Quotes Routes Grades Merges Holds")
+	what := strings.Fields("parcels baskets invoices coupons pallets returns receipts samples vouchers gifts stamps crates orders tickets rebates carts swaps")
+	who := strings.Fields("drivers clerks buyers auditors suppliers couriers cashiers managers packers students tenants farmers bakers")
+	when := strings.Fields("overnight weekly twice abroad early late indoors monthly offline daily yearly")
+	verb, thing, person, moment := does[n%len(does)], what[n*7%len(what)], who[n*5%len(who)], when[n*3%len(when)]
+	return strings.TrimSuffix(verb, "s") + " " + thing + " " + moment, verb + " " + moment + " " + thing + " so that " + person + " find them " + when[n/11%len(when)] + "."
 }

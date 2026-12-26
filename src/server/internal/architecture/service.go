@@ -46,6 +46,9 @@ type Limits struct {
 	OfflineGrace time.Duration
 	// PlanningLimit bounds the agent's step of a job (20 minutes).
 	PlanningLimit time.Duration
+	// SplitAbove is the most missing descriptions that the dedicated agent writes by itself, one
+	// batch of 40. Several agents write more than that (shares.go).
+	SplitAbove int
 	// CallTimeout bounds one machine call (25 seconds).
 	CallTimeout time.Duration
 	// ProbeTTL is how long a comparison of a graph with its checkout stays fresh (30 seconds).
@@ -72,6 +75,9 @@ func (l Limits) withDefaults() Limits {
 	set(&l.PlanningLimit, 20*time.Minute)
 	set(&l.CallTimeout, 25*time.Second)
 	set(&l.ProbeTTL, 30*time.Second)
+	if l.SplitAbove <= 0 {
+		l.SplitAbove = describeBatch
+	}
 	if l.PollMax < l.PollMin {
 		l.PollMax = l.PollMin
 	}
@@ -227,8 +233,20 @@ func (s *Service) agentExited(ctx context.Context, tx *store.Tx, machineID strin
 		id = event.GetAgentStartFailed().GetAgentId()
 	}
 	repo, known, err := repoOfAgent(ctx, tx, id)
-	if err != nil || !known || repo.runnerID != machineID || repo.chatID == "" {
+	if err != nil {
 		return err
+	}
+	if !known {
+		// The driver of the job gives the share of an agent that ended to another one.
+		if share, job, describes, err := shareOfAgent(ctx, tx, id); err != nil || !describes || job.machineID != machineID {
+			return err
+		} else {
+			tx.AfterCommit(func() { s.wake(share.jobID) })
+		}
+		return nil
+	}
+	if repo.runnerID != machineID || repo.chatID == "" {
+		return nil
 	}
 	return changed(tx, repo.repositoryID)
 }

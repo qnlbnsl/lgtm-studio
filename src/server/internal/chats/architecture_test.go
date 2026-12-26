@@ -319,7 +319,23 @@ func testArchitectureConversationReplacesAndSends(t *testing.T, f *fixture) {
 		t.Fatalf("The agent received %q.", f.architecture.sent[first.AgentID])
 	}
 
-	// A second start for the repository ends the first conversation and leaves the other repository's.
+	// An agent that describes a share of the map runs beside the conversation, and no list shows it.
+	var describer architecture.Conversation
+	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) (err error) {
+		describer, err = c.StartDescriber(ctx, tx, repoID, architectureChoice(), "Architecture descriptions", "Describe your share.")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.architecture.stopped) != 0 || f.agentState(first.AgentID) != "working" || f.agentState(describer.AgentID) != "working" {
+		t.Fatalf("The start of a describing agent stopped %q.", f.architecture.stopped)
+	}
+	if rows := f.listArchitecture(repoID); len(rows) != 1 || rows[0].Id != first.ChatID {
+		t.Fatalf("The Architecture page lists the describing agent: %v", rows)
+	}
+
+	// A second start for the repository ends the first conversation. It leaves the describing agent
+	// and the other repository's conversation.
 	second, err := f.startArchitecture(c, repoID, "Architecture", "Read the new scan.")
 	if err != nil {
 		t.Fatal(err)

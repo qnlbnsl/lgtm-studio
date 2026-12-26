@@ -5509,6 +5509,7 @@ A large repository could not be described in one call, and a thin plan passed.
 State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
 The server now saves the graph as soon as the boundaries are accepted.
 The agent then describes the mapped source files and routes with `architecture_describe`, at most 40 in one call.
+Since 2026-12-26, only the important ones need a description (issue 2695).
 The server refuses a name that repeats the file name, an identifier or a path, and a sentence that only restates the scan.
 Each description is saved once for each item, with the content hash and the interface signature of its file.
 A refresh keeps the descriptions of unchanged files and asks for a new look at a changed interface.
@@ -6968,3 +6969,16 @@ The tab "Deliverables" shows the deliverables of the import and their state.
 While an import waits for the owner, the page says so and leads to the decision.
 The owner sees a picture of changed wording before it goes live.
 Where: `src/client/ui/src/screens/import-center/extras.tsx` and `index.tsx`; `EndResultView` in `src/client/ui/src/screens/mission.tsx`; the tabs of an import in `src/client/ui/src/app.tsx`; `AgreeEndResult` on the server.
+
+## 2703. The usage of describing agents can reach the wrong job or no job
+
+Found on 2026-12-26 in a review of issue 2695. State: open.
+A job of the architecture map counts tokens while its dedicated agent has a turn that belongs to the job.
+The describing agents of the same job have lifetimes of their own, so the two do not match.
+When the person cancels a job after the turn of the dedicated agent ended, the last tokens of a stopped describing agent are not added to the job.
+When only describing agents worked on a retry, the next question to the dedicated agent is charged to the retry, although the job is over.
+The usage history of the accounts holds every token in both cases, so only the cost that the job shows is wrong.
+What must hold: a job counts the turns of the dedicated agent that the job asked for, and every turn of its describing agents, also when the report comes after the end of the job.
+A proposal is to record the turns of the dedicated agent for the job apart from the describing agents.
+Every deployment mode behaves in the same way.
+Where: `closeJob` in `src/server/internal/architecture/jobs.go`; the usage of a share in `src/server/internal/architecture/shares.go`; the end of a turn in `src/server/internal/architecture/tools.go`.
