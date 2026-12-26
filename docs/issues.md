@@ -7070,3 +7070,32 @@ A failed placement cannot be accepted, so an import with interface work cannot f
 What must hold: a faithful capture of an ordinary web interface passes its check, and a real difference still fails it.
 Every deployment mode behaves in the same way.
 Where: `tools/ui-capture`; `deploy/openpencil-tools`; `src/server/internal/mockups/ui_check.go`.
+
+## 2714. The result of a task review is refused when it has findings or an explanation
+
+Found on 2026-12-26 in a real import. State: open. Priority: P1.
+`finish_task` offers a field for findings, but the server refuses it for the review of a single task.
+The evidence of a passed review is refused as soon as it has a line that is not an evidence line.
+In one import 29 of 31 reviewers were refused at least once, with 39 refusals in all.
+What must hold: a reviewer files a verdict at the first try, and its findings and its explanation reach the worker and the lead.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/reviews/reviews.go`; `Evidence` in `src/server/internal/acceptance/checks.go`; `finish_task` in `src/runner/internal/agents/tools.go`.
+
+## 2715. The lead of an import team runs the type check for every builder
+
+Found on 2026-12-26 in a real import. State: open. Priority: P2.
+The builders have no installed packages in their folders, so each of them sends its commit to the lead, who copies the files, runs the checks and answers.
+One lead was woken 86 times in 50 minutes, and four builders waited because their messages were notes that wake nobody.
+What must hold: a builder can run the checks that its task names, without its lead.
+Every deployment mode behaves in the same way.
+Where: the briefs of an import in `src/server/internal/board`; the preparation of a checkout in `src/runner/internal/checkout`.
+
+## 2716. The privacy check fails in the sandbox of a Codex agent
+
+Found on 2026-12-26 in a real import. State: open. Priority: P2.
+`scripts/check-private.mjs` starts Git, and the sandbox refuses it.
+The agent then asks for more rights, the request is refused by itself for a reviewer, and the turn ends without a result.
+It happened to three reviewers and two builders on one day.
+What must hold: a check that a repository asks of its agents runs in the rights that the agents have, or the agent says so and continues.
+Every deployment mode behaves in the same way.
+Where: `scripts/check-private.mjs`; the permission levels in `src/runner/internal/agents`.
