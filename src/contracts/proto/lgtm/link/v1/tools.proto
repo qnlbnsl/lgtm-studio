@@ -214,6 +214,9 @@ message CallToolRequest {
   // The runner sets it for submit_session_report, and the agent cannot. It is empty in every other
   // turn and for every other tool.
   string closing_request_id = 140;
+  // The turn that made the call. The runner sets it for submit_discovery_report, and the agent cannot.
+  // Every try of a call keeps it. It is zero for every other tool, and when the runner knows no turn.
+  uint64 turn = 141;
 }
 
 // CallToolResponse is the one typed result of a tool call, or its refusal.
@@ -580,8 +583,8 @@ message ReadWorkerResult {
   optional string branch = 4;
   // The folder the worker runs in, at most 8,192 bytes.
   string folder = 5;
-  // The report that an explorer handed in, or the text of the worker's last finished turn, at most
-  // 16,384 bytes, cut at a complete character. Empty when there is neither.
+  // The text of the worker's last finished turn, at most 16,384 bytes, cut at a complete character. It
+  // is the report that an explorer handed in, until a later turn answered. Empty when there is neither.
   string last_answer = 6;
   // True when the last answer was cut.
   bool last_answer_cut = 7;
@@ -616,6 +619,9 @@ message ReadWorkerResult {
   ToolKind active_tool = 20;
   // Whether that tool is pending or in progress.
   ToolStatus active_tool_status = 21;
+  // The report that an explorer handed in, at most 16,384 bytes, when last_answer is the answer of a
+  // later turn. Empty otherwise.
+  string discovery_report = 22;
 }
 
 // StopWorkerRequest asks the server to stop one of the caller's workers.

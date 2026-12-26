@@ -27875,7 +27875,7 @@ Another test read the progress of an installation once, before the installation 
 The scripted runners of the application tests sent no heartbeat, except in the test of a whole import.
 Fixed: the relay keeps every connection, the session gets more time when the machine is slow, both tests wait for the end of the installation, and all scripted runners share one heartbeat in `keepAppStream`.
 
-## 2689. A finished explorer report is lost when its turn ends in another way
+## 2690. A finished explorer report is lost when its turn ends in another way
 
 Found on 2026-12-25 during an import. State: closed.
 An explorer of an import wrote its report only as the last message of its turn.
@@ -27884,6 +27884,8 @@ The owner decided on 2026-12-25 that an explorer hands in its report with a tool
 Fixed: an explorer that holds a part has the tool `submit_discovery_report`, and no other agent has it.
 The server stores the report in the same write that marks the part as reported, so a later end of the turn changes nothing.
 The import lead reads the stored report with `read_worker`, and Studio tells the lead about it once.
+A call that arrives late counts for the turn that made it, and it never replaces a newer report.
+The answer to a later question and the report stay readable side by side.
 An explorer that ends its turn with a text answer still counts as reported.
 Every deployment mode behaves in the same way, because the report is stored by the server on PostgreSQL and on SQLite.
-The checks are `TestDiscoveryReport` and `TestDiscoveryReportOutlivesItsTurn`.
+The checks are `TestDiscoveryReport`, `TestDiscoveryReportNamesItsTurn` and `TestDiscoveryReportOutlivesItsTurn`.

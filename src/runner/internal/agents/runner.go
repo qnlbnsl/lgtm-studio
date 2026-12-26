@@ -227,7 +227,10 @@ type Runner struct {
 
 type lead struct {
 	agent, id, run string
-	promotion      *promotionLedger
+	// reportTurns holds the turn that made each call of submit_discovery_report, by the identifier of
+	// the call, because a later try can reach the runner in another turn. Runner.mu guards it.
+	reportTurns map[string]uint64
+	promotion   *promotionLedger
 	// A promotion waiting for this chat joins the release job even if a
 	// keeper handover replaces the connection before the job exists.
 	promotionRelease chan struct{}

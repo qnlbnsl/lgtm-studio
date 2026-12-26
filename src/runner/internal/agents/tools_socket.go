@@ -342,12 +342,27 @@ func (r *Runner) toolSetOf(secret string) (toolScope, error) {
 	return l.toolScope, nil
 }
 
+// reportTurnLocked returns the turn in which a call of submit_discovery_report first reached the runner.
+// Runner.mu is held.
+func (l *lead) reportTurnLocked(call string) uint64 {
+	turn, seen := l.reportTurns[call]
+	if !seen {
+		if l.reportTurns == nil {
+			l.reportTurns = make(map[string]uint64)
+		}
+		turn = l.turn.number
+		l.reportTurns[call] = turn
+	}
+	return turn
+}
+
 // relayTool sends one call of a start's tool server to the server. The start, its agent and its
 // run come from the secret, never from the call.
 func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	r.mu.Lock()
 	l := r.liveToolLeadLocked(secret)
 	var agent, start, run, folder, closing string
+	var turn uint64
 	var checkout *folders.Reserved
 	var scope toolScope
 	if l != nil {
@@ -355,6 +370,9 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		agent, start, run = l.agent, l.id, l.run
 		if l.turn != nil {
 			closing = l.turn.closing
+			if call.GetSubmitDiscoveryReport() != nil {
+				turn = l.reportTurnLocked(call.GetCallId())
+			}
 		}
 		if l.checkout != nil {
 			folder = l.checkout.Path
@@ -391,8 +409,10 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	switch tool := call.GetTool().(type) {
 	case *linkv1.CallToolRequest_StartWorker:
 		request.Tool = tool
-	case *linkv1.CallToolRequest_ReturnResult, *linkv1.CallToolRequest_DecideStep, *linkv1.CallToolRequest_SubmitDiscoveryReport:
+	case *linkv1.CallToolRequest_ReturnResult, *linkv1.CallToolRequest_DecideStep:
 		request.Tool = tool
+	case *linkv1.CallToolRequest_SubmitDiscoveryReport:
+		request.Tool, request.Turn = tool, turn
 	case *linkv1.CallToolRequest_MessageWorker:
 		request.Tool = tool
 	case *linkv1.CallToolRequest_BrowserTab:

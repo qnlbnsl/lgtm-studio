@@ -59,6 +59,9 @@ func TestDiscoveryReportOutlivesItsTurn(t *testing.T) {
 	const report = "One suite: node --test shop/receipt.test.js. No gaps."
 	tests.call(tool, uiArgs{"report": report})
 	settled("tests", id, report)
+	if turn := scalar[int](t, f.db, "SELECT turn FROM import_discovery_reports WHERE worker_id=$1", id); turn != 1 {
+		t.Fatalf("The report counts for turn %d, want 1.", turn)
+	}
 	f.cancelReply(t, id, 1)
 	waitFor(t, 45*time.Second, "the end of the cancelled turn", func() bool {
 		return scalar[bool](t, f.db, "SELECT state='idle' AND last_answer_turn IS NULL FROM agents WHERE id=$1", id)

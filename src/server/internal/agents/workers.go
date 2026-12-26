@@ -1637,6 +1637,13 @@ WHERE a.id = $1`, agentID).Scan(&answer)
 	return answer, err
 }
 
+// TurnText returns the messages of an agent in one of its turns.
+func TurnText(ctx context.Context, q machines.Querier, agentID string, turn int64) (string, error) {
+	var text string
+	err := q.QueryRow(ctx, `SELECT coalesce(string_agg(text, E'\n\n' ORDER BY number), '') FROM thread_items WHERE agent_id = $1 AND turn = $2 AND kind = 'agent'`, agentID, turn).Scan(&text)
+	return text, err
+}
+
 // AnswerPreview limits a notification without splitting a Unicode character.
 func AnswerPreview(answer string, limit int) (string, bool) {
 	if len(answer) <= limit {

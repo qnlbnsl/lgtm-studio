@@ -110,6 +110,7 @@ message lgtm.link.v1.CallToolRequest
   102 submit_discovery_report lgtm.link.v1.SubmitDiscoveryReportRequest oneof=tool
   70 architecture lgtm.link.v1.ArchitectureToolRequest oneof=tool
   140 closing_request_id string
+  141 turn uint64
   reserved 45-45
   reserved propose_models
 message lgtm.link.v1.CallToolResponse
@@ -288,6 +289,7 @@ message lgtm.link.v1.ReadWorkerResult
   19 observed_at google.protobuf.Timestamp
   20 active_tool lgtm.link.v1.ToolKind
   21 active_tool_status lgtm.link.v1.ToolStatus
+  22 discovery_report string
   reserved 8-8
   reserved wait
 message lgtm.link.v1.StopWorkerRequest

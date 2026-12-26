@@ -297,6 +297,56 @@ func TestProjectChatToolRelay(t *testing.T) {
 	}
 }
 
+// Every try of a report names the turn that made the call, also when a later turn runs by then.
+func TestDiscoveryReportNamesItsTurn(t *testing.T) {
+	t.Parallel()
+	saved := &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_SubmitDiscoveryReport{SubmitDiscoveryReport: &linkv1.SubmitDiscoveryReportResult{}}}
+	caller := &fakeToolCaller{replies: []*linkv1.CallToolResponse{saved, saved, saved}}
+	r, err := New(t.Context(), Options{
+		StateDir: t.TempDir(), RunID: "run-1", Limit: 1, Tools: caller, toolsSocket: shortRunnerSocket(t),
+		Emit: func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		r.stop()
+		r.workers.Wait()
+	}()
+	l := newLead("explorer", "start", "run-1")
+	l.toolScope = testScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, explorer: true}.scope()
+	r.mu.Lock()
+	r.leads["start"] = l
+	r.mu.Unlock()
+	server, err := r.grantTools(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := r.redeemToolTicket(server.Ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, call := range []struct {
+		id           string
+		during, want uint64
+	}{{"first", 1, 1}, {"first", 5, 1}, {"second", 5, 5}} {
+		r.mu.Lock()
+		l.turn = newRunnerTurn(call.during)
+		r.mu.Unlock()
+		request, refusal := toolRequest(discoveryReportTool, json.RawMessage(`{"report":"One suite."}`))
+		if refusal != "" {
+			t.Fatal(refusal)
+		}
+		request.CallId, request.Turn = call.id, 99
+		if _, err := r.relayTool(t.Context(), secret, request); err != nil {
+			t.Fatal(err)
+		}
+		if sent := caller.recorded()[i]; sent.GetTurn() != call.want || sent.GetSubmitDiscoveryReport().GetReport() != "One suite." {
+			t.Fatalf("The call %s in turn %d reached the server as %v.", call.id, call.during, sent)
+		}
+	}
+}
+
 func TestRepositoryChatToolSet(t *testing.T) {
 	t.Parallel()
 	r, err := New(t.Context(), Options{

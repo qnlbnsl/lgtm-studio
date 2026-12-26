@@ -151,39 +151,59 @@ func submitDiscoveryReport(ctx context.Context, tx *store.Tx, work *board.Board,
 		return nil, discoveryRefusal("The report holds a zero byte. Remove it and submit the report again.")
 	}
 	saved := &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_SubmitDiscoveryReport{SubmitDiscoveryReport: &linkv1.SubmitDiscoveryReportResult{}}}
-	var project, state, lead, before string
-	var turn int64
+	var project, state, lead, before, beforeCall string
+	var turn, beforeTurn int64
 	// The lock of the project orders a correction and the first choice of the owner.
 	err := tx.QueryRow(ctx, `SELECT d.project_id,d.state,coalesce(a.started_by_agent_id,''),coalesce(a.active_turn,a.last_turn),
- coalesce((SELECT r.report FROM import_discovery_reports r WHERE r.worker_id=d.worker_id),'')
+ coalesce(r.report,''),coalesce(r.turn,0),coalesce(r.call_id,'')
  FROM import_discovery d JOIN projects p ON p.id=d.project_id JOIN agents a ON a.id=d.worker_id
- WHERE d.worker_id=$1 AND d.worker_id<>'' AND d.state IN ('working','interrupted','reported') FOR UPDATE OF p`, worker).Scan(&project, &state, &lead, &turn, &before)
+ LEFT JOIN import_discovery_reports r ON r.worker_id=d.worker_id
+ WHERE d.worker_id=$1 AND d.worker_id<>'' AND d.state IN ('working','interrupted','reported') FOR UPDATE OF p`, worker).
+		Scan(&project, &state, &lead, &turn, &before, &beforeTurn, &beforeCall)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, discoveryRefusal("A new explorer takes over this part of the discovery. Studio did not save the report.")
 	}
 	if err != nil {
 		return nil, err
 	}
-	key, notice := "discovery/"+worker, discoveryReady(worker)
-	if state == "reported" {
+	// The report belongs to the turn that made the call. The call can arrive in a later one.
+	if req.GetTurn() != 0 {
+		turn = int64(req.GetTurn())
+	}
+	// The identifiers of the calls of a start order them by their time.
+	if before != "" && (turn < beforeTurn || turn == beforeTurn && req.GetCallId() < beforeCall) {
 		if report == before {
 			return saved, nil
 		}
-		if choosing, err := importChoicesBegun(ctx, tx, project); err != nil {
-			return nil, err
-		} else if choosing {
-			return nil, discoveryRefusal("The owner's import choices have begun. Studio keeps the earlier report of this part.")
-		}
-		key, notice = key+"/"+req.GetCallId(), "The report of "+worker+" was corrected. Use read_worker for it again."
+		return nil, discoveryRefusal("Studio has a newer report of this explorer. It did not save this one.")
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO import_discovery_reports (worker_id,project_id,turn,report) VALUES ($1,$2,$3,$4)
- ON CONFLICT (worker_id) DO UPDATE SET turn=excluded.turn,report=excluded.report`, worker, project, turn, report); err != nil {
+	key, notice, known := "discovery/"+worker, discoveryReady(worker), false
+	if state == "reported" {
+		if known = report == before; !known && before == "" {
+			// The last message of the turn can have brought the same report to the lead.
+			text, err := agents.TurnText(ctx, tx, worker, turn)
+			if err != nil {
+				return nil, err
+			}
+			known = strings.Contains(text, report)
+		}
+		if !known {
+			if choosing, err := importChoicesBegun(ctx, tx, project); err != nil {
+				return nil, err
+			} else if choosing {
+				return nil, discoveryRefusal("The owner's import choices have begun. Studio keeps the earlier report of this part.")
+			}
+			key, notice = key+"/"+req.GetCallId(), "There is another report of "+worker+". Use read_worker for it again."
+		}
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO import_discovery_reports (worker_id,project_id,turn,call_id,report) VALUES ($1,$2,$3,$4,$5)
+ ON CONFLICT (worker_id) DO UPDATE SET turn=excluded.turn,call_id=excluded.call_id,report=excluded.report`, worker, project, turn, req.GetCallId(), report); err != nil {
 		return nil, err
 	}
 	if err := settleDiscovery(ctx, tx, worker, "reported", ""); err != nil {
 		return nil, err
 	}
-	if work == nil || lead == "" {
+	if known || work == nil || lead == "" {
 		return saved, nil
 	}
 	return saved, work.WorkerEvent(ctx, tx, worker, lead, "", key, notice, linkv1.PostKind_POST_KIND_HANDOFF)
@@ -193,21 +213,22 @@ func discoveryReady(worker string) string {
 	return "Discovery is ready. Use read_worker for " + worker + " to review the evidence and unresolved questions."
 }
 
-// discoveryAnswer is the last answer of an explorer for its lead: the report that it handed in, and after
-// it the answer of a later turn. The last message of the turn that handed the report in only repeats it.
-func discoveryAnswer(ctx context.Context, tx *store.Tx, worker, answer string, cut bool) (string, bool, error) {
-	var report string
+// discoveryAnswer is what the lead reads of an explorer: its last answer and the report that it handed
+// in. The report is the last answer until a later turn answered. The last message of the turn that
+// handed the report in only repeats it. The two stay apart, so that neither shortens the other.
+func discoveryAnswer(ctx context.Context, tx *store.Tx, worker, answer string, cut bool) (last string, lastCut bool, report string, err error) {
 	var later bool
-	err := tx.QueryRow(ctx, `SELECT r.report,coalesce(a.last_answer_turn,0)>r.turn FROM import_discovery_reports r JOIN agents a ON a.id=r.worker_id
+	err = tx.QueryRow(ctx, `SELECT r.report,coalesce(a.last_answer_turn,0)>r.turn FROM import_discovery_reports r JOIN agents a ON a.id=r.worker_id
  WHERE r.worker_id=$1`, worker).Scan(&report, &later)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return answer, cut, nil
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return answer, cut, "", nil
+	case err != nil:
+		return "", false, "", err
+	case !later || strings.TrimSpace(answer) == "" || strings.TrimSpace(answer) == report:
+		return report, false, "", nil
 	}
-	if err != nil || !later || strings.TrimSpace(answer) == report {
-		return report, false, err
-	}
-	whole, over := agents.AnswerPreview(report+"\n\n"+answer, lastAnswerLimit)
-	return whole, cut || over, nil
+	return answer, cut, report, nil
 }
 
 // discoveryWaits stores why the explorer of a part has not started: the server refused its start, or

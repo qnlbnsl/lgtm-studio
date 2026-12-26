@@ -501,4 +501,6 @@ On 2026-12-25, an amendment to link revision 9 added field 102 of the tool calls
 An explorer of an import hands in its report with it, and the server saves the report and marks the part reported in one write.
 The report stays when the turn is cancelled or errors afterwards.
 `ReadWorkerResult.last_answer` carries the report to the import lead.
+When a later turn of the explorer answered, `last_answer` carries that answer, and field 22, `discovery_report`, carries the report.
+Field 141 of the tool calls, `turn`, names the turn that handed the report in, so a late call never replaces a newer report.
 The rules are the same in every deployment mode.

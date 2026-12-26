@@ -87,9 +87,10 @@ VALUES ($1,'project','machine-1',$1,'claude',1,'working',true,$1,'run',1,1,1,1,1
 		exec(`INSERT INTO import_discovery(project_id,part,state,worker_id) VALUES ('project',$2,'working',$1)
 ON CONFLICT (project_id,part) DO UPDATE SET state='working',worker_id=excluded.worker_id`, id, part)
 	}
+	made := uint64(0) // The turn that the runner names. Zero names none.
 	submit := func(id, call, report string) *link.CallToolResponse {
 		t.Helper()
-		reply, err := f.call(t, &link.CallToolRequest{AgentId: id, StartId: id, RunId: "run", CallId: call,
+		reply, err := f.call(t, &link.CallToolRequest{AgentId: id, StartId: id, RunId: "run", CallId: call, Turn: made,
 			Tool: &link.CallToolRequest_SubmitDiscoveryReport{SubmitDiscoveryReport: &link.SubmitDiscoveryReportRequest{Report: report}}})
 		if err != nil {
 			t.Fatal(err)
@@ -120,6 +121,14 @@ ON CONFLICT (project_id,part) DO UPDATE SET state='working',worker_id=excluded.w
 			Tool: &link.CallToolRequest_ReadWorker{ReadWorker: &link.ReadWorkerRequest{WorkerId: id}}})
 		if got := reply.GetReadWorker(); err != nil || got.GetLastAnswer() != want || got.GetLastAnswerCut() {
 			t.Fatalf("The lead read %v of %s (%v), want %q.", reply, id, err, want)
+		}
+	}
+	both := func(id, wantAnswer, wantReport string) {
+		t.Helper()
+		reply, err := f.call(t, &link.CallToolRequest{AgentId: "lead", StartId: "start", RunId: "run", CallId: "both-" + id,
+			Tool: &link.CallToolRequest_ReadWorker{ReadWorker: &link.ReadWorkerRequest{WorkerId: id}}})
+		if got := reply.GetReadWorker(); err != nil || got.GetLastAnswer() != wantAnswer || got.GetLastAnswerCut() || got.GetDiscoveryReport() != wantReport {
+			t.Fatalf("The lead read %.300q beside the report %.300q of %s (%v).", got.GetLastAnswer(), got.GetDiscoveryReport(), id, err)
 		}
 	}
 	posts := func(id, want string) {
@@ -184,7 +193,7 @@ ON CONFLICT (project_id,part) DO UPDATE SET state='working',worker_id=excluded.w
 	later := turn(link.TurnOutcome_TURN_OUTCOME_FINISHED)
 	later.Turn = 2
 	end("repeats", later)
-	answer("repeats", "Corrected report\n\nThe second product is retired.")
+	both("repeats", "The second product is retired.", "Corrected report")
 
 	// A text answer alone still reports.
 	explorer("speaks", "tests")
@@ -203,6 +212,49 @@ ON CONFLICT (project_id,part) DO UPDATE SET state='working',worker_id=excluded.w
 	if detail := read("SELECT detail FROM import_discovery WHERE part='interface'"); detail != "" {
 		t.Fatalf("The reported part still shows %q.", detail)
 	}
+
+	// A call of the first turn arrives after the report of the second one, and does not replace it. Within
+	// one turn the later call wins.
+	explorer("stale", "order")
+	end("stale", turn(link.TurnOutcome_TURN_OUTCOME_CANCELLED))
+	exec("UPDATE agents SET last_turn=2,last_item_number=2 WHERE id='stale'")
+	made = 2
+	saved("stale", "2", "The corrected report")
+	made = 1
+	refused("stale", "1", "The first report", "a newer report")
+	saved("stale", "1a", "The corrected report")
+	made = 2
+	refused("stale", "19", "An older call of the turn", "a newer report")
+	answer("stale", "The corrected report")
+	posts("stale", "1")
+
+	// A late call counts for its own turn, so the answer of the turn in which it arrives stays readable.
+	explorer("delayed", "delay")
+	end("delayed", turn(link.TurnOutcome_TURN_OUTCOME_CANCELLED))
+	say("delayed", 2, "The answer of the second turn")
+	second := turn(link.TurnOutcome_TURN_OUTCOME_FINISHED)
+	second.Turn = 2
+	end("delayed", second)
+	made = 1
+	saved("delayed", "1", "The report of the first turn")
+	both("delayed", "The answer of the second turn", "The report of the first turn")
+
+	// The last message brought the same report before the call arrived. The lead hears of it once.
+	explorer("twice", "twice")
+	say("twice", 1, "I read the files.\n\nThe same report")
+	end("twice", turn(link.TurnOutcome_TURN_OUTCOME_FINISHED))
+	saved("twice", "1", "The same report")
+	posts("twice", "1")
+	answer("twice", "The same report")
+
+	// A report of the full size leaves the whole answer to a later question readable.
+	explorer("full", "full")
+	saved("full", "1", strings.Repeat("r", 16384))
+	end("full", turn(link.TurnOutcome_TURN_OUTCOME_FINISHED))
+	say("full", 2, strings.Repeat("a", 16384))
+	end("full", second)
+	both("full", strings.Repeat("a", 16384), strings.Repeat("r", 16384))
+	made = 0
 
 	// Only the explorer that holds the part reports it. The lead still reads the earlier report.
 	explorer("new", "interface")

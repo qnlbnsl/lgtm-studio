@@ -615,15 +615,16 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			return nil, err
 		}
 		answer, cut, err := p.workers.LastAnswer(ctx, tx, worker.ID, lastAnswerLimit)
+		var report string
 		if err == nil && worker.Role == webv1.AgentRole_AGENT_ROLE_EXPLORER {
-			answer, cut, err = discoveryAnswer(ctx, tx, worker.ID, answer, cut)
+			answer, cut, report, err = discoveryAnswer(ctx, tx, worker.ID, answer, cut)
 		}
 		if err != nil {
 			return nil, err
 		}
 		result := &linkv1.ReadWorkerResult{
 			State: summaryState(worker), Branch: worker.Branch, Folder: worker.Folder,
-			LastAnswer: answer, LastAnswerCut: cut,
+			LastAnswer: answer, LastAnswerCut: cut, DiscoveryReport: report,
 		}
 		p.addWorkerProgress(ctx, worker, result)
 		result.Requests, result.RequestsLeftOut = workerRequests(worker.Requests, tool.ReadWorker.GetRequestsFrom())

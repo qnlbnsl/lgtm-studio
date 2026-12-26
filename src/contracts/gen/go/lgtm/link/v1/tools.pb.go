@@ -2008,8 +2008,11 @@ type CallToolRequest struct {
 	// The runner sets it for submit_session_report, and the agent cannot. It is empty in every other
 	// turn and for every other tool.
 	ClosingRequestId string `protobuf:"bytes,140,opt,name=closing_request_id,json=closingRequestId,proto3" json:"closing_request_id,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The turn that made the call. The runner sets it for submit_discovery_report, and the agent cannot.
+	// Every try of a call keeps it. It is zero for every other tool, and when the runner knows no turn.
+	Turn          uint64 `protobuf:"varint,141,opt,name=turn,proto3" json:"turn,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CallToolRequest) Reset() {
@@ -2676,6 +2679,13 @@ func (x *CallToolRequest) GetClosingRequestId() string {
 		return x.ClosingRequestId
 	}
 	return ""
+}
+
+func (x *CallToolRequest) GetTurn() uint64 {
+	if x != nil {
+		return x.Turn
+	}
+	return 0
 }
 
 type isCallToolRequest_Tool interface {
@@ -5418,8 +5428,8 @@ type ReadWorkerResult struct {
 	Branch *string `protobuf:"bytes,4,opt,name=branch,proto3,oneof" json:"branch,omitempty"`
 	// The folder the worker runs in, at most 8,192 bytes.
 	Folder string `protobuf:"bytes,5,opt,name=folder,proto3" json:"folder,omitempty"`
-	// The report that an explorer handed in, or the text of the worker's last finished turn, at most
-	// 16,384 bytes, cut at a complete character. Empty when there is neither.
+	// The text of the worker's last finished turn, at most 16,384 bytes, cut at a complete character. It
+	// is the report that an explorer handed in, until a later turn answered. Empty when there is neither.
 	LastAnswer string `protobuf:"bytes,6,opt,name=last_answer,json=lastAnswer,proto3" json:"last_answer,omitempty"`
 	// True when the last answer was cut.
 	LastAnswerCut bool `protobuf:"varint,7,opt,name=last_answer_cut,json=lastAnswerCut,proto3" json:"last_answer_cut,omitempty"`
@@ -5452,8 +5462,11 @@ type ReadWorkerResult struct {
 	ActiveTool ToolKind `protobuf:"varint,20,opt,name=active_tool,json=activeTool,proto3,enum=lgtm.link.v1.ToolKind" json:"active_tool,omitempty"`
 	// Whether that tool is pending or in progress.
 	ActiveToolStatus ToolStatus `protobuf:"varint,21,opt,name=active_tool_status,json=activeToolStatus,proto3,enum=lgtm.link.v1.ToolStatus" json:"active_tool_status,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The report that an explorer handed in, at most 16,384 bytes, when last_answer is the answer of a
+	// later turn. Empty otherwise.
+	DiscoveryReport string `protobuf:"bytes,22,opt,name=discovery_report,json=discoveryReport,proto3" json:"discovery_report,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ReadWorkerResult) Reset() {
@@ -5624,6 +5637,13 @@ func (x *ReadWorkerResult) GetActiveToolStatus() ToolStatus {
 		return x.ActiveToolStatus
 	}
 	return ToolStatus_TOOL_STATUS_UNSPECIFIED
+}
+
+func (x *ReadWorkerResult) GetDiscoveryReport() string {
+	if x != nil {
+		return x.DiscoveryReport
+	}
+	return ""
 }
 
 // StopWorkerRequest asks the server to stop one of the caller's workers.
@@ -16663,7 +16683,7 @@ var File_lgtm_link_v1_tools_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\n" +
-	"\x18lgtm/link/v1/tools.proto\x12\flgtm.link.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1flgtm/link/v1/architecture.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x18lgtm/link/v1/tests.proto\x1a\x18lgtm/link/v1/serve.proto\x1a\x15lgtm/v1/browser.proto\x1a\x17lgtm/v1/checkouts.proto\x1a\x12lgtm/v1/work.proto\x1a\x15lgtm/v1/preview.proto\x1a\x16lgtm/v1/projects.proto\x1a\x1clgtm/v1/model_defaults.proto\"\x86(\n" +
+	"\x18lgtm/link/v1/tools.proto\x12\flgtm.link.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1flgtm/link/v1/architecture.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x18lgtm/link/v1/tests.proto\x1a\x18lgtm/link/v1/serve.proto\x1a\x15lgtm/v1/browser.proto\x1a\x17lgtm/v1/checkouts.proto\x1a\x12lgtm/v1/work.proto\x1a\x15lgtm/v1/preview.proto\x1a\x16lgtm/v1/projects.proto\x1a\x1clgtm/v1/model_defaults.proto\"\x9b(\n" +
 	"\x0fCallToolRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -16751,7 +16771,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"decideStep\x12d\n" +
 	"\x17submit_discovery_report\x18f \x01(\v2*.lgtm.link.v1.SubmitDiscoveryReportRequestH\x00R\x15submitDiscoveryReport\x12K\n" +
 	"\farchitecture\x18F \x01(\v2%.lgtm.link.v1.ArchitectureToolRequestH\x00R\farchitecture\x12-\n" +
-	"\x12closing_request_id\x18\x8c\x01 \x01(\tR\x10closingRequestIdB\x06\n" +
+	"\x12closing_request_id\x18\x8c\x01 \x01(\tR\x10closingRequestId\x12\x13\n" +
+	"\x04turn\x18\x8d\x01 \x01(\x04R\x04turnB\x06\n" +
 	"\x04toolJ\x04\b-\x10.R\x0epropose_models\"\xbb'\n" +
 	"\x10CallToolResponse\x12H\n" +
 	"\x0emodel_bindings\x18\x01 \x03(\v2!.lgtm.v1.ModelContinuationBindingR\rmodelBindings\x12D\n" +
@@ -16957,7 +16978,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x17continuation_validation\x18\x03 \x01(\v2$.lgtm.v1.ModelContinuationValidationR\x16continuationValidation\"U\n" +
 	"\x11ReadWorkerRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12#\n" +
-	"\rrequests_from\x18\x02 \x01(\rR\frequestsFrom\"\x8b\b\n" +
+	"\rrequests_from\x18\x02 \x01(\rR\frequestsFrom\"\xb6\b\n" +
 	"\x10ReadWorkerResult\x12/\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x19.lgtm.link.v1.WorkerStateR\x05state\x12$\n" +
 	"\vactive_turn\x18\x02 \x01(\x04H\x00R\n" +
@@ -16984,7 +17005,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"observedAt\x127\n" +
 	"\vactive_tool\x18\x14 \x01(\x0e2\x16.lgtm.link.v1.ToolKindR\n" +
 	"activeTool\x12F\n" +
-	"\x12active_tool_status\x18\x15 \x01(\x0e2\x18.lgtm.link.v1.ToolStatusR\x10activeToolStatusB\x0e\n" +
+	"\x12active_tool_status\x18\x15 \x01(\x0e2\x18.lgtm.link.v1.ToolStatusR\x10activeToolStatus\x12)\n" +
+	"\x10discovery_report\x18\x16 \x01(\tR\x0fdiscoveryReportB\x0e\n" +
 	"\f_active_turnB\n" +
 	"\n" +
 	"\b_failureB\t\n" +

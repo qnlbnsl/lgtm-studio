@@ -641,6 +641,14 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
    * @generated from field: string closing_request_id = 140;
    */
   closingRequestId: string;
+
+  /**
+   * The turn that made the call. The runner sets it for submit_discovery_report, and the agent cannot.
+   * Every try of a call keeps it. It is zero for every other tool, and when the runner knows no turn.
+   *
+   * @generated from field: uint64 turn = 141;
+   */
+  turn: bigint;
 };
 
 /**
@@ -1896,8 +1904,8 @@ export declare type ReadWorkerResult = Message<"lgtm.link.v1.ReadWorkerResult"> 
   folder: string;
 
   /**
-   * The report that an explorer handed in, or the text of the worker's last finished turn, at most
-   * 16,384 bytes, cut at a complete character. Empty when there is neither.
+   * The text of the worker's last finished turn, at most 16,384 bytes, cut at a complete character. It
+   * is the report that an explorer handed in, until a later turn answered. Empty when there is neither.
    *
    * @generated from field: string last_answer = 6;
    */
@@ -2003,6 +2011,14 @@ export declare type ReadWorkerResult = Message<"lgtm.link.v1.ReadWorkerResult"> 
    * @generated from field: lgtm.link.v1.ToolStatus active_tool_status = 21;
    */
   activeToolStatus: ToolStatus;
+
+  /**
+   * The report that an explorer handed in, at most 16,384 bytes, when last_answer is the answer of a
+   * later turn. Empty otherwise.
+   *
+   * @generated from field: string discovery_report = 22;
+   */
+  discoveryReport: string;
 };
 
 /**
