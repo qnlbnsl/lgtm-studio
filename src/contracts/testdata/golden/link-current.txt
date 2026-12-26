@@ -86,6 +86,7 @@ message lgtm.link.v1.CallToolRequest
   52 openpencil lgtm.link.v1.OpenPencilRequest oneof=tool
   53 answer_worker lgtm.link.v1.AnswerWorkerRequest oneof=tool
   54 propose_promotion lgtm.link.v1.ProposePromotionRequest oneof=tool
+  170 propose_starter lgtm.link.v1.ProposeStarterRequest oneof=tool
   55 set_read_up lgtm.link.v1.SetReadUpRequest oneof=tool
   56 read_promoted_chat lgtm.link.v1.ReadPromotedChatRequest oneof=tool
   57 browser_tab lgtm.v1.BrowserCommand oneof=tool
@@ -104,7 +105,12 @@ message lgtm.link.v1.CallToolRequest
   71 add_ui_flow lgtm.link.v1.AddUiFlowRequest oneof=tool
   80 finish_import lgtm.link.v1.FinishImportRequest oneof=tool
   81 save_handoff lgtm.link.v1.SaveHandoffRequest oneof=tool
+  100 return_result lgtm.link.v1.ReturnResultRequest oneof=tool
+  101 decide_step lgtm.link.v1.DecideStepRequest oneof=tool
+  102 submit_discovery_report lgtm.link.v1.SubmitDiscoveryReportRequest oneof=tool
   70 architecture lgtm.link.v1.ArchitectureToolRequest oneof=tool
+  140 closing_request_id string
+  141 turn uint64
   reserved 45-45
   reserved propose_models
 message lgtm.link.v1.CallToolResponse
@@ -152,6 +158,7 @@ message lgtm.link.v1.CallToolResponse
   52 openpencil lgtm.link.v1.OpenPencilResult oneof=result
   53 answer_worker lgtm.link.v1.AnswerWorkerResult oneof=result
   54 propose_promotion lgtm.link.v1.ProposePromotionResult oneof=result
+  170 propose_starter lgtm.link.v1.ProposeStarterResult oneof=result
   55 set_read_up lgtm.link.v1.SetReadUpResult oneof=result
   56 read_promoted_chat lgtm.link.v1.ReadPromotedChatResult oneof=result
   57 browser_tab lgtm.link.v1.BrowserTabResult oneof=result
@@ -170,6 +177,9 @@ message lgtm.link.v1.CallToolResponse
   71 add_ui_flow lgtm.link.v1.AddUiFlowResult oneof=result
   80 finish_import lgtm.link.v1.FinishImportResult oneof=result
   81 save_handoff lgtm.link.v1.SaveHandoffResult oneof=result
+  100 return_result lgtm.link.v1.ReturnResultResult oneof=result
+  101 decide_step lgtm.link.v1.DecideStepResult oneof=result
+  102 submit_discovery_report lgtm.link.v1.SubmitDiscoveryReportResult oneof=result
   70 architecture lgtm.link.v1.ArchitectureToolResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
   reserved 45-45
@@ -179,6 +189,7 @@ message lgtm.link.v1.StartImportPreviewRequest
   2 command string
   3 port uint32
   4 retry_failed bool
+  260 component string
 message lgtm.link.v1.StartImportPreviewResult
   1 preview_id string
   2 state string
@@ -229,6 +240,7 @@ message lgtm.link.v1.StartWorkerRequest
   19 read_only_boundary bool
   20 discovery_part string
   21 team_name string
+  100 agent string
 message lgtm.link.v1.StartWorkerResult
   1 worker_id string
   2 name string
@@ -239,6 +251,8 @@ message lgtm.link.v1.StartWorkerResult
   7 harness string
   8 same_vendor bool
   9 model_resolution lgtm.v1.ModelResolution
+  100 queued_start_id string
+  101 queued_reason string
 message lgtm.link.v1.MessageWorkerRequest
   1 worker_id string
   2 text string
@@ -275,11 +289,13 @@ message lgtm.link.v1.ReadWorkerResult
   19 observed_at google.protobuf.Timestamp
   20 active_tool lgtm.link.v1.ToolKind
   21 active_tool_status lgtm.link.v1.ToolStatus
+  22 discovery_report string
   reserved 8-8
   reserved wait
 message lgtm.link.v1.StopWorkerRequest
   1 worker_id string
 message lgtm.link.v1.StopWorkerResult
+  140 closing bool
 message lgtm.link.v1.ListWorkersRequest
 message lgtm.link.v1.ListWorkersResult
   1 workers lgtm.link.v1.WorkerSummary repeated
@@ -395,6 +411,8 @@ enum lgtm.link.v1.ToolRefusalKind
   53 TOOL_REFUSAL_KIND_UNKNOWN_REQUEST
   54 TOOL_REFUSAL_KIND_REQUEST_CLOSED
   55 TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER
+  100 TOOL_REFUSAL_KIND_NOT_ASSIGNED
+  101 TOOL_REFUSAL_KIND_STEP_NOT_CURRENT
   reserved 33-33
   reserved TOOL_REFUSAL_KIND_POINTS_CAP
 message lgtm.link.v1.ProposePromotionRequest
@@ -427,6 +445,7 @@ message lgtm.link.v1.SubmitSessionReportRequest
   3 prevention string
   4 improvement string
   5 category string
+  140 no_lesson string
 message lgtm.link.v1.SubmitSessionReportResult
 message lgtm.link.v1.RepairCheckoutRequest
   1 worker_id string
@@ -444,6 +463,7 @@ message lgtm.link.v1.RecordUiInventoryRequest
   1 cell string
   2 components lgtm.link.v1.UiComponent repeated
   3 screens lgtm.link.v1.UiScreen repeated
+  280 offset uint32
 message lgtm.link.v1.UiComponent
   1 source_path string
   2 name string
@@ -452,6 +472,12 @@ message lgtm.link.v1.UiScreen
   1 route string
   2 states string repeated
   3 source_path string
+  280 screen_ids string repeated
+  283 agreed_states lgtm.link.v1.UiAgreedState repeated
+message lgtm.link.v1.UiAgreedState
+  1 screen_id string
+  2 agreed_state string
+  3 state string
 message lgtm.link.v1.UiItem
   1 key string
   2 source_path string
@@ -461,6 +487,8 @@ message lgtm.link.v1.UiItem
   6 node_id string
 message lgtm.link.v1.RecordUiInventoryResult
   1 items lgtm.link.v1.UiItem repeated
+  280 next_offset uint32
+  281 total uint32
 message lgtm.link.v1.CaptureUiPageRequest
   1 preview_id string
   2 key string
@@ -541,6 +569,21 @@ message lgtm.link.v1.ImportRemainder
   3 changed_paths string repeated
   4 delivery bool
   5 revision string
+  280 unaffected_cells lgtm.v1.ImportExtraChoice repeated
+  281 missing_screens string repeated
+  282 missing_screen_count uint32
+  284 missing_states string repeated
+  285 missing_state_count uint32
 message lgtm.link.v1.SaveHandoffRequest
   1 text string
 message lgtm.link.v1.SaveHandoffResult
+message lgtm.link.v1.ProposeStarterRequest
+  1 files lgtm.link.v1.StarterFile repeated
+message lgtm.link.v1.StarterFile
+  1 path string
+  2 text string
+message lgtm.link.v1.ProposeStarterResult
+  1 proposed bool
+message lgtm.link.v1.SubmitDiscoveryReportRequest
+  1 report string
+message lgtm.link.v1.SubmitDiscoveryReportResult

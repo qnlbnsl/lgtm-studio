@@ -38,18 +38,19 @@ type Notices interface {
 
 // Service is the shared part of FileService and GitService.
 type Service struct {
-	importAssets   importAssets
-	startImport    startImport
-	stageImport    stageImport
-	registerTests  registerTests
-	modelPolicy    *modelpolicy.Service
-	store          *store.Store
-	machines       Machines
-	callIDs        CallIDs
-	notices        Notices
-	remoteCommands RemoteCommands
-	remoteCalls    sync.Map
-	mutations      sync.Map
+	importAssets      importAssets
+	importDefinitions importDefinitions
+	startImport       startImport
+	stageImport       stageImport
+	registerTests     registerTests
+	modelPolicy       *modelpolicy.Service
+	store             *store.Store
+	machines          Machines
+	callIDs           CallIDs
+	notices           Notices
+	remoteCommands    RemoteCommands
+	remoteCalls       sync.Map
+	mutations         sync.Map
 }
 
 // New creates the Checkouts part.
@@ -128,7 +129,7 @@ func callError(failure *linkv1.CallError, own overrides) error {
 		linkv1.CallErrorKind_CALL_ERROR_KIND_NO_MERGE:
 		return refuse(connect.CodeFailedPrecondition, detail)
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED:
-		return refuse(connect.CodeAborted, detail)
+		return refuse(connect.CodeAborted, detail+machinecalls.KeptFile(failure))
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE:
 		return refuse(connect.CodeResourceExhausted, detail)
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_EXISTS:

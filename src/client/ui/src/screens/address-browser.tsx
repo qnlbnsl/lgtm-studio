@@ -155,7 +155,7 @@ export function AddressBrowser({ bridge }: { bridge: BrowserBridge }) {
         {page.tabs?.map(tab => <div class="bw-tab" key={tab.id} data-current={tab.id === page.active}>
           <button type="button" class="truncate" title={tab.title} aria-pressed={tab.id === page.active}
             onClick={() => bridge.command('select', tab.id)}>{tab.title || t('browser.tools.new')}</button>
-          <button type="button" class="icon-btn" aria-label={t('browser.tools.close') + ' ' + (tab.title || t('browser.tools.new'))}
+          <button type="button" class="icon-btn" aria-label={[t('browser.tools.close'), tab.title || t('browser.tools.new')].join(' ')}
             onClick={() => bridge.command('remove', tab.id)}><Icon name="x" size={13} /></button>
         </div>)}
       </div>

@@ -88,6 +88,14 @@ A local, compose or client profile keeps starting in the background, and the tra
 A dedicated profile has no tray, so Escape quits Studio, except on macOS, where the Dock reopens it.
 Set `LGTM_DESKTOP_DEBUG=true` to label the startup step with `debug true`.
 
+## When the window has no website
+
+If the website does not load, or answers with 404 or a server error, the window says that Studio could not reach it and offers “Try again”.
+The window says the same when a script of the website is missing, or when the website has shown nothing two minutes after it loaded.
+If the app was moved or replaced while it runs, some of its interface files are gone, and the window says so.
+It then offers “Restart Studio”, or “Quit Studio” when no app is left at the old place.
+“Reload” in the View menu loads the website again, also from these pages.
+
 ## Close the window or quit Studio
 
 Closing a window with a managed role hides it and leaves the services running.
@@ -117,7 +125,7 @@ Sleep and power loss still make this computer unavailable.
 
 Run `npm ci` in `src/client/electron`.
 For a native development launch, set `LGTM_DESKTOP_RESOURCES` to the absolute path of the unpacked release resources and run `npm start`.
-The directory contains `bin/lgtm-server`, `bin/lgtm-runner`, `bin/lgtm-log-forwarder`, `web/index.html`, `editor/index.html` and `runner-downloads/`.
+The directory contains `bin/lgtm-server`, `bin/lgtm-runner`, `web/index.html`, `editor/index.html` and `runner-downloads/`.
 Windows binaries use the `.exe` extension.
 Windows also needs `worker/rootfs.tar` and its adjacent `.sha256` file.
 The static editor runs through the server's frame handler.
@@ -131,6 +139,7 @@ Changing profiles never transfers the database, protected secrets or runner iden
 
 Run `node --test *.test.mjs` in this directory on Linux with loopback sockets available.
 The launch window test, `launch.test.mjs`, also needs the root dependencies of the repository for Playwright.
+The test `calls.test.mjs` compares the calls of the desktop with the generated contract. `pnpm --filter @lgtm/api test` runs it too.
 Set `STUDIO_TEST_WEB` to the production website build directory to exercise its actual assets during the startup tests.
 The Windows fixtures simulate the runner program and its guest status.
 They never import a distribution.
@@ -315,118 +324,29 @@ Connect to that address in Settings, then choose an open Chrome tab in the chat 
 Connecting only lets Studio list the tabs on this computer.
 Disconnect in Settings and close the test profile when finished.
 
+To check the Personal log window, run `node_modules/.bin/electron acceptance/service-logs.mjs` in this directory.
 To check the desktop browser from a checkout, run `node_modules/.bin/electron acceptance/browser.mjs` in this directory after installing the desktop dependencies.
 To check Connect's loopback address, run `node_modules/.bin/electron acceptance/loopback.mjs` on a computer with a network address besides loopback.
 To check Personal, a second server and the enrollment with the real programs, run `bash deploy/test/desktop-real.sh` from the repository root. It needs Docker and uses no network.
 Add `--ozone-platform=headless` on a Linux computer without a display.
 The check uses disposable pages, a scripted approval and a substitute clipboard.
 
-## Debug log shipping
+## Read diagnostics in Studio
 
-Open **Settings → Debug** in the desktop app and select **Enable debug**.
-Confirm the native prompt.
-The setting lasts until you turn it off or quit Studio.
-An ordinary launch sends nothing, including when debug environment variables are present.
-A development checkout without native resources can use `npm run start-debug` to build the helper.
+Open **Settings → Diagnostics** in Personal or Connect.
+Both use the [server's capture and query controls](../../../deploy/README.md#read-server-and-runner-diagnostics).
+Connect shows the diagnostics of the selected server.
+The desktop requires no collector, separate credentials or additional port.
 
-Select **Show logs** to open a separate window.
-Filter the messages by source, level or text.
-Pause freezes the display while capture continues.
-Clear removes local history and leaves any delivered records on the collector.
-The window keeps up to 1,000 entries and one mebibyte of message text in memory.
-Turning off debugging closes the window and clears its history.
-
-Every desktop profile can record the Studio console and request status.
-Request events omit query strings, headers and bodies.
-The native profiles also include selected structured events from the server and runner processes that the app starts.
-A dedicated website viewer cannot read the logs of a server on another machine.
-Separate containers and remote runners need their own capture settings.
-The embedded development browser and raw agent conversations are outside this capture.
-The helper screens registered secrets, but console messages may still contain private information.
-
-### Send new desktop logs to a collector
-
-Run this command from the repository root on the receiving computer.
-Replace the placeholders with a private interface, a port and paths that belong to the receiver.
-
-```sh
-go run ./src/server/cmd/lgtm-log-collector --listen <private-interface>:<port> --dir <private-log-directory> --pairing-file <new-pairing-file>.json
-```
-
-Transfer just the pairing file to the desktop over a trusted channel.
-Keep the file private to its owner.
-On macOS and Linux, use `chmod 600` on the file if needed.
-The file contains an upload credential, the collector address and the certificate fingerprint.
-Enter the exact printed address and port under **Remote logging**.
-Select **Choose pairing file** and confirm the destination in the desktop prompt.
-Studio sends only new records.
-**Disconnect** returns to local capture.
-The collector never receives control of the browser.
-The settings are local to the desktop in every deployment mode.
-The ordinary website has no desktop controls.
-
-### Start a development session from the command line
-
-Start a collector from the repository root on the receiving computer:
-
-```sh
-go run ./src/server/cmd/lgtm-log-collector --listen <private-interface>:<port> --dir <private-log-directory>
-```
-
-Choose a literal private interface that the laptop can reach.
-Restrict the computer's firewall to the intended laptop.
-The directory must be new or private to its owner.
-The collector provisions a private certificate and credential in a sibling directory ending in `-credentials`.
-Keep that directory to preserve the pin across collector restarts.
-The collector prints one complete command to paste into a shell in `src/client/electron` on the Mac.
-Paste the whole command, including its credential input block.
-The launcher writes that input into a private temporary file.
-The credential never becomes a process argument.
-The file is removed when the app exits.
-
-The debug launcher needs a full repository checkout and Go in addition to the ordinary desktop prerequisites.
-The temporary helper supports Linux and macOS.
-It builds the temporary helper before launching the existing development app.
-The printed command uses `npm run start-debug -- --debug=<host>:<port>` with the certificate pin and credential provisioning included.
-A developer who already has a private credential file can instead run:
-
-```sh
-npm run start-debug -- --debug=<host>:<port> --debug-pin=sha256/<certificate-fingerprint> --debug-credential-file=<private-credential-file>
-```
-
-The website address, its certificate setting, and the password-file sign-in keep their existing behavior.
-The password file must also be private to its owner for debug screening.
-The desktop settings can disconnect a running session.
-Changing launch arguments requires a relaunch.
-The title shows buffered bytes and cumulative losses when the collector is unavailable.
-The bounded queue is held only in memory.
-Shipping adds at most two seconds to a graceful quit.
-
-The collector writes redacted normal output into `development/<session>/desktop.jsonl` and `renderer.jsonl` below its output directory.
-Rotated files retain the record identifiers.
-Reconstruct complete messages by process, message identifier, and contiguous fragment indices.
-A missing fragment means the message is incomplete.
-Collector access permits append only.
-Read the files through the receiving computer's ordinary filesystem access.
-
-The helper is in `src/internal/debuglog/`, the collector is in `src/server/internal/diagnostics/`, and the launcher with its checks is in `src/client/electron/debug/`. The contract is in `src/contracts/proto/lgtm/debug/v1/`.
-
-### Attach the server and runner to this launch
-
-The collector's printed command includes `--debug-session=<32-lowercase-hex-session-identifier>`.
-The desktop title also displays that session identifier throughout the debug launch.
-Use the same identifier when starting the server and runner as documented in `deploy/README.md`, under "Temporary debug log shipping".
-A manually assembled desktop command can supply that flag too.
-Without it, the desktop creates a fresh session identifier for its own launch.
-An ordinary desktop launch still ignores debug environment variables and ships nothing.
-The server and runner accept an explicit destination environment variable for their foreground launches.
-
-The collector's `server.jsonl`, `runner.jsonl`, `adapter.jsonl`, and `agent.jsonl` files then sit beside `desktop.jsonl` and `renderer.jsonl` in the same session directory.
-The runner attaches captured adapter reports and agent and tool text.
-Agent records retain the agent and start identifiers.
-Existing database, vault, editor, and keeper streams have explicit capture commands in the deployment instructions.
-These processes do not attach merely because the desktop has a debug flag.
-This development attachment behavior is the same in all deployment modes.
+For ordinary logs in Personal, choose **Studio → Show Personal logs** or **Show Personal logs** in the tray menu.
+The window shows the last 1,000 screened events from the local server, runner and desktop checks, even when diagnostic capture is off.
+It includes events from before the window opened and from failed starts.
+Search by event name or filter by source and severity.
+**Pause** freezes the view while new events arrive.
+**Clear** empties the history.
+Quitting the app discards the history.
+The desktop writes no log file.
+A terminal launch also shows these events on standard error.
 
 ## Browser permissions for a lead
 

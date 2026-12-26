@@ -386,6 +386,8 @@ message GetPushTokenRequest {
   // machine_credentials set to true otherwise. folder_id is empty, because the folder does not
   // exist yet.
   string clone_operation_id = 4;
+  // Only a dispatched MakeRepository with explicit publication permission.
+  string creation_operation_id = 170;
 }
 
 // GetPushTokenResponse holds the account and push method for a repository.
@@ -561,7 +563,7 @@ message Hello {
   string machine_id = 1;
   // 32 random bytes, new for each stream.
   bytes machine_nonce = 2;
-  // The revision of this package that the runner speaks, which is 7. A server refuses a
+  // The revision of this package that the runner speaks, which is 9. A server refuses a
   // revision it does not speak with `failed_precondition`.
   uint32 link_revision = 3;
   // The runner chooses a canonical version 7 UUID once per process and repeats it on reconnect.
@@ -585,6 +587,13 @@ message Hello {
   bytes runner_digest = 11;
   // True when the runner verifies the approved workflow digest before executing an action.
   bool verifies_action_workflow = 12;
+  // True when the runner obeys GitHubMergeSync.fetch_only. The server never sends such a sync to
+  // another runner, because it would merge the commit into the main checkout.
+  bool fetches_merge_commit = 283;
+  // Earlier runners prepared only the cell folder and ignored package_manifests.
+  reserved 284;
+  // This runner installs only the approved packages of a preview cell.
+  bool scopes_preview_packages = 285;
 }
 
 // Challenge proves the server and gives the machine a value to sign.
@@ -621,7 +630,7 @@ message Welcome {
   // The server's clock, read after Proof verified and before Welcome was sent. Commands.proto
   // says how the machine uses it.
   google.protobuf.Timestamp server_time = 4;
-  // The revision of this package that the server speaks, which is 7.
+  // The revision of this package that the server speaks, which is 9.
   uint32 link_revision = 5;
   // True when this server accepts FOLDER_REFUSAL_NOT_FOUND in folder reports. Added on
   // 2026-12-08. An absent or false value requires the runner to send the older

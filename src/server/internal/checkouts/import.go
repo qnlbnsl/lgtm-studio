@@ -7,6 +7,7 @@ import (
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/studioevents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -27,6 +28,13 @@ type importAssets func(context.Context, *store.Tx, string, string, string, strin
 
 func (s *Service) SetImportAssets(save importAssets) { s.importAssets = save }
 
+// importDefinitions reads the agent profiles and the workflows of a repository at the commit of an import.
+// It answers how many wait for the owner, and the files that are not valid.
+type importDefinitions func(ctx context.Context, repositoryID, machineID, checkout, commit string) (uint32, []string, error)
+
+// SetImportDefinitions names the reader of a repository's profiles and workflows.
+func (s *Service) SetImportDefinitions(read importDefinitions) { s.importDefinitions = read }
+
 // The Agents service also handles an explicit restart of the same project.
 type importResumer interface {
 	ResumeImportLead(context.Context, *store.Tx, string, string, string, string) (string, error)
@@ -43,6 +51,10 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	folder := m.Checkout.GetFolderId()
 	const procedure = lgtmv1connect.FileServiceRepositorySetupProcedure
 	direct := m.Action == "start_import"
+	triggers := m.Action == "save_triggers" || m.Action == "approve_trigger" || m.Action == "withdraw_trigger"
+	if len(m.ActionTriggers) > 0 && !triggers && m.Action != "commit" && !direct {
+		return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
+	}
 	if len(m.ImportParts) > 0 {
 		if m.Action != "start_import" || len(m.ImportParts) > 5 {
 			return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
@@ -68,15 +80,29 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
 	}
 	if m.Action != "" {
-		if folder == "" || !c.readOnly() || !objectName.MatchString(m.Head) || (!direct && m.Action != "restore" && m.Action != "commit" && m.Action != "finish" && m.Action != "register_tests") {
+		if folder == "" || !c.readOnly() || (m.Action != "withdraw_trigger" && !objectName.MatchString(m.Head)) || (!direct && !triggers && m.Action != "restore" && m.Action != "commit" && m.Action != "finish" && m.Action != "register_tests") {
 			return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
 		}
 		if requestID, err = s.callIDs.CallID(ctx, req.Header(), procedure, m); err != nil {
 			return nil, err
 		}
 	}
+	if m.Action == "withdraw_trigger" {
+		if len(m.ActionTriggers) != 1 || !studioevents.Valid(m.ActionTriggers) {
+			return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
+		}
+		item := m.ActionTriggers[0]
+		err := s.writeSetup(ctx, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, `DELETE FROM studio_action_triggers WHERE repository_id=(SELECT repository_id FROM repository_folders WHERE id=$1) AND event=$2 AND path=$3`, folder, item.Event, item.Workflow)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+		return connect.NewResponse(&web.RepositorySetupResponse{}), nil
+	}
 	result, err := s.run(ctx, call{checkout: c}, func(call *link.MachineCall) {
-		call.Kind = &link.MachineCall_RepositoryScan{RepositoryScan: &link.RepositoryScan{SetupOnly: m.Action == "" && m.SetupOnly, ImportSnapshot: m.Action == "start_import"}}
+		call.Kind = &link.MachineCall_RepositoryScan{RepositoryScan: &link.RepositoryScan{SetupOnly: triggers || m.Action == "" && m.SetupOnly, ImportSnapshot: m.Action == "start_import"}}
 	})
 	if err != nil {
 		return nil, err
@@ -90,7 +116,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	definition := inv.TestDefinition
 	inv.TestDefinition = nil
 	// A setup-only read scans no source, so its counts are zero and an estimate from them would mislead.
-	if m.Action != "" || !m.SetupOnly {
+	if !triggers && (m.Action != "" || !m.SetupOnly) {
 		inv.Estimates = importscope.Estimate(inv)
 	}
 	out := &web.RepositorySetupResponse{Inventory: inv, MachineId: c.machineID, Design: inv.Design, Screens: inv.Screens}
@@ -104,7 +130,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
  CASE WHEN ip.import_status=$5 OR ip.folder_id<>f.id OR ip.machine_id<>f.machine_id OR ip.merge_target<>$6 THEN CAST(ip.id AS text) ELSE '' END,
  CASE WHEN ip.import_status IN ($7,$8) AND ip.folder_id=f.id AND ip.machine_id=f.machine_id AND ip.merge_target=$6 THEN CAST(ip.id AS text) ELSE '' END,
  coalesce(r.remote,''),coalesce(r.main_branch,'')
- FROM repository_folders f JOIN repositories r ON r.id=f.repository_id LEFT JOIN repository_imports i ON i.repository_id=f.repository_id
+ FROM repository_folders f JOIN repositories r ON r.id=f.repository_id AND NOT r.scratch LEFT JOIN repository_imports i ON i.repository_id=f.repository_id
  LEFT JOIN projects ip ON ip.repository_id=f.repository_id AND ip.import_request_id IS NOT NULL
  AND NOT ip.deleted AND NOT ip.archived AND ip.import_status IN ($5,$7,$8)
  LEFT JOIN chat_read_ups u ON u.repository_id=f.repository_id
@@ -115,6 +141,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	if err != nil {
 		return nil, publicerr.OrUnreachable(err)
 	}
+	out.MainCheckout = mainBranch != "" && inv.Branch == mainBranch
 	if inv.LocalImportDelivery || inv.Branch != mainBranch || importdestination.Repository(remote) != inv.ImportGithubRepository {
 		inv.ImportGithubRepository = ""
 	}
@@ -129,6 +156,19 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		out.ActiveImportProjectId == "" && inv.Summary != "" &&
 		importscope.SetupProblem(inv) == ""
 	if m.Action == "" {
+		if err := s.triggerStatus(ctx, repo, folder, out); err != nil {
+			return nil, publicerr.OrUnreachable(err)
+		}
+		if out.DirectImport && !m.SetupOnly && s.modelPolicy != nil {
+			err := s.store.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+				var err error
+				out.ImportLeadHarnesses, err = s.modelPolicy.ImportHarnesses(ctx, q, repo, c.machineID)
+				return err
+			})
+			if err != nil {
+				return nil, publicerr.OrUnreachable(err)
+			}
+		}
 		if portable {
 			// Offer restoration for this checkout even when the first one
 			// already restored the same commit.
@@ -142,6 +182,15 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	if inv.Head != m.Head || m.ExpectedBranch != nil && inv.Branch != m.GetExpectedBranch() {
 		return nil, refuse(connect.CodeFailedPrecondition, "The checkout changed. Refresh the setup check.")
 	}
+	if err := validateTriggers(m, inv); err != nil {
+		return nil, err
+	}
+	if triggers {
+		if m.Action == "approve_trigger" && (out.State != "ready" || source != folder) {
+			return nil, refuse(connect.CodeFailedPrecondition, "Restore the setup on this checkout before approving triggers.")
+		}
+		return s.updateTriggers(ctx, req, c, repo, out)
+	}
 	move := portable && (m.Action == "restore" || m.Action == "start_import" && len(m.ImportParts) > 0)
 	if otherFolder && !move || out.AgentState == "starting" || out.AgentState == "working" || out.AgentState == "waiting" {
 		return nil, refuse(connect.CodeFailedPrecondition, "Wait for the import to stop, then refresh the original checkout.")
@@ -154,6 +203,14 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	}
 	if out.ActiveImportProjectId != "" || !direct && out.ResumableImportProjectId != "" {
 		return nil, refuse(connect.CodeFailedPrecondition, "Finish the active import project before changing the repository setup.")
+	}
+	// The definitions are read before anything changes, so a machine that cannot answer refuses the
+	// import, and the same request can be sent again.
+	if s.importDefinitions != nil && m.Action != "finish" && m.Action != "register_tests" {
+		out.ProposedDefinitions, out.DefinitionProblems, err = s.importDefinitions(ctx, repo, c.machineID, c.path, inv.Head)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if direct {
 		// A restart keeps the original scope and checkout. Never restage
@@ -199,7 +256,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 			return nil, err
 		}
 		reply, err := s.run(ctx, call{checkout: c, header: req.Header(), procedure: procedure, request: m}, func(call *link.MachineCall) {
-			call.Kind = &link.MachineCall_CommitSetup{CommitSetup: &link.CommitSetup{Head: m.Head, Identity: git.Identity, Summary: m.Summary, Design: m.Design, Screens: m.Screens}}
+			call.Kind = &link.MachineCall_CommitSetup{CommitSetup: &link.CommitSetup{ActionTriggers: m.ActionTriggers, Head: m.Head, Identity: git.Identity, Summary: m.Summary, Design: m.Design, Screens: m.Screens}}
 		})
 		if err != nil {
 			return nil, err
@@ -221,6 +278,11 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		out.State = "ready"
 	}
 	err = s.writeSetup(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if m.Action == "restore" && inv.SetupObject != "" {
+			if _, err := tx.Exec(ctx, "DELETE FROM studio_action_triggers WHERE repository_id=$1", repo); err != nil {
+				return err
+			}
+		}
 		if definition != nil && s.registerTests != nil && (m.Action == "register_tests" || m.Action == "restore") {
 			if err := s.registerTests(ctx, tx, repo, *definition); err != nil {
 				return err

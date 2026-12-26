@@ -47,6 +47,7 @@ var (
 	errStopping     = store.NewDomainError("The server is stopping.")
 	errStale        = store.NewDomainError("The mockups changed since the page showed them.")
 	errNoDesign     = store.NewDomainError("The mockups name no design file.")
+	errDesignUnread = store.NewDomainError("The machine did not say whether the design file exists. Try again.")
 	// errUnknownComment refuses a reply under a comment that the caller's project does not hold.
 	errUnknownComment = store.NewDomainError("The comment of the mockups was not found.")
 )
@@ -106,7 +107,7 @@ func publicError(err error) error {
 		return nil
 	case errors.As(err, &ce):
 		return ce
-	case errors.Is(err, errInvalid), errors.Is(err, store.ErrInvalidRequestKey):
+	case errors.Is(err, errInvalid), errors.Is(err, errRecordSize), errors.Is(err, store.ErrInvalidRequestKey):
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, errNotFound), errors.Is(err, pgx.ErrNoRows):
 		return connect.NewError(connect.CodeNotFound, store.NewDomainError("The project, repository or mockup was not found."))
@@ -119,7 +120,7 @@ func publicError(err error) error {
 		return connect.NewError(connect.CodeAlreadyExists, err)
 	case errors.Is(err, watch.ErrWatchUnauthorized):
 		return connect.NewError(connect.CodeUnauthenticated, err)
-	case errors.Is(err, errMachineReply), errors.Is(err, errAgentOffline), errors.Is(err, errStopping), errors.Is(err, watch.ErrAuthorizationUnavailable),
+	case errors.Is(err, errMachineReply), errors.Is(err, errDesignUnread), errors.Is(err, errAgentOffline), errors.Is(err, errStopping), errors.Is(err, watch.ErrAuthorizationUnavailable),
 		errors.Is(err, store.ErrFeedUnavailable):
 		return connect.NewError(connect.CodeUnavailable, err)
 	default:

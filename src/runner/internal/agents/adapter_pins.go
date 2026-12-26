@@ -24,7 +24,9 @@ const (
 // account's settings at Anthropic turn on, without any change on the machine. A built-in that the
 // list lacked ended a start as adapter missing (issue 1819). The lists therefore hold every
 // built-in plugin and every bundled skill that the companion of the pinned asset registers, as
-// its registrations in the binary name them.
+// its registrations in the binary name them. A built-in plugin outside the list is known by its
+// path and its source in the start report. A skill outside the list is accepted when its name has no plugin
+// (acpStartReportProof.readMessage).
 //
 // The comparison by name relies on a verified adapter, strictMcpConfig and
 // disabled account sync. The only optional settings source is the managed
@@ -36,17 +38,19 @@ func adapterBuiltinsForVersion(version string) acpBuiltins {
 	return acpBuiltins{
 		Plugins: []string{
 			"cc-plugin-agents-md", "cc-plugin-claude-test", "cc-plugin-diff", "cc-plugin-easel",
+			"cc-plugin-flag", "cc-plugin-flag-gate",
 			"cc-plugin-hipaa-default", "cc-plugin-mermaid", "cc-plugin-mods-guide", "cc-plugin-plugin-authoring",
 			"cc-plugin-privacy", "cc-plugin-responsive-mode", "cc-plugin-sec-default", "cc-plugin-telemetry",
-			"cc-plugin-tips", "cc-plugin-you-should-know",
+			"cc-plugin-tips", "cc-plugin-verbs", "cc-plugin-you-should-know",
 		},
 		Skills: []string{
 			"artifact-capabilities", "artifact-design", "artifact-diagramming", "batch", "claude-api",
 			"claude-approvals", "claude-code-docs", "claude-in-chrome", "code-review", "commit",
 			"cowork-plugin", "dataviz", "debug", "deep-research", "design", "design-sync", "doctor",
-			"explain-usage", "fewer-permission-prompts", "keybindings-help", "loop", "motion",
+			"eval-builder", "explain-usage", "fewer-permission-prompts", "keybindings-help", "loop", "motion",
 			"plugin-authoring", "pr", "run", "run-skill-generator", "schedule", "send-to-project",
-			"setup-claude", "simplify", "update-config", "verify", "whiteboard", "workflow-authoring",
+			"setup-claude", "ship", "ship-local", "simplify", "steward", "update-config", "verify",
+			"whiteboard", "workflow-authoring",
 		},
 	}
 }

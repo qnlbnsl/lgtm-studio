@@ -69,3 +69,17 @@ func (s *Service) SetImportBlocked(notify func(context.Context, *store.Tx, strin
 func (s *Service) SetImportPublished(notify func(context.Context, *store.Tx, string, string) error) {
 	s.importPublished = notify
 }
+
+// ImportWorkApproved guards starts and asset changes with the same decision.
+func ImportWorkApproved(ctx context.Context, tx *store.Tx, id string, discovery bool) (bool, error) {
+	var allowed bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects p JOIN project_stages s ON s.project_id=p.id
+ WHERE p.id=$1 AND NOT p.archived AND NOT p.deleted AND p.import_status=1 AND NOT p.import_end_requested
+ AND (CASE WHEN $2 THEN s.phase_id='define' ELSE s.phase_id='import' AND s.end_result_agreed END))`, id, discovery).Scan(&allowed)
+	return allowed, err
+}
+
+// SetImportMergeFetched reports when the machine of an import has the commit of its last merge.
+func (s *Service) SetImportMergeFetched(notify func(context.Context, *store.Tx, string) error) {
+	s.importMergeFetched = notify
+}

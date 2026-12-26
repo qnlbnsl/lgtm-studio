@@ -205,17 +205,21 @@ func (c *Checkout) Resolve(ctx context.Context, request *linkv1.GitResolve) erro
 		if !ok {
 			return refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, "The choices do not match the conflict.")
 		}
-		mode := os.FileMode(0o644)
+		save := func() error { return c.create(name, []byte(text), 0o644) }
 		if info, err := c.root.Lstat(name); err == nil {
 			if !info.Mode().IsRegular() {
 				return notFound()
 			}
-			mode = info.Mode().Perm()
+			current, err := c.root.ReadFile(name)
+			if err != nil {
+				return fileError(err)
+			}
+			save = func() error { return c.replace(name, []byte(text), info.Mode().Perm(), current) }
 		}
 		if err := c.parentExists(name); err != nil {
 			return err
 		}
-		if err := c.replace(name, []byte(text), mode); err != nil {
+		if err := save(); err != nil {
 			return err
 		}
 	} else if !slices.Contains(c.conflictedPaths(ctx), name) {

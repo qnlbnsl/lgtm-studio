@@ -1,3 +1,4 @@
+import { t } from './texts';
 // What the desktop offers its own window. A page outside the desktop has none of it.
 export type DesktopAction = 'list' | 'personal' | 'server' | 'stop' | 'computer' | 'enroll' | 'update' | 'later';
 export interface DesktopReply { error?: string; [field: string]: unknown }
@@ -22,5 +23,5 @@ export const desktopSite = () => typeof window === 'undefined' ? undefined : win
 /** Gives the desktop a command. The reply always arrives, and a refusal is its `error`. */
 export async function desktop(action: DesktopAction, value?: unknown): Promise<DesktopReply> {
   try { return await window.studioDesktop?.command(action, value) ?? {}; }
-  catch { return { error: 'The desktop did not answer.' }; }
+  catch { return { error: t('desktop.desktop.the_desktop_did_not_answer') }; }
 }

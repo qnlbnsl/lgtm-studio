@@ -240,12 +240,13 @@ watchTest('issue 1659: a first watch that errors says so until the records arriv
   const site = rig.first;
   await selectAndSignIn(page, site);
   await expect(busy(page)).toBeVisible();
-  await expect(page.getByRole('status')).toHaveCount(0);
+  await expect(page.getByRole('status').getByText('Loading…', { exact: true })).toBeVisible();
 
   site.machines.attempts[0]!.send(Code.Internal);
   const status = page.getByRole('status');
   await expect(status.getByText("The server's records did not arrive.", { exact: true })).toBeVisible();
   await expect(status.getByText('The fixture ended the watch.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Loading…', { exact: true })).toHaveCount(0);
   await expect(busy(page)).toHaveCount(0);
   expect(await workspace(page)).toMatchObject({ auth: 'in', synced: false });
 

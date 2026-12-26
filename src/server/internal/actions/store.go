@@ -7,7 +7,6 @@ import (
 	"path"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -16,6 +15,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/studioevents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -28,10 +28,8 @@ const keptRuns = 200
 // The limits of the part, from the design of part 9.
 const (
 	maxIdentifier  = 128
-	maxPathBytes   = 512
 	maxNameBytes   = 512
 	maxReasonBytes = 512
-	workflowsDir   = ".github/workflows/"
 )
 
 // The starters of a run.
@@ -92,13 +90,7 @@ func validText(text string, limit int) bool {
 
 // validActionPath accepts an action file directly in .github/workflows/ that ends in .yml or .yaml.
 func validActionPath(p string) bool {
-	name, ok := strings.CutPrefix(p, workflowsDir)
-	if !ok || len(p) > maxPathBytes || !utf8.ValidString(p) || strings.ContainsFunc(p, unicode.IsControl) ||
-		strings.Contains(name, "/") || name == "" || name[0] == '.' {
-		return false
-	}
-	ext := path.Ext(name)
-	return (ext == ".yml" || ext == ".yaml") && len(name) > len(ext)
+	return studioevents.Workflow(p)
 }
 
 // validCommit accepts a full object name of Git.
@@ -228,6 +220,10 @@ type newRun struct {
 	trigger        string
 	baseBranch     string
 	pullAction     string
+	studioEvent    string
+	subscriptionID string
+	studioEventKey string
+	studioDigest   string
 	inputs         map[string]any
 }
 
@@ -252,6 +248,15 @@ func createRun(ctx context.Context, tx *store.Tx, r newRun) (string, error) {
 		options = file.options
 	case !errors.Is(err, errNoAction):
 		return "", err
+	}
+	if r.subscriptionID != "" {
+		// A listing of another branch must not change the selected file.
+		if options.WorkflowSHA256 != r.studioDigest {
+			options = workflowOptions{WorkflowSHA256: r.studioDigest}
+		} else if file.name != "" {
+			name = file.name
+			r.name = name
+		}
 	}
 	ok, err := approved(ctx, tx, r.where.repositoryID, r.path, options.WorkflowSHA256)
 	if err != nil {
@@ -285,11 +290,11 @@ func createRun(ctx context.Context, tx *store.Tx, r newRun) (string, error) {
 	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO action_runs (id, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, role,
-    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, cancel_in_progress, workflow_sha256)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
+    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, cancel_in_progress, workflow_sha256, subscription_id, studio_event_key)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
 		id, projectID, r.where.repositoryID, r.path, clip(displayName, maxNameBytes), r.commit, clip(r.where.branch, 255), r.where.machineID,
 		r.where.checkoutPath, int16(r.where.role(r.path)), r.starter, agentID, r.trigger, action.eventName, payload, name,
-		clip(group, maxNameBytes), cancel, options.WorkflowSHA256); err != nil {
+		clip(group, maxNameBytes), cancel, options.WorkflowSHA256, r.subscriptionID, r.studioEventKey); err != nil {
 		return "", err
 	}
 	if err := recordRun(tx, r.where.place, id); err != nil {
@@ -338,6 +343,8 @@ type runRecord struct {
 	branch           string
 	state            lgtmv1.RunState
 	sent, cancelSent bool
+	// reason of a run that a machine has is the reason of its cancellation, and is empty otherwise.
+	reason string
 }
 
 // readRunRecord reads one run, and locks its row inside a write.
@@ -346,7 +353,7 @@ func readRunRecord(ctx context.Context, q querier, id string, lock bool) (runRec
 		return runRecord{}, errInvalid
 	}
 	sql := `
-SELECT id, coalesce(project_id, ''), repository_id, machine_id, checkout_path, commit, path, branch, state, sent, cancel_sent
+SELECT id, coalesce(project_id, ''), repository_id, machine_id, checkout_path, commit, path, branch, state, sent, cancel_sent, reason
 FROM action_runs WHERE id = $1`
 	if lock {
 		sql += ` FOR UPDATE`
@@ -354,7 +361,7 @@ FROM action_runs WHERE id = $1`
 	var r runRecord
 	var state int16
 	err := q.QueryRow(ctx, sql, id).Scan(&r.id, &r.place.projectID, &r.repositoryID, &r.machineID, &r.checkoutPath,
-		&r.commit, &r.path, &r.branch, &state, &r.sent, &r.cancelSent)
+		&r.commit, &r.path, &r.branch, &state, &r.sent, &r.cancelSent, &r.reason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return runRecord{}, errNoRun
 	}
@@ -366,6 +373,14 @@ FROM action_runs WHERE id = $1`
 		r.place.repositoryID = r.repositoryID
 	}
 	return r, nil
+}
+
+// cancelled returns why a run that a machine has was cancelled, or an empty text.
+func (r runRecord) cancelled() string {
+	if !r.sent {
+		return ""
+	}
+	return r.reason
 }
 
 func open(state lgtmv1.RunState) bool {

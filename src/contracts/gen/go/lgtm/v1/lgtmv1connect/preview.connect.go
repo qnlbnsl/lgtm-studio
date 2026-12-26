@@ -60,9 +60,9 @@ const (
 type PreviewServiceClient interface {
 	// Sends the previews of one place, followed by individual changes.
 	WatchPreviews(context.Context, *connect.Request[v1.WatchPreviewsRequest]) (*connect.ServerStreamForClient[v1.WatchPreviewsResponse], error)
-	// Asks the preview's machine to run its command.
+	// Asks the preview's machine to share its site or run its command.
 	StartPreview(context.Context, *connect.Request[v1.StartPreviewRequest]) (*connect.Response[v1.StartPreviewResponse], error)
-	// Asks the preview's machine to stop its command. Every open address of the preview ends.
+	// Asks the preview's machine to end sharing and stop any managed command. Every open address of the preview ends.
 	StopPreview(context.Context, *connect.Request[v1.StopPreviewRequest]) (*connect.Response[v1.StopPreviewResponse], error)
 	// Gives one address at which the running product can be read, for one frame.
 	OpenPreview(context.Context, *connect.Request[v1.OpenPreviewRequest]) (*connect.Response[v1.OpenPreviewResponse], error)
@@ -181,9 +181,9 @@ func (c *previewServiceClient) RemovePreview(ctx context.Context, req *connect.R
 type PreviewServiceHandler interface {
 	// Sends the previews of one place, followed by individual changes.
 	WatchPreviews(context.Context, *connect.Request[v1.WatchPreviewsRequest], *connect.ServerStream[v1.WatchPreviewsResponse]) error
-	// Asks the preview's machine to run its command.
+	// Asks the preview's machine to share its site or run its command.
 	StartPreview(context.Context, *connect.Request[v1.StartPreviewRequest]) (*connect.Response[v1.StartPreviewResponse], error)
-	// Asks the preview's machine to stop its command. Every open address of the preview ends.
+	// Asks the preview's machine to end sharing and stop any managed command. Every open address of the preview ends.
 	StopPreview(context.Context, *connect.Request[v1.StopPreviewRequest]) (*connect.Response[v1.StopPreviewResponse], error)
 	// Gives one address at which the running product can be read, for one frame.
 	OpenPreview(context.Context, *connect.Request[v1.OpenPreviewRequest]) (*connect.Response[v1.OpenPreviewResponse], error)

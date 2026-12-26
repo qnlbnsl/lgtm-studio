@@ -34,14 +34,6 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // ListThreadItems and GetToolOutput only read, and take no request key.
 // From sprint 7 every call works for a worker as it does for a lead.
 service AgentService {
-  // Saves one user-authorized creation intent before a grant for a new project.
-  // Requires Lgtm-Request-Key and repository model-policy write authority.
-  rpc CreateModelProjectIntent(CreateModelProjectIntentRequest) returns (CreateModelProjectIntentResponse);
-  // GrantModelOverride Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
-  rpc GrantModelOverride(GrantModelOverrideRequest) returns (GrantModelOverrideResponse);
-  // RevokeModelOverride Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
-  rpc RevokeModelOverride(RevokeModelOverrideRequest) returns (RevokeModelOverrideResponse);
-
   // WatchAgents sends every agent, then each change. An agent is retained after its machine is
   // removed.
   rpc WatchAgents(WatchAgentsRequest) returns (stream WatchAgentsResponse);
@@ -108,7 +100,8 @@ service AgentService {
   // "The agent's earlier start is still being cleaned up." A folder held by another lead returns
   // `failed_precondition` with "Another agent holds the folder." A harness whose latest
   // description on the machine does not say signed in returns `failed_precondition` with
-  // "The harness is not signed in on the machine."
+  // "The harness is not signed in on the machine." A machine without a free place returns
+  // `failed_precondition` with "The machine has reached its agent limit."
   // From stage 1, an agent of an archived project returns `failed_precondition`.
   // From stage 1 the server also resumes an agent by itself, by the same rules, after a restart of
   // its machine and after a new runner program could not keep it. An agent that was working then
@@ -304,6 +297,12 @@ message Agent {
   ContextTarget context_target = 48;
   // The last handoff that the owner requested. Absent when nobody requested one.
   AgentHandoff handoff = 49;
+  // The highest permission level that the agent's profile and its place in the workflow allow. The
+  // server refuses a higher one. Unspecified when they set no limit.
+  PermissionLevel highest_level = 100;
+  // True while the agent is stopped only because its sign-in got a new secret. The server starts it
+  // again without the owner once the machine has checked that secret.
+  bool renewing_sign_in = 101;
 }
 
 // AgentHandoff is the last requested handoff of an agent.
@@ -445,6 +444,10 @@ enum AgentFailureReason {
   // The automatic resume was refused, because the agent's harness does not offer its permission
   // level (issue 272).
   AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED = 26;
+  // A restart could not reuse the saved model assignment.
+  AGENT_FAILURE_REASON_MODEL_UNAVAILABLE = 180;
+  // Two account readings returned no identity before launch.
+  AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE = 181;
 }
 
 // WatchThreadRequest selects the thread of one agent.
@@ -523,8 +526,8 @@ message ThreadItem {
   // session. The text then holds the owner's goal, and a message of the owner that followed it in
   // that input. Absent for every other item (issue 1967).
   PhaseSteps phase_steps = 16;
-  // The structured user authority recorded on its original conversation item.
-  ModelOverrideGrant model_override_grant = 17;
+  reserved 17;
+  reserved "model_override_grant";
   // The immutable selection that this thread item explains.
   ModelResolution model_resolution = 18;
   // The current hard-policy evidence for a continuation, retaining original assignment authority.
@@ -534,6 +537,8 @@ message ThreadItem {
   // When a queued message most recently opened its own turn. Its original
   // began_at still records when it joined the thread. This is not a receipt.
   google.protobuf.Timestamp turn_opened_at = 21;
+  // Why a user item was not delivered. Unspecified for every other delivery.
+  MessageUndeliveredReason undelivered_reason = 180;
 }
 
 // PhaseSteps is the message with the steps of one phase of a project's workflow that a lead
@@ -616,8 +621,26 @@ enum MessageDelivery {
   MESSAGE_DELIVERY_STEERED = 2;
   // The message began its own turn.
   MESSAGE_DELIVERY_BEGAN_TURN = 3;
-  // The message did not reach the agent. Its note says so.
+  // The message did not reach the agent. ThreadItem.undelivered_reason says why.
   MESSAGE_DELIVERY_NOT_DELIVERED = 4;
+}
+
+// MessageUndeliveredReason says why the server gave a message up. Until then a message waits, also
+// across a restart, a crash and a resume of its agent.
+enum MessageUndeliveredReason {
+  MESSAGE_UNDELIVERED_REASON_UNSPECIFIED = 0;
+  // The agent was stopped before it read the message.
+  MESSAGE_UNDELIVERED_REASON_AGENT_STOPPED = 1;
+  // The agent's process died with the message as often as the server sends one message.
+  MESSAGE_UNDELIVERED_REASON_SEND_LIMIT = 2;
+  // The message belonged to an earlier conversation or model assignment of the agent.
+  MESSAGE_UNDELIVERED_REASON_REPLACED = 3;
+  // The machine did not hand the message to the agent.
+  MESSAGE_UNDELIVERED_REASON_MACHINE_REFUSED = 4;
+  // The agent's program or its machine did not confirm the message.
+  MESSAGE_UNDELIVERED_REASON_UNCONFIRMED = 5;
+  // The agent's machine was removed.
+  MESSAGE_UNDELIVERED_REASON_MACHINE_REMOVED = 6;
 }
 
 // ThreadTool is the display record for one tool call.
@@ -739,6 +762,9 @@ enum ThreadNoteKind {
   THREAD_NOTE_KIND_SIGN_IN_REMOVED = 30;
   // A project side chat observed changed paths during its turn. The subject lists them.
   THREAD_NOTE_KIND_PROJECT_CHAT_CHANGES = 31;
+  // The agent stopped because its machine gave no answer to the check of its sign-in, with the
+  // sign-in's name as the subject.
+  THREAD_NOTE_KIND_SIGN_IN_NOT_CHECKED = 150;
 }
 
 // WatchHarnessChoicesRequest asks for the choices on every machine.
@@ -791,6 +817,7 @@ message HarnessChoice {
 
 // HarnessDescription lists the choices reported by a harness adapter.
 message HarnessDescription {
+  LocalModelFailure local_model_failure = 160;
   // The adapter version for display.
   string adapter_version = 1;
   // Whether the harness is signed in and can be selected.

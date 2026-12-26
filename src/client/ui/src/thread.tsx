@@ -4,7 +4,7 @@
 // lead's column, and the layout `page` is the Chat screen and the side panel.
 import { Fragment, type ComponentChildren, type RefObject, type VNode } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { agentLabel, agentOf, byId, isMain, openRequests, placePath, projectOf, taskPath, threadRouteForRequest } from './data';
+import { agentLabel, agentOf, byId, isMain, openRequests, placePath, projectOf, resultRoute, taskPath, threadRouteForRequest } from './data';
 import { HOUR, Icon, ago, clock, cx, go, href, update, useNow, useRoute, useStore } from './lib';
 import { AnswerDelivery, type OwnerReply, questionFeedback } from './answer-feedback';
 import * as act from './actions';
@@ -74,6 +74,8 @@ export type ThreadRow = { key: string } & (
   | { kind: 'day'; label: string }
   | {
     answer?: OwnerReply;
+    /** Why the message did not reach the agent, and the way back into the message box when there is one. */
+    undelivered?: { text: string; again?: (() => void) | undefined } | undefined;
     kind: 'mine'; text?: RichProps | undefined; files?: Attachment[] | undefined; context?: string[] | undefined; ts?: Ms | undefined;
     /** The steps of a phase that a lead heard after the goal of this message, folded under one line (issue 1967). */
     steps?: { phase: string; text: string } | undefined;
@@ -365,8 +367,17 @@ function ReplyBubble({ answer, raw }: { answer: OwnerReply; raw: string }) {
       {(clipped || open) && <button type="button" class="link" aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? tx('ui.tool_detail.show_less') : tx('ui.tool_detail.show_more')}
       </button>}
-      <AnswerDelivery delivery={delivery} />
+      {delivery !== MessageDelivery.NOT_DELIVERED && <AnswerDelivery delivery={delivery} />}
     </div>
+  </div>;
+}
+
+function Undelivered({ row }: { row: RowOf<'mine'> }) {
+  if (!row.undelivered) return null;
+  const { text, again } = row.undelivered;
+  return <div class="thread-undelivered">
+    <span class="error-text" role="alert">{text}</span>
+    {again && <button type="button" class="btn sm" onClick={again}><Icon name="reply" size={13} />{tx('thread.undelivered.again')}</button>}
   </div>;
 }
 
@@ -388,6 +399,7 @@ function columnRow(row: ThreadRow, head: boolean): VNode | null {
         <Attachments files={row.files} sent={true} />
         {!!row.context?.length && <div class="row" style="flex-wrap:wrap;gap:4px">{row.context.map((c) => <span class="tag">{c}</span>)}</div>}
         {row.refs && <ReferenceTags refs={row.refs} />}
+        <Undelivered row={row} />
       </div>
       {row.ts != null && <time>{clock(row.ts)}</time>}
     </div>;
@@ -425,6 +437,7 @@ function pageRow(row: ThreadRow): VNode | null {
         <Attachments files={row.files} sent={true} />
         {!!row.context?.length && <div class="row" style="flex-wrap:wrap;gap:4px">{row.context.map((c) => <span class="tag">{c}</span>)}</div>}
         {row.refs && <ReferenceTags refs={row.refs} />}
+        <Undelivered row={row} />
       </div>
     </div>;
     case 'agent': return <div class="msg" key={row.key} data-message-item={row.key} tabindex={-1}>
@@ -461,7 +474,7 @@ export const messageRefs = (project: Id, items: MessageReferenceView[]): Message
 export function openStatement(project: Id, n: number): void {
   const id = `mc-st-${project}-${n}`;
   update((s) => { s.ui.mcPane = 'doc'; });
-  if (!document.getElementById(id)) go(`/p/${project}/end-result`);
+  if (!document.getElementById(id)) go(resultRoute(project));
   let tries = 0;
   const look = () => {
     const el = document.getElementById(id);
@@ -499,7 +512,7 @@ function ReferenceTags({ refs }: { refs: MessageRefs }) {
       if (r.kind === 'file') return <FileReferenceTag key={i} project={refs.project} agentId={r.checkoutAgentId} path={r.path} />;
       if (r.kind === 'statement') {
         const text = statements?.find((x) => x.number === r.number)?.text;
-        return <a key={i} class="tag" href={href(`/p/${refs.project}/end-result`)} title={text}
+        return <a key={i} class="tag" href={href(resultRoute(refs.project))} title={text}
           onClick={(e) => { e.preventDefault(); openStatement(refs.project, r.number); }}>
           {tx('board.composer.statement', { number: r.number })}
         </a>;

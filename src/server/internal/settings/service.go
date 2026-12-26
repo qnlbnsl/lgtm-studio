@@ -64,6 +64,8 @@ type Service struct {
 	options       Options
 	website       websiteRuntime
 	reviewWake    chan struct{}
+	// EndClosings ends the turns of cancelled requests for closing reports.
+	EndClosings func(ctx context.Context, now time.Time) error
 }
 
 // NewService creates the Settings part. The follower serves the watch, and the watch ends when

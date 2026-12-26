@@ -24,6 +24,9 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
 
 func TestLeadReportLifecycle(t *testing.T) {
@@ -611,6 +614,19 @@ func TestStopWithLargeAgentHistory(t *testing.T) {
 	f.requireCheckout(t, lead, false, nil)
 }
 
+// The model order can give an ended lead another harness, so a page that is open hears of the login of each one.
+func TestLoginOfAnotherHarnessReachesEndedLeads(t *testing.T) {
+	t.Parallel()
+	f := newLeadReportsFixture(t)
+	peer, _ := f.signedMachine(t)
+	lead := f.lead(t, peer.ID, "stopped", false)
+	head := recordsFeedHead(t, f.observer)
+	f.apply(t, peer.ID, func(ctx context.Context, tx *store.Tx) error {
+		return recordResumableLeads(ctx, tx, peer.ID, "opencode")
+	})
+	f.requireAgentReferences(t, head, "agents//"+lead.agent)
+}
+
 func testLeadStartupStopWatermark(t *testing.T) {
 	t.Parallel()
 	f := newLeadReportsFixture(t)
@@ -874,12 +890,12 @@ func (p *reportProjectsFault) ReleaseLeadFolder(ctx context.Context, tx *store.T
 	return nil
 }
 
+var reportTemplate = migrated.Template(machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations())
+
 func newLeadReportsFixture(t *testing.T) *leadReportsFixture {
 	t.Helper()
-	config := storetest.NewDatabase(t, "agents_reports")
+	config := reportTemplate.NewDatabase(t)
 	db := openRecordsStore(t, config)
-	requireRecordsWrite(t, db.Migrate(t.Context(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations()),
-		"The fixture could not migrate Machines, Link, Projects and Agents together.")
 	f := &leadRecordsFixture{config: config, db: db, observer: openRecordsObserver(t, config), registry: machines.NewRegistry()}
 	p := &reportProjectsFault{Service: projects.NewService(f.db, nil, f.registry, nil, nil, t.Context())}
 	f.service = NewService(f.db, nil, f.registry, nil, p, nil, t.Context())
@@ -926,6 +942,10 @@ func (lead reportLead) ended(run string, reason linkv1.AgentReportReason) *linkv
 
 func (f *leadReportsFixture) apply(t *testing.T, machine string, op func(context.Context, *store.Tx) error) {
 	t.Helper()
+	if f.service.Closings != nil {
+		// The profile of an agent's assignment decides about its closing report.
+		workflowtest.Adopt(t, f.db)
+	}
 	err := f.write(t, machine, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
 		return op(ctx, tx)
 	})
@@ -1222,4 +1242,8 @@ func (f *leadReportsFixture) requireMark(t *testing.T, machine string, mark int6
 	if got := storetest.Scalar[int64](t, f.observer, "SELECT event_mark FROM link_machines WHERE machine_id = $1", machine); got != mark {
 		t.Errorf("The signed stream committed mark %d, want %d.", got, mark)
 	}
+}
+
+func (*runPromotionCommandDouble) ReplaceCommand(context.Context, *store.Tx, string, string, bool) error {
+	return nil
 }

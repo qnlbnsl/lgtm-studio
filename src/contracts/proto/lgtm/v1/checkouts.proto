@@ -853,6 +853,10 @@ message ArchitectureComponent {
   bool has_interface_components = 9;
   // Tracked folders inside this group. Their counts are already included above.
   repeated ImportSubpath subpaths = 10;
+  // Shared workspace lockfiles for this folder in the starting scan.
+  repeated string workspace_lockfiles = 11;
+  // Repository-relative manifests of the packages that own this cell's interface files.
+  repeated string package_manifests = 12;
 }
 
 // A part of the import that takes time. Only time is estimated, never tokens or a share of an allowance.
@@ -899,7 +903,28 @@ enum RepositorySetupRead {
 }
 
 // A bounded, data-only view of the selected checkout.
+// Only this pair travels in the portable setup. Approval belongs to the installation.
+message StudioActionTrigger {
+  string event = 1;
+  string workflow = 2;
+}
+
+message StudioTriggerApproval {
+  bool setup_changed = 130;
+  StudioActionTrigger trigger = 1;
+  string revision = 2;
+}
+
+message StudioWorkflow {
+  string path = 1;
+  // Present for mapped workflows whose committed bytes could be read.
+  string workflow_sha256 = 2;
+}
+
 message RepositoryInventory {
+  repeated StudioActionTrigger action_triggers = 130;
+  repeated StudioWorkflow studio_workflows = 131;
+  string setup_object = 132;
   string head = 1;
   string branch = 2;
   GitUpstream upstream = 3;
@@ -938,6 +963,9 @@ message RepositoryInventory {
   bool targeted_import = 26;
   // Sent to the server for a full restore, never sent on a chat check.
   bytes asset_index = 27;
+  // The size of an asset index that follows the machine's reply as bytes. The field asset_index is
+  // then empty. Zero when the reply alone carries it.
+  uint64 asset_index_size = 280;
   // Test cases found by the scan, and screens found by the architecture analyzers, summed over all components.
   uint32 tests = 28;
   uint32 screen_files = 29;
@@ -954,6 +982,8 @@ message ImportLeadChoice {
 
 // Empty action scans. All changes including start_import require an owner request key.
 message RepositorySetupRequest {
+  // The reviewed list for import or save_triggers, or one pair to approve or withdraw.
+  repeated StudioActionTrigger action_triggers = 130;
   CheckoutRef checkout = 1;
   string action = 2;
   string head = 3;
@@ -963,7 +993,8 @@ message RepositorySetupRequest {
   optional string expected_branch = 7;
   // For the initial read in repository chat. Actions always rescan in full.
   bool setup_only = 8;
-  // Omit for the configured high-complexity planning order.
+  // Omit for the configured high-complexity planning order. A choice of only a harness, or of a
+  // harness and its sign-in, takes the best model of that order for it.
   ImportLeadChoice import_lead = 9;
   reserved 10, 13, 14;
   reserved "expected_basic_commit", "basic_destination", "expected_basic_remote";
@@ -979,6 +1010,8 @@ message RepositorySetupRequest {
 
 // The state follows a repository across reconnects.
 message RepositorySetupResponse {
+  repeated StudioTriggerApproval approved_triggers = 130;
+  bool main_checkout = 131;
   RepositoryInventory inventory = 1;
   string state = 2;
   string summary = 3;
@@ -995,6 +1028,14 @@ message RepositorySetupResponse {
   // Partial or Needs refresh on this checkout and branch.
   string resumable_import_project_id = 18;
   reserved "basic_base", "basic_branch", "basic_publication", "basic_remote", "basic_problem", "basic_destination";
+  // The agent profiles and workflows of the .lgtm folder that differ, at the commit of the import, from
+  // the versions that the owner approved. They wait for the owner under Workflows, and none is in use.
+  uint32 proposed_definitions = 100;
+  // The files of the .lgtm folder that are not valid at that commit, each with its reason.
+  repeated string definition_problems = 101;
+  // The harnesses that can lead the import on this machine, best first by the planning order. One
+  // whose only obstacle is its sign-in there is included. Present for a scan that can start an import.
+  repeated string import_lead_harnesses = 132;
 }
 
 // A product may occupy only one folder inside a scanner group.
@@ -1005,4 +1046,8 @@ message ImportSubpath {
   uint32 screens = 3;
   bool counts_partial = 4;
   bool has_interface_components = 5;
+  // Shared workspace lockfiles for this folder in the starting scan.
+  repeated string workspace_lockfiles = 6;
+  // Repository-relative manifests of the packages that own this cell's interface files.
+  repeated string package_manifests = 7;
 }

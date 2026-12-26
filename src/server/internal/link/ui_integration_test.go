@@ -25,6 +25,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -184,7 +186,8 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "ui.sqlite"))
 	must(err)
 	defer db.Close()
-	must(db.Migrate(ctx, machines.Migrations(), projects.Migrations(), mockups.Migrations()))
+	must(db.Migrate(ctx, machines.Migrations(), projects.Migrations(), mockups.Migrations(), workflow.Migrations()))
+	workflowtest.RoleTexts(t, db)
 	exec := func(sql string, args ...any) {
 		t.Helper()
 		must(db.Write(ctx, func(ctx context.Context, tx *store.Tx) error { _, err := tx.Exec(ctx, sql, args...); return err }))
@@ -193,16 +196,17 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	exec(`CREATE TABLE link_machines(machine_id text,admitted_run_id text);
  CREATE TABLE link_connections(machine_id text,stream_id text);
  CREATE TABLE agents(id text,project_id text,machine_id text,state text,role text,start_id text,run_id text,worktree_path text,branch text,started_by_agent_id text,permission_level integer,requested_level integer);
- CREATE TABLE project_stages(project_id text,phase_id text);
+ CREATE TABLE project_stages(project_id text,phase_id text,end_result_agreed boolean);
  CREATE TABLE teams(id text,project_id text,deleted boolean,sprint_ids text);
  CREATE TABLE sprints(id text,project_id text,phase_id text);
  CREATE TABLE tasks(id text,holder_agent_id text,sprint_id text,state text,last_event_number integer);
  CREATE TABLE import_reviews(worker_id text,sprint_id text);
+ CREATE TABLE agent_stop_intents(machine_id text,agent_id text,start_id text,owner_requested_by text,requested_at timestamptz,unknown_start boolean,command_id text,keep_checkout boolean);
  CREATE TABLE previews(id text,state text,project_id text,machine_id text,port integer);
- CREATE TABLE import_preview_launches(preview_id text,agent_id text,checkout text,launch_id text,superseded boolean,failure_reason integer,sprint_id text);
+ CREATE TABLE import_preview_launches(preview_id text,agent_id text,checkout text,launch_id text,superseded boolean,failure_reason integer,sprint_id text,source_commit text);
  CREATE TABLE tool_call_receipts(agent_id text,start_id text,call_id text,request_sha256 bytea,reply bytea,PRIMARY KEY(agent_id,start_id,call_id));
  INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES('r','Repo','main',true);
- INSERT INTO project_stages VALUES ('p','import');
+ INSERT INTO project_stages VALUES ('p','import',true);
  INSERT INTO sprints VALUES ('s','p','build')`)
 	exec("INSERT INTO link_machines VALUES ($1,$2)", uiMachineID, uiRun)
 	exec("INSERT INTO link_connections VALUES ($1,'stream')", uiMachineID)
@@ -214,7 +218,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	exec(`INSERT INTO agents VALUES($1,'p',$2,'working','lead',$3,$4,'/work','work',NULL,3,NULL),($5,'p',$2,'working','team_lead',$3,$4,'/team','team',$1,3,NULL)`, uiLead, uiMachineID, uiStart, uiRun, uiTeam)
 	exec(`INSERT INTO teams VALUES($1,'p',false,'["s"]')`, uiTeam)
 	exec("INSERT INTO previews VALUES ('preview','running','p',$1,5000)", uiMachineID)
-	exec("INSERT INTO import_preview_launches VALUES('preview',$1,'/work','launch',false,0,NULL)", uiLead)
+	exec("INSERT INTO import_preview_launches VALUES('preview',$1,'/work','launch',false,0,NULL,'"+strings.Repeat("c", 40)+"')", uiLead)
 	original, err := proto.Marshal(&pb.RecordDesignRequest{File: "original.pen", Commit: strings.Repeat("c", 40)})
 	must(err)
 	exec("INSERT INTO design_file_revisions(repository_id,revision,agent_id,machine_id,checkout_path,record) VALUES('r',1,$1,$2,'/work',$3)", uiLead, uiMachineID, original)
@@ -249,6 +253,8 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 		}
 		return reply.Msg
 	}
+	workflowtest.Caller(t, db, uiLead)
+	workflowtest.Caller(t, db, uiTeam)
 	inventory := &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordUiInventory{RecordUiInventory: &pb.RecordUiInventoryRequest{Cell: "web", Components: []*pb.UiComponent{{Name: "Button", SourcePath: "web/button.ts", States: []string{"Default"}}}}}}
 	inventory.GetRecordUiInventory().Components[0].Name = "Missing"
 	if reply := call(uiLead, 112, inventory); reply.GetRefusal() == nil {
@@ -270,6 +276,16 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	if reply := call(uiLead, 3, capture); reply.GetRefusal() == nil || peer.writes != 0 {
 		t.Fatal(reply)
 	}
+	exec("UPDATE import_preview_launches SET launch_id='launch'")
+	stop := func() {
+		exec("INSERT INTO agent_stop_intents VALUES ($1,$2,$3,'owner',clock_timestamp(),false,NULL,false)", uiMachineID, uiLead, uiStart)
+	}
+	const stopping = "This agent is stopping. No further tool call is accepted."
+	peer.during = stop
+	if reply := call(uiLead, 120, capture); reply.GetRefusal().GetSentence() != stopping || peer.writes != 0 {
+		t.Fatal("a stop during the capture", reply)
+	}
+	exec("DELETE FROM agent_stop_intents")
 	exec("UPDATE import_preview_launches SET agent_id=$1,checkout='/team'", uiTeam)
 	peer.during = func() { exec("UPDATE agents SET permission_level=1") }
 	if reply := call(uiTeam, 4, capture); reply.GetRefusal() == nil || peer.writes != 0 {
@@ -278,7 +294,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	exec("UPDATE agents SET permission_level=3")
 	peer.during = nil
 	exec("INSERT INTO previews VALUES ('failed','failed','p',$1,5002)", uiMachineID)
-	exec("INSERT INTO import_preview_launches VALUES ('failed',$1,'/team','bad',false,1,'s')", uiTeam)
+	exec("INSERT INTO import_preview_launches VALUES ('failed',$1,'/team','bad',false,1,'s','"+strings.Repeat("c", 40)+"')", uiTeam)
 	if blocked := call(uiTeam, 106, capture).GetRefusal().GetPreviewFailure(); blocked == nil {
 		t.Fatal("missing typed preview failure")
 	}
@@ -293,8 +309,13 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 		t.Fatal(result, peer.writes)
 	}
 	peer.loseReply = false
+	stop()
+	if reply := call(uiLead, 121, capture); reply.GetRefusal().GetSentence() != stopping {
+		t.Fatal("a stop before the save is confirmed", reply)
+	}
+	exec("DELETE FROM agent_stop_intents")
 	saved := call(uiLead, 5, capture)
-	if !saved.GetCaptureUiPage().GetUsedFallback() || saved.GetCaptureUiPage().GetDesignPath() != "design.fig" || saved.GetCaptureUiPage().GetNodeId() != "1:2" || !proto.Equal(saved, call(uiLead, 5, capture)) || peer.writes != 1 {
+	if !saved.GetCaptureUiPage().GetUsedFallback() || saved.GetCaptureUiPage().GetDesignPath() != "design/import-interface.fig" || saved.GetCaptureUiPage().GetNodeId() != "1:2" || !proto.Equal(saved, call(uiLead, 5, capture)) || peer.writes != 1 {
 		t.Fatal(saved, peer.writes)
 	}
 	check := &pb.CallToolRequest{Tool: &pb.CallToolRequest_CheckUiItem{CheckUiItem: &pb.CheckUiItemRequest{Key: key}}}
@@ -314,7 +335,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	peer.during = nil
 	exec("UPDATE sprints SET phase_id='done'")
 	exec("INSERT INTO previews VALUES ('integrated','running','p',$1,5001)", uiMachineID)
-	exec("INSERT INTO import_preview_launches VALUES('integrated',$1,'/work','integrated-launch',false,0,NULL)", uiLead)
+	exec("INSERT INTO import_preview_launches VALUES('integrated',$1,'/work','integrated-launch',false,0,NULL,'"+strings.Repeat("c", 40)+"')", uiLead)
 	if reply := call(uiLead, 101, check); reply.GetRefusal() == nil {
 		t.Fatal("expired team preview", reply)
 	}
@@ -384,7 +405,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	if reply := call(uiLead, 111, flow); reply.GetRefusal() == nil {
 		t.Fatal("deleted unknown placement", reply)
 	}
-	register := &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordDesign{RecordDesign: &pb.RecordDesignRequest{File: "design.fig", Commit: strings.Repeat("a", 40)}}}
+	register := &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordDesign{RecordDesign: &pb.RecordDesignRequest{File: "design/import-interface.fig", Commit: strings.Repeat("a", 40)}}}
 	exec("UPDATE sprints SET phase_id='build'")
 	exec("UPDATE agents SET start_id=$1 WHERE id=$2", uiStart, uiTeam)
 	capture.GetCaptureUiPage().Key = pages[0].Key

@@ -87,8 +87,8 @@ func TestEndResult(t *testing.T) {
 		func(ctx context.Context, tx *store.Tx) (*linkv1.PlanSprintResult, error) {
 			return f.board.PlanSprint(ctx, tx, lead, &linkv1.PlanSprintRequest{Name: "Early", Goal: "Too early."})
 		})
-	if _, err := f.writeEndResult(builder1, &linkv1.WriteEndResultRequest{}); !isRefusal(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_LEAD) {
-		t.Errorf("A builder's write_end_result returned %v, want \"not a lead\".", err)
+	if _, err := f.writeEndResult(builder1, &linkv1.WriteEndResultRequest{}); !isRefusal(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD) {
+		t.Errorf("A builder's write_end_result returned %v, want \"not the project lead\".", err)
 	}
 
 	next := "Plan the first sprint."

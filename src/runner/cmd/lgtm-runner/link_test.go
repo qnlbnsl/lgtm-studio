@@ -46,7 +46,7 @@ const (
 	commandMachineID = "0195977c-0000-7000-8000-000000000008"
 	commandTokenID   = "0195977c-0000-7000-8000-000000000009"
 	commandVersion   = "0.0.0-test"
-	runnerUsage      = "Usage: lgtm-runner {join|run|version}\n"
+	runnerUsage      = "Usage: lgtm-runner {join|run|share-preview|unshare-preview|version}\n"
 )
 
 var commandRunIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
@@ -878,8 +878,8 @@ func TestRunCommandReportsAndReconnects(t *testing.T) {
 	for _, harness := range initial.harnesses.GetHarnesses() {
 		names = append(names, harness.GetName())
 	}
-	if strings.Join(names, ",") != "claude,codex,antigravity,cursor" {
-		t.Error("run did not report all four harnesses in registry order")
+	if strings.Join(names, ",") != "claude,codex,antigravity,cursor,opencode" {
+		t.Error("run did not report every harness in registry order")
 	}
 	if initial.load.GetCpuPercent() > 100 || initial.load.GetMemoryPercent() > 100 {
 		t.Error("run reported load above the permitted percent range")

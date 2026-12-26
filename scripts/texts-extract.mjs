@@ -72,13 +72,47 @@ const PROTOCOL = [
  * `keep` leaves it in the code without a report line.
  */
 const DECISIONS = [
+  { file: 'screens/create-repository.tsx', decision: 'keep', why: 'starter source files and Git ignore patterns', match: /^(?:\.env\n|ignore \+ '|'(?:module example\.com|package main|def main|<!doctype html))/ },
+  { file: 'font-preferences.ts', text: 'JetBrains Mono', decision: 'keep', why: 'font family name' },
+  { file: 'screens/browser.tsx', text: 'mono pv-port', decision: 'keep', why: 'stylesheet classes for the preview port input' },
+  { file: 'screens/workflows/map.tsx', text: 'top left', decision: 'keep', why: 'transform origin' },
+  { file: 'server/work-records.ts', decision: 'keep', why: 'procedure names stored with a replay', match: /^(MoveSprint|RankSprint|AddTask|SetPostAnswered|PurgePost|AgreeEndResult|ReopenEndResult|MoveProject|EndImport|DeleteTeam|DecideStatement|ApproveReviewRound)$/ },
+  { file: 'screens/harness-catalog.ts', within: 'SUPPORTED', decision: 'keep', why: 'literal launch commands from the harness registry', match: /^(agy acp --disable-telemetry --sandbox|cursor-agent acp|opencode acp|copilot --acp|kiro-cli acp --agent-engine=v3|grok agent stdio)$/ },
+  { file: 'screens/harness-catalog.ts', within: 'SUPPORTED', decision: 'keep', why: 'licence identifiers in the harness registry', match: /^(Proprietary|Apache-2\.0)$/ },
+  { file: 'harnesses.tsx', within: 'pinFacts', decision: 'keep', why: 'product name and licence identifiers of the pinned programs', match: /^(OpenCode|MIT \/ Unlicense)$/ },
+  { file: 'answer-feedback.tsx', decision: 'keep', why: 'prefixes parsed from server replies', match: /^The owner (accepted your recommendation for|answered) "$/ },
+  { file: 'brands.ts', decision: 'keep', why: 'vector path for a brand icon', match: /^M12 \.297c/ },
+  { file: 'font-preferences.ts', decision: 'keep', why: 'font family names and the font fallback stack', match: /^(?:'JetBrains Mono', ui-monospace,|MesloLGS NF$|Fira Code$|Menlo$)/ },
+  { file: 'screens/add-runner.tsx', decision: 'keep', why: 'local shell commands for joining a runner', match: /^(?:set -e; saved=|'mkdir -p ~)/ },
+  { file: 'screens/addons-shared.tsx', decision: 'keep', why: 'vector paths of add-on icons', match: /^<path d="/ },
+  { file: 'screens/architecture/blueprint.tsx', decision: 'keep', why: 'example repository file path', match: /^docs\/product\.md$/ },
+  { file: 'screens/architecture/board/view.tsx', decision: 'keep', why: 'canvas transform', match: /^`translate\(/ },
+  { file: 'screens/architecture/export-page.tsx', decision: 'keep', why: 'catalog keys passed to the text helper', match: /^architecture\.export\.(page|json)_title$/ },
+  { file: 'screens/architecture/page.tsx', decision: 'keep', why: 'media query', match: /^\(max-width: 860px\)$/ },
+  { file: 'screens/architecture/system-board.ts', decision: 'keep', why: 'identifiers for board cards', match: /^'(repository|libraries|service) ' \+ / },
+  { file: 'screens/home/grid.tsx', decision: 'keep', why: 'drag transform and grid row span', match: /^(`translate\(|'span ' \+ Math.ceil)/ },
+  { file: 'screens/home/panel.tsx', decision: 'keep', why: 'media query', match: /^\(max-width: 760px\)$/ },
+  { file: 'screens/lead-voice.tsx', decision: 'keep', why: 'safe area spacing', match: /^calc\(var\(--space-4\) \+ env\(safe-area-inset-bottom\)\)$/ },
+  { file: 'screens/super-chat-view.ts', decision: 'keep', why: 'route allowlists for page sharing', match: /^(home center conversation |screens screen file )/ },
+  { file: 'screens/super-chat.tsx', decision: 'keep', why: 'terminal name validated against the server reply', match: /^ownerChatPrefix \+/ },
+  { file: 'screens/terminal.tsx', decision: 'keep', why: 'prefix used to identify existing owner terminals', match: /^Super chat · $/ },
+  { file: 'screens/workflows/map.tsx', decision: 'keep', why: 'canvas font specifications and vector path commands', match: /^`\$\{size\('--text-(xs|sm)'\)\}px |^`(M | L )\$\{/ },
+  { file: 'server/chats.ts', decision: 'keep', why: 'procedure names for replay keys', match: /^(CreateChat|RenameChat|SetReadUp|ProposePromotion|AnswerPromotion)$/ },
+  { file: 'screens/home/grid.tsx', decision: 'keep', why: 'keyboard event key values', match: /^(Arrow(Up|Down|Left|Right)|Home|End)$/ },
+  { file: 'screens/models/matrix.tsx', decision: 'keep', why: 'keyboard event key values', match: /^(Arrow(Up|Down|Left|Right)|Home|End)$/ },
+  { file: 'screens/models/model-menu.tsx', decision: 'keep', why: 'keyboard event key values', match: /^(Arrow(Up|Down|Left|Right)|Home|End)$/ },
+  { file: 'screens/workflows/navigator.tsx', decision: 'keep', why: 'keyboard event key values', match: /^(Arrow(Up|Down|Left|Right)|Home|End)$/ },
+  { file: 'screens/super-chat.tsx', within: 'launchCommand', decision: 'keep', why: 'shell arguments for launching or resuming a harness' },
+  { file: 'screens/super-chat.tsx', within: 'withViewTool', decision: 'keep', why: 'shell arguments for launching or resuming a harness' },
   { file: 'server/agent-copy.ts', name: 'refused', decision: 'move', why: 'the website writes this sentence; it is compared only with what this file returns' },
   { file: 'server/agent-copy.ts', name: 'noAnswer', decision: 'move', why: 'the website writes this sentence; it is compared only with what this file returns' },
   { file: 'agent-files.tsx', within: 'skillTemplate', decision: 'keep', why: 'initial contents of a new skill file' },
   { file: 'dialogs.tsx', within: 'signIn', decision: 'keep', why: 'the command and prompt of the simulated terminal', match: /^(codex login|claude \/login|`you@)/ },
   { file: 'harnesses.tsx', decision: 'keep', why: 'shell commands assembled for the clipboard', match: /^(?:'unzip |'tar -xf |'curl --fail |'echo ")/ },
-  { file: 'screens/harness-catalog.tsx', decision: 'keep', why: 'shell commands assembled for the clipboard', match: /^`(?:npm install |curl --fail |echo "|unzip |tar --extract )/ },
-  { file: 'server/runner-installer.ts', within: 'installCommand', decision: 'keep', why: 'shell commands and flags for the client installer' },
+  { file: 'screens/harness-catalog.ts', decision: 'keep', why: 'shell commands assembled for the clipboard', match: /^`(?:npm install |curl --fail |echo "|unzip |tar --extract )/ },
+  { file: 'server/runner-installer.ts', within: 'installCommand', decision: 'keep', why: 'shell command for the runner installer' },
+  { file: 'server/workflows.ts', within: 'textOf', decision: 'keep', why: 'field names of a definition file, shown when two versions are compared' },
+  { file: 'server/runner-installer.ts', within: 'enrollmentCommand', decision: 'keep', why: 'shell commands and flags for runner enrollment' },
   { file: 'signins.tsx', decision: 'keep', why: 'shell commands that start a harness sign-in', match: /^(?:claude setup-token|codex login --device-auth|agy acp --login --disable-telemetry|agent login)$/ },
   { file: 'screens/auth.tsx', text: "harness + '\\n' + id", decision: 'keep', why: 'a compound identifier for a model choice' },
   { file: 'screens/service.tsx', text: "harness + '\\n' + model", decision: 'keep', why: 'a compound identifier for a model choice' },
@@ -429,7 +463,7 @@ function planFile(tg) {
       default:
         if (n.kind >= K.FirstTypeNode && n.kind <= K.LastTypeNode) return;
     }
-    n.forEachChild(visit);
+    n.forEachChild(child => { visit(child); });
   }
 
   /** A position whose strings are never texts. Functions and elements inside it are still visited. */

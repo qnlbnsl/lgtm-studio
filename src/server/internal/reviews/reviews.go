@@ -47,14 +47,11 @@ const (
 	maxNewTextBytes     = 2048
 )
 
-// The points of each severity, and the risk scores at which a product review's finding is a major
-// and a blocker.
+// The points of each severity.
 const (
 	pointsMinor   = 1
 	pointsMajor   = 3
 	pointsBlocker = 9
-	riskMajor     = board.ReviewMajor
-	riskBlocker   = board.ReviewBlocker
 )
 
 // The stored values of the contract's enums.
@@ -81,8 +78,9 @@ var statementForm = regexp.MustCompile(`^[EPO][1-9][0-9]{0,5}$`)
 
 // Reviews is the Reviews part.
 type Reviews struct {
-	db   *store.Store
-	work *board.Board
+	OnReviewFinished func(context.Context, *store.Tx, string, string, int) error
+	db               *store.Store
+	work             *board.Board
 	// roundClosed and roundLimit are the hooks of the Usage part. They are set before the server
 	// serves, and nil leaves usage out.
 	roundClosed func(ctx context.Context, tx *store.Tx, seriesID string) error
@@ -273,9 +271,6 @@ func callerLead(ctx context.Context, tx *store.Tx, callerID, sprintID string) (b
 	caller, err := board.ReadAgent(ctx, tx, callerID)
 	if err != nil {
 		return caller, err
-	}
-	if !caller.IsLead() {
-		return caller, errNotLead
 	}
 	return caller, board.CheckTeamSprint(ctx, tx, callerID, sprintID)
 }
@@ -651,9 +646,6 @@ func (r *Reviews) CloseRound(ctx context.Context, tx *store.Tx, callerID string,
 	if err != nil {
 		return nil, err
 	}
-	if !caller.IsLead() {
-		return nil, errNotLead
-	}
 	if !found || s.ProjectID != caller.ProjectID {
 		return nil, errSeriesUnknown
 	}
@@ -741,6 +733,11 @@ SELECT id, statement, settled, repeats_finding_id FROM review_findings WHERE ser
 	}
 	if err := setState(ctx, tx, &s, state); err != nil {
 		return nil, err
+	}
+	if r.OnReviewFinished != nil {
+		if err := r.OnReviewFinished(ctx, tx, s.ProjectID, s.ID, round); err != nil {
+			return nil, err
+		}
 	}
 	if r.roundClosed != nil {
 		if err := r.roundClosed(ctx, tx, s.ID); err != nil {
@@ -993,14 +990,19 @@ SELECT sprint_id, kind, subject_task_id, holder_agent_id, state, series_id, roun
 	if holder == nil || *holder != callerID || state != "claimed" && state != "blocked" {
 		return nil, nil
 	}
-	if kind != int32(linkv1.TaskKind_TASK_KIND_REVIEW) || subject != nil {
+	if kind != int32(linkv1.TaskKind_TASK_KIND_REVIEW) {
 		if len(found) > 0 {
-			return nil, invalid("Only a review task of a review round has findings.")
+			return nil, invalid("Only a review task has findings. Put them in the summary.")
 		}
 		return nil, nil
 	}
 	if len(found) > 0 && req.GetOutcome() != linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE {
-		return nil, invalid("A review gives its findings only when it finishes as complete.")
+		return nil, invalid("A review gives its findings only when it finishes as complete. " +
+			"When the work needs repair, finish with the outcome complete and the verdict changes. When you cannot finish the review, put them in the summary.")
+	}
+	// The Board keeps the findings of the review of a single task with its summary.
+	if subject != nil {
+		return nil, nil
 	}
 	finish := &Finish{taskID: req.GetTaskId(), findings: found}
 	if seriesID == nil {
@@ -1171,14 +1173,7 @@ func settle(kind int32, f *linkv1.Finding) int32 {
 	if kind == kindPlan {
 		return int32(f.GetSeverity())
 	}
-	switch risk := f.GetRiskScore(); {
-	case risk >= riskBlocker:
-		return severityBlockr
-	case risk >= riskMajor:
-		return severityMajor
-	default:
-		return severityMinor
-	}
+	return int32(board.RiskSeverity(f.GetRiskScore()))
 }
 
 // Save joins the task to its round and stores its findings, after the Board finished the task.

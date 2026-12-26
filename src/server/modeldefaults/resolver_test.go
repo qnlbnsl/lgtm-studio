@@ -772,3 +772,66 @@ func TestImportLeadUsesPlanningOrderAndCoordinates(t *testing.T) {
 		t.Fatalf("wrong import lead resolution: %v", result.Selection.Source)
 	}
 }
+
+func TestHarnessesOfAnImportKeepTheOnesThatNeedASignIn(t *testing.T) {
+	t.Parallel()
+	l := shipped(t)
+	req := request(l, Key{ProjectLead, None, ComplexityNone})
+	req.ImportPlanning, req.TargetMachine = true, "machine"
+	names := func() []string {
+		t.Helper()
+		order, err := l.Harnesses(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return order
+	}
+	all := names()
+	first := resolve(t, l, req).Selection
+	if len(all) < 2 || all[0] != first.Rung.Harness {
+		t.Fatalf("the order %v does not start with %s", all, first.Rung.Harness)
+	}
+	at := func(harness string) *Placement {
+		return &req.Inventory[slices.IndexFunc(req.Inventory, func(p Placement) bool { return p.Harness == harness })]
+	}
+	at(all[0]).SignedIn, at(all[0]).Blocked, at(all[0]).Models = false, true, nil
+	if got := names(); !slices.Equal(got, all) {
+		t.Fatalf("a refused sign-in changed the order from %v to %v", all, got)
+	}
+	if got := resolve(t, l, req).Selection; got == nil || got.Rung.Harness == all[0] {
+		t.Fatalf("the refused harness was selected: %v", got)
+	}
+	req.TargetHarness = all[0]
+	if got := resolve(t, l, req).Selection; got != nil {
+		t.Fatalf("the chosen harness is refused and %s started", got.Rung.Harness)
+	}
+	req.TargetHarness = all[1]
+	if got := resolve(t, l, req).Selection; got == nil || got.Rung.Harness != all[1] {
+		t.Fatalf("the chosen harness %s did not start: %v", all[1], got)
+	}
+	req.TargetHarness = ""
+	at(all[1]).Models = nil
+	if got := names(); slices.Contains(got, all[1]) {
+		t.Fatalf("a signed-in harness without a usable model is offered: %v", got)
+	}
+}
+
+func TestOpenCodeUsesTheSameFallbackOrder(t *testing.T) {
+	l := shipped(t)
+	for _, key := range []Key{{Builder, "backend", Medium}, {GitMessages, None, ComplexityNone}} {
+		req := request(l, key)
+		best := resolve(t, l, req).Selection
+		if best == nil {
+			t.Fatalf("missing fixture model for %v", key)
+		}
+		missing := Rung{ID: "missing", Harness: "opencode", ModelID: "local-missing/qwen", Canonical: "local-missing/qwen", Effort: "fixed", Tier: "standard"}
+		req.Scopes = []Scope{workScope("project", key, Ladder{Rungs: []Rung{missing, best.Rung}})}
+		if r := resolve(t, l, req); r.Selection == nil || r.Selection.Rank != 2 || r.Selection.Rung.ID != best.Rung.ID || r.Selection.Source.Kind != "project" || len(r.Rejections) == 0 {
+			t.Fatalf("skipped the next configured model for %v: %+v", key, r)
+		}
+		req.Scopes = []Scope{workScope("project", key, Ladder{Rungs: []Rung{missing}})}
+		if r := resolve(t, l, req); r.Selection == nil || r.Selection.Canonical != best.Canonical || len(r.Fallbacks) != 1 {
+			t.Fatalf("skipped the broader scope for %v: %+v", key, r)
+		}
+	}
+}

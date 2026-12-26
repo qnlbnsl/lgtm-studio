@@ -67,6 +67,7 @@ export function useNewChatFocus(container: { current: HTMLElement | null }, sele
 }
 
 export interface ChatOpening {
+  starter?: boolean;
   initial: string;
   context: string;
   title: string;
@@ -101,7 +102,7 @@ export function NewChat({ parent, choices, disabled, onPending, onCreated, openi
     onPending?.(true);
     setFailed(false);
     const chat = await createChat(parent, message, opening
-      ? { ...choices, title: opening.title, skillsLevel: opening.skillsLevel, pullReview: opening.pullReview ?? '' } : choices);
+      ? { ...choices, starter: opening.starter, title: opening.title, skillsLevel: opening.skillsLevel, pullReview: opening.pullReview ?? '' } : choices);
     if (!mounted.current) return;
     setPending(false);
     onPending?.(false);

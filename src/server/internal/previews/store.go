@@ -43,6 +43,7 @@ var (
 	errNoPreview    = store.NewDomainError("The preview was not found.")
 	errNoPlace      = store.NewDomainError("The project or repository was not found.")
 	errNotConnected = store.NewDomainError("The machine is not connected.")
+	errNotPermitted = store.NewDomainError("The owner's permission for this import does not cover this preview.")
 	errNoCheckout   = store.NewDomainError("The machine has no checkout for this preview.")
 	errNotRunning   = store.NewDomainError("The preview is not running.")
 	errStopFirst    = store.NewDomainError("Stop the preview before changing its command, port or machine.")
@@ -166,7 +167,7 @@ func readOne(ctx context.Context, q querier, id string) (*lgtmv1.Preview, error)
 
 func (r record) view(machineName, branch string) *lgtmv1.Preview {
 	preview := &lgtmv1.Preview{
-		Id: r.id, ProjectId: r.place.projectID, RepositoryId: r.place.repositoryID, Name: r.name, Command: r.command,
+		Id: r.id, ProjectId: r.place.projectID, RepositoryId: r.place.repositoryID, Name: r.name, Command: r.command, UseRunningSite: r.command == "",
 		Port: uint32(r.port), RunnerId: r.machineID, RunnerName: machineName, Branch: branch,
 		State: publicState(r.state), Error: r.error, ImportFailure: r.importFailure(),
 	}

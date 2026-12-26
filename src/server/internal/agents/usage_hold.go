@@ -189,10 +189,8 @@ ORDER BY a.id`, machineID)
 	if err != nil {
 		return err
 	}
-	for _, agent := range waiting {
-		if _, err := s.promptWaitingMessage(ctx, tx, agent.AgentID, agent.StartID, 0); err != nil {
-			return err
-		}
-	}
-	return nil
+	return sweepEach(ctx, tx, "usage hold", waiting, stopTarget.id, func(tx *store.Tx, agent stopTarget) error {
+		_, err := s.promptWaitingMessage(ctx, tx, agent.AgentID, agent.StartID, 0)
+		return err
+	})
 }

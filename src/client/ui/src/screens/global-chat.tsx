@@ -9,6 +9,8 @@ import { realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
 import { useChats, type ChatChoices } from '../server/chats';
 import { ofHarness, preferredOn, signInsOffered, usableOn, useSignIns, verifiedAccountChoices } from '../server/signins';
 import { captureSession } from '../server/sync';
+import { useStanding } from '../server/sign-in-standing';
+import { StandingNotice, standingWord, useHarnessesInNeed } from '../sign-in-notice';
 import { runsAgents } from '../server/tests';
 import { t } from '../texts';
 import type { State } from '../types';
@@ -54,8 +56,7 @@ export function StudioSetup({ s, active, pending, onPending, onCreated, close, o
     const id = placeOf(agent).runnerId;
     const machine = machines.find((m) => m.id === id);
     const writable = PERMISSION_MODES.indexOf(agent.permission) >= 2;
-    return [{ id: repo.id, client: id, permission: agent.permission, label: repo.name + ' · ' +
-      (machine?.name || t('chats.global.missing')) + (writable ? '' : ' · ' + agent.permission),
+    return [{ id: repo.id, client: id, permission: agent.permission, label: [repo.name, machine?.name || t('chats.global.missing'), !writable && agent.permission].filter(Boolean).join(' · '),
       disabled: !writable || machine?.status !== 'online' }];
   });
   const workspace = workspaces.find((item) => item.id === repositoryId);
@@ -75,16 +76,19 @@ export function StudioSetup({ s, active, pending, onPending, onCreated, close, o
   const online = machines.filter((m) => m.status === 'online');
   const runnerId = pick.runnerId ?? (online.find((m) => available(m.id).length) ?? online[0])?.id ?? '';
   const harnesses = available(runnerId);
-  const harness = pick.harness ?? harnesses[0]?.harness ?? '';
+  // A harness whose sign-in does not work on the machine stays in the list with its state.
+  const needy = useHarnessesInNeed(scope, s, runnerId, harnesses.map((c) => c.harness)).filter((c) => c.harness === 'claude' || c.harness === 'codex');
+  const harness = pick.harness ?? harnesses[0]?.harness ?? needy[0]?.harness ?? '';
   const accounts = ofHarness(rows, harness).filter((a) => a.enabled && usableOn(a, runnerId));
   const signInId = pick.signInId ?? harnesses.find((c) => c.harness === harness)?.signInId;
+  const standing = useStanding(scope, s, 'chat', harness || undefined, runnerId, signInId);
   const report = scope && signInId ? realLeadChoiceOptions(scope, runnerId, signInId).find((c) => c.harness === harness) : undefined;
   const description = report?.result.case === 'description' ? report.result.value : undefined;
   const models = modelOptions(description?.models ?? []);
   const efforts = pick.modelId ? models.find((m) => m.id === pick.modelId)?.efforts ?? [] : description?.defaultModelEfforts ?? [];
   const choices = { ...pick, runnerId, harness, signInId };
   const machine = machines.find((m) => m.id === runnerId);
-  const valid = workspaceValid && scope && ready && machine?.status === 'online' && harnesses.some((c) => c.harness === harness)
+  const valid = workspaceValid && scope && ready && !standing?.held && machine?.status === 'online' && harnesses.some((c) => c.harness === harness)
     && accounts.some((a) => a.id === signInId)
     && resolveRealLeadChoice(scope, runnerId, choices);
 
@@ -96,6 +100,7 @@ export function StudioSetup({ s, active, pending, onPending, onCreated, close, o
   const problem = !online.length ? t('chats.global.machine')
     : machine && machine.status !== 'online' ? t('repositories.page.machine_offline', { name: machine.name })
     : signInsOffered() && !ready ? t('app.app.loading')
+    : standing && standing.kind !== 'works' && (standing.signIn || pick.harness) ? ''
     : !harnesses.length ? t('chats.global.account')
     : !valid ? t('chats.global.unavailable') : '';
   const fallback = t('repositories.page.harness_default');
@@ -116,7 +121,8 @@ export function StudioSetup({ s, active, pending, onPending, onCreated, close, o
           options={machines.map((m) => ({ id: m.id, label: m.status === 'online' ? m.name : m.name + ' ' + t('dialogs.real_new_project.offline'),
             disabled: m.status !== 'online' }))} />}
         <StudioChoice label={t('repositories.page.harness')} value={harness} onPick={(id) => setPick({ runnerId, harness: id })}
-          options={harnesses.map((c) => ({ id: c.harness, label: HARNESSES[c.harness]?.name ?? c.harness }))} />
+          options={[...harnesses.map((c) => ({ id: c.harness, label: HARNESSES[c.harness]?.name ?? c.harness })),
+            ...needy.map((c) => ({ id: c.harness, label: (HARNESSES[c.harness]?.name ?? c.harness) + ' · ' + standingWord(c.kind) }))]} />
         <StudioChoice label={t('signins.lead_account')} value={signInId} onPick={(id) => setPick({ runnerId, harness, signInId: id })}
           options={accounts.map((a) => ({ id: a.id, label: a.name }))} />
         <StudioChoice label={t('repositories.page.model')} value={pick.modelId} options={models} fallback={fallback}
@@ -129,6 +135,7 @@ export function StudioSetup({ s, active, pending, onPending, onCreated, close, o
           : (!signInsOffered() || ready) && !harnesses.length && <a class="link" href={href('/harnesses')} onClick={close}>{t('ui.page_names.harnesses')}</a>}
       </p>}
     </div>
+    {machine?.status === 'online' && (standing?.signIn || pick.harness) && <StandingNotice s={s} scope={scope} standing={standing} />}
     <NewChat parent={parentScope} opening={opening} choices={repositoryId ? { ...choices, studioWorkspace: true } : choices} disabled={!valid} onCreated={onCreated} onPending={onPending} />
   </>;
 }
@@ -289,7 +296,7 @@ export function GlobalChat({ s, hideForVoice }: { s: State; hideForVoice: { curr
   return <>
     {!open && <button class={minimized ? 'studio-launch super-restore' : 'studio-launch'} type="button" ref={launcher}
       aria-label={minimized ? t('super.restore') : t('chats.global.open')} aria-haspopup="dialog"
-      title={(minimized ? t('super.restore') : t('chats.global.open')) + ' · ' + t('chats.global.move')}
+      title={[minimized ? t('super.restore') : t('chats.global.open'), t('chats.global.move')].join(' · ')}
       {...moveLauncher} onClick={() => setView('chat')}>
       {minimized ? <><Icon name="square-terminal" size={18} />{t('super.title')}</> : <Icon name="message-square" size={22} />}
     </button>}

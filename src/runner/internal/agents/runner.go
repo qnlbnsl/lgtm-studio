@@ -49,8 +49,6 @@ type Runtime struct {
 
 // Options supplies the process, screening and numbering boundaries.
 type Options struct {
-	// DebugOutput is a temporary observer of captured agent and adapter reports.
-	DebugOutput      func(*linkv1.Event, func() ([]string, bool))
 	MachineID        string
 	StateDir         string
 	Env              []string
@@ -190,6 +188,7 @@ type Runner struct {
 	dir         string
 	adapter     func(context.Context, bool) (adapterLaunch, error)
 	codex       func(context.Context, bool) (adapterLaunch, error)
+	openCode    func(context.Context, bool) (adapterLaunch, error)
 	cursor      func(context.Context, bool) (adapterLaunch, error)
 	antigravity func(context.Context, bool) (adapterLaunch, error)
 	ctx         context.Context
@@ -228,7 +227,10 @@ type Runner struct {
 
 type lead struct {
 	agent, id, run string
-	promotion      *promotionLedger
+	// reportTurns holds the turn that made each call of submit_discovery_report, by the identifier of
+	// the call, because a later try can reach the runner in another turn. Runner.mu guards it.
+	reportTurns map[string]uint64
+	promotion   *promotionLedger
 	// A promotion waiting for this chat joins the release job even if a
 	// keeper handover replaces the connection before the job exists.
 	promotionRelease chan struct{}
@@ -268,8 +270,9 @@ type lead struct {
 	// preparationRefusal explains a failure before launching the agent.
 	// Only runStart uses it.
 	preparationRefusal string
-	// instructions are the start's composed role instructions, fetched before its session opens.
-	instructions string
+	// roleInstructions are the start's composed role instructions, fetched before its session opens,
+	// and repositoryText is what the ready folder adds to them.
+	roleInstructions, repositoryText string
 	// worktree says that the start holds its agent's place and asked for a worktree of its own,
 	// which the release removes when it is clean.
 	worktree bool
@@ -304,6 +307,8 @@ type lead struct {
 	// keepCheckout says that the start's release keeps its worktree as it is, because a change of
 	// run mode stopped it (native_close.go). Runner.mu guards it.
 	keepCheckout bool
+	// giveBack says that a stop asks for the worktree of a start that was released with its checkout kept.
+	giveBack bool
 }
 
 type releaseEvidence struct {
@@ -330,10 +335,11 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 		(opts.AdapterCacheDir != "" && !filepath.IsAbs(opts.AdapterCacheDir)) {
 		return nil, errRunnerOptions
 	}
-	var adapter, codex, cursor, antigravity func(context.Context, bool) (adapterLaunch, error)
+	var adapter, codex, cursor, openCode, antigravity func(context.Context, bool) (adapterLaunch, error)
 	if opts.Launch == nil && opts.AdapterCacheDir != "" {
 		adapter = newAdapterResolver(ctx, filepath.Clean(opts.AdapterCacheDir))
 		codex = newCodexResolver(ctx, filepath.Join(filepath.Clean(opts.AdapterCacheDir), codexHarness))
+		openCode = newOpenCodeResolver(ctx, filepath.Join(opts.AdapterCacheDir, openCodeHarness))
 		cursor = newCursorResolver(ctx, filepath.Join(filepath.Clean(opts.AdapterCacheDir), cursorHarness))
 		antigravity = newAntigravityResolver(ctx, filepath.Join(filepath.Clean(opts.AdapterCacheDir), antigravityHarness))
 	}
@@ -370,7 +376,7 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	r := &Runner{
-		opts: opts, dir: dir, adapter: adapter, codex: codex, cursor: cursor, antigravity: antigravity, ctx: ctx, stop: cancel, leads: make(map[string]*lead), done: make(chan struct{}),
+		opts: opts, dir: dir, adapter: adapter, codex: codex, cursor: cursor, openCode: openCode, antigravity: antigravity, ctx: ctx, stop: cancel, leads: make(map[string]*lead), done: make(chan struct{}),
 	}
 	if opts.SignIns != nil && opts.keeperCheckout == nil {
 		r.opts.SignIns = coordinatedSignIns{source: opts.SignIns, runner: r}
@@ -586,6 +592,7 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 	if request.GetGlobalChat() {
 		l.record.GlobalChatID = request.GetChatId()
 		l.record.ArchitectureTools = architectureStart(request)
+		l.record.StarterTools = starterStart(request)
 	}
 	if err := r.keepCheckoutOfStart(l, request); err != nil {
 		return nil, err
@@ -709,15 +716,17 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 		return r.finishStartupFailure(ctx, l, err)
 	}
 	// The repository file of the ready folder follows the instructions when the owner approved its
-	// content (stage 2, part 10, rules 30 to 34a).
+	// content (stage 2, part 10, rules 30 to 34a). openStart puts the guide to the tools between them,
+	// because only then the name of the tool server is known.
 	var repositoryFile *linkv1.RepositoryFile
-	var given string
+	var repositoryText string
 	if !request.GetGlobalChat() {
+		var given string
 		repositoryFile, given = readRepositoryFile(l.checkout.Dir, request.GetHarness(), request.GetApprovedRepositoryFiles())
-		instructions = withRepositoryFile(instructions, repositorySetupEvidence(l.checkout.Dir, request))
+		repositoryText = withRepositoryFile(repositorySetupEvidence(l.checkout.Dir, request), given)
 	}
 	r.mu.Lock()
-	l.instructions = withRepositoryFile(instructions, given)
+	l.roleInstructions, l.repositoryText = instructions, repositoryText
 	r.mu.Unlock()
 	session, choices, err := r.openStart(setupCtx, l, request, development)
 	if err != nil {
@@ -767,6 +776,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	if request.WorktreeBranch != nil {
 		started.WorktreePath = r.optionalKey(l.checkout.Path, 8192)
 	}
+	reportToolGuide(started, request, session.setup.toolServer())
 	event := &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_AgentStarted{AgentStarted: started}}
 	if reply != nil {
 		r.mu.Lock()
@@ -837,6 +847,8 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	}
 	switch {
 	case !l.held:
+	case unknownTool(request) != "":
+		l.preparationRefusal = "The client on this machine does not have the tool " + unknownTool(request) + ". Update the client."
 	case interactiveRefused(request):
 		// An interactive start of an unproven harness or platform fails with "other" (link
 		// StartAgent.run_mode).
@@ -988,9 +1000,11 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		attachments = r.agentAttachments(request.GetAgentId())
 	}
 	r.mu.Lock()
-	setup := acpSessionSetup{Harness: request.GetHarness(), ResumeID: request.GetResumeSessionId(), Instructions: l.instructions}
+	setup := acpSessionSetup{Harness: request.GetHarness(), ResumeID: request.GetResumeSessionId()}
+	role, repositoryText := l.roleInstructions, l.repositoryText
 	setup.promotion = request.GetPromotionSourceAgentId() != ""
 	setup.globalChat = request.GetGlobalChat()
+	setup.readOnly = request.GetPermissionLevel() == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 	setup.Context = r.startContextReporter(l)
 	setup.Attachments = attachments
 	var revision uint64
@@ -1027,10 +1041,8 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 			// The tool server connects to the runner's socket from inside the sandbox.
 			shown := *box
 			shown.ToolSocket = setup.Tools.Args[1]
-			if architectureStart(request) {
-				// The sandbox of a global chat shows no runner program and no tool socket. The
-				// dedicated Architecture agent's shows both, and the guard checks that they are the
-				// tool server of this start (validGlobalChatTools).
+			if architectureStart(request) || starterStart(request) {
+				// The guard verifies the program and socket of this specific start.
 				shown.ArchitectureTools, shown.RunnerProgram = true, setup.Tools.Command
 			}
 			launch.Sandbox = &shown
@@ -1083,6 +1095,34 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 			}
 		}
 	}
+	if request.Harness == openCodeHarness {
+		box := launch.Sandbox
+		if box == nil || launch.SignIn == nil || request.SignInId != nil || launch.Registry || launch.Harness != openCodeHarness {
+			return nil, sessionChoices{}, errIsolationUnavailable
+		}
+		dir := r.dir
+		if r.opts.toolsSocket != "" {
+			dir = filepath.Dir(r.opts.toolsSocket)
+		}
+		launch.LocalContext = request.GetLaunchPolicy().GetContextWindow()
+		if launch.SignIn.LocalCredential == nil {
+			return nil, sessionChoices{}, localUnavailable
+		}
+		credential := *launch.SignIn.LocalCredential
+		launch.SignIn.LocalCredential = nil
+		setup.localDenials = &localDenials{}
+		path, closeRelay, e := prepareOpenCode(ctx, box.StateFolder, dir, request.GetModelId(), &launch.LocalContext, credential, setup.localDenials)
+		if e != nil {
+			return nil, sessionChoices{}, e
+		}
+		r.mu.Lock()
+		l.relayDone = closeRelay
+		r.mu.Unlock()
+		box.RelaySocket = path
+		box.RunnerProgram = r.opts.HelperExecutable
+		launch.LocalModel = request.GetModelId()
+	}
+	setup.Instructions = withRepositoryFile(withToolGuide(role, request, setup.toolServer()), repositoryText)
 	if profile.limitsByRelay {
 		// A Codex start of a bound account observes Codex's limit updates through the relay.
 		if runtime.GOOS == "darwin" && launch.Sandbox != nil && request.GetHarness() == codexHarness {
@@ -1249,7 +1289,6 @@ func (r *Runner) emit(ctx context.Context, event *linkv1.Event) (uint64, error) 
 			return 0, errRunnerReport
 		}
 		if number != 0 {
-			r.debugOutput(event)
 			return number, nil
 		}
 		if ready == nil {
@@ -1388,10 +1427,13 @@ func waitRelease(ctx context.Context, job *releaseJob) error {
 // place, and sets evidence.WorktreeRemoved. A release that was sealed before keeps the earlier
 // answer.
 func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
+	if evidence.Reason == reasonStopped {
+		// A stop that meets a start ends the agent. The report of a failed start has no reason for it.
+		evidence.BeforeStart = false
+	}
 	r.mu.Lock()
 	process, session, latch, native := l.process, l.session, l.stopLatch, l.native
 	kept := l.keeper != nil || l.record.kept()
-	keepCheckout := l.keepCheckout || r.keepsCheckout(l.id)
 	r.mu.Unlock()
 	// A keeper ends its agent and lets go of the lease before its proof can be read.
 	limit := acpCleanupLimit
@@ -1466,22 +1508,26 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 		}
 	}
 	if evidence.Reason != 0 {
-		if sealed {
+		if sealed && (saved.WorktreeRemoved || !l.giveBack) {
 			evidence.WorktreeRemoved = saved.WorktreeRemoved
 			if evidence.BeforeStart && saved.BeforeStart && evidence.Reason == saved.Reason {
 				evidence.ErrorMessage = saved.ErrorMessage
 				evidence.AdapterRefusal = saved.AdapterRefusal
 			}
-		} else if record.GlobalChatID == "" && !evidence.Unheld && r.opts.keeperCheckout == nil && !keepCheckout {
+		} else if record.GlobalChatID == "" && (!evidence.Unheld || l.giveBack) && r.opts.keeperCheckout == nil {
 			// The group is gone, and the start's claim lasts until its report is numbered, so no
-			// other start can claim the folder during the removal.
+			// other start can claim the folder during the removal. The decision to keep the checkout
+			// is read now, so a stop that asks for it while the agent ends still counts.
 			path := record.CheckoutPath
 			r.mu.Lock()
 			if l.worktree {
 				path = ownWorktreePath(r.opts.Workspace, l.agent)
 			}
+			keepCheckout := l.keepCheckout || r.keepsCheckout(l.id)
 			r.mu.Unlock()
-			evidence.WorktreeRemoved = releaseWorktree(&r.mu, &r.claims, r.opts.Workspace, l.agent, l.id, path, evidence.Reason)
+			if !keepCheckout {
+				evidence.WorktreeRemoved = releaseWorktree(&r.mu, &r.claims, r.opts.Workspace, l.agent, l.id, path, evidence.Reason)
+			}
 		}
 	}
 	record.Phase, record.GroupGone = guardCleanupPending, true

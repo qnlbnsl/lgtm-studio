@@ -51,6 +51,7 @@ const noteText: Record<ThreadNoteKind, string | undefined> = {
   // The kinds of stage 2 show the neutral sentence until their screens are built.
   [ThreadNoteKind.SIGN_IN_RENEWED]: unknownNote,
   [ThreadNoteKind.SIGN_IN_REMOVED]: t('mission.lead_note_text.sign_in_removed'),
+  [ThreadNoteKind.SIGN_IN_NOT_CHECKED]: t('mission.lead_note_text.sign_in_not_checked'),
   [ThreadNoteKind.PROJECT_CHAT_CHANGES]: t('mission.lead_note_text.project_chat_changes'),
   // The extras of a conversation, stage 2, part 8. A change of choices names its labels, see threadNote.
   [ThreadNoteKind.CHOICES_CHANGED]: t('mission.lead_note_text.choices_changed_without_labels'),
@@ -114,6 +115,7 @@ const agentRefusals: Partial<Record<Code, readonly string[]>> = {
     'The machine was removed.', 'The agent has not ended.', "The agent's earlier start is still being cleaned up.",
     'Another agent holds the folder.', 'The harness is not signed in on the machine.',
     'Interactive is not available on this machine.', 'The agent changed.', 'The owner does not hold the agent.',
+    'The machine has reached its agent limit.',
   ],
   [Code.AlreadyExists]: [
     'The folder is already saved for another repository.', 'A lead already holds this folder.',
@@ -145,6 +147,13 @@ export function agentActionFailure(error: unknown): string {
     return refused;
   }
   return noAnswer;
+}
+
+/** The server names what a new project lacks, such as the step, the profile, the action and the remedy. */
+export function projectCreationFailure(error: unknown): string {
+  const named = error instanceof ConnectError && error.code === Code.FailedPrecondition && error.rawMessage;
+  const text = agentActionFailure(error);
+  return named && text === refused ? named : text;
 }
 
 /** True when the failure leaves the outcome open, so the same request may be sent again under its key. */

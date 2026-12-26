@@ -234,7 +234,8 @@ export declare type ArchitectureJob = Message<"lgtm.v1.ArchitectureJob"> & {
   retryAvailable: boolean;
 
   /**
-   * The mapped source files and routes that have an accepted description, and those that need one.
+   * The important files and routes that have an accepted description, and those that need one. An
+   * item that the agents left without a description counts in neither.
    *
    * @generated from field: uint32 descriptions_done = 32;
    */
@@ -677,7 +678,8 @@ export declare type ArchitectureGraphInfo = Message<"lgtm.v1.ArchitectureGraphIn
   incompleteSentence: string;
 
   /**
-   * The mapped source files and routes that have an accepted description, and those that need one.
+   * The important files and routes that have an accepted description, and those that need one. An
+   * item that the agents left without a description counts in neither.
    *
    * @generated from field: uint32 descriptions_done = 21;
    */
@@ -1699,6 +1701,61 @@ export declare type CancelArchitectureAnalysisResponse = Message<"lgtm.v1.Cancel
  * Use `create(CancelArchitectureAnalysisResponseSchema)` to create a new message.
  */
 export declare const CancelArchitectureAnalysisResponseSchema: GenMessage<CancelArchitectureAnalysisResponse>;
+
+/**
+ * The decision about one part.
+ *
+ * @generated from message lgtm.v1.DecideImportDiscoveryRequest
+ */
+export declare type DecideImportDiscoveryRequest = Message<"lgtm.v1.DecideImportDiscoveryRequest"> & {
+  /**
+   * The import project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * The ImportDiscoveryPart.part.
+   *
+   * @generated from field: string part = 2;
+   */
+  part: string;
+
+  /**
+   * @generated from field: lgtm.v1.ImportDiscoveryDecision decision = 3;
+   */
+  decision: ImportDiscoveryDecision;
+
+  /**
+   * The run of the part that the owner decides about: ImportDiscoveryPart.job_id for the
+   * architecture map and worker_id for every other part. A retry of a part that still runs replaces
+   * only this run, so a second click never ends the new one. A decision to go on ignores it.
+   *
+   * @generated from field: string attempt = 260;
+   */
+  attempt: string;
+};
+
+/**
+ * Describes the message lgtm.v1.DecideImportDiscoveryRequest.
+ * Use `create(DecideImportDiscoveryRequestSchema)` to create a new message.
+ */
+export declare const DecideImportDiscoveryRequestSchema: GenMessage<DecideImportDiscoveryRequest>;
+
+/**
+ * The project watch carries the new state of the part.
+ *
+ * @generated from message lgtm.v1.DecideImportDiscoveryResponse
+ */
+export declare type DecideImportDiscoveryResponse = Message<"lgtm.v1.DecideImportDiscoveryResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.DecideImportDiscoveryResponse.
+ * Use `create(DecideImportDiscoveryResponseSchema)` to create a new message.
+ */
+export declare const DecideImportDiscoveryResponseSchema: GenMessage<DecideImportDiscoveryResponse>;
 
 /**
  * ArchitectureCard is one item as a board draws it.
@@ -4421,8 +4478,8 @@ export enum ArchitectureJobStage {
   BUILDING = 4,
 
   /**
-   * The graph is saved with the accepted boundaries, and the dedicated agent names and describes
-   * the files and routes in bounded batches. The graph can be read during this step.
+   * The graph is saved with the accepted boundaries, and one or several agents name and describe
+   * the important files and routes in bounded batches. The graph can be read during this step.
    *
    * @generated from enum value: ARCHITECTURE_JOB_STAGE_DESCRIBING = 5;
    */
@@ -4450,16 +4507,17 @@ export enum ArchitectureAnalysis {
   UNSPECIFIED = 0,
 
   /**
-   * The agent's boundaries were accepted, and every mapped source file and route has a plain name
-   * and a description that the server accepted.
+   * The agent's boundaries were accepted, and every important file and route has a plain name and a
+   * description that the server accepted. The agents may have left at most one in ten of them without
+   * a description.
    *
    * @generated from enum value: ARCHITECTURE_ANALYSIS_COMPLETE = 1;
    */
   COMPLETE = 1,
 
   /**
-   * The agent's boundaries were accepted, and some mapped source files or routes still lack a
-   * description. The counts on the graph say how many.
+   * The agent's boundaries were accepted, and important files or routes still lack a description.
+   * The counts on the graph say how many.
    *
    * @generated from enum value: ARCHITECTURE_ANALYSIS_PARTIAL = 2;
    */
@@ -4971,6 +5029,37 @@ export enum ArchitectureReviewFindingKind {
 export declare const ArchitectureReviewFindingKindSchema: GenEnum<ArchitectureReviewFindingKind>;
 
 /**
+ * ImportDiscoveryDecision is what the owner decides about a part of the discovery without a result.
+ *
+ * @generated from enum lgtm.v1.ImportDiscoveryDecision
+ */
+export enum ImportDiscoveryDecision {
+  /**
+   * @generated from enum value: IMPORT_DISCOVERY_DECISION_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Try again. A new analysis takes what the last one kept, and the import lead starts a new explorer.
+   *
+   * @generated from enum value: IMPORT_DISCOVERY_DECISION_RETRY = 1;
+   */
+  RETRY = 1,
+
+  /**
+   * Go on without the result. The import then never counts as complete.
+   *
+   * @generated from enum value: IMPORT_DISCOVERY_DECISION_GO_ON = 2;
+   */
+  GO_ON = 2,
+}
+
+/**
+ * Describes the enum lgtm.v1.ImportDiscoveryDecision.
+ */
+export declare const ImportDiscoveryDecisionSchema: GenEnum<ImportDiscoveryDecision>;
+
+/**
  * ArchitectureCorrectionKind is what a correction changes.
  *
  * @generated from enum lgtm.v1.ArchitectureCorrectionKind
@@ -5324,6 +5413,18 @@ export declare const ArchitectureService: GenService<{
     methodKind: "unary";
     input: typeof StartArchitectureReviewRequestSchema;
     output: typeof StartArchitectureReviewResponseSchema;
+  },
+  /**
+   * DecideImportDiscovery is the owner's decision about one part of an import's discovery that has no
+   * result: the architecture map or the report of an explorer. The import asks for no scope choice
+   * before each part has its result or the owner goes on without it.
+   *
+   * @generated from rpc lgtm.v1.ArchitectureService.DecideImportDiscovery
+   */
+  decideImportDiscovery: {
+    methodKind: "unary";
+    input: typeof DecideImportDiscoveryRequestSchema;
+    output: typeof DecideImportDiscoveryResponseSchema;
   },
 }>;
 

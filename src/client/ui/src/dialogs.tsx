@@ -14,17 +14,20 @@ import { PermissionLevel } from '@lgtm/api/agents';
 import { InteractiveSupport, RunMode } from '@lgtm/api/harness_settings';
 import { RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, type SessionBackupSummary } from '@lgtm/api/projects';
-import { verifiedOn } from './server/signins';
-import { realLeadChoiceOptions, resolveRealLeadChoice } from './project-lead';
+import { registrySignIn, verifiedOn } from './server/signins';
+import { realLeadChoiceOptions, resolveRealLeadChoice, waitingLeadChoice } from './project-lead';
 import { LeadSignInMenu, useLeadSignIn } from './signins';
+import { StandingNotice, standingWord, useHarnessesInNeed } from './sign-in-notice';
+import { useStanding } from './server/sign-in-standing';
 import { Dialog, registerDialog, Avatar, Menu, type MenuItem } from './ui';
 import { defaultFolderMachine, folderRejected } from './server/folders';
 import { workflowsOffered } from './server/workflows';
+import * as wf from './server/workflows';
 import { usageOffered } from './server/usage';
 import {
   actionReplayWindow, createProject, createRepository, projectIntent, repositoryIntent, withinReplayWindow, type ProjectIntent, type RepositoryIntent,
 } from './server/agent-actions';
-import { agentActionFailure, agentActionUnresolved } from './server/agent-copy';
+import { agentActionFailure, agentActionUnresolved, projectCreationFailure } from './server/agent-copy';
 import { currentMachine, projectReady, retainedAgent } from './server/agent-records';
 import { interactiveSupportText, leadRunMode } from './server/interactive';
 import { useHarnessSettings } from './server/harness-settings';
@@ -186,6 +189,7 @@ function NewProject({ s, d }: DialogProps) {
 // keeps the repository that the reply confirmed. Each stage keeps its own request key, so an explicit
 // click after a lost reply sends the same request again. An edit replaces only the stages it changes.
 const NEW_REPOSITORY = '__new';
+const NO_REPOSITORY = '__none';
 const DEFAULT_LEAD_HARNESS = 'claude';
 // The lead's permission level is part of the pick. A new harness or model keeps it.
 interface LeadPick { harness?: string; modelId?: string; modelLabel?: string; effortId?: string; effortLabel?: string; permissionLevel?: PermissionLevel; signInId?: string }
@@ -193,7 +197,7 @@ interface LeadPick { harness?: string; modelId?: string; modelLabel?: string; ef
 // the person in that selector replaces one. The fact is part of the form, so every path that carries the form carries it.
 // The merge target is a branch name, or empty for the repository's main branch. The line of the plan comes with the dialog.
 interface RecoveryPick { scope: SessionScope; lookup: string; agentId: string; backupId: string; disconnectedStartId: string; projectName: string }
-interface CreationForm { recovery?: RecoveryPick; explicitHarness?: boolean; goal: string; runnerId: string; repo: string; name: string; lead: LeadPick; runMode?: RunMode; mergeTarget: string; planGoalId?: string; submitted: boolean }
+interface CreationForm { recovery?: RecoveryPick; explicitHarness?: boolean; goal: string; runnerId: string; repo: string; name: string; lead: LeadPick; runMode?: RunMode; mergeTarget: string; workflowId?: string; planGoalId?: string; submitted: boolean }
 interface RepositoryStage { intent: RepositoryIntent; confirmed?: { repositoryId: string; folderId: string } }
 interface ProjectStage { intent: ProjectIntent; receipt?: { projectId: string; leadAgentId: string } }
 // What the Add to round trip hands back: the form, and the retained requests with the session that their keys belong to.
@@ -209,9 +213,11 @@ function sameLead(a: LeadPick, b: LeadPick): boolean {
   return a.harness === b.harness && a.modelId === b.modelId && a.effortId === b.effortId && a.permissionLevel === b.permissionLevel && a.signInId === b.signInId;
 }
 // The lead's harness is the one the person chose. Without a choice it is Claude Code when the machine offers it,
-// and otherwise the first harness that the machine offers.
-function leadHarness(lead: LeadPick, options: readonly { harness: string }[]): string {
+// and otherwise the first harness that the machine offers. `needy` holds the harnesses whose sign-in does not work there,
+// and one of them is shown only when the machine offers none.
+function leadHarness(lead: LeadPick, offered: readonly { harness: string }[], needy: readonly { harness: string }[] = []): string {
   if (lead.harness !== undefined) return lead.harness;
+  const options = offered.length ? offered : needy;
   return options.some((c) => c.harness === DEFAULT_LEAD_HARNESS) ? DEFAULT_LEAD_HARNESS : options[0]?.harness ?? DEFAULT_LEAD_HARNESS;
 }
 // The time left before a retained request may no longer replay its key, by wall time and by elapsed time.
@@ -225,6 +231,19 @@ const replayCheckInterval = 1000;
 // server sends no permission settings (stage 1, part 2).
 const defaultLeadLevel = (scope: SessionScope | null): PermissionLevel =>
   (scope && currentPermissionSettings(scope)?.leadLevel) || PermissionLevel.AUTOMATIC_REVIEW;
+
+// The workflows that a project can take, the repository's own before the global and the shipped ones, and the one that it takes without a pick.
+function useProjectWorkflows(scope: SessionScope | null, repositoryId: string): { list: { id: string; name: string }[]; own: string } {
+  const [read, setRead] = useState<{ entries: wf.DefinitionEntry[]; choices: Record<string, string> }>({ entries: [], choices: {} });
+  useEffect(() => {
+    if (!scope || !wf.workflowsOffered()) return;
+    let active = true;
+    wf.listDefinitions().then((r) => { if (active && scope.isCurrent()) setRead({ entries: r.entries, choices: Object.fromEntries(r.choices.map((c) => [c.repositoryId, c.workflowId])) }); }, () => {});
+    return () => { active = false; };
+  }, [scope]);
+  const list = wf.workflowsFor(read.entries, repositoryId).map((e) => ({ id: e.ref!.id, name: e.name || e.ref!.id }));
+  return { list, own: read.choices[repositoryId] || 'build-loop' };
+}
 
 function RealNewProject({ s, d }: DialogProps) {
   const carried: CreationDraft | undefined = d.draft;
@@ -267,18 +286,10 @@ function RealNewProject({ s, d }: DialogProps) {
   const [feedback, setFeedback] = useState('');
   const { goal, runnerId, repo, name, mergeTarget } = form.current;
 
-  const leadFor = (f: CreationForm): LeadPick => {
-    const pick = f.lead;
-    if (!scope || f.submitted || pick.harness !== undefined || pick.modelId !== undefined || pick.effortId !== undefined || !defaults?.leadHarness) return pick;
-    const option = realLeadChoiceOptions(scope, f.runnerId).find((choice) => choice.harness === defaults.leadHarness);
-    if (option?.result.case !== 'description') return pick;
-    const description = option.result.value;
-    const model = description.models.find((item) => item.id === defaults.leadModelId);
-    const effort = (model?.efforts ?? (defaults.leadModelId === undefined ? description.defaultModelEfforts : []))
-      .find((item) => item.id === defaults.leadEffortId);
-    return { ...pick, harness: option.harness, modelId: model?.id, effortId: effort?.id };
-  };
-  const lead = leadFor(form.current);
+  const lead = form.current.lead;
+  const flows = useProjectWorkflows(scope, repo === NEW_REPOSITORY || repo === NO_REPOSITORY ? '' : repo);
+  // The owner's pick. A project without a repository starts with one agent that writes, and any other with the repository's choice.
+  const workflowFor = (f: CreationForm): string | undefined => f.workflowId ?? (f.repo === NO_REPOSITORY && flows.list.some((x) => x.id === 'one-writer') ? 'one-writer' : undefined);
 
   const isCurrent = () => !!scope?.isCurrent() && store.state.dialog === d;
   const setProgress = (next: CreationProgress | null) => {
@@ -292,10 +303,12 @@ function RealNewProject({ s, d }: DialogProps) {
     const next = { ...previous, ...patch };
     const repositoryChanged = next.runnerId !== previous.runnerId || next.repo !== previous.repo ||
       (next.repo === NEW_REPOSITORY && next.name !== previous.name);
+    // A workflow belongs to its repository, so another repository starts with its own choice.
+    if (next.repo !== previous.repo) next.workflowId = undefined;
     if (repositoryChanged || next.lead.harness !== previous.lead.harness || next.lead.signInId !== previous.lead.signInId ||
         next.runMode === RunMode.INTERACTIVE) next.recovery = undefined;
     const projectChanged = repositoryChanged || next.recovery !== previous.recovery || next.explicitHarness !== previous.explicitHarness || next.goal !== previous.goal || !sameLead(next.lead, previous.lead) ||
-      next.runMode !== previous.runMode || next.mergeTarget !== previous.mergeTarget;
+      next.runMode !== previous.runMode || next.mergeTarget !== previous.mergeTarget || next.workflowId !== previous.workflowId;
     if (!repositoryChanged && !projectChanged && next.name === previous.name) return;
     form.current = next;
     const waiting = creation.current?.phase === 'joining';
@@ -312,16 +325,18 @@ function RealNewProject({ s, d }: DialogProps) {
   const runModeFor = (harness: string, support: InteractiveSupport | undefined, picked?: RunMode) =>
     leadRunMode(support, defaults?.harnesses.find((item) => item.harness === harness)?.runMode, picked);
   const freshChoice = (f: CreationForm) => {
-    if (!scope || currentMachine(scope, f.runnerId)?.state !== RunnerState.ONLINE) return undefined;
-    const pick = leadFor(f);
+    if (!scope || currentMachine(scope, f.runnerId)?.state !== RunnerState.ONLINE || standing?.held) return undefined;
+    const pick = f.lead;
     const { modelId, effortId, permissionLevel } = pick;
+    const waits = waitingLeadChoice(standing, permissionLevel ?? defaultLeadLevel(scope));
+    if (waits) return modelId === undefined && effortId === undefined && !f.recovery ? { ...waits, runMode: RunMode.ACP } : undefined;
     const harness = leadHarness(pick, realLeadChoiceOptions(scope, f.runnerId));
     const choice = resolveRealLeadChoice(scope, f.runnerId, {
       harness, signInId: leadSignIn.id, ...(modelId !== undefined && { modelId }), ...(effortId !== undefined && { effortId }),
       permissionLevel: permissionLevel ?? defaultLeadLevel(scope), defaultLevel: defaultLeadLevel(scope),
     });
     const support = realLeadChoiceOptions(scope, f.runnerId, leadSignIn.id).find((option) => option.harness === harness)?.interactiveSupport;
-    return choice && { ...choice, runMode: runModeFor(harness, support, f.runMode) ?? (f.explicitHarness ? RunMode.ACP : undefined) };
+    return choice && { ...choice, signInId: leadSignIn.id, runMode: runModeFor(harness, support, f.runMode) ?? (f.explicitHarness ? RunMode.ACP : undefined) };
   };
   const freshProject = (f: CreationForm): ProjectIntent['body'] | undefined => {
     const choice = freshChoice(f);
@@ -329,23 +344,25 @@ function RealNewProject({ s, d }: DialogProps) {
     if (!choice || (f.recovery && !checkpoint)) return undefined;
     // A repository that the first stage just confirmed needs no watch. A watched one needs the current snapshot.
     const snapshot = f.repo === NEW_REPOSITORY ? undefined : server.currentRepositorySnapshot();
-    const repositoryId = f.repo === NEW_REPOSITORY ? repository.current?.confirmed?.repositoryId
+    const without = f.repo === NO_REPOSITORY;
+    const repositoryId = without ? '' : f.repo === NEW_REPOSITORY ? repository.current?.confirmed?.repositoryId
       : snapshot && byId(snapshot.repos, f.repo)?.folders[f.runnerId] ? f.repo : undefined;
-    if (!repositoryId) return undefined;
+    if (!repositoryId && !without) return undefined;
     const target = f.mergeTarget.trim();
     return {
-      runnerId: f.runnerId, repositoryId, goal: f.goal, harness: choice.harness,
+      runnerId: f.runnerId, ...(without ? { withoutRepository: true } : { repositoryId }), goal: f.goal,
+      ...(workflowFor(f) && { workflowId: workflowFor(f) }), harness: choice.harness,
       ...(checkpoint && { recoverAgentId: checkpoint.agentId, recoverBackupId: checkpoint.backupId,
         recoverDisconnectedStartId: checkpoint.disconnectedStartId }),
-      ownerHarnessDefault: !!f.explicitHarness && leadSignIn.rows.some((a) => a.id === leadSignIn.id && !!a.registryId) && choice.modelId === undefined && choice.effortId === undefined && choice.runMode === RunMode.ACP,
-      ...(target && { mergeTarget: target }),
+      ownerHarnessDefault: !!f.explicitHarness && !!scope && registrySignIn(scope, choice.signInId) && choice.modelId === undefined && choice.effortId === undefined && choice.runMode === RunMode.ACP,
+      ...(target && !without && { mergeTarget: target }),
       ...(f.planGoalId && { planGoalId: f.planGoalId }),
       ...(choice.modelId !== undefined && { modelId: choice.modelId }),
       ...(choice.effortId !== undefined && { effortId: choice.effortId }),
       permissionLevel: choice.permissionLevel,
       runMode: choice.runMode,
       // The lead's sign-in: the owner's pick, or the preferred sign-in of its harness on its machine (stage 2, part 6, rule 42).
-      ...(leadSignIn.id !== undefined && { signInId: leadSignIn.id }),
+      ...(choice.signInId !== undefined && { signInId: choice.signInId, signInPreferred: f.lead.signInId === undefined }),
     };
   };
   // A retained request replays before any current check. A fresh request needs current eligibility.
@@ -368,23 +385,24 @@ function RealNewProject({ s, d }: DialogProps) {
     const { receipt, intent } = waiting.stage;
     if (!receipt || !projectReady(receipt.projectId, receipt.leadAgentId)) return;
     const joined = store.state.projects.some((p) =>
-      p.id === receipt.projectId && p.lead === receipt.leadAgentId && p.repo === intent.body.repositoryId);
+      p.id === receipt.projectId && p.lead === receipt.leadAgentId && p.repo === (intent.body.repositoryId ?? ''));
     if (!joined) return;
     creation.current = null;
     project.current = null;
     act.closeDialog();
-    go(`/p/${receipt.projectId}/end-result`);
+    // Another workflow can have no phases, so its project opens at the view that fits it.
+    go(`/p/${receipt.projectId}` + ((intent.body.workflowId || flows.own) === 'build-loop' ? '/end-result' : ''));
     // The server chose the project's branch when it created the project.
     const branch = server.projectRecord(receipt.projectId)?.branch;
     if (branch) act.toast(tx('repositories.new_project.works_on_branch', { branch }));
   };
   useLayoutEffect(finishJoin);
 
-  const failed = (error: unknown, drop: () => void) => {
+  const failed = (error: unknown, drop: () => void, text = agentActionFailure) => {
     if (!scope || server.expireSession(scope, error)) return;
     setProgress(null);
     if (!agentActionUnresolved(error)) drop();
-    setFeedback(agentActionFailure(error));
+    setFeedback(text(error));
   };
   const sendProject = async (stage: ProjectStage) => {
     if (!scope) return;
@@ -406,7 +424,7 @@ function RealNewProject({ s, d }: DialogProps) {
       setProgress({ phase: 'joining', stage: accepted });
       finishJoin();
     } catch (error) {
-      if (current()) failed(error, () => { if (project.current === stage) project.current = null; });
+      if (current()) failed(error, () => { if (project.current === stage) project.current = null; }, projectCreationFailure);
     }
   };
   const sendRepository = async (stage: RepositoryStage, submission: CreationForm) => {
@@ -452,7 +470,7 @@ function RealNewProject({ s, d }: DialogProps) {
       return;
     }
     // The submission is the form as submitted, so a later edit is a different object and stops the chain.
-    if (!form.current!.submitted) form.current = { ...form.current!, lead: leadFor(form.current!), submitted: true };
+    if (!form.current!.submitted) form.current = { ...form.current!, submitted: true };
     const submission = form.current!;
     setFeedback('');
     if (step.kind === 'repository') {
@@ -486,21 +504,25 @@ function RealNewProject({ s, d }: DialogProps) {
     if (form.current!.submitted) return;
     const patch: Partial<CreationForm> = {};
     if (!byId(s.machines, runnerId)) patch.runnerId = defaultFolderMachine(s.machines, d.machine);
-    if (repo !== NEW_REPOSITORY && !byId(s.repos, repo)) patch.repo = s.repos[0]?.id ?? NEW_REPOSITORY;
+    if (repo !== NEW_REPOSITORY && repo !== NO_REPOSITORY && !byId(s.repos, repo)) patch.repo = s.repos[0]?.id ?? NEW_REPOSITORY;
     if ((patch.runnerId !== undefined && patch.runnerId !== runnerId) || (patch.repo !== undefined && patch.repo !== repo)) edit(patch);
   });
 
   const m = byId(s.machines, runnerId); const r = byId(s.repos, repo);
   const isNew = repo === NEW_REPOSITORY;
-  const hasRepo = isNew || !!r?.folders[runnerId];
+  const without = repo === NO_REPOSITORY;
+  const hasRepo = isNew || without || !!r?.folders[runnerId];
   const options = scope ? realLeadChoiceOptions(scope, runnerId) : [];
-  const harness = leadHarness(lead, options);
+  // A harness whose sign-in does not work on the machine stays in the menu with its state.
+  const needy = useHarnessesInNeed(scope, s, runnerId, options.map((c) => c.harness));
+  const harness = leadHarness(lead, options, needy);
   const leadSignIn = useLeadSignIn(harness, runnerId, lead.signInId);
+  const standing = useStanding(scope, s, 'new-project', harness, runnerId, lead.signInId);
   const recovery = form.current.recovery;
   const account = leadSignIn.rows.find((row) => row.id === leadSignIn.id);
   const verified = account && verifiedOn(account, runnerId);
   const portable = harness === 'claude' || harness === 'codex';
-  const lookup = !isNew && hasRepo && verified && portable ? JSON.stringify([repo, runnerId, harness, leadSignIn.id]) : '';
+  const lookup = !isNew && !without && hasRepo && verified && portable ? JSON.stringify([repo, runnerId, harness, leadSignIn.id]) : '';
   const [refresh, setRefresh] = useState(0);
   // Losing verification and regaining it starts a new read even when the lookup key returns to its old value.
   const request = useMemo(() => ({ scope, lookup, refresh }), [scope, lookup, refresh]);
@@ -530,7 +552,9 @@ function RealNewProject({ s, d }: DialogProps) {
   const canChooseModel = !!description;
   const busy = !!progress;
   const canCreate = !busy && !!nextStep(form.current);
-  const why = feedback || (!m ? null : m.status !== 'online' ? tx('dialogs.real_new_project.name_is_offline', { name: m.name })
+  // Without a sign-in of the harness in Studio, the form says that no harness is signed in, as before.
+  const notice = m?.status === 'online' && standing && (standing.signIn || lead.harness !== undefined) ? standing : undefined;
+  const why = feedback || (notice && notice.kind !== 'works' && !description ? null : !m ? null : m.status !== 'online' ? tx('dialogs.real_new_project.name_is_offline', { name: m.name })
     : !description ? tx('dialogs.real_new_project.no_signed_in_subscription_is_available') : null);
   const harnessLabel = (id: string) => HARNESSES[id]?.name ?? id;
   const harnessName = harnessLabel(harness);
@@ -607,12 +631,13 @@ function RealNewProject({ s, d }: DialogProps) {
       {chip('folder-git-2', <select id="np-repo" aria-label={tx('dialogs.real_new_project.repository')} value={repo} onChange={(e) => edit({ repo: e.currentTarget.value })}>
         {s.repos.map((x) => <option value={x.id}>{x.name}{m && !x.folders[runnerId] ? (" " + tx('dialogs.real_new_project.not_on_name', { name: m.name })) : ''}</option>)}
         <option value={NEW_REPOSITORY}>{tx('dialogs.real_new_project.new_repository')}</option>
+        <option value={NO_REPOSITORY}>{tx('app.project_tree.no_repository')}</option>
       </select>)}
       {isNew && chip('pencil', <input id="np-newrepo" class="np-name" aria-label={tx('dialogs.real_new_project.new_repository_name')} placeholder={tx('dialogs.real_new_project.new_repository_name')}
         value={name} autocomplete="off" spellcheck={false} onInput={(e) => edit({ name: e.currentTarget.value })} />, undefined, false)}
-      <span class="np-sep" aria-hidden="true">→</span>
+      {!without && <><span class="np-sep" aria-hidden="true">→</span>
       {chip('git-merge', <input id="np-merge" aria-label={tx('repositories.code.merge_into')} value={mergeTarget} placeholder={r?.main || tx('dialogs.real_new_project.main')}
-        autocomplete="off" spellcheck={false} onInput={(e) => edit({ mergeTarget: e.currentTarget.value })} />, undefined, false)}
+        autocomplete="off" spellcheck={false} onInput={(e) => edit({ mergeTarget: e.currentTarget.value })} />, undefined, false)}</>}
     </div>
     <div class="np-composer">
       <textarea id="np-goal" rows={3} aria-label={tx('dialogs.real_new_project.goal')} placeholder={tx('dialogs.real_new_project.goal')} value={goal}
@@ -620,10 +645,10 @@ function RealNewProject({ s, d }: DialogProps) {
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); create(); } }} />
       <div class="np-tools">
         <div class="np-lead" role="group" aria-label={tx('dialogs.real_new_project.project_lead')}>
-          <Menu class="pick" label={tx('dialogs.real_new_project.harness')} disabled={!options.length} trigger={trigger(harnessName, 'bot')} items={options.map((c) => (
-            { label: harnessLabel(c.harness), checked: c.harness === harness, onSelect: () => { pickLead({ harness: c.harness }, true); } }
+          <Menu class="pick" label={tx('dialogs.real_new_project.harness')} disabled={!options.length && !needy.length} trigger={trigger(harnessName, 'bot')} items={[...options.map((c) => ({ id: c.harness })), ...needy.map(({ harness, kind }) => ({ id: harness, hint: standingWord(kind) }))].map(({ id, ...more }) => (
+            { ...more, label: harnessLabel(id), checked: id === harness, onSelect: () => { pickLead({ harness: id }, true); } }
           ))} />
-          <Menu class="pick" label={tx('dialogs.real_new_project.model')} disabled={!canChooseModel} trigger={trigger(shown(models, lead.modelId, lead.modelLabel, tx('dialogs.lead_setup.model')))} items={[
+          <Menu class="pick" label={tx('dialogs.real_new_project.model')} disabled={!canChooseModel && lead.modelId === undefined} trigger={trigger(shown(models, lead.modelId, lead.modelLabel, tx('dialogs.lead_setup.model')))} items={[
             { label: tx('dialogs.real_new_project.harness_default'), checked: lead.modelId === undefined, onSelect: () => pickLead(sameHarness) },
             ...models.map((o) => ({ label: o.label || o.id, checked: o.id === lead.modelId, onSelect: () => pickLead({ ...sameHarness, modelId: o.id, modelLabel: o.label || o.id }) })),
           ]} />
@@ -639,7 +664,11 @@ function RealNewProject({ s, d }: DialogProps) {
       </div>
     </div>
     <div class="np-chips">
-      {!isNew && hasRepo && harness && <Menu class="pick" label={tx('recovery.conversation')} width={340} disabled={busy}
+      {flows.list.length > 0 && chip('workflow', <select id="np-workflow" aria-label={tx('dialogs.real_new_project.workflow')} value={workflowFor(form.current) || flows.own}
+        onChange={(e) => edit({ workflowId: e.currentTarget.value })}>
+        {flows.list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+      </select>)}
+      {!isNew && !without && hasRepo && harness && <Menu class="pick" label={tx('recovery.conversation')} width={340} disabled={busy}
         trigger={trigger(recovery ? tx('recovery.continue', { project: recovery.projectName }) : tx('recovery.fresh'), 'history')} items={conversationItems} />}
       {chip('shield-check', <select id="np-permission" aria-label={tx('dialogs.real_new_project.permission')} value={level}
         onChange={(e) => edit({ lead: { ...lead, permissionLevel: PERMISSION_MODES.indexOf(e.currentTarget.value) + 1 } })}>
@@ -652,11 +681,15 @@ function RealNewProject({ s, d }: DialogProps) {
         {interactiveOffered && <option value={String(RunMode.INTERACTIVE)}>{tx('interactive.mode_interactive')}</option>}
       </select>, runModeReason)}
       {runModeReason && <span id="np-run-mode-support" hidden>{runModeReason}</span>}
-      <LeadSignInMenu lead={leadSignIn} trigger={(label) => trigger(label, 'key-round')} onPick={(id) => {
-        if (id !== leadSignIn.id) pickLead({ harness, signInId: id }, true);
-      }} />
+      {harness !== 'opencode' && <LeadSignInMenu lead={leadSignIn} trigger={(label) => trigger(label, 'key-round')} onPick={(id) => {
+        if (id !== lead.signInId) pickLead({ harness, signInId: id }, true);
+      }} />}
     </div>
-    {(recoveryNote || why || (!hasRepo && r && m)) && <div class="np-notes">
+    {(recoveryNote || why || (notice && notice.kind !== 'works') || (!hasRepo && r && m)) && <div class="np-notes">
+      <StandingNotice s={s} scope={scope} standing={notice} returnTo={() => {
+        const draft: CreationDraft = { form: form.current!, scope, repository: repository.current, project: project.current };
+        return { type: 'new-project', machine: runnerId, draft };
+      }} />
       {recoveryNote}
       {!hasRepo && r && m && <div class="callout warn" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
         <Icon name="triangle-alert" size={15} />
@@ -721,7 +754,7 @@ export function ProjectCode({ s, project }: { s: State; project: Project }) {
         <dd class="mono">{letters}-{project.prefix}</dd>
       </>}
     </dl>
-    {work && <form class="field" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+    {work && !project.withoutRepository && <form class="field" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <label for={'merge-target-' + project.id}>{tx('repositories.code.merge_into')}</label>
       <div class="row" style="gap:var(--space-2)">
         <input id={'merge-target-' + project.id} class="input mono grow" value={target} autocomplete="off" spellcheck={false}

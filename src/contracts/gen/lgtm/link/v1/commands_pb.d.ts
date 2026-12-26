@@ -604,6 +604,13 @@ export declare type MachineState = Message<"lgtm.link.v1.MachineState"> & {
   runsTests: boolean;
 
   /**
+   * Allows sharing registered websites. Launching commands also requires Agents.
+   *
+   * @generated from field: bool runs_previews = 120;
+   */
+  runsPreviews: boolean;
+
+  /**
    * The number of test jobs at a time. 0 means the number of processors. Stage 2, part 11.
    *
    * @generated from field: uint32 test_slots = 7;

@@ -14,9 +14,9 @@ import { BrowserService } from '@lgtm/api/browser';
 import { ChatService } from '@lgtm/api/chats';
 import { FileService, GitService } from '@lgtm/api/checkouts';
 import { RunnerService } from '@lgtm/api/runners';
+import { DiagnosticsService } from '@lgtm/api/diagnostics';
 import { ConnectionService } from '@lgtm/api/connections';
 import { HarnessSettingsService } from '@lgtm/api/harness_settings';
-import { MapService } from '@lgtm/api/map';
 import { MockupService } from '@lgtm/api/mockups';
 import { NotificationService } from '@lgtm/api/notifications';
 import { PreviewService } from '@lgtm/api/preview';
@@ -41,7 +41,6 @@ export interface Api {
   home: Client<typeof HomeService>;
   runners: Client<typeof RunnerService>;
   harnessSettings: Client<typeof HarnessSettingsService>;
-  maps: Client<typeof MapService>;
   architecture: Client<typeof ArchitectureService>;
   mockups: Client<typeof MockupService>;
   notifications: Client<typeof NotificationService>;
@@ -62,6 +61,7 @@ export interface Api {
   workflows: Client<typeof WorkflowService>;
   terminals: Client<typeof TerminalService>;
   actions: Client<typeof ActionService>;
+  diagnostics: Client<typeof DiagnosticsService>;
   connections: Client<typeof ConnectionService>;
 }
 export interface ServerCandidate { url: string; clients: Api; server: GetServerResponse; reopenWatches?: () => void }
@@ -106,7 +106,6 @@ export async function openServer(url: string): Promise<ServerCandidate> {
     home: createClient(HomeService, transport),
     runners: createClient(RunnerService, transport),
     harnessSettings: createClient(HarnessSettingsService, transport),
-    maps: createClient(MapService, transport),
     architecture: createClient(ArchitectureService, transport),
     mockups: createClient(MockupService, transport),
     notifications: createClient(NotificationService, transport),
@@ -127,6 +126,7 @@ export async function openServer(url: string): Promise<ServerCandidate> {
     workflows: createClient(WorkflowService, transport),
     terminals: createClient(TerminalService, transport),
     actions: createClient(ActionService, transport),
+    diagnostics: createClient(DiagnosticsService, transport),
     connections: createClient(ConnectionService, transport),
   };
   const server = await clients.session.getServer({}, { timeoutMs: 6000 });

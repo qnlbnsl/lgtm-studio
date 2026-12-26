@@ -98,7 +98,7 @@ VALUES ($1,$2,$3,'Reviewer','codex',3,'idle',$4,$5,NULL,1,true,1,1,1,'reviewer',
 		if err := tx.QueryRow(ctx, `UPDATE tasks SET state='claimed',holder_agent_id=$1 WHERE subject_task_id=$2 RETURNING id`, reviewer, subject).Scan(&review); err != nil {
 			return err
 		}
-		_, err := b.FinishTask(ctx, tx, reviewer, &linkv1.FinishTaskRequest{TaskId: review, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Checked.", Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS})
+		_, err := b.FinishTask(ctx, tx, reviewer, &linkv1.FinishTaskRequest{TaskId: review, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: reviewEvidence(t, ctx, tx, review), Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS})
 		return err
 	})
 	checkSnapshot := func() {
@@ -182,7 +182,7 @@ SELECT $1,project_id,sprint_id,3,title,brief,kind,files,depends_on,done_when,
 		if err := tx.QueryRow(ctx, "UPDATE tasks SET state='claimed',holder_agent_id=$1 WHERE subject_task_id=$2 RETURNING id", reviewer, req.TaskId).Scan(&review); err != nil {
 			return err
 		}
-		_, err := b.FinishTask(ctx, tx, reviewer, &linkv1.FinishTaskRequest{TaskId: review, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Checked deletion.", Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS})
+		_, err := b.FinishTask(ctx, tx, reviewer, &linkv1.FinishTaskRequest{TaskId: review, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: reviewEvidence(t, ctx, tx, review), Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS})
 		return err
 	})
 	move := func(held bool) {

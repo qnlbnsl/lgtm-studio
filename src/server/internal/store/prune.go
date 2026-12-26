@@ -99,7 +99,7 @@ func (s *Store) withMaintenance(ctx context.Context, run func(context.Context, t
 			return err
 		})
 	}
-	return withTransaction(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadWrite},
+	return withTransaction(ctx, s.pool, &s.gate, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadWrite},
 		func(ctx context.Context, tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '15s'; SET LOCAL lock_timeout = '10s'"); err != nil {
 				return err

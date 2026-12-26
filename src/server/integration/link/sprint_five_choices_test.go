@@ -418,7 +418,8 @@ func testItemSevenCutAndUnusable(t *testing.T) {
 	})
 	signedOutRepo := repository()
 	_, err = f.createProject(t.Context(), f.projects, newPairedID(), &webv1.CreateProjectRequest{RepositoryId: signedOutRepo, Goal: "item seven signed out"})
-	requireItemSevenRefusal(t, err, connect.CodeFailedPrecondition, itemSevenChoiceMissing, "CreateProject on a signed-out harness")
+	requireItemSevenRefusal(t, err, connect.CodeFailedPrecondition,
+		"Claude Code is signed out on Item seven fixture. The provider refused the sign-in Personal.", "CreateProject on a signed-out harness")
 	if itemSevenCount(t, f.db, "SELECT count(*) FROM projects WHERE repository_id=$1", signedOutRepo) != 0 {
 		t.Fatal("A refused signed-out project left a row.")
 	}

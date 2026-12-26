@@ -22,6 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/config"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/diagnostics"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/harness"
@@ -41,6 +42,7 @@ type RunOptions struct {
 	ScanOptions harness.ScanOptions
 	Version     string
 	Logger      *slog.Logger
+	Diagnostics *diagnostics.Buffer
 	// Filter shares known secrets with the process that owns this link.
 	Filter *OutgoingFilter
 
@@ -66,7 +68,7 @@ type RunOptions struct {
 	GitRemoteLocator *checkout.Locator
 	// Serve, when present, answers the server's machine calls on one service stream until the
 	// stream or ctx ends. The runner serves calls only while it holds a connection
-	// token and the approved machine has the Agents role.
+	// token and the approved machine has the Agents or Preview role.
 	Serve func(ctx context.Context, stream ServiceStream) error
 	// Tests, when present, runs the test jobs of the machine while its standing has the role Tests
 	// (stage 2, part 11). Run binds it to the run's reports and shuts it down before it returns.
@@ -87,8 +89,20 @@ type RunOptions struct {
 	Labels LabelsApplier
 }
 
+// scopedStream checks the latest standing for each incoming call.
+type scopedStream struct {
+	*connect.BidiStreamForClient[linkv1.ServeRequest, linkv1.ServeResponse]
+	commands *commandHandler
+}
+
+func (s scopedStream) Roles() (agents, previews bool) {
+	agents, _, previews, _ = s.commands.machineRoles()
+	return
+}
+
 // ServiceStream is the runner's side of LinkService.Serve.
 type ServiceStream interface {
+	Roles() (agents, previews bool)
 	Send(*linkv1.ServeRequest) error
 	Receive() (*linkv1.ServeResponse, error)
 	CloseRequest() error
@@ -214,6 +228,7 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 		r.commands.pushTokens = opts.Calls
 		r.commands.remoteLocator = opts.GitRemoteLocator
 		r.commands.remoteTokens = opts.Calls.GetRemotePushToken
+		r.commands.creationTokens = opts.Calls.getCreationToken
 		r.commands.cloneTokens = opts.Calls.GetClonePushToken
 	}
 	if opts.NewRunner != nil {
@@ -521,7 +536,16 @@ func (r *runnerRun) attempt(ctx context.Context, welcomed func()) error {
 	bounds := r.store.historyBounds()
 	s, err := openSessionWithRevisionFence(ctx, client, r.opts.Server, r.opts.Credential, r.announcement, bounds, r.store.fenceWrites)
 	if err != nil {
-		if errors.Is(err, errRunnerUpdated) {
+		var offer *updateOffer
+		if errors.As(err, &offer) {
+			// The download has its own limit. The limit of a connection attempt is too short for it
+			// on a busy machine or a slow network.
+			if err := offer.runner.install(r.ctx, r.opts.Server, offer.digest); err != nil {
+				if r.ctx.Err() == nil {
+					r.reportFailure("runner_update_failed")
+				}
+				return err
+			}
 			r.restart = true
 			r.cancel()
 			return err
@@ -843,10 +867,11 @@ func stopForStore(logger *slog.Logger, err error) (RunOutcome, error) {
 }
 
 type liveSession struct {
-	run     *runnerRun
-	replay  *replay
-	results []*linkv1.CommandResult
-	ended   time.Time
+	diagnostic diagnostics.Request
+	run        *runnerRun
+	replay     *replay
+	results    []*linkv1.CommandResult
+	ended      time.Time
 }
 
 type streamReply struct {
@@ -1032,32 +1057,37 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 	}
 	l.run.commands.setSession(s)
 
-	// The service stream exposes checkout operations, terminals and harnesses.
-	// Its lifetime and session backups follow the Agents role, even when
-	// the owner changes roles without dropping the main link.
-	var stopAgents context.CancelFunc
-	syncAgentCalls := func() {
-		agents, _, _ := l.run.commands.machineRoles()
+	// Session backups require Agents. Both Agents and Preview use the service stream.
+	var stopService, stopBackups context.CancelFunc
+	var serviceHasAgents bool
+	syncCalls := func() {
+		agents, _, previews, _ := l.run.commands.machineRoles()
 		token := s.welcome.GetConnectionToken()
-		if !agents || !l.approved() || token == "" {
-			if stopAgents != nil {
-				stopAgents()
-				stopAgents = nil
-			}
-			return
+		live := l.approved() && token != ""
+		// Reopen when Agents changes to retire agent calls and refresh the
+		// Git remote capability advertised at stream startup.
+		if stopService != nil && (!live || !agents && !previews || agents != serviceHasAgents) {
+			stopService()
+			stopService = nil
 		}
-		if stopAgents == nil {
-			agentCtx, stop := context.WithCancel(ctx)
-			stopAgents = stop
-			if l.run.opts.Serve != nil {
-				workers.Go(func() { l.run.runServiceStream(agentCtx, token) })
+		if live && (agents || previews) && stopService == nil && l.run.opts.Serve != nil {
+			serviceHasAgents = agents
+			serviceCtx, stop := context.WithCancel(ctx)
+			stopService = stop
+			workers.Go(func() { l.run.runServiceStream(serviceCtx, token) })
+		}
+		if !live || !agents {
+			if stopBackups != nil {
+				stopBackups()
+				stopBackups = nil
 			}
-			if l.run.opts.Calls != nil {
-				workers.Go(func() { l.run.opts.Calls.backUpSessions(agentCtx, l.run.opts.Folder.Paths().Dir, l.run.logger) })
-			}
+		} else if stopBackups == nil && l.run.opts.Calls != nil {
+			backupCtx, stop := context.WithCancel(ctx)
+			stopBackups = stop
+			workers.Go(func() { l.run.opts.Calls.backUpSessions(backupCtx, l.run.opts.Folder.Paths().Dir, l.run.logger) })
 		}
 	}
-	syncAgentCalls()
+	syncCalls()
 
 	freshReports := func() {
 		l.run.sawApproval = true
@@ -1126,6 +1156,7 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 		return (l.approved() || retained) && haveEvents && handedThrough-ackedThrough < maxUnackedEvents
 	}
 	sendEvent := func(event *linkv1.Event) {
+		l.run.opts.Diagnostics.Event(event)
 		folderRefusalForServer(event, s.welcome.GetMissingFolderRefusal())
 		modelRefusalForServer(event, s.welcome.GetModelAttemptRefusals())
 		timingMu.Lock()
@@ -1161,7 +1192,7 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 			return err
 		}
 		if reply.frame.GetCommand().GetSetState() != nil {
-			syncAgentCalls()
+			syncCalls()
 		}
 		if ack != nil {
 			ackedThrough = max(ackedThrough, ack.GetThrough())
@@ -1273,6 +1304,7 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 					unlock()
 					return false, errInvalidFrame
 				}
+				l.run.opts.Diagnostics.Result(result)
 				send <- &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_CommandResult{CommandResult: result}}
 				unlock()
 				l.results[0] = nil
@@ -1281,7 +1313,11 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 				continue
 			case !now.Before(nextBeat):
 				beat := l.run.reports.heartbeat(l.approved())
+				beat.Diagnostic = l.diagnostic.Sample(l.approved(), l.replay.ceiling, warned)
 				unlock := filter.lockSecrets()
+				if filter != nil && filter.refreshErr == nil {
+					l.run.opts.Diagnostics.Attach(beat.Diagnostic, filter.containsSecret)
+				}
 				nextBeat = nextBeat.Add((time.Since(nextBeat)/reportInterval + 1) * reportInterval)
 				send <- &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Heartbeat{Heartbeat: beat}}
 				unlock()
@@ -1317,6 +1353,12 @@ func (l *liveSession) receive(frame *linkv1.OpenResponse) (bool, error) {
 	switch msg := frame.GetKind().(type) {
 	case *linkv1.OpenResponse_HeartbeatAck:
 		if msg.HeartbeatAck != nil {
+			generation := msg.HeartbeatAck.DiagnosticGeneration
+			if !l.approved() {
+				generation = 0
+			}
+			l.diagnostic = diagnostics.Request(generation)
+			l.run.opts.Diagnostics.Request(generation)
 			return false, nil
 		}
 	case *linkv1.OpenResponse_EventAck:
@@ -1330,6 +1372,9 @@ func (l *liveSession) receive(frame *linkv1.OpenResponse) (bool, error) {
 			return false, nil
 		}
 	case *linkv1.OpenResponse_Command:
+		if l.approved() {
+			l.run.opts.Diagnostics.Command(msg.Command)
+		}
 		restart, err := l.run.commands.handle(l.run.ctx, msg.Command)
 		return restart, commandError(err)
 	case nil:
@@ -1356,7 +1401,7 @@ const (
 	serveRetryMost  = 30 * time.Second
 )
 
-// runServiceStream reopens the service stream while its token and Agents role
+// runServiceStream reopens the service stream while its token and service roles
 // remain current. A replacement stream, an invalid token or a refusal ends it.
 // Each service stream needs a connection of its own.
 func (r *runnerRun) runServiceStream(ctx context.Context, token string) {
@@ -1367,7 +1412,7 @@ func (r *runnerRun) runServiceStream(ctx context.Context, token string) {
 		if err == nil {
 			stream := client.Serve(ctx)
 			stream.RequestHeader().Set(linkTokenHeader, token)
-			err = r.opts.Serve(ctx, stream)
+			err = r.opts.Serve(ctx, scopedStream{stream, r.commands})
 			retire()
 		}
 		if ctx.Err() != nil {
@@ -1397,7 +1442,7 @@ func (r *runnerRun) runServiceStream(ctx context.Context, token string) {
 // jobs that a runner before a restart left unfinished as interrupted.
 func (r *runnerRun) startTests() {
 	r.reports.roles = func() (bool, bool) {
-		agents, tests, _ := r.commands.machineRoles()
+		agents, tests, _, _ := r.commands.machineRoles()
 		return agents, tests
 	}
 	if r.opts.Tests == nil {

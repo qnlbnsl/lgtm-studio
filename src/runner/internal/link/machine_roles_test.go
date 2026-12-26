@@ -143,20 +143,26 @@ func TestAgentSideCallsFollowLiveRoleChanges(t *testing.T) {
 		requireEmpty(t, opened, "a test-only runner opened the machine service stream")
 		requireEmpty(t, backups.started, "a test-only runner requested native backups")
 
-		set := func(revision uint64, agents bool) {
+		set := func(revision uint64, agents, previews bool) {
 			t.Helper()
 			cmd := stateCommand(int(revision), time.Now().Add(time.Minute), revision, approvedApproval, "fixture machine")
 			cmd.GetSetState().State.RunsTests = true
 			cmd.GetSetState().State.RunsAgents = agents
+			cmd.GetSetState().State.RunsPreviews = previews
 			leg.send(t, commandFrame(cmd))
 			wantCommandResult(t, sprint5ReadResult(t, leg).result, cmd, commandDone)
 		}
-		set(2, true)
+		set(2, true, false)
 		receiveNow(t, opened, "the Agents role did not open the machine service stream")
 		receiveNow(t, backups.started, "the Agents role did not start native backups")
-		set(3, false)
+		set(3, false, false)
 		receiveNow(t, stopped, "the service stream outlived the Agents role")
-		requireEmpty(t, opened, "the service stream reopened without the Agents role")
+		requireEmpty(t, opened, "the service stream reopened without permission")
+		set(4, false, true)
+		receiveNow(t, opened, "Preview did not open the machine service stream")
+		requireEmpty(t, backups.started, "Preview requested native backups")
+		set(5, false, false)
+		receiveNow(t, stopped, "the service stream outlived Preview")
 		cancel()
 		f.stop(t, done, nil)
 	})

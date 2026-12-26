@@ -21,6 +21,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testdefinition"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // commandLifetime is how long a test command waits for its runner.
@@ -268,7 +269,7 @@ LIMIT 200`)
 				continue
 			}
 		}
-		var anyOnline, queuedBehindWork, sent bool
+		var anyOnline, queuedBehindWork, sent, limited bool
 		for _, r := range fitting {
 			if !online[r.ID] {
 				continue
@@ -284,9 +285,13 @@ LIMIT 200`)
 			// The machine may change between the read and the locked send.
 			// Do not count this attempt as a memory refusal.
 			queuedBehindWork = true
-			sent, err = p.sendJob(ctx, job, suite, r.ID)
+			sent, limited, err = p.sendJob(ctx, job, suite, r.ID)
 			if err != nil {
 				return err
+			}
+			if limited {
+				// The machine of the agent itself can still take it.
+				continue
 			}
 			if sent {
 				busy[r.ID] = true
@@ -418,11 +423,11 @@ WHERE id = $1 AND state = 'queued' AND machine_id IS NOT NULL`, jobID)
 }
 
 // sendJob stores the commands of a job for its runner in a write that holds the runner's lock. It
-// reports false when the job or the runner changed since the read.
-func (p *Part) sendJob(ctx context.Context, job queuedJob, suite Suite, machineID string) (bool, error) {
-	sent := false
-	err := p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		sent = false
+// reports sent as false when the job or the runner changed since the read, and limited when the workflow
+// run of the agent has no room for it.
+func (p *Part) sendJob(ctx context.Context, job queuedJob, suite Suite, machineID string) (sent, limited bool, err error) {
+	err = p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		sent, limited = false, false
 		machine, err := p.registry.Lock(ctx, tx, machineID)
 		if errors.Is(err, machines.ErrNoMachine) || (err == nil && (!machine.RunsTests || machine.Approval != machines.ApprovalApproved)) {
 			return nil
@@ -437,9 +442,20 @@ func (p *Part) sendJob(ctx context.Context, job queuedJob, suite Suite, machineI
 		if err != nil || !presence[machineID].Held || !presence[machineID].FactsReceived {
 			return err
 		}
+		takes, waitsFor, over, err := p.roomFor(ctx, tx, job, machineID)
+		if err != nil {
+			return err
+		}
 		open, err := lockRun(ctx, tx, job.RunID)
 		if err != nil || !open {
 			return err
+		}
+		if over {
+			return p.stopRun(ctx, tx, job.RunID, waitsFor)
+		}
+		if waitsFor != "" {
+			limited = true
+			return noteWait(ctx, tx, job.RunID, waitsFor)
 		}
 		// A delivery failure can race the gap between sendStops and dispatch. The
 		// previous attempt's stop must be ahead of any retry in this runner's queue.
@@ -503,7 +519,7 @@ WHERE id = $1`, job.ID, machineID, testBudgetMS); err != nil {
 		}
 		var repositoryID string
 		if err := tx.QueryRow(ctx, `
-UPDATE test_runs SET state = 'running', started_at = coalesce(started_at, clock_timestamp())
+UPDATE test_runs SET state = 'running', started_at = coalesce(started_at, clock_timestamp()), waits_for = ''
 WHERE id = $1 RETURNING repository_id`, job.RunID).Scan(&repositoryID); err != nil {
 			return err
 		}
@@ -512,11 +528,65 @@ UPDATE test_legs SET state = $4 WHERE run_id = $1 AND suite_key = $2 AND os = $3
 			job.RunID, job.SuiteKey, job.OS, legState); err != nil {
 			return err
 		}
+		for _, work := range takes {
+			if err := p.workflows.HoldWork(ctx, tx, work); err != nil {
+				return err
+			}
+		}
 		slog.InfoContext(ctx, "test_job_sent", "job_id", job.ID, "kind", job.Kind, "machine_id", machineID, "workers", slots, "memory_known", used != nil)
 		sent = true
 		return recordRun(tx, repositoryID, job.RunID)
 	})
-	return sent, err
+	return sent, limited, err
+}
+
+// roomFor is the last check before a machine gets a job, in the write that sends it. over is true when the
+// test run has no use any more, for the reason waitsFor. That holds for every job, also for one that no limit
+// counts. Otherwise waitsFor is the limit that leaves no room now, and takes is what the job takes of the
+// limits of the agent's workflow run: its test run counts once, and a job counts when the machine is not the
+// agent's own. A proof of the server's own, which runs after the tests of an agent, counts only as a job on
+// another machine.
+func (p *Part) roomFor(ctx context.Context, tx *store.Tx, job queuedJob, machineID string) (takes []workflow.Work, waitsFor string, over bool, err error) {
+	if p.workflows == nil {
+		return nil, "", false, nil
+	}
+	var agentMachine string
+	var proof bool
+	asked := workflow.Asked{Resource: workflow.ResourceTest}
+	if err := tx.QueryRow(ctx, `
+SELECT coalesce(p.id, r.id), coalesce(p.agent_machine_id, r.agent_machine_id, ''), p.id IS NOT NULL, r.started_at IS NOT NULL
+FROM test_runs r LEFT JOIN test_mutations m ON m.run_id = r.id LEFT JOIN test_runs p ON p.id = m.parent_id WHERE r.id = $1`, job.RunID).
+		Scan(&asked.Holder, &agentMachine, &proof, &asked.Sent); err != nil {
+		return nil, "", false, err
+	}
+	if waitsFor, err = p.workflows.StillUseless(ctx, tx, asked); err != nil || waitsFor != "" {
+		return nil, waitsFor, true, err
+	}
+	if !proof {
+		takes = append(takes, workflow.Work{Resource: workflow.ResourceTest, Holder: job.RunID, Asked: asked})
+	}
+	if machineID != agentMachine {
+		takes = append(takes, workflow.Work{Resource: workflow.ResourceRequest, Holder: job.ID, Asked: asked})
+	}
+	for _, work := range takes {
+		if waitsFor, err = p.workflows.RoomForWork(ctx, tx, work); err != nil || waitsFor != "" {
+			return nil, waitsFor, false, err
+		}
+	}
+	return takes, "", false, nil
+}
+
+// noteWait shows on a run what holds back its next job.
+func noteWait(ctx context.Context, tx *store.Tx, runID, reason string) error {
+	var repositoryID string
+	err := tx.QueryRow(ctx, "UPDATE test_runs SET waits_for = $2 WHERE id = $1 AND waits_for <> $2 RETURNING repository_id", runID, reason).Scan(&repositoryID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return recordRun(tx, repositoryID, runID)
 }
 
 // jobCommands builds the commands of a job: one ListTests, or the pages of a RunTestPart with
@@ -619,6 +689,51 @@ func pageItems(items []string, pageBytes int) [][]string {
 		pages = append(pages, page)
 	}
 	return pages
+}
+
+// stopUseless stops the test runs whose agent's workflow run was stopped or lost its approval, and the
+// proofs that belong to them. A queued job ends at once. A job that a runner has keeps its place in the
+// workflow run until the runner reports its end.
+func (p *Part) stopUseless(ctx context.Context) error {
+	if p.workflows == nil {
+		return nil
+	}
+	reasons := map[string]string{}
+	if err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		rows, err := tx.Query(ctx, `
+SELECT r.id, coalesce(p.id, r.id), r.started_at IS NOT NULL FROM test_runs r LEFT JOIN test_mutations m ON m.run_id = r.id LEFT JOIN test_runs p ON p.id = m.parent_id
+WHERE r.finished_at IS NULL AND coalesce(p.agent_id, r.agent_id) IS NOT NULL AND (r.packing_machine_id IS NOT NULL
+    OR EXISTS (SELECT FROM test_jobs j WHERE j.run_id = r.id AND (j.state = 'queued' OR j.state = 'sent' AND NOT j.stop_requested)))`)
+		if err != nil {
+			return err
+		}
+		type asked struct {
+			RunID, Asked string
+			Begun        bool
+		}
+		runs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[asked])
+		if err != nil {
+			return err
+		}
+		for _, r := range runs {
+			reason, err := workflow.Useless(ctx, tx, workflow.Asked{Resource: workflow.ResourceTest, Holder: r.Asked, Sent: r.Begun})
+			if err != nil {
+				return err
+			}
+			if reason != "" {
+				reasons[r.RunID] = reason
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	for id, reason := range reasons {
+		if err := p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error { return p.stopRun(ctx, tx, id, reason) }); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // sendStops sends StopTestJob to the runners of stopped jobs, one write for each runner.

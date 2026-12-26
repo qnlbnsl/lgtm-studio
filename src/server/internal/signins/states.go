@@ -49,5 +49,5 @@ WHERE sign_in_machines.state <> 'signed_out'`, id, harness, machineID, state, ac
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
-	return recordChange(tx, id, store.Saved)
+	return recordStanding(ctx, tx, id, store.Saved)
 }

@@ -74,6 +74,8 @@ message ListActionsResponse {
 
 // ActionFile is one action file of a checkout.
 message ActionFile {
+  // True when nobody can start the file by hand. A file with an unsupported trigger can still allow it.
+  bool manual_unavailable = 130;
   // The file relative to the checkout's root.
   string path = 1;
   // The action's name.
@@ -196,7 +198,8 @@ message ActionRun {
   string branch = 7;
   // The run's state.
   RunState state = 8;
-  // A fixed sentence about the end. Empty before the end.
+  // A fixed sentence about the end, or before the end the limit of the agent's workflow run that holds the
+  // run back. Empty otherwise.
   string reason = 9;
   // When the run was made.
   google.protobuf.Timestamp created_at = 10;

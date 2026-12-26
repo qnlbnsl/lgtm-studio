@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -10,19 +11,23 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-func TestImportStatusSQLite(t *testing.T) {
-	f := personalWorkflow(t)
+func TestImportStatus(t *testing.T) {
+	for name, fixture := range map[string]func(*testing.T) *fixture{"SQLite": personalWorkflow, "PostgreSQL": newFixture} {
+		t.Run(name, func(t *testing.T) { testImportStatus(t, fixture(t)) })
+	}
+}
+func testImportStatus(t *testing.T, f *fixture) {
 	guide := f.plan(lead, "The guide")
 	f.write("end and resume", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
- ALTER TABLE projects ADD COLUMN import_session blob;
- ALTER TABLE projects ADD COLUMN kind text DEFAULT 'import';
+ ALTER TABLE projects ADD COLUMN import_session bytea;
+ UPDATE projects SET kind = 'import';
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
  ALTER TABLE agents ADD COLUMN start_id text DEFAULT 'start';
  ALTER TABLE agents ADD COLUMN session_id text DEFAULT 'old';
  CREATE TABLE import_local_delivery(project_id text,base_commit text,delivered_commit text);
  CREATE TABLE import_github_delivery(project_id text,base_commit text,verified_commit text,previous_basic text);
- CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text);
+ CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text,delivery_phase text DEFAULT '',delivery_error text DEFAULT '',delivery_next timestamptz);
  ALTER TABLE import_options ADD COLUMN previous_source text;
  ALTER TABLE import_options ADD COLUMN verified_source text;
  CREATE TABLE repository_imports(repository_id text,state text);
@@ -34,6 +39,32 @@ func TestImportStatusSQLite(t *testing.T) {
  INSERT INTO import_discovery(project_id,part,state) VALUES('p1','architecture','mapped');
  UPDATE project_stages SET phase_id='import',end_result_agreed=true WHERE project_id='p1'`); err != nil {
 			return err
+		}
+		// Only the interruption caused by an explicit stop needs another map, unless the owner goes on without it.
+		for _, tc := range []struct {
+			state, detail, want, job string
+			waived                   bool
+		}{
+			{"interrupted", "The import stopped.", "pending", "", false},
+			{"interrupted", "The import stopped.", "interrupted", "job", true},
+			{"interrupted", "The analysis was cancelled.", "interrupted", "job", false},
+			{"working", "", "working", "job", false},
+			{"mapped", "", "mapped", "job", false},
+			{"reused", "", "reused", "job", false},
+		} {
+			if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state=$1,detail=$2,job_id='job',waived=$3 WHERE project_id='p1' AND part='architecture'", tc.state, tc.detail, tc.waived); err != nil {
+				return err
+			}
+			if err := AcceptImportStart(ctx, tx, lead); err != nil {
+				return err
+			}
+			var state, job, detail string
+			if err := tx.QueryRow(ctx, "SELECT state,job_id,detail FROM import_discovery WHERE project_id='p1' AND part='architecture'").Scan(&state, &job, &detail); err != nil {
+				return err
+			}
+			if state != tc.want || job != tc.job || state == "pending" && detail != "" {
+				t.Errorf("Resume of %s (%s) got %s %q %q", tc.state, tc.detail, state, job, detail)
+			}
 		}
 		report := &link.FinishImportRequest{}
 		call := &link.CallToolRequest{AgentId: lead, StartId: "start", RunId: "run", Tool: &link.CallToolRequest_FinishImport{FinishImport: report}}
@@ -48,11 +79,34 @@ func TestImportStatusSQLite(t *testing.T) {
 			t.Fatal("empty report accepted")
 		}
 		report.SessionReport = "The guide needs review."
+		if _, _, err := FinishImport(ctx, tx, "m1", call); err == nil || !strings.Contains(err.Error(), "owner") {
+			t.Fatal("Lead ended without owner", err)
+		}
+		owner := func() *web.EndImportRequest {
+			t.Helper()
+			req := &web.EndImportRequest{ProjectId: "p1"}
+			preview, err := f.board.endImport(ctx, tx, req)
+			if err != nil || preview.GetConfirmation() == "" || !preview.Delivery {
+				t.Fatal("Missing preview", preview, err)
+			}
+			if len(f.told) == 0 && len(preview.Assignments) != 1 {
+				t.Fatal("Missing guide", preview)
+			}
+			req.Confirmation = preview.Confirmation
+			if _, err = f.board.endImport(ctx, tx, req); err != nil {
+				t.Fatal(err)
+			}
+			return req
+		}
 		call.AgentId = "builder-1"
 		if err := finish(0); err == nil {
 			t.Fatal("worker ended the import")
 		}
 		call.AgentId = lead
+		stale := owner()
+		if _, err := f.board.endImport(ctx, tx, stale); err == nil {
+			t.Fatal("Owner confirmation was reusable")
+		}
 		if err := finish(web.ImportStatus_IMPORT_STATUS_PARTIAL); err != nil {
 			return err
 		}
@@ -70,6 +124,41 @@ func TestImportStatusSQLite(t *testing.T) {
 			t.Fatal(text)
 		}
 		if err := AcceptImportStart(ctx, tx, lead); err != nil {
+			return err
+		}
+		if _, err := f.board.endImport(ctx, tx, stale); err == nil {
+			t.Fatal("Former session ended a new one")
+		}
+		if _, _, err := FinishImport(ctx, tx, "m1", call); err == nil {
+			t.Fatal("Owner decision survived a resume")
+		}
+		if _, err := tx.Exec(ctx, "UPDATE agents SET state='stopped' WHERE id=$1", lead); err != nil {
+			return err
+		}
+		owner()
+		if text, err := ResumeImport(ctx, tx, "p1", lead, false); err != nil || !strings.Contains(text, "delivery") {
+			t.Fatal("Missing factual fallback", text, err)
+		}
+		if err := AcceptImportStart(ctx, tx, lead); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE agents SET state='working' WHERE id=$1", lead); err != nil {
+			return err
+		}
+		owner()
+		if _, err := tx.Exec(ctx, "UPDATE agents SET state='failed' WHERE id=$1", lead); err != nil {
+			return err
+		}
+		if err := f.board.FinishPendingImport(ctx, tx, lead); err != nil {
+			return err
+		}
+		if text, err := ResumeImport(ctx, tx, "p1", lead, false); err != nil || !strings.Contains(text, "delivery") {
+			t.Fatal("Lost decision after failure", text, err)
+		}
+		if err := AcceptImportStart(ctx, tx, lead); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE agents SET state='working' WHERE id=$1", lead); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(ctx, "UPDATE sprints SET phase_id='done',accepted_sha256=$2 WHERE id=$1", guide.SprintId, make([]byte, 32)); err != nil {
@@ -128,6 +217,7 @@ func TestImportStatusSQLite(t *testing.T) {
 		if _, err := tx.Exec(ctx, "UPDATE project_stages SET phase_id='delivery'"); err != nil {
 			return err
 		}
+		owner()
 		if err := finish(web.ImportStatus_IMPORT_STATUS_PARTIAL); err != nil {
 			return err
 		}
@@ -145,9 +235,10 @@ func TestImportStatusSQLite(t *testing.T) {
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM import_local_delivery;
         INSERT INTO import_github_delivery VALUES('p1','new','current','');
-        INSERT INTO project_merges VALUES('p1','old','merged','prior')`); err != nil {
+        INSERT INTO project_merges(project_id,published_head,state,github_merge_commit) VALUES('p1','old','merged','prior')`); err != nil {
 			return err
 		}
+		owner()
 		if err := finish(web.ImportStatus_IMPORT_STATUS_PARTIAL); err != nil {
 			return err
 		}
@@ -200,12 +291,12 @@ func TestRefreshSharedSuiteSQLite(t *testing.T) {
  ALTER TABLE import_options ADD COLUMN verified_source text;
  ALTER TABLE import_options ADD COLUMN previous_source text;
  ALTER TABLE import_options ADD COLUMN promoted boolean DEFAULT true;
- ALTER TABLE import_options ADD COLUMN test_definition text;
  CREATE TABLE requests(id text,project_id text,open boolean,outcome smallint,body blob,answer blob);
  CREATE TABLE import_choices(project_id text,kind text,request_id text);
  CREATE TABLE test_runs(id text,project_id text,repository_id text,definition text,"commit" text,with_changes boolean,scope integer,class text,selection_error text,test_files text,state text,finished_at text);
  CREATE TABLE import_local_delivery(project_id text,base_commit text,delivered_commit text);
  CREATE TABLE import_github_delivery(project_id text,base_commit text,verified_commit text,previous_basic text);
+ CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text,delivery_phase text DEFAULT '',delivery_error text DEFAULT '',delivery_next timestamptz);
  INSERT INTO import_github_delivery VALUES('p1','first','verified','');
  INSERT INTO import_options(project_id,testing,run_id,test_definition) VALUES('p1','baseline','old','{"suites":[{"key":"shared","kind":"go","go":{"packages":["./api/...","./web/..."]}}]}');
  UPDATE projects SET import_request_id='req',import_start_commit='first' WHERE id='p1';
@@ -240,4 +331,43 @@ func TestRefreshSharedSuiteSQLite(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// The owner goes on without the map of one revision. A resume that repeats the map for that revision keeps
+// the decision, and a map of another revision needs a new one.
+func TestAWaivedMapBelongsToItsRevision(t *testing.T) {
+	t.Parallel()
+	for name, fixture := range map[string]func(*testing.T) *fixture{"SQLite": personalWorkflow, "PostgreSQL": newFixture} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := fixture(t)
+			f.write("resume", func(ctx context.Context, tx *store.Tx) error {
+				if _, err := tx.Exec(ctx, `ALTER TABLE import_discovery ADD COLUMN job_id text DEFAULT '';
+ UPDATE projects SET import_start_commit='start' WHERE id='p1';
+ INSERT INTO import_discovery(project_id,part) VALUES('p1','architecture')`); err != nil {
+					return err
+				}
+				for _, tc := range []struct {
+					checked, waived string
+					kept            bool
+				}{{"", "start", true}, {"next", "start", false}, {"next", "next", true}} {
+					if _, err := tx.Exec(ctx, "UPDATE projects SET import_checked_commit=$1 WHERE id='p1'", tc.checked); err != nil {
+						return err
+					}
+					if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='failed',waived=true,waived_commit=$1", tc.waived); err != nil {
+						return err
+					}
+					if err := resumeRemaining(ctx, tx, "p1", &link.ImportRemainder{Architecture: true}, &web.ImportExtras{}); err != nil {
+						return err
+					}
+					var state string
+					var waived bool
+					if err := tx.QueryRow(ctx, "SELECT state,waived FROM import_discovery").Scan(&state, &waived); err != nil || state != "pending" || waived != tc.kept {
+						t.Errorf("At %q the decision about %q is kept: %t, and the map is %s (%v).", tc.checked, tc.waived, waived, state, err)
+					}
+				}
+				return nil
+			})
+		})
+	}
 }

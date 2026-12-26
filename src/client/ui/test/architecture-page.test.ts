@@ -564,6 +564,22 @@ describe('the Architecture page', () => {
     expect(architecture.startArchitectureAnalysis.mock.calls[0]![0]).toMatchObject({ refresh: true, useAgent: false, checkout: expect.objectContaining(folder('main')) });
   });
 
+  it('reads the board and the open item again when a batch of descriptions was saved', async () => {
+    await open(HOME + '?at=a%3Aweb&item=f%3Aweb%2Fpage.ts');
+    const job = { id: 'job-8', state: ArchitectureJobState.RUNNING, stage: ArchitectureJobStage.DESCRIBING, useAgent: true, graphId: 'g1' };
+    watch.all({ graph: info('g1'), freshness: fresh, job, correctionsVersion: 1n });
+    await vi.waitFor(() => expect((seen.item as ItemPanelProps)?.item?.card?.id).toBe('f:web/page.ts'));
+    const boards = architecture.getArchitectureBoard.mock.calls.length, items = architecture.getArchitectureItem.mock.calls.length;
+    watch.saved({ graph: info('g1'), freshness: fresh, job, correctionsVersion: 2n });
+    await vi.waitFor(() => expect(architecture.getArchitectureBoard.mock.calls.length).toBeGreaterThan(boards));
+    await vi.waitFor(() => expect(architecture.getArchitectureItem.mock.calls.length).toBeGreaterThan(items));
+    // The person cancels. The graph and its descriptions stay, and the page does not say that nothing was saved.
+    watch.saved({ graph: info('g1'), freshness: fresh, job: { ...job, state: ArchitectureJobState.CANCELLED }, correctionsVersion: 3n });
+    await shown('The analysis was cancelled');
+    expect(text()).not.toContain('Nothing was saved');
+    expect(text()).not.toContain('is unchanged');
+  });
+
   it('opens the item of the address, and sends a question about it to the dedicated conversation', async () => {
     architecture.askArchitecture.mockResolvedValue({ chatId: 'chat-1', agentId: 'agent-1' });
     await open(HOME + '?at=a%3Aweb&item=f%3Aweb%2Fpage.ts');

@@ -52,7 +52,6 @@ The server waits for GitHub to confirm the merge and leaves the original working
 | `browser.proto` | `BrowserService` | Sharing one desktop browser tab with a running agent |
 | `chats.proto` | `ChatService` | Independent conversations, repository summaries and requests to turn a chat into a project |
 | `projects.proto` | `ProjectService` | Watching saved repositories, inspecting a folder, scanning named folders for repositories, listing a folder's child folders, and adding a repository or attaching a folder |
-| `map.proto` | `MapService` | The codebase map of a project, or of a repository's main checkout: its state, a request to build it, and a short-lived address of its page |
 | `architecture.proto` | `ArchitectureService` | The Architecture page of a repository: the estimate, the analysis job and its progress, the saved graphs, their boards, items, connections, search, paths, corrections, questions to the dedicated agent, and the exports |
 | `preview.proto` | `PreviewService` | The running product of a project, or of a repository's main checkout: its previews, a request to start or stop one, a short-lived address of its page, and a request to add, change or remove a preview |
 | `requests.proto` | `RequestService` | The requests that agents wait on, their answers, standing rules, and the permission settings |
@@ -65,7 +64,7 @@ The server waits for GitHub to confirm the merge and leaves the original working
 | `checkouts.proto` | `FileService`, `GitService` | The files and the Git state of the checkouts of a project or a repository, and the labels of files |
 | `settings.proto` | `SettingsService` | The settings and the status of the service |
 | `terminals.proto` | `TerminalService` | The terminals that the owner opens on a machine |
-| `workflows.proto` | `WorkflowService` | The workflows of the build loop of the service and of each repository |
+| `workflows.proto` | `WorkflowService` | Agent profiles and workflows with their versions, and the runs of projects |
 | `notifications.proto` | `NotificationService` | The settings of notifications, their carrier, and the list of notifications |
 | `actions.proto` | `ActionService` | The action files of a checkout, their runs, and what the owner sees before a merge |
 | `mockups.proto` | `MockupService` | The mockups that a lead recorded and the design file of a repository |
@@ -76,7 +75,7 @@ The server waits for GitHub to confirm the merge and leaves the original working
 A browser cannot speak gRPC itself. The website uses the Connect protocol over `fetch`.
 A server that answers Connect can answer gRPC from the same files.
 
-The website contract is at revision 3. A server lists what it answers in
+The website contract is at revision 4. A server lists what it answers in
 `GetServerResponse.services`, and the interface offers only that. Entries are case-sensitive, fully
 qualified Protocol Buffers service names without slashes or method suffixes. The interface ignores
 unknown entries. Revision 3 ended the sample server and its `sample` field.
@@ -118,8 +117,8 @@ and the frame `EndNow` keep their numbers in every version.
 - Calls in `lgtm.v1` need a website session, except `SessionService.GetServer` and `SessionService.SignIn`. The session travels in a cookie that the server sets. No message carries it.
 - The shared `Watch` shape in `common.proto` starts with `all`, then sends a `saved` record or a `removed_id` for each change. The first `position` is the highest position the records include, or zero when no change is visible. Each later `position` is higher. `WatchPreviews` follows this shape. `WatchMap` will adopt it when its service is built.
 - `LinkService.Join` needs a join token, and `LinkService.Open` needs the machine's key. Both operate outside the website session.
-- The link `lgtm.link.v1` is frozen at revision 7. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
-- The contract between the server and the runner defines link revision 7. Both peers require an exact match. The calls beside the stream, `GetStartInstructions` and `CallTool`, present the current stream's connection token in the `Lgtm-Link-Token` header.
+- The link `lgtm.link.v1` is frozen at revision 9. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
+- The contract between the server and the runner defines link revision 9. Both peers require an exact match. The calls beside the stream, `GetStartInstructions` and `CallTool`, present the current stream's connection token in the `Lgtm-Link-Token` header.
 - On 2026-12-21, link revision 5 retired the lead tool for proposing a model assignment. Both message directions reserve field 45. The owner sets work assignments through Models. Website revision 2 removes the model row editor and requires the selected workflow digest for manual action runs. Personal and self-hosted installations use the same contracts.
 - The frozen link source hashes include comments. Keep every previous revision line byte for byte at its original line number. The comma belongs on the new revision's line, before the object. Set `LGTM_LINK_BASE` to the previous reviewed commit during review. Advance the baseline to the newly landed revision after review.
 - On 2026-11-28, the owner approved a one-time exception to amend revision 2 in place. Review the three changed source hashes against the previous reviewed commit and require the revision 1 line to keep its bytes and position. Run the gate with `LGTM_LINK_BASE` set to the exact reviewed amendment commit. Update the shared base in `link-base.txt` when the amendment lands.
@@ -213,7 +212,7 @@ Reports and source requests for the interrupted assignment cannot affect its rep
 - Set the session cookie on `SignIn` with `HttpOnly` and `SameSite=Strict`, and clear it on `SignOut`.
 - Answer a website on another origin only when that origin is allowed, and allow credentials for it.
 - For a call in `lgtm.v1` that requires a session, return `unauthenticated` when the session is absent.
-- Serve the page of a codebase map as untrusted content. The page is an agent's output.
+- Serve the page of a mockup as untrusted content. The page is an agent's output.
 - Serve a running product as untrusted content too. Its pages are code that agents wrote. A frame's address is its own key and carries no session. The website shows it in a frame with a sandbox and no origin, so a product that needs its own storage or its own sign-in does not work there yet. A real server gives each preview a hostname of its own before the frame may have an origin. It also passes on every path, every asset and every WebSocket of the product.
 
 ## Not here yet
@@ -269,6 +268,23 @@ On 2026-12-14, the development amendment to link revision 4 added the `submit_se
 In all deployment modes, agents with Studio tools can submit a structured lesson when the owner enables session reports.
 The server derives the agent and repository from the authenticated start.
 An agent cannot decide a recommendation or select the review machine.
+
+On 2026-12-24, the development amendment to link revision 4 added `no_lesson` to `submit_session_report`.
+An agent gives either a lesson or the reason that its session has none.
+`ListSessionReports` gained `unfiled`, the sessions that closed without a report, with the reason.
+Both lists gained `assignments`, the names of the assignments that one report or one missing report covers.
+`StopWorkerResult` gained `closing`, which says that the worker files its closing report before it stops.
+These additions apply in every deployment mode.
+`Prompt` and `CallToolRequest` gained `closing_request_id`.
+The server gives each request for a closing report its own identifier.
+The runner keeps that identifier with the turn of the request, and it returns the identifier with the report of that turn.
+The agent neither sees the identifier nor sets it.
+The server accepts a report only for a request that is still open.
+`AgentStarted` gained `tool_guide`, the guide to the tools that the runner gave to the session.
+`SaveDefinition` gained `cause` and `base_sha256`, so an approved suggestion, its withdrawal and the return to an earlier version are versions of a profile.
+`GetDefinition` gained `draft`, the content that such a change starts from, and it returns the origin of a version and the files that a proposed version edits.
+`WriteDefinitionFiles` writes the files of a proposed version into the repository's main checkout.
+`ListSuggestedChanges` lists every suggestion of a profile with the runs and chats that received it.
 
 On 2026-12-14, the development amendment to link revision 4 added the `AddonFolder` machine call.
 In every deployment mode, the selected approved runner reads a folder or creates a Widget or Dashboard template.
@@ -457,10 +473,44 @@ The same revision added `sprint_id` at number 19 of `TaskSummary`, so that a lea
 The same revision added `host_key` to the join, so that the server refuses a second runner on the computer of its own runner.
 Every field number, enumeration value and type stayed the same.
 Website revision 3 carries the same names, and `RunnerService` replaces the earlier machine service.
-The keeper protocol, the debug records and the signed update message use the same names.
+The keeper protocol and the signed update message use the same names.
 Fields 2 and 3 of `FinishImportRequest` carry one lesson of the import, or the reason that it has none.
 While session recording is on, the server refuses to end an import without one of them, unless the same start already submitted a report.
 Field 81 of the tool calls is `save_handoff`, which answers a requested handoff.
 `AgentService.RequestHandoff` asks an agent for one, and field 49 of `Agent` tells whether its last turn saved it.
 A turn that was cancelled, refused or signed out never looks like a saved handoff.
 In every deployment mode, a server or a runner of revision 6 is refused before work starts, and a website of revision 2 names the difference instead of connecting.
+
+On 2026-12-24, agent profiles and workflows became versioned data, as [docs/workflows.md](../../docs/workflows.md) describes.
+Field 100 of `StartAgent` names the exact Studio tools of a start, and the runner offers no other.
+Fields 100 and 101 of the tool calls are `return_result` and `decide_step`.
+Field 100 of `StartWorkerRequest` names a place of the workflow, and fields 100 and 101 of its result report a start that waits.
+`CreateProjectRequest.without_repository` makes a project whose files live in a private folder on its machine.
+A response never carries the identifier of that folder, so the test settings take a project instead.
+The rules are the same in every deployment mode.
+These changes raise the link to revision 8 and the website contract to revision 4.
+A server or a runner of revision 7 is refused before work starts, and a website of revision 3 names the difference instead of connecting.
+
+On 2026-12-25, field 200 of `StopAgent`, `may_refuse`, marks a stop that nobody asked for.
+The runner refuses such a stop while the terminal of the agent holds unsent text.
+A runner now reports the end of a stopped test job also when it does not have that job.
+These changes raise the link to revision 9, and the website contract stays at revision 4.
+A managed and approved runner of another revision gets its signed update, and then its link is refused.
+
+On 2026-12-25, an amendment to link revision 9 added field 102 of the tool calls, `submit_discovery_report`.
+An explorer of an import hands in its report with it, and the server saves the report and marks the part reported in one write.
+The report stays when the turn is cancelled or errors afterwards.
+`ReadWorkerResult.last_answer` carries the report to the import lead.
+When a later turn of the explorer answered, `last_answer` carries that answer, and field 22, `discovery_report`, carries the report.
+Field 141 of the tool calls, `turn`, names the turn that handed the report in, so a late call never replaces a newer report.
+The rules are the same in every deployment mode.
+
+On 2026-12-26, an amendment to link revision 9 added the scope of a statement and two fields to `WriteEndResultResult`.
+Field 8 of `StatementSpec`, `scope`, declares what a statement of a direct import covers.
+A `StatementScope` names the repository guide, the original design and up to 512 cells, and a `StatementCell` is one component of the saved inventory with one extra.
+The server refuses a statement of a direct import without a scope, except an exclusion or a proposal.
+Field 3, `approved_by_extras`, tells the import lead that its confirmed scope lies inside the saved Extras and that the import has started.
+Field 4, `owner_decides`, names what the saved Extras do not approve, and the import then waits for the owner.
+Fields 8 and 9 of `EndResult` give the website the same two facts, `agreed_by_extras` and `approval_reasons`.
+Field 12 of `Statement`, `outside_extras`, marks a statement that declares a cell which the saved Extras do not import now.
+The rules are the same in every deployment mode.

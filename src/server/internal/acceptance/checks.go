@@ -5,7 +5,9 @@ package acceptance
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -67,39 +69,151 @@ func Set(checks []*Check, state, verifier, candidate string) {
 	}
 }
 
+// Placeholder stands for the evidence in every brief and refusal, and Format is the form of an
+// evidence line. A result that still holds a placeholder is no evidence.
+const (
+	Placeholder = "<evidence>"
+	Format      = "<identifier>: " + Placeholder
+
+	// Briefs before issue 2714 was closed used this one for a long list of checks.
+	oldPlaceholder = "<observed evidence>"
+)
+
+// Vague reports whether a text is no specific result of a check.
+func Vague(result string) bool {
+	return len(result) < 8 || len(result) > 2048 || strings.ContainsRune(result, 0) ||
+		strings.Contains(result, Placeholder) || strings.Contains(result, oldPlaceholder)
+}
+
 // Evidence lines use the same order and keys the server sent to this reviewer.
-// The numbered lines are intentionally separate from a free-form explanation.
+// Every other line of the summary is a free-form explanation.
 func Instructions(checks []*Check) string {
 	var b strings.Builder
-	b.WriteString("\nAcceptance checklist. Independently verify each check against the actual candidate. On a pass, provide one line per check in this exact format, replacing the placeholder with a specific observed result or reference. For a [suite:key] check start the evidence with the Studio run identifier and a space.\n")
+	b.WriteString("\nAcceptance checklist. Independently verify each check against the actual candidate. On a pass, the summary needs one line per check in this exact format, replacing the placeholder with a specific observed result or reference on the same line. Other lines are kept as your explanation. For a [suite:key] check start the evidence with the Studio run identifier and a space.\n")
 	for _, c := range checks {
-		fmt.Fprintf(&b, "%s: <evidence>  (%s)\n", c.Id, c.ExpectedResult)
+		fmt.Fprintf(&b, "%s: "+Placeholder+"  (%s)\n", c.Id, c.ExpectedResult)
 	}
 	return b.String()
 }
 
-func Evidence(checks []*Check, lines string) error {
-	waiting := make(map[string]*Check, len(checks))
+// evidenceLine is a line whose first part has the form of a check's identifier. Marks around the
+// identifier do not count: a list item, a checkbox, a quotation, bold text or code. A heading is
+// explanation. The rule is the same for an assigned, a repeated and an unknown identifier.
+var evidenceLine = regexp.MustCompile("^[^\\pL\\pN#]*(?:[0-9]+[.)][^\\pL\\pN#]*)?(?:\\[[xX]\\][^\\pL\\pN#]*)?([a-f0-9]{16}-[0-9]+)[^\\pL\\pN:]*:(?:[*_`~]+(?:\\s|$))?(.*)$")
+
+// Evidence takes the result of each check from the evidence lines of a summary. The evidence is the
+// rest of the identifier's own line, and any other line is explanation. The error names every check
+// that still lacks a result, and every line that belongs to no check or repeats one.
+func Evidence(checks []*Check, summary string) error {
+	if len(checks) == 0 {
+		return errors.New("No check is assigned")
+	}
+	assigned := make(map[string]*Check, len(checks))
 	for _, c := range checks {
-		waiting[c.Id] = c
+		assigned[c.Id] = c
 	}
-	for _, line := range strings.Split(strings.TrimSpace(lines), "\n") {
-		id, evidence, ok := strings.Cut(strings.TrimSpace(line), ":")
-		check := waiting[id]
-		if !ok || check == nil {
-			return fmt.Errorf("unknown or repeated acceptance check %q", id)
+	seen := map[string]bool{}
+	var missing, vague, repeated, unknown []string
+	for line := range strings.Lines(summary) {
+		match := evidenceLine.FindStringSubmatch(strings.TrimSpace(line))
+		if match == nil {
+			continue
 		}
-		evidence = strings.TrimSpace(evidence)
-		if len(evidence) < 8 || len(evidence) > 2048 || strings.Contains(evidence, "<evidence>") || strings.ContainsRune(evidence, 0) {
-			return fmt.Errorf("provide a specific result for check %s", id)
+		id, evidence := match[1], strings.TrimSpace(match[2])
+		check := assigned[id]
+		switch {
+		case check == nil:
+			unknown = append(unknown, id[:min(len(id), 32)])
+		case seen[id]:
+			repeated = append(repeated, id)
+		case Vague(evidence):
+			vague = append(vague, id)
+		default:
+			check.Evidence = evidence
 		}
-		check.Evidence = evidence
-		delete(waiting, id)
+		seen[id] = true
 	}
-	if len(waiting) > 0 || len(checks) == 0 {
-		return fmt.Errorf("verify each of the %d assigned checks once", len(checks))
+	for _, c := range checks {
+		if !seen[c.Id] {
+			missing = append(missing, c.Id)
+		}
+	}
+	if len(missing)+len(vague)+len(repeated)+len(unknown) > 0 {
+		return &Incomplete{missing, vague, repeated, unknown}
 	}
 	return nil
+}
+
+// Incomplete names the checks of a pass that lack a result, and the lines that give none.
+type Incomplete struct{ missing, vague, repeated, unknown []string }
+
+func (e *Incomplete) Error() string {
+	text := e.others()
+	if len(e.missing) == 0 {
+		return text
+	}
+	if text != "" {
+		text += ". "
+	}
+	text += "No evidence line for "
+	return text + List(e.missing, ", ", maxProblemBytes-len(text))
+}
+
+// Repair returns the problems of a summary and the exact line to send for each missing check.
+func (e *Incomplete) Repair() string {
+	text := e.others()
+	if text != "" {
+		text += ". "
+	}
+	if len(e.missing) == 0 {
+		return strings.TrimSpace(text)
+	}
+	text += "Add these lines:\n"
+	lines := make([]string, len(e.missing))
+	for i, id := range e.missing {
+		lines[i] = id + ": " + Placeholder
+	}
+	return text + List(lines, "\n", maxProblemBytes-len(text))
+}
+
+// others names every kind of problem except the missing checks. Those form the longest list, so
+// they take the room that the others leave.
+func (e *Incomplete) others() string {
+	var problems []string
+	for _, p := range []struct {
+		what string
+		ids  []string
+	}{
+		{"No specific result of 8 to 2,048 bytes for ", e.vague},
+		{"More than one line for ", e.repeated},
+		{"Not an assigned check: ", e.unknown},
+	} {
+		if len(p.ids) > 0 {
+			problems = append(problems, p.what+List(p.ids, ", ", 60))
+		}
+	}
+	return strings.Join(problems, ". ")
+}
+
+// maxProblemBytes is the share of the evidence in a refusal, which holds at most 1,024 bytes.
+const maxProblemBytes = 600
+
+// List joins names within a number of bytes. A longer list ends with the number of the others, and
+// it always holds the first name.
+func List(names []string, separator string, room int) string {
+	text := names[0]
+	for i, name := range names[1:] {
+		more := fmt.Sprintf(" and %d more", len(names)-1-i)
+		reserve := len(more)
+		if i == len(names)-2 {
+			reserve = 0
+		}
+		if len(text)+len(separator)+len(name)+reserve > room {
+			return text + more
+		}
+		text += separator + name
+	}
+	return text
 }
 
 // Stored results apply only to the same checks, in their original order.

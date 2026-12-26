@@ -25,6 +25,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const leadsCollectionTopic = "agents"
@@ -186,7 +187,7 @@ func (h collectionRoutesDouble) WatchHarnessChoices(ctx context.Context, req *co
 
 func serveCollections(t *testing.T, f *leadRecordsFixture, blocked map[string]*blockedCollectionWriter, policies ...*modelpolicy.Service) (lgtmv1connect.AgentServiceClient, string, *auth.Sessions) {
 	t.Helper()
-	parts := []store.Migrations{machines.Migrations(), Migrations(), auth.Migrations(), link.Migrations(), projects.Migrations()}
+	parts := []store.Migrations{machines.Migrations(), Migrations(), workflow.Migrations(), auth.Migrations(), link.Migrations(), projects.Migrations()}
 	if len(policies) != 0 {
 		parts = append(parts, settings.Migrations(), modelpolicy.Migrations())
 	}

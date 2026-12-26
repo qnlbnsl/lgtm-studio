@@ -158,10 +158,8 @@ test('Harness defaults offer Interactive only with reported support', async ({ p
     await claude.getByLabel('Run mode').selectOption(String(RunMode.ACP));
     await claude.getByLabel('Run mode').selectOption(String(RunMode.INTERACTIVE));
     await expect(claude.getByLabel('Run mode')).toHaveValue(String(RunMode.INTERACTIVE));
-    await expect(claude.getByLabel('Default model')).toHaveValue('sonnet');
-    await expect(claude.getByLabel('Default effort')).toHaveValue('high');
     expect(rig.saves.at(-1)?.harnesses.find((entry) => entry.harness === 'claude')).toMatchObject({
-      runMode: RunMode.INTERACTIVE, modelId: 'sonnet', effortId: 'high', interactiveSupport: InteractiveSupport.UNSPECIFIED,
+      runMode: RunMode.INTERACTIVE, interactiveSupport: InteractiveSupport.UNSPECIFIED,
     });
   });
 });

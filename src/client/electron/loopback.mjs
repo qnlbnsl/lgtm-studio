@@ -37,7 +37,7 @@ export function openLoopback(target, { root, trust } = {}) {
   // An idle connection closes here long before a server or a proxy would close it.
   const agent = new Agent(secure ? { keepAlive: true, timeout: 30000 } : {});
   // The agent keeps a verified connection for the next call. It takes the socket from the callback only.
-  if (secure) agent.createConnection = ({ port }, done) => { dial(port, done); };
+  if (secure) agent.createConnection = ({ port }, done) => { dial(port, done); return undefined; };
   const ports = new Map(), real = new Map(), tunnels = new Set();
   let closed = false;
   const realOrigin = port => new URL(`${target.protocol}//${target.hostname}:${port}`).origin;
@@ -61,7 +61,7 @@ export function openLoopback(target, { root, trust } = {}) {
           server.listen(0, '127.0.0.1');
         });
         server.on('listening', () => {
-          const origin = 'http://127.0.0.1:' + server.address().port;
+          const origin = 'http://127.0.0.1:' + /** @type {import('node:net').AddressInfo} */ (server.address()).port;
           real.set(origin, realOrigin(port));
           if (closed) server.close();
           resolve({ server, origin });

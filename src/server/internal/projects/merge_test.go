@@ -23,6 +23,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // mergeLinkDouble keeps the commands that Projects sends, and reports every machine as connected.
@@ -128,7 +129,7 @@ func newMergeFixture(t *testing.T) *mergeFixture {
 		t.Fatal("The merge fixture could not open Store.")
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), notify.Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations(), notify.Migrations()); err != nil {
 		t.Fatalf("The merge fixture could not apply the server migrations: %v", err)
 	}
 	observer, err := pgx.ConnectConfig(t.Context(), config.ConnConfig.Copy())

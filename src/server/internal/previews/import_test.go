@@ -5,18 +5,29 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
+	serverlink "github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
+
+// previewSelection imports the interface of one of three applications now.
+const previewSelection = `{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"},
+ {"component":"admin","part":"IMPORT_PART_INTERFACE","timing":"TIMING_SKIP"},{"component":"docs","part":"IMPORT_PART_INTERFACE","timing":"TIMING_AS_YOU_GO"},
+ {"component":"api","part":"IMPORT_PART_TESTS","timing":"TIMING_NOW"}]}`
 
 func TestManagedImportPreview(t *testing.T) {
 	t.Parallel()
@@ -36,6 +47,9 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 		_, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_request_id text DEFAULT 'request';
         ALTER TABLE projects ADD COLUMN machine_id text DEFAULT '`+desk+`';
         ALTER TABLE projects ADD COLUMN import_start_commit text DEFAULT 'head';
+        ALTER TABLE projects ADD COLUMN import_extras_inventory text DEFAULT '{"head":"head","components":[{"name":"web","packageManifests":["web/ui/package.json","web/admin/package.json"],"workspaceLockfiles":["pnpm-lock.yaml"]},{"name":"static"}]}';
+        ALTER TABLE projects ADD COLUMN import_checked_commit text DEFAULT '';
+        ALTER TABLE projects ADD COLUMN import_extras text DEFAULT '`+previewSelection+`';
         ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
         ALTER TABLE projects ADD COLUMN deleted boolean DEFAULT false;
         ALTER TABLE agents ADD COLUMN project_id text DEFAULT 'p1';
@@ -51,7 +65,7 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
         INSERT INTO import_options VALUES ('p1','',false)`)
 		return err
 	})
-	msg := &link.StartImportPreviewRequest{Name: "Catalog", Command: "npm run dev", Port: 3100}
+	msg := &link.StartImportPreviewRequest{Name: "Catalog", Command: "npm run dev", Port: 3100, Component: "web"}
 	call := func(policy, machine, agent string) *link.CallToolResponse {
 		t.Helper()
 		var reply *link.CallToolResponse
@@ -83,6 +97,17 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 		t.Fatal("unconfigured server created a preview")
 	}
 	f.service.options.ImportSetup = true
+	// The permission covers only the interface cells on Now, so no other application starts.
+	for _, component := range []string{"", "admin", "docs", "api", "web/admin", "."} {
+		msg.Component = component
+		if got := call("prepare", desk, lead).GetRefusal().GetSentence(); !strings.Contains(got, `"web"`) {
+			t.Errorf("The launch for the component %q got the refusal %q.", component, got)
+		}
+	}
+	if len(f.link.sent()) != 0 {
+		t.Fatal("started an application outside the selection")
+	}
+	msg.Component = "web"
 	first := call("prepare", desk, lead).GetStartImportPreview()
 	second := call("prepare", desk, lead).GetStartImportPreview()
 	sent := f.link.sent()
@@ -90,6 +115,19 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 		t.Fatalf("Unexpected replies %v %v (%d commands)", first, second, len(sent))
 	}
 	preview := sent[0].command.GetRunPreview()
+	checkScope := func(run *link.RunPreview) {
+		t.Helper()
+		if run.ComponentPath != "web" || !run.PreparePackages || len(run.WorkspaceLockfiles) != 1 || run.WorkspaceLockfiles[0] != "pnpm-lock.yaml" {
+			t.Fatalf("lost approved package scope: %v", run)
+		}
+		if strings.Join(run.PackageManifests, ",") != "web/ui/package.json,web/admin/package.json" {
+			t.Error("the launch lost a package", run)
+		}
+	}
+	checkScope(preview)
+	if preview.SourceCommit != "head" {
+		t.Fatal("the preview names no source commit", preview)
+	}
 	if !preview.GetPreparePackages() || preview.CheckoutPath != "/work/trees/lead" || sent[0].machineID != desk || preview.Command != msg.Command || preview.GetFolderTarget().GetKind() != link.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE {
 		t.Fatalf("Wrong execution scope: %v", preview)
 	}
@@ -126,6 +164,7 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 	if retry := call("prepare", desk, lead).GetStartImportPreview(); retry.GetState() != "starting" || retry.GetPreviewFailure().GetReason() != web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE || len(f.link.sent()) != 2 {
 		t.Fatal("explicit retry did not start", retry)
 	}
+	checkScope(f.link.sent()[1].command.GetRunPreview())
 	check(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE)
 	f.observe(desk, first.PreviewId, link.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "")
 	check(0)
@@ -148,9 +187,52 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 	if len(f.link.sent()) != 4 || f.link.sent()[3].command.GetRunPreview().GetPreparePackages() {
 		t.Fatal("manual restart requested installation")
 	}
+	// The owner's restart checks the selection again, and so does the next launch of the lead.
+	selection := func(value string) {
+		f.apply(func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE projects SET import_extras=$1", value)
+			return err
+		})
+	}
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE previews SET state='failed' WHERE id=$1", manual.PreviewId)
+		return err
+	})
+	for _, value := range []string{"", `{}`, strings.Replace(previewSelection, "TIMING_NOW", "TIMING_SKIP", 1)} {
+		selection(value)
+		if _, err := f.service.StartPreview(t.Context(), connect.NewRequest(&web.StartPreviewRequest{Id: manual.PreviewId})); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+			t.Errorf("With the selection %q, the restart got %v.", value, err)
+		}
+		if call("prepare", desk, lead).GetRefusal() == nil {
+			t.Errorf("With the selection %q, the lead launched the application.", value)
+		}
+	}
+	if len(f.link.sent()) != 4 {
+		t.Fatal("started an application without a selection")
+	}
+	// Another component never takes over the preview of the first one.
+	selection(strings.Replace(previewSelection, "TIMING_SKIP", "TIMING_NOW", 1))
+	msg.Component = "admin"
+	if got := call("manual", desk, lead).GetRefusal().GetSentence(); got != errNameTaken.Error() || len(f.link.sent()) != 4 {
+		t.Errorf("Another component of the same preview got %q.", got)
+	}
+	msg.Component = "web"
+	selection(previewSelection)
+	// A preview that the owner defines belongs to no cell, so its start installs nothing.
+	own, err := f.save(&web.SavePreviewRequest{ProjectId: "p1", Name: "Own", Command: "npm start", Port: 3205})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call("prepare", desk, "worker")
+	if _, err := f.service.StartPreview(t.Context(), connect.NewRequest(&web.StartPreviewRequest{Id: own.GetId()})); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.link.sent(); len(got) != 5 || got[4].command.GetRunPreview().GetPreparePackages() {
+		t.Fatal("the owner's own preview installed packages")
+	}
 	msg.Name, msg.Port = "Offline", 3210
 	f.link.online[desk] = false
-	if got := call("manual", desk, lead).GetStartImportPreview(); got.GetState() != "failed" || len(f.link.sent()) != 4 {
+	if got := call("manual", desk, lead).GetStartImportPreview(); got.GetState() != "failed" || len(f.link.sent()) != 5 {
 		t.Fatal(got)
 	}
 	check(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED)
@@ -160,6 +242,82 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 	check(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED)
 	f.observe(desk, replacement.PreviewId, link.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "")
 	check(0)
+
+	// The import now covers another commit. The running application still shows the earlier one.
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE projects SET import_checked_commit='refreshed'")
+		return err
+	})
+	before := len(f.link.sent())
+	old := call("manual", desk, lead).GetStartImportPreview()
+	sent = f.link.sent()
+	if len(sent) != before+1 || sent[before].command.GetStopPreview().GetPreviewId() != replacement.PreviewId || old.GetDiagnostic() == "" {
+		t.Fatal("kept an application that runs the earlier source", old)
+	}
+	f.observe(desk, replacement.PreviewId, link.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
+	if next := call("prepare", desk, lead).GetStartImportPreview(); next.GetState() != "starting" || next.PreviewId != replacement.PreviewId {
+		t.Fatal(next)
+	}
+	sent = f.link.sent()
+	checkScope(sent[len(sent)-1].command.GetRunPreview())
+	if got := sent[len(sent)-1].command.GetRunPreview().GetSourceCommit(); got != "refreshed" {
+		t.Fatal("started without the new source commit", got)
+	}
+	if again := call("prepare", desk, lead).GetStartImportPreview(); again.GetState() != "starting" || len(f.link.sent()) != len(sent) {
+		t.Fatal("a status check restarted the preview", again)
+	}
+
+	// The owner's restart binds the preview as well.
+	f.observe(desk, replacement.PreviewId, link.PreviewRunState_PREVIEW_RUN_STATE_FAILED, "It exited.")
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE projects SET import_checked_commit='latest'")
+		return err
+	})
+	if _, err := f.service.StartPreview(t.Context(), connect.NewRequest(&web.StartPreviewRequest{Id: replacement.PreviewId})); err != nil {
+		t.Fatal(err)
+	}
+	sent = f.link.sent()
+	checkScope(sent[len(sent)-1].command.GetRunPreview())
+	if got := sent[len(sent)-1].command.GetRunPreview().GetSourceCommit(); got != "latest" {
+		t.Fatal("restarted without the new source commit", got)
+	}
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		if err := f.service.settleRun(ctx, tx, serverlink.Settlement{MachineID: desk, Command: sent[len(sent)-1].command, Outcome: serverlink.OutcomeFailed, RunnerTooOld: true}); err != nil {
+			return err
+		}
+		failure, err := ImportFailure(ctx, tx, "p1")
+		if !strings.Contains(failure.GetSentence(), "runner on this machine needs an update") {
+			t.Errorf("Import center reported %v", failure)
+		}
+		return err
+	})
+	selection(strings.ReplaceAll(previewSelection, "web", "static"))
+	msg.Name, msg.Port, msg.Component = "Static", 3321, "static"
+	if got := call("prepare", desk, lead).GetStartImportPreview(); got.GetState() != "starting" || f.link.sent()[len(sent)].command.GetRunPreview().PreparePackages {
+		t.Error("package-free preview requested preparation", got)
+	}
+	selection(strings.ReplaceAll(previewSelection, "web", "src/client"))
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE projects SET import_extras_inventory='{"head":"head","components":[{"name":"src/client","packageManifests":["src/client/ui/package.json"],"workspaceLockfiles":["pnpm-lock.yaml"]}]}'`)
+		return err
+	})
+	msg.Name, msg.Port, msg.Component = "Client", 3322, "src/client"
+	if got := call("prepare", desk, lead).GetStartImportPreview(); got.GetState() != "starting" {
+		t.Fatal(got)
+	}
+	raw, err := os.ReadFile("../../../contracts/testdata/preview-package.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := new(link.RunPreview)
+	if err := protojson.Unmarshal(raw, expected); err != nil {
+		t.Fatal(err)
+	}
+	actual := proto.CloneOf(f.link.sent()[len(sent)+1].command.GetRunPreview())
+	actual.PreviewId, actual.CheckoutPath, actual.SourceCommit, actual.Command, actual.Port, actual.FolderTarget = "", "", "", "", 0, nil
+	if !proto.Equal(actual, expected) {
+		t.Errorf("scope sent to the runner: %v", actual)
+	}
 }
 
 func TestImportTeamBrowserAccess(t *testing.T) {
@@ -194,6 +352,9 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
 		_, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_request_id text DEFAULT 'request';
         ALTER TABLE projects ADD COLUMN machine_id text DEFAULT '`+desk+`';
         ALTER TABLE projects ADD COLUMN import_start_commit text DEFAULT 'head';
+        ALTER TABLE projects ADD COLUMN import_extras_inventory text DEFAULT '{"head":"head","components":[{"name":"web","packageManifests":["web/ui/package.json","web/admin/package.json"],"workspaceLockfiles":["pnpm-lock.yaml"]},{"name":"static"}]}';
+        ALTER TABLE projects ADD COLUMN import_checked_commit text DEFAULT '';
+        ALTER TABLE projects ADD COLUMN import_extras text DEFAULT '`+previewSelection+`';
         ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
         ALTER TABLE projects ADD COLUMN deleted boolean DEFAULT false;
         ALTER TABLE agents ADD COLUMN project_id text DEFAULT 'p1';
@@ -230,7 +391,7 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
 		t.Helper()
 		var result *link.StartImportPreviewResult
 		f.apply(func(ctx context.Context, tx *store.Tx) error {
-			reply, err := f.service.StartImportPreview(ctx, tx, desk, &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_StartImportPreview{StartImportPreview: &link.StartImportPreviewRequest{Name: name, Command: "npm run dev", Port: port}}})
+			reply, err := f.service.StartImportPreview(ctx, tx, desk, &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_StartImportPreview{StartImportPreview: &link.StartImportPreviewRequest{Name: name, Command: "npm run dev", Port: port, Component: "web"}}})
 			result = reply.GetStartImportPreview()
 			return err
 		})
@@ -384,7 +545,7 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
 		if err != nil {
 			return err
 		}
-		if path, got, err := f.service.restartCheckout(ctx, tx, rec); err != nil || got != policy || path != "/work/trees/team" {
+		if path, got, err := f.service.restartCheckout(ctx, tx, rec); err != nil || got.Folder != "web" || got.Prepare != (policy == "prepare") || path != "/work/trees/team" {
 			t.Fatalf("managed checkout: %q %v %v", path, got, err)
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO agents(id,machine_id,role,started_by_agent_id,branch,worktree_path)

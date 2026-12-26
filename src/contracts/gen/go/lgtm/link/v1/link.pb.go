@@ -350,8 +350,10 @@ type GetPushTokenRequest struct {
 	// machine_credentials set to true otherwise. folder_id is empty, because the folder does not
 	// exist yet.
 	CloneOperationId string `protobuf:"bytes,4,opt,name=clone_operation_id,json=cloneOperationId,proto3" json:"clone_operation_id,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Only a dispatched MakeRepository with explicit publication permission.
+	CreationOperationId string `protobuf:"bytes,170,opt,name=creation_operation_id,json=creationOperationId,proto3" json:"creation_operation_id,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *GetPushTokenRequest) Reset() {
@@ -408,6 +410,13 @@ func (x *GetPushTokenRequest) GetGitRemoteOperationId() string {
 func (x *GetPushTokenRequest) GetCloneOperationId() string {
 	if x != nil {
 		return x.CloneOperationId
+	}
+	return ""
+}
+
+func (x *GetPushTokenRequest) GetCreationOperationId() string {
+	if x != nil {
+		return x.CreationOperationId
 	}
 	return ""
 }
@@ -1373,7 +1382,7 @@ type Hello struct {
 	MachineId string `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
 	// 32 random bytes, new for each stream.
 	MachineNonce []byte `protobuf:"bytes,2,opt,name=machine_nonce,json=machineNonce,proto3" json:"machine_nonce,omitempty"`
-	// The revision of this package that the runner speaks, which is 7. A server refuses a
+	// The revision of this package that the runner speaks, which is 9. A server refuses a
 	// revision it does not speak with `failed_precondition`.
 	LinkRevision uint32 `protobuf:"varint,3,opt,name=link_revision,json=linkRevision,proto3" json:"link_revision,omitempty"`
 	// The runner chooses a canonical version 7 UUID once per process and repeats it on reconnect.
@@ -1397,8 +1406,13 @@ type Hello struct {
 	RunnerDigest []byte `protobuf:"bytes,11,opt,name=runner_digest,json=runnerDigest,proto3" json:"runner_digest,omitempty"`
 	// True when the runner verifies the approved workflow digest before executing an action.
 	VerifiesActionWorkflow bool `protobuf:"varint,12,opt,name=verifies_action_workflow,json=verifiesActionWorkflow,proto3" json:"verifies_action_workflow,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// True when the runner obeys GitHubMergeSync.fetch_only. The server never sends such a sync to
+	// another runner, because it would merge the commit into the main checkout.
+	FetchesMergeCommit bool `protobuf:"varint,283,opt,name=fetches_merge_commit,json=fetchesMergeCommit,proto3" json:"fetches_merge_commit,omitempty"`
+	// This runner installs only the approved packages of a preview cell.
+	ScopesPreviewPackages bool `protobuf:"varint,285,opt,name=scopes_preview_packages,json=scopesPreviewPackages,proto3" json:"scopes_preview_packages,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *Hello) Reset() {
@@ -1511,6 +1525,20 @@ func (x *Hello) GetRunnerDigest() []byte {
 func (x *Hello) GetVerifiesActionWorkflow() bool {
 	if x != nil {
 		return x.VerifiesActionWorkflow
+	}
+	return false
+}
+
+func (x *Hello) GetFetchesMergeCommit() bool {
+	if x != nil {
+		return x.FetchesMergeCommit
+	}
+	return false
+}
+
+func (x *Hello) GetScopesPreviewPackages() bool {
+	if x != nil {
+		return x.ScopesPreviewPackages
 	}
 	return false
 }
@@ -1637,7 +1665,7 @@ type Welcome struct {
 	// The server's clock, read after Proof verified and before Welcome was sent. Commands.proto
 	// says how the machine uses it.
 	ServerTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=server_time,json=serverTime,proto3" json:"server_time,omitempty"`
-	// The revision of this package that the server speaks, which is 7.
+	// The revision of this package that the server speaks, which is 9.
 	LinkRevision uint32 `protobuf:"varint,5,opt,name=link_revision,json=linkRevision,proto3" json:"link_revision,omitempty"`
 	// True when this server accepts FOLDER_REFUSAL_NOT_FOUND in folder reports. Added on
 	// 2026-12-08. An absent or false value requires the runner to send the older
@@ -2335,12 +2363,13 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\x06offset\x18\x04 \x01(\x04R\x06offset\"@\n" +
 	"\x16ReadAttachmentResponse\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x12\n" +
-	"\x04size\x18\x02 \x01(\x04R\x04size\"\xc1\x01\n" +
+	"\x04size\x18\x02 \x01(\x04R\x04size\"\xf6\x01\n" +
 	"\x13GetPushTokenRequest\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12(\n" +
 	"\x10merge_command_id\x18\x02 \x01(\tR\x0emergeCommandId\x125\n" +
 	"\x17git_remote_operation_id\x18\x03 \x01(\tR\x14gitRemoteOperationId\x12,\n" +
-	"\x12clone_operation_id\x18\x04 \x01(\tR\x10cloneOperationId\"\xbf\x02\n" +
+	"\x12clone_operation_id\x18\x04 \x01(\tR\x10cloneOperationId\x123\n" +
+	"\x15creation_operation_id\x18\xaa\x01 \x01(\tR\x13creationOperationId\"\xbf\x02\n" +
 	"\x14GetPushTokenResponse\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x129\n" +
 	"\n" +
@@ -2400,7 +2429,7 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\rheartbeat_ack\x18\x03 \x01(\v2\x1a.lgtm.link.v1.HeartbeatAckH\x00R\fheartbeatAck\x125\n" +
 	"\tevent_ack\x18\x04 \x01(\v2\x16.lgtm.link.v1.EventAckH\x00R\beventAck\x121\n" +
 	"\acommand\x18\x05 \x01(\v2\x15.lgtm.link.v1.CommandH\x00R\acommandB\x06\n" +
-	"\x04kind\"\xb9\x04\n" +
+	"\x04kind\"\xad\x05\n" +
 	"\x05Hello\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12#\n" +
@@ -2415,7 +2444,9 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\x0frunner_artifact\x18\n" +
 	" \x01(\tR\x0erunnerArtifact\x12#\n" +
 	"\rrunner_digest\x18\v \x01(\fR\frunnerDigest\x128\n" +
-	"\x18verifies_action_workflow\x18\f \x01(\bR\x16verifiesActionWorkflow\"Y\n" +
+	"\x18verifies_action_workflow\x18\f \x01(\bR\x16verifiesActionWorkflow\x121\n" +
+	"\x14fetches_merge_commit\x18\x9b\x02 \x01(\bR\x12fetchesMergeCommit\x127\n" +
+	"\x17scopes_preview_packages\x18\x9d\x02 \x01(\bR\x15scopesPreviewPackagesJ\x06\b\x9c\x02\x10\x9d\x02\"Y\n" +
 	"\tChallenge\x12!\n" +
 	"\fserver_nonce\x18\x01 \x01(\fR\vserverNonce\x12)\n" +
 	"\x10server_signature\x18\x02 \x01(\fR\x0fserverSignature\"4\n" +

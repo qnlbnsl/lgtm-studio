@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/config"
-	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/harness"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/toolpath"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/toolsets"
 )
 
@@ -346,7 +346,7 @@ func newScan(ctx context.Context, checkout string, env []string, state string) (
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	s := &scan{ctx: ctx, home: home, checkout: checkout, scratch: scratch, state: state, tools: toolsFolder(state),
-		path: filepath.SplitList(variable(env, "PATH")), trusted: harness.ToolCheck(home)}
+		path: filepath.SplitList(variable(env, "PATH")), trusted: toolpath.ToolCheck(home)}
 	return s, func() { cancel(); _ = os.RemoveAll(scratch) }, nil
 }
 

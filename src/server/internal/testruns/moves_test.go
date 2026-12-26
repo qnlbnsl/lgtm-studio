@@ -169,7 +169,7 @@ func TestPartReassignmentFencesAllEarlierReports(t *testing.T) {
 				}
 			case "role withdrawn":
 				f.write(t, func(ctx context.Context, tx *store.Tx) error {
-					_, err := f.part.registry.SetRoles(ctx, tx, original, true, false, 0)
+					_, err := f.part.registry.SetRoles(ctx, tx, original, true, false, false, 0)
 					return err
 				})
 				result(job.GetJobId(), "pkg TestB", linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_FAILED)
@@ -293,7 +293,7 @@ func TestStopWhileFetchingThenRemovingTheRunner(t *testing.T) {
 			t.Fatal("The cancelled job received source data.")
 		}
 		f.write(t, func(ctx context.Context, tx *store.Tx) error {
-			return f.part.stopRun(ctx, tx, run)
+			return f.part.stopRun(ctx, tx, run, "")
 		})
 		return nil
 	})
@@ -351,7 +351,7 @@ WHERE run_id = $1 AND machine_id = $2 AND state = 'queued' AND offline_since IS 
 			switch reason {
 			case "role withdrawn before the next sweep":
 				f.write(t, func(ctx context.Context, tx *store.Tx) error {
-					_, err := f.part.registry.SetRoles(ctx, tx, runner, true, false, 0)
+					_, err := f.part.registry.SetRoles(ctx, tx, runner, true, false, false, 0)
 					return err
 				})
 			case "lost fit after reconnect":
@@ -525,13 +525,13 @@ func TestDispatchRechecksTheSelectedRunner(t *testing.T) {
 	}
 	f.commands.offline[runner] = true
 	for _, machine := range []string{runner, wrongOS, f.agentMachine} {
-		sent, err := f.part.sendJob(t.Context(), job, definition.Suites[0], machine)
+		sent, _, err := f.part.sendJob(t.Context(), job, definition.Suites[0], machine)
 		if err != nil || sent || len(f.commands.take(machine)) != 0 {
 			t.Fatalf("Dispatch to an ineligible machine got sent=%t, err=%v.", sent, err)
 		}
 	}
 	delete(f.commands.offline, runner)
-	if sent, err := f.part.sendJob(t.Context(), job, definition.Suites[0], runner); err != nil || !sent {
+	if sent, _, err := f.part.sendJob(t.Context(), job, definition.Suites[0], runner); err != nil || !sent {
 		t.Fatalf("Dispatch after reconnect got sent=%t, err=%v.", sent, err)
 	}
 }

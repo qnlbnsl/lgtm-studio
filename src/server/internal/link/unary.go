@@ -204,72 +204,88 @@ func PreparePreview(ctx context.Context, inspect func(context.Context) (*linkv1.
 func (s *Service) CallTool(ctx context.Context, req *connect.Request[linkv1.CallToolRequest]) (*connect.Response[linkv1.CallToolResponse], error) {
 	msg := req.Msg
 	var preview inspectPreview
-	response, err := serveUnaryLink(ctx, s, req.Header().Values(linkTokenHeader), validCallTool(msg),
-		func(ctx context.Context, tx *store.Tx, state *State, machineID, admittedRun string) (*linkv1.CallToolResponse, error) {
-			agentState, run, err := readUnaryStart(ctx, tx, machineID, msg.GetAgentId(), msg.GetStartId())
-			if err != nil {
+	asking, questions := WithQuestions(ctx)
+	run := func(ctx context.Context, tx *store.Tx, state *State, machineID, admittedRun string) (*linkv1.CallToolResponse, error) {
+		agentState, run, err := readUnaryStart(ctx, tx, machineID, msg.GetAgentId(), msg.GetStartId())
+		if err != nil {
+			return nil, err
+		}
+		if !currentUnaryStart(agentState) || msg.GetRunId() != admittedRun {
+			return nil, wrongUnaryStart()
+		}
+		if run != "" && run != admittedRun {
+			// A restarted runner relays the calls that its keepers held, with its new run. The
+			// agent names the older run until the runner's inventory adopts the start, so the
+			// call waits for that inventory (issue 1870). After it, the start is not current.
+			var inventoryReceived bool
+			if err := tx.QueryRow(ctx, `
+SELECT agent_starts_received FROM link_connections WHERE machine_id = $1`, machineID).Scan(&inventoryReceived); err != nil {
 				return nil, err
 			}
-			if !currentUnaryStart(agentState) || msg.GetRunId() != admittedRun {
+			if inventoryReceived {
 				return nil, wrongUnaryStart()
 			}
-			if run != "" && run != admittedRun {
-				// A restarted runner relays the calls that its keepers held, with its new run. The
-				// agent names the older run until the runner's inventory adopts the start, so the
-				// call waits for that inventory (issue 1870). After it, the start is not current.
-				var inventoryReceived bool
-				if err := tx.QueryRow(ctx, `
-SELECT agent_starts_received FROM link_connections WHERE machine_id = $1`, machineID).Scan(&inventoryReceived); err != nil {
-					return nil, err
-				}
-				if inventoryReceived {
-					return nil, wrongUnaryStart()
-				}
-				return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has not applied the runner's inventory yet."))
+			return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has not applied the runner's inventory yet."))
+		}
+		if run == "" {
+			return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has not applied the agent's start yet."))
+		}
+		if msg.GetBrowserTab() != nil {
+			if s.browserTab == nil || agentState != "working" {
+				return nil, wrongUnaryStart()
 			}
-			if run == "" {
-				return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has not applied the agent's start yet."))
+			if stopping, err := s.agentStopping(ctx, tx, machineID, msg.GetAgentId(), msg.GetStartId()); err != nil {
+				return nil, err
+			} else if stopping {
+				return nil, wrongUnaryStart()
 			}
-			if msg.GetBrowserTab() != nil {
-				if s.browserTab == nil || agentState != "working" {
-					return nil, wrongUnaryStart()
-				}
-				if stopping, err := s.agentStopping(ctx, tx, machineID, msg.GetAgentId(), msg.GetStartId()); err != nil {
-					return nil, err
-				} else if stopping {
-					return nil, wrongUnaryStart()
-				}
-				// The relay must never hold the machine lock while the desktop answers,
-				// or write the page content to the normal tool receipt.
-				return &linkv1.CallToolResponse{}, nil
+			if refusal, err := s.authorizeTool(ctx, tx, msg); err != nil {
+				return nil, err
+			} else if refusal != nil {
+				return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: refusal}}, nil
 			}
-			if state.callTool == nil {
-				return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part answers tool calls."))
+			// The relay must never hold the machine lock while the desktop answers,
+			// or write the page content to the normal tool receipt.
+			return &linkv1.CallToolResponse{}, nil
+		}
+		if state.callTool == nil {
+			return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part answers tool calls."))
+		}
+		if msg.GetReadDesignRecord().GetKind() == "preview" || msg.GetCaptureUiPage() != nil || msg.GetCheckUiItem() != nil || msg.GetAddUiFlow() != nil {
+			preview = nil
+			ctx = context.WithValue(ctx, previewKey{}, &preview)
+		}
+		reply, err := state.callTool(ctx, tx, machineID, msg)
+		// Preserve transport and database retries, but do not mislabel a handler failure
+		// as an unavailable database. Never send arbitrary handler text to the caller.
+		if err != nil {
+			var rpc *connect.Error
+			var db *store.Error
+			var committed interface{ CommitRefusal() *connect.Error }
+			switch {
+			case errors.As(err, &rpc), errors.As(err, &db), errors.As(err, &committed), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+			case errors.Is(err, pgx.ErrNoRows):
+				return nil, connect.NewError(connect.CodeNotFound, errors.New("The tool record no longer exists."))
+			default:
+				return nil, connect.NewError(connect.CodeInternal, errors.New("The tool handler failed."))
 			}
-			if msg.GetReadDesignRecord().GetKind() == "preview" || msg.GetCaptureUiPage() != nil || msg.GetCheckUiItem() != nil || msg.GetAddUiFlow() != nil {
-				preview = nil
-				ctx = context.WithValue(ctx, previewKey{}, &preview)
-			}
-			reply, err := state.callTool(ctx, tx, machineID, msg)
-			// Preserve transport and database retries, but do not mislabel a handler failure
-			// as an unavailable database. Never send arbitrary handler text to the caller.
-			if err != nil {
-				var rpc *connect.Error
-				var db *store.Error
-				var committed interface{ CommitRefusal() *connect.Error }
-				switch {
-				case errors.As(err, &rpc), errors.As(err, &db), errors.As(err, &committed), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-				case errors.Is(err, pgx.ErrNoRows):
-					return nil, connect.NewError(connect.CodeNotFound, errors.New("The tool record no longer exists."))
-				default:
-					return nil, connect.NewError(connect.CodeInternal, errors.New("The tool handler failed."))
-				}
-			}
-			if err == nil && preview == nil && reply.GetResult() == nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.New("The tool returned no result or refusal."))
-			}
-			return reply, err
-		})
+		}
+		if err == nil && questions.Open() {
+			return nil, errQuestions
+		}
+		if err == nil && preview == nil && reply.GetResult() == nil {
+			return nil, connect.NewError(connect.CodeInternal, errors.New("The tool returned no result or refusal."))
+		}
+		return reply, err
+	}
+	serve := func() (*connect.Response[linkv1.CallToolResponse], error) {
+		return serveUnaryLink(asking, s, req.Header().Values(linkTokenHeader), validCallTool(msg), run)
+	}
+	response, err := serve()
+	if err != nil && questions.Open() && ctx.Err() == nil {
+		questions.Answer(ctx)
+		response, err = serve()
+	}
 	if err == nil && preview != nil {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -283,7 +299,7 @@ SELECT agent_starts_received FROM link_connections WHERE machine_id = $1`, machi
 		}
 		return connect.NewResponse(result), nil
 	}
-	if err == nil && msg.GetBrowserTab() != nil {
+	if err == nil && msg.GetBrowserTab() != nil && response.Msg.GetResult() == nil {
 		response.Msg = s.browserTab(ctx, msg)
 	}
 	return response, err
@@ -295,7 +311,7 @@ SELECT agent_starts_received FROM link_connections WHERE machine_id = $1`, machi
 func (s *Service) GetSignIn(ctx context.Context, req *connect.Request[linkv1.GetSignInRequest]) (*connect.Response[linkv1.GetSignInResponse], error) {
 	msg := req.Msg
 	return serveUnaryLink(ctx, s, req.Header().Values(linkTokenHeader),
-		runUUID.MatchString(msg.GetSignInId()) && proto.Size(msg) <= unaryLinkLimit,
+		(msg.LocalModelUrl == "" && runUUID.MatchString(msg.GetSignInId()) || msg.LocalModelUrl != "" && msg.SignInId == "" && msg.RenewalId == "") && proto.Size(msg) <= unaryLinkLimit,
 		func(ctx context.Context, tx *store.Tx, state *State, machineID, _ string) (*linkv1.GetSignInResponse, error) {
 			get, _ := state.signInHandlers()
 			if get == nil {
@@ -317,6 +333,9 @@ func (s *Service) GetPushToken(ctx context.Context, req *connect.Request[linkv1.
 	if clone {
 		valid = msg.GetFolderId() == "" && msg.GetMergeCommandId() == "" && msg.GetGitRemoteOperationId() == "" &&
 			runUUID.MatchString(msg.GetCloneOperationId())
+	}
+	if id := msg.GetCreationOperationId(); id != "" {
+		valid = !clone && msg.GetFolderId() == "" && msg.GetMergeCommandId() == "" && msg.GetGitRemoteOperationId() == "" && runUUID.MatchString(id)
 	}
 	response, err := serveUnaryLink(ctx, s, req.Header().Values(linkTokenHeader),
 		valid && proto.Size(msg) <= unaryLinkLimit,

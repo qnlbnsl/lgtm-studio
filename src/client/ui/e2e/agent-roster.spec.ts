@@ -259,7 +259,7 @@ rosterTest('G3 replays a lost nudge receipt and reflects only watched configurat
   await expect.poll(() => rig.nudge.calls.length).toBe(3);
   expect(rig.nudge.calls[2]?.body.toAgentIds).toEqual([stopped.id]);
   expect(rig.nudge.calls[2]?.reply({ post: { ...post, id: 'roster-stopped-post', sequence: 2n, toAgentIds: [stopped.id], wakeOutcomes: [{ refusal: ModelRejectionCode.STALE_BINDING }] } })).toBe(true);
-  await expect(roster.getByRole('link', { name: 'Post saved. Studio refused delivery.' })).toBeVisible();
+  await expect(roster.getByRole('link', { name: 'Post saved. The original assignment is no longer valid.' })).toBeVisible();
   await expect(roster.getByRole('row', { name: /Stopped worker/ })).toContainText('Stopped');
   await archive.click();
 
@@ -326,4 +326,8 @@ rosterTest('G4 leaves Ask before every change out of the level menu of a Codex a
   const elsewhere = { ...codex, id: 'roster-codex-elsewhere', name: 'Codex elsewhere', runnerId: siteMachine.id };
   rig.agentSaved(elsewhere);
   expect(await levels(elsewhere)).toContain('Ask before every change');
+  // The profile and the workflow of this agent let it read only.
+  const reader = { ...codex, id: 'roster-reader', name: 'Reader', permissionLevel: PermissionLevel.READ_ONLY, highestLevel: PermissionLevel.READ_ONLY };
+  rig.agentSaved(reader);
+  expect(await levels(reader)).toEqual(['Read only']);
 });

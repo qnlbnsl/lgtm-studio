@@ -21,6 +21,9 @@ var (
 type runnerTurn struct {
 	number uint64
 	chat   *projectChatTurn
+	// closing is the request for a closing report that the turn's prompt asks, or "". The runner
+	// returns it with the report of the turn, because the agent cannot name it.
+	closing string
 	// initial marks the first turn of a start, which StartAgent.opening_turn numbers.
 	initial  bool
 	previous <-chan struct{}
@@ -86,20 +89,20 @@ func (r *Runner) admitPrompt(request *linkv1.Prompt, canStart func() bool) (acti
 	files := r.messageFilesOf(request.GetAgentId(), request.GetTurn(), request.GetAttachments())
 	return r.admitTurnWith(request.GetAgentId(), request.GetStartId(), request.GetTurn(), request.GetDispatchOrder(), true, func(*acpSession) string {
 		return request.GetText()
-	}, files, canStart)
+	}, files, request.GetClosingRequestId(), canStart)
 }
 
 // admitTurn admits one exact turn on an idle session, whose prompt text writes. A text of "" says
 // that the harness has no such prompt, and the command is unsupported.
 func (r *Runner) admitTurn(agent, start string, turn uint64, text func(*acpSession) string, canStart func() bool) (action, error) {
-	return r.admitTurnWith(agent, start, turn, 0, false, text, nil, canStart)
+	return r.admitTurnWith(agent, start, turn, 0, false, text, nil, "", canStart)
 }
 
 // admitTurnWith is admitTurn for a message with attached files. With files, the text may be "". The
 // prompt of a message reports on its receipt that it began its turn (announceMessage), also one
 // with no dispatch order that the server sent to an idle agent with no waiting row (Delivery
 // receipt, rule 5).
-func (r *Runner) admitTurnWith(agent, start string, turn, dispatchOrder uint64, message bool, text func(*acpSession) string, files *messageFiles, canStart func() bool) (action, error) {
+func (r *Runner) admitTurnWith(agent, start string, turn, dispatchOrder uint64, message bool, text func(*acpSession) string, files *messageFiles, closing string, canStart func() bool) (action, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closing {
@@ -122,7 +125,7 @@ func (r *Runner) admitTurnWith(agent, start string, turn, dispatchOrder uint64, 
 	previous := l.turn
 	t := newRunnerTurn(turn)
 	t.previous = previous.numbered
-	t.files = files
+	t.files, t.closing = files, closing
 	if message {
 		t.delivered = make(chan struct{})
 		t.beganOnly = dispatchOrder == 0
@@ -713,6 +716,7 @@ func (r *Runner) stopAgent(ctx context.Context, request *linkv1.StopAgent, canSt
 		case err == nil && record.AgentID == request.AgentId && record.StartID == request.StartId:
 			l = newLead(record.AgentID, record.StartID, record.RunID)
 			l.record = record
+			l.worktree, l.giveBack = record.Worktree, record.Phase == guardRefused && !request.GetKeepCheckout()
 		default:
 			r.mu.Unlock()
 			return actionFailed, errGuardJournal

@@ -79,15 +79,22 @@ func TestAnImportSaysWhatAGraphLacks(t *testing.T) {
 	folders := partial
 	folders.agentReviewed, folders.hasPlan = false, false
 	folders.analysis = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_FOLDERS
-	if got := importShortfall(folders, "base"); !strings.Contains(got, "No reviewed boundaries") {
+	folders.incompleteSentence = "The agent could not start. The account has no session."
+	if got := importShortfall(folders, "base"); got != folders.incompleteSentence {
 		t.Errorf("A folder map says %q.", got)
+	}
+	folders.incompleteSentence = ""
+	if got := importShortfall(folders, "base"); !strings.Contains(got, "No reviewed boundaries") {
+		t.Errorf("A folder map without a cause says %q.", got)
 	}
 }
 
 func TestImportMapNotice(t *testing.T) {
 	for _, state := range []string{"failed", "interrupted", "blocked", "working", "mapped", "partial", "reused"} {
 		mapped := state == "mapped" || state == "partial" || state == "reused"
-		if importMapNotice("delivery", state, false) || importMapNotice("import", state, true) != mapped || importMapNotice("define", state, false) != (state != "working") {
+		ready := state == "mapped" || state == "reused"
+		if importMapNotice("delivery", state, false, true) || importMapNotice("import", state, true, true) != mapped ||
+			importMapNotice("define", state, false, true) != (state != "working") || importMapNotice("define", state, false, false) != ready {
 			t.Fatal(state)
 		}
 	}

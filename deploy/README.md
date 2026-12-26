@@ -52,7 +52,7 @@ deploy/package-server.sh v1.2.3 "$(git rev-parse HEAD)" LGTM-Studio-server-linux
 ```
 
 The command builds the committed source tree and downloads the pinned dependencies.
-It saves five images and the matching setup guide.
+It saves six images, which include the review browser, and the matching setup guide.
 It never publishes a release.
 Run `deploy/test/package-server.sh` for an offline fixture check with the Compose parser.
 Verify the real archive on a clean host before publication.
@@ -70,17 +70,17 @@ machine, so commit the workflow files before testing them there.
 | [Runner tests](../.github/workflows/runner-tests.yml) | It runs the Go runner test pool with the race detector. The `packages` input can select one package pattern. |
 | [Server tests](../.github/workflows/server-tests.yml) | It runs the Go server test pool with the race detector and a disposable PostgreSQL instance. |
 | [Protocol contracts](../.github/workflows/contracts.yml) | It lints the Protocol Buffers, regenerates the bindings, runs the contract tests, and checks that generation leaves the bindings clean. |
-| [Website checks and build](../.github/workflows/website.yml) | It checks the types of the interface, verifies the text catalog, and uploads the built interface. |
-| [Website browser tests](../.github/workflows/website-browser.yml) | It runs the desktop and phone Playwright projects as separate matrix jobs. Each job uploads its test report and any test output. |
+| [Interface checks and build](../.github/workflows/website.yml) | It checks the types of the interface, verifies the text catalog, and uploads the built interface. |
+| [Interface browser tests](../.github/workflows/website-browser.yml) | It runs the desktop and phone Playwright projects as separate matrix jobs. Each job uploads its test report and any test output. |
 | [Paired server and runner checks](../.github/workflows/paired-tests.yml) | It runs the paired Go and browser checks with disposable PostgreSQL. Choose `link` to run just the Actions checks across the runner-server link. |
-| [Deployment script checks](../.github/workflows/deploy-checks.yml) | It checks the installer, runner provisioning, Docker Compose model, workflow folder, startup, test ports and recovery policy with disposable fixtures. |
+| [Deployment script checks](../.github/workflows/deploy-checks.yml) | It checks the installer, runner provisioning, Docker Compose model, startup, test ports and recovery policy with disposable fixtures. |
 | [Private details check](../.github/workflows/private-details.yml) | It checks tracked files for private details. |
 
 Use a Linux machine for the full set. Put Go 1.26.11, Node.js 26.13.0 and pnpm
 12.16.1 on the runner's search path. The test pools use GNU command-line
 tools and a C compiler for the race detector. The server and paired checks
 use Docker to run the disposable database. The deployment script checks use
-the Docker Compose command and `jq`.
+the Docker Compose command, `jq`, Python 3 and the `ip` command.
 
 Browser checks need Chromium's system libraries, a writable browser cache,
 `ip` and permission to create a network namespace. The paired checks need
@@ -98,9 +98,14 @@ counts from the reports. GitHub keeps the uploads on the run page.
 On Linux, `deploy/stack-service.sh` runs the stack as the systemd user service
 `lgtm-stack.service`. The service starts the stack when the computer starts,
 and it retries a start that failed. Docker restarts a container that stopped
-on its own. The everyday stack answers over Hypertext Transfer
-Protocol (HTTP) on the loopback port 8790 and over HTTP Secure (HTTPS) on the
-loopback port 8791. The old service keeps the ports 8787 and 8788.
+on its own. When such a restart fails, for example because the computer ran out
+of memory, Docker does not try again, and the container stays down. Run
+`systemctl --user restart lgtm-stack.service` to bring the stack back. The
+restart creates the containers again and keeps the data.
+
+The everyday stack answers over Hypertext Transfer Protocol (HTTP) on the
+loopback port 8790 and over HTTP Secure (HTTPS) on the loopback port 8791. The
+old service keeps the ports 8787 and 8788.
 
 The data stays in two places. PostgreSQL, which also holds the OpenBao vault,
 keeps its files in the Docker volume `lgtm-stack_pgdata`. The keys, passwords,
@@ -125,8 +130,11 @@ deploy/stack-service.sh runner
   still serves. It then stops the service, takes a backup and starts the
   service with the new images. Every project, machine, agent record and
   sign-in stays. A managed runner gets its update from the server when
-  it connects. Older local installations use the runner installer after the
-  server answers. Pass `--no-backup` to skip the backup. Pass `--no-runner`
+  it connects. The update uses the runner installer for an older local
+  installation, and for a managed runner of this computer whose link revision
+  differs from the new stack's. A runner of this computer that was stopped
+  before the update stays stopped, and the command says so.
+  Pass `--no-backup` to skip the backup. Pass `--no-runner`
   to skip the local installer. The server still manages enrolled runners.
   An update removes the nightly backup timer that an earlier version installed.
 - **backup**: It stops the service for a moment, copies the volume and the
@@ -172,6 +180,10 @@ Run `deploy/up.sh --until vault` from the repository root to start just
 PostgreSQL and OpenBao. The launcher prints `postgres and openbao are healthy`
 when both services are ready. OpenBao reads the same seal key on subsequent
 launches.
+
+If an existing network needs replacement, `--until vault` refuses the start
+before making changes. Run a full start with the same project and settings
+so that the website also comes back.
 
 The Compose project defaults to `lgtm` and the state directory defaults to
 `deploy/.state`. To use a separate installation, set `COMPOSE_PROJECT_NAME`
@@ -230,7 +242,7 @@ Follow [Remove the runner or join again](#remove-the-runner-or-join-again) for e
 ## What the host needs
 
 Use Linux with Docker Engine 28 or newer, Docker Compose 5.5 or newer, and the
-`flock` command. The full stack launcher uses `jq` to check the resolved web
+`flock`, `python3` and `ip` commands. The full stack launcher uses `jq` to check the resolved web
 ports. Older Docker Engine releases can expose a published loopback port to
 other hosts on the same local network.
 
@@ -245,6 +257,35 @@ Compose profiles. To select another settings file, set `COMPOSE_ENV_FILES` in
 the shell to one regular file. Keep `COMPOSE_FILE`, `COMPOSE_ENV_FILES`, and
 `COMPOSE_PROFILES` out of the settings file.
 
+### A private network range for each stack
+
+On 2026-12-24, Studio assigned the seven Docker bridges separate /28 subnets within one private /24 range.
+The `LGTM_STACK_NETWORK_PREFIX` setting gives the first three octets of that range.
+The default is `10.253.247`.
+Use a different private range for each stack on the same computer.
+Before startup, `deploy/up.sh` checks the range against the host's routes, including routes through a virtual private network.
+The default route and the stack's own connected bridge routes are allowed.
+If another route overlaps, choose an unused prefix in the settings file.
+The first start after this update can replace networks that Docker assigned automatically.
+A prefix change can also require replacement.
+Before starting PostgreSQL, the launcher compares the project's existing subnets with the resolved Compose settings.
+If they differ, a full start checks the settings and prepares the images while the old stack still serves.
+It builds the local images and fetches missing PostgreSQL and OpenBao images.
+With `--no-build`, all six images must already be available locally.
+A failed build, download or image check leaves the running stack up.
+
+The launcher checks every project bridge before preparing the images and again just before shutdown.
+If a container outside the project is attached, the launcher stops and names the container and network.
+Move that container off the network before retrying.
+After these checks pass, the website goes offline while Compose removes the project's containers and networks and starts the stack again.
+The database volume and the state folder are kept.
+If the change is interrupted, run the same start command again with the same project and settings.
+The installed service uses the same launcher.
+A service restart or update already takes the project down before startup.
+Personal mode does not use these networks.
+
+### Website ports
+
 The stack serves Hypertext Transfer Protocol (HTTP) and Hypertext Transfer
 Protocol Secure (HTTPS) on separate loopback ports.
 
@@ -254,34 +295,6 @@ Protocol Secure (HTTPS) on separate loopback ports.
 | `LGTM_WEB_PORT` | The port is 8787. | This sets the published HTTP port. Enter one number from 1 to 65535. Choose another port if the old engine already uses 8787. |
 | `LGTM_WEB_HTTPS_PORT` | The port is 8788. | This sets the published HTTPS port. Enter one number from 1 to 65535. Choose a port different from the HTTP port. |
 | `LGTM_WEB_PUBLIC_ORIGIN` | The value is empty. | This is the public HTTPS origin of a proxy on the same computer, such as `https://studio.example.net`. The web server accepts its host name, and the server accepts its origin. See [Reach the server through a proxy](#reach-the-server-through-a-proxy). |
-
-## Replace the build loop with workflow files
-
-The folder `workflows` in the state directory holds the stack's workflow
-files. Each start of the stack makes the folder when it is missing. For the
-everyday stack, the folder is `$HOME/.local/state/lgtm-stack/state/workflows`.
-The server reads the folder as `LGTM_WORKFLOWS_FOLDER`, through a read-write
-bind. A save of the service's override on the Workflows page writes
-`build-loop.json` there, and keeps copies of its last 20 versions in the folder
-`versions`.
-
-| File | Effect |
-| --- | --- |
-| `build-loop.json` | This replaces the shipped build loop for every project of the server. |
-| `repositories/<id>.json` | This replaces the workflow for the projects of one repository. The name is the repository's identifier. |
-
-The server takes the first valid file in the order repository file, server
-file, shipped build loop. It reads the folder at every call, so a changed file
-reaches the next sprint that is planned, with no restart. A sprint that exists
-keeps its copy of the workflow. A file that is not valid is passed over, and
-the project's workflow names the file and the reason.
-
-The server runs as user 10001, so the folder and its files must be readable by
-every user. A start gives the folder to the group 10001 of the server and sets
-its mode to 775, so that the owner and the server can both write it. The
-folder keeps its owner. Write each file with mode
-644, and keep it inside the folder: the server does not follow a link that
-leaves the folder.
 
 ## Start everything and sign in
 
@@ -300,8 +313,9 @@ root.
 deploy/up.sh
 ```
 
-The launcher prints a start line and a done line for each phase. The phases
-are `database`, `seal`, `vault`, `images`, `server`, `web`, and `ready`.
+The launcher prints a start line and a done line for each phase. The usual order
+is `database`, `seal`, `vault`, `images`, `editor`, `server`, `web`, and `ready`.
+When networks need replacement, the `images` phase runs once, before shutdown.
 After startup it prints `postgres and openbao are healthy`. It then prints
 the HTTPS address, the path to the copied root certificate, and the HTTP
 address.
@@ -551,68 +565,58 @@ Pushing to `origin` over SSH needs `SSH_AUTH_SOCK`, as the section above
 says. The check pushed to a repository on the same disk, so it did not
 exercise SSH.
 
-### Upgrade an existing Sprint 3 installation to Sprint 4
+### Update a runner that the server does not manage
 
-Update the server and website together before updating the runners. The
-website can be unavailable during the cutover. After it returns, a runner
-that still uses link revision 1 is refused with `link_revision_mismatch`.
-Its machine may show as offline until the compatible runner reconnects.
+The server updates a managed and approved runner when it connects. The service
+file of a managed runner sets `LGTM_MANAGED_RUNNER`. A runner of an older local
+installation takes its update from `deploy/install-runner.sh`.
 
-1. Run the [Sprint 4 release checks](test/README.md#run-the-sprint-4-release-checks)
-   on a disposable stack before changing the installation.
-2. Record the installed Compose project, PostgreSQL volume, stack state
-   directory, published loopback address, and source of the website password.
-   Record both installed image tags and the tags and image identifiers of the
-   candidate pair. Keep the installed images available through the cutover.
-3. Verify privately that the candidate resolves the same valid website password
-   and the same stores. Build the candidate server and website from the same
-   checkout while the old stack serves. Set `LGTM_IMAGE_TAG` to a separate
-   candidate tag and use the installed Compose settings. From the candidate
-   checkout, run `LGTM_BUILD_REVISION=$(git rev-parse --short=12 HEAD) docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml build server web`.
-4. Record the Sprint 3 migration ledger. Take a consistent backup of
-   PostgreSQL and the stack state directory. Stop each installed runner
-   before backing up its state directory. Keep those runners stopped through
-   the cutover. Proceed only when the credentials, backups, and image build
-   have all been verified.
-5. Run the candidate checkout's `deploy/up.sh` with the same project, volume,
-   state directory, address, and password source. Select the candidate image
-   tag. Wait for `phase server done` and `phase web done`. Verify the reported
-   address, the original signed-in session, and that `GetServer` advertises
-   `lgtm.v1.ProjectService` at website contract revision 1.
-6. Run the candidate checkout's `deploy/install-runner.sh` as each installed
-   service user. The installer reuses the state directory recorded in the
-   service and restarts the runner. On the Machines page, verify that the
-   original approved machine comes back online.
-7. Follow the [deployed repository checklist](test/README.md#run-the-deployed-sprint-4-repository-check)
-   on the updated website.
+The server and the runner must speak the same revision of the link, which is
+revision 9 on 2026-12-25. The server never opens the link to another revision.
+It gives a managed runner of another revision only the signed update, and the
+runner installs it and starts again. It refuses every other runner with
+`link_revision_mismatch`. That runner stops, and the machine shows as offline
+until a matching runner connects. The Machines page does not show this reason.
 
-#### Recover from an interrupted cutover
+The signed update is the way for a managed runner on another computer. A runner
+of revision 7 allows 14 seconds for the download. When the download takes
+longer, for example over a slow network, that runner tries again without end
+and stays offline. Run the installer on that computer then, as in step 3.
+A managed runner that has stopped needs one start:
+`systemctl --user restart lgtm-runner.service` on Linux. For a runner that is not managed, update the stack first, and then the
+runner:
 
-If startup leaves the migration outcome unclear, stop the candidate server
-in the selected Compose project. Read the migration ledger in that
-installation's PostgreSQL database.
+1. Take a backup with `deploy/stack-service.sh backup`.
+2. Run `deploy/stack-service.sh update`. It also runs the runner's installer
+   for a runner of this computer that joined this stack.
+3. Run `deploy/install-runner.sh --server ADDRESS` as the service user on every
+   other computer with such a runner, where `ADDRESS` is the address of this
+   server. Without `--server`, the installer expects the stack on the same
+   computer. The installer keeps the state folder and restarts the runner.
+4. Read the Machines page, and check that each machine is online again.
+
+#### Recover from an interrupted update
+
+If a start leaves it unclear whether the database changed, stop the new
+server. Read the numbered changes in the installation's PostgreSQL database.
 
 ```sql
 SELECT part, version FROM schema_migrations ORDER BY part;
 ```
 
-Compare the ledger with the record from Sprint 3 and the reviewed candidate
-migration list. If the ledger is verified unchanged, the prior server and
-website can start with the original settings. Once any candidate migration
-commits, preserve both stores and rerun the candidate's `deploy/up.sh` with
-the same settings. Use that recovery path even if only the website failed to
-start. Keep runners stopped while the migration outcome is unknown.
+Compare the list with the migrations of the old and the new checkout. When no
+new change was written, the old images can start with the same settings. When
+one was written, keep the database and the state folder, and run the update
+again with the same settings.
 
-If the installer stops after replacing the binary, check the recorded service
-definition, the installed binary, and the running process before rerunning
-the same candidate installer as the installed service user. Keep using a
-compatible runner with the saved state once it has written revision 2
-receipts.
+If the installer stops after it replaced the program, check the service
+definition, the installed program and the running process, and run the same
+installer again as the service user.
 
-For a revision mismatch, install a compatible runner and keep its state.
-For damaged runner history, recover the complete history from immediately before
-the damage or remove the machine and enroll it again with fresh state. Keep backups
-and credentials private throughout recovery.
+For a revision mismatch, install a matching runner and keep its state. For
+damaged runner history, recover the complete history from immediately before
+the damage, or remove the machine and enroll it again with fresh state. Keep
+backups and credentials private throughout the recovery.
 
 ### Linux service and logs
 
@@ -687,6 +691,10 @@ again with the replacement password.
 
 ## Remove the password
 
+Complete any network replacement with a valid password first.
+If a network change is pending, a start without a password leaves the old
+server running and its sessions active.
+
 Delete `LGTM_WEB_PASSWORD` from `deploy/.env` and run
 `unset LGTM_WEB_PASSWORD` in the shell. Run `deploy/up.sh` again. The
 launcher reports the server's `Session revocation committed.` diagnostic
@@ -713,7 +721,7 @@ stack answers every host name over plain HTTP. The server accepts a request
 whose origin names the host that it was sent to, and it sends the
 session cookie without the secure attribute. "Add a machine" there
 gives a join token for that address, and the machine connects there over
-plain HTTP. The previews, the codebase map and the mockups open in frames on
+plain HTTP. The previews and the mockups open in frames on
 the plain display ports `LGTM_DISPLAY_PLAIN_PORTS`, 8830 to 8849 by default,
 at the host of the page. The stack publishes them on the same address as the
 server, so another computer reaches them too. A page over HTTPS keeps its
@@ -792,6 +800,54 @@ the loopback origins, and it sends the secure session cookie with
 the strict same-site rule. A request from any other origin is refused. Keep
 the proxy on the same computer, because the stack's ports answer only there.
 
+## Host the interface on your own web server
+
+The interface is a static site, so your own web server can hand it out to a
+browser. The stack needs no change for it. This way works in every deployment
+mode in which a browser reaches the web server. The desktop never needs it,
+because it carries the interface.
+
+1. Build the interface from the commit that the server runs. The interface and
+   the server must speak the same contract revision.
+
+   ```bash
+   pnpm install --frozen-lockfile
+   VITE_LGTM_SERVER=/ pnpm --filter @lgtm/ui build
+   ```
+
+   The value `/` means the address of the page itself, so the page never asks
+   for a server. The files are in `src/client/ui/dist`.
+2. Copy that folder to the web server, such as to `/srv/lgtm-studio`.
+3. Set `LGTM_WEB_PUBLIC_ORIGIN` to the address of the page, as
+   [Reach the server through a proxy](#reach-the-server-through-a-proxy)
+   describes. The server refuses a sign-in from another origin.
+4. Pass the paths of the service to the stack, and serve the folder for every
+   other path. With Caddy, the site reads as follows. Voice has a line of its
+   own because it is a WebSocket, which starts over HTTP/1.1.
+
+   ```text
+   studio.example.net {
+   	handle /lgtm.v1.Voice/Call {
+   		reverse_proxy 127.0.0.1:8790
+   	}
+   	@service path /lgtm.v1.* /lgtm.link.v1.* /mcp /github/app/* /install/*
+   	handle @service {
+   		reverse_proxy h2c://127.0.0.1:8790 {
+   			flush_interval -1
+   		}
+   	}
+   	handle {
+   		root * /srv/lgtm-studio
+   		file_server
+   	}
+   }
+   ```
+
+The addresses inside the interface follow a `#`, so the web server needs no
+rule for them. Build and copy the folder again after each update of the stack.
+A page over HTTPS shows a preview only when the browser also reaches the HTTPS
+display ports of the stack.
+
 ## Find the published ports from another tool
 
 Run the following commands from the repository root after the launcher
@@ -807,111 +863,37 @@ address. Compose reads the ports and project name from `deploy/.env` when
 they are set there. If you launched with `COMPOSE_ENV_FILES` set, keep its
 value for both commands.
 
-## Temporary debug log shipping
+## Read server and runner diagnostics
 
-The server and runner can attach to the development desktop's collector session for one launch.
-This is temporary tooling recorded on 2026-12-09.
-The same setting works in every deployment mode.
-An ordinary server or runner invocation creates no sender.
-The health command and the runner's private helpers never attach.
-Supporting pin, credential, and session variables alone do not enable shipping.
+On 2026-12-24, Studio replaced the temporary log collector with an opt-in activity history.
+Capture starts off in every deployment mode.
+Ordinary operational logs continue independently.
+In Personal mode, **Studio → Show Personal logs** and the tray menu open the [desktop log window](../src/client/electron/README.md#read-diagnostics-in-studio).
+A terminal launch also shows these screened events on standard error.
 
-Copy the collector's printed session identifier and certificate pin.
-Use the same session identifier for the desktop, server, and runner.
-The collector credential is a private file on each sending computer.
-It is never a command-line credential value.
-The collector accepts only the configured certificate and loopback or private destinations.
-The remote collector destination must be reachable from the server container.
-A loopback destination inside the container names that container.
+Open **Settings → Diagnostics** and turn on **Capture diagnostics for 30 minutes**.
+Only the signed-in session that enabled capture can read or stop it.
+Choose **Server** for sent commands, accepted reports, refusals and disconnections.
+Choose **Runner** for the last event sent, the number of goroutines and pauses caused by credential screening.
+Both components show command outcomes, refused starts, message delivery, warnings and errors.
+Filter by the runner or agent identifier to follow one failure.
+A withheld message has the code `withheld` and its thread item number.
+The time filter uses the server's receipt time.
+The viewer refreshes every five seconds during capture.
+An approved runner answers on its next heartbeat after receiving a request, so the first sample can take twenty seconds.
 
-The stack launcher enables the temporary Compose override only when its invoking shell sets `LGTM_DEBUG_DESTINATION`.
-Do not save these settings in `deploy/.env` or the installed service.
-Prepare a separate credential copy owned by user and group 10001, with mode 0600, for the server container.
-The existing deployment already uses that identity for its server credential files.
-Then run this command in the repository root:
+Personal mode uses the local server.
+Connect and the browser use the selected server and its approved runners.
+No deployment needs a separate listener or an additional credential.
+The runner sends only screened event names, levels, codes, identifiers, counters and the replay flag through the authenticated link.
+The runner can send up to 64 records on each heartbeat.
+A disconnected runner can report its own warning if it reconnects within thirty seconds of the last request.
+The server adds the runner identifier from that connection.
+The history excludes free-form output, prompts, arguments and credentials.
+Agents have no access to the owner's diagnostic history.
 
-```sh
-LGTM_DEBUG_DESTINATION='<collector-host>:<port>' \
-LGTM_DEBUG_PIN='sha256/<certificate-fingerprint>' \
-LGTM_DEBUG_CREDENTIAL_FILE='<absolute-private-server-credential-file>' \
-LGTM_DEBUG_SESSION='<32-lowercase-hex-session-identifier>' \
-deploy/up.sh
-```
-
-The override mounts that one credential file read-only.
-The server also screens its website password, database password, and vault credential fields before enqueueing output.
-Starting the stack again without the destination removes the override and recreates the server with shipping off.
-A debug container retains its launch configuration across a container restart.
-It remains a debug launch until it is recreated without the setting.
-This command does not configure the runner or the desktop.
-
-Run the test runner binary in the foreground on its own machine:
-
-```sh
-lgtm-runner run \
-  --debug='<collector-host>:<port>' \
-  --debug-pin='sha256/<certificate-fingerprint>' \
-  --debug-credential-file='<private-runner-credential-file>' \
-  --debug-session='<32-lowercase-hex-session-identifier>'
-```
-
-The runner credential file must be owned by the invoking user, with mode 0600.
-Keep one runner process per runner state directory.
-The normal runner service must be stopped before that same enrolled runner is run in the foreground.
-The runner forwards its normal log bytes, captured adapter reports, and captured agent and tool text.
-It registers the runner's current secret set before shipping those reports.
-Agent records carry `agent_id` and `start_id` correlation fields.
-The temporary code does not make a surviving keeper depend on a collector.
-
-### Attach existing service and keeper logs explicitly
-
-The development app does not own the Compose database, vault, editor, or existing keepers.
-The temporary capture command can attach their existing output streams to the same session.
-Build it with `go build -o <capture-binary> ./src/server/cmd/lgtm-log-capture`.
-Set the four debug variables above in that capture command's environment.
-Use a collector credential file owned by the user running the capture command.
-Supply private secret files before reading the stream when those processes can print their credentials.
-
-```sh
-docker compose -f deploy/compose.yaml logs --follow --no-log-prefix postgres |
-  <capture-binary> --component=database --secret-file='<private-database-password-file>'
-docker compose -f deploy/compose.yaml logs --follow --no-log-prefix openbao |
-  <capture-binary> --component=vault --secret-file='<private-vault-secret-file>'
-docker compose -f deploy/compose.yaml logs --follow --no-log-prefix editor |
-  <capture-binary> --component=editor
-tail -n 0 -F '<runner-state-directory>/keepers.log' |
-  <capture-binary> --component=adapter --agent='<agent-identifier>' --start='<start-identifier>'
-```
-
-For a shared keeper file, omit the agent flags rather than assigning every line to one agent.
-Its normal structured lines retain their own `start_id` field.
-Use a separate invocation for each source stream.
-The capture command labels the arrival time and preserves any original timestamp in the log text.
-An attachment starts shipping only while that command is running.
-It never starts or stops the source process.
-
-### Read and remove the temporary shipping code
-
-The collector writes component files under `development/<session>/`.
-The server, runner, adapter, and agent files share the desktop session when their launch identifiers match.
-Compare the Coordinated Universal Time (UTC) in `time`, the collector's `receivedAt`, and each process's monotonic `elapsedMs`.
-Clock disagreement does not change sequence ordering within a process.
-Reassemble messages by process identifier, message identifier, and fragment index.
-A missing fragment identifies an incomplete message.
-
-Each producer retains at most 8 mebibytes in total or 10,000 encoded records.
-The server and runner process producers split that byte budget evenly between the raw input queue and the encoded queue.
-The server capture shortens native string values to 311,296 bytes before JavaScript Object Notation (JSON) formatting.
-For errors, stringers, maps, structs, and other opaque values, capture formatting has the same standard structured-logger cost that the server's normal handler pays for the same record.
-Matcher suffixes share a 64-kibibyte limit.
-The source and process tables each have 256 entries.
-Every fragment expires after sixty seconds.
-A stalled collector never makes an application log call wait for network or sender admission.
-Contention, capacity, expiry, and shutdown losses are counted.
-A recovery and periodic summary reports the cumulative counters.
-Shipping adds at most two seconds to graceful shutdown.
-
-Delete the `debug_shipping.go` modules from the server command and the runner command, application, link, and runner packages, their installation and observation calls, and the `DebugOutput` option fields, including the test-runner facade to remove the product integration.
-Remove the temporary override branch in `deploy/up.sh` and `deploy/compose.debug.yaml` to remove deployment attachment.
-The producer and the transport are in `src/internal/debuglog/`. The collector is in `src/server/internal/diagnostics/`, and its two commands are in `src/server/cmd/`.
-See its stage 2 acceptance evidence for the tested source matrix and limits.
+The server keeps the latest 512 records per component for each runner in memory.
+The viewer counts records lost to the limits since capture began.
+Turning off capture clears both histories and stops new sample requests.
+The server rejects late samples from earlier captures.
+Capture also ends when the session expires or signs out, when the server stops, or after thirty minutes.

@@ -51,21 +51,24 @@ func (w reviewingWork) ApproveReviewRound(ctx context.Context, req *connect.Requ
 // Options names the parts that the request handler serves.
 // A nil service handler leaves its procedures unimplemented behind the guard.
 type Options struct {
-	Sessions *auth.Sessions
-	Origins  *auth.OriginPolicy
+	Diagnostics lgtmv1connect.DiagnosticsServiceHandler
+	Sessions    *auth.Sessions
+	Origins     *auth.OriginPolicy
 	// CheckOrigin admits the current website origin after a host applies a new port.
 	CheckOrigin func(*http.Request) (auth.CookieMode, error)
 	Session     lgtmv1connect.SessionServiceHandler
 	Clients     lgtmv1connect.RunnerServiceHandler
 	Projects    lgtmv1connect.ProjectServiceHandler
-	Agents      lgtmv1connect.AgentServiceHandler
-	MCP         http.Handler
-	Voice       http.Handler
-	Addons      lgtmv1connect.AddonServiceHandler
-	Home        lgtmv1connect.HomeServiceHandler
-	Chats       lgtmv1connect.ChatServiceHandler
-	Browser     lgtmv1connect.BrowserServiceHandler
-	Link        linkv1connect.LinkServiceHandler
+	// PrivateRepositories keeps the private folders of projects without a repository off the website.
+	PrivateRepositories PrivateRepositoriesFunc
+	Agents              lgtmv1connect.AgentServiceHandler
+	MCP                 http.Handler
+	Voice               http.Handler
+	Addons              lgtmv1connect.AddonServiceHandler
+	Home                lgtmv1connect.HomeServiceHandler
+	Chats               lgtmv1connect.ChatServiceHandler
+	Browser             lgtmv1connect.BrowserServiceHandler
+	Link                linkv1connect.LinkServiceHandler
 
 	BrowserPages lgtmv1connect.BrowserForwardServiceHandler
 
@@ -115,11 +118,9 @@ type Options struct {
 	// Terminals is the terminals that the owner opens on machines. GetServer lists it when it is
 	// mounted. Stage 2, part 9, sprint C.
 	Terminals lgtmv1connect.TerminalServiceHandler
-	// Previews and Maps are the running products of projects and repositories and their codebase
-	// maps, each shown in a frame on a display port. GetServer lists each when it is mounted.
-	// Stage 2, part 9, sprint G.
+	// Previews are the running products of projects and repositories, each shown in a frame on a
+	// display port. GetServer lists the service when it is mounted. Stage 2, part 9, sprint G.
 	Previews lgtmv1connect.PreviewServiceHandler
-	Maps     lgtmv1connect.MapServiceHandler
 	// Actions runs the action files of projects and repositories. GetServer lists it when it is
 	// mounted. Stage 2, part 9, sprint F.
 	Actions lgtmv1connect.ActionServiceHandler
@@ -299,6 +300,9 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.ProjectServiceListFoldersProcedure: true,
 
 	// The service's settings, stage 2, part 9, sprint B.
+	lgtmv1connect.DiagnosticsServiceSetDiagnosticsProcedure:   true,
+	lgtmv1connect.DiagnosticsServiceQueryDiagnosticsProcedure: true,
+
 	lgtmv1connect.SettingsServiceWatchModelDefaultsProcedure:       true,
 	lgtmv1connect.SettingsServiceSetModelDefaultsProcedure:         true,
 	lgtmv1connect.SettingsServiceWatchServiceSettingsProcedure:     true,
@@ -340,30 +344,22 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.ChatServiceProposePromotionProcedure: true,
 	lgtmv1connect.ChatServiceAnswerPromotionProcedure:  true,
 
-	lgtmv1connect.AgentServiceCreateModelProjectIntentProcedure: true,
-	lgtmv1connect.AgentServiceGrantModelOverrideProcedure:       true,
-	lgtmv1connect.AgentServiceRevokeModelOverrideProcedure:      true,
-	lgtmv1connect.AgentServiceWatchAgentsProcedure:              true,
-	lgtmv1connect.AgentServiceWatchThreadProcedure:              true,
-	lgtmv1connect.AgentServiceWatchHarnessChoicesProcedure:      true,
-	lgtmv1connect.AgentServiceSendMessageProcedure:              true,
-	lgtmv1connect.AgentServiceRequestHandoffProcedure:           true,
-	lgtmv1connect.AgentServiceCancelReplyProcedure:              true,
-	lgtmv1connect.AgentServiceStopAgentProcedure:                true,
-	lgtmv1connect.AgentServiceResumeAgentProcedure:              true,
-	lgtmv1connect.AgentServiceListThreadItemsProcedure:          true,
-	lgtmv1connect.AgentServiceGetToolOutputProcedure:            true,
-	lgtmv1connect.AgentServiceSetAgentLevelProcedure:            true,
+	lgtmv1connect.AgentServiceWatchAgentsProcedure:         true,
+	lgtmv1connect.AgentServiceWatchThreadProcedure:         true,
+	lgtmv1connect.AgentServiceWatchHarnessChoicesProcedure: true,
+	lgtmv1connect.AgentServiceSendMessageProcedure:         true,
+	lgtmv1connect.AgentServiceRequestHandoffProcedure:      true,
+	lgtmv1connect.AgentServiceCancelReplyProcedure:         true,
+	lgtmv1connect.AgentServiceStopAgentProcedure:           true,
+	lgtmv1connect.AgentServiceResumeAgentProcedure:         true,
+	lgtmv1connect.AgentServiceListThreadItemsProcedure:     true,
+	lgtmv1connect.AgentServiceGetToolOutputProcedure:       true,
+	lgtmv1connect.AgentServiceSetAgentLevelProcedure:       true,
 	// The extras of a conversation, stage 2, part 8.
 	lgtmv1connect.AgentServiceSetAgentChoicesProcedure: true,
 	lgtmv1connect.AgentServiceCompactAgentProcedure:    true,
 	// The change of run mode, the interactive parity design.
 	lgtmv1connect.AgentServiceChangeAgentRunModeProcedure: true,
-
-	lgtmv1connect.MapServiceWatchMapProcedure:   true,
-	lgtmv1connect.MapServiceBuildMapProcedure:   true,
-	lgtmv1connect.MapServiceOpenMapProcedure:    true,
-	lgtmv1connect.MapServiceReleaseMapProcedure: true,
 
 	lgtmv1connect.MockupServiceWatchMockupsProcedure:        true,
 	lgtmv1connect.MockupServiceOpenMockFrameProcedure:       true,
@@ -381,6 +377,7 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.ArchitectureServiceEstimateArchitectureAnalysisProcedure: true,
 	lgtmv1connect.ArchitectureServiceStartArchitectureAnalysisProcedure:    true,
 	lgtmv1connect.ArchitectureServiceCancelArchitectureAnalysisProcedure:   true,
+	lgtmv1connect.ArchitectureServiceDecideImportDiscoveryProcedure:        true,
 	lgtmv1connect.ArchitectureServiceGetArchitectureGraphProcedure:         true,
 	lgtmv1connect.ArchitectureServiceGetArchitectureBoardProcedure:         true,
 	lgtmv1connect.ArchitectureServiceGetArchitectureItemProcedure:          true,
@@ -428,6 +425,7 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.WorkServiceAddTaskProcedure:            true,
 	lgtmv1connect.WorkServiceGetWorkflowProcedure:        true,
 	lgtmv1connect.WorkServiceGetImportProgressProcedure:  true,
+	lgtmv1connect.WorkServiceEndImportProcedure:          true,
 	lgtmv1connect.WorkServiceWatchTeamsProcedure:         true,
 	lgtmv1connect.WorkServiceDeleteTeamProcedure:         true,
 	lgtmv1connect.WorkServiceWatchProjectStagesProcedure: true,
@@ -479,6 +477,7 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.RequestServiceAnswerRequestProcedure:            true,
 	lgtmv1connect.RequestServiceGetImportExtrasInventoryProcedure: true,
 	lgtmv1connect.RequestServiceFinishImportExtrasProcedure:       true,
+	lgtmv1connect.RequestServiceReopenImportChoiceProcedure:       true,
 	lgtmv1connect.RequestServiceWatchPermissionSettingsProcedure:  true,
 	lgtmv1connect.RequestServiceSetPermissionSettingsProcedure:    true,
 	lgtmv1connect.RequestServiceWatchRulesProcedure:               true,
@@ -521,12 +520,21 @@ var webProcedures = map[string]bool{
 	// The generated commit message, stage 2, part 9, sprint B.
 	lgtmv1connect.GitServiceGenerateCommitMessageProcedure: true,
 
-	lgtmv1connect.WorkflowServiceListWorkflowsProcedure:         true,
-	lgtmv1connect.WorkflowServiceGetWorkflowDefinitionProcedure: true,
-	lgtmv1connect.WorkflowServiceValidateWorkflowProcedure:      true,
-	lgtmv1connect.WorkflowServiceSaveWorkflowProcedure:          true,
-	lgtmv1connect.WorkflowServiceDeleteWorkflowProcedure:        true,
-	lgtmv1connect.WorkflowServiceSetWorkflowFolderProcedure:     true,
+	lgtmv1connect.WorkflowServiceListDefinitionsProcedure:           true,
+	lgtmv1connect.WorkflowServiceGetDefinitionProcedure:             true,
+	lgtmv1connect.WorkflowServiceCheckDefinitionProcedure:           true,
+	lgtmv1connect.WorkflowServiceSaveDefinitionProcedure:            true,
+	lgtmv1connect.WorkflowServiceDecideDefinitionProcedure:          true,
+	lgtmv1connect.WorkflowServiceReadRepositoryDefinitionsProcedure: true,
+	lgtmv1connect.WorkflowServiceWriteDefinitionFilesProcedure:      true,
+	lgtmv1connect.WorkflowServiceListSuggestedChangesProcedure:      true,
+	lgtmv1connect.WorkflowServiceListAgentActionsProcedure:          true,
+	lgtmv1connect.WorkflowServiceChooseWorkflowProcedure:            true,
+	lgtmv1connect.WorkflowServiceGetRunProfileProcedure:             true,
+	lgtmv1connect.WorkflowServiceWatchWorkflowRunProcedure:          true,
+	lgtmv1connect.WorkflowServiceDecideStepProcedure:                true,
+	lgtmv1connect.WorkflowServiceRetryStepProcedure:                 true,
+	lgtmv1connect.WorkflowServiceCancelQueuedStartProcedure:         true,
 
 	// The terminals, stage 2, part 9, sprint C.
 	lgtmv1connect.TerminalServiceWatchTerminalsProcedure:      true,
@@ -602,6 +610,7 @@ var workProcedures = []string{
 	lgtmv1connect.WorkServiceAddTaskProcedure,
 	lgtmv1connect.WorkServiceGetWorkflowProcedure,
 	lgtmv1connect.WorkServiceGetImportProgressProcedure,
+	lgtmv1connect.WorkServiceEndImportProcedure,
 	lgtmv1connect.WorkServiceWatchTeamsProcedure,
 	lgtmv1connect.WorkServiceDeleteTeamProcedure,
 	lgtmv1connect.WorkServiceWatchProjectStagesProcedure,
@@ -675,6 +684,9 @@ func NewHandler(options Options) http.Handler {
 	readLimit := connect.WithConditionalHandlerOptions(func(spec connect.Spec) []connect.HandlerOption {
 		return []connect.HandlerOption{connect.WithReadMaxBytes(webReadMaxBytes(spec.Procedure))}
 	})
+	if options.PrivateRepositories != nil {
+		guard = connect.WithHandlerOptions(guard, connect.WithInterceptors(privateRepositories{options.PrivateRepositories}))
+	}
 	if options.Session != nil {
 		_, handler := lgtmv1connect.NewSessionServiceHandler(options.Session,
 			protocol, guard, readLimit, redactMalformedJSON(messageMalformed))
@@ -800,9 +812,6 @@ func NewHandler(options Options) http.Handler {
 		_, handler := lgtmv1connect.NewAgentServiceHandler(redactingAgentService{options.Agents},
 			protocol, guard, readLimit, webDecoding)
 		r.register(transport.WithWriteDeadline(handler),
-			lgtmv1connect.AgentServiceCreateModelProjectIntentProcedure,
-			lgtmv1connect.AgentServiceGrantModelOverrideProcedure,
-			lgtmv1connect.AgentServiceRevokeModelOverrideProcedure,
 			lgtmv1connect.AgentServiceWatchAgentsProcedure,
 			lgtmv1connect.AgentServiceWatchThreadProcedure,
 			lgtmv1connect.AgentServiceWatchHarnessChoicesProcedure,
@@ -836,6 +845,10 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ConnectionServiceStartGitHubSignInProcedure,
 			lgtmv1connect.ConnectionServiceGetGitHubSignInProcedure,
 			lgtmv1connect.ConnectionServiceCancelGitHubSignInProcedure)
+	}
+	if options.Diagnostics != nil {
+		_, handler := lgtmv1connect.NewDiagnosticsServiceHandler(options.Diagnostics, protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler), lgtmv1connect.DiagnosticsServiceSetDiagnosticsProcedure, lgtmv1connect.DiagnosticsServiceQueryDiagnosticsProcedure)
 	}
 	if options.Usage != nil {
 		_, handler := lgtmv1connect.NewUsageServiceHandler(redactingUsageService{options.Usage},
@@ -894,6 +907,7 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.RequestServiceAnswerRequestProcedure,
 			lgtmv1connect.RequestServiceGetImportExtrasInventoryProcedure,
 			lgtmv1connect.RequestServiceFinishImportExtrasProcedure,
+			lgtmv1connect.RequestServiceReopenImportChoiceProcedure,
 			lgtmv1connect.RequestServiceWatchPermissionSettingsProcedure,
 			lgtmv1connect.RequestServiceSetPermissionSettingsProcedure,
 			lgtmv1connect.RequestServiceWatchRulesProcedure,
@@ -963,7 +977,7 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.TerminalServiceRenameTerminalProcedure,
 			lgtmv1connect.TerminalServiceCloseTerminalProcedure)
 	}
-	// Stage 2, part 9, sprint G: previews and codebase maps.
+	// Stage 2, part 9, sprint G: previews.
 	if options.Previews != nil {
 		_, handler := lgtmv1connect.NewPreviewServiceHandler(options.Previews,
 			protocol, guard, readLimit, redactMalformedWebBody())
@@ -990,15 +1004,6 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ActionServiceGetMergeEvidenceProcedure,
 			lgtmv1connect.ActionServiceGetRepositoryFullRunTrendProcedure)
 	}
-	if options.Maps != nil {
-		_, handler := lgtmv1connect.NewMapServiceHandler(options.Maps,
-			protocol, guard, readLimit, redactMalformedWebBody())
-		r.register(transport.WithWriteDeadline(handler),
-			lgtmv1connect.MapServiceWatchMapProcedure,
-			lgtmv1connect.MapServiceBuildMapProcedure,
-			lgtmv1connect.MapServiceOpenMapProcedure,
-			lgtmv1connect.MapServiceReleaseMapProcedure)
-	}
 	if options.Mockups != nil {
 		_, handler := lgtmv1connect.NewMockupServiceHandler(options.Mockups,
 			protocol, guard, readLimit, redactMalformedWebBody())
@@ -1024,6 +1029,7 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ArchitectureServiceEstimateArchitectureAnalysisProcedure,
 			lgtmv1connect.ArchitectureServiceStartArchitectureAnalysisProcedure,
 			lgtmv1connect.ArchitectureServiceCancelArchitectureAnalysisProcedure,
+			lgtmv1connect.ArchitectureServiceDecideImportDiscoveryProcedure,
 			lgtmv1connect.ArchitectureServiceGetArchitectureGraphProcedure,
 			lgtmv1connect.ArchitectureServiceGetArchitectureBoardProcedure,
 			lgtmv1connect.ArchitectureServiceGetArchitectureItemProcedure,
@@ -1044,12 +1050,21 @@ func NewHandler(options Options) http.Handler {
 		_, handler := lgtmv1connect.NewWorkflowServiceHandler(options.Workflows,
 			protocol, guard, readLimit, redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler),
-			lgtmv1connect.WorkflowServiceListWorkflowsProcedure,
-			lgtmv1connect.WorkflowServiceGetWorkflowDefinitionProcedure,
-			lgtmv1connect.WorkflowServiceValidateWorkflowProcedure,
-			lgtmv1connect.WorkflowServiceSaveWorkflowProcedure,
-			lgtmv1connect.WorkflowServiceDeleteWorkflowProcedure,
-			lgtmv1connect.WorkflowServiceSetWorkflowFolderProcedure)
+			lgtmv1connect.WorkflowServiceListDefinitionsProcedure,
+			lgtmv1connect.WorkflowServiceGetDefinitionProcedure,
+			lgtmv1connect.WorkflowServiceCheckDefinitionProcedure,
+			lgtmv1connect.WorkflowServiceSaveDefinitionProcedure,
+			lgtmv1connect.WorkflowServiceDecideDefinitionProcedure,
+			lgtmv1connect.WorkflowServiceReadRepositoryDefinitionsProcedure,
+			lgtmv1connect.WorkflowServiceWriteDefinitionFilesProcedure,
+			lgtmv1connect.WorkflowServiceListSuggestedChangesProcedure,
+			lgtmv1connect.WorkflowServiceListAgentActionsProcedure,
+			lgtmv1connect.WorkflowServiceChooseWorkflowProcedure,
+			lgtmv1connect.WorkflowServiceGetRunProfileProcedure,
+			lgtmv1connect.WorkflowServiceWatchWorkflowRunProcedure,
+			lgtmv1connect.WorkflowServiceDecideStepProcedure,
+			lgtmv1connect.WorkflowServiceRetryStepProcedure,
+			lgtmv1connect.WorkflowServiceCancelQueuedStartProcedure)
 	}
 	if options.Tests != nil {
 		_, handler := lgtmv1connect.NewTestServiceHandler(options.Tests,
@@ -1180,7 +1195,8 @@ func (r *router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		http.NotFound(w, req)
 		return
 	}
-	if sessionProcedures[p] || p == lgtmv1connect.BrowserForwardServiceReadBrowserPageProcedure || strings.HasPrefix(p, "/"+lgtmv1connect.BrowserServiceName+"/") {
+	if sessionProcedures[p] || p == lgtmv1connect.DiagnosticsServiceQueryDiagnosticsProcedure ||
+		p == lgtmv1connect.BrowserForwardServiceReadBrowserPageProcedure || strings.HasPrefix(p, "/"+lgtmv1connect.BrowserServiceName+"/") {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 
@@ -1393,6 +1409,9 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		if r.web[lgtmv1connect.ConnectionServiceListGitHubAccountsProcedure] != nil {
 			services = append(services, lgtmv1connect.ConnectionServiceName)
 		}
+		if r.web[lgtmv1connect.DiagnosticsServiceQueryDiagnosticsProcedure] != nil {
+			services = append(services, lgtmv1connect.DiagnosticsServiceName)
+		}
 		if r.web[lgtmv1connect.UsageServiceWatchAccountUsageProcedure] != nil {
 			services = append(services, lgtmv1connect.UsageServiceName)
 		}
@@ -1420,7 +1439,7 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		if r.web[lgtmv1connect.GitServiceGetGitStatusProcedure] != nil {
 			services = append(services, lgtmv1connect.GitServiceName)
 		}
-		if r.web[lgtmv1connect.WorkflowServiceListWorkflowsProcedure] != nil {
+		if r.web[lgtmv1connect.WorkflowServiceListDefinitionsProcedure] != nil {
 			services = append(services, lgtmv1connect.WorkflowServiceName)
 		}
 		if r.web[lgtmv1connect.TestServiceWatchTestRunsProcedure] != nil {
@@ -1440,9 +1459,6 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		}
 		if r.web[lgtmv1connect.PreviewServiceWatchPreviewsProcedure] != nil {
 			services = append(services, lgtmv1connect.PreviewServiceName)
-		}
-		if r.web[lgtmv1connect.MapServiceWatchMapProcedure] != nil {
-			services = append(services, lgtmv1connect.MapServiceName)
 		}
 		if r.web[lgtmv1connect.ActionServiceWatchActionRunsProcedure] != nil {
 			services = append(services, lgtmv1connect.ActionServiceName)
@@ -1491,7 +1507,7 @@ func webReadMaxBytes(procedure string) int {
 		lgtmv1connect.ChatServiceProposePromotionProcedure,
 		lgtmv1connect.ChatServiceAnswerPromotionProcedure,
 		lgtmv1connect.ProjectServiceCreateProjectProcedure,
-		lgtmv1connect.AgentServiceCreateModelProjectIntentProcedure,
+		lgtmv1connect.ProjectServiceCreateRepositoryProcedure,
 		lgtmv1connect.AgentServiceSendMessageProcedure,
 		lgtmv1connect.AgentServiceResumeAgentProcedure,
 		lgtmv1connect.WorkServiceAddTaskProcedure,
@@ -1506,7 +1522,7 @@ func webReadMaxBytes(procedure string) int {
 		return fileWriteReadMaxBytes
 	case lgtmv1connect.SignInServiceAddSignInProcedure, lgtmv1connect.SignInServiceReplaceSignInSecretProcedure:
 		return signInSecretReadMaxBytes
-	case lgtmv1connect.WorkflowServiceSaveWorkflowProcedure, lgtmv1connect.WorkflowServiceValidateWorkflowProcedure:
+	case lgtmv1connect.WorkflowServiceSaveDefinitionProcedure, lgtmv1connect.WorkflowServiceCheckDefinitionProcedure:
 		return workflowReadMaxBytes
 	case lgtmv1connect.TerminalServiceUploadTerminalImageProcedure:
 		return 11 << 20 // 8 MiB plus base64 and request framing.

@@ -449,7 +449,7 @@ func (s *Service) endBlueprint(ctx context.Context, tx *store.Tx, job *jobRow, r
 
 // failBlueprint ends a blueprint job as failed.
 func (s *Service) failBlueprint(ctx context.Context, job jobRow, sentence string) error {
-	_, err := s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+	_, err := s.mutate(ctx, job.id, holdAgent, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 		return s.endBlueprint(ctx, tx, j, repo, sentence)
 	})
 	return err
@@ -458,7 +458,7 @@ func (s *Service) failBlueprint(ctx context.Context, job jobRow, sentence string
 // failPlanning ends a blueprint job that still waits for its plan. A plan that the agent submitted,
 // or a last refusal that moved the job on, in the meantime wins.
 func (s *Service) failPlanning(ctx context.Context, job jobRow, sentence string) error {
-	_, err := s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+	_, err := s.mutate(ctx, job.id, holdAgent, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 		if j.stage != lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_PLANNING || j.planAccepted {
 			return nil
 		}
@@ -522,7 +522,8 @@ func (s *Service) stepPlanBlueprint(ctx context.Context, job jobRow, d *driver) 
 			}
 		}
 		started := false
-		_, err := s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+		var refused error
+		_, err := s.mutate(ctx, job.id, holdAgent, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 			choice := AgentChoice{RunnerID: j.machineID, Harness: j.harness, SignInID: j.signInID, ModelID: j.modelID, EffortID: j.effortID}
 			var conversation Conversation
 			err := s.checkAvailable(ctx, tx, repo)
@@ -547,7 +548,8 @@ func (s *Service) stepPlanBlueprint(ctx context.Context, job jobRow, d *driver) 
 				if !isDomainRefusal(err) {
 					return err
 				}
-				return s.endBlueprint(ctx, tx, j, repo, words.noStart)
+				refused = err
+				return s.endBlueprint(ctx, tx, j, repo, withCause(words.noStart, err))
 			}
 			now := s.now()
 			j.planningStartedAt, j.costOpen, j.turnsEnded, j.nudged = &now, true, 0, false
@@ -556,6 +558,9 @@ func (s *Service) stepPlanBlueprint(ctx context.Context, job jobRow, d *driver) 
 			return nil
 		})
 		if err != nil || !started {
+			if err == nil && refused != nil {
+				s.logRefusal(ctx, job, refused)
+			}
 			return err
 		}
 	}
@@ -571,23 +576,28 @@ func (s *Service) stepPlanBlueprint(ctx context.Context, job jobRow, d *driver) 
 			return nil
 		}
 		deadline := current.planningStartedAt.Add(s.limits.PlanningLimit)
+		gone, cause := false, ""
+		if current.turnsEnded == 0 {
+			gone, cause = s.agentEnded(ctx, chats, current)
+		}
 		switch {
 		case current.planAccepted:
-			_, err := s.mutate(ctx, current.id, false, func(_ context.Context, _ *store.Tx, j *jobRow, _ repoRow) error {
+			_, err := s.mutate(ctx, current.id, holdJob, func(_ context.Context, _ *store.Tx, j *jobRow, _ repoRow) error {
 				j.stage, j.activity = lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_BUILDING, words.saving
 				return nil
 			})
 			return err
 		case !time.Now().Before(deadline):
 			return s.failPlanning(ctx, current, words.late)
-		case current.turnsEnded == 0 && s.agentEnded(ctx, chats, current):
-			return s.failPlanning(ctx, current, words.noStart)
+		case gone:
+			s.logRefusal(ctx, current, endedBefore(cause))
+			return s.failPlanning(ctx, current, strings.TrimSpace(words.noStart+" "+cause))
 		case current.turnsEnded > 0 && failedTurn(current.turnOutcome):
 			return s.failPlanning(ctx, current, words.turn)
 		case current.turnsEnded > 0 && current.nudged:
 			return s.failPlanning(ctx, current, words.noPlan)
 		case current.turnsEnded > 0:
-			_, err := s.mutate(ctx, current.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+			_, err := s.mutate(ctx, current.id, holdAgent, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 				if j.planAccepted {
 					return nil
 				}
@@ -662,7 +672,7 @@ func (s *Service) stepSaveBlueprint(ctx context.Context, job jobRow) error {
 	if err != nil {
 		return s.failBlueprint(ctx, job, sentenceBlueprintBuild)
 	}
-	_, err = s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+	_, err = s.mutate(ctx, job.id, holdRepository, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 		if err := insertBlueprint(ctx, tx, &version); err != nil {
 			return err
 		}

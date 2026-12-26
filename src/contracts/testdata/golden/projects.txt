@@ -97,6 +97,11 @@ message lgtm.v1.Project
   27 import_choices lgtm.v1.ImportScopeChoice repeated
   28 import_scope_ready bool
   29 import_status lgtm.v1.ImportStatus
+  260 import_discovery_settled bool
+  100 without_repository bool
+  101 workflow_id string
+  102 run lgtm.v1.ProjectRun
+  276 import_end_requested bool
   reserved 21-21
 enum lgtm.v1.ImportStatus
   0 IMPORT_STATUS_UNSPECIFIED
@@ -111,12 +116,32 @@ message lgtm.v1.ImportDiscoveryPart
   4 detail string
   5 job_id string
   6 single_product bool
+  260 waived bool
 message lgtm.v1.CreateRepositoryRequest
   1 runner_id string
   2 name string
+  170 setup lgtm.v1.RepositoryCreation
+  171 check_only bool
+  172 status_only bool
+message lgtm.v1.RepositoryCreation
+  1 parent_folder string
+  2 files lgtm.v1.RepositoryCreation.FilesEntry
+  3 host string
+  4 account string
+  5 owner string
+  6 public bool
+  7 create_remote bool
+  8 publish bool
+  170 previous_key string
 message lgtm.v1.CreateRepositoryResponse
   1 repository lgtm.v1.Repository
   2 folder lgtm.v1.RepositoryFolder
+  170 destination string
+  171 remote_created string
+  172 published bool
+  173 pending bool
+  174 folder_created bool
+  175 publication_failed bool
 message lgtm.v1.CreateProjectRequest
   1 runner_id string
   2 repository_id string
@@ -136,6 +161,9 @@ message lgtm.v1.CreateProjectRequest
   16 recover_agent_id string optional
   17 recover_backup_id string
   18 recover_disconnected_start_id string
+  100 workflow_id string
+  101 without_repository bool
+  102 sign_in_preferred bool
   reserved 19-19
 message lgtm.v1.CreateProjectResponse
   1 project_id string
@@ -388,6 +416,7 @@ message lgtm.v1.ListSessionBackupsResponse
 message lgtm.v1.ImportExtras
   2 cells lgtm.v1.ImportExtraChoice repeated
   3 suites string repeated
+  260 test_definition_sha256 string
 message lgtm.v1.ImportExtraChoice
   1 component string
   2 part lgtm.v1.ImportPart
@@ -401,3 +430,7 @@ message lgtm.v1.ImportScopeChoice
   1 kind string
   2 answered bool
   3 product_labels string repeated
+message lgtm.v1.ProjectRun
+  1 state lgtm.v1.WorkflowRunState
+  2 step_name string
+  3 step_state lgtm.v1.WorkflowStepState

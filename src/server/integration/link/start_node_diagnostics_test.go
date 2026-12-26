@@ -16,6 +16,7 @@ func TestGuardRefusalNamesCauseOnStartAndHarness(t *testing.T) {
 	t.Parallel()
 	const cause = "An adapter file is group-writable or world-writable."
 	f := newAccountUsageFixture(t)
+	requireDiagnostic := watchDiagnosticFailure(t, f)
 	bound := f.rows(f.accounts(t), "claude")[0].GetAccountId()
 	if err := os.Chmod(f.tools.AdapterPath, 0o770); err != nil {
 		t.Fatal(err)
@@ -40,6 +41,7 @@ func TestGuardRefusalNamesCauseOnStartAndHarness(t *testing.T) {
 			return note.GetKind() == webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED && note.GetSubject() == cause
 		})
 	})
+	requireDiagnostic(lead, "agent_start_failed", "account_check_refused", 0)
 	if logs := f.opts.Stderr.(*diagnostics); !logs.has("Agent start refused during the account check", "") {
 		t.Fatal("The runner did not log the start refusal.")
 	}

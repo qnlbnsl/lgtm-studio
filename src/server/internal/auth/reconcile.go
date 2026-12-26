@@ -113,7 +113,11 @@ func removeSession(ctx context.Context, tx *store.Tx, verifier Verifier) error {
 	return recordSessionChange(tx, Verifier(deleted), store.Removed)
 }
 
-func recordSessionChange(tx *store.Tx, verifier Verifier, change store.Change) error {
+func sessionFeedKey(verifier Verifier) string {
 	key := sha256.Sum256(append([]byte("lgtm-web-session-feed-v1\x00"), verifier[:]...))
-	return tx.Record(store.ChangeRef{Topic: "web_sessions", Key: hex.EncodeToString(key[:]), Change: change})
+	return hex.EncodeToString(key[:])
+}
+
+func recordSessionChange(tx *store.Tx, verifier Verifier, change store.Change) error {
+	return tx.Record(store.ChangeRef{Topic: "web_sessions", Key: sessionFeedKey(verifier), Change: change})
 }

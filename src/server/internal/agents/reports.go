@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentreports"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
@@ -186,12 +187,31 @@ WHERE id = $1 RETURNING active_turn`, report.AgentId, report.RunId, report.Sessi
 	if err != nil {
 		return err
 	}
-	if err := board.AcceptImportStart(ctx, tx, report.AgentId); err != nil {
+	// The owner may have ended the import while this start was in flight.
+	// Its acknowledgement cannot count as a request to resume the session.
+	stopping, err := Stopping(ctx, tx, machineID, report.AgentId, report.StartId)
+	if err != nil {
 		return err
+	}
+	if !stopping {
+		if err := board.AcceptImportStart(ctx, tx, report.AgentId); err != nil {
+			return err
+		}
+	}
+	if s.Workflows != nil {
+		if err := s.Workflows.Received(ctx, tx, report.AgentId); err != nil {
+			return err
+		}
 	}
 	if opened != nil {
 		if err := s.openedTurn(ctx, tx, report.AgentId, report.StartId, *opened); err != nil {
 			return err
+		}
+		// An ACP agent starts with its opening message, and an interactive program reads it later.
+		if c.startMode == modeACP {
+			if err := settleOpenedWith(ctx, tx, report.AgentId, report.StartId, *opened, true); err != nil {
+				return err
+			}
 		}
 	}
 	if err := s.projects.RecordLeadBranch(ctx, tx, report.AgentId, report.CheckedOutBranch); err != nil {
@@ -232,6 +252,9 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 		!validOptionalLeadReportText(report.FirstCommit, 128) {
 		return nil
 	}
+	if reason == "other" && report.GetAdapterRefusal() == "" && report.GetErrorMessage() == agentreports.IdentityUnreadable && report.ObservedSelection == nil {
+		reason = "account_unreadable"
+	}
 	var retryResolution string
 	if s.modelPolicy != nil && (reason == "quota_exhausted" || reason == "account_blocked") {
 		lead, err := readLeadForReport(ctx, tx, machineID, report.AgentId, report.StartId)
@@ -243,9 +266,16 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			return err
 		}
 		if selection != nil {
-			retryResolution = selection.Requested.Id
-			if err := s.modelPolicy.RefuseAttempt(ctx, tx, retryResolution, reason); err != nil {
+			if err := s.modelPolicy.RefuseAttempt(ctx, tx, selection.Requested.Id, reason); err != nil {
 				return err
+			}
+			// Releasing the failed start consumes its stop intent.
+			stopping, err := Stopping(ctx, tx, machineID, report.AgentId, report.StartId)
+			if err != nil {
+				return err
+			}
+			if !stopping {
+				retryResolution = selection.Requested.Id
 			}
 		}
 	}
@@ -278,7 +308,7 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			if err != nil {
 				return err
 			}
-			if ended && reason == "worktree_refused" && report.ObservedSelection == nil {
+			if ended && (reason == "worktree_refused" || reason == "account_unreadable") && report.ObservedSelection == nil {
 				if err = s.modelPolicy.CancelRefusedStart(ctx, tx, report.AgentId, report.StartId); err != nil {
 					return err
 				}
@@ -304,9 +334,9 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			return nil
 		}
 		_, err = s.resumeLocked(ctx, tx, machineID, report.AgentId, resumeRequest{modelRetry: r})
-		if errors.Is(err, errResumeSessionChanged) {
-			// A chat cannot take a retry on a different model or account.
-			// Keep the definitive failure and slot release from the old start.
+		if automaticResumeRefused(err) || errors.Is(err, errResumeNotReady) {
+			// The replacement could not start. End its reservation without
+			// rolling back the machine's report or the original slot release.
 			_, err = s.modelPolicy.EndAttempt(ctx, tx, r.Id)
 			return err
 		}
@@ -382,13 +412,21 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 			return err
 		}
 	}
-	if report.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
+	request, hidden, err := s.closingTurn(ctx, tx, report.AgentId, *lead.activeTurn)
+	if err != nil {
+		return err
+	}
+	if report.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED && !hidden {
 		// The answer of this turn becomes the agent's last answer.
 		if _, err := tx.Exec(ctx, "UPDATE agents SET last_answer_turn = $2 WHERE id = $1", report.AgentId, *lead.activeTurn); err != nil {
 			return err
 		}
 	}
 	if err := recordProjectChatChanges(ctx, tx, report); err != nil {
+		return err
+	}
+	// A program that ran the opening turn had every message that the turn opened with.
+	if err := settleOpenedWith(ctx, tx, report.AgentId, report.StartId, *lead.activeTurn, true); err != nil {
 		return err
 	}
 	// The requests of the ended turn stop waiting before a waiting message begins the next turn.
@@ -403,11 +441,22 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 	if err := s.renewWhenIdle(ctx, tx, machineID, report.AgentId); err != nil {
 		return err
 	}
-	if err := s.workerChanged(ctx, tx, report.AgentId, WorkerChange{Kind: WorkerTurnEnded, Turn: *lead.activeTurn, Outcome: report.Outcome}); err != nil {
-		return err
+	if request.Asked() {
+		if err := s.Closings.TurnEnded(ctx, tx, request.ID, report.Outcome, !hidden); err != nil {
+			return err
+		}
+	}
+	// The turn of a closing report is no work, so the lead hears nothing of it.
+	if !hidden {
+		if err := s.workerChanged(ctx, tx, report.AgentId, WorkerChange{Kind: WorkerTurnEnded, Turn: *lead.activeTurn, Outcome: report.Outcome}); err != nil {
+			return err
+		}
 	}
 	// A lead whose turn ended may now receive notices that waited for its earlier messages.
-	return s.sendWaitingNotices(ctx, tx, machineID, report.AgentId)
+	if err := s.sendWaitingNotices(ctx, tx, machineID, report.AgentId); err != nil || !request.Closes {
+		return err
+	}
+	return s.closeAfterTurn(ctx, tx, machineID, report.AgentId, hidden)
 }
 
 // ApplyAgentEnded accepts exact cleanup evidence from the ordered Link stream.
@@ -514,6 +563,13 @@ func (s *Service) applyLeadRelease(ctx context.Context, tx *store.Tx, machineID,
 	} else if renewing && !removedSignIn && !lead.final() && !startFailed && intent != nil {
 		return s.finishRenewal(ctx, tx, machineID, agentID, lead.lastTurn)
 	}
+	if startFailed && !removedSignIn && !lead.final() && intent == nil {
+		if replaced, err := renewalOvertaken(ctx, tx, agentID); err != nil {
+			return err
+		} else if replaced {
+			return s.finishRenewal(ctx, tx, machineID, agentID, lead.lastTurn)
+		}
+	}
 	if lead.final() {
 		_, err := tx.Exec(ctx, `
 UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision WHERE id = $1`, agentID)
@@ -521,6 +577,9 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 			return err
 		}
 		if err := refreshRestoreSource(ctx, tx, agentID); err != nil {
+			return err
+		}
+		if err := s.placesFreed(ctx, tx, machineID); err != nil {
 			return err
 		}
 		return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID)
@@ -559,7 +618,7 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 	}
 	// Only the report that released this start may act on its account. An old
 	// failure can otherwise invalidate the sign-in of a later start.
-	if startFailed && reason == "account_changed" {
+	if startFailed && (reason == "account_changed" || reason == "account_unreadable") {
 		if lead.signInID != nil && lead.signInRevision != nil && s.signIns.RecheckRegistry != nil {
 			if handled, err := s.signIns.RecheckRegistry(ctx, tx, s.commands, machineID, *lead.signInID, *lead.signInRevision); err != nil || handled {
 				return err
@@ -620,8 +679,22 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 	if state != "failed" && state != "stopped" {
 		return nil
 	}
+	if s.FinishPendingImport != nil {
+		if err := s.FinishPendingImport(ctx, tx, agentID); err != nil {
+			return err
+		}
+	}
 	if err := s.startEnded(ctx, tx, agentID, state, reason); err != nil {
 		return err
+	}
+	if err := s.closingEnded(ctx, tx, agentID, state); err != nil {
+		return err
+	}
+	if s.Workflows != nil {
+		// The run shows at its step that the agent ended.
+		if err := s.Workflows.AgentChanged(ctx, tx, agentID); err != nil {
+			return err
+		}
 	}
 	return s.workerChanged(ctx, tx, agentID, WorkerChange{Kind: WorkerEnded, Turn: turn, State: state, FailureReason: reason})
 }
@@ -640,15 +713,8 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held, keepWaiting bool, turn int64, note webv1.ThreadNoteKind, subject string) error {
 	refresh := link.UseFeedRefresh(ctx)
 	marked := state == "failed" && resumesByItself(reason)
-	if marked {
-		// A direct prompt to an idle agent has no waiting row. Keep an
-		// interrupted owner answer only while its receipt is still missing.
-		if _, err := tx.Exec(ctx, `
-INSERT INTO agent_waiting_messages (agent_id, item, start_id, dispatched, sends)
-SELECT a.id, t.number, a.start_id, true, 1 FROM agents a
-JOIN thread_items t ON t.agent_id = a.id AND t.number = a.active_turn AND t.start_id = a.start_id
-WHERE a.id = $1 AND t.answered_request_id IS NOT NULL AND t.delivery = 'sent'
-ON CONFLICT (agent_id, item) DO NOTHING`, agentID); err != nil {
+	if state == "failed" {
+		if err := keepUnreadPrompt(ctx, tx, agentID); err != nil {
 			return err
 		}
 	}
@@ -658,7 +724,7 @@ ON CONFLICT (agent_id, item) DO NOTHING`, agentID); err != nil {
 			return err
 		}
 		if terminalID != nil {
-			if err := terminals.EndAgent(ctx, tx, *terminalID, agentID); err != nil {
+			if err := terminals.EndAgent(ctx, tx, *terminalID, agentID, false); err != nil {
 				return err
 			}
 		}
@@ -668,7 +734,12 @@ ON CONFLICT (agent_id, item) DO NOTHING`, agentID); err != nil {
 		}
 	}
 	if (state == "failed" || state == "stopped") && !marked && !keepWaiting {
-		if err := withholdWaitingMessages(ctx, tx, agentID); err != nil {
+		if reason == "process_ended" {
+			if err := settleExhaustedMessages(ctx, tx, agentID); err != nil {
+				return err
+			}
+		}
+		if err := withholdWaitingMessages(ctx, tx, agentID, state == "stopped"); err != nil {
 			return err
 		}
 	}
@@ -785,7 +856,7 @@ func startFailureReason(reason linkv1.AgentReportReason) string {
 		// report was dropped, and the agent stayed starting until the sweep.
 		return "worktree_refused"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED:
-		// The identity check found another account or could not confirm the expected one.
+		// The identity check found another account.
 		return "account_changed"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED:
 		// The machine restarted before the start finished. The agent resumes by itself.

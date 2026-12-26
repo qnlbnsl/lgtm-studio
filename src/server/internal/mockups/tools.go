@@ -13,7 +13,6 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
-	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -45,9 +44,9 @@ func validCommit(commit string) bool {
 	return err == nil
 }
 
+// mockPaths checks a whole record and returns the paths that it names.
 func mockPaths(req *linkv1.RecordMocksRequest) ([]string, error) {
-	if req == nil || !validCommit(req.GetCommit()) || proto.Size(req) > 60<<10 ||
-		len(req.Screens) > 64 || len(req.Components) > 128 || len(req.Fields) > 256 || len(req.Note) > 4096 {
+	if req == nil || !validCommit(req.GetCommit()) || len(req.Note) > 4096 {
 		return nil, errInvalid
 	}
 	var paths []string
@@ -110,7 +109,7 @@ func mockPaths(req *linkv1.RecordMocksRequest) ([]string, error) {
 		}
 		paths = append(paths, name)
 	}
-	return paths, nil
+	return paths, checkRecordSize(req, paths)
 }
 
 // validReply checks a reply's own values. The comment and the revision are checked in the write.
@@ -195,7 +194,7 @@ func (s *Service) resolveObjects(ctx context.Context, checkout place, commit str
 }
 
 var (
-	errDesignRole     = errors.New("Only a lead in the appropriate checkout can write design records or use the editor. Send the evidence to your lead.")
+	errDesignCheckout = errors.New("The repository's design records are written from its main checkout.")
 	errDesignProject  = errors.New("Record the design from the active import project on its checkout machine.")
 	errPreviewOptions = errors.New("Invalid preview options. Use a desktop or phone viewport, at most three click selectors, four root data attributes and sixteen distinct CSS property names. Use a style selector only with properties. Omit the cursor.")
 	errLiveSelection  = errors.New("For a live preview provide a preview ID and a relative route starting with /. Omit screen, component and state.")
@@ -210,9 +209,11 @@ func toolRefusal(err error) (*linkv1.CallToolResponse, error) {
 		kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOCK_PATH_MISSING
 	case errUnknownComment:
 		kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_MOCK_COMMENT
-	case errInvalid, errNoCheckout, errMachineReply, errDesignRole, errDesignProject, errPreviewOptions, errLiveSelection, errSavedSelection, errPreviewOnly:
+	case errDrawingCopy, errDesignUnread, errInvalid, errPartSize, errRecordSize, errNoCheckout, errMachineReply, errDesignCheckout, errDesignProject, errPreviewOptions, errLiveSelection, errSavedSelection, errPreviewOnly:
 	default:
-		return nil, publicError(err)
+		if !errors.Is(err, errDrawingMissing) {
+			return nil, publicError(err)
+		}
 	}
 	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{
 		Refusal: &linkv1.ToolRefusal{Kind: kind, Sentence: err.Error()},
@@ -236,8 +237,17 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 	if caller.kind == "repository" && role != "lead" {
 		return toolRefusal(errInvalid)
 	}
-	if refusal, err := checkImportPreview(ctx, tx, caller, role, req); err != nil || refusal != nil {
+	if refusal, err := checkImportPreview(ctx, tx, caller, req); err != nil || refusal != nil {
 		return refusal, err
+	}
+	if caller.kind == "import" && (req.GetRecordDesign() != nil || req.GetRecordMocks() != nil || req.GetOpenpencil().GetBaseSha256() != "" || req.GetRecordUiInventory() != nil || req.GetDecideUiRegion() != nil || req.GetCaptureUiPage() != nil || req.GetAddUiFlow() != nil) {
+		allowed, err := projects.ImportWorkApproved(ctx, tx, caller.projectID, false)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			return previewUnavailable("The owner must approve the work before this import can register or change assets."), nil
+		}
 	}
 	switch tool := req.GetTool().(type) {
 	case *linkv1.CallToolRequest_DecideUiRegion:
@@ -273,48 +283,20 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		if tool.ReadDesignRecord.PreviewId != nil || tool.ReadDesignRecord.Route != nil || tool.ReadDesignRecord.Screenshot || hasStyleOptions(tool.ReadDesignRecord) {
 			return toolRefusal(errPreviewOnly)
 		}
-		return s.readDesignRecord(ctx, tx, caller.target, tool.ReadDesignRecord)
+		return s.readDesignRecord(ctx, tx, caller, tool.ReadDesignRecord)
 	case *linkv1.CallToolRequest_Openpencil:
-		if (role != "lead" && role != "team_lead") || (caller.kind == "repository" && !caller.mainCheckout) {
-			return toolRefusal(errDesignRole)
+		if caller.kind == "repository" && !caller.mainCheckout {
+			return toolRefusal(errDesignCheckout)
 		}
 		return s.callOpenPencil(ctx, tx, caller, req.GetCallId(), tool.Openpencil)
 	case *linkv1.CallToolRequest_RecordMocks:
-		if (role != "lead" && role != "team_lead") || (caller.kind == "repository" && !caller.mainCheckout) {
-			return toolRefusal(errDesignRole)
+		if caller.kind == "repository" && !caller.mainCheckout {
+			return toolRefusal(errDesignCheckout)
 		}
-		paths, err := mockPaths(tool.RecordMocks)
-		if err != nil {
-			return toolRefusal(err)
-		}
-		if problem, err := importLinks(ctx, tx, caller.projectID, tool.RecordMocks); err != nil {
-			return nil, err
-		} else if problem != "" {
-			return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{
-				Refusal: &linkv1.ToolRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: problem},
-			}}, nil
-		}
-		preview, err := previewCheckout(ctx, tx, caller.projectID, caller.place)
-		if err != nil {
-			return nil, err
-		}
-		objects, err := s.resolveObjects(ctx, preview, tool.RecordMocks.Commit, paths)
-		if err != nil {
-			return toolRefusal(err)
-		}
-		result, err := saveMocks(ctx, tx, caller, tool.RecordMocks, objects)
-		if err != nil {
-			return nil, err
-		}
-		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RecordMocks{RecordMocks: result}}, nil
+		return s.recordMocks(ctx, tx, caller, tool.RecordMocks)
 	case *linkv1.CallToolRequest_RecordDesign:
 		origin := caller
 		if caller.kind != "repository" {
-			// Always resolve authority from the stored project and agent. The
-			// tool advertisement on a runner is not an authorization check.
-			if role != "lead" && role != "team_lead" {
-				return toolRefusal(errDesignRole)
-			}
 			if role == "team_lead" {
 				extras, err := projects.ImportExtras(ctx, tx, caller.projectID)
 				if err != nil {
@@ -356,7 +338,13 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 			caller.projectID = ""
 			caller.checkout = checkout
 		}
-		result, err := s.recordDesign(ctx, tx, caller, tool.RecordDesign)
+		// The revision lives at the repository checkout. Only the import
+		// lead's own worktree holds the current shared drawing.
+		var drawing *place
+		if origin.kind == "import" && role == "lead" {
+			drawing = &origin.place
+		}
+		result, err := s.recordDesign(ctx, tx, caller, tool.RecordDesign, drawing)
 		if err != nil {
 			return toolRefusal(err)
 		}
@@ -371,11 +359,6 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RecordDesign{RecordDesign: result}}, nil
 	case *linkv1.CallToolRequest_ReplyOnMockup:
-		// The designer of a screen is the lead or team lead that recorded it, so the reply takes
-		// the roles that record_mocks takes.
-		if role != "lead" && role != "team_lead" {
-			return toolRefusal(errDesignRole)
-		}
 		id, err := validReply(tool.ReplyOnMockup)
 		if err != nil {
 			return toolRefusal(err)
@@ -406,7 +389,7 @@ func (s *Service) ImportAssets(ctx context.Context, tx *store.Tx, repo, machine,
 		if d == nil {
 			d = &linkv1.RecordDesignRequest{File: design, Commit: head}
 		}
-		if _, err := s.recordDesign(ctx, tx, c, d); err != nil {
+		if _, err := s.recordDesign(ctx, tx, c, d, nil); err != nil {
 			return publicError(err)
 		}
 	}

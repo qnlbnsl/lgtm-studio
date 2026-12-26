@@ -2,6 +2,7 @@ package agents
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,8 +10,10 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -71,6 +74,8 @@ func (e acpStartError) Error() string {
 		return "The adapter reported an unexpected tool server, plugin, or skill."
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED:
 		return "The harness could not use a requested choice."
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED:
+		return "The sign-in is not the one that was selected."
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT:
 		return "The harness is signed out."
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_SESSION_MISSING:
@@ -86,14 +91,16 @@ const (
 	acpFolderChanged      = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED)
 	acpStartReportRefused = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED)
 	acpChoiceRefused      = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED)
+	acpAccountChanged     = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED)
 	acpSignedOut          = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT)
 	acpProcessEnded       = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED)
 	acpSetupFailed        = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER)
 )
 
 type acpSession struct {
-	// cursorRoleSent is guarded by the writer lane.
-	cursorRoleSent bool
+	// promptRoleSent says that the running program has the role instructions. The writer lane sets
+	// it, and a completed compaction clears it.
+	promptRoleSent atomic.Bool
 	process        *guardProcess
 	dir            *os.File
 	writer         chan struct{}
@@ -224,8 +231,15 @@ type acpRequest struct {
 	Params  any    `json:"params"`
 }
 
+// toolServer returns the name under which the agent's program offers Studio's tools. Cursor and
+// Antigravity get a name of their own for each home, because the owner's servers can stand beside it.
+func (s acpSessionSetup) toolServer() string {
+	return cmp.Or(s.agyServer, s.cursorServer, toolsServerName)
+}
+
 // acpSessionSetup holds what a start gives its session when it opens.
 type acpSessionSetup struct {
+	localDenials    *localDenials
 	globalChat      bool
 	fixedCodexLevel linkv1.PermissionLevel
 	// Harness names the adapter's harness. Empty means Claude Code.
@@ -233,7 +247,7 @@ type acpSessionSetup struct {
 	// ResumeID names a saved session, which the session continues instead of opening a new one.
 	ResumeID  string
 	promotion bool
-	// Instructions are the start's role instructions, an addition to the harness's system prompt.
+	// Instructions are the start's composed instructions, an addition to the harness's system prompt.
 	Instructions             string
 	cursorHome, cursorServer string
 	agyServer                string
@@ -261,6 +275,8 @@ type acpSessionSetup struct {
 	// mcp.json, which session/new names beside lgtm.
 	UserSettings bool
 	Servers      []acpMCPServer
+	// readOnly says that the session opens at the level Read only (claudePlanTools).
+	readOnly bool
 }
 
 // acpToolServer is the tool server that the harness starts as a child process.
@@ -452,6 +468,15 @@ func codexSessionParams(s *acpSession, directory string) map[string]any {
 	return params
 }
 
+// claudePlanTools are the tools of Claude Code that ask to leave and to enter the plan mode. The
+// plan mode carries the level Read only, so no answer to ExitPlanMode is possible there, and the
+// pinned adapter 0.119.2 ends the turn as cancelled when it is refused. The report that the agent
+// gave as its plan was then lost. Without ExitPlanMode, Claude Code 2.1.355 names no plan file and
+// tells the agent to give the whole answer in its last message. EnterPlanMode goes with it: after a
+// raise of the level, the agent could otherwise enter the plan mode and have no way out. The next
+// start at a higher level has both tools again.
+var claudePlanTools = []string{"ExitPlanMode", "EnterPlanMode"}
+
 // claudeSessionParams are the parameters of a Claude Code session.
 func claudeSessionParams(s *acpSession, directory string) map[string]any {
 	params := acpNewSessionParams(directory, s.setup.RemoveCredits)
@@ -459,6 +484,9 @@ func claudeSessionParams(s *acpSession, directory string) map[string]any {
 	options := meta["claudeCode"].(map[string]any)["options"].(map[string]any)
 	if s.setup.globalChat {
 		options["tools"] = []string{}
+	}
+	if s.setup.readOnly {
+		options["disallowedTools"] = claudePlanTools
 	}
 	if tools := s.setup.Tools; tools != nil {
 		params["mcpServers"] = []any{map[string]any{
@@ -824,12 +852,12 @@ func (s *acpSession) promptWithHooks(ctx context.Context, text string, opts Outp
 		if err := s.setPending(pending); err != nil {
 			return err
 		}
-		blocks := s.cursorPromptBlocks(blocks)
+		blocks := s.rolePromptBlocks(blocks)
 		err := s.writeWithHooks(ctx, acpRequest{Version: "2.0", ID: pending.id, Method: "session/prompt", Params: map[string]any{
 			"sessionId": s.id, "prompt": blocks,
 		}}, hooks)
-		if err == nil && s.harness == cursorHarness {
-			s.cursorRoleSent = true
+		if err == nil {
+			s.promptRoleSent.Store(true)
 		}
 		return err
 	})
@@ -1044,4 +1072,15 @@ func (r acpReply) eligibilityRefusal() error {
 		return r.failure(acpAccountBlocked)
 	}
 	return nil
+}
+
+// rolePromptBlocks puts the role instructions before the first prompt of a program, for a harness that
+// takes no system prompt. A resumed session and a session whose conversation was compacted get them
+// again with the next prompt.
+func (s *acpSession) rolePromptBlocks(blocks []map[string]string) []map[string]string {
+	if profile := harnessProfileOf(s.harness); profile == nil || !profile.promptRole || s.promptRoleSent.Load() || s.setup.Instructions == "" {
+		return blocks
+	}
+	role := map[string]string{"type": "text", "text": "[Role instructions] " + s.setup.Instructions}
+	return slices.Insert(blocks, 0, role)
 }

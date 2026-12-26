@@ -285,7 +285,7 @@ func TestUIImportEndToEnd(t *testing.T) {
 	old := f.previews.state(t, 10*time.Second, failed, web.PreviewState_PREVIEW_STATE_FAILED)
 	restAWrite(t, team.dir, "ready", []byte("ready"))
 	restAWrite(t, team.dir, "red", []byte("red"))
-	retry := team.call("start_import_preview", uiArgs{"name": old.Name, "command": old.Command, "port": old.Port, "retry_failed": true}).GetStartImportPreview()
+	retry := team.call("start_import_preview", uiArgs{"name": old.Name, "component": "shop", "command": old.Command, "port": old.Port, "retry_failed": true}).GetStartImportPreview()
 	if retry.PreviewId != failed {
 		t.Fatal("retry changed preview", retry)
 	}
@@ -309,11 +309,12 @@ func TestUIImportEndToEnd(t *testing.T) {
 	lead.check(d.receipt, main, true)
 	lead.check(d.home, main, false)
 	d.progress(lead, false, d.master, d.receipt)
-	left := lead.finish(web.ImportStatus_IMPORT_STATUS_PARTIAL)
 	want := &pb.ImportRemainder{Delivery: true, Cells: []*web.ImportExtraChoice{
 		{Component: "shop", Part: web.ImportPart_IMPORT_PART_INTERFACE, Timing: web.ImportExtraChoice_TIMING_NOW},
 		{Component: "shop", Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_NOW},
 	}}
+	lead.end(want)
+	left := lead.finish(web.ImportStatus_IMPORT_STATUS_PARTIAL)
 	if !proto.Equal(left, want) {
 		t.Fatal("partial remainder", left)
 	}

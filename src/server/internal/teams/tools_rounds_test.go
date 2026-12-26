@@ -21,11 +21,11 @@ func TestReviewRoundTools(t *testing.T) {
 	t.Parallel()
 	workers := &fakeWorkers{delivered: agents.DeliveredMessage{Turn: 2, Item: 2}}
 	f := newBoardToolsFixture(t, workers)
-	f.part.SetReviews(reviews.New(f.db, board.New(f.db, nil, workflow.NewService(f.db, workflow.New("", nil)))))
+	f.part.SetReviews(reviews.New(f.db, board.New(f.db, nil, workflow.NewService(f.db))))
 	const reviewer = "0190a000-0000-7000-8000-0000000000aa"
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
-INSERT INTO agents VALUES ($1, 'p1', $2, 'Reviewer 1', 'reviewer', $3, 'codex', 'gpt', 'high', 'working')`,
+INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id, harness, model_id, effort_id, state) VALUES ($1, 'p1', $2, 'Reviewer 1', 'reviewer', $3, 'codex', 'gpt', 'high', 'working')`,
 			reviewer, testMachine, testLead)
 		return err
 	}); err != nil {
@@ -58,8 +58,8 @@ INSERT INTO agents VALUES ($1, 'p1', $2, 'Reviewer 1', 'reviewer', $3, 'codex', 
 	startRound := &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_StartReviewRound{StartReviewRound: &linkv1.StartReviewRoundRequest{
 		SprintId: sprintID, Kind: linkv1.ReviewSeriesKind_REVIEW_SERIES_KIND_PLAN,
 	}}}
-	if kind := send(reviewer, startRound).GetRefusal().GetKind(); kind != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_LEAD {
-		t.Errorf("A reviewer's start_review_round got %s, want not a lead.", kind)
+	if kind := send(reviewer, startRound).GetRefusal().GetKind(); kind != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED {
+		t.Errorf("A reviewer's start_review_round got %s, want not assigned.", kind)
 	}
 	opened := mustSend(testLead, startRound).GetStartReviewRound()
 	if opened.GetRound() != 1 || opened.GetMode() != linkv1.ReviewRoundMode_REVIEW_ROUND_MODE_FULL {

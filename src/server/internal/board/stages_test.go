@@ -3,19 +3,17 @@ package board
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
 
 func (f *fixture) leadMove(sprintID, to string, usersCannotSee bool) error {
@@ -170,15 +168,8 @@ func TestStepsFollowTheSprintsCopy(t *testing.T) {
 
 	custom := proto.CloneOf(workflow.Shipped().Workflow)
 	workflow.Phase(custom, "build").Steps = "Build it the owner's way.\n"
-	body, err := protojson.Marshal(custom)
-	if err != nil {
-		t.Fatal(err)
-	}
-	folder := t.TempDir()
-	if err := os.WriteFile(filepath.Join(folder, workflow.ServerFile), body, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	f.board = New(f.db, nil, workflow.NewService(f.db, workflow.New(folder, nil)))
+	workflowtest.Run(t, f.db, "p1", custom)
+	f.board = New(f.db, nil, workflow.NewService(f.db))
 	f.board.SetLeadMessages(func(_ context.Context, _ *store.Tx, _, leadID, text string) error {
 		f.told = append(f.told, leadID+": "+text)
 		return nil
@@ -216,8 +207,8 @@ func TestProjectMoves(t *testing.T) {
 		})
 		return err
 	}
-	if _, err := moveProject(builder1, "design", ""); !isRefusal(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_LEAD) {
-		t.Errorf("A builder's move_project returned %v, want \"not a lead\".", err)
+	if _, err := moveProject(builder1, "design", ""); !isRefusal(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD) {
+		t.Errorf("A builder's move_project returned %v, want \"not the project lead\".", err)
 	}
 	if _, err := moveProject(lead, "design", ""); !isRefusal(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOVE_BY_OWNER) {
 		t.Errorf("The lead's move out of 1 Define returned %v, want \"move by owner\".", err)
@@ -291,6 +282,7 @@ func TestReviewClosedNeedsThisSprintsProductReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	clean := plan("Clean", 1)
+	check := f.sprint("p1", clean).GetAcceptance()[0].GetId()
 	waiting := plan("Waiting", 1)
 	f.write("Record a product review and a plan review", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO review_series (id, project_id, sprint_id, kind, state)
@@ -309,7 +301,8 @@ VALUES ('clean',1,1,$1,transaction_timestamp())`, candidate)
 		}
 		_, err = tx.Exec(ctx, `
 INSERT INTO tasks (id,project_id,sprint_id,number,title,brief,kind,files,depends_on,done_when,complexity,state,added_by_owner,series_id,round,verdict,completed_by_agent_id,summary)
-VALUES ('verdict','p1',$1,1,'Review','Review reports.',3,'{}','{}','',1,'done',false,'clean',1,1,'reviewer-1','I opened the report.')`, clean)
+VALUES ('verdict','p1',$1,1,'Review','Review reports.',3,'{}','{}','',1,'done',false,'clean',1,1,'reviewer-1',$2)`, clean,
+			check+": I opened the report.")
 		if err != nil {
 			return err
 		}
@@ -478,17 +471,6 @@ func TestHandoverAndDoneBothRecheckTasks(t *testing.T) {
 				t.Fatal("The lead bypassed the late task.")
 			}
 		})
-	}
-}
-
-func TestProductEvidenceRejectsStaleIdentifiers(t *testing.T) {
-	t.Parallel()
-	checks := productChecks(&webv1.Sprint{Id: "sprint", Goal: "Find every report."}, nil, nil)
-	if err := productEvidence(checks, "0123456789abcdef-1: The previous result passed."); err == nil {
-		t.Fatal("A stale product check counted as a single prose summary.")
-	}
-	if err := productEvidence(checks, "I confirmed the search returned every report."); err != nil {
-		t.Fatalf("The single prose check was rejected. %v", err)
 	}
 }
 

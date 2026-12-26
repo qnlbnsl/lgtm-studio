@@ -27,6 +27,9 @@ import (
 // refuses a replacement with the same bytes. A member without an identity is
 // checked by its bytes only.
 type adapterLaunch struct {
+	LocalSocket     string            `json:",omitempty"`
+	LocalContext    uint32            `json:",omitempty"`
+	LocalModel      string            `json:",omitempty"`
 	RegistryBundle  string            `json:",omitempty"`
 	RegistryRuntime string            `json:",omitempty"`
 	Registry        bool              `json:",omitempty"`
@@ -637,5 +640,30 @@ func newAdapterResolver(ctx context.Context, root string) func(context.Context, 
 			hooks.onResolve(install)
 		}
 		return cache.resolve(ctx, install)
+	}
+}
+
+func newStandaloneResolver(root string, part adapterPart, supported bool, hooks adapterCacheHooks, harness string, args []string) func(context.Context, bool) (adapterLaunch, error) {
+	open := hooks.openArchive
+	if open == nil {
+		open = func(ctx context.Context, _ string) (io.ReadCloser, error) {
+			return adapterFetch(ctx, part.URL)
+		}
+	}
+	cache := adapterCache{root: root, part: &part, openArchive: open}
+	return func(ctx context.Context, install bool) (adapterLaunch, error) {
+		if hooks.onResolve != nil {
+			hooks.onResolve(install)
+		}
+		if !supported || install && prepareAdapterParent(filepath.Dir(root)) != nil {
+			return adapterLaunch{}, errGuardAdapter
+		}
+		launch, err := cache.resolve(ctx, install)
+		if err != nil {
+			return adapterLaunch{}, err
+		}
+		launch.Harness = harness
+		launch.Args = args
+		return launch, nil
 	}
 }

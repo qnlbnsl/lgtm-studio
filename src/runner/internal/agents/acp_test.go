@@ -1079,8 +1079,12 @@ func TestSprint5CleanSession(t *testing.T) {
 				r.Plugins = append(r.Plugins, acpPlugins("user-plugin")...)
 				return r
 			}},
-			{name: "skill_outside_builtins", refused: true, report: func(r acpStartReport) acpStartReport {
-				r.Skills = append(r.Skills, "user-skill")
+			{name: "skill_of_an_account_switch", report: func(r acpStartReport) acpStartReport {
+				r.Skills = append(r.Skills, "new-skill")
+				return r
+			}},
+			{name: "skill_of_another_plugin", refused: true, report: func(r acpStartReport) acpStartReport {
+				r.Skills = append(r.Skills, "user-plugin:user-skill")
 				return r
 			}},
 			{name: "no_builtin_set_supplied", refused: true, builtins: &acpBuiltins{},
@@ -1401,7 +1405,7 @@ func acpCleanReport(cwd string) acpStartReport {
 func acpPlugins(names ...string) []acpFields {
 	plugins := make([]acpFields, 0, len(names))
 	for _, name := range names {
-		plugins = append(plugins, acpFields{"name": name, "path": "/fixture/builtin/" + name})
+		plugins = append(plugins, acpFields{"name": name})
 	}
 	return plugins
 }

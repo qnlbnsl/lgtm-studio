@@ -648,7 +648,8 @@ export declare type TestBudgetException = Message<"lgtm.link.v1.TestBudgetExcept
 export declare const TestBudgetExceptionSchema: GenMessage<TestBudgetException>;
 
 /**
- * StopTestJob stops a job.
+ * StopTestJob stops a job. The runner answers when it took the stop. TestPartEnded follows when no process of
+ * the job runs any more, also for a job that the runner does not have.
  *
  * @generated from message lgtm.link.v1.StopTestJob
  */

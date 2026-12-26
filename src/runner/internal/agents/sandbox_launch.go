@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,9 +34,8 @@ import (
 type sandboxLaunch struct {
 	// GlobalChat uses only the verified runtime and this chat's managed sign-in.
 	GlobalChat bool `json:",omitempty"`
-	// ArchitectureTools lets a global chat reach the tool server of its start. Only the start of the
-	// dedicated Architecture agent sets it (decision of 2026-12-15). Every other global chat has no
-	// tool server and no tool socket.
+	// ArchitectureTools mounts the isolated tool socket for Architecture or
+	// starter chats. The ticket grants only the tools of the specific start.
 	ArchitectureTools bool `json:",omitempty"`
 	// ExternalCodex is the fixed checkout policy of a verified Seatbelt launch.
 	ExternalCodex  string `json:",omitempty"`
@@ -58,7 +58,7 @@ type sandboxLaunch struct {
 	RunnerProgram string `json:",omitempty"`
 	// ToolSocket is the socket of the start's tool server, or empty without tools.
 	ToolSocket string `json:",omitempty"`
-	// RelaySocket is the usage relay's socket for this Codex launch.
+	// RelaySocket is the socket of the Codex usage relay or the OpenCode model relay.
 	RelaySocket string `json:",omitempty"`
 	// HookSocket is the keeper's socket of the hooks of an interactive start (native_gate.go).
 	HookSocket string `json:",omitempty"`
@@ -449,6 +449,9 @@ func (i *Isolation) attach(launch adapterLaunch, result sandbox.Result, digest [
 	if globalChat {
 		return launch, nil
 	}
+	if launch.Harness == openCodeHarness {
+		box.RelaySocket = launch.LocalSocket
+	}
 	box.RunnerProgram = i.opts.RunnerProgram
 	box.GitFolder = trustedGitFolder(agentFolder, i.opts.StateFolder, i.opts.Home)
 	// The sandbox shows this file as ~/.gitconfig. A start without it shows no Git settings.
@@ -610,10 +613,8 @@ func validSandboxLaunch(launch adapterLaunch) bool {
 	return true
 }
 
-// validGlobalChatTools checks the tools of a global chat's launch for the guard. A global chat has
-// no tool server and no tool socket. The one exception is the dedicated Architecture agent: its
-// tool server is the runner program in the role tools, on the socket that its sandbox shows, and
-// its harness is one of the two that a global chat may use.
+// A global chat with a tool grant uses the runner program on the sandbox
+// socket and one of the two harnesses that support global chat.
 func validGlobalChatTools(launch adapterLaunch) bool {
 	box, tools := launch.Sandbox, launch.Tools
 	if !box.ArchitectureTools {
@@ -705,7 +706,9 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	}
 	// Sprint B: the private network checks its pasta again, and the start fails rather than share
 	// the machine's network that the probe did not choose.
-	if box.Pasta != "" {
+	if launch.Harness == openCodeHarness {
+		plan.LoopbackOnly = true
+	} else if box.Pasta != "" {
 		var err error
 		if box.PastaSHA256 != ([32]byte{}) {
 			err = plan.UsePinnedPrivateNetwork(box.Pasta, box.PastaSHA256)
@@ -724,7 +727,9 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	// installation paths and fixed tool settings after filtering.
 	env = box.Development.Apply(env)
 	argv := append([]string{launch.Program}, launch.Args...)
-	if launch.Registry {
+	if launch.Harness == openCodeHarness {
+		argv = []string{box.RunnerProgram, OpenCodeRole, launch.Program, box.RelaySocket, launch.LocalModel, strconv.Itoa(int(launch.LocalContext)), box.AttachmentsFolder}
+	} else if launch.Registry {
 		argv, err = registryArgv(launch, argv)
 		if err != nil {
 			plan.Close()

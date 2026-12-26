@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/commandrole"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
@@ -126,23 +127,65 @@ func TestHttpExchangeCarriesBodiesBothWays(t *testing.T) {
 	}
 }
 
-// A runner without previews answers an exchange unsupported, and StatMap reads the checkout's map.
-func TestStatMapAndAnExchangeWithoutPreviews(t *testing.T) {
+// A runner without previews answers an exchange unsupported.
+func TestAnExchangeWithoutPreviews(t *testing.T) {
 	t.Parallel()
-	stream, worktree := startPreviews(t, nil)
+	stream, _ := startPreviews(t, nil)
 	stream.call(&linkv1.MachineCall{CallId: callID(1), Kind: &linkv1.MachineCall_HttpExchange{HttpExchange: &linkv1.HttpExchange{
 		PreviewId: "0190a1b2-c3d4-7e5f-8a9b-000000000001", Method: "GET", Target: "/"}}})
 	if refusal := stream.next(t).GetReply().GetError(); refusal.GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED {
 		t.Fatalf("refusal %v", refusal)
 	}
-	if err := os.MkdirAll(filepath.Join(worktree, "floorplan"), 0o755); err != nil {
-		t.Fatal(err)
+}
+
+// The runner reserves call capacity even if the server misses its own check.
+func TestPreviewSocketAdmission(t *testing.T) {
+	t.Parallel()
+	stream := newFakeStream()
+	s := &session{stream: stream, calls: make(map[string]*call)}
+	for n := range commandrole.MaxPreviewSockets {
+		s.calls[callID(n)] = &call{socket: true}
 	}
-	if err := os.WriteFile(filepath.Join(worktree, "floorplan", "index.html"), []byte("<html></html>"), 0o644); err != nil {
-		t.Fatal(err)
+	id := callID(commandrole.MaxPreviewSockets)
+	s.start(&linkv1.MachineCall{CallId: id, Kind: &linkv1.MachineCall_HttpExchange{HttpExchange: &linkv1.HttpExchange{PreviewId: "preview", Websocket: true}}})
+	reply := stream.next(t).GetReply()
+	if reply.GetCallId() != id || reply.GetError().GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY || s.calls[id] != nil {
+		t.Fatal("runner admitted another socket at the machine limit")
 	}
-	stream.call(&linkv1.MachineCall{CallId: callID(2), CheckoutPath: worktree, Kind: &linkv1.MachineCall_StatMap{StatMap: &linkv1.StatMap{}}})
-	if stat := stream.next(t).GetReply().GetStatMap(); !stat.GetExists() || stat.GetSize() != 13 {
-		t.Fatalf("stat %v", stat)
+}
+
+// Even a sender that ignores the viewer-side limits cannot exceed the byte
+// budget. Only chunks written in order to the target earn more credit.
+func TestPreviewSocketCreditAndLimits(t *testing.T) {
+	t.Parallel()
+	block := make([]byte, ChunkBytes)
+	for _, test := range []struct {
+		name   string
+		chunks int
+		last   *linkv1.CallBytes
+	}{
+		{"offset gap", 1, &linkv1.CallBytes{Offset: ChunkBytes + 1, Data: block}},
+		{"oversized chunk", 0, &linkv1.CallBytes{Data: make([]byte, ChunkBytes+1)}},
+		{"total budget", maxRequestBody / ChunkBytes, &linkv1.CallBytes{Offset: maxRequestBody, Data: block[:1]}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			stream := newFakeStream()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			c := &call{ctx: ctx, session: &session{stream: stream}, input: make(chan *linkv1.CallBytes, test.chunks+1)}
+			for i := range test.chunks {
+				c.input <- &linkv1.CallBytes{Offset: uint64(i * ChunkBytes), Data: block}
+			}
+			c.input <- test.last
+			c.socketInput(io.Discard)
+			if ctx.Err() != nil || len(stream.up) != test.chunks {
+				t.Fatalf("credited %d chunks, want %d, context %v", len(stream.up), test.chunks, ctx.Err())
+			}
+			for range test.chunks {
+				if credit := (<-stream.up).GetCredit(); credit.GetChunks() != 1 {
+					t.Fatal("invalid credit")
+				}
+			}
+		})
 	}
 }

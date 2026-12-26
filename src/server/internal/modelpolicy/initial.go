@@ -1,6 +1,7 @@
 package modelpolicy
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -51,6 +52,9 @@ func (s *Service) InitializeProject(ctx context.Context, tx *store.Tx, project, 
 		for _, h := range s.catalog().HarnessModels {
 			if h.Harness == harness && h.ModelID == modelID {
 				canonical = h.Canonical
+				if effortID == nil && slices.Equal(h.Efforts, []string{"fixed"}) {
+					e = "fixed"
+				}
 				for _, m := range s.catalog().Models {
 					if m.Canonical == canonical {
 						vendor = m.Vendor
@@ -139,4 +143,22 @@ func pickerModelID(inventory []md.Placement, machine, account, harness, id strin
 func (s *Service) GovernedOption(harness, version, model, effort string) bool {
 	approved, ok := s.list.AdvertisedIdentity(harness, version, model)
 	return ok && !approved.RequiresInteractive && slices.Contains(approved.Tags, md.Coordinates) && slices.Contains(approved.Efforts, effort)
+}
+
+// OfferedOption returns the name under which an account offers a model of the catalog. A saved choice
+// names the catalog's model, and the adapter of the account can know the same model by a short name
+// only. A start without a launch policy sends the name to the adapter as it is, so it needs the
+// account's own name. A model that the account offers by the same name, and one that it does not
+// offer, keep their name, so that the check of the choice decides about them.
+func (s *Service) OfferedOption(harness string, description *v1.HarnessDescription, model string) string {
+	offered := ""
+	for _, m := range description.GetModels() {
+		if m.GetId() == model {
+			return model
+		}
+		if known, ok := s.catalog().AdvertisedIdentity(harness, description.GetAdapterVersion(), m.GetId()); offered == "" && ok && known.ModelID == model {
+			offered = m.GetId()
+		}
+	}
+	return cmp.Or(offered, model)
 }

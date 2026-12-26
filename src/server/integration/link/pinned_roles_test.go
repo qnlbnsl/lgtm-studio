@@ -13,11 +13,11 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 )
 
-// An active sprint keeps the role texts that it was planned with. The owner edits the builder and
-// the lead after the first sprint was planned. A new builder of that sprint, the same builder after
-// a resume, and the resumed lead keep the first text. The next sprint takes the edit. The owner's
-// lower level for workers applies to both sprints at once.
-func TestSprintKeepsItsRoleTexts(t *testing.T) {
+// A run keeps the role texts with which it began. The owner edits the builder and the lead after the
+// first sprint was planned. The builders of both sprints, a builder after a resume, and the resumed
+// lead keep the first text. The next project takes the edit. The owner's lower level for workers
+// applies to the open run at once.
+func TestRunKeepsItsRoleTexts(t *testing.T) {
 	t.Parallel()
 	const goal = "kept role goal"
 	f := newFilesFixture(t, false)
@@ -123,7 +123,7 @@ func TestSprintKeepsItsRoleTexts(t *testing.T) {
 		t.Errorf("The builder started at %s, want %s.", got, auto)
 	}
 	secondStart, _ := m.latestStart(t, second, 0)
-	check("The builder of the second sprint", secondStart, "Builder text two.")
+	check("The builder of the second sprint", secondStart, "Builder text one.")
 	f.idle(t, first, "the first builder")
 	f.idle(t, second, "the second builder")
 	check("The resumed builder of the first sprint", f.restartAgent(t, first), "Builder text one.")
@@ -133,7 +133,7 @@ func TestSprintKeepsItsRoleTexts(t *testing.T) {
 	assign("first-limited")
 	assign("second-limited")
 	m.release(t, leadStart, "lowered")
-	for name, text := range map[string]string{"first-limited": "Builder text one.", "second-limited": "Builder text two."} {
+	for name, text := range map[string]string{"first-limited": "Builder text one.", "second-limited": "Builder text one."} {
 		startID, command := m.latestStart(t, worker(name), 0)
 		check(name, startID, text)
 		if got := webv1.PermissionLevel(command.GetPermissionLevel()); got != edit {
@@ -158,5 +158,9 @@ func TestSprintKeepsItsRoleTexts(t *testing.T) {
 	check("The resumed lead", f.restartAgent(t, leadID), "Lead text one.")
 	f.idle(t, leadID, "the resumed lead")
 	execute(t, db, "UPDATE sprints SET phase_id = 'done', lane = 4 WHERE id = $1", sprint("first"))
-	check("The lead after the first sprint", f.restartAgent(t, leadID), "Lead text two.")
+	check("The lead after the first sprint", f.restartAgent(t, leadID), "Lead text one.")
+
+	_, nextLead := m.createProject(t, repository, "The next goal.", "claude")
+	nextStart, _ := m.latestStart(t, nextLead, 0)
+	check("The lead of the next project", nextStart, "Lead text two.")
 }

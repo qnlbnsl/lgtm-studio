@@ -126,13 +126,6 @@ enum ModelRejectionCode {
   MODEL_REJECTION_CODE_MISSING_ADDITIONAL_REVIEWER = 19;
 }
 
-// ModelGrantSurface enumerates the supported policy values. Unspecified is never a permission.
-enum ModelGrantSurface {
-  MODEL_GRANT_SURFACE_UNSPECIFIED = 0;
-  MODEL_GRANT_SURFACE_USER_MESSAGE = 1;
-  MODEL_GRANT_SURFACE_TASK_MODEL_CARD = 2;
-}
-
 // ModelWorkKey is a bounded model-policy record.
 message ModelWorkKey {
   // The exact execution kind.
@@ -473,7 +466,7 @@ message ModelResolution {
   repeated ModelScopeFallback scope_fallbacks = 14;
   // The terminal refusal, absent on selection.
   ModelRejectionCode failure = 15;
-  // The consumed grant reference, if any.
+  // The launch whose exact choice this resolution repeats, if any.
   string user_model_grant_id = 16;
   // The governed board task, if any.
   string task_id = 17;
@@ -489,7 +482,7 @@ message ModelResolution {
   string attempt_id = 22;
   // The policy used at resolution.
   string approved_policy_revision = 23;
-  // The independently scoped same-vendor exception, when separate from an exact-choice grant.
+  // The consumed same-vendor exception, if any.
   string review_exception_grant_id = 24;
   // Shipped suggestions omitted by inventory projection. They are not configured rungs or
   // saved overrides and never generate fallback attention items. At most 32 are returned.
@@ -500,35 +493,16 @@ message ModelResolution {
 message ModelGrantScope {
   // The scope requiring current model-policy write authority.
   ModelDefaultsScope policy_scope = 1;
-  // The one task, when granting a task start.
+  // The one review task whose reviewer may start.
   string task_id = 2;
-  // The one project-start intent.
-  string project_start_id = 3;
-  // The new project repository, when applicable.
-  string repository_id = 4;
-  // The saved creation intent for a project not yet created.
-  string creation_intent_id = 5;
-  // The exact subject of a same-vendor exception.
+  reserved 3 to 5;
+  reserved "project_start_id", "repository_id", "creation_intent_id";
+  // The exact subject of the exception.
   string reviewed_subject_id = 6;
 }
 
-// CreateModelProjectIntentRequest binds a future project grant to the exact requested work.
-message CreateModelProjectIntentRequest {
-  // The repository requiring current policy write authority.
-  string repository_id = 1;
-  // The exact project goal, at most 32,768 bytes.
-  string goal = 2;
-  // The lead's work area. Unspecified means none.
-  ModelWorkArea work_area = 3;
-}
-
-// CreateModelProjectIntentResponse supplies the server-issued identifier used in both grant scope fields.
-message CreateModelProjectIntentResponse {
-  // The saved intent, which expires after one hour and authorizes only one launch.
-  string intent_id = 1;
-}
-
-// ModelOverrideGrant is a bounded model-policy record.
+// ModelOverrideGrant lets one reviewer of the author's vendor start once for one review task. The
+// server issues it when the owner accepts a request with Request.same_vendor_reviewer.
 message ModelOverrideGrant {
   // The server-issued opaque grant identifier.
   string id = 1;
@@ -536,24 +510,18 @@ message ModelOverrideGrant {
   string user_id = 2;
   // The bounded scope with current write authority.
   ModelGrantScope scope = 3;
-  // The exact selection. It never supplies a fallback ladder.
-  ModelSelection selection = 4;
+  reserved 4, 6 to 8, 10;
+  reserved "selection", "authority_surface", "thread_agent_id", "user_message_item", "revoked_at";
   // An exception limited to the recorded subject.
   bool allow_same_vendor_review = 5;
-  // The authenticated control that issued the grant.
-  ModelGrantSurface authority_surface = 6;
-  // The thread containing the user instruction.
-  string thread_agent_id = 7;
-  // The actual user message, when present.
-  uint64 user_message_item = 8;
   // The grant expiry.
   google.protobuf.Timestamp expires_at = 9;
-  // The revocation time, if revoked.
-  google.protobuf.Timestamp revoked_at = 10;
   // The one consuming resolution.
   string consumed_resolution_id = 11;
   // The server-assigned issue time.
   google.protobuf.Timestamp issued_at = 12;
+  // The request that the owner accepted.
+  string request_id = 150;
 }
 
 // ModelContinuationBinding is a bounded model-policy record.
@@ -592,6 +560,9 @@ message ModelContinuationValidation {
 
 // ModelLaunchPolicy is shared by agent starts and text generation. Its encoded size is at most 2048 bytes.
 message ModelLaunchPolicy {
+  // The size of the model's context in tokens, for OpenCode, copied from TeamModelProfile. Zero means that
+  // the runner takes the size that the model's server reports, or else 32,000.
+  uint32 context_window = 161;
   // Exactly 1 for this policy version.
   uint32 version = 1;
   // The immutable resolution reference, at most 128 bytes.
@@ -697,6 +668,9 @@ message ResolvedModelDefaults {
 // TeamModelProfile authorizes capabilities for one exact model option.
 // The server obtains identity and effort choices from the current inventory.
 message TeamModelProfile {
+  // The size of the model's context in tokens, from 1,024 to 10,000,000, for OpenCode only. Zero means
+  // that the owner named no size.
+  uint32 context_window = 160;
   string harness = 1;
   string model_id = 2;
   string label = 3;
@@ -784,38 +758,6 @@ message SetModelDefaultsResponse {
   ResolvedModelDefaults view = 1;
 }
 
-// GrantModelOverrideRequest is a bounded model-policy record.
-message GrantModelOverrideRequest {
-  // The target requiring current write authority, including at consumption.
-  ModelGrantScope scope = 1;
-  // The exact choice, subject to all hard rules.
-  ModelSelection selection = 2;
-  // The explicit subject-scoped exception.
-  bool allow_same_vendor_review = 3;
-  // The authenticated authority surface.
-  ModelGrantSurface authority_surface = 4;
-  // The thread holding the instruction.
-  string thread_agent_id = 5;
-  // The actual user message, never a quote supplied by a lead.
-  uint64 user_message_item = 6;
-}
-
-// GrantModelOverrideResponse is a bounded model-policy record.
-message GrantModelOverrideResponse {
-  // The issued grant.
-  ModelOverrideGrant grant = 1;
-}
-
-// RevokeModelOverrideRequest is a bounded model-policy record.
-message RevokeModelOverrideRequest {
-  // The unused grant to revoke.
-  string grant_id = 1;
-}
-
-// RevokeModelOverrideResponse is a bounded model-policy record.
-message RevokeModelOverrideResponse {
-}
-
 // ModelWakeOutcome retains one recipient's continuation evidence or durable wake refusal.
 message ModelWakeOutcome {
   ModelContinuationBinding binding = 1;
@@ -823,4 +765,15 @@ message ModelWakeOutcome {
   ModelRejectionCode refusal = 3;
   string post_id = 4;
   string notice_id = 5;
+}
+
+// Only fixed reasons leave the runner. Server error bodies may contain credentials.
+enum LocalModelFailure {
+  LOCAL_MODEL_FAILURE_UNSPECIFIED = 0;
+  LOCAL_MODEL_FAILURE_UNREACHABLE = 1;
+  LOCAL_MODEL_FAILURE_AUTHORIZATION = 2;
+  LOCAL_MODEL_FAILURE_MODELS_PATH = 3;
+  LOCAL_MODEL_FAILURE_EMPTY = 4;
+  LOCAL_MODEL_FAILURE_PUBLIC_ADDRESS = 180;
+  LOCAL_MODEL_FAILURE_LOCAL_NAME = 181;
 }

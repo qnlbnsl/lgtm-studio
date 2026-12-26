@@ -2,11 +2,14 @@ package board
 
 import (
 	"context"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
@@ -49,6 +52,7 @@ func TestSQLiteLegacyTaskAdmission(t *testing.T) {
 				_, err := tx.Exec(ctx, `CREATE TABLE projects (id text primary key,repository_id text,import_request_id text,archived boolean default false,deleted boolean default false);
 CREATE TABLE agents (id text primary key,role text,state text);
 CREATE TABLE repositories (id text primary key,main_branch text);
+CREATE TABLE machines (id text primary key,approval text);
 CREATE TABLE project_merges (project_id text,target text,merge_commit text,merged_at text,state text);
 INSERT INTO projects (id,repository_id) VALUES ('p','repo');
 INSERT INTO repositories VALUES ('repo','main');`)
@@ -173,12 +177,26 @@ INSERT INTO test_runs VALUES ('later','check','passed','{"unit":{}}','{"Logic":[
 // The old review and an otherwise identical new review have different rules.
 func TestLegacyReviewAndOwnerOverride(t *testing.T) {
 	t.Parallel()
-	f := newFixtureAt(t, workflow.Migrations(), migrationsBefore(t, Migrations(), "0017"), migrationsBefore(t, testruns.Migrations(), "0006"))
+	// The plans of the fixture use today's code, which writes the columns of migration 0028.
+	const agreement, last = "0028_extras_approval.sql", "0016_"
+	board := migrationsBefore(t, Migrations(), "0017")
+	files := board.Files.(fstest.MapFS)
+	columns, err := fs.ReadFile(Migrations().Files, agreement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, file := range files {
+		if strings.HasPrefix(name, last) {
+			file.Data = append(append(file.Data, '\n'), columns...)
+		}
+	}
+	f := newFixtureAt(t, workflow.Migrations(), roles.Migrations(), board, migrationsBefore(t, testruns.Migrations(), "0006"))
 	old := f.plan("lead-2", "Older review").GetSprintId()
 	current := f.plan("lead-2", "Current review").GetSprintId()
 	f.write("Create the merge tables needed for the test migration", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `ALTER TABLE repositories ADD COLUMN main_branch text NOT NULL DEFAULT 'main';
 ALTER TABLE projects ADD COLUMN archived boolean NOT NULL DEFAULT false;
+CREATE TABLE machines(id text,approval text);
 CREATE TABLE project_merges(project_id text,target text,merge_commit text,merged_at timestamptz,state text)`)
 		return err
 	})
@@ -190,7 +208,11 @@ VALUES ($1,'p2',$1,1,'Review','Check',3,'{}','{}','',1,'done',false,repeat('c',4
 		})
 	}
 	done(old)
-	if err := f.migrate(workflow.Migrations(), Migrations(), testruns.Migrations()); err != nil {
+	f.write("Remove the columns that the upgrade adds", func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "ALTER TABLE project_stages DROP COLUMN agreed_by_extras; ALTER TABLE end_result_statements DROP COLUMN scope")
+		return err
+	})
+	if err := f.migrate(workflow.Migrations(), roles.Migrations(), Migrations(), testruns.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	done(current)

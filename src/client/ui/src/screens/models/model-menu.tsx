@@ -3,6 +3,7 @@ import type { ModelEditorChoice, ModelGuideCell, ModelSelection } from '@lgtm/ap
 import { Icon } from '../../lib';
 import { modelName } from '../../model-policy';
 import { harnessName, nearestEffort, sameModel } from './projection';
+import { t } from '../../texts';
 
 export function HarnessTag({ harness }: { harness: string }) {
   return <span class="model-harness" title={harnessName(harness)} aria-hidden="true">{({ claude: 'CC', codex: 'CX', antigravity: 'AG', cursor: 'CU' } as Record<string, string>)[harness] ?? harness.slice(0, 2).toUpperCase()}</span>;
@@ -80,14 +81,14 @@ export function ModelMenu({ selection, choices, guide, index, readOnly, disabled
     document.addEventListener('pointerdown', away, true); document.addEventListener('keydown', key, true);
     return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', key, true); };
   }, [open]);
-  const content = selection ? <><HarnessTag harness={selection.harness} /><strong>{modelName(selection.harness, selection.modelId)}</strong></> : <strong>No model set</strong>;
+  const content = selection ? <><HarnessTag harness={selection.harness} /><strong>{modelName(selection.harness, selection.modelId)}</strong></> : <strong>{t('models.model_menu.model_menu.no_model_set')}</strong>;
   if (readOnly) return <div class="model-choice-model">{content}</div>;
   return <>
     <button ref={trigger} type="button" class="model-choice-model" disabled={disabled} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
-      aria-label={`Choice ${index + 1}: ${selection ? `${modelName(selection.harness, selection.modelId)} on ${harnessName(selection.harness)}` : 'No model set'}. Change model`} onClick={() => setOpen(!open)}>
+      aria-label={selection ? t('models.model_menu.model_menu.choice_index_model_name_on_harness', { index: index + 1, model_name: modelName(selection.harness, selection.modelId), harness_name: harnessName(selection.harness) }) : t('models.model_menu.model_menu.choice_index_no_model_set_change', { index: index + 1 })} onClick={() => setOpen(!open)}>
       {content}<Icon name="chevron-down" size={14} />
     </button>
-    {open && <div id={id} ref={menu} class="menu model-menu" role="menu" aria-label={`Model for choice ${index + 1}`} tabIndex={-1}
+    {open && <div id={id} ref={menu} class="menu model-menu" role="menu" aria-label={t('models.model_menu.model_menu.model_for_choice_index', { index: index + 1 })} tabIndex={-1}
       style={pos ? { left: `${pos.left}px`, top: `${pos.top}px`, width: `${pos.width}px`, maxHeight: `${pos.maxHeight}px` } : { visibility: 'hidden' }}>
       {harnesses.map((harness) => <div role="group" aria-label={harnessName(harness)} key={harness}>
         <div class="menu-label">{harnessName(harness)}</div>
@@ -96,11 +97,11 @@ export function ModelMenu({ selection, choices, guide, index, readOnly, disabled
           const allowed = nearestEffort(offered, selection);
           const current = sameModel(candidate, selection);
           const pick = guide.some((g) => sameModel(g.best?.selection, candidate));
-          const reason = !offered.length ? 'Saved choice, currently unavailable' : offered.find((c) => !c.allowed)?.unavailableReason || 'Unavailable for this work.';
+          const reason = !offered.length ? t('models.model_menu.model_menu.saved_choice_currently_unavailable') : offered.find((c) => !c.allowed)?.unavailableReason || t('models.model_menu.model_menu.unavailable_for_this_work');
           return <button key={key} type="button" role="menuitemradio" class="menu-item model-menu-item" aria-checked={current} disabled={!allowed}
-            aria-label={`${modelName(harness, candidate.modelId)} · ${candidate.modelId}${pick ? ' · Studio’s pick' : ''}${!allowed ? ` · ${reason}` : ''}`}
+            aria-label={[modelName(harness, candidate.modelId), candidate.modelId, pick && t('models.model_menu.model_menu.studio_s_pick'), !allowed && reason].filter(Boolean).join(' · ')}
             onClick={() => { if (allowed) { onChange(allowed); close(true); } }}>
-            <span class="model-menu-title"><span>{modelName(harness, candidate.modelId)}</span>{pick && <small>Studio’s pick</small>}{current && <Icon name="check" size={14} />}</span>
+            <span class="model-menu-title"><span>{modelName(harness, candidate.modelId)}</span>{pick && <small>{t('models.model_menu.model_menu.studio_s_pick')}</small>}{current && <Icon name="check" size={14} />}</span>
             <span class={allowed ? 'model-menu-id' : 'model-menu-reason'}>{allowed ? candidate.modelId : reason}</span>
           </button>;
         })}

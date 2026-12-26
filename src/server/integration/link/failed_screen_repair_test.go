@@ -111,6 +111,9 @@ func TestFailedScreenIsRepairedWithoutTheOwner(t *testing.T) {
 			t.Fatalf("The browser showed the right edge of Save at %s pixels, want %s.", seen, right)
 		}
 		summary := "The right edge of Save is at " + seen + " of 360 pixels."
+		if verdict == "pass" {
+			summary = passedChecks(review, summary)
+		}
 		arguments := map[string]any{"task_id": review.GetId(), "outcome": "complete", "summary": summary, "verdict": verdict, "grade": 7}
 		f.writeArguments(t, reviewing, "args-verdict", arguments)
 		board.succeeded(t, reviewing, "verdict")

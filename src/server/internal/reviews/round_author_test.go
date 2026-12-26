@@ -12,6 +12,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -27,7 +28,7 @@ INSERT INTO service_settings VALUES (1, 1);
 ALTER TABLE agents ADD COLUMN owner_harness_default boolean NOT NULL DEFAULT false`)
 		return err
 	})
-	if err := f.db.Migrate(t.Context(), workflow.Migrations(), board.Migrations(), modelpolicy.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), workflow.Migrations(), roles.Migrations(), board.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	f.work.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db}))

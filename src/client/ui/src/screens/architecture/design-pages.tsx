@@ -58,7 +58,7 @@ export const DESIGN_PAGES: readonly DesignPage[] = [
   },
   {
     id: 'architecture', group: 'code', label: () => t('mocks.repository_tabs.architecture'), hidesRowInFocus: true,
-    offered: () => mapsOffered(),
+    offered: (place) => mapsOffered() && !place.withoutRepository,
     render: ({ s, place }) => <MapTab s={s} project={place} />,
   },
 ];

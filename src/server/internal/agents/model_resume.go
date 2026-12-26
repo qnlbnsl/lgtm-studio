@@ -7,8 +7,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"google.golang.org/protobuf/proto"
 )
 
 // Chats and crash recovery of a saved session need the assignment of the
@@ -43,53 +45,92 @@ func (s *Service) resumeSelection(ctx context.Context, tx *store.Tx, agent, star
 	return previous, nil
 }
 
-func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine, agent, project string, mode v1.RunMode, targetSignIn string, selection *v1.AgentModelSelection) (*v1.ModelResolution, error) {
-	if err := modelpolicy.CheckRunner(ctx, tx, machine, false); err != nil {
+// savedLeadRequest reads the request that a project's lead was created with, or nil without one.
+func savedLeadRequest(ctx context.Context, tx *store.Tx, agent string) (*v1.AgentModelSelection, error) {
+	var data []byte
+	if err := tx.QueryRow(ctx, "SELECT model_selection FROM agents WHERE id=$1", agent).Scan(&data); err != nil || len(data) == 0 {
 		return nil, err
 	}
+	saved := &v1.AgentModelSelection{}
+	if err := proto.Unmarshal(data, saved); err != nil || saved.GetRequested().GetId() == "" {
+		return nil, err
+	}
+	return saved, nil
+}
+
+// resumeRequest reads the saved request of an agent as its next start asks it, without an account. A request
+// that is absent is the one of the agent's role.
+func (s *Service) resumeRequest(ctx context.Context, q machines.Querier, machine, agent string, mode v1.RunMode, selection *v1.AgentModelSelection, first bool) (modelpolicy.ResolveRequest, error) {
 	var err error
 	var r modelpolicy.ResolveRequest
 	if selection != nil {
-		r, err = s.modelPolicy.OriginalRequest(ctx, tx, selection.Requested.Id)
+		r, err = s.modelPolicy.OriginalRequest(ctx, q, selection.Requested.Id)
 		if err != nil {
-			return nil, err
+			return r, err
 		}
 		if r.TaskID != "" {
-			r, err = s.modelPolicy.ResumeTaskRequest(ctx, tx, agent, r.TaskID)
+			r, err = s.modelPolicy.ResumeTaskRequest(ctx, q, agent, r.TaskID)
 			if err != nil {
-				return nil, err
+				return r, err
 			}
 		}
 	} else {
 		var role string
 		var repository bool
-		if err = tx.QueryRow(ctx, `SELECT a.role,coalesce(p.kind='repository',false) FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agent).Scan(&role, &repository); err != nil {
-			return nil, err
+		if err = q.QueryRow(ctx, `SELECT a.role,coalesce(p.kind='repository',false) FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agent).Scan(&role, &repository); err != nil {
+			return r, err
 		}
 		kind := agentRoles[role]
 		if role == "lead" && repository {
 			kind = v1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT
 		}
 		if role != "lead" && role != roleTeamLead {
-			return nil, modelpolicy.ErrAssignment
+			return r, modelpolicy.ErrAssignment
 		}
 		r.Request, err = modelpolicy.WorkRequest(kind, v1.ModelWorkArea_MODEL_WORK_AREA_NONE, 0, nil)
 		if err != nil {
-			return nil, err
+			return r, err
 		}
 	}
 	// A replacement process requires current defaults or a new grant. Consumed authority never transfers.
 	r.Request.ExactChoice = nil
 	r.Request.GrantID = ""
 	r.Request.ReviewException = nil
-	r.Request.ProjectID = project
 	r.Request.TargetMachine = machine
-	r.Request.TargetSignIn = targetSignIn
-	r.Request.UseConfiguredRunModes = false
-	r.Request.RunMode = "acp"
-	if mode == modeInteractive {
-		r.Request.RunMode = "interactive"
+	r.Request.TargetSignIn = ""
+	if !first && !r.Request.ImportPlanning {
+		r.Request.TargetHarness = ""
 	}
+	if selection == nil || selection.Requested.Selection != nil {
+		r.Request.UseConfiguredRunModes = false
+		r.Request.RunMode = "acp"
+		if mode == modeInteractive {
+			r.Request.RunMode = "interactive"
+		}
+	}
+	return r, nil
+}
+
+// resolveResumeModels resolves the saved request of an agent again. For a first start, the caller
+// explains an order without a model itself, and gets the resolution without a selection.
+func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine, agent, project string, mode v1.RunMode, targetSignIn string, selection *v1.AgentModelSelection, first bool) (*v1.ModelResolution, error) {
+	if err := modelpolicy.CheckRunner(ctx, tx, machine, false); err != nil {
+		return nil, err
+	}
+	r, err := s.resumeRequest(ctx, tx, machine, agent, mode, selection, first)
+	if err != nil {
+		return nil, err
+	}
+	saved := targetSignIn != ""
+	r.Request.ProjectID = project
+	// The owner's pick holds for every start. Without one, another account can take over, and after the
+	// first start another harness.
+	if !saved {
+		if targetSignIn, err = s.pickedSignIn(ctx, tx, r.OwnerSignIn); err != nil {
+			return nil, err
+		}
+	}
+	r.Request.TargetSignIn = targetSignIn
 	r.LaunchID, err = store.NewID()
 	if err != nil {
 		return nil, err
@@ -101,9 +142,12 @@ func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine
 		return nil, err
 	}
 	if out.Selection == nil {
+		if first {
+			return out, nil
+		}
 		account := selection.GetRequested().GetPlacement().GetSignInId()
 		cause := resumeModelRefusal(out, machine, account)
-		if targetSignIn != "" && cause == modelpolicy.ErrAssignment {
+		if saved && cause == modelpolicy.ErrAssignment {
 			// Pinning the saved account can exclude the only available
 			// placement. Keep the same refusal as a changed placement.
 			cause = errResumeSessionChanged
@@ -140,9 +184,11 @@ func resolvedSignIn(r *v1.ModelResolution) *SignInChoice {
 
 type waitingRetirement struct {
 	answers, otherMessages bool
-	// Only direct owner messages and answers can follow this start into recovery.
+	// Only direct owner messages and answers of this start can follow it into the next one.
 	// Even an owner-authored post needs its original wake binding.
 	keepOwnerStart string
+	// An answer belongs to its conversation, so a new one does not take it.
+	newSession bool
 }
 
 func (s *Service) retireWaitingMessages(ctx context.Context, tx *store.Tx, agent string, retire waitingRetirement) error {
@@ -151,11 +197,12 @@ SELECT w.item, w.start_id FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
 WHERE w.agent_id = $1 AND CASE
     WHEN $4 <> '' AND w.start_id = $4 AND t.start_id = $4
-        AND t.kind = 'user' AND t.origin = 'owner' AND t.post_id IS NULL THEN false
+        AND t.kind = 'user' AND `+ownersOwnMessage+`
+        AND (t.answered_request_id IS NULL OR NOT $5) THEN false
     WHEN t.answered_request_id IS NOT NULL THEN $2
     ELSE $3
 END
-ORDER BY w.item`, agent, retire.answers, retire.otherMessages, retire.keepOwnerStart)
+ORDER BY w.item`, agent, retire.answers, retire.otherMessages, retire.keepOwnerStart, retire.newSession)
 	if err != nil {
 		return err
 	}
@@ -175,7 +222,7 @@ ORDER BY w.item`, agent, retire.answers, retire.otherMessages, retire.keepOwnerS
 		if err = s.refuseQueuedWake(ctx, tx, agent, w.item); err != nil {
 			return err
 		}
-		if _, _, err = settleWaitingMessage(ctx, tx, agent, w.start, w.item, "not_delivered", false); err != nil {
+		if _, _, err = giveUpMessage(ctx, tx, agent, w.start, w.item, false, undeliveredReplaced); err != nil {
 			return err
 		}
 	}

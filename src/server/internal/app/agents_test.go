@@ -4,14 +4,16 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"google.golang.org/protobuf/proto"
 	"log/slog"
 	"net"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"google.golang.org/protobuf/proto"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -28,12 +30,65 @@ import (
 )
 
 // SprintFiveAppRevision pins active application fixtures to the joint cutover.
-// From sprint 6 the joint cutover is link revision 7.
-const SprintFiveAppRevision = 7
+// From sprint 6 the joint cutover is link revision 9.
+const SprintFiveAppRevision = 9
 
-// ConnectSprintFiveAppPeer uses the existing enrollment fixture with a revision 4 signed Open.
+// SprintFiveAppStream is the stream of a scripted runner. Its heartbeats go beside the frames of the test, so
+// each frame is sent alone, and Receive returns no answer to a heartbeat.
+type SprintFiveAppStream struct {
+	*connect.BidiStreamForClient[linkv1.OpenRequest, linkv1.OpenResponse]
+	sending sync.Mutex
+}
+
+func (s *SprintFiveAppStream) Send(frame *linkv1.OpenRequest) error {
+	s.sending.Lock()
+	defer s.sending.Unlock()
+	return s.BidiStreamForClient.Send(frame)
+}
+
+func (s *SprintFiveAppStream) CloseRequest() error {
+	s.sending.Lock()
+	defer s.sending.Unlock()
+	return s.BidiStreamForClient.CloseRequest()
+}
+
+func (s *SprintFiveAppStream) Receive() (*linkv1.OpenResponse, error) {
+	for {
+		frame, err := s.BidiStreamForClient.Receive()
+		if err != nil || frame.GetHeartbeatAck() == nil {
+			return frame, err
+		}
+	}
+}
+
+// keepAppStream gives a stream that finished its handshake the heartbeats of a runner, until ctx ends.
+func keepAppStream(ctx context.Context, open *connect.BidiStreamForClient[linkv1.OpenRequest, linkv1.OpenResponse]) *SprintFiveAppStream {
+	s := &SprintFiveAppStream{BidiStreamForClient: open}
+	go s.beat(ctx)
+	return s
+}
+
+// beat keeps the connection as a runner does. The server ends a connection without a heartbeat for
+// 30 seconds, whatever else arrives on it.
+func (s *SprintFiveAppStream) beat(ctx context.Context) {
+	ticker := time.NewTicker(link.HeartbeatTimeout / 3)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if s.Send(&linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Heartbeat{Heartbeat: &linkv1.Heartbeat{}}}) != nil {
+				return
+			}
+		}
+	}
+}
+
+// ConnectSprintFiveAppPeer uses the existing enrollment fixture with a revision 4 signed Open. The stream
+// sends heartbeats until ctx ends or the stream closes.
 func ConnectSprintFiveAppPeer(t *testing.T, ctx context.Context, client linkv1connect.LinkServiceClient, machine *machinetest.Machine) (
-	*connect.BidiStreamForClient[linkv1.OpenRequest, linkv1.OpenResponse], *linkv1.Welcome, error,
+	*SprintFiveAppStream, *linkv1.Welcome, error,
 ) {
 	t.Helper()
 	stream := client.Open(ctx)
@@ -42,7 +97,7 @@ func ConnectSprintFiveAppPeer(t *testing.T, ctx context.Context, client linkv1co
 	if _, err := rand.Read(nonce); err != nil {
 		t.Fatal("The application peer could not generate its challenge nonce.")
 	}
-	hello := &linkv1.Hello{
+	hello := &linkv1.Hello{ScopesPreviewPackages: true,
 		MachineId: machine.ID, LinkRevision: SprintFiveAppRevision, MachineNonce: nonce, StartAgentModelPolicyVersion: 2, GenerateTextModelPolicyVersion: 2,
 		RunId: machine.RunID, FirstEventNumber: machine.FirstEventNumber,
 		AcknowledgedEventNumber: machine.AcknowledgedEventNumber, LastEventNumber: machine.LastEventNumber,
@@ -77,7 +132,7 @@ func ConnectSprintFiveAppPeer(t *testing.T, ctx context.Context, client linkv1co
 	if welcome.GetLinkRevision() != SprintFiveAppRevision || welcome.GetState() == nil {
 		t.Fatal("The application peer did not receive a revision 5 Welcome.")
 	}
-	return stream, welcome, nil
+	return keepAppStream(ctx, stream), welcome, nil
 }
 
 func TestAgentAppRegistration(t *testing.T) {

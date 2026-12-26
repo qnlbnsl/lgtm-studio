@@ -19,6 +19,7 @@ import (
 
 	"connectrpc.com/connect"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/testsource"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -106,9 +107,7 @@ type toolSocketReply struct {
 	ToolSet        string          `json:"tool_set,omitempty"`
 	RepositoryChat bool            `json:"repository_chat,omitempty"`
 	ImportLead     bool            `json:"import_lead,omitempty"`
-	TeamLead       bool            `json:"team_lead,omitempty"`
-	ImportWorker   bool            `json:"import_worker,omitempty"`
-	MapTools       bool            `json:"map_tools,omitempty"`
+	Tools          []string        `json:"tools,omitempty"`
 	Error          string          `json:"error,omitempty"`
 }
 
@@ -300,9 +299,7 @@ func (r *Runner) serveToolCall(conn net.Conn) {
 			reply.ToolSet = set.toolSet.String()
 			reply.RepositoryChat = set.repositoryChat
 			reply.ImportLead = set.importLead
-			reply.TeamLead = set.teamLead
-			reply.ImportWorker = set.importWorker
-			reply.MapTools = set.mapTools
+			reply.Tools = set.tools
 		}
 	} else if !read || protojson.Unmarshal(request.Call, call) != nil {
 		reply.Error = "The tool call could not be read."
@@ -345,18 +342,41 @@ func (r *Runner) toolSetOf(secret string) (toolScope, error) {
 	return l.toolScope, nil
 }
 
+// reportTurnLocked returns the turn in which a call of submit_discovery_report first reached the runner.
+// Runner.mu is held.
+func (l *lead) reportTurnLocked(call string) uint64 {
+	turn, seen := l.reportTurns[call]
+	if !seen {
+		if l.reportTurns == nil {
+			l.reportTurns = make(map[string]uint64)
+		}
+		turn = l.turn.number
+		l.reportTurns[call] = turn
+	}
+	return turn
+}
+
 // relayTool sends one call of a start's tool server to the server. The start, its agent and its
 // run come from the secret, never from the call.
 func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	r.mu.Lock()
 	l := r.liveToolLeadLocked(secret)
-	var agent, start, run, folder string
+	var agent, start, run, folder, closing string
+	var turn uint64
+	var checkout *folders.Reserved
 	var scope toolScope
 	if l != nil {
 		scope = l.toolScope
 		agent, start, run = l.agent, l.id, l.run
+		if l.turn != nil {
+			closing = l.turn.closing
+			if call.GetSubmitDiscoveryReport() != nil {
+				turn = l.reportTurnLocked(call.GetCallId())
+			}
+		}
 		if l.checkout != nil {
 			folder = l.checkout.Path
+			checkout = l.checkout
 		}
 	}
 	r.mu.Unlock()
@@ -364,7 +384,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		return nil, errToolsEnded
 	}
 	// Refuse unlisted calls before performing local work such as packing and
-	// sending a checkout for run_tests. The server checks the stored role too.
+	// sending a checkout for run_tests. The server checks the assignment too.
 	if call.GetArchitecture() == nil && scope.toolSet != linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE {
 		msg := call.ProtoReflect()
 		field := msg.WhichOneof(msg.Descriptor().Oneofs().ByName("tool"))
@@ -374,9 +394,11 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	}
 	// The dedicated Architecture agent reaches its own tools and no other, and no other start
 	// reaches them (decision of 2026-12-15). The server checks the same at its route.
-	// A lead or a builder with the map tools sends only their three lookups (2026-12-18).
+	// A start with map tools sends only the lookups of the tools that it offers, because a profile can
+	// have one of the three (2026-12-24).
 	architecture := scope.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE
-	mapLookup := !architecture && scope.mapTools && slices.Contains(scope.names(), mapFindTool) && mapToolLookup(call.GetArchitecture())
+	mapTool := mapToolOf(call.GetArchitecture())
+	mapLookup := !architecture && mapTool != "" && slices.Contains(scope.names(), mapTool)
 	if architecture != (call.GetArchitecture() != nil) && !mapLookup {
 		return nil, errToolsRefused
 	}
@@ -387,6 +409,10 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	switch tool := call.GetTool().(type) {
 	case *linkv1.CallToolRequest_StartWorker:
 		request.Tool = tool
+	case *linkv1.CallToolRequest_ReturnResult, *linkv1.CallToolRequest_DecideStep:
+		request.Tool = tool
+	case *linkv1.CallToolRequest_SubmitDiscoveryReport:
+		request.Tool, request.Turn = tool, turn
 	case *linkv1.CallToolRequest_MessageWorker:
 		request.Tool = tool
 	case *linkv1.CallToolRequest_BrowserTab:
@@ -411,11 +437,18 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		*linkv1.CallToolRequest_StartReviewRound, *linkv1.CallToolRequest_CloseReviewRound:
 		// The tools of the board. The server refuses a tool of another set than the start's.
 		request.Tool = call.GetTool()
-	case *linkv1.CallToolRequest_StartProject, *linkv1.CallToolRequest_ListProjects, *linkv1.CallToolRequest_ReadProject,
+	case *linkv1.CallToolRequest_StartProject:
+		// Agent starts run in a server transaction. Check the caller's own
+		// checkout here, before the request can create a lead.
+		if checkout != nil && checkout.Unborn && !folders.EmptyCheckout(folder) && checkout.FirstCommitAtRelease(ctx) == nil {
+			return toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, errUncommittedBase), nil
+		}
+		request.Tool = tool
+	case *linkv1.CallToolRequest_ListProjects, *linkv1.CallToolRequest_ReadProject,
 		*linkv1.CallToolRequest_MessageProject, *linkv1.CallToolRequest_StopProject, *linkv1.CallToolRequest_MergeProject,
 		*linkv1.CallToolRequest_ArchiveProject, *linkv1.CallToolRequest_RestoreProject, *linkv1.CallToolRequest_DeleteProject,
 		*linkv1.CallToolRequest_ListPlan, *linkv1.CallToolRequest_SetPlanGoal,
-		*linkv1.CallToolRequest_RemovePlanGoal, *linkv1.CallToolRequest_ProposePromotion, *linkv1.CallToolRequest_SetReadUp:
+		*linkv1.CallToolRequest_RemovePlanGoal, *linkv1.CallToolRequest_ProposeStarter, *linkv1.CallToolRequest_ProposePromotion, *linkv1.CallToolRequest_SetReadUp:
 		// The server verifies the repository and, for the chat tools, the caller's own chat.
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_FinishTask:
@@ -450,11 +483,17 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		*linkv1.CallToolRequest_ReadDesignRecord, *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup,
 		*linkv1.CallToolRequest_Openpencil:
 		request.Tool = call.GetTool()
-	case *linkv1.CallToolRequest_SubmitSessionReport, *linkv1.CallToolRequest_SaveHandoff:
+	case *linkv1.CallToolRequest_SubmitSessionReport:
+		// The report answers the request of the turn that calls. A call that reaches the server late
+		// therefore never answers for other work.
+		request.Tool, request.ClosingRequestId = tool, closing
+	case *linkv1.CallToolRequest_SaveHandoff:
 		request.Tool = tool
 	case *linkv1.CallToolRequest_AskOwner:
 		// The server checks whether this agent may ask the owner.
-		request.Tool = call.GetTool()
+		ask := proto.CloneOf(tool.AskOwner)
+		observeReviewAsk(ctx, folder, ask)
+		request.Tool = &linkv1.CallToolRequest_AskOwner{AskOwner: ask}
 	case *linkv1.CallToolRequest_RequestPersonalFile:
 		// The server asks the owner; the runner copies the file after "Allow once" (sprint J).
 		request.Tool = tool
@@ -489,10 +528,13 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	}
 }
 
+var errFinishCheckout = errors.New("The runner could not read your checkout. Finish the task again. If it is refused again, finish it as blocked and say why.")
+
 // Observe the worktree even if the agent left out both optional fields.
 // A keeper without Git forwards the request to the runner for this check.
 func observeFinish(ctx context.Context, folder string, finish *linkv1.FinishTaskRequest) error {
 	finish.TreeId = finishTree(ctx, folder, finish.GetCommit())
+	finish.HeadCommit, finish.UncommittedChanges = finishHead(ctx, folder)
 	if folder == "" || finish.GetOutcome() != linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE ||
 		finish.GetCommit() != "" || len(finish.FilesChanged) > 0 || finish.GetVerdict() == linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES {
 		return nil
@@ -500,11 +542,48 @@ func observeFinish(ctx context.Context, folder string, finish *linkv1.FinishTask
 	if git := findWorktreeGit(); git != "" {
 		files, err := testsource.UnreportedChanges(ctx, folder, testsource.Options{Git: git})
 		if err != nil {
-			return err
+			return errFinishCheckout
 		}
 		finish.FilesChanged = files
 	}
 	return nil
+}
+
+// observeReviewAsk names the head of the lead's checkout in its question for a reviewer of the
+// author's vendor. Uncommitted changes do not matter: the reviewer of a round never sees them.
+func observeReviewAsk(ctx context.Context, folder string, ask *linkv1.AskOwnerRequest) {
+	ask.HeadCommit = nil
+	git := findWorktreeGit()
+	if !ask.GetSameVendorReview() || folder == "" || git == "" {
+		return
+	}
+	if head, err := worktreeGitOutput(ctx, git, folder, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); err == nil && fullCommitName(head) {
+		ask.HeadCommit = &head
+	}
+}
+
+// finishHead returns the commit at the head of the worker's checkout, and whether the checkout holds
+// uncommitted changes. The commit is nil with such changes, because it does not contain the work, and
+// when the checkout cannot be read. A review of a task that names no commit reads exactly this one.
+func finishHead(ctx context.Context, folder string) (commit *string, uncommitted bool) {
+	git := findWorktreeGit()
+	if folder == "" || git == "" {
+		return nil, false
+	}
+	status, err := finishStatus(ctx, git, folder)
+	if err != nil || status != "" {
+		return nil, err == nil
+	}
+	head, err := worktreeGitOutput(ctx, git, folder, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	if err != nil || !fullCommitName(head) {
+		return nil, false
+	}
+	return &head, false
+}
+
+// finishStatus lists the staged, unstaged and new files of a checkout. It is empty for a clean one.
+func finishStatus(ctx context.Context, git, folder string) (string, error) {
+	return worktreeGitOutput(ctx, git, folder, "status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=none")
 }
 
 // finishTree returns the tree of a finish's commit, which the server's gate looks up among the
@@ -523,7 +602,7 @@ func finishTree(ctx context.Context, folder, commit string) *string {
 	}
 	// A tested commit ceases to describe the checkout after even an unstaged
 	// edit. Include new files as well as staged and tracked changes.
-	status, err := worktreeGitOutput(ctx, git, folder, "status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=none")
+	status, err := finishStatus(ctx, git, folder)
 	if err != nil || status != "" {
 		return nil
 	}
@@ -717,7 +796,7 @@ func dialToolSet(ctx context.Context, socket, secret string) (toolScope, error) 
 			if !known {
 				return toolScope{}, errToolsRefused
 			}
-			return toolScope{toolSet: linkv1.AgentToolSet(set), repositoryChat: reply.RepositoryChat, importLead: reply.ImportLead, teamLead: reply.TeamLead, importWorker: reply.ImportWorker, mapTools: reply.MapTools}, nil
+			return toolScope{toolSet: linkv1.AgentToolSet(set), tools: reply.Tools, repositoryChat: reply.RepositoryChat, importLead: reply.ImportLead}, nil
 		}
 		timer := time.NewTimer(delay)
 		select {

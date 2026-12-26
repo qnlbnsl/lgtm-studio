@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -79,8 +80,6 @@ const (
 	signInTokenA     = "sk-ant-oat01-SignInCheckTokenA_0123456789abcdefghijklmnopqrstuv"
 	signInTokenB     = "sk-ant-oat01-SignInCheckTokenB_0123456789abcdefghijklmnopqrstuv"
 	signInOwnerToken = "sk-ant-oat01-OwnersOwnMachineToken_0123456789abcdefghijklmnop"
-	// signInModel is the second model of the stand-in's session, which the harness does not select by default.
-	signInModel = accountUsageOpus
 )
 
 // signInDigest is the SHA-256 digest of a token in lowercase hexadecimal, as the stand-in reports
@@ -159,6 +158,10 @@ type signInMachine struct {
 	commands map[string]*linkv1.StartAgent
 	failed   bool
 	native   bool
+	// holdChecks, while it is open, keeps each check of a sign-in from reaching the runner.
+	holdChecks chan struct{}
+	// holdStarts does the same for each start of an agent, and heldStart hears of the first one.
+	holdStarts, heldStart chan struct{}
 }
 
 // newSignInFixture starts the server and builds the real runner and the stand-in once.
@@ -291,11 +294,37 @@ func ownerClaudeDigest(t *testing.T, home string) string {
 }
 
 // beforeReply writes the stand-in's configuration of a start before the runner receives it.
-func (m *signInMachine) beforeReply(_ context.Context, frame *linkv1.OpenResponse) bool {
+func (m *signInMachine) beforeReply(ctx context.Context, frame *linkv1.OpenResponse) bool {
 	command := frame.GetCommand()
+	if command.GetDescribeHarness().GetSignInId() != "" {
+		m.mu.Lock()
+		hold := m.holdChecks
+		m.mu.Unlock()
+		if hold != nil {
+			select {
+			case <-hold:
+			case <-ctx.Done():
+				return false
+			}
+		}
+	}
 	start := command.GetStartAgent()
 	if start == nil {
 		return true
+	}
+	m.mu.Lock()
+	hold, held := m.holdStarts, m.heldStart
+	m.mu.Unlock()
+	if hold != nil {
+		select {
+		case held <- struct{}{}:
+		default:
+		}
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return false
+		}
 	}
 	id := command.GetId()
 	m.mu.Lock()
@@ -331,6 +360,9 @@ func (m *signInMachine) config(id string, start *linkv1.StartAgent) []byte {
 		// An isolated adapter cannot write markers outside its allowed folders.
 		config.Journal, config.Marks, config.SignIns.Report = "", "", ""
 	}
+	if start.GetGlobalChat() {
+		config.Journal = m.chatJournal(id, start)
+	}
 	config.SessionID = "sign-in-session-" + id
 	if m.native {
 		config.SignIns.Native = true
@@ -356,6 +388,31 @@ func (m *signInMachine) config(id string, start *linkv1.StartAgent) []byte {
 		panic("the stand-in configuration cannot be encoded")
 	}
 	return body
+}
+
+// holdSignInChecks keeps every check of a sign-in from the runner until the returned call.
+func (m *signInMachine) holdSignInChecks(t *testing.T) func() {
+	t.Helper()
+	hold := make(chan struct{})
+	m.mu.Lock()
+	m.holdChecks = hold
+	m.mu.Unlock()
+	release := sync.OnceFunc(func() { close(hold) })
+	t.Cleanup(release)
+	return release
+}
+
+// holdAgentStarts keeps every start of an agent from the runner until the returned call. The channel
+// hears of the first held start.
+func (m *signInMachine) holdAgentStarts(t *testing.T) (<-chan struct{}, func()) {
+	t.Helper()
+	hold, held := make(chan struct{}), make(chan struct{}, 1)
+	m.mu.Lock()
+	m.holdStarts, m.heldStart = hold, held
+	m.mu.Unlock()
+	release := sync.OnceFunc(func() { close(hold) })
+	t.Cleanup(release)
+	return held, release
 }
 
 // writeDescription writes the configuration of the machine's descriptions with the tokens that the
@@ -459,6 +516,12 @@ func (m *signInMachine) journal(t *testing.T, startID string) []sprintSixFrame {
 	return readSprintSixJournal(t, m.marker(startID, "journal"))
 }
 
+// chatJournal is the journal of a global chat's start. The chat can write into its own harness folder.
+func (m *signInMachine) chatJournal(startID string, start *linkv1.StartAgent) string {
+	key := sha256.Sum256([]byte(start.GetAgentId() + "\x00" + start.GetChatId()))
+	return filepath.Join(m.opts.StateDir, "harness-homes", fmt.Sprintf("chat-%x", key), startID+"-journal")
+}
+
 // agentHome is the agent's own harness folder in the runner's state folder (rule 22).
 func (m *signInMachine) agentHome(agentID string) string {
 	return filepath.Join(m.opts.StateDir, "harness-homes", agentID)
@@ -555,6 +618,15 @@ func (f *signInFixture) addSignIn(t *testing.T, name, token string) string {
 		t.Fatalf("AddSignIn failed (%s: %v).", connect.CodeOf(err), err)
 	}
 	return reply.Msg.GetSignIn().GetId()
+}
+
+// replace gives a Claude Code sign-in a new token.
+func (f *signInFixture) replace(t *testing.T, id, token string) {
+	t.Helper()
+	if _, err := f.signIns.ReplaceSignInSecret(t.Context(), keyed(&webv1.ReplaceSignInSecretRequest{
+		SignInId: id, Secret: &webv1.ReplaceSignInSecretRequest_ClaudeToken{ClaudeToken: token}})); err != nil {
+		t.Fatalf("ReplaceSignInSecret failed (%s: %v).", connect.CodeOf(err), err)
+	}
 }
 
 // signIn returns the sign-in as a new watch shows it.

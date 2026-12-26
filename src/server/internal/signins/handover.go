@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/localmodel"
+	"strings"
 
 	"connectrpc.com/connect"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
@@ -21,6 +23,16 @@ var (
 // The commands whose payload may name a sign-in that the machine then fetches.
 var namingActions = []string{"start_agent", "describe_harness", "begin_sign_in"}
 
+// SetLocalKey binds the optional key to one authenticated runner and
+// endpoint. Reconfiguring without a key removes the previous credential.
+func (s *Service) SetLocalKey(ctx context.Context, machine, base, key string) error {
+	path := "sign-ins/opencode/machines/" + machine
+	if key == "" {
+		return s.secrets.DeleteSecret(ctx, path)
+	}
+	return s.secrets.WriteSecret(ctx, path, []byte(strings.TrimSuffix(base, "/")+"\n"+key))
+}
+
 // HandOut answers GetSignIn for an authenticated machine. It runs in the link's write, which holds
 // the machine's lock. It answers only for an enabled sign-in that an unsettled command of this
 // machine names, that the current start of an agent of this machine names, or that a text
@@ -28,6 +40,21 @@ var namingActions = []string{"start_agent", "describe_harness", "begin_sign_in"}
 func (s *Service) HandOut(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.GetSignInRequest) (*linkv1.GetSignInResponse, error) {
 	if err := requireAgentMachine(ctx, tx, machineID); err != nil {
 		return nil, err
+	}
+	if base := req.LocalModelUrl; base != "" {
+		if req.SignInId != "" || !localmodel.ValidURL(base) {
+			return nil, connect.NewError(connect.CodePermissionDenied, errDenied)
+		}
+		data, found, err := s.secrets.ReadSecret(ctx, "sign-ins/opencode/machines/"+machineID)
+		if err != nil {
+			return nil, err
+		}
+		defer clear(data)
+		target, key, ok := strings.Cut(string(data), "\n")
+		if found && (!ok || target != base) {
+			return nil, connect.NewError(connect.CodePermissionDenied, errDenied)
+		}
+		return &linkv1.GetSignInResponse{Material: &linkv1.GetSignInResponse_ApiKey{ApiKey: key}}, nil
 	}
 	id := req.GetSignInId()
 	r, err := readRecord(ctx, tx, id)
@@ -293,7 +320,7 @@ func (s *Service) Receive(ctx context.Context, tx *store.Tx, machineID string, r
                 WHERE sign_in_id=$1 AND machine_id<>$2 AND state<>'signed_out'`, id, machineID); err != nil {
 				return nil, err
 			}
-			if err := recordChange(tx, id, store.Saved); err != nil {
+			if err := recordStanding(ctx, tx, id, store.Saved); err != nil {
 				return nil, err
 			}
 		}

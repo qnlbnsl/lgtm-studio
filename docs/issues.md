@@ -668,11 +668,11 @@ Found on 2026-12-05 by the second cross-vendor review of issue 1894 (finding 2).
 A lead that opens a fresh session hears its goal, the steps of its project's current phase and the owner's message in one input.
 `validMessageText` in `src/server/internal/agents/resume.go` refuses that input when it exceeds 32,768 bytes, and nothing is cut.
 A goal that fit beside the steps of 1 Define can fail beside the longer steps of a later phase, and the steps come from the kept workflow, so an edit of the override does not help.
-An owner's message can also push an opening that fit over the limit.
-A manual Resume then leaves the lead ended and shows "The goal or message is invalid.", which names neither the steps nor the limit.
+Since 2026-12-24, an owner's message that does not fit beside them is delivered on its own after the opening turn.
+Without room for the goal and the steps, a manual Resume leaves the lead ended and shows "The goal or message is invalid.", which names neither the steps nor the limit.
 By the reviewer's reading, an automatic resume clears its retry mark and keeps the earlier failure reason.
 The builder of issue 1894 listed the same point.
-What must hold: the room for the goal and the steps is reserved when a goal is accepted and when a phase is entered, a message that does not fit is delivered after the start, and the refusal names its cause.
+What must hold: the room for the goal and the steps is reserved when a goal is accepted and when a phase is entered, and the refusal names its cause.
 Where: `resumeFolder` and `validMessageText` in `src/server/internal/agents/resume.go`; `OpeningSteps` in `src/server/internal/board/stages.go`; `src/frontend/src/server/agent-actions.ts`; `src/frontend/src/server/agent-copy.ts`.
 It does not block the move.
 
@@ -904,24 +904,25 @@ Neither the log nor the website says that the path was too long.
 On 2026-12-06, three runner checks reproduced the failure under a long temporary folder.
 They are `TestInteractiveKeeperTypesMessagesInTheProgramsForms`, `TestCloseWhenIdleWithoutTheDecisionClosesNothing` and `TestNativeCancelDuringThePasteAbandonsTheReturn`.
 All three start an interactive agent through the shared runner fixture, which puts its state below the test temporary root.
+On 2026-12-24, 21 tests of the runner's agents package failed with a temporary folder of 112 characters.
+The review of the cleanup saw nine failures with another long folder, and none with a short one.
 The tools socket and the usage socket are built the same way, in `src/client/internal/runner/tools_socket.go` and `usage_relay.go`.
 Inside a keeper the sockets lie in a short private folder, and `validKeeperSocketDir` checks their length.
 What must hold: the runner's sockets lie at a path whose length is checked, and a start that fails for the length says so. The runner checks also pass when the test temporary root is deep.
 Where: `openHookSocket` and `bindNativeHooks` in `src/client/internal/runner/native_gate.go`; `newRunnerFixture` in `src/client/internal/runner/runner_test.go`.
 It does not block the move.
 
-## 1984. Sandbox tests and one terminals test fail in the pool for reasons of the test host
+## 1984. Sandbox tests fail in the pool for reasons of the test host
 
-Found on 2026-12-05 in the test run of the merge of issue 1718 into the trial branch. State: open.
+Found on 2026-12-05 in the test run of the merge of issue 1718 into the trial branch. State: open, narrowed on 2026-12-24.
 Eight tests of `src/client/internal/sandbox` fail when the temporary folder of the run lies under `/var/tmp`.
 Bubblewrap then reports that it cannot make the parents of a folder under that path.
 `TestSandboxedLaunchThroughTheGuard` of the runner fails for the same reason, and it also fails when a parent of the temporary folder is writable by its group, with "guard journal is unavailable".
 All nine pass with a temporary folder whose parents only the user can write and which is not under `/var/tmp`.
 The test host keeps `/tmp` in memory, so a full run needs such a folder on disk.
-`TestReattachAfterNewStream` of the server's terminals failed once in the pool: the machine got a `CloseTerminal` where the test expected the second `OpenTerminal`.
-It passed alone, and the cause was not looked for.
-What must hold: the sandbox tests run with a temporary folder on disk, or their failure names the folder as the cause; `TestReattachAfterNewStream` passes in the pool.
-Where: `src/client/internal/sandbox/`; `src/client/internal/runner/sandbox_launch_test.go`; `src/server/internal/terminals/terminals_test.go`.
+`TestReattachAfterNewStream` of the server's terminals showed a real fault, which commit `7fbc4b153` repaired.
+What must hold: the sandbox tests run with a temporary folder on disk, or their failure names the folder as the cause.
+Where: `src/runner/internal/sandbox/`; `src/runner/internal/agents/sandbox_launch_test.go`.
 It does not block the move.
 
 ## 1985. A shown dialog is read without a check of the machine's connection
@@ -978,18 +979,6 @@ Two separate rows give the same result: an option that ends in the first half of
 The owner then sees no text of the dialog on the bell and on the chat page until the dialog changes.
 What must hold: the screen records for each row whether it continues the row before it, the keeper joins only such rows, and a secret that a wrap divides is masked in its place.
 Where: `screenDialog` and `joinDialogRows` in `src/client/internal/runner/native_screen.go`; `dialog` in `src/client/internal/screen/rules.go`; `src/client/internal/screen/screen.go`.
-It does not block the move.
-
-## 1990. The interactive sample of the mock server is outside the default start and checks no session
-
-Found on 2026-12-05 by the second review of issue 1931 and at its merge into the trial branch. State: open.
-The mock server serves the sample builder at its dialog only when it runs with `LGTM_MOCK_INTERACTIVE=1`.
-With that option, the sample answers the project and work services itself, and the engine leaves out the board's sample and the sample repositories with their letters.
-The watches that `registerInteractiveSample` registers do not call the engine's `needSession`.
-With a password set, a page that is not signed in can therefore read the sample's agents, terminals and dialog.
-The data is the fixed sample.
-What must hold: the default start of the mock server serves the builder at its dialog beside the board's sample, every interactive watch refuses a caller without a session, and a test shows the refusal.
-Where: `registerInteractiveSample` in `src/mock-server/src/interactive.ts`; `createEngine` in `src/mock-server/src/engine.ts`; `src/mock-server/src/serve.ts`; `src/frontend/e2e/terminal-dialog.spec.ts`.
 It does not block the move.
 
 ## 1996. An early Escape or Ctrl+C of the owner can leave the next prompt on the cancelled turn
@@ -1126,17 +1115,6 @@ What must hold: code compares and addresses by identifiers, and catalog texts ar
 Where: `src/frontend/src/screens/workflow.tsx`; `src/frontend/src/screens/service.tsx`; `src/frontend/src/screens/design.tsx`.
 It does not block the move.
 
-## 2007. A carried message that an automatic resume queues again as a notice starts a fresh budget of three sends
-
-Found on 2026-12-05 by the second review of the delivery receipt. State: open.
-The server sends a message to an interactive agent at most three times, and it counts the sends in the column `sends` of `agent_waiting_messages`.
-An automatic resume carries a waiting message in the opening goal, or, when the message does not fit beside the restart message, queues it again as a notice in `agent_waiting_notices`.
-That table has no count of sends, and the notice later becomes a new message whose waiting row starts with no send counted.
-A message that went out twice before the client died can therefore go out up to five times.
-What must hold: the budget of three sends holds for a message that an automatic resume queues again as a notice.
-Where: `settleCarriedMessages` in `src/server/internal/agents/resume.go`; `deliverNotice` in `src/server/internal/agents/sweep.go`; `src/server/internal/agents/steer.go`.
-It does not block the move, because the Agent Client Protocol mode stays the default.
-
 ## 2008. A delivery whose receipt expired leaves its paste in the program's editor
 
 Found on 2026-12-05 by the second review of the delivery receipt. State: open.
@@ -1224,6 +1202,7 @@ The owner decided on 2026-11-28 that an unanswered sent command errors and shows
 That entry exists only for a machine's scan and restart commands, through `FailedClientRequestKind` in `src/contracts/proto/lgtm/v1/clients.proto`.
 A message to an interactive agent whose three sends are spent is settled as not delivered, and the thread shows the note "This message did not reach the agent."
 Nothing reaches the bell, and the owner cannot send the message again from there.
+Since 2026-12-24 the thread shows at every undelivered message of the owner why it did not reach the agent, with a button that puts it back into the message box.
 The missing piece is a kind of failed request for a message, which the server records when it settles a message as not delivered, and which the bell's existing retry sends again as a new message with the same text.
 What must hold: a message that the server settles as not delivered shows on the bell as errored, with a retry that sends its text again.
 Where: `FailedClientRequestKind` in `src/contracts/proto/lgtm/v1/clients.proto`; the settlement as not delivered in `src/server/internal/agents/steer.go`; the bell in `src/frontend/src/app.tsx`; `docs/specs/2026-11-28-server-authority-on-history-design.md`.
@@ -1262,18 +1241,6 @@ A `WriteTerminal` call that never answers therefore holds the check at that step
 The timer of an attachment's first frame can also run up to one extra window of 10 seconds past the outer polling deadline.
 What must hold: the unary terminal calls of the paired checks use the ordinary bounded client or a short context deadline of their own.
 Where: `wholeModeStreaming` in `src/linktest/interactive_whole_mode_test.go`; `restCPage.write` and `restCPage.connect` in `src/linktest/stage_two_rest_c_terminals_test.go`.
-It does not block the move.
-
-## 2021. Messages carried into the opening goal of an automatic resume keep the delivery "sent"
-
-Found on 2026-12-05 by the second review of item X6 of the interactive parity design. State: open.
-An automatic resume can join older messages into one opening goal, and it removes their waiting rows.
-The receipt of the new start names only the opening item.
-The carried messages therefore keep the delivery `sent`, also when the program answers the joined input.
-This is older than the receipt work of item X6.
-The website shows no delivery today, so the owner does not see the difference.
-What must hold: a carried message that the opening goal delivered gets a final delivery when the opening item's receipt arrives, or the contract says that `sent` also covers a carried message.
-Where: the assembly of the goal and `settleCarriedMessages` in `src/server/internal/agents/resume.go`; `ApplyMessageDelivered` in `src/server/internal/agents/steer.go`; `MessageDelivery` in `src/contracts/proto/lgtm/v1/agents.proto`.
 It does not block the move.
 
 ## 2022. A change of level does not reach an interactive agent, and a lowering stops it
@@ -1585,17 +1552,6 @@ Both passed on their first run alone.
 Issue 1983 holds the runner checks that fail under a long temporary folder.
 What must hold: each of these checks passes under the load of a full run, without a longer fixed wait hiding a fault.
 Where: `src/linktest/sprint_five_history_test.go`; `src/linktest/stage_two_rest_a_git_test.go`; `src/linktest/isolation_network_test.go`; `src/linktest/sprint_five_lifecycle_test.go`.
-It does not block the move.
-
-## 2056. The sample Workflows page shows a different default build loop from the server's
-
-Found on 2026-12-06 by the review of the sizing work for issue 1635, finding 5. State: open.
-The website's sample mode and the server keep separate copies of the default build loop.
-The server ships nine phases, including Done, and the sample shows eight phases without numbers or Done.
-The sample has a setting for automatically merging a fix that the server's workflow does not have.
-The server stores phase steps as text, while the sample stores blocks with moves between them.
-What must hold: the sample uses the shipped workflow or a check verifies that its phases, steps and settings agree with the shipped workflow.
-Where: `src/frontend/assets/build-loop.json`, `src/frontend/src/screens/workflows.tsx` and `src/server/internal/workflow/build-loop.json`.
 It does not block the move.
 
 ## 2057. A Stop from the preceding turn can withhold a delivery after Return
@@ -3053,24 +3009,6 @@ The process producer now splits one eight-mebibyte budget evenly between its raw
 Where: `deploy/server.Dockerfile.dockerignore`; `deploy/test/server-image.sh`; `src/server/cmd/lgtm-server/debug_shipping.go`; `src/server/cmd/lgtm-server/debug_shipping_test.go`; `src/debuglog/process.go`; `src/debuglog/forwarder.go`; `src/debuglog/process_test.go`.
 It does not block the move.
 
-## 2146. Four server integration tests cannot create their fixture projects
-
-Found on 2026-12-09 during the second-stage debug shipping verification. State: open.
-The full server race sweep reports four failing top-level tests out of 1,359 tests across 47 packages.
-`TestLimitsProjectStart` fails while creating its project.
-`TestLimitsAgentTurn` fails at the same operation.
-`TestLimitsAgentStopAndSweep` also fails at project creation.
-`TestServerLinkRevisionThreeFeedBudget` fails while creating a backlog project.
-Each operation returns `failed_precondition`.
-The same four tests fail when rerun together without the other server packages.
-All four also fail in a disposable, unchanged copy of the baseline revision `d71bd898`.
-The debug command tests pass.
-What must hold: these scripted fixtures satisfy the current project admission requirements before exercising their timing and feed assertions.
-The next investigation should identify the rejected project precondition and compare the scripted machine and harness reports with the current admission rules.
-The debug shipping assignment does not change those fixtures or project admission.
-Where: `src/server/servertest/limits_test.go`; `src/server/servertest/link_v3_test.go`.
-It does not block the move.
-
 ## 2147. The instructions permission loses its difference when the selected filename changes
 
 Found on 2026-12-09 while implementing the shared repository instructions selection. State: fixed on 2026-12-09.
@@ -3312,6 +3250,348 @@ The fixture now includes both columns.
 In Personal and Connect modes, only the project lead can plan a sprint for a work project.
 It does not block the move.
 
+## 2578. A project without a repository lacks two ways to work that other projects have
+
+Found on 2026-12-24 by the review of projects without a repository. State: open.
+The agents of such a project can start a test run, but the owner cannot.
+`StartTestRun` looks for the main checkout of a repository, and it answers that this checkout must be online.
+A worker of such a project can run only on the machine of its lead.
+A start on another machine is refused with "The repository has no folder on the machine for new agents.", which names a repository that does not exist.
+What must hold: the owner can start a test run in the folder of the project, and a worker can work on another machine or is refused with a reason that fits.
+Where: `queueOwnerRun` in `src/server/internal/testruns/owner_runs.go`; `StartWorker` in `src/server/internal/agents/workers.go`.
+It does not block the move.
+
+## 2579. Many server tests start agents by a path that the product never takes
+
+Found on 2026-12-24 by the cleanup of the server. State: open.
+The agents service can start leads and workers without a model policy.
+The application always installs a model policy, so no product path starts an agent this way.
+At the time of the finding, 91 tests used the path.
+These tests therefore do not check the start that an owner gets, and the code keeps a second branch in many places.
+What must hold: the tests start agents with a model policy, and the branches without one are removed.
+Where: the checks of `s.modelPolicy == nil` in `src/server/internal/agents/`, first in `lead.go` and `workers.go`.
+It does not block the move.
+
+## 2580. A full check does not show the tests that it skipped
+
+Found on 2026-12-24 by the reviews of OpenCode and of the user interface import. State: open.
+The paired OpenCode tests skip when `LGTM_TEST_OPENCODE_ARCHIVE` does not name the pinned package.
+`TestUIImportEndToEnd` skips without the editor image, and only `deploy/test/ui-import.sh` starts it with the image.
+No script of the full check sets either of them.
+`scripts/go-test-pool.sh` counts a skipped test as passed and does not print it, so the result looks complete.
+What must hold: the full check supplies both, and its last lines name each skipped test with the reason.
+Where: `scripts/go-test-pool.sh`; `scripts/check-go.sh`; `src/server/integration/link/opencode_test.go`; `deploy/test/ui-import.sh`.
+It does not block the move.
+
+## 2581. Two paired checks end in a skip because their behaviour is not built
+
+Found on 2026-12-24 by the cleanup of the server. State: open.
+`TestSignInMethodsCloudPlatforms` expects cloud platforms as a way to sign in to Claude Code, and the server offers none.
+`TestStageTwoRestHApprovalAndFeedback` checks the approval of a design and skips its last step, which is the move of the project to Plan.
+On 2026-12-02 it was decided not to build a Plan phase for a project at that time, so an approved design leaves the project in Design.
+What must hold: each behaviour is built and its check runs to the end, or the check no longer names it.
+Where: `src/server/integration/link/sign_ins_methods_test.go`; `src/server/integration/link/stage_two_rest_h_mockups_test.go`.
+It does not block the move.
+
+## 2582. Adding a second folder of the same remote repository makes a second repository
+
+Found on 2026-12-24 by reading the code that adds a folder. State: open.
+Studio identifies the folder that a person adds by its machine and its path.
+It stores the address of the remote repository, but it never compares that address with the other repositories.
+A second clone of one GitHub repository therefore becomes a repository of its own in Studio, with its own projects, settings and approvals.
+A person can attach the folder to the existing repository only by choosing that repository first.
+What must hold: the behaviour is a decision and not an accident, and the person sees that another repository has the same remote.
+Where: `attachRepository` and `recordFolderReport` in `src/server/internal/projects/reports.go`.
+It does not block the move.
+
+## 2583. Tests with fixed time limits can fail on a machine that is busy
+
+Found on 2026-12-24 in complete test runs beside other work. State: open.
+`TestRunnertestSharesApp` missed a time limit once and passed twice alone.
+The Architecture watch test that also missed a limit showed a real fault, which issue 2667 records.
+The package `src/server/internal/app` missed the 15 seconds of a start when it started one server for each of 78 processors at the same time.
+With `-parallel 16` it passed.
+Commit `7fbc4b153` repaired five other tests of that package and the scan test of the runner, which failed for the same reason.
+Issues 2054, 2094 and 1895 hold other checks that fail under load.
+What must hold: these tests pass in a full run, and a longer fixed wait does not hide a fault.
+Where: `src/runner/runnertest/runnertest_test.go`; `src/server/internal/app/start_test.go`.
+It does not block the move.
+
+## 2584. Studio follows an approved suggestion by its text and not by its edit
+
+Found on 2026-12-24 by the review of the suggestions of the agents. State: open, a known limit.
+Studio looks for the text of an approved suggestion in the later instructions of the agent.
+Two cases can therefore show a wrong state or a wrong count on the page.
+In the first case, two suggestions have the same text, and an ordinary edit removes one of the two copies.
+In the second case, a suggestion adds text and removes text, and Studio follows only the added text.
+The form for a withdrawal has the same limit.
+It cannot prepare the edit when the suggestion only removed text, or when its text appears twice.
+The owner then edits the text by hand, and the server checks the result.
+No case changes what an agent receives.
+What must hold: the page shows the state of each suggestion correctly, also with equal texts and with removed text.
+Where: `addedText` and `without` in `src/server/internal/workflow/suggestions.go`; `without` in `src/client/ui/src/screens/workflows/change.tsx`.
+It does not block the move.
+
+## 2585. A request that arrives while its preview ends can show an error
+
+Found on 2026-12-24 by reading the code of the live preview. State: open, a known limit.
+Studio can take the address of a preview tab that was closed when another preview needs it.
+A request of the old tab can pass the first check just before that decision.
+The person then sees an error in that tab and opens the preview again.
+A renewal, a finished request or a new socket before the decision keeps the address.
+What must hold: the person never sees more than this one error, and no request reaches the preview that takes the address next.
+Where: `reclaim` and `endWhen` in `src/server/internal/display/frames.go`; `src/server/internal/display/listener.go`.
+It does not block the move.
+
+## 2586. Two servers on one database could write the same definition files
+
+Found on 2026-12-24 by the review of the definitions of a repository. State: open, a known limit.
+The server handles the saves of agents and workflows one after the other with a lock inside its own process.
+This is enough in every deployment mode, because one server at a time uses a database.
+With several servers on one database, a save could write its files and then find that another server had changed the base.
+It would then end without naming the files that it had written.
+What must hold: before several servers share a database, a save takes a lock that they share, or it stores its intent before the first write.
+Where: `saves` in `src/server/internal/workflow/handler.go`; the rule in `docs/workflows.md`.
+It does not block the move.
+
+## 2587. A failed removal of a candidate can leave a hidden folder
+
+Found on 2026-12-24 by the review of the candidate script. State: open, a known limit.
+The removal moves the folder of a candidate into a hidden folder before it deletes the content.
+When the deletion fails, the script moves the folder back for a later try.
+It cannot do that when another process has created the old path meanwhile.
+The rest then stays in a folder whose name begins with `.lgtm-remove-`, and `scripts/candidate list` does not show it.
+What must hold: the list also shows such a rest, and the removal command accepts it.
+Where: `discard` in `scripts/candidate`.
+It does not block the move.
+
+## 2588. A file that returns to the message box loses its type
+
+Found on 2026-12-24 by the review of messages that were not delivered. State: open, a known limit.
+A person can put a message that no agent received back into the message box.
+The page then reads the files of the message and uploads them again.
+A file that is not a picture gets the general type for binary data in place of the type that it had.
+The server decides by the content of the file, so the agent receives the same file, and only the recorded type differs.
+What must hold: the second upload of a file names the same type as the first one.
+Where: `readFiles` in `src/client/ui/src/server/attachments.ts`.
+It does not block the move.
+
+## 2589. OpenCode has not run with a real local model
+
+Split on 2026-12-24 from issue 2548, whose other parts are fixed. State: open.
+The tests of OpenCode use the pinned program with a scripted model.
+No Qwen model and no other real local model has answered an agent of Studio yet.
+A model on a second computer has not been tried either.
+What must hold: an agent with a real local model finishes a small task, uses the Studio tools, asks for a permission, and continues after a refusal.
+The same check runs once with the model on a second computer.
+Where: `src/runner/internal/agents/opencode_relay.go`.
+Until this check has passed, no release describes OpenCode with a local model as proven.
+
+## 2592. The Machines page does not say that a runner speaks another link revision
+
+Found on 2026-12-25 during an update of a Studio in use. State: open.
+A managed runner of another revision now takes its update from the server.
+A runner that is not managed is refused with `link_revision_mismatch`, stops, and shows as offline.
+Only the runner's own log and the diagnostics name the reason.
+What must hold: the Machines page says that this runner needs an update.
+This needs a field in the website contract.
+Where: `src/server/internal/link/handshake.go`; `deploy/README.md` holds the steps until then.
+
+## 2593. A container whose restart failed stays down
+
+Found on 2026-12-25 when the server stayed down after the computer ran out of memory. State: open.
+Docker restarts a container that stopped, but it does not try again when that restart failed itself.
+The service `lgtm-stack.service` ends its work after the start, so it does not notice the missing container.
+A person brings the server back with `systemctl --user restart lgtm-stack.service`, which creates the containers again and keeps the data.
+A script that removes and creates containers by itself was tried and taken out on the same day, because it could remove a container that worked.
+The cause of the missing data network of that evening could not be read again, because the update had removed the container and the log of Docker needs an administrator.
+What must hold: the server comes back without a person after the memory is free again, and nothing removes a container that works.
+Where: `deploy/lgtm-stack.service`; `deploy/up.sh`; `deploy/compose.yaml`.
+
+## 2594. An import whose lead cannot start does not offer another harness
+
+Found on 2026-12-25 when the saved sign-in of an import's harness was no longer accepted. State: open.
+The start of an import now offers the harness of its lead, and a start whose sign-in is known to be refused creates nothing.
+An import that stops later names the reason and the machine in its status, with the sign-in and Resume beside it.
+A lead keeps its harness, so an owner who cannot sign in again archives the import project and starts the import with another harness.
+The import center does not name this way, and the repository page still reads as importing until the project is archived.
+What must hold: the import center starts the lead again with another harness and keeps the import and what it found.
+Where: `src/client/ui/src/screens/import-center/stopped.tsx`; `src/server/internal/agents/resume.go`.
+
+## 2595. How the earlier desktop app came to a white window is not proven
+
+Found on 2026-12-24 when desktop version 0.0.2887 met a newer server and showed an empty white window. State: open.
+Version 0.1.0 works with the same server.
+The desktop now explains a missing interface, a missing script, a failed Reload and an answer without a website, and it offers a restart or another try.
+It says the same when the website has drawn nothing 30 seconds after it loaded.
+What must hold: the cause of the white window in version 0.0.2887 is known, and a test of the current version covers it.
+Where: `src/client/electron/main.mjs`, the function `painted`.
+
+## 2596. An interface capture that ends by force can leave a browser on Windows and a profile elsewhere
+
+Found on 2026-12-25 while the end of a hanging capture was repaired. State: open.
+On Linux and macOS the runner ends the browser of a capture that takes too long, also when Node hangs.
+On Windows the runner ends only Node, so a browser that hangs can stay.
+When Node hangs too, nothing removes the browser's temporary profile folder, on every system.
+What must hold: a capture that ends by force leaves no process and no folder on any system.
+Where: `src/runner/internal/serve/ui_capture_windows.go`; `src/runner/internal/serve/ui_capture_unix.go`.
+
+## 2597. Another step of the Import center drops choices that are not saved
+
+Found on 2026-12-25 by reading, while the conversation of the Import lead was repaired. State: open.
+The Import center is built again for each step, so a change on Products or Extras is lost when the owner looks at another step before saving.
+Opening and closing the conversation keeps the choices on every width.
+What must hold: a choice stays until the owner saves it or leaves the project.
+Where: `src/client/ui/src/app.tsx`, the key of `ImportWorkspace`.
+
+## 2598. A conversation offers Resume while its agent waits for a renewed sign-in
+
+Found on 2026-12-25 by reading. State: open.
+An agent whose sign-in got a new secret is stopped until the machine has checked that secret, and then starts again by itself.
+The Import center no longer says that the import stopped in that time.
+The conversation and the list of agents still show the agent as stopped, and the conversation offers Resume.
+What must hold: every screen that shows the agent says that its sign-in is being renewed.
+Where: `Agent.renewing_sign_in` in `src/contracts/proto/lgtm/v1/agents.proto`; `src/client/ui/src/ui.tsx`.
+
+## 2599. The runner does not build for Windows
+
+Found on 2026-12-25 with `GOOS=windows go build ./src/runner/...`. State: open.
+The build stops at `syscall.Stat_t`, which Windows does not have.
+What must hold: the runner builds for Windows, and a check of each pull request builds it.
+Where: `src/runner/internal/agents/project_folder.go`.
+
+## 2620. A process number on macOS can change hands just before capture cleanup
+
+Found on 2026-12-25. State: open.
+When Node hangs, the runner checks each browser process against its start time, parent and group.
+On macOS, the system accepts a process number for the signal.
+If the process exits and its number is reused between the check and the signal, the runner could end an unrelated process.
+On Linux, the runner sends the signal through a file descriptor that stays bound to the checked process.
+What must hold: cleanup on macOS can end only processes of this capture.
+Where: `src/runner/internal/serve/ui_capture_darwin.go`.
+
+## 2601. A runner test of the secure connection can stop with a sleeping lock
+
+Found on 2026-12-25 in one of two complete runs of the package. State: open.
+`TestRetryWaitsForCanceledHTTPSDial` runs with a simulated clock, and the runner's database waits for its file lock with a sleep.
+A process that another test starts at that moment can hold the lock for a short time.
+The simulated clock then stops the whole package.
+Sixty runs of the test alone passed.
+What must hold: the test does not depend on what other tests start.
+Where: `src/runner/internal/link/https_dial_retirement_test.go`.
+It does not block the move.
+
+## 2602. The stop of an idle chat or an idle team does not look at unsent text
+
+Found on 2026-12-25 while issue 2600 was repaired, by reading. State: open.
+Studio stops a chat and a team that were idle for a long time.
+That stop looks at the turns, the messages and the reported state of the terminal, and not at text that the owner typed and did not send.
+Such text is lost, as it was with an agent of a finished step.
+The runner can already refuse a stop that nobody asked for, so these two stops can use the same field `may_refuse`.
+The server then needs a place for the reason and for the time of the next look, because a chat has no step of a workflow.
+Where: `stopIdleChat` in `src/server/internal/agents/chat_idle.go`; `stopClosed` in `src/server/internal/agents/closing.go`.
+It does not block the move.
+
+## 2603. An update can cancel a test or an action whose run is certain
+
+Found on 2026-12-25 in the review of issue 2590. State: open.
+An update from a version before link revision 9 looks at the assignment of the agent and of the agents above it.
+When the lead of a workflow with phases began a new conversation, its assignment has a newer time, although nothing changed in it.
+The test, the proof or the action that one of its agents asked for before that is then cancelled with a reason.
+This happens once, at that update, and the work can be asked for again.
+It is accepted, because the other choice is to guess a run.
+Where: `AdoptWork` in `src/server/internal/workflow/runs.go`; `RenewProfiles` in `src/server/internal/workflow/shipped.go`.
+It does not block the move.
+
+## 2610. A team or a workflow step that finds no working sign-in names the models and not the sign-in
+
+Found on 2026-12-25 by reading, while the starts of the owner learned to name a refused sign-in. State: open.
+The owner does not choose a harness for a team or a step, because the model order chooses it.
+When every sign-in of the order is refused, the refused start lists the models that were rejected.
+The bell and Home name the refused sign-in, but the board and the workflow page do not.
+What must hold: a team or a step that waits for a sign-in names the harness and the machine and offers the sign-in there.
+Where: `src/server/internal/teams/queue.go`; `src/server/internal/agents/workers.go`; `src/client/ui/src/screens/workflows/run.tsx`.
+
+## 2611. The server starts an architecture scan without asking for the standing of its sign-in
+
+Found on 2026-12-25 by reading. State: open.
+The architecture pages hold a scan, a blueprint and a question whose sign-in is refused on the machine.
+The server saves such a job when another caller sends it, and the job then errors on the machine.
+New project, the repository agent, a chat and an import have the check on the server.
+What must hold: the server refuses the job with the same reason, and saves nothing.
+Where: `src/server/internal/architecture/`; `StartStanding` in `src/server/internal/signins/choice.go`.
+
+## 2613. A partial import that is resumed and errors before its runner accepted it shows no reason
+
+Found on 2026-12-25 in the review of the sign-in notice. State: open.
+An import that ended as partial keeps that state in its repository.
+When the owner resumes it and the lead errors before the runner accepted it, the state of the repository stays partial.
+The import center then shows "partial" and neither the reason of the stop nor Resume.
+What must hold: a resumed import whose lead ended shows the reason and Resume, whatever its earlier result was.
+Where: `src/server/internal/board/import_status.go`; `leadEnded` in `src/client/ui/src/screens/import-center/index.tsx`.
+
+## 2614. Only a new project without a chosen model waits for the answer about its sign-in
+
+Found on 2026-12-25 while the waiting start was built. State: open.
+A new project, an import and a repository agent are accepted while the machine still checks the sign-in, and the lead starts when the answer arrives.
+The chat of Studio, an architecture chat, a chat that becomes a project, a recovered conversation and Resume have no waiting start.
+The server refuses them with the sentence that the sign-in is being checked, and the owner presses the button again later.
+A start with a model that the owner picked is refused too, because the model is compared with the list of the account.
+What must hold: every start of the owner either waits for the answer or is held by the page until it arrives.
+Where: `src/server/internal/agents/chat.go`; `src/server/internal/agents/resume.go`; `src/server/internal/agents/model_lead.go`; `waitingLeadChoice` in `src/client/ui/src/project-lead.tsx`.
+
+## 2615. The Architecture pages replace the remembered account when it cannot be used
+
+Found on 2026-12-25 by reading, while an account that the owner picked became fixed for a new project. State: open.
+The Architecture pages remember the last account, and they use the preferred account when the remembered one cannot be used on the runner.
+The page shows the account that it uses, but it does not say that the other one was replaced.
+The page also remembers an account that it chose itself, so it cannot tell a choice of the owner from its own.
+What must hold: an account that the owner picked for an architecture job stays, and a refusal of it is named.
+Where: `useAccount` in `src/client/ui/src/screens/architecture/account.tsx`.
+
+## 2616. An unreadable model choice of a running agent is hidden without a log line
+
+Found on 2026-12-25 by reading, while one unreadable agent record stopped ending the agents watch. State: open.
+The agents watch leaves out a saved model choice that it cannot read.
+The server logs this only for an agent that could resume, because only then it reads the record a second time.
+A running agent with such a record shows no model choice, and nothing says why.
+Where: `scanAgentCollectionRecord` in `src/server/internal/agents/collection_watch.go`.
+
+## 2660. A screen leaves a combined mockup record only when the whole record is written again
+
+Found on 2026-12-25 while large imports learned to record their screens in parts. State: open.
+A part with `add_to_record` adds or replaces entries, and it cannot remove one.
+An agent that wants to remove a screen must record the first part without this setting and then add all other parts again.
+Each of these calls makes a revision, and the screens are missing from the record until their part returns.
+What must hold: a part can name the screens that left the source.
+Where: `combineMocks` in `src/server/internal/mockups/record_parts.go`.
+
+## 2662. One design registration names at most 128 source files
+
+Found on 2026-12-25 by reading, while the limits of an import were raised. State: open.
+The tool `record_design` accepts at most 128 source files, 64 flows and 128 components in one call, and it has no parts.
+The list of source files names supporting files, so an import with many screens can still register its drawing.
+A larger design system must leave out some of its files, and its record does not say so.
+Where: `designPaths` in `src/server/internal/mockups/design.go`.
+
+## 2665. A preview can show code that an agent changed after the source commit
+
+Found on 2026-12-25 while captures were bound to their source commit. State: open.
+The runner starts a preview only from a worktree whose branch contains the import's source commit.
+It does not compare the files of the application with that commit, so later commits or unsaved edits of the agent are also shown.
+A live check of the reviewer with `read_design_record` does not compare the source commit of the preview at all.
+Where: `containsCommit` in `src/runner/internal/previews/run.go`; `src/server/internal/mockups/live_browser.go`.
+
+## 2666. A new state name that was saved without its earlier name cannot be joined later
+
+Found on 2026-12-25 while a corrected mockup record learned to keep its agreed states. State: open.
+An agent can give an agreed state of an import a different name and forget `renamed_from`.
+The record then holds the new name, and the earlier name stays agreed as a second state.
+A later call with `renamed_from` is refused, because Studio cannot tell this case from an attempt to join two agreed states.
+Only the owner can then leave one of the names out.
+A name that changes only its case is not affected.
+Where: `omittedStates` in `src/server/internal/mockups/record_parts.go`.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load
@@ -3369,19 +3649,7 @@ The line is true, because it says "may", but it is avoidable.
 A message whose account ran out of usage at the end of its turn also counts as never sent, although its Steer may have been handed over.
 What must hold: the resume decides the line from the command's own evidence of handoff and delivery, and it keeps that evidence when the command settles before the resume.
 A check restarts the machine before the first handoff and expects the whole message without the line.
-Where: `readCarriedMessages` in `src/server/internal/agents/resume.go`, `deliverWorkingMessage` in `src/server/internal/agents/steer.go`, and the handoff flag of the outbox in `src/server/internal/link/outbox_send.go`.
-It does not block the move.
-
-## 1917. A message to an idle agent is missing from the recovery after a restart
-
-Found on 2026-12-04 by the review of issue 194. State: open.
-A message to an idle agent opens a turn at once, and it writes a Prompt but no waiting message.
-The automatic resume after a restart reads only the waiting messages.
-When the machine restarts after the Prompt may have arrived and before any report of delivery or of a turn, the resume therefore does not carry the message.
-The owner's message is then lost without a note.
-This gap is older than issue 194, and it is wider than the line of a possible repeat.
-What must hold: the Prompt of an idle agent is tracked as a message that waits until the server has a report of its delivery or of its turn, and the resume carries it with the line that the evidence of issue 1916 decides.
-Where: `promptIdleAgent` in `src/server/internal/agents/steer.go`, `readCarriedMessages` in `src/server/internal/agents/resume.go`, and the turn's start in `src/client/internal/runner/turn.go`.
+Where: `releaseWaitingRows` in `src/server/internal/agents/resume_messages.go`, `deliverWorkingMessage` in `src/server/internal/agents/steer.go`, and the handoff flag of the outbox in `src/server/internal/link/outbox_send.go`.
 It does not block the move.
 
 ## 1935. Nothing proves that `CLAUDE.local.md` and `AGENTS.md` stay unread in the Agent Client Protocol mode
@@ -3691,7 +3959,7 @@ The change leaves existing names in place in every deployment mode.
 On 2026-12-12, a repository agent and a project agent both found Node.js 24.14.0 where the [project](../package.json) requires at least 26.13 and less than 27.
 The package manager also failed to resolve Corepack metadata inside the agent environment.
 The user shell reported pnpm 12.16.1 successfully.
-The [client](../src/client/internal/devenv/resolve.go) now selects installed tools for each checkout.
+The [client](../src/runner/internal/devenv/resolve.go) now selects installed tools for each checkout.
 Each machine needs its own compatible installations.
 The Linux sandbox check alternated between two versions in an agent and a test job.
 It left the default version unchanged.
@@ -3702,18 +3970,18 @@ The original macOS environment still needs verification.
 On 2026-12-12, the two-client sign-in test failed when it requested a project.
 The simulated harness advertised a choice outside the server's model policy.
 The test also skipped the onboarding step that saves model choices.
-The [fixture](../src/linktest/sign_ins_fixture_test.go) now uses the same policy as a new installation.
-The [test adapter](../src/linktest/sprint_six_fixture_test.go) also gets private permissions on machines that create group-writable files by default.
+The [fixture](../src/server/integration/link/sign_ins_fixture_test.go) now uses the same policy as a new installation.
+The [test adapter](../src/server/integration/link/sprint_six_fixture_test.go) also gets private permissions on machines that create group-writable files by default.
 The guard still rejects a writable adapter.
-The [local restart test](../src/linktest/local_profile_test.go) exercises a second client that joins after the server restarts.
+The [local restart test](../src/server/integration/link/local_profile_test.go) exercises a second client that joins after the server restarts.
 The test uses a simulated account and an in-memory replacement for the operating system key store.
 
 ## 2210. A repository chat could refuse promotion even on a clean checkout
 
-On 2026-12-12, a [paired test](../src/linktest/chat_history_test.go) reproduced a refusal on both server profiles.
+On 2026-12-12, a [paired test](../src/server/integration/link/chat_history_test.go) reproduced a refusal on both server profiles.
 The background process saved the record of chat edits inside its own temporary directory.
 The client looked for the record in its permanent state directory.
-The [client](../src/client/internal/runner/promotion_ledger.go) now gives the background process a persistent location for that record.
+The [client](../src/runner/internal/agents/promotion_ledger.go) now gives the background process a persistent location for that record.
 The test checks that the original question reaches the new lead.
 It also retries the same acceptance and checks that the server returns the same project.
 A missing record from an older installation cannot prove which edits belong to a chat.
@@ -4210,7 +4478,8 @@ Both chat layouts show the failure detail.
 The server combined the original goal and a new message in one transcript item.
 A later retry could show the goal as a Studio message and drop the follow-up.
 The transcript now keeps the owner’s message separate from the launch instructions.
-A manual retry without new text can recover the last undelivered opening on the same account.
+A Resume without new text sends the last undelivered opening again.
+Since 2026-12-24, this also holds after a new conversation, another account, a new sign-in secret, a stop before the start and an automatic restart.
 A new draft replaces it.
 
 ## 2277. Concurrent usage checks could mix accounts
@@ -5240,6 +5509,7 @@ A large repository could not be described in one call, and a thin plan passed.
 State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
 The server now saves the graph as soon as the boundaries are accepted.
 The agent then describes the mapped source files and routes with `architecture_describe`, at most 40 in one call.
+Since 2026-12-26, only the important ones need a description (issue 2695).
 The server refuses a name that repeats the file name, an identifier or a path, and a sentence that only restates the scan.
 Each description is saved once for each item, with the content hash and the interface signature of its file.
 A refresh keeps the descriptions of unchanged files and asks for a new look at a changed interface.
@@ -6336,15 +6606,16 @@ Where: `prepare_source_images` in `src/client/electron/source-images.sh`.
 A new pin needs a published image, so it belongs to the next release.
 It does not block the move.
 
-## 2542. The check of the text catalog fails, and no workflow run reports it
+## 2542. The check of the text catalog failed without a pull request check
 
-Found on 2026-12-23 by `node scripts/texts-extract.mjs --verify`. State: open.
-The check reports 464 texts that are written in the code and not in the catalog, and 111 strings it cannot classify.
-It reported 469 and 112 before the split of the client and the runner.
-The website workflow runs this check, and that workflow has no recorded run on `dev`.
-What must hold: the check passes, and a pull request runs it.
-Where: `scripts/texts-extract.mjs`, `src/client/ui/src/texts/en.json` and `.github/workflows/website.yml`.
-It does not block the move.
+Found on 2026-12-23. Fixed on 2026-12-24.
+The website now reads its screen texts from the catalog.
+The extractor records why literal protocol values, keyboard keys, drawing instructions and shell commands stay in the code.
+The extractor now visits every element of an array after a literal identifier.
+A regression test checks that a later label still triggers a conversion.
+The verification command reports no pending conversions, unexplained strings or edge whitespace.
+The pull request workflow checks the catalog on changes into `dev`.
+See `scripts/texts-extract.mjs`, `src/client/ui/src/texts/en.json` and `.github/workflows/pull-request.yml`.
 
 ## 2544. The desktop does not reach a server through a system proxy
 
@@ -6368,28 +6639,16 @@ It does not block the split of the client and the server.
 
 ## 2546. The workflow editor accepts a step that no worker may do
 
-Found on 2026-12-23 by the review of the collaboration checks. State: open.
+Found on 2026-12-23 by the review of the collaboration checks. State: open, narrowed on 2026-12-24.
+The editor now names each step whose profile lacks a permission or a tool, and each action or test suite that the project does not have.
+It names them before the save, and `TestDiagnose` checks the sentences.
+What remains is the machine.
 The server refuses an edit task to a read-only worker when the task is given out.
 The Tests page shows the suites that no approved machine fits.
-The workflow editor compares its steps with neither of them, so the owner learns of the conflict only later.
-What must hold: the editor marks a step whose permission or capability is missing, before the workflow is saved.
-Where: `src/client/ui/src/screens/workflow.tsx` and `src/server/internal/workflow/`.
+The workflow editor does not compare its steps with the machines, so the owner learns only later that no machine fits a suite.
+What must hold: the editor marks a step whose test suite no approved machine can run, before the workflow is saved.
+Where: `src/client/ui/src/screens/workflows/editor.tsx` and `src/server/internal/workflow/diagnostics.go`.
 It does not block the split of the client and the server.
-
-## 2548. A repository can send OpenCode's model requests and key to another address
-
-Found on 2026-12-23 in a trial of OpenCode 2.6.7 with a scripted model, in a container without a network. State: open.
-Studio can install OpenCode from the public agent registry and run it as a general agent.
-OpenCode reads `opencode.json` from the checkout, and that file overrides the settings in the user's home folder.
-In the trial, a checkout that named another address for the same provider received every request together with the provider's key.
-Settings in the managed folder of the machine, which is `/etc/opencode` on Linux, prevented this.
-Before Studio offers OpenCode for a local model, the runner must supply those managed settings inside the sandbox of each agent.
-They must allow only the approved provider and the Studio tools, and they must deny the commands that the assignment denies.
-Three other behaviors need an answer in the same work.
-Refusing one permission request ends the whole turn, while a denial in the managed settings lets the agent continue.
-When the model server is away, OpenCode reported nothing for the 45 seconds of the check, so the runner must notice a stalled turn.
-Studio's tools reach the model through one tool named `execute`, so a permission request does not name the Studio tool as its title.
-No Qwen model was tested, because no machine with one was available.
 
 ## 2549. Setup says that no agent is signed in while it still reads the accounts
 
@@ -6397,17 +6656,6 @@ Found on 2026-12-23 in the browser tests of the first run. State: open.
 The agent step shows its Continue button before the page has read the accounts of the server.
 A click in that moment stays on the step and says that no agent is signed in, although one is.
 The step needs to tell accounts that are still loading from a server without a signed-in agent.
-
-## 2555. No screen lets the owner allow a reviewer of the same vendor
-
-Found on 2026-12-23 when Studio was used to change Studio with Codex as the only signed-in harness. State: open.
-The model policy refuses a reviewer from the vendor of the author unless the owner grants an exception.
-The server has a call for that grant, `GrantModelOverride`, and no screen uses it.
-The lead asked the owner a question and got the answer yes, which does not create a grant.
-An owner with one vendor therefore cannot finish a first review.
-The workflow's own setting, "other preferred", says that the same vendor is used with a mark when no other is available.
-What must hold: an owner with one vendor can finish a review from the website.
-The owner decides whether the exception stays a grant for each review or follows the workflow's setting.
 
 ## 2556. The desktop blames the server when its own folder has the wrong permissions
 
@@ -6479,7 +6727,7 @@ A crash or an update takes another path, where Studio can keep the process or re
 That path has not been tested for a reviewer with such a permission.
 A new permission for each start is the safe default and stays in force.
 The owner can decide whether it should also cover a resume of the same agent, task and commit.
-This belongs with issue 2555.
+This belonged with issue 2555, which is closed.
 
 ## 2572. The sandbox shows an agent a clean main checkout as thousands of deleted files
 
@@ -6513,14 +6761,333 @@ That range now has more room.
 It also does not count the tests that already run and still grow.
 The tests should be the first processes that the kernel stops, and the pool should start fewer tests when little memory is free.
 
-## 2577. Idle agents stay stopped after a refused sign-in token is replaced
+## 2640. A manual import branch can change while a push waits for the runner
 
-Found on 2026-12-23 while a failed `TestSignInRefusedAndRepaired` was examined. State: open. The base branch has the same code.
-A vendor refuses the token of a sign-in, and the check of the machine then stores that the harness is signed out.
-The owner replaces the token. The server stops each idle agent of that sign-in, so that it starts again with the new token.
-The new start still reads the check that was made with the old token, and it is refused with "The harness is not signed in on the machine."
-The agent then stays stopped until the owner resumes it, and nothing says why.
-It happens when the check is stored before the token is replaced, which is the usual order for a person.
-What must hold: a check that is older than the token does not refuse the new start, and the start waits for a new check.
-Where: `finishRenewal` in `src/server/internal/agents/sign_ins.go` and the check of `GetSignedIn` in `src/server/internal/agents/resume.go`.
-A slow agent watch in the test shows it every time, and it can still make that test fail on a busy machine.
+Found on 2026-12-25 by reading the manual publication path in all deployment modes.
+
+The server checks the verified commit before it queues a manual push.
+The runner receives a branch name for that push.
+A change to the branch before the runner pushes it can reach the remote.
+The server checks the reported commit and blocks the handover if it differs.
+The remote branch can already have changed by then.
+
+The manual command needs a way to require the verified commit at the moment of the push.
+The existing verified import command requires the automatic destination.
+See `src/contracts/proto/lgtm/link/v1/folders.proto` and `src/server/internal/projects/merge_delivery.go`.
+
+## 2643. Losing contact with the machine can block manual publication immediately
+
+Found on 2026-12-25 in `src/server/internal/projects/merge_delivery.go`.
+The server returns the import to Delivery when it cannot confirm the branch before dispatch.
+The owner has to retry even when the machine is unreachable only briefly.
+
+## 2644. A manual import pull request keeps its original verified revision
+
+Found on 2026-12-25 in `src/server/internal/projects/merge_delivery.go`.
+After the pull request opens, Studio leaves later commits on the import branch.
+A later revision needs verification before Studio can publish it.
+
+## 2645. A scouting builder needs a task even when it can only read
+
+Found on 2026-12-25 in `src/server/internal/agents/workers.go`.
+An import refuses a scouting builder without a task.
+The earlier permission tests for an unassigned scouting builder were removed.
+Discovery uses a read-only explorer during Define.
+
+## 2646. Delivery choices require a resume after a Partial import
+
+Found on 2026-12-25 in `src/server/internal/board/stages.go`.
+The owner has to resume the lead before choosing delivery for a verified branch after a Partial end.
+The saved revision alone does not enable the choices.
+
+## 2647. A pending import end cannot be withdrawn
+
+Found on 2026-12-25 in `src/server/internal/board/import_end.go` and `src/server/internal/teams/tools.go`.
+The owner cannot withdraw a confirmed end while waiting for the report.
+A worker trying to submit its last result with `finish_task` receives a refusal during that wait.
+
+## 2648. A baseline test run can start before the owner approves work
+
+Found on 2026-12-25 in `src/server/internal/testruns/import_candidate.go`.
+The selected suites can run after the owner chooses Extras and before the owner approves the assignments.
+The worker approval check does not cover that run.
+
+## 2649. Completing a pending import end can wait for a second machine lock
+
+Found on 2026-12-25 in `src/server/internal/board/import_end.go` and `src/server/internal/agents/project_stop.go`.
+The report handler already holds the lead machine's lock when it calls `FinishPendingImport`.
+Stopping workers can require a lock on another machine.
+Concurrent reports can take the locks in opposite orders.
+The store retries a deadlock.
+
+## 2680. A new terminal can write its number to memory that Go uses for something else
+
+Found on 2026-12-25 in `github.com/creack/pty` 1.1.24, which the runner uses in `src/runner/internal/agents/interactive_session.go` and `signin_terminal.go`.
+The library passes the address of a local variable to the kernel as a plain number.
+Go can move that variable before the kernel writes the number of the new terminal.
+A small program that opened terminals in twelve goroutines during constant garbage collection crashed.
+The kernel had written the terminal number 43 over a return address, and Go reported an unexpected fault address.
+In the milder case the number stays 0, and the open ends with `open /dev/pts/0: permission denied`.
+A runner would then refuse the interactive session or the terminal of a sign-in with that sentence, and another attempt can succeed.
+In the rare worse case the whole runner crashes, and it loses its connection until its service starts it again.
+No run of the real runner showed the crash.
+Version 1.1.24 is the newest release.
+The default branch of the library has the repair from pull request 215 since 2026-06-01, but no release contains it.
+The update is small once a release exists.
+Until then the runner could open the terminal with its own call through `golang.org/x/sys/unix`.
+
+## 2685. A renamed screen can appear twice in the drawing after a lost answer
+
+Found on 2026-12-25 in a review of the saving of drawings.
+Studio stores what it is about to save before it writes the shared drawing.
+When the machine writes the file and its answer is lost, the next capture compares the file with that record.
+An equal file ends the save without a second drawing.
+A person can rename the new screen in the file before the next capture, and then the file is no longer equal.
+The next capture then looks for the screen by its name, does not find it, and draws it again.
+The drawing holds the screen twice, once under each name.
+No test shows this yet, because it was found by reading.
+Where: `recoverUIDrawing` in `src/server/internal/mockups/ui_drawing.go`, and `deploy/openpencil-tools/ui-import.mjs`.
+A repair would look for the identifier of the node in the stored record first, and for the name only after it.
+
+## 2686. A runner that waits for approval keeps its old version after the approval
+
+Found on 2026-12-25 during an update of a running server.
+The server offers an update to a managed runner only when an approved machine connects.
+A machine that waits for its approval is connected already, and the approval does not end that connection.
+The runner then works with its old version until its next connection, for instance after a restart of the server.
+An import that starts in this time reads the repository with the old runner.
+Where: `src/server/internal/link/handshake.go`, and `ApproveRunner` in `src/server/internal/machines/records.go`.
+A repair would offer the update on the open connection at the approval, or let the runner connect again.
+
+## 2687. The first download of the agent programs is invisible
+
+Found on 2026-12-25 on a new machine.
+After the approval, the runner downloads the pinned programs of Claude Code and Codex, which are several hundred megabytes.
+During that time the machine reports no models for them, and no page says that a download runs or how far it is.
+An import that starts in this time cannot use these harnesses.
+Where: `describer.Describe` in `src/runner/internal/agents/describe.go`, and the Machines page.
+A repair would report the progress as an installation from the settings page does, and New project would name it.
+
+## 2688. A very slow download of an agent program is never tried again
+
+Found on 2026-12-25 on a new machine.
+A download from GitHub ran at about twenty kilobytes a second, while another file from GitHub came at eight megabytes a second.
+The runner keeps such a connection until the limit of the whole transfer.
+Where: `adapterCache.fetch` in `src/runner/internal/agents/adapter.go`.
+A repair would open a new connection when the speed stays below a lower limit for some seconds.
+
+## 2689. The server's refusal of a plan exit can end the turn while a lowering waits
+
+Found on 2026-12-25 by reading the code, and not seen in a run.
+The server judges a request by the lowered level as soon as the lowering waits, but the runner keeps the higher level until the command `SetLevel` reaches it.
+A Claude Code agent can ask to leave its plan mode in that time.
+The server then denies the request, and the runner cannot tell this denial from the owner's own.
+When the denial reaches the runner before `SetLevel`, the runner sends the option `reject`, the adapter ends the turn as cancelled, and the report in the plan is lost.
+Where: `ApplyRequestAsked` in `src/server/internal/requests/apply.go`, and `answerRequest` in `src/runner/internal/agents/requests.go`.
+A repair would say in the command `AnswerRequest` that the level refused the request, or send it after the lowering is applied.
+
+## 2691. A very late explorer report can bring the lead a second message
+
+Found on 2026-12-25 in the review of issue 2690. State: open, and rare.
+An explorer submits its report, and the call is delayed on its way to the server.
+The explorer ends the same turn with the same report as text, and a later turn then gives another answer.
+The delayed call arrives after that, and the lead gets a second message about the report.
+No text is lost, because `read_worker` then returns the report and the later answer.
+Every deployment mode behaves in the same way.
+What must hold: the lead hears of one report once, whichever turn answered last.
+
+## 2693. The whole import tests still fail intermittently under load on SQLite
+
+Found on 2026-12-25 while checking issue 2692 with six tests at a time under the race detector.
+A review on 2026-12-26 measured 48 import cases and separated several causes.
+Two paths in `src/server/internal/link/stream_write.go` can still end a healthy runner stream on a very slow disk.
+The first is a claim or a send that takes longer than two seconds after it holds the writer, its commit included.
+The second is the check of the server's identity after a wait, when that read takes longer than two seconds.
+No work is lost: the runner connects again, and its receipts stop a command that is sent again from running twice.
+In `TestImportDiscoverySettlesItsExplorers` the products part stayed pending in one of six rounds.
+A notice that reaches the lead after the test clears its notices gives the same picture, so this is probably a fault of the test: its lead never ends its turn, and the end of a turn settles the part.
+The state of the natural failure was not recorded.
+One timeout of `TestImportAsksNothingBeforeItsMap` while it waited for `RepositorySetup` was not seen again.
+With 150 milliseconds added to every commit, the second database connection of `TestWholeImport` cannot get the writer in five seconds.
+With 300 milliseconds, the creation of a join token fails as well, and a person can repeat it.
+
+## 2694. A held start test failed once at the history of the runner
+
+Found on 2026-12-26 in a run of `TestSprintFiveHeldStarts` beside six other tests.
+The case `HandedRunnerBehind` read another number of the last event from the server than the one it had saved before the cut of the link.
+Five runs side by side passed directly afterwards.
+A report of the runner that arrives between the reading and the cut would give this picture, but this was not proved.
+
+## 2698. The model of an agent that Models chose cannot be changed
+
+Found on 2026-12-26 while an import lead was working. State: open.
+The message box of a lead shows its model and effort, and both menus are disabled.
+The heading of the menu says that a model applies from the next turn, as decided on 2026-12-02.
+Since 2026-12-08 the server refuses `SetAgentChoices` for every agent that has a saved model selection, and the website disables the menus for the same agents.
+Every lead whose model comes from Models has such a selection, so the menus are disabled while it works and while it is idle.
+The screen does not say why.
+Every deployment mode behaves in the same way.
+What must hold: the owner can choose another model and effort of the same harness at any time, and the choice applies from the next turn of the agent.
+The current turn continues without an interruption.
+The choice applies to this agent only, and Models and the other agents keep their settings.
+The agent keeps the choice when it is stopped and resumed.
+The machine and the account must offer the chosen model, and the checks of a start still apply to it.
+Another harness needs a new session and is not part of this issue.
+Where: `setAgentChoicesAndSignIn` in `src/server/internal/agents/agent_choices.go`; `resolveResumeModels` in `src/server/internal/agents/model_resume.go`; `readOnly` of `agentChoiceMenus` in `src/client/ui/src/server/agent-records.ts`.
+
+## 2699. A lead cannot give one task to another connected machine
+
+Found on 2026-12-26 by reading the code. State: open.
+A person who connects a second computer expects the builders of a project to use it, for example a Mac that builds the disk image of the desktop application.
+The setting "Runs on" of a project moves all new agents to one machine, and that machine needs its own folder of the repository.
+The tool `start_worker` has no machine, so a lead cannot send a single builder to the Mac while the others stay on the server.
+A test suite can already ask for macOS and for a tool such as `xcodebuild`, and then a connected Mac runs it.
+The files that such a run makes do not come back, so a finished disk image stays on the Mac.
+It was not checked whether the confinement of a test run on macOS lets the packaging make a disk image.
+In the personal mode one computer does all the work, so this concerns a server with more than one connected machine.
+What must hold: a lead sees the connected machines of its repository with their systems and tools, and can start a builder on the one that a task needs.
+The machine gets the commit of the task when it has no folder of the repository.
+The result, such as a disk image, reaches the owner from the website.
+The permission level, the approval of the machine and its limit of agents apply as on every other machine.
+Where: `StartWorker` in `src/server/internal/agents/workers.go`; `StartWorkerRequest` in `src/contracts/proto/lgtm/link/v1/tools.proto`; `src/server/internal/testruns/legs.go`.
+
+## 2702. The Extras step has no time estimate for a large component
+
+Found on 2026-12-26 in a scan of this repository. State: open.
+The scan of an import reads at most 16 megabytes of source to count the tests and the screens.
+This repository holds about 47 megabytes of source, so the counts of `src/client`, `src/server` and `src/runner` are partial.
+A partial count has no time estimate, and the choice of such a part starts at Skip.
+The step therefore shows the 46 screens that the scan found as a lower bound, and it says that a time estimate is unavailable.
+The requirements of the real import named 42 screens of the website, 3 screens of the desktop application and 17 components.
+The scan counts no components of a user interface, so the size leaves them out.
+Every deployment mode behaves in the same way, because the machine that holds the folder scans it.
+What must hold: a component whose screens were all read has an estimate for its user interface, even when some of its tests were not read.
+Where: `countByteBudget` in `src/runner/internal/checkout/import_counts.go`; `Estimate` in `src/server/internal/importscope/estimate.go`; `cellOf` in `src/client/ui/src/screens/import-center/extras-model.ts`.
+
+## 2703. The usage of describing agents can reach the wrong job or no job
+
+Found on 2026-12-26 in a review of issue 2695. State: open.
+A job of the architecture map counts tokens while its dedicated agent has a turn that belongs to the job.
+The describing agents of the same job have lifetimes of their own, so the two do not match.
+When the person cancels a job after the turn of the dedicated agent ended, the last tokens of a stopped describing agent are not added to the job.
+When only describing agents worked on a retry, the next question to the dedicated agent is charged to the retry, although the job is over.
+The usage history of the accounts holds every token in both cases, so only the cost that the job shows is wrong.
+What must hold: a job counts the turns of the dedicated agent that the job asked for, and every turn of its describing agents, also when the report comes after the end of the job.
+A proposal is to record the turns of the dedicated agent for the job apart from the describing agents.
+Every deployment mode behaves in the same way.
+Where: `closeJob` in `src/server/internal/architecture/jobs.go`; the usage of a share in `src/server/internal/architecture/shares.go`; the end of a turn in `src/server/internal/architecture/tools.go`.
+
+## 2704. The reminder for an unfiled task has two small gaps
+
+Found on 2026-12-26 in a review of issue 2701. State: open.
+The first gap exists only with SQLite.
+When a review returns a task and the worker ends the new round without any output, no reminder comes.
+The time of the task event is taken from the clock there, so it is slightly later than the start of the turn in the same write.
+A round with any output works on both databases.
+The second gap follows a change of the team lead.
+The notice reaches the new lead of the sprint, but `read_worker` and `stop_worker` accept only the lead that started the worker.
+The new lead hears of the task and cannot act on the worker itself.
+The second gap was found by reading and was not run.
+What must hold: every returned task gets its reminder on both databases, and the lead that receives the notice can read and stop the worker.
+Every deployment mode has the second gap, and personal mode with SQLite has the first.
+Where: `addEvent` in `src/server/internal/board`; `WorkerOf` in `src/server/internal/agents/workers.go`; `src/server/internal/agents/unfiled.go`.
+
+## 2705. A managed preview can start a component that Extras leave out
+
+Found on 2026-12-26 in a review of the import approval. State: open.
+The tool `start_import_preview` takes the path of a component and a command that starts the application.
+The server checks that the user interface of the named component is set to Now and that the owner permits previews.
+The runner then starts the command in the checkout, and it does not check which component the command starts.
+A call that names one component on Now can therefore start another component that the owner set to Skip.
+A review confirmed this on the runner with two components.
+A command that an agent runs in its own shell has the same limit, because only the permission level and its requests apply to it.
+Every deployment mode behaves in the same way.
+What must hold: a managed preview runs only the application of the component that it names, and that component has the owner's permission.
+Another component needs its own call, and Studio refuses it unless its user interface is set to Now.
+Where: `StartImportPreview` in `src/server/internal/previews/import.go`; `Refusal` in `src/server/internal/importscope/permission.go`; the start of the command in `src/runner/internal/previews/run.go`.
+
+## 2706. The lead can still propose a requirement after the import has left its phase Import
+
+Found on 2026-12-26 in the work on issue 2700. State: open.
+During the delivery of an import the server accepts a new proposal of the lead.
+The owner can then neither accept nor drop it, because both answers say that the import is already complete.
+The page can say that it waits for the owner, although no answer is possible.
+A proposal that is still open when the delivery starts has the same end.
+What must hold: the server refuses a proposal after the phase Import, and a proposal that is open at the start of the delivery gets a clear end.
+Every deployment mode behaves in the same way.
+Where: the tools of the end result in `src/server/internal/board/end_result.go`; the phases of an import in `src/server/internal/board/import.go`.
+
+## 2707. Studio checks a sign-in once on each machine and keeps a state for each
+
+Found on 2026-12-26 while the wording of the sign-in states became general. State: open.
+A text names a machine only when the matter belongs to that machine, decided on 2026-12-26.
+The server holds every sign-in and gives it to the runners.
+The check that a sign-in works still runs in the harness on each machine, and Studio keeps its answer for each machine.
+A new machine therefore starts with an unknown state for an account that already works elsewhere.
+An answer such as "refused" is about the account, but Studio shows it only where the check ran.
+Some answers belong to one machine, such as a harness that is missing or cannot start.
+What must hold: an account has one state in Studio, and a machine shows a state of its own only for a fault of that machine.
+Every deployment mode behaves in the same way, and the personal mode has only one machine.
+Where: `StartStanding` in `src/server/internal/signins/choice.go`; `readStanding` in `src/client/ui/src/server/sign-in-standing.ts`.
+
+## 2710. The path check of an import can use an older base than its delivery
+
+Found on 2026-12-26 in a review. State: open. Priority: P2.
+GitHub merges a first delivery together with commits of the owner, and the owner then returns the import to work twice before the second pull request merges.
+The second return leaves `refresh_base` empty, so the check starts at the first source commit and reports the files of the owner.
+Every completed task is then refused, although the delivery would accept the history.
+A local import that ended as partial and resumes after an unrelated commit of the owner probably has the same mismatch in the other direction.
+What must hold: the check, the brief and the delivery of an import always use the same base.
+Every deployment mode with GitHub is affected by the first case.
+Where: `returnToImport` in `src/server/internal/board/import_previews.go`; `src/server/internal/board/import_prompts.go`.
+
+## 2713. Captured components do not match the running product in the drawing
+
+Found on 2026-12-26 in a real import. State: open. Priority: P0.
+All 64 states of 17 components were captured, but only one of the first 24 checked states passed.
+The drawing replaces fonts of the website, moves cropped backgrounds and shadows, and leaves out form controls, ring arcs, pseudo elements and focus rings.
+A failed placement cannot be accepted, so an import with interface work cannot finish.
+What must hold: a faithful capture of an ordinary web interface passes its check, and a real difference still fails it.
+Every deployment mode behaves in the same way.
+Where: `tools/ui-capture`; `deploy/openpencil-tools`; `src/server/internal/mockups/ui_check.go`.
+
+## 2715. The lead of an import team runs the type check for every builder
+
+Found on 2026-12-26 in a real import. State: open. Priority: P2.
+The builders have no installed packages in their folders, so each of them sends its commit to the lead, who copies the files, runs the checks and answers.
+One lead was woken 86 times in 50 minutes, and four builders waited because their messages were notes that wake nobody.
+What must hold: a builder can run the checks that its task names, without its lead.
+Every deployment mode behaves in the same way.
+Where: the briefs of an import in `src/server/internal/board`; the preparation of a checkout in `src/runner/internal/checkout`.
+
+## 2716. The privacy check fails in the sandbox of a Codex agent
+
+Found on 2026-12-26 in a real import. State: open. Priority: P2.
+`scripts/check-private.mjs` starts Git, and the sandbox refuses it.
+The agent then asks for more rights, the request is refused by itself for a reviewer, and the turn ends without a result.
+It happened to three reviewers and two builders on one day.
+What must hold: a check that a repository asks of its agents runs in the rights that the agents have, or the agent says so and continues.
+Every deployment mode behaves in the same way.
+Where: `scripts/check-private.mjs`; the permission levels in `src/runner/internal/agents`.
+
+## 2717. The preview browser cannot show a page that frames another approved preview
+
+Found on 2026-12-26 in a real import. State: open. Priority: P3.
+The design pages of Studio show a recorded screen in a frame from another address.
+The preview browser allows only frames that a page contains itself, and a saved page has the same rule.
+Two agreed states of the design pages therefore stay empty in an import of Studio.
+The rule protects the browser from foreign pages, so an exception needs its own design and a decision of the owner.
+What must hold: an import says early that such a state cannot be shown, and it can end with that state recorded as a limitation.
+Every deployment mode behaves in the same way.
+Where: `deploy/review-browser/browser.mjs`; `src/server/internal/display/frames.go`.
+
+## 2722. A screen of two interfaces can shift the whole percentage of an import
+
+Found on 2026-12-26 in the review of issue 2718. State: open. Priority: P3.
+A screen can belong to two selected interfaces, and it counts once in the whole import.
+The whole percentage takes such a screen out of the second row, but it keeps the finished tasks of the first interface for the rest of that row.
+With ten screens, of which two were shared, it showed 12% and fell to 7% when the second shared screen was declared.
+Each row still shows its own counts, and 100% still needs every check to pass.
+What must hold: the tasks of a sprint count only for the screens that the sprint owns.
+The behaviour is the same in every deployment mode.
+Where: `src/client/ui/src/screens/import-center/progress-model.ts`; `src/client/ui/src/screens/import-center/progress-scope.ts`; `src/server/internal/board/import_progress_built.go`.

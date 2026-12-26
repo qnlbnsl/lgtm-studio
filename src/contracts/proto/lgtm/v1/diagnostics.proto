@@ -1,0 +1,90 @@
+// Diagnostics are volatile, local to this installation and private to the
+// website session that started capture. They never contain free-form logs.
+syntax = "proto3";
+
+package lgtm.v1;
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+service DiagnosticsService {
+  // Capture expires after thirty minutes. Disabling it erases the history.
+  rpc SetDiagnostics(SetDiagnosticsRequest) returns (SetDiagnosticsResponse);
+  // Query the last 1 to 1800 seconds by the server clock, newest first.
+  rpc QueryDiagnostics(QueryDiagnosticsRequest) returns (QueryDiagnosticsResponse);
+}
+
+message SetDiagnosticsRequest {
+  bool enabled = 1;
+}
+
+message SetDiagnosticsResponse {}
+
+enum DiagnosticComponent {
+  DIAGNOSTIC_COMPONENT_UNSPECIFIED = 0;
+  DIAGNOSTIC_COMPONENT_SERVER = 1;
+  DIAGNOSTIC_COMPONENT_RUNNER = 2;
+}
+
+message QueryDiagnosticsRequest {
+  DiagnosticComponent component = 1;
+  uint32 last_seconds = 2;
+  string runner_id = 170;
+  string agent_id = 171;
+}
+
+message QueryDiagnosticsResponse {
+  bool enabled = 1;
+  repeated DiagnosticRecord records = 2;
+  // Records lost to capacity since capture began for the selected runners.
+  uint64 dropped = 170;
+}
+
+enum DiagnosticEvent {
+  DIAGNOSTIC_EVENT_UNSPECIFIED = 0;
+  DIAGNOSTIC_EVENT_CAPTURE_STARTED = 1;
+  DIAGNOSTIC_EVENT_HEARTBEAT_RECEIVED = 2;
+  DIAGNOSTIC_EVENT_REPORT_APPLIED = 3;
+  DIAGNOSTIC_EVENT_RUNNER_SAMPLE = 4;
+  DIAGNOSTIC_EVENT_REPLAY_HELD = 5;
+  DIAGNOSTIC_EVENT_LOG = 6;
+}
+
+message DiagnosticRecord {
+  int64 unix_millis = 1;
+  DiagnosticEvent event = 2;
+  // The server supplies the authenticated machine identity for link events.
+  string runner_id = 3;
+  uint32 goroutines = 4;
+  uint64 event_number = 5;
+  DiagnosticLog log = 170;
+}
+
+// A screened service event. Never include output, paths or error text.
+message DiagnosticLog {
+  // A fixed event name.
+  string name = 1;
+  // A fixed outcome or refusal code.
+  string code = 2;
+  // The agent, when known.
+  string agent_id = 3;
+  // The command that started this agent.
+  string start_id = 4;
+  // The command being handled.
+  string command_id = 5;
+  // The command attempt.
+  uint32 attempt = 6;
+  // The message item or turn.
+  uint64 item = 7;
+  // The source severity.
+  string level = 8;
+  // The number of occurrences.
+  optional int64 count = 9;
+  // The numeric response status.
+  optional int64 status = 10;
+  // The operation duration in milliseconds.
+  optional int64 duration_ms = 11;
+  // The elapsed time in milliseconds.
+  optional int64 elapsed_ms = 12;
+  // The process exit code.
+  optional int64 exit_code = 13;
+}

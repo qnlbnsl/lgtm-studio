@@ -133,7 +133,8 @@ func checkReviewFinish(task taskRow, req *linkv1.FinishTaskRequest) error {
 	case given && task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW:
 		return invalid("Only a review task has a verdict, a grade and flags.")
 	case given && !complete:
-		return invalid("A review gives its verdict, grade and flags only when it finishes as complete.")
+		return invalid("A review gives its verdict, grade and flags only when it finishes as complete. " +
+			"When the work needs repair, finish with the outcome complete and the verdict changes.")
 	case verdict != linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED && linkv1.ReviewVerdict_name[int32(verdict)] == "":
 		return invalid("The verdict must be pass or changes.")
 	case task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW && complete && verdict == linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED:
@@ -155,14 +156,17 @@ func checkReviewFinish(task taskRow, req *linkv1.FinishTaskRequest) error {
 // the subject's label, its complexity is the subject's, and its brief holds the subject's brief,
 // "done when" checks, summary and commit, within 16 kibibytes. The summary is cut first; the
 // reviewer reads the rest with read_task.
-func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary string, commit *string, tested *taskTestEvidence) error {
+func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary string, tested *taskTestEvidence) error {
 	var head strings.Builder
 	head.WriteString("Review task " + subject.label() + ", " + subject.Title + ", a " + kindWord(subject.Kind) + " task.\n")
 	head.WriteString("Its identifier: " + subject.ID + "\n")
-	if commit != nil {
-		head.WriteString("Its commit: " + *commit + "\n")
-	} else {
-		head.WriteString("Its commit: none. Your worktree starts from the head of its holder's branch.\n")
+	switch {
+	case subject.Commit != nil:
+		head.WriteString("Its commit: " + *subject.Commit + "\n")
+	case subject.HeadCommit != nil:
+		head.WriteString("Its commit: " + *subject.HeadCommit + ", the head of its holder's checkout at the finish. Its holder named none.\n")
+	default:
+		head.WriteString("Its commit: unknown.\n")
 	}
 	if tested != nil {
 		if tested.Failed {
@@ -182,6 +186,7 @@ func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary s
 			time.Duration(tested.TestMS)*time.Millisecond, time.Duration(tested.WallMS)*time.Millisecond)
 	}
 	head.WriteString(acceptance.Instructions(taskChecks(subject.ID, subject.Title, subject.DoneWhen)))
+	head.WriteString("Put findings in the findings field of finish_task, each with the severity minor, major or blocker. A pass takes only minor findings.\n")
 	head.WriteString("\nIts brief:\n" + subject.Brief + "\n")
 	if subject.DoneWhen != "" {
 		head.WriteString("\nIts \"done when\" checks:\n" + subject.DoneWhen + "\n")
@@ -261,8 +266,18 @@ func (b *Board) settleSubject(ctx context.Context, tx *store.Tx, review taskRow,
 		if err := retireWorker(ctx, tx, *subject.Holder); err != nil {
 			return err
 		}
-		return addEvent(ctx, tx, subject.ID, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_REVIEWED, agent: &reviewer,
-			note: "Review " + review.label() + " passed it" + grade + "."})
+		if err := addEvent(ctx, tx, subject.ID, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_REVIEWED, agent: &reviewer,
+			note: "Review " + review.label() + " passed it" + grade + "."}); err != nil {
+			return err
+		}
+		if b.OnTaskCompleted != nil {
+			commit := ""
+			if subject.Commit != nil {
+				commit = *subject.Commit
+			}
+			return b.OnTaskCompleted(ctx, tx, subject.ID, commit)
+		}
+		return nil
 	}
 	p, _, err := readProject(ctx, tx, subject.ProjectID)
 	if err != nil {
@@ -330,7 +345,7 @@ func (b *Board) settleSubject(ctx context.Context, tx *store.Tx, review taskRow,
 	if err != nil {
 		return err
 	}
-	return b.transition(ctx, tx, p, reviewer, recipient, &subject, key, text, kind)
+	return b.transition(ctx, tx, p, reviewer, recipient, &subject, key, excerpt(text, maxPostBytes, review.ID), kind)
 }
 
 // maxMessageBytes is the longest message that an agent receives.
@@ -354,11 +369,7 @@ func markReviewVendor(ctx context.Context, tx *store.Tx, task taskRow, worker Ag
 	if err != nil {
 		return err
 	}
-	registry, err := selection.ForProject(ctx, tx, task.ProjectID)
-	if err != nil {
-		return err
-	}
-	same := selection.SameVendor(registry.Vendor(subjectHolder.Harness, subjectHolder.ModelID), registry.Vendor(worker.Harness, worker.ModelID))
+	same := selection.SameVendor(selection.ShippedVendor(subjectHolder.Harness, subjectHolder.ModelID), selection.ShippedVendor(worker.Harness, worker.ModelID))
 	_, err = tx.Exec(ctx, "UPDATE tasks SET same_vendor = $2 WHERE id = $1", task.ID, same)
 	return err
 }
@@ -368,12 +379,12 @@ func markReviewVendor(ctx context.Context, tx *store.Tx, task taskRow, worker Ag
 type ReviewStart struct {
 	// SubjectID is the task under review.
 	SubjectID string
-	// SubjectVendor is the vendor of the subject's holder, or of its last holder.
-	SubjectVendor string
+	// SubjectAgent is the subject's holder, or its last holder, and SubjectVendor is the vendor of that agent.
+	SubjectAgent, SubjectVendor string
 	// Rule is the review_vendor setting of the sprint's workflow.
 	Rule webv1.ReviewVendorRule
-	// StartPoint is the subject's commit, or the branch of its holder when it has no commit. It is
-	// empty when neither is known, and the worktree then starts from the lead's commit.
+	// StartPoint is the reviewed commit: the one that the subject names, or else the head of its
+	// holder's checkout at the finish. It is empty when neither is known.
 	StartPoint string
 }
 
@@ -392,31 +403,18 @@ func ReviewOf(ctx context.Context, q querier, taskID string) (ReviewStart, bool,
 	if err != nil {
 		return ReviewStart{}, false, err
 	}
-	review := ReviewStart{SubjectID: subject.ID, Rule: settings.GetReviewVendor()}
+	review := ReviewStart{SubjectID: subject.ID, Rule: settings.GetReviewVendor(), StartPoint: subject.revision()}
 	holder, err := lastHolder(ctx, q, subject.ID)
 	if err != nil {
 		return ReviewStart{}, false, err
 	}
-	var branch *string
 	if holder != "" {
 		agent, err := ReadAgent(ctx, q, holder)
 		if err != nil {
 			return ReviewStart{}, false, err
 		}
-		registry, err := selection.ForProject(ctx, q, task.ProjectID)
-		if err != nil {
-			return ReviewStart{}, false, err
-		}
-		review.SubjectVendor = registry.Vendor(agent.Harness, agent.ModelID)
-		if err := q.QueryRow(ctx, "SELECT branch FROM agents WHERE id = $1", holder).Scan(&branch); err != nil {
-			return ReviewStart{}, false, err
-		}
-	}
-	switch {
-	case subject.Commit != nil:
-		review.StartPoint = *subject.Commit
-	case branch != nil:
-		review.StartPoint = *branch
+		review.SubjectAgent = holder
+		review.SubjectVendor = selection.ShippedVendor(agent.Harness, agent.ModelID)
 	}
 	return review, true, nil
 }

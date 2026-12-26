@@ -7,6 +7,7 @@ import * as settings from '../src/server/settings';
 import { h, render } from 'preact';
 import { afterEach, expect, it, vi } from 'vitest';
 import { emptyState } from '../src/data';
+import { store } from '../src/lib';
 import { ExtrasStep } from '../src/screens/import-center/extras';
 import { DiscoverStep } from '../src/screens/import-center/discover';
 import { ProductsStep } from '../src/screens/import-center/products';
@@ -17,7 +18,9 @@ import * as sync from '../src/server/sync';
 import type { Project, State } from '../src/types';
 
 const root = document.createElement('div');
+const previous = store.state;
 afterEach(() => {
+  store.state = previous;
   render(null, root);
   root.remove();
   vi.restoreAllMocks();
@@ -84,7 +87,7 @@ it('only announces basic completion in Extras once the map and scouts are finish
 });
 
 it('a tests-only update follows its scouts and never waits for an unrequested map', () => {
-  const s = emptyState() as State;
+  const s = store.state = emptyState() as State;
   const project = { id: 'p', name: 'Shop', repo: 'r', importDiscovery: [
     { part: 'products', state: 'reported' }, { part: 'dependencies', state: 'reused' }, { part: 'tests', state: 'working' },
   ] } as Project;
@@ -113,7 +116,7 @@ it('a tests-only update follows its scouts and never waits for an unrequested ma
 });
 
 it('saves the same mixed Extras grid after a group edit, a panel edit and regrouping', async () => {
-  const s = emptyState() as State;
+  const s = store.state = emptyState() as State;
   const project = { id: 'p', repo: 'r', importDiscovery: [] } as Project;
   document.body.append(root);
   const cells = [
@@ -122,7 +125,7 @@ it('saves the same mixed Extras grid after a group edit, a panel edit and regrou
     { component: 'api', part: ImportPart.TESTS, timing: Timing.SKIP },
   ];
   vi.spyOn(settings, 'importExtrasInventory').mockResolvedValue(create(GetImportExtrasInventoryResponseSchema, {
-    componentPaths: ['web', 'api'], allowedParts: [ImportPart.TESTS, ImportPart.INTERFACE],
+    componentPaths: ['web', 'api'], testDefinitionSha256: 'shown', allowedParts: [ImportPart.TESTS, ImportPart.INTERFACE],
     inventory: { components: [{ name: 'web', tests: 2, screens: 3 }, { name: 'api', tests: 1 }] },
   }));
   const finish = vi.spyOn(settings, 'finishImportExtras').mockResolvedValue(create(FinishImportExtrasResponseSchema, {
@@ -146,9 +149,9 @@ it('saves the same mixed Extras grid after a group edit, a panel edit and regrou
   expect(root.querySelector('[aria-label="Now for web"]')?.getAttribute('aria-pressed')).toBe('mixed');
   expect(root.querySelectorAll('table input:checked')).toHaveLength(3);
   await click('.ex-foot .primary');
-  expect(finish).toHaveBeenCalledWith('p', { cells, suites: [] });
+  expect(finish).toHaveBeenCalledWith('p', { cells, suites: [] }, 'shown', false);
   project.importExtras = { cells, suites: ['web'] };
   show();
   expect(root.querySelectorAll('table input:disabled')).toHaveLength(9);
-  expect(root.querySelector('.ex-foot')?.textContent).toContain('Extras are saved');
+  expect(root.querySelector('.ex-foot')?.textContent).toContain('Import requirements saved');
 });

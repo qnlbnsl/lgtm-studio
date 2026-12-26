@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"io/fs"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -20,38 +19,29 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agentfiles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/architecture"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/attachments"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/chats"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/checkouts"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/connections"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/labels"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/notify"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/signins"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	migratedstore "github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -93,19 +83,19 @@ func TestSQLitePropertyRecoveryGuidance(t *testing.T) {
 	}
 }
 
+var sqliteSchema = migratedstore.SQLiteTemplate(migrations()...)
+
+func sqliteServicePath(t *testing.T, name string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	sqliteSchema(t, path)
+	return path
+}
+
 func sqliteMigrate(t *testing.T, db *store.Store) {
 	t.Helper()
 	ctx := t.Context()
-	parts := []store.Migrations{
-		auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(),
-		connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(),
-		requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(),
-		settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(),
-		actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(),
-		labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations(),
-		architecture.Migrations(),
-	}
+	parts := migrations()
 	sqliteCheck(t, db.Migrate(ctx, parts...))
 	sqliteCheck(t, db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		for _, part := range parts {
@@ -123,7 +113,6 @@ func sqliteMigrate(t *testing.T, db *store.Store) {
 		}
 		return nil
 	}))
-	sqliteCheck(t, modelpolicy.New(modelpolicy.Options{Store: db}).MigrateLegacy(ctx))
 	sqliteCheck(t, db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if err := settings.LockGitHubMode(ctx, tx); err != nil {
 			return err
@@ -163,13 +152,14 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 		Online: hub.Online, RequireRunnerPolicy: true, ReadUsage: modelPolicyUsage,
 	})
 	leads.SetModelPolicy(policy)
+	leads.SetSignIns(signins.AgentHooks(nil))
 	state.SetCommandPolicy(leads.CheckCommandModel)
 	repos.SetAgentLifecycle(leads)
 	library := &roles.Library{}
 	library.UseStartSetup(agentfiles.Starts{Record: link.RecordStartFiles})
 	repos.SetRoles(library)
 	leads.SetRoles(library)
-	workflows := workflow.NewService(db, workflow.New(t.TempDir(), slog.Default()))
+	workflows := workflow.NewService(db)
 	work := board.New(db, registry, workflows)
 	work.SetModelPolicy(policy)
 	repos.SetProjectStages(work)
@@ -212,8 +202,11 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	maps, err := architecture.New(architecture.Options{Store: db, Sessions: sessions, Follower: follower, Shutdown: ctx})
 	sqliteCheck(t, err)
 	leads.SetMapConsent(maps.MapForAgents)
+	work.StopImport = leads.StopProjectAgents
+	work.CancelImportMap = maps.CancelImport
 	files := checkouts.New(db, calls, machinecalls.NewReceipts(db), leads)
 	files.SetRemoteCommands(state)
+	files.SetModelPolicy(policy)
 	files.SetStartImport(repos.StartImport, testruns.StageImport)
 	var workers sync.WaitGroup
 	workers.Go(func() { stream.Run(ctx, follower) })
@@ -223,7 +216,8 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	server.Config.Handler = api.NewHandler(api.Options{
 		Sessions: sessions, Origins: origins, Session: api.NewSessionService(pw, sessions),
 		Clients: clients, Link: stream, Projects: repos, Agents: leads, Settings: site, Requests: reqs, Files: files.Files(),
-		Architecture: maps,
+		Work:         board.NewService(work, workflows, sessions, follower, ctx),
+		Architecture: maps, SignIns: signins.NewService(signins.Options{Store: db, Sessions: sessions, Registry: registry, Commands: state, Follower: follower, Shutdown: ctx}),
 	})
 	server.Start()
 	return &projectApp{
@@ -232,6 +226,12 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 		machines: lgtmv1connect.NewRunnerServiceClient(owner, url),
 		session:  lgtmv1connect.NewSessionServiceClient(owner, url),
 		link:     linkv1connect.NewLinkServiceClient(&http.Client{Transport: owner.Transport}, url),
+		tryQueue: func(ctx context.Context) error {
+			tools.SetWorkflows(workflows)
+			tools.SetFirstStart(repos.LaunchFirst)
+			workflows.FirstCancelled = leads.CancelFirstStart
+			return tools.TryQueue(ctx, db, leads)
+		},
 	}
 }
 
@@ -465,4 +465,77 @@ func TestSQLiteWorkspaceRestart(t *testing.T) {
 		sqliteCheck(t, err)
 		requireSignedIn(t, owner, f.cfg, false)
 	})
+}
+
+func TestSQLiteRepositoryCreation(t *testing.T) {
+	t.Parallel()
+	owner := appClient(t)
+	f := sqliteServices(t, filepath.Join(t.TempDir(), "creation.sqlite"), owner, fixturePassword)
+	signIn(t, owner, f.cfg)
+	machine := f.join(t)
+	const root = "/work/repos"
+	peer := f.onlineWithFacts(t, machine, &linkv1.Facts{Os: "Fixture", Cores: 2, RepositoryRoot: proto.String(root)})
+	for _, name := range []string{"empty", "starter"} {
+		setup := &webv1.RepositoryCreation{}
+		if name == "starter" {
+			setup.Files = map[string]string{".gitignore": "bin/", "README.md": "Hello"}
+		}
+		request := &webv1.CreateRepositoryRequest{RunnerId: machine.ID, Name: name, Setup: setup}
+		key := "sqlite-create-" + name
+		send := func() (*connect.Response[webv1.CreateRepositoryResponse], error) {
+			return f.web.CreateRepository(t.Context(), projectRequest(request, key))
+		}
+		call := beginProjectRPC(t, send)
+		command := peer.receive(t).GetCommand()
+		makeRepo := command.GetMakeRepository()
+		if makeRepo.GetSeed() == nil || makeRepo.ExpectedRoot != root || makeRepo.Name != name || makeRepo.Seed.Probe {
+			t.Fatal("The SQLite service lost the reviewed setup.")
+		}
+		facts := &linkv1.FolderFacts{ResolvedPath: root + "/" + name, Name: name, MainBranch: "main",
+			CheckedOutBranch: proto.String("main"), Clean: true}
+		if len(setup.Files) > 0 {
+			facts.FirstCommit = proto.String(strings.Repeat("a", 40))
+			facts.CurrentCommit = facts.FirstCommit
+			facts.RootCommits = []string{*facts.FirstCommit}
+		}
+		report := func(cmd *linkv1.Command, probe bool) {
+			t.Helper()
+			if cmd.GetMakeRepository().GetOperationId() != makeRepo.OperationId || cmd.GetMakeRepository().GetSeed().GetProbe() != probe {
+				t.Fatal("The retained operation issued the wrong command.")
+			}
+			peer.event(t, &linkv1.Event{Report: &linkv1.Event_RepositoryMade{RepositoryMade: &linkv1.RepositoryMade{
+				OperationId: makeRepo.OperationId, CommandId: cmd.Id, Result: &linkv1.RepositoryMade_Facts{Facts: facts},
+			}}})
+			peer.result(t, cmd, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.mark)
+		}
+		if name == "starter" {
+			// A cancellation can race with the final rename. Status can inspect
+			// the resulting folder, but only an explicit retry may register it.
+			peer.result(t, command, linkv1.CommandOutcome_COMMAND_OUTCOME_INTERRUPTED, peer.mark)
+			if connect.CodeOf(call.Wait(t).err) != connect.CodeDeadlineExceeded {
+				t.Fatal("An interrupted operation must remain unresolved.")
+			}
+			request.StatusOnly = true
+			call = beginProjectRPC(t, send)
+			report(peer.receive(t).GetCommand(), true)
+			partial := call.Wait(t)
+			if partial.err != nil || !partial.reply.Msg.FolderCreated || partial.reply.Msg.Repository != nil {
+				t.Fatalf("The status check failed to report just the folder. %v", partial.err)
+			}
+			request.StatusOnly = false
+			call = beginProjectRPC(t, send)
+			report(peer.receive(t).GetCommand(), true)
+			command = peer.receive(t).GetCommand()
+		}
+		report(command, false)
+		got := call.Wait(t)
+		if got.err != nil || !got.reply.Msg.FolderCreated || got.reply.Msg.GetRepository().GetId() == "" {
+			t.Fatalf("The SQLite service did not save %s. %v", name, got.err)
+		}
+		request.StatusOnly = true
+		status, err := f.web.CreateRepository(t.Context(), projectRequest(request, key))
+		if err != nil || !proto.Equal(status.Msg, got.reply.Msg) {
+			t.Fatalf("The retained result changed. %v", err)
+		}
+	}
 }

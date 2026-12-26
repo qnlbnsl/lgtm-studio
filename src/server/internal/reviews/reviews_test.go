@@ -10,9 +10,11 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -51,7 +53,7 @@ func fixtureWithDatabase(t *testing.T, db *store.Store, migrations store.Migrati
 	f.write("The stand-in tables could not be made", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
-    goal text NOT NULL DEFAULT 'The goal of the project.', deleted boolean NOT NULL DEFAULT false, import_request_id text);
+    goal text NOT NULL DEFAULT 'The goal of the project.', deleted boolean NOT NULL DEFAULT false, import_request_id text, kind text);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
     role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL);
 INSERT INTO projects (id, repository_id, machine_id, lead_agent_id) VALUES ('p1', 'r1', 'm1', 'lead-1');
@@ -62,10 +64,10 @@ INSERT INTO agents VALUES
     ('reviewer-3', 'p1', 'm1', 'Reviewer 3', 'reviewer', 'lead-1', 'codex', 'gpt', 'high', 'working')`)
 		return err
 	})
-	if err := db.Migrate(t.Context(), workflow.Migrations(), migrations); err != nil {
+	if err := db.Migrate(t.Context(), workflow.Migrations(), roles.Migrations(), migrations); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
-	f.work = board.New(db, nil, workflow.NewService(db, workflow.New("", nil)))
+	f.work = board.New(db, nil, workflow.NewService(db))
 	f.work.SetLeadMessages(func(_ context.Context, _ *store.Tx, _, leadID, text string) error {
 		f.told = append(f.told, leadID+": "+text)
 		return nil
@@ -174,12 +176,26 @@ func (f *fixture) addReview(sprintID, reviewer string) string {
 	return taskID
 }
 
+// evidence returns a line for each check that the brief of a review names. A plan review names none.
+func (f *fixture) evidence(taskID string) string {
+	f.t.Helper()
+	brief := must(f, "read the brief", func(ctx context.Context, tx *store.Tx) (string, error) { return board.Brief(ctx, tx, taskID) })
+	lines := ""
+	for line := range strings.Lines(brief) {
+		if check, _, ok := strings.Cut(line, ": "+acceptance.Placeholder); ok && check != "<identifier>" {
+			lines += "\n" + check + ": Observed the expected result."
+		}
+	}
+	return lines
+}
+
 // finish finishes a review task with findings, as the Teams part does for finish_task.
 func (f *fixture) finish(reviewer, taskID string, findings ...*linkv1.Finding) error {
 	f.t.Helper()
+	evidence := f.evidence(taskID)
 	_, err := call(f, func(ctx context.Context, tx *store.Tx) (*linkv1.FinishTaskResult, error) {
 		req := &linkv1.FinishTaskRequest{TaskId: taskID, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE,
-			Summary: "Reviewed.", Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, Findings: findings}
+			Summary: "Reviewed." + evidence, Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, Findings: findings}
 		finish, err := CheckFinish(ctx, tx, reviewer, req)
 		if err != nil {
 			return nil, err
@@ -490,10 +506,6 @@ func TestFindingsAndCloseChecks(t *testing.T) {
 	refused(f, "a round that does not exist", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_SERIES_UNKNOWN,
 		func(ctx context.Context, tx *store.Tx) (*linkv1.CloseReviewRoundResult, error) {
 			return f.reviews.CloseRound(ctx, tx, lead, &linkv1.CloseReviewRoundRequest{SeriesId: opened.GetSeriesId(), Round: 7})
-		})
-	refused(f, "a worker's round", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_LEAD,
-		func(ctx context.Context, tx *store.Tx) (*linkv1.StartReviewRoundResult, error) {
-			return f.reviews.StartRound(ctx, tx, reviewers[1], &linkv1.StartReviewRoundRequest{SprintId: sprintID, Kind: planK})
 		})
 	if state := f.close(opened.GetSeriesId(), 1).GetState(); state != linkv1.ReviewSeriesState_REVIEW_SERIES_STATE_CLEAN {
 		t.Errorf("A round with a major on P2 closed as %s, want clean.", state)

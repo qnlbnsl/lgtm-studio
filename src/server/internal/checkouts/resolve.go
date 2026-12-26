@@ -50,12 +50,13 @@ JOIN projects p ON p.id = a.project_id AND NOT p.deleted
 LEFT JOIN agents starter ON starter.id = a.started_by_agent_id`
 
 // folderCheckoutQuery reads a repository's folder, its main branch, and the repository's project.
+// The website opens the worktrees of a project without a repository, and not its private folder.
 const folderCheckoutQuery = `
 SELECT f.id, f.machine_id, f.resolved_path, r.name, r.main_branch, coalesce((
     SELECT p.id FROM projects p WHERE p.repository_id = r.id AND p.kind = 'repository' AND NOT p.archived
     ORDER BY p.id LIMIT 1), '')
 FROM repository_folders f
-JOIN repositories r ON r.id = f.repository_id`
+JOIN repositories r ON r.id = f.repository_id AND NOT r.scratch`
 
 type querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)

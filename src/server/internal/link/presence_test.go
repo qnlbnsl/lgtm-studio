@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 const presenceAddress = "10.2.3.4"
@@ -32,9 +33,11 @@ type presenceFixture struct {
 	state *State
 }
 
+var presenceTemplate = migrated.Template(machines.Migrations(), Migrations())
+
 func newPresenceFixture(t *testing.T, configure func(*pgxpool.Config)) *presenceFixture {
 	t.Helper()
-	conf := storetest.NewDatabase(t, "public")
+	conf := presenceTemplate.NewDatabase(t)
 	// Open the independent observer before installing any application fault.
 	obs, err := pgx.ConnectConfig(t.Context(), conf.ConnConfig.Copy())
 	if err != nil {
@@ -49,9 +52,6 @@ func newPresenceFixture(t *testing.T, configure func(*pgxpool.Config)) *presence
 		t.Fatal("The test store did not open.")
 	}
 	t.Cleanup(s.Close)
-	if err := s.Migrate(t.Context(), machines.Migrations(), Migrations()); err != nil {
-		t.Fatal("The machine and link migrations did not apply.")
-	}
 	r := machines.NewRegistry()
 	hub := NewHub()
 	return &presenceFixture{s: s, r: r, obs: obs, hub: hub, state: NewState(s, r, hub)}
@@ -239,7 +239,7 @@ func TestHeartbeatAndDisconnect(t *testing.T) {
 		{proto.Uint32(7), proto.Uint32(28)}, {}, {proto.Uint32(0), nil},
 	} {
 		start := storetest.Scalar[time.Time](t, f.obs, "SELECT clock_timestamp()")
-		err := f.state.Heartbeat(t.Context(), m.ID, a.ID, &linkv1.Heartbeat{CpuPercent: tc.cpu, MemoryPercent: tc.memory})
+		_, err := f.state.Heartbeat(t.Context(), m.ID, a.ID, &linkv1.Heartbeat{CpuPercent: tc.cpu, MemoryPercent: tc.memory})
 		end := storetest.Scalar[time.Time](t, f.obs, "SELECT clock_timestamp()")
 		p := f.current(t, m.ID)
 		if err != nil || !sameLoad(p.CPUPercent, tc.cpu) || !sameLoad(p.MemoryPercent, tc.memory) ||
@@ -250,7 +250,7 @@ func TestHeartbeatAndDisconnect(t *testing.T) {
 	}
 	f.requireSaved(t, before, m.ID, m.ID, m.ID)
 	before = f.head(t)
-	if err := f.state.Heartbeat(t.Context(), m.ID, a.ID, &linkv1.Heartbeat{MemoryPercent: proto.Uint32(101)}); !errors.Is(err, ErrInvalidMessage) {
+	if _, err := f.state.Heartbeat(t.Context(), m.ID, a.ID, &linkv1.Heartbeat{MemoryPercent: proto.Uint32(101)}); !errors.Is(err, ErrInvalidMessage) {
 		t.Error("Heartbeat accepted a load above 100.")
 	}
 	if p := f.current(t, m.ID); !p.LastHeardAt.Equal(previous) || !sameLoad(p.CPUPercent, proto.Uint32(0)) || p.MemoryPercent != nil {
@@ -365,7 +365,7 @@ func TestAnotherReportKeepsTheAgeOfTheLoad(t *testing.T) {
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, bytes.Repeat([]byte{1}, 32), "station")
 	a := f.admit(t, m.ID, 1)
-	if err := f.state.Heartbeat(t.Context(), m.ID, a.ID, &linkv1.Heartbeat{MemoryPercent: proto.Uint32(15)}); err != nil {
+	if _, err := f.state.Heartbeat(t.Context(), m.ID, a.ID, &linkv1.Heartbeat{MemoryPercent: proto.Uint32(15)}); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.current(t, m.ID).CurrentMemoryPercent(); !sameLoad(got, proto.Uint32(15)) {

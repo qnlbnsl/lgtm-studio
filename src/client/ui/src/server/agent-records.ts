@@ -2,7 +2,8 @@ import { modelOptions } from '../model-options';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentState, type Agent, type ContextUse, type HarnessChoice } from '@lgtm/api/agents';
 import type { Runner, WatchRunnersResponse } from '@lgtm/api/runners';
-import { ProjectKind, type Project } from '@lgtm/api/projects';
+import { ProjectKind, type Project, type ProjectRun } from '@lgtm/api/projects';
+import { WorkflowRunState, WorkflowStepState } from '@lgtm/api/workflows';
 import { PERMISSION_MODES } from '../data';
 import { store } from '../lib';
 import { t } from '../texts';
@@ -141,12 +142,26 @@ function displayAgent(agent: Agent, role: DisplayAgent['role']): DisplayAgent {
     turns: 0, tokens: 0,
     workState: '', startedAt: agent.startedAt ? timestampMs(agent.startedAt) : 0,
     ...(agent.lastOutputAt && { lastOutputAt: timestampMs(agent.lastOutputAt) }),
+    ...(agent.renewingSignIn && { renewingSignIn: true }),
     ...(agent.terminalDialog !== undefined && agent.terminalDialogSince && { dialog: agent.terminalDialog, dialogSince: timestampMs(agent.terminalDialogSince) }),
     runnerId: agent.runnerId,
     ...(agent.branch && { branch: agent.branch }),
     ...(agent.worktreePath && { worktreePath: agent.worktreePath }),
   };
 }
+
+/** Where a project is whose workflow has steps and no phases: its step, or how its run ended. */
+const runStage = (run: ProjectRun): string => run.state === WorkflowRunState.FINISHED ? t('workflows.run.finished')
+  : run.state === WorkflowRunState.STOPPED ? t('workflows.run.stopped') : run.stepName;
+/** The word of a run that no working agent shows: it ended, or its step stands still or waits for something. */
+const runWord = (run: ProjectRun): DisplayProject['runWord'] => {
+  if (run.state === WorkflowRunState.FINISHED) return { word: t('workflows.run.finished'), tone: 'ok' };
+  if (run.state === WorkflowRunState.STOPPED) return { word: t('workflows.run.stopped'), tone: 'warn' };
+  if (run.stepState === WorkflowStepState.DECISION) return { word: t('workflows.run.decision'), tone: 'warn' };
+  if (run.stepState === WorkflowStepState.BLOCKED) return { word: t('workflows.run.blocked'), tone: 'warn' };
+  if (run.stepState === WorkflowStepState.QUEUED) return { word: t('workflows.run.queued'), tone: null };
+  return undefined;
+};
 
 /** Replaces the display records of active and archived projects and their agents together. */
 export function projectAgentRecords(s: State): void {
@@ -183,7 +198,7 @@ export function projectAgentRecords(s: State): void {
     const repo = repos.get(project.repositoryId);
     const lead = records.agents.get(project.leadAgentId);
     const { removedRepositoryName } = project;
-    if ((!repo && !removedRepositoryName) || !lead || lead.chatId || lead.projectId !== project.id) continue;
+    if ((!repo && !removedRepositoryName && !project.withoutRepository) || !lead || lead.chatId || lead.projectId !== project.id) continue;
     // The repository agent is the lead of the repository's own project. That project is no project of the
     // tree or of All projects: the agent shows under its repository, and its workers beside it.
     if (project.kind === ProjectKind.REPOSITORY && !removedRepositoryName) {
@@ -204,13 +219,15 @@ export function projectAgentRecords(s: State): void {
     projects.push({
       id: project.id, repo: project.repositoryId, lead: lead.id, machine: project.runnerId, name: project.name,
       ...(project.importRequestId && { importRequestId: project.importRequestId }),
-      ...(project.kind === ProjectKind.IMPORT && { kind: 'import', importStatus: project.importStatus, importScopeReady: project.importScopeReady, importChoices: project.importChoices,
-        importDeliverables: project.importDeliverables, importDiscovery: project.importDiscovery, localImportBase: project.localImportBase,
+      ...(project.kind === ProjectKind.IMPORT && { kind: 'import', importStatus: project.importStatus, importEndRequested: project.importEndRequested, importScopeReady: project.importScopeReady, importChoices: project.importChoices,
+        importDeliverables: project.importDeliverables, importDiscovery: project.importDiscovery, importDiscoverySettled: project.importDiscoverySettled, localImportBase: project.localImportBase,
         importGithubRepository: project.importGithubRepository, importExtras: project.settings?.importExtras }),
-      goal: project.goal, branch: project.branch ?? '', stage: 'Define',
+      goal: project.goal, branch: project.branch ?? '', stage: project.run ? runStage(project.run) : 'Define',
+      ...(project.run && { byStep: true, runWord: runWord(project.run) }),
       folder: folder?.resolvedPath ?? '', prefix: project.code, phase: '', createdAt: 0,
       ...(project.archived && { archived: true }),
       ...(removedRepositoryName && { removedRepositoryName }),
+      ...(project.withoutRepository && { withoutRepository: true }),
     });
     agents.push(displayAgent(lead, 'project-lead'));
     // A project has two levels below its lead: the project lead's workers and team leads, and each team lead's

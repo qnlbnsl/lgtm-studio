@@ -348,6 +348,8 @@ type Runner struct {
 	RunsAgents bool `protobuf:"varint,22,opt,name=runs_agents,json=runsAgents,proto3" json:"runs_agents,omitempty"`
 	// True when the runner runs tests. Stage 2, part 11.
 	RunsTests bool `protobuf:"varint,23,opt,name=runs_tests,json=runsTests,proto3" json:"runs_tests,omitempty"`
+	// Allows sharing registered websites. Launching commands also requires Agents.
+	RunsPreviews bool `protobuf:"varint,120,opt,name=runs_previews,json=runsPreviews,proto3" json:"runs_previews,omitempty"`
 	// The number of test jobs at a time. 0 means the number of processors. Stage 2, part 11.
 	TestSlots uint32 `protobuf:"varint,24,opt,name=test_slots,json=testSlots,proto3" json:"test_slots,omitempty"`
 	// The processor architecture, such as amd64 or arm64. Absent when unknown. Stage 2, part 11.
@@ -544,6 +546,13 @@ func (x *Runner) GetRunsAgents() bool {
 func (x *Runner) GetRunsTests() bool {
 	if x != nil {
 		return x.RunsTests
+	}
+	return false
+}
+
+func (x *Runner) GetRunsPreviews() bool {
+	if x != nil {
+		return x.RunsPreviews
 	}
 	return false
 }
@@ -1366,8 +1375,10 @@ type ApproveRunnerInvitationRequest struct {
 	// The name the owner gives the runner. Two runners cannot have the same name.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// At least one role is on.
-	RunsAgents    bool `protobuf:"varint,3,opt,name=runs_agents,json=runsAgents,proto3" json:"runs_agents,omitempty"`
-	RunsTests     bool `protobuf:"varint,4,opt,name=runs_tests,json=runsTests,proto3" json:"runs_tests,omitempty"`
+	RunsAgents bool `protobuf:"varint,3,opt,name=runs_agents,json=runsAgents,proto3" json:"runs_agents,omitempty"`
+	RunsTests  bool `protobuf:"varint,4,opt,name=runs_tests,json=runsTests,proto3" json:"runs_tests,omitempty"`
+	// Allows sharing registered websites. Launching commands also requires Agents.
+	RunsPreviews  bool `protobuf:"varint,120,opt,name=runs_previews,json=runsPreviews,proto3" json:"runs_previews,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1426,6 +1437,13 @@ func (x *ApproveRunnerInvitationRequest) GetRunsAgents() bool {
 func (x *ApproveRunnerInvitationRequest) GetRunsTests() bool {
 	if x != nil {
 		return x.RunsTests
+	}
+	return false
+}
+
+func (x *ApproveRunnerInvitationRequest) GetRunsPreviews() bool {
+	if x != nil {
+		return x.RunsPreviews
 	}
 	return false
 }
@@ -2010,6 +2028,8 @@ func (*RevokeRunnerTokenResponse) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{24}
 }
 
+// If all role switches are false or omitted, approval keeps the stored roles.
+// A newly joined runner defaults to Agents only.
 type ApproveRunnerRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -2018,7 +2038,9 @@ type ApproveRunnerRequest struct {
 	// True when the runner runs agents. Stage 2, part 11.
 	RunsAgents bool `protobuf:"varint,3,opt,name=runs_agents,json=runsAgents,proto3" json:"runs_agents,omitempty"`
 	// True when the runner runs tests. Stage 2, part 11.
-	RunsTests     bool `protobuf:"varint,4,opt,name=runs_tests,json=runsTests,proto3" json:"runs_tests,omitempty"`
+	RunsTests bool `protobuf:"varint,4,opt,name=runs_tests,json=runsTests,proto3" json:"runs_tests,omitempty"`
+	// Allows sharing registered websites. Launching commands also requires Agents.
+	RunsPreviews  bool `protobuf:"varint,120,opt,name=runs_previews,json=runsPreviews,proto3" json:"runs_previews,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2077,6 +2099,13 @@ func (x *ApproveRunnerRequest) GetRunsAgents() bool {
 func (x *ApproveRunnerRequest) GetRunsTests() bool {
 	if x != nil {
 		return x.RunsTests
+	}
+	return false
+}
+
+func (x *ApproveRunnerRequest) GetRunsPreviews() bool {
+	if x != nil {
+		return x.RunsPreviews
 	}
 	return false
 }
@@ -2636,6 +2665,8 @@ type SetRunnerRolesRequest struct {
 	RunsAgents bool `protobuf:"varint,2,opt,name=runs_agents,json=runsAgents,proto3" json:"runs_agents,omitempty"`
 	// True when the runner runs tests.
 	RunsTests bool `protobuf:"varint,3,opt,name=runs_tests,json=runsTests,proto3" json:"runs_tests,omitempty"`
+	// Allows sharing registered websites. Launching commands also requires Agents.
+	RunsPreviews bool `protobuf:"varint,120,opt,name=runs_previews,json=runsPreviews,proto3" json:"runs_previews,omitempty"`
 	// The number of test jobs at a time. 0 means the number of processors.
 	TestSlots     uint32 `protobuf:"varint,4,opt,name=test_slots,json=testSlots,proto3" json:"test_slots,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -2693,6 +2724,13 @@ func (x *SetRunnerRolesRequest) GetRunsTests() bool {
 	return false
 }
 
+func (x *SetRunnerRolesRequest) GetRunsPreviews() bool {
+	if x != nil {
+		return x.RunsPreviews
+	}
+	return false
+}
+
 func (x *SetRunnerRolesRequest) GetTestSlots() uint32 {
 	if x != nil {
 		return x.TestSlots
@@ -2741,7 +2779,7 @@ var File_lgtm_v1_runners_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_runners_proto_rawDesc = "" +
 	"\n" +
-	"\x15lgtm/v1/runners.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\"\x90\t\n" +
+	"\x15lgtm/v1/runners.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\"\xb5\t\n" +
 	"\x06Runner\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12*\n" +
@@ -2769,7 +2807,8 @@ const file_lgtm_v1_runners_proto_rawDesc = "" +
 	"\vruns_agents\x18\x16 \x01(\bR\n" +
 	"runsAgents\x12\x1d\n" +
 	"\n" +
-	"runs_tests\x18\x17 \x01(\bR\trunsTests\x12\x1d\n" +
+	"runs_tests\x18\x17 \x01(\bR\trunsTests\x12#\n" +
+	"\rruns_previews\x18x \x01(\bR\frunsPreviews\x12\x1d\n" +
 	"\n" +
 	"test_slots\x18\x18 \x01(\rR\ttestSlots\x12\x17\n" +
 	"\x04arch\x18\x19 \x01(\tH\x02R\x04arch\x88\x01\x01\x128\n" +
@@ -2842,14 +2881,15 @@ const file_lgtm_v1_runners_proto_rawDesc = "" +
 	"\trunner_id\x18\x02 \x01(\tR\brunnerId\"\x1e\n" +
 	"\x1cListRunnerInvitationsRequest\"\\\n" +
 	"\x1dListRunnerInvitationsResponse\x12;\n" +
-	"\vinvitations\x18\x01 \x03(\v2\x19.lgtm.v1.RunnerInvitationR\vinvitations\"\x84\x01\n" +
+	"\vinvitations\x18\x01 \x03(\v2\x19.lgtm.v1.RunnerInvitationR\vinvitations\"\xa9\x01\n" +
 	"\x1eApproveRunnerInvitationRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1f\n" +
 	"\vruns_agents\x18\x03 \x01(\bR\n" +
 	"runsAgents\x12\x1d\n" +
 	"\n" +
-	"runs_tests\x18\x04 \x01(\bR\trunsTests\"\x8c\x01\n" +
+	"runs_tests\x18\x04 \x01(\bR\trunsTests\x12#\n" +
+	"\rruns_previews\x18x \x01(\bR\frunsPreviews\"\x8c\x01\n" +
 	"\x1fApproveRunnerInvitationResponse\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x129\n" +
 	"\n" +
@@ -2885,14 +2925,15 @@ const file_lgtm_v1_runners_proto_rawDesc = "" +
 	"\aaddress\x18\x04 \x01(\tR\aaddress\"5\n" +
 	"\x18RevokeRunnerTokenRequest\x12\x19\n" +
 	"\btoken_id\x18\x01 \x01(\tR\atokenId\"\x1b\n" +
-	"\x19RevokeRunnerTokenResponse\"z\n" +
+	"\x19RevokeRunnerTokenResponse\"\x9f\x01\n" +
 	"\x14ApproveRunnerRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1f\n" +
 	"\vruns_agents\x18\x03 \x01(\bR\n" +
 	"runsAgents\x12\x1d\n" +
 	"\n" +
-	"runs_tests\x18\x04 \x01(\bR\trunsTests\"@\n" +
+	"runs_tests\x18\x04 \x01(\bR\trunsTests\x12#\n" +
+	"\rruns_previews\x18x \x01(\bR\frunsPreviews\"@\n" +
 	"\x15ApproveRunnerResponse\x12'\n" +
 	"\x06runner\x18\x01 \x01(\v2\x0f.lgtm.v1.RunnerR\x06runner\"9\n" +
 	"\x13RenameRunnerRequest\x12\x0e\n" +
@@ -2914,13 +2955,14 @@ const file_lgtm_v1_runners_proto_rawDesc = "" +
 	"\x1aSetRunnerAgentLimitRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\rR\x05limit\"\x1d\n" +
-	"\x1bSetRunnerAgentLimitResponse\"\x86\x01\n" +
+	"\x1bSetRunnerAgentLimitResponse\"\xab\x01\n" +
 	"\x15SetRunnerRolesRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vruns_agents\x18\x02 \x01(\bR\n" +
 	"runsAgents\x12\x1d\n" +
 	"\n" +
-	"runs_tests\x18\x03 \x01(\bR\trunsTests\x12\x1d\n" +
+	"runs_tests\x18\x03 \x01(\bR\trunsTests\x12#\n" +
+	"\rruns_previews\x18x \x01(\bR\frunsPreviews\x12\x1d\n" +
 	"\n" +
 	"test_slots\x18\x04 \x01(\rR\ttestSlots\"\x18\n" +
 	"\x16SetRunnerRolesResponse*\x86\x01\n" +

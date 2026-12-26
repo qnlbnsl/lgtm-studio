@@ -64,9 +64,13 @@ type StallEvent struct {
 	Stalls int
 }
 
+// RunPending reports whether a worker is waiting for a run or its result message.
+type RunPending func(ctx context.Context, tx *store.Tx, agentID string) (bool, error)
+
 // StallHooks are the answers that the stall watch needs from other parts. The app wires them in,
 // so that this package imports neither the Settings part nor the Board part.
 type StallHooks struct {
+	PendingRuns []RunPending
 	// Watch reads the service's settings of the stall watch. Without it the sweep follows the rule
 	// of sprint 7 alone: a worker that stays silent for Limits.Stall is told to its lead.
 	Watch func(ctx context.Context, q machines.Querier) (*webv1.StallWatch, error)
@@ -155,7 +159,7 @@ func (r stallRules) silenceThreshold() time.Duration {
 
 // stallMachines returns the machines on which the stall watch may have something to do at the
 // supplied time, or at the database's time when it is nil.
-func stallMachines(ctx context.Context, tx *store.ReadTx, rules stallRules, now *time.Time) ([]string, error) {
+func (s *Service) stallMachines(ctx context.Context, tx *store.ReadTx, rules stallRules, now *time.Time) ([]string, error) {
 	if !rules.on {
 		// The messages that wait for an account's usage leave without the stall watch. Issue 134.
 		rules = stallRules{}
@@ -164,6 +168,12 @@ func stallMachines(ctx context.Context, tx *store.ReadTx, rules stallRules, now 
 	arms := []string{`
 SELECT a.machine_id FROM agents a WHERE ($1::timestamptz IS NULL OR true) AND ` + usageWaitingAgents}
 	args := []any{now}
+	if s.WorkerBoard != nil {
+		arms = append(arms, "\nSELECT a.machine_id"+unfiledWork)
+		if s.requests.AskOwner != nil {
+			arms = append(arms, "\nSELECT DISTINCT machine_id FROM work_recoveries", "\nSELECT DISTINCT machine_id FROM ("+recoveryWork+") candidates")
+		}
+	}
 	if threshold := rules.silenceThreshold(); threshold > 0 {
 		args = append(args, threshold.Microseconds())
 		arms = append(arms, `
@@ -230,7 +240,9 @@ func recentRestarts(at string) string {
 }
 
 func crashCandidates(at string, enabled bool) string {
-	condition := `EXISTS (SELECT FROM agent_waiting_messages w WHERE w.agent_id = a.id)`
+	condition := `a.run_id IS NOT NULL AND EXISTS (
+        SELECT FROM agent_waiting_messages w JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
+        WHERE w.agent_id = a.id AND NOT (` + ownersOwnMessage + `))`
 	if enabled {
 		condition += " OR " + recentCrash(at)
 	}
@@ -242,15 +254,7 @@ func crashCandidates(at string, enabled bool) string {
 // governed restart on a saved session can rebind individually dispatched
 // messages. The watch rechecks the budget and the assignment before resuming.
 func (s *Service) keepCrashMessages(ctx context.Context, tx *store.Tx, agentID string, beforeStart bool) (bool, error) {
-	// A prompt sent directly to an idle agent has no queue row. Count its
-	// first send, excluding opening goals, terminal input and settled items.
-	if _, err := tx.Exec(ctx, `
-INSERT INTO agent_waiting_messages (agent_id, item, start_id, dispatched, sends)
-SELECT a.id, t.number, a.start_id, true, 1 FROM agents a
-JOIN thread_items t ON t.agent_id = a.id AND t.number = a.active_turn AND t.start_id = a.start_id
-WHERE a.id = $1 AND t.number <> a.start_turn AND t.turn = t.number AND t.terminal_turn_id IS NULL
-    AND t.kind = 'user' AND t.origin = 'owner' AND t.post_id IS NULL AND t.delivery = 'sent'
-ON CONFLICT (agent_id, item) DO NOTHING`, agentID); err != nil {
+	if err := keepUnreadPrompt(ctx, tx, agentID); err != nil {
 		return false, err
 	}
 	if s.commands == nil {
@@ -292,25 +296,26 @@ SELECT a.start_id FROM agents a WHERE a.id = $1 AND a.session_id IS NOT NULL AND
 // watchStalls applies every rule of the stall watch to the agents of one machine. The caller's
 // write holds the machine's lock, and the machine can receive commands.
 func (s *Service) watchStalls(ctx context.Context, tx *store.Tx, machine machines.Machine, checkedAt time.Time, rules stallRules) error {
-	if err := s.releaseUsageHolds(ctx, tx, machine.ID); err != nil {
-		return err
+	if !machine.RunsAgents {
+		return nil
 	}
 	if !rules.on {
-		return s.watchCrashes(ctx, tx, machine.ID, checkedAt, stallRules{})
+		// Filing, waiting messages and crash queues are independent of the silence timers.
+		rules = stallRules{}
 	}
-	if err := s.watchSilence(ctx, tx, machine, checkedAt, rules); err != nil {
-		return err
+	type watch struct {
+		name string
+		do   func(*store.Tx) error
 	}
-	if err := s.watchAssignedWork(ctx, tx, machine.ID, checkedAt, rules); err != nil {
-		return err
-	}
-	if err := s.watchUsageLimits(ctx, tx, machine, checkedAt, rules); err != nil {
-		return err
-	}
-	if err := s.watchCrashes(ctx, tx, machine.ID, checkedAt, rules); err != nil {
-		return err
-	}
-	return s.watchIdleTeams(ctx, tx, machine, checkedAt, rules)
+	return sweepEach(ctx, tx, "stall watch", []watch{
+		{"usage holds", func(tx *store.Tx) error { return s.releaseUsageHolds(ctx, tx, machine.ID) }},
+		{"silent agents", func(tx *store.Tx) error { return s.watchSilence(ctx, tx, machine, checkedAt, rules) }},
+		{"unfiled work", func(tx *store.Tx) error { return s.watchUnfiled(ctx, tx, machine.ID, checkedAt) }},
+		{"assigned work", func(tx *store.Tx) error { return s.watchAssignedWork(ctx, tx, machine.ID, checkedAt, rules) }},
+		{"usage limits", func(tx *store.Tx) error { return s.watchUsageLimits(ctx, tx, machine, checkedAt, rules) }},
+		{"crashed programs", func(tx *store.Tx) error { return s.watchCrashes(ctx, tx, machine.ID, checkedAt, rules) }},
+		{"idle teams", func(tx *store.Tx) error { return s.watchIdleTeams(ctx, tx, machine, checkedAt, rules) }},
+	}, func(w watch) string { return w.name }, func(tx *store.Tx, w watch) error { return w.do(tx) })
 }
 
 // stallKind is how the watch treats a silent agent.
@@ -378,15 +383,15 @@ ORDER BY a.id`, machine.ID)
 	if err != nil {
 		return err
 	}
-	for _, agent := range agents {
+	return sweepEach(ctx, tx, "silent agent", agents, func(a silentAgent) string { return a.ID }, func(tx *store.Tx, agent silentAgent) error {
 		kind, silence := agent.kind(rules)
 		if kind == 0 || silence == 0 {
-			continue
+			return nil
 		}
 		switch {
 		case !agent.Recorded:
 			if agent.Since.After(checkedAt.Add(-silence)) {
-				continue
+				return nil
 			}
 			if err := s.newStall(ctx, tx, machine, agent, kind, silence, checkedAt, rules); err != nil {
 				return err
@@ -394,10 +399,10 @@ ORDER BY a.id`, machine.ID)
 		case agent.WokenAt != nil && agent.ToldAt == nil:
 			// Output after the wake ends the stall. Silence for the wait after it is told.
 			if agent.LastOutput != nil && agent.LastOutput.After(*agent.WokenAt) {
-				continue
+				return nil
 			}
 			if agent.WokenAt.Add(rules.wakeWait).After(checkedAt) {
-				continue
+				return nil
 			}
 			// The agent can ask a question after the probe. Allow the full
 			// wait after its answer without sending another probe.
@@ -406,14 +411,14 @@ ORDER BY a.id`, machine.ID)
 				return err
 			}
 			if waiting {
-				continue
+				return nil
 			}
 			if err := s.tellStall(ctx, tx, machine.ID, agent, kind, silence, checkedAt); err != nil {
 				return err
 			}
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // newStall records the first stall of an agent in its turn. A worker that waits for the owner's
@@ -583,6 +588,7 @@ WHERE a.machine_id = $1 AND t.state = 'claimed' AND a.started_by_agent_id IS NOT
     AND a.state IN ('starting', 'working', 'idle')
     AND e.at <= $2::timestamptz - $3::bigint * interval '1 microsecond'
     AND (a.last_output_at IS NULL OR a.last_output_at < e.at)
+    AND NOT EXISTS (SELECT FROM task_filing_reminders r WHERE r.task_id = t.id AND r.event_number = e.number)
     AND NOT EXISTS (SELECT FROM task_assignment_stalls s WHERE s.task_id = t.id AND s.event_number = e.number)
 ORDER BY t.id`, machineID, checkedAt, rules.assigned.Microseconds(),
 		int32(webv1.TaskEventKind_TASK_EVENT_KIND_CLAIMED), int32(webv1.TaskEventKind_TASK_EVENT_KIND_ASSIGNED))
@@ -599,13 +605,22 @@ ORDER BY t.id`, machineID, checkedAt, rules.assigned.Microseconds(),
 	if err != nil {
 		return err
 	}
-	for _, task := range tasks {
+	return sweepEach(ctx, tx, "assigned work", tasks, func(t unstarted) string { return t.TaskID }, func(tx *store.Tx, task unstarted) error {
+		if s.WorkerBoard != nil && s.requests.AskOwner != nil {
+			var sprint string
+			if err := tx.QueryRow(ctx, "SELECT sprint_id FROM tasks WHERE id=$1", task.TaskID).Scan(&sprint); err != nil {
+				return err
+			}
+			if wait, err := s.recoveryWait(ctx, tx, stalledWork{Sprint: sprint, Task: task.TaskID, Worker: task.HolderID}, checkedAt); err != nil || wait {
+				return err
+			}
+		}
 		waiting, err := s.requestWaiting(ctx, tx, task.HolderID, checkedAt.Add(-rules.assigned))
 		if err != nil {
 			return err
 		}
 		if waiting {
-			continue
+			return nil
 		}
 		if _, err := tx.Exec(ctx, `
 INSERT INTO task_assignment_stalls (task_id, event_number, told_at) VALUES ($1, $2, $3)`,
@@ -616,8 +631,8 @@ INSERT INTO task_assignment_stalls (task_id, event_number, told_at) VALUES ($1, 
 			LeadID: task.LeadID, TaskID: task.TaskID, Silence: rules.assigned}); err != nil {
 			return err
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // watchUsageLimits tries again each idle agent of the machine whose latest turn a usage limit
@@ -647,9 +662,15 @@ ORDER BY a.id`, machine.ID, checkedAt, rules.usageWait.Microseconds())
 	if err != nil {
 		return err
 	}
-	for _, agent := range agents {
+	return sweepEach(ctx, tx, "usage limit", agents, func(a limited) string { return a.ID }, func(tx *store.Tx, agent limited) error {
 		if agent.ActedOn != nil && *agent.ActedOn {
-			continue
+			return nil
+		}
+		// An agent that hit the limit in the turn of its closing report has no work to go on with.
+		if _, hidden, err := s.closingTurn(ctx, tx, agent.ID, agent.Turn); err != nil {
+			return err
+		} else if hidden {
+			return nil
 		}
 		givenUp := agent.Tries >= rules.usageTries
 		if givenUp {
@@ -662,7 +683,7 @@ ORDER BY a.id`, machine.ID, checkedAt, rules.usageWait.Microseconds())
 			_, err := s.deliverProbe(ctx, tx, machine.ID, agent.ID,
 				MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO}, usageTryMessage)
 			if noticeWaits(err) {
-				continue
+				return nil
 			}
 			if err != nil {
 				return err
@@ -677,8 +698,8 @@ ON CONFLICT (agent_id) DO UPDATE SET turn = EXCLUDED.turn, tries = EXCLUDED.trie
 			agent.ID, agent.Turn, agent.Tries, givenUp, checkedAt); err != nil {
 			return err
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // watchCrashes resumes each agent of the machine that failed because its harness process died, at
@@ -689,7 +710,7 @@ func (s *Service) watchCrashes(ctx context.Context, tx *store.Tx, machineID stri
 	rows, err := tx.Query(ctx, `
 SELECT a.id, a.start_id, a.failure_before_start AND `+restartedStart+`,
     `+recentRestarts("$2::timestamptz")+`, `+recentCrash("$2::timestamptz")+`,
-    a.session_id IS NOT NULL AND NOT a.owner_harness_default
+    a.session_id IS NOT NULL AND NOT a.owner_harness_default, a.last_turn
 FROM agents a
 WHERE a.machine_id = $1 AND `+crashCandidates("$2::timestamptz", enabled)+`
 ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
@@ -702,29 +723,49 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 		Recent        int64
 		InWindow      bool
 		SavedSession  bool
+		LastTurn      int64
 	}
 	agents, err := pgx.CollectRows(rows, pgx.RowToStructByPos[crashed])
 	if err != nil {
 		return err
 	}
 	gateClosed := false
-	for _, agent := range agents {
-		// A saved session may have disappeared since the crash report.
-		// Only a governed restart can rebind dispatched items to a new start.
+	return sweepEach(ctx, tx, "crashed program", agents, func(a crashed) string { return a.ID }, func(tx *store.Tx, agent crashed) error {
+		if s.WorkerBoard != nil && s.requests.AskOwner != nil {
+			// Recovery alone owns an unstarted claim. Crash recovery may
+			// continue a saved session only if that work can still run.
+			var sprint, task string
+			var before, stopped bool
+			err := tx.QueryRow(ctx, `SELECT coalesce(
+ (SELECT t.sprint_id FROM tasks t WHERE t.holder_agent_id=a.id AND t.state='claimed' LIMIT 1),
+ (SELECT r.sprint_id FROM import_reviews r WHERE r.worker_id=a.id LIMIT 1),''),
+ coalesce((SELECT t.id FROM tasks t WHERE t.holder_agent_id=a.id AND t.state='claimed' LIMIT 1),''),a.failure_before_start, a.owner_stopped_start IS NOT DISTINCT FROM a.start_id
+ FROM agents a WHERE a.id=$1`, agent.ID).Scan(&sprint, &task, &before, &stopped)
+			if err != nil || stopped || sprint != "" && before {
+				return err
+			}
+			if sprint != "" {
+				if wait, err := s.recoveryWait(ctx, tx, stalledWork{Sprint: sprint, Task: task, Worker: agent.ID}, checkedAt); err != nil || wait {
+					return err
+				}
+			}
+		}
+		// A saved session may have disappeared since the crash report. The owner's messages wait for
+		// the next start in every case. What Studio or another agent sent is given up.
 		canRestart := enabled && agent.InWindow
 		canCarry := canRestart && agent.SavedSession && s.modelPolicy != nil
 		if !canCarry {
-			if err := withholdWaitingMessages(ctx, tx, agent.ID); err != nil {
+			if err := withholdWaitingMessages(ctx, tx, agent.ID, false); err != nil {
 				return err
 			}
 		}
 		if !canRestart {
-			continue
+			return nil
 		}
 		var resumed *string
 		if !agent.RestartFailed && agent.Recent < int64(rules.crashRestarts) {
 			if gateClosed {
-				continue
+				return nil
 			}
 			// A savepoint keeps a refusal that comes after a write from leaving any part of it.
 			if _, err := tx.Exec(ctx, "SAVEPOINT crash_restart"); err != nil {
@@ -747,10 +788,21 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 					return err
 				}
 				gateClosed = true
-				continue
-			case automaticResumeRefused(err) || errors.Is(err, errActionNoAgent):
+				return nil
+			case failsAlone(ctx, err):
 				if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT crash_restart"); err != nil {
 					return err
+				}
+				// A later sweep tries again when the check of the sign-in is on its way (issue 2577).
+				if !errors.Is(err, errActionNoAgent) {
+					if waits, err := s.waitsForSignInCheck(ctx, tx, machineID, agent.ID, err, false); err != nil {
+						return err
+					} else if waits {
+						return nil
+					}
+					if err := s.noteNotStarted(ctx, tx, agent.ID, agent.LastTurn, err); err != nil {
+						return err
+					}
 				}
 			default:
 				return err
@@ -758,7 +810,7 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 		}
 		if resumed == nil && canCarry {
 			// Settle after rolling back a refusal, so the receipts survive it.
-			if err := withholdWaitingMessages(ctx, tx, agent.ID); err != nil {
+			if err := withholdWaitingMessages(ctx, tx, agent.ID, false); err != nil {
 				return err
 			}
 		}
@@ -767,8 +819,8 @@ INSERT INTO agent_crash_restarts (agent_id, failed_start_id, at, resumed_start_i
 			agent.ID, agent.StartID, checkedAt, resumed); err != nil {
 			return err
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 const protectImportTeam = `    AND NOT EXISTS (SELECT FROM sprints sp JOIN projects project ON project.id=sp.project_id
@@ -818,7 +870,8 @@ SELECT tm.id, l.start_id, l.started_by_agent_id, ARRAY(
 	if err != nil {
 		return err
 	}
-	for _, team := range teams {
+	return sweepEach(ctx, tx, "idle team", teams, func(t idleTeam) string { return t.LeadID }, func(tx *store.Tx, team idleTeam) error {
+		waits := false
 		on := map[string]machines.Machine{machine.ID: machine}
 		for _, id := range team.RemoteMachines {
 			remote, err := s.registry.TryLock(ctx, tx, id)
@@ -839,7 +892,7 @@ SELECT tm.id, l.start_id, l.started_by_agent_id, ARRAY(
 				return err
 			}
 			if !stillIdle {
-				continue
+				return nil
 			}
 		}
 		rows, err := tx.Query(ctx, "SELECT id, machine_id FROM agents WHERE started_by_agent_id = $1 AND state = 'idle' ORDER BY id", team.LeadID)
@@ -851,10 +904,30 @@ SELECT tm.id, l.start_id, l.started_by_agent_id, ARRAY(
 		if err != nil {
 			return err
 		}
+		// Each agent files the closing report that it owes and stops after that turn. The lead comes
+		// last, so that the team stays idle for the next sweep while a worker cannot be asked yet.
 		for _, agent := range append(workers, idleAgent{ID: team.LeadID, MachineID: machine.ID}) {
+			if waits = tx.Changes() >= sweepChanges; waits {
+				break
+			}
+			if on[agent.MachineID].ID != "" {
+				step, err := s.settleSession(ctx, tx, agent.MachineID, agent.ID, true)
+				if err != nil {
+					return err
+				}
+				if waits = step == closingLater; waits {
+					break
+				}
+				if step == closingAsked {
+					continue
+				}
+			}
 			if err := s.watchStop(ctx, tx, on[agent.MachineID], agent.ID); err != nil {
 				return err
 			}
+		}
+		if waits {
+			return nil
 		}
 		if _, err := tx.Exec(ctx, `
 INSERT INTO team_idle_closes (team_lead_id, start_id, closed_at) VALUES ($1, $2, $3)`, team.LeadID, team.StartID, checkedAt); err != nil {
@@ -866,6 +939,6 @@ INSERT INTO team_idle_closes (team_lead_id, start_id, closed_at) VALUES ($1, $2,
 				return err
 			}
 		}
-	}
-	return nil
+		return nil
+	})
 }

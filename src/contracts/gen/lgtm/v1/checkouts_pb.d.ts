@@ -2231,6 +2231,20 @@ export declare type ArchitectureComponent = Message<"lgtm.v1.ArchitectureCompone
    * @generated from field: repeated lgtm.v1.ImportSubpath subpaths = 10;
    */
   subpaths: ImportSubpath[];
+
+  /**
+   * Shared workspace lockfiles for this folder in the starting scan.
+   *
+   * @generated from field: repeated string workspace_lockfiles = 11;
+   */
+  workspaceLockfiles: string[];
+
+  /**
+   * Repository-relative manifests of the packages that own this cell's interface files.
+   *
+   * @generated from field: repeated string package_manifests = 12;
+   */
+  packageManifests: string[];
 };
 
 /**
@@ -2288,10 +2302,96 @@ export declare const ImportPartEstimateSchema: GenMessage<ImportPartEstimate>;
 
 /**
  * A bounded, data-only view of the selected checkout.
+ * Only this pair travels in the portable setup. Approval belongs to the installation.
  *
+ * @generated from message lgtm.v1.StudioActionTrigger
+ */
+export declare type StudioActionTrigger = Message<"lgtm.v1.StudioActionTrigger"> & {
+  /**
+   * @generated from field: string event = 1;
+   */
+  event: string;
+
+  /**
+   * @generated from field: string workflow = 2;
+   */
+  workflow: string;
+};
+
+/**
+ * Describes the message lgtm.v1.StudioActionTrigger.
+ * Use `create(StudioActionTriggerSchema)` to create a new message.
+ */
+export declare const StudioActionTriggerSchema: GenMessage<StudioActionTrigger>;
+
+/**
+ * @generated from message lgtm.v1.StudioTriggerApproval
+ */
+export declare type StudioTriggerApproval = Message<"lgtm.v1.StudioTriggerApproval"> & {
+  /**
+   * @generated from field: bool setup_changed = 130;
+   */
+  setupChanged: boolean;
+
+  /**
+   * @generated from field: lgtm.v1.StudioActionTrigger trigger = 1;
+   */
+  trigger?: StudioActionTrigger | undefined;
+
+  /**
+   * @generated from field: string revision = 2;
+   */
+  revision: string;
+};
+
+/**
+ * Describes the message lgtm.v1.StudioTriggerApproval.
+ * Use `create(StudioTriggerApprovalSchema)` to create a new message.
+ */
+export declare const StudioTriggerApprovalSchema: GenMessage<StudioTriggerApproval>;
+
+/**
+ * @generated from message lgtm.v1.StudioWorkflow
+ */
+export declare type StudioWorkflow = Message<"lgtm.v1.StudioWorkflow"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * Present for mapped workflows whose committed bytes could be read.
+   *
+   * @generated from field: string workflow_sha256 = 2;
+   */
+  workflowSha256: string;
+};
+
+/**
+ * Describes the message lgtm.v1.StudioWorkflow.
+ * Use `create(StudioWorkflowSchema)` to create a new message.
+ */
+export declare const StudioWorkflowSchema: GenMessage<StudioWorkflow>;
+
+/**
  * @generated from message lgtm.v1.RepositoryInventory
  */
 export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory"> & {
+  /**
+   * @generated from field: repeated lgtm.v1.StudioActionTrigger action_triggers = 130;
+   */
+  actionTriggers: StudioActionTrigger[];
+
+  /**
+   * @generated from field: repeated lgtm.v1.StudioWorkflow studio_workflows = 131;
+   */
+  studioWorkflows: StudioWorkflow[];
+
+  /**
+   * @generated from field: string setup_object = 132;
+   */
+  setupObject: string;
+
   /**
    * @generated from field: string head = 1;
    */
@@ -2443,6 +2543,14 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
   assetIndex: Uint8Array;
 
   /**
+   * The size of an asset index that follows the machine's reply as bytes. The field asset_index is
+   * then empty. Zero when the reply alone carries it.
+   *
+   * @generated from field: uint64 asset_index_size = 280;
+   */
+  assetIndexSize: bigint;
+
+  /**
    * Test cases found by the scan, and screens found by the architecture analyzers, summed over all components.
    *
    * @generated from field: uint32 tests = 28;
@@ -2506,6 +2614,13 @@ export declare const ImportLeadChoiceSchema: GenMessage<ImportLeadChoice>;
  */
 export declare type RepositorySetupRequest = Message<"lgtm.v1.RepositorySetupRequest"> & {
   /**
+   * The reviewed list for import or save_triggers, or one pair to approve or withdraw.
+   *
+   * @generated from field: repeated lgtm.v1.StudioActionTrigger action_triggers = 130;
+   */
+  actionTriggers: StudioActionTrigger[];
+
+  /**
    * @generated from field: lgtm.v1.CheckoutRef checkout = 1;
    */
   checkout?: CheckoutRef | undefined;
@@ -2548,7 +2663,8 @@ export declare type RepositorySetupRequest = Message<"lgtm.v1.RepositorySetupReq
   setupOnly: boolean;
 
   /**
-   * Omit for the configured high-complexity planning order.
+   * Omit for the configured high-complexity planning order. A choice of only a harness, or of a
+   * harness and its sign-in, takes the best model of that order for it.
    *
    * @generated from field: lgtm.v1.ImportLeadChoice import_lead = 9;
    */
@@ -2595,6 +2711,16 @@ export declare const RepositorySetupRequestSchema: GenMessage<RepositorySetupReq
  * @generated from message lgtm.v1.RepositorySetupResponse
  */
 export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupResponse"> & {
+  /**
+   * @generated from field: repeated lgtm.v1.StudioTriggerApproval approved_triggers = 130;
+   */
+  approvedTriggers: StudioTriggerApproval[];
+
+  /**
+   * @generated from field: bool main_checkout = 131;
+   */
+  mainCheckout: boolean;
+
   /**
    * @generated from field: lgtm.v1.RepositoryInventory inventory = 1;
    */
@@ -2653,6 +2779,29 @@ export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupRe
    * @generated from field: string resumable_import_project_id = 18;
    */
   resumableImportProjectId: string;
+
+  /**
+   * The agent profiles and workflows of the .lgtm folder that differ, at the commit of the import, from
+   * the versions that the owner approved. They wait for the owner under Workflows, and none is in use.
+   *
+   * @generated from field: uint32 proposed_definitions = 100;
+   */
+  proposedDefinitions: number;
+
+  /**
+   * The files of the .lgtm folder that are not valid at that commit, each with its reason.
+   *
+   * @generated from field: repeated string definition_problems = 101;
+   */
+  definitionProblems: string[];
+
+  /**
+   * The harnesses that can lead the import on this machine, best first by the planning order. One
+   * whose only obstacle is its sign-in there is included. Present for a scan that can start an import.
+   *
+   * @generated from field: repeated string import_lead_harnesses = 132;
+   */
+  importLeadHarnesses: string[];
 };
 
 /**
@@ -2692,6 +2841,20 @@ export declare type ImportSubpath = Message<"lgtm.v1.ImportSubpath"> & {
    * @generated from field: bool has_interface_components = 5;
    */
   hasInterfaceComponents: boolean;
+
+  /**
+   * Shared workspace lockfiles for this folder in the starting scan.
+   *
+   * @generated from field: repeated string workspace_lockfiles = 6;
+   */
+  workspaceLockfiles: string[];
+
+  /**
+   * Repository-relative manifests of the packages that own this cell's interface files.
+   *
+   * @generated from field: repeated string package_manifests = 7;
+   */
+  packageManifests: string[];
 };
 
 /**

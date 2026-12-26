@@ -11,12 +11,12 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/commandrole"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
@@ -32,6 +32,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/checkouts"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/connections"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/diagnostics"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
@@ -90,7 +91,9 @@ const (
 	admissionBudget     = 10 * time.Second
 	migrationBudget     = 5 * time.Minute
 	prerequisitesBudget = 2 * time.Minute
-	probeBudget         = 5 * time.Second
+	// A busy machine can take many seconds to answer one probe. The Store stops every write after five
+	// seconds without an answer, so a longer wait never lets two servers write.
+	probeBudget = time.Minute
 )
 
 const (
@@ -212,6 +215,11 @@ func StartWithLinkSeams(ctx context.Context, cfg config.Config, log *slog.Logger
 	}, seams)
 }
 
+// migrations lists the parts of the database in the order that a start applies them.
+func migrations() []store.Migrations {
+	return []store.Migrations{auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations(), addons.Migrations(), architecture.Migrations()}
+}
+
 // startup carries the state of one start, so a failure can release what was taken in reverse order.
 type startup struct {
 	ctx      context.Context
@@ -310,10 +318,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	go st.watchLock()
 
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
-	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations(), addons.Migrations(), architecture.Migrations())
-	if err == nil {
-		err = modelpolicy.New(modelpolicy.Options{Store: s}).MigrateLegacy(migration)
-	}
+	err = s.Migrate(migration, migrations()...)
 	if err == nil {
 		// Older personal connections have no saved mode. Set it before the first settings watch.
 		err = s.Write(migration, func(ctx context.Context, tx *store.Tx) error {
@@ -407,18 +412,26 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return nil, []string{lineLinkCleanup}
 	}
 
+	sessions := auth.NewSessions(s, password)
+	capture := diagnostics.New(st.life, sessions, api.SessionVerifier)
+	log = slog.New(slog.NewMultiHandler(log.Handler(), capture.Handler()))
 	report := func(err error) {
 		if err != nil {
 			log.Warn(storeReportMessage, "error", err.Error())
 		}
 	}
 	// The follower must stay open until in-flight requests have drained.
-	follower, err := store.StartFollowerWithLifetime(st.life, context.WithoutCancel(st.life), s, report)
+	follower, err := store.StartFollowerWithLifetime(prerequisites, context.WithoutCancel(st.life), s, report)
 	if err != nil {
-		return nil, []string{st.interrupted(prerequisites, lineFeed)}
+		log.Error(storeReportMessage, "error", err.Error())
+		lines := []string{st.interrupted(nil, lineFeed)}
+		// An expired deadline alone would not say what the start waited for.
+		if line := st.interrupted(prerequisites, lineFeed); line != lines[0] {
+			lines = append(lines, line)
+		}
+		return nil, lines
 	}
 	st.follower = follower
-	sessions := auth.NewSessions(s, password)
 	// Projects uses Link for commands, start readiness and the repository root.
 	// Agents uses Projects for the folder side of a lead, and Projects writes leads through Agents.
 	projectService := projects.NewService(s, sessions, registry, state, follower, st.life, projects.Limits{
@@ -439,6 +452,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	agentService.SetModelPolicy(modelPolicy)
 	agentService.RecordSessionReport = settings.RecordAgentOutcome
+	closings := &settings.Closings{}
+	agentService.Closings = closings
 	state.SetCommandPolicy(func(ctx context.Context, tx *store.Tx, machineID string, command *linkv1.Command) (bool, error) {
 		if allowed, err := agentService.CheckCommandModel(ctx, tx, machineID, command); err != nil || !allowed {
 			return false, err
@@ -462,6 +477,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// The stall watch follows the service's settings, tells leads through the notices, and returns
 	// a replaced worker's task to the queue. Stage 2, part 9, sprint D.
 	agentService.SetStallHooks(agents.StallHooks{
+		PendingRuns: []agents.RunPending{testruns.RunPending, actions.RunPending},
 		Watch: func(ctx context.Context, q machines.Querier) (*lgtmv1.StallWatch, error) {
 			current, err := settings.Read(ctx, q)
 			if err != nil {
@@ -512,7 +528,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	projectService.SetSavedReadUp(chats.SavedReadUp)
 	tools.SetRepositoryChats(chatService)
 	tools.SubmitReport = settings.SubmitAgentReport
+	tools.ReportRefused = closings.Refused
 	tools.CloseImportReport = settings.CloseImportReport
+	tools.AwaitPlace, tools.GotPlace = agentService.AwaitPlace, closings.GotPlace
+	tools.ChangedBoard, tools.Assigned = closings.ChangedBoard, closings.Assigned
 	tools.Stopping = agents.Stopping
 	if err := tools.Register(state); err != nil {
 		return nil, []string{err.Error()}
@@ -537,19 +556,24 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		}
 		return usage.TurnOpened(ctx, tx, agentID, startID, turn, stage)
 	})
-	// The Workflow part finds each project's workflow in the folder of workflow files that the
-	// settings name, in the order repository, server, shipped, and the Board part holds its sprints
-	// and tasks. The Board tells a lead what the owner changed with a notice.
-	workflowFolder := cfg.WorkflowsFolder
-	if workflowFolder == "" {
-		if home, err := os.UserHomeDir(); err == nil {
-			workflowFolder = filepath.Join(home, ".lgtm")
-		}
+	// The Workflow part keeps the agent profiles, the workflows and the runs of them, and gives every
+	// agent its assignment. The Board part holds the sprints and tasks, and tells a lead what the
+	// owner changed with a notice.
+	workflows := workflow.NewService(s)
+	agentService.Workflows = workflows
+	tools.SetWorkflows(workflows)
+	tools.SetFirstStart(projectService.LaunchFirst)
+	workflows.Revoked = agentService.StopRevoked
+	workflows.ApplySuggestion = settings.ApplySuggestion
+	workflows.LockMachine = agentService.LockMachine
+	workflows.FirstCancelled = agentService.CancelFirstStart
+	workflows.SharesMap = func(ctx context.Context, q workflow.Querier, projectID string) (bool, error) {
+		return agentService.MapToolsAtStart(ctx, q, projectID)
 	}
-	workflows := workflow.NewService(s, workflow.New(workflowFolder, log))
 	work := board.New(s, registry, workflows)
+	work.ImportHistory = machineCalls.Call
 	notices.SetImportBoard(work)
-	agentService.ContinueImport = work.ContinueImport
+	agentService.LeadChanged = notices.LeadChanged
 	agentService.WorkerBoard = work
 	work.SetModelPolicy(modelPolicy)
 	work.SetLeadMessages(func(ctx context.Context, tx *store.Tx, machineID, leadID, text string) error {
@@ -597,6 +621,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	// Each machine that runs agents makes its own SSH signing key, which the server registers on
 	// the person's GitHub account while the sign-in exists.
+	projectService.CreationHost = connectionService
 	connectionService.SetSigningCommands(connections.SigningCommands{
 		Online: func(ctx context.Context, tx *store.Tx) ([]string, error) {
 			return signingMachines(ctx, tx, state)
@@ -662,6 +687,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	requestService.SetAgentMessages(agentService.SendOwnerAnswer)
 	requestService.SetExtrasNotice(agentService.SendNotice)
+	requestService.SetReviewPermissions(work)
 	tools.SetRequests(requestService)
 	tools.SetWorkerAnswers(requestService)
 	tools.SetLeadGrants(projects.ReadLeadGrant)
@@ -694,7 +720,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// The Tests part keeps test definitions, budgets, sources and runs, spreads each run over the
 	// machines with the role "Tests", and tells the agent of a run its end. Stage 2, part 11.
 	testService := testruns.New(testruns.Options{
-		Store: s, Sessions: sessions, Registry: registry, Commands: state, Follower: follower, Shutdown: st.life,
+		Store: s, Sessions: sessions, Registry: registry, Commands: state, Follower: follower, Workflows: workflows, Shutdown: st.life,
 	})
 	if err := testService.Register(state); err != nil {
 		return nil, []string{err.Error()}
@@ -704,10 +730,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	tools.SetTests(testService)
 	projectService.SetMergeTests(testService)
-	// Stage 2, part 9, sprint G: the previews of projects and repositories run on their machines,
-	// and the codebase map is built by a message to the project's lead. Each shows in a frame on a
-	// display port of its own.
+	// Stage 2, part 9, sprint G: the previews of projects and repositories run on their machines.
+	// Each shows in a frame on a display port of its own.
 	displays := display.New(display.Options{
+		Sessions: sessions, Follower: follower,
 		Ports: cfg.DisplayPorts, BindHost: displayBindHost(cfg.ListenAddr),
 		HTTPS:      os.Getenv("LGTM_DISPLAY_HTTPS") == "true",
 		PlainPorts: cfg.PlainDisplayPorts, PageOrigin: api.PlainPageOrigin, LoopbackPageOrigin: api.LoopbackPageOrigin,
@@ -721,6 +747,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 			return address, err
 		},
 	})
+	sessions.EndFrames = displays.EndSession
 	st.workers.Go(func() { displays.Run(st.life) })
 	machineHeld := func(ctx context.Context, tx *store.Tx, machineID string) (bool, error) {
 		machine, err := registry.Lock(ctx, tx, machineID)
@@ -746,7 +773,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// loop picks up the jobs that were running when the server last stopped. A new import also schedules one analysis from its pinned worktree.
 	architectureService, err := architecture.New(architecture.Options{
 		ImportModels: modelPolicy, ImportNotices: work,
-		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls, Logger: log, TeamWork: true,
+		SettleDiscovery: func(ctx context.Context) error { return teams.SettleDiscovery(ctx, s) },
+		Store:           s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls, Logger: log, TeamWork: true,
 	})
 	if err != nil {
 		return nil, []string{err.Error()}
@@ -756,16 +784,25 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	// The dedicated Architecture agent: its conversation is a chat of the Chats part, and the tool
 	// route sends the calls of its eight tools to the Architecture part.
+	work.StopImport = agentService.StopProjectAgents
+	work.ImportOnline = hub.Online
+	work.CancelImportMap = architectureService.CancelImport
+	agentService.FinishPendingImport = work.FinishPendingImport
+	agentService.CancelImportMap = architectureService.CancelImport
+	projectService.CancelImportMap = architectureService.CancelImport
 	architectureService.SetConversations(chats.NewArchitectureConversations(agentService))
 	tools.SetArchitecture(architectureService.CallTool)
 	tools.SetMapLookup(architectureService.MapLookup)
 	// A start offers the map tools only when the consent of the repository allows a call (issue 2447).
 	agentService.SetMapConsent(architectureService.MapForAgents)
+	if err := architectureService.ReconcileDatabase(st.life); err != nil {
+		return nil, []string{err.Error()}
+	}
 	st.workers.Go(func() { architectureService.Run(st.life) })
 	// Stage 2, part 9, sprint F: the action files of projects and repositories run on their
 	// machines, one at a time on each machine, started by the owner, an agent or a trigger.
 	actionService := actions.New(actions.Options{
-		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Commands: state,
+		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Commands: state, Workflows: workflows,
 		Lock: func(ctx context.Context, tx *store.Tx, machineID string) error {
 			_, err := registry.Lock(ctx, tx, machineID)
 			if errors.Is(err, machines.ErrNoMachine) {
@@ -774,10 +811,16 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 			return err
 		},
 	})
+	if err := actionService.ReconcileDatabase(st.life); err != nil {
+		return nil, []string{err.Error()}
+	}
 	if err := actionService.Register(state); err != nil {
 		return nil, []string{err.Error()}
 	}
 	tools.SetActions(actionService)
+	work.OnTaskCompleted = actionService.TaskCompleted
+	rounds.OnReviewFinished = actionService.ReviewFinished
+	projectService.OnMergeFinished = actionService.MergeFinished
 	actionService.SetNotice(func(ctx context.Context, tx *store.Tx, machineID, agentID, text string) error {
 		return agentService.SendNotice(ctx, tx, machineID, agentID, agentID, text)
 	})
@@ -859,6 +902,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		artifactSum = installer.Sum
 	}
 	streamService := link.NewStreamingService(st.life, s, tokens, registry, state, hub, identity.SigningKey, link.Options{
+		Diagnostics:       capture,
 		SessionBackupKeys: client,
 		RunnerArtifactSum: artifactSum,
 		PrivateStack:      cfg.AllowPrivateStack,
@@ -870,8 +914,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Commands: state,
 	})
 	agentService.SeedRestoredSession = streamService.SeedRestoredSession
-	browserService := api.NewBrowserService(s)
-	streamService.SetBrowserTab(browserService.CallTool, agents.Stopping)
+	browserService := api.NewBrowserService(s, workflow.BrowserPermit)
+	streamService.SetBrowserTab(browserService.CallTool, agents.Stopping, workflow.RefuseTool)
 	st.workers.Go(func() { streamService.Run(st.life, follower) })
 	// The website reaches the files and the Git state of each checkout through the service stream
 	// that the machine opens beside its stream. A changing call keeps a receipt under its request
@@ -888,6 +932,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	tools.WorkerStatus = machineCalls.Call
 	streamService.SetReadAttachment(attachmentService.ReadForMachine)
 	streamService.SetGetPushToken(func(ctx context.Context, tx *store.Tx, machineID string, request *linkv1.GetPushTokenRequest) (*linkv1.GetPushTokenResponse, error) {
+		if id := request.GetCreationOperationId(); id != "" {
+			return projectService.CreationToken(ctx, tx, machineID, id)
+		}
 		if id := request.GetGitRemoteOperationId(); id != "" {
 			projectID, commandID, err := checkouts.RemoteCredentialsScope(ctx, tx, machineID, request.GetFolderId(), id)
 			if err != nil {
@@ -924,7 +971,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	checkoutService.SetRemoteCommands(state)
 	checkoutService.SetImportAssets(mockupService.ImportAssets)
 	checkoutService.SetRegisterTests(testruns.RegisterDefinition)
-	work.SetTaskExtras(testruns.RegisterTaskSuites, importscope.BeforeEdit)
+	work.SetTaskExtras(testruns.RegisterTaskSuites, importscope.OriginalGuard{Machines: machineCalls}.BeforeEdit)
 	checkoutService.SetStartImport(projectService.StartImport, testruns.StageImport)
 	labelService.SetMachines(machineCalls, machinecalls.NewReceipts(s))
 	// The service's settings: the account that pushes and the removal of credits reach the starts,
@@ -945,15 +992,14 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	agentService.SetStartGit(gitChoice)
 	checkoutService.SetGitSettings(gitChoice, settings.GitMessages)
 	work.SetProjectValues(projects.WorkflowValues)
-	work.KeepRoleTexts()
-	work.SetEffectiveLevel(agents.EffectiveLevel)
-	agentService.SprintRoleText = board.SprintRoleText
+	work.SetLevels(agents.EffectiveLevel, agents.HighestLevel)
 	work.SetFixSprintMerge(checkoutService.MergeFixSprint)
 	mockupService.SetImportGit(gitChoice)
 	work.SetImportSettings(testruns.PromoteImport)
 	work.SetImportDelivery(mockupService.CheckImport, projectService.PublishImport)
 	work.SetLocalImportDelivery(mockupService.DeliverLocal)
 	projectService.SetImportPublished(work.ImportPublished)
+	projectService.SetImportMergeFetched(work.ImportMergeFetched)
 	projectService.SetImportBlocked(work.ImportBlocked)
 	work.SetNeedToKnowDefault(func(ctx context.Context, q machines.Querier) (bool, error) {
 		return settings.NeedToKnow(ctx, q)
@@ -965,11 +1011,28 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	checkoutService.SetModelPolicy(modelPolicy)
 	machineCalls.SetDispatch(func(ctx context.Context, machine, stream string, call *linkv1.MachineCall, send func() error) error {
 		if call.GetGenerateText() == nil && call.GetGenerationOutcome() == nil {
+			err := s.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+				m, err := registry.Get(ctx, tx, machine)
+				if err != nil {
+					return err
+				}
+				if m.Approval != machines.ApprovalApproved || !commandrole.CallAllowed(call, m.RunsAgents, m.RunsPreviews) {
+					return machinecalls.NotConnected()
+				}
+				return nil
+			})
+			if err != nil {
+				return err
+			}
 			return send()
 		}
 		return s.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-			if _, err := registry.Lock(ctx, tx, machine); err != nil {
+			m, err := registry.Lock(ctx, tx, machine)
+			if err != nil {
 				return err
+			}
+			if !m.RunsAgents || m.Approval != machines.ApprovalApproved {
+				return modelpolicy.ErrAssignment
 			}
 			var current string
 			if err := tx.QueryRow(ctx, "SELECT stream_id FROM link_connections WHERE machine_id=$1", machine).Scan(&current); err != nil {
@@ -987,6 +1050,18 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// Install launch authority and all agent sweep dependencies before the sweep can read them.
 	// release waits for this worker before it closes the follower and the Store.
 	st.workers.Go(func() { chatService.RunSweep(st.life, report) })
+	// The projects and the agents of an older database get their runs and assignments once, and its work the
+	// places that it still has.
+	if err := s.Write(st.life, func(ctx context.Context, tx *store.Tx) error {
+		if err := workflows.Adopt(ctx, tx); err != nil {
+			return err
+		}
+		return workflows.AdoptWork(ctx, tx)
+	}); err != nil {
+		report(err)
+		return nil, []string{"The server could not read the workflows of its projects."}
+	}
+	st.workers.Go(func() { tools.RunQueue(st.life, s, agentService, report) })
 	st.workers.Go(func() {
 		agentService.RunSweep(st.life, report)
 		if agentSeams.afterAgentSweep != nil {
@@ -1013,6 +1088,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Online:  machineCalls.Online,
 		Restart: st.restarter.Restart,
 	})
+	settingsService.EndClosings = agentService.EndClosings
 	st.workers.Go(func() { settingsService.RunReportReviews(st.life, report) })
 	websiteCtx, cancelWebsite := context.WithTimeout(st.life, probeBudget)
 	err = settingsService.LoadWebsiteAccess(websiteCtx)
@@ -1020,9 +1096,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	if err != nil {
 		return nil, []string{"The server could not read the effective website settings."}
 	}
-	// The owner edits the service's override in the folder of workflow files, and a repository's in
-	// the .lgtm folder of its main checkout through its machine's service stream. Stage 2, part 9.
-	workflowService := workflow.NewWorkflows(workflows, machineCalls, machinecalls.NewReceipts(s))
+	// The owner edits the profiles and the workflows of the server, and those of a repository in the
+	// .lgtm folder of its main checkout through its machine's service stream.
+	workflowService := workflow.NewWorkflows(workflows, machineCalls, machinecalls.NewReceipts(s), sessions, follower, st.life)
+	checkoutService.SetImportDefinitions(workflowService.ReadImport)
 	// The owner's terminals run on the machines through their service streams. Stage 2, part 9,
 	// sprint C.
 	terminalService := terminals.New(s, machineCalls, follower, sessions, st.life, terminals.Limits{Idle: seams.Limits.TerminalIdle})
@@ -1058,7 +1135,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		runnerAccess = machines.NewRunnerAccess(cfg.DataFolder)
 	}
 	clients := machines.NewService(s, sessions, registry, tokens).
-		WithEnrollment(runnerAccess, installer.Digest()).
+		WithEnrollment(runnerAccess, installer.Digest()).WithPreviewStop(previewService.StopMachine).
 		WithFollower(follower).WithWatchShutdown(st.life).WithLink(state).WithCommands(state)
 	if st.local {
 		githubChecks := make(chan struct{}, 1)
@@ -1077,30 +1154,33 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		})
 	}
 	harnessSettingsService := harnesssettings.New(harnesssettings.Options{
-		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls,
+		SetLocalKey: signInService.SetLocalKey,
+		Store:       s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls,
 		ImportDocuments: agentfiles.ImportDocuments{},
-		Install: func(ctx context.Context, tx *store.Tx, machineID, harness string, update bool) (string, error) {
+		Install: func(ctx context.Context, tx *store.Tx, machineID, harness string, update bool, localURL string) (string, error) {
 			if err := clients.CheckHarnessInstall(ctx, tx, machineID, harness, update); err != nil {
 				return "", err
 			}
-			return agentService.QueueHarnessInstall(ctx, tx, machineID, harness)
+			return agentService.QueueHarnessInstall(ctx, tx, machineID, harness, localURL)
 		},
 	})
 	addonService := addons.New(s, sessions, follower, st.life, machineCalls, st.vault)
 	st.workers.Go(func() { addonService.Run(st.life) })
 	handler := api.NewHandler(api.Options{
-		Addons: addonService, Home: addonService, MCP: addonService,
-		Voice:       voice.New(s, sessions, addonService, st.life),
-		Sessions:    sessions,
-		Origins:     origins,
-		CheckOrigin: func(r *http.Request) (auth.CookieMode, error) { return settingsService.CheckWebsiteOrigin(origins, r) },
-		Session:     api.NewSessionService(password, sessions),
-		Clients:     clients,
-		Link:        streamService,
-		Projects:    projectService,
-		Agents:      agentService,
-		Chats:       chatService,
-		Browser:     browserService,
+		Diagnostics: capture,
+		Addons:      addonService, Home: addonService, MCP: addonService,
+		Voice:               voice.New(s, sessions, addonService, st.life),
+		Sessions:            sessions,
+		Origins:             origins,
+		CheckOrigin:         func(r *http.Request) (auth.CookieMode, error) { return settingsService.CheckWebsiteOrigin(origins, r) },
+		Session:             api.NewSessionService(password, sessions),
+		Clients:             clients,
+		Link:                streamService,
+		Projects:            projectService,
+		PrivateRepositories: projects.NewPrivateRepositories(s).Private,
+		Agents:              agentService,
+		Chats:               chatService,
+		Browser:             browserService,
 
 		BrowserPages: api.NewBrowserPages(browserService, machineCalls),
 

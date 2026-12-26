@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/projectfolder"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/sessionbackup"
 	"google.golang.org/protobuf/proto"
@@ -77,6 +79,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 				KeepCheckout: start.KeepCheckout,
 				// The folder in which the start runs (issues 1718 and 2033).
 				FolderTarget: foldertarget.Copy(start.GetFolderTarget()),
+				Tools:        slices.Clone(start.Tools),
 			}},
 		}, nil
 	case *linkv1.Command_Prompt:
@@ -85,7 +88,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		}
 		prompt := action.Prompt
 		if !validAgentTarget(prompt.AgentId, prompt.StartId) || !validCommandTurn(prompt.Turn) ||
-			prompt.DispatchOrder > math.MaxInt64 ||
+			prompt.DispatchOrder > math.MaxInt64 || len(prompt.ClosingRequestId) > 64 ||
 			!validReportText(prompt.Text, messageCommandLimit) || !validMessageBody(prompt.Text, prompt.Attachments) {
 			break
 		}
@@ -93,6 +96,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 			Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{
 				AgentId: prompt.AgentId, StartId: prompt.StartId, Turn: prompt.Turn, Text: prompt.Text,
 				Attachments: copyMessageAttachments(prompt.Attachments), DispatchOrder: prompt.DispatchOrder,
+				ClosingRequestId: prompt.ClosingRequestId,
 			}},
 		}, nil
 	case *linkv1.Command_Steer:
@@ -133,7 +137,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		}
 		return string(CommandStopAgent), &linkv1.Command{
 			Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{
-				AgentId: stop.AgentId, StartId: stop.StartId, KeepCheckout: stop.KeepCheckout,
+				AgentId: stop.AgentId, StartId: stop.StartId, KeepCheckout: stop.KeepCheckout, MayRefuse: stop.MayRefuse,
 			}},
 		}, nil
 	case *linkv1.Command_CloseWhenIdle:
@@ -157,7 +161,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		}
 		return string(CommandDescribeHarness), &linkv1.Command{
 			Action: &linkv1.Command_DescribeHarness{DescribeHarness: &linkv1.DescribeHarness{
-				Harness:  action.DescribeHarness.Harness,
+				Harness: action.DescribeHarness.Harness, LocalModelUrl: action.DescribeHarness.LocalModelUrl,
 				SignInId: copyOptionalString(action.DescribeHarness.SignInId),
 				Install:  action.DescribeHarness.Install, RegistryId: action.DescribeHarness.RegistryId, AccountRevision: action.DescribeHarness.AccountRevision,
 			}},
@@ -173,7 +177,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		}
 		return string(CommandMakeRepository), &linkv1.Command{
 			Action: &linkv1.Command_MakeRepository{MakeRepository: &linkv1.MakeRepository{
-				OperationId: makeRepo.OperationId, Name: makeRepo.Name, ExpectedRoot: makeRepo.ExpectedRoot, UseWorkspace: makeRepo.UseWorkspace,
+				Seed: makeRepo.Seed, OperationId: makeRepo.OperationId, Name: makeRepo.Name, ExpectedRoot: makeRepo.ExpectedRoot, UseWorkspace: makeRepo.UseWorkspace,
 			}},
 		}, nil
 	case *linkv1.Command_CloneRepository:
@@ -339,7 +343,7 @@ func validStartAgent(start *linkv1.StartAgent) bool {
 		// rules of a branch name too.
 		(start.WorktreeStartPoint == nil || validWorktreeBranch(*start.WorktreeStartPoint)) &&
 		start.ToolSet >= linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED &&
-		(start.ToolSet <= linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT || start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE) &&
+		(start.ToolSet <= linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT || start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE || start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_STARTER) &&
 		(start.SharedClaimAgentId == nil || runUUID.MatchString(*start.SharedClaimAgentId)) &&
 		start.PermissionLevel >= linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY &&
 		start.PermissionLevel <= linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS &&
@@ -348,7 +352,19 @@ func validStartAgent(start *linkv1.StartAgent) bool {
 		(start.AccountId == nil || usageAccountID.MatchString(*start.AccountId)) &&
 		validReadOnlyFolders(start.ReadOnlyFolders) && validOptionalSignInID(start.SignInId) &&
 		(len(start.FilesSha256) == 0 || len(start.FilesSha256) == sha256.Size) &&
-		validApprovedRepositoryFiles(start.ApprovedRepositoryFiles) && validStartWriter(start)
+		validApprovedRepositoryFiles(start.ApprovedRepositoryFiles) && validStartWriter(start) && validStartTools(start.Tools)
+}
+
+// validStartTools accepts the names of Studio's tools, each one once.
+func validStartTools(tools []string) bool {
+	seen := map[string]bool{}
+	for _, tool := range tools {
+		if _, known := agentactions.Of(tool); !known || seen[tool] {
+			return false
+		}
+		seen[tool] = true
+	}
+	return true
 }
 
 // Recovery always refers to the starting agent's own saved worktree.
@@ -359,7 +375,7 @@ func validCheckoutRecovery(start *linkv1.StartAgent) bool {
 	}
 	return start.ChatId == "" && start.WorktreeBranch == nil && start.SharedClaimAgentId == nil &&
 		g.AgentId == start.AgentId && g.WorktreePath == start.ResolvedPath &&
-		validWorktreeBranch(g.Branch) && validResolvedPath(g.RepositoryPath) &&
+		validWorktreeBranch(g.Branch) && validStartFolder(g.RepositoryPath) &&
 		start.FolderTarget.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE &&
 		g.RepositoryTarget.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED &&
 		g.RepositoryTarget.FolderId != "" && foldertarget.ValidRoots(g.RepositoryTarget.RootCommits) &&
@@ -373,10 +389,14 @@ func validCheckoutRecovery(start *linkv1.StartAgent) bool {
 // chat that carries the Architecture tool set and nothing else: no checkout, read-only, a managed
 // sign-in. No other start may carry that tool set.
 func validStartScope(start *linkv1.StartAgent) bool {
+	starter := start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_STARTER
+	if starter && (!start.GlobalChat || len(start.Tools) != 1 || start.Tools[0] != "propose_starter") {
+		return false
+	}
 	architecture := start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE
 	if start.ChatId == "" {
 		return !start.GlobalChat && !architecture && start.ToolSet != linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT &&
-			validResolvedPath(start.ResolvedPath) &&
+			validStartFolder(start.ResolvedPath) &&
 			(start.PromotionSourceAgentId == "" || start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD &&
 				runUUID.MatchString(start.PromotionSourceAgentId) && start.PromotionSourceAgentId != start.AgentId)
 	}
@@ -393,11 +413,11 @@ func validStartScope(start *linkv1.StartAgent) bool {
 	return (start.Harness == "claude" || start.Harness == "codex") && start.SignInId != nil &&
 		start.PermissionLevel == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY &&
 		start.RunMode != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE &&
-		(start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED || architecture) &&
+		(start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED || architecture || starter) &&
 		start.ResolvedPath == "" && start.FirstCommit == nil && start.FolderTarget == nil &&
 		start.SharedClaimAgentId == nil && !start.KeepCheckout && !start.RestoreSessionBackup &&
 		start.GitIdentity == nil && !start.RemoveCredits && len(start.ReadOnlyFolders) == 0 &&
-		len(start.InstructionsSha256) == 0 && len(start.FilesSha256) == 0 && len(start.ApprovedRepositoryFiles) == 0
+		len(start.FilesSha256) == 0 && len(start.ApprovedRepositoryFiles) == 0
 }
 
 // maxApprovedRepositoryFiles bounds the approved contents of a repository file that a start
@@ -514,6 +534,12 @@ func validResolvedPath(value string) bool {
 	return validReportText(value, resolvedPathLimit) && runnerpath.CleanAbsolute(value)
 }
 
+// validStartFolder accepts a path, or the name of a private folder that the machine makes itself.
+func validStartFolder(value string) bool {
+	_, private := projectfolder.Project(value)
+	return private || validResolvedPath(value)
+}
+
 func validRepositoryName(name string) bool {
 	if len(name) == 0 || len(name) > 128 || name == "." || name == ".." {
 		return false
@@ -538,7 +564,7 @@ func copyOptionalString(value *string) *string {
 // agentHarness names the harnesses that a runner can describe and start.
 func agentHarness(name string) bool {
 	switch name {
-	case "claude", "codex", "antigravity", "cursor":
+	case "claude", "codex", "antigravity", "cursor", "opencode":
 		return true
 	}
 	return false

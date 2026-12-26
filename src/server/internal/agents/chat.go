@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const (
@@ -29,7 +31,7 @@ var (
 	errChatPromoting    = chats.ErrPromotionReserved
 	errChatParent       = store.NewDomainError("The chat needs an active repository agent or project on this machine.")
 	errChatMachine      = store.NewDomainError("The machine is not configured to run agents.")
-	errChatCapacity     = store.NewDomainError("The machine has reached its agent limit.")
+	errChatCapacity     = machines.ErrAgentLimitReached
 	errChatIsolation    = store.NewDomainError("This machine has not verified isolation for the chat.")
 	errGlobalChatAction = store.NewDomainError("Overall chats require a managed Codex or Claude sign-in and support read-only text conversations.")
 	errChatOpening      = store.NewDomainError("The message and the chat introduction must fit in 32,768 bytes.")
@@ -52,12 +54,23 @@ func checkChatChange(ctx context.Context, tx *store.Tx, agentID, role string) er
 // transaction as the caller's chat record. Only the wire prompt includes the
 // introduction. A normal resume continues the session without repeating it.
 func (s *Service) StartChat(ctx context.Context, tx *store.Tx, chatID string, req *webv1.CreateChatRequest, opening string) (string, error) {
-	return s.startChat(ctx, tx, chatID, req, opening, false)
+	return ownSentence(s.startChat(ctx, tx, chatID, req, opening, ""))
 }
 
-// startChat starts a chat. architecture is true for the dedicated Architecture agent, which is a
-// global chat with the Architecture tool set (architecture_chat.go).
-func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, req *webv1.CreateChatRequest, opening string, architecture bool) (string, error) {
+// ownSentence keeps the sentence of a refusal of the workflow for the website. The caller's write would
+// remove it otherwise.
+func ownSentence(id string, err error) (string, error) {
+	if refusal := publicRefusal(err); refusal != nil {
+		return "", refusal
+	}
+	return id, err
+}
+
+// startChat starts a chat. architectureOf names the repository of the dedicated Architecture agent,
+// which is a global chat with the Architecture tool set (architecture_chat.go). It is empty for
+// every other chat.
+func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, req *webv1.CreateChatRequest, opening, architectureOf string) (string, error) {
+	architecture := architectureOf != ""
 	if req.StudioWorkspace && (architecture || req.Scope != webv1.ChatScope_CHAT_SCOPE_REPOSITORY || req.SkillsLevel != "" || req.PullReview != "" || !validSignInID(req.SignInId) || (req.Harness != "claude" && req.Harness != "codex")) {
 		return "", errChatParent
 	}
@@ -150,14 +163,39 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 		if err != nil {
 			return "", err
 		}
-		agent.PermissionLevel, err = EffectiveLevel(ctx, tx, *c.parent)
+		agent.PermissionLevel, err = passedLevel(ctx, tx, *c.parent)
 		if err != nil {
 			return "", err
+		}
+	}
+	if s.Workflows != nil {
+		profile := workflow.ProfileGlobalChat
+		switch {
+		case req.Starter && c.role == roleGlobalChat && !architecture:
+			profile = workflow.ProfileStarterChat
+		case architecture:
+			profile = workflow.ProfileArchitecture
+		case c.role == roleRepositoryChat:
+			profile = workflow.ProfileRepositoryChat
+		case c.role == roleProjectChat:
+			profile = workflow.ProfileProjectChat
+		}
+		if _, err = s.Workflows.AssignConversation(ctx, tx, id, req.RepositoryId+architectureOf, profile); err != nil {
+			return "", workflowRefusal(err)
+		}
+		// The chat works at the level of its parent, or below it when its profile permits less.
+		if agent.PermissionLevel, err = workflow.FitLevel(ctx, tx, id, agent.PermissionLevel); err != nil {
+			return "", workflowRefusal(err)
 		}
 	}
 	if req.StudioWorkspace {
 		// The owner picks the account, never a path or a permission override.
 		// Bind the checkout to its canonical lead even when it uses a different harness.
+		if only, err := workflow.LevelCeiling(ctx, tx, id); err != nil {
+			return "", err
+		} else if only != "" {
+			return "", refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED, only)
+		}
 		if agent.RunnerId != req.RunnerId || agent.PermissionLevel < webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING {
 			return "", errChatParent
 		}
@@ -174,6 +212,16 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 	}
 	if err = s.checkChatMachine(ctx, tx, machine, agent.Harness, agent.PermissionLevel); err != nil {
 		return "", err
+	}
+	if c.ownerDefault || req.SignInId != "" {
+		known, err := s.startStanding(ctx, tx, agent.RunnerId, "", agent.GetSignInId())
+		if err != nil {
+			return "", err
+		}
+		// A chat has no queue, so it also names the answer that it would have to wait for.
+		if known.Refused = cmp.Or(known.Refused, known.Waits); known.Refused != "" {
+			return "", errors.Join(workflowRefusal(refusedSignIn(known)), machines.ErrAccountRefused)
+		}
 	}
 	if c.ownerDefault {
 		if err = modelpolicy.CheckOwnerOptions(ctx, tx, agent.RunnerId, agent.ModelId != nil || agent.EffortId != nil); err != nil {
@@ -248,10 +296,12 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 			return "", err
 		}
 	}
-	if !start.GlobalChat {
+	if !start.GlobalChat || len(start.InstructionsSha256) != 0 {
 		if err = s.saveStartSetup(ctx, tx, instructions, plan, agent.RunnerId, id, startID); err != nil {
 			return "", err
 		}
+	}
+	if !start.GlobalChat {
 		if err = folder.reserve(ctx, tx, id, startID); err != nil {
 			return "", err
 		}
@@ -314,7 +364,7 @@ func (s *Service) chatModel(ctx context.Context, tx *store.Tx, a *webv1.Agent, c
 		if e != nil {
 			return e
 		}
-		r, err = s.resolveResumeModels(ctx, tx, a.RunnerId, *c.parent, a.ProjectId, a.RunMode, a.GetSignInId(), parent)
+		r, err = s.resolveResumeModels(ctx, tx, a.RunnerId, *c.parent, a.ProjectId, a.RunMode, a.GetSignInId(), parent, false)
 	} else {
 		if err = modelpolicy.CheckRunner(ctx, tx, a.RunnerId, false); err != nil {
 			return errChoiceUnavailable
@@ -343,8 +393,8 @@ func (s *Service) chatModel(ctx context.Context, tx *store.Tx, a *webv1.Agent, c
 
 func (s *Service) chatFolder(ctx context.Context, tx *store.Tx, machine, project, role string, start *linkv1.StartAgent) (resumedFolder, error) {
 	if role == roleGlobalChat {
-		// A global chat has no folder and no tools. The dedicated Architecture agent is the one
-		// global chat with a tool set (decision of 2026-12-15).
+		// A global chat has no folder. Equip assigns the starter profile's
+		// proposal tool separately from the dedicated Architecture tools.
 		architecture, err := architectureChat(ctx, tx, start.AgentId)
 		if err != nil {
 			return resumedFolder{}, err
@@ -375,10 +425,21 @@ func (s *Service) chatFolder(ctx context.Context, tx *store.Tx, machine, project
 
 func (s *Service) chatInstructions(ctx context.Context, tx *store.Tx, project, name string, start *linkv1.StartAgent) (roles.Instructions, roles.StartPlan, error) {
 	if start.GlobalChat || s.roles == nil {
-		return roles.Instructions{}, nil, nil
+		prompt, err := s.equip(ctx, tx, start, "")
+		if err != nil || s.roles == nil || prompt == "" {
+			return roles.Instructions{}, nil, err
+		}
+		// A chat without a folder gets the prompt of its profile, and no agent files.
+		instructions := roles.PromptOnly(webv1.AgentRole_AGENT_ROLE_BUILDER, prompt)
+		start.InstructionsSha256 = instructions.Hash()
+		return instructions, nil, nil
 	}
 	if start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY {
-		return s.composeStart(ctx, tx, webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT, name, project, start.Harness, start, roles.SprintStart{})
+		return s.composeStart(ctx, tx, webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT, name, project, start.Harness, start, "")
 	}
-	return s.roles.ComposeProjectChat(ctx, tx, project, start)
+	prompt, err := s.equip(ctx, tx, start, "")
+	if err != nil {
+		return roles.Instructions{}, nil, err
+	}
+	return s.roles.ComposeProjectChat(ctx, tx, project, start, prompt)
 }

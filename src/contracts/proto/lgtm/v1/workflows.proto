@@ -1,156 +1,855 @@
-// The workflows of the build loop as the owner edits them. Stage 2, part 9, sprint D.
 syntax = "proto3";
 
 package lgtm.v1;
 
 import "google/protobuf/timestamp.proto";
+import "lgtm/v1/common.proto";
 import "lgtm/v1/work.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
 
-// WorkflowService lists, reads, checks, saves and deletes the workflows of the service and of each
-// repository. Every call requires a website session. Changing calls require Lgtm-Request-Key
-// under the rules of AgentService. GetServer lists
-// lgtm.v1.WorkflowService when the server has it.
+// WorkflowService holds the agent profiles and the workflows as data, and shows the runs of
+// workflows.
+//
+// A definition is an agent profile or a workflow. It has one of three scopes. A shipped definition
+// is part of the server. A global definition is kept by the server and is never written into a
+// repository. A repository's definition is a file of the repository: `.lgtm/agents/<id>/agent.yaml`
+// with `.lgtm/agents/<id>/prompt.md`, or `.lgtm/workflows/<id>.json`. An identifier is looked up in
+// the order repository, global, shipped.
+//
+// The server keeps every version. A repository's file that changed is a proposed version, and it
+// has no effect until the owner approves it. A run keeps the versions that it started with, so a
+// later version changes only later runs. A revoked version stops the agents that work under it.
 service WorkflowService {
-  // ListWorkflows lists every workflow.
-  rpc ListWorkflows(ListWorkflowsRequest) returns (ListWorkflowsResponse);
-  // GetWorkflowDefinition reads a workflow at a version.
-  rpc GetWorkflowDefinition(GetWorkflowDefinitionRequest) returns (GetWorkflowDefinitionResponse);
-  // ValidateWorkflow checks a workflow without saving it.
-  rpc ValidateWorkflow(ValidateWorkflowRequest) returns (ValidateWorkflowResponse);
-  // SaveWorkflow saves a workflow as its scope's next version. A base version that is not the
-  // latest gets `aborted`. Its read limit is 200 KiB.
-  rpc SaveWorkflow(SaveWorkflowRequest) returns (SaveWorkflowResponse);
-  // DeleteWorkflow deletes the override of a scope.
-  rpc DeleteWorkflow(DeleteWorkflowRequest) returns (DeleteWorkflowResponse);
-  // SetWorkflowFolder chooses the folder of service overrides on the server.
-  rpc SetWorkflowFolder(SetWorkflowFolderRequest) returns (SetWorkflowFolderResponse);
+  // ListDefinitions lists the newest version of each definition, and each proposed version.
+  rpc ListDefinitions(ListDefinitionsRequest) returns (ListDefinitionsResponse);
+
+  // GetDefinition reads one definition at its current version, or at another kept version.
+  rpc GetDefinition(GetDefinitionRequest) returns (GetDefinitionResponse);
+
+  // CheckDefinition returns every problem of a definition that is not saved yet. For a workflow it
+  // also compares the actions that each step declares with the profile that does the step.
+  rpc CheckDefinition(CheckDefinitionRequest) returns (CheckDefinitionResponse);
+
+  // SaveDefinition saves the next version of a global or repository definition. A global version is
+  // approved by the owner who saves it. A repository's version is proposed: the save writes its files
+  // into the main checkout, and the version takes effect when the owner approves it as a commit has
+  // it. A save with a cause applies a suggestion, withdraws it, or returns to an earlier version. For
+  // a repository such a save writes no file.
+  rpc SaveDefinition(SaveDefinitionRequest) returns (SaveDefinitionResponse);
+
+  // WriteDefinitionFiles writes the files of a proposed version of a repository into its main
+  // checkout, where the owner reviews and commits them. The version stays proposed.
+  rpc WriteDefinitionFiles(WriteDefinitionFilesRequest) returns (WriteDefinitionFilesResponse);
+
+  // ListSuggestedChanges lists every suggestion that a version of a profile carried or proposes, with
+  // the runs that received it.
+  rpc ListSuggestedChanges(ListSuggestedChangesRequest) returns (ListSuggestedChangesResponse);
+
+  // DecideDefinition approves or rejects a proposed version, revokes an approved version, or
+  // retires a definition so that later runs do not find it. A repository's version is approved only
+  // as a commit has it, together with the workflows and the profiles that changed with it there.
+  rpc DecideDefinition(DecideDefinitionRequest) returns (DecideDefinitionResponse);
+
+  // ReadRepositoryDefinitions reads the definitions of a repository together at one commit of its
+  // main checkout, and stores each file that changed as a proposed version.
+  rpc ReadRepositoryDefinitions(ReadRepositoryDefinitionsRequest) returns (ReadRepositoryDefinitionsResponse);
+
+  // ListAgentActions lists the tools and the permissions that a profile can name.
+  rpc ListAgentActions(ListAgentActionsRequest) returns (ListAgentActionsResponse);
+
+  // ChooseWorkflow chooses the workflow of a repository's later projects, or the workflow of one
+  // project. A project's choice ends its current run and starts another, and is refused while an
+  // agent of the project works.
+  rpc ChooseWorkflow(ChooseWorkflowRequest) returns (ChooseWorkflowResponse);
+
+  // GetRunProfile reads the profile that a run keeps for one of its agents, with the prompt that the
+  // agents of this run get. A later version, also of a shipped text, does not change it.
+  rpc GetRunProfile(GetRunProfileRequest) returns (GetRunProfileResponse);
+
+  // WatchWorkflowRun sends a project's current run, and the run again after each change.
+  rpc WatchWorkflowRun(WatchWorkflowRunRequest) returns (stream WatchWorkflowRunResponse);
+
+  // DecideStep is the owner's decision of a step that the workflow gives to the owner.
+  rpc DecideStep(DecideStepRequest) returns (DecideStepResponse);
+
+  // RetryStep begins a step again whose start was refused or whose agent ended without a result.
+  rpc RetryStep(RetryStepRequest) returns (RetryStepResponse);
+
+  // CancelQueuedStart takes one waiting start out of a run's queue.
+  rpc CancelQueuedStart(CancelQueuedStartRequest) returns (CancelQueuedStartResponse);
 }
 
-// WorkflowScope is where a workflow applies.
-enum WorkflowScope {
-  WORKFLOW_SCOPE_UNSPECIFIED = 0;
-  // The workflow that LGTM Studio ships.
-  WORKFLOW_SCOPE_SHIPPED = 1;
-  // The service's override.
-  WORKFLOW_SCOPE_SERVICE = 2;
-  // A repository's override.
-  WORKFLOW_SCOPE_REPOSITORY = 3;
+// The kinds of a definition.
+enum DefinitionKind {
+  DEFINITION_KIND_UNSPECIFIED = 0;
+  // An agent profile.
+  DEFINITION_KIND_AGENT = 1;
+  // A workflow.
+  DEFINITION_KIND_WORKFLOW = 2;
 }
 
-// WorkflowEntry is one workflow in the list.
-message WorkflowEntry {
-  // Where it applies.
-  WorkflowScope scope = 1;
-  // The repository of a repository's override. Absent otherwise.
-  optional string repository_id = 2;
-  // The workflow's name.
-  string name = 3;
-  // Its latest version.
-  uint32 version = 4;
-  // When the latest version was saved.
-  google.protobuf.Timestamp saved_at = 5;
-  // The projects that use it now.
-  uint32 projects = 6;
+// The scopes of a definition.
+enum DefinitionScope {
+  DEFINITION_SCOPE_UNSPECIFIED = 0;
+  // The definition ships with the server.
+  DEFINITION_SCOPE_SHIPPED = 1;
+  // The server keeps the definition for every project.
+  DEFINITION_SCOPE_GLOBAL = 2;
+  // The definition is a file of one repository.
+  DEFINITION_SCOPE_REPOSITORY = 3;
 }
 
-// ListWorkflowsRequest asks for every workflow.
-message ListWorkflowsRequest {}
-
-// ListWorkflowsResponse holds every workflow.
-message ListWorkflowsResponse {
-  // The workflows.
-  repeated WorkflowEntry entries = 1;
-  // The folder currently used for service overrides.
-  string folder = 2;
+// The states of one version of a definition.
+enum DefinitionState {
+  DEFINITION_STATE_UNSPECIFIED = 0;
+  // The version was read from a repository and waits for the owner.
+  DEFINITION_STATE_PROPOSED = 1;
+  // The owner approved the version. The newest approved version is the current one.
+  DEFINITION_STATE_APPROVED = 2;
+  // The owner refused the version.
+  DEFINITION_STATE_REJECTED = 3;
+  // Later runs do not find the version. A run that has it keeps it.
+  DEFINITION_STATE_RETIRED = 4;
+  // Nothing new starts under the version, also in a run that has it, and Studio refuses the calls of its
+  // agents. Each of them is told to stop. A machine that is away gets the stop when it connects, so an
+  // agent there can still work until then.
+  DEFINITION_STATE_REVOKED = 5;
 }
 
-// GetWorkflowDefinitionRequest names a workflow and a version.
-message GetWorkflowDefinitionRequest {
-  // Where it applies.
-  WorkflowScope scope = 1;
-  // The repository of a repository's override. Absent otherwise.
-  optional string repository_id = 2;
-  // The version. Absent for the latest.
-  optional uint32 version = 3;
-  // The folder that the page read, for a service override.
-  optional string folder = 4;
+// DefinitionRef names one definition.
+message DefinitionRef {
+  // The kind of the definition.
+  DefinitionKind kind = 1;
+  // The scope of the definition.
+  DefinitionScope scope = 2;
+  // The repository of a repository's definition. Empty for the other scopes.
+  string repository_id = 3;
+  // The identifier: lowercase letters, digits and "-", at most 64 bytes.
+  string id = 4;
 }
 
-// GetWorkflowDefinitionResponse holds a workflow and its versions.
-message GetWorkflowDefinitionResponse {
-  // The workflow.
-  Workflow workflow = 1;
-  // Its version.
-  uint32 version = 2;
-  // Every version of the scope.
-  repeated WorkflowVersion versions = 3;
-  // The folder that contains the service override.
-  string folder = 4;
+// AgentProfile is a reusable description of an agent. It says who the agent is and what it can do.
+// It never says what the agent may decide: the workflow does.
+message AgentProfile {
+  // The identifier, which is the name of the profile's folder in a repository.
+  string id = 1;
+  // The name that a person reads.
+  string name = 2;
+  // One line that says what the agent is for.
+  string purpose = 3;
+  // A word for display and grouping, such as "Reviewer". Studio decides nothing by it. The place in a
+  // workflow states the work, the folder and the authority.
+  string label = 4;
+  // The instructions, at most 28,672 bytes. The server adds its own mandatory rules after them.
+  string prompt = 5;
+  // The names of the Studio tools that the agent is given.
+  repeated string tools = 6;
+  // The permissions that the agent asks for. A tool whose permission is missing is refused.
+  repeated string permissions = 7;
+  // The permissions that the profile asks for and that a run withholds, because no agent of the workflow
+  // above has them. Only the profile that a run keeps has any.
+  repeated string withheld_permissions = 200;
 }
 
-// WorkflowVersion is one saved version of a workflow.
-message WorkflowVersion {
-  // The version.
+// AgentAction is one tool that a profile can name, with the permission that it needs.
+message AgentAction {
+  // The tool's name. Empty for a permission that is not of a tool.
+  string tool = 1;
+  // The permission's name.
+  string permission = 2;
+  // One line that says what the permission allows.
+  string description = 3;
+}
+
+// DefinitionVersion is one kept version of a definition.
+message DefinitionVersion {
+  // The version, from 1. It is 0 for a shipped definition.
   uint32 version = 1;
-  // When it was saved.
-  google.protobuf.Timestamp saved_at = 2;
+  // The state of the version.
+  DefinitionState state = 2;
+  // When the version was stored.
+  google.protobuf.Timestamp saved_at = 3;
+  // The commit that a repository's version was read at, the newest one while the version is proposed.
+  // Empty for a version saved in Studio until a commit that has it was read.
+  string source_commit = 4;
+  // The SHA-256 of the version's content.
+  bytes sha256 = 5;
+  // The agents that work under this version now, with those that still hold a folder. Revoking the version
+  // stops them, and each counts until its machine reported the end.
+  uint32 running_agents = 6;
+  // What an approval of this proposed version puts in force: this version first, and then the others
+  // of the same commit that go with it, because a workflow and the profiles that it names take effect
+  // together. Empty for a version that is not proposed.
+  repeated DefinitionReplacement replaces = 100;
+  // What keeps this proposed version from its approval: the profiles that its workflow names, or the
+  // workflows that name its profile, which its commit has in a version that is not in force.
+  repeated DefinitionBlocker blockers = 101;
+  // Why the version was saved. Absent for a version that the owner edited or that a file brought.
+  DefinitionCause cause = 140;
+  // The versions of the workflows that a run of this proposed workflow would start now, over every
+  // level. Empty for a version that is not proposed.
+  repeated DefinitionVersionRef starts = 200;
 }
 
-// ValidateWorkflowRequest holds a workflow to check.
-message ValidateWorkflowRequest {
-  // The workflow.
-  Workflow workflow = 1;
+// DefinitionVersionRef names one version of one definition.
+message DefinitionVersionRef {
+  // The definition.
+  DefinitionRef ref = 1;
+  // The version. Zero for a shipped definition.
+  uint32 version = 2;
 }
 
-// ValidateWorkflowResponse holds the problems of a workflow.
-message ValidateWorkflowResponse {
-  // The problems. Empty for a valid workflow.
-  repeated WorkflowProblem problems = 1;
+// DefinitionReplacement is a proposed version with the version that is in force until its approval.
+message DefinitionReplacement {
+  // The proposed version.
+  DefinitionVersionRef version = 1;
+  // The version in force: the repository's own, or the global or shipped one that the repository uses
+  // without one. Absent when none has the identifier.
+  DefinitionVersionRef active = 2;
+  // The SHA-256 of the content in force, because the owner's text of a shipped role has no version.
+  bytes active_sha256 = 3;
+  // The commit that has the proposed version. Empty while no commit that was read has it.
+  string source_commit = 4;
+  // The SHA-256 of the exact files of the proposed version, because another commit can have the same
+  // content in another form.
+  bytes files_sha256 = 5;
+  // The versions in force that an approved workflow goes on to use, for the profiles that it names and
+  // that its commit has no file of.
+  repeated DefinitionVersionRef uses = 6;
 }
 
-// SaveWorkflowRequest saves a workflow.
-message SaveWorkflowRequest {
-  // Where it applies.
-  WorkflowScope scope = 1;
-  // The repository of a repository's override. Absent otherwise.
-  optional string repository_id = 2;
-  // The version that the page read, 0 for a new override.
-  uint32 base_version = 3;
-  // The workflow.
-  Workflow workflow = 4;
-  // The folder that the page read, for a service override.
-  optional string folder = 5;
+// DefinitionBlocker is a definition of the commit that belongs to a proposed version and that is not in
+// force. The proposed version cannot be approved while its commit has this definition.
+message DefinitionBlocker {
+  // The version that the commit has. Zero for files that are not valid.
+  DefinitionVersionRef version = 1;
+  // The state of the version. Unspecified for files that are not valid.
+  DefinitionState state = 2;
+  // Why the files are not valid.
+  string problem = 3;
 }
 
-// SaveWorkflowResponse holds the saved version.
-message SaveWorkflowResponse {
+// AppliedSuggestion is a suggestion of the session reports that a version carries into a profile.
+message AppliedSuggestion {
+  // The identifier of the suggestion.
+  string id = 1;
+  // The suggestion as the owner saw it. The server refuses one that was rewritten since.
+  string text = 2;
+  // The reports that support the suggestion. The server fills them in.
+  repeated string report_ids = 3;
+}
+
+// DefinitionCause says why a version of a profile was saved.
+message DefinitionCause {
+  // Exactly one is present.
+  oneof cause {
+    // The version carries this suggestion.
+    AppliedSuggestion suggestion = 1;
+    // The version takes back the suggestion that this version brought.
+    DefinitionVersionRef withdraws = 2;
+    // The version has the content of this earlier version.
+    uint32 reverts_to = 3;
+  }
+}
+
+// DefinitionOrigin records where a version with a cause comes from.
+message DefinitionOrigin {
+  // Why the version was saved.
+  DefinitionCause cause = 1;
+  // The version that the change started from. It belongs to another scope for the first version of a
+  // definition.
+  DefinitionVersionRef base = 2;
+  // The profile before the change.
+  AgentProfile before = 3;
+}
+
+// DefinitionFile is the edit of one file of a repository.
+message DefinitionFile {
+  // The path in the repository.
+  string path = 1;
+  // The text of the file with the version.
+  string content = 2;
+  // The text of the file with the version before it. Absent for a new file.
+  optional string before = 3;
+}
+
+// DefinitionEntry is one line of the list of definitions.
+message DefinitionEntry {
+  // The definition.
+  DefinitionRef ref = 1;
+  // The name that a person reads.
+  string name = 2;
+  // The current version. Absent when the definition has no approved version.
+  DefinitionVersion current = 3;
+  // The newest version that waits for the owner. Absent when none waits.
+  DefinitionVersion proposed = 4;
+  // One line of a profile. Empty for a workflow.
+  string purpose = 5;
+  // The open runs that keep a version of this definition.
+  uint32 runs = 6;
+  // Whether a step of another workflow can start the current version. Only a workflow with steps can be
+  // started, and not one that Studio alone gives to a project.
+  bool can_be_started = 200;
+}
+
+// ListDefinitionsRequest selects the definitions.
+message ListDefinitionsRequest {
+  // The repository whose definitions are listed too. Empty lists the definitions of every
+  // repository.
+  string repository_id = 1;
+}
+
+// ListDefinitionsResponse is the list of definitions.
+message ListDefinitionsResponse {
+  // The definitions, shipped first, then global, then by repository.
+  repeated DefinitionEntry entries = 1;
+  // The workflow of each repository's later projects.
+  repeated WorkflowChoice choices = 2;
+}
+
+// WorkflowChoice is the workflow that a repository's later projects use.
+message WorkflowChoice {
+  // The repository.
+  string repository_id = 1;
+  // The identifier of the workflow.
+  string workflow_id = 2;
+}
+
+// GetDefinitionRequest selects one version of a definition.
+message GetDefinitionRequest {
+  // The definition.
+  DefinitionRef ref = 1;
+  // The version. Absent reads the current one.
+  optional uint32 version = 2;
+  // True to read the content that the next change of a profile starts from: its proposed version, its
+  // current one, or the one of the next scope, with the owner's text of a shipped role. The version is
+  // then the base of the change.
+  bool draft = 140;
+}
+
+// GetDefinitionResponse is one version of a definition.
+message GetDefinitionResponse {
+  // The content.
+  oneof definition {
+    // An agent profile.
+    AgentProfile profile = 1;
+    // A workflow.
+    Workflow workflow = 2;
+  }
+  // The version that was read. The checksum of a shipped definition is the one of its content in
+  // force, with the owner's text of a shipped role.
+  DefinitionVersion version = 3;
+  // Every kept version, newest first.
+  repeated DefinitionVersion versions = 4;
+  // Where the version comes from. Absent for a version without a cause.
+  DefinitionOrigin origin = 140;
+  // The version that the next save of this definition starts from: its proposed version, or else its
+  // current one, or else the one in force of a wider scope. Absent when nothing has the identifier. It
+  // is another version than the one that was read when that one is older or was rejected.
+  DefinitionVersionRef base = 141;
+  // The SHA-256 of the content of base.
+  bytes base_sha256 = 104;
+  // The edit of the repository's files that a proposed version makes: what WriteDefinitionFiles would
+  // write now while no commit has the version, and otherwise the edit that the commit made over the
+  // version before it. Empty for another version.
+  repeated DefinitionFile files = 142;
+  // What WriteDefinitionFiles must send, so that it writes only what files shows. Empty when a commit
+  // has the version, or when the checkout refuses the write.
+  bytes files_sha256 = 102;
+  // Why the checkout refuses the write now. The files are then the edit over the version before it.
+  string files_problem = 103;
+  // The content that a proposed version replaces, as version.replaces names it. Absent for another
+  // version, and when no version is in force.
+  oneof active {
+    // An agent profile.
+    AgentProfile active_profile = 100;
+    // A workflow.
+    Workflow active_workflow = 101;
+  }
+}
+
+// CheckDefinitionRequest is a definition to check.
+message CheckDefinitionRequest {
+  // Where the definition would be saved. The scope selects the profiles that a workflow finds.
+  DefinitionRef ref = 1;
+  // The content.
+  oneof definition {
+    // An agent profile.
+    AgentProfile profile = 2;
+    // A workflow.
+    Workflow workflow = 3;
+  }
+}
+
+// CheckDefinitionResponse lists what is wrong.
+message CheckDefinitionResponse {
+  // Why the definition cannot be saved. Empty when it can.
+  repeated string problems = 1;
+  // The steps that a profile cannot do. They do not stop a save. Each one blocks its own step.
+  repeated WorkflowDiagnostic diagnostics = 2;
+  // Every file that a save writes now into the repository's main checkout, with the content that it
+  // replaces there. Empty outside a repository.
+  repeated DefinitionFile files = 140;
+  // What SaveDefinition must send, so that it writes only what files shows. It covers the exact content
+  // of every file of the definition in the checkout, also of those that stay. Empty outside a
+  // repository, and when the checkout refuses the write.
+  bytes files_sha256 = 100;
+  // Why the checkout refuses the write now. The files are then the edit over the current version.
+  string files_problem = 101;
+}
+
+// WorkflowDiagnostic says why one step cannot be done by the agent that the workflow names for it.
+message WorkflowDiagnostic {
+  // The identifier of the step, the phase or the block.
+  string step_id = 1;
+  // The step's name.
+  string step_name = 2;
+  // The place of the agent in the workflow.
+  string agent = 3;
+  // The identifier of the profile.
+  string profile_id = 4;
+  // The action that is missing: a tool, a permission, or the capability of a machine.
+  string action = 5;
+  // What the action is needed on. Empty when the action has no target.
+  string target = 6;
+  // Who can resolve it.
+  string resolver = 7;
+  // The whole sentence that a person reads.
+  string sentence = 8;
+}
+
+// SaveDefinitionRequest saves the next version of a definition.
+message SaveDefinitionRequest {
+  // The definition. Its scope is global or repository.
+  DefinitionRef ref = 1;
+  // The content.
+  oneof definition {
+    // An agent profile.
+    AgentProfile profile = 3;
+    // A workflow.
+    Workflow workflow = 4;
+  }
+  // The version that the change started from: the definition's proposed version when there is one, or
+  // else its current one, or else the one in force of a wider scope. Absent when nothing has the
+  // identifier. Another version refuses the save.
+  DefinitionVersionRef base = 100;
+  // The files_sha256 of the check that showed what this save writes. Required for a repository's
+  // definition without a cause. When the checkout changed before the first write, the save is refused and
+  // writes nothing. A change that comes later can refuse a file after others were written: no version is
+  // saved then, and the refusal names the files that were written.
+  bytes files_sha256 = 101;
+  // Why a profile changes. Absent for an edit of the owner.
+  DefinitionCause cause = 140;
+  // The SHA-256 of the content of base. Another content refuses the save.
+  bytes base_sha256 = 141;
+}
+
+// SaveDefinitionResponse names the saved version.
+message SaveDefinitionResponse {
   // The new version.
   uint32 version = 1;
 }
 
-// DeleteWorkflowRequest names an override to delete.
-message DeleteWorkflowRequest {
-  // Where it applies.
-  WorkflowScope scope = 1;
-  // The repository of a repository's override. Absent otherwise.
-  optional string repository_id = 2;
-  // The folder that the page read, for a service override.
-  optional string folder = 3;
+// WriteDefinitionFilesRequest names a proposed version of a repository.
+message WriteDefinitionFilesRequest {
+  // The definition.
+  DefinitionRef ref = 1;
+  // The proposed version.
+  uint32 version = 2;
+  // The files_sha256 of GetDefinition, which showed what is written. A checkout that changed is refused
+  // as SaveDefinitionRequest.files_sha256 describes it.
+  bytes files_sha256 = 100;
 }
 
-// DeleteWorkflowResponse is the empty receipt of a deletion.
-message DeleteWorkflowResponse {}
+// WriteDefinitionFilesResponse is empty.
+message WriteDefinitionFilesResponse {}
 
-
-// SetWorkflowFolderRequest names the new folder and the folder that the page read.
-message SetWorkflowFolderRequest {
-  string folder = 1;
-  string base_folder = 2;
+// ListSuggestedChangesRequest selects the changes.
+message ListSuggestedChangesRequest {
+  // The repository whose own profiles are listed too. Empty lists those of every repository.
+  string repository_id = 1;
+  // The profile of one change. With it the response holds that change alone.
+  DefinitionRef ref = 180;
+  // The version that brought the change, as SuggestedChange names it. Required with ref.
+  DefinitionVersionRef change = 181;
+  // How many of the newest receivers of that change to skip. Only with ref.
+  uint32 receiver_offset = 182;
 }
 
-// SetWorkflowFolderResponse returns the saved folder.
-message SetWorkflowFolderResponse {
-  string folder = 1;
+// ListSuggestedChangesResponse returns the changes.
+message ListSuggestedChangesResponse {
+  // Every change, the newest first.
+  repeated SuggestedChange changes = 1;
 }
+
+// The states of a suggested change in a profile.
+enum SuggestedChangeState {
+  SUGGESTED_CHANGE_STATE_UNSPECIFIED = 0;
+  // The current version of the profile has the change, and later runs get it.
+  SUGGESTED_CHANGE_STATE_ACTIVE = 1;
+  // A proposed version of the repository's profile has the change.
+  SUGGESTED_CHANGE_STATE_PROPOSED = 2;
+  // Neither has it, because it was withdrawn, reverted, retired or refused, or because another edit
+  // took its text out.
+  SUGGESTED_CHANGE_STATE_ENDED = 3;
+}
+
+// SuggestedChange is one suggestion in one profile.
+message SuggestedChange {
+  // The profile that has or had the change.
+  DefinitionRef ref = 1;
+  // The profile's name.
+  string profile_name = 2;
+  // The version that brought the change. It belongs to a global profile when a repository's profile
+  // was made from that one.
+  DefinitionVersionRef change = 3;
+  // The suggestion.
+  AppliedSuggestion suggestion = 4;
+  // When the change was saved.
+  google.protobuf.Timestamp saved_at = 5;
+  // The state. Studio follows a change by its text. The state and the count of receivers can be wrong when
+  // two changes have the same text, or when one change both adds and removes text.
+  SuggestedChangeState state = 6;
+  // The runs and conversations that received the change, the newest first, at most 20 from the
+  // offset of the request.
+  repeated SuggestedChangeReceiver receivers = 7;
+  // How many runs and conversations received the change, as far as its text tells.
+  uint32 received = 8;
+}
+
+// SuggestedChangeReceiver is a run, or a conversation without a run, of which an agent opened its
+// session with the text of the change in its instructions.
+message SuggestedChangeReceiver {
+  // The project of the run. Empty for a conversation.
+  string project_id = 1;
+  // The number of the run in its project.
+  uint32 run_number = 2;
+  // The agent of the conversation. Empty for a run.
+  string agent_id = 3;
+  // The name of the project or of the agent.
+  string name = 4;
+  // The version of the profile that the run or the conversation keeps.
+  uint32 profile_version = 5;
+  // When the first session with the change opened.
+  google.protobuf.Timestamp received_at = 6;
+}
+
+// The decisions about a version of a definition.
+enum DefinitionDecision {
+  DEFINITION_DECISION_UNSPECIFIED = 0;
+  // Approve the proposed version.
+  DEFINITION_DECISION_APPROVE = 1;
+  // Refuse the proposed version.
+  DEFINITION_DECISION_REJECT = 2;
+  // Revoke the version. From this write on, Studio refuses every call, start and resume of the runs that
+  // keep it, and their waiting starts are cancelled. Studio then stops every agent that works under it, and
+  // a machine that is away gets the stop when it connects.
+  DEFINITION_DECISION_REVOKE = 3;
+  // Retire a version, or every version. Later runs use the version before it, or the shipped
+  // definition. A run that keeps the version goes on.
+  DEFINITION_DECISION_RETIRE = 4;
+}
+
+// DecideDefinitionRequest is the owner's decision.
+message DecideDefinitionRequest {
+  // The definition.
+  DefinitionRef ref = 1;
+  // The version that is decided. With DEFINITION_DECISION_RETIRE zero means every version.
+  uint32 version = 2;
+  // The decision.
+  DefinitionDecision decision = 3;
+  // What the owner decides about, as DefinitionVersion.replaces showed it. Required for an approval and
+  // for a rejection. Another list refuses it, because a version, its commit, its files or what it
+  // replaces changed since.
+  repeated DefinitionReplacement replaces = 100;
+}
+
+// DecideDefinitionResponse is empty.
+message DecideDefinitionResponse {}
+
+// ReadRepositoryDefinitionsRequest selects a repository.
+message ReadRepositoryDefinitionsRequest {
+  // The repository.
+  string repository_id = 1;
+}
+
+// ReadRepositoryDefinitionsResponse says what was read.
+message ReadRepositoryDefinitionsResponse {
+  // The commit at which every file was read.
+  string commit = 1;
+  // The definitions that changed and wait for the owner.
+  repeated DefinitionEntry proposed = 2;
+  // The files that are not valid, each with its reason.
+  repeated string problems = 3;
+}
+
+// ListAgentActionsRequest is empty.
+message ListAgentActionsRequest {}
+
+// ListAgentActionsResponse is the catalog of tools and permissions.
+message ListAgentActionsResponse {
+  // The actions, by permission.
+  repeated AgentAction actions = 1;
+}
+
+// ChooseWorkflowRequest chooses a workflow.
+message ChooseWorkflowRequest {
+  // What the choice is for.
+  oneof subject {
+    // The later projects of a repository.
+    string repository_id = 1;
+    // One project.
+    string project_id = 2;
+  }
+  // The identifier of the workflow. Empty returns a repository to the shipped build loop.
+  string workflow_id = 3;
+}
+
+// ChooseWorkflowResponse is empty.
+message ChooseWorkflowResponse {}
+
+// The states of a run.
+enum WorkflowRunState {
+  WORKFLOW_RUN_STATE_UNSPECIFIED = 0;
+  // The run goes on.
+  WORKFLOW_RUN_STATE_OPEN = 1;
+  // Every step finished.
+  WORKFLOW_RUN_STATE_FINISHED = 2;
+  // The run ended before its last step.
+  WORKFLOW_RUN_STATE_STOPPED = 3;
+}
+
+// The states of a step of a run.
+enum WorkflowStepState {
+  WORKFLOW_STEP_STATE_UNSPECIFIED = 0;
+  // An earlier step has not finished.
+  WORKFLOW_STEP_STATE_WAITING = 1;
+  // The step's agent waits for a place.
+  WORKFLOW_STEP_STATE_QUEUED = 2;
+  // The step's agent works.
+  WORKFLOW_STEP_STATE_WORKING = 3;
+  // The step waits for a decision.
+  WORKFLOW_STEP_STATE_DECISION = 4;
+  // The step's result was accepted.
+  WORKFLOW_STEP_STATE_DONE = 5;
+  // The step cannot go on by itself: its profile lacks an action that the step needs, or its agent ended
+  // or was stopped before it returned a result. The step's result says why.
+  WORKFLOW_STEP_STATE_BLOCKED = 6;
+  // The step used all its attempts, or its work was given up.
+  WORKFLOW_STEP_STATE_FAILED = 7;
+}
+
+// WorkflowRun is one run of a workflow for a project.
+message WorkflowRun {
+  // The run's identifier.
+  string id = 1;
+  // The project.
+  string project_id = 2;
+  // The number of the run in its project, from 1.
+  uint32 number = 3;
+  // The workflow.
+  DefinitionRef workflow = 4;
+  // The version of the workflow that the run keeps. Zero for a shipped workflow.
+  uint32 workflow_version = 5;
+  // The workflow's name.
+  string workflow_name = 6;
+  // The state.
+  WorkflowRunState state = 7;
+  // The run that started this one, and the step of it. Empty for a run that the owner started.
+  string parent_run_id = 8;
+  // The step of the parent run.
+  string parent_step_id = 9;
+  // The agents of the workflow with the profile version that the run keeps.
+  repeated WorkflowRunAgent agents = 10;
+  // The steps. Empty for a workflow that has only phases.
+  repeated WorkflowRunStep steps = 11;
+  // The starts that wait for a place, oldest first.
+  repeated QueuedStart queue = 12;
+  // The steps that cannot be done now.
+  repeated WorkflowDiagnostic diagnostics = 13;
+  // The most agents that the run has at one time, with those of every run below it.
+  uint32 agent_limit = 14;
+  // The agents that hold a place of the run now, with those of every run below it.
+  uint32 agents_now = 15;
+  // When the run was started.
+  google.protobuf.Timestamp started_at = 16;
+  // When the run ended. Absent while it is open.
+  google.protobuf.Timestamp ended_at = 17;
+  // The attempt of the parent's step that started this run. Zero for a run without a parent. A result
+  // of a run whose parent has a later attempt changes nothing.
+  uint32 parent_attempt = 18;
+  // The limits of the run for other work than agents. A kind without a limit is absent.
+  repeated WorkflowRunLimit limits = 200;
+}
+
+// WorkflowLimitKind is a kind of work that a run has a limit for.
+enum WorkflowLimitKind {
+  // No value was set.
+  WORKFLOW_LIMIT_KIND_UNSPECIFIED = 0;
+  // The test runs of agents.
+  WORKFLOW_LIMIT_KIND_TEST = 1;
+  // The action runs of agents.
+  WORKFLOW_LIMIT_KIND_ACTION = 2;
+  // The agents and the test jobs on other machines, as Workflow.runner_request_limit counts them.
+  WORKFLOW_LIMIT_KIND_RUNNER_REQUEST = 3;
+}
+
+// WorkflowRunLimit is one limit of a run, over the run and every run that its steps started.
+message WorkflowRunLimit {
+  // What the limit counts.
+  WorkflowLimitKind kind = 1;
+  // The most at one time.
+  uint32 limit = 2;
+  // What there is now.
+  uint32 now = 3;
+}
+
+// WorkflowRunAgent is one place of the run's workflow.
+message WorkflowRunAgent {
+  // The identifier of the place in the workflow.
+  string id = 1;
+  // The profile.
+  DefinitionRef profile = 2;
+  // The version of the profile that the run keeps. Zero for a shipped profile.
+  uint32 profile_version = 3;
+  // The profile's name.
+  string profile_name = 4;
+  // The most agents of this place at one time.
+  uint32 limit = 5;
+  // The agents of this place that live now.
+  uint32 now = 6;
+  // True when the owner revoked the profile's version.
+  bool revoked = 7;
+}
+
+// WorkflowRunStep is one step of a run at its newest attempt.
+message WorkflowRunStep {
+  // The step's identifier in the workflow.
+  string id = 1;
+  // The step's name.
+  string name = 2;
+  // The state.
+  WorkflowStepState state = 3;
+  // The attempt, from 1. Zero for a step that has not begun.
+  uint32 attempt = 4;
+  // The agent of the attempt. Empty without one.
+  string agent_id = 5;
+  // The accepted result, or the reason of a refusal.
+  string result = 6;
+  // True when the workflow gives the step's decision to the owner.
+  bool owner_decides = 7;
+  // True exactly when RetryStep would accept this attempt now: the step stands still, because its start
+  // was refused or its agent ended without a result.
+  bool can_start_again = 8;
+  // The name of the workflow that the step starts, or its identifier while no version is in force. Empty
+  // for another step.
+  string workflow_name = 200;
+  // The run that this attempt started. Its steps can start runs too.
+  WorkflowRun run = 201;
+  // What the step waits for, or what blocks it. For a step that is over it names an agent that still keeps
+  // its place, with what its terminal holds. Empty for another step that is over, and for one that works.
+  string waits_for = 202;
+  // Who can end the wait. Empty when it ends without a person.
+  string resolver = 203;
+}
+
+// QueuedStart is a start that waits for a place.
+message QueuedStart {
+  // The identifier of the waiting start.
+  string id = 1;
+  // The place in the workflow.
+  string agent = 2;
+  // The profile's name.
+  string profile_name = 3;
+  // The task or the step that the agent will do.
+  string work = 4;
+  // Why the start waits, as one sentence.
+  string reason = 5;
+  // When the start was asked for.
+  google.protobuf.Timestamp queued_at = 6;
+}
+
+// GetRunProfileRequest names an agent of a run.
+message GetRunProfileRequest {
+  // The run.
+  string run_id = 1;
+  // The identifier of the agent in the run's workflow.
+  string agent = 2;
+}
+
+// GetRunProfileResponse is the profile that the run keeps.
+message GetRunProfileResponse {
+  // The profile as the run uses it.
+  AgentProfile profile = 1;
+  // The definition that the run took the profile from.
+  DefinitionRef ref = 2;
+  // The version that the run keeps. Zero for a shipped profile.
+  uint32 version = 3;
+}
+
+// WatchWorkflowRunRequest selects a project.
+message WatchWorkflowRunRequest {
+  // The project.
+  string project_id = 1;
+}
+
+// WatchWorkflowRunResponse carries a snapshot or one change to a project's newest run.
+message WatchWorkflowRunResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message replaces the caller's collection.
+    WorkflowRunList all = 1;
+    // The complete newest run that no other run started.
+    WorkflowRun saved = 2;
+    // The identifier of a project whose run was removed.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// WorkflowRunList holds the runs of one snapshot.
+message WorkflowRunList {
+  // The runs of the snapshot. A project without a run has none.
+  repeated WorkflowRun runs = 1;
+}
+
+// DecideStepRequest is the owner's decision of a step.
+message DecideStepRequest {
+  // The run.
+  string run_id = 1;
+  // The step.
+  string step_id = 2;
+  // The attempt that the page shows.
+  uint32 attempt = 3;
+  // True to accept.
+  bool approved = 4;
+  // The reason, at most 4,096 bytes. Required for a refusal.
+  string reason = 5;
+}
+
+// DecideStepResponse is empty.
+message DecideStepResponse {}
+
+// RetryStepRequest names the attempt of a step that stands still.
+message RetryStepRequest {
+  // The run.
+  string run_id = 1;
+  // The step.
+  string step_id = 2;
+  // The attempt that the page shows. A later attempt is not touched.
+  uint32 attempt = 3;
+}
+
+// RetryStepResponse is empty.
+message RetryStepResponse {}
+
+// CancelQueuedStartRequest names a waiting start.
+message CancelQueuedStartRequest {
+  // The waiting start.
+  string id = 1;
+}
+
+// CancelQueuedStartResponse is empty.
+message CancelQueuedStartResponse {}

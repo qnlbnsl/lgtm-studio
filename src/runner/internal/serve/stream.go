@@ -11,9 +11,11 @@ package serve
 import (
 	"context"
 	"errors"
+	"io"
 	"sync"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/commandrole"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/terminal"
@@ -42,6 +44,7 @@ const (
 
 // Stream is the runner's side of LinkService.Serve. connect's BidiStreamForClient has this shape.
 type Stream interface {
+	Roles() (agents, previews bool)
 	Send(*linkv1.ServeRequest) error
 	Receive() (*linkv1.ServeResponse, error)
 	CloseRequest() error
@@ -131,7 +134,8 @@ func (s *Server) Serve(ctx context.Context, stream Stream) error {
 		_ = stream.CloseRequest()
 		_ = stream.CloseResponse()
 	}()
-	if err := session.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Open{Open: &linkv1.ServeOpen{GitRemote: s.opts.RemoteCredentials != nil}}}); err != nil {
+	agents, _ := stream.Roles()
+	if err := session.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Open{Open: &linkv1.ServeOpen{GitRemote: agents && s.opts.RemoteCredentials != nil}}}); err != nil {
 		return err
 	}
 	first, err := stream.Receive()
@@ -204,12 +208,26 @@ func (s *session) start(machineCall *linkv1.MachineCall) {
 	if !validCallID(id) {
 		return
 	}
+	agents, previews := s.stream.Roles()
+	if !commandrole.CallAllowed(machineCall, agents, previews) {
+		_ = s.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported))
+		return
+	}
 	s.mu.Lock()
 	if _, running := s.calls[id]; running {
 		s.mu.Unlock()
 		return
 	}
-	if len(s.calls) >= maxOpenCalls {
+	socket := machineCall.GetHttpExchange().GetWebsocket()
+	sockets := 0
+	if socket {
+		for _, other := range s.calls {
+			if other.socket {
+				sockets++
+			}
+		}
+	}
+	if len(s.calls) >= maxOpenCalls || sockets >= commandrole.MaxPreviewSockets {
 		s.mu.Unlock()
 		_ = s.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY, detailBusy))
 		return
@@ -217,6 +235,7 @@ func (s *session) start(machineCall *linkv1.MachineCall) {
 	ctx, cancel := context.WithCancel(s.ctx)
 	c := &call{
 		id: id, session: s, ctx: ctx, cancel: cancel, window: creditWindow,
+		socket:   socket,
 		credited: make(chan struct{}, 1), input: make(chan *linkv1.CallBytes, 2*creditWindow), inputEnd: make(chan *linkv1.CallEnd, 1),
 	}
 	s.calls[id] = c
@@ -282,6 +301,7 @@ type call struct {
 	input    chan *linkv1.CallBytes
 	inputEnd chan *linkv1.CallEnd
 	overrun  bool
+	socket   bool
 }
 
 // addCredit lets the runner send more chunks. Credit beyond the window is ignored.
@@ -316,7 +336,7 @@ func (c *call) receiveEnd(end *linkv1.CallEnd) {
 	case c.inputEnd <- end:
 	default:
 	}
-	if end.GetError() != nil {
+	if c.socket || end.GetError() != nil {
 		c.cancel()
 	}
 }
@@ -421,4 +441,30 @@ func (c *call) take(data []byte, chunk *linkv1.CallBytes, limit uint64) ([]byte,
 		return nil, err
 	}
 	return data, nil
+}
+
+// socketInput forwards bytes only while the viewer owns the call. Credit
+// follows a successful write, so an application cannot grow the input queue.
+func (c *call) socketInput(socket io.Writer) {
+	var offset uint64
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-c.inputEnd:
+			return
+		case chunk := <-c.input:
+			data := chunk.GetData()
+			if chunk.Offset != offset || len(data) == 0 || len(data) > ChunkBytes || offset+uint64(len(data)) > maxRequestBody {
+				return
+			}
+			if _, err := socket.Write(data); err != nil {
+				return
+			}
+			offset += uint64(len(data))
+			if c.session.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Credit{Credit: &linkv1.CallCredit{CallId: c.id, Chunks: 1}}}) != nil {
+				return
+			}
+		}
+	}
 }

@@ -11,7 +11,7 @@ export const sampleActionFiles = [
     path: sampleCheckPath, name: 'Check',
   },
   {
-    path: '.github/workflows/cloud.yml', name: 'Cloud deployment', unsupported: ['jobs.deploy.environment'],
+    path: '.github/workflows/cloud.yml', name: 'Cloud deployment', unsupported: ['jobs.deploy.environment'], manualUnavailable: true,
   },
   {
     path: sampleDispatchPath, name: 'Publish',

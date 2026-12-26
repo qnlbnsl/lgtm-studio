@@ -10,6 +10,7 @@ import "lgtm/v1/common.proto";
 import "lgtm/v1/harness_settings.proto";
 
 import "lgtm/v1/model_defaults.proto";
+import "lgtm/v1/workflows.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
 
@@ -154,8 +155,11 @@ service ProjectService {
   // Creation operates locally and refuses an existing entry. The new checkout must
   // be the saved root's canonical direct child at the requested name. The report must
   // match the machine, operation and command. A report with mismatched identifiers
-  // leaves the operation as it was. Success reports both branches as main, a clean
-  // checkout, no first commit or origin, and remote_omitted set to false.
+  // leaves the operation as it was. A clean start reports both branches as main, a clean
+  // checkout, no first commit or origin, and remote_omitted set to false. A reviewed setup can
+  // include starter files and an origin. Reviewed files form one local first commit.
+  // Publication needs separate approval. A check never registers the repository. An interrupted setup retries
+  // with the same key and verifies the original destination and remote before resuming.
   // A correlated but contradictory success produces the path-unusable refusal and
   // changes no folder. A fixed runner refusal means the attempt left no usable new folder.
   // Creation and manual attachment use the same machine-locked resolved-path lookup.
@@ -612,6 +616,29 @@ message Project {
   bool import_scope_ready = 28;
   // Only import projects have a status. Studio derives it from verified work.
   ImportStatus import_status = 29;
+  // Each part of the discovery has its result, or the owner goes on without it. Before that the
+  // server takes no scope choice, neither a question of the lead nor an answer of the owner.
+  bool import_discovery_settled = 260;
+  // True for a project that has no repository. Its agents work in a private folder that the machine
+  // keeps for the project, and repository_id names no repository that a list shows.
+  bool without_repository = 100;
+  // The identifier of the workflow of the project's newest run.
+  string workflow_id = 101;
+  // Where the newest run of a workflow of steps is. Absent for a workflow of phases, whose stage says
+  // where the project is.
+  ProjectRun run = 102;
+  // True while the owner has ended the current import and the lead owes a report.
+  bool import_end_requested = 276;
+}
+
+// ProjectRun says where a project is whose workflow has steps and no phases.
+message ProjectRun {
+  // The state of the run.
+  WorkflowRunState state = 1;
+  // The name of the step that the run is at. Empty after the run ended.
+  string step_name = 2;
+  // The state of that step.
+  WorkflowStepState step_state = 3;
 }
 
 // The lifecycle of an import project.
@@ -635,12 +662,14 @@ message ImportDiscoveryPart {
   string state = 2;
   // The current scout, if one has started.
   string worker_id = 3;
-  // A safe progress description.
+  // A safe progress description. For a part that waits or ended without a result, the reason.
   string detail = 4;
   // The Architecture analysis job, when applicable.
   string job_id = 5;
   // Only on products. The lead confirmed one product without an owner question.
   bool single_product = 6;
+  // The owner goes on without the result of this part. A later result still replaces the state.
+  bool waived = 260;
 }
 
 // ProjectKind is whether a project is ordinary work or the repository's own project.
@@ -765,6 +794,28 @@ message CreateRepositoryRequest {
   // of ASCII letters, digits, dots, dashes and underscores, excluding "." and "..".
   // The joined path must fit within 8,192 bytes.
   string name = 2;
+  // The shared setup of the two choices in the plus menu.
+  RepositoryCreation setup = 170;
+  // Check availability without creating anything.
+  bool check_only = 171;
+  // Read the outcome of the original key without advancing it.
+  bool status_only = 172;
+}
+
+// RepositoryCreation describes the reviewed files and the optional GitHub destination.
+message RepositoryCreation {
+  // Empty selects the workspace or configured root of this runner.
+  string parent_folder = 1;
+  // Relative text files, including .gitignore. Empty means start clean.
+  map<string, string> files = 2;
+  string host = 3;
+  string account = 4;
+  string owner = 5;
+  bool public = 6;
+  bool create_remote = 7;
+  bool publish = 8;
+  // The retained key of a refused attempt being corrected.
+  string previous_key = 170;
 }
 
 // CreateRepositoryResponse returns the saved repository and the folder for this operation.
@@ -774,6 +825,14 @@ message CreateRepositoryResponse {
   // The specific saved folder, with the same identifier, machine and resolved path as
   // its entry in the repository watch.
   RepositoryFolder folder = 2;
+  // The path checked by the runner.
+  string destination = 170;
+  // The confirmed GitHub owner and name.
+  string remote_created = 171;
+  bool published = 172;
+  bool pending = 173;
+  bool folder_created = 174;
+  bool publication_failed = 175;
 }
 
 // CreateProjectRequest identifies the checkout, initial goal and choices for a new lead.
@@ -821,6 +880,16 @@ message CreateProjectRequest {
   // The owner selected an offline source and accepted stopping it on reconnect.
   string recover_disconnected_start_id = 18;
   reserved 19;
+  // The workflow of the project. Empty uses the repository's choice, and then the shipped build
+  // loop. A project without a repository must name one.
+  string workflow_id = 100;
+  // True for a project without a repository. repository_id, merge_target and plan_goal_id are then
+  // absent.
+  bool without_repository = 101;
+  // True when the owner picked no account, and sign_in_id only names the one that Studio showed.
+  // Another account of the harness can then lead the project. Without it, sign_in_id is the owner's
+  // choice, and the lead starts, waits and resumes with that account only.
+  bool sign_in_preferred = 102;
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.
@@ -1171,6 +1240,9 @@ message ImportExtras {
   repeated ImportExtraChoice cells = 2;
   // Server-resolved suite keys. Empty means no baseline is authorized.
   repeated string suites = 3;
+  // Server-resolved. The SHA-256 in hexadecimal of the test definition that the owner confirmed for
+  // these suites. Another definition never runs in the import.
+  string test_definition_sha256 = 260;
 }
 
 // ImportExtraChoice is the owner's choice for one cell of the Extras step: a component and a kind of extra.

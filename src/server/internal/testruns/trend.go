@@ -15,8 +15,8 @@ import (
 
 // GetTestTrend reads the 30 newest finished all-scope runs that ran the selected suite.
 func (p *Part) GetTestTrend(ctx context.Context, req *connect.Request[lgtmv1.GetTestTrendRequest]) (*connect.Response[lgtmv1.GetTestTrendResponse], error) {
-	repository, suite := req.Msg.GetRepositoryId(), req.Msg.GetSuiteKey()
-	if !lowerUUID.MatchString(repository) {
+	suite := req.Msg.GetSuiteKey()
+	if !validPlace(req.Msg.GetRepositoryId(), req.Msg.GetProjectId()) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
 	}
 	if !link.TestSuiteKey.MatchString(suite) {
@@ -24,7 +24,8 @@ func (p *Part) GetTestTrend(ctx context.Context, req *connect.Request[lgtmv1.Get
 	}
 	response := &lgtmv1.GetTestTrendResponse{}
 	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		if err := checkRepository(ctx, tx, repository); err != nil {
+		repository, err := placeOf(ctx, tx, req.Msg.GetRepositoryId(), req.Msg.GetProjectId())
+		if err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `

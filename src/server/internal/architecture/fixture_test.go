@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,6 +39,8 @@ func testLimits() Limits {
 		PollMin: 3 * time.Millisecond, PollMax: 15 * time.Millisecond, Tick: 20 * time.Millisecond,
 		Lease: 3 * time.Second, OfflineGrace: 120 * time.Millisecond, PlanningLimit: 20 * time.Second,
 		CallTimeout: 5 * time.Second, ProbeTTL: time.Hour,
+		// The tests of the dedicated agent describe large maps with it alone. shares_test.go splits them.
+		SplitAbove: 10_000,
 	}
 }
 
@@ -289,24 +292,67 @@ type sent struct {
 	choice                     AgentChoice
 }
 
+// logBuffer keeps the log of a service that writes from several goroutines.
+type logBuffer struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.Write(p)
+}
+
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.String()
+}
+
 // fakeChats records what the part asks of the conversations and hands out agents.
 type fakeChats struct {
 	mu     sync.Mutex
 	starts []sent
 	sends  []sent
-	// interrupts holds the chats whose agent was stopped.
+	// describers are the starts of agents that describe a share, and describerErr refuses them.
+	describers   []sent
+	describerErr error
+	// describerMax is how many of them the machine has a place for. Zero has no limit.
+	describerMax int
+	// interrupts holds the chats whose agent was stopped. Their agents end at once, unless slow.
 	interrupts []string
+	slow       bool
 	// ended holds the chats whose agent failed without a turn.
 	ended map[string]bool
 	// refuseAgent makes every started agent fail without a turn, as an older runner does.
 	busy        bool
 	refuseAgent bool
-	startErr    error
-	sendErr     error
-	seq         int
+	// endCause names why an agent that ended did.
+	endCause string
+	startErr error
+	sendErr  error
+	seq      int
+	// contact runs inside every write that reaches an agent, where the real conversations lock its machine.
+	contact func(ctx context.Context, tx *store.Tx) error
+	// living holds the machines on which agents of the repository still live.
+	living []string
 }
 
-func (c *fakeChats) Start(_ context.Context, _ *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error) {
+func (c *fakeChats) reach(ctx context.Context, tx *store.Tx) error {
+	c.mu.Lock()
+	contact := c.contact
+	c.mu.Unlock()
+	if contact == nil {
+		return nil
+	}
+	return contact(ctx, tx)
+}
+
+func (c *fakeChats) Start(ctx context.Context, tx *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error) {
+	if err := c.reach(ctx, tx); err != nil {
+		return Conversation{}, err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.startErr != nil {
@@ -324,23 +370,75 @@ func (c *fakeChats) Start(_ context.Context, _ *store.Tx, repositoryID string, c
 	return conversation, nil
 }
 
-func (c *fakeChats) Busy(context.Context, *store.Tx, string) (bool, error) {
+// StartDescriber numbers the chats apart from those of Start, as describer-1 with describer-agent-1.
+func (c *fakeChats) StartDescriber(ctx context.Context, tx *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error) {
+	if err := c.reach(ctx, tx); err != nil {
+		return Conversation{}, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.describerErr != nil {
+		return Conversation{}, c.describerErr
+	}
+	running := 0
+	for _, d := range c.describers {
+		if !c.gone(d.chatID) {
+			running++
+		}
+	}
+	if c.describerMax > 0 && running >= c.describerMax {
+		return Conversation{}, machines.ErrAgentLimitReached
+	}
+	n := len(c.describers) + 1
+	conversation := Conversation{ChatID: fmt.Sprintf("describer-%d", n), AgentID: fmt.Sprintf("describer-agent-%d", n)}
+	c.describers = append(c.describers, sent{repositoryID: repositoryID, chatID: conversation.ChatID, text: title + "\n" + opening, choice: choice})
+	return conversation, nil
+}
+
+func (c *fakeChats) Busy(context.Context, machines.Querier, string) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.busy, nil
 }
 
-func (c *fakeChats) Interrupt(_ context.Context, _ *store.Tx, chatID string) error {
+func (c *fakeChats) Interrupt(ctx context.Context, tx *store.Tx, chatID string) error {
+	if err := c.reach(ctx, tx); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.interrupts = append(c.interrupts, chatID)
 	return nil
 }
 
-func (c *fakeChats) Ended(_ context.Context, _ *store.ReadTx, chatID string) (bool, error) {
+func (c *fakeChats) Ended(_ context.Context, _ *store.ReadTx, chatID string) (bool, string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.ended[chatID] || slices.Contains(c.interrupts, chatID), nil
+	return c.gone(chatID), c.endCause, nil
+}
+
+func (c *fakeChats) gone(chatID string) bool {
+	return c.ended[chatID] || !c.slow && slices.Contains(c.interrupts, chatID)
+}
+
+// set changes the conversations while the server uses them.
+func (c *fakeChats) set(change func(*fakeChats)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	change(c)
+}
+
+// Machines adds the machine of the newest conversation, as the real one reads it from the agent.
+func (c *fakeChats) Machines(ctx context.Context, q machines.Querier, repositoryID, chatID string) ([]string, error) {
+	c.mu.Lock()
+	found := slices.Clone(c.living)
+	c.mu.Unlock()
+	if chatID == "" {
+		return found, nil
+	}
+	var current string
+	err := q.QueryRow(ctx, "SELECT runner_id FROM architecture_repositories WHERE repository_id=$1", repositoryID).Scan(&current)
+	return append(found, current), err
 }
 
 func (c *fakeChats) interrupted() []string {
@@ -349,7 +447,10 @@ func (c *fakeChats) interrupted() []string {
 	return append([]string(nil), c.interrupts...)
 }
 
-func (c *fakeChats) Send(_ context.Context, _ *store.Tx, chatID, text string) error {
+func (c *fakeChats) Send(ctx context.Context, tx *store.Tx, chatID, text string) error {
+	if err := c.reach(ctx, tx); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.sendErr != nil {
@@ -574,11 +675,15 @@ func (r *fakeReader) Completion() graph.Completion {
 	return graph.Completion{Done: done, Required: required, Review: review}
 }
 
-func (r *fakeReader) PendingDescriptions(limit int) ([]graph.PendingItem, int) {
+func (r *fakeReader) Refused() []graph.Description { return nil }
+
+func (r *fakeReader) Wording() *graph.Wording { return graph.NewWording() }
+
+func (r *fakeReader) PendingDescriptions(limit int, only []string) ([]graph.PendingItem, int) {
 	var out []graph.PendingItem
 	total := 0
 	for _, path := range r.described {
-		if r.has(path) {
+		if r.has(path) || only != nil && !slices.Contains(only, "f:"+path) {
 			continue
 		}
 		total++
@@ -751,6 +856,8 @@ func (r *fakeReader) Export(format lgtmv1.ArchitectureExportFormat, _ *lgtmv1.Ar
 
 // fixture is one database with two repositories, each with a saved folder on its own client.
 type fixture struct {
+	// log holds what the service logged.
+	log    logBuffer
 	t      *testing.T
 	db     *store.Store
 	hub    *fakeHub
@@ -927,8 +1034,11 @@ func (f *fixture) startStoppable(limits Limits) (*Service, func()) {
 	if f.real {
 		engine = Engine{}
 	}
-	svc, err := New(Options{Store: f.db, Shutdown: life, Machines: f.hub, Conversations: f.chats, Engine: engine, Limits: limits, TeamWork: f.teamWork, ImportModels: f.importModels})
+	svc, err := New(Options{Store: f.db, Shutdown: life, Machines: f.hub, Conversations: f.chats, Engine: engine, Limits: limits, TeamWork: f.teamWork, ImportModels: f.importModels, Logger: slog.New(slog.NewTextHandler(&f.log, nil))})
 	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := svc.ReconcileDatabase(life); err != nil {
 		f.t.Fatal(err)
 	}
 	done := make(chan struct{})
@@ -1141,4 +1251,15 @@ VALUES ($1, 'start', $2, $3, 'claude', '', $4, 'account', $5, 'v1', true, $6, $7
 			agentID, int64(turn), f.machine, f.repo, time.Now().UTC(), tokens, priced, cost)
 		return err
 	})
+}
+
+// distinctText is a name and a sentence for the item with a number, in words that few other numbers
+// share, as an agent writes that read each file.
+func distinctText(n int) (label, summary string) {
+	does := strings.Fields("Prices Packs Ships Counts Sorts Prints Weighs Labels Books Refunds Tracks Greets Bills Stacks Audits Taxes Quotes Routes Grades Merges Holds")
+	what := strings.Fields("parcels baskets invoices coupons pallets returns receipts samples vouchers gifts stamps crates orders tickets rebates carts swaps")
+	who := strings.Fields("drivers clerks buyers auditors suppliers couriers cashiers managers packers students tenants farmers bakers")
+	when := strings.Fields("overnight weekly twice abroad early late indoors monthly offline daily yearly")
+	verb, thing, person, moment := does[n%len(does)], what[n*7%len(what)], who[n*5%len(who)], when[n*3%len(when)]
+	return strings.TrimSuffix(verb, "s") + " " + thing + " " + moment, verb + " " + moment + " " + thing + " so that " + person + " find them " + when[n/11%len(when)] + "."
 }

@@ -1,0 +1,6 @@
+{
+  "componentPath": "src/client",
+  "preparePackages": true,
+  "packageManifests": ["src/client/ui/package.json"],
+  "workspaceLockfiles": ["pnpm-lock.yaml"]
+}

@@ -614,6 +614,7 @@ func testProjectReportRefusals(t *testing.T) {
 		key, sentence string
 		refusal       linkv1.FolderRefusal
 	}{
+		{"repository_busy", "The inspection timed out waiting for another operation in this repository.", linkv1.FolderRefusal_FOLDER_REFUSAL_BUSY},
 		{"not_found", "Nothing exists at this path.", linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND},
 		{"not_a_folder", "The path is not a folder.", linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER},
 		{"not_a_git_repository", "The folder is not a Git repository.", linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY},

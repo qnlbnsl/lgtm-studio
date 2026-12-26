@@ -13,7 +13,7 @@ import type { Machine, Project, Repo, Route, State } from '../types';
 import { t as tx } from '../texts';
 import { captureSession, projectRecord, reason, setRunnerRoles, type RunnerRoles } from '../server/sync';
 import * as tests from '../server/tests';
-import type { GetTestRunResponse, GetTestSettingsResponse, TestLeg, TestResult, TestRun } from '../server/tests';
+import type { GetTestRunResponse, GetTestSettingsResponse, ListTestResultsResponse, TestLeg, TestResult, TestRun } from '../server/tests';
 import '../css/tests.css';
 
 const said = (e: unknown) => act.toast(reason(e), 'error');
@@ -27,18 +27,20 @@ function RoleSwitch({ on, label, onChange, disabled }: { on: boolean; label: str
   </span>;
 }
 
-/** The two roles of a machine in its approval (rule 2). Both are on at first, and at least one stays on to approve. */
+/** Approval requires at least one role. */
 export function ApprovalRoles({ value, onChange }: { value: RunnerRoles; onChange: (roles: RunnerRoles) => void }) {
-  if (!tests.testsOffered()) return null;
+  const [previewChosen, setPreviewChosen] = useState(false);
+  if (!tests.rolesOffered()) return null;
   return <span class="ts-roles" role="group" aria-label={tx('tests.roles.roles')}>
-    <RoleSwitch on={value.runsAgents} label={tx('tests.roles.agents')} onChange={(runsAgents) => onChange({ ...value, runsAgents })} />
+    <RoleSwitch on={value.runsAgents} label={tx('tests.roles.agents')} onChange={(runsAgents) => onChange({ ...value, runsAgents, runsPreviews: previewChosen ? value.runsPreviews : runsAgents })} />
     <RoleSwitch on={value.runsTests} label={tx('tests.roles.tests')} onChange={(runsTests) => onChange({ ...value, runsTests })} />
+    <RoleSwitch on={value.runsPreviews} label={tx('tests.roles.preview')} onChange={(runsPreviews) => { setPreviewChosen(true); onChange({ ...value, runsPreviews }); }} />
   </span>;
 }
-/** The roles of a new approval: both on. */
-export const BOTH_ROLES: RunnerRoles = { runsAgents: true, runsTests: true };
+/** Preview follows Agents until the owner chooses it independently. */
+export const DEFAULT_ROLES: RunnerRoles = { runsAgents: true, runsTests: true, runsPreviews: true };
 /** True when an approval may be sent with these roles. */
-export const rolesChosen = (roles: RunnerRoles): boolean => !tests.testsOffered() || roles.runsAgents || roles.runsTests;
+export const rolesChosen = (roles: RunnerRoles): boolean => !tests.rolesOffered() || roles.runsAgents || roles.runsTests || roles.runsPreviews;
 
 /** The facts of a runner under its name on the Machines page, with "No memory cap" when no cap holds there (rule 66). */
 export function RunnerFacts({ m }: { m: Machine }) {
@@ -63,7 +65,7 @@ export function RunnerTools({ m }: { m: Machine }) {
 }
 
 /** The roles, the slots, the processor type and the tools of a machine, in its details. */
-export function MachineRolesDetail({ m }: { m: Machine }) {
+export function MachineRolesDetail({ m, compact = false }: { m: Machine; compact?: boolean }) {
   const roles = tests.machineRoles(m);
   const [busy, setBusy] = useState(false);
   if (!roles) return null;
@@ -73,16 +75,20 @@ export function MachineRolesDetail({ m }: { m: Machine }) {
     setBusy(true);
     void setRunnerRoles(scope, m.id, next, slots).then(() => setBusy(false), (e) => { if (scope.isCurrent()) { setBusy(false); said(e); } });
   };
-  const current: RunnerRoles = { runsAgents: roles.runsAgents, runsTests: roles.runsTests };
+  const current: RunnerRoles = { runsAgents: roles.runsAgents, runsTests: roles.runsTests, runsPreviews: roles.runsPreviews };
   // The last role on cannot be turned off: the server refuses a machine without a role.
   const flip = (key: keyof RunnerRoles) => (on: boolean) => save({ ...current, [key]: on }, roles.testSlots);
+  const only = Object.values(current).filter(Boolean).length === 1;
   const most = m.cores || 4096;
+  const switches = <div class="ts-roles">
+    <RoleSwitch on={roles.runsAgents} label={tx('tests.roles.agents')} disabled={busy || roles.runsAgents && only} onChange={flip('runsAgents')} />
+    <RoleSwitch on={roles.runsTests} label={tx('tests.roles.tests')} disabled={busy || roles.runsTests && only} onChange={flip('runsTests')} />
+    <RoleSwitch on={roles.runsPreviews} label={tx('tests.roles.preview')} disabled={busy || roles.runsPreviews && only} onChange={flip('runsPreviews')} />
+  </div>;
+  if (compact) return <div class="ts-machine-row" role="group" aria-label={m.name}><strong>{m.name}</strong>{switches}</div>;
   return <div class="ts-machine">
     <h3>{tx('tests.roles.roles')}</h3>
-    <div class="ts-roles">
-      <RoleSwitch on={roles.runsAgents} label={tx('tests.roles.agents')} disabled={busy || roles.runsAgents && !roles.runsTests} onChange={flip('runsAgents')} />
-      <RoleSwitch on={roles.runsTests} label={tx('tests.roles.tests')} disabled={busy || roles.runsTests && !roles.runsAgents} onChange={flip('runsTests')} />
-    </div>
+    {switches}
     {roles.runsTests && <>
       <dl class="dl" style="margin-top:6px">
         <dt><label for={'slots-' + m.id}>{tx('tests.machine.test_slots')}</label></dt>
@@ -201,6 +207,7 @@ function RunDetail({ s, run }: { s: State; run: TestRun }) {
       {!open && <span class="muted num">{tx('tests.runs.test_time', { time: tests.duration(run.testMilliseconds) })}</span>}
       {!open && <span class="muted num">{tx('tests.runs.wall_time', { time: tests.duration(run.wallMilliseconds) })}</span>}
       {run.proofStatus && <span>{run.proofStatus}</span>}
+      {open && run.waitsFor && <span class="warn-text">{run.waitsFor}</span>}
     </div>
     <div class="wf-jobs">
       <nav class="wf-joblist" aria-label={tx('tests.runs.suites')}>
@@ -226,8 +233,37 @@ function RunDetail({ s, run }: { s: State; run: TestRun }) {
       <Results label={tx('tests.runs.failed_tests')} rows={page.failed} output />
       <Results label={tx('tests.runs.over_budget')} rows={page.overBudget} budget />
       <Results label={tx('tests.runs.slowest_tests')} rows={page.slowest} ordered />
+      <AllResults run={run} />
     </div>}
   </section>;
+}
+
+/** Every result of a run that ended, one page at a time. The first page is read when the owner opens the section. */
+function AllResults({ run }: { run: TestRun }) {
+  // The tokens of the pages up to the shown one. The first page has the empty token.
+  const [tokens, setTokens] = useState<string[]>([]);
+  const [page, setPage] = useState<ListTestResultsResponse | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const read = (next: string[]) => {
+    const scope = captureSession();
+    if (!scope?.isCurrent() || busy) return;
+    setBusy(true);
+    void tests.listTestResults(scope, run.id, next.at(-1)!).then((reply) => {
+      setPage(reply); setTokens(next); setError(''); setBusy(false);
+    }, (e) => { if (scope.isCurrent()) { setError(reason(e)); setBusy(false); } });
+  };
+  return <details class="ts-all" aria-busy={busy} onToggle={(e) => { if (e.currentTarget.open && !page) read(['']); }}>
+    <summary>{tx('tests.runs.all_results')}</summary>
+    {page && page.results.length === 0 && <p class="muted" data-empty>{tx('tests.runs.no_results')}</p>}
+    {page && <Results label={tx('tests.runs.all_results_page', { page: tokens.length })} rows={page.results} output budget />}
+    {error && <p class="row" role="alert"><span class="error-text">{error}</span>
+      {!page && <button type="button" class="btn sm" disabled={busy} onClick={() => read([''])}>{tx('tests.runs.retry')}</button>}</p>}
+    {page && (tokens.length > 1 || page.nextPageToken) && <nav class="row" aria-label={tx('tests.runs.pages')}>
+      <button type="button" class="btn sm" disabled={busy || tokens.length < 2} onClick={() => read(tokens.slice(0, -1))}>{tx('tests.runs.previous')}</button>
+      <button type="button" class="btn sm" disabled={busy || !page.nextPageToken} onClick={() => read([...tokens, page.nextPageToken])}>{tx('tests.runs.next')}</button>
+    </nav>}
+  </details>;
 }
 
 function LegDetail({ s, leg }: { s: State; leg: TestLeg }) {
@@ -367,6 +403,7 @@ export function RepoTests({ s, repo, route }: { s: State; repo: Repo; route: Rou
       if (run) { const q = new URLSearchParams(route.query); q.set('run', run.id); swap(`/r/${repo.id}/tests?${q}`); }
     }, (e) => { if (scope.isCurrent()) { setStarting(false); said(e); } });
   };
+  const machines = s.machines.filter((m) => m.status !== 'pairing' && tests.machineRoles(m));
   return <div class="wf ts-scroll" data-main>
     <div class="wf-body wf-wide ts-view">
       <div>
@@ -382,6 +419,10 @@ export function RepoTests({ s, repo, route }: { s: State; repo: Repo; route: Rou
         <span class="grow" />
         <button type="button" class="btn" disabled={starting || !settings || !!(settings.proposals.length && !settings.definition)} onClick={() => runAll()}><Icon name="play" size={13} />{tx('tests.view.run_all_tests')}</button>
       </div>
+      {machines.length > 0 && <details class="ts-machine-roles">
+        <summary>{tx('tests.roles.machines')}</summary>
+        {machines.map((m) => <MachineRolesDetail key={m.id} m={m} compact />)}
+      </details>}
       {settings?.fullRun === 'before_merge' && merges.map((p) =>
         <button key={p.id} type="button" class="btn sm" onClick={() => runAll(p.id)}
           disabled={starting || runs.some((run) => run.projectId === p.id && !run.agentId && tests.runOpen(run))}>
@@ -583,18 +624,19 @@ export function useTestBellEntries(s: State): TestBellEntries {
   const entries: TestBellEntries['entries'] = [];
   let proposals = 0; let failed = 0;
   for (const row of rows) {
-    const repo = s.repos.find((r) => r.id === row.repositoryId)?.name ?? tx('tests.bell.a_repository');
+    const repo = s.repos.find((r) => r.id === row.repositoryId)?.name ?? s.projects.find((p) => p.id === row.projectId)?.name ?? tx('tests.bell.a_repository');
+    const testsPage = row.repositoryId ? `/r/${row.repositoryId}/tests` : `/p/${row.projectId}/actions`;
     const { entry } = row;
     if (entry.case === 'proposal') {
       proposals++;
       const seen = entry.value.seenAt ? timestampMs(entry.value.seenAt) : 0;
       entries.push({ id: 'test-proposal:' + entry.value.id, label: tx('tests.bell.proposal', { repo }),
-        hint: seen ? tx('workflow.run_detail.ago', { ago: ago(seen, now) }) : '', onSelect: () => go(`/r/${row.repositoryId}/tests`) });
+        hint: seen ? tx('workflow.run_detail.ago', { ago: ago(seen, now) }) : '', onSelect: () => go(testsPage) });
     } else if (entry.case === 'failedRun') {
       failed++;
       const run = entry.value;
       entries.push({ id: 'test-run:' + run.id, label: tx('tests.bell.failed_run', { outcome: tests.runWord(run.state), repo }),
-        hint: commitOf(run), onSelect: () => go(run.projectId ? `/p/${run.projectId}/actions?run=${run.id}` : `/r/${row.repositoryId}/tests?run=${run.id}`) });
+        hint: commitOf(run), onSelect: () => go(run.projectId ? `/p/${run.projectId}/actions?run=${run.id}` : `${testsPage}?run=${run.id}`) });
     }
   }
   return { entries, proposals, failed };

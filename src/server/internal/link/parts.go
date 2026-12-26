@@ -126,6 +126,12 @@ const (
 	OutcomeHistoryRestored SettlementOutcome = "history_restored"
 )
 
+// Undelivered reports that the command ended before the machine acted on it, so that the same command can be
+// sent again.
+func (o SettlementOutcome) Undelivered() bool {
+	return o == OutcomeExpired || o == OutcomeTimedOut || o == OutcomeInterrupted || o == OutcomeHistoryRestored
+}
+
 type Settlement struct {
 	MachineID       string
 	Command         *linkv1.Command
@@ -136,6 +142,9 @@ type Settlement struct {
 	PushInstallationID *int64
 	// DeferForAgentStarts tells the owner to persist the effect until fresh inventory arrives.
 	DeferForAgentStarts bool
+	// RunnerTooOld tells that a failed command was never sent, because this runner would have done
+	// something else.
+	RunnerTooOld bool
 }
 
 type feedRefreshKey struct{}
@@ -151,6 +160,8 @@ func withFeedRefresh(ctx context.Context) context.Context {
 }
 
 type Admission struct {
+	// The runner has acknowledged events beyond the database history.
+	ServerRestored             bool
 	MachineID, StreamID, RunID string
 	FirstEventNumber           uint64
 	Ready                      bool

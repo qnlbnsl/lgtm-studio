@@ -8,7 +8,7 @@ import * as server from '../server/sync';
 import { t } from '../texts';
 import type { DialogState, JoiningRunner, State } from '../types';
 import { Dialog } from '../ui';
-import { ApprovalRoles, BOTH_ROLES, rolesChosen } from './tests';
+import { ApprovalRoles, DEFAULT_ROLES, rolesChosen } from './tests';
 
 type Props = { s: State; d: DialogState };
 type Enrollment = Awaited<ReturnType<typeof server.getRunnerEnrollment>>;
@@ -303,7 +303,7 @@ function Approve({ s, d, scope, found }: SessionProps & { found: JoiningRunner }
   const [failed, setFailed] = useState('');
   const [typed, setTyped] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [roles, setRoles] = useState(BOTH_ROLES);
+  const [roles, setRoles] = useState(DEFAULT_ROLES);
   const name = typed ?? offeredName(found.host);
   const taken = s.machines.some((m) => m.name.toLowerCase() === name.trim().toLowerCase());
   const confirm = () => {

@@ -62,6 +62,9 @@ func TestScanCountsPinnedPartsAsInstalled(t *testing.T) {
 func TestScanPrefersTheProgramOnTheSearchPath(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "opencode"), []byte("#!/bin/sh\necho 1.0.0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	program := filepath.Join(dir, "codex")
 	if err := os.WriteFile(program, []byte("#!/bin/sh\necho 'codex-cli 0.98.0'\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -70,6 +73,9 @@ func TestScanPrefersTheProgramOnTheSearchPath(t *testing.T) {
 		SearchPath: []string{dir}, Home: t.TempDir(),
 		Pinned: func(harness.Name) (string, bool) { return "0.172.0", true },
 	})
+	if oc := foundOf(t, found, harness.OpenCode); !oc.Installed || oc.Version != "0.172.0" || oc.Path != "" {
+		t.Fatal("OpenCode should report the verified cache instead of an unrelated installation")
+	}
 	if codex := foundOf(t, found, harness.Codex); !codex.Installed || codex.Version != "0.98.0" || codex.Path != program {
 		t.Fatalf("Codex on the search path = %+v, want 0.98.0 at %s", codex, program)
 	}

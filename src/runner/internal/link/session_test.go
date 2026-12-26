@@ -472,7 +472,7 @@ func hasFixtureInventory(inventory *linkv1.HarnessesFound) bool {
 		names = append(names, row.GetName())
 	}
 	slices.Sort(names)
-	return slices.Equal(names, []string{"antigravity", "claude", "codex", "cursor"})
+	return slices.Equal(names, []string{"antigravity", "claude", "codex", "cursor", "opencode"})
 }
 
 func TestRetryFailureExitsAndKeepsStore(t *testing.T) {

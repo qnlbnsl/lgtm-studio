@@ -25,7 +25,7 @@ type architectureCalls struct {
 
 // The fixture plays the Agents part for the dedicated conversations. It writes the agent to the
 // real table in the caller's transaction, so a rollback takes the agent with the chat.
-func (f *fixture) StartArchitectureChat(ctx context.Context, tx *store.Tx, chatID string, req *webv1.CreateChatRequest) (string, error) {
+func (f *fixture) StartArchitectureChat(ctx context.Context, tx *store.Tx, chatID, _ string, req *webv1.CreateChatRequest) (string, error) {
 	id, err := store.NewID()
 	if err != nil {
 		return "", err
@@ -125,7 +125,7 @@ func (f *fixture) ended(c *chats.ArchitectureConversations, chatID string) bool 
 	var ended bool
 	if err := f.db.Read(f.t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
 		var err error
-		ended, err = c.Ended(ctx, tx, chatID)
+		ended, _, err = c.Ended(ctx, tx, chatID)
 		return err
 	}); err != nil {
 		f.t.Fatal(err)
@@ -319,7 +319,23 @@ func testArchitectureConversationReplacesAndSends(t *testing.T, f *fixture) {
 		t.Fatalf("The agent received %q.", f.architecture.sent[first.AgentID])
 	}
 
-	// A second start for the repository ends the first conversation and leaves the other repository's.
+	// An agent that describes a share of the map runs beside the conversation, and no list shows it.
+	var describer architecture.Conversation
+	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) (err error) {
+		describer, err = c.StartDescriber(ctx, tx, repoID, architectureChoice(), "Architecture descriptions", "Describe your share.")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.architecture.stopped) != 0 || f.agentState(first.AgentID) != "working" || f.agentState(describer.AgentID) != "working" {
+		t.Fatalf("The start of a describing agent stopped %q.", f.architecture.stopped)
+	}
+	if rows := f.listArchitecture(repoID); len(rows) != 1 || rows[0].Id != first.ChatID {
+		t.Fatalf("The Architecture page lists the describing agent: %v", rows)
+	}
+
+	// A second start for the repository ends the first conversation. It leaves the describing agent
+	// and the other repository's conversation.
 	second, err := f.startArchitecture(c, repoID, "Architecture", "Read the new scan.")
 	if err != nil {
 		t.Fatal(err)
@@ -332,6 +348,22 @@ func testArchitectureConversationReplacesAndSends(t *testing.T, f *fixture) {
 	}
 	if f.agentState(first.AgentID) != "stopped" || f.agentState(second.AgentID) != "working" || f.agentState(elsewhere.AgentID) != "working" {
 		t.Fatal("The earlier conversation was not ended alone.")
+	}
+	// The steps that reach an agent lock these machines first. An agent that ended counts only when its
+	// own conversation is named.
+	f.exec("UPDATE agents SET machine_id = 'earlier' WHERE id = $1", first.AgentID)
+	for chatID, want := range map[string][]string{"": {runnerID}, second.ChatID: {runnerID}, first.ChatID: {runnerID, "earlier"}} {
+		var got []string
+		if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) (err error) {
+			got, err = c.Machines(ctx, tx, repoID, chatID)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Fatalf("The conversations of the repository need the machines %q, want %q.", got, want)
+		}
 	}
 	rows := f.listArchitecture(repoID)
 	if len(rows) != 2 {
@@ -437,4 +469,25 @@ func testArchitectureConversationLeavesWithRepository(t *testing.T, f *fixture) 
 	if err := f.service.Sweep(t.Context(), time.Now()); err != nil || len(f.architecture.stopped) != 2 {
 		t.Fatalf("A second sweep stopped %q (%v).", f.architecture.stopped, err)
 	}
+}
+
+func TestArchitectureUnreadableAccount(t *testing.T) {
+	t.Parallel()
+	onBothStores(t, func(t *testing.T, f *fixture) {
+		c := chats.NewArchitectureConversations(f)
+		chat, err := f.startArchitecture(c, repoID, "Architecture", "Read the scan.")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.exec("UPDATE agents SET state='failed',active_turn=NULL,failure_reason='account_unreadable' WHERE id=$1", chat.AgentID)
+		if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+			ended, reason, err := c.Ended(ctx, tx, chat.ChatID)
+			if !ended || reason != "Studio could not verify the selected account on this machine." {
+				t.Errorf("Ended %v with reason %q", ended, reason)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

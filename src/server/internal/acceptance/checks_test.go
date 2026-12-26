@@ -16,13 +16,21 @@ func TestChecklist(t *testing.T) {
 	}
 	one := checks[0].Id + ": opened the dialog"
 	two := checks[1].Id + ": validated zero results"
-	for _, bad := range []string{"", one, one + "\n" + one, one + "\n" + two + "\nextra: wrong", one + "\n" + checks[1].Id + ": <evidence>"} {
+	stale := "0123456789abcdef-1: opened the dialog"
+	for _, bad := range []string{"", one, one + "\n" + one, one + "\n" + two + "\n" + one, one + "\n" + two + "\n" + stale,
+		one + "\n" + two + "\n- **" + stale, one + "\n" + checks[1].Id + ": <evidence>", one + "\n" + checks[1].Id + ":\nvalidated zero results"} {
 		if Evidence(checks, bad) == nil {
 			t.Fatalf("accepted %q", bad)
 		}
 	}
 	if err := Evidence(checks, two+"\n"+one); err != nil {
 		t.Fatal(err)
+	}
+	if err := Evidence(checks, "Verdict: pass\n\n# Checks\n"+one+"\n  It kept long names.\n1. `"+checks[1].Id+"`: validated zero results\nextra: a note"); err != nil {
+		t.Fatal(err)
+	}
+	if checks[0].Evidence != "opened the dialog" || checks[1].Evidence != "validated zero results" {
+		t.Fatal(checks)
 	}
 	Set(checks, "verified", "reviewer", "a")
 	raw, _ := json.Marshal(checks)
@@ -36,7 +44,11 @@ func TestChecklist(t *testing.T) {
 	for i := range 100 {
 		fmt.Fprintf(&many, "- Screen %d\n", i)
 	}
-	if n := len(Checks("s", many.String(), "")); n != 100 {
+	hundred := Checks("s", many.String(), "")
+	if n := len(hundred); n != 100 {
 		t.Fatalf("lost checks, got %d", n)
+	}
+	if err := Evidence(hundred, "Verdict: pass"); err == nil || len(err.Error()) > maxProblemBytes || !strings.Contains(err.Error(), " more") {
+		t.Fatalf("The refusal of 100 missing checks is %v", err)
 	}
 }

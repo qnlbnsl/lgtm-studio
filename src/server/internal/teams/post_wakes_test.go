@@ -16,6 +16,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 )
@@ -50,14 +51,14 @@ UPDATE projects SET import_request_id='import' WHERE id='p1'`); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `
-INSERT INTO agents VALUES
+INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id, harness, model_id, effort_id, state) VALUES
     ($1, 'p1', $2, 'Team lead', 'team_lead', $3, 'codex', 'gpt-6.1-sol', 'medium', 'working'),
     ($4, 'p1', $2, 'Builder', 'builder', $1, 'codex', 'gpt-6.1-sol', 'medium', 'working')`, teamLead, testMachine, testLead, testWorker)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), board.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	policy := modelpolicy.New(modelpolicy.Options{Store: f.db,
@@ -70,7 +71,7 @@ INSERT INTO agents VALUES
 			}}}, nil
 		},
 	})
-	work := board.New(f.db, nil, workflow.NewService(f.db, workflow.New("", nil)))
+	work := board.New(f.db, nil, workflow.NewService(f.db))
 	work.SetModelPolicy(policy)
 	var wakes []string
 	work.SetWake(func(_ context.Context, _ *store.Tx, _, agent, _, _, _ string) (bool, error) {
@@ -186,12 +187,12 @@ func TestPassiveAndCompetingReplies(t *testing.T) {
 	}
 	f := boardToolsFixtureOn(t, db, &fakeWorkers{})
 	if err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO agents VALUES ($1,'p1',$2,'Builder','builder',$3,'codex',NULL,NULL,'working')`, testWorker, testMachine, testLead)
+		_, err := tx.Exec(ctx, `INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id, harness, model_id, effort_id, state) VALUES ($1,'p1',$2,'Builder','builder',$3,'codex',NULL,NULL,'working')`, testWorker, testMachine, testLead)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), board.Migrations()); err != nil {
+	if err = db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations(), settings.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	work := board.New(db, nil, nil)

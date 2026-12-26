@@ -636,7 +636,8 @@ func (x *SignInFinished) GetRefusalRule() string {
 
 // GetSignInRequest names the sign-in whose secret the machine fetches for a start.
 type GetSignInRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	LocalModelUrl string                 `protobuf:"bytes,160,opt,name=local_model_url,json=localModelUrl,proto3" json:"local_model_url,omitempty"`
 	// A unique nonce for this fetch, reused only on a transport retry. A runner
 	// that can coordinate renewal supplies it before receiving refresh material.
 	RenewalId string `protobuf:"bytes,2,opt,name=renewal_id,json=renewalId,proto3" json:"renewal_id,omitempty"`
@@ -674,6 +675,13 @@ func (x *GetSignInRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use GetSignInRequest.ProtoReflect.Descriptor instead.
 func (*GetSignInRequest) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_signins_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *GetSignInRequest) GetLocalModelUrl() string {
+	if x != nil {
+		return x.LocalModelUrl
+	}
+	return ""
 }
 
 func (x *GetSignInRequest) GetRenewalId() string {
@@ -1280,8 +1288,9 @@ const file_lgtm_link_v1_signins_proto_rawDesc = "" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x125\n" +
 	"\aoutcome\x18\x02 \x01(\x0e2\x1b.lgtm.link.v1.SignInOutcomeR\aoutcome\x12#\n" +
 	"\rerror_message\x18\x03 \x01(\tR\ferrorMessage\x12!\n" +
-	"\frefusal_rule\x18\x04 \x01(\tR\vrefusalRule\"O\n" +
-	"\x10GetSignInRequest\x12\x1d\n" +
+	"\frefusal_rule\x18\x04 \x01(\tR\vrefusalRule\"x\n" +
+	"\x10GetSignInRequest\x12'\n" +
+	"\x0flocal_model_url\x18\xa0\x01 \x01(\tR\rlocalModelUrl\x12\x1d\n" +
 	"\n" +
 	"renewal_id\x18\x02 \x01(\tR\trenewalId\x12\x1c\n" +
 	"\n" +

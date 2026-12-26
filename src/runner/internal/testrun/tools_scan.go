@@ -15,7 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/harness"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/toolpath"
 )
 
 // toolProbeLimit bounds one probe of a tool's version (rule 7).
@@ -67,8 +67,8 @@ func ScanTools(ctx context.Context, env []string) []Tool {
 	// Probes run on the runner itself. Neither a checkout nor another
 	// account may supply their executables or helper commands.
 	home := envValue(env, "HOME")
-	trusted := harness.ToolCheck(home)
-	path := harness.AgentSearchPath(envValue(env, "PATH"), home)
+	trusted := toolpath.ToolCheck(home)
+	path := toolpath.SearchPath(envValue(env, "PATH"), home)
 	env = []string{"PATH=" + path, "HOME=" + home, "LANG=C"}
 	tools := make([]Tool, len(toolProbes))
 	found := make([]bool, len(toolProbes))

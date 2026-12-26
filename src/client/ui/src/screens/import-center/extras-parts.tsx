@@ -1,7 +1,10 @@
 // The pieces of the Extras step that only draw: the complexity bar and the side panel of a cell.
 import type { ComponentChildren } from 'preact';
+import { useEffect, useRef } from 'preact/hooks';
 import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
+import type { ImportTestSuite } from '@lgtm/api/requests';
 import { Icon } from '../../lib';
+import { osWord } from '../../server/tests';
 import { t } from '../../texts';
 import { duration, eligible, estimateOf, type Cap, type Estimate, type ExtrasComponent, type Level } from './extras-model';
 
@@ -26,9 +29,8 @@ export function Time({ low, high }: { low: number; high: number }) {
 }
 
 /** What one extra counts: the tests or the screens of a component. */
-export function countText(cap: Cap, estimate: Estimate): string {
-  return cap === 'tests' ? t('import_center.extras.count_tests', { count: estimate.count }) : t('import_center.extras.count_screens', { count: estimate.count });
-}
+export const countText = (cap: Cap, estimate: Estimate): string => countOf(cap, estimate.count);
+export const countOf = (cap: Cap, count: number): string => t(cap === 'tests' ? 'import_center.extras.count_tests' : 'import_center.extras.count_screens', { count });
 
 function Section({ icon, title, children }: { icon: string; title: string; children: ComponentChildren }) {
   return <section class="ex-sec"><h4><Icon name={icon} size={13} />{title}</h4>{children}</section>;
@@ -49,9 +51,73 @@ export const timingClass = (value: Timing) => value === Timing.NOW ? 'ex-now' : 
 export const timingIcon = (value: Timing) => value === Timing.NOW ? 'download' : value === Timing.AS_YOU_GO ? 'refresh-cw' : 'x';
 export const firstUse = (cap: Cap) => t(cap === 'tests' ? 'import_center.extras.go_tests_cost' : 'import_center.extras.go_ui_cost');
 
+// Each word is an element of its own, so that the page knows which ones were on the screen. A long word
+// has pieces, so that no piece is taller than the place of the commands.
+const words = (text: string) => text.split(/(\s+)/).map((word, i) => i % 2 ? word
+  : <span key={i}>{word.length > 40 ? word.match(/.{1,40}/gu)!.map((piece, n) => <span key={n}>{piece}</span>) : word}</span>);
+// A line breaks between two words only, so a flag never loses its dash to the line before.
+const Commands = ({ lines }: { lines: string[] }) => <pre class="ex-code">{words(lines.join('\n'))}</pre>;
+
+/** One suite of the test definition with the exact commands and settings that the owner confirms. */
+function Suite({ suite, runs = false }: { suite: ImportTestSuite; runs?: boolean }) {
+  const facts: [string, ComponentChildren][] = [
+    [t('import_center.extras.suite_prepare'), suite.prepare.length > 0 && <Commands lines={suite.prepare} />],
+    [t('import_center.extras.suite_commands'), <Commands lines={suite.commands} />],
+    [t('import_center.extras.suite_needs'), suite.needs.join(', ')],
+    [t('import_center.extras.suite_environment'), suite.environment.length > 0 && <Commands lines={suite.environment} />],
+    [t('import_center.extras.suite_writes'), t('import_center.extras.suite_folder')],
+    [t('import_center.extras.suite_network'), t(!suite.loopback ? 'import_center.extras.suite_any'
+      : suite.prepare.length ? 'import_center.extras.suite_loopback_tests' : 'import_center.extras.suite_loopback')],
+    [t('import_center.extras.suite_platforms'), suite.platforms.map(osWord).join(', ')],
+  ];
+  const title = <><b>{suite.key}</b><span class={runs ? 'ex-tag info' : 'ex-tag outline'}>{t(runs ? 'import_center.extras.suite_runs' : 'import_center.extras.suite_rests')}</span></>;
+  const body = <>
+    <dl>{facts.map(([name, value]) => value && <div key={name}><dt>{name}</dt><dd>{typeof value === 'string' ? words(value) : value}</dd></div>)}</dl>
+    <details><summary>{t('import_center.extras.suite_settings')}</summary><pre class="ex-code">{suite.settings}</pre></details>
+  </>;
+  // The commands of a suite that runs cannot be folded away.
+  return runs ? <section class="ex-suite" data-suite={suite.key}><h5>{title}</h5>{body}</section>
+    : <details class="ex-suite" data-suite={suite.key}><summary>{title}</summary>{body}</details>;
+}
+
+/** The suites that the save confirms. It reports when every word of their facts was on the screen. */
+export function RunningSuites({ suites, replaced, unread, onSeen }: { suites: ImportTestSuite[]; replaced: boolean; unread: boolean; onSeen: () => void }) {
+  const box = useRef<HTMLDivElement>(null), unseen = useRef(new Set<Element>());
+  const seen = useRef(onSeen);
+  seen.current = onSeen;
+  useEffect(() => {
+    // The page below 940 pixels scrolls as a whole, so new commands could arrive outside of it.
+    if (replaced) box.current?.scrollIntoView({ block: 'nearest' });
+    // The focus can jump past commands, so the end of the list says nothing about the ones before it.
+    unseen.current = new Set([...box.current!.querySelectorAll('dd span')].filter(part => part.textContent && !part.childElementCount));
+    const watch = new IntersectionObserver(entries => {
+      for (const entry of entries) if (entry.intersectionRatio >= .9) {
+        unseen.current.delete(entry.target);
+        watch.unobserve(entry.target);
+      }
+      if (!unseen.current.size) seen.current();
+    }, { threshold: .9 });
+    for (const part of unseen.current) watch.observe(part);
+    return () => watch.disconnect();
+  }, []);
+  const readOn = () => {
+    const [first] = unseen.current;
+    if (!first || !box.current) return;
+    box.current.scrollIntoView({ block: 'nearest' });
+    box.current.scrollTop += first.getBoundingClientRect().top - box.current.getBoundingClientRect().top;
+  };
+  return <>
+    <div class="ex-runs" ref={box} tabIndex={0} role="group" aria-label={t('import_center.extras.suites')}>
+      {suites.map(suite => <Suite key={suite.key} suite={suite} runs />)}
+    </div>
+    {unread && <button type="button" class="btn sm" onClick={readOn}><Icon name="chevron-down" size={13} />{t('import_center.extras.suites_more')}</button>}
+  </>;
+}
+
 /** The panel of a cell: what the extra does for one component. */
-export function CellPanel({ component, cap, timing, repo, locked, choose }: {
+export function CellPanel({ component, cap, timing, repo, locked, choose, suites, runs }: {
   component: ExtrasComponent; cap: Cap; timing: Timing; repo: string; locked: boolean; choose: (value: Timing) => void;
+  suites: ImportTestSuite[]; runs: (suite: ImportTestSuite) => boolean;
 }) {
   const head = <Head icon={component.shared ? 'layers' : 'component'} title={component.name} sub={capName(cap)} path={component.path} />;
   const estimate = estimateOf(component[cap]);
@@ -60,6 +126,9 @@ export function CellPanel({ component, cap, timing, repo, locked, choose }: {
     return <div class="ex-detail">{head}<p class="ex-none"><Icon name="minus" size={14} />{absentText(cap, 'absent' in cell ? cell.absent : 'none')}</p></div>;
   }
   const tests = cap === 'tests';
+  // The suites that run stand beside the save. The suites of this component come first.
+  const resting = suites.filter(suite => !runs(suite));
+  const own = (suite: ImportTestSuite) => suite.components.includes(component.path);
   const values = { component: component.name, count: estimate?.count ?? 0, repo };
   return <div class="ex-detail">{head}
     <div class="ex-options" role="radiogroup" aria-label={t('import_center.extras.pick', { component: component.name, kind: capName(cap) })}>
@@ -74,6 +143,10 @@ export function CellPanel({ component, cap, timing, repo, locked, choose }: {
     {component.shared && <div><span class="ex-tag info"><Icon name="layers" size={11} />{t('import_center.extras.shared')}</span></div>}
     {timing === Timing.AS_YOU_GO && <Section icon="refresh-cw" title={timingName(timing)}>
       <p>{t(tests ? 'import_center.extras.go_tests_when' : 'import_center.extras.go_ui_when')}</p>
+    </Section>}
+    {tests && timing === Timing.NOW && (!suites.length || resting.length > 0) && <Section icon="terminal" title={t('import_center.extras.suites_defined')}>
+      {suites.length ? [...resting.filter(own), ...resting.filter(suite => !own(suite))].map(suite => <Suite key={suite.key} suite={suite} />)
+        : <p>{t('import_center.extras.no_definition')}</p>}
     </Section>}
     {estimate ? <div class="ex-est"><Complexity level={estimate.level} /><Time low={estimate.low} high={estimate.high} /><span class="ex-muted">{countText(cap, estimate)}</span></div>
       : <p>{t('import_center.extras.unknown')}</p>}

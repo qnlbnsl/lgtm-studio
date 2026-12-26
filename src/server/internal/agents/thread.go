@@ -20,7 +20,7 @@ import (
 const detailedThreadItemColumns = threadItemColumns + `,
     tool_kind, tool_preview, tool_output_bytes, tool_output_cut,
     coalesce(origin, 'owner'), coalesce(delivery, 'sent'), origin_agent_id, request_id, answered_request_id,
-    message_references, post_id, steps_phase, steps, turn_opened_at`
+    message_references, post_id, steps_phase, steps, turn_opened_at, undelivered_reason`
 
 // detailedThreadItemRow extends the common thread scan with tool and message details.
 type detailedThreadItemRow struct {
@@ -42,12 +42,13 @@ type detailedThreadItemRow struct {
 	// stepsPhase and steps hold the steps of a phase that an opening item carries (issue 1967).
 	stepsPhase, steps *string
 	turnOpenedAt      *time.Time
+	undelivered       webv1.MessageUndeliveredReason
 }
 
 func (r *detailedThreadItemRow) Scan(dest ...any) error {
 	return r.row.Scan(append(dest, &r.kind, &r.preview, &r.outputBytes, &r.outputCut,
 		&r.origin, &r.delivery, &r.originAgentID, &r.requestID, &r.answeredRequestID, &r.references, &r.postID,
-		&r.stepsPhase, &r.steps, &r.turnOpenedAt)...)
+		&r.stepsPhase, &r.steps, &r.turnOpenedAt, &r.undelivered)...)
 }
 
 func scanDetailedThreadItem(row pgx.Row) (*webv1.ThreadItem, error) {
@@ -65,6 +66,7 @@ func scanDetailedThreadItem(row pgx.Row) (*webv1.ThreadItem, error) {
 	if item.GetKind() == webv1.ThreadItemKind_THREAD_ITEM_KIND_USER {
 		item.Origin = threadMessageOrigins[details.origin]
 		item.Delivery = threadMessageDeliveries[details.delivery]
+		item.UndeliveredReason = details.undelivered
 		item.OriginAgentId = details.originAgentID
 		item.AnsweredRequestId = details.answeredRequestID
 		if details.turnOpenedAt != nil {

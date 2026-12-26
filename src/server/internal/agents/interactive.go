@@ -226,8 +226,12 @@ func (s *Service) startChange(ctx context.Context, tx *store.Tx, machineID, id s
 	case errors.Is(err, errResumeNotReady):
 		// Inventory opens the gate and retries this durable change.
 		return nil
-	case automaticResumeRefused(err), errors.Is(err, errModeSession), errors.Is(err, harnesssettings.ErrInteractiveUnavailable):
-		return s.failChange(ctx, tx, machineID, id, c, causeCannotResume)
+	case failsAlone(ctx, err):
+		cause := causeCannotResume
+		if publicRefusal(err) != nil || !automaticResumeRefused(err) && !errors.Is(err, errModeSession) {
+			cause = whyNotStarted(ctx, err)
+		}
+		return s.failChange(ctx, tx, machineID, id, c, cause)
 	default:
 		return err
 	}
@@ -269,6 +273,9 @@ UPDATE agents SET run_mode_change = $2, run_mode_change_cause = $3, handoff_mode
 func (s *Service) failClosedAgent(ctx context.Context, tx *store.Tx, id, cause string) error {
 	var turn int64
 	if err := tx.QueryRow(ctx, "SELECT last_turn FROM agents WHERE id = $1", id).Scan(&turn); err != nil {
+		return err
+	}
+	if err := s.noteAtStep(ctx, tx, id, cause); err != nil {
 		return err
 	}
 	return s.finishLeadState(ctx, tx, id, "failed", "other", false, false, turn,
@@ -346,7 +353,7 @@ func (s *Service) changeReleased(ctx context.Context, tx *store.Tx, machineID, i
 		return false, err
 	}
 	if c.terminalID != nil {
-		if err := terminals.EndAgent(ctx, tx, *c.terminalID, id); err != nil {
+		if err := terminals.EndAgent(ctx, tx, *c.terminalID, id, false); err != nil {
 			return false, err
 		}
 	}
@@ -399,13 +406,18 @@ UPDATE agents SET writer_closed = true, state = 'idle', active_turn = NULL, chat
 }
 
 // ApplyAgentIdleClose applies the keeper's answer to CloseWhenIdle. A program that did not become
-// idle keeps the agent in the interactive mode, and the change fails (rule 6).
+// idle keeps the agent in the interactive mode, and the change fails (rule 6). Without a change it is the
+// keeper's refusal of the stop of a finished agent.
 func (s *Service) ApplyAgentIdleClose(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentIdleClose) error {
 	lead, err := readLeadForReport(ctx, tx, machineID, report.GetAgentId(), report.GetStartId())
 	if err != nil || lead == nil || lead.final() || lead.runID == nil || *lead.runID != report.GetRunId() {
 		return err
 	}
 	c, err := readModeState(ctx, tx, report.AgentId)
+	if err == nil && c.change != changeChanging && uint64(c.writerFence) == report.GetWriterFence() &&
+		report.GetOutcome() == linkv1.IdleCloseOutcome_IDLE_CLOSE_OUTCOME_NOT_IDLE {
+		return s.stopRefused(ctx, tx, machineID, report)
+	}
 	if err != nil || c.change != changeChanging || c.closed || c.replacement || c.startMode != modeInteractive ||
 		uint64(c.writerFence) != report.GetWriterFence() {
 		return err
@@ -499,7 +511,7 @@ func (s *Service) progressInteractive(ctx context.Context, tx *store.Tx, machine
 		return nil
 	}
 	if c.nativeState == linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_EXITED {
-		return terminals.EndAgent(ctx, tx, *c.terminalID, id)
+		return terminals.EndAgent(ctx, tx, *c.terminalID, id, false)
 	}
 	if runID == nil || c.terminalRun == nil || *runID != *c.terminalRun {
 		return nil

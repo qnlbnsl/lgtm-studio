@@ -4,11 +4,9 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"strings"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -24,7 +22,7 @@ func (s *Service) SetExtrasNotice(notify AgentMessageFunc) { s.notifyExtras = no
 
 func validExtras(msg *web.FinishImportExtrasRequest) bool {
 	e := msg.GetExtras()
-	if e == nil || len(e.Suites) > 0 || len(e.Cells) > 1024 {
+	if e == nil || len(e.Suites) > 0 || e.TestDefinitionSha256 != "" || len(e.Cells) > 1024 {
 		return false
 	}
 	seen := map[web.ImportPart]map[string]bool{web.ImportPart_IMPORT_PART_TESTS: {}, web.ImportPart_IMPORT_PART_INTERFACE: {}}
@@ -89,10 +87,11 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 	if _, err := s.registry.Lock(ctx, tx, machine); err != nil {
 		return nil, err
 	}
-	// importForm takes the same project lock before creating a serial question.
+	// importForm takes the same project lock before creating a serial question. The owner can decide
+	// about a refused interface also after the import ended without it.
 	err := tx.QueryRow(ctx, `SELECT p.lead_agent_id,p.import_extras,o.test_definition,o.testing
  FROM projects p JOIN import_options o ON o.project_id=p.id
- WHERE p.id=$1 AND p.machine_id=$2 AND p.kind='import' AND p.import_start_commit IS NOT NULL AND NOT p.archived AND NOT p.deleted FOR UPDATE`, id, machine).Scan(&lead, &raw, &definition, &testing)
+ WHERE p.id=$1 AND p.machine_id=$2 AND p.kind='import' AND (p.import_status=1 OR $3 AND p.import_status IN (3,4)) AND NOT p.import_end_requested AND p.import_start_commit IS NOT NULL AND NOT p.archived AND NOT p.deleted FOR UPDATE`, id, machine, msg.ReconsiderPreviews).Scan(&lead, &raw, &definition, &testing)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errNotWaiting
 	}
@@ -106,11 +105,17 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 		if err != nil {
 			return nil, err
 		}
-		e.Suites = saved.Suites
-		if !proto.Equal(e, saved) {
+		e.Suites, e.TestDefinitionSha256 = saved.Suites, saved.TestDefinitionSha256
+		if msg.ReconsiderPreviews {
+			return result, s.reconsiderPreviews(ctx, tx, id, machine, lead, saved, e)
+		}
+		if !proto.Equal(e, saved) || saved.TestDefinitionSha256 != "" && msg.TestDefinitionSha256 != saved.TestDefinitionSha256 {
 			return nil, errNotWaiting
 		}
 		return result, nil
+	}
+	if msg.ReconsiderPreviews {
+		return nil, errNotWaiting
 	}
 	var defining bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM project_stages WHERE project_id=$1 AND phase_id='define')`, id).Scan(&defining); err != nil {
@@ -119,25 +124,17 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 	if !defining || testing != "" {
 		return nil, errNotWaiting
 	}
-	// Finish closes the open Extras question and prevents the lead from asking another.
-	// A cancelled or missing one must be replaced first or final confirmation would be impossible.
-	var needsReplacement bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (
- SELECT 1 FROM import_choices c LEFT JOIN requests r ON r.project_id=c.project_id AND r.id=c.request_id
- WHERE c.project_id=$1 AND c.kind IN ('coverage','design_source','testing','previews')
- AND (r.id IS NULL OR (NOT r.open AND (r.outcome IS NULL OR r.outcome<>$2))))`,
-		id, int16(web.RequestOutcome_REQUEST_OUTCOME_ANSWERED)).Scan(&needsReplacement); err != nil {
+	if d, err := importscope.ReadDiscovery(ctx, tx, id); err != nil {
+		return nil, err
+	} else if !d.Settled {
+		return nil, errDiscoveryOpen
+	}
+	var waiting bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_choices c JOIN requests r ON r.id=c.request_id AND r.project_id=c.project_id
+ WHERE c.project_id=$1 AND c.kind='products' AND r.open)`, id).Scan(&waiting); err != nil {
 		return nil, err
 	}
-	if needsReplacement {
-		return nil, errNotWaiting
-	}
-	var kind, request string
-	err = tx.QueryRow(ctx, `SELECT c.kind,r.id FROM import_choices c JOIN requests r ON r.id=c.request_id AND r.project_id=c.project_id WHERE c.project_id=$1 AND r.open`, id).Scan(&kind, &request)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, err
-	}
-	if kind == "products" {
+	if waiting {
 		return nil, errNotWaiting
 	}
 
@@ -151,7 +148,10 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 	if !matchesInventory(inventory, msg) {
 		return nil, errNotOffered
 	}
-	hasTests := len(selectedPaths(e, web.ImportPart_IMPORT_PART_TESTS)) > 0
+	hasTests := len(importscope.NowPaths(e, web.ImportPart_IMPORT_PART_TESTS)) > 0
+	if hasTests && msg.TestDefinitionSha256 != inventory.TestDefinitionSha256 {
+		return nil, errDefinitionChanged
+	}
 	if definition != "" && hasTests {
 		d, err := testruns.ParseDefinition(definition)
 		if err != nil {
@@ -159,87 +159,24 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 		}
 		e.Suites = testruns.SelectedSuites(d.Suites, e.Cells)
 	}
-	// A testing question already froze the previous definition when presented.
-	// Otherwise stage it here before authorizing any execution.
-	if kind != "testing" {
-		policy := "discover"
-		if len(e.Suites) > 0 {
-			if _, _, err := testruns.StageQuestion(ctx, tx, id); err != nil {
-				return nil, err
-			}
-			policy = "baseline"
-		}
-		if _, err := tx.Exec(ctx, "UPDATE import_options SET testing=$2 WHERE project_id=$1", id, policy); err != nil {
+	policy := "discover"
+	if len(e.Suites) > 0 {
+		if err := testruns.KeepPriorSettings(ctx, tx, id); err != nil {
 			return nil, err
 		}
+		e.TestDefinitionSha256 = inventory.TestDefinitionSha256
+		policy = "baseline"
 	}
-	encoded, err := protojson.MarshalOptions{UseEnumNumbers: true}.Marshal(e)
-	if err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE import_options SET testing=$2 WHERE project_id=$1", id, policy); err != nil {
 		return nil, err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE projects SET import_extras=$2 WHERE id=$1`, id, string(encoded)); err != nil {
+	if err := importscope.SaveExtras(ctx, tx, id, e); err != nil {
 		return nil, err
 	}
-	if err = tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved}); err != nil {
-		return nil, err
-	}
-
-	if a := extrasAnswer(kind, e); a != nil {
-		answer := &web.AnswerRequestRequest{RequestId: request, Answer: &web.AnswerRequestRequest_Answers{Answers: &web.QuestionAnswers{Answers: []*web.QuestionAnswer{a}}}}
-		if _, err := s.answerInWrite(ctx, tx, answer, id); err != nil {
-			return nil, err
-		}
-	} else if kind == "" && s.notifyExtras != nil {
+	if s.notifyExtras != nil {
 		if err := s.notifyExtras(ctx, tx, machine, lead, lead, "The owner confirmed Extras. Use read_import_extras before continuing the import."); err != nil {
 			return nil, err
 		}
 	}
 	return result, nil
-}
-
-func selectedPaths(e *web.ImportExtras, part web.ImportPart) []string {
-	var paths []string
-	for _, c := range e.Cells {
-		if c.Timing == web.ImportExtraChoice_TIMING_NOW && c.Part == part {
-			paths = append(paths, c.Component)
-		}
-	}
-	return paths
-}
-
-// The canonical preview is a free-text decision. No arbitrary option index
-// can stand for a different strategy, even if the lead suggested it.
-func extrasAnswer(kind string, e *web.ImportExtras) *web.QuestionAnswer {
-	ui := selectedPaths(e, web.ImportPart_IMPORT_PART_INTERFACE)
-	option := func(i uint32) *web.QuestionAnswer { return &web.QuestionAnswer{Options: []uint32{i}} }
-	switch kind {
-	case "testing":
-		if len(e.Suites) > 0 {
-			return option(2)
-		}
-		return option(0)
-	case "coverage":
-		if len(ui) == 0 {
-			return option(3)
-		}
-		a := option(2)
-		text := strings.Join(ui, ", ")
-		if len(text) > maxAnswerText {
-			text = "The selected interface paths are in read_import_extras."
-		}
-		a.Text = &text
-		return a
-	case "design_source":
-		if len(ui) > 0 {
-			return option(1)
-		}
-		return option(2)
-	case "previews":
-		text := "No previews up front."
-		if len(ui) > 0 {
-			text = "The product runs with sample data for the selected components only. Any different strategy requires a separate owner decision."
-		}
-		return &web.QuestionAnswer{Text: &text}
-	}
-	return nil
 }

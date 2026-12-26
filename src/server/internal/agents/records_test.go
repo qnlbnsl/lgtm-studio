@@ -21,6 +21,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 var _ projects.AgentLifecycle = (*Service)(nil)
@@ -58,6 +59,41 @@ func TestAgentsMigration(t *testing.T) {
 		}
 		if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'agents'"); got != len(files) {
 			t.Errorf("The Agents ledger records version %d, want the newest migration %d.", got, len(files))
+		}
+	})
+
+	// Nothing tells whether the owner picked the account of a lead from before the column, so the lead keeps it.
+	t.Run("EarlierAccountStaysPicked", func(t *testing.T) {
+		t.Parallel()
+		f := newLeadRecordsFixture(t)
+		machineID := f.machine(t)
+		f.saveChoice(t, machineID)
+		chosen, governed := recordsLead(t, machineID), recordsLead(t, machineID)
+		requireRecordsWrite(t, f.create(t, chosen, initialRecordsGoal, recordsID(t)), "The first fixture lead could not be saved.")
+		requireRecordsWrite(t, f.create(t, governed, initialRecordsGoal, recordsID(t)), "The second fixture lead could not be saved.")
+		work := recordsID(t)
+		script, err := fs.ReadFile(Migrations().Files, "0056_owner_sign_in.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireRecordsWrite(t, f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			for _, sql := range []string{
+				"ALTER TABLE agents DROP COLUMN owner_sign_in_id",
+				"UPDATE agents SET sign_in_id = '" + work + "', owner_harness_default = id = '" + chosen.Id + "'",
+				string(script),
+			} {
+				if _, err := tx.Exec(ctx, sql); err != nil {
+					return err
+				}
+			}
+			return nil
+		}), "The migration did not run on a table with leads.")
+		observer := f.observer
+		if got := storetest.Scalar[string](t, observer, "SELECT coalesce(owner_sign_in_id, '') FROM agents WHERE id = $1", chosen.Id); got != work {
+			t.Errorf("The earlier lead has the picked account %q, want %q.", got, work)
+		}
+		if got := storetest.Scalar[string](t, observer, "SELECT coalesce(owner_sign_in_id, '') FROM agents WHERE id = $1", governed.Id); got != "" {
+			t.Errorf("The lead with a governed model has the picked account %q, want none.", got)
 		}
 	})
 
@@ -155,7 +191,7 @@ UPDATE agents SET active_turn = 2, last_turn = 2, last_item_number = 2,
 		requireRecordsWrite(t, f.create(t, lead, initialRecordsGoal, start), "The fixture lead could not be saved before restart.")
 		f.db.Close()
 		reopened := openRecordsStore(t, f.config)
-		requireRecordsWrite(t, reopened.Migrate(t.Context(), Migrations(), machines.Migrations(), projects.Migrations()), "The Agents migration could not be reapplied after restart.")
+		requireRecordsWrite(t, reopened.Migrate(t.Context(), Migrations(), workflow.Migrations(), machines.Migrations(), projects.Migrations()), "The Agents migration could not be reapplied after restart.")
 		var preserved bool
 		err := reopened.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
 			return tx.QueryRow(ctx, `
@@ -547,7 +583,7 @@ func newLeadRecordsFixture(t *testing.T) *leadRecordsFixture {
 	t.Helper()
 	config := storetest.NewDatabase(t, "agents_records")
 	db := openRecordsStore(t, config)
-	parts := []store.Migrations{machines.Migrations(), projects.Migrations()}
+	parts := []store.Migrations{machines.Migrations(), projects.Migrations(), workflow.Migrations()}
 	// A zero manifest leaves the schema absent, which the table assertion detects.
 	if manifest := Migrations(); manifest.Part != "" && manifest.Files != nil {
 		parts = append(parts, manifest)

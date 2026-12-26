@@ -10,12 +10,15 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/linkrevision"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/app"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sandbox"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sysinfo"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/terminal"
@@ -52,15 +55,6 @@ func watchDesktop(input io.Reader, stop context.CancelFunc) {
 
 func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	opts := app.Options{Version: version, Stderr: stderr}
-	// Temporary debug installation. Private helper roles never attach.
-	args, stdout, stderr, closeDebug, debugErr := installRunnerDebug(args, &opts, stdout, stderr)
-	if debugErr != nil {
-		fmt.Fprintln(stderr, debugErr)
-		return 2
-	}
-	defer closeDebug()
-	opts.Stderr = stderr
-
 	// The usage relay of a Codex start takes Codex's own arguments after its folder.
 	if len(args) >= 2 && args[0] == agents.UsageRelayRole {
 		return agents.UsageRelayMain(args[1], args[2:])
@@ -71,6 +65,9 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	}
 	if len(args) >= 2 && args[0] == "addon" {
 		return addonMain(ctx, args[1:], stdout)
+	}
+	if len(args) == 6 && args[0] == agents.OpenCodeRole {
+		return agents.OpenCodeMain(ctx, args[1], args[2], args[3], args[4], args[5])
 	}
 	switch len(args) {
 	case 1:
@@ -110,10 +107,22 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 		case "version":
 			fmt.Fprintln(stdout, version)
 			return 0
+		case "link-revision":
+			// deploy/stack-service.sh compares it with the revision of the stack that it installs.
+			fmt.Fprintln(stdout, linkrevision.Current)
+			return 0
 		case "run":
 			return app.Run(ctx, opts)
 		}
 	case 2:
+		if args[0] == "unshare-preview" {
+			dir, err := config.StateDir(os.Getenv)
+			if err != nil || previews.UnregisterSite(dir, args[1]) != nil {
+				fmt.Fprintln(stderr, "Could not withdraw the local preview registration.")
+				return 1
+			}
+			return 0
+		}
 		if args[0] == terminal.ViewRole {
 			return agents.ViewToolsMain(ctx, args[1], stdin, stdout)
 		}
@@ -134,6 +143,24 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 			return agents.HookMain(ctx, args[1], os.Getenv(agents.NativeHookSocketVariable), os.Getenv(agents.NativeHookTokenVariable), stdin, stdout, stderr)
 		}
 	case 3:
+		if args[0] == "share-preview" {
+			dir, err := config.StateDir(os.Getenv)
+			port, parseErr := strconv.ParseUint(args[2], 10, 16)
+			if err != nil {
+				fmt.Fprintln(stderr, "The runner state directory is unavailable.")
+				return 1
+			}
+			if parseErr != nil || port == 0 {
+				fmt.Fprintln(stderr, "The port must be between 1 and 65535.")
+				return 1
+			}
+			if err := previews.RegisterSite(dir, args[1], uint32(port)); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			fmt.Fprintln(stdout, "Registered this listener for the preview.")
+			return 0
+		}
 		if args[0] == "join" {
 			token := args[2]
 			if token == "-" {
@@ -157,7 +184,7 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 			}
 		}
 	}
-	fmt.Fprintln(stderr, "Usage: lgtm-runner {join|run|version}")
+	fmt.Fprintln(stderr, "Usage: lgtm-runner {join|run|share-preview|unshare-preview|version}")
 	return 2
 }
 

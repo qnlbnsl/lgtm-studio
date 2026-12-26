@@ -2,6 +2,7 @@ rpc lgtm.v1.RequestService.WatchRequests lgtm.v1.WatchRequestsRequest stream lgt
 rpc lgtm.v1.RequestService.AnswerRequest lgtm.v1.AnswerRequestRequest lgtm.v1.AnswerRequestResponse
 rpc lgtm.v1.RequestService.GetImportExtrasInventory lgtm.v1.GetImportExtrasInventoryRequest lgtm.v1.GetImportExtrasInventoryResponse
 rpc lgtm.v1.RequestService.FinishImportExtras lgtm.v1.FinishImportExtrasRequest lgtm.v1.FinishImportExtrasResponse
+rpc lgtm.v1.RequestService.ReopenImportChoice lgtm.v1.ReopenImportChoiceRequest lgtm.v1.ReopenImportChoiceResponse
 rpc lgtm.v1.RequestService.WatchPermissionSettings lgtm.v1.WatchPermissionSettingsRequest stream lgtm.v1.WatchPermissionSettingsResponse
 rpc lgtm.v1.RequestService.SetPermissionSettings lgtm.v1.SetPermissionSettingsRequest lgtm.v1.SetPermissionSettingsResponse
 rpc lgtm.v1.RequestService.WatchRules lgtm.v1.WatchRulesRequest stream lgtm.v1.WatchRulesResponse
@@ -37,6 +38,12 @@ message lgtm.v1.Request
   20 sprint_id string optional
   21 statement uint32 optional
   22 grant lgtm.v1.LeadGrantKind
+  150 same_vendor_reviewer lgtm.v1.SameVendorReviewer
+message lgtm.v1.SameVendorReviewer
+  1 harness string
+  2 model_id string
+  3 effort_id string
+  4 sign_in_id string
 message lgtm.v1.RequestAnswer
   1 by lgtm.v1.RequestAnswerer
   2 decision lgtm.v1.RequestDecision oneof=answer
@@ -144,6 +151,7 @@ message lgtm.v1.QuestionAnswers
 message lgtm.v1.QuestionAnswer
   1 options uint32 repeated
   2 text string optional
+  260 none bool
 enum lgtm.v1.LeadGrantKind
   0 LEAD_GRANT_KIND_UNSPECIFIED
   1 LEAD_GRANT_KIND_PLAN
@@ -187,16 +195,34 @@ enum lgtm.v1.RequestAction
   6 REQUEST_ACTION_MODE
   7 REQUEST_ACTION_SANDBOX
   8 REQUEST_ACTION_PERSONAL_FILE
+message lgtm.v1.ReopenImportChoiceRequest
+  1 project_id string
+message lgtm.v1.ReopenImportChoiceResponse
+  1 request lgtm.v1.Request
 message lgtm.v1.FinishImportExtrasRequest
   1 project_id string
   2 extras lgtm.v1.ImportExtras
+  260 test_definition_sha256 string
+  280 reconsider_previews bool
 message lgtm.v1.FinishImportExtrasResponse
   1 extras lgtm.v1.ImportExtras
 message lgtm.v1.GetImportExtrasInventoryRequest
   1 project_id string
+message lgtm.v1.ImportTestSuite
+  1 key string
+  2 components string repeated
+  3 prepare string repeated
+  4 commands string repeated
+  5 needs string repeated
+  6 environment string repeated
+  7 loopback bool
+  8 platforms string repeated
+  9 settings string
 message lgtm.v1.GetImportExtrasInventoryResponse
   1 inventory lgtm.v1.RepositoryInventory
   2 component_paths string repeated
   3 shared_paths string repeated
   4 products_pending bool
   5 allowed_parts lgtm.v1.ImportPart repeated
+  260 test_suites lgtm.v1.ImportTestSuite repeated
+  261 test_definition_sha256 string

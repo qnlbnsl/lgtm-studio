@@ -19,7 +19,7 @@ go vet ./...
 go vet ./src/runner/runnertest/testdata/scripted-agent
 # Every top-level test runs in its own process, many at a time, with the race detector.
 bash scripts/go-test-pool.sh -p "${GO_TEST_POOL_PROCESSES:-60}" -race ./... ./src/runner/runnertest/testdata/scripted-agent \
-  -- -test.timeout=30m
+  -- -test.timeout=10m
 
 link_record=src/contracts/testdata/link-frozen.json
 link_base=${LGTM_LINK_BASE:-}

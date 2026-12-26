@@ -39,17 +39,10 @@ type commandMetadata struct {
 var errStoredCommand = store.NewDomainError("The stored command payload is invalid.")
 
 func (s *State) claimNext(ctx context.Context, machineID, streamID string, cursor *commandCursor) (*linkv1.Command, bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-
 	next := *cursor
 	var command *linkv1.Command
 	var more bool
-	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		machine, err := s.lockCommandStream(ctx, tx, machineID, streamID)
-		if err != nil {
-			return err
-		}
+	err := s.writeStream(ctx, machineID, streamID, commandSendLimit, func(ctx context.Context, tx *store.Tx, machine machines.Machine) error {
 		ready, err := runReady(ctx, tx, machineID)
 		if err != nil || !ready {
 			return err

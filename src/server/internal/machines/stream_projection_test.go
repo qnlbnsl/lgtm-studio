@@ -222,7 +222,7 @@ func TestProjectStreamPresence(t *testing.T) {
 	f := newStreamRecordsFixture(t)
 	id := f.join(t, f.issue(t, false))
 	row, cancel := f.admit(t, id, 1)
-	if f.presence.Heartbeat(t.Context(), id, row.ID, &linkv1.Heartbeat{CpuPercent: proto.Uint32(7)}) != nil {
+	if _, err := f.presence.Heartbeat(t.Context(), id, row.ID, &linkv1.Heartbeat{CpuPercent: proto.Uint32(7)}); err != nil {
 		t.Fatal("The fixture could not save waiting load.")
 	}
 	c := f.snapshot(t)
@@ -237,7 +237,7 @@ func TestProjectStreamPresence(t *testing.T) {
 	requireProjectedState(t, c, webv1.RunnerState_RUNNER_STATE_JOINING)
 	f.apply(t, id, row.ID, 1, true)
 	f.apply(t, id, row.ID, 2, false)
-	if f.presence.Heartbeat(t.Context(), id, row.ID, &linkv1.Heartbeat{CpuPercent: proto.Uint32(0)}) != nil {
+	if _, err := f.presence.Heartbeat(t.Context(), id, row.ID, &linkv1.Heartbeat{CpuPercent: proto.Uint32(0)}); err != nil {
 		t.Fatal("The fixture could not save present zero load.")
 	}
 	c = f.snapshot(t)

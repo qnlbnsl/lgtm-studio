@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"path"
 	"strconv"
 	"strings"
@@ -324,17 +325,10 @@ func recordRepository(ctx context.Context, tx *store.Tx, repositoryID string) er
 	return tx.Record(store.ChangeRef{Topic: "repositories", Key: repositoryID, Change: store.Saved})
 }
 
-// setupAgentRefusals are the refusals of a project's start after which a clone still stores its
-// folder. The repository then has no agent, and the owner can start one on the folder.
-var setupAgentRefusals = []error{
-	errProjectStartNotReady, errProjectFolderUnusable, errProjectFolderHeld, errProjectAgentLimit,
-	errProjectHarnessUnsupported, errProjectRepositoryHasAgent, ErrLeadChoiceUnavailable,
-	errFolderMachineUnavailable, errProjectRepositoryMissing, selection.ErrLevelNotOffered,
-}
-
 // startSetupAgent starts the repository agent of a set-up on its new folder, in the write of the
-// clone's report. A refused start is undone to a savepoint, so that the folder is still stored, and
-// returns false.
+// clone's report. A start that fails is undone to a savepoint, so that the folder is still stored, and
+// returns false. The repository then has no agent, and the owner can start one on the folder. The report
+// is refused only when its write was cancelled or when the database asks to do it again.
 func (s *Service) startSetupAgent(ctx context.Context, tx *store.Tx, repositoryID, machineID string, choice setupChoice) (bool, error) {
 	if _, err := tx.Exec(ctx, "SAVEPOINT repository_setup_agent"); err != nil {
 		return false, err
@@ -345,17 +339,10 @@ func (s *Service) startSetupAgent(ctx context.Context, tx *store.Tx, repositoryI
 		Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
 	}
 	_, err := s.startProject(ctx, tx, request, choice.permission)
-	// A machine without working isolation refuses the agent as the refusals below do. Stage 2,
-	// part 12.
-	if isIsolationUnavailable(err) {
+	if err != nil && ctx.Err() == nil && !store.Retryable(err) {
+		slog.WarnContext(ctx, "The repository agent did not start after the clone.", "error", err)
 		_, err = tx.Exec(ctx, "ROLLBACK TO SAVEPOINT repository_setup_agent")
 		return false, err
-	}
-	for _, refusal := range setupAgentRefusals {
-		if errors.Is(err, refusal) {
-			_, err = tx.Exec(ctx, "ROLLBACK TO SAVEPOINT repository_setup_agent")
-			return false, err
-		}
 	}
 	if err != nil {
 		return false, err

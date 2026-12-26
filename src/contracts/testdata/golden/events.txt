@@ -60,4 +60,13 @@ message lgtm.link.v1.Harness
 message lgtm.link.v1.Heartbeat
   1 cpu_percent uint32 optional
   2 memory_percent uint32 optional
+  170 diagnostic lgtm.link.v1.RunnerDiagnostic
 message lgtm.link.v1.HeartbeatAck
+  170 diagnostic_generation uint64
+message lgtm.link.v1.RunnerDiagnostic
+  1 generation uint64
+  2 goroutines uint32
+  3 last_sent_event uint64
+  4 replay_held bool
+  170 logs lgtm.v1.DiagnosticLog repeated
+  171 dropped uint32

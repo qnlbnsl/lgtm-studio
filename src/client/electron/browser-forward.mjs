@@ -1,8 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, validateHeaderValue } from 'node:http';
+import { readBrowserPage } from './calls.mjs';
 
-const rpc = '/lgtm.v1.BrowserForwardService/ReadBrowserPage';
 const unavailable = () => new Error('The remote runner could not verify the development page.');
 
 // The guest never handles a Studio header, the lease, or the relay grant.
@@ -18,7 +18,7 @@ export async function forwardBrowser({ win, guestSession, agentId, url, connecte
   const deadline = AbortSignal.timeout(5800);
   const shutdown = new AbortController();
   const session = win.webContents.session;
-  const endpoint = new URL(rpc, win.webContents.getURL());
+  const endpoint = new URL(readBrowserPage, win.webContents.getURL());
   if (!['http:', 'https:'].includes(endpoint.protocol)) throw unavailable();
   const cookie = randomBytes(32).toString('hex');
   const name = 'lgtm-page-' + randomUUID();
@@ -93,7 +93,7 @@ export async function forwardBrowser({ win, guestSession, agentId, url, connecte
     if (shutdown.signal.aborted || deadline.aborted) throw unavailable();
     server.listen(0, '127.0.0.1');
     await once(server, 'listening', { signal: AbortSignal.any([signal, deadline]) });
-    authority = host + ':' + server.address().port;
+    authority = host + ':' + /** @type {import('node:net').AddressInfo} */ (server.address()).port;
     origin = 'http://' + authority;
     await guestSession.cookies.set({ url: origin, name, value: cookie, httpOnly: true, sameSite: 'strict', path: '/' });
     if (shutdown.signal.aborted || deadline.aborted) {

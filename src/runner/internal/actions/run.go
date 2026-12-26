@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -238,14 +239,16 @@ func (r *Runner) Run(request *linkv1.RunAction, emit Emit) linkv1.CommandOutcome
 		return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
 	}
 	r.mu.Lock()
-	if current := r.current; current != nil {
-		r.mu.Unlock()
-		if current.id == id {
+	previous := r.current
+	r.mu.Unlock()
+	if previous != nil {
+		if previous.id == id {
 			return linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
 		}
-		return fail(reasonOtherRun)
+		if !previous.isCancelled() {
+			return fail(reasonOtherRun)
+		}
 	}
-	r.mu.Unlock()
 	// The native Windows runner has no job sandbox. Reject the request
 	// before probing act or reading a repository on behalf of this run.
 	if runtime.GOOS == "windows" {
@@ -271,11 +274,12 @@ func (r *Runner) Run(request *linkv1.RunAction, emit Emit) linkv1.CommandOutcome
 		scratch:  filepath.Join(r.runsRoot(), id),
 		worktree: filepath.Join(r.opts.Workspace, worktreesFolder, id),
 		events:   newQueue(),
+		released: make(chan struct{}),
 		keyed:    make(map[string]int),
 		request:  proto.CloneOf(request),
 	}
 	r.mu.Lock()
-	if r.current != nil {
+	if r.current != nil && r.current != previous {
 		r.mu.Unlock()
 		return fail(reasonOtherRun)
 	}
@@ -287,6 +291,11 @@ func (r *Runner) Run(request *linkv1.RunAction, emit Emit) linkv1.CommandOutcome
 	r.wait.Add(1)
 	go func() {
 		defer r.wait.Done()
+		// A restore can send the next command immediately after Cancel.
+		// Wait here so the link can still accept the old run's final reports.
+		if previous != nil {
+			<-previous.released
+		}
 		current.execute()
 	}()
 	return linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
@@ -516,6 +525,7 @@ type run struct {
 	scratch  string
 	worktree string
 	events   *queue
+	released chan struct{}
 	request  *linkv1.RunAction
 
 	mu        sync.Mutex
@@ -589,6 +599,7 @@ func (c *run) execute() {
 	if r.current == c {
 		r.current = nil
 	}
+	close(c.released)
 	r.mu.Unlock()
 	if r.emitOne(c.emit, endedEvent(ended)) {
 		_ = os.Remove(r.recordPath(c.id))
@@ -671,8 +682,21 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	if workflow.root == nil || len(workflow.Jobs) == 0 {
 		return errored(reasonNotWorkflow)
 	}
-	if events := unsupportedTriggers(mapValue(workflow.root.Content[0], "on")); len(events) > 0 {
-		return errored("The action requires the unsupported trigger " + events[0] + ".")
+
+	if c.request.GetEventName() == "repository_dispatch" {
+		// The task commit may be on a feature branch. Only the reviewed
+		// main branch can supply the trigger, even after a queued delivery.
+		if !c.request.GetStudioSetupElsewhere() {
+			blob, err := r.gitIn(r.ctx, c.main, "--no-replace-objects", "rev-parse", "--verify", "refs/heads/"+c.branch+":.lgtm/studio.json")
+			if err != nil || !ValidCommit(c.request.GetStudioSetupObject()) || strings.TrimSpace(string(blob)) != c.request.GetStudioSetupObject() {
+				return errored("The Studio trigger setup changed. Review the main branch in Actions.")
+			}
+		}
+	} else {
+		on := mapValue(workflow.root.Content[0], "on")
+		if events := unsupportedTriggers(on); len(events) > 0 && !slices.Contains(runEvents, workflow.File.GetManualEvent()) {
+			return errored("The action requires the unsupported trigger " + events[0] + ".")
+		}
 	}
 	event, payload, eventArgs, err := c.event(workflow)
 	if err != nil {
@@ -701,7 +725,7 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	none := filepath.Join(c.scratch, "none")
 	secrets := filepath.Join(c.scratch, "secrets")
 	token := ""
-	if r.opts.Token != nil && c.request.GetFolderId() != "" {
+	if event != "repository_dispatch" && r.opts.Token != nil && c.request.GetFolderId() != "" {
 		ctx, cancel := context.WithTimeout(r.ctx, 15*time.Second)
 		if found, err := r.opts.Token(ctx, c.request.GetFolderId()); err == nil && !strings.ContainsAny(found, "\n\r\x00") {
 			token = found

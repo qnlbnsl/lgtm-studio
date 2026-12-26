@@ -67,6 +67,7 @@ message lgtm.link.v1.GetPushTokenRequest
   2 merge_command_id string
   3 git_remote_operation_id string
   4 clone_operation_id string
+  170 creation_operation_id string
 message lgtm.link.v1.GetPushTokenResponse
   1 token string
   2 expires_at google.protobuf.Timestamp
@@ -115,6 +116,11 @@ message lgtm.link.v1.RecordMocksRequest
   4 fields lgtm.link.v1.MockFieldRecord repeated
   5 note string
   6 design_file string
+  280 add_to_record bool
+  286 omitted_states lgtm.link.v1.MockOmittedState repeated
+message lgtm.link.v1.MockOmittedState
+  1 screen_id string
+  2 name string
 message lgtm.link.v1.MockScreenRecord
   1 id string
   2 name string
@@ -125,6 +131,7 @@ message lgtm.link.v1.MockScreenRecord
 message lgtm.link.v1.MockStateRecord
   1 name string
   2 path string
+  287 renamed_from string
 message lgtm.link.v1.MockComponentRecord
   1 id string
   2 name string
@@ -257,6 +264,7 @@ message lgtm.link.v1.SignInFinished
   3 error_message string
   4 refusal_rule string
 message lgtm.link.v1.GetSignInRequest
+  160 local_model_url string
   2 renewal_id string
   1 sign_in_id string
 message lgtm.link.v1.GetSignInResponse
@@ -348,7 +356,6 @@ message lgtm.link.v1.MachineCall
   31 read_action_log lgtm.link.v1.ReadActionLog oneof=kind
   32 git_diff_stat lgtm.link.v1.GitDiffStat oneof=kind
   33 http_exchange lgtm.link.v1.HttpExchange oneof=kind
-  34 stat_map lgtm.link.v1.StatMap oneof=kind
   35 resolve_objects lgtm.link.v1.ResolveObjects oneof=kind
   36 stat_file lgtm.link.v1.StatFile oneof=kind
   37 create_entry lgtm.link.v1.CreateEntry oneof=kind
@@ -366,6 +373,8 @@ message lgtm.link.v1.MachineCall
   49 terminal_image lgtm.link.v1.TerminalImage oneof=kind
   50 terminal_view lgtm.link.v1.TerminalView oneof=kind
   60 architecture lgtm.link.v1.ArchitectureCall oneof=kind
+  reserved 34-34
+  reserved stat_map
 message lgtm.link.v1.CallReply
   1 call_id string
   2 error lgtm.link.v1.CallError oneof=result
@@ -393,7 +402,6 @@ message lgtm.link.v1.CallReply
   31 read_action_log lgtm.link.v1.FileInfo oneof=result
   32 git_diff_stat lgtm.link.v1.GitDiffStatReply oneof=result
   33 http_exchange lgtm.link.v1.HttpResponseHead oneof=result
-  34 stat_map lgtm.link.v1.MapStat oneof=result
   35 resolve_objects lgtm.link.v1.ResolvedObjects oneof=result
   36 stat_file lgtm.link.v1.FileInfo oneof=result
   37 create_entry lgtm.link.v1.EntryDone oneof=result
@@ -410,9 +418,12 @@ message lgtm.link.v1.CallReply
   49 terminal_image lgtm.link.v1.TerminalImageReply oneof=result
   50 terminal_view lgtm.v1.ReportTerminalViewResponse oneof=result
   60 architecture lgtm.link.v1.ArchitectureCallReply oneof=result
+  reserved 34-34
+  reserved stat_map
 message lgtm.link.v1.CallError
   1 kind lgtm.link.v1.CallErrorKind
   2 detail string
+  200 kept_file string
 message lgtm.link.v1.CallBytes
   1 call_id string
   2 offset uint64
@@ -426,6 +437,7 @@ message lgtm.link.v1.CallCredit
   2 chunks uint32
 message lgtm.link.v1.ListFolder
   1 path string
+  100 commit string optional
 message lgtm.link.v1.ListFolderReply
   1 entries lgtm.link.v1.FolderEntry repeated
   2 truncated bool
@@ -708,6 +720,7 @@ message lgtm.link.v1.HttpExchange
   5 development_site lgtm.link.v1.BrowserDevelopmentSite
   6 capture lgtm.link.v1.UiPageScript
   7 compare_ui bool
+  120 websocket bool
 message lgtm.link.v1.BrowserDevelopmentSite
   1 agent_id string
   2 start_id string
@@ -719,18 +732,6 @@ message lgtm.link.v1.HttpResponseHead
 message lgtm.link.v1.HttpHeader
   1 name string
   2 value string
-message lgtm.link.v1.StatMap
-message lgtm.link.v1.MapStat
-  1 exists bool
-  2 size uint64
-  3 modified_at google.protobuf.Timestamp
-  4 counts lgtm.link.v1.MapCounts optional
-message lgtm.link.v1.MapCounts
-  1 generated_at google.protobuf.Timestamp
-  2 files uint32 optional
-  3 lines uint32 optional
-  4 parts uint32 optional
-  5 links uint32 optional
 message lgtm.link.v1.ResolveObjects
   1 commit string
   2 paths string repeated
@@ -823,6 +824,8 @@ message lgtm.link.v1.RunAction
   10 repository string
   11 folder_target lgtm.link.v1.FolderTarget
   12 workflow_sha256 string
+  130 studio_setup_object string
+  131 studio_setup_elsewhere bool
 message lgtm.link.v1.CancelActionRun
   1 run_id string
 message lgtm.link.v1.RunActionRequest
@@ -903,6 +906,11 @@ message lgtm.link.v1.RunPreview
   4 port uint32
   5 folder_target lgtm.link.v1.FolderTarget
   6 prepare_packages bool
+  120 use_running_site bool
+  280 source_commit string
+  281 component_path string
+  282 workspace_lockfiles string repeated
+  283 package_manifests string repeated
 message lgtm.link.v1.StopPreviewCommand
   1 preview_id string
 message lgtm.link.v1.PreviewObserved
@@ -1081,6 +1089,12 @@ message lgtm.link.v1.AskOwnerRequest
   10 grant lgtm.link.v1.LeadGrantKind
   12 import_choice string
   13 active_products string repeated
+  150 same_vendor_review bool
+  151 reviewed_subject_id string
+  152 work_area lgtm.v1.ModelWorkArea
+  153 complexity lgtm.link.v1.WorkerComplexity
+  154 required_capabilities lgtm.v1.ModelCapability repeated
+  180 head_commit string optional
   reserved 11-11
 message lgtm.link.v1.AskOwnerResult
   1 request_id string
@@ -1136,9 +1150,14 @@ message lgtm.link.v1.AddonFolder
 message lgtm.link.v1.AddonFolderReply
   1 size uint64
 message lgtm.link.v1.RepositoryScan
+  130 trigger_branch string
+  131 trigger_commit string
   1 setup_only bool
   2 import_snapshot bool
+  283 contains_commit string
 message lgtm.link.v1.CommitSetup
+  130 action_triggers lgtm.v1.StudioActionTrigger repeated
+  131 trigger_branch string
   1 head string
   2 summary string
   3 identity lgtm.link.v1.GitIdentity
@@ -1152,6 +1171,7 @@ message lgtm.link.v1.CommitSetup
   13 asset_paths string repeated
   14 asset_index bytes
   15 require_guide bool
+  280 assets_size uint64
   reserved 7-7
   reserved 10-10
   reserved basic_base_branch
@@ -1179,3 +1199,12 @@ message lgtm.link.v1.UiInstance
 message lgtm.link.v1.UiText
   1 property string
   2 value string
+message lgtm.link.v1.ReturnResultRequest
+  1 result string
+message lgtm.link.v1.ReturnResultResult
+  1 step_id string
+message lgtm.link.v1.DecideStepRequest
+  1 approved bool
+  2 reason string
+message lgtm.link.v1.DecideStepResult
+  1 step_id string

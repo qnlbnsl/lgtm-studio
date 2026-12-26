@@ -454,11 +454,12 @@ func TestAgentFilesSetupShowsWhatTheStartReceived(t *testing.T) {
 	}
 }
 
-// H8. The owner edits a role. The owner saves a builder's text. The next builder gets it. After
-// "Restore shipped text", the next builder gets the shipped text.
+// H8. The owner edits a role. The owner saves a builder's text, and the builder of the next project
+// gets it. After "Restore shipped text", a builder of the open run keeps the owner's text, and the
+// builder of the next project gets the shipped text.
 func TestAgentFilesOwnerEditsARole(t *testing.T) {
 	t.Parallel()
-	const goal = "role text goal"
+	const goal, laterGoal = "role text goal", "later role text goal"
 	const custom = "H8 builder text of the owner."
 	f := newFilesFixture(t, false)
 	m := f.m
@@ -470,13 +471,22 @@ func TestAgentFilesOwnerEditsARole(t *testing.T) {
 		t.Fatalf("SaveRoleText failed (%s: %v).", connect.CodeOf(err), err)
 	}
 	m.setPlan(func(_ string, start *linkv1.StartAgent) [][]sprintSevenAction {
-		if openingGoal(start) != goal || start.GetResumeSessionId() != "" {
+		if start.GetResumeSessionId() != "" {
+			return nil
+		}
+		if openingGoal(start) == laterGoal {
+			return [][]sprintSevenAction{{
+				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "shipped", Arguments: modelPolicyWorkerArguments("builder", "task with the shipped text")}),
+				sevenText("the lead started its builder"),
+			}}
+		}
+		if openingGoal(start) != goal {
 			return nil
 		}
 		return [][]sprintSevenAction{{
 			sevenCall(sprintSevenCall{Tool: "start_worker", Result: "custom", Arguments: modelPolicyWorkerArguments("builder", "task with the owner's text")}),
 			sevenWait("restored"),
-			sevenCall(sprintSevenCall{Tool: "start_worker", Result: "shipped", Arguments: modelPolicyWorkerArguments("builder", "task with the shipped text")}),
+			sevenCall(sprintSevenCall{Tool: "start_worker", Result: "kept", Arguments: modelPolicyWorkerArguments("builder", "task after the restore")}),
 			sevenText("the lead started its builders"),
 		}}
 	})
@@ -494,8 +504,16 @@ func TestAgentFilesOwnerEditsARole(t *testing.T) {
 		t.Fatalf("Restoring the shipped text failed (%s: %v).", connect.CodeOf(err), err)
 	}
 	m.release(t, leadStart, "restored")
-	m.requireCall(t, leadStart, "shipped")
-	second := f.workerWithTask(t, lead, "task with the shipped text")
+	m.requireCall(t, leadStart, "kept")
+	kept := f.workerWithTask(t, lead, "task after the restore")
+	keptStart, _ := m.latestStart(t, kept, 0)
+	if prompt := m.opening(t, keptStart).SystemPrompt; !strings.Contains(prompt, custom) {
+		t.Error("The open run does not keep the owner's text after Restore shipped text.")
+	}
+	_, laterLead := m.createProject(t, repository, laterGoal, "claude")
+	laterStart, _ := m.latestStart(t, laterLead, 0)
+	m.requireCall(t, laterStart, "shipped")
+	second := f.workerWithTask(t, laterLead, "task with the shipped text")
 	secondStart, _ := m.latestStart(t, second, 0)
 	if prompt := m.opening(t, secondStart).SystemPrompt; !strings.Contains(prompt, shipped) || strings.Contains(prompt, custom) {
 		t.Error("The builder after Restore shipped text does not get the shipped text.")

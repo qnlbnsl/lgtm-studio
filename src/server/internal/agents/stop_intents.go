@@ -8,24 +8,38 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 var errStopCommandInstall = store.NewDomainError("The stop command could not be installed.")
+
+// stopOwnerFinished attributes the stop of an agent whose work is over. Nobody asked for that stop, so the
+// runner may refuse it, and the stop of anybody else takes its place.
+const stopOwnerFinished = "finished"
+
+// stopRetry is how long an agent stays after its runner refused such a stop, before the server asks again.
+const stopRetry = time.Minute
 
 type stopIntent struct {
 	ownerRequestedBy *string
 	requestedAt      time.Time
 	unknownStart     bool
 	commandID        *string
+	keepCheckout     bool
+}
+
+// mayRefuse says whether the runner may refuse the stop.
+func (i *stopIntent) mayRefuse() bool {
+	return i != nil && i.ownerRequestedBy != nil && *i.ownerRequestedBy == stopOwnerFinished
 }
 
 // readStopIntent reads one intent under the caller's machine lock.
 func readStopIntent(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (*stopIntent, error) {
 	var intent stopIntent
 	err := tx.QueryRow(ctx, `
-SELECT owner_requested_by, requested_at, unknown_start, command_id FROM agent_stop_intents
+SELECT owner_requested_by, requested_at, unknown_start, command_id, keep_checkout FROM agent_stop_intents
 WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3`, machineID, agentID, startID).
-		Scan(&intent.ownerRequestedBy, &intent.requestedAt, &intent.unknownStart, &intent.commandID)
+		Scan(&intent.ownerRequestedBy, &intent.requestedAt, &intent.unknownStart, &intent.commandID, &intent.keepCheckout)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -51,17 +65,42 @@ func stopRequestTime(ctx context.Context, tx *store.Tx) (time.Time, error) {
 	return at, err
 }
 
-// putStopIntent preserves the original intent and lets the first owner request attribute it.
+// putStopIntent preserves the original intent and lets the first owner request attribute it. The stop of a
+// finished agent gives way to any other request, and its command to one that the runner cannot refuse.
 func (s *Service) putStopIntent(ctx context.Context, tx *store.Tx, machineID, agentID, startID string, unknownStart bool, owner *string, requestedAt time.Time) error {
-	_, err := tx.Exec(ctx, `
+	earlier, err := readStopIntent(ctx, tx, machineID, agentID, startID)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
 INSERT INTO agent_stop_intents (
     machine_id, agent_id, start_id, unknown_start, owner_requested_by, requested_at
 ) VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (machine_id, agent_id, start_id) DO UPDATE
 SET owner_requested_by = EXCLUDED.owner_requested_by, requested_at = EXCLUDED.requested_at
-WHERE agent_stop_intents.owner_requested_by IS NULL AND EXCLUDED.owner_requested_by IS NOT NULL`,
-		machineID, agentID, startID, unknownStart, owner, requestedAt)
-	return err
+WHERE agent_stop_intents.owner_requested_by IS NULL AND EXCLUDED.owner_requested_by IS NOT NULL
+    OR agent_stop_intents.owner_requested_by = $7 AND EXCLUDED.owner_requested_by <> $7`,
+		machineID, agentID, startID, unknownStart, owner, requestedAt, stopOwnerFinished)
+	if err != nil || !earlier.mayRefuse() || owner == nil || *owner == stopOwnerFinished || earlier.commandID == nil {
+		return err
+	}
+	return s.commands.ReplaceCommand(ctx, tx, machineID, *earlier.commandID, false)
+}
+
+// keepStoppedCheckout says whether the stop of a start leaves its checkout, and saves a yes. The
+// owner looks at what an agent under a revoked version did, so its checkout stays, as it does when the
+// caller asks for it. A yes is never taken back.
+func (s *Service) keepStoppedCheckout(ctx context.Context, tx *store.Tx, machineID, agentID, startID string, keep bool) (bool, error) {
+	if !keep && s.Workflows != nil {
+		var err error
+		if keep, err = workflow.Revoked(ctx, tx, agentID); err != nil {
+			return false, err
+		}
+	}
+	err := tx.QueryRow(ctx, `
+UPDATE agent_stop_intents SET keep_checkout = keep_checkout OR $4
+WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3 RETURNING keep_checkout`, machineID, agentID, startID, keep).Scan(&keep)
+	return keep, err
 }
 
 // installStopCommand pairs a newly queued command with an intent that has no unsettled attempt.

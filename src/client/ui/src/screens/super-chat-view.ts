@@ -18,7 +18,8 @@ function currentView(s: State) {
   const repo = s.repos.find(r => r.id === (area === 'r' ? id : project?.repo));
   const scoped = area === 'r' || area === 'p';
   const name = scoped ? tab || 'center' : area || 'home';
-  const page = pages.has(name) ? name : 'other';
+  // The deliverables of an import are its end result.
+  const page = name === 'deliverables' ? 'end-result' : pages.has(name) ? name : 'other';
   // File names and agent IDs may themselves happen to be valid section names.
   const sub = page === 'design' ? designPage(route) || 'screens'
     : ['settings', 'status', 'board', 'agents', 'machines'].includes(page) ? (scoped ? section : id) : undefined;

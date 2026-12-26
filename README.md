@@ -41,11 +41,11 @@ The project lead's conversation stays beside every view of a project.
 
 ![The message board of a project](docs/screenshots/message-board.png)
 
-**You read and commit the work in the website.** Each team works in its own worktree.
+**You read and commit the work in Studio.** Each team works in its own worktree.
 
 ![The Git view of a project, with a diff and the staged files](docs/screenshots/git.png)
 
-**A terminal opens where the agent works.** A project's terminal opens in its worktree, and a repository's in its main checkout. Anywhere else, the website asks which repository or machine you mean.
+**A terminal opens where the agent works.** A project's terminal opens in its worktree, and a repository's in its main checkout. Anywhere else, Studio asks which repository or machine you mean.
 
 **The product runs beside the conversation.** The Design view shows the drawn screens, the design file, the running product and a diagram of the code.
 
@@ -94,14 +94,14 @@ These are the intended pieces. Each one is tracked in more detail in
   turns and tokens.
 - **Threads.** Every agent's conversation is visible and steerable as a
   thread, in the spirit of [T3 Code](https://github.com/pingdotgg/t3code).
-- **One contract for every client.** The website, a future desktop app and a
-  future mobile app all use the same authenticated calls. Nothing a person
-  can do is reserved for the terminal.
+- **One contract for every client.** The desktop app, the interface in a
+  browser and a future mobile app all use the same authenticated calls.
+  Nothing a person can do is reserved for the terminal.
 
 LGTM Studio comes with one default workflow, the build loop.
 Its design is [docs/specs/2026-12-01-teams-tasks-build-loop-design.md](docs/specs/2026-12-01-teams-tasks-build-loop-design.md).
-Particular team shapes, such as which teams exist and what each role is told
-to do, are not part of LGTM Studio. They live elsewhere and are loaded into it.
+It ships the instructions of every role that this workflow uses, in
+[`src/server/internal/teams/roles/shipped`](src/server/internal/teams/roles/shipped).
 
 ## Run LGTM Studio
 
@@ -122,10 +122,11 @@ The local profile starts a separate workspace.
 
 The [stack guide](deploy/README.md) describes every step.
 
-- The server, the website, PostgreSQL and OpenBao run as one Docker Compose stack on Linux.
+- The server, its web server, PostgreSQL and OpenBao run as one Docker Compose stack on Linux. The stack serves no page.
 - On Linux, `deploy/stack-service.sh install` installs the stack as a service of your user.
-- `deploy/install-runner.sh` installs the runner on each computer that runs agents, on Linux or macOS.
-- You sign in on the website with the password that the stack's settings file holds.
+- **Add runner** on the page Machines gives the command that installs the runner on another computer that runs agents, on Linux or macOS. `deploy/install-runner.sh` alone installs it on the computer of the stack.
+- You choose **Connect** in the desktop app, enter the address of the stack, and sign in with the password that the stack's settings file holds.
+- To use a browser instead, [host the interface on your own web server](deploy/README.md#host-the-interface-on-your-own-web-server). It is a static site, and a build with `VITE_LGTM_SERVER=/` calls the server at the address of the page.
 
 ## Work on the code
 
@@ -133,7 +134,7 @@ The [stack guide](deploy/README.md) describes every step.
 
 - **Go** at the version that [`go.mod`](go.mod) names, for the server and the runner.
 - **Docker**, for the stack and for the test database.
-- **Node.js 26**, as [`.nvmrc`](.nvmrc) names, for the website and its checks.
+- **Node.js 26**, as [`.nvmrc`](.nvmrc) names, for the interface and its checks.
 - **pnpm** at the version that the field `packageManager` of [`package.json`](package.json) names, which is 12.16.1 on 2026-12-02.
 
 Node.js 26 installs only `node`, `npm` and `npx`.
@@ -169,7 +170,17 @@ LGTM_SERVER_BEHIND=http://127.0.0.1:8787 pnpm --filter @lgtm/ui dev
 
 ### Check a change
 
-- `bash deploy/test/with-postgres.sh -- scripts/check-go.sh` checks the formatting, the module and the vet diagnostics of the Go code, and runs every Go test against a disposable PostgreSQL.
+Every pull request into `dev` runs [one automatic check](.github/workflows/pull-request.yml).
+It checks generated contracts, the text catalog and private details.
+It builds and vets the Go packages, checks the import boundary and runs fast unit tests.
+It also type-checks and unit-tests the website and desktop.
+The longer browser, database and paired suites start manually.
+
+- `bash scripts/check-fast-go.sh` runs the fast Go checks.
+- `npm ci --prefix src/client/electron --ignore-scripts` installs the desktop declarations without downloading Electron.
+- `bash scripts/check-desktop.sh` checks the desktop sources and runs the desktop unit tests.
+- `node scripts/texts-extract.mjs --verify` checks the text catalog.
+- `bash deploy/test/with-postgres.sh -- scripts/check-go.sh` checks the formatting, the module and the vet diagnostics of the Go code, and runs every Go test against a disposable PostgreSQL. It needs `LGTM_LINK_BASE`, the commit of the link's freeze. In a full clone, `git log -1 --format=%h -- src/contracts/testdata/link-frozen.json` prints it.
 - `pnpm --filter @lgtm/ui typecheck` checks the types of the interface.
 - `pnpm exec playwright test --config src/client/ui/playwright.config.ts` runs the browser tests of the interface.
 - `pnpm check:private` refuses private details in tracked files.
@@ -184,7 +195,7 @@ A change to what the parts exchange starts in `src/contracts/proto/`.
 - [docs/specs/2026-11-25-go-rewrite-foundation-design.md](docs/specs/2026-11-25-go-rewrite-foundation-design.md):
   the design of the Go rewrite.
 - [src/contracts/README.md](src/contracts/README.md): the contract between the three parts.
-- [docs/website-checklist.md](docs/website-checklist.md): every feature of the website, and which ones the server makes real.
+- [docs/website-checklist.md](docs/website-checklist.md): every feature of the interface, and which ones work against the server.
 - [docs/features.md](docs/features.md): the feature list.
 - [docs/issues.md](docs/issues.md): the running list of problems found.
 - [docs/research/acp.md](docs/research/acp.md): research of 2026-10-30 on what

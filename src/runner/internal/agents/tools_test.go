@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -109,7 +110,7 @@ func TestToolTicketRedemption(t *testing.T) {
 		r.workers.Wait()
 	})
 	l := newLead("agent", "start", "run")
-	l.toolSet = set
+	l.toolScope = testScope{toolSet: set}.scope()
 	r.mu.Lock()
 	r.leads[l.id] = l
 	r.mu.Unlock()
@@ -146,7 +147,7 @@ func TestToolTicketRedemption(t *testing.T) {
 		second.secret != "" || !errors.Is(second.err, errToolsEnded) {
 		t.Fatal("Concurrent redemption must issue one fresh relay secret.")
 	}
-	if got, err := dialToolSet(t.Context(), socket, first.secret); err != nil || got != (toolScope{toolSet: set}) {
+	if got, err := dialToolSet(t.Context(), socket, first.secret); err != nil || !reflect.DeepEqual(got, testScope{toolSet: set}.scope()) {
 		t.Fatalf("The redeemed secret returned tool set %v and error %v.", got, err)
 	}
 
@@ -340,7 +341,7 @@ func TestToolsRelay(t *testing.T) {
 	}()
 	l := newLead(agent, start, "run-1")
 	// Since stage 1 a start lists the tools of its set; this start is a lead's.
-	l.toolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
+	l.toolScope = testScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD}.scope()
 	r.mu.Lock()
 	r.leads[start] = l
 	r.mu.Unlock()

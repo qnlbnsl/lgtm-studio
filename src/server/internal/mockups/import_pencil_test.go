@@ -21,11 +21,12 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 func TestImportOpenPencil(t *testing.T) {
 	t.Parallel()
-	checkImportOpenPencil(t, migrated.NewStore(t, "import_pencil", projects.Migrations(), agents.Migrations(), board.Migrations(), previews.Migrations(), Migrations()))
+	checkImportOpenPencil(t, migrated.NewStore(t, "import_pencil", projects.Migrations(), workflow.Migrations(), agents.Migrations(), board.Migrations(), previews.Migrations(), Migrations()))
 }
 
 func TestSQLiteImportOpenPencil(t *testing.T) {
@@ -35,17 +36,38 @@ func TestSQLiteImportOpenPencil(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), board.Migrations(), previews.Migrations(), Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), projects.Migrations(), workflow.Migrations(), agents.Migrations(), board.Migrations(), previews.Migrations(), Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	checkImportOpenPencil(t, db)
 }
 
-type importPencilMachine struct{ guardedDesignMachine }
+type importPencilMachine struct {
+	guardedDesignMachine
+	liveError link.CallErrorKind
+}
 
 func (m *importPencilMachine) Call(ctx context.Context, machine string, req machinecalls.Request) (machinecalls.Result, error) {
+	if stat := req.Call.GetStatFile(); stat != nil {
+		if stat.Commit == nil {
+			if req.Call.CheckoutPath != "/import" || (stat.Path != "design/import-interface.fig" && stat.Path != "design.fig") {
+				m.t.Fatalf("Compared the wrong live drawing: %v", req.Call)
+			}
+			if m.liveError != 0 {
+				return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_Error{Error: &link.CallError{Kind: m.liveError}}}}, nil
+			}
+		} else if req.Call.CheckoutPath != "/main" || stat.GetCommit() != strings.Repeat("a", 40) {
+			m.t.Fatalf("Compared the wrong committed drawing: %v", req.Call)
+		}
+		data := m.data
+		if stat.Path == "design/different.fig" {
+			data = []byte("different")
+		}
+		sum := sha256.Sum256(data)
+		return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_StatFile{StatFile: &link.FileInfo{Sha256: sum[:], Size: uint64(len(data))}}}}, nil
+	}
 	if lookup := req.Call.GetResolveObjects(); lookup != nil {
-		if machine != "machine" || req.Call.CheckoutPath != "/main" || lookup.Commit != strings.Repeat("a", 40) || len(lookup.Paths) != 1 || lookup.Paths[0] != "design/archive.fig" {
+		if machine != "machine" || req.Call.CheckoutPath != "/main" || lookup.Commit != strings.Repeat("a", 40) || len(lookup.Paths) != 1 {
 			m.t.Fatalf("The committed drawing lookup changed: %v", req.Call)
 		}
 		return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_ResolveObjects{ResolveObjects: &link.ResolvedObjects{Objects: []string{strings.Repeat("b", 40)}}}}}, nil
@@ -87,7 +109,7 @@ func (m *importPencilMachine) RoundTrip(r *http.Request) (*http.Response, error)
 }
 
 func checkImportOpenPencil(t *testing.T, db *store.Store) {
-	machine := &importPencilMachine{guardedDesignMachine{t: t, data: []byte("original")}}
+	machine := &importPencilMachine{guardedDesignMachine: guardedDesignMachine{t: t, data: []byte("original")}}
 	s := New(Options{Machines: machine, EditorTransport: machine, EditorToolsURL: "http://editor"})
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
@@ -121,6 +143,10 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 			}
 			return reply
 		}
+		reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: "team", Tool: &link.CallToolRequest_RecordDesign{RecordDesign: &link.RecordDesignRequest{Commit: strings.Repeat("a", 40), File: "design/archive.fig"}}})
+		if err != nil || reply.GetRefusal() == nil {
+			t.Errorf("Design registered before approval: %v %v", reply, err)
+		}
 		if err := checkBlockedInterfaceTools(t, ctx, tx, s); err != nil {
 			return err
 		}
@@ -130,7 +156,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 		if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id='request' WHERE id='import'"); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO project_stages(project_id,repository_id,phase_id,workflow_sha256) VALUES ('import','repo','import',$1)", make([]byte, 32)); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO project_stages(project_id,repository_id,phase_id,workflow_sha256,end_result_agreed) VALUES ('import','repo','import',$1,true)", make([]byte, 32)); err != nil {
 			return err
 		}
 		for _, req := range []*link.CallToolRequest{
@@ -152,17 +178,34 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 				t.Fatal("missing inventory diagnostic", reply, err)
 			}
 		}
+		c, err := toolCaller(ctx, tx, "machine", "lead")
+		if err != nil {
+			return err
+		}
+		if path, fallback, err := sharedUIPath(ctx, tx, c); err != nil || fallback || path != "design/import-interface.fig" {
+			t.Errorf("The default drawing is %q, fallback %v, %v", path, fallback, err)
+		}
+		root, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: "lead", Tool: &link.CallToolRequest_RecordDesign{RecordDesign: &link.RecordDesignRequest{File: "original.fig", Commit: strings.Repeat("a", 40)}}})
+		if err != nil || root.GetRecordDesign() == nil {
+			t.Fatal(root, err)
+		}
+		if path, fallback, err := sharedUIPath(ctx, tx, c); err != nil || !fallback || path != "design/import-interface.fig" {
+			t.Errorf("A root drawing selected %q, fallback %v, %v", path, fallback, err)
+		}
 		for _, declared := range []bool{false, true} {
 			if declared {
-				if err := saveUIItems(ctx, tx, "repo", "import", "web", "team", []*link.UiItem{{Key: "k", SourcePath: "web/x", Route: "/", State: "Ready"}}); err != nil {
+				if err := saveUIItems(ctx, tx, "repo", "import", "web", "team", "commit", []*link.UiItem{{Key: "k", SourcePath: "web/x", Route: "/", State: "Ready"}}, nil); err != nil {
 					return err
 				}
 			}
-			reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: "team", Tool: &link.CallToolRequest_RecordDesign{RecordDesign: &link.RecordDesignRequest{File: "design.fig", Commit: strings.Repeat("a", 40)}}})
+			reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: "team", Tool: &link.CallToolRequest_RecordDesign{RecordDesign: &link.RecordDesignRequest{File: "design/import-interface.fig", Commit: strings.Repeat("a", 40)}}})
 			if err != nil || !strings.Contains(reply.GetRefusal().GetSentence(), "Import lead") {
-				t.Fatal(reply, err)
+				t.Error(reply, err)
 			}
 			register("team")
+			if path, _, err := sharedUIPath(ctx, tx, c); err != nil || path != "design/import-interface.fig" {
+				t.Errorf("A team registration left the shared path at %q, %v", path, err)
+			}
 		}
 		if got := call("lead", ""); got.GetRefusal() == nil {
 			t.Fatal("Other checkout inherited the drawing", got)
@@ -192,6 +235,15 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 				return err
 			}
 		}
+		if _, err := tx.Exec(ctx, "UPDATE project_stages SET end_result_agreed=false"); err != nil {
+			return err
+		}
+		if call("team", "").GetOpenpencil().GetSha256() != base || call("team", base).GetRefusal() == nil || string(machine.data) != "original" {
+			t.Fatal("A reopened scope must allow inspection alone")
+		}
+		if _, err := tx.Exec(ctx, "UPDATE project_stages SET end_result_agreed=true"); err != nil {
+			return err
+		}
 		edit := call("team", base)
 		if !edit.GetOpenpencil().GetSaved() || string(machine.data) != "edited" {
 			t.Fatal("Edit failed", edit)
@@ -211,7 +263,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 		if got := call("team", ""); got.GetRefusal() == nil {
 			t.Fatal("Superseded drawing still available", got)
 		}
-		return nil
+		return checkDrawingMove(t, ctx, tx, s, machine)
 	})
 	if err != nil {
 		t.Fatalf("Import tooling failed: %#v", err)
@@ -253,18 +305,106 @@ func checkBlockedInterfaceTools(t *testing.T, ctx context.Context, tx *store.Tx,
 			t.Fatalf("%T: %v, %v", req.Tool, reply, err)
 		}
 	}
-	if reply, err := checkImportPreview(ctx, tx, c, "builder", calls[0]); err != nil || reply.GetRefusal().GetPreviewFailure() != nil {
-		t.Fatal("unauthorized caller learned launch details", reply, err)
-	}
 	read := &link.CallToolRequest{Tool: &link.CallToolRequest_ReadDesignRecord{ReadDesignRecord: &link.ReadDesignRecordRequest{Kind: "preview"}}}
-	if reply, err := checkImportPreview(ctx, tx, c, "team_lead", read); err != nil || reply != nil {
+	if reply, err := checkImportPreview(ctx, tx, c, read); err != nil || reply != nil {
 		t.Fatal("recovery read blocked", reply, err)
 	}
 	if _, err := tx.Exec(ctx, "UPDATE import_preview_launches SET failure_reason=0"); err != nil {
 		return err
 	}
-	if reply, err := checkImportPreview(ctx, tx, c, "team_lead", calls[0]); err != nil || reply != nil {
+	if reply, err := checkImportPreview(ctx, tx, c, calls[0]); err != nil || reply != nil {
 		t.Fatal("repaired preview still blocked", reply, err)
 	}
+	return nil
+}
+
+func checkDrawingMove(t *testing.T, ctx context.Context, tx *store.Tx, s *Service, machine *importPencilMachine) error {
+	t.Helper()
+	const original = "design/import-interface.fig"
+	if _, err := tx.Exec(ctx, `INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('other','Example two','main',true);
+ INSERT INTO ui_items(repository_id,item_key,cell,source_path,route,state) VALUES
+ ('repo','second','web','web/y','/y','Ready'),('other','k','web','web/x','/','Ready');
+`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE ui_items SET design_path=$1,node_id=item_key,snapshot='snapshot',capture=$2,checked=true`, original, []byte("evidence")); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+ INSERT INTO ui_items(repository_id,item_key,cell,source_path,route,state,inventory_project,source_commit)
+ VALUES ('repo','new','web','web/z','/z','Ready','import','commit')`); err != nil {
+		return err
+	}
+	register := func(agent, path string) *link.CallToolResponse {
+		t.Helper()
+		reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_RecordDesign{RecordDesign: &link.RecordDesignRequest{Commit: strings.Repeat("a", 40), File: path}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return reply
+	}
+	check := func(path string) {
+		t.Helper()
+		var count int
+		err := tx.QueryRow(ctx, `SELECT count(*) FROM ui_items WHERE
+ (item_key='new' AND design_path='') OR (node_id=item_key AND snapshot='snapshot' AND capture=$1 AND checked AND
+ design_path=CASE WHEN repository_id='other' THEN $2 ELSE $3 END)`, []byte("evidence"), original, path).Scan(&count)
+		if err != nil || count != 4 {
+			t.Errorf("Expected all four records intact after registration at %q, got %d, %v", path, count, err)
+		}
+	}
+	if got := register("team", "design/archive.fig"); got.GetRecordDesign() == nil {
+		t.Fatal(got)
+	}
+	check(original)
+	if got := register("lead", "design/different.fig").GetRefusal().GetSentence(); !strings.Contains(got, "copy") || !strings.Contains(got, "record_design") {
+		t.Errorf("Missing recovery instructions: %q", got)
+	}
+	machine.liveError = link.CallErrorKind_CALL_ERROR_KIND_OTHER
+	if got := register("lead", "design/archive.fig").GetRefusal().GetSentence(); got != errDesignUnread.Error() {
+		t.Errorf("A read failure returned %q", got)
+	}
+	machine.liveError = link.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND
+	if got := register("lead", "design/archive.fig").GetRefusal().GetSentence(); !strings.Contains(got, original) {
+		t.Errorf("The missing drawing was not named in %q", got)
+	}
+	machine.liveError = 0
+	check(original)
+	var revision int
+	if err := tx.QueryRow(ctx, "SELECT max(revision) FROM design_file_revisions WHERE repository_id='repo'").Scan(&revision); err != nil {
+		return err
+	}
+	if got := register("lead", "docs/import/copy.fig"); got.GetRecordDesign().GetRevision() != uint64(revision+1) {
+		t.Fatal(got)
+	}
+	check("docs/import/copy.fig")
+	var digest []byte
+	if err := tx.QueryRow(ctx, "SELECT content_digest FROM design_file_revisions WHERE repository_id='repo' AND design_path='docs/import/copy.fig'").Scan(&digest); err != nil {
+		return err
+	}
+	want := sha256.Sum256([]byte("edited"))
+	if !bytes.Equal(digest, want[:]) {
+		t.Error("The moved revision lost its content digest.")
+	}
+	if _, err := tx.Exec(ctx, "UPDATE ui_items SET design_path='design.fig' WHERE repository_id='repo' AND node_id<>''"); err != nil {
+		return err
+	}
+	for _, key := range []string{"k", "new"} {
+		reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: "lead", StartId: "start", RunId: "run",
+			Tool: &link.CallToolRequest_CaptureUiPage{CaptureUiPage: &link.CaptureUiPageRequest{Key: key, Script: &link.UiPageScript{Route: "/"}}}})
+		got := reply.GetRefusal().GetSentence()
+		if err != nil || !strings.Contains(got, "Import lead") || !strings.Contains(got, "unchanged copy") || !strings.Contains(got, "design/") {
+			t.Errorf("Capture of %s with an undeliverable drawing returned %q, %v", key, got, err)
+		}
+	}
+	if got := register("lead", "design/different.fig").GetRefusal().GetSentence(); !strings.Contains(got, "unchanged copy") {
+		t.Errorf("An existing drawing outside the allowed folders was not compared: %q", got)
+	}
+	check("design.fig")
+	machine.liveError = link.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND
+	if got := register("lead", "design/archive.fig"); got.GetRecordDesign() == nil {
+		t.Fatal(got)
+	}
+	check("design/archive.fig")
 	return nil
 }

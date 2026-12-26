@@ -3,17 +3,15 @@ package board
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
 
 func TestSprintPlanningScreenDecision(t *testing.T) {
@@ -108,22 +106,9 @@ VALUES ('project:p1', $1, CASE WHEN $2 THEN transaction_timestamp() END)`, revis
 
 	older := proto.CloneOf(workflow.Shipped().Workflow)
 	older.Settings.MockupApprovalBeforePlanning = false
-	body, err := protojson.Marshal(older)
-	if err != nil {
-		t.Fatal(err)
-	}
-	file, _ := workflow.RepositoryFile("r1")
-	path := filepath.Join(f.folder, file)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, body, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	workflowtest.Run(t, f.db, "p1", older)
 	sprint := must(f, "Plan with a workflow that omits the gate", plan)
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
+	workflowtest.Run(t, f.db, "p1", workflow.Shipped().Workflow)
 	must(f, "Move a sprint with a kept workflow that omits the gate", func(ctx context.Context, tx *store.Tx) (*linkv1.MoveSprintResult, error) {
 		return f.board.MoveSprint(ctx, tx, lead, &linkv1.MoveSprintRequest{SprintId: sprint.GetSprintId(), ToPhaseId: "build"})
 	})

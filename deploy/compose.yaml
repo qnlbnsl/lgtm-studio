@@ -183,9 +183,6 @@ services:
       LGTM_ALLOW_PRIVATE_STACK: "true"
       LGTM_OPENBAO_ADDR: http://openbao:8200
       LGTM_OPENBAO_CREDENTIAL_FILE: /run/lgtm/openbao.json
-      # The folder of workflow files: build-loop.json and repositories/<id>.json replace the
-      # shipped build loop. stack-prepare.sh makes the folder in the state directory.
-      LGTM_WORKFLOWS_FOLDER: /etc/lgtm/workflows
       # OpenPencil's web editor, the service editor below. The server passes it into a frame.
       LGTM_OPENPENCIL_URL: http://editor:8080
       LGTM_REVIEW_BROWSER_URL: http://review-browser:8090
@@ -210,13 +207,6 @@ services:
         source: ${LGTM_STACK_STATE_DIR:-./.state}/server/postgres-app.password
         target: /run/lgtm/postgres.password
         read_only: true
-        bind:
-          create_host_path: false
-      # The bind is read-write, so that a save of the service's workflow override from the
-      # website reaches the folder.
-      - type: bind
-        source: ${LGTM_STACK_STATE_DIR:-./.state}/workflows
-        target: /etc/lgtm/workflows
         bind:
           create_host_path: false
     # The network outbound is the server's only route out of the stack. The server reaches GitHub
@@ -360,24 +350,45 @@ configs:
 
 networks:
   # The web server's network to the host's published port.
-  edge: {}
+  edge:
+    ipam:
+      config:
+        - subnet: "${LGTM_STACK_NETWORK_PREFIX:-10.253.247}.0/28"
   # The web server reaches the server here, with no route out.
   review:
+    ipam:
+      config:
+        - subnet: "${LGTM_STACK_NETWORK_PREFIX:-10.253.247}.16/28"
     internal: true
   app:
+    ipam:
+      config:
+        - subnet: "${LGTM_STACK_NETWORK_PREFIX:-10.253.247}.32/28"
     internal: true
   data:
+    ipam:
+      config:
+        - subnet: "${LGTM_STACK_NETWORK_PREFIX:-10.253.247}.48/28"
     internal: true
   vault:
+    ipam:
+      config:
+        - subnet: "${LGTM_STACK_NETWORK_PREFIX:-10.253.247}.64/28"
     internal: true
   # The web server's display ports to the host's published ports. A published port needs a network
   # that is not internal. The bridge translates no address on the way out, so the web server's
   # packets leave with their private address, and no host beyond this computer can answer them.
   display:
+    ipam:
+      config:
+        - subnet: "${LGTM_STACK_NETWORK_PREFIX:-10.253.247}.80/28"
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"
   # The server's route out of the stack, to GitHub. Only the server joins it, and it publishes no port.
-  outbound: {}
+  outbound:
+    ipam:
+      config:
+        - subnet: "${LGTM_STACK_NETWORK_PREFIX:-10.253.247}.96/28"
 
 volumes:
   pgdata:

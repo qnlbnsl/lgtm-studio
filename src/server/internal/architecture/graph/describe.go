@@ -61,7 +61,8 @@ func (b *builder) describe() {
 			}
 		}
 		g.n[fn].status = s
-		g.n[fn].summary = fileSummary(f)
+		// Without a leading comment the file shows nothing beyond its real name.
+		g.n[fn].summary = strings.TrimSpace(f.GetDoc())
 		proc := b.process(f.GetProcess())
 		g.proc[fn] = proc
 		for p := g.parent[fn]; p > 0; p = g.parent[p] {
@@ -160,9 +161,6 @@ func (b *builder) describe() {
 		if ep.GetProcess() != "" {
 			g.proc[en] = b.process(ep.GetProcess())
 		}
-		if g.n[en].summary == "" && ep.GetSymbol() != "" && ep.GetPath() != "" {
-			g.n[en].summary = "Answered by " + ep.GetSymbol() + " in " + baseOf(ep.GetPath()) + "."
-		}
 	}
 	for i, sn := range g.storeNode {
 		if sn >= 0 {
@@ -185,16 +183,20 @@ func (b *builder) describe() {
 			b.invalid = append(b.invalid, invalidReference{field: "descriptions[" + itoa(i) + "].item", value: d.GetItem()})
 			continue
 		}
+		if n := &g.n[at]; (n.kind == kindFile || n.kind == kindEndpoint) && n.file >= 0 && b.in.AgentReviewed && !g.derived {
+			// The description of a file or a route passes the checks of applyDescriptions first.
+			if b.planned == nil {
+				b.planned = map[int32]int{}
+			}
+			b.planned[at] = i
+			continue
+		}
 		if label := strings.TrimSpace(d.GetLabel()); label != "" {
 			g.n[at].label = label
 		}
 		if summary := strings.TrimSpace(d.GetSummary()); summary != "" {
 			g.n[at].summary = summary
 		}
-		if b.planned == nil {
-			b.planned = map[int32]int{}
-		}
-		b.planned[at] = i
 		if b.in.AgentReviewed && !g.derived {
 			g.n[at].by = byAgent
 		}
@@ -210,39 +212,6 @@ func rootPackageName(scan *linkv1.ArchitectureScan) string {
 		}
 	}
 	return ""
-}
-
-// fileSummary is the sentence of a file: the first sentence of its leading comment, or the
-// names that it defines.
-func fileSummary(f *linkv1.ArchitectureScanFile) string {
-	if doc := strings.TrimSpace(f.GetDoc()); doc != "" {
-		return doc
-	}
-	var names []string
-	more := 0
-	for pass := 0; pass < 2 && len(names) == 0; pass++ {
-		more = 0
-		for _, s := range f.GetSymbols() {
-			if pass == 0 && !s.GetExported() || s.GetReceiver() != "" || s.GetName() == "" {
-				continue
-			}
-			if len(names) < 3 {
-				names = append(names, s.GetName())
-			} else {
-				more++
-			}
-		}
-	}
-	switch {
-	case len(names) == 0:
-		return ""
-	case more > 0:
-		return "Defines " + strings.Join(names, ", ") + " and " + itoa(more) + " more."
-	case len(names) == 1:
-		return "Defines " + names[0] + "."
-	default:
-		return "Defines " + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1] + "."
-	}
 }
 
 // storeSummary is the sentence of a store, from the uses that the scan found.

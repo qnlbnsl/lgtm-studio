@@ -3,12 +3,13 @@ import { ModelDefaultGroup as G, ModelWorkArea as A, ModelComplexity as C, Model
   type ModelWorkKey, type ResolvedModelDefaults } from '@lgtm/api/model_defaults';
 import { areas, atScope, awaitingAssignment, configuredGroup, configuredLadder, groupOf, groups, keyId, modelName, sameLadder, slotFor, slotId, workLabel } from '../../model-policy';
 import { HARNESSES } from '../../data';
+import { t } from '../../texts';
 
 export const harnessName = (id: string) => HARNESSES[id]?.name ?? id;
-export const effortName = (s?: ModelSelection) => s ? (({ [ModelEffort.LOW]: 'Low', [ModelEffort.MEDIUM]: 'Medium', [ModelEffort.HIGH]: 'High', [ModelEffort.FIXED]: 'Fixed' } as Record<number, string>)[s.effort] ?? s.effortId) : '';
+export const effortName = (s?: ModelSelection) => s ? (({ [ModelEffort.LOW]: t('models.label.low'), [ModelEffort.MEDIUM]: t('models.label.medium'), [ModelEffort.HIGH]: t('models.label.high'), [ModelEffort.FIXED]: t('models.label.fixed') } as Record<number, string>)[s.effort] ?? s.effortId) : '';
 export const selectionId = (s?: ModelSelection) => s ? JSON.stringify([s.harness, s.modelId, s.canonicalModel, s.effort, s.effortId, s.launchTier]) : '';
 export const sameModel = (a?: ModelSelection, b?: ModelSelection) => !!a && !!b && a.harness === b.harness && a.modelId === b.modelId;
-export const selectionLabel = (s?: ModelSelection) => s ? `${modelName(s.harness, s.modelId)}, ${effortName(s)} effort` : 'No model set';
+export const selectionLabel = (s?: ModelSelection) => s ? t('models.choice.effort', { model: modelName(s.harness, s.modelId), effort: effortName(s) }) : t('models.projection.selection_label.no_model_set');
 export interface Cell { id: string; key: ModelWorkKey; label: string; slot?: ModelGroupSlot }
 export interface Row { id: string; label: string; cells: Cell[]; area: boolean }
 export interface MatrixGroup { group: G; name: string; rows: Row[]; allLeads?: Cell; rule: string }
@@ -23,15 +24,15 @@ export function matrixGroups(view: ResolvedModelDefaults, leadAreas: boolean): M
       const id = `${key.workKind}/${key.workArea}`;
       const role = workLabel({ ...key, workArea: A.ANY, complexity: C.NONE });
       const label = group === G.LEADS ? [role, areas[key.workArea]].filter(Boolean).join(' · ') :
-        group === G.SMALL_JOBS ? 'Commit and pull request messages' : areas[key.workArea] || 'Any area';
+        group === G.SMALL_JOBS ? t('models.projection.matrix_groups.commit_and_pull_request_messages') : areas[key.workArea] || t('models.projection.matrix_groups.any_area');
       const row = rows.get(id) ?? { id, label, cells: [], area: group === G.LEADS && key.workArea !== A.NONE };
       row.cells.push({ id: keyId(key), key, label: group === G.SMALL_JOBS ? label : workLabel(key) });
       rows.set(id, row);
     }
     const slot = view.suggestedUpdates.find((s) => s.group === G.LEADS);
     return { group, name, rows: [...rows.values()], allLeads: group === G.LEADS && slot && groupKeys[0]
-      ? { id: `group/${slotId(slot)}`, label: 'All leads', key: groupKeys[0], slot } : undefined,
-      rule: group === G.TEST_WRITERS ? 'Never the same model as the builder' : group === G.REVIEWERS ? 'Another vendor than the builder' : '' };
+      ? { id: `group/${slotId(slot)}`, label: t('models.projection.matrix_groups.all_leads'), key: groupKeys[0], slot } : undefined,
+      rule: group === G.TEST_WRITERS ? t('models.projection.matrix_groups.never_the_same_model_as_the') : group === G.REVIEWERS ? t('models.projection.matrix_groups.another_vendor_than_the_builder') : '' };
   });
 }
 export const orderOf = (view: ResolvedModelDefaults, cell: Cell) => cell.slot ? configuredGroup(view, cell.slot) : configuredLadder(view, cell.key);
@@ -64,7 +65,7 @@ export function choicesFor(view: ResolvedModelDefaults, cells: Cell[]): ModelEdi
   return [...all.values()].map((choice) => {
     const peers = previews.map((p) => p.editorChoices.find((c) => selectionId(c.selection) === selectionId(choice.selection)));
     if (peers.length && peers.every((c) => c?.allowed)) return choice;
-    return { ...choice, allowed: false, unavailableReason: peers.find((c) => !c?.allowed)?.unavailableReason || 'Studio has not supplied permission for this work.' };
+    return { ...choice, allowed: false, unavailableReason: peers.find((c) => !c?.allowed)?.unavailableReason || t('models.projection.choices_for.studio_has_not_supplied_permission_for') };
   });
 }
 export function nearestEffort(choices: ModelEditorChoice[], current?: ModelSelection): ModelSelection | undefined {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -216,25 +217,90 @@ func (b *Board) Opening(ctx context.Context, tx *store.Tx, author, recipient, ta
 	return b.transition(ctx, tx, p, a, target, row, "launch/"+start, brief, linkv1.PostKind_POST_KIND_HANDOFF)
 }
 
-// ArchitectureReady handles the import service job. Its details remain in
-// discovery history. Resume definition only when this was the last input.
+// ArchitectureReady tells the lead about the architecture map of an import. In Define the map can be
+// the last part of the discovery, and the owner's import choices follow the discovery.
 func (b *Board) ArchitectureReady(ctx context.Context, tx *store.Tx, projectID string) error {
 	p, ok, err := readProject(ctx, tx, projectID)
 	if err != nil || !ok {
-		return err
-	}
-	var ready bool
-	if err = tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM import_discovery WHERE project_id=$1 AND state IN ('pending','working'))
- AND NOT EXISTS(SELECT 1 FROM agent_waiting_notices WHERE lead_id=$2)
- AND NOT EXISTS(SELECT 1 FROM requests WHERE project_id=$1 AND open)`, projectID, p.LeadID).Scan(&ready); err != nil || !ready {
 		return err
 	}
 	stage, ok, err := readStage(ctx, tx, projectID)
 	if err != nil || !ok {
 		return err
 	}
+	var state string
+	var busy bool
+	if err = tx.QueryRow(ctx, `SELECT coalesce((SELECT state FROM import_discovery WHERE project_id=$1 AND part='architecture'),''),
+ EXISTS(SELECT 1 FROM import_discovery WHERE project_id=$1 AND state IN ('pending','working')) OR
+ EXISTS(SELECT 1 FROM requests WHERE project_id=$1 AND open) OR
+ EXISTS(SELECT 1 FROM agent_waiting_notices WHERE lead_id=$2)`, projectID, p.LeadID).Scan(&state, &busy); err != nil {
+		return err
+	}
 	if stage.PhaseID != "define" {
+		if busy {
+			return nil
+		}
+		if _, waiting, err := pendingImportRefresh(ctx, tx, projectID); err != nil {
+			return err
+		} else if waiting {
+			return b.tellProjectLead(ctx, tx, p, "The refreshed architecture map did not complete. The owner tries it again or goes on without it. Continue the other outstanding import work. Delivery waits for that decision.")
+		}
 		return b.tellProjectLead(ctx, tx, p, "Studio finished checking the architecture map. Report its recorded result and continue only the outstanding import work. The owner decides when the import ends.")
 	}
-	return b.tellProjectLead(ctx, tx, p, "The final discovery input is available. Review the recorded evidence and complete the definition.")
+	text := "The architecture map did not complete."
+	if state == "mapped" || state == "reused" {
+		text = "The architecture map is ready."
+	}
+	return b.tellDiscovery(ctx, tx, p, text)
+}
+
+// DiscoveryDecided tells the lead that the owner wants another try of a part of the discovery, or
+// goes on without it. Studio repeats the map itself.
+func (b *Board) DiscoveryDecided(ctx context.Context, tx *store.Tx, projectID, part string, retry bool) error {
+	p, ok, err := readProject(ctx, tx, projectID)
+	if err != nil || !ok {
+		return err
+	}
+	if retry {
+		text := "The owner asks for another try of the " + part + " discovery. Start its explorer again with discovery_part " + part + "."
+		// A second click adds no second message while the lead still has to act on the first.
+		var told bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_waiting_notices WHERE lead_id=$1 AND text LIKE $2)
+ OR EXISTS(SELECT 1 FROM thread_items i JOIN agents a ON a.id=i.agent_id AND a.active_turn=i.turn WHERE a.id=$1 AND i.text LIKE $2)`, p.LeadID, "%"+text+"%").Scan(&told); err != nil || told {
+			return err
+		}
+		return b.tellProjectLead(ctx, tx, p, text)
+	}
+	name := "the " + part + " report"
+	if part == "architecture" {
+		name = "the architecture map"
+	}
+	text := "The owner goes on without " + name + ". Record it as a gap."
+	if stage, ok, err := readStage(ctx, tx, projectID); err != nil {
+		return err
+	} else if ok && stage.PhaseID != "define" {
+		return b.tellProjectLead(ctx, tx, p, text)
+	}
+	return b.tellDiscovery(ctx, tx, p, text)
+}
+
+// tellDiscovery adds what the lead can do now to a sentence about the discovery.
+func (b *Board) tellDiscovery(ctx context.Context, tx *store.Tx, p project, text string) error {
+	d, err := importscope.ReadDiscovery(ctx, tx, p.ID)
+	if err != nil {
+		return err
+	}
+	var asked bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM requests WHERE project_id=$1 AND open)", p.ID).Scan(&asked); err != nil {
+		return err
+	}
+	switch {
+	case !d.Settled:
+		text += " The import choices wait for the remaining discovery."
+	case asked:
+		text += " The open question stays with the owner."
+	default:
+		text += " The discovery is settled. Review the recorded evidence, resolve the import choices and complete the definition."
+	}
+	return b.tellProjectLead(ctx, tx, p, text)
 }

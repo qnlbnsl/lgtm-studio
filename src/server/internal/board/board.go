@@ -21,6 +21,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -87,27 +88,35 @@ type LeadMessageFunc func(ctx context.Context, tx *store.Tx, machineID, leadID, 
 
 // Board is the Board part.
 type Board struct {
-	// keepsRoleTexts makes a new sprint keep the texts of the roles.
-	keepsRoleTexts bool
-	registerSuites func(context.Context, *store.Tx, string, []string) error
-	effectiveLevel func(context.Context, machines.Querier, string) (webv1.PermissionLevel, error)
-	beforeEdit     func(context.Context, machines.Querier, string, []string) (string, error)
-	importRounds   ImportRounds
-	importSettings func(context.Context, *store.Tx, string) error
-	deliverLocal   func(context.Context, *store.Tx, string, string) (bool, error)
-	checkImport    func(context.Context, *store.Tx, string, bool) (string, string, error)
-	publishImport  func(context.Context, *store.Tx, string, string) error
-	modelPolicy    *modelpolicy.Service
-	db             *store.Store
-	registry       *machines.Registry
-	workflows      *workflow.Service
-	tellLead       LeadMessageFunc
-	mergeFixSprint func(context.Context, *store.Tx, string, string) (string, error)
+	ImportHistory   func(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
+	StopImport      func(context.Context, *store.Tx, string) error
+	CancelImportMap func(context.Context, *store.Tx, string) error
+	ImportOnline    func(string) bool
+	OnTaskCompleted func(context.Context, *store.Tx, string, string) error
+	registerSuites  func(context.Context, *store.Tx, string, []string) error
+	effectiveLevel  levelReader
+	highestLevel    levelReader
+	beforeEdit      func(context.Context, machines.Querier, string, []string) (string, error)
+	importRounds    ImportRounds
+	importSettings  func(context.Context, *store.Tx, string) error
+	deliverLocal    func(context.Context, *store.Tx, string, string) (bool, error)
+	checkImport     func(context.Context, *store.Tx, string, bool) (string, string, error)
+	publishImport   func(context.Context, *store.Tx, string, string) error
+	modelPolicy     *modelpolicy.Service
+	db              *store.Store
+	registry        *machines.Registry
+	workflows       *workflow.Service
+	tellLead        LeadMessageFunc
+	mergeFixSprint  func(context.Context, *store.Tx, string, string) (string, error)
 }
 
 // New returns the Board part over the store, the machines' registry and the Workflow part.
 func New(db *store.Store, registry *machines.Registry, workflows *workflow.Service) *Board {
-	return &Board{db: db, registry: registry, workflows: workflows}
+	b := &Board{db: db, registry: registry, workflows: workflows}
+	if workflows != nil {
+		workflows.Replaced = b.restartStage
+	}
+	return b
 }
 
 // SetTaskExtras connects ordinary board tasks to both deferred import choices.
@@ -132,6 +141,8 @@ type Refusal struct {
 	PreviewFailure *webv1.ImportPreviewFailure
 	Kind           linkv1.ToolRefusalKind
 	Sentence       string
+	// Passes is true for a refusal that another try can lift without a change of the task.
+	Passes bool
 }
 
 func (r *Refusal) Error() string { return r.Sentence }

@@ -26,7 +26,7 @@ export function limitPermissions(session, currentWindow, ownAddress, dialog, cli
             clearTimeout(timer);
             win.off('focus', done);
             win.off('closed', done);
-            resolve();
+            resolve(undefined);
           };
           const timer = setTimeout(done, 750);
           win.once('focus', done);

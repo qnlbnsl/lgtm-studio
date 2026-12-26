@@ -184,7 +184,7 @@ func TestSprintBToolSets(t *testing.T) {
 	grant := func(start string, set linkv1.AgentToolSet) *acpToolServer {
 		t.Helper()
 		l := newLead("agent-"+start, start, "run-1")
-		l.toolSet = set
+		l.toolScope = testScope{toolSet: set}.scope()
 		r.mu.Lock()
 		r.leads[start] = l
 		r.mu.Unlock()
@@ -210,7 +210,7 @@ func TestSprintBToolSets(t *testing.T) {
 			t.Fatalf("the lead's tool server lists %q, without %s", names, tool)
 		}
 	}
-	if text != `{"numbers":[1,2],"revision":2}` {
+	if text != `{"approved_by_extras":false,"numbers":[1,2],"owner_decides":[],"revision":2}` {
 		t.Fatalf("write_end_result reached the agent as %s", text)
 	}
 	if _, _, text = listAndCall(t, lead, "move_project", map[string]any{"to_phase_id": "design"}); text != `{"phase_id":"design"}` {
@@ -265,7 +265,7 @@ func TestCodexApprovesSprintBTools(t *testing.T) {
 }
 
 // TestSprintBReviewerWorktreeStartPoint checks the reviewer's start point of sprint B: a reviewer's
-// new branch starts from its subject's commit, or from the head of the holder's branch, while the
+// new branch starts from the reviewed commit, or from the head of a named branch, while the
 // holder's worktree still holds that branch.
 func TestSprintBReviewerWorktreeStartPoint(t *testing.T) {
 	t.Parallel()

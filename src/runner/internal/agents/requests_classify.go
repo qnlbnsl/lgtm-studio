@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -234,10 +235,8 @@ func classifyPermission(p *acpPermission, call requestCall) linkv1.RequestAction
 	if kind == "" {
 		kind = call.kind
 	}
-	for _, option := range p.options {
-		if strings.HasPrefix(option.id, "exit-plan-") {
-			kind = "switch_mode"
-		}
+	if planExit(p) {
+		kind = "switch_mode"
 	}
 	if kind != "switch_mode" && (p.input.url != "" || p.input.host != "") {
 		return linkv1.RequestAction_REQUEST_ACTION_FETCH
@@ -263,6 +262,30 @@ func classifyPermission(p *acpPermission, call requestCall) linkv1.RequestAction
 	}
 }
 
+// levelRefuses reports whether the level refuses an action, whoever allows it. The permissions design
+// of 2026-12-01 decides it in "The level decides which requests reach the owner": at Read only, a
+// change of files, a command and a wider sandbox are refused without asking, so an approval of one
+// cannot pass the level either, and the server refuses the same answers (requests.refusedByLevel).
+// OpenCode at Read only only reads. The choices of a change of the mode have levels of their own.
+func (s *acpSession) levelRefuses(action linkv1.RequestAction, level linkv1.PermissionLevel) bool {
+	if level != linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+		return false
+	}
+	switch action {
+	case linkv1.RequestAction_REQUEST_ACTION_EDIT, linkv1.RequestAction_REQUEST_ACTION_EXECUTE,
+		linkv1.RequestAction_REQUEST_ACTION_SANDBOX:
+		return true
+	}
+	return s.harness == openCodeHarness && action != linkv1.RequestAction_REQUEST_ACTION_READ
+}
+
+// planExit reports whether a request asks to leave Claude Code's plan mode, as its options say.
+func planExit(p *acpPermission) bool {
+	return slices.ContainsFunc(p.options, func(option requestOption) bool {
+		return strings.HasPrefix(option.id, "exit-plan-")
+	})
+}
+
 // describePermission makes the report of a request and the record that the runner holds. It
 // returns nil for a request that the runner refuses by itself: a shape that it does not know, a
 // subject that it cannot read, or a request to change the mode without an allowing choice at or
@@ -277,7 +300,7 @@ func (s *acpSession) describePermission(p *acpPermission, call requestCall, leve
 		return nil, nil
 	}
 	asked := &linkv1.PermissionAsked{Action: action}
-	held := &heldRequest{allow: p.allow, deny: requestDenyOption(p.options)}
+	held := &heldRequest{action: action, allow: p.allow, deny: p.option, planExit: planExit(p)}
 	var cut bool
 	asked.Title, cut = s.requestDisplay(p.title, requestTitleLimit)
 	asked.Cut = cut || p.optionsCut
@@ -369,24 +392,6 @@ func (s *acpSession) describePermission(p *acpPermission, call requestCall, leve
 		}
 	}
 	return asked, held
-}
-
-// requestDenyOption returns the option of the kind reject_once that lets the turn continue:
-// Codex's decline before its cancel, and otherwise the first option of that kind.
-func requestDenyOption(options []requestOption) string {
-	first := ""
-	for _, option := range options {
-		if option.kind != "reject_once" {
-			continue
-		}
-		if option.id == "decline" {
-			return option.id
-		}
-		if first == "" {
-			first = option.id
-		}
-	}
-	return first
 }
 
 // requestFiles resolves the paths of a request against the session's folder. A path that cannot

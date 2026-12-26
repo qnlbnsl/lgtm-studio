@@ -7,6 +7,7 @@ import (
 	"connectrpc.com/connect"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
 )
@@ -42,7 +43,9 @@ func (s *Service) StartImport(ctx context.Context, tx *store.Tx, repo, folder, m
 			return "", projectError(connect.CodeInvalidArgument, "Select an available import lead.")
 		}
 		msg.Harness, msg.ModelId, msg.EffortId, msg.SignInId = choice.Harness, choice.ModelId, choice.EffortId, choice.SignInId
-	} else {
+	}
+	// A choice of only a harness keeps the planning order and takes its best model for that harness.
+	if choice == nil || choice.ModelId == nil && choice.EffortId == nil {
 		ctx = context.WithValue(ctx, planningHighKey{}, true)
 	}
 	level, err := settingsLeadLevel(ctx, tx)
@@ -53,10 +56,10 @@ func (s *Service) StartImport(ctx context.Context, tx *store.Tx, repo, folder, m
 		return "", projectError(connect.CodeFailedPrecondition, "The lead permission is read-only. The import lead needs write access to commit the repository guide and integrate the team’s work.")
 	}
 	msg.PermissionLevel = &level
-	h := &importHandoff{replacement: replacement, folder: folder, request: request, head: head, items: []string{"The guide describes the repository"}, parts: parts}
+	h := &importHandoff{replacement: replacement, folder: folder, request: request, head: head, items: []string{importscope.Guide}, parts: parts}
 	if len(parts) > 0 {
 		msg.Goal = "The import updates " + strings.Join(parts, ", ") + " at commit " + head + "."
-		h.items = []string{"The guide reflects the selected changes"}
+		h.items = []string{importscope.GuideUpdate}
 	}
 	raw, err := s.startProjectFrom(ctx, tx, msg, level, nil, h)
 	if err != nil {

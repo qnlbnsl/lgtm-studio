@@ -33,9 +33,6 @@ const (
 )
 
 var agentRouterRoutes = []projectRoute{
-	{"CreateModelProjectIntent", webrpc.AgentServiceCreateModelProjectIntentProcedure, false},
-	{"GrantModelOverride", webrpc.AgentServiceGrantModelOverrideProcedure, false},
-	{"RevokeModelOverride", webrpc.AgentServiceRevokeModelOverrideProcedure, false},
 	{"WatchAgents", webrpc.AgentServiceWatchAgentsProcedure, true},
 	{"WatchThread", webrpc.AgentServiceWatchThreadProcedure, true},
 	{"WatchHarnessChoices", webrpc.AgentServiceWatchHarnessChoicesProcedure, true},
@@ -75,16 +72,6 @@ func (c *agentRouteCalls) enter(ctx context.Context, procedure string, msg proto
 type agentRouterProbe struct {
 	webrpc.UnimplementedAgentServiceHandler
 	calls *agentRouteCalls
-}
-
-func (p agentRouterProbe) CreateModelProjectIntent(ctx context.Context, req *connect.Request[webv1.CreateModelProjectIntentRequest]) (*connect.Response[webv1.CreateModelProjectIntentResponse], error) {
-	return connect.NewResponse(&webv1.CreateModelProjectIntentResponse{}), p.calls.enter(ctx, webrpc.AgentServiceCreateModelProjectIntentProcedure, req.Msg, req.Msg.GetGoal())
-}
-func (p agentRouterProbe) GrantModelOverride(ctx context.Context, req *connect.Request[webv1.GrantModelOverrideRequest]) (*connect.Response[webv1.GrantModelOverrideResponse], error) {
-	return connect.NewResponse(&webv1.GrantModelOverrideResponse{}), p.calls.enter(ctx, webrpc.AgentServiceGrantModelOverrideProcedure, req.Msg, "")
-}
-func (p agentRouterProbe) RevokeModelOverride(ctx context.Context, req *connect.Request[webv1.RevokeModelOverrideRequest]) (*connect.Response[webv1.RevokeModelOverrideResponse], error) {
-	return connect.NewResponse(&webv1.RevokeModelOverrideResponse{}), p.calls.enter(ctx, webrpc.AgentServiceRevokeModelOverrideProcedure, req.Msg, "")
 }
 
 func (p agentRouterProbe) WatchAgents(ctx context.Context, req *connect.Request[webv1.WatchAgentsRequest], stream *connect.ServerStream[webv1.WatchAgentsResponse]) error {
@@ -196,8 +183,8 @@ func TestAgentRouterRoutesAndDiscovery(t *testing.T) {
 					t.Fatalf("GetServer returned HTTP %d or an invalid reply.", res.Code)
 				}
 				slices.Sort(reply.Services)
-				if reply.Contract != 3 || !slices.Equal(reply.Services, tc.want) {
-					t.Errorf("GetServer must return revision 3 and exactly the mounted service names. Got revision %d and %d names, want %d names.", reply.Contract, len(reply.Services), len(tc.want))
+				if reply.Contract != 4 || !slices.Equal(reply.Services, tc.want) {
+					t.Errorf("GetServer must return revision 4 and exactly the mounted service names. Got revision %d and %d names, want %d names.", reply.Contract, len(reply.Services), len(tc.want))
 				}
 			})
 		}
@@ -327,6 +314,9 @@ func TestAgentRouterBodies(t *testing.T) {
 		t.Run(route.name, func(t *testing.T) {
 			// Serial. The cases share the router and its call counters.
 			limit := projectReadLimit
+			if route.procedure == webrpc.ProjectServiceCreateRepositoryProcedure {
+				limit = agentRouterBodyLimit
+			}
 			request := agentRouterTextRequest(route.procedure, "A goal or follow-up")
 			if request != nil {
 				limit = agentRouterBodyLimit
@@ -378,8 +368,6 @@ func TestAgentRouterBodies(t *testing.T) {
 
 func agentRouterTextRequest(procedure, text string) proto.Message {
 	switch procedure {
-	case webrpc.AgentServiceCreateModelProjectIntentProcedure:
-		return &webv1.CreateModelProjectIntentRequest{RepositoryId: projectRepositoryID, Goal: text}
 	case webrpc.AgentServiceSendMessageProcedure:
 		return &webv1.SendMessageRequest{AgentId: projectRunnerID, Text: text}
 	case webrpc.ProjectServiceCreateProjectProcedure:

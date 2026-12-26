@@ -30,6 +30,9 @@ var releaseAgents = sync.OnceValues(func() ([]*webv1.RegistryAgent, error) {
 			return nil, errRegistry
 		}
 		seen[a.ID] = true
+		if a.ID == "opencode" || a.ID == "opencode-v2" {
+			continue
+		}
 		agents = append(agents, &webv1.RegistryAgent{Id: a.ID, Name: a.Name, Version: a.Version})
 	}
 	return agents, nil

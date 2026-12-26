@@ -10,6 +10,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -22,7 +23,6 @@ type record struct {
 	platform          *string
 	position          int32
 	enabled           bool
-	defaultModel      *string
 	hasToken          bool
 	syncSession       bool
 	documentRevision  int64
@@ -45,7 +45,7 @@ type machineRow struct {
 	checkFailure               lgtmv1.RegistryCheckFailure
 }
 
-const recordColumns = `id, harness, name, position, enabled, default_model_id, has_token, revision, added_at, secret_changed_at,
+const recordColumns = `id, harness, name, position, enabled, has_token, revision, added_at, secret_changed_at,
     kind, platform, sync_session, document_revision, registry_id, renew_after_ms`
 
 const machineColumns = `sign_in_id, machine_id, state, checked_at, account, preferred, has_session, session_revision, check_failure, harness_description, description_revision,
@@ -55,7 +55,7 @@ const machineColumns = `sign_in_id, machine_id, state, checked_at, account, pref
 
 func scanRecord(row interface{ Scan(...any) error }) (record, error) {
 	var r record
-	err := row.Scan(&r.id, &r.harness, &r.name, &r.position, &r.enabled, &r.defaultModel, &r.hasToken,
+	err := row.Scan(&r.id, &r.harness, &r.name, &r.position, &r.enabled, &r.hasToken,
 		&r.revision, &r.addedAt, &r.secretChangedAt, &r.kind, &r.platform, &r.syncSession, &r.documentRevision, &r.registryID, &r.renewAfter)
 	return r, err
 }
@@ -100,6 +100,15 @@ SELECT `+machineColumns+` FROM sign_in_machines WHERE sign_in_id = $1 AND machin
 func lockHarness(ctx context.Context, tx *store.Tx, harness string) error {
 	_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('lgtm-sign-ins:' || $1, 0))", harness)
 	return err
+}
+
+// recordStanding records a sign-in whose standing on a machine changed, and the ended agents that can or
+// cannot resume because of it.
+func recordStanding(ctx context.Context, tx *store.Tx, id string, change store.Change) error {
+	if err := recordChange(tx, id, change); err != nil {
+		return err
+	}
+	return agents.RecordSignInLeads(ctx, tx, id)
 }
 
 // recordChange records a saved or removed sign-in for the watch.
@@ -257,7 +266,7 @@ ORDER BY sign_in_id, machine_id`, onlyID)
 func publicSignIn(r record, installed []string, rows map[string]machineRow) *lgtmv1.SignIn {
 	out := &lgtmv1.SignIn{
 		Id: r.id, Harness: r.harness, RegistryId: r.registryID, Name: r.name, Enabled: r.enabled, Position: uint32(r.position),
-		DefaultModelId: r.defaultModel, AddedAt: timestamppb.New(r.addedAt),
+		AddedAt:         timestamppb.New(r.addedAt),
 		SecretChangedAt: timestamppb.New(r.secretChangedAt), Kind: methodKind(r.kind), Platform: r.platform,
 	}
 	hasSessions := false
@@ -285,6 +294,7 @@ func publicSignIn(r record, installed []string, rows map[string]machineRow) *lgt
 			if machine.State == lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_REFUSED {
 				machine.CheckFailure = row.checkFailure
 			}
+			machine.RefusedElsewhere = machine.State == lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS && refusedElsewhere(r, row, rows)
 			machine.Preferred = row.preferred
 			machine.Account = row.account
 			if row.checkedAt != nil {
@@ -305,6 +315,29 @@ func publicSignIn(r record, installed []string, rows map[string]machineRow) *lgt
 		add(id)
 	}
 	return out
+}
+
+// refusedElsewhere reports whether the provider refused the secret that works on this machine on
+// another machine after the last check here. The machines of a sign-in that each hold a session of
+// their own share no secret. A refusal of an earlier revision, and a check that errored at another
+// step, say nothing about this machine.
+func refusedElsewhere(r record, here machineRow, rows map[string]machineRow) bool {
+	registry := r.registryID != ""
+	if !registry && !r.hasToken {
+		return false
+	}
+	for id, there := range rows {
+		if id == here.machineID || there.state != "refused" || there.checkedAt == nil {
+			continue
+		}
+		if registry && (there.checkFailure != lgtmv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED || there.sessionRevision != r.documentRevision) {
+			continue
+		}
+		if here.checkedAt == nil || there.checkedAt.After(*here.checkedAt) {
+			return true
+		}
+	}
+	return false
 }
 
 // machineState is the state of a sign-in on one machine. A machine that the owner signed out shows

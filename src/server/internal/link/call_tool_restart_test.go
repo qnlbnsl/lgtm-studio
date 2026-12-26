@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -144,5 +145,67 @@ func TestBrowserPreviewReleasesMachineBeforeInspection(t *testing.T) {
 	}
 	if err := call("large"); connect.CodeOf(err) != connect.CodeResourceExhausted {
 		t.Fatal("missing response limit", err)
+	}
+}
+
+// A question to a machine waits until the write of the tool call has ended, because that write holds the
+// machine of the caller. The call then runs once more, and only that run may change anything.
+func TestToolQuestionReleasesMachine(t *testing.T) {
+	t.Parallel()
+	entered, release := make(chan struct{}, 1), make(chan struct{})
+	var runs atomic.Int32
+	f, client, token, run, machineID := toolFixture(t, PartHooks{CallTool: func(ctx context.Context, tx *store.Tx, _ string, _ *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+		runs.Add(1)
+		if _, err := tx.Exec(ctx, "INSERT INTO answered VALUES (1)"); err != nil {
+			return nil, err
+		}
+		text, _ := Ask(ctx, "file", func(ctx context.Context) any {
+			entered <- struct{}{}
+			select {
+			case <-release:
+				return "Known"
+			case <-ctx.Done():
+				return nil
+			}
+		}).(string)
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadDesignRecord{ReadDesignRecord: &linkv1.ReadDesignRecordResult{Fragment: text}}}, nil
+	}})
+	storetest.Exec(t, f.obs, "CREATE TABLE answered (n int); CREATE TABLE agents (id text PRIMARY KEY, machine_id text, state text, start_id text, run_id text)")
+	storetest.Exec(t, f.obs, "INSERT INTO agents VALUES ($1, $2, 'working', $3, $4)", revisionFourAgent, machineID, revisionFourStart, run)
+	ctx, cancel := context.WithTimeout(t.Context(), 7*time.Second)
+	defer cancel()
+	type result struct {
+		text string
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		req := connect.NewRequest(&linkv1.CallToolRequest{AgentId: revisionFourAgent, StartId: revisionFourStart, RunId: run, CallId: revisionFourItem,
+			Tool: &linkv1.CallToolRequest_ReadDesignRecord{ReadDesignRecord: &linkv1.ReadDesignRecordRequest{Kind: "mocks"}}})
+		req.Header().Set("Lgtm-Link-Token", token)
+		res, err := client.CallTool(ctx, req)
+		if err != nil {
+			done <- result{err: err}
+			return
+		}
+		done <- result{text: res.Msg.GetReadDesignRecord().GetFragment()}
+	}()
+	select {
+	case <-entered:
+	case got := <-done:
+		t.Fatal("The call ended without its question.", got)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	_, err := f.obs.Exec(ctx, "SELECT id FROM machines WHERE id=$1 FOR UPDATE NOWAIT", machineID)
+	close(release)
+	if err != nil {
+		t.Fatal("The question holds the machine.", err)
+	}
+	if got := <-done; got.err != nil || got.text != "Known" {
+		t.Fatalf("The call answers %q (%v).", got.text, got.err)
+	}
+	if n := storetest.Scalar[int](t, f.obs, "SELECT count(*) FROM answered"); n != 1 || runs.Load() != 2 {
+		t.Fatalf("The call ran %d times and changed %d rows, want 2 and 1.", runs.Load(), n)
 	}
 }

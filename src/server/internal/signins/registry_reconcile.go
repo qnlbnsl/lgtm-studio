@@ -12,10 +12,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// recheckRegistry runs under the reporting machine's lock. A failed identity
-// probe invalidates the chat profile, but does not prove that OAuth expired.
-// Let a live check finish, including its revision-bound profile step, which
-// needs the registry verification to remain valid.
+// Keep the last verified profile until the revision-bound check refuses it.
+// The reporting machine lock serializes retries with both stages of a check.
 func recheckRegistry(ctx context.Context, tx *store.Tx, commands agents.CommandLink, machine, id string, revision int64) (bool, error) {
 	r, err := readRecord(ctx, tx, id)
 	if errors.Is(err, errNoSignIn) {
@@ -27,25 +25,21 @@ func recheckRegistry(ctx context.Context, tx *store.Tx, commands agents.CommandL
 	if !r.enabled || revision <= 0 || revision != r.documentRevision {
 		return true, nil
 	}
-	var state string
+	var due bool
 	err = tx.QueryRow(ctx, `
-UPDATE sign_in_machines AS m SET harness_description=NULL, check_failure=0,
-    state=CASE WHEN EXISTS (
-        SELECT 1 FROM link_commands c WHERE c.id=m.registry_check_id AND c.machine_id=m.machine_id
-          AND c.outcome IS NULL AND c.expires_at>now()
-    ) THEN 'works' ELSE 'not_checked' END
-FROM sign_ins s, machines host
-WHERE s.id=$1 AND s.enabled AND s.document_revision=$3 AND m.sign_in_id=s.id
+SELECT true FROM sign_in_machines m
+JOIN sign_ins s ON s.id=m.sign_in_id
+JOIN machines host ON host.id=m.machine_id
+WHERE s.id=$1 AND s.enabled AND s.document_revision=$3
   AND m.machine_id=$2 AND m.session_revision=$3 AND m.state='works'
-  AND host.id=m.machine_id AND host.approval='approved' AND host.runs_agents
-RETURNING state`, id, machine, revision).Scan(&state)
+  AND host.approval='approved' AND host.runs_agents
+  AND NOT EXISTS (SELECT 1 FROM link_commands c WHERE c.id=m.registry_check_id
+    AND c.machine_id=m.machine_id AND c.outcome IS NULL AND c.expires_at>now())
+FOR NO KEY UPDATE OF m`, id, machine, revision).Scan(&due)
 	if isNoRows(err) {
 		return true, nil
 	}
 	if err != nil {
-		return true, err
-	}
-	if err := recordChange(tx, id, store.Saved); err != nil || state == "works" {
 		return true, err
 	}
 	return true, enqueueSignInCheck(ctx, tx, commands, machine, r)
@@ -106,6 +100,7 @@ func (s *Service) reconcileRegistryMachine(ctx context.Context, tx *store.Tx, ma
       OR (c.outcome='interrupted' AND m.retry_count<3 AND m.state='works' AND m.session_revision=s.document_revision))
     AND (m.session_revision IS DISTINCT FROM s.document_revision OR m.state='not_checked'
       OR (m.state='refused' AND m.check_failure<>$2)
+      OR (m.state='works' AND m.check_failure<>0)
       OR (m.state='works' AND s.registry_id='claude-acp'
           AND (s.renew_after_ms IS NULL OR (s.renew_after_ms>0 AND s.renew_after_ms<=$3))
           AND NOT EXISTS (SELECT 1 FROM sign_in_renewals lease WHERE lease.sign_in_id=s.id
@@ -147,7 +142,7 @@ ON CONFLICT (sign_in_id,machine_id) DO UPDATE SET
 				// A due renewal needs a credential check even if the machine already
 				// has a complete model description for this revision.
 				due := r.registryID == "claude-acp" && (r.renewAfter == nil || (*r.renewAfter > 0 && *r.renewAfter <= time.Now().UnixMilli()))
-				if !due && s.prepareProfile != nil && m.state == "works" && m.sessionRevision == r.documentRevision {
+				if !due && m.checkFailure == 0 && s.prepareProfile != nil && m.state == "works" && m.sessionRevision == r.documentRevision {
 					return s.prepareProfile(ctx, check, machine, r.harness, r.registryID, id, uint64(r.documentRevision))
 				}
 				return s.queueSignInCheck(ctx, check, machine, r)

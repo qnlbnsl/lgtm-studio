@@ -335,14 +335,18 @@ export interface RequestAnswer {
 }
 
 /** The answer of one question of a form: the indexes of its chosen options, and the owner's own text. */
-export interface QuestionReply { options: number[]; text?: string }
+export interface QuestionReply {
+  options: number[]; text?: string;
+  /** None of the offered products. */
+  none?: boolean;
+}
 
 /** The answers of a whole form, one for each question in order. */
 export function questionAnswer(replies: readonly QuestionReply[]): RequestAnswer {
   return {
     answer: {
       case: 'answers',
-      value: { answers: replies.map(({ options, text }) => ({ options: [...options], ...(text !== undefined && { text }) })) },
+      value: { answers: replies.map(({ options, text, none }) => ({ options: [...options], ...(text !== undefined && { text }), ...(none && { none }) })) },
     },
   };
 }

@@ -1024,7 +1024,7 @@ func (b *builder) finish() {
 	// look because they changed what they offer.
 	if !g.derived {
 		var missing, review []string
-		pending, _ := g.PendingDescriptions(maxGapPaths * 50)
+		pending, _ := g.PendingDescriptions(maxGapPaths*50, nil)
 		for _, p := range pending {
 			name := p.Path
 			if p.Kind == "route" {
@@ -1043,8 +1043,19 @@ func (b *builder) finish() {
 				missingCount++
 			}
 		}
-		gap("undescribed", fmt.Sprintf("%d of %d files and routes that need a plain name and a description have none yet.",
+		gap("undescribed", fmt.Sprintf("%d of %d important files and routes have no plain name and description yet.",
 			missingCount, required), missingCount, missing)
+		if left := g.Completion().LeftOut; left > 0 {
+			var paths []string
+			for at, state := range g.described {
+				if state == describedLeft {
+					paths = append(paths, g.n[at].path)
+				}
+			}
+			sort.Strings(paths)
+			gap("description_left", fmt.Sprintf("The agent left %d of %d important files and routes without a description. They show the comment of their code.",
+				left, required+left), left, paths)
+		}
 		gap("description_review", fmt.Sprintf("%d files and routes changed what they offer since their description was written, so it needs a new look.",
 			reviewCount), reviewCount, review)
 	}

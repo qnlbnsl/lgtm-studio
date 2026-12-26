@@ -11,6 +11,7 @@ import (
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -58,10 +59,10 @@ func TestStudioImportRoundTrip(t *testing.T) {
 	}
 }
 
-func TestStudioImportMoreThan32Screens(t *testing.T) {
+func TestStudioImportScreenLimit(t *testing.T) {
 	t.Parallel()
 	d := setupDocument{Version: 1, Source: strings.Repeat("b", 40), Summary: "Sample screens"}
-	for i := 0; i < 64; i++ {
+	for i := range importlimits.Screens {
 		d.Screens = append(d.Screens, fmt.Sprintf("mockups/%d.html", i))
 	}
 	if !validSetup(d) {
@@ -69,7 +70,7 @@ func TestStudioImportMoreThan32Screens(t *testing.T) {
 	}
 	d.Screens = append(d.Screens, "overflow.html")
 	if validSetup(d) {
-		t.Fatal("accepted more screens than record_mocks supports")
+		t.Fatal("accepted more screens than a combined record supports")
 	}
 }
 
@@ -371,11 +372,17 @@ func TestRepositoryScanCountsTestsAndScreens(t *testing.T) {
 	run(t, f.main, "config", "user.name", "Studio")
 	run(t, f.main, "config", "user.email", "studio@example.test")
 	write(t, filepath.Join(f.main, "src", "api", "a_test.go"), "package a\nfunc TestOne(t *testing.T) {}\nfunc TestTwo(t *testing.T) {}\nfunc helper() {}\n")
+	write(t, filepath.Join(f.main, "src", "web", "tests.ts"), "import { test } from 'vitest'\ntest('one', () => {})\n")
+	write(t, filepath.Join(f.main, "docs", "draft.proto"), "message Sample {}")
+	write(t, filepath.Join(f.main, "docs", "specs", "mockups", "kit.js"), "export const kit = {}")
+	write(t, filepath.Join(f.main, "src", "docs", "spec", "render.go"), "package spec")
+	write(t, filepath.Join(f.main, "src", "web", "test.js"), "Deno.test('one', () => {})\nQUnit.test('two', () => {})")
+	write(t, filepath.Join(f.main, "src", "web", "docs", "specs", "view.test.ts"), "it('renders', () => {})")
 	write(t, filepath.Join(f.main, "src", "web", "a.test.ts"), "test.describe('x', () => {\n  test.use({})\n  test.beforeAll(() => {})\n  test.setTimeout(5)\n  it('a', () => {})\n  test.skip('b', () => {})\n})\n")
 	write(t, filepath.Join(f.main, "src", "web", "app", "settings", "page.tsx"), "export default function Settings() { return <div /> }\n")
 	write(t, filepath.Join(f.main, "src", "web", "pages", "components", "Card.tsx"), "export function Card() { return <div /> }\n")
 	write(t, filepath.Join(f.main, "src", "core", "lib.rs"), "#[test]\nfn test_a() {}\n#[tokio::test]\nasync fn b() {}\n")
-	run(t, f.main, "add", "src")
+	run(t, f.main, "add", "src", "docs")
 	run(t, f.main, "commit", "-m", "Add source")
 	inv, err := f.open(t, f.main).RepositoryScan(t.Context())
 	if err != nil {
@@ -388,7 +395,13 @@ func TestRepositoryScanCountsTestsAndScreens(t *testing.T) {
 			t.Errorf("%s is partial", c.Name)
 		}
 	}
-	if got["src/api"] != [2]uint32{2, 0} || got["src/web"] != [2]uint32{2, 1} || got["src/core"] != [2]uint32{2, 0} || inv.Tests != 6 || inv.ScreenFiles != 1 {
+	if _, ok := got["src/docs"]; !ok {
+		t.Error("the product component below src/docs is missing")
+	}
+	if _, ok := got["docs"]; ok {
+		t.Error("a specification was counted as a source component")
+	}
+	if got["src/api"] != [2]uint32{2, 0} || got["src/web"] != [2]uint32{6, 1} || got["src/core"] != [2]uint32{2, 0} || inv.Tests != 10 || inv.ScreenFiles != 1 {
 		t.Fatalf("counts %v tests %d screens %d", got, inv.Tests, inv.ScreenFiles)
 	}
 }

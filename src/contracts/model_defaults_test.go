@@ -18,7 +18,7 @@ func TestModelDefaultsContract(t *testing.T) {
 		"ModelScopeFallback":       {"source", "rejections", "replacement", "attention_item_id", "occurrence_id", "history_entry_id"},
 		"ModelResolution":          {"key", "sources", "selection", "scope_fallbacks", "assignment_id", "classification_revision", "user_model_grant_id"},
 		"ModelContinuationBinding": {"recipient_agent_id", "assignment_id", "classification_revision", "assignment_resolution_id", "active_launch_id"},
-		"ModelOverrideGrant":       {"user_id", "scope", "selection", "expires_at", "revoked_at", "consumed_resolution_id", "authority_surface"},
+		"ModelOverrideGrant":       {"user_id", "scope", "allow_same_vendor_review", "expires_at", "consumed_resolution_id", "request_id"},
 	} {
 		d, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName("lgtm.v1." + name))
 		if err != nil {
@@ -96,7 +96,7 @@ func TestModelPolicyBudgetsAndRoundTrip(t *testing.T) {
 func TestModelThreadAuthorityFields(t *testing.T) {
 	t.Parallel()
 	for name, fields := range map[string][]string{
-		"lgtm.v1.ThreadItem":               {"model_override_grant", "model_resolution", "continuation_validation"},
+		"lgtm.v1.ThreadItem":               {"model_resolution", "continuation_validation"},
 		"lgtm.v1.ModelResolution":          {"review_exception_grant_id"},
 		"lgtm.link.v1.MessageWorkerResult": {"continuation_validation"},
 	} {

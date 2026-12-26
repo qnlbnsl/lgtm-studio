@@ -41,22 +41,22 @@ test('a failed preview pauses only its unfinished interface row and preserves th
   expect(separate.groups.find(g => g.id === 'running')!.items.find(x => x.title === 'Ui kit')).toBeDefined();
 });
 
-test('selected component rows use both stages and weight the overall bar by elapsed estimates', () => {
+test('selected component rows use every step and weight the overall bar by elapsed estimates', () => {
   const [discovery, screens, tests] = group('running');
   expect(discovery.estimate).toBeUndefined();
-  expect(group('done')[1]).toMatchObject({ primary: 'components_verified', done: 46, total: 46, pct: 100, measures: [
-    { id: 'components_recorded', count: 46, total: 46 },
+  expect(group('done')[1]).toMatchObject({ primary: 'interface', done: 46, total: 46, pct: 100, measures: [
+    { id: 'components_built', count: 46, total: 46 },
     { id: 'components_verified', count: 46, total: 46 },
   ] });
-  expect(screens).toMatchObject({ primary: 'screens_verified', done: 12, total: 38, pct: 32, estimate: { low: 60, high: 120 } });
+  expect(screens).toMatchObject({ primary: 'interface', done: 12, total: 38, pct: 66, estimate: { low: 60, high: 120 } });
   expect(screens.measures).toEqual([
-    { id: 'screens_recorded', count: 38, total: 38, pct: 100 },
-    { id: 'screens_verified', count: 12, total: 38, pct: 32 },
+    { id: 'screens_built', asset: 'screens', count: 38, total: 38 },
+    { id: 'screens_verified', asset: 'screens', count: 12, total: 38 },
   ]);
   expect(tests.measures).toEqual([{ id: 'tests_mapped', count: 232 }, { id: 'tests_run', count: 142, total: 232, pct: 61 }]);
-  expect(model.overall).toMatchObject({ basis: 'estimated', pct: 50, deliverablesDone: 1, deliverables: 4, agents: 3 });
+  expect(model.overall).toMatchObject({ basis: 'estimated', pct: 70, deliverablesDone: 1, deliverables: 4, agents: 3 });
   const unweighted = buildProgress({ ...SAMPLE_PROGRESS, estimates: [] });
-  expect(unweighted.overall).toMatchObject({ basis: 'selected', done: 200, total: 478, pct: 42 });
+  expect(unweighted.overall).toMatchObject({ basis: 'selected', done: 200, total: 478, pct: 45 });
 });
 
 test('mixed selections and both defer paths retain products and exclude unchecked cells exactly once', () => {
@@ -79,7 +79,7 @@ test('pending inventories and unindexed executions have no percentage, and a com
   expect(partial.overall?.pct).toBeUndefined();
   const zero = { ...pending, totalKnown: true };
   const none = buildProgress({ ...empty, sprints: sprints.slice(0, 1), parts: [{ ...part, screensRecorded: zero, screensVerified: zero }] });
-  expect(none.groups[0].items[0].measures?.[0]).toEqual({ id: 'screens_recorded', count: 0, total: 0 });
+  expect(none.groups[0].items[0].measures?.[0]).toEqual({ id: 'screens_built', asset: 'screens', count: 0, total: 0 });
   expect(none.overall?.pct).toBeUndefined();
   const unindexed = buildProgress({ ...empty, parts: [{ sprintId: '', directory: '', suite: 'Smoke', testsMapped: pending, testsRun: { ...pending, count: 7 } }] });
   expect(unindexed.groups[0].items[0].measures?.at(-1)).toEqual({ id: 'tests_run', count: 7 });
@@ -110,7 +110,7 @@ test('the open step refreshes evidence without changing the board and stops on u
     if (snapshots.length === 2) stop();
   }, 5);
   try {
-    await expect.poll(() => snapshots).toEqual([50, 89]);
+    await expect.poll(() => snapshots).toEqual([70, 89]);
     expect(reads).toBe(3);
   } finally { stop(); }
 });
@@ -124,7 +124,7 @@ test('a shared screen uses its linked source directory once and requires both re
     parts: [part, { ...part, sprintId: 'second', screensVerified: { ...measure, count: 0 } },
       { ...part, screenId: 'mobile', directory: 'apps/mobile/src' }],
   });
-  expect(projected.overall).toMatchObject({ done: 0, total: 1, pct: 0 });
+  expect(projected.overall).toMatchObject({ done: 0, total: 1, pct: 50 });
   expect(projected.groups[0].items[0].title).toBe('Web');
 });
 
@@ -163,7 +163,7 @@ test('unmapped screens and demos gain weight only after their owner is mapped', 
   expect(result.overall).toMatchObject({ done: 1, total: 1, pct: 100, deliverables: 1 });
   expect(result.groups.find(g => g.id === 'unresolved')?.items.map(x => x.title)).toEqual(['settings', 'button']);
   const mapped = buildProgress({ ...input, parts: input.parts.map(p => ({ ...p, component: 'web' })) });
-  expect(mapped.overall).toMatchObject({ done: 2, total: 3, pct: 67 });
+  expect(mapped.overall).toMatchObject({ done: 2, total: 3, pct: 83 });
 });
 
 test('unattributed work remains pending even alongside two finished cells and complete tasks', () => {
@@ -218,7 +218,7 @@ test('a stale accepted screen leaves Done until its current evidence passes', ()
   const result = buildProgress({ ...empty, sprints: [{ id: 's', name: 'Web', phaseId: 'done', stage: 'Verified' }],
     parts: [{ sprintId: 's', suite: '', directory: '', screensRecorded: measured, screensVerified: { ...measured, count: 0 }, acceptanceStale: true }] });
   expect(result.groups.map(g => g.id)).toEqual(['unresolved']);
-  expect(result.groups[0].items[0]).toMatchObject({ reason: 'stale', pct: 0 });
+  expect(result.groups[0].items[0]).toMatchObject({ reason: 'stale', done: 0, pct: 50 });
   expect(result.overall?.deliverablesDone).toBe(0);
 });
 
@@ -261,8 +261,8 @@ test('a standalone component and a screen with the same identifier count separat
     parts: [demo, { ...demo, sprintId: 'other', componentsVerified: { ...done, count: 0 } },
       { ...part, screenId: 'search', screensRecorded: done, screensVerified: done }] };
   const result = buildProgress(input);
-  expect(result.groups[0].items[0]).toMatchObject({ primary: 'interface_verified', done: 1, total: 2, pct: 50 });
-  expect(result.overall).toMatchObject({ done: 1, total: 2, pct: 50 });
+  expect(result.groups[0].items[0]).toMatchObject({ primary: 'interface', done: 1, total: 2, pct: 75 });
+  expect(result.overall).toMatchObject({ done: 1, total: 2, pct: 75 });
   expect(buildProgress({ ...input, parts: [demo, { ...demo, sprintId: 'other' }] }).overall)
     .toMatchObject({ done: 1, total: 1, pct: 100 });
 });
@@ -295,7 +295,7 @@ test('each assigned component shows its review of a shared page while overall co
   expect(result.groups[0].items.map(x => x.pct)).toEqual([100, 100]);
   expect(result.overall).toMatchObject({ done: 1, total: 1, pct: 100, deliverablesDone: 2 });
   parts[1].screensVerified = { ...measure, count: 0 };
-  expect(buildProgress(input).overall).toMatchObject({ done: 0, total: 1, pct: 0 });
+  expect(buildProgress(input).overall).toMatchObject({ done: 0, total: 1, pct: 50 });
 });
 
 test('one assignment shares Home between two selected paths and keeps the button demo separate', () => {
@@ -319,7 +319,7 @@ test('one assignment shares Home between two selected paths and keeps the button
   expect(result.overall).toMatchObject({ done: 2, total: 2, pct: 100, deliverables: 2, deliverablesDone: 2 });
   const partial = buildProgress({ ...input, sprints: [{ ...input.sprints[0], phaseId: 'verify' }],
     parts: [demo, ...home.map(p => ({ ...p, screensVerified: { ...measure, count: 0 } }))] });
-  expect(partial.overall).toMatchObject({ done: 1, total: 2, pct: 50, deliverablesDone: 0 });
+  expect(partial.overall).toMatchObject({ done: 1, total: 2, pct: 75, deliverablesDone: 0 });
 });
 
 test('shared pages and library demos with the same identifier each contribute once across owners', () => {
@@ -338,8 +338,8 @@ test('shared pages and library demos with the same identifier each contribute on
     }),
   };
   const result = buildProgress(input);
-  expect(result.groups[0].items.map(x => x.pct)).toEqual([50, 50]);
-  expect(result.overall).toMatchObject({ done: 1, total: 2, pct: 50 });
+  expect(result.groups[0].items.map(x => x.pct)).toEqual([75, 75]);
+  expect(result.overall).toMatchObject({ done: 1, total: 2, pct: 75 });
 });
 
 test('the selected drawing counts checked states even when several assignments share it', () => {
@@ -351,7 +351,7 @@ test('the selected drawing counts checked states even when several assignments s
       { ...common, componentId: 'button', componentsRecorded: one, componentsVerified: one },
       { ...common, screenId: 'home', screensRecorded: one, screensVerified: { ...one, count } },
     ] });
-  expect(project(0).groups[0].items[0]).toMatchObject({ state: 'run', done: 1, total: 2, pct: 50 });
+  expect(project(0).groups[0].items[0]).toMatchObject({ state: 'run', done: 1, total: 2, pct: 75 });
   expect(project(1).groups[0].items[0]).toMatchObject({ state: 'done', done: 2, total: 2, pct: 100 });
 });
 
@@ -372,7 +372,7 @@ test('the combined drawing counts a shared state once across a blocked and an ac
   const result = buildProgress(input);
   expect(result.groups.map(group => group.id)).toEqual(['needs', 'done', 'left']);
   expect(result.groups[0].items[0]).toMatchObject({ title: 'Web', state: 'blocked', total: 1, done: 0 });
-  expect(result.overall).toMatchObject({ done: 1, total: 2, pct: 50, deliverables: 2 });
+  expect(result.overall).toMatchObject({ done: 1, total: 2, pct: 75, deliverables: 2 });
 });
 
 test('empty screen assignments keep their board status even when their titles name a selected interface', () => {
@@ -465,7 +465,7 @@ test('reopening Import uses the pinned Extras ranges for sibling folders after t
       { id: 'running', items: [{ estimate: { kind: 'interface', component: paths[1], low: 3, high: 8 } }] },
       { id: 'done', items: [{ estimate: { kind: 'interface', component: paths[0], low: 27, high: 72 } }] },
     ]);
-    expect(result.overall).toMatchObject({ basis: 'estimated', pct: 90 });
+    expect(result.overall).toMatchObject({ basis: 'estimated', pct: 95 });
   }
   expect(requests).toEqual(['project', 'project']);
 });
@@ -492,4 +492,180 @@ test('progress retries missing estimates and keeps partial and excluded cells un
   expect((await read(signal)).estimates).toEqual([]);
   expect((await read(signal)).estimates).toEqual([]);
   expect((await read(signal)).estimates).toEqual([{ kind: 'tests', component: 'web', low: 1, high: 2 }]);
+});
+
+// The numbers of issue 2718. The checks are paused, and no screen has a capture or a recorded page.
+const paused = ((): ProgressInput => {
+  const known = (count: number) => ({ count, total: 1, totalKnown: true });
+  const unknown = { count: 0, total: 0, totalKnown: false };
+  const part = { kind: 'interface' as const, component: 'src/client', directory: 'src/client', sprintId: '', suite: '' };
+  return { ...empty,
+    cells: [{ kind: 'interface', component: 'src/client', timing: Timing.NOW }],
+    // No title names the interface. Only the server says which assignments own it.
+    sprints: [{ id: 'website', name: 'Website', phaseId: 'execute', stage: 'Parallel import', counts: { done: 35, total: 41 } },
+      { id: 'desktop', name: 'Desktop', phaseId: 'execute', stage: 'Parallel import', counts: { done: 18, total: 19 } }],
+    parts: [
+      ...Array.from({ length: 64 }, (_, i) => ({ ...part, componentId: 'state-' + i, componentsBuilt: known(1), componentsRecorded: known(1), componentsVerified: known(0) })),
+      ...Array.from({ length: 45 }, (_, i) => ({ ...part, screenId: 'page-' + i, screensBuilt: unknown, screensRecorded: known(0), screensVerified: known(0) })),
+    ],
+    buildWork: [
+      { sprintId: 'website', component: 'src/client', tasks: { count: 18, total: 21, totalKnown: true } },
+      { sprintId: 'desktop', component: 'src/client', tasks: { count: 9, total: 9, totalKnown: true } },
+    ],
+  };
+})();
+const only = (input: ProgressInput) => {
+  const result = buildProgress(input);
+  return { item: result.groups.flatMap(g => g.items)[0]!, overall: result.overall!, group: result.groups[0]!.id };
+};
+
+test('captured components and built screens count before any check passes', () => {
+  const { item, overall, group: where } = only(paused);
+  expect(item.measures).toEqual([
+    { id: 'components_built', asset: 'components', count: 64, total: 64 },
+    { id: 'components_recorded', asset: 'components', count: 64, total: 64 },
+    { id: 'components_verified', asset: 'components', count: 0, total: 64 },
+    { id: 'screens_built', asset: 'screens', count: 27, total: 30, tasks: true },
+    { id: 'screens_recorded', asset: 'screens', count: 0, total: 45 },
+    { id: 'screens_verified', asset: 'screens', count: 0, total: 45 },
+  ]);
+  // Two thirds of 64 states, and 27/30 of a third of 45 screens, of 109.
+  expect(item).toMatchObject({ primary: 'interface', state: 'run', done: 0, total: 109, pct: 52 });
+  expect(overall).toMatchObject({ basis: 'selected', pct: 52, deliverablesDone: 0 });
+  expect(where).toBe('running');
+});
+
+test('the components alone are two thirds complete, and only the last check completes the row', () => {
+  const checked = (count: number) => ({ ...paused, buildWork: [], sprints: [], parts: paused.parts.filter(p => p.componentId)
+    .map((p, i) => ({ ...p, componentsVerified: { count: i < count ? 1 : 0, total: 1, totalKnown: true } })) });
+  expect(only(checked(0)).item).toMatchObject({ pct: 67, state: 'run' });
+  expect(only(checked(63)).item).toMatchObject({ pct: 99, state: 'run' });
+  expect(only(checked(64))).toMatchObject({ item: { pct: 100, state: 'done' }, overall: { pct: 100, deliverablesDone: 1 }, group: 'done' });
+});
+
+test('one finished step never rounds to zero, and neither does the first finished task', () => {
+  const screens = paused.parts.filter(p => p.screenId);
+  const silent = only({ ...paused, buildWork: [], parts: screens }).item;
+  expect(silent.measures?.[0]).toEqual({ id: 'screens_built', asset: 'screens', count: 0, total: 45 });
+  expect(silent.pct).toBe(0);
+  expect(only(screensOf([{ sprint: 'website', count: 3, tasks: [1, 90] }])).item).toMatchObject({ pct: 1, measures: [{ count: 1, total: 90, tasks: true }, {}, {}] });
+  const one = { count: 1, total: 1, totalKnown: true };
+  const recorded = only({ ...paused, buildWork: [], parts: screens.map((p, i) => i ? p : { ...p, screensBuilt: one }) }).item;
+  expect(recorded.measures?.[0]).toEqual({ id: 'screens_built', asset: 'screens', count: 1, total: 45 });
+  expect(recorded.pct).toBe(1);
+  const all = only({ ...paused, parts: screens.map(p => ({ ...p, screensBuilt: one })) }).item;
+  expect(all.measures?.[0]).toEqual({ id: 'screens_built', asset: 'screens', count: 45, total: 45 });
+  expect(all.pct).toBe(33);
+});
+
+const screenSteps = (input: ProgressInput) => only(input).item.measures!.filter(m => m.asset === 'screens').map(m => `${m.count}/${m.total}${m.tasks ? ' tasks' : ''}`);
+/** The interface of `paused` without its components, with the given screens and finished tasks. */
+const screensOf = (screens: { sprint: string; count: number; tasks: [number, number]; built?: number }[]): ProgressInput => {
+  const [unknown] = paused.parts.filter(p => p.screenId);
+  return { ...paused,
+    sprints: screens.map(s => ({ id: s.sprint, name: s.sprint, phaseId: 'execute', stage: 'Parallel import', counts: { done: s.tasks[0], total: s.tasks[1] } })),
+    parts: screens.flatMap(s => Array.from({ length: s.count }, (_, i) => ({ ...unknown!, screenId: s.sprint + '-' + i,
+      ...(i < (s.built ?? 0) && { screensBuilt: { count: 1, total: 1, totalKnown: true } }) }))),
+    buildWork: screens.map(s => ({ sprintId: s.sprint, component: 'src/client', tasks: { count: s.tasks[0], total: s.tasks[1], totalKnown: true } })) };
+};
+
+test('the title of a sprint never decides whether its tasks count as separate work', () => {
+  for (const names of [['Website screens', 'Desktop screens'], ['Website', 'Desktop'], ['Unit tests of the website', 'Desktop']]) {
+    const input = screensOf([{ sprint: 'website', count: 42, tasks: [18, 21] }, { sprint: 'desktop', count: 3, tasks: [9, 9] }]);
+    const { item, overall } = only({ ...input, sprints: input.sprints.map((s, i) => ({ ...s, name: names[i]! })) });
+    expect(item.pct).toBe(30);
+    expect(overall).toMatchObject({ pct: 30, deliverables: 1 });
+  }
+  // The states of a component have their own record. Its assignment brings no tasks, and still does not count beside them.
+  const kit = { ...paused, sprints: [{ id: 'kit', name: 'Kit', phaseId: 'execute', stage: 'Parallel import', counts: { done: 26, total: 27 } }],
+    parts: paused.parts.filter(p => p.componentId), buildWork: [{ sprintId: 'kit', component: 'src/client' }] };
+  expect(only(kit)).toMatchObject({ item: { pct: 67 }, overall: { pct: 67, deliverables: 1 } });
+});
+
+test('recording a page never moves the progress backwards', () => {
+  const at = (built: number) => screensOf([{ sprint: 'website', count: 42, tasks: [18, 21] }, { sprint: 'desktop', count: 3, tasks: [9, 9], built }]);
+  for (const built of [0, 1, 2, 3]) {
+    expect(screenSteps(at(built))).toEqual(['27/30 tasks', '0/45', '0/45']);
+    expect(only(at(built)).overall.pct).toBe(30);
+  }
+  // Ten screens, where the recorded pages belong to the sprint that is finished.
+  const ten = (built: number) => only(screensOf([{ sprint: 'website', count: 8, tasks: [0, 21] }, { sprint: 'desktop', count: 2, tasks: [9, 9], built }]));
+  expect([0, 1, 2].map(n => ten(n).overall.pct)).toEqual([10, 10, 10]);
+});
+
+test('the first step shows the larger share of the finished tasks and the recorded pages', () => {
+  const at = (built: number, done: number) => screensOf([{ sprint: 'website', count: 10, tasks: [done, 21], built }]);
+  expect(screenSteps(at(0, 0))).toEqual(['0/10', '0/10', '0/10']);
+  expect(screenSteps(at(2, 0))).toEqual(['2/10', '0/10', '0/10']);
+  expect(only(at(2, 0)).item.pct).toBe(7);
+  // Never both added.
+  expect(screenSteps(at(2, 7))).toEqual(['7/21 tasks', '0/10', '0/10']);
+  expect(only(at(2, 7)).item.pct).toBe(11);
+  expect(screenSteps(at(4, 7))).toEqual(['4/10', '0/10', '0/10']);
+  expect(screenSteps(at(2, 21))).toEqual(['21/21 tasks', '0/10', '0/10']);
+});
+
+test('the progress never falls while an import runs in its normal order, and only its end is 100%', () => {
+  type Step = 'built' | 'captured' | 'checked';
+  const known = (count: number) => ({ count, total: 1, totalKnown: true });
+  const states = Array.from({ length: 5 }, (_, i) => 'state-' + i);
+  // The shared page belongs to both interface paths, and only the first one counts it for the whole import.
+  const screens = [...Array.from({ length: 7 }, (_, i) => ({ id: 'page-' + i, sprint: 'website' })), ...Array.from({ length: 3 }, (_, i) => ({ id: 'window-' + i, sprint: 'desktop' })), { id: 'shared', sprint: 'desktop' }];
+  const paths = (id: string) => id === 'shared' ? ['src/client', 'src/desktop'] : [id.startsWith('window') ? 'src/desktop' : 'src/client'];
+  const total: Record<string, number> = { guide: 4, kit: 6, website: 11, desktop: 5 };
+  const done: Record<string, number> = { guide: 0, kit: 0, website: 0, desktop: 0 };
+  const reached: Record<Step, Set<string>> = { built: new Set(), captured: new Set(), checked: new Set() };
+  let phaseId = 'execute';
+  const now = () => buildProgress({ ...empty,
+    cells: ['src/client', 'src/desktop'].map(component => ({ kind: 'interface' as const, component, timing: Timing.NOW })),
+    sprints: Object.keys(total).map(id => ({ id, name: id, stage: '', phaseId, counts: { done: done[id]!, total: total[id]! } })),
+    parts: [...states, ...screens.map(s => s.id)].flatMap(id => paths(id).map(component => {
+      const has = (step: Step) => reached[step].has(id) ? 1 : 0;
+      const part = { kind: 'interface' as const, component, directory: component, sprintId: '', suite: '' };
+      return states.includes(id) ? { ...part, componentId: id, componentsBuilt: known(has('built')), componentsRecorded: known(has('captured')), componentsVerified: known(has('checked')) }
+        : { ...part, screenId: id, screensBuilt: has('built') ? known(1) : { count: 0, total: 0, totalKnown: false }, screensRecorded: known(has('captured')), screensVerified: known(has('checked')) };
+    })),
+    buildWork: [{ sprintId: 'kit', component: 'src/client' },
+      ...[['website', 'src/client'], ['desktop', 'src/client'], ['desktop', 'src/desktop']].map(([sprintId, component]) => (
+        { sprintId: sprintId!, component: component!, tasks: { count: done[sprintId!]!, total: total[sprintId!]!, totalKnown: true } }))] });
+  let last = new Map<string, number>();
+  const look = () => {
+    const model = now();
+    const seen = new Map<string, number>([['overall', model.overall!.pct!]]);
+    for (const item of model.groups.flatMap(g => g.items)) {
+      seen.set(item.id, item.pct!);
+      for (const m of item.measures ?? []) seen.set(item.id + m.id, m.total ? m.count / m.total : m.count);
+      if (item.primary !== 'interface') continue;
+      // The visible counts are the percentage.
+      const of = { components: 0, screens: 0 };
+      for (const m of item.measures!) if (!m.tasks) of[m.asset!] = m.total!;
+      const steps = item.measures!.reduce((n, m) => n + m.count / m.total! * of[m.asset!], 0) / 3 / item.total!;
+      expect(Math.abs(item.pct! - steps * 100)).toBeLessThanOrEqual(1);
+      if (item.state === 'done') expect(item.pct).toBe(100);
+    }
+    for (const [id, value] of last) expect(seen.get(id), id).toBeGreaterThanOrEqual(value);
+    last = seen;
+    return model.overall!.pct!;
+  };
+  expect(look()).toBe(0);
+  const moves: (() => void)[] = [];
+  const finish = (sprint: string, count: number) => { for (let i = 0; i < count; i++) moves.push(() => { done[sprint]!++; }); };
+  const reach = (step: Step, ids: string[]) => { for (const id of ids) moves.push(() => { reached[step].add(id); if (step === 'captured') reached.built.add(id); }); };
+  const pages = (sprint: string) => screens.filter(s => s.sprint === sprint).map(s => s.id);
+  // The desktop finishes and records its pages while the website still builds. The components are captured without a record of a demo.
+  finish('guide', 4); finish('desktop', 5); finish('website', 4); reach('built', pages('desktop')); finish('kit', 6); finish('website', 3);
+  reach('captured', states); reach('built', pages('website').slice(0, 6)); finish('website', 4); reach('built', pages('website').slice(6));
+  reach('captured', screens.map(s => s.id)); reach('checked', [...states, ...screens.map(s => s.id)]);
+  moves.forEach((move, i) => {
+    move();
+    const pct = look();
+    if (i < moves.length - 1) expect(pct).toBeLessThan(100);
+    else expect(pct).toBe(100);
+  });
+  phaseId = 'done';
+  expect(look()).toBe(100);
+  expect(now().overall).toMatchObject({ deliverables: 3, deliverablesDone: 3 });
+  // Only new work may lower the progress: the lead adds a screen to the agreed inventory.
+  screens.push({ id: 'page-7', sprint: 'website' });
+  expect(now().overall!.pct).toBeLessThan(100);
 });

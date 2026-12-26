@@ -147,7 +147,7 @@ const (
 func newFixture(t *testing.T, limits Limits) *fixture {
 	db := migrated.NewStore(t, "terminals", settings.Migrations(), Migrations())
 	statements := []string{`
-CREATE TABLE repositories (id text PRIMARY KEY, name text NOT NULL, main_branch text NOT NULL);
+CREATE TABLE repositories (id text PRIMARY KEY, name text NOT NULL, main_branch text NOT NULL, scratch boolean NOT NULL DEFAULT false);
 CREATE TABLE repository_folders (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL,
     resolved_path text NOT NULL, first_commit text, root_commits text[] NOT NULL DEFAULT '{}');
 CREATE TABLE machines (id text PRIMARY KEY, host_name text NOT NULL, name text NOT NULL DEFAULT '', facts bytea);
@@ -516,6 +516,22 @@ func TestNamesAndLimit(t *testing.T) {
 		Place: &lgtmv1.TerminalPlace{Place: &lgtmv1.TerminalPlace_ProjectId{ProjectId: "p1"}}, Cols: 80, Rows: 24}))
 	wantCode(t, err, connect.CodeResourceExhausted, "The machine runs 8 terminals already.")
 	stream.quiet(t, "A ninth terminal sent nothing to the machine")
+}
+
+// An answer to "off" that comes after the owner turned terminals on again closes none that opened since.
+func TestLateOffKeepsANewerTerminal(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, Limits{})
+	f.enable(true)
+	stream, _ := f.connect()
+	terminal, _ := f.open(stream, "")
+	f.service.closeAll(t.Context())
+	stream.quiet(t, "The terminals are on again")
+	waitState(t, f, terminal.GetId(), "open")
+	f.enable(false)
+	if call := stream.call(t); call.GetCloseTerminal().GetTerminalId() != terminal.GetId() {
+		t.Fatalf("The machine got %v, want CloseTerminal of %s.", call, terminal.GetId())
+	}
 }
 
 func waitState(t *testing.T, f *fixture, id, state string) {

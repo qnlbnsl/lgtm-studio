@@ -30,6 +30,7 @@ const scenarios = [
   { id: 'interrupted', phase: 'define', products: true, extra: false },
   { id: 'failed', phase: 'define' },
   { id: 'stopped', phase: 'define' },
+  { id: 'renewing', phase: 'define' },
   ...['partial', 'blocked', 'interrupted', 'failed'].map(state => ({ id: 'map-' + state, phase: 'define', products: true })),
   { id: 'live', phase: 'define', products: false },
   { id: 'saved', phase: 'define', products: true },
@@ -60,6 +61,7 @@ const fixture = test.extend<{ connected: { origin: string; architecture: ReturnT
           id, name: 'Import ' + id, runnerId: 'client', repositoryId: 'repo', folderId: 'folder', leadAgentId: 'lead-' + id,
           kind: ProjectKind.IMPORT, importScopeReady: id === 'confirmed',
           ...(['finished', 'confirmed'].includes(id) && { settings: { importExtras: {} } }),
+          importDiscoverySettled: id !== 'failed' && id !== 'live' && !id.startsWith('map-'),
           importDiscovery: [
             { part: 'products', state: id === 'failed' ? 'pending' : 'reported', singleProduct: id === 'headless' },
             { part: 'architecture', state: id === 'live' ? 'working' : id.startsWith('map-') ? id.slice(4) : 'mapped', jobId: id === 'live' || id === 'saved' ? 'scan' : '' },
@@ -75,7 +77,8 @@ const fixture = test.extend<{ connected: { origin: string; architecture: ReturnT
       router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
         const agents = scenarios.map(({ id }) => ({
           id: 'lead-' + id, projectId: id, name: 'Import lead', runnerId: 'client', role: AgentRole.PROJECT_LEAD,
-          harness: 'claude', state: id === 'failed' ? AgentState.FAILED : id === 'stopped' ? AgentState.STOPPED : AgentState.IDLE, threadRevision: 1n,
+          harness: 'claude', state: id === 'failed' ? AgentState.FAILED : ['stopped', 'renewing'].includes(id) ? AgentState.STOPPED : AgentState.IDLE, threadRevision: 1n,
+          renewingSignIn: id === 'renewing',
         }));
         yield { change: { case: 'all', value: { agents } } };
         await untilClosed(signal);
@@ -168,12 +171,12 @@ fixture('skips, cancellations and gaps use the project snapshot after old reques
     await page.goto(base + id + '/center/import');
     await expect(page).toHaveURL(base + id + '/center/extras');
     await expect(step(page, 'Import')).toBeDisabled();
-    await expect(page.locator('.ex-foot')).toContainText(id === 'finished' ? 'Extras are saved.' : 'The requirements are ready for approval.');
+    await expect(page.locator('.ex-foot')).toContainText(id === 'finished' ? 'Import requirements saved.' : 'The requirements are ready for approval.');
     // The expired request leaves only candidate names. The inventory confirms the guide independently.
     const items = page.locator('.ex-done li');
     await expect(items).toHaveText(id === 'confirmed' ? ['Architecture map', 'Repository guide', 'Workspace on Machine']
       : ['Architecture map', 'Workspace on Machine']);
-    await expect(page.locator('.ex-foot a')).toHaveAttribute('href', '#/p/' + id + '/end-result');
+    await expect(page.locator('.ex-foot a')).toHaveAttribute('href', '#/p/' + id + '/deliverables');
   }
   for (const id of ['cancelled', 'gap', 'interrupted']) {
     await page.goto(base + id + '/center/import');
@@ -181,7 +184,12 @@ fixture('skips, cancellations and gaps use the project snapshot after old reques
     await expect(step(page, 'Import')).toBeDisabled();
   }
   for (const state of ['partial', 'failed', 'blocked', 'interrupted']) {
-    await page.goto(base + 'map-' + state + '/center/discover');
+    // The products question of an earlier order was answered, and the import still waits for its map.
+    await page.goto(base + 'map-' + state + '/center/extras');
+    await expect(page).toHaveURL(base + 'map-' + state + '/center/discover');
+    for (const later of ['Products', 'Extras', 'Import']) await expect(step(page, later)).toBeDisabled();
+    const open = page.locator('.dc-panel [data-part="architecture"]');
+    await expect(open.getByRole('button')).toHaveText(['Restart', 'Skip']);
     await expect(page.getByRole('heading', { name: 'The map of Demo is incomplete' })).toBeVisible();
     await page.locator('.dc-panel summary').click();
     await expect(page.locator('.dc-parts [data-state="' + state + '"]')).toBeVisible();
@@ -193,6 +201,18 @@ fixture('skips, cancellations and gaps use the project snapshot after old reques
   await expect(page).toHaveURL(base + 'failed/center/discover');
   await expect(page.getByRole('heading', { name: 'Discovery stopped for Demo' })).toBeVisible();
   await expect(page.locator('.dc-progress')).toHaveCount(0);
+  await expect(page.locator('.ic-status')).toContainText('Import stopped · Machine: The agent errored.');
+  await expect(page.locator('.ic-status').getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
+  // The lead's conversation opens where both halves fit, and the owner can close it.
+  const wide = page.viewportSize()!.width > 1100;
+  await expect(page.locator('.mc-talk')).toHaveCount(wide ? 1 : 0);
+  await page.getByRole('button', { name: 'Import lead', exact: true }).click();
+  await expect(page.locator('.mc-talk')).toHaveCount(wide ? 0 : 1);
+  // A lead that waits for the check of its new sign-in starts again by itself.
+  await page.goto(base + 'renewing/center/discover');
+  await expect(page.locator('.ic-status')).toHaveText('Import in progress');
+  await expect(page.getByRole('heading', { name: 'Discovery stopped for Demo' })).toHaveCount(0);
+  await expect(page.locator('.mc-talk')).toHaveCount(0);
 });
 
 fixture('the live board follows the assignment through publication and a newer manual run', async ({ page, connected }) => {

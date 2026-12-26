@@ -4,10 +4,12 @@ import { ChatScope, ChatState } from '@lgtm/api/chats';
 import { chatsOffered, promotionAwaitingJoin, useChats } from './server/chats';
 import { ChatsPage, chatStatus } from './screens/scoped-chat';
 import { VoiceHost } from './screens/lead-voice';
+import './screens/create-repository';
 import { GlobalChat } from './screens/global-chat';
 import { ModelsPage } from './screens/model-defaults';
 import { connectionWord } from './live/startup';
 import { Workflows } from './screens/workflows';
+import { RunView } from './screens/workflows/run';
 // The application shell: sidebar, top bar, the project tab row, the lead panel, and routing.
 import { render, type ComponentChildren, type ComponentType } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
@@ -17,7 +19,7 @@ import {
 } from './lib';
 import { holdSideSlot, setSideSlot } from './side-slot';
 import {
-  emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, ownerDecisions, pendingProposals, importRetries, agentStatus, projectStatus,
+  emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, ownerDecisions, pendingProposals, agentStatus, projectStatus,
   KIND_LABEL, requestLabel, routeForRequest, routeForAgent, byId, selectHarnessCatalog, MAIN, isMain,
   agentTerminalPlace, stageWord,
 } from './data';
@@ -39,7 +41,10 @@ import { ServerDesignTab } from './screens/mocks';
 import { RepoView } from './screens/repo';
 import { AgentFilesPage, agentFilesOffered, useRepositoryFileBellEntries } from './agent-files';
 import { MachineWorktrees, ProjectCenter, ProjectWidgets, resetFilter } from './screens/center';
-import { ImportCenter, ImportSteps, ImportTreeState, importNavigation, isImportProject } from './screens/import-center';
+import { deliverableDecisions } from './screens/import-center/waits';
+import { ImportCenter, ImportSteps, ImportTreeState, importNavigation, importWaits, isImportProject } from './screens/import-center';
+import { discoveryStopped } from './screens/import-center/discover';
+import { useRefusedSignIns } from './sign-in-notice';
 import { MessagesTab, AgentsTab } from './screens/messages';
 import { WorkflowSettings, ActionsTab, isFinishedPhase, ServerFinished, ServerStatusNav, ServerOverview, ServerReviews, useReviewBellEntries, useFailedFullRun } from './screens/workflow';
 import { actionsOffered } from './server/actions';
@@ -181,11 +186,13 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
   const [everyRepository, setEveryRepository] = useState(false);
   // The filter keeps the projects with open requests.
   const only = s.prefs.onlyNeedingYou;
-  const repos = s.repos.map((r) => ({ r, projects: s.projects.filter((p) => p.repo === r.id && !p.archived && (!only || ownerDecisions(s, p.id).length)) })).filter((x) => !only || x.projects.length);
+  const none = s.projects.find((p) => p.withoutRepository && !p.archived);
+  const repos = [...s.repos, ...(none ? [repoOf(s, none)] : [])].map((r) => ({ r, projects: s.projects.filter((p) => p.repo === r.id && !p.archived && (!only || ownerDecisions(s, p.id).length)) })).filter((x) => !only || x.projects.length);
   if (!repos.length) return <div class="empty" data-empty style="padding:12px 8px">
     <strong>{tx('app.project_tree.no_open_requests')}</strong>
   </div>;
   const openRepository = route.parts[0] === 'r' ? route.parts[1] : route.parts[0] === 'p' ? projectOf(s, route.parts[1])?.repo : undefined;
+  // The projects without a repository stand under one row of their own, which has no page.
   const fewer = sidebarRepositories(s, repos, openRepository, activity.repos);
   const shown = everyRepository ? repos : fewer;
   const more = fewer.length < repos.length && <button type="button" class="tree-row more" aria-expanded={everyRepository} onClick={() => setEveryRepository(!everyRepository)}>
@@ -194,11 +201,12 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
   </button>;
   return <>{shown.map(({ r, projects }) => {
     const rk = 'repo:' + r.id; const ropen = s.expanded[rk] ?? false;
-    const inChats = ropen && path.startsWith(`/r/${r.id}/chats`) && chatsOffered();
+    const page = r.id ? '/r/' + r.id : '/projects';
+    const inChats = ropen && !!r.id && path.startsWith(`/r/${r.id}/chats`) && chatsOffered();
     const rn = ownerDecisions(s).filter((q) => projectOf(s, q.project)?.repo === r.id).length;
     const hasFolders = !!r.folderRecords?.length;
     return <div key={r.id}>
-      <TreeRow activity={activity.repos.get(r.id)} kind="repo" depth={0} open={ropen} onToggle={() => act.toggleExpanded(rk)} to={'/r/' + r.id} current={!inChats && (path === '/r/' + r.id || path.startsWith(`/r/${r.id}/`))} icon={<Icon name="folder-git-2" size={14} class="faint" />} label={r.name} state={!ropen && rn ? rn : null} tone={hasFolders ? 'warn' : null} action={hasFolders && <button type="button" class="icon-btn sm hover-act" aria-label={tx('app.project_tree.new_project_in_name', { name: r.name })} data-tip={tx('app.project_tree.new_project_here')} data-tip-side="left" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}>
+      <TreeRow activity={activity.repos.get(r.id)} kind="repo" depth={0} open={ropen} onToggle={() => act.toggleExpanded(rk)} to={page} current={!!r.id && !inChats && (path === page || path.startsWith(page + '/'))} icon={<Icon name={r.id ? 'folder-git-2' : 'folder'} size={14} class="faint" />} label={r.name} state={!ropen && rn ? rn : null} tone={hasFolders ? 'warn' : null} action={hasFolders && <button type="button" class="icon-btn sm hover-act" aria-label={tx('app.project_tree.new_project_in_name', { name: r.name })} data-tip={tx('app.project_tree.new_project_here')} data-tip-side="left" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}>
           <Icon name="plus" size={13} />
         </button>} />
       {ropen && <div class="tree-children" style="--guide:13px">
@@ -239,7 +247,7 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
           const teams = teamsOf(s, p.id).filter((t) => t.lead !== p.lead);
           const inTeamRow = new Set(teams.map((t) => t.id));
           return <div key={p.id}>
-            <TreeRow activity={activity.projects.get(p.id)} kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} {...mainLink} current={projectSelected} label={p.name} icon={null} state={importing ? <ImportTreeState s={s} project={p} /> : ps.n ? ps.n : <span class="faint">{stageWord(p.stage)}</span>} tone={!importing && ps.n ? 'warn' : null} action={<button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={pinned.includes(p.id) ? tx('app.project_tree.unpin_label', { name: p.name }) : tx('app.project_tree.pin_label', { name: p.name })} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
+            <TreeRow activity={activity.projects.get(p.id)} kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} {...mainLink} current={projectSelected} label={p.name} icon={null} state={importing ? <ImportTreeState s={s} project={p} /> : ps.n ? ps.n : <span class="faint">{stageWord(p.stage)}</span>} tone={(importing ? importWaits(s, p) : ps.n) ? 'warn' : null} action={<button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={pinned.includes(p.id) ? tx('app.project_tree.unpin_label', { name: p.name }) : tx('app.project_tree.pin_label', { name: p.name })} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
                 <Icon name={pinned.includes(p.id) ? 'pin-off' : 'pin'} size={13} />
               </button>} />
             {popen && <div class="tree-children" style="--guide:27px">
@@ -373,13 +381,13 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
       </div>}
       <span class="spacer" />
       {workflowsOffered() && rail('/workflows', 'workflow', tx('workflows.list.title'))}
-      {rail('/machines', 'server', 'Machines')}
-      {usageLinked && rail('/usage', 'gauge', 'Usage')}
+      {rail('/machines', 'server', tx('app.sidebar.machines'))}
+      {usageLinked && rail('/usage', 'gauge', tx('app.sidebar.usage'))}
       <a class="icon-btn" href={href('/settings')} aria-label={tx('app.sidebar.settings')} data-tip={tx('app.sidebar.settings')} data-tip-side="right" aria-current={inSettings ? 'page' : undefined}><Icon name="settings" size={16} />{failedNotes > 0 && <i class="pip" />}</a>
       {(serverTerminals(s)) && <button type="button" class="icon-btn" aria-label={tx('app.sidebar.terminal')} data-tip={tx('app.sidebar.terminal')} data-tip-side="right" aria-pressed={terminalOpen} onClick={onTerminal}><Icon name="square-terminal" size={16} /></button>}
     </div>
     <div class="side-top">
-      {nav('/home', 'house', 'Home', n > 0 && <span class="count warn">{n}</span>)}
+      {nav('/home', 'house', tx('app.sidebar.home'), n > 0 && <span class="count warn">{n}</span>)}
       <button type="button" class="nav-item" onClick={() => act.openDialog({ type: 'switcher' })}>
         <Icon name="search" size={15} />
         <span class="truncate">{tx('app.sidebar.find_project_or_agent')}</span>
@@ -396,23 +404,22 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
         <button type="button" class="icon-btn sm" aria-pressed={s.prefs.onlyNeedingYou} aria-label={tx('app.sidebar.only_projects_needing_you')} data-tip={tx('app.sidebar.only_projects_needing_you')} data-tip-side="left" onClick={() => update((st) => { st.prefs.onlyNeedingYou = !st.prefs.onlyNeedingYou; })}>
           <Icon name="filter" size={13} />
         </button>
-        <button type="button" class="icon-btn sm" aria-label={tx('app.sidebar.add_a_repository')} data-tip={tx('app.sidebar.add_a_repository')} data-tip-side="left" onClick={() => act.openDialog({ type: 'add-repository' })}>
-            <Icon name="plus" size={14} />
-          </button>
+        <Menu class="icon-btn sm" label={tx('app.sidebar.add_a_repository')} tip={tx('app.sidebar.add_a_repository')}
+          trigger={<Icon name="plus" size={14} />} width={270} items={[
+            { icon: 'plus', label: tx('creation.title'), onSelect: () => act.openDialog({ type: 'create-repository' }) },
+            { icon: 'folder-git-2', label: tx('creation.import'), onSelect: () => act.openDialog({ type: 'add-repository' }) },
+          ]} />
       </div>
       <nav aria-label={tx('app.sidebar.repositories')}><ProjectTree s={s} route={route} activity={activity} /></nav>
     </div>
     <div class="side-foot">
-      {nav('/machines', 'server', 'Machines', <span class="state faint" style="margin-left:auto;font-size:var(--text-xs)">
-        {s.machines.filter((m) => m.status === 'online').length}
-        {' of '}
-        {s.machines.length}
-        {' online'}
+      {nav('/machines', 'server', tx('app.sidebar.machines'), <span class="state faint" style="margin-left:auto;font-size:var(--text-xs)">
+        {tx('app.sidebar.online_of_machines_online', { online: s.machines.filter((m) => m.status === 'online').length, machines: s.machines.length })}
       </span>)}
       {addonsOffered() && <a class="nav-item" href={href('/settings?section=addons')} aria-current={route.parts[0] === 'settings' && route.query.get('section') === 'addons' ? 'page' : undefined}>
         <Icon name="package" size={15} /><span class="truncate">{tx('addons.page.title')}</span>
       </a>}
-      {usageLinked && nav('/usage', 'gauge', 'Usage')}
+      {usageLinked && nav('/usage', 'gauge', tx('app.sidebar.usage'))}
       {workflowsOffered() && nav('/workflows', 'workflow', tx('workflows.list.title'))}
       <Slot name="sidebar.account" s={s} route={route} />
       <div class="row" style="height:var(--row);padding:0 2px 0 8px;margin-top:4px;gap:8px">
@@ -431,7 +438,7 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
     </div>
     {folded
       ? <>
-        {!peek && s.prefs.peek && <div class="peek-hot not-phone" onPointerEnter={() => later(() => setPeek(true), PEEK_DWELL)} onPointerLeave={() => clearTimeout(wait.current)} />}
+        {!peek && <div class="peek-hot not-phone" onPointerEnter={() => later(() => setPeek(true), PEEK_DWELL)} onPointerLeave={() => clearTimeout(wait.current)} />}
         <button type="button" class="resizer right edge not-phone" aria-label={tx('app.sidebar.open_the_sidebar')} onPointerMove={onEdge} onPointerDown={dragOpen} onClick={() => act.setPref('sidebarFolded', false)}>
           {arrow}
         </button>
@@ -478,8 +485,8 @@ function Bell({ s }: { s: State }) {
     const age = ago(failedAt, now);
     return {
       id: `failed:${JSON.stringify([m.id, id])}`,
-      label: scan ? `Scan harnesses on ${m.name} again` : `Restart ${m.name} again`,
-      hint: age === 'now' ? 'Did not finish just now.' : `Did not finish ${age} ago.`,
+      label: scan ? tx('app.bell.scan_harnesses_on_name_again', { name: m.name }) : tx('app.bell.restart_name_again', { name: m.name }),
+      hint: age === 'now' ? tx('app.bell.did_not_finish_just_now') : tx('app.bell.did_not_finish_age_ago', { age }),
       onSelect: () => {
         const current = store.state.machines.find((machine) => machine.id === m.id);
         if (!current?.failedRequests?.some((request) => request.id === id && request.kind === kind)) return;
@@ -496,6 +503,8 @@ function Bell({ s }: { s: State }) {
   const testBell = useTestBellEntries(s);
   // One entry for each repository file that waits for the owner's approval (stage 2, part 10, rule 34b).
   const repositoryFiles = useRepositoryFileBellEntries(s);
+  // One entry for each sign-in that the provider refused. It opens the sign-in in Harnesses and goes when it works again.
+  const signIns = useRefusedSignIns(s);
   // One entry for each agent whose program waits at a dialog in its terminal, beside the open requests, longest wait
   // first. It opens the agent's terminal in the place that shows it. An agent with an open request shows by the request
   // (issue 1931). The requests keep their cap and Home lists the rest; every dialog stays selectable here, because Home
@@ -510,7 +519,7 @@ function Bell({ s }: { s: State }) {
   });
   const waits = [...requestWaits, ...dialogWaits].sort((x, y) => x.at - y.at).map((w) => w.entry);
   const shownWaits = [...requestWaits.slice(0, 6), ...dialogWaits].sort((x, y) => x.at - y.at).map((w) => w.entry);
-  const count = lost.length + waits.length + failed.length + usage.length + reviews.entries.length + testBell.entries.length + repositoryFiles.length;
+  const count = lost.length + waits.length + failed.length + usage.length + reviews.entries.length + testBell.entries.length + repositoryFiles.length + signIns.length;
   const openLabel = waits.length ? tx('app.bell.count_open_requests', { count: waits.length }) : tx('app.bell.no_open_requests');
   const label = [
     lost.length && tx('app.bell.agents_lost_in_count_projects', { count: lost.length }),
@@ -521,12 +530,14 @@ function Bell({ s }: { s: State }) {
     testBell.proposals && tx('tests.bell.proposals_count', { count: testBell.proposals }),
     testBell.failed && tx('tests.bell.failed_count', { count: testBell.failed }),
     repositoryFiles.length && tx('agent_files.bell.count', { count: repositoryFiles.length }),
+    signIns.length && tx('signins.bell.count', { count: signIns.length }),
     openLabel,
   ].filter(Boolean).join(', ');
   return <Menu class="icon-btn bell" label={count > 0 ? count + ' · ' + label : label} align="end" width={360}
-    trigger={<><Icon name="bell" size={16} />{count > 0 && <span class={cx('count', lost.length || failed.length ? 'error' : 'warn')}>{count}</span>}</>}
+    trigger={<><Icon name="bell" size={16} />{count > 0 && <span class={cx('count', lost.length || failed.length || signIns.length ? 'error' : 'warn')}>{count}</span>}</>}
     items={[
       ...lost,
+      ...signIns.map(({ id, label, hint, onSelect }) => ({ id, label, hint, onSelect })),
       ...failed,
       ...usage,
       ...reviews.entries,
@@ -535,7 +546,7 @@ function Bell({ s }: { s: State }) {
       { id: 'open-requests', heading: waits.length ? tx('app.bell.open_requests_longest_wait_first') : tx('app.bell.no_open_requests') },
       ...shownWaits,
       { sep: true },
-      { id: 'home', label: requestWaits.length > 6 ? `View all ${requestWaits.length}` : tx('app.bell.open_home'), icon: 'house', onSelect: () => go('/home') },
+      { id: 'home', label: requestWaits.length > 6 ? tx('app.bell.view_all_request_waits', { request_waits: requestWaits.length }) : tx('app.bell.open_home'), icon: 'house', onSelect: () => go('/home') },
     ]} />;
 }
 function Live({ s }: { s: State }) {
@@ -563,7 +574,7 @@ function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project
   const crumbs: { to?: string; label: ComponentChildren; cls?: string }[] = [];
   if (project) {
     const r = repoOf(s, project);
-    crumbs.push({ ...(project.removedRepositoryName ? {} : { to: '/r/' + r.id }), label: r.name, cls: 'repo' },
+    crumbs.push({ ...(project.removedRepositoryName || !r.id ? {} : { to: '/r/' + r.id }), label: r.name, cls: 'repo' },
       { to: `/p/${project.id}/${homeTab(s, project)}`, label: project.name });
     if (route.parts[2] === 'team') { const t = teamOf(s, route.parts[3]!); if (t) crumbs.push({ to: route.path, label: teamName(t) }); }
     if (route.parts[2] === 'conversation' && route.parts[3]) { const a = agentOf(s, route.parts[3]); if (a) { const t = a.team ? byId(s.teams, a.team) : undefined; if (t) crumbs.push({ to: `/p/${project.id}/team/${t.id}`, label: teamName(t) }); crumbs.push({ to: route.path, label: <><Avatar agent={a} s={s} size="sm" status={false} />{a.name}</>, cls: 'agent' }); } }
@@ -571,7 +582,7 @@ function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project
       if (sp) crumbs.push({ to: k ? `/p/${project.id}/sprint/${sp.id}/tasks` : route.path, label: sp.label }); if (sp && k) crumbs.push({ to: route.path, label: k.label }); }
     if (route.parts[2] === 'task') { const t = byId(s.tasks, route.parts[3]); if (t) crumbs.push({ to: route.path, label: t.label }); }
   } else if (route.parts[0] === 'r') { const r = byId(s.repos, route.parts[1]); crumbs.push({ to: '/r/' + route.parts[1], label: r?.name || tx('app.top_bar.repository'), cls: 'repo' }); }
-  else if (route.parts[0] === 'workflows' && route.parts[1]) { crumbs.push({ to: '/settings', label: tx('app.top_bar.settings') }, { to: '/workflows', label: tx('workflows.list.title') }, { label: route.parts[1] === 'default' ? tx('workflows.place.shipped') : route.parts[1] === 'server' ? tx('workflows.place.server') : s.repos.find((r) => r.id === route.parts[2])?.name ?? route.parts[2] ?? tx('workflows.list.repository') }); }
+  else if (route.parts[0] === 'workflows' && route.parts[1]) { crumbs.push({ to: '/settings', label: tx('app.top_bar.settings') }, { to: '/workflows', label: tx('workflows.list.title') }, { label: route.parts[3] ?? '' }); }
   else { if (['machines', 'subscriptions', 'harnesses', 'notifications', 'workflows', 'settings'].includes(route.parts[0]!)) crumbs.push({ to: '/settings', label: tx('app.top_bar.settings') });
     crumbs.push({ to: route.path, label: ({ home: tx('app.top_bar.home'), projects: tx('app.top_bar.all_projects'), machines: tx('app.top_bar.machines'), subscriptions: tx('app.top_bar.harnesses'), harnesses: tx('app.top_bar.harnesses'), usage: tx('app.top_bar.usage'), notifications: tx('app.top_bar.notifications'), settings: tx('app.top_bar.service'), workflows: tx('app.top_bar.workflows') } as Record<string, string>)[route.parts[0]!] || tx('app.top_bar.home') }); }
   return <header class="topbar">
@@ -699,7 +710,7 @@ function RealProjectGeneral({ s, project }: { s: State; project: Project }) {
 // project's settings.
 function RealProjectSettingsPages({ s, project, page }: { s: State; project: Project; page: string }) {
   const pages: [id: string, label: string, path: string][] = [['general', tx('app.project_settings_tabs.general'), ''], ['agents', tx('app.project_settings_tabs.agents'), '/agents'],
-    ...(settingsOffered() ? [['models', 'Models', '/models'] as [string, string, string]] : []),
+    ...(settingsOffered() ? [['models', tx('model_defaults.models_page.models'), '/models'] as [string, string, string]] : []),
     ...(settingsOffered() ? [['workflow', tx('app.project_settings_tabs.workflow'), '/workflow'] as [string, string, string]] : []),
     ...(previewsOffered() ? [['previews', tx('app.project_settings_tabs.previews'), '/previews'] as [string, string, string]] : []),
     ...(agentFilesOffered() ? [['agent-files', tx('agent_files.nav'), '/agent-files'] as [string, string, string]] : [])];
@@ -718,12 +729,15 @@ function RealProjectSettingsPages({ s, project, page }: { s: State; project: Pro
       : <NotConnected what={page === 'previews' ? tx('app.project_view.page_name.previews') : 'Settings'} />}
   </div>;
 }
-// The lead starts beside progress only. A manual toggle belongs to this step and
-// never changes the conversation preference shared by ordinary projects.
+// The lead starts beside progress, and beside a discovery that its end stopped, because its reason and Resume are
+// there. A manual toggle belongs to this step and never changes the conversation preference shared by ordinary projects.
 function ImportWorkspace({ s, project, path, tabs, navigation, children }: {
   s: State; project: Project; path: string; tabs: TabItem[]; navigation: ReturnType<typeof importNavigation>; children: ComponentChildren;
 }) {
-  const [talk, setTalk] = useState(navigation.shown === 'import');
+  const beside = useMedia('(min-width: 1101px)');
+  const stopped = beside && !navigation.settled && discoveryStopped(s, project);
+  const [talk, setTalk] = useState(navigation.shown === 'import' || stopped);
+  useEffect(() => { if (stopped) setTalk(true); }, [stopped]);
   const [requested, setRequested] = useQuery('req');
   useEffect(() => {
     if (!requested || navigation.shown !== 'import') return;
@@ -747,7 +761,6 @@ function ImportWorkspace({ s, project, path, tabs, navigation, children }: {
 function ProjectView({ s, route, project }: { s: State; route: Route; project: Project }) {
   // Closing the filter of the command center lasts until the owner leaves the project.
   useEffect(() => () => resetFilter(), [project.id]);
-  useEffect(() => { }, [project.id, s.boardRevision]);
   const importing = isImportProject(project);
   const home = homeTab(s, project);
   const tab = route.parts[2] || home; const lead = leadOf(s, project);
@@ -768,7 +781,9 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const chatAgent = tab === 'conversation' ? byId(s.agents, p3 || lead.id) : null;
   const chatName = chatAgent?.project === project.id ? chatAgent.name : undefined;
   // An address without a view moves to the project's first view once the project's stage names it.
-  const moved = (!route.parts[2] && home ? home + (q ? '?' + q : '') : null);
+  // The requirements of an import stand in its Deliverables, so their earlier address moves there.
+  const moved = !route.parts[2] && home ? home + (q ? '?' + q : '')
+    : importing && tab === 'end-result' ? 'deliverables' + (q ? '?' + q : '') : null;
   useEffect(() => {
     if (!moved) return;
     if (tab === 'terminal') act.setPref('termOpen', true);
@@ -800,10 +815,9 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   if (!tab) return <div class="page" data-main aria-busy="true" />;
   const other = s.ui.panelAgent && agentOf(s, s.ui.panelAgent);
   const side = other && other.project === project.id && other.id !== chatAgent?.id ? other : null;
-  const proposals = pendingProposals(s, project).length + importRetries(s, project).length;
   const tabs: TabItem[] = importing ? [
     { id: 'center', label: tx('import_center.tab'), icon: 'layers' },
-    { id: 'deliverables', label: tx('workflow.result.deliverables') },
+    { id: 'deliverables', label: tx('workflow.result.deliverables'), count: deliverableDecisions(s, project), tone: 'warn' },
     { id: 'board', label: tx('app.project_navigation.board') },
     { id: 'design/architecture', label: tx('import_center.map') },
     { id: 'questions', label: tx('app.project_navigation.questions'), count: waitingQuestions(s, project.id).length, tone: 'warn' },
@@ -817,7 +831,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     { id: 'center', label: tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: true },
     chatsOffered() && { id: 'chats', label: tx('chats.tab') },
     { id: 'board', label: tx('app.project_navigation.board') },
-    (proposals || homeTab(s, project) === 'end-result') && { id: 'end-result', count: proposals, tone: 'warn', label: tx('app.project_navigation.end_result') },
+    (pendingProposals(s, project).length || homeTab(s, project) === 'end-result') && { id: 'end-result', count: pendingProposals(s, project).length, tone: 'warn', label: tx('app.project_navigation.end_result') },
     // The mock has a view for the questions of a project. The live website does not have it yet.
     { id: 'questions', label: tx('app.project_navigation.questions'), count: waitingQuestions(s, project.id).length, tone: 'warn' },
     // The view says where the project is, so its tab carries the stage. The address keeps its old name.
@@ -847,7 +861,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     <ServerTerminalPanel s={s} place={{ projectId: project.id }} />
   </div> : view;
   const current = deliverables ? 'deliverables' : importing && tab === 'design' && p3 === 'architecture' ? 'design/architecture'
-    : (realPage && REAL_TABS.includes(tab) ? (tab === 'end-result' && realDefined && !importing ? 'status' : tab) : realPage && tab === 'sprint' ? 'board' : realPage && tab === 'team' ? 'status' : null);
+    : (realPage && REAL_TABS.includes(tab) ? (tab === 'end-result' && realDefined ? 'status' : tab) : realPage && tab === 'sprint' ? 'board' : realPage && tab === 'team' ? 'status' : null);
   const wizard = current === 'center' && tab === 'center' && importing ? importNavigation(s, project, p3) : null;
   const leadChat = importing && tab === 'conversation' && !viewed && !lost && (!!realPage);
   if (leadChat || realPage && (tab === 'chats' || tab === 'conversation' && !serverAgentDetails)) return <div class="workspace">
@@ -867,15 +881,12 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   </div>;
   const serverDesign = !!realPage && tab === 'design' && (mockupsOffered() || browserAvailable() || mapsOffered());
   let body: ComponentChildren;
-  // Import scope approval and review keep their own end-result address.
-  // The import project has a separate, empty Deliverables tab.
-  if (deliverables) body = <div class="page" data-main />;
+  if (deliverables) body = <EndResultView s={s} project={project} />;
   else if (wizard) body = <ImportCenter s={s} project={project} navigation={wizard} />;
   else body = realPage && finishedPage ? <div class="wf" data-main>
       <ServerStatusNav project={project} current="finished" />
       <ServerFinished key={project.id} s={s} p={project} />
     </div>
-    : realPage && importing && tab === 'end-result' ? <EndResultView s={s} project={project} />
     : realPage && (tab === 'end-result' && realDefined || tab === 'status' && p3 === 'result') ? <div class="ag-view">
       <ServerStatusNav project={project} current="result" />
       <EndResultView s={s} project={project} />
@@ -888,7 +899,8 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     </div>
     : realPage && tab === 'status' && (!p3 || p3 === 'overview') && workOffered() ? <div class="wf" data-main>
       <ServerStatusNav project={project} current="overview" />
-      <ServerOverview s={s} p={project} />
+      <RunView project={project} />
+      {projectStage(project.id) && <ServerOverview s={s} p={project} />}
     </div>
     : realPage && tab === 'status' ? <NotConnected what="Status" />
     : realPage && tab === 'team' && workOffered() ? (p3 ? <ServerTeamPage s={s} project={project} teamId={p3} /> : <ServerTeams s={s} project={project} />)
@@ -917,7 +929,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
       </Empty>
     </div>;
   const serverCode = !!realPage && (tab === 'files' && filesOffered() || tab === 'git' && gitOffered());
-  const flush = !!realPage && ['end-result', 'questions', 'board', 'sprint', 'message-board'].includes(tab) || serverCode || serverDesign;
+  const flush = deliverables || !!realPage && ['end-result', 'questions', 'board', 'sprint', 'message-board'].includes(tab) || serverCode || serverDesign;
   // With the terminal open, the view keeps the upper part and the terminal takes the lower part.
   const fill = !viewed && (!!wizard || flush || tab === 'conversation');
   body = withServerTerm(body, fill);
@@ -992,8 +1004,6 @@ function App() {
   }, [route.parts[0]]);
   // A server with no repository opens its first run after the sign-in, until the run is finished or skipped.
   useEffect(() => { if (s.session.status === 'in' && s.server.synced && top !== 'setup' && top !== 'harnesses' && serverFirstRunOpens(s)) go('/setup'); });
-  // The live website opens Home once the engine says this browser is signed in.
-  useEffect(() => { }, [s.session.status, s.session.firstRun, route.path]);
   // Every screen that reads a team names it, so a server's teams stay open for every project.
   useWorkspaceTeams(s);
   useEveryStage(s);
@@ -1003,13 +1013,15 @@ function App() {
   // The website has no server until one answers at an address. Before the first address, the welcome asks how Studio runs.
   if (s.server.status === 'ask' && !welcomePassed()) return <><Welcome s={s} /><Toasts s={s} /></>;
   if (s.server.status !== 'ready') return <><Connect s={s} /><Toasts s={s} /></>;
-  if (s.session.status === 'in' && !s.server.synced) return <main class="auth" aria-busy={!s.conn.watchError}>
-    {s.conn.watchError && <div class="auth-card" role="status">
+  if (s.session.status === 'in' && !s.server.synced && s.conn.watchError) return <main class="auth">
+    <div class="auth-card" role="status">
       <Empty icon="wifi-off" title={tx('app.app.records_did_not_arrive')}>{s.conn.watchError}</Empty>
-    </div>}
+    </div>
   </main>;
   // The live website asks the engine whether this browser is signed in before it shows anything.
-  if (s.session.status === 'checking') return <main class="auth" aria-busy="true" />;
+  if (s.session.status === 'checking' || (s.session.status === 'in' && !s.server.synced)) return <main class="auth" aria-busy="true">
+    <div role="status"><Empty title={tx('app.app.loading')} /></div>
+  </main>;
   if (top === 'login' || (s.session.status !== 'in')) return <><Login s={s} /><Toasts s={s} /></>;
   if (top === 'setup' && serverFirstRunPending()) return <><FirstRun s={s} /><DialogHost s={s} /><Toasts s={s} /></>;
   const project = top === 'p' ? projectOf(s, route.parts[1]) : null;

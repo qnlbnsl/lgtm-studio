@@ -37,34 +37,36 @@ function ownCertificate(): { key: Buffer; cert: Buffer } | undefined {
   }
   return { key: readFileSync(key), cert: readFileSync(cert) };
 }
-const https = ownCertificate();
 
 // The host of the website can pass the contract's calls on to a server it reaches itself.
 // The browser then talks to one address only, and the address "/" on the first screen means that.
 // LGTM_SERVER_BEHIND names the server, and a Studio server on this computer is used when it is not set.
-// The page of a codebase map is read from a frame's address on the server, so that address is passed on too.
+// The page of a mockup is read from a frame's address on the server, so that address is passed on too.
 const server = process.env.LGTM_SERVER_BEHIND || 'http://127.0.0.1:8787';
 const behind = { '/lgtm.v1.Voice/Call': { target: server, ws: true }, '/lgtm.v1.': { target: server }, '/frames/': { target: server } };
 
-export default defineConfig({
-  // The store and the server's connection live in module state that a hot swap does not keep, so a swapped module
-  // can leave the page without its store. An edit reloads the whole page instead; the session cookie keeps it signed in.
-  plugins: [preact({ prefreshEnabled: false }), {
-    name: 'lgtm-full-reload',
-    handleHotUpdate({ server }) { server.ws.send({ type: 'full-reload' }); return []; },
-  }],
-  publicDir: 'assets/public',
-  server: {
-    host: '0.0.0.0',
-    port: 4179,
-    strictPort: true,
-    proxy: behind,
-    ...(https ? { https } : {}),
-    fs: {
-      strict: true,
-      allow: [here, resolve(repo, 'src/contracts'), resolve(repo, 'third_party/inter'), resolve(repo, 'third_party/jetbrains-mono'), resolve(repo, 'third_party/codemirror'), resolve(repo, 'node_modules')],
+export default defineConfig(({ command }) => {
+  const https = command === 'serve' ? ownCertificate() : undefined;
+  return {
+    // The store and the server's connection live in module state that a hot swap does not keep, so a swapped module
+    // can leave the page without its store. An edit reloads the whole page instead; the session cookie keeps it signed in.
+    plugins: [preact({ prefreshEnabled: false }), {
+      name: 'lgtm-full-reload',
+      handleHotUpdate({ server }) { server.ws.send({ type: 'full-reload' }); return []; },
+    }],
+    publicDir: 'assets/public',
+    server: {
+      host: '0.0.0.0',
+      port: 4179,
+      strictPort: true,
+      proxy: behind,
+      ...(https ? { https } : {}),
+      fs: {
+        strict: true,
+        allow: [here, resolve(repo, 'src/contracts'), resolve(repo, 'third_party/inter'), resolve(repo, 'third_party/jetbrains-mono'), resolve(repo, 'third_party/codemirror'), resolve(repo, 'node_modules')],
+      },
     },
-  },
-  preview: { proxy: behind, ...(https ? { https } : {}) },
-  build: { outDir: 'dist', emptyOutDir: true },
+    preview: { proxy: behind, ...(https ? { https } : {}) },
+    build: { outDir: 'dist', emptyOutDir: true },
+  };
 });

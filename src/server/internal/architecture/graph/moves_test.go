@@ -51,7 +51,7 @@ func TestEditedRenamesAndMovedRoutesKeepTheirDescriptions(t *testing.T) {
 	t.Parallel()
 	before := signedShop()
 	g := buildShop(t, before, nil)
-	pending, _ := g.PendingDescriptions(1 << 20)
+	pending, _ := g.PendingDescriptions(1<<20, nil)
 	var saved []Description
 	for _, p := range pending {
 		target, _ := g.DescriptionTarget(p.Item)

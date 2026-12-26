@@ -43,7 +43,7 @@ service TestService {
 
 // WatchTestRunsRequest names a repository and, optionally, a project.
 message WatchTestRunsRequest {
-  // The repository.
+  // The repository. Empty for a project without a repository, which project_id names.
   string repository_id = 1;
   // The project. Absent for every run of the repository.
   optional string project_id = 2;
@@ -114,6 +114,8 @@ message TestRun {
   TestRunFailure failure = 20;
   // The server's explanation of its proof that the selected tests can fail.
   string proof_status = 21;
+  // Which limit of the agent's workflow run holds back the next job, as a sentence. Empty without one.
+  string waits_for = 200;
 }
 
 // TestRunFailure is the fixed reason of an errored run.
@@ -396,6 +398,8 @@ message TestBellEntryList {
 message TestBellEntry {
   // The repository.
   string repository_id = 1;
+  // The project, for a project without a repository. repository_id is then empty.
+  string project_id = 100;
   // The entry. Exactly one is present.
   oneof entry {
     // A new proposal of a test definition.
@@ -434,6 +438,8 @@ message StopTestRunResponse {}
 message GetTestSettingsRequest {
   // The repository.
   string repository_id = 1;
+  // The project, for a project without a repository. repository_id is then empty.
+  string project_id = 100;
 }
 
 // GetTestSettingsResponse holds the test settings of a repository.
@@ -538,6 +544,8 @@ message SetTestBudgetsRequest {
   string repository_id = 1;
   // The budgets.
   TestBudget budget = 2;
+  // The project, for a project without a repository. repository_id is then empty.
+  string project_id = 100;
 }
 
 // SetTestBudgetsResponse is the empty receipt of new budgets.
@@ -549,6 +557,8 @@ message GetTestTrendRequest {
   string repository_id = 1;
   // The suite's key.
   string suite_key = 2;
+  // The project, for a project without a repository. repository_id is then empty.
+  string project_id = 100;
 }
 
 // GetTestTrendResponse holds the last 30 finished runs of scope all that ran the suite. Sprint 2.

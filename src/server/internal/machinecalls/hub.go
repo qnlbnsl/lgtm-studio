@@ -4,12 +4,18 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/commandrole"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -22,6 +28,10 @@ type Stream interface {
 // PromotionReplyLimit includes time for the runner to return its receipt.
 const PromotionReplyLimit = 2*time.Minute + 10*time.Second
 
+// captureReplyLimit is longer than the 40 seconds that the runner gives a browser to capture or
+// compare an interface, so the runner's own answer arrives, also from a busy machine.
+const captureReplyLimit = 50 * time.Second
+
 // Request is one call to a machine.
 type Request struct {
 	// Call is the call. An empty call_id gets a new identifier; a changing call names the
@@ -33,6 +43,22 @@ type Request struct {
 	// Download is the most bytes that the reply's call sends after its reply. Zero means that the
 	// reply alone ends the call.
 	Download int
+}
+
+// SetupRequest makes the call that commits a setup. Paths and metadata that are too long for one
+// message follow the call as bytes.
+func SetupRequest(setup *linkv1.CommitSetup) (Request, error) {
+	assets := &linkv1.CommitSetup{Screens: setup.Screens, AssetPaths: setup.AssetPaths, AssetIndex: setup.AssetIndex}
+	var upload []byte
+	if proto.Size(assets) > importlimits.InlineBytes {
+		var err error
+		if upload, err = proto.Marshal(assets); err != nil {
+			return Request{}, err
+		}
+		setup = proto.CloneOf(setup)
+		setup.Screens, setup.AssetPaths, setup.AssetIndex, setup.AssetsSize = nil, nil, nil, uint64(len(upload))
+	}
+	return Request{Call: &linkv1.MachineCall{Changes: true, Kind: &linkv1.MachineCall_CommitSetup{CommitSetup: setup}}, Upload: upload}, nil
 }
 
 // Result is the machine's answer. A reply with the error arm is returned as a result, so that the
@@ -82,6 +108,7 @@ type conn struct {
 
 // openCall is a call that waits for the machine's frames.
 type openCall struct {
+	socket bool
 	// inbox holds the machine's frames of the call. A machine that keeps to its credit never fills it.
 	inbox chan *linkv1.ServeRequest
 	// broken closes when the machine sent a frame that breaks the rules of the stream.
@@ -375,6 +402,9 @@ func (w waiter) run(req Request) (Result, error) {
 	if req.Call.GetStageChatPromotion() != nil {
 		limit = max(limit, PromotionReplyLimit)
 	}
+	if exchange := req.Call.GetHttpExchange(); exchange.GetCapture() != nil || exchange.GetCompareUi() {
+		limit = max(limit, captureReplyLimit)
+	}
 	timer := time.NewTimer(limit)
 	defer timer.Stop()
 	for result.Reply == nil {
@@ -400,6 +430,18 @@ func (w waiter) run(req Request) (Result, error) {
 		default:
 			return Result{}, broken()
 		}
+	}
+	if scan := result.Reply.GetRepositoryScan(); scan.GetAssetIndexSize() > 0 {
+		// The machine sends a long asset index after its reply.
+		result, err := w.download(result, importlimits.IndexBytes)
+		if err != nil {
+			return Result{}, err
+		}
+		if result.EndError != nil || uint64(len(result.Data)) != scan.AssetIndexSize {
+			return Result{}, broken()
+		}
+		scan.AssetIndex, scan.AssetIndexSize, result.Data = result.Data, 0, nil
+		return result, nil
 	}
 	if req.Download == 0 || result.Reply.GetError() != nil {
 		return result, nil
@@ -517,6 +559,7 @@ func (w waiter) download(result Result, limit int) (Result, error) {
 // takes a long call over only through a new call that its caller makes on it, such as
 // AttachTerminal. Stage 2, part 9, sprint C.
 type Long struct {
+	socket   bool
 	terminal bool
 	h        *Hub
 	c        *conn
@@ -555,6 +598,19 @@ type Piece struct {
 	EndError *linkv1.CallError
 }
 
+// ErrSocketLimit refuses only the new upgrade. Existing calls keep their slots.
+var ErrSocketLimit = errors.New("The machine has reached its preview socket limit.")
+
+func (c *conn) socketCount() int {
+	count := 0
+	for _, call := range c.calls {
+		if call.socket {
+			count++
+		}
+	}
+	return count
+}
+
 // Open sends a call that stays open after its reply. A reply with the error arm ends the call and
 // is returned with a nil Long, so that the caller maps its kind. The machine's bytes before the
 // reply break the rules of the stream.
@@ -571,12 +627,15 @@ func (h *Hub) Open(ctx context.Context, machineID string, call *linkv1.MachineCa
 		call.CallId = id
 	}
 	id := call.GetCallId()
-	open := &openCall{inbox: make(chan *linkv1.ServeRequest, inboxFrames), broken: make(chan struct{})}
+	open := &openCall{socket: call.GetHttpExchange().GetWebsocket(), inbox: make(chan *linkv1.ServeRequest, inboxFrames), broken: make(chan struct{})}
 	c.mu.Lock()
 	switch {
 	case c.calls[id] != nil:
 		c.mu.Unlock()
 		return nil, nil, connect.NewError(connect.CodeAborted, errors.New(sentenceInProgress))
+	case open.socket && c.socketCount() >= min(commandrole.MaxPreviewSockets, h.limits.MaxOpen/2):
+		c.mu.Unlock()
+		return nil, nil, ErrSocketLimit
 	case len(c.calls) >= h.limits.MaxOpen:
 		c.mu.Unlock()
 		return nil, nil, busy()
@@ -586,12 +645,13 @@ func (h *Hub) Open(ctx context.Context, machineID string, call *linkv1.MachineCa
 	l := &Long{
 		h: h, c: c, id: id, call: open, pieces: make(chan Piece, creditWindow+1),
 		finished: make(chan struct{}), closed: make(chan struct{}), credit: creditWindow, credited: make(chan struct{}, 1),
+		socket:   open.socket,
 		terminal: call.GetOpenTerminal() != nil || call.GetAttachTerminal() != nil,
 	}
 	reply, err := l.awaitReply(ctx, call)
 	if err != nil || reply.GetError() != nil {
 		l.forget()
-		if err != nil && ctx.Err() != nil && c.ctx.Err() == nil {
+		if err != nil && (ctx.Err() != nil || l.socket) && c.ctx.Err() == nil {
 			_ = c.send(&linkv1.ServeResponse{Down: &linkv1.ServeResponse_End{End: &linkv1.CallEnd{CallId: id,
 				Error: &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, Detail: "The page left the call."}}}})
 		}
@@ -838,10 +898,14 @@ func (l *Long) endError() error {
 // Done closes when the call ended.
 func (l *Long) Done() <-chan struct{} { return l.finished }
 
-// Close ends the call on the server and sends nothing to the machine: the machine keeps what the
-// call opened, such as a terminal, until another call ends it.
+// Close ends the call. A preview socket belongs to this call. Terminals outlive it.
 func (l *Long) Close() {
-	l.stop.Do(func() { close(l.closed) })
+	l.stop.Do(func() {
+		close(l.closed)
+		if l.socket {
+			_ = l.c.send(&linkv1.ServeResponse{Down: &linkv1.ServeResponse_End{End: &linkv1.CallEnd{CallId: l.id}}})
+		}
+	})
 }
 
 // SetDispatch installs a transaction-aware last check before a machine call reaches transport.
@@ -854,4 +918,14 @@ func (h *Hub) sendCall(ctx context.Context, c *conn, call *linkv1.MachineCall) e
 		return h.dispatch(ctx, c.machineID, c.linkStreamID, call, send)
 	}
 	return send()
+}
+
+// KeptFile returns the end of a refusal's sentence that names the file with another program's edit, which
+// a refused write left beside its target. Without such a file it is empty.
+func KeptFile(failure *linkv1.CallError) string {
+	name := failure.GetKeptFile()
+	if name == "" || len(name) > 255 || !utf8.ValidString(name) || strings.ContainsFunc(name, unicode.IsControl) {
+		return ""
+	}
+	return " Another program saved the file twice during the write. The last text is in the file " + name + " beside it."
 }

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"connectrpc.com/connect"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"connectrpc.com/connect"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -57,7 +58,7 @@ func TestBrowserForwardLease(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	browser := NewBrowserService(db)
+	browser := NewBrowserService(db, leadsOnly)
 	client := &pageClient{t: t, path: "/app?q=a"}
 	pages := NewBrowserPages(browser, client)
 	origins, _ := auth.NewOriginPolicy("http://localhost", nil)

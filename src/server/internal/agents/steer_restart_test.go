@@ -12,8 +12,8 @@ import (
 )
 
 // TestSteerWaitingMessageAfterRunnerRestart checks that a message still waiting for delivery when
-// the runner restarts and its keeper is gone is shown as not delivered, with its note, instead of
-// staying sent. The run change fails nothing; the new runner's recovery reports the end.
+// the runner restarts and its keeper is gone stays in the queue for the next Resume.
+// The run change fails nothing; the new runner's recovery reports the end.
 func TestSteerWaitingMessageAfterRunnerRestart(t *testing.T) {
 	t.Parallel()
 	f := newSteerFixture(t)
@@ -35,11 +35,11 @@ func TestSteerWaitingMessageAfterRunnerRestart(t *testing.T) {
 SELECT state = 'failed' AND failure_reason = 'runner_restarted' FROM agents WHERE id = $1`, lead.agent) {
 		t.Fatal("The recovery's report did not fail the lead with runner restarted.")
 	}
-	f.requireMessage(t, lead, 3, 2, "owner", "not_delivered")
-	f.requireWaiting(t, lead)
-	if !storetest.Scalar[bool](t, f.observer, `
-SELECT count(*) = 1 FROM thread_items WHERE agent_id = $1 AND kind = 'note' AND turn = 2 AND note_kind = $2`,
+	f.requireMessage(t, lead, 3, 2, "owner", "sent")
+	f.requireWaiting(t, lead, 2, 3)
+	if storetest.Scalar[bool](t, f.observer, `
+SELECT count(*) > 0 FROM thread_items WHERE agent_id = $1 AND kind = 'note' AND turn = 2 AND note_kind = $2`,
 		lead.agent, int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED)) {
-		t.Error("The waiting message has no note that it did not reach the agent.")
+		t.Error("The waiting message has a note that it did not reach the agent.")
 	}
 }

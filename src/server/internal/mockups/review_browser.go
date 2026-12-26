@@ -202,7 +202,7 @@ func (s *Service) inspectBrowser(ctx context.Context, t target, handler http.Han
 	var frame display.Frame
 	for {
 		var err error
-		frame, err = s.options.Display.Open(ctx, display.Spec{Kind: display.KindPage, Owner: frameOwner + t.key(), Handler: handler, KeyInPath: true})
+		frame, err = s.options.Display.Open(ctx, display.Spec{Internal: true, Kind: display.KindPage, Owner: frameOwner + t.key(), Handler: handler, KeyInPath: true})
 		if err == nil {
 			break
 		}

@@ -29,6 +29,8 @@ export interface ProductsView {
   suggested: number[];
   /** The indexes that the owner chose, once the question closed. */
   recorded: number[];
+  /** True when the owner chose none of the products. */
+  none: boolean;
   /** The text that the owner answered with, when the answer holds one. */
   text: string;
   /** The header of the question. */
@@ -59,8 +61,14 @@ function viewOf(request: ServerRequest): ProductsView | null {
   return {
     request, open, header: question.header, suggested: [...body.value.suggestedOptions],
     products: question.options.map((o): Product => ({ label: o.label, reason: o.description, paths: [...o.componentPaths] })),
-    recorded: open ? [] : [...(given?.options ?? [])], text: open ? '' : given?.text ?? '',
+    recorded: open ? [] : [...(given?.options ?? [])], none: !open && !!given?.none, text: open ? '' : given?.text ?? '',
   };
+}
+
+/** The checklist closed without an answer, and the lead has asked no other one. */
+export function checklistClosed(s: State, project: Project): boolean {
+  return !productsRequest(s, project) && !!project.importChoices?.some((c) => c.kind === 'products' && !c.answered)
+    && s.requests.some((r) => r.project === project.id && asked(r) && r.status !== 'open');
 }
 
 /** What the lead's question holds. Null when the project has none. */

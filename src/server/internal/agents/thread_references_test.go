@@ -15,6 +15,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -25,9 +26,9 @@ func TestThreadItemReferences(t *testing.T) {
 	t.Parallel()
 	f := newActionsFixture(t)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), Migrations(), workflow.Migrations(), board.Migrations()), "The Board schema could not migrate.")
+		projects.Migrations(), Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations()), "The Board schema could not migrate.")
 	lead := f.idleLead(t, f.connected)
-	work := board.New(f.db, nil, workflow.NewService(f.db, workflow.New("", nil)))
+	work := board.New(f.db, nil, workflow.NewService(f.db))
 	var taskID string
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
 		written, err := work.WriteEndResult(ctx, tx, lead.agent, &linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{

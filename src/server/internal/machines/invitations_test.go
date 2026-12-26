@@ -37,7 +37,7 @@ func (e *inviteEnv) request(t *testing.T, host []byte, again bool) *lgtmv1.Reque
 func (e *inviteEnv) approve(t *testing.T, id, name string) (string, error) {
 	t.Helper()
 	reply, err := e.service.ApproveRunnerInvitation(t.Context(), connect.NewRequest(&lgtmv1.ApproveRunnerInvitationRequest{
-		Id: id, Name: name, RunsAgents: true, RunsTests: true,
+		Id: id, Name: name, RunsAgents: true, RunsTests: true, RunsPreviews: true,
 	}))
 	if err != nil {
 		return "", err
@@ -94,7 +94,7 @@ func TestApprovedInvitationJoinsAsAnApprovedMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	machine, err := e.reg.Get(t.Context(), e.obs, joined.MachineID)
-	if err != nil || machine.Approval != machines.ApprovalApproved || machine.Name != "Desk" || !machine.RunsAgents || !machine.RunsTests {
+	if err != nil || machine.Approval != machines.ApprovalApproved || machine.Name != "Desk" || !machine.RunsAgents || !machine.RunsTests || !machine.RunsPreviews {
 		t.Errorf("the machine is %+v with %v, want an approved Desk with both roles", machine, err)
 	}
 	if got := e.request(t, keyOf(1), true); got.GetRunnerId() != joined.MachineID || got.GetInvitation() != nil {

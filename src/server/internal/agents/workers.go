@@ -14,10 +14,10 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/projectfolder"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
@@ -25,6 +25,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 )
 
@@ -44,18 +45,50 @@ const (
 type WorkerRefusal struct {
 	Kind     linkv1.ToolRefusalKind
 	Sentence string
+	// Passes is true for a shortage that ends by itself, as workflow.Refusal says it.
+	Passes bool
+	// MachineID is the machine whose place or branch another agent holds. Empty for every other refusal.
+	MachineID string
+	// HolderID is the agent that holds the branch. Empty when the machine is full.
+	HolderID string
 }
 
 func (r *WorkerRefusal) Error() string { return r.Sentence }
+
+// Refusal returns the sentence, which is made for a person, to a part that does not know this type.
+func (r *WorkerRefusal) Refusal() string { return r.Sentence }
 
 func refuseWorker(kind linkv1.ToolRefusalKind, sentence string) error {
 	return &WorkerRefusal{Kind: kind, Sentence: sentence}
 }
 
+// refusedElsewhere is a refusal of a start on another machine than the lead's.
+type refusedElsewhere struct {
+	error
+	machineID string
+}
+
+func (r *refusedElsewhere) Unwrap() error { return r.error }
+
+// RefusedMachine returns the machine that refused a start, or lead when it was the lead's own.
+func RefusedMachine(err error, lead string) string {
+	if r := (*refusedElsewhere)(nil); errors.As(err, &r) {
+		return r.machineID
+	}
+	return lead
+}
+
+// refusedOn adds the machine, and the agent that holds the branch, to a refusal of refuseWorker.
+func refusedOn(refusal error, machineID, holderID string) error {
+	r := *refusal.(*WorkerRefusal)
+	r.MachineID, r.HolderID = machineID, holderID
+	return &r
+}
+
 var (
 	errWorkerNotALead     = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_LEAD, "Only a project lead has these tools.")
 	errWorkerNotWorking   = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, "A tool works only during the lead's turn.")
-	errWorkerMachineFull  = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL, "The machine already runs as many agents as its limit allows.")
+	errWorkerMachineFull  = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL, workflow.MachineFull)
 	errWorkerLevelTooHigh = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_LEVEL_TOO_HIGH, "A worker's permission level cannot be above its lead's.")
 	errImportReadOnly     = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Studio could not start this import assignment with read-only access. The import lead needs to request write access from the owner before retrying without permission_level.")
 	errWorkerChoice       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE, "The harness, model or effort is not in the machine's latest description.")
@@ -77,16 +110,24 @@ var (
 	errWorkerLeadWorktree    = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, "The lead's worktree is not known yet.")
 	errWorkerFallbacks       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The fallback harnesses must be at most 8 "+
 		"supported harnesses without repeats and without the named harness, and cannot come with a model or an effort.")
-	errWorkerTeamLead = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD, "Only the project lead starts a team lead, "+
-		"so a project has at most two levels below its project lead.")
+	errWorkerNoCheckout   = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The workflow gives this agent no checkout, so it takes no branch and no lead's checkout.")
+	errWorkerLeadPrivate  = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The lead works in a private folder without the repository, so no agent can share its checkout.")
 	errWorkerTeamCheckout = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A team lead works in a worktree of its own, "+
 		"not in the lead's checkout.")
 	errWorkerUsageLimit = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ACCOUNT_USAGE_LIMIT, "Every permitted harness, model "+
 		"and effort is close to a usage limit of its account.")
 	errWorkerNoOtherVendor = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "No harness of another vendor than "+
 		"the reviewed work's can start on the machine, and the workflow requires a review of another vendor.")
+	errWorkerAskSameVendor = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "No model of another vendor than "+
+		"the author's can review this task now. Ask the owner with ask_owner, the review's task_id and same_vendor_review true.")
+	errWorkerAskSameVendorImport = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "No model of another vendor than "+
+		"the author's can review this deliverable now. Ask the owner with ask_owner, the same reviewed_subject_id, work_area, complexity and "+
+		"required_capabilities, and same_vendor_review true.")
+	errWorkerReviewChanged = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR, "The review or the chosen reviewer "+
+		"changed after the owner allowed it. Ask the owner again with ask_owner and same_vendor_review true.")
 	errWorkerPlacement       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The machine for new agents is not available.")
 	errWorkerPlacementFolder = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The repository has no folder on the machine for new agents.")
+	errWorkerWorkGone        = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED, "The machine with the work that this start continues was removed.")
 	errWorkerPlacementShared = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A worker in the lead's checkout must run on the lead's machine.")
 	errWorkerReviewFallbacks = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A reviewer without a harness "+
 		"gets the harness that LGTM Studio chooses, so it takes no fallback harnesses.")
@@ -101,12 +142,26 @@ type WorkerStart struct {
 	PreviousReviewer                                                string
 	DiscoveryPart                                                   string
 	TaskID, PairedAssignmentID, ReviewedSubjectID, UserModelGrantID string
-	ReadOnlyBoundary                                                bool
-	WorkArea                                                        webv1.ModelWorkArea
-	ComplexityReason                                                string
-	RequiredCapabilities                                            []webv1.ModelCapability
-	// LeadID is the calling agent. StartWorker checks that it is a working lead of the machine.
+	// ReviewWork is the version of the reviewed work of a start with a grant, from the Board.
+	ReviewWork           string
+	ReadOnlyBoundary     bool
+	WorkArea             webv1.ModelWorkArea
+	ComplexityReason     string
+	RequiredCapabilities []webv1.ModelCapability
+	// LeadID is the calling agent. Its place in the workflow decides which agents it can start.
 	LeadID string
+	// Agent is the place of the new agent in the workflow. When it is empty, the workflow must have
+	// one place of the role that the caller can start.
+	Agent string
+	// RunID, Step and Attempt name the step of a workflow run that the server starts the agent for. The run
+	// is the one of the project, or one that a step started.
+	RunID, Step string
+	Attempt     int
+	// StartPoint is the branch that the new branch of a step's agent starts from, and StartPointAgent is the
+	// agent whose machine has it.
+	StartPoint, StartPointAgent string
+	// Queued marks a start that waited for a place, so its lead can be idle now.
+	Queued bool
 	// Role is explorer, builder, test writer, reviewer or team lead.
 	Role webv1.AgentRole
 	// Task is the worker's first message, at most 32,768 bytes.
@@ -139,9 +194,25 @@ type ReviewChoice struct {
 	SubjectVendor string
 	// Rule is the workflow's rule for the vendor of a reviewer. Unspecified means other preferred.
 	Rule webv1.ReviewVendorRule
-	// StartPoint is the commit or branch from which the reviewer's new worktree branch is made, or
-	// empty for the lead's commit.
-	StartPoint string
+	// StartPoint is the commit from which the reviewer's new worktree branch is made, or
+	// empty for the lead's commit. SubjectAgent is the agent whose machine has it.
+	StartPoint, SubjectAgent string
+}
+
+// continues returns the agent whose work a start goes on from, or an empty text. folderLead is the agent
+// whose checkout an agent of a step shares.
+func (r WorkerStart) continues(folderLead string) string {
+	switch {
+	case r.InLeadCheckout && r.Step != "":
+		return folderLead
+	case r.InLeadCheckout:
+		return ""
+	case r.StartPoint != "":
+		return r.StartPointAgent
+	case r.Review != nil && r.Review.StartPoint != "":
+		return r.Review.SubjectAgent
+	}
+	return ""
 }
 
 // StartedWorker names the worker that StartWorker stored and the start it queued.
@@ -190,7 +261,11 @@ func (s *Service) StartWorker(ctx context.Context, tx *store.Tx, machineID strin
 	return out, err
 }
 
-func (s *Service) startWorker(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart) (StartedWorker, error) {
+func (s *Service) startWorker(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart) (_ StartedWorker, err error) {
+	caller, place, err := s.startPlace(ctx, tx, &request)
+	if err != nil {
+		return StartedWorker{}, err
+	}
 	roleText, label, ok := workerRole(request.Role)
 	if !ok {
 		return StartedWorker{}, errWorkerRole
@@ -248,32 +323,22 @@ func (s *Service) startWorker(ctx context.Context, tx *store.Tx, machineID strin
 	var lead struct {
 		role, state, projectID, harness string
 		permission                      webv1.PermissionLevel
-		// branch is the project's branch of a lead that works in a worktree of its own, and
-		// worktree is the path that its start reported.
-		branch, worktree *string
-		checkoutFolderID *string
 	}
 	err = tx.QueryRow(ctx, `
-SELECT role, state, project_id, harness, permission_level, branch, worktree_path, checkout_folder_id FROM agents WHERE id = $1 AND machine_id = $2`,
-		request.LeadID, machineID).Scan(&lead.role, &lead.state, &lead.projectID, &lead.harness, &lead.permission, &lead.branch, &lead.worktree, &lead.checkoutFolderID)
+SELECT role, state, project_id, harness, permission_level FROM agents WHERE id = $1 AND machine_id = $2`,
+		request.LeadID, machineID).Scan(&lead.role, &lead.state, &lead.projectID, &lead.harness, &lead.permission)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return StartedWorker{}, errWorkerNotALead
 	}
 	if err != nil {
 		return StartedWorker{}, err
 	}
-	// A project lead and a team lead start workers. Only the project lead starts a team lead.
-	if lead.role != "lead" && lead.role != roleTeamLead {
-		return StartedWorker{}, errWorkerNotALead
-	}
-	if request.Role == webv1.AgentRole_AGENT_ROLE_EXPLORER && lead.role != "lead" {
-		return StartedWorker{}, errExplorerAssignment
-	}
-	if teamLead && lead.role != "lead" {
-		return StartedWorker{}, errWorkerTeamLead
-	}
-	if lead.state != "working" {
+	switch {
+	case lead.state == "working" || request.Step != "":
+	case !request.Queued:
 		return StartedWorker{}, errWorkerNotWorking
+	case lead.state != "idle" && lead.state != "starting":
+		return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Reason: "The lead of this start has stopped."}
 	}
 
 	var projectMachine, projectFolder, repositoryID string
@@ -294,61 +359,137 @@ SELECT folder_id, repository_id, new_agents_machine_id, import_request_id IS NOT
 		Scan(&projectFolder, &repositoryID, &selected, &importing); err != nil {
 		return StartedWorker{}, err
 	}
+	if importing {
+		explorer := request.Role == webv1.AgentRole_AGENT_ROLE_EXPLORER
+		allowed, err := projects.ImportWorkApproved(ctx, tx, lead.projectID, explorer)
+		if err != nil {
+			return StartedWorker{}, err
+		}
+		if !allowed {
+			return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Only read-only explorers can start during Define. Other work needs the owner's approval in an active import.")
+		}
+		if !explorer && request.TaskID == "" {
+			switch {
+			case teamLead && request.AssignmentSprintID != "":
+			case request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER && request.ReviewedSubjectID != "":
+			default:
+				return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Start an import worker with an approved task, a team lead with its sprint, or a reviewer with its submitted subject.")
+			}
+		}
+	}
+	// An agent that gets no checkout needs no folder of the repository. Its own folder follows below.
+	private := place != nil && place.Folder == webv1.AgentFolder_AGENT_FOLDER_NONE
+	folderLead := request.LeadID
+	if request.Step != "" && !private {
+		if folderLead, err = workflow.FolderLead(ctx, tx, request.RunID, request.Step, request.LeadID); err != nil {
+			return StartedWorker{}, err
+		}
+	}
 	target := projectMachine
 	if selected != nil {
 		target = *selected
 	}
+	// Only one machine has the work that the agent continues, so the choice of a machine for new agents does
+	// not count for this start.
+	var workFolder *string
+	continued := request.continues(folderLead)
+	if private {
+		continued = ""
+	}
+	if continued != "" {
+		if err := tx.QueryRow(ctx, "SELECT machine_id, checkout_folder_id FROM agents WHERE id = $1", continued).Scan(&target, &workFolder); err != nil {
+			return StartedWorker{}, err
+		}
+	}
 	onLeadMachine := target == machineID
+	// The agent occupies a machine beside the one where the project or its lead works.
+	away := !onLeadMachine || target != projectMachine
 	if !onLeadMachine {
-		if request.InLeadCheckout {
+		if request.InLeadCheckout && continued == "" {
 			return StartedWorker{}, errWorkerPlacementShared
 		}
 		machine, err = s.registry.TryLock(ctx, tx, target)
 		if errors.Is(err, machines.ErrNoMachine) {
+			if continued != "" {
+				return StartedWorker{}, errWorkerWorkGone
+			}
 			return StartedWorker{}, errWorkerPlacement
 		}
 		if err != nil {
 			return StartedWorker{}, err
 		}
+		closed := ""
 		if machine.Approval != machines.ApprovalApproved || !machine.RunsAgents {
-			return StartedWorker{}, errWorkerPlacement
-		}
-		presence, err := s.commands.Presence(ctx, tx, []string{target})
-		if err != nil {
+			closed = "runs no agents"
+		} else if presence, err := s.commands.Presence(ctx, tx, []string{target}); err != nil {
 			return StartedWorker{}, err
+		} else if !presence[target].Held {
+			closed = "is not connected"
 		}
-		if !presence[target].Held {
+		switch {
+		case closed == "":
+		case continued != "" && caller != nil:
+			return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Alone: true,
+				Reason: "The machine " + machine.Name + " has the work that this start continues, and it " + closed + "."}
+		default:
 			return StartedWorker{}, errWorkerPlacement
 		}
 		machineID = target
+		defer func() {
+			if refusal := (*WorkerRefusal)(nil); errors.As(err, &refusal) || modelpolicy.Refusal(err) {
+				err = &refusedElsewhere{err, target}
+			}
+		}()
 	}
 
-	var checkoutID *string
-	switch {
-	case onLeadMachine && lead.checkoutFolderID != nil:
-		checkoutID = lead.checkoutFolderID
-	case target == projectMachine:
-		checkoutID = &projectFolder
-	}
+	var from leadCheckout
 	var folderID, resolvedPath string
 	var firstCommit *string
 	var roots []string
-	err = tx.QueryRow(ctx, `
+	if !private {
+		if from, err = readLeadCheckout(ctx, tx, folderLead, machineID); err != nil {
+			return StartedWorker{}, err
+		}
+		if from.agentID != folderLead && request.InLeadCheckout {
+			return StartedWorker{}, errWorkerLeadPrivate
+		}
+		checkoutID := from.folderID
+		if checkoutID == nil {
+			checkoutID = workFolder
+		}
+		if checkoutID == nil && target == projectMachine {
+			checkoutID = &projectFolder
+		}
+		err = tx.QueryRow(ctx, `
 SELECT id, resolved_path, first_commit, root_commits FROM repository_folders
 WHERE repository_id = $1 AND machine_id = $2 AND ($3::text IS NULL OR id = $3)
 ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &resolvedPath, &firstCommit, &roots)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return StartedWorker{}, errWorkerPlacementFolder
-	}
-	if err != nil {
-		return StartedWorker{}, err
+		if errors.Is(err, pgx.ErrNoRows) {
+			return StartedWorker{}, errWorkerPlacementFolder
+		}
+		if err != nil {
+			return StartedWorker{}, err
+		}
 	}
 
-	// A worker's level is at most its lead's effective level, which counts a lowering that waits
+	// A worker's level is at most the level that its lead passes on, which counts a lowering that waits
 	// to be applied. Without a level the worker gets the settings' worker level, capped by it.
-	leadLevel, err := EffectiveLevel(ctx, tx, request.LeadID)
+	leadLevel, err := passedLevel(ctx, tx, request.LeadID)
 	if err != nil {
 		return StartedWorker{}, err
+	}
+	granted := webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
+	if only := place.ReadOnly(); only != "" {
+		if request.PermissionLevel > webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+			return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_LEVEL_TOO_HIGH, only)
+		}
+		// A lead that may only read still passes its level on to the agents that it starts.
+		if teamLead && !importing && request.PermissionLevel == webv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED {
+			if granted, err = s.workerStartLevel(ctx, tx, lead.role, leadLevel, request, importing); err != nil {
+				return StartedWorker{}, err
+			}
+		}
+		request.PermissionLevel = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 	}
 	permission, err := s.workerStartLevel(ctx, tx, lead.role, leadLevel, request, importing)
 	if err != nil {
@@ -377,6 +518,15 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	workerID, err := store.NewID()
 	if err != nil {
 		return StartedWorker{}, err
+	}
+	if private {
+		// The agent gets no checkout. Its machine makes an empty folder for it alone.
+		var name string
+		if folderID, _, name, err = projects.AddPrivateFolder(ctx, tx, machineID, lead.projectID, workerID, "Studio"); err != nil {
+			return StartedWorker{}, err
+		}
+		_, commit := projectfolder.FirstCommit()
+		resolvedPath, firstCommit, roots = name, &commit, []string{commit}
 	}
 	var resolution *webv1.ModelResolution
 	var launch workerLaunch
@@ -468,7 +618,17 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			}
 		}
 		if request.UserModelGrantID != "" {
-			resolution, err = s.modelPolicy.ResolveGranted(ctx, tx, r, request.UserModelGrantID)
+			resolution, err = s.modelPolicy.ResolveGranted(ctx, tx, r, request.UserModelGrantID, request.ReviewWork)
+			if errors.Is(err, modelpolicy.ErrReviewChanged) {
+				err = errWorkerReviewChanged
+			}
+			var commit string
+			if err == nil {
+				commit, err = modelpolicy.GrantedCommit(ctx, tx, request.UserModelGrantID)
+			}
+			if commit != "" {
+				request.StartPoint = commit
+			}
 		} else {
 			resolution, err = s.modelPolicy.ResolveInTx(ctx, tx, r)
 		}
@@ -480,7 +640,11 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			if workerRejectedFor(resolution, webv1.ModelRejectionCode_MODEL_REJECTION_CODE_QUOTA_EXHAUSTED) {
 				cause = errWorkerUsageLimit
 			} else if request.Review != nil && workerRejectedFor(resolution, webv1.ModelRejectionCode_MODEL_REJECTION_CODE_REVIEW_CONSTRAINT) {
-				cause = errWorkerNoOtherVendor
+				// Only the review of an import deliverable has no task.
+				cause = errWorkerAskSameVendorImport
+				if request.TaskID != "" {
+					cause = errWorkerAskSameVendor
+				}
 			}
 			return StartedWorker{}, s.modelPolicy.RefusedStart(ctx, tx, resolution, cause)
 		}
@@ -498,10 +662,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			launch.SignInRevision = int64(p.CredentialRevision)
 		}
 	} else {
-		registry, err := selection.ForProject(ctx, tx, lead.projectID)
-		if err != nil {
-			return StartedWorker{}, err
-		}
+		registry := selection.Shipped()
 		if serverChoosesReviewer {
 			launch, accountID, sameVendor, err = s.chooseReviewLaunch(ctx, tx, machineID, registry, request, choiceRole, lead.harness)
 		} else {
@@ -545,13 +706,38 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	// A lead that works in a worktree of its own starts its workers from that worktree. A worker's
 	// new branch then starts from the lead's commit, and a worker in the lead's checkout shares the
 	// lead's worktree.
-	leadInWorktree := onLeadMachine && lead.branch != nil
+	leadInWorktree := from.branch != nil
 	folderTarget := foldertarget.Attached(folderID, roots)
+	if leadInWorktree && from.worktree == nil && (request.Step != "" || from.agentID != request.LeadID) {
+		// The lead ended and its worktree is gone. The agent goes on from the branch of the work before
+		// it, or from the lead's branch.
+		if request.InLeadCheckout {
+			// The lead's checkout is the checkout of its branch: the one that an earlier step left
+			// behind, or a new one.
+			if holder, err := workerBranchHeld(ctx, tx, folderID, *from.branch, ""); err != nil {
+				return StartedWorker{}, err
+			} else if holder != "" {
+				return StartedWorker{}, refusedOn(errWorkerBranchHeld, machineID, holder)
+			}
+			err := tx.QueryRow(ctx, `
+SELECT worktree_path FROM agents WHERE project_id = $1 AND machine_id = $2 AND branch = $3 AND worktree_path IS NOT NULL
+ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.branch).Scan(&from.worktree)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return StartedWorker{}, err
+			}
+			if from.worktree == nil {
+				request.InLeadCheckout, request.Branch = false, from.branch
+			}
+		} else if request.StartPoint == "" {
+			request.StartPoint = from.startPoint
+		}
+		leadInWorktree = from.worktree != nil
+	}
 	if leadInWorktree {
-		if lead.worktree == nil {
+		if from.worktree == nil {
 			return StartedWorker{}, errWorkerLeadWorktree
 		}
-		resolvedPath = *lead.worktree
+		resolvedPath = *from.worktree
 		// The lead's worktree is not the attached folder, so the start names a worktree (issue 1718).
 		folderTarget = foldertarget.Worktree(roots)
 	}
@@ -563,10 +749,30 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		Resolution: resolution, ID: workerID, Name: name, ProjectID: lead.projectID, Branch: request.Branch,
 		ModelID: launch.Model, EffortID: launch.Effort, Harness: launch.Harness, SameVendor: sameVendor,
 	}
+	var wait workflow.Full
+	if held >= facts.GetAgentLimit() {
+		wait.Reason = workflow.MachineFull
+	}
+	if caller != nil {
+		full, err := s.Workflows.Room(ctx, tx, caller.RunID, request.Agent, "", away)
+		if err != nil {
+			return StartedWorker{}, err
+		}
+		if full.Reason != "" {
+			wait = full
+		}
+	}
 	if request.PreviousReviewer != "" && request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER && request.Branch == nil &&
 		(request.InLeadCheckout || request.Review != nil && request.Review.StartPoint != "" && len(request.Review.StartPoint) <= maxStartPointBytes) &&
 		permission == webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY && request.UserModelGrantID == "" {
-		reused, e := s.reopenReviewer(ctx, tx, machineID, request, worker, launch, held < facts.GetAgentLimit())
+		same, e := caller.SamePlace(ctx, tx, request.PreviousReviewer, request.Agent)
+		if e != nil {
+			return StartedWorker{}, e
+		}
+		var reused StartedWorker
+		if same {
+			reused, e = s.reopenReviewer(ctx, tx, machineID, request, worker, launch, wait.Reason == "")
+		}
 		if e != nil {
 			return StartedWorker{}, e
 		}
@@ -574,8 +780,16 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			return reused, nil
 		}
 	}
-	if held >= facts.GetAgentLimit() {
-		return StartedWorker{}, errWorkerMachineFull
+	if wait.Reason != "" {
+		if caller != nil {
+			full := wait
+			if full.Reason == workflow.MachineFull && !onLeadMachine {
+				// The end of an agent on the lead's machine frees nothing on this one.
+				full = workflow.Full{}
+			}
+			return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Reason: wait.Reason, Full: full, Alone: continued != ""}
+		}
+		return StartedWorker{}, refusedOn(errWorkerMachineFull, machineID, "")
 	}
 	if !request.InLeadCheckout {
 		switch {
@@ -586,12 +800,12 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		default:
 			worker.Branch = proto.String(serverBranch(worker.Name, workerID))
 		}
-		branchHeld, err := workerBranchHeld(ctx, tx, folderID, *worker.Branch, "")
+		holder, err := workerBranchHeld(ctx, tx, folderID, *worker.Branch, "")
 		if err != nil {
 			return StartedWorker{}, err
 		}
-		if branchHeld {
-			return StartedWorker{}, errWorkerBranchHeld
+		if holder != "" {
+			return StartedWorker{}, refusedOn(errWorkerBranchHeld, machineID, holder)
 		}
 	}
 
@@ -605,13 +819,12 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER,
 	}
 	if request.Role == webv1.AgentRole_AGENT_ROLE_EXPLORER {
-		// Explorers report through the turn, with no board or action tools.
+		// An explorer has no board or action tools. composeWorkerStart gives it the tool of its report.
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED
 	}
-	// Builders and team leads read the saved Architecture map with the owner's consent; test writers
-	// and reviewers do not (specification of 2026-12-18). The start offers the tools only when the
-	// project and the consent allow a call now (issue 2447).
-	if start.MapTools, err = s.MapToolsAtStart(ctx, tx, lead.projectID, roleText); err != nil {
+	// The start offers the tools of the saved Architecture map only when the profile has them and the
+	// project and the owner's consent allow a call now (issue 2447).
+	if start.MapTools, err = s.MapToolsAtStart(ctx, tx, lead.projectID); err != nil {
 		return StartedWorker{}, err
 	}
 	if teamLead {
@@ -634,19 +847,31 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	}
 	if worker.Branch != nil {
 		start.WorktreeBranch = proto.String(*worker.Branch)
-		// A reviewer's new branch starts from the subject's commit, or from its holder's branch.
+		// A reviewer's new branch starts from the reviewed commit.
 		if review := request.Review; review != nil && review.StartPoint != "" && len(review.StartPoint) <= maxStartPointBytes {
 			start.WorktreeStartPoint = proto.String(review.StartPoint)
+		} else if request.StartPoint != "" && !private {
+			start.WorktreeStartPoint = proto.String(request.StartPoint)
 		}
 	} else {
-		start.SharedClaimAgentId = proto.String(request.LeadID)
+		start.SharedClaimAgentId = proto.String(folderLead)
 	}
-	// The start's instructions carry the guardrail text of its project after its role's text, and
-	// the start carries the hash of its agent files. Stage 2, part 10.
-	sprint := roles.SprintStart{TaskID: request.TaskID, SprintID: request.AssignmentSprintID}
-	if s.SprintRoleText != nil && lead.role == roleTeamLead && sprint.SprintID == "" {
-		// The workers of a team serve the sprint of its lead.
-		if sprint.SprintID, err = roles.SprintOf(ctx, tx, request.LeadID); err != nil {
+	if caller != nil {
+		if _, err := s.Workflows.Reserve(ctx, tx, caller.RunID, request.Agent, workerID, away); err != nil {
+			return StartedWorker{}, err
+		}
+		if _, err := s.Workflows.Assign(ctx, tx, caller.RunID, workerID, request.Agent, request.Step, request.Attempt); err != nil {
+			return StartedWorker{}, workflowRefusal(err)
+		}
+		if _, err := workflow.FitLevel(ctx, tx, workerID, max(permission, granted)); err != nil {
+			return StartedWorker{}, err
+		}
+	}
+	// The start's instructions carry the guardrail text of its project after the profile's prompt,
+	// and the start carries the hash of its agent files. Stage 2, part 10.
+	sprint := request.AssignmentSprintID
+	if request.TaskID != "" {
+		if err := tx.QueryRow(ctx, "SELECT sprint_id FROM tasks WHERE id = $1", request.TaskID).Scan(&sprint); err != nil {
 			return StartedWorker{}, err
 		}
 	}
@@ -813,18 +1038,14 @@ func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness
 	}
 	isolated := selection.IsolationAllows(harness,
 		request.PermissionLevel == webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS, machine.LastIsolation())
-	defaults, err := harnesssettings.Defaults(ctx, tx, harness)
-	if err != nil {
-		return workerLaunch{}, "", 0, err
-	}
 	candidates := registry.StartCandidates(harness, role, request.Complexity, request.ModelID, request.EffortID)
-	choices := func(description *webv1.HarnessDescription, signInModel string) ([]selection.Candidate, func(selection.Candidate) bool) {
+	choices := func(description *webv1.HarnessDescription) ([]selection.Candidate, func(selection.Candidate) bool) {
 		supports := func(model, effort string) bool {
 			return isolated && supportsLeadSelection(harness, description, model, effort)
 		}
 		resolved := make([]selection.Candidate, 0, len(candidates))
 		for _, candidate := range candidates {
-			resolved = append(resolved, resolveLaunchDefaults(candidate, signInModel, defaults, description, supports))
+			resolved = append(resolved, resolveLaunchDefaults(candidate, description, supports))
 		}
 		return resolved, func(candidate selection.Candidate) bool { return supports(candidate.Model, candidate.Effort) }
 	}
@@ -840,7 +1061,7 @@ func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness
 	if harness == "claude" {
 		return workerLaunch{}, "", selection.Unavailable, nil
 	}
-	resolved, offered := choices(description, "")
+	resolved, offered := choices(description)
 	launch, outcome := selection.Choose(resolved, now, offered, limits)
 	if outcome == selection.UsageLimited {
 		launch, _ = selection.Choose(resolved, now, offered, nil)
@@ -851,7 +1072,7 @@ func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness
 // launchWithSignIn tries the choices of each usable sign-in in its preferred order. Each
 // account's usage gate sees the resolved model that the start would actually receive.
 func (s *Service) launchWithSignIn(ctx context.Context, tx *store.Tx, machineID, harness string, preferredDescription *webv1.HarnessDescription,
-	choices func(*webv1.HarnessDescription, string) ([]selection.Candidate, func(selection.Candidate) bool), now time.Time) (workerLaunch, string, selection.Outcome, error) {
+	choices func(*webv1.HarnessDescription) ([]selection.Candidate, func(selection.Candidate) bool), now time.Time) (workerLaunch, string, selection.Outcome, error) {
 	signIns, err := s.signIns.Candidates(ctx, tx, machineID, harness)
 	if err != nil {
 		return workerLaunch{}, "", 0, err
@@ -859,7 +1080,7 @@ func (s *Service) launchWithSignIn(ctx context.Context, tx *store.Tx, machineID,
 	result := selection.Unavailable
 	var blocked workerLaunch
 	if len(signIns) == 0 {
-		resolved, offered := choices(preferredDescription, "")
+		resolved, offered := choices(preferredDescription)
 		if candidate, outcome := selection.Choose(resolved, now, offered, nil); outcome == selection.Chosen {
 			blocked.Candidate, result = candidate, selection.UsageLimited
 		}
@@ -884,7 +1105,7 @@ func (s *Service) launchWithSignIn(ctx context.Context, tx *store.Tx, machineID,
 				account = limits
 			}
 		}
-		resolved, offered := choices(description, signIn.DefaultModel)
+		resolved, offered := choices(description)
 		launch, outcome := selection.Choose(resolved, now, offered, account)
 		if outcome == selection.Chosen {
 			return workerLaunch{Candidate: launch, SignInID: signIn.ID, SignInRevision: signIn.Revision}, accountID, outcome, nil
@@ -1069,17 +1290,15 @@ func serverBranch(name, workerID string) string {
 	return "lgtm/" + strings.ToLower(strings.ReplaceAll(name, " ", "-")) + "-" + workerID[len(workerID)-6:]
 }
 
-// workerBranchHeld reports whether a living worker's worktree of the folder's repository holds a
-// branch. A worker lives until its cleanup has been applied. except names a worker to ignore.
-func workerBranchHeld(ctx context.Context, q machines.Querier, folderID, branch, except string) (bool, error) {
-	var held bool
+// workerBranchHeld returns the living worker whose worktree of the folder's repository holds a branch,
+// or no identifier. A worker lives until its cleanup has been applied. except names a worker to ignore.
+func workerBranchHeld(ctx context.Context, q machines.Querier, folderID, branch, except string) (string, error) {
+	var holder string
 	err := q.QueryRow(ctx, `
-SELECT EXISTS (
-    SELECT FROM agents w JOIN projects p ON p.id = w.project_id
-    WHERE coalesce(w.checkout_folder_id, p.folder_id) = $1 AND w.branch = $2 AND w.id <> $3
-        AND (w.state NOT IN ('failed', 'stopped') OR w.holds_folder)
-)`, folderID, branch, except).Scan(&held)
-	return held, err
+SELECT coalesce(max(w.id), '') FROM agents w JOIN projects p ON p.id = w.project_id
+WHERE coalesce(w.checkout_folder_id, p.folder_id) = $1 AND w.branch = $2 AND w.id <> $3
+    AND (w.state NOT IN ('failed', 'stopped') OR w.holds_folder)`, folderID, branch, except).Scan(&holder)
+	return holder, err
 }
 
 // workerRole returns the stored role and the name's label of a worker's role.
@@ -1132,17 +1351,22 @@ func (s *Service) workerStartLevel(ctx context.Context, tx *store.Tx, leadRole s
 	// Recheck at both launches. The owner can change the worker setting
 	// between starting a team and handing out its build tasks.
 	importWrite := importing && (request.Role == webv1.AgentRole_AGENT_ROLE_TEAM_LEAD || request.Role == webv1.AgentRole_AGENT_ROLE_BUILDER)
-	if importWrite && request.ReadOnlyBoundary && request.TaskID == "" {
-		scout, err := request.scoutingBoundary()
-		if err != nil {
-			return unset, err
+	var scout bool
+	var err error
+	if request.TaskID != "" {
+		// The saved task says whether it may only read. Only a read-only worker holds such a task.
+		err = tx.QueryRow(ctx, "SELECT coalesce((SELECT read_only_boundary FROM tasks WHERE id = $1), false)", request.TaskID).Scan(&scout)
+	} else if importWrite {
+		scout, err = request.scoutingBoundary()
+	}
+	if err != nil {
+		return unset, err
+	}
+	if scout {
+		if requested > webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+			return unset, errWorkerLevelTooHigh
 		}
-		if scout {
-			if requested > webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
-				return unset, errWorkerLevelTooHigh
-			}
-			return webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY, nil
-		}
+		return webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY, nil
 	}
 	if requested != unset && !implementation && !importWrite {
 		return requested, nil
@@ -1241,7 +1465,8 @@ const (
 // WorkerChange is one change of a worker, passed to the registered function in the write that
 // applies it.
 type WorkerChange struct {
-	Kind WorkerChangeKind
+	OwnerStoppedStart string
+	Kind              WorkerChangeKind
 	// MachineID runs both the worker and its lead.
 	MachineID string
 	// WorkerID is the worker, and LeadID is the lead that started it.
@@ -1275,14 +1500,14 @@ func (s *Service) RegisterWorkerChanges(changed WorkerChangeFunc) {
 // that is marked to resume by itself is not passed on: its lead hears of it only when the
 // automatic resume is refused.
 func (s *Service) workerChanged(ctx context.Context, tx *store.Tx, agentID string, change WorkerChange) error {
-	if s.workerChanges == nil && s.RecordSessionReport == nil && s.ContinueImport == nil {
+	if s.workerChanges == nil && s.RecordSessionReport == nil && s.LeadChanged == nil {
 		return nil
 	}
 	var leadID *string
 	var resumesByItself bool
 	if err := tx.QueryRow(ctx, `
-SELECT machine_id, CASE WHEN chat_id IS NULL THEN started_by_agent_id END, role = 'lead', resume_mark IS NOT NULL FROM agents WHERE id = $1`, agentID).
-		Scan(&change.MachineID, &leadID, &change.ProjectLead, &resumesByItself); err != nil {
+SELECT machine_id, CASE WHEN chat_id IS NULL THEN started_by_agent_id END, role = 'lead', resume_mark IS NOT NULL, coalesce(CASE WHEN owner_stopped_start=start_id THEN start_id END,'') FROM agents WHERE id = $1`, agentID).
+		Scan(&change.MachineID, &leadID, &change.ProjectLead, &resumesByItself, &change.OwnerStoppedStart); err != nil {
 		return err
 	}
 	if change.Kind == WorkerEnded && resumesByItself {
@@ -1293,8 +1518,9 @@ SELECT machine_id, CASE WHEN chat_id IS NULL THEN started_by_agent_id END, role 
 			return err
 		}
 	}
-	if leadID == nil && change.ProjectLead && change.Kind == WorkerTurnEnded && change.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED && s.ContinueImport != nil {
-		return s.ContinueImport(ctx, tx, agentID)
+	if leadID == nil && change.ProjectLead && s.LeadChanged != nil {
+		change.WorkerID = agentID
+		return s.LeadChanged(ctx, tx, change)
 	}
 	if s.workerChanges == nil || leadID == nil {
 		return nil
@@ -1412,6 +1638,17 @@ WHERE a.id = $1`, agentID).Scan(&answer)
 	return answer, err
 }
 
+// TurnRanAfter reports whether a turn of an agent ran after another one. The numbers do not say it,
+// because Send now runs a later message before the ones that wait.
+func TurnRanAfter(ctx context.Context, q machines.Querier, agentID string, turn, other int64) (after bool, err error) {
+	err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM thread_items t JOIN thread_items o ON o.agent_id = t.agent_id
+    WHERE t.agent_id = $1 AND t.number = $2 AND o.number = $3
+        AND (coalesce(t.turn_opened_at, t.began_at) > coalesce(o.turn_opened_at, o.began_at)
+            OR coalesce(t.turn_opened_at, t.began_at) = coalesce(o.turn_opened_at, o.began_at) AND t.number > o.number))`,
+		agentID, turn, other).Scan(&after)
+	return after, err
+}
+
 // AnswerPreview limits a notification without splitting a Unicode character.
 func AnswerPreview(answer string, limit int) (string, bool) {
 	if len(answer) <= limit {
@@ -1431,11 +1668,11 @@ func (s *Service) StopWorker(ctx context.Context, tx *store.Tx, _, leadID, worke
 	if err != nil {
 		return err
 	}
-	if worker.Final() {
-		return errWorkerEnded
-	}
 	machine, err := s.registry.TryLock(ctx, tx, worker.MachineID)
 	if err != nil {
+		if worker.Final() {
+			return errWorkerEnded
+		}
 		return err
 	}
 	target := actionLead{agentID: workerID}
@@ -1489,7 +1726,7 @@ SELECT f.id, f.resolved_path, f.first_commit, f.root_commits, p.goal, coalesce(p
            AND (a.session_id IS NOT NULL OR a.started_at IS NOT NULL OR p.import_session IS NOT NULL)
 FROM agents a
 JOIN projects p ON p.id = a.project_id
-JOIN repository_folders f ON f.id = coalesce(a.checkout_folder_id, p.folder_id) AND f.machine_id = a.machine_id AND f.repository_id = p.repository_id
+JOIN repository_folders f ON f.id = coalesce(a.checkout_folder_id, p.folder_id) AND f.machine_id = a.machine_id AND (f.repository_id = p.repository_id OR a.checkout_folder_id IS NOT NULL)
 LEFT JOIN agents l ON l.id = a.started_by_agent_id AND a.role <> 'lead'
 WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
     (p.lead_agent_id=l.id AND l.machine_id=a.machine_id AND l.project_id=a.project_id
@@ -1519,7 +1756,7 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 	// Leads, team leads and builders read the saved Architecture map with the owner's consent. A
 	// resume offers the tools by the project and the consent at this moment (issue 2447).
 	var err error
-	if start.MapTools, err = s.MapToolsAtStart(ctx, tx, projectID, role); err != nil {
+	if start.MapTools, err = s.MapToolsAtStart(ctx, tx, projectID); err != nil {
 		return resumedFolder{}, err
 	}
 	group := agentID
@@ -1540,11 +1777,11 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 			start.ResolvedPath, start.FolderTarget = *worktree, foldertarget.Worktree(roots)
 			return folder, nil
 		}
-		held, err := workerBranchHeld(ctx, tx, folder.id, *branch, agentID)
+		holder, err := workerBranchHeld(ctx, tx, folder.id, *branch, agentID)
 		if err != nil {
 			return resumedFolder{}, err
 		}
-		if held {
+		if holder != "" {
 			return resumedFolder{}, errResumeBranchHeld
 		}
 		start.WorktreeBranch = proto.String(*branch)
@@ -1557,7 +1794,16 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 		return folder, nil
 	}
 	if folder.worker {
-		start.SharedClaimAgentId = proto.String(*startedBy)
+		folderLead, err := workflow.FolderLeadOf(ctx, tx, agentID, *startedBy)
+		if err != nil {
+			return resumedFolder{}, err
+		}
+		if folderLead != *startedBy {
+			if err := tx.QueryRow(ctx, "SELECT branch, worktree_path FROM agents WHERE id = $1", folderLead).Scan(&leadBranch, &leadWorktree); err != nil {
+				return resumedFolder{}, err
+			}
+		}
+		start.SharedClaimAgentId = proto.String(folderLead)
 		if leadBranch != nil {
 			if leadWorktree == nil {
 				return resumedFolder{}, errResumeLeadWorktree
@@ -1668,8 +1914,92 @@ func workerRejectedFor(r *webv1.ModelResolution, code webv1.ModelRejectionCode) 
 	return false
 }
 
-// mapToolRole reports whether an agent of the role gets map_find, map_show and map_path: a lead, a
-// team lead or a builder. The Architecture part checks the same roles on every call.
-func mapToolRole(role string) bool {
-	return role == "lead" || role == roleTeamLead || role == "builder"
+// NoPlace reports a start that the rules allow and that finds no free place now, in the run or on
+// the machine. The caller queues it.
+type NoPlace struct {
+	RunID, Agent, Reason string
+	// Full is set when the start needs the place of an agent that ends.
+	Full workflow.Full
+	// Alone is true when the reason holds back this start and no other one of its place.
+	Alone bool
+}
+
+func (e *NoPlace) Error() string { return e.Reason }
+
+// leadCheckout is the checkout of the project's repository that a lead starts its workers from.
+type leadCheckout struct {
+	agentID string
+	// branch is the project's branch of a lead that works in a worktree of its own, and worktree is
+	// the path that its start reported. startPoint is the branch when the lead made it, and otherwise
+	// the project's merge target.
+	branch, worktree, folderID *string
+	startPoint                 string
+}
+
+// readLeadCheckout reads the checkout of a lead on the machine of the new agent. A lead in a private
+// folder has none, so the checkout of the agent that started it counts, and so on. The result has no
+// folder when that agent is on another machine.
+func readLeadCheckout(ctx context.Context, tx *store.Tx, leadID, machineID string) (leadCheckout, error) {
+	for from := (leadCheckout{agentID: leadID}); ; {
+		var elsewhere, private bool
+		var starter *string
+		if err := tx.QueryRow(ctx, `
+SELECT a.branch, a.worktree_path, a.checkout_folder_id, a.machine_id <> $2, `+workflow.InPrivateFolder+`, a.started_by_agent_id,
+    coalesce(CASE WHEN a.started_at IS NOT NULL THEN a.branch END, p.merge_target, '')
+FROM agents a JOIN projects p ON p.id = a.project_id WHERE a.id = $1`,
+			from.agentID, machineID).Scan(&from.branch, &from.worktree, &from.folderID, &elsewhere, &private, &starter, &from.startPoint); err != nil {
+			return leadCheckout{}, err
+		}
+		switch {
+		case private && starter != nil:
+			from.agentID = *starter
+		case elsewhere || private:
+			return leadCheckout{agentID: from.agentID}, nil
+		default:
+			return from, nil
+		}
+	}
+}
+
+// startPlace checks the start against the caller's assignment, and gives the request the place and
+// the kind of work of the new agent. The server starts the agent of a step for the project's lead,
+// so its place needs no permission of the lead.
+func (s *Service) startPlace(ctx context.Context, tx *store.Tx, request *WorkerStart) (*workflow.Assignment, *workflow.StartedPlace, error) {
+	if s.Workflows == nil {
+		return nil, nil, nil
+	}
+	var caller *workflow.Assignment
+	var err error
+	if request.Step != "" {
+		caller, err = workflow.RunOfStep(ctx, tx, request.RunID)
+	} else {
+		caller, err = workflow.ReadAssignment(ctx, tx, request.LeadID)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	var place *workflow.StartedPlace
+	if request.Step != "" {
+		place, err = caller.PlaceOfStep(ctx, tx, request.Agent)
+		request.Complexity = linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM
+		request.ComplexityReason = "The workflow names no complexity for its steps."
+	} else {
+		place, err = caller.StartPlace(ctx, tx, request.Agent, request.Role, request.TaskID != "")
+	}
+	if err != nil {
+		return nil, nil, workflowRefusal(err)
+	}
+	request.Agent, request.Role = place.ID, place.Kind
+	if request.WorkArea == 0 && request.TaskID == "" && place.Kind != webv1.AgentRole_AGENT_ROLE_TEAM_LEAD {
+		request.WorkArea = place.Area
+	}
+	switch place.Folder {
+	case webv1.AgentFolder_AGENT_FOLDER_LEAD, webv1.AgentFolder_AGENT_FOLDER_LEAD_READ_ONLY:
+		request.InLeadCheckout, request.Branch = true, nil
+	case webv1.AgentFolder_AGENT_FOLDER_NONE:
+		if request.InLeadCheckout || request.Branch != nil {
+			return nil, nil, errWorkerNoCheckout
+		}
+	}
+	return caller, place, nil
 }

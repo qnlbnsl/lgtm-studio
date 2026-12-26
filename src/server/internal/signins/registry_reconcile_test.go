@@ -156,7 +156,7 @@ func TestRegistryHarnessUpdateRefreshesAccountModels(t *testing.T) {
 		var update string
 		f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
 			var err error
-			update, err = f.agents.QueueHarnessInstall(ctx, tx, f.peer, HarnessClaude)
+			update, err = f.agents.QueueHarnessInstall(ctx, tx, f.peer, HarnessClaude, "")
 			return err
 		})
 		if update == previous || f.checkID(t, f.peer, id) != update {
@@ -236,8 +236,8 @@ func TestRegistryAccountAndProfileOnSecondMachine(t *testing.T) {
 			f.accountResult(t, tc.harness, f.peer, f.checkID(t, f.peer, id), 1, webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_INITIALIZE)
 			f.requestCheck(t, id)
 			f.accountResult(t, tc.harness, f.peer, f.checkID(t, f.peer, id), 1, 0)
-			if f.machineState(t, id, f.peer).GetDescription() != nil {
-				t.Fatal("A rechecked account advertised its old profile before the new check finished")
+			if !f.machineState(t, id, f.peer).GetDescription().GetSignedIn() {
+				t.Fatal("A recheck of the same revision hid the verified profile")
 			}
 		})
 	}
@@ -254,7 +254,7 @@ func TestRegistryIdentityFailureRechecksTheCurrentAccount(t *testing.T) {
 		recheck := func(revision int64) string {
 			t.Helper()
 			f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
-				handled, err := AgentHooks(nil).RecheckRegistry(ctx, tx, f.service.commands, f.peer, id, revision)
+				handled, err := AgentHooks(nil).RecheckRegistry(ctx, tx, f.service.commands.(agents.CommandLink), f.peer, id, revision)
 				if !handled {
 					t.Fatal("Fell back to generic harness discovery for a registry account.")
 				}
@@ -290,8 +290,8 @@ func TestRegistryIdentityFailureRechecksTheCurrentAccount(t *testing.T) {
 		if check == first || recheck(1) != check || f.checkID(t, f.writer, id) != writerCheck {
 			t.Fatal("An identity failure must schedule one check on the affected machine.")
 		}
-		if m := f.machineState(t, id, f.peer); m.GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NOT_CHECKED || m.Description != nil {
-			t.Fatal("The unconfirmed profile remained eligible during verification.")
+		if m := f.machineState(t, id, f.peer); m.GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS || !m.GetDescription().GetSignedIn() {
+			t.Fatal("The verified profile disappeared during verification.")
 		}
 		f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
 			cmd, err := link.PendingHarnessDescription(ctx, tx, f.peer, HarnessCodex, check)
@@ -306,22 +306,17 @@ func TestRegistryIdentityFailureRechecksTheCurrentAccount(t *testing.T) {
 			t.Fatal("A duplicate failure displaced the ongoing profile check.")
 		}
 		profile(linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER)
-		if m := f.machineState(t, id, f.peer); m.GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS || m.GetDescription() != nil || m.GetCheckFailure() != 0 || m.GetProfilePending() || m.GetCheckedAt() == nil {
-			t.Fatal("A temporary profile error must leave the account verified without offering a chat profile.")
+		if m := f.machineState(t, id, f.peer); !m.GetDescription().GetSignedIn() || m.GetProfilePending() {
+			t.Fatal("A temporary profile error lost the last good description.")
 		}
-		if err := f.service.reconcileRegistryAccounts(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		if pending == f.checkID(t, f.peer, id) {
-			t.Fatal("A missing profile did not recover on the next sweep.")
-		}
-		profile(0)
-		if machine := f.machineState(t, id, f.peer); !machine.GetDescription().GetSignedIn() || machine.GetProfilePending() {
-			t.Fatal("A valid replacement profile did not restore chat readiness.")
+		check = recheck(1)
+		f.accountResult(t, HarnessCodex, f.peer, check, 1, webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_INITIALIZE)
+		if m := f.machineState(t, id, f.peer); !m.GetDescription().GetSignedIn() || m.GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS {
+			t.Fatal("A check that could not run invalidated a verified account.")
 		}
 		check = recheck(1)
 		f.accountResult(t, HarnessCodex, f.peer, check, 1, webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED)
-		if recheck(1) != check || f.machineState(t, id, f.peer).GetCheckFailure() != webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED {
+		if recheck(1) != check || f.machineState(t, id, f.peer).Description != nil || f.machineState(t, id, f.peer).GetCheckFailure() != webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED {
 			t.Fatal("Another start retried a definitive authentication failure.")
 		}
 		if _, err := f.service.SignOut(t.Context(), request(f.fixture, &webv1.SignInServiceSignOutRequest{SignInId: id, RunnerId: &f.peer})); err != nil {

@@ -159,6 +159,8 @@ message CallToolRequest {
     AnswerWorkerRequest answer_worker = 53;
     // Only the running repository chat can act on its own conversation.
     ProposePromotionRequest propose_promotion = 54;
+    // Offer the starter files for review.
+    ProposeStarterRequest propose_starter = 170;
     // Replace this repository's read-up.
     SetReadUpRequest set_read_up = 55;
     // Read the conversation that became the caller's project. Only its lead can read it.
@@ -195,12 +197,26 @@ message CallToolRequest {
     FinishImportRequest finish_import = 80;
     // Save the handoff that the owner requested before the computer stops.
     SaveHandoffRequest save_handoff = 81;
+    // Returns the result of the caller's step. The caller's assignment names the step.
+    ReturnResultRequest return_result = 100;
+    // Accepts or refuses the results that the caller's step decides about.
+    DecideStepRequest decide_step = 101;
+    // Hands in the report of the caller's part of an import discovery. Only the explorer that holds
+    // the part.
+    SubmitDiscoveryReportRequest submit_discovery_report = 102;
     // Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
     // dedicated Architecture agent of a repository.
     ArchitectureToolRequest architecture = 70;
 
     // Leave 20 unassigned, because the result's refusal uses it.
   }
+  // The request for a closing report that the calling turn answers, from Prompt.closing_request_id.
+  // The runner sets it for submit_session_report, and the agent cannot. It is empty in every other
+  // turn and for every other tool.
+  string closing_request_id = 140;
+  // The turn that made the call. The runner sets it for submit_discovery_report, and the agent cannot.
+  // Every try of a call keeps it. It is zero for every other tool, and when the runner knows no turn.
+  uint64 turn = 141;
 }
 
 // CallToolResponse is the one typed result of a tool call, or its refusal.
@@ -299,6 +315,8 @@ message CallToolResponse {
     AnswerWorkerResult answer_worker = 53;
     // Only the running repository chat can act on its own conversation.
     ProposePromotionResult propose_promotion = 54;
+    // The proposal reached its conversation.
+    ProposeStarterResult propose_starter = 170;
     // The read-up was saved.
     SetReadUpResult set_read_up = 55;
     // The earlier messages of the lead's repository chat.
@@ -335,6 +353,12 @@ message CallToolResponse {
     FinishImportResult finish_import = 80;
     // The handoff was saved.
     SaveHandoffResult save_handoff = 81;
+    // What happened to the step whose result was returned.
+    ReturnResultResult return_result = 100;
+    // What happened to the step that was decided.
+    DecideStepResult decide_step = 101;
+    // The report of the caller's part of an import discovery is saved.
+    SubmitDiscoveryReportResult submit_discovery_report = 102;
     // What the Architecture tool answered.
     ArchitectureToolResult architecture = 70;
     // The server refused the call.
@@ -352,6 +376,9 @@ message StartImportPreviewRequest {
   uint32 port = 3;
   // Explicitly retry a failed launch after addressing its cause. A status check never restarts it.
   bool retry_failed = 4;
+  // The path of the interface cell set to Now that this command runs, exactly as ImportExtras has
+  // it. The owner's permission covers only these components, so every other path is refused.
+  string component = 260;
 }
 
 // StartImportPreviewResult identifies the preview in the project.
@@ -377,7 +404,8 @@ message DeferImportBaselineResult {}
 
 // ReadDesignRecordRequest takes its scope from the authenticated caller.
 message ReadDesignRecordRequest {
-  // Use design for the repository design or mockups for the current scope.
+  // Use design for the repository design or mockups for the current scope. An import reviewer uses
+  // interface for the declared components, routes and states of its assignment.
   string kind = 1;
   // Pass the previous page's next_cursor without modification.
   optional string cursor = 2;
@@ -458,7 +486,8 @@ message StartWorkerRequest {
   string paired_assignment_id = 16;
   // The exact reviewed subject.
   string reviewed_subject_id = 17;
-  // The one-start user grant. Governed starts refuse legacy choices without a valid exact grant.
+  // The grant that the owner gave for one reviewer of the author's vendor. Governed starts refuse a
+  // named harness, model or effort.
   optional string user_model_grant_id = 18;
   // An explicit boundary that permits inspection and forbids code changes.
   bool read_only_boundary = 19;
@@ -466,6 +495,9 @@ message StartWorkerRequest {
   string discovery_part = 20;
   // Short name of the team when starting a team lead. A replacement inherits the existing name.
   string team_name = 21;
+  // The place of the workflow whose agent is started. Empty selects the one place of the role that
+  // the caller may start.
+  string agent = 100;
 }
 
 // StartWorkerResult names the worker that the server stored and is starting.
@@ -492,6 +524,11 @@ message StartWorkerResult {
   bool same_vendor = 8;
   // The durable resolution committed with the assignment or start.
   lgtm.v1.ModelResolution model_resolution = 9;
+  // The waiting start, when no place is free. worker_id is then empty, and the server starts the
+  // worker by itself when a place is free.
+  string queued_start_id = 100;
+  // Why the start waits.
+  string queued_reason = 101;
 }
 
 // MessageWorkerRequest is retained for old receipts. New calls must use PostRequest.
@@ -546,8 +583,8 @@ message ReadWorkerResult {
   optional string branch = 4;
   // The folder the worker runs in, at most 8,192 bytes.
   string folder = 5;
-  // The text of the worker's last finished turn, at most 16,384 bytes, cut at a complete
-  // character. Empty when no turn finished.
+  // The text of the worker's last finished turn, at most 16,384 bytes, cut at a complete character. It
+  // is the report that an explorer handed in, until a later turn answered. Empty when there is neither.
   string last_answer = 6;
   // True when the last answer was cut.
   bool last_answer_cut = 7;
@@ -582,6 +619,9 @@ message ReadWorkerResult {
   ToolKind active_tool = 20;
   // Whether that tool is pending or in progress.
   ToolStatus active_tool_status = 21;
+  // The report that an explorer handed in, at most 16,384 bytes, when last_answer is the answer of a
+  // later turn. Empty otherwise.
+  string discovery_report = 22;
 }
 
 // StopWorkerRequest asks the server to stop one of the caller's workers.
@@ -591,7 +631,11 @@ message StopWorkerRequest {
 }
 
 // StopWorkerResult says that the stop is asked. The lead hears of the end in a notice.
-message StopWorkerResult {}
+message StopWorkerResult {
+  // True when the worker files its closing report first. A message tells the lead when the worker has
+  // stopped and its place is free.
+  bool closing = 140;
+}
 
 // ListWorkersRequest asks for the caller's workers.
 message ListWorkersRequest {}
@@ -698,7 +742,8 @@ enum WorkerRole {
   WORKER_ROLE_TEST_WRITER = 2;
   // The worker reviews.
   WORKER_ROLE_REVIEWER = 3;
-  // The worker leads a team for one sprint, with workers of its own. Only a project lead starts it.
+  // The worker leads a team, with workers of its own. The workflow decides who starts it, and in a
+  // workflow with sprints it leads one sprint.
   WORKER_ROLE_TEAM_LEAD = 4;
   // A read-only worker that investigates a discovery assignment and reports findings.
   WORKER_ROLE_EXPLORER = 5;
@@ -864,6 +909,11 @@ enum ToolRefusalKind {
   // personal file, an allow that the lead's own level would not do without asking, or an allow
   // that a denying rule of the project matches. Issue 1904.
   TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER = 55;
+  // The caller's assignment does not allow the call: its profile, its place in the workflow, or its
+  // run does not give the tool, the permission or the target.
+  TOOL_REFUSAL_KIND_NOT_ASSIGNED = 100;
+  // The caller's step is not at the attempt that the caller was given.
+  TOOL_REFUSAL_KIND_STEP_NOT_CURRENT = 101;
 }
 
 // PlanSprintRequest plans a sprint of the caller's project. A plan is text, the path of a file in
@@ -1279,6 +1329,13 @@ message FinishTaskRequest {
   // The tree of the checkout that the runner packed for the finish. The runner fills it, never the
   // agent. Stage 2, part 11.
   optional string tree_id = 10;
+  // The commit at the head of the worker's checkout at the finish. The runner fills it, never the
+  // agent. It is the reviewed revision of a task that names no commit. Absent when the
+  // checkout holds uncommitted changes, or when the runner cannot read it.
+  optional string head_commit = 150;
+  // True when the runner found uncommitted changes in the worker's checkout at the finish. The runner
+  // fills it, never the agent. False also when the runner cannot read the checkout.
+  bool uncommitted_changes = 151;
 }
 
 // FinishTaskResult is the task's new state.
@@ -1395,6 +1452,7 @@ message WriteEndResultRequest {
   // The answer to "Screens change?" for the agreed end result. Send this field alone.
   optional bool screens_change = 4;
   // The direct import lead confirms the final scope, including any questions skipped as inapplicable.
+  // The same write starts the import when the declared scope of every statement lies inside the saved Extras.
   bool import_scope_ready = 5;
 }
 
@@ -1414,6 +1472,27 @@ message StatementSpec {
   string owner_work = 6;
   // Whether the change could wait. Required for an addition.
   optional bool can_defer = 7;
+  // What the statement covers. Required in a direct import, except for an exclusion and an addition.
+  optional StatementScope scope = 8;
+}
+
+// StatementScope declares what a statement of a direct import covers. Studio compares this declaration with the
+// saved Extras and never judges the text. A scope covers at least one thing, and one statement can cover several.
+message StatementScope {
+  // The repository guide.
+  bool guide = 1;
+  // The design files that the repository already holds, recorded without a change.
+  bool original_design = 2;
+  // The cells of Extras that the statement delivers, at most 512.
+  repeated StatementCell cells = 3;
+}
+
+// StatementCell is one component of the pinned inventory with one extra.
+message StatementCell {
+  // The exact name of a component or a subpath in the inventory.
+  string component = 1;
+  // The tests or the interface.
+  lgtm.v1.ImportPart part = 2;
 }
 
 // WriteEndResultResult names the current revision and every statement's number.
@@ -1422,6 +1501,11 @@ message WriteEndResultResult {
   uint32 revision = 1;
   // The number of every statement, in order.
   repeated uint32 numbers = 2;
+  // True when this write started the import, because the saved Extras hold everything that the statements declare.
+  bool approved_by_extras = 3;
+  // The proposals and the declared cells outside the saved Extras, one sentence for each, at most 16. The confirmed
+  // scope of an import then waits for the owner.
+  repeated string owner_decides = 4;
 }
 
 // MoveProjectRequest moves the project between project phases by a move that the workflow gives
@@ -1698,8 +1782,8 @@ message StartProjectRequest {
   optional string plan_goal_id = 8;
   // The lead area. Unspecified explicitly means none.
   lgtm.v1.ModelWorkArea work_area = 9;
-  // The one-start grant. This call cannot save persistent defaults.
-  optional string user_model_grant_id = 10;
+  reserved 10;
+  reserved "user_model_grant_id";
 }
 
 // StartProjectResult names the project and its lead.
@@ -1942,22 +2026,37 @@ message RemovePlanGoalRequest {
 // RemovePlanGoalResult says that the line is removed.
 message RemovePlanGoalResult {}
 
-// RecordMocksRequest records the mockups of the project's design at a commit. The whole request is
-// at most 60 KiB. Stage 2, part 9.
+// RecordMocksRequest records the mockups of the project's design at a commit. One request is at most
+// 60 KiB. A larger record is saved in parts. Stage 2, part 9.
 message RecordMocksRequest {
   // The commit that holds the mockups.
   string commit = 1;
-  // The screens, at most 64.
+  // The screens, at most 64 in one request.
   repeated MockScreenRecord screens = 2;
-  // The components, at most 128.
+  // The components, at most 128 in one request.
   repeated MockComponentRecord components = 3;
-  // The fields of the records that the screens show, at most 256.
+  // The fields of the records that the screens show, at most 256 in one request.
   repeated MockFieldRecord fields = 4;
   // A note for the owner, at most 4 KiB.
   string note = 5;
   // The path of the OpenPencil file of the mockups in the commit. Empty without one. "Edit design"
   // opens it, and a save there writes it into the caller's checkout. Stage 2, part 9, sprint H.
   string design_file = 6;
+  // Add these entries to the saved record. A screen or a component replaces the entry with the same
+  // identifier, a field replaces the one with the same record and name, and every other entry stays.
+  // All paths must exist at this request's commit. Without it the request replaces the whole record.
+  bool add_to_record = 280;
+  // The states of an earlier record of this import that this record leaves out. Only Studio sets
+  // them, and a value from an agent is ignored. They stay agreed until the owner excludes them.
+  repeated MockOmittedState omitted_states = 286;
+}
+
+// MockOmittedState is a state that an earlier record gave to a screen.
+message MockOmittedState {
+  // The screen's identifier. The record can lack the screen itself.
+  string screen_id = 1;
+  // The state's name.
+  string name = 2;
 }
 
 // MockScreenRecord is one screen of the mockups. Stage 2, part 9.
@@ -1982,6 +2081,8 @@ message MockStateRecord {
   string name = 1;
   // The path of the state's page in the commit.
   string path = 2;
+  // The name of this state in an earlier record of the import. The new name replaces it.
+  string renamed_from = 287;
 }
 
 // ScreenKind is the kind of device of a screen. Stage 2, part 9.
@@ -2347,6 +2448,23 @@ message AskOwnerRequest {
   string import_choice = 12;
   // The exact option labels of active products. Never an owner answer.
   repeated string active_products = 13;
+  // True to ask for a reviewer of the author's vendor, after TOOL_REFUSAL_KIND_NO_OTHER_VENDOR. The
+  // review is the review task of task_id, or the submitted import deliverable of the team in
+  // reviewed_subject_id. Only a lead may ask. The owner's acceptance reaches the lead with the
+  // user_model_grant_id of one start. A change of the work or of the chosen reviewer ends it.
+  bool same_vendor_review = 150;
+  // The team whose import deliverable is reviewed. Only with same_vendor_review and without task_id.
+  string reviewed_subject_id = 151;
+  // The classification of a review without a task, as the lead gives it to start_worker.
+  lgtm.v1.ModelWorkArea work_area = 152;
+  // The complexity of that review.
+  WorkerComplexity complexity = 153;
+  // The capabilities that that review requires.
+  repeated lgtm.v1.ModelCapability required_capabilities = 154;
+  // The commit at the head of the asking agent's checkout, which the runner names itself. It is
+  // present only with same_vendor_review. The permission for the review of a whole round holds it,
+  // and the reviewer starts from it. Absent when the runner cannot read the checkout.
+  optional string head_commit = 180;
 }
 
 // AskOwnerResult holds the request that the owner will answer. Stage 2, part 9, sprint I.
@@ -2440,6 +2558,9 @@ message SubmitSessionReportRequest {
   string improvement = 4;
   // One of rule, skill, workflow, product, reliability or other.
   string category = 5;
+  // Why the session has no concrete lesson, in up to 500 bytes. It replaces every other field, and
+  // it settles the closing report as a lesson does.
+  string no_lesson = 140;
 }
 
 // SubmitSessionReportResult acknowledges a saved retrospective.
@@ -2485,6 +2606,8 @@ message RecordUiInventoryRequest {
   repeated UiComponent components = 2;
   // Screens discovered from product routes.
   repeated UiScreen screens = 3;
+  // Read the items of the same saved declaration from here, as next_offset gave it. Nothing changes.
+  uint32 offset = 280;
 }
 // One source component and its variants.
 message UiComponent {
@@ -2492,18 +2615,35 @@ message UiComponent {
   string source_path = 1;
   // The component name in the source.
   string name = 2;
-  // Distinct named states to draw and check.
+  // Distinct named states to draw and check. Empty when the component left the source.
   repeated string states = 3;
 }
 // One root-relative route and its states.
 message UiScreen {
   // The root-relative preview route.
   string route = 1;
-  // Distinct named states to draw and check.
+  // Distinct named states to draw and check. Empty when the route left the product.
   repeated string states = 2;
-  // The router or page file at the original import commit.
+  // The router or page file at the commit that the import covers.
   string source_path = 3;
+  // The identifiers of the agreed screens that this route shows, as the assignment's Screens: line
+  // gives them. An agreed screen without a captured route stays open.
+  repeated string screen_ids = 280;
+  // The states of this route that show an agreed state under another name. A state with the name of
+  // an agreed state of these screens needs no entry.
+  repeated UiAgreedState agreed_states = 283;
 }
+
+// UiAgreedState names the state of a route that shows a named state of an agreed screen.
+message UiAgreedState {
+  // One of the route's screen_ids.
+  string screen_id = 1;
+  // The name of the state in the mockup record of this screen.
+  string agreed_state = 2;
+  // One of the route's states.
+  string state = 3;
+}
+
 // A stable inventory entry in this repository.
 message UiItem {
   // The stable key returned by inventory.
@@ -2521,8 +2661,13 @@ message UiItem {
 }
 // The entries in request order.
 message RecordUiInventoryResult {
-  // The inventoried component and screen states.
+  // The inventoried component and screen states, at most 128. The states of one component or route
+  // are never divided over two replies.
   repeated UiItem items = 1;
+  // The offset that reads the next items. Zero after the last one.
+  uint32 next_offset = 280;
+  // The number of items in the whole declaration.
+  uint32 total = 281;
 }
 // Draw one component or screen using a managed preview.
 message CaptureUiPageRequest {
@@ -2708,6 +2853,17 @@ message ImportRemainder {
   bool delivery = 4;
   // The watched base commit for changed paths. Empty for a partial import without outside changes.
   string revision = 5;
+  // The entries of cells that the changed paths do not touch. They keep their evidence.
+  repeated lgtm.v1.ImportExtraChoice unaffected_cells = 280;
+  // The first agreed screens without a captured route, at most 64.
+  repeated string missing_screens = 281;
+  // The number of agreed screens without a captured route.
+  uint32 missing_screen_count = 282;
+  // The first agreed states without a captured and checked state, at most 64, each as the screen's
+  // identifier, a slash and the state's name. The states of a missing screen are not listed.
+  repeated string missing_states = 284;
+  // The number of agreed states without a captured and checked state.
+  uint32 missing_state_count = 285;
 }
 
 // SaveHandoffRequest answers the owner's last request of a handoff. It is valid for the turn that
@@ -2719,3 +2875,60 @@ message SaveHandoffRequest {
 
 // SaveHandoffResult acknowledges the saved handoff.
 message SaveHandoffResult {}
+
+// ReturnResultRequest returns the result of the caller's step.
+message ReturnResultRequest {
+  // The result, at most 20,480 bytes. The next step receives it.
+  string result = 1;
+}
+
+// ReturnResultResult confirms the result.
+message ReturnResultResult {
+  // The step that the result was accepted for.
+  string step_id = 1;
+}
+
+// SubmitDiscoveryReportRequest hands in the report of an explorer. The server finds the part of the
+// discovery from the caller.
+message SubmitDiscoveryReportRequest {
+  // The whole report, at most 16,384 bytes. A second report of the same explorer replaces the first
+  // until the owner's import choices begin.
+  string report = 1;
+}
+
+// SubmitDiscoveryReportResult confirms that the report is saved and the part reported.
+message SubmitDiscoveryReportResult {}
+
+// DecideStepRequest decides about the results of the steps before the caller's step.
+message DecideStepRequest {
+  // True to accept.
+  bool approved = 1;
+  // The reason, at most 4,096 bytes. Required for a refusal.
+  string reason = 2;
+}
+
+// DecideStepResult confirms the decision.
+message DecideStepResult {
+  // The step that was decided.
+  string step_id = 1;
+}
+
+// ProposeStarter replaces the preview proposal. It never writes a file.
+message ProposeStarterRequest {
+  // The entire proposed starter tree.
+  repeated StarterFile files = 1;
+}
+
+// StarterFile holds one relative path and its full text.
+message StarterFile {
+  // A relative path below the proposed root.
+  string path = 1;
+  // The full proposed file contents.
+  string text = 2;
+}
+
+// ProposeStarterResult confirms that the proposal reached the conversation.
+message ProposeStarterResult {
+  // The owner can review the proposal.
+  bool proposed = 1;
+}

@@ -48,10 +48,10 @@ import type { CheckoutRecovery, PermissionLevel, ToolKind, ToolStatus } from "./
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { QuestionOption, RequestAction, RequestDecision } from "./requests_pb.js";
 import type { PostStatus } from "../../v1/work_pb.js";
+import type { ImportPart, RepositoryInventory } from "../../v1/checkouts_pb.js";
 import type { RunState } from "./actions_pb.js";
 import type { TestScope, TestSource } from "./tests_pb.js";
 import type { ImportExtraChoice, ImportExtras, ImportStatus } from "../../v1/projects_pb.js";
-import type { RepositoryInventory } from "../../v1/checkouts_pb.js";
 import type { UiPageScript } from "./serve_pb.js";
 
 /**
@@ -447,6 +447,14 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "proposePromotion";
   } | {
     /**
+     * Offer the starter files for review.
+     *
+     * @generated from field: lgtm.link.v1.ProposeStarterRequest propose_starter = 170;
+     */
+    value: ProposeStarterRequest;
+    case: "proposeStarter";
+  } | {
+    /**
      * Replace this repository's read-up.
      *
      * @generated from field: lgtm.link.v1.SetReadUpRequest set_read_up = 55;
@@ -591,6 +599,31 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "saveHandoff";
   } | {
     /**
+     * Returns the result of the caller's step. The caller's assignment names the step.
+     *
+     * @generated from field: lgtm.link.v1.ReturnResultRequest return_result = 100;
+     */
+    value: ReturnResultRequest;
+    case: "returnResult";
+  } | {
+    /**
+     * Accepts or refuses the results that the caller's step decides about.
+     *
+     * @generated from field: lgtm.link.v1.DecideStepRequest decide_step = 101;
+     */
+    value: DecideStepRequest;
+    case: "decideStep";
+  } | {
+    /**
+     * Hands in the report of the caller's part of an import discovery. Only the explorer that holds
+     * the part.
+     *
+     * @generated from field: lgtm.link.v1.SubmitDiscoveryReportRequest submit_discovery_report = 102;
+     */
+    value: SubmitDiscoveryReportRequest;
+    case: "submitDiscoveryReport";
+  } | {
+    /**
      * Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
      * dedicated Architecture agent of a repository.
      *
@@ -599,6 +632,23 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     value: ArchitectureToolRequest;
     case: "architecture";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * The request for a closing report that the calling turn answers, from Prompt.closing_request_id.
+   * The runner sets it for submit_session_report, and the agent cannot. It is empty in every other
+   * turn and for every other tool.
+   *
+   * @generated from field: string closing_request_id = 140;
+   */
+  closingRequestId: string;
+
+  /**
+   * The turn that made the call. The runner sets it for submit_discovery_report, and the agent cannot.
+   * Every try of a call keeps it. It is zero for every other tool, and when the runner knows no turn.
+   *
+   * @generated from field: uint64 turn = 141;
+   */
+  turn: bigint;
 };
 
 /**
@@ -972,6 +1022,14 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
     case: "proposePromotion";
   } | {
     /**
+     * The proposal reached its conversation.
+     *
+     * @generated from field: lgtm.link.v1.ProposeStarterResult propose_starter = 170;
+     */
+    value: ProposeStarterResult;
+    case: "proposeStarter";
+  } | {
+    /**
      * The read-up was saved.
      *
      * @generated from field: lgtm.link.v1.SetReadUpResult set_read_up = 55;
@@ -1116,6 +1174,30 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
     case: "saveHandoff";
   } | {
     /**
+     * What happened to the step whose result was returned.
+     *
+     * @generated from field: lgtm.link.v1.ReturnResultResult return_result = 100;
+     */
+    value: ReturnResultResult;
+    case: "returnResult";
+  } | {
+    /**
+     * What happened to the step that was decided.
+     *
+     * @generated from field: lgtm.link.v1.DecideStepResult decide_step = 101;
+     */
+    value: DecideStepResult;
+    case: "decideStep";
+  } | {
+    /**
+     * The report of the caller's part of an import discovery is saved.
+     *
+     * @generated from field: lgtm.link.v1.SubmitDiscoveryReportResult submit_discovery_report = 102;
+     */
+    value: SubmitDiscoveryReportResult;
+    case: "submitDiscoveryReport";
+  } | {
+    /**
      * What the Architecture tool answered.
      *
      * @generated from field: lgtm.link.v1.ArchitectureToolResult architecture = 70;
@@ -1172,6 +1254,14 @@ export declare type StartImportPreviewRequest = Message<"lgtm.link.v1.StartImpor
    * @generated from field: bool retry_failed = 4;
    */
   retryFailed: boolean;
+
+  /**
+   * The path of the interface cell set to Now that this command runs, exactly as ImportExtras has
+   * it. The owner's permission covers only these components, so every other path is refused.
+   *
+   * @generated from field: string component = 260;
+   */
+  component: string;
 };
 
 /**
@@ -1262,7 +1352,8 @@ export declare const DeferImportBaselineResultSchema: GenMessage<DeferImportBase
  */
 export declare type ReadDesignRecordRequest = Message<"lgtm.link.v1.ReadDesignRecordRequest"> & {
   /**
-   * Use design for the repository design or mockups for the current scope.
+   * Use design for the repository design or mockups for the current scope. An import reviewer uses
+   * interface for the declared components, routes and states of its assignment.
    *
    * @generated from field: string kind = 1;
    */
@@ -1536,7 +1627,8 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
   reviewedSubjectId: string;
 
   /**
-   * The one-start user grant. Governed starts refuse legacy choices without a valid exact grant.
+   * The grant that the owner gave for one reviewer of the author's vendor. Governed starts refuse a
+   * named harness, model or effort.
    *
    * @generated from field: optional string user_model_grant_id = 18;
    */
@@ -1562,6 +1654,14 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
    * @generated from field: string team_name = 21;
    */
   teamName: string;
+
+  /**
+   * The place of the workflow whose agent is started. Empty selects the one place of the role that
+   * the caller may start.
+   *
+   * @generated from field: string agent = 100;
+   */
+  agent: string;
 };
 
 /**
@@ -1642,6 +1742,21 @@ export declare type StartWorkerResult = Message<"lgtm.link.v1.StartWorkerResult"
    * @generated from field: lgtm.v1.ModelResolution model_resolution = 9;
    */
   modelResolution?: ModelResolution | undefined;
+
+  /**
+   * The waiting start, when no place is free. worker_id is then empty, and the server starts the
+   * worker by itself when a place is free.
+   *
+   * @generated from field: string queued_start_id = 100;
+   */
+  queuedStartId: string;
+
+  /**
+   * Why the start waits.
+   *
+   * @generated from field: string queued_reason = 101;
+   */
+  queuedReason: string;
 };
 
 /**
@@ -1789,8 +1904,8 @@ export declare type ReadWorkerResult = Message<"lgtm.link.v1.ReadWorkerResult"> 
   folder: string;
 
   /**
-   * The text of the worker's last finished turn, at most 16,384 bytes, cut at a complete
-   * character. Empty when no turn finished.
+   * The text of the worker's last finished turn, at most 16,384 bytes, cut at a complete character. It
+   * is the report that an explorer handed in, until a later turn answered. Empty when there is neither.
    *
    * @generated from field: string last_answer = 6;
    */
@@ -1896,6 +2011,14 @@ export declare type ReadWorkerResult = Message<"lgtm.link.v1.ReadWorkerResult"> 
    * @generated from field: lgtm.link.v1.ToolStatus active_tool_status = 21;
    */
   activeToolStatus: ToolStatus;
+
+  /**
+   * The report that an explorer handed in, at most 16,384 bytes, when last_answer is the answer of a
+   * later turn. Empty otherwise.
+   *
+   * @generated from field: string discovery_report = 22;
+   */
+  discoveryReport: string;
 };
 
 /**
@@ -1930,6 +2053,13 @@ export declare const StopWorkerRequestSchema: GenMessage<StopWorkerRequest>;
  * @generated from message lgtm.link.v1.StopWorkerResult
  */
 export declare type StopWorkerResult = Message<"lgtm.link.v1.StopWorkerResult"> & {
+  /**
+   * True when the worker files its closing report first. A message tells the lead when the worker has
+   * stopped and its place is free.
+   *
+   * @generated from field: bool closing = 140;
+   */
+  closing: boolean;
 };
 
 /**
@@ -3559,6 +3689,23 @@ export declare type FinishTaskRequest = Message<"lgtm.link.v1.FinishTaskRequest"
    * @generated from field: optional string tree_id = 10;
    */
   treeId?: string | undefined;
+
+  /**
+   * The commit at the head of the worker's checkout at the finish. The runner fills it, never the
+   * agent. It is the reviewed revision of a task that names no commit. Absent when the
+   * checkout holds uncommitted changes, or when the runner cannot read it.
+   *
+   * @generated from field: optional string head_commit = 150;
+   */
+  headCommit?: string | undefined;
+
+  /**
+   * True when the runner found uncommitted changes in the worker's checkout at the finish. The runner
+   * fills it, never the agent. False also when the runner cannot read the checkout.
+   *
+   * @generated from field: bool uncommitted_changes = 151;
+   */
+  uncommittedChanges: boolean;
 };
 
 /**
@@ -3950,6 +4097,7 @@ export declare type WriteEndResultRequest = Message<"lgtm.link.v1.WriteEndResult
 
   /**
    * The direct import lead confirms the final scope, including any questions skipped as inapplicable.
+   * The same write starts the import when the declared scope of every statement lies inside the saved Extras.
    *
    * @generated from field: bool import_scope_ready = 5;
    */
@@ -4016,6 +4164,13 @@ export declare type StatementSpec = Message<"lgtm.link.v1.StatementSpec"> & {
    * @generated from field: optional bool can_defer = 7;
    */
   canDefer?: boolean | undefined;
+
+  /**
+   * What the statement covers. Required in a direct import, except for an exclusion and an addition.
+   *
+   * @generated from field: optional lgtm.link.v1.StatementScope scope = 8;
+   */
+  scope?: StatementScope | undefined;
 };
 
 /**
@@ -4023,6 +4178,68 @@ export declare type StatementSpec = Message<"lgtm.link.v1.StatementSpec"> & {
  * Use `create(StatementSpecSchema)` to create a new message.
  */
 export declare const StatementSpecSchema: GenMessage<StatementSpec>;
+
+/**
+ * StatementScope declares what a statement of a direct import covers. Studio compares this declaration with the
+ * saved Extras and never judges the text. A scope covers at least one thing, and one statement can cover several.
+ *
+ * @generated from message lgtm.link.v1.StatementScope
+ */
+export declare type StatementScope = Message<"lgtm.link.v1.StatementScope"> & {
+  /**
+   * The repository guide.
+   *
+   * @generated from field: bool guide = 1;
+   */
+  guide: boolean;
+
+  /**
+   * The design files that the repository already holds, recorded without a change.
+   *
+   * @generated from field: bool original_design = 2;
+   */
+  originalDesign: boolean;
+
+  /**
+   * The cells of Extras that the statement delivers, at most 512.
+   *
+   * @generated from field: repeated lgtm.link.v1.StatementCell cells = 3;
+   */
+  cells: StatementCell[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.StatementScope.
+ * Use `create(StatementScopeSchema)` to create a new message.
+ */
+export declare const StatementScopeSchema: GenMessage<StatementScope>;
+
+/**
+ * StatementCell is one component of the pinned inventory with one extra.
+ *
+ * @generated from message lgtm.link.v1.StatementCell
+ */
+export declare type StatementCell = Message<"lgtm.link.v1.StatementCell"> & {
+  /**
+   * The exact name of a component or a subpath in the inventory.
+   *
+   * @generated from field: string component = 1;
+   */
+  component: string;
+
+  /**
+   * The tests or the interface.
+   *
+   * @generated from field: lgtm.v1.ImportPart part = 2;
+   */
+  part: ImportPart;
+};
+
+/**
+ * Describes the message lgtm.link.v1.StatementCell.
+ * Use `create(StatementCellSchema)` to create a new message.
+ */
+export declare const StatementCellSchema: GenMessage<StatementCell>;
 
 /**
  * WriteEndResultResult names the current revision and every statement's number.
@@ -4043,6 +4260,21 @@ export declare type WriteEndResultResult = Message<"lgtm.link.v1.WriteEndResultR
    * @generated from field: repeated uint32 numbers = 2;
    */
   numbers: number[];
+
+  /**
+   * True when this write started the import, because the saved Extras hold everything that the statements declare.
+   *
+   * @generated from field: bool approved_by_extras = 3;
+   */
+  approvedByExtras: boolean;
+
+  /**
+   * The proposals and the declared cells outside the saved Extras, one sentence for each, at most 16. The confirmed
+   * scope of an import then waits for the owner.
+   *
+   * @generated from field: repeated string owner_decides = 4;
+   */
+  ownerDecides: string[];
 };
 
 /**
@@ -4436,13 +4668,6 @@ export declare type StartProjectRequest = Message<"lgtm.link.v1.StartProjectRequ
    * @generated from field: lgtm.v1.ModelWorkArea work_area = 9;
    */
   workArea: ModelWorkArea;
-
-  /**
-   * The one-start grant. This call cannot save persistent defaults.
-   *
-   * @generated from field: optional string user_model_grant_id = 10;
-   */
-  userModelGrantId?: string | undefined;
 };
 
 /**
@@ -5163,8 +5388,8 @@ export declare type RemovePlanGoalResult = Message<"lgtm.link.v1.RemovePlanGoalR
 export declare const RemovePlanGoalResultSchema: GenMessage<RemovePlanGoalResult>;
 
 /**
- * RecordMocksRequest records the mockups of the project's design at a commit. The whole request is
- * at most 60 KiB. Stage 2, part 9.
+ * RecordMocksRequest records the mockups of the project's design at a commit. One request is at most
+ * 60 KiB. A larger record is saved in parts. Stage 2, part 9.
  *
  * @generated from message lgtm.link.v1.RecordMocksRequest
  */
@@ -5177,21 +5402,21 @@ export declare type RecordMocksRequest = Message<"lgtm.link.v1.RecordMocksReques
   commit: string;
 
   /**
-   * The screens, at most 64.
+   * The screens, at most 64 in one request.
    *
    * @generated from field: repeated lgtm.link.v1.MockScreenRecord screens = 2;
    */
   screens: MockScreenRecord[];
 
   /**
-   * The components, at most 128.
+   * The components, at most 128 in one request.
    *
    * @generated from field: repeated lgtm.link.v1.MockComponentRecord components = 3;
    */
   components: MockComponentRecord[];
 
   /**
-   * The fields of the records that the screens show, at most 256.
+   * The fields of the records that the screens show, at most 256 in one request.
    *
    * @generated from field: repeated lgtm.link.v1.MockFieldRecord fields = 4;
    */
@@ -5211,6 +5436,23 @@ export declare type RecordMocksRequest = Message<"lgtm.link.v1.RecordMocksReques
    * @generated from field: string design_file = 6;
    */
   designFile: string;
+
+  /**
+   * Add these entries to the saved record. A screen or a component replaces the entry with the same
+   * identifier, a field replaces the one with the same record and name, and every other entry stays.
+   * All paths must exist at this request's commit. Without it the request replaces the whole record.
+   *
+   * @generated from field: bool add_to_record = 280;
+   */
+  addToRecord: boolean;
+
+  /**
+   * The states of an earlier record of this import that this record leaves out. Only Studio sets
+   * them, and a value from an agent is ignored. They stay agreed until the owner excludes them.
+   *
+   * @generated from field: repeated lgtm.link.v1.MockOmittedState omitted_states = 286;
+   */
+  omittedStates: MockOmittedState[];
 };
 
 /**
@@ -5218,6 +5460,33 @@ export declare type RecordMocksRequest = Message<"lgtm.link.v1.RecordMocksReques
  * Use `create(RecordMocksRequestSchema)` to create a new message.
  */
 export declare const RecordMocksRequestSchema: GenMessage<RecordMocksRequest>;
+
+/**
+ * MockOmittedState is a state that an earlier record gave to a screen.
+ *
+ * @generated from message lgtm.link.v1.MockOmittedState
+ */
+export declare type MockOmittedState = Message<"lgtm.link.v1.MockOmittedState"> & {
+  /**
+   * The screen's identifier. The record can lack the screen itself.
+   *
+   * @generated from field: string screen_id = 1;
+   */
+  screenId: string;
+
+  /**
+   * The state's name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.MockOmittedState.
+ * Use `create(MockOmittedStateSchema)` to create a new message.
+ */
+export declare const MockOmittedStateSchema: GenMessage<MockOmittedState>;
 
 /**
  * MockScreenRecord is one screen of the mockups. Stage 2, part 9.
@@ -5293,6 +5562,13 @@ export declare type MockStateRecord = Message<"lgtm.link.v1.MockStateRecord"> & 
    * @generated from field: string path = 2;
    */
   path: string;
+
+  /**
+   * The name of this state in an earlier record of the import. The new name replaces it.
+   *
+   * @generated from field: string renamed_from = 287;
+   */
+  renamedFrom: string;
 };
 
 /**
@@ -6361,6 +6637,53 @@ export declare type AskOwnerRequest = Message<"lgtm.link.v1.AskOwnerRequest"> & 
    * @generated from field: repeated string active_products = 13;
    */
   activeProducts: string[];
+
+  /**
+   * True to ask for a reviewer of the author's vendor, after TOOL_REFUSAL_KIND_NO_OTHER_VENDOR. The
+   * review is the review task of task_id, or the submitted import deliverable of the team in
+   * reviewed_subject_id. Only a lead may ask. The owner's acceptance reaches the lead with the
+   * user_model_grant_id of one start. A change of the work or of the chosen reviewer ends it.
+   *
+   * @generated from field: bool same_vendor_review = 150;
+   */
+  sameVendorReview: boolean;
+
+  /**
+   * The team whose import deliverable is reviewed. Only with same_vendor_review and without task_id.
+   *
+   * @generated from field: string reviewed_subject_id = 151;
+   */
+  reviewedSubjectId: string;
+
+  /**
+   * The classification of a review without a task, as the lead gives it to start_worker.
+   *
+   * @generated from field: lgtm.v1.ModelWorkArea work_area = 152;
+   */
+  workArea: ModelWorkArea;
+
+  /**
+   * The complexity of that review.
+   *
+   * @generated from field: lgtm.link.v1.WorkerComplexity complexity = 153;
+   */
+  complexity: WorkerComplexity;
+
+  /**
+   * The capabilities that that review requires.
+   *
+   * @generated from field: repeated lgtm.v1.ModelCapability required_capabilities = 154;
+   */
+  requiredCapabilities: ModelCapability[];
+
+  /**
+   * The commit at the head of the asking agent's checkout, which the runner names itself. It is
+   * present only with same_vendor_review. The permission for the review of a whole round holds it,
+   * and the reviewer starts from it. Absent when the runner cannot read the checkout.
+   *
+   * @generated from field: optional string head_commit = 180;
+   */
+  headCommit?: string | undefined;
 };
 
 /**
@@ -6618,6 +6941,14 @@ export declare type SubmitSessionReportRequest = Message<"lgtm.link.v1.SubmitSes
    * @generated from field: string category = 5;
    */
   category: string;
+
+  /**
+   * Why the session has no concrete lesson, in up to 500 bytes. It replaces every other field, and
+   * it settles the closing report as a lesson does.
+   *
+   * @generated from field: string no_lesson = 140;
+   */
+  noLesson: string;
 };
 
 /**
@@ -6776,6 +7107,13 @@ export declare type RecordUiInventoryRequest = Message<"lgtm.link.v1.RecordUiInv
    * @generated from field: repeated lgtm.link.v1.UiScreen screens = 3;
    */
   screens: UiScreen[];
+
+  /**
+   * Read the items of the same saved declaration from here, as next_offset gave it. Nothing changes.
+   *
+   * @generated from field: uint32 offset = 280;
+   */
+  offset: number;
 };
 
 /**
@@ -6805,7 +7143,7 @@ export declare type UiComponent = Message<"lgtm.link.v1.UiComponent"> & {
   name: string;
 
   /**
-   * Distinct named states to draw and check.
+   * Distinct named states to draw and check. Empty when the component left the source.
    *
    * @generated from field: repeated string states = 3;
    */
@@ -6832,18 +7170,34 @@ export declare type UiScreen = Message<"lgtm.link.v1.UiScreen"> & {
   route: string;
 
   /**
-   * Distinct named states to draw and check.
+   * Distinct named states to draw and check. Empty when the route left the product.
    *
    * @generated from field: repeated string states = 2;
    */
   states: string[];
 
   /**
-   * The router or page file at the original import commit.
+   * The router or page file at the commit that the import covers.
    *
    * @generated from field: string source_path = 3;
    */
   sourcePath: string;
+
+  /**
+   * The identifiers of the agreed screens that this route shows, as the assignment's Screens: line
+   * gives them. An agreed screen without a captured route stays open.
+   *
+   * @generated from field: repeated string screen_ids = 280;
+   */
+  screenIds: string[];
+
+  /**
+   * The states of this route that show an agreed state under another name. A state with the name of
+   * an agreed state of these screens needs no entry.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiAgreedState agreed_states = 283;
+   */
+  agreedStates: UiAgreedState[];
 };
 
 /**
@@ -6851,6 +7205,40 @@ export declare type UiScreen = Message<"lgtm.link.v1.UiScreen"> & {
  * Use `create(UiScreenSchema)` to create a new message.
  */
 export declare const UiScreenSchema: GenMessage<UiScreen>;
+
+/**
+ * UiAgreedState names the state of a route that shows a named state of an agreed screen.
+ *
+ * @generated from message lgtm.link.v1.UiAgreedState
+ */
+export declare type UiAgreedState = Message<"lgtm.link.v1.UiAgreedState"> & {
+  /**
+   * One of the route's screen_ids.
+   *
+   * @generated from field: string screen_id = 1;
+   */
+  screenId: string;
+
+  /**
+   * The name of the state in the mockup record of this screen.
+   *
+   * @generated from field: string agreed_state = 2;
+   */
+  agreedState: string;
+
+  /**
+   * One of the route's states.
+   *
+   * @generated from field: string state = 3;
+   */
+  state: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiAgreedState.
+ * Use `create(UiAgreedStateSchema)` to create a new message.
+ */
+export declare const UiAgreedStateSchema: GenMessage<UiAgreedState>;
 
 /**
  * A stable inventory entry in this repository.
@@ -6914,11 +7302,26 @@ export declare const UiItemSchema: GenMessage<UiItem>;
  */
 export declare type RecordUiInventoryResult = Message<"lgtm.link.v1.RecordUiInventoryResult"> & {
   /**
-   * The inventoried component and screen states.
+   * The inventoried component and screen states, at most 128. The states of one component or route
+   * are never divided over two replies.
    *
    * @generated from field: repeated lgtm.link.v1.UiItem items = 1;
    */
   items: UiItem[];
+
+  /**
+   * The offset that reads the next items. Zero after the last one.
+   *
+   * @generated from field: uint32 next_offset = 280;
+   */
+  nextOffset: number;
+
+  /**
+   * The number of items in the whole declaration.
+   *
+   * @generated from field: uint32 total = 281;
+   */
+  total: number;
 };
 
 /**
@@ -7538,6 +7941,42 @@ export declare type ImportRemainder = Message<"lgtm.link.v1.ImportRemainder"> & 
    * @generated from field: string revision = 5;
    */
   revision: string;
+
+  /**
+   * The entries of cells that the changed paths do not touch. They keep their evidence.
+   *
+   * @generated from field: repeated lgtm.v1.ImportExtraChoice unaffected_cells = 280;
+   */
+  unaffectedCells: ImportExtraChoice[];
+
+  /**
+   * The first agreed screens without a captured route, at most 64.
+   *
+   * @generated from field: repeated string missing_screens = 281;
+   */
+  missingScreens: string[];
+
+  /**
+   * The number of agreed screens without a captured route.
+   *
+   * @generated from field: uint32 missing_screen_count = 282;
+   */
+  missingScreenCount: number;
+
+  /**
+   * The first agreed states without a captured and checked state, at most 64, each as the screen's
+   * identifier, a slash and the state's name. The states of a missing screen are not listed.
+   *
+   * @generated from field: repeated string missing_states = 284;
+   */
+  missingStates: string[];
+
+  /**
+   * The number of agreed states without a captured and checked state.
+   *
+   * @generated from field: uint32 missing_state_count = 285;
+   */
+  missingStateCount: number;
 };
 
 /**
@@ -7580,6 +8019,196 @@ export declare type SaveHandoffResult = Message<"lgtm.link.v1.SaveHandoffResult"
  * Use `create(SaveHandoffResultSchema)` to create a new message.
  */
 export declare const SaveHandoffResultSchema: GenMessage<SaveHandoffResult>;
+
+/**
+ * ReturnResultRequest returns the result of the caller's step.
+ *
+ * @generated from message lgtm.link.v1.ReturnResultRequest
+ */
+export declare type ReturnResultRequest = Message<"lgtm.link.v1.ReturnResultRequest"> & {
+  /**
+   * The result, at most 20,480 bytes. The next step receives it.
+   *
+   * @generated from field: string result = 1;
+   */
+  result: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReturnResultRequest.
+ * Use `create(ReturnResultRequestSchema)` to create a new message.
+ */
+export declare const ReturnResultRequestSchema: GenMessage<ReturnResultRequest>;
+
+/**
+ * ReturnResultResult confirms the result.
+ *
+ * @generated from message lgtm.link.v1.ReturnResultResult
+ */
+export declare type ReturnResultResult = Message<"lgtm.link.v1.ReturnResultResult"> & {
+  /**
+   * The step that the result was accepted for.
+   *
+   * @generated from field: string step_id = 1;
+   */
+  stepId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReturnResultResult.
+ * Use `create(ReturnResultResultSchema)` to create a new message.
+ */
+export declare const ReturnResultResultSchema: GenMessage<ReturnResultResult>;
+
+/**
+ * SubmitDiscoveryReportRequest hands in the report of an explorer. The server finds the part of the
+ * discovery from the caller.
+ *
+ * @generated from message lgtm.link.v1.SubmitDiscoveryReportRequest
+ */
+export declare type SubmitDiscoveryReportRequest = Message<"lgtm.link.v1.SubmitDiscoveryReportRequest"> & {
+  /**
+   * The whole report, at most 16,384 bytes. A second report of the same explorer replaces the first
+   * until the owner's import choices begin.
+   *
+   * @generated from field: string report = 1;
+   */
+  report: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.SubmitDiscoveryReportRequest.
+ * Use `create(SubmitDiscoveryReportRequestSchema)` to create a new message.
+ */
+export declare const SubmitDiscoveryReportRequestSchema: GenMessage<SubmitDiscoveryReportRequest>;
+
+/**
+ * SubmitDiscoveryReportResult confirms that the report is saved and the part reported.
+ *
+ * @generated from message lgtm.link.v1.SubmitDiscoveryReportResult
+ */
+export declare type SubmitDiscoveryReportResult = Message<"lgtm.link.v1.SubmitDiscoveryReportResult"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.SubmitDiscoveryReportResult.
+ * Use `create(SubmitDiscoveryReportResultSchema)` to create a new message.
+ */
+export declare const SubmitDiscoveryReportResultSchema: GenMessage<SubmitDiscoveryReportResult>;
+
+/**
+ * DecideStepRequest decides about the results of the steps before the caller's step.
+ *
+ * @generated from message lgtm.link.v1.DecideStepRequest
+ */
+export declare type DecideStepRequest = Message<"lgtm.link.v1.DecideStepRequest"> & {
+  /**
+   * True to accept.
+   *
+   * @generated from field: bool approved = 1;
+   */
+  approved: boolean;
+
+  /**
+   * The reason, at most 4,096 bytes. Required for a refusal.
+   *
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.DecideStepRequest.
+ * Use `create(DecideStepRequestSchema)` to create a new message.
+ */
+export declare const DecideStepRequestSchema: GenMessage<DecideStepRequest>;
+
+/**
+ * DecideStepResult confirms the decision.
+ *
+ * @generated from message lgtm.link.v1.DecideStepResult
+ */
+export declare type DecideStepResult = Message<"lgtm.link.v1.DecideStepResult"> & {
+  /**
+   * The step that was decided.
+   *
+   * @generated from field: string step_id = 1;
+   */
+  stepId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.DecideStepResult.
+ * Use `create(DecideStepResultSchema)` to create a new message.
+ */
+export declare const DecideStepResultSchema: GenMessage<DecideStepResult>;
+
+/**
+ * ProposeStarter replaces the preview proposal. It never writes a file.
+ *
+ * @generated from message lgtm.link.v1.ProposeStarterRequest
+ */
+export declare type ProposeStarterRequest = Message<"lgtm.link.v1.ProposeStarterRequest"> & {
+  /**
+   * The entire proposed starter tree.
+   *
+   * @generated from field: repeated lgtm.link.v1.StarterFile files = 1;
+   */
+  files: StarterFile[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.ProposeStarterRequest.
+ * Use `create(ProposeStarterRequestSchema)` to create a new message.
+ */
+export declare const ProposeStarterRequestSchema: GenMessage<ProposeStarterRequest>;
+
+/**
+ * StarterFile holds one relative path and its full text.
+ *
+ * @generated from message lgtm.link.v1.StarterFile
+ */
+export declare type StarterFile = Message<"lgtm.link.v1.StarterFile"> & {
+  /**
+   * A relative path below the proposed root.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * The full proposed file contents.
+   *
+   * @generated from field: string text = 2;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.StarterFile.
+ * Use `create(StarterFileSchema)` to create a new message.
+ */
+export declare const StarterFileSchema: GenMessage<StarterFile>;
+
+/**
+ * ProposeStarterResult confirms that the proposal reached the conversation.
+ *
+ * @generated from message lgtm.link.v1.ProposeStarterResult
+ */
+export declare type ProposeStarterResult = Message<"lgtm.link.v1.ProposeStarterResult"> & {
+  /**
+   * The owner can review the proposal.
+   *
+   * @generated from field: bool proposed = 1;
+   */
+  proposed: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ProposeStarterResult.
+ * Use `create(ProposeStarterResultSchema)` to create a new message.
+ */
+export declare const ProposeStarterResultSchema: GenMessage<ProposeStarterResult>;
 
 /**
  * MessageWorkerDelivery is how the server sent a message to a worker.
@@ -7709,7 +8338,8 @@ export enum WorkerRole {
   REVIEWER = 3,
 
   /**
-   * The worker leads a team for one sprint, with workers of its own. Only a project lead starts it.
+   * The worker leads a team, with workers of its own. The workflow decides who starts it, and in a
+   * workflow with sprints it leads one sprint.
    *
    * @generated from enum value: WORKER_ROLE_TEAM_LEAD = 4;
    */
@@ -8220,6 +8850,21 @@ export enum ToolRefusalKind {
    * @generated from enum value: TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER = 55;
    */
   REQUEST_FOR_OWNER = 55,
+
+  /**
+   * The caller's assignment does not allow the call: its profile, its place in the workflow, or its
+   * run does not give the tool, the permission or the target.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_NOT_ASSIGNED = 100;
+   */
+  NOT_ASSIGNED = 100,
+
+  /**
+   * The caller's step is not at the attempt that the caller was given.
+   *
+   * @generated from enum value: TOOL_REFUSAL_KIND_STEP_NOT_CURRENT = 101;
+   */
+  STEP_NOT_CURRENT = 101,
 }
 
 /**

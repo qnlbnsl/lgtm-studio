@@ -166,7 +166,7 @@ export async function readBaseBranch(scope: SessionScope, repositoryId: string, 
 
 /** What the owner chose for the repository agent's start. */
 export interface RepositoryAgentStart {
-  ownerHarnessDefault?: boolean; signInId?: string;
+  ownerHarnessDefault?: boolean; signInId?: string; signInPreferred?: boolean;
   repositoryId: string; runnerId: string; goal: string; harness: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel; runMode?: RunMode;
 }
 

@@ -25,6 +25,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/app"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/porttest"
@@ -44,13 +45,14 @@ type Options struct {
 	Log io.Writer
 	// LinkSeams lets tests observe link phases on start and after restart.
 	LinkSeams LinkSeams
+	// PreparedSchema starts the fixture with a private copy of an empty, migrated database.
+	PreparedSchema bool
 	// ConfigurePostgres configures a fresh copy of the pool settings before each launch.
 	ConfigurePostgres func(*pgxpool.Config)
 	// Limits sets the service time limits for each launch. A zero field uses the production value.
 	Limits app.Limits
-	// WorkflowsFolder names the folder of workflow files that replace the shipped build loop for
-	// the whole server (build-loop.json) or for one repository (repositories/<identifier>.json).
-	WorkflowsFolder string
+	// RunnerDownloads is the folder of the runner installer and programs that the server hands out.
+	RunnerDownloads string
 	// GitHubAPI is the base address of a stand-in of GitHub's API for the Connections service.
 	// Empty means GitHub.
 	GitHubAPI string
@@ -107,9 +109,14 @@ type Server struct {
 // 2026-11-29, and sign-ins of many paired cases side by side ran past ten seconds on a loaded host.
 const clientTimeout = 30 * time.Second
 
-func dedicatedSettings(t testing.TB) map[string]string {
+func dedicatedSettings(t testing.TB, prepared bool) map[string]string {
 	t.Helper()
-	database := storetest.NewDatabase(t, "public")
+	var database *pgxpool.Config
+	if prepared {
+		database = postgresTemplate.NewDatabase(t)
+	} else {
+		database = storetest.NewDatabase(t, "public")
+	}
 	conn := database.ConnConfig
 
 	// The fixture's credential file is readable only by the process owner.
@@ -133,6 +140,14 @@ func dedicatedSettings(t testing.TB) map[string]string {
 // Start starts the application on a loopback port and stops it before its storage goes away.
 func Start(t testing.TB, options Options) *Server {
 	t.Helper()
+	s := prepare(t, options)
+	s.launch(t)
+	return s
+}
+
+// prepare reserves the port and storage for the lifetime of the owning test.
+func prepare(t testing.TB, options Options) *Server {
+	t.Helper()
 	var env map[string]string
 	var keys *userKeys
 	if options.Local {
@@ -144,16 +159,23 @@ func Start(t testing.TB, options Options) *Server {
 			"LGTM_SERVER_PROFILE": "local",
 			"LGTM_DATA_FOLDER":    filepath.Join(t.TempDir(), "server"),
 		}
+		if options.PreparedSchema {
+			dir := env["LGTM_DATA_FOLDER"]
+			if err := platform.Mkdir(dir); err != nil {
+				t.Fatal(err)
+			}
+			sqliteTemplate(t, filepath.Join(dir, "studio.sqlite"))
+		}
 	} else {
-		env = dedicatedSettings(t)
+		env = dedicatedSettings(t, options.PreparedSchema)
 	}
 	port := porttest.Hold(t)
 	listen := port.Address()
 	env["LGTM_WEB_PASSWORD"] = options.Password
 	env["LGTM_LISTEN_ADDR"] = listen
 	env["LGTM_PUBLIC_URL"] = "http://" + listen
-	if options.WorkflowsFolder != "" {
-		env["LGTM_WORKFLOWS_FOLDER"] = options.WorkflowsFolder
+	if options.RunnerDownloads != "" {
+		env["LGTM_RUNNER_DOWNLOADS"] = options.RunnerDownloads
 	}
 	cfg, err := config.Load(func(name string) (string, bool) {
 		value, ok := env[name]
@@ -196,7 +218,6 @@ func Start(t testing.TB, options Options) *Server {
 	}
 	// Registered after the database and the vault, so it runs before their cleanup.
 	t.Cleanup(func() { s.stop() })
-	s.launch(t)
 	return s
 }
 

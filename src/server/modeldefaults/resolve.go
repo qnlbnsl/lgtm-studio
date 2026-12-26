@@ -61,7 +61,9 @@ type Request struct {
 	Inventory      []Placement
 	TargetMachine  string
 	TargetSignIn   string
-	RunMode        string
+	// TargetHarness limits the order to one harness that the owner chose without a model.
+	TargetHarness string `json:",omitempty"`
+	RunMode       string
 	// UseConfiguredRunModes is for settings projections and fills. Each placement keeps its
 	// configured mode. Durable launch callers must supply their explicit run mode instead.
 	UseConfiguredRunModes bool
@@ -388,6 +390,54 @@ func (l *List) placementCheck(req Request, r Rung, p Placement) string {
 	return "model_unavailable"
 }
 
+// aims reports whether the request lets the rung run at the placement.
+func (req Request) aims(r Rung, p Placement) bool {
+	return p.Harness == r.Harness && (req.TargetHarness == "" || p.Harness == req.TargetHarness) &&
+		(req.TargetMachine == "" || p.MachineID == req.TargetMachine) &&
+		(req.TargetSignIn == "" || p.SignInID == req.TargetSignIn)
+}
+
+// Harnesses names the harnesses of the request's order, best first, each once. It leaves out a
+// harness that has a working sign-in there and still cannot run any of its rungs, such as one at
+// its usage limit. A harness whose only obstacle is its sign-in stays, so that the owner sees it.
+func (l *List) Harnesses(req Request) ([]string, error) {
+	if err := validateRequest(req); err != nil {
+		return nil, err
+	}
+	var rungs []Rung
+	for _, kind := range []string{"project", "repository", "service"} {
+		for _, scope := range req.Scopes {
+			if ladder, _ := applicable(scope, req.orderKey()); scope.Kind == kind && ladder != nil {
+				rungs = append(rungs, ladder.Rungs...)
+			}
+		}
+	}
+	rungs = append(rungs, l.Seed(req.orderKey()).Rungs...)
+	var order []string
+	starts, signedIn := map[string]bool{}, map[string]bool{}
+	for _, r := range rungs {
+		if l.hardCheck(req, r) != "" {
+			continue
+		}
+		if !slices.Contains(order, r.Harness) {
+			order = append(order, r.Harness)
+		}
+		for _, p := range req.Inventory {
+			if !req.aims(r, p) {
+				continue
+			}
+			switch l.placementCheck(req, r, p) {
+			case "":
+				starts[r.Harness] = true
+			case "no_sign_in", "no_eligible_machine", "stale_binding", "account_blocked":
+			default:
+				signedIn[r.Harness] = true
+			}
+		}
+	}
+	return slices.DeleteFunc(order, func(harness string) bool { return signedIn[harness] && !starts[harness] }), nil
+}
+
 // Resolve walks scope levels before specificity, then all placements of each ordered rung.
 // A selection means eligible in this snapshot. It never claims that a process started.
 func (l *List) Resolve(req Request) (Result, error) { return l.resolve(req, nil) }
@@ -518,7 +568,7 @@ func (l *List) resolve(req Request, pairCheck func(Selection) bool) (Result, err
 			}
 			placements := 0
 			for _, p := range orderedPlacements(req) {
-				if p.Harness != r.Harness || req.TargetMachine != "" && p.MachineID != req.TargetMachine || req.TargetSignIn != "" && p.SignInID != req.TargetSignIn {
+				if !req.aims(r, p) {
 					continue
 				}
 				placements++
@@ -586,7 +636,7 @@ func (l *List) Prefill(req Request) (Ladder, []Rejection, error) {
 				reason = "no_eligible_machine"
 			}
 			for _, p := range orderedPlacements(req) {
-				if p.Harness != r.Harness || req.TargetMachine != "" && p.MachineID != req.TargetMachine || req.TargetSignIn != "" && p.SignInID != req.TargetSignIn {
+				if !req.aims(r, p) {
 					continue
 				}
 				reason = l.placementCheck(req, r, p)
@@ -704,7 +754,7 @@ func (l *List) ValidateNewLadder(req Request, ladder Ladder) error {
 		}
 		eligible := false
 		for _, p := range orderedPlacements(req) {
-			if p.Harness != r.Harness || req.TargetMachine != "" && p.MachineID != req.TargetMachine || req.TargetSignIn != "" && p.SignInID != req.TargetSignIn {
+			if !req.aims(r, p) {
 				continue
 			}
 			if l.placementCheck(req, r, p) == "" {

@@ -17,11 +17,7 @@ import (
 
 // AcceptResult records the first result for a dispatched attempt on the current stream.
 func (s *State) AcceptResult(ctx context.Context, machineID, streamID string, result *linkv1.CommandResult) error {
-	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		machine, err := s.lockCommandStream(ctx, tx, machineID, streamID)
-		if err != nil {
-			return err
-		}
+	return s.writeStream(ctx, machineID, streamID, 0, func(ctx context.Context, tx *store.Tx, machine machines.Machine) error {
 		if machine.Approval != machines.ApprovalApproved {
 			return nil
 		}
@@ -92,6 +88,8 @@ WHERE id = $1`, id, outcome, int64(watermark), command.pushResult); err != nil {
 }
 
 type commandToSettle struct {
+	// runnerTooOld tells that the command was withheld because this runner would do something else.
+	runnerTooOld       bool
 	id                 string
 	kind               CommandKind
 	payload            []byte
@@ -206,23 +204,8 @@ WHERE id = $1 AND outcome IS NULL`
 		PushBranch:          push,
 		PushInstallationID:  pending.pushInstallationID,
 		DeferForAgentStarts: cause.deferForAgentStarts(pending.kind),
+		RunnerTooOld:        pending.runnerTooOld,
 	})
-}
-
-// lockCommandStream checks the stream while holding the machine lock for the write.
-func (s *State) lockCommandStream(ctx context.Context, tx *store.Tx, machineID, streamID string) (machines.Machine, error) {
-	machine, err := s.registry.Lock(ctx, tx, machineID)
-	if err == machines.ErrNoMachine {
-		return machines.Machine{}, ErrUnknownMachine
-	}
-	if err != nil {
-		return machines.Machine{}, err
-	}
-	s.locked(ctx, machineID)
-	if err := checkCurrentStream(ctx, tx, machineID, streamID); err != nil {
-		return machines.Machine{}, err
-	}
-	return machine, nil
 }
 
 func commandOutcome(outcome linkv1.CommandOutcome) SettlementOutcome {
@@ -238,4 +221,17 @@ func commandOutcome(outcome linkv1.CommandOutcome) SettlementOutcome {
 	default:
 		return OutcomeFailed
 	}
+}
+
+// ReplaceCommand settles one action that has no result yet as timed out, so that its owner can
+// queue another in its place. With expiredOnly, it leaves an action that a stream can still
+// deliver. A later result of the settled action changes nothing. The caller holds the machine lock.
+func (s *State) ReplaceCommand(ctx context.Context, tx *store.Tx, machineID, id string, expiredOnly bool) error {
+	commands, err := readCommandsToSettle(ctx, tx, `
+WHERE machine_id = $1 AND id = $2 AND outcome IS NULL AND staged_outcome IS NULL AND (NOT $3 OR expires_at <= clock_timestamp())`,
+		machineID, id, expiredOnly)
+	if err != nil || len(commands) == 0 {
+		return err
+	}
+	return s.finishCommand(ctx, tx, machineID, commands[0], OutcomeTimedOut, nil, "")
 }

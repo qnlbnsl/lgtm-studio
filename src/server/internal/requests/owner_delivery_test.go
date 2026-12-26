@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 )
 
@@ -26,7 +27,7 @@ func TestAskOwnerWakesIdleLeadAfterCredentialRefresh(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
-		agents.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(), store.Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}); err != nil {
+		workflow.Migrations(), agents.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(), store.Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}); err != nil {
 		t.Fatal(err)
 	}
 	lead := f.agent(t, "", levelAsk)
@@ -335,4 +336,8 @@ func TestAskOwnerSurvivesModeChangeAfterRestart(t *testing.T) {
 	end("")
 	f.requireClosed(t, current, webv1.RequestOutcome_REQUEST_OUTCOME_AGENT_ENDED)
 	f.requireRefused(t, current, accept, errNotWaiting)
+}
+
+func (*commandsDouble) ReplaceCommand(context.Context, *store.Tx, string, string, bool) error {
+	return nil
 }

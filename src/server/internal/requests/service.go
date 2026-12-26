@@ -50,6 +50,8 @@ type Service struct {
 	// tellAgent tells an agent the owner's answer to its ask_owner. Stage 2, part 9, sprint I.
 	tellAgent    AgentMessageFunc
 	notifyExtras AgentMessageFunc
+	// reviews checks and allows the same-vendor reviews that leads ask for.
+	reviews ReviewPermissions
 }
 
 // NewService creates the Requests service for one server.
@@ -60,13 +62,15 @@ func NewService(db *store.Store, sessions *auth.Sessions, registry *machines.Reg
 }
 
 var (
-	errNoRequest     = store.NewDomainError("The request was not found.")
-	errNotWaiting    = store.NewDomainError("The request is no longer waiting.")
-	errOffline       = store.NewDomainError("The machine is not connected.")
-	errNotOffered    = store.NewDomainError("The answer is not one the request offers.")
-	errInvalidID     = store.NewDomainError("The request identifier is invalid.")
-	errInvalidLevels = store.NewDomainError("The permission settings are invalid.")
-	errInternal      = store.NewDomainError("The server could not complete the request.")
+	errNoRequest         = store.NewDomainError("The request was not found.")
+	errNotWaiting        = store.NewDomainError("The request is no longer waiting.")
+	errDiscoveryOpen     = store.NewDomainError("The discovery of the import still lacks a result.")
+	errDefinitionChanged = store.NewDomainError("The test settings differ from the ones on the screen.")
+	errOffline           = store.NewDomainError("The machine is not connected.")
+	errNotOffered        = store.NewDomainError("The answer is not one the request offers.")
+	errInvalidID         = store.NewDomainError("The request identifier is invalid.")
+	errInvalidLevels     = store.NewDomainError("The permission settings are invalid.")
+	errInternal          = store.NewDomainError("The server could not complete the request.")
 )
 
 // writeError maps an error of a call of the service to its code and sentence.
@@ -85,6 +89,10 @@ func writeError(err error) error {
 		return connect.NewError(connect.CodeNotFound, errNoRequest)
 	case errors.Is(err, errNotWaiting):
 		return connect.NewError(connect.CodeFailedPrecondition, errNotWaiting)
+	case errors.Is(err, errDiscoveryOpen):
+		return connect.NewError(connect.CodeFailedPrecondition, errDiscoveryOpen)
+	case errors.Is(err, errDefinitionChanged):
+		return connect.NewError(connect.CodeFailedPrecondition, errDefinitionChanged)
 	case errors.Is(err, errOffline):
 		return connect.NewError(connect.CodeUnavailable, errOffline)
 	case errors.Is(err, errNotOffered):

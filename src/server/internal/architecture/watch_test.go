@@ -377,6 +377,68 @@ func TestPostgresRunsAJobAndKeepsRepositoriesApart(t *testing.T) {
 	}
 }
 
+// TestWatchAsksARunnerThatAPageSawReturn lets another change reach the page after the runner came back and
+// before the loop looks. The page then knows that the runner is back, and the loop must still ask it.
+func TestWatchAsksARunnerThatAPageSawReturn(t *testing.T) {
+	t.Parallel()
+	f, next := watchWithoutLoop(t)
+	turn := func(offline bool) {
+		f.hub.set(func(h *fakeHub) { h.offline[f.machine] = offline })
+	}
+	turn(true)
+	f.svc.sweepOnline(t.Context())
+	next("the offline runner", func(s *lgtmv1.ArchitectureState) bool { return !s.GetFreshness().GetRunnerOnline() })
+	f.hub.set(func(h *fakeHub) {
+		h.probeReply = &linkv1.ArchitectureProbeReply{Revision: "rev2", Fingerprint: "fp-rev2", Files: 5}
+	})
+	turn(false)
+	f.write(func(_ context.Context, tx *store.Tx) error { return changed(tx, f.repo) })
+	state := next("the runner that came back", func(s *lgtmv1.ArchitectureState) bool { return s.GetFreshness().GetRunnerOnline() })
+	if state.GetFreshness().GetStale() {
+		t.Fatalf("The page knows the new commit before the runner was asked: %v", state.GetFreshness())
+	}
+	f.svc.sweepOnline(t.Context())
+	next("the changed checkout", func(s *lgtmv1.ArchitectureState) bool { return s.GetFreshness().GetStale() })
+	if n := f.hub.count("probe"); n != 2 {
+		t.Fatalf("The runner was asked %d times.", n)
+	}
+	f.svc.sweepOnline(t.Context())
+	f.svc.working.Wait()
+	if n := f.hub.count("probe"); n != 2 {
+		t.Fatalf("A runner that stays was asked %d times.", n)
+	}
+}
+
+// TestWatchRepeatsATurnThatItCouldNotTell fails the write that tells the pages. The next look tells them.
+func TestWatchRepeatsATurnThatItCouldNotTell(t *testing.T) {
+	t.Parallel()
+	f, next := watchWithoutLoop(t)
+	f.hub.set(func(h *fakeHub) { h.offline[f.machine] = true })
+	failed, cancel := context.WithCancel(t.Context())
+	cancel()
+	f.svc.sweepOnline(failed)
+	f.svc.sweepOnline(t.Context())
+	next("the offline runner", func(s *lgtmv1.ArchitectureState) bool { return !s.GetFreshness().GetRunnerOnline() })
+}
+
+// watchWithoutLoop opens the page of a repository with a graph that was compared once. Only the test
+// looks whether the runner is online.
+func watchWithoutLoop(t *testing.T) (*fixture, func(string, func(*lgtmv1.ArchitectureState) bool) *lgtmv1.ArchitectureState) {
+	f := newFixture(t, func(l *Limits) { l.ProbeTTL, l.Tick = time.Millisecond, time.Hour })
+	f.succeed(false)
+	f.idle()
+	f.hub.set(func(h *fakeHub) {
+		h.probeReply = &linkv1.ArchitectureProbeReply{Revision: "rev1", Fingerprint: "fp-rev1", Files: 4}
+	})
+	time.Sleep(5 * time.Millisecond)
+	next := f.serve().watch(t, f.repo)
+	next("the saved graph", func(*lgtmv1.ArchitectureState) bool { return true })
+	f.until("the runner is asked", func() bool { return f.hub.count("probe") == 1 })
+	f.svc.working.Wait()
+	time.Sleep(5 * time.Millisecond)
+	return f, next
+}
+
 func TestWatchDropsExitedAgentWithoutReload(t *testing.T) {
 	t.Parallel()
 	for name, event := range map[string]*linkv1.Event{

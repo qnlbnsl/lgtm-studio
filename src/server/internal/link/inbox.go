@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/commandrole"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 
 	"github.com/jackc/pgx/v5"
@@ -59,19 +60,10 @@ type classifiedEvent struct {
 
 func (s *State) applyEventClassified(ctx context.Context, machineID, streamID string, event *linkv1.Event, beforeCommit func(context.Context, string, uint64) error) (classifiedEvent, error) {
 	var result classifiedEvent
-	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		machine, err := s.registry.Lock(ctx, tx, machineID)
-		if err == machines.ErrNoMachine {
-			return ErrUnknownMachine
-		}
-		if err != nil {
-			return err
-		}
-		s.locked(ctx, machineID)
-
+	err := s.writeStream(ctx, machineID, streamID, 0, func(ctx context.Context, tx *store.Tx, machine machines.Machine) error {
 		var mark, cutoff uint64
 		var inventoryReceived bool
-		err = tx.QueryRow(ctx, `
+		err := tx.QueryRow(ctx, `
 SELECT m.event_mark, c.fresh_report_after, c.agent_starts_received
 FROM link_machines m JOIN link_connections c USING (machine_id)
 WHERE m.machine_id = $1 AND c.stream_id = $2`, machineID, streamID).Scan(&mark, &cutoff, &inventoryReceived)
@@ -427,14 +419,16 @@ func previewCommandAction(command *linkv1.Command) (string, *linkv1.Command, boo
 	switch action := command.GetAction().(type) {
 	case *linkv1.Command_RunPreview:
 		run := action.RunPreview
-		if run == nil || !runUUID.MatchString(run.GetPreviewId()) || !validResolvedPath(run.GetCheckoutPath()) ||
-			!validRequiredReportText(run.GetCommand(), PreviewCommandLimit) ||
-			run.GetPort() < 1 || run.GetPort() > 65535 {
+		if run == nil || !commandrole.ValidPreviewScope(run) || !runUUID.MatchString(run.GetPreviewId()) ||
+			!commandrole.RegisteredSite(run) && (run.UseRunningSite || !validResolvedPath(run.GetCheckoutPath()) || !validRequiredReportText(run.GetCommand(), PreviewCommandLimit)) ||
+			run.GetPort() < 1 || run.GetPort() > 65535 ||
+			run.GetSourceCommit() != "" && !actionCommit.MatchString(run.GetSourceCommit()) {
 			return "", nil, false
 		}
 		return string(CommandRunPreview), &linkv1.Command{Action: &linkv1.Command_RunPreview{RunPreview: &linkv1.RunPreview{
-			PreparePackages: run.PreparePackages, PreviewId: run.PreviewId, CheckoutPath: run.CheckoutPath, Command: run.Command, Port: run.Port,
-			FolderTarget: foldertarget.Copy(run.GetFolderTarget()),
+			UseRunningSite: run.UseRunningSite, PreparePackages: run.PreparePackages, PreviewId: run.PreviewId, CheckoutPath: run.CheckoutPath, Command: run.Command, Port: run.Port,
+			FolderTarget: foldertarget.Copy(run.GetFolderTarget()), SourceCommit: run.SourceCommit,
+			ComponentPath: run.ComponentPath, WorkspaceLockfiles: run.WorkspaceLockfiles, PackageManifests: run.PackageManifests,
 		}}}, true
 	case *linkv1.Command_StopPreview:
 		if action.StopPreview == nil || !runUUID.MatchString(action.StopPreview.GetPreviewId()) {
@@ -553,6 +547,8 @@ func actionCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 		if run == nil || !runUUID.MatchString(run.GetRunId()) || !validResolvedPath(run.GetCheckoutPath()) ||
 			!actionCommit.MatchString(run.GetCommit()) || !validRequiredReportText(run.GetFile(), actionFileLimit) ||
 			len(run.GetWorkflowSha256()) != 64 || !actionCommit.MatchString(run.GetWorkflowSha256()) ||
+			(run.GetEventName() == "repository_dispatch" && !actionCommit.MatchString(run.GetStudioSetupObject())) ||
+			(run.GetEventName() != "repository_dispatch" && (run.GetStudioSetupObject() != "" || run.GetStudioSetupElsewhere())) ||
 			path.IsAbs(run.GetFile()) || runnerpath.Windows(run.GetCheckoutPath()) && !validWindowsRepositoryFile(run.GetFile()) ||
 			!validReportText(run.GetBranch(), actionNameLimit) ||
 			!validReportText(run.GetEventName(), 32) || len(run.GetEventPayload()) > 16<<10 || run.GetAttempt() > 2 ||
@@ -563,6 +559,7 @@ func actionCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 			RunId: run.RunId, CheckoutPath: run.CheckoutPath, Commit: run.Commit, File: run.File, Branch: run.Branch,
 			EventName: run.EventName, EventPayload: run.EventPayload, FolderId: run.FolderId, Attempt: run.Attempt,
 			Repository: run.Repository, FolderTarget: foldertarget.Copy(run.GetFolderTarget()), WorkflowSha256: run.GetWorkflowSha256(),
+			StudioSetupObject: run.GetStudioSetupObject(), StudioSetupElsewhere: run.GetStudioSetupElsewhere(),
 		}}}, true
 	case *linkv1.Command_CancelActionRun:
 		if action.CancelActionRun == nil || !runUUID.MatchString(action.CancelActionRun.GetRunId()) {
@@ -614,6 +611,9 @@ func validReportAgent(agentID, startID, runID string) bool {
 	return validAgentTarget(agentID, startID) && runUUID.MatchString(runID)
 }
 
+// toolGuideLimit bounds the guide to the tools of a start in its report.
+const toolGuideLimit = 32 << 10
+
 func validAgentStarted(report *linkv1.AgentStarted) bool {
 	return report != nil && validReportAgent(report.AgentId, report.StartId, report.RunId) &&
 		(len(report.AppliedFilesSha256) == 0 || len(report.AppliedFilesSha256) == sha256.Size) &&
@@ -622,6 +622,7 @@ func validAgentStarted(report *linkv1.AgentStarted) bool {
 		validOptionalReportText(report.ModelId, 128) &&
 		validOptionalReportText(report.EffortId, 128) &&
 		validOptionalReportText(report.ModeId, 128) &&
+		len(report.ToolGuide) <= toolGuideLimit && utf8.ValidString(report.ToolGuide) &&
 		validReadOnlyFolders(report.SkippedReadOnlyFolders) && foldertarget.ValidRoots(report.RootCommits) &&
 		(report.WorktreePath == nil || validResolvedPath(*report.WorktreePath))
 }
@@ -786,7 +787,7 @@ func validProjectChatChanges(paths []string) bool {
 }
 
 func validHarnessInstallOutput(report *linkv1.HarnessInstallOutput) bool {
-	return (report.GetHarness() == "claude" || report.GetHarness() == "codex" || report.GetHarness() == "antigravity") &&
+	return agentHarness(report.GetHarness()) &&
 		len(report.GetOutput()) > 0 && len(report.GetOutput()) <= harnessInstallPieceLimit
 }
 
@@ -880,7 +881,7 @@ func validFolderSeen(seen *linkv1.FolderSeen) bool {
 	case *linkv1.FolderSeen_Facts:
 		return result != nil && validFolderFacts(result.Facts)
 	case *linkv1.FolderSeen_Refusal:
-		return result != nil && (result.Refusal == linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND ||
+		return result != nil && (result.Refusal == linkv1.FolderRefusal_FOLDER_REFUSAL_BUSY || result.Refusal == linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND ||
 			result.Refusal >= linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER &&
 				result.Refusal <= linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE)
 	default:
@@ -956,7 +957,7 @@ func validHarnesses(report *linkv1.HarnessesFound) bool {
 	}
 	for _, harness := range report.Harnesses {
 		switch harness.GetName() {
-		case "claude", "codex", "antigravity", "cursor":
+		case "claude", "codex", "antigravity", "cursor", "opencode":
 		default:
 			return false
 		}

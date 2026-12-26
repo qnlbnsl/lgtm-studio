@@ -18,11 +18,11 @@ import (
 
 	"syscall"
 
-	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/config"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/diagnostics"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/harness"
@@ -34,17 +34,16 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sysinfo"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/terminal"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/testrun"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/toolpath"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/toolsets"
 )
 
 // Options configures the runner lifecycle.
 type Options struct {
-	// DebugOutput is a temporary observer of captured agent and adapter reports.
-	DebugOutput func(*linkv1.Event, func() ([]string, bool))
-	StateDir    string
-	Version     string
-	Getenv      func(string) string
-	Stderr      io.Writer
+	StateDir string
+	Version  string
+	Getenv   func(string) string
+	Stderr   io.Writer
 
 	OnFolderInspectionStart func(context.Context, string, string)
 	AfterFolderReport       func(context.Context, uint64) error
@@ -63,6 +62,8 @@ type Options struct {
 // RunnerFixture supplies the built runner for private helpers, the scripted adapter and its
 // required Secure Hash Algorithm digest, and scratch inputs.
 type RunnerFixture struct {
+	// Archive supplies a real pinned runtime from a local test archive instead of a scripted adapter.
+	Archive          func(context.Context, string) (io.ReadCloser, error)
 	HelperExecutable string
 	AdapterPath      string
 	AdapterSHA256    [32]byte
@@ -137,7 +138,8 @@ const unsafeStoreExitStatus = 78
 func Run(ctx context.Context, opts Options) (status int) {
 	opts = withDefaults(opts)
 	filter := link.NewCheckedOutgoingFilter(runnerSignInSource(opts))
-	logger := newOutgoingLogger(opts.Stderr, filter)
+	capture := new(diagnostics.Buffer)
+	logger := newOutgoingLogger(opts.Stderr, filter, capture.Handler())
 	folder, err := openState(opts)
 	if err != nil {
 		logger.Error("runner_start_failed", "message", err.Error())
@@ -177,9 +179,13 @@ func Run(ctx context.Context, opts Options) (status int) {
 		return 1
 	}
 	logger.Info("runner_starting", "state_dir", paths.Dir, "repositories_folder", settings.RepositoriesFolder)
-	if err := serve.CheckUIRuntime(ctx); err != nil {
-		logger.Warn("ui_capture_unavailable", "message", err.Error())
-	}
+	captureCtx, stopCapture := context.WithCancel(ctx)
+	captureChecked := make(chan struct{})
+	go func() {
+		defer close(captureChecked)
+		watchUICapture(captureCtx, logger, serve.CheckUIRuntime, time.Minute)
+	}()
+	defer func() { stopCapture(); <-captureChecked }()
 	// A clone that a stop of the runner cut off left its temporary folder, which its note names.
 	if err := folders.RemoveCutClones(paths.Dir); err != nil {
 		logger.Warn("clone_cleanup_failed", "message", "Could not remove the temporary folder of a clone that was cut off.")
@@ -194,7 +200,7 @@ func Run(ctx context.Context, opts Options) (status int) {
 	if err := folders.RemoveCutMerges(ctx, settings.RepositoriesFolder); err != nil {
 		logger.Warn("merge_cleanup_failed", "message", "Could not remove the temporary worktree of a merge that was cut off.")
 	}
-	linkOptions := link.RunOptions{
+	linkOptions := link.RunOptions{Diagnostics: capture,
 		Server: server, Credential: credential, Folder: folder, Settings: settings,
 		ScanOptions: scanOptions(opts.Getenv, paths.Dir), Version: opts.Version, Logger: logger,
 		Filter:                  filter,
@@ -302,6 +308,32 @@ func Run(ctx context.Context, opts Options) (status int) {
 	return linkExitStatus(outcome, err, logger)
 }
 
+// watchUICapture writes whether the machine can capture an interface. A check that ran out of time
+// on a busy machine leaves that open, so it runs again until it has an answer. A capture never waits
+// for this check: it opens its own browser.
+func watchUICapture(ctx context.Context, logger *slog.Logger, check func(context.Context) error, again time.Duration) {
+	for {
+		err := check(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if err == nil {
+			logger.Info("ui_capture_available")
+			return
+		}
+		if !errors.Is(err, serve.ErrUIBusy) {
+			logger.Warn("ui_capture_unavailable", "message", err.Error())
+			return
+		}
+		logger.Warn("ui_capture_unchecked", "message", err.Error())
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(again):
+		}
+	}
+}
+
 func linkExitStatus(outcome link.RunOutcome, err error, logger *slog.Logger) int {
 	if errors.Is(err, link.ErrStoreUnsafe) {
 		return unsafeStoreExitStatus
@@ -364,15 +396,14 @@ func sweepActionLogs(ctx context.Context, root string, logger *slog.Logger) {
 	}
 }
 
-// newPreviewRunner makes the agent supervisor of the machine's previews. A preview runs with the agents'
-// environment, in a checkout that the runner knows.
+// Managed launches receive the runner's base environment without agent settings.
 func newPreviewRunner(opts Options, stateDir string, settings config.Settings, isolation *agents.Isolation, logger *slog.Logger) (*previews.Runner, error) {
 	locator := checkout.Locator{Workspace: filepath.Clean(settings.RepositoriesFolder), StateDir: stateDir}
 	return previews.New(previews.Options{
 		SandboxProgram: isolation.JobSandboxProgram,
 		Scripted:       opts.Runner != nil && opts.Runner.Bubblewrap == "",
 		StateDir:       stateDir,
-		Env:            runnerEnvironment(opts.Getenv, settings.AgentEnvironment),
+		Env:            runnerEnvironment(opts.Getenv, nil),
 		Check: func(ctx context.Context, path string) (string, error) {
 			opened, err := locator.Open(ctx, path)
 			if err != nil {
@@ -500,8 +531,7 @@ func scanOptions(getenv func(string) string, stateDir string) harness.ScanOption
 func runnerOptions(linkOptions *link.RunOptions, opts Options, stateDir string) agents.Options {
 	filter := linkOptions.Filter
 	settings := agents.Options{
-		DebugOutput: debugObserver(opts.DebugOutput, filter),
-		StateDir:    stateDir, Limit: int(linkOptions.Settings.AgentLimit), Env: runnerEnvironment(opts.Getenv, linkOptions.Settings.AgentEnvironment),
+		StateDir: stateDir, Limit: int(linkOptions.Settings.AgentLimit), Env: runnerEnvironment(opts.Getenv, linkOptions.Settings.AgentEnvironment),
 		AntigravityImportXDG: opts.Getenv("XDG_CONFIG_HOME"),
 		Filter: agents.OutputFilter{
 			NewText: func() agents.TextStream { return filter.NewTextStream() },
@@ -561,7 +591,11 @@ func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string
 	settings := runnerOptions(linkOptions, opts, stateDir)
 	if fixture := opts.Runner; fixture != nil {
 		settings.HelperExecutable = fixture.HelperExecutable
-		settings.Launch = agents.ScriptedLaunch(fixture.AdapterPath, fixture.AdapterSHA256, fixture.ScriptDirectory)
+		if fixture.Archive != nil {
+			settings.AdapterCacheDir = filepath.Join(stateDir, "adapter")
+		} else {
+			settings.Launch = agents.ScriptedLaunch(fixture.AdapterPath, fixture.AdapterSHA256, fixture.ScriptDirectory)
+		}
 		settings.Checkpoint = fixture.Checkpoint
 		// A keeper of a scripted test runner ends within minutes when its test is gone.
 		settings.KeeperClientWait = fixtureKeeperClientWait
@@ -599,7 +633,7 @@ func newIsolation(ctx context.Context, opts Options, stateDir, helper string) *a
 	home := opts.Getenv("HOME")
 	searchPath := opts.Getenv("PATH")
 	if searchPath != "" {
-		searchPath = harness.AgentSearchPath(searchPath, home)
+		searchPath = toolpath.SearchPath(searchPath, home)
 	}
 	options := agents.IsolationOptions{StateFolder: stateDir, Home: home, RunnerProgram: helper, SearchPath: searchPath,
 		DisableToolInstall: toolsets.Disabled(opts.Getenv(toolsets.DisableVariable))}
@@ -640,7 +674,7 @@ func runnerEnvironment(getenv func(string) string, owner []string) []string {
 		value := getenv(name)
 		if name == "PATH" && value != "" {
 			// An agent finds its tools only in the folders that the harness scan trusts (issue 1841).
-			value = harness.AgentSearchPath(value, getenv("HOME"))
+			value = toolpath.SearchPath(value, getenv("HOME"))
 		}
 		if value != "" && !listed[name] {
 			env = append(env, name+"="+value)

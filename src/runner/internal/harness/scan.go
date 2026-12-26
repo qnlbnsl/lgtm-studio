@@ -8,13 +8,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/config"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/toolpath"
 )
 
 // Problem says why a harness is not installed. It stays on the machine.
@@ -85,23 +85,23 @@ func DefaultScanOptions(getenv func(string) string) ScanOptions {
 	return options
 }
 
-// Scan looks for the four harnesses and returns one result for each, in the order of Definitions.
+// Scan looks for the supported harnesses and returns one result for each, in the order of Definitions.
 // It runs a harness only from a trusted folder (see walkTrusted), and the harness then finds
 // its tools in its own folder, the trusted folders on the runner's search path, and the
 // trusted system folders. A harness found only in an untrusted folder is reported with ProblemUntrusted.
 func Scan(ctx context.Context, opts ScanOptions) []Found {
-	return scan(ctx, opts, servicePolicy(runtime.GOOS, opts.Home, loadAccounts()), trustedSystemFolders())
+	return scan(ctx, opts, toolpath.ToolCheck(opts.Home), toolpath.SystemFolders())
 }
 
-func scan(ctx context.Context, opts ScanOptions, policy trustPolicy, system []string) []Found {
-	dirs := cleanSearchPath(opts.SearchPath)
+func scan(ctx context.Context, opts ScanOptions, policy func(string) bool, system []string) []Found {
+	dirs := toolpath.Clean(opts.SearchPath)
 	var tools []string
 	for _, dir := range dirs {
-		if info, err := os.Stat(dir); err == nil && info.IsDir() && walkTrusted(dir, policy) {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() && policy(dir) {
 			tools = append(tools, dir)
 		}
 	}
-	probe := versionProbe{home: opts.Home, tools: cleanSearchPath(append(tools, system...)), policy: policy}
+	probe := versionProbe{home: opts.Home, tools: toolpath.Clean(append(tools, system...)), policy: policy}
 	timeout := opts.Timeout
 	if timeout == 0 {
 		timeout = DefaultTimeout
@@ -117,8 +117,15 @@ func scan(ctx context.Context, opts ScanOptions, policy trustPolicy, system []st
 	var scans sync.WaitGroup
 	for i, def := range defs {
 		scans.Go(func() {
+			// OpenCode always launches from the pin, even when another version is on PATH.
+			if def.Name == OpenCode && opts.Pinned != nil && ctx.Err() == nil {
+				if version, ok := opts.Pinned(def.Name); ok && version != "" {
+					found[i] = Found{Harness: def.Name, Installed: true, Version: version}
+					return
+				}
+			}
 			found[i] = scanWithRetries(ctx, def, dirs, probe, timeout, max(opts.Retries, 0), logger)
-			if found[i].Installed || opts.Pinned == nil || ctx.Err() != nil {
+			if def.Name == OpenCode || found[i].Installed || opts.Pinned == nil || ctx.Err() != nil {
 				return
 			}
 			if version, ok := opts.Pinned(def.Name); ok && version != "" {
@@ -157,27 +164,11 @@ func scanWithRetries(ctx context.Context, def Definition, dirs []string, probe v
 	}
 }
 
-func cleanSearchPath(paths []string) []string {
-	var dirs []string
-	seen := make(map[string]bool, len(paths))
-	for _, dir := range paths {
-		if !filepath.IsAbs(dir) {
-			continue
-		}
-		dir = filepath.Clean(dir)
-		if !seen[dir] {
-			seen[dir] = true
-			dirs = append(dirs, dir)
-		}
-	}
-	return dirs
-}
-
 // versionProbe holds what every version probe of one scan shares.
 type versionProbe struct {
 	home   string
 	tools  []string
-	policy trustPolicy
+	policy func(string) bool
 }
 
 // env returns the environment of a probe of a harness in dir: its own folder first,
@@ -217,7 +208,7 @@ func scanHarness(ctx context.Context, def Definition, dirs []string, probe versi
 			if _, err := os.Lstat(path); err != nil {
 				continue
 			}
-			if !walkTrusted(path, probe.policy) {
+			if !probe.policy(path) {
 				if result.Problem == ProblemNotFound {
 					result.Problem, cause = ProblemUntrusted, causeUntrusted
 					result.Path = path
@@ -241,14 +232,19 @@ func scanHarness(ctx context.Context, def Definition, dirs []string, probe versi
 // is its exit status; the cause of one that could not start is the system's error number, such as
 // "text file busy", because the whole error names the path.
 func readVersion(ctx context.Context, def Definition, path, home string, env []string) (string, Problem, string) {
-	if def.Name == Antigravity {
-		private, err := os.MkdirTemp("", "lgtm-agy-version-")
+	if def.Name == Antigravity || def.Name == OpenCode {
+		private, err := os.MkdirTemp("", "lgtm-harness-version-")
 		if err != nil {
 			return "", ProblemFailed, causeNoStart
 		}
 		defer os.RemoveAll(private)
 		home = private
-		env = []string{env[0], "HOME=" + home, "LANG=C", "AGY_CLI_DISABLE_AUTO_UPDATE=true"}
+		env = []string{env[0], "HOME=" + home, "LANG=C"}
+		if def.Name == OpenCode {
+			env = append(env, "OPENCODE_DISABLE_AUTOUPDATE=1", "OPENCODE_DISABLE_MODELS_FETCH=1", "OPENCODE_DISABLE_PROJECT_CONFIG=1")
+		} else {
+			env = append(env, "AGY_CLI_DISABLE_AUTO_UPDATE=true")
+		}
 	}
 	cmd := exec.CommandContext(ctx, path, "--version")
 	cmd.Dir = home

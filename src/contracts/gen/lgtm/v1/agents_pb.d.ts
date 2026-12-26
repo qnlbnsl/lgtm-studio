@@ -9,7 +9,7 @@ import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { InteractiveSupport, RunMode } from "./harness_settings_pb.js";
-import type { AgentModelSelection, ContextTarget, CreateModelProjectIntentRequestSchema, CreateModelProjectIntentResponseSchema, GrantModelOverrideRequestSchema, GrantModelOverrideResponseSchema, ModelContinuationValidation, ModelEffort, ModelLaunchTier, ModelOverrideGrant, ModelResolution, RevokeModelOverrideRequestSchema, RevokeModelOverrideResponseSchema } from "./model_defaults_pb.js";
+import type { AgentModelSelection, ContextTarget, LocalModelFailure, ModelContinuationValidation, ModelEffort, ModelLaunchTier, ModelOverrideGrant, ModelResolution } from "./model_defaults_pb.js";
 
 /**
  * Describes the file lgtm/v1/agents.proto.
@@ -414,6 +414,22 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: lgtm.v1.AgentHandoff handoff = 49;
    */
   handoff?: AgentHandoff | undefined;
+
+  /**
+   * The highest permission level that the agent's profile and its place in the workflow allow. The
+   * server refuses a higher one. Unspecified when they set no limit.
+   *
+   * @generated from field: lgtm.v1.PermissionLevel highest_level = 100;
+   */
+  highestLevel: PermissionLevel;
+
+  /**
+   * True while the agent is stopped only because its sign-in got a new secret. The server starts it
+   * again without the owner once the machine has checked that secret.
+   *
+   * @generated from field: bool renewing_sign_in = 101;
+   */
+  renewingSignIn: boolean;
 };
 
 /**
@@ -792,13 +808,6 @@ export declare type ThreadItem = Message<"lgtm.v1.ThreadItem"> & {
   phaseSteps?: PhaseSteps | undefined;
 
   /**
-   * The structured user authority recorded on its original conversation item.
-   *
-   * @generated from field: lgtm.v1.ModelOverrideGrant model_override_grant = 17;
-   */
-  modelOverrideGrant?: ModelOverrideGrant | undefined;
-
-  /**
    * The immutable selection that this thread item explains.
    *
    * @generated from field: lgtm.v1.ModelResolution model_resolution = 18;
@@ -826,6 +835,13 @@ export declare type ThreadItem = Message<"lgtm.v1.ThreadItem"> & {
    * @generated from field: google.protobuf.Timestamp turn_opened_at = 21;
    */
   turnOpenedAt?: Timestamp | undefined;
+
+  /**
+   * Why a user item was not delivered. Unspecified for every other delivery.
+   *
+   * @generated from field: lgtm.v1.MessageUndeliveredReason undelivered_reason = 180;
+   */
+  undeliveredReason: MessageUndeliveredReason;
 };
 
 /**
@@ -1253,6 +1269,11 @@ export declare const HarnessChoiceSchema: GenMessage<HarnessChoice>;
  * @generated from message lgtm.v1.HarnessDescription
  */
 export declare type HarnessDescription = Message<"lgtm.v1.HarnessDescription"> & {
+  /**
+   * @generated from field: lgtm.v1.LocalModelFailure local_model_failure = 160;
+   */
+  localModelFailure: LocalModelFailure;
+
   /**
    * The adapter version for display.
    *
@@ -2258,6 +2279,20 @@ export enum AgentFailureReason {
    * @generated from enum value: AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED = 26;
    */
   LEVEL_NOT_OFFERED = 26,
+
+  /**
+   * A restart could not reuse the saved model assignment.
+   *
+   * @generated from enum value: AGENT_FAILURE_REASON_MODEL_UNAVAILABLE = 180;
+   */
+  MODEL_UNAVAILABLE = 180,
+
+  /**
+   * Two account readings returned no identity before launch.
+   *
+   * @generated from enum value: AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE = 181;
+   */
+  ACCOUNT_UNREADABLE = 181,
 }
 
 /**
@@ -2376,7 +2411,7 @@ export enum MessageDelivery {
   BEGAN_TURN = 3,
 
   /**
-   * The message did not reach the agent. Its note says so.
+   * The message did not reach the agent. ThreadItem.undelivered_reason says why.
    *
    * @generated from enum value: MESSAGE_DELIVERY_NOT_DELIVERED = 4;
    */
@@ -2387,6 +2422,66 @@ export enum MessageDelivery {
  * Describes the enum lgtm.v1.MessageDelivery.
  */
 export declare const MessageDeliverySchema: GenEnum<MessageDelivery>;
+
+/**
+ * MessageUndeliveredReason says why the server gave a message up. Until then a message waits, also
+ * across a restart, a crash and a resume of its agent.
+ *
+ * @generated from enum lgtm.v1.MessageUndeliveredReason
+ */
+export enum MessageUndeliveredReason {
+  /**
+   * @generated from enum value: MESSAGE_UNDELIVERED_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The agent was stopped before it read the message.
+   *
+   * @generated from enum value: MESSAGE_UNDELIVERED_REASON_AGENT_STOPPED = 1;
+   */
+  AGENT_STOPPED = 1,
+
+  /**
+   * The agent's process died with the message as often as the server sends one message.
+   *
+   * @generated from enum value: MESSAGE_UNDELIVERED_REASON_SEND_LIMIT = 2;
+   */
+  SEND_LIMIT = 2,
+
+  /**
+   * The message belonged to an earlier conversation or model assignment of the agent.
+   *
+   * @generated from enum value: MESSAGE_UNDELIVERED_REASON_REPLACED = 3;
+   */
+  REPLACED = 3,
+
+  /**
+   * The machine did not hand the message to the agent.
+   *
+   * @generated from enum value: MESSAGE_UNDELIVERED_REASON_MACHINE_REFUSED = 4;
+   */
+  MACHINE_REFUSED = 4,
+
+  /**
+   * The agent's program or its machine did not confirm the message.
+   *
+   * @generated from enum value: MESSAGE_UNDELIVERED_REASON_UNCONFIRMED = 5;
+   */
+  UNCONFIRMED = 5,
+
+  /**
+   * The agent's machine was removed.
+   *
+   * @generated from enum value: MESSAGE_UNDELIVERED_REASON_MACHINE_REMOVED = 6;
+   */
+  MACHINE_REMOVED = 6,
+}
+
+/**
+ * Describes the enum lgtm.v1.MessageUndeliveredReason.
+ */
+export declare const MessageUndeliveredReasonSchema: GenEnum<MessageUndeliveredReason>;
 
 /**
  * ToolKind is the kind of a tool call.
@@ -2722,6 +2817,14 @@ export enum ThreadNoteKind {
    * @generated from enum value: THREAD_NOTE_KIND_PROJECT_CHAT_CHANGES = 31;
    */
   PROJECT_CHAT_CHANGES = 31,
+
+  /**
+   * The agent stopped because its machine gave no answer to the check of its sign-in, with the
+   * sign-in's name as the subject.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_SIGN_IN_NOT_CHECKED = 150;
+   */
+  SIGN_IN_NOT_CHECKED = 150,
 }
 
 /**
@@ -2878,37 +2981,6 @@ export declare const ToolStatusSchema: GenEnum<ToolStatus>;
  */
 export declare const AgentService: GenService<{
   /**
-   * Saves one user-authorized creation intent before a grant for a new project.
-   * Requires Lgtm-Request-Key and repository model-policy write authority.
-   *
-   * @generated from rpc lgtm.v1.AgentService.CreateModelProjectIntent
-   */
-  createModelProjectIntent: {
-    methodKind: "unary";
-    input: typeof CreateModelProjectIntentRequestSchema;
-    output: typeof CreateModelProjectIntentResponseSchema;
-  },
-  /**
-   * GrantModelOverride Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
-   *
-   * @generated from rpc lgtm.v1.AgentService.GrantModelOverride
-   */
-  grantModelOverride: {
-    methodKind: "unary";
-    input: typeof GrantModelOverrideRequestSchema;
-    output: typeof GrantModelOverrideResponseSchema;
-  },
-  /**
-   * RevokeModelOverride Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
-   *
-   * @generated from rpc lgtm.v1.AgentService.RevokeModelOverride
-   */
-  revokeModelOverride: {
-    methodKind: "unary";
-    input: typeof RevokeModelOverrideRequestSchema;
-    output: typeof RevokeModelOverrideResponseSchema;
-  },
-  /**
    * WatchAgents sends every agent, then each change. An agent is retained after its machine is
    * removed.
    *
@@ -3017,7 +3089,8 @@ export declare const AgentService: GenService<{
    * "The agent's earlier start is still being cleaned up." A folder held by another lead returns
    * `failed_precondition` with "Another agent holds the folder." A harness whose latest
    * description on the machine does not say signed in returns `failed_precondition` with
-   * "The harness is not signed in on the machine."
+   * "The harness is not signed in on the machine." A machine without a free place returns
+   * `failed_precondition` with "The machine has reached its agent limit."
    * From stage 1, an agent of an archived project returns `failed_precondition`.
    * From stage 1 the server also resumes an agent by itself, by the same rules, after a restart of
    * its machine and after a new runner program could not keep it. An agent that was working then

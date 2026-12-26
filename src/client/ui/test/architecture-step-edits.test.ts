@@ -50,8 +50,8 @@ describe('editing a stop of the tour and a step of a flow', () => {
     await settle();
     expect(root.querySelector('form')).not.toBeNull();
     draw(h(TourStrip, { stops, index: 0, onItem: () => {}, onFlow: () => {}, edit: edit(), ...stepper }));
-    await settle();
-    expect(root.querySelector('form')).toBeNull();
+    // The form closes in an effect, which a busy machine runs later than a fixed wait.
+    await vi.waitFor(() => expect(root.querySelector('form')).toBeNull());
   });
 
   it('marks an edited stop, offers to undo it, and says when edits are not applied', async () => {

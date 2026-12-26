@@ -98,7 +98,7 @@ func newFixture(t *testing.T, parts ...store.Migrations) *fixture {
 
 func fixtureOnStore(t *testing.T, db *store.Store) *fixture {
 	statements := []string{`
-CREATE TABLE machines (id text PRIMARY KEY, host_name text NOT NULL, name text NOT NULL DEFAULT '');
+CREATE TABLE machines (id text PRIMARY KEY, host_name text NOT NULL, name text NOT NULL DEFAULT '', runs_agents boolean DEFAULT true, runs_previews boolean DEFAULT true);
 CREATE TABLE repositories (id text PRIMARY KEY, main_branch text NOT NULL);
 CREATE TABLE repository_folders (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL,
     resolved_path text NOT NULL, first_commit text, root_commits text[] NOT NULL DEFAULT '{}');
@@ -106,7 +106,7 @@ CREATE TABLE projects (id text PRIMARY KEY, lead_agent_id text NOT NULL);
 CREATE TABLE agents (id text PRIMARY KEY, machine_id text NOT NULL, branch text, worktree_path text);
 INSERT INTO repositories VALUES ('r1', 'main');
 INSERT INTO projects VALUES ('p1', '` + lead + `')`,
-		`INSERT INTO machines VALUES ($1, 'desk-host', 'Desk'), ($2, 'laptop-host', '')`,
+		`INSERT INTO machines(id,host_name,name) VALUES ($1, 'desk-host', 'Desk'), ($2, 'laptop-host', '')`,
 		`INSERT INTO agents VALUES ($1, $2, 'lgtm/checkout-flow', '/work/trees/lead')`,
 		`INSERT INTO repository_folders (id,repository_id,machine_id,resolved_path) VALUES ('f1', 'r1', $1, '/work/shop')`,
 	}
@@ -428,7 +428,7 @@ func TestStartStopAndReports(t *testing.T) {
 	if err := start(); err != nil {
 		t.Fatal(err)
 	}
-	f.apply(func(ctx context.Context, tx *store.Tx) error { return f.service.machineRemoved(ctx, tx, desk) })
+	f.apply(func(ctx context.Context, tx *store.Tx) error { return f.service.StopMachine(ctx, tx, desk) })
 	if state, _ := f.state(id); state != lgtmv1.PreviewState_PREVIEW_STATE_STOPPED {
 		t.Fatalf("A preview of a removed machine is %v.", state)
 	}

@@ -20,6 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const (
@@ -353,7 +354,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	t.Cleanup(db.Close)
 	if err := db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
-		agents.Migrations(), Migrations()); err != nil {
+		workflow.Migrations(), agents.Migrations(), Migrations()); err != nil {
 		t.Fatalf("The Requests fixture could not migrate: %v", err)
 	}
 	observer, err := pgx.ConnectConfig(t.Context(), config.ConnConfig.Copy())
@@ -365,12 +366,17 @@ func newFixture(t *testing.T) *fixture {
 		defer cancel()
 		_ = observer.Close(ctx)
 	})
+	return fixtureOnStore(t, db, observer)
+}
+
+func fixtureOnStore(t *testing.T, db *store.Store, observer *pgx.Conn) *fixture {
+	t.Helper()
 	f := &fixture{
 		db: db, observer: observer, registry: machines.NewRegistry(),
 		commands: &commandsDouble{held: map[string]bool{}}, numbers: map[string]uint64{},
 	}
 	f.service = NewService(db, nil, f.registry, f.commands, nil, t.Context())
-	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		machine, err := f.registry.CreateWaiting(ctx, tx, machines.NewMachine{
 			PublicKey: make([]byte, 32), HostName: "Scripted machine", TokenID: newID(t),
 		})

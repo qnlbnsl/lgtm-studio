@@ -40,6 +40,8 @@ stack_compose() {
     esac
 }
 runner_installer() { : >"$work/installed"; }
+active=1
+runner_active() { ((active)); }
 docker() {
     case "$*" in
         'network ls --filter driver=bridge --quiet')
@@ -75,17 +77,21 @@ printf 'Environment=LGTM_RUNNER_STATE_DIR=%s\n' "$work/runner" >"$XDG_CONFIG_HOM
 printf '{"address": "http://127.0.0.1:8790"}\n' >"$work/runner/identity.json"
 
 # updated BINDING runs the update with Compose publishing BINDING and reports whether the runner
-# was updated.
+# was updated. The runner ran before the update.
 updated() {
     rm -f -- "$work/installed"
     published=$1
-    update_runner >/dev/null 2>&1 && [[ -e $work/installed ]]
+    update_runner 1 >/dev/null 2>&1 && [[ -e $work/installed ]]
 }
 
 the_loopback_binding_updates_the_runner() { updated 127.0.0.1:8790; }
 the_network_binding_updates_the_runner() { updated 0.0.0.0:8790; }
 another_port_leaves_the_runner_out() { ! updated 0.0.0.0:8795 && ! updated 127.0.0.1:8795; }
 no_binding_leaves_the_runner_out() { ! updated ''; }
+a_runner_stopped_during_the_update_stays_stopped() {
+    local active=0
+    ! updated 127.0.0.1:8790
+}
 
 # The printed links of the website open in a browser on this computer.
 the_printed_links_name_network_addresses_outside_docker_bridges() {
@@ -120,6 +126,7 @@ check the_loopback_binding_updates_the_runner
 check the_network_binding_updates_the_runner
 check another_port_leaves_the_runner_out
 check no_binding_leaves_the_runner_out
+check a_runner_stopped_during_the_update_stays_stopped
 check the_printed_links_name_network_addresses_outside_docker_bridges
 check the_printed_links_use_loopback_if_interface_names_are_unavailable
 printf '%d passed, %d failed\n' "$passed" "$failed"

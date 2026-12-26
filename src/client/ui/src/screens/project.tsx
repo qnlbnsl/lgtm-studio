@@ -661,7 +661,7 @@ function TaskEventLine({ s, e, commitLink, reviews }: { s: State; e: WireTask['h
   const runs = [e.harness && (HARNESSES[e.harness]?.name || e.harness), e.modelId, e.effortId].filter(Boolean).join(' · ');
   // The note of a verdict begins with the name of its review, which holds what the reviewer saw.
   const review = e.kind === TaskEventKind.REVIEWED ? reviews.find((r) => e.note.startsWith(`Review ${r.label} `)) : undefined;
-  const name = review ? `Review ${review.label}` : '';
+  const name = review ? tx('project.task_event_line.review_label', { label: review.label }) : '';
   return <span>
     {agent && !e.byOwner ? <a class="link" href={href(routeForAgent(s, agent))}>{who}</a> : <b>{who}</b>} {what}
     {runs && <> {tx('board.event.on_runs', { runs })}</>}

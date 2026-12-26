@@ -28,7 +28,7 @@ const (
 var (
 	goTest     = regexp.MustCompile(`(?m)^func\s+Test\w`)
 	pyTest     = regexp.MustCompile(`(?m)^\s*(?:async\s+)?def\s+test_`)
-	jsTest     = regexp.MustCompile(`(?m)^\s*(?:it|test)(?:\.(?:only|skip|todo|fails|failing|concurrent|sequential|fixme|fail|slow|each))*\s*[(` + "`" + `]`)
+	jsTest     = regexp.MustCompile(`(?m)^\s*(?:it|test|Deno\.test|QUnit\.test)(?:\.(?:only|skip|todo|fails|failing|concurrent|sequential|fixme|fail|slow|each))*\s*[(` + "`" + `]`)
 	rustTest   = regexp.MustCompile(`(?m)^\s*#\[(?:\w+::)*test\b`)
 	javaTest   = regexp.MustCompile(`(?m)^\s*@(?:Test|ParameterizedTest)\b`)
 	csTest     = regexp.MustCompile(`(?m)^\s*\[(?:Fact|Theory|Test|TestMethod)\b`)
@@ -86,8 +86,8 @@ func testPattern(file string, isTest bool) *regexp.Regexp {
 }
 
 // isTestFile asks the architecture scanner, so that the import and the Architecture page agree.
-func isTestFile(file string) bool {
-	category, _ := architecture.Classify(file, nil)
+func isTestFile(file string, content []byte) bool {
+	category, _ := architecture.Classify(file, content)
 	return category == linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_TEST
 }
 
@@ -129,14 +129,15 @@ func productFolders(inv *web.RepositoryInventory, files []string, sources map[st
 func hasInterfaceFile(file string) bool {
 	switch strings.ToLower(path.Ext(file)) {
 	case ".tsx", ".jsx", ".svelte", ".vue":
-		return !isTestFile(file)
+		return !isTestFile(file, nil)
 	}
 	return false
 }
 
 // countTestsAndScreens fills the counts of every component. A component whose candidate files were
 // not all read has partial counts, and it gets no estimate for tests or screens.
-func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.RepositoryInventory, groups map[string]*web.ArchitectureComponent, files []string, sources map[string]string, folders map[string]*web.ImportSubpath) {
+func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.RepositoryInventory, groups map[string]*web.ArchitectureComponent, files []string, sources map[string]string, folders map[string]*web.ImportSubpath) map[string]bool {
+	screens := map[string]bool{}
 	record := func(file string, tests, screens uint32, partial bool) {
 		g := groups[sources[file]]
 		g.Tests += tests
@@ -153,7 +154,7 @@ func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.Repo
 	queues := map[string][]string{}
 	var order []string
 	for _, file := range files {
-		isTest := isTestFile(file)
+		isTest := isTestFile(file, nil)
 		if testPattern(file, isTest) == nil && !screenCandidate(file, isTest) {
 			continue
 		}
@@ -191,13 +192,16 @@ func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.Repo
 				record(file, 0, 0, true)
 				continue
 			}
-			isTest := isTestFile(file)
+			isTest := isTestFile(file, b)
 			if re := testPattern(file, isTest); re != nil {
 				n := len(re.FindAllIndex(b, countPerFile+1))
 				record(file, uint32(min(n, countPerFile)), 0, n > countPerFile)
 			}
 			if screenCandidate(file, isTest) {
 				n, ok := screensOf(file, b)
+				if n > 0 {
+					screens[file] = true
+				}
 				record(file, 0, uint32(n), !ok)
 			}
 		}
@@ -210,6 +214,7 @@ func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.Repo
 			inv.Partial = true
 		}
 	}
+	return screens
 }
 
 // screenCap is the number of screens at which the analyzer stops collecting them in one file.

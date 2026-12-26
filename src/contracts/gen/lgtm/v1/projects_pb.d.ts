@@ -8,6 +8,7 @@ import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobu
 import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import type { WorkflowRunState, WorkflowStepState } from "./workflows_pb.js";
 import type { PermissionLevel } from "./agents_pb.js";
 import type { RunMode } from "./harness_settings_pb.js";
 import type { ModelResolution, ModelWorkArea, ScopedModelOverrides } from "./model_defaults_pb.js";
@@ -826,6 +827,44 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: lgtm.v1.ImportStatus import_status = 29;
    */
   importStatus: ImportStatus;
+
+  /**
+   * Each part of the discovery has its result, or the owner goes on without it. Before that the
+   * server takes no scope choice, neither a question of the lead nor an answer of the owner.
+   *
+   * @generated from field: bool import_discovery_settled = 260;
+   */
+  importDiscoverySettled: boolean;
+
+  /**
+   * True for a project that has no repository. Its agents work in a private folder that the machine
+   * keeps for the project, and repository_id names no repository that a list shows.
+   *
+   * @generated from field: bool without_repository = 100;
+   */
+  withoutRepository: boolean;
+
+  /**
+   * The identifier of the workflow of the project's newest run.
+   *
+   * @generated from field: string workflow_id = 101;
+   */
+  workflowId: string;
+
+  /**
+   * Where the newest run of a workflow of steps is. Absent for a workflow of phases, whose stage says
+   * where the project is.
+   *
+   * @generated from field: lgtm.v1.ProjectRun run = 102;
+   */
+  run?: ProjectRun | undefined;
+
+  /**
+   * True while the owner has ended the current import and the lead owes a report.
+   *
+   * @generated from field: bool import_end_requested = 276;
+   */
+  importEndRequested: boolean;
 };
 
 /**
@@ -833,6 +872,40 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
  * Use `create(ProjectSchema)` to create a new message.
  */
 export declare const ProjectSchema: GenMessage<Project>;
+
+/**
+ * ProjectRun says where a project is whose workflow has steps and no phases.
+ *
+ * @generated from message lgtm.v1.ProjectRun
+ */
+export declare type ProjectRun = Message<"lgtm.v1.ProjectRun"> & {
+  /**
+   * The state of the run.
+   *
+   * @generated from field: lgtm.v1.WorkflowRunState state = 1;
+   */
+  state: WorkflowRunState;
+
+  /**
+   * The name of the step that the run is at. Empty after the run ended.
+   *
+   * @generated from field: string step_name = 2;
+   */
+  stepName: string;
+
+  /**
+   * The state of that step.
+   *
+   * @generated from field: lgtm.v1.WorkflowStepState step_state = 3;
+   */
+  stepState: WorkflowStepState;
+};
+
+/**
+ * Describes the message lgtm.v1.ProjectRun.
+ * Use `create(ProjectRunSchema)` to create a new message.
+ */
+export declare const ProjectRunSchema: GenMessage<ProjectRun>;
 
 /**
  * ImportDiscoveryPart records an assignment. A report does not verify a deliverable.
@@ -862,7 +935,7 @@ export declare type ImportDiscoveryPart = Message<"lgtm.v1.ImportDiscoveryPart">
   workerId: string;
 
   /**
-   * A safe progress description.
+   * A safe progress description. For a part that waits or ended without a result, the reason.
    *
    * @generated from field: string detail = 4;
    */
@@ -881,6 +954,13 @@ export declare type ImportDiscoveryPart = Message<"lgtm.v1.ImportDiscoveryPart">
    * @generated from field: bool single_product = 6;
    */
   singleProduct: boolean;
+
+  /**
+   * The owner goes on without the result of this part. A later result still replaces the state.
+   *
+   * @generated from field: bool waived = 260;
+   */
+  waived: boolean;
 };
 
 /**
@@ -1102,6 +1182,27 @@ export declare type CreateRepositoryRequest = Message<"lgtm.v1.CreateRepositoryR
    * @generated from field: string name = 2;
    */
   name: string;
+
+  /**
+   * The shared setup of the two choices in the plus menu.
+   *
+   * @generated from field: lgtm.v1.RepositoryCreation setup = 170;
+   */
+  setup?: RepositoryCreation | undefined;
+
+  /**
+   * Check availability without creating anything.
+   *
+   * @generated from field: bool check_only = 171;
+   */
+  checkOnly: boolean;
+
+  /**
+   * Read the outcome of the original key without advancing it.
+   *
+   * @generated from field: bool status_only = 172;
+   */
+  statusOnly: boolean;
 };
 
 /**
@@ -1109,6 +1210,70 @@ export declare type CreateRepositoryRequest = Message<"lgtm.v1.CreateRepositoryR
  * Use `create(CreateRepositoryRequestSchema)` to create a new message.
  */
 export declare const CreateRepositoryRequestSchema: GenMessage<CreateRepositoryRequest>;
+
+/**
+ * RepositoryCreation describes the reviewed files and the optional GitHub destination.
+ *
+ * @generated from message lgtm.v1.RepositoryCreation
+ */
+export declare type RepositoryCreation = Message<"lgtm.v1.RepositoryCreation"> & {
+  /**
+   * Empty selects the workspace or configured root of this runner.
+   *
+   * @generated from field: string parent_folder = 1;
+   */
+  parentFolder: string;
+
+  /**
+   * Relative text files, including .gitignore. Empty means start clean.
+   *
+   * @generated from field: map<string, string> files = 2;
+   */
+  files: { [key: string]: string };
+
+  /**
+   * @generated from field: string host = 3;
+   */
+  host: string;
+
+  /**
+   * @generated from field: string account = 4;
+   */
+  account: string;
+
+  /**
+   * @generated from field: string owner = 5;
+   */
+  owner: string;
+
+  /**
+   * @generated from field: bool public = 6;
+   */
+  public: boolean;
+
+  /**
+   * @generated from field: bool create_remote = 7;
+   */
+  createRemote: boolean;
+
+  /**
+   * @generated from field: bool publish = 8;
+   */
+  publish: boolean;
+
+  /**
+   * The retained key of a refused attempt being corrected.
+   *
+   * @generated from field: string previous_key = 170;
+   */
+  previousKey: string;
+};
+
+/**
+ * Describes the message lgtm.v1.RepositoryCreation.
+ * Use `create(RepositoryCreationSchema)` to create a new message.
+ */
+export declare const RepositoryCreationSchema: GenMessage<RepositoryCreation>;
 
 /**
  * CreateRepositoryResponse returns the saved repository and the folder for this operation.
@@ -1130,6 +1295,40 @@ export declare type CreateRepositoryResponse = Message<"lgtm.v1.CreateRepository
    * @generated from field: lgtm.v1.RepositoryFolder folder = 2;
    */
   folder?: RepositoryFolder | undefined;
+
+  /**
+   * The path checked by the runner.
+   *
+   * @generated from field: string destination = 170;
+   */
+  destination: string;
+
+  /**
+   * The confirmed GitHub owner and name.
+   *
+   * @generated from field: string remote_created = 171;
+   */
+  remoteCreated: string;
+
+  /**
+   * @generated from field: bool published = 172;
+   */
+  published: boolean;
+
+  /**
+   * @generated from field: bool pending = 173;
+   */
+  pending: boolean;
+
+  /**
+   * @generated from field: bool folder_created = 174;
+   */
+  folderCreated: boolean;
+
+  /**
+   * @generated from field: bool publication_failed = 175;
+   */
+  publicationFailed: boolean;
 };
 
 /**
@@ -1275,6 +1474,31 @@ export declare type CreateProjectRequest = Message<"lgtm.v1.CreateProjectRequest
    * @generated from field: string recover_disconnected_start_id = 18;
    */
   recoverDisconnectedStartId: string;
+
+  /**
+   * The workflow of the project. Empty uses the repository's choice, and then the shipped build
+   * loop. A project without a repository must name one.
+   *
+   * @generated from field: string workflow_id = 100;
+   */
+  workflowId: string;
+
+  /**
+   * True for a project without a repository. repository_id, merge_target and plan_goal_id are then
+   * absent.
+   *
+   * @generated from field: bool without_repository = 101;
+   */
+  withoutRepository: boolean;
+
+  /**
+   * True when the owner picked no account, and sign_in_id only names the one that Studio showed.
+   * Another account of the harness can then lead the project. Without it, sign_in_id is the owner's
+   * choice, and the lead starts, waits and resumes with that account only.
+   *
+   * @generated from field: bool sign_in_preferred = 102;
+   */
+  signInPreferred: boolean;
 };
 
 /**
@@ -2370,6 +2594,14 @@ export declare type ImportExtras = Message<"lgtm.v1.ImportExtras"> & {
    * @generated from field: repeated string suites = 3;
    */
   suites: string[];
+
+  /**
+   * Server-resolved. The SHA-256 in hexadecimal of the test definition that the owner confirmed for
+   * these suites. Another definition never runs in the import.
+   *
+   * @generated from field: string test_definition_sha256 = 260;
+   */
+  testDefinitionSha256: string;
 };
 
 /**
@@ -3303,8 +3535,11 @@ export declare const ProjectService: GenService<{
    * Creation operates locally and refuses an existing entry. The new checkout must
    * be the saved root's canonical direct child at the requested name. The report must
    * match the machine, operation and command. A report with mismatched identifiers
-   * leaves the operation as it was. Success reports both branches as main, a clean
-   * checkout, no first commit or origin, and remote_omitted set to false.
+   * leaves the operation as it was. A clean start reports both branches as main, a clean
+   * checkout, no first commit or origin, and remote_omitted set to false. A reviewed setup can
+   * include starter files and an origin. Reviewed files form one local first commit.
+   * Publication needs separate approval. A check never registers the repository. An interrupted setup retries
+   * with the same key and verifies the original destination and remote before resuming.
    * A correlated but contradictory success produces the path-unusable refusal and
    * changes no folder. A fixed runner refusal means the attempt left no usable new folder.
    * Creation and manual attachment use the same machine-locked resolved-path lookup.

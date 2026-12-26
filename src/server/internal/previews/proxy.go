@@ -86,7 +86,10 @@ func (s *Service) boundProxy(id string, allow func(context.Context, *store.ReadT
 			}
 			var err error
 			rec, err = readRecord(ctx, tx, id, false)
-			return err
+			if err != nil {
+				return err
+			}
+			return checkRoles(ctx, tx, rec.machineID, rec.command != "")
 		})
 		if err != nil || rec.state != stateRunning || s.machines == nil {
 			plain(w, http.StatusBadGateway, errNotRunning.Error())
@@ -95,6 +98,14 @@ func (s *Service) boundProxy(id string, allow func(context.Context, *store.ReadT
 		target := r.URL.RequestURI()
 		if len(target) > maxTargetBytes {
 			plain(w, http.StatusRequestURITooLong, sentenceTargetTooLong)
+			return
+		}
+		if r.Header.Get("Upgrade") != "" {
+			if allow != nil {
+				plain(w, http.StatusForbidden, sentenceBadAnswer)
+				return
+			}
+			s.socket(w, r, rec, target)
 			return
 		}
 		header := r.Header.Clone()
@@ -216,6 +227,8 @@ func (s *Service) ImportPage(id, launch, agent, assignment string) http.Handler 
 
 type Launch struct {
 	ID, Assignment string
+	// SourceCommit is the commit that the checkout contained when the application started.
+	SourceCommit string
 }
 
 // ErrImportStarting is returned only after checking the caller's assignment.
@@ -266,21 +279,21 @@ const importLaunchAccess = ` FROM import_preview_launches b
     AND (owner.id=p.lead_agent_id OR (owner.role='team_lead' AND owner.started_by_agent_id=p.lead_agent_id AND sp.id IS NOT NULL))
     AND owner.state NOT IN ('failed','stopped')
     AND p.import_request_id IS NOT NULL AND NOT p.archived AND NOT p.deleted
-    AND o.setup_policy IN ('prepare','manual') AND NOT o.promoted AND ps.phase_id IN ('define','import')
+    AND o.setup_policy IN ('prepare','manual') AND ps.phase_id IN ('define','import')
     AND (a.id=owner.id OR a.id=p.lead_agent_id
       OR (a.started_by_agent_id=owner.id AND task.id IS NOT NULL AND a.role IN ('builder','test_writer','reviewer'))
       OR (a.started_by_agent_id=owner.id AND a.role='team_lead' AND EXISTS (
           SELECT 1 FROM teams child WHERE child.id=a.id AND NOT child.deleted AND child.project_id=p.id AND cardinality(child.sprint_ids)>0))
       OR (a.role='reviewer' AND a.started_by_agent_id=p.lead_agent_id AND EXISTS(
           SELECT 1 FROM import_reviews r WHERE r.worker_id=a.id AND r.sprint_id=sp.id AND sp.phase_id='verify')))`
-const importAssignment = `b.launch_id,a.start_id || '/' || coalesce(task.id,'') || '/' || coalesce(task.last_event_number,0)::text`
+const importAssignment = `b.launch_id,b.source_commit,a.start_id || '/' || coalesce(task.id,'') || '/' || coalesce(task.last_event_number,0)::text`
 
 // FailedImportLaunch returns no details when the caller lost access or
 // the launch changed while the browser was waiting for startup.
 func FailedImportLaunch(ctx context.Context, q querier, id, agent string, expected *Launch) (*web.ImportPreviewFailure, error) {
 	var current Launch
 	r := record{id: id}
-	err := q.QueryRow(ctx, `SELECT v.port,b.failure_reason,coalesce(b.sprint_id,''),`+importAssignment+importLaunchAccess+` AND v.state IN ('failed','stopped')`, id, agent).Scan(&r.port, &r.reason, &r.sprint, &current.ID, &current.Assignment)
+	err := q.QueryRow(ctx, `SELECT v.port,b.failure_reason,coalesce(b.sprint_id,''),`+importAssignment+importLaunchAccess+` AND v.state IN ('failed','stopped')`, id, agent).Scan(&r.port, &r.reason, &r.sprint, &current.ID, &current.SourceCommit, &current.Assignment)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -298,7 +311,7 @@ func FailedImportLaunch(ctx context.Context, q querier, id, agent string, expect
 func ImportLaunch(ctx context.Context, q querier, id, agent string) (Launch, error) {
 	var info Launch
 	var state string
-	err := q.QueryRow(ctx, `SELECT v.state,`+importAssignment+importLaunchAccess+` AND v.state IN ('running','starting')`, id, agent).Scan(&state, &info.ID, &info.Assignment)
+	err := q.QueryRow(ctx, `SELECT v.state,`+importAssignment+importLaunchAccess+` AND v.state IN ('running','starting')`, id, agent).Scan(&state, &info.ID, &info.SourceCommit, &info.Assignment)
 	if err == nil && state == stateStarting {
 		return info, ErrImportStarting
 	}

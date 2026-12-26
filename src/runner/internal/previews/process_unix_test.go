@@ -14,9 +14,13 @@ import (
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sandbox"
 	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 func watchParent() {
@@ -150,7 +154,10 @@ func TestSandboxedPreviewServes(t *testing.T) {
 	r := sandboxedPreviewRunner(t)
 	got := newReports()
 	command := productVariable + "=serve exec ./product"
-	if outcome := r.Run(&linkv1.RunPreview{FolderTarget: inWorktree(), PreviewId: previewOne, CheckoutPath: dir, Command: command, Port: freePort(t)}, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
+	if err := os.Mkdir(filepath.Join(dir, "static"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if outcome := r.Run(&linkv1.RunPreview{FolderTarget: inWorktree(), PreviewId: previewOne, CheckoutPath: dir, Command: command, ComponentPath: "static", Port: freePort(t)}, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatal(outcome)
 	}
 	got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING)
@@ -201,29 +208,172 @@ func TestImportOfflinePreviewPreparation(t *testing.T) {
 	if _, err := exec.LookPath("npm"); err != nil {
 		t.Skip("npm unavailable")
 	}
-	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "sample"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	for name, data := range map[string]string{
-		"package.json":        `{"name":"example","version":"1.0.0","dependencies":{"sample":"file:./sample"},"scripts":{"postinstall":"touch unexpected"}}`,
-		"sample/package.json": `{"name":"sample","version":"1.0.0"}`,
-		"package-lock.json":   `{"name":"example","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"example","version":"1.0.0","dependencies":{"sample":"file:./sample"}},"node_modules/sample":{"resolved":"sample","link":true},"sample":{"name":"sample","version":"1.0.0"}}}`,
-	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	cmd, err := previewCommand("test -f node_modules/sample/package.json && test ! -e unexpected && echo preview-ready")
+	dir := packageFixture(t, map[string]string{
+		"web/package.json":        `{"name":"example","version":"1.0.0","dependencies":{"sample":"file:./sample"},"scripts":{"postinstall":"touch unexpected"}}`,
+		"web/sample/package.json": `{"name":"sample","version":"1.0.0"}`,
+		"requirements.txt":        "unrelated-root-package==1.0.0",
+		"web/package-lock.json":   `{"name":"example","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"example","version":"1.0.0","dependencies":{"sample":"file:./sample"}},"node_modules/sample":{"resolved":"sample","link":true},"sample":{"name":"sample","version":"1.0.0"}}}`,
+	})
+	runOfflinePreview(t, dir, "web", nil, "test -f web/node_modules/sample/package.json && test ! -e web/unexpected")
+}
+
+func runOfflinePreview(t *testing.T, dir, app string, locks []string, check string) {
+	t.Helper()
+	cmd, err := previewCommand(check + " && echo preview-ready")
 	if err != nil {
 		t.Fatal(err)
 	}
 	cmd.Dir = dir
-	cmd.Env = []string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "npm_config_offline=true"}
-	if _, err := preparePreview(t.Context(), cmd, t.TempDir()); err != nil {
+	cmd.Env = []string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "npm_config_offline=true", "PNPM_CONFIG_OFFLINE=true", "COREPACK_ENABLE_NETWORK=0"}
+	if _, err := preparePreview(t.Context(), cmd, t.TempDir(), []string{app + "/package.json"}, locks); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "preview-ready") {
 		t.Fatalf("preview preparation: %s (%v)", out, err)
 	}
+}
+
+// Both lockfiles resolve the app's dependency entirely inside the checkout.
+// Installing the other workspace would leave an extra link.
+func TestOfflineWorkspacePreview(t *testing.T) {
+	t.Parallel()
+	for _, manager := range []string{"pnpm", "npm"} {
+		t.Run(manager, func(t *testing.T) {
+			if _, err := exec.LookPath(manager); err != nil {
+				t.Skip(err)
+			}
+			files := map[string]string{
+				"requirements.txt":         "unrelated==1.0",
+				"package.json":             `{"name":"root","private":true,"workspaces":["apps/*","libs/*"]}`,
+				"apps/other/package.json":  `{"name":"other","version":"1.0.0"}`,
+				"libs/shared/package.json": `{"name":"shared","version":"1.0.0"}`,
+			}
+			lock, check := "package-lock.json", "test -f node_modules/shared/package.json && test ! -e node_modules/other"
+			if manager == "npm" {
+				files["apps/site/package.json"] = `{"name":"site","version":"1.0.0","dependencies":{"shared":"*"}}`
+				files[lock] = `{"name":"root","lockfileVersion":3,"requires":true,"packages":{
+					"":{"name":"root","workspaces":["apps/*","libs/*"]},
+					"apps/other":{"version":"1.0.0"},
+					"apps/site":{"version":"1.0.0","dependencies":{"shared":"*"}},
+					"libs/shared":{"version":"1.0.0"},
+					"node_modules/other":{"resolved":"apps/other","link":true},
+					"node_modules/shared":{"resolved":"libs/shared","link":true},
+					"node_modules/site":{"resolved":"apps/site","link":true}}}`
+			} else {
+				lock, check = "pnpm-lock.yaml", "test -f apps/site/node_modules/shared/package.json && test ! -e apps/other/node_modules/shared"
+				files["pnpm-workspace.yaml"] = "packages: ['apps/*', 'libs/*']\noffline: true\n"
+				files["apps/site/package.json"] = `{"name":"site","version":"1.0.0","dependencies":{"shared":"workspace:*"}}`
+				files["apps/other/package.json"] = `{"name":"other","version":"1.0.0","dependencies":{"shared":"workspace:*"}}`
+				files[lock] = `lockfileVersion: '9.0'
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+importers:
+  .: {}
+  apps/other:
+    dependencies:
+      shared:
+        specifier: workspace:*
+        version: link:../../libs/shared
+  apps/site:
+    dependencies:
+      shared:
+        specifier: workspace:*
+        version: link:../../libs/shared
+  libs/shared: {}
+`
+			}
+			runOfflinePreview(t, packageFixture(t, files), "apps/site", []string{lock}, check)
+		})
+	}
+}
+
+// The server's TestManagedImportPreview checks the same wire fixture.
+func TestSnapshotToRunningNestedPreview(t *testing.T) {
+	pnpm, err := exec.LookPath("pnpm")
+	if err != nil {
+		t.Skip(err)
+	}
+	r := sandboxedPreviewRunner(t)
+	r.opts.Env = []string{"PATH=" + filepath.Dir(pnpm) + ":/usr/bin:/bin", "HOME=" + os.Getenv("HOME"), "PNPM_CONFIG_OFFLINE=true", "COREPACK_ENABLE_NETWORK=0", "npm_config_offline=true"}
+	dir := packageFixture(t, map[string]string{
+		"package.json":                  `{"name":"root","private":true}`,
+		"requirements.txt":              "not-a-dependency==1",
+		"pnpm-workspace.yaml":           "packages: ['src/client/*', 'src/contracts']\noffline: true\n",
+		"src/client/ui/package.json":    `{"name":"site","dependencies":{"shared":"workspace:*"}}`,
+		"src/client/ui/app/page.tsx":    "export default function Page(){return <main/>}",
+		"src/client/tools/package.json": `{"name":"tools","dependencies":{"shared":"workspace:*"}}`,
+		"src/client/tools/build.ts":     "export const version=1",
+		"src/contracts/package.json":    `{"name":"shared","version":"1.0.0"}`,
+		"pnpm-lock.yaml": `lockfileVersion: '9.0'
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+importers:
+  .: {}
+  src/contracts: {}
+  src/client/ui:
+    dependencies:
+      shared:
+        specifier: workspace:*
+        version: link:../../contracts
+  src/client/tools:
+    dependencies:
+      shared:
+        specifier: workspace:*
+        version: link:../../contracts
+`,
+	})
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "."}, {"-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "site"}} {
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir, cmd.Env = dir, testgit.Env()
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s %v", out, err)
+		}
+	}
+	c, err := (checkout.Locator{Workspace: filepath.Dir(dir)}).Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	inv, err := c.ImportSnapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile("../../../contracts/testdata/preview-package.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := new(linkv1.RunPreview)
+	if err := protojson.Unmarshal(raw, expected); err != nil {
+		t.Fatal(err)
+	}
+	req := new(linkv1.RunPreview)
+	for _, g := range inv.Components {
+		if g.Name == "src/client" {
+			req.ComponentPath, req.PackageManifests, req.WorkspaceLockfiles = g.Name, g.PackageManifests, g.WorkspaceLockfiles
+			req.PreparePackages = len(g.PackageManifests) > 0
+		}
+	}
+	if !proto.Equal(req, expected) {
+		t.Fatalf("scanned scope %v, want %v", req, expected)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "product"), binary, 0700); err != nil {
+		t.Fatal(err)
+	}
+	req.PreviewId, req.Port, req.FolderTarget, req.CheckoutPath, req.SourceCommit = previewOne, freePort(t), inWorktree(), dir, inv.Head
+	req.Command = "test -f src/client/ui/node_modules/shared/package.json && test ! -e src/client/tools/node_modules/shared && " + productVariable + "=serve exec ./product"
+	got := newReports()
+	if outcome := r.Run(req, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
+		t.Fatal(outcome, got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED))
+	}
+	got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING)
 }

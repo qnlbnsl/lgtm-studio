@@ -294,15 +294,15 @@ func (s *Service) watchWaits(ctx context.Context, tx *store.Tx, machineID string
 		return err
 	}
 	for lead, workers := range byLead {
-		for _, worker := range workers {
+		if err := sweepEach(ctx, tx, "wait of a worker", workers, func(w WaitingWorker) string { return w.ID }, func(tx *store.Tx, worker WaitingWorker) error {
 			wait := worker.Wait
 			if checkedAt.Before(wait.AskedAt.Add(s.limits.WaitFirst)) {
-				continue
+				return nil
 			}
 			text := "Review permission request " + wait.ID + " with read_worker for " + worker.ID + " and decide with answer_worker."
-			if err := s.WorkerBoard.WorkerEvent(ctx, tx, worker.ID, lead, "", "permission/"+wait.ID, text, linkv1.PostKind_POST_KIND_BLOCKED); err != nil {
-				return err
-			}
+			return s.WorkerBoard.WorkerEvent(ctx, tx, worker.ID, lead, "", "permission/"+wait.ID, text, linkv1.PostKind_POST_KIND_BLOCKED)
+		}); err != nil {
+			return err
 		}
 	}
 	return nil

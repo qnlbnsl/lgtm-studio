@@ -136,6 +136,7 @@ enum SignInOutcome {
 
 // GetSignInRequest names the sign-in whose secret the machine fetches for a start.
 message GetSignInRequest {
+  string local_model_url = 160;
   // A unique nonce for this fetch, reused only on a transport retry. A runner
   // that can coordinate renewal supplies it before receiving refresh material.
   string renewal_id = 2;

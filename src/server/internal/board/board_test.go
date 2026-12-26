@@ -3,22 +3,22 @@ package board
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
 
 // The agents of the fixture. The project's lead started two builders and a test writer.
@@ -36,15 +36,13 @@ type fixture struct {
 	told  []string
 	// steps are the messages of the first phase that the projects' leads hear, by project.
 	steps map[string]string
-	// folder is the folder of workflow files of the fixture's server.
-	folder string
 }
 
 // newFixture migrates the Workflow and Board parts over stand-ins of the tables of the Projects
 // and Agents parts, with the columns that the Board reads. Project p1 belongs to repository r1,
 // and project p2 to repository r2, which has its own workflow file.
 func newFixture(t *testing.T) *fixture {
-	return newFixtureAt(t, workflow.Migrations(), Migrations())
+	return newFixtureAt(t, workflow.Migrations(), roles.Migrations(), Migrations())
 }
 
 // newFixtureAt is newFixture with the schema at the given migrations of the Workflow and Board parts,
@@ -59,7 +57,11 @@ func newFixtureAt(t *testing.T, migrations ...store.Migrations) *fixture {
 
 // Every upgrade must include the parts already recorded by the fixture.
 func (f *fixture) migrate(migrations ...store.Migrations) error {
-	return f.db.Migrate(f.t.Context(), append(migrations, previews.Migrations())...)
+	migrations = append(migrations, previews.Migrations())
+	if !slices.ContainsFunc(migrations, func(m store.Migrations) bool { return m.Part == "settings" }) {
+		migrations = append(migrations, settings.Migrations())
+	}
+	return f.db.Migrate(f.t.Context(), migrations...)
 }
 
 func fixtureOn(t *testing.T, db *store.Store, migrations ...store.Migrations) *fixture {
@@ -68,17 +70,22 @@ func fixtureOn(t *testing.T, db *store.Store, migrations ...store.Migrations) *f
 	f.write("The stand-in tables could not be made", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
-    goal text NOT NULL DEFAULT 'The goal of the project.', deleted boolean NOT NULL DEFAULT false, code text NOT NULL, import_request_id text);
-CREATE TABLE import_discovery (project_id text,part text,state text DEFAULT 'pending',worker_id text DEFAULT '',detail text DEFAULT '',single_product boolean DEFAULT false);
+    goal text NOT NULL DEFAULT 'The goal of the project.', deleted boolean NOT NULL DEFAULT false, code text NOT NULL, import_request_id text, kind text);
+CREATE TABLE import_discovery (project_id text,part text,state text DEFAULT 'pending',worker_id text DEFAULT '',detail text DEFAULT '',single_product boolean DEFAULT false,waived boolean DEFAULT false,waived_commit text NOT NULL DEFAULT '');
 CREATE TABLE studio_history(repository_id text,commit_id text,delivery_base text,PRIMARY KEY(repository_id,commit_id));
-CREATE TABLE import_options (project_id text,refresh_base text DEFAULT '',parts text DEFAULT '',testing text DEFAULT '',setup_policy text DEFAULT '',run_id text DEFAULT '',baseline_commit text DEFAULT '',failed_baseline_commit text DEFAULT '',baseline_deferred boolean DEFAULT false);
+CREATE TABLE import_options (project_id text,refresh_base text DEFAULT '',parts text DEFAULT '',testing text DEFAULT '',test_definition text DEFAULT '',setup_policy text DEFAULT '',run_id text DEFAULT '',baseline_commit text DEFAULT '',failed_baseline_commit text DEFAULT '',baseline_deferred boolean DEFAULT false);
 ALTER TABLE projects ADD COLUMN import_start_commit text;
+ALTER TABLE projects ADD COLUMN import_checked_commit text NOT NULL DEFAULT '';
 ALTER TABLE projects ADD COLUMN import_extras text NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN import_extras_inventory text NOT NULL DEFAULT '';
 ALTER TABLE projects ADD COLUMN import_status integer DEFAULT 1;
+ALTER TABLE projects ADD COLUMN import_session_number bigint DEFAULT 1;
+ALTER TABLE projects ADD COLUMN import_end_requested boolean DEFAULT false;
 ALTER TABLE projects ADD COLUMN import_scope_ready boolean NOT NULL DEFAULT false;
 CREATE TABLE repositories (id text PRIMARY KEY, letters text NOT NULL);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
     role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL);
+CREATE TABLE thread_items (agent_id text, text text, number bigint, turn bigint, kind text);
 INSERT INTO repositories VALUES ('r1', 'HT'), ('r2', 'LS');
 INSERT INTO projects (id, repository_id, machine_id, lead_agent_id, code)
 VALUES ('p1', 'r1', 'm1', 'lead-1', 'B03'), ('p2', 'r2', 'm1', 'lead-2', 'A01');
@@ -87,36 +94,25 @@ INSERT INTO agents VALUES
     ('lead-2', 'p2', 'm1', 'Project lead', 'lead', NULL, 'claude-code', 'opus', 'high', 'idle'),
     ('builder-1', 'p1', 'm1', 'Builder 1', 'builder', 'lead-1', 'claude-code', 'sonnet', 'medium', 'idle'),
     ('builder-2', 'p1', 'm1', 'Builder 2', 'builder', 'lead-1', 'codex', 'gpt', 'high', 'idle'),
-    ('tester-1', 'p1', 'm1', 'Test writer 1', 'test_writer', 'lead-1', 'codex', 'gpt', 'low', 'idle')`)
+    ('tester-1', 'p1', 'm1', 'Test writer 1', 'test_writer', 'lead-1', 'codex', 'gpt', 'low', 'idle');
+ALTER TABLE agents ADD COLUMN active_turn bigint`)
 		return err
 	})
 	if err := f.migrate(migrations...); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
 
-	// The workflow file of repository r2 starts a sprint in Build instead of Plan.
+	// The workflow of the second project starts a sprint in Build instead of Plan.
 	override := proto.CloneOf(workflow.Shipped().Workflow)
-	override.Name = "Repository loop"
+	override.Id, override.Name = "repository-loop", "Repository loop"
 	for _, phase := range override.GetPhases() {
 		if phase.GetScope() == webv1.PhaseScope_PHASE_SCOPE_SPRINT {
 			phase.First = phase.GetId() == "build"
 		}
 	}
-	body, err := protojson.Marshal(override)
-	if err != nil {
-		t.Fatal(err)
-	}
-	folder := t.TempDir()
-	file, _ := workflow.RepositoryFile("r2")
-	if err := os.MkdirAll(filepath.Join(folder, filepath.Dir(file)), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(folder, file), body, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	workflowtest.Run(t, db, "p2", override)
 
-	f.folder = folder
-	f.board = New(db, nil, workflow.NewService(db, workflow.New(folder, nil)))
+	f.board = New(db, nil, workflow.NewService(db))
 	f.board.SetLeadMessages(func(_ context.Context, _ *store.Tx, machineID, leadID, text string) error {
 		f.told = append(f.told, leadID+": "+text)
 		return nil
@@ -217,9 +213,30 @@ func (f *fixture) finish(workerID string, req *linkv1.FinishTaskRequest) *linkv1
 	if req.Commit != nil && req.TreeId == nil {
 		req.TreeId = proto.String(strings.Repeat("c", 40))
 	}
+	// A pass of a single task needs the evidence line of each check.
+	if subject := f.task(req.GetTaskId()).GetSubjectTaskId(); subject != "" && req.GetVerdict() == linkv1.ReviewVerdict_REVIEW_VERDICT_PASS {
+		req.Summary += f.evidence(subject)
+	}
+	// It also names the head of a clean checkout.
+	if req.HeadCommit == nil {
+		req.HeadCommit = proto.String(strings.Repeat("a", 40))
+		if req.Commit != nil {
+			req.HeadCommit = req.Commit
+		}
+	}
 	return must(f, "finish_task", func(ctx context.Context, tx *store.Tx) (*linkv1.FinishTaskResult, error) {
 		return f.board.FinishTask(ctx, tx, workerID, req)
 	})
+}
+
+// evidence returns an evidence line for each check of a task, to append to the summary of its review.
+func (f *fixture) evidence(taskID string) string {
+	f.t.Helper()
+	text := ""
+	for _, check := range f.task(taskID).GetAcceptance() {
+		text += "\n" + check.GetId() + ": Observed the expected result."
+	}
+	return text
 }
 
 func (f *fixture) task(id string) *webv1.Task {
@@ -372,9 +389,9 @@ func TestPlanAndClaim(t *testing.T) {
 		}
 		return rows.Err()
 	})
-	// Planning reads the project's phase, so each project has a stage from then on.
-	if want := []string{"every_project_stage/", "project_stages/p1", "project_stages/p2",
-		"repository_sprints/r1", "repository_sprints/r2", "sprints/p1", "sprints/p2", "tasks/p1"}; !slices.Equal(feed, want) {
+	// The test starts the run of the second project itself. Planning reads the project's phase, so each project has a stage from then on.
+	if want := []string{"every_project_stage/", "project_stages/p1", "project_stages/p2", "projects/",
+		"repository_sprints/r1", "repository_sprints/r2", "sprints/p1", "sprints/p2", "tasks/p1", "workflow_runs/p2"}; !slices.Equal(feed, want) {
 		t.Errorf("The feed holds %v, want %v.", feed, want)
 	}
 }

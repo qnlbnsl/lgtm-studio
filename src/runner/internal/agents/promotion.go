@@ -18,7 +18,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sessionfiles"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/state"
 )
@@ -36,7 +35,10 @@ func StageChatPromotion(ctx context.Context, stateDir, workspace, source string,
 		!strings.HasPrefix(stage.Branch, "lgtm/") || stage.StartPoint == "" || !filepath.IsAbs(stateDir) {
 		return nil, refusal
 	}
-	attached, _, _ := folders.OpenAttached(ctx, source, stage.FolderTarget)
+	attached, _, err := openProjectSource(ctx, source, stage.FolderTarget, true)
+	if errors.Is(err, errUncommittedBase) {
+		return nil, &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_DIRTY, Detail: errUncommittedBase.Error()}
+	}
 	if attached == nil {
 		return nil, refusal
 	}

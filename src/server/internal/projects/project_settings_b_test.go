@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // Stage 2, part 9, sprint B: the owner renames a project and changes its goal, which the lead hears
@@ -32,7 +33,7 @@ func TestProjectSettingsOfSprintB(t *testing.T) {
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), requests.Migrations(), agents.Migrations(), board.Migrations()); err != nil {
+		projects.Migrations(), workflow.Migrations(), requests.Migrations(), agents.Migrations(), board.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	f.applyLimit(t, f.machine, 4)

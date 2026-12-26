@@ -163,6 +163,8 @@ const (
 // Since stage 2, part 10, every start of Claude Code carries the hash of its agent files, because
 // its settings.json is composed even when no level holds a document (rule 19). The session then
 // reads the source user, the agent's own harness folder, and no other source (rule 26).
+//
+// Since 2026-12-25, a start at the level Read only takes the two plan mode tools from Claude Code.
 func sprintFiveSessionNew(checkout string, starts ...*linkv1.StartAgent) map[string]any {
 	meta := map[string]any{"claudeCode": map[string]any{
 		"options": map[string]any{
@@ -177,10 +179,13 @@ func sprintFiveSessionNew(checkout string, starts ...*linkv1.StartAgent) map[str
 	}}
 	for _, start := range starts {
 		if digest := start.GetInstructionsSha256(); len(digest) != 0 {
-			meta["systemPrompt"] = map[string]any{"append": sprintFiveInstructions(digest)}
+			meta["systemPrompt"] = map[string]any{"append": sprintFiveInstructions(digest) + "\n\n" + runnertest.ToolGuide(start)}
 		}
 		if len(start.GetFilesSha256()) != 0 {
 			meta["claudeCode"].(map[string]any)["options"].(map[string]any)["settingSources"] = []any{"user"}
+		}
+		if start.GetHarness() == "claude" && start.GetPermissionLevel() == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+			meta["claudeCode"].(map[string]any)["options"].(map[string]any)["disallowedTools"] = []any{"ExitPlanMode", "EnterPlanMode"}
 		}
 	}
 	return map[string]any{"cwd": checkout, "mcpServers": []any{}, "_meta": meta}
@@ -1639,6 +1644,9 @@ type lifecycleFixture struct {
 	scenario     func(string, *linkv1.StartAgent) []byte
 	written      map[string]bool
 	scriptFailed bool
+
+	// loseStop cuts the link when the next StopAgent is on its way, and blocks the runner's return.
+	loseStop atomic.Bool
 }
 
 func newLifecycleFixture(t *testing.T, options lifecycleOptions) *lifecycleFixture {
@@ -1809,6 +1817,10 @@ func (f *lifecycleFixture) beforeReply(_ context.Context, frame *linkv1.OpenResp
 	command := frame.GetCommand()
 	if start := command.GetStartAgent(); start != nil {
 		f.writeScript(command.GetId(), start)
+	}
+	if command.GetStopAgent() != nil && f.loseStop.Load() {
+		f.relay.blockNew.Store(true)
+		return false
 	}
 	return true
 }
@@ -2434,11 +2446,13 @@ func testLifecycleExpiredStop(t *testing.T) {
 		declined, ok = f.resultOf(f.leg, stop.GetId(), stop.GetAttempt())
 		return ok
 	})
-	if declined.outcome != commandExpired || !sprintFiveGroupAlive(group.PGID) {
-		t.Fatal("The runner did not decline the expired stop with the group still alive.")
+	// The sweep may have sent the fresh stop while the first one still waited, so the group may have ended.
+	if declined.outcome != commandExpired {
+		t.Fatalf("The runner answered the expired stop with outcome %v.", declined.outcome)
 	}
-	waitFor(t, 20*time.Second, "the ledger to record the expired stop", func() bool {
-		return itemSevenCommandOutcome(t, f.db, stop.GetId()) == "expired"
+	// The sweep settles it as timed out when it comes before the runner's answer.
+	waitFor(t, 20*time.Second, "the ledger to settle the expired stop", func() bool {
+		return slices.Contains([]string{"expired", "timed_out"}, itemSevenCommandOutcome(t, f.db, stop.GetId()))
 	})
 	waitFor(t, 60*time.Second, "a fresh stop for the same start", func() bool {
 		return slices.ContainsFunc(f.delivered(lifecycleStopCommandKind, lead), func(command sprintFiveRelayCommand) bool {

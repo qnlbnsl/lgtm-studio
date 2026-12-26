@@ -110,6 +110,8 @@ type Row struct {
 
 // Plan is what one start shows, in the order of mounting.
 type Plan struct {
+	// LoopbackOnly keeps a local harness off the host and public networks.
+	LoopbackOnly bool
 	// NativeModuleDirs are verified package directories that a module loader can enumerate on macOS.
 	NativeModuleDirs []string
 	Rows             []Row

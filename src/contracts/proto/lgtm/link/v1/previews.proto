@@ -1,6 +1,6 @@
 // The previews that a machine runs. Stage 2, part 9, sprint G.
 //
-// The server sends RunPreview to start the running product of a checkout, and the machine reports
+// The server sends RunPreview to share a registered site or start a checkout product. The machine reports
 // each change of its state. Requests reach a preview through the machine call HttpExchange.
 syntax = "proto3";
 
@@ -11,7 +11,7 @@ import "lgtm/v1/preview.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
-// RunPreview starts a preview. The command expires after 2 minutes. Done means the process started.
+// RunPreview starts a preview. The command expires after 2 minutes. Done means the runner attached to a site or started a process.
 message RunPreview {
   // The identifier of the preview.
   string preview_id = 1;
@@ -26,6 +26,17 @@ message RunPreview {
   FolderTarget folder_target = 5;
   // Owner approved isolated package preparation for this import worktree.
   bool prepare_packages = 6;
+  // Share a locally registered site without a checkout, command or package preparation.
+  bool use_running_site = 120;
+  // The commit whose sources a preview of an import shows. The runner starts the command only in a
+  // checkout whose branch contains it. Empty for every other preview.
+  string source_commit = 280;
+  // Checked repository folder of the imported app. A dot denotes the checkout root.
+  string component_path = 281;
+  // Shared lockfiles shown for this app when the owner approved preparation.
+  repeated string workspace_lockfiles = 282;
+  // Only these packages may be prepared for the selected cell.
+  repeated string package_manifests = 283;
 }
 
 // StopPreviewCommand stops a preview. The command expires after 2 minutes.

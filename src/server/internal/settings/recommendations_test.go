@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,12 +43,12 @@ func TestRecommendations(t *testing.T) {
 			write(func(ctx context.Context, tx *store.Tx) error {
 				for _, q := range []string{
 					"CREATE TABLE projects(id text PRIMARY KEY,repository_id text)",
-					"CREATE TABLE agents(id text PRIMARY KEY,project_id text,machine_id text,start_id text,state text)",
+					closingAgents, closingItems,
 					"CREATE TABLE chats(agent_id text PRIMARY KEY,repository_id text)",
 					"CREATE TABLE machines(id text PRIMARY KEY,approval text,runs_agents boolean)",
 					"INSERT INTO machines VALUES('computer','approved',true)",
 					"INSERT INTO projects VALUES('one','repo-a'),('two','repo-b')",
-					"INSERT INTO agents VALUES('agent','one','computer','start','working')",
+					"INSERT INTO agents(id,project_id,machine_id,start_id,state,role,active_turn,last_turn) VALUES('agent','one','computer','start','working','builder',1,1)",
 				} {
 					if _, err := tx.Exec(ctx, q); err != nil {
 						return err
@@ -64,24 +65,29 @@ func TestRecommendations(t *testing.T) {
 				}
 				return resp.Msg
 			}
-			submit := func(machine string, want bool) {
+			submit := func(request string, want bool) {
 				t.Helper()
 				write(func(ctx context.Context, tx *store.Tx) error {
-					ok, err := SubmitAgentReport(ctx, tx, machine, &linkv1.CallToolRequest{AgentId: "agent", StartId: "start", Tool: &linkv1.CallToolRequest_SubmitSessionReport{SubmitSessionReport: &linkv1.SubmitSessionReportRequest{Outcome: "Timeout in A", Improvement: "Check setup", Category: "rule"}}})
-					if ok != want {
-						t.Fatalf("saved %v, want %v, err %v", ok, want, err)
+					refusal, err := SubmitAgentReport(ctx, tx, &linkv1.CallToolRequest{AgentId: "agent", StartId: "start", ClosingRequestId: request, Tool: &linkv1.CallToolRequest_SubmitSessionReport{SubmitSessionReport: &linkv1.SubmitSessionReportRequest{Outcome: "Timeout in A", Improvement: "Check setup", Category: "rule"}}})
+					if (refusal == "") != want {
+						t.Fatalf("refusal %q, want saved %v, err %v", refusal, want, err)
 					}
 					return err
 				})
 			}
-			submit("computer", false)
+			submit("request", false)
 			cfg := connect.NewRequest(&v1.ConfigureSessionReportsRequest{Enabled: true, ReviewRunnerId: "computer"})
 			cfg.Header().Set(store.RequestKeyHeader, "choose-model")
 			if _, err := svc.ConfigureSessionReports(ctx, cfg); err != nil {
 				t.Fatal(err)
 			}
-			submit("other", false)
-			submit("computer", true)
+			submit("", false)
+			submit("request", false)
+			write(func(ctx context.Context, tx *store.Tx) error {
+				_, err := tx.Exec(ctx, "INSERT INTO session_closings(id,agent_id,project_id,repository_id,state,ask_turn) VALUES('request','agent','one','repo-a','asked',1)")
+				return err
+			})
+			submit("request", true)
 			write(func(ctx context.Context, tx *store.Tx) error {
 				for _, r := range []*v1.AddSessionReportRequest{
 					{Outcome: "Another timeout in A", ProjectId: "one", Category: "rule", Improvement: "Check setup"},
@@ -156,6 +162,16 @@ func TestRecommendations(t *testing.T) {
 			if list("", false).SuggestionCount != 0 || list("repo-b", true).SuggestionCount != 0 || list("repo-a", true).SuggestionCount != 1 {
 				t.Fatal("decision crossed scopes")
 			}
+			// An approved suggestion can become a version of a profile. A rewritten one cannot.
+			write(func(ctx context.Context, tx *store.Tx) error {
+				if reports, err := ApplySuggestion(ctx, tx, item.Id, item.Suggestion); err != nil || len(reports) != 2 || !slices.Contains(reports, item.Id) {
+					t.Fatalf("reports %v, %v", reports, err)
+				}
+				if _, err := ApplySuggestion(ctx, tx, item.Id, "Check setup"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+					t.Fatalf("applied a rewritten suggestion: %v", err)
+				}
+				return nil
+			})
 			write(func(ctx context.Context, tx *store.Tx) error {
 				if err := insertReport(ctx, tx, &v1.AddSessionReportRequest{RepositoryId: "repo-a", Outcome: "Again", Improvement: "Keep the original"}, false, nil); err != nil {
 					return err

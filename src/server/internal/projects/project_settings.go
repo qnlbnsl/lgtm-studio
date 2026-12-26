@@ -210,6 +210,20 @@ func (s *Service) archiveProject(ctx context.Context, tx *store.Tx, id string) (
 	if _, err := s.registry.Lock(ctx, tx, machineID); err != nil && !errors.Is(err, machines.ErrNoMachine) {
 		return nil, err
 	}
+	// The map of an import comes before the project, because its writes lock the repository first. A
+	// refusal below takes this back.
+	if s.CancelImportMap != nil {
+		if err := s.CancelImportMap(ctx, tx, id); err != nil {
+			return nil, err
+		}
+	}
+	// No start waits for a place in an archived project, and a lead whose first start waits ends here. A
+	// refusal below takes this back.
+	if s.stages != nil {
+		if err := s.stages.CancelWaiting(ctx, tx, id); err != nil {
+			return nil, err
+		}
+	}
 	var kind *string
 	var archived bool
 	if err := tx.QueryRow(ctx, "SELECT kind, archived FROM projects WHERE id = $1 FOR UPDATE", id).Scan(&kind, &archived); err != nil {
@@ -234,10 +248,7 @@ SELECT EXISTS (SELECT FROM agents WHERE project_id = $1 AND state NOT IN ('faile
 			return nil, err
 		}
 		if kind != nil && *kind == projectKindImport {
-			// An import that never finished leaves no pending state that would block its replacement.
-			if _, err := tx.Exec(ctx, `
-DELETE FROM repository_imports WHERE state = 'importing'
-AND repository_id = (SELECT repository_id FROM projects WHERE id = $1 AND import_status=$2)`, id, int32(webv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)); err != nil {
+			if err := releaseImport(ctx, tx, id); err != nil {
 				return nil, err
 			}
 		}
@@ -274,7 +285,7 @@ func savedProjectReply(ctx context.Context, tx *store.Tx, id string, reply func(
 	if err := withProjectMerge(ctx, tx, project); err != nil {
 		return nil, err
 	}
-	if err := tx.Record(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved}); err != nil {
+	if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved}); err != nil {
 		return nil, err
 	}
 	return proto.Marshal(reply(project))
@@ -494,7 +505,7 @@ func (s *Service) SetProjectRuleRemovals(record func(context.Context, *store.Tx,
 }
 
 // DeleteProject hides an archived work or import project for good. The project leaves the projects watch
-// through its removed arm. Nothing on a machine is removed, and a deleted project cannot be
+// through its removed arm, and every run of its workflows ends. Nothing on a machine is removed, and a deleted project cannot be
 // restored.
 func (s *Service) DeleteProject(ctx context.Context, req *connect.Request[webv1.DeleteProjectRequest]) (*connect.Response[webv1.DeleteProjectResponse], error) {
 	msg := req.Msg
@@ -522,8 +533,18 @@ func (s *Service) deleteProject(ctx context.Context, tx *store.Tx, id string) ([
 	if kind != projectKindWork && kind != projectKindImport || !archived {
 		return nil, errProjectNotArchived
 	}
+	if s.stages != nil {
+		if err := s.stages.EndProject(ctx, tx, id); err != nil {
+			return nil, err
+		}
+	}
 	if _, err := tx.Exec(ctx, "UPDATE projects SET deleted = true WHERE id = $1", id); err != nil {
 		return nil, err
+	}
+	if kind == projectKindImport {
+		if err := releaseImport(ctx, tx, id); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Record(store.ChangeRef{Topic: "projects", Key: id, Change: store.Removed}); err != nil {
 		return nil, err
@@ -760,4 +781,23 @@ func WorkflowValues(ctx context.Context, tx *store.Tx, projectID string) (*webv1
 	}
 	return &webv1.ProjectSettings{AgentReview: b.agentReview, FullRounds: unsigned(b.fullRounds),
 		StuckPoints: unsigned(b.stuckPoints)}, nil
+}
+
+// An empty claim belongs to the live import. A delivered setup and a
+// surviving Complete project retain the repository's ready state.
+func releaseImport(ctx context.Context, tx *store.Tx, id string) error {
+	_, err := tx.Exec(ctx, `UPDATE repository_imports SET state='ready'
+ WHERE repository_id=(SELECT repository_id FROM projects WHERE id=$1)
+ AND state='importing' AND NOT EXISTS(SELECT 1 FROM projects p WHERE p.repository_id=repository_imports.repository_id
+ AND p.kind='import' AND NOT p.archived AND NOT p.deleted AND p.import_status<>2)`, id)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `DELETE FROM repository_imports WHERE state='ready' AND commit_id=''
+ AND repository_id=(SELECT repository_id FROM projects WHERE id=$1)
+ AND NOT EXISTS(SELECT 1 FROM projects p WHERE p.repository_id=repository_imports.repository_id AND p.kind='import'
+ AND ((NOT p.archived AND NOT p.deleted)
+ OR EXISTS(SELECT 1 FROM import_local_delivery d WHERE d.project_id=p.id AND d.delivered_commit<>'')
+ OR EXISTS(SELECT 1 FROM project_merges m WHERE m.project_id=p.id AND m.state='merged')))`, id)
+	return err
 }

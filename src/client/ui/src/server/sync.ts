@@ -20,7 +20,7 @@ import { agentRecordsReady, applyAgentMachineChange, projectAgentRecords, reopen
 import { applyRepositoryChange } from './repositories';
 import { requestsOffered, startRequestRecords } from './requests';
 import { stopWorkRecords } from './work-records';
-import { rolesOf, testsOffered } from './tests';
+import { rolesOf, rolesOffered } from './tests';
 import { serviceSettings } from './settings';
 import { t } from '../texts';
 import { desktop, desktopSite } from '../desktop';
@@ -244,7 +244,6 @@ function clearRepositorySession(s: State, retainDrafts = false): void {
     subscriptions: [], projects: [], teams: [], agents: [], chatAgents: undefined, pendingProposals: undefined,
     epics: [], sprints: [], tasks: [], requests: [], threads: {}, channels: [], posts: [], notifications: [],
     gitUi: {},
-    boardRevision: 0,
     usage: { rows: [], limits: {}, review: { ranAt: 0, findings: [] } },
   });
   if (!retainDrafts) s.drafts = Object.create(null);
@@ -481,7 +480,7 @@ export async function connect(text: string, onReady?: () => void): Promise<void>
     onReady?.();
   } catch (e) {
     if (generation !== mine) return;
-    update((s) => { s.server = { ...s.server, status: 'unreachable', error: e instanceof WrongServer ? e.message : `No LGTM Studio server answers at ${addressLabel(url)}.` }; });
+    update((s) => { s.server = { ...s.server, status: 'unreachable', error: e instanceof WrongServer ? e.message : t('server.sync.connect.no_lgtm_studio_server_answers_at', { address_label: addressLabel(url) }) }; });
   }
 }
 
@@ -675,10 +674,10 @@ export async function createRunnerToken(scope: SessionScope, confirmedAddress: s
 }
 export const revokeRunnerToken = (scope: SessionScope, tokenId: string) =>
   machineCall(scope, (clients) => clients.revokeRunnerToken({ tokenId }, { signal: scope.signal })).then(() => {}, () => {});
-/** The roles of a machine (stage 2, part 11). A server without the TestService takes no roles. */
-export interface RunnerRoles { runsAgents: boolean; runsTests: boolean }
+/** The roles of a machine (stage 2, part 11). */
+export interface RunnerRoles { runsAgents: boolean; runsTests: boolean; runsPreviews: boolean }
 export const approveRunner = (scope: SessionScope, id: string, name: string, roles?: RunnerRoles) =>
-  machineCall(scope, (clients) => clients.approveRunner({ id, name, ...(roles && testsOffered() && roles) }, { signal: scope.signal })).then(() => {});
+  machineCall(scope, (clients) => clients.approveRunner({ id, name, ...(roles && rolesOffered() && roles) }, { signal: scope.signal })).then(() => {});
 /** Sets the roles of an approved machine and its test slots, where zero means the number of processors. */
 export const setRunnerRoles = (scope: SessionScope, id: string, roles: RunnerRoles, testSlots: number) =>
   machineCall(scope, (clients) => clients.setRunnerRoles({ id, ...roles, testSlots }, { signal: scope.signal })).then(() => {});
@@ -691,15 +690,13 @@ export const reconnectRunner = (scope: SessionScope, id: string) =>
 export const removeRunner = (scope: SessionScope, id: string) =>
   machineCall(scope, (clients) => clients.removeRunner({ id }, { signal: scope.signal })).then(() => {});
 
-// A map or a preview belongs to a project, or to the main checkout of a repository. The screens
+// A preview belongs to a project, or to the main checkout of a repository. The screens
 // name the second as "repository:" and the repository's id.
 const place = (id: string) => (id.startsWith('repository:') ? { projectId: '', repositoryId: id.slice(11) } : { projectId: id, repositoryId: '' });
 
-// ---- the codebase map of a project ---------------------------------------------------
-
 // ---- the running product of a project -------------------------------------------------
 export interface PreviewView {
-  id: string; name: string; command: string; port: number; machine: string; machineId: string; branch: string;
+  id: string; name: string; command: string; useRunningSite: boolean; port: number; machine: string; machineId: string; branch: string;
   state: 'stopped' | 'starting' | 'running' | 'failed'; error: string; startedAt: number;
   importFailure?: ImportPreviewFailure;
 }
@@ -723,7 +720,7 @@ export function watchPreviews(projectId: string, onChange: (list: PreviewView[])
           else if (change.case === 'removedId') list.delete(change.value);
           else continue;
           onChange([...list.values()].map((p) => ({
-            id: p.id, name: p.name, command: p.command, port: p.port, machine: p.runnerName, machineId: p.runnerId, branch: p.branch,
+            id: p.id, name: p.name, command: p.command, useRunningSite: p.useRunningSite, port: p.port, machine: p.runnerName, machineId: p.runnerId, branch: p.branch,
             state: PREVIEW_STATES[p.state] ?? 'stopped', importFailure: p.importFailure, error: p.error, startedAt: p.startedAt ? timestampMs(p.startedAt) : 0,
           })));
         }
@@ -736,9 +733,9 @@ export function watchPreviews(projectId: string, onChange: (list: PreviewView[])
   })();
   return () => stop.abort();
 }
-export async function openPreview(scope: SessionScope, id: string): Promise<PreviewFrame> {
+export async function openPreview(scope: SessionScope, id: string, frameId = '', ownTab = false): Promise<PreviewFrame> {
   scope.signal.throwIfAborted();
-  const { frame } = await scope.clients.previews.openPreview({ id }, { signal: scope.signal });
+  const { frame } = await scope.clients.previews.openPreview({ id, frameId, ownTab }, { signal: scope.signal });
   scope.signal.throwIfAborted();
   if (!frame) throw new Error(t('server.sync.labels.the_server_gave_no_address_for_the'));
   return { id: frame.id, url: onServer(frame.url, scope.url), expiresAt: frame.expiresAt ? timestampMs(frame.expiresAt) : 0 };

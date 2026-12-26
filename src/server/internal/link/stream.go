@@ -48,9 +48,13 @@ func (s *Service) serve(ctx context.Context, handle *Handle, frames <-chan recei
 		if session != nil {
 			writeContext = session.writeContext
 		}
-		return transport.Send(writeContext, func() error {
+		err := transport.Send(writeContext, func() error {
 			return stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Command{Command: command}})
 		})
+		if err == nil {
+			s.streaming.options.Diagnostics.Command(machineID, command)
+		}
+		return err
 	}
 	replayComplete := handle.admissionMark >= handle.replayThrough
 	checkIdentity, tryCommand := true, true
@@ -154,10 +158,15 @@ func (s *Service) dispatchClassified(ctx context.Context, machineID, streamID st
 	}
 	switch kind := frame.request.GetKind().(type) {
 	case *linkv1.OpenRequest_Heartbeat:
-		if err := link.state.Heartbeat(ctx, machineID, streamID, kind.Heartbeat); err != nil {
+		approved, err := link.state.Heartbeat(ctx, machineID, streamID, kind.Heartbeat)
+		if err != nil {
 			return 0, false, err
 		}
-		err := send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_HeartbeatAck{HeartbeatAck: &linkv1.HeartbeatAck{}}})
+		ack := &linkv1.HeartbeatAck{}
+		if approved {
+			ack.DiagnosticGeneration = link.options.Diagnostics.Heartbeat(machineID, kind.Heartbeat.Diagnostic)
+		}
+		err = send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_HeartbeatAck{HeartbeatAck: ack}})
 		return 0, err == nil, err
 	case *linkv1.OpenRequest_Event:
 		result, err := link.state.applyEventClassified(ctx, machineID, streamID, kind.Event, link.options.Seams.BeforeEventCommit)
@@ -168,6 +177,7 @@ func (s *Service) dispatchClassified(ctx context.Context, machineID, streamID st
 			return 0, false, err
 		}
 		if result.Applied {
+			link.options.Diagnostics.Applied(machineID, kind.Event)
 			link.options.Logger.Info("link_event_applied", "machine_id", machineID, "sequence", result.Mark)
 			if hook := link.options.Seams.BeforeEventAck; hook != nil {
 				hook(ctx, machineID, result.Mark)
@@ -214,6 +224,7 @@ func (s *streamingService) checkFrame(ctx context.Context, machineID, streamID s
 				return false, err
 			}
 		}
+		s.options.Diagnostics.Result(machineID, result)
 		outcome := result.GetOutcome()
 		return result.GetLastEventNumber() <= math.MaxInt64 &&
 			outcome >= linkv1.CommandOutcome_COMMAND_OUTCOME_DONE &&
@@ -222,14 +233,16 @@ func (s *streamingService) checkFrame(ctx context.Context, machineID, streamID s
 	return false, nil
 }
 
-// The controls observe the reader and let tests drive its monotonic watchdog.
+// Tests can observe the reader, drive its watchdog and shorten writer waits.
 type streamControlsKey struct{}
 
 type streamControls struct {
-	now          func() time.Time
-	timer        func(time.Duration) (<-chan time.Time, func())
-	afterReceive func(*linkv1.OpenRequest, error)
-	readerDone   func()
+	writerWait    time.Duration
+	onWriterRetry func()
+	now           func() time.Time
+	timer         func(time.Duration) (<-chan time.Time, func())
+	afterReceive  func(*linkv1.OpenRequest, error)
+	readerDone    func()
 }
 
 func steadyControls(ctx context.Context) streamControls {

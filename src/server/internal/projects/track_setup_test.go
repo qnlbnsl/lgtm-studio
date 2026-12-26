@@ -22,6 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const (
@@ -84,7 +85,7 @@ func newSetupFixture(t *testing.T) *setupFixture {
 
 // setupParts names every part that the database of a set-up fixture holds.
 func setupParts(more ...store.Migrations) []store.Migrations {
-	return append([]store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
+	return append([]store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations(),
 		requests.Migrations(), agents.Migrations(), previews.Migrations(), terminals.Migrations(), actions.Migrations(), testruns.Migrations()}, more...)
 }
 
@@ -317,14 +318,28 @@ SELECT lead_agent_id FROM projects WHERE repository_id = $1 AND kind = 'reposito
 
 // TestSetUpRepositoryAgentRefused checks a clone whose repository agent cannot start: the folder
 // is stored, and the set-up stays failed with the reason until the agent starts on the folder (m6
-// of the conformance review of repositories in full).
+// of the conformance review of repositories in full). An unexpected error of the start does the same,
+// because the report would never apply otherwise.
 func TestSetUpRepositoryAgentRefused(t *testing.T) {
 	t.Parallel()
+	for name, unexpected := range map[string]bool{"a full machine": false, "an unexpected error": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			setUpWithARefusedAgent(t, unexpected)
+		})
+	}
+}
+
+func setUpWithARefusedAgent(t *testing.T, unexpected bool) {
 	f := newSetupFixture(t)
 	repository := f.track(t, setupLink, "track-refused").GetId()
 	f.setUp(t, repository, "setup-refused")
 	operation, command, _ := f.clone(t, repository)
-	f.applyLimit(t, f.machine, 0)
+	if unexpected {
+		execProjectMigrationSQL(t, f.observer, "ALTER TABLE project_test_leads RENAME TO project_test_leads_gone")
+	} else {
+		f.applyLimit(t, f.machine, 0)
+	}
 	f.apply(t, clonedFacts(operation, command))
 	refused := f.repository(t, repository)
 	if len(refused.GetFolders()) != 1 || refused.GetSetup().GetState() != webv1.RepositorySetupState_REPOSITORY_SETUP_STATE_FAILED ||
@@ -336,6 +351,9 @@ func TestSetUpRepositoryAgentRefused(t *testing.T) {
 		t.Fatal("A refused agent must leave no project.")
 	}
 
+	if unexpected {
+		execProjectMigrationSQL(t, f.observer, "ALTER TABLE project_test_leads_gone RENAME TO project_test_leads")
+	}
 	f.applyLimit(t, f.machine, 4)
 	msg := createProjectRequest(f.machine, repository)
 	msg.Kind = webv1.ProjectKind_PROJECT_KIND_REPOSITORY

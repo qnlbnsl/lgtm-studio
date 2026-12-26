@@ -2,6 +2,10 @@ package store
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -43,6 +47,85 @@ type feedReaderOptions struct {
 	onReadError     func(error)
 	afterAcquire    func(context.Context, *ReadTx, int64) error
 	onPage          func(feedPage)
+	// readHead replaces one try of the first read of the head.
+	readHead func(context.Context) (int64, error)
+}
+
+// The first read of the feed waits longer and tries less often after each error, up to these limits.
+const (
+	firstReadPause    = 100 * time.Millisecond
+	firstReadMaxPause = 2 * time.Second
+	firstReadMaxTry   = 15 * time.Second
+)
+
+// firstReadError is a try of the first read that ended without the head of the feed.
+type firstReadError struct{ cause error }
+
+func (e *firstReadError) Error() string {
+	detail := e.cause.Error()
+	var known *Error
+	if errors.As(e.cause, &known) && known.SQLState != "" {
+		detail += " SQLSTATE " + known.SQLState + "."
+	}
+	return "The first read of the change feed errored: " + detail
+}
+
+func (e *firstReadError) Unwrap() error { return e.cause }
+
+// firstHead reads the head of the feed. A slow disk or a busy database can end one read, so it tries
+// again until ctx ends, with more time for each new try. It stops at once for an error that would return.
+func (s *Store) firstHead(ctx context.Context, report func(error), read func(context.Context) (int64, error)) (int64, error) {
+	if read == nil {
+		read = func(ctx context.Context) (head int64, err error) {
+			err = s.readFeedOnce(ctx, func(ctx context.Context, tx *ReadTx) error {
+				head, err = readHead(ctx, tx)
+				return err
+			})
+			return head, err
+		}
+	}
+	var last error
+	for limit, pause := feedPageTimeout, firstReadPause; ; limit, pause = min(2*limit, firstReadMaxTry), min(2*pause, firstReadMaxPause) {
+		try, cancel := context.WithTimeout(ctx, limit)
+		head, err := read(try)
+		cancel()
+		if err == nil {
+			return head, nil
+		}
+		if ctx.Err() == nil {
+			last = &firstReadError{cause: err}
+			if !s.readCanPass(err) {
+				return 0, last
+			}
+			if report != nil {
+				report(last)
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(pause):
+				continue
+			}
+		}
+		if last == nil {
+			return 0, ctx.Err()
+		}
+		return 0, fmt.Errorf("%w: %w", ctx.Err(), last)
+	}
+}
+
+// readCanPass reports whether the same read can succeed later without a change to the database.
+func (s *Store) readCanPass(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) || Retryable(err) {
+		return true
+	}
+	var known *Error
+	if s.sqlite != nil || !errors.As(err, &known) {
+		return false
+	}
+	// The codes of PostgreSQL name a lost connection, exhausted resources and a server that starts or stops.
+	return known.connection || slices.ContainsFunc([]string{"08", "53", "57P"}, func(prefix string) bool {
+		return strings.HasPrefix(known.SQLState, prefix)
+	})
 }
 
 // Snapshot reads the feed head and loads records in one read-only repeatable read.
@@ -103,10 +186,15 @@ FROM feed_retention WHERE singleton`).Scan(&head)
 func (s *Store) withFeedRead(ctx context.Context, read func(context.Context, *ReadTx) error) error {
 	ctx, cancel := context.WithTimeout(ctx, feedPageTimeout)
 	defer cancel()
+	return s.readFeedOnce(ctx, read)
+}
+
+// readFeedOnce reads on the connection that is reserved for the feed. The caller sets the limit.
+func (s *Store) readFeedOnce(ctx context.Context, read func(context.Context, *ReadTx) error) error {
 	if s.sqlite != nil {
 		return readSQLite(ctx, s.sqlite.pages, read)
 	}
-	return withTransaction(ctx, s.pagePool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly},
+	return withTransaction(ctx, s.pagePool, nil, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly},
 		func(ctx context.Context, tx pgx.Tx) error { return read(ctx, &ReadTx{tx: tx}) })
 }
 

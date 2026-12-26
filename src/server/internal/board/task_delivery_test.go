@@ -7,6 +7,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -18,12 +19,12 @@ func personalWorkflow(t *testing.T) *fixture {
 	if err := db.Migrate(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	return fixtureOn(t, db, workflow.Migrations(), Migrations())
+	return fixtureOn(t, db, workflow.Migrations(), roles.Migrations(), Migrations())
 }
 
 func TestSQLiteBoardFixtureRemigration(t *testing.T) {
 	f := personalWorkflow(t)
-	if err := f.migrate(workflow.Migrations(), Migrations()); err != nil {
+	if err := f.migrate(workflow.Migrations(), roles.Migrations(), Migrations()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -42,7 +43,7 @@ func TestTaskDelivery(t *testing.T) {
 
 func testTaskDelivery(t *testing.T, f *fixture) {
 	f.write("add reviewer", func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO agents VALUES ('reviewer-1','p1','m1','Reviewer','reviewer','lead-1','codex','gpt','high','idle')`)
+		_, err := tx.Exec(ctx, `INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id, harness, model_id, effort_id, state) VALUES ('reviewer-1','p1','m1','Reviewer','reviewer','lead-1','codex','gpt','high','idle')`)
 		return err
 	})
 	sprint := f.plan(lead, "Deliver")
