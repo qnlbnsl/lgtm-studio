@@ -7124,3 +7124,13 @@ The drawing looks right in these cases, but the lead does not learn that the lay
 What must hold: the share follows the visible pixels, and the limit of 90% applies before rounding.
 Every deployment mode behaves in the same way.
 Where: `tools/ui-capture/studio.mjs`.
+
+## 2724. The previews of an ended import keep running and can take many gigabytes
+
+Found on 2026-12-26 in a real import. State: open. Priority: P1.
+The owner ended an import, and Studio removed the folder of the team, but its four previews kept running in that removed folder.
+They held about 14 gigabytes of memory together, and one of them held more than 9 gigabytes after three hours.
+Nothing in Studio showed the memory or the leftover processes.
+What must hold: a preview ends with its team, its import or its folder, and a preview that takes too much memory is stopped and named.
+Every deployment mode behaves in the same way.
+Where: `src/runner/internal/previews/run.go`; `src/server/internal/previews/service.go`.
