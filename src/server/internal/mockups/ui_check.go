@@ -25,6 +25,8 @@ type uiRegion struct {
 	Element         string
 	Scores          *pb.UiScores
 	Browser, Design []byte
+	// A picture supplies the element, so the comparators have nothing to measure. The lead decides.
+	Picture bool
 }
 type uiCheck struct {
 	Missing                bool
@@ -32,6 +34,8 @@ type uiCheck struct {
 	Placement, Interaction bool
 	Renders                [][]byte
 	Regions                []uiRegion
+	// The layer that breaks the placement, and the layers that are pictures instead of drawings.
+	Problem, Pictures string
 }
 
 func (s *Service) compareUI(ctx context.Context, j *uiJob, raw []byte) (uiCheck, error) {
@@ -42,6 +46,7 @@ func (s *Service) compareUI(ctx context.Context, j *uiJob, raw []byte) (uiCheck,
 	if check.Missing {
 		return uiCheck{Missing: true}, nil
 	}
+	check.Problem, check.Pictures = uiSentence(check.Problem), uiSentence(check.Pictures)
 	if len(check.Renders) == 0 || len(check.Renders) > 2 || check.Placement && j.Kind == "component" && len(check.Renders) != 2 {
 		return check, errMachineReply
 	}
@@ -69,6 +74,15 @@ func (s *Service) compareUI(ctx context.Context, j *uiJob, raw []byte) (uiCheck,
 		}
 	}
 	return check, nil
+}
+
+// A sentence of the editor can name layers of the page.
+func uiSentence(text string) string {
+	text = strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), "")
+	if len(text) > 1024 {
+		text = strings.ToValidUTF8(text[:1024], "")
+	}
+	return text
 }
 
 // Two copies of this size fit into one answer to the agent.
@@ -140,7 +154,7 @@ func (r uiRegion) evidence() (string, string, string, error) {
 			count++
 		}
 	}
-	if count == 0 {
+	if count == 0 && !r.Picture {
 		return "", "", "", errMachineReply
 	}
 	verdict := "review"
@@ -254,7 +268,7 @@ func saveUICheck(ctx context.Context, tx *store.Tx, repo, key string, check uiCh
 			return e
 		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest)
+	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5,placement_problem=$6,picture_layers=$7 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest, check.Problem, check.Pictures)
 	if err != nil {
 		return err
 	}
@@ -277,7 +291,8 @@ var uiVerdicts = map[string]pb.UiVerdict{"review": pb.UiVerdict_UI_VERDICT_REVIE
 
 func uiPage(ctx context.Context, tx *store.Tx, repo, key string, offset uint32) (*pb.CallToolResponse, error) {
 	result := &pb.CheckUiItemResult{}
-	err := tx.QueryRow(ctx, "SELECT placement_ok,interaction_ok,visual_ok FROM ui_items WHERE repository_id=$1 AND item_key=$2 AND checked", repo, key).Scan(&result.PlacementOk, &result.InteractionOk, &result.VisualOk)
+	var problem, pictures string
+	err := tx.QueryRow(ctx, "SELECT placement_ok,interaction_ok,visual_ok,placement_problem,picture_layers FROM ui_items WHERE repository_id=$1 AND item_key=$2 AND checked", repo, key).Scan(&result.PlacementOk, &result.InteractionOk, &result.VisualOk, &problem, &pictures)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return toolRefusal(errInvalid)
 	}
@@ -285,7 +300,10 @@ func uiPage(ctx context.Context, tx *store.Tx, repo, key string, offset uint32) 
 		return nil, err
 	}
 	if !result.PlacementOk {
-		result.Problems = append(result.Problems, "The frame, dimensions or component placements differ from the capture.")
+		result.Problems = append(result.Problems, strings.TrimSpace("The frame, dimensions or component placements differ from the capture. "+problem))
+	}
+	if pictures != "" {
+		result.Problems = append(result.Problems, pictures)
 	}
 	if !result.InteractionOk {
 		result.Problems = append(result.Problems, "The preview state, click destination or prototype links differ from the recording.")
