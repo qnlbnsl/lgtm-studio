@@ -2,8 +2,9 @@
 const q = (s) => JSON.stringify(s);
 const num = (n) => Math.round(n * 10000) / 10000;
 
-// The browser blurs a shadow with half of its radius, and the design tool with 0.43 of it.
-const blurred = (shadow) => shadow.replace(/((?:inset )?\S+ \S+ )(\S+)( \S+ #)/g, (_, before, blur, after) => before + num(blur * 0.5 / 0.43) + after);
+// The browser blurs a shadow with half of its radius, and the design tool with 0.43 of it. The first
+// shadow of a style sheet lies on top, and the first effect of a layer lies below the others.
+const blurred = (shadow) => shadow.split(', ').reverse().join(', ').replace(/((?:inset )?\S+ \S+ )(\S+)( \S+ [#r])/g, (_, before, blur, after) => before + num(blur * 0.5 / 0.43) + after);
 
 function frameProps(n, inLayout, rasterOk) {
   const p = [`name={${q(n.name)}}`];
@@ -38,7 +39,7 @@ function frameProps(n, inLayout, rasterOk) {
 export function textBox(n, inLayout = false) {
   const side = n.trunc || inLayout && !n.absolute ? undefined : { center: 0.5, right: 1, end: 1 }[n.align];
   if (side === undefined) return { x: n.x, w: n.w };
-  const w = Math.ceil(n.w) + 4;
+  const w = Math.ceil(n.w) + (n.foreign ? Math.ceil(n.w / 4) : 4);
   return { x: n.x - (w - n.w) * side, w };
 }
 
@@ -46,7 +47,7 @@ export function textBox(n, inLayout = false) {
 // sizes, so a row that a browser centres on half a pixel, or a badge after a word, would move.
 export function exactLayout(n) {
   const l = n.layout, kids = (n.children || []).filter(c => !c.absolute);
-  if (!l || !kids.length) return false;
+  if (!l || !kids.length || kids.some(c => c.foreign)) return false;
   const row = l.dir === 'row', size = c => {
     const text = c.t === 'text' && !c.trunc;
     const w = text ? Math.ceil(c.w - 0.02) : c.w, h = text ? Math.ceil(c.h - 0.02) : c.h;

@@ -26,3 +26,9 @@ fontManager.setHostFontLoader(async (family, style) => {
   if (!decoded.has(face.data)) decoded.set(face.data, sfntFont(new Uint8Array(Buffer.from(face.data, 'base64')).buffer));
   return decoded.get(face.data);
 });
+
+/** Whether the page has its own italic letters for a family. A family that it did not load is left to the editor. */
+export const hasItalic = family => {
+  const faces = fonts.filter(face => face.family.toLowerCase() === family.toLowerCase());
+  return !faces.length || faces.some(face => /^(italic|oblique)/.test(face.style));
+};

@@ -72,7 +72,7 @@ export async function replay(items, { image = process.env.LGTM_UI_EDITOR_IMAGE |
     const row = { component, state, ...drawn[i] };
     if (row.error || !row.renders) return { ...row, pass: false, regions: [] };
     row.regions = (await Promise.all(row.renders.map(async (design, copy) =>
-      (await studio({ compare: { browser: capture.browser, design, spec: capture.spec, kind: 'component' } }))
+      (await studio({ compare: { browser: capture.browser, design, spec: capture.spec, kind: capture.script.selector ? 'component' : 'screen' } }))
         .map(r => ({ ...r, copy, verdict: verdict(r) }))))).flat();
     row.pass = row.placement && !row.regions.length;
     return row;

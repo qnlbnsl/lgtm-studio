@@ -14,6 +14,17 @@ function vector(markup) {
   valid(!tags.trim() && !/\son\w+=|\shref=|url\((?!#)/i.test(markup));
 }
 
+// A text in a font of the machine, which the page did not load, is drawn in another font here. Its
+// width then says nothing about its place, so the layers beside it get places of their own and the
+// placement check leaves the width to the comparison of the pictures.
+export function markForeignText(job) {
+  const own = job.Capture?.fonts && new Set(job.Capture.fonts.map(f => f.family.toLowerCase()));
+  if (own) (function visit(n) {
+    if (n.t === 'text' && !own.has(n.font.toLowerCase())) n.foreign = true;
+    n.children?.forEach(visit);
+  })(job.Capture.spec);
+}
+
 export function renderSpec(job, masterNames) {
   const { script, spec } = job.Capture;
   const defaults = new Map((script.defaults || []).map(v => [v.property, v.value ?? '']));
@@ -233,7 +244,7 @@ export function placementProblem(graph,root,job) {
     if (!top && (!near(n.x,box.x)||!near(n.y,s.y))) {
       return name + ' is at ' + round(n.x) + ',' + round(n.y) + ' instead of ' + round(box.x) + ',' + round(s.y) + '.';
     }
-    if (!near(n.width,box.w) || !near(n.height,s.h)) {
+    if (!s.foreign && !near(n.width,box.w) || !near(n.height,s.h)) {
       return name + ' is ' + round(n.width) + ' by ' + round(n.height) + ' instead of ' + round(box.w) + ' by ' + round(s.h) + '.';
     }
     if (s.t==='instance') return n.componentId===job.Masters[s.of] ? '' : name + ' is an instance of another component.';

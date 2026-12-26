@@ -173,14 +173,16 @@ async function capture(script) {
       const props = Object.fromEntries((script.defaults || []).map((t, i) => [t.property, i]));
       return lib.component(el, 'master', {}, props).spec;
     }, script);
-    if (picture) spec.picture = { ...picture, fonts: await page.evaluate(() => window.uiCapture.ascents) };
+    // A whole screen has nothing around it, and only the white of an empty window behind it.
+    const whole = { x: 0, y: 0, w: shot.readUInt32BE(16), h: shot.readUInt32BE(20) };
+    spec.picture = { ...picture ?? whole, fonts: await page.evaluate(() => window.uiCapture.ascents) };
     async function raster(n) {
       if (n.raster) {
         if (!/^uic\d+$/.test(n.raster)) throw Error('raster');
         const el = page.locator('[data-uic="' + n.raster + '"]');
         const style = await page.addStyleTag({ content:
           '[data-uic="' + n.raster + '"] > * { visibility:hidden!important } ' +
-          '[data-uic="' + n.raster + '"]:not([data-uic-icon]) { color:transparent!important }' });
+          '[data-uic="' + n.raster + '"]:not([data-uic-icon]) { -webkit-text-fill-color:transparent!important; text-decoration-color:transparent!important; text-shadow:none!important }' });
         // The browser paints the box on whole pixels, so the picture has exactly those.
         const clip = await el.evaluate(el => {
           const r = el.getBoundingClientRect(), x = Math.round(r.left + scrollX), y = Math.round(r.top + scrollY);
@@ -278,7 +280,7 @@ async function compare({ browser, design, spec, kind }) {
     const image = decode(Buffer.from(spec.picture.backdrop, 'base64'));
     under = (x, y) => { const o = (Math.min(y, image.h - 1) * image.w + Math.min(x, image.w - 1)) * 4; return image.data.subarray(o, o + 3); };
   } else {
-    const colour = pageColour(a, spec);
+    const colour = spec.picture ? [255, 255, 255] : pageColour(a, spec);
     under = () => colour;
   }
   const b = place(drawn, under);
@@ -287,6 +289,12 @@ async function compare({ browser, design, spec, kind }) {
   const extent = (x, y) => Math.abs(x - y) <= 1 ? Math.min(x, y) : Math.max(x, y);
   const bounds = { x: 0, y: 0, w: extent(a.w, b.w), h: extent(a.h, b.h) };
   const A = crop(a, bounds, 1), B = crop(b, bounds, 1);
+  // The browser and the design tool mix a soft shadow with the page in another order and round it to
+  // whole steps of colour, so half of its pixels are one step of 255 apart. No screen shows that, but
+  // a comparator that looks at the structure of a flat area marks it. One step counts as the same.
+  for (let o = 0; o < B.data.length; o += 4) {
+    if ([0, 1, 2].every(c => Math.abs(A.data[o + c] - B.data[o + c]) <= 1)) A.data.copy(B.data, o, o, o + 3);
+  }
   const { x = 0, y = 0 } = spec.picture || {};
   const regions = clusterRegions(compareAll(A, B, { kind }), boxesOf({ ...spec, x, y }));
   return regions.map(r => {

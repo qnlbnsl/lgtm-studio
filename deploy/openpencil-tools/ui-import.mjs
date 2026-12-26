@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
 import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@open-pencil/scene-graph';
-import { flowSource, importedRoot, instances, placementProblem, renderSpec, replaceTree, snapshot } from './ui-spec.mjs';
+import { flowSource, importedRoot, instances, markForeignText, placementProblem, renderSpec, replaceTree, snapshot } from './ui-spec.mjs';
 import { renderLayer } from './ui-render.mjs';
 import './ui-fonts.mjs';
 
@@ -26,6 +26,7 @@ async function tool(name,args,write=false) {
 }
 
 async function main() {
+  markForeignText(job);
   let graph = await Bun.file(file).exists() ? await load() : await save(new SceneGraph());
   const root = importedRoot(graph,job);
   if (job.Action==='check' && (!root || Object.values(job.Masters).some(id=>graph.getNode(id)?.type!=='COMPONENT'))) {

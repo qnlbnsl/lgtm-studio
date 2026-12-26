@@ -10,7 +10,7 @@ const queue = [];
 let wake = () => {}, closed = false;
 
 async function draw({ id, component, state, capture }) {
-  const job = { Kind: 'component', Key: key(component + state), Name: `${component} ${state}`, Masters: {}, Links: {}, Capture: capture };
+  const job = { Kind: capture.script.selector ? 'component' : 'screen', Key: key(component + state), Name: `${component} ${state}`, Masters: {}, Links: {}, Capture: capture };
   const drawn = await runUIImport({ ...job, Action: 'capture' }, null, true, signal);
   if (drawn.result.error) return { id, error: drawn.result.error };
   const file = new File([drawn.document], 'document.fig');

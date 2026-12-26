@@ -60,6 +60,14 @@ td:last-child, th:last-child { text-align: right; font-feature-settings: "tnum";
 .menu span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quote { width: 330px; border-left: 3px solid #b9c6ea; padding: 2px 0 2px 12px; color: var(--soft); font-style: normal; }
 .bar { width: 210px; height: 8px; border-radius: 99px; background: linear-gradient(90deg, #2457d6 0%, #7a9cf0 62%, #dbe2ef 62%); }
+#native { display: none; }
+#native:target { display: flex; }
+.fields { width: 240px; display: grid; gap: 7px; }
+.fields * { font: inherit; }
+.note { width: 262px; margin: 0; font-size: 13px; line-height: 1.55; }
+.price { margin: 0; font-size: 15px; }
+.glass { padding: 9px 14px; border: 1px solid rgba(20, 60, 160, 0.3); border-radius: 10px; background: rgba(120, 160, 255, 0.18); }
+.notice { padding: 14px 18px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 2px 6px -1px rgba(0, 0, 0, 0.1), 0 14px 34px rgba(10, 20, 60, 0.14); }
 </style>
 <section>
   <button id="button">Save changes</button>
@@ -95,4 +103,20 @@ export const limit = 24;</pre>
   <blockquote id="quote" class="quote" style="margin:0">Ring twice, the bell on the left is broken.</blockquote>
   <div id="bar" class="bar"></div>
 </section>
+<section>
+  <div id="fields" class="fields"><select><option>Morning</option></select><input type="date" value="2026-03-14"><input value="Gate 4"><textarea rows="3">Leave the parcel
+behind the blue gate.
+
+Thank you.</textarea></div>
+  <p id="note" class="note">The depot closes at six on weekdays and at noon on Saturdays, so a late parcel stays in the van until the next round starts.</p>
+  <p id="price" class="price"><s>12.40</s> 9.80 <u>per parcel</u></p>
+</section>
+<section>
+  <div id="glass" class="glass">Behind glass</div>
+  <div id="notice" class="notice">A wide and soft shadow</div>
+  <svg id="at" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#55645a" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>
+  <p id="greeting" class="note"></p>
+  <div id="native"><span class="badge" style="font-family: Arial">In a font of the machine</span><span>Beside it</span></div>
+</section>
+<script>document.querySelector('#greeting').append('Good morning', ' \u00b7 ', 'the', ' third ', 'van is late.');</script>
 </html>
