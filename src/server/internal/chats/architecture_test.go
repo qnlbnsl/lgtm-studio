@@ -470,3 +470,24 @@ func testArchitectureConversationLeavesWithRepository(t *testing.T, f *fixture) 
 		t.Fatalf("A second sweep stopped %q (%v).", f.architecture.stopped, err)
 	}
 }
+
+func TestArchitectureUnreadableAccount(t *testing.T) {
+	t.Parallel()
+	onBothStores(t, func(t *testing.T, f *fixture) {
+		c := chats.NewArchitectureConversations(f)
+		chat, err := f.startArchitecture(c, repoID, "Architecture", "Read the scan.")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.exec("UPDATE agents SET state='failed',active_turn=NULL,failure_reason='account_unreadable' WHERE id=$1", chat.AgentID)
+		if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+			ended, reason, err := c.Ended(ctx, tx, chat.ChatID)
+			if !ended || reason != "Studio could not verify the selected account on this machine." {
+				t.Errorf("Ended %v with reason %q", ended, reason)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
