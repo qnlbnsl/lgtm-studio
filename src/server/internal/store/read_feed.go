@@ -122,9 +122,8 @@ func (s *Store) readCanPass(err error) bool {
 	if s.sqlite != nil || !errors.As(err, &known) {
 		return false
 	}
-	// PostgreSQL gives no code when the connection breaks. Its own codes name a lost connection,
-	// exhausted resources and a server that starts or stops.
-	return known.SQLState == "" || slices.ContainsFunc([]string{"08", "53", "57P"}, func(prefix string) bool {
+	// The codes of PostgreSQL name a lost connection, exhausted resources and a server that starts or stops.
+	return known.connection || slices.ContainsFunc([]string{"08", "53", "57P"}, func(prefix string) bool {
 		return strings.HasPrefix(known.SQLState, prefix)
 	})
 }

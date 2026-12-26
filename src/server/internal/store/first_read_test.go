@@ -3,10 +3,17 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // firstReads runs a test of the first read of the feed on both databases.
@@ -97,9 +104,25 @@ func TestFirstFeedReadStopsForALastingError(t *testing.T) {
 
 func TestFirstFeedReadKnowsPassingErrors(t *testing.T) {
 	t.Parallel()
-	for code, want := range map[string]bool{"": true, "08006": true, "53300": true, "57P03": true, "40001": true, "42P01": false, "25006": false, "28P01": false} {
+	for code, want := range map[string]bool{"": false, "08006": true, "53300": true, "57P03": true, "40001": true, "42P01": false, "25006": false, "28P01": false} {
 		if got := (&Store{}).readCanPass(databaseError(code, "", OutcomeRolledBack)); got != want {
 			t.Errorf("PostgreSQL error %q: a new try is %t, want %t.", code, got, want)
+		}
+	}
+	// PostgreSQL gives no code when a connection breaks, and none when an answer cannot be read.
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{fmt.Errorf("receive message failed: %w", io.ErrUnexpectedEOF), true},
+		{&net.OpError{Op: "read", Err: syscall.ECONNRESET}, true},
+		{&pgconn.ConnectError{}, true},
+		{pgx.ScanArgError{Err: errors.New("cannot scan text")}, false},
+		{errors.New("another error"), false},
+	} {
+		safe := sanitizeError(t.Context(), sanitizeError(t.Context(), c.err))
+		if got := (&Store{}).readCanPass(safe); got != c.want {
+			t.Errorf("%T: a new try is %t, want %t.", c.err, got, c.want)
 		}
 	}
 	if (&Store{sqlite: &sqliteStore{}}).readCanPass(databaseError("", "", OutcomeRolledBack)) {

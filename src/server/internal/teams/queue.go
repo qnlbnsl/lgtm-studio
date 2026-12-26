@@ -58,15 +58,16 @@ func (p *Part) placeStart(ctx context.Context, tx *store.Tx, callerID string, re
 	return caller, request, nil
 }
 
-// startWork names what a start is for. Two starts for the same work are one waiting start.
-func startWork(r *linkv1.StartWorkerRequest) string {
+// startWork names what a start is for and who asked. Two starts that an agent asks for with the same work
+// are one waiting start. Those of two agents wait apart, so the end of one agent leaves the start of the other.
+func startWork(asker string, r *linkv1.StartWorkerRequest) string {
 	switch {
 	case r.GetTaskId() != "":
-		return "task:" + r.GetTaskId()
+		return "task:" + r.GetTaskId() + ":" + asker
 	case r.GetSprintId() != "":
-		return "sprint:" + r.GetSprintId()
+		return "sprint:" + r.GetSprintId() + ":" + asker
 	}
-	sum := sha256.Sum256([]byte(r.GetAgent() + "\x00" + r.GetDiscoveryPart() + "\x00" + r.GetReviewedSubjectId() + "\x00" + r.GetTask()))
+	sum := sha256.Sum256([]byte(asker + "\x00" + r.GetAgent() + "\x00" + r.GetDiscoveryPart() + "\x00" + r.GetReviewedSubjectId() + "\x00" + r.GetTask()))
 	return "text:" + hex.EncodeToString(sum[:])
 }
 
@@ -81,7 +82,7 @@ func (p *Part) waitTurn(ctx context.Context, tx *store.Tx, caller *workflow.Assi
 		return err
 	}
 	for _, w := range waiting {
-		if w.Work == startWork(request) {
+		if w.Work == startWork(caller.AgentID, request) {
 			return nil
 		}
 		if w.Place == request.GetAgent() {
@@ -102,7 +103,7 @@ func (p *Part) queueStart(ctx context.Context, tx *store.Tx, machineID string, r
 		return nil, err
 	}
 	id, reason, err := p.workflows.Enqueue(ctx, tx, workflow.QueuedStart{RunID: full.RunID, MachineID: machineID, LeadID: req.GetAgentId(),
-		Place: full.Agent, Work: startWork(request), Request: kept, Reason: full.Reason})
+		Place: full.Agent, Work: startWork(req.GetAgentId(), request), Request: kept, Reason: full.Reason})
 	if err != nil {
 		return nil, err
 	}

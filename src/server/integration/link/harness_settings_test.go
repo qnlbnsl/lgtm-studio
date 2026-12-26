@@ -625,9 +625,10 @@ func installMissingHarness(t *testing.T, f *filesFixture, tap *settingsInstallTa
 	return command.GetId()
 }
 
+// waitInstalledHarness waits as long as installEnd, because the machine reports the program only after it is unpacked.
 func waitInstalledHarness(t *testing.T, f *filesFixture, harness, version, program string) {
 	t.Helper()
-	waitFor(t, filesWait, "the automatic install rescan on WatchRunners", func() bool {
+	waitFor(t, 5*time.Minute, "the automatic install rescan on WatchRunners", func() bool {
 		row := settingsInventory(t, f, f.m.id, harness)
 		return row.GetPath() == program && row.GetVersion() == version
 	})

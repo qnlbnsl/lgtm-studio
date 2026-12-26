@@ -221,6 +221,7 @@ When that machine was removed, the step is blocked with that reason.
 A step that started a workflow shows why a start below it waits.
 When the owner stops an agent, the same write cancels the waiting starts that the agent asked for.
 The step of that agent names each cancelled start with the reason that the owner stopped the agent.
+When two agents ask for the same help, each has its own waiting start, so the stop of one agent leaves the start of the other.
 Archiving a project is a pause.
 It cancels every waiting start, and the step of such a start is blocked with the reason, also at the step above.
 When an agent of a step asked for the start, that step names the cancelled start beside the agent that stopped.

@@ -190,10 +190,6 @@ func firstChoiceProblem(ctx context.Context, tx *store.Tx, projectID string, lea
 	case problem != nil:
 		return problem
 	case sentence == "":
-		// The store removes the details of a foreign error. It keeps this one, and the record of a refusal.
-		if _, foreign := err.(*LeadUnavailable); foreign {
-			return ErrLeadChoiceUnavailable
-		}
 		return err
 	}
 	return &workflow.Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE, Sentence: sentence}

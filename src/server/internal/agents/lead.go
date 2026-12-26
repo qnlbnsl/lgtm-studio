@@ -87,7 +87,7 @@ func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *we
 		// ownerModel keeps the name that the owner chose. Only the start carries the account's name.
 		lead.ModelId = s.offeredModel(lead.Harness, description, lead.ModelId)
 		if !supportsLeadSelection(lead.Harness, description, lead.GetModelId(), lead.GetEffortId()) {
-			return s.leadUnavailable(ctx, tx, lead.RunnerId, lead.Harness, description, nil, false)
+			return s.leadUnavailable(ctx, tx, lead.RunnerId, lead.Harness, account.ID, description, nil, false)
 		}
 		if !selection.LevelsOf(description).Offers(lead.PermissionLevel) {
 			return selection.ErrLevelNotOffered

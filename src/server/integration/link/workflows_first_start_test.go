@@ -158,7 +158,8 @@ func TestWorkflowFirstStartIsCancelled(t *testing.T) {
 }
 
 // Starts that wait for a machine that is away keep no start of another machine from its turn, however
-// many they are, and archiving their project ends all of them.
+// many they are. The owner's stop of the agent that asked for them ends all of them, and then their project can
+// be archived.
 func TestWorkflowQueueOfAnotherMachineHoldsNothingBack(t *testing.T) {
 	t.Parallel()
 	f := newWorkflowsFixture(t)
@@ -188,8 +189,12 @@ FROM workflow_queued_starts q JOIN workflow_runs r ON r.id = q.run_id CROSS JOIN
 		f.stopAgent(t, id)
 		f.waitAgent(t, id, webv1.AgentState_AGENT_STATE_STOPPED)
 	}
-	if n := scalar[int](t, f.db, waiting, away.GetProjectId()); n < 700 {
-		t.Fatalf("%d starts wait before the end of their project.", n)
+	if n := scalar[int](t, f.db, waiting, away.GetProjectId()); n != 0 {
+		t.Fatalf("%d starts wait after the stop of the agent that asked for them.", n)
+	}
+	if n := scalar[int](t, f.db, `SELECT count(*) FROM workflow_queued_starts q JOIN workflow_runs r ON r.id = q.run_id
+WHERE q.state = 'cancelled' AND q.reason = 'The owner stopped the agent that asked for it.' AND r.project_id = $1`, away.GetProjectId()); n != 701 {
+		t.Fatalf("%d starts keep the owner's stop as their reason, want 701.", n)
 	}
 	if _, err := f.projects.ArchiveProject(t.Context(), partThreeBKeyed(&webv1.ArchiveProjectRequest{ProjectId: away.GetProjectId()})); err != nil {
 		t.Fatal(err)

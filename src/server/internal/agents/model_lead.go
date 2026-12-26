@@ -31,6 +31,9 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 	}
 	if _, ownerDefault := projects.OwnerHarnessDefault(ctx); ownerDefault {
 		if err := modelpolicy.CheckOwnerOptions(ctx, tx, lead.RunnerId, lead.ModelId != nil || lead.EffortId != nil); err != nil {
+			if !modelpolicy.Refusal(err) {
+				return err
+			}
 			return projects.ErrLeadChoiceUnavailable
 		}
 		choice, err := s.chooseOwnerSignIn(ctx, tx, lead.RunnerId, lead.Harness, picked, lead.GetSignInId(), lead.ModelId, lead.EffortId)
@@ -40,7 +43,10 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 		return err
 	}
 	if err := modelpolicy.CheckRunner(ctx, tx, lead.RunnerId, false); err != nil {
-		return s.leadUnavailable(ctx, tx, lead.RunnerId, msg.Harness, nil, nil, false)
+		if !modelpolicy.Refusal(err) {
+			return err
+		}
+		return s.leadUnavailable(ctx, tx, lead.RunnerId, msg.Harness, picked, nil, nil, false)
 	}
 	_, fromAgent := projects.AgentStart(ctx)
 	if fromAgent {
@@ -85,7 +91,7 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 			return waits
 		}
 		if cause == nil {
-			cause = s.leadUnavailable(ctx, child, lead.RunnerId, msg.Harness, nil, r, false)
+			cause = s.leadUnavailable(ctx, child, lead.RunnerId, msg.Harness, picked, nil, r, false)
 		}
 		return s.modelPolicy.RefusedStart(ctx, child, r, cause)
 	})

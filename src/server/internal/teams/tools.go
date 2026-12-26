@@ -593,7 +593,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			}
 		}
 		if caller != nil && !fromQueue(ctx) {
-			if err := p.workflows.StartedNow(ctx, tx, caller.RunID, startWork(request), started.ID); err != nil {
+			if err := p.workflows.StartedNow(ctx, tx, caller.RunID, startWork(leadID, request), started.ID); err != nil {
 				return nil, err
 			}
 		}

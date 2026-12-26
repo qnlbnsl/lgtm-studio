@@ -243,6 +243,18 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, chosen string, wo
 		}
 	}
 	chatID := recordsID(t)
+	if chosen != "" {
+		// The refusal keeps its sentence when the write of the chat is undone.
+		none, err := proto.Marshal(&webv1.HarnessDescription{SignedIn: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		storetest.Exec(t, f.observer, "UPDATE sign_in_machines SET harness_description=$1", none)
+		if _, err := f.chatStart(t, req, chatID, ""); err != projects.ErrLeadChoiceUnavailable {
+			t.Fatalf("The chat without its model got %v.", err)
+		}
+		storetest.Exec(t, f.observer, "UPDATE sign_in_machines SET harness_description=$1", desc)
+	}
 	id, err := f.chatStart(t, req, chatID, "")
 	if err != nil {
 		t.Fatal(err)

@@ -6834,3 +6834,16 @@ Version 1.1.24 is the newest release.
 The default branch of the library has the repair from pull request 215 since 2026-06-01, but no release contains it.
 The update is small once a release exists.
 Until then the runner could open the terminal with its own call through `golang.org/x/sys/unix`.
+
+## 2685. A renamed screen can appear twice in the drawing after a lost answer
+
+Found on 2026-12-25 in a review of the saving of drawings.
+Studio stores what it is about to save before it writes the shared drawing.
+When the machine writes the file and its answer is lost, the next capture compares the file with that record.
+An equal file ends the save without a second drawing.
+A person can rename the new screen in the file before the next capture, and then the file is no longer equal.
+The next capture then looks for the screen by its name, does not find it, and draws it again.
+The drawing holds the screen twice, once under each name.
+No test shows this yet, because it was found by reading.
+Where: `recoverUIDrawing` in `src/server/internal/mockups/ui_drawing.go`, and `deploy/openpencil-tools/ui-import.mjs`.
+A repair would look for the identifier of the node in the stored record first, and for the name only after it.

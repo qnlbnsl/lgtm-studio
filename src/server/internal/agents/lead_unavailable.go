@@ -27,7 +27,7 @@ var leadReasons = map[webv1.ModelRejectionCode]string{
 // offered. The harness is the one that the owner chose, or empty. The description is what the start
 // read of it, and the resolution is nil when no model of an order was tried. A start that waits
 // asks again every few seconds, so it logs nothing while a list of models is on its way. The caller holds the lock of the machine.
-func (s *Service) leadUnavailable(ctx context.Context, tx *store.Tx, machine, harness string, known *webv1.HarnessDescription, r *webv1.ModelResolution, waits bool) error {
+func (s *Service) leadUnavailable(ctx context.Context, tx *store.Tx, machine, harness, signIn string, known *webv1.HarnessDescription, r *webv1.ModelResolution, waits bool) error {
 	reason, err := s.LockForStart(ctx, tx, machine)
 	if err != nil {
 		return err
@@ -46,7 +46,9 @@ SELECT EXISTS (SELECT 1 FROM harness_choices WHERE machine_id = $1 AND ($2 = '' 
 	var codes []string
 	var rejected webv1.ModelRejectionCode
 	for _, one := range slices.Concat(r.GetRejections(), r.GetUnavailableShippedSuggestions()) {
-		if rejected == 0 && leadReasons[one.GetCode()] != "" {
+		// An account that the start does not use says nothing about it.
+		other := signIn != "" && one.GetSignInId() != "" && one.GetSignInId() != signIn
+		if !other && rejected == 0 && leadReasons[one.GetCode()] != "" {
 			rejected = one.GetCode()
 		}
 		if code := one.GetCode().String(); !slices.Contains(codes, code) {
@@ -59,20 +61,26 @@ SELECT EXISTS (SELECT 1 FROM harness_choices WHERE machine_id = $1 AND ($2 = '' 
 		rejected = webv1.ModelRejectionCode_MODEL_REJECTION_CODE_NO_SIGN_IN
 	}
 	name := cmp.Or(HarnessNames[harness], harness)
+	// The log gets a code, because the sentence can hold the name of the machine.
+	code := rejected.String()
 	switch {
 	case reason != "":
+		code = "MACHINE_NOT_READY"
 	case !installed && harness != "":
+		code = "NOT_INSTALLED"
 		reason = name + " is not installed on the machine."
 	case !installed:
+		code = "NOT_INSTALLED"
 		reason = "No harness is installed on the machine."
 	case harness != "" && rejected == 0 && (arrives || !described):
+		code = "NO_MODEL_LIST"
 		reason = "The machine has not reported the models of " + name + "."
 	default:
 		// Without a reason the machine lacks the model or the effort, which the refusal names itself.
 		reason = leadReasons[rejected]
 	}
 	if !waits || !arrives {
-		slog.WarnContext(ctx, "A lead cannot start with its choice.", "machine", machine, "harness", harness, "reason", reason,
+		slog.WarnContext(ctx, "A lead cannot start with its choice.", "machine", machine, "harness", harness, "reason", code,
 			"failure", r.GetFailure().String(), "rejections", codes, "installed", installed, "described", described, "models_arrive", arrives)
 	}
 	return &projects.LeadUnavailable{Reason: reason}

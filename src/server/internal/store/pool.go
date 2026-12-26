@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"regexp"
@@ -51,6 +52,8 @@ type Error struct {
 	SQLState   string
 	Constraint string
 	outcome    Outcome
+	// connection is true when the connection broke, which PostgreSQL gives no code for.
+	connection bool
 }
 
 func (e *Error) Error() string {
@@ -126,6 +129,10 @@ func sanitizeError(ctx context.Context, err error) error {
 	if safe, ok := err.(*domainError); ok && safe != nil {
 		return safe
 	}
+	// A refusal that carries more than its sentence crosses as the sentinel that it stands for.
+	if detailed, ok := err.(interface{ Sentinel() error }); ok {
+		return sanitizeError(ctx, detailed.Sentinel())
+	}
 	var migration *MigrationError
 	if errors.As(err, &migration) && migration != nil {
 		return migration
@@ -156,9 +163,21 @@ func sanitizeError(ctx context.Context, err error) error {
 		if safe.outcome == OutcomeUnknown {
 			outcome = OutcomeUnknown
 		}
-		return databaseError(safe.SQLState, safe.Constraint, outcome)
+		again := databaseError(safe.SQLState, safe.Constraint, outcome)
+		again.connection = safe.connection
+		return again
 	}
-	return databaseError("", "", OutcomeRolledBack)
+	unknown := databaseError("", "", OutcomeRolledBack)
+	unknown.connection = brokenConnection(err)
+	return unknown
+}
+
+// brokenConnection reports an error of the connection itself, for which PostgreSQL gives no code.
+func brokenConnection(err error) bool {
+	var opening *pgconn.ConnectError
+	var network net.Error
+	return errors.As(err, &opening) || errors.As(err, &network) || errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || pgconn.SafeToRetry(err)
 }
 
 func sanitizeCommitError(err error) error {

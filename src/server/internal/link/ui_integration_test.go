@@ -201,6 +201,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
  CREATE TABLE sprints(id text,project_id text,phase_id text);
  CREATE TABLE tasks(id text,holder_agent_id text,sprint_id text,state text,last_event_number integer);
  CREATE TABLE import_reviews(worker_id text,sprint_id text);
+ CREATE TABLE agent_stop_intents(machine_id text,agent_id text,start_id text,owner_requested_by text,requested_at timestamptz,unknown_start boolean,command_id text,keep_checkout boolean);
  CREATE TABLE previews(id text,state text,project_id text,machine_id text,port integer);
  CREATE TABLE import_preview_launches(preview_id text,agent_id text,checkout text,launch_id text,superseded boolean,failure_reason integer,sprint_id text,source_commit text);
  CREATE TABLE tool_call_receipts(agent_id text,start_id text,call_id text,request_sha256 bytea,reply bytea,PRIMARY KEY(agent_id,start_id,call_id));
@@ -275,6 +276,16 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	if reply := call(uiLead, 3, capture); reply.GetRefusal() == nil || peer.writes != 0 {
 		t.Fatal(reply)
 	}
+	exec("UPDATE import_preview_launches SET launch_id='launch'")
+	stop := func() {
+		exec("INSERT INTO agent_stop_intents VALUES ($1,$2,$3,'owner',clock_timestamp(),false,NULL,false)", uiMachineID, uiLead, uiStart)
+	}
+	const stopping = "This agent is stopping. No further tool call is accepted."
+	peer.during = stop
+	if reply := call(uiLead, 120, capture); reply.GetRefusal().GetSentence() != stopping || peer.writes != 0 {
+		t.Fatal("a stop during the capture", reply)
+	}
+	exec("DELETE FROM agent_stop_intents")
 	exec("UPDATE import_preview_launches SET agent_id=$1,checkout='/team'", uiTeam)
 	peer.during = func() { exec("UPDATE agents SET permission_level=1") }
 	if reply := call(uiTeam, 4, capture); reply.GetRefusal() == nil || peer.writes != 0 {
@@ -298,6 +309,11 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 		t.Fatal(result, peer.writes)
 	}
 	peer.loseReply = false
+	stop()
+	if reply := call(uiLead, 121, capture); reply.GetRefusal().GetSentence() != stopping {
+		t.Fatal("a stop before the save is confirmed", reply)
+	}
+	exec("DELETE FROM agent_stop_intents")
 	saved := call(uiLead, 5, capture)
 	if !saved.GetCaptureUiPage().GetUsedFallback() || saved.GetCaptureUiPage().GetDesignPath() != "design.fig" || saved.GetCaptureUiPage().GetNodeId() != "1:2" || !proto.Equal(saved, call(uiLead, 5, capture)) || peer.writes != 1 {
 		t.Fatal(saved, peer.writes)

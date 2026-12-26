@@ -67,7 +67,7 @@ FROM agents WHERE id = $1 FOR UPDATE`, leadID).Scan(&lead.ProjectId, &lead.Runne
 		resolution, err := s.resolveResumeModels(ctx, tx, lead.RunnerId, leadID, lead.ProjectId, mode, first.Request.TargetSignIn, waiting, true)
 		if err != nil {
 			if modelpolicy.Refusal(err) {
-				return nil, false, s.leadUnavailable(ctx, tx, lead.RunnerId, first.Request.TargetHarness, nil, nil, true)
+				return nil, false, s.leadUnavailable(ctx, tx, lead.RunnerId, first.Request.TargetHarness, first.Request.TargetSignIn, nil, nil, true)
 			}
 			return nil, false, err
 		}
@@ -84,7 +84,7 @@ FROM agents WHERE id = $1 FOR UPDATE`, leadID).Scan(&lead.ProjectId, &lead.Runne
 			if code := webv1.ModelRejectionCode_MODEL_REJECTION_CODE_QUOTA_EXHAUSTED; workerRejectedFor(resolution, code) {
 				return nil, false, &projects.LeadWaits{Reason: workerChoiceReasons[code], Harness: lead.Harness, SignInID: lead.GetSignInId()}
 			}
-			return nil, false, s.leadUnavailable(ctx, tx, lead.RunnerId, first.Request.TargetHarness, nil, resolution, true)
+			return nil, false, s.leadUnavailable(ctx, tx, lead.RunnerId, first.Request.TargetHarness, first.Request.TargetSignIn, nil, resolution, true)
 		}
 		if waiting.GetRequested().GetSelection() == nil && resolution.Placement.RunMode == "interactive" {
 			lead.RunMode = modeInteractive
@@ -134,7 +134,7 @@ FROM agents WHERE id = $1 FOR UPDATE`, leadID).Scan(&lead.ProjectId, &lead.Runne
 		}
 	}
 	if lead.Harness == "claude" && signIn == nil || !supportsLeadSelection(lead.Harness, description, lead.GetModelId(), lead.GetEffortId()) {
-		return nil, false, s.leadUnavailable(ctx, tx, lead.RunnerId, lead.Harness, description, nil, true)
+		return nil, false, s.leadUnavailable(ctx, tx, lead.RunnerId, lead.Harness, lead.GetSignInId(), description, nil, true)
 	}
 	if ownerChat && !selection.LevelsOf(description).Offers(lead.PermissionLevel) {
 		return nil, false, selection.ErrLevelNotOffered

@@ -92,6 +92,9 @@ func (e *LeadUnavailable) Error() string { return ErrLeadChoiceUnavailable.Error
 
 func (e *LeadUnavailable) Unwrap() error { return ErrLeadChoiceUnavailable }
 
+// Sentinel is what the store returns when this refusal ends a write.
+func (e *LeadUnavailable) Sentinel() error { return ErrLeadChoiceUnavailable }
+
 // ErrLeadSignInUnavailable reports that the sign-in that New project names belongs to another
 // harness, is turned off, or cannot be used on the machine. Stage 2, part 6.
 var ErrLeadSignInUnavailable = store.NewDomainError("The selected sign-in cannot be used on this machine.")
