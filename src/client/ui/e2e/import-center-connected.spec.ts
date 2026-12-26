@@ -189,7 +189,7 @@ fixture('skips, cancellations and gaps use the project snapshot after old reques
     await expect(page).toHaveURL(base + 'map-' + state + '/center/discover');
     for (const later of ['Products', 'Extras', 'Import']) await expect(step(page, later)).toBeDisabled();
     const open = page.locator('.dc-panel [data-part="architecture"]');
-    await expect(open.getByRole('button')).toHaveText(['Try again', 'Go on without it']);
+    await expect(open.getByRole('button')).toHaveText(['Restart', 'Skip']);
     await expect(page.getByRole('heading', { name: 'The map of Demo is incomplete' })).toBeVisible();
     await page.locator('.dc-panel summary').click();
     await expect(page.locator('.dc-parts [data-state="' + state + '"]')).toBeVisible();

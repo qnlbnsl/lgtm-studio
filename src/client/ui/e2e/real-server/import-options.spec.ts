@@ -18,14 +18,14 @@ test('Products follow the settled discovery, and their selection unlocks the inv
   await page.getByRole('button', { name: 'Start importing', ...exact }).click();
   const steps = page.getByRole('list', { name: 'Import steps' });
   const products = steps.getByRole('button', { name: /Products/ });
-  const open = page.getByRole('region', { name: 'Without a result', ...exact });
+  const open = page.getByRole('region', { name: 'Needs attention', ...exact });
   await expect(open.locator('[data-part="tests"]')).toContainText('before it started this explorer');
   await expect(products).toBeDisabled();
   await expect(page.getByRole('checkbox', { name: /Site/ })).toHaveCount(0);
   const projectId = /\/p\/([^/?#]+)/.exec(page.url())![1];
   for (const part of ['products', 'dependencies', 'interface', 'tests', 'architecture']) {
     const row = open.locator(`[data-part="${part}"]`);
-    await row.getByRole('button', { name: 'Go on without it' }).click();
+    await row.getByRole('button', { name: 'Skip', ...exact }).click();
     await expect(row).toHaveCount(0);
   }
   await expect(products).toHaveAttribute('aria-current', 'step');

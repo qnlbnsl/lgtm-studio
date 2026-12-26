@@ -1,6 +1,6 @@
 // The discovery of an import settles before its choices.
 //
-// - Each part without a result says why, and offers another try and the way on without it.
+// - A part that waits or runs offers nothing. One that ended without a result says why, and offers a restart and a skip.
 // - The later steps open when the server reports the discovery as settled.
 // - The products checklist takes a selection or none, and one that closed without an answer opens again.
 import { AgentService, AgentState } from '@lgtm/api/agents';
@@ -29,7 +29,7 @@ const inside = async (page: Page, part: Locator) => {
 type Part = { part: string; state: string; detail?: string; waived?: boolean; workerId?: string; jobId?: string };
 const settledPart = (p: Part) => !!p.waived || p.state === 'reused' || p.state === (p.part === 'architecture' ? 'mapped' : 'reported');
 
-for (const width of [1440, 900]) wizard(`each part without a result ends by another try or by going on at ${width} pixels`, async ({ page, studio }, info) => {
+for (const width of [1440, 900]) wizard(`each part that ended without a result is restarted or skipped at ${width} pixels`, async ({ page, studio }, info) => {
   wizard.skip(info.project.name !== 'desktop', 'The case sets its own widths.');
   await page.setViewportSize({ width, height: 900 });
   const { server } = studio;
@@ -54,12 +54,15 @@ for (const width of [1440, 900]) wizard(`each part without a result ends by anot
   });
   await openStudio(page, studio);
   await goTo(page, `/p/${id}/center`);
-  const open = page.getByRole('region', { name: 'Without a result', exact: true });
+  const open = page.getByRole('region', { name: 'Needs attention', exact: true });
   const part = (name: string) => page.locator(`.dc-panel [data-part="${name}"]`);
-  // Every part without its result offers both ways on, also an explorer that runs and says nothing.
-  await expect(open.locator('[data-part]')).toHaveCount(4);
-  for (const name of ['dependencies', 'interface', 'tests', 'architecture'])
-    await expect(part(name).getByRole('button')).toHaveText(['Try again', 'Go on without it']);
+  const progress = page.getByRole('region', { name: 'In progress', exact: true });
+  await expect(open.locator('[data-part]')).toHaveCount(3);
+  await expect(progress.locator('[data-part]')).toHaveCount(1);
+  await expect(part('dependencies')).toContainText('Working');
+  await expect(part('dependencies').getByRole('button')).toHaveCount(0);
+  for (const name of ['interface', 'tests', 'architecture'])
+    await expect(part(name).getByRole('button')).toHaveText(['Restart', 'Skip']);
   await expect(page.getByRole('heading', { name: 'The map of billing-api is incomplete' })).toBeVisible();
   await expect(part('interface')).toContainText('before it started this explorer');
   await expect(part('tests')).toContainText('Its process ended.');
@@ -68,16 +71,16 @@ for (const width of [1440, 900]) wizard(`each part without a result ends by anot
   await shoot(page, `discover-open-${width}`);
 
   // A refusal stays beside its part.
-  await part('architecture').getByRole('button', { name: 'Try again' }).click();
+  await part('architecture').getByRole('button', { name: 'Restart' }).click();
   await expect(part('architecture').getByRole('alert')).toHaveText('The runner is offline.');
   await shoot(page, `discover-refused-${width}`);
-  await part('architecture').getByRole('button', { name: 'Try again' }).click();
-  // A map that waits for its turn stays open to the owner too.
-  await expect(part('architecture')).toContainText('Waiting');
-  await expect(part('architecture').getByRole('button')).toHaveText(['Try again', 'Go on without it']);
+  await part('architecture').getByRole('button', { name: 'Restart' }).click();
+  await expect(progress.locator('[data-part="architecture"]')).toContainText('Waiting');
+  await expect(part('architecture').getByRole('button')).toHaveCount(0);
   // The decision names the run that the owner saw.
-  await part('dependencies').getByRole('button', { name: 'Try again' }).click();
-  await expect(part('dependencies')).toContainText('Waiting');
+  save(parts.map((p) => p.part === 'dependencies' ? { ...p, state: 'interrupted', detail: 'The explorer gives no output.' } : p));
+  await part('dependencies').getByRole('button', { name: 'Restart' }).click();
+  await expect(progress.locator('[data-part="dependencies"]')).toContainText('Waiting');
   expect(server.callsOf(ArchitectureService.method.decideImportDiscovery).at(-1)!.request).toMatchObject({ part: 'dependencies', attempt: 'importbilling-s2' });
   save(parts.map((p) => p.part === 'architecture' ? { ...p, state: 'mapped' } : p.part === 'dependencies' ? { ...p, state: 'reported' } : p));
   // A question that was asked before the discovery settled opens no step.
@@ -85,11 +88,11 @@ for (const width of [1440, 900]) wizard(`each part without a result ends by anot
   await expect(page.getByRole('heading', { name: 'Discovery ended for billing-api' })).toBeVisible();
   await expect(step(page, 'Products')).toBeDisabled();
 
-  await part('tests').getByRole('button', { name: 'Go on without it' }).click();
-  await expect(part('tests')).toContainText('The import goes on without it.');
-  await expect(part('tests').getByRole('button')).toHaveText(['Try again']);
+  await part('tests').getByRole('button', { name: 'Skip' }).click();
+  await expect(part('tests')).toContainText('Skipped');
+  await expect(part('tests').getByRole('button')).toHaveText(['Restart']);
   await expect(step(page, 'Products')).toBeDisabled();
-  await part('interface').getByRole('button', { name: 'Go on without it' }).click();
+  await part('interface').getByRole('button', { name: 'Skip' }).click();
   await expect(open).toHaveCount(0);
   await expect(step(page, 'Products')).toHaveAttribute('aria-current', 'step');
   await step(page, 'Discover').click();
@@ -97,14 +100,27 @@ for (const width of [1440, 900]) wizard(`each part without a result ends by anot
   await expect(page.getByRole('button', { name: 'Choose products', exact: true })).toBeVisible();
 });
 
-for (const width of [1440, 900]) wizard(`a discovery that runs or hangs leaves both ways on open at ${width} pixels`, async ({ page, studio }, info) => {
+for (const width of [1440, 900]) wizard(`a part that runs offers nothing and one that stalls offers both ways on at ${width} pixels`, async ({ page, studio }, info) => {
   wizard.skip(info.project.name !== 'desktop', 'The case sets its own widths.');
   await page.setViewportSize({ width, height: 900 });
   const { server } = studio;
   await openStudio(page, studio);
   await goTo(page, `/p/${id}/center`);
   const working = page.locator('.dc-panel [data-part="dependencies"]');
-  const both = async () => expect(working.getByRole('button')).toHaveText(['Try again', 'Go on without it']);
+  const both = async () => expect(working.getByRole('button')).toHaveText(['Restart', 'Skip']);
+  const none = async () => { await expect(working).toContainText('Working'); await expect(working.getByRole('button')).toHaveCount(0); };
+  await none();
+  await shoot(page, `discover-working-${width}`);
+  server.change(RunnerService.method.watchRunners, 'buildbox', { state: RunnerState.OFFLINE });
+  await none();
+  server.change(RunnerService.method.watchRunners, 'buildbox', { state: RunnerState.ONLINE });
+  server.change(ProjectService.method.watchProjects, id, { importDiscovery: [
+    { part: 'products', state: 'pending' },
+    { part: 'dependencies', state: 'interrupted', detail: 'The explorer gives no output.', workerId: 'importbilling-s2' },
+    { part: 'interface', state: 'reported', workerId: 'importbilling-s3' },
+    { part: 'tests', state: 'working', workerId: 'importbilling-s4' },
+    { part: 'architecture', state: 'working', jobId: 'job-importbilling' },
+  ] });
   await both();
   await inside(page, working.getByRole('button').last());
   await shoot(page, `discover-running-${width}`);

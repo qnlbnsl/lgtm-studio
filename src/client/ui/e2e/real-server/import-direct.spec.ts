@@ -60,11 +60,11 @@ test('the repository opens an independent import project from the Start importin
   await expect(discovery.getByText('Basic import complete', exact)).toHaveCount(0);
   // The reports alone open no choice. The lead left two explorers out, and the map is partial.
   await expect(steps.getByRole('button', { name: /Products/ })).toBeDisabled();
-  const open = discovery.getByRole('region', { name: 'Without a result', ...exact });
+  const open = discovery.getByRole('region', { name: 'Needs attention', ...exact });
   await expect(open.locator('[data-part]')).toHaveCount(3);
   for (const part of ['interface', 'tests', 'architecture']) {
     const row = open.locator(`[data-part="${part}"]`);
-    await row.getByRole('button', { name: 'Go on without it' }).click();
+    await row.getByRole('button', { name: 'Skip', ...exact }).click();
     await expect(row).toHaveCount(0);
   }
   await discovery.getByRole('button', { name: 'Choose products', ...exact }).click();

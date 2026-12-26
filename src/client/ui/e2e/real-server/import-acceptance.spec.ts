@@ -62,8 +62,8 @@ test('an approved import requires all three checks even without child tasks', as
   }
   // The scripted agent submits no boundaries, so the owner goes on without a complete map.
   const map = discovery.locator('[data-part="architecture"]');
-  await map.getByRole('button', { name: 'Go on without it' }).click({ timeout: 30000 });
-  await expect(map).toContainText('The import goes on without it.');
+  await map.getByRole('button', { name: 'Skip', ...exact }).click({ timeout: 30000 });
+  await expect(map).toContainText('Skipped');
   await release(request, 'discovery-settled');
   const extras = steps.getByRole('button', { name: /Extras/ });
   await expect(extras).toBeEnabled({ timeout: 30000 });

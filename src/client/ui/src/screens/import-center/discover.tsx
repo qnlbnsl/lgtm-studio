@@ -57,8 +57,8 @@ function stateName({ part, state }: Part): string {
   return state in STATE_TEXTS ? t(STATE_TEXTS[state as keyof typeof STATE_TEXTS]) : state;
 }
 
-/** One part without its result: why, another try, and the way on without it. */
-function OpenPart({ project, part, decides, goOn }: { project: Project; part: Part; decides: boolean; goOn: boolean }) {
+/** One part without its result. A part that waits or runs offers nothing. One that ended offers a restart and a skip. */
+function OpenPart({ project, part, decides }: { project: Project; part: Part; decides: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const id = 'dc-open-' + part.part;
@@ -70,16 +70,16 @@ function OpenPart({ project, part, decides, goOn }: { project: Project; part: Pa
     setBusy(false);
   };
   return <div class="dc-unsure" data-part={part.part}>
-    <Icon name={active(part) ? 'loader-circle' : 'circle-help'} size={14} />
+    <Icon name={part.waived ? 'minus' : part.state === 'working' ? 'loader-circle' : part.state === 'pending' ? 'clock' : 'circle-help'} size={14} class={!part.waived && part.state === 'working' ? 'auth-spin' : undefined} />
     <span class="dc-open"><b id={id}>{partName(part.part)}</b>
-      <span class={cx('dc-tag dc-end', STATE_TONE[part.state])}>{stateName(part)}</span></span>
+      {part.waived ? <span class="dc-tag dc-end">{t('import_center.discover.skipped')}</span>
+        : <span class={cx('dc-tag dc-end', STATE_TONE[part.state])}>{stateName(part)}</span>}</span>
     {part.detail && <small>{part.detail}</small>}
-    {part.waived && <small>{t('import_center.discover.without')}</small>}
-    {decides && <span class="dc-acts">
+    {decides && (part.waived || !active(part)) && <span class="dc-acts">
       <button type="button" class="btn sm" disabled={busy} aria-describedby={id} onClick={() => decide(ImportDiscoveryDecision.RETRY)}>
-        <Icon name="refresh-cw" size={13} />{t('import_center.discover.retry')}</button>
-      {goOn && <button type="button" class="btn sm ghost" disabled={busy} aria-describedby={id} onClick={() => decide(ImportDiscoveryDecision.GO_ON)}>
-        {t('import_center.discover.go_on')}</button>}
+        <Icon name="refresh-cw" size={13} />{t('import_center.discover.restart')}</button>
+      {!part.waived && <button type="button" class="btn sm ghost" disabled={busy} aria-describedby={id} onClick={() => decide(ImportDiscoveryDecision.GO_ON)}>
+        {t('import_center.discover.skip')}</button>}
     </span>}
     {error && <small class="dc-refused" role="alert">{error}</small>}
   </div>;
@@ -101,8 +101,9 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
   const incomplete = architecture && UNCERTAIN.has(architecture.state) ? architecture.detail || failed || stateName(architecture) : failed;
   const running = !settled && !stopped && !incomplete && discoveryRunning(project);
   const machineRecord = machineOf(s, project.machine);
-  // The owner decides about each part that has no result, also while it waits or runs, so no part can hold the import.
+  // The server ends each part that stalls or never starts, so every part comes to the owner or to its result.
   const held = parts.filter(p => !hasResult(p) && !p.waived);
+  const groups = [['import_center.discover.attention', held.filter(p => !active(p))], ['import_center.discover.in_progress', held.filter(active)]] as const;
   const mapped = map.available && !held.length && !running && !stopped && !incomplete && (architecture?.state === 'mapped' || architecture?.state === 'reused');
   const title = stopped ? 'import_center.discover.stopped' : incomplete ? 'import_center.discover.incomplete'
     : running ? (architecture ? 'import_center.discover.running' : 'import_center.discover.reading')
@@ -134,10 +135,10 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
     </header>
     {architecture && <DiscoveryMap map={map} />}
     <aside class="dc-panel">
-      {held.length > 0 && <section class="dc-sec" aria-label={t('import_center.discover.open')}>
-        <h3>{t('import_center.discover.open')}<span class="dc-end num">{held.length}</span></h3>
-        {held.map(part => <OpenPart key={part.part} project={project} part={part} decides={decides(part)} goOn />)}
-      </section>}
+      {groups.map(([heading, open]) => open.length > 0 && <section key={heading} class="dc-sec" aria-label={t(heading)}>
+        <h3>{t(heading)}<span class="dc-end num">{open.length}</span></h3>
+        {open.map(part => <OpenPart key={part.part} project={project} part={part} decides={decides(part)} />)}
+      </section>)}
       <section class="dc-sec">
         <details>
           <summary>{t('import_center.discover.found')}</summary>
@@ -172,7 +173,7 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
       </section>
       <section class="dc-sec">
         <h3>{t('import_center.discover.uncertain')}{uncertain > 0 && <span class="dc-end num">{uncertain}</span>}</h3>
-        {without.map(part => <OpenPart key={part.part} project={project} part={part} decides={decides(part)} goOn={false} />)}
+        {without.map(part => <OpenPart key={part.part} project={project} part={part} decides={decides(part)} />)}
         {map.uncertain.map(({ label, detail }) => <div key={label} class="dc-unsure">
           <Icon name="circle-help" size={14} /><span>{label}</span>
           {detail && <small>{detail}</small>}
