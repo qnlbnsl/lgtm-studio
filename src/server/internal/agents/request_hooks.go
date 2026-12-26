@@ -34,6 +34,8 @@ type RequestHooks struct {
 	// Waiting reports whether the agent has an open request, or one that closed after since. The
 	// stall sweep skips a worker that waits, and a worker whose wait ended within its stall.
 	Waiting func(ctx context.Context, tx *store.Tx, agentID string, since time.Time) (bool, error)
+	// AutomaticRefusal checks who refused the last permission of a cancelled turn.
+	AutomaticRefusal func(context.Context, *store.Tx, string, int64) (bool, error)
 	// WorkerLevel returns the worker level of the permission settings, which a worker gets when its
 	// lead names no level. The lead's effective level caps it.
 	WorkerLevel func(ctx context.Context, tx *store.Tx) (webv1.PermissionLevel, error)

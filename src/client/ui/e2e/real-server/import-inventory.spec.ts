@@ -16,16 +16,17 @@ test('a direct import drafts its requirements from the checkout and refuses clea
   expect(setup.ok(), await setup.text()).toBe(true);
   await plan(request, { turns: [[
     { call: { tool: 'write_end_result', result: 'cleanup', arguments: {
-      statements: [{ number: 1, text: 'Remove stray builder report' }],
+      statements: [{ number: 1, scope: { guide: true }, text: 'Remove stray builder report' }],
     } } },
     text('Reviewing the requirements.'),
   ]] });
   await page.getByRole('button', { name: 'Start importing', ...exact }).click();
   await expect(page).toHaveURL(/#\/p\/[^/]+\/center/);
   await page.getByRole('list', { name: 'Import steps' }).getByRole('button', { name: /Discover/ }).click();
-  await page.getByRole('link', { name: 'Import requirements', ...exact }).click();
+  await page.getByRole('link', { name: 'Review Deliverables', ...exact }).click();
   const refused = await record(request, 'cleanup') as { result?: { isError?: boolean } };
   expect(refused.result?.isError, JSON.stringify(refused)).toBe(true);
+  expect(JSON.stringify(refused)).toContain('outside import');
   const draft = page.getByRole('complementary', { name: 'Import requirements' });
   await expect(draft).toContainText('The guide describes the repository');
   await expect(draft).not.toContainText('builder report');

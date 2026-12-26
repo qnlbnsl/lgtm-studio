@@ -31,7 +31,7 @@ var (
 	errChatPromoting    = chats.ErrPromotionReserved
 	errChatParent       = store.NewDomainError("The chat needs an active repository agent or project on this machine.")
 	errChatMachine      = store.NewDomainError("The machine is not configured to run agents.")
-	errChatCapacity     = store.NewDomainError("The machine has reached its agent limit.")
+	errChatCapacity     = machines.ErrAgentLimitReached
 	errChatIsolation    = store.NewDomainError("This machine has not verified isolation for the chat.")
 	errGlobalChatAction = store.NewDomainError("Overall chats require a managed Codex or Claude sign-in and support read-only text conversations.")
 	errChatOpening      = store.NewDomainError("The message and the chat introduction must fit in 32,768 bytes.")
@@ -220,7 +220,7 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 		}
 		// A chat has no queue, so it also names the answer that it would have to wait for.
 		if known.Refused = cmp.Or(known.Refused, known.Waits); known.Refused != "" {
-			return "", workflowRefusal(refusedSignIn(known))
+			return "", errors.Join(workflowRefusal(refusedSignIn(known)), machines.ErrAccountRefused)
 		}
 	}
 	if c.ownerDefault {

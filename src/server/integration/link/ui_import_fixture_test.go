@@ -283,8 +283,13 @@ func (a *uiActor) chooseExtras() {
 	})
 	draft := a.call("write_end_result", uiArgs{
 		"import_scope_ready": true, "next_steps": "Import the selected order screens and document the receipt test in the guide.",
+		"statements": []uiArgs{{"number": 1, "text": "The guide describes the repository", "scope": uiArgs{"guide": true, "cells": []uiArgs{
+			{"component": "src", "part": "interface"}, {"component": "shop", "part": "interface"}, {"component": "shop", "part": "tests"},
+		}}}},
 	}).GetWriteEndResult()
-	restAChange(t, "agree the import scope", a.work.work.AgreeEndResult, &web.AgreeEndResultRequest{ProjectId: a.project, Revision: draft.Revision})
+	if !draft.ApprovedByExtras {
+		t.Fatal("the saved Extras did not start the import", draft)
+	}
 	a.sprint = scalar[string](t, a.db, "SELECT id FROM sprints WHERE project_id=$1 AND number=1", a.project)
 }
 

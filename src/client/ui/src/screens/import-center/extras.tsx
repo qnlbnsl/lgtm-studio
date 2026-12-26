@@ -1,6 +1,6 @@
 // Extras keeps one timing per offered component and part, independent of the visible grouping.
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { machineOf } from '../../data';
+import { machineOf, resultRoute } from '../../data';
 import { selectedProducts } from './products-logic';
 import type { StepProps } from './index';
 import { Icon, cx, href } from '../../lib';
@@ -9,11 +9,11 @@ import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
 import type { ImportTestSuite } from '@lgtm/api/requests';
 import { importExtrasInventory } from '../../server/settings';
 import {
-  allowedCaps, partOf, combine, offeredComponents, eligible, estimateOf, rowsOf, keyOf, type ExtraRow, duration, type Cap, type ExtrasComponent,
+  allowedCaps, CAPS, partOf, combine, offeredComponents, eligible, estimateOf, rowsOf, keyOf, sizeOf, type ExtraRow, duration, type Cap, type ExtrasComponent,
 } from './extras-model';
 import { discoveryRunning, discoveryStopped, hasResult } from './discover';
 import { storeChoice } from './extras-answers';
-import { CellPanel, Complexity, RunningSuites, Time, capName, firstUse, timingClass, timingIcon, timingName } from './extras-parts';
+import { CellPanel, countOf, Complexity, RunningSuites, Time, capName, firstUse, timingClass, timingIcon, timingName } from './extras-parts';
 import { ExtrasGrid } from './extras-grid';
 import '../../css/import-extras.css';
 
@@ -122,7 +122,9 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
   const chip = (value: Timing) => <span class={cx('ex-chip', timingClass(value))}>
     <Icon name={timingIcon(value)} size={12} />{timingName(value)} <b>{matching(value).length}</b>
   </span>;
-  const action = t('import_center.extras.save');
+  // A later selection of the interface joins an import that has started.
+  const action = t(settled ? 'import_center.extras.save' : 'import_center.extras.start');
+  const size = CAPS.toReversed().map(cap => ({ cap, ...sizeOf(items, cap) })).filter(x => x.count > 0);
 
   const architecture = project.importDiscovery?.find(part => part.part === 'architecture');
   const stopped = !settled && discoveryStopped(s, project);
@@ -172,6 +174,8 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
             {total ? <><Complexity level={total.level} /><Time low={total.low} high={total.high} /></>
               : <span>{t(items.length ? 'import_center.extras.unknown' : saved && !later.length ? 'import_center.extras.skipped' : 'import_center.extras.nothing_up_front')}</span>}
           </div>
+          {size.length > 0 && <div class="ex-foot-sum">{size.map(x => <span key={x.cap} class="ex-size">
+            {x.least ? t('import_center.extras.at_least', { size: countOf(x.cap, x.count) }) : countOf(x.cap, x.count)}</span>)}</div>}
           <div class="ex-foot-sum">{chip(Timing.AS_YOU_GO)}{chip(Timing.SKIP)}</div>
         </>}
         {!unavailable && running.length > 0 && <>
@@ -182,7 +186,7 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
           ? 'import_center.extras.definition_changed' : 'import_center.extras.failed')}</p>}
         {saved && !settled && !reconsider && <p role="status">{t(project.importScopeReady ? 'import_center.extras.ready' : 'import_center.extras.waiting')}</p>}
         <div class="ex-actions">
-          {saved && !settled && !reconsider ? <a class="btn primary" href={href(`/p/${project.id}/end-result`)}>{t('import_center.extras.requirements')}</a>
+          {saved && !settled && !reconsider ? <a class="btn primary" href={href(resultRoute(project.id))}>{t('import_center.extras.requirements')}</a>
             : saved && !reconsider ? <button type="button" class="btn primary" onClick={next}>{t('import_center.extras.progress')}</button>
             : <>
               <button type="button" class="btn primary" disabled={locked || unavailable || unread} onClick={finish}>{action}</button>

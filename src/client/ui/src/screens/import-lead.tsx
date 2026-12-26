@@ -29,7 +29,7 @@ export function useImportLead(s: State, scope: SessionScope | null, data: Reposi
   const kind = standing?.kind;
   // The server's refusal starts with its signed-out sentence and names the account even for a single sign-in.
   const refused = standing?.kind === 'refused' && standing.signIn && machine &&
-    failure.startsWith(t('signins.standing.signed_out', { harness: HARNESSES[standing.harness]?.name ?? standing.harness, machine: machine.name }))
+    failure.startsWith(t('signins.standing.signed_out', { harness: HARNESSES[standing.harness]?.name ?? standing.harness }))
     && failure.endsWith(' ' + standing.signIn.name + '.');
   const last = useRef(kind);
   useEffect(() => {

@@ -67,6 +67,19 @@ SELECT coalesce((SELECT tm.id FROM teams tm WHERE NOT tm.deleted AND $1 = ANY(tm
 	return team, err
 }
 
+// ActiveSprintLead returns the current lead or an empty identifier while the lead is down.
+func ActiveSprintLead(ctx context.Context, q querier, sprintID string) (string, error) {
+	id, err := sprintTeam(ctx, q, sprintID)
+	if err != nil || id == "" {
+		return "", err
+	}
+	lead, err := ReadAgent(ctx, q, id)
+	if err != nil || lead.Ended() {
+		return "", err
+	}
+	return id, nil
+}
+
 // errOtherTeam is the refusal of a team lead that acts on a sprint of another team.
 func errOtherTeam(sprintLabel string) error {
 	return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD,

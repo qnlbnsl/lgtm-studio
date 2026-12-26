@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks';
 import { ImportDiscoveryDecision } from '@lgtm/api/architecture';
 import { ImportStatus } from '@lgtm/api/projects';
 import type { Project, State } from '../../types';
-import { machineOf } from '../../data';
+import { machineOf, resultRoute } from '../../data';
 import { cx, href, Icon } from '../../lib';
 import { t } from '../../texts';
 import { decideDiscovery, jobRunning } from '../../server/architecture';
@@ -32,6 +32,11 @@ export function discoveryRunning(project: Project): boolean {
   const parts = project.importDiscovery ?? [];
   if (!parts.length) return true;
   return parts.some((part) => active(part) && !part.waived);
+}
+
+/** Whether every part has ended and one of them left no result, so the owner decides how the import goes on. */
+export function discoveryHeld(project: Project): boolean {
+  return !discoveryRunning(project) && !!project.importDiscovery?.some(part => !hasResult(part) && !part.waived);
 }
 
 /** A lead whose sign-in is renewed starts again without the owner, so its import has not stopped. */
@@ -187,7 +192,7 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
       <footer class="dc-next">
         {running && <p class="dc-log" role="status">› {job && jobRunning(job) && job.activity || t('import_center.discover.state.working')}</p>}
         {mapped && <span class="dc-tag ok"><Icon name="circle-check" size={12} />{t('import_center.discover.complete')}</span>}
-        <a class="link" href={href(`/p/${project.id}/end-result`)}>{t('import_center.extras.requirements')}</a>
+        <a class="link" href={href(resultRoute(project.id))}>{t('import_center.extras.requirements')}</a>
         {nextStep && <button type="button" class="btn primary" onClick={next}>
           {t(nextStep === 'products' ? 'import_center.discover.choose' : 'import_center.step.extras')}<Icon name="arrow-right" size={14} />
         </button>}

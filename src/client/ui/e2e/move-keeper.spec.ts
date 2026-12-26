@@ -112,7 +112,7 @@ test('a repository agent start failure without an account refusal shows its reas
     const state = page.locator('.composer-state');
     await expect(state).toContainText('Repository agent errored while starting.');
     await expect(state).toContainText('The runner could not start the agent.');
-    await expect(state.getByRole('button', { name: /^Sign in on / })).toHaveCount(0);
+    await expect(state.getByRole('button', { name: 'Sign in', ...exact })).toHaveCount(0);
     await expect(state.getByRole('button', { name: 'Resume', ...exact })).toBeVisible();
   } finally {
     await rig.close();

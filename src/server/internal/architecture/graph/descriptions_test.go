@@ -19,12 +19,13 @@ func buildShop(t *testing.T, scan *linkv1.ArchitectureScan, descriptions []Descr
 
 // describeAll writes a description for every pending item of a graph, as an agent would.
 func describeAll(g *Graph) []Description {
-	pending, _ := g.PendingDescriptions(1 << 20)
+	pending, _ := g.PendingDescriptions(1<<20, nil)
 	var out []Description
 	for _, p := range pending {
 		target, _ := g.DescriptionTarget(p.Item)
+		label, summary := distinctText(len(out))
 		out = append(out, Description{Item: target.Item, Fingerprint: target.Fingerprint, Signature: target.Signature,
-			Label: "Shop part " + strings.Repeat("x", len(out)%5), Summary: "Keeps the shop running for every buyer today."})
+			Label: "Shop: " + label, Summary: summary})
 	}
 	return out
 }
@@ -43,7 +44,7 @@ func TestDescriptionsProgressAndReuse(t *testing.T) {
 	if g.Info().GetDescriptionsRequired() != uint32(required) || g.Info().GetDescriptionsDone() != 1 {
 		t.Fatalf("the info counts %v", g.Info())
 	}
-	pending, total := g.PendingDescriptions(5)
+	pending, total := g.PendingDescriptions(5, nil)
 	if len(pending) != 5 || total != required-done {
 		t.Fatalf("pending lists %d of %d, want 5 of %d", len(pending), total, required)
 	}
@@ -61,7 +62,7 @@ func TestDescriptionsProgressAndReuse(t *testing.T) {
 	if done, required, _ := g.DescriptionProgress(); done != required {
 		t.Fatalf("every item was described, yet %d of %d count", done, required)
 	}
-	if got := g.n[g.resolve("server/orders/store.go")]; got.by != byAgent || !strings.HasPrefix(got.label, "Shop part") {
+	if got := g.n[g.resolve("server/orders/store.go")]; got.by != byAgent || !strings.HasPrefix(got.label, "Shop: ") {
 		t.Fatalf("the description did not reach the card: %+v", got)
 	}
 
@@ -113,7 +114,7 @@ func TestDescriptionsProgressAndReuse(t *testing.T) {
 	if !outdated("server/orders/handler.go") || outdated("server/orders/store.go") {
 		t.Error("the details do not tell an outdated description from a current one")
 	}
-	if state("web/src/screens/basket.tsx") != describedYes || !strings.HasPrefix(g.n[g.resolve("web/src/screens/basket.tsx")].label, "Shop part") {
+	if state("web/src/screens/basket.tsx") != describedYes || !strings.HasPrefix(g.n[g.resolve("web/src/screens/basket.tsx")].label, "Shop: ") {
 		t.Error("a moved file lost its description")
 	}
 	if g.resolve("server/catalog/item01.go") >= 0 {

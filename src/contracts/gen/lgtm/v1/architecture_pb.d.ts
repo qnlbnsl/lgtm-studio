@@ -234,7 +234,8 @@ export declare type ArchitectureJob = Message<"lgtm.v1.ArchitectureJob"> & {
   retryAvailable: boolean;
 
   /**
-   * The mapped source files and routes that have an accepted description, and those that need one.
+   * The important files and routes that have an accepted description, and those that need one. An
+   * item that the agents left without a description counts in neither.
    *
    * @generated from field: uint32 descriptions_done = 32;
    */
@@ -677,7 +678,8 @@ export declare type ArchitectureGraphInfo = Message<"lgtm.v1.ArchitectureGraphIn
   incompleteSentence: string;
 
   /**
-   * The mapped source files and routes that have an accepted description, and those that need one.
+   * The important files and routes that have an accepted description, and those that need one. An
+   * item that the agents left without a description counts in neither.
    *
    * @generated from field: uint32 descriptions_done = 21;
    */
@@ -4476,8 +4478,8 @@ export enum ArchitectureJobStage {
   BUILDING = 4,
 
   /**
-   * The graph is saved with the accepted boundaries, and the dedicated agent names and describes
-   * the files and routes in bounded batches. The graph can be read during this step.
+   * The graph is saved with the accepted boundaries, and one or several agents name and describe
+   * the important files and routes in bounded batches. The graph can be read during this step.
    *
    * @generated from enum value: ARCHITECTURE_JOB_STAGE_DESCRIBING = 5;
    */
@@ -4505,16 +4507,17 @@ export enum ArchitectureAnalysis {
   UNSPECIFIED = 0,
 
   /**
-   * The agent's boundaries were accepted, and every mapped source file and route has a plain name
-   * and a description that the server accepted.
+   * The agent's boundaries were accepted, and every important file and route has a plain name and a
+   * description that the server accepted. The agents may have left at most one in ten of them without
+   * a description.
    *
    * @generated from enum value: ARCHITECTURE_ANALYSIS_COMPLETE = 1;
    */
   COMPLETE = 1,
 
   /**
-   * The agent's boundaries were accepted, and some mapped source files or routes still lack a
-   * description. The counts on the graph say how many.
+   * The agent's boundaries were accepted, and important files or routes still lack a description.
+   * The counts on the graph say how many.
    *
    * @generated from enum value: ARCHITECTURE_ANALYSIS_PARTIAL = 2;
    */

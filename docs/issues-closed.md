@@ -27904,6 +27904,120 @@ Once the server holds the lock, it runs the step only once, even if it loses the
 Heartbeats, events, results and the writes after the welcome use the same check.
 The checks are `TestStreamWriterWait`, `TestStreamWriterCannotReachDatabase` and `TestImportDiscoverySettlesItsExplorers`.
 
+## 2695. Most descriptions of the architecture map are filler
+
+Found on 2026-12-26 in the first real map of this repository. State: closed.
+One agent had to describe all 2,768 files and routes.
+It wrote about 160 descriptions with care, and it then sent batches of 40 from a generator.
+About 84 percent of the descriptions were templates in which only a name differed.
+The check refused only a sentence that repeated word for word, so every template passed.
+Where: `CheckDescription` in `src/server/internal/architecture/graph/descriptions.go`.
+The owner decided on 2026-12-26 that only the important files and routes need a description.
+Fixed: the server compares the shape of the texts over the whole map and refuses a text that many items share with other names filled in.
+Measured over the whole real map, this refuses 91 percent of the generated texts.
+Judged in the order in which the agent sent them, it refuses 82 percent.
+Among the 300 important items of that map, it refuses 58 percent of the generated texts over the whole map, and 32 percent in the order in which they were sent.
+The other generated texts carry enough words of their own, or they share only their names, which refuse nothing.
+A map asks for at most 300 descriptions, which the server chooses from facts of the scan, and every other item shows the comment of its code.
+An agent may leave out an item that it cannot describe.
+Several agents describe a large map, each with a share of the areas, at most four at the same time.
+The [design](specs/2026-12-15-architecture-agent.md) has the rules.
+Every deployment mode behaves in the same way, because the server checks the texts and stores the shares on PostgreSQL and on SQLite.
+The checks are `TestFillInTextsAreRefused`, `TestHonestDescriptionsOfSimilarFilesAreAccepted`, `TestOnlyImportantItemsNeedADescription`, `TestSeveralAgentsDescribeALargeMap` and `TestAShareOfAFailedAgentIsGivenAgain`.
+
+## 2696. The architecture map treated documentation as tests and draft contracts as live declarations
+
+Found on 2026-12-26 in the architecture scanner and the server graph. State: closed.
+The scanner treated the specifications in `docs/specs/` as tests because of the folder name.
+It also treated the website module `src/client/ui/src/server/tests.ts` as a test because of its name.
+The map reported that shipped code depended on tests.
+A draft in `.plans/` could claim a message before the product contract did.
+The map then drew connections from the server and the runner to the documentation.
+
+The scanner now distinguishes written specifications under `docs/` from product code and tests.
+A fixture folder takes precedence over a document extension.
+A JavaScript or TypeScript module named `test` or `tests` needs evidence such as a test folder, a framework import or a test call.
+The import counts use the same evidence.
+
+The scanner treats a contract in a top-level documentation or planning folder as a possible draft.
+The hidden folders `.plans`, `.planning` and `.drafts` indicate possible drafts at any depth.
+A package name such as `acme.plans.v1` can belong to a live service.
+A product import or a generated binding can identify a source contract in a draft folder.
+The repository import counts contracts by path alone, so it omits a contract that the scan accepts on other evidence.
+The scanner excludes the remaining drafts from import resolution and endpoint declarations.
+A method name alone cannot redirect a call from a discarded service to another service.
+The graph keeps a real handler when its only declaration is in documentation.
+Drafts do not count towards product coverage or the descriptions needed to complete the map.
+
+An existing map needs a new scan to recover calls that pointed to a draft.
+The fix applies in all four deployment modes.
+The checks include `TestClassifyUsesTestEvidence`, `TestBareScriptTestEvidence`, `TestRepositoryScanCountsTestsAndScreens`, `TestScanServiceNamesAndDrafts`, `TestScanContractEvidence`, `TestGraphKeepsContractPackageNames` and `TestGraphHonorsContractEvidence`.
+
+## 2700. An import asks for approval twice and hides the second approval
+
+Found on 2026-12-26 in a real import. State: closed. Priority: P0, decided on 2026-12-26.
+The owner saved the Extras, and the lead then wrote the detailed requirements from that choice.
+The import stopped until the owner approved these requirements as well, although the import workflow of 2026-12-18 has no separate plan approval.
+The page said "Import in progress" while no agent worked, and only a button at the end of the Extras step led to the approval.
+The tab "Deliverables" was a placeholder of 2026-12-21 without any content.
+Fixed: saving the Extras is the approval, and the button of the step says that it starts the import.
+Each requirement declares what it covers as data: the guide, the original design, or pairs of a component and an extra.
+The server compares this data with the saved choice in the write that confirms the requirements, and it does not judge their text.
+When every declared part is set to Now and no requirement is a proposal, the same write agrees them, records that the approval came from the saved Extras and starts the work.
+The tool refuses an incomplete declaration with its exact reason, so the lead corrects it and the owner is not asked.
+Only a proposal and a declared part outside the choice wait for the owner.
+The briefs of the teams and of the reviewers carry the saved choice, and they say that it wins over the text of a requirement.
+The tab "Deliverables" holds the requirements, the findings with the approval, and later the state, the tasks and the evidence of each deliverable.
+The earlier address of the end result opens the same tab for an import, and a mark on the tab shows that an approval waits there.
+The header of the Import center and the project tree say what waits for the owner, and the header leads to it.
+The Extras step shows the number of selected screens and tests beside the time before the owner saves.
+An import that waited under the earlier rule keeps waiting, and its approval stands in the tab "Deliverables".
+Every deployment mode behaves in the same way, on PostgreSQL and on SQLite.
+A review on the same day found seven more places where the page hid a decision or named the wrong person, and each is repaired.
+A local merge that did not finish and reopened requirements now wait for the owner in the header, in the project tree and on the tab.
+A proposal waits only after the lead confirmed the draft, and an import that ends offers no decision.
+The confirmation of the draft matters only in Define, so a proposal during the work also waits in the header, in the project tree and on the tab.
+The requirements can be reopened only until the import leaves the phase Import, because no later revision can be approved after it.
+A later approval by the owner replaces the record of the approval by Extras.
+A requirement outside the choice is no longer shown as requested by the owner.
+A measured import keeps its percentage in the project tree and shows a mark beside it while something waits.
+The checks are `TestSavedExtrasStartTheImport`, `TestRealPlanStartsByItself`, `TestScopeBeyondExtrasWaits`, `TestIncompleteScopeIsRefused`, `TestSavedExtrasNeedACurrentConfirmation`, `TestOwnerDecisionReplacesTheApprovalOfExtras`, `TestImportProposalNeedsNoConfirmationAfterDefine`, `TestImportRequirementsStayAgreedAfterTheWork`, `TestImportBriefsCarryTheLimits`, `TestWholeImport`, `TestImportEndsWithRefusedPreviews` and `import-approval.spec.ts`.
+
+## 2701. A worker could leave a task claimed without filing its result or alerting its lead
+
+Found on 2026-12-26 during an import. State: closed.
+A reviewer in Claude Code's plan mode gave its verdict in the last answer.
+A reviewer on Codex stopped after Studio refused a command at Read only.
+Neither reviewer called `finish_task`.
+The watch for unstarted work missed workers that had already produced output.
+The builders and their leads stayed idle while later deliverables waited.
+
+The tool guide and the review brief explain that filing changes Studio records and leaves the checkout unchanged.
+The guide reaches the system instructions of a read-only Claude Code session.
+The runner selects `decline` when Codex offers it as a one-time refusal.
+The runner now considers the entire option list even when the displayed list is cut.
+When the only refusal is `cancel`, the adapter can end the turn.
+Studio never grants the command to keep the turn going.
+
+The server checks idle holders at startup and on each agent sweep.
+A finished turn or a cancellation after an automatic refusal earns one reminder per assignment.
+A review that returns the task for changes starts a new assignment.
+The reminder asks the worker to file the result or the blocker with `finish_task`.
+If the worker ends another such turn with the task still claimed, the current sprint lead gets one notice.
+An undelivered reminder also triggers that notice.
+The notice names the task and points the lead to `read_worker` for the last answer.
+The notice waits while the current lead is stopped or has failed.
+
+A cancellation requested by the owner or lead suppresses the reminder even if the turn reports a normal finish.
+Stops, exhausted accounts and refused sign-ins keep their existing handling.
+The watch waits for a person to answer an open request.
+It also waits for a test or action run that the worker started to deliver its result.
+Only posts sent during the current assignment can delay the reminder.
+An open question delays it until the answer arrives.
+A handoff that requests action delays it until a recipient replies or 15 minutes pass.
+The fix applies in all four deployment modes.
+The checks are `TestUnfiled`, `TestReadOnlyFilingInstructions` and `TestCodexCommandRefusal`.
+
 ## 2697. The Command center disappears during a message and a sign-in check looks finished too soon
 
 Found on 2026-12-26 in the repository page and the sign-in notice in `src/client/ui/`. State: closed.

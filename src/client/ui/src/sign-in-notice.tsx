@@ -26,11 +26,12 @@ const WORD: Record<StandingKind, string> = {
 /** The state of a sign-in in a few words, for a list of harnesses. */
 export const standingWord = (kind: StandingKind): string => t(WORD[kind] as 'signins.state.works');
 
-/** What is known about the sign-in, as one or two statements that name the harness and the machine. */
+/** What is known about the sign-in, as one or two statements that name the harness. */
 export function standingText(s: State, { kind, harness, runnerId, signIn, multiple }: Standing): string {
   if (kind === 'machine_only') return t('signins.standing.machine_only', { harness: harnessName(harness), machine: machineName(s, runnerId) });
-  const text = t(TEXT[kind] as 'signins.standing.works', { harness: harnessName(harness), machine: machineName(s, runnerId),
-    name: signIn?.name ?? '', account: multiple && signIn ? ' ' + signIn.name : '' });
+  const named = { harness: harnessName(harness), name: signIn?.name ?? '', account: multiple && signIn ? ' ' + signIn.name : '' };
+  // A check that errored is a fault of the machine. Every other state belongs to the account.
+  const text = kind === 'errored' ? t('signins.standing.errored', { ...named, machine: machineName(s, runnerId) }) : t(TEXT[kind] as 'signins.standing.works', named);
   const why = kind === 'errored' && signIn ? checkFailureText(machineEntry(signIn, runnerId)?.checkFailure) : '';
   return why ? text + '. ' + why : text;
 }
@@ -41,7 +42,6 @@ export function StandingActions({ s, scope, standing, primary, returnTo }: {
 }) {
   const { kind, harness, runnerId, signIn } = standing;
   const online = s.machines.find((m) => m.id === runnerId)?.status === 'online';
-  const machine = machineName(s, runnerId);
   const signInHere = () => act.openDialog({
     ...(signIn ? { type: 'sign-in-machine', signIn: signIn.id, machine: runnerId } : { type: 'sign-in-add', harness, machine: runnerId }),
     ...(returnTo && { returnTo: returnTo() }),
@@ -53,7 +53,7 @@ export function StandingActions({ s, scope, standing, primary, returnTo }: {
     {kind === 'off' && signIn ? <button type="button" class={cx('btn sm', primary && 'primary')} onClick={() => {
       updateSignIn(scope, signIn.id, { enabled: true }).catch((e) => { if (scope.isCurrent()) act.toast(reason(e), 'error'); });
     }}>{t('service.sub_row.turn_on')}</button>
-      : isRefusal(kind) && <button type="button" class={cx('btn sm', primary && 'primary')} disabled={!online} onClick={signInHere}>{t('signins.sign_in_on', { machine })}</button>}
+      : isRefusal(kind) && <button type="button" class={cx('btn sm', primary && 'primary')} disabled={!online} onClick={signInHere}>{t('service.sub_row.sign_in')}</button>}
   </>;
 }
 
@@ -88,7 +88,7 @@ export function useHarnessesInNeed(scope: SessionScope | null, s: State, runnerI
 // ---- the bell and Home -------------------------------------------------------------------------------
 export interface RefusedSignIn { id: string; label: string; hint: string; harness: string; harnessName: string; account: string; at: number; onSelect: () => void }
 
-/** One entry for each sign-in that is turned on and that the provider refused, with the machines that have its harness and where it did. */
+/** One entry for each sign-in that is turned on and that the provider refused on a machine that has its harness. */
 export function useRefusedSignIns(s: State): RefusedSignIn[] {
   const [scope] = useState(captureSession);
   const { rows } = useSignIns(scope);
@@ -96,10 +96,9 @@ export function useRefusedSignIns(s: State): RefusedSignIn[] {
     const refused = s.machines.filter((m) => hasHarness(m, x.harness)).map((m) => ({ m, entry: machineEntry(x, m.id) }))
       .filter(({ m, entry }) => x.registryId ? registryIssue(x, m.id) === 'auth' : entry?.state === SignInMachineState.REFUSED);
     if (!refused.length) return [];
-    const machines = refused.map(({ m }) => m.name).join(', ');
     return [{
       id: 'sign-in:' + x.id, harness: x.harness, harnessName: harnessName(x.harness), account: x.name,
-      label: t('signins.bell.refused', { harness: harnessName(x.harness), machines }),
+      label: t('signins.bell.refused', { harness: harnessName(x.harness) }),
       hint: t('signins.bell.account', { name: x.name }),
       at: Math.min(...refused.map(({ entry }) => checkedAt(entry))),
       onSelect: () => go('/harnesses?sign-in=' + x.id + '&machine=' + refused[0]!.m.id),

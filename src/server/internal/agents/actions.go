@@ -303,6 +303,9 @@ SELECT 1 FROM thread_items WHERE agent_id = $1 AND user_turn = $2
 	if lead.startID == nil {
 		return errActionInternal
 	}
+	if _, err := tx.Exec(ctx, "UPDATE agents SET cancel_requested_turn = $2 WHERE id = $1 AND started_by_agent_id IS NOT NULL", lead.agentID, int64(turn)); err != nil {
+		return err
+	}
 	_, err = s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
 		Action: &linkv1.Command_CancelTurn{CancelTurn: &linkv1.CancelTurn{
 			AgentId: lead.agentID, StartId: *lead.startID, Turn: turn,

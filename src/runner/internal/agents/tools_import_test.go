@@ -20,6 +20,16 @@ func TestWriteEndResultImportScopeReady(t *testing.T) {
 	if refusal != "" || !confirmation.GetWriteEndResult().GetImportScopeReady() {
 		t.Fatal(confirmation, refusal)
 	}
+	declared, refusal := toolRequest("write_end_result", json.RawMessage(`{"statements":[{"number":1,"text":"The guide.","scope":{"guide":true,"cells":[{"component":"src/web","part":"tests"},{"component":"src/web","part":"interface"}]}}]}`))
+	scope := declared.GetWriteEndResult().GetStatements()[0].GetScope()
+	if refusal != "" || !scope.GetGuide() || len(scope.GetCells()) != 2 || scope.Cells[0].Part != web.ImportPart_IMPORT_PART_TESTS || scope.Cells[1].Part != web.ImportPart_IMPORT_PART_INTERFACE {
+		t.Fatal(declared, refusal)
+	}
+	for _, scope := range []string{`{"cells":[{"component":"src/web","part":"workspace"}]}`, `{"other":"The rest."}`} {
+		if _, refusal := toolRequest("write_end_result", json.RawMessage(`{"statements":[{"text":"The guide.","scope":`+scope+`}]}`)); refusal == "" {
+			t.Fatal("the tool accepted the scope " + scope)
+		}
+	}
 	draft, refusal := toolRequest("write_end_result", json.RawMessage(`{"statements":[{"text":"Document the product."}]}`))
 	if refusal != "" || draft.GetWriteEndResult() == nil || draft.GetWriteEndResult().GetImportScopeReady() {
 		t.Fatal(draft, refusal)

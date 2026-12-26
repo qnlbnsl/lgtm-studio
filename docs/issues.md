@@ -5509,6 +5509,7 @@ A large repository could not be described in one call, and a thin plan passed.
 State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
 The server now saves the graph as soon as the boundaries are accepted.
 The agent then describes the mapped source files and routes with `architecture_describe`, at most 40 in one call.
+Since 2026-12-26, only the important ones need a description (issue 2695).
 The server refuses a name that repeats the file name, an identifier or a path, and a sentence that only restates the scan.
 Each description is saved once for each item, with the content hash and the interface signature of its file.
 A refresh keeps the descriptions of unchanged files and asks for a new look at a changed interface.
@@ -6916,3 +6917,115 @@ Found on 2026-12-26 in a run of `TestSprintFiveHeldStarts` beside six other test
 The case `HandedRunnerBehind` read another number of the last event from the server than the one it had saved before the cut of the link.
 Five runs side by side passed directly afterwards.
 A report of the runner that arrives between the reading and the cut would give this picture, but this was not proved.
+
+## 2698. The model of an agent that Models chose cannot be changed
+
+Found on 2026-12-26 while an import lead was working. State: open.
+The message box of a lead shows its model and effort, and both menus are disabled.
+The heading of the menu says that a model applies from the next turn, as decided on 2026-12-02.
+Since 2026-12-08 the server refuses `SetAgentChoices` for every agent that has a saved model selection, and the website disables the menus for the same agents.
+Every lead whose model comes from Models has such a selection, so the menus are disabled while it works and while it is idle.
+The screen does not say why.
+Every deployment mode behaves in the same way.
+What must hold: the owner can choose another model and effort of the same harness at any time, and the choice applies from the next turn of the agent.
+The current turn continues without an interruption.
+The choice applies to this agent only, and Models and the other agents keep their settings.
+The agent keeps the choice when it is stopped and resumed.
+The machine and the account must offer the chosen model, and the checks of a start still apply to it.
+Another harness needs a new session and is not part of this issue.
+Where: `setAgentChoicesAndSignIn` in `src/server/internal/agents/agent_choices.go`; `resolveResumeModels` in `src/server/internal/agents/model_resume.go`; `readOnly` of `agentChoiceMenus` in `src/client/ui/src/server/agent-records.ts`.
+
+## 2699. A lead cannot give one task to another connected machine
+
+Found on 2026-12-26 by reading the code. State: open.
+A person who connects a second computer expects the builders of a project to use it, for example a Mac that builds the disk image of the desktop application.
+The setting "Runs on" of a project moves all new agents to one machine, and that machine needs its own folder of the repository.
+The tool `start_worker` has no machine, so a lead cannot send a single builder to the Mac while the others stay on the server.
+A test suite can already ask for macOS and for a tool such as `xcodebuild`, and then a connected Mac runs it.
+The files that such a run makes do not come back, so a finished disk image stays on the Mac.
+It was not checked whether the confinement of a test run on macOS lets the packaging make a disk image.
+In the personal mode one computer does all the work, so this concerns a server with more than one connected machine.
+What must hold: a lead sees the connected machines of its repository with their systems and tools, and can start a builder on the one that a task needs.
+The machine gets the commit of the task when it has no folder of the repository.
+The result, such as a disk image, reaches the owner from the website.
+The permission level, the approval of the machine and its limit of agents apply as on every other machine.
+Where: `StartWorker` in `src/server/internal/agents/workers.go`; `StartWorkerRequest` in `src/contracts/proto/lgtm/link/v1/tools.proto`; `src/server/internal/testruns/legs.go`.
+
+## 2702. The Extras step has no time estimate for a large component
+
+Found on 2026-12-26 in a scan of this repository. State: open.
+The scan of an import reads at most 16 megabytes of source to count the tests and the screens.
+This repository holds about 47 megabytes of source, so the counts of `src/client`, `src/server` and `src/runner` are partial.
+A partial count has no time estimate, and the choice of such a part starts at Skip.
+The step therefore shows the 46 screens that the scan found as a lower bound, and it says that a time estimate is unavailable.
+The requirements of the real import named 42 screens of the website, 3 screens of the desktop application and 17 components.
+The scan counts no components of a user interface, so the size leaves them out.
+Every deployment mode behaves in the same way, because the machine that holds the folder scans it.
+What must hold: a component whose screens were all read has an estimate for its user interface, even when some of its tests were not read.
+Where: `countByteBudget` in `src/runner/internal/checkout/import_counts.go`; `Estimate` in `src/server/internal/importscope/estimate.go`; `cellOf` in `src/client/ui/src/screens/import-center/extras-model.ts`.
+
+## 2703. The usage of describing agents can reach the wrong job or no job
+
+Found on 2026-12-26 in a review of issue 2695. State: open.
+A job of the architecture map counts tokens while its dedicated agent has a turn that belongs to the job.
+The describing agents of the same job have lifetimes of their own, so the two do not match.
+When the person cancels a job after the turn of the dedicated agent ended, the last tokens of a stopped describing agent are not added to the job.
+When only describing agents worked on a retry, the next question to the dedicated agent is charged to the retry, although the job is over.
+The usage history of the accounts holds every token in both cases, so only the cost that the job shows is wrong.
+What must hold: a job counts the turns of the dedicated agent that the job asked for, and every turn of its describing agents, also when the report comes after the end of the job.
+A proposal is to record the turns of the dedicated agent for the job apart from the describing agents.
+Every deployment mode behaves in the same way.
+Where: `closeJob` in `src/server/internal/architecture/jobs.go`; the usage of a share in `src/server/internal/architecture/shares.go`; the end of a turn in `src/server/internal/architecture/tools.go`.
+
+## 2704. The reminder for an unfiled task has two small gaps
+
+Found on 2026-12-26 in a review of issue 2701. State: open.
+The first gap exists only with SQLite.
+When a review returns a task and the worker ends the new round without any output, no reminder comes.
+The time of the task event is taken from the clock there, so it is slightly later than the start of the turn in the same write.
+A round with any output works on both databases.
+The second gap follows a change of the team lead.
+The notice reaches the new lead of the sprint, but `read_worker` and `stop_worker` accept only the lead that started the worker.
+The new lead hears of the task and cannot act on the worker itself.
+The second gap was found by reading and was not run.
+What must hold: every returned task gets its reminder on both databases, and the lead that receives the notice can read and stop the worker.
+Every deployment mode has the second gap, and personal mode with SQLite has the first.
+Where: `addEvent` in `src/server/internal/board`; `WorkerOf` in `src/server/internal/agents/workers.go`; `src/server/internal/agents/unfiled.go`.
+
+## 2705. A managed preview can start a component that Extras leave out
+
+Found on 2026-12-26 in a review of the import approval. State: open.
+The tool `start_import_preview` takes the path of a component and a command that starts the application.
+The server checks that the user interface of the named component is set to Now and that the owner permits previews.
+The runner then starts the command in the checkout, and it does not check which component the command starts.
+A call that names one component on Now can therefore start another component that the owner set to Skip.
+A review confirmed this on the runner with two components.
+A command that an agent runs in its own shell has the same limit, because only the permission level and its requests apply to it.
+Every deployment mode behaves in the same way.
+What must hold: a managed preview runs only the application of the component that it names, and that component has the owner's permission.
+Another component needs its own call, and Studio refuses it unless its user interface is set to Now.
+Where: `StartImportPreview` in `src/server/internal/previews/import.go`; `Refusal` in `src/server/internal/importscope/permission.go`; the start of the command in `src/runner/internal/previews/run.go`.
+
+## 2706. The lead can still propose a requirement after the import has left its phase Import
+
+Found on 2026-12-26 in the work on issue 2700. State: open.
+During the delivery of an import the server accepts a new proposal of the lead.
+The owner can then neither accept nor drop it, because both answers say that the import is already complete.
+The page can say that it waits for the owner, although no answer is possible.
+A proposal that is still open when the delivery starts has the same end.
+What must hold: the server refuses a proposal after the phase Import, and a proposal that is open at the start of the delivery gets a clear end.
+Every deployment mode behaves in the same way.
+Where: the tools of the end result in `src/server/internal/board/end_result.go`; the phases of an import in `src/server/internal/board/import.go`.
+
+## 2707. Studio checks a sign-in once on each machine and keeps a state for each
+
+Found on 2026-12-26 while the wording of the sign-in states became general. State: open.
+A text names a machine only when the matter belongs to that machine, decided on 2026-12-26.
+The server holds every sign-in and gives it to the runners.
+The check that a sign-in works still runs in the harness on each machine, and Studio keeps its answer for each machine.
+A new machine therefore starts with an unknown state for an account that already works elsewhere.
+An answer such as "refused" is about the account, but Studio shows it only where the check ran.
+Some answers belong to one machine, such as a harness that is missing or cannot start.
+What must hold: an account has one state in Studio, and a machine shows a state of its own only for a fault of that machine.
+Every deployment mode behaves in the same way, and the personal mode has only one machine.
+Where: `StartStanding` in `src/server/internal/signins/choice.go`; `readStanding` in `src/client/ui/src/server/sign-in-standing.ts`.

@@ -50,9 +50,11 @@ Keep what was observed apart from what you conclude. The scan observed the files
 
 The server checks every reference of your plan against the scan. When it refuses the plan, it names each problem by its field. Repair those fields and submit the whole plan again. You have 4 attempts in one analysis; after the fourth refusal the analysis ends without your boundaries.
 
-When the plan is accepted, the server saves the graph at once, so the person can read it. Then describe every file of product code and every route, also those that no area claims:
-- Call architecture_describe with no descriptions. The answer lists the next items that need one, with their facts.
-- For each item, write a plain name of two to six words and one sentence on what it does for the product today. Do not repeat the file name or a code identifier, and do not restate the facts.
+When the plan is accepted, the server saves the graph at once, so the person can read it. The important files and routes then get a description: entry points, screens, the files that answer requests, and those that many others use. Every other item shows the comment of its code.
+- Call architecture_describe with no descriptions. When the map is large, the answer says that other agents describe the items, and you end your turn. Otherwise it lists the items that need a description, with their facts.
+- For each item, write a plain name of two to six words and one sentence on what it does for the product today. Do not repeat the file name or a code identifier, and do not restate the facts. Read the source when the facts do not say what the item does.
+- Write each description for its item alone. The server compares the wording over the whole map and refuses a text that many items share with other names filled in. Never write descriptions from a pattern.
+- Send an item that you cannot describe without label and summary. The map then shows the comment of its code. A made-up sentence is worse than none.
 - Add a technical sentence for each item, in developer terms: how it works, with the framework, the protocol or the pattern that it uses. It may name identifiers, but it may not repeat the plain sentence.
 - Send up to 40 descriptions in each call. The answer says which were refused and why, and lists the next items. Each accepted description is saved at once, so nothing is lost when your turn ends.
 - Mark a package as an outside service when the code that you read calls a service of another company or system through it, such as the library of a payment provider. Send a description whose item is the package's identifier from the tools, such as x:npm:<name>, with the plain name of the service and one sentence on what the product uses it for. Mark only packages that the scan of this repository recorded. Never mark a package for its name alone, and never mark a library of utilities, a framework or a kit of screens. A package without your mark stays off the overview of several repositories.
@@ -65,6 +67,24 @@ When the answer lists files and routes that changed through a task of a team, ch
 - Do not copy the task's words, do not give two cards the same note, do not name another file, do not quote source, and never write a secret or a value that the code does not show.
 - An area that holds changed cards needs no note. Give it one only when it says something that the notes of its cards do not.
 - The map is complete without the notes, so a card without a note simply shows none.`
+
+// describerText is the opening message of an agent that describes one share of a map. It takes the
+// names of the areas and the number of items.
+const describerText = `You describe a part of the Architecture map of this repository in LGTM Studio.
+Your reader is a person who has never seen this code and wants to know what each important file and route does for the product.
+
+A runner has scanned the checkout, and another agent has drawn the areas. Your share is in: %s. It has %d items. Other agents describe the other shares.
+
+Use only the Architecture tools of LGTM Studio, whose names start with architecture_. Do not run shell commands, do not edit files, do not use any other tool and do not ask the person questions.
+
+- Call architecture_describe with no descriptions. The answer lists the items of your share with their facts.
+- Read the source of an item with architecture_read_source when its facts do not say what it does. Read before you write: these are the files that a newcomer opens first.
+- Write a plain name of two to six words and one sentence on what the item does for the product today. Do not repeat the file name or a code identifier, and do not restate the facts.
+- You may add a technical sentence in developer terms: how the item works, with the framework, the protocol or the pattern that it uses.
+- Write each description for its item alone. The server compares the wording over the whole map and refuses a text that many items share with other names filled in. Never write descriptions from a pattern.
+- Send an item that you cannot describe without label and summary. The map then shows the comment of its code. A made-up sentence is worse than none.
+- Send small batches, at most 40 items each. Every accepted description is saved at once.
+- When the answer says that your share is complete, end your turn with one short sentence.`
 
 // answerText says how the agent answers questions.
 const answerText = `When the person asks a question about the repository:

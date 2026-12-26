@@ -1,3 +1,4 @@
+import { ImportStatus } from '@lgtm/api/projects';
 import type { ServerRequest } from './server/requests';
 import { agentsOfProject } from './worker-history';
 import { t as tx } from './texts';
@@ -219,15 +220,28 @@ export function openRequests(s: State, filter: RequestFilter = {}, includeHeld =
     && (!filter.kind || r.kind === filter.kind)).sort(byAttention);
 }
 export const answerableRequests = (s: State, filter: RequestFilter = {}): ServerRequest[] => openRequests(s, filter, true);
+/** Where the requirements of a project stand: the Deliverables of an import, and the End result of any other project. */
+export function resultRoute(project: Id): string {
+  return `/p/${project}/` + (byId(store.state.projects, project)?.kind === 'import' ? 'deliverables' : 'end-result');
+}
 export function proposalRoute(project: Id, number: number): string {
-  return `/p/${project}/end-result?proposal=${number}`;
+  return `${resultRoute(project)}?proposal=${number}`;
+}
+/** The server takes decisions about an import until it ends. */
+export function importActive(p: Project): boolean {
+  return p.kind === 'import' && !p.archived && !p.archiving && !p.importEndRequested
+    && (!p.importStatus || p.importStatus === ImportStatus.IN_PROGRESS);
 }
 export function importRetries(s: State, p: Project): Sprint[] {
-  return p.kind === 'import' && !p.archived && !p.archiving
+  return importActive(p)
     ? s.sprints.filter(sp => sp.project === p.id && sp.phaseId === 'paused') : [];
 }
 export function pendingProposals(s: State, p: Project): number[] {
-  return !p.archived && !p.archiving ? s.pendingProposals?.get(p.id) ?? [] : [];
+  const pending = s.pendingProposals?.get(p.id);
+  if (!pending || p.archived || p.archiving) return [];
+  // In Define, the owner decides about the proposals of an import after the lead confirmed the draft.
+  if (p.kind === 'import' && (!importActive(p) || pending.phaseId === 'define' && !p.importScopeReady)) return [];
+  return pending.numbers;
 }
 // Combine only for navigation. Answer forms and agent controls must only see actual requests.
 // A proposal has no creation timestamp in the contract. Show its destination instead of an age.
@@ -271,7 +285,8 @@ export function agentStatus(s: State, a: Agent): Status {
   if (need) return { dot: 'waiting', word: needWord!, tone: 'warn' };
   // A dialog of the program in the agent's terminal waits for the owner like a question (issue 1931).
   if (a.dialog !== undefined) return { dot: 'waiting', word: KIND_LABEL.question!, tone: 'warn' };
-  if (a.role === 'project-lead' && (s.pendingProposals?.get(a.project)?.length || s.sprints.some(sp => sp.project === a.project && sp.phaseId === 'paused' && projectOf(s, a.project)?.kind === 'import'))) return { dot: 'waiting', word: tx('chats.waiting'), tone: 'warn' };
+  const led = a.role === 'project-lead' && projectOf(s, a.project);
+  if (led && (pendingProposals(s, led).length || importRetries(s, led).length)) return { dot: 'waiting', word: tx('chats.waiting'), tone: 'warn' };
   if (a.role === 'project-lead' || a.role === 'team-lead') {
     const scope = a.role === 'project-lead' ? openRequests(s, { project: a.project }) : openRequests(s, { team: a.team });
     if (scope.length) return { dot: 'waiting', word: tx('data.agent_status.waiting_on_requests', { count: scope.length }), tone: 'warn' };
@@ -350,5 +365,5 @@ export const questionRoute = (r: Request): string => `/p/${r.project}/questions/
 // Where a link to a request leads. A question or an approval opens in the Questions view,
 // wherever the link is. One that a lead holds for its team, and every other request, opens
 // in the asking agent's thread.
-export const routeForRequest = (s: State, r: Request): string => r.importRetry ? `/p/${r.project}/end-result` : r.proposalNumber !== undefined ? proposalRoute(r.project, r.proposalNumber) : threadRouteForRequest(s, r);
+export const routeForRequest = (s: State, r: Request): string => r.importRetry ? resultRoute(r.project) : r.proposalNumber !== undefined ? proposalRoute(r.project, r.proposalNumber) : threadRouteForRequest(s, r);
 export const taskByLabel = (s: State, pid: Id, label: string): Task | undefined => s.tasks.find((t) => t.project === pid && t.label === label);

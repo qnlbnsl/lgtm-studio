@@ -781,10 +781,10 @@ export function projectPhaseName(projectId: Id): string | undefined {
   return stage ? phaseName(projectId, stage.phaseId) : undefined;
 }
 
-function projectDecisions(pending: Map<Id, number[]>, stage: ProjectStage): void {
+function projectDecisions(pending: NonNullable<State['pendingProposals']>, stage: ProjectStage): void {
   const numbers = stage.endResult?.statements.filter(x => x.pending && !x.removed && !x.droppedByOwner)
     .map(x => x.number).sort((a, b) => a - b);
-  if (numbers?.length) pending.set(stage.id, numbers);
+  if (numbers?.length) pending.set(stage.id, { phaseId: stage.phaseId, numbers });
   else pending.delete(stage.id);
 }
 

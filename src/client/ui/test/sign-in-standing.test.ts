@@ -160,14 +160,14 @@ it.each([false, true])('names only accounts that need distinguishing (multiple a
   rows.push(create(SignInSchema, { id: 'two', harness: multiple ? 'codex' : 'claude', name: 'Home' }));
   const who = multiple ? 'Codex sign-in Work' : 'Codex sign-in';
   machine.status = 'offline';
-  expect(text()).toBe(who + ' on buildserver not checked yet');
+  expect(text()).toBe(who + ' status is unknown. Pending checks.');
   machine.status = 'online';
   ask();
-  expect(text()).toBe('Checking ' + who + ' on buildserver…');
+  expect(text()).toBe('Checking ' + who + '…');
   Object.assign(entry, { state: Machine.REFUSED, checkFailure: RegistryCheckFailure.RUNTIME });
   expect(text()).toBe(who + ' check errored on buildserver. The runner could not prepare the harness runtime.');
   entry.checkFailure = RegistryCheckFailure.UNSPECIFIED;
   expect(text()).toBe(who + ' check errored on buildserver');
   entry.checkFailure = RegistryCheckFailure.AUTH_REQUIRED;
-  expect(text()).toBe(who + ' refused on buildserver');
+  expect(text()).toBe(who + ' refused');
 });

@@ -26,13 +26,13 @@ function useStop(s: State, scope: SessionScope | null, lead: Agent) {
   const standing = useStanding(scope, s, 'lead:' + lead.id, record?.harness, runnerId);
   const machine = s.machines.find((m) => m.id === runnerId)?.name ?? '';
   const refused = isRefusal(standing?.kind);
-  // A lead that failed for its sign-in names the harness and the machine even before the sign-ins arrive.
+  // A lead that failed for its sign-in names the harness even before the sign-ins arrive.
   const reason = !record || !scope ? ''
     : record.state === AgentState.STOPPED ? t('import_center.stopped.by_owner', { machine })
     : !failed ? t('import_center.stopped.stopping', { machine })
     : standing && (refused || bySignIn) ? [!bySignIn && t('import_center.stopped.reason', { machine, reason: agentFailure(record) }), standingText(s, standing)].filter(Boolean).join(' ')
     : bySignIn && record.failure!.reason === AgentFailureReason.SIGNED_OUT
-      ? t('signins.standing.signed_out', { harness: HARNESSES[record.harness]?.name ?? record.harness, machine })
+      ? t('signins.standing.signed_out', { harness: HARNESSES[record.harness]?.name ?? record.harness })
     : t('import_center.stopped.reason', { machine, reason: agentFailure(record) });
   return { failed, bySignIn, refused, standing, reason };
 }

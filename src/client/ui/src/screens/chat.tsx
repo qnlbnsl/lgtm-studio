@@ -6,7 +6,7 @@ import { RunMode } from '@lgtm/api/harness_settings';
 // The Chat tab: one agent's thread at full size, with what it is working on beside it.
 import { Icon, cx, dayLabel, href, useNow } from '../lib';
 import {
-  agentOf, teamName, machineOf, pendingProposals, importRetries, proposalRoute, openRequests, taskPath, agentWaitWord, agentTerminalPlace,
+  agentOf, teamName, machineOf, pendingProposals, importRetries, proposalRoute, resultRoute, openRequests, taskPath, agentWaitWord, agentTerminalPlace,
 } from '../data';
 import { toolKindLabel } from '../tool-output';
 import { pendingTool, turnActivity } from '../turn-activity';
@@ -402,7 +402,7 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
     {!readOnly && !hideComposer && retry && importProject &&
       <section class="chat-decision" aria-label={tx('chat.real_agent_thread.import_review_paused')} aria-live="polite">
         <div class="row"><strong class="grow">{tx('chat.real_agent_thread.review_paused_name', { name: retry.name })}</strong>
-          <a class="btn sm" href={href(`/p/${importProject.id}/end-result`)}>{tx('chat.real_agent_thread.details')}</a></div>
+          <a class="btn sm" href={href(resultRoute(importProject.id))}>{tx('chat.real_agent_thread.details')}</a></div>
         {tx('chat.real_agent_thread.allow_one_more_fix_and_review')}
       </section>}
     {!readOnly && !hideComposer && summary && pending && importProject &&

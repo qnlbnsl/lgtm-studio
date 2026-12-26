@@ -221,6 +221,14 @@ func (p *Part) endMachineRuns(ctx context.Context, tx *store.Tx, machineID, cond
 	return nil
 }
 
+// RunPending reports whether a run started by this agent still owes it a result.
+func RunPending(ctx context.Context, tx *store.Tx, agentID string) (bool, error) {
+	var pending bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM action_runs
+ WHERE starter_agent_id=$1 AND (ended_at IS NULL OR notice_pending))`, agentID).Scan(&pending)
+	return pending, err
+}
+
 // deliverNotices sends the end of each ended run to the agent that started it, and the end of a
 // nightly full run to the project's lead, one write for each run with the lock of the agent's
 // machine. Without a delivery installed, the notices wait.

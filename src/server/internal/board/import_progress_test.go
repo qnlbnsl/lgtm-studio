@@ -150,7 +150,6 @@ func TestProgressOnlyReadsSelectedBaseline(t *testing.T) {
 	f := newFixture(t)
 	f.write("check authorized import results", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
- ALTER TABLE import_options ADD COLUMN test_definition text;
  UPDATE projects SET import_start_commit='start' WHERE id='p1';
  INSERT INTO import_options(project_id,testing,run_id,test_definition)
  VALUES ('p1','discover','selected','{"suites":[{"key":"unit","kind":"command","command":{"list":"echo list","run":"run {item}"}}]}');
@@ -198,7 +197,6 @@ func TestProgressSavedSuiteScope(t *testing.T) {
 	f := newFixture(t)
 	f.write("read authorized suites", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
- ALTER TABLE import_options ADD COLUMN test_definition text;
  UPDATE projects SET import_start_commit='start' WHERE id='p1';
  INSERT INTO import_options(project_id,testing,run_id,test_definition)
  VALUES ('p1','baseline','run','{"suites":[
@@ -273,7 +271,6 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 	f.plan(lead, "Repository guide")
 	f.write("read documentation and baseline together", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
- ALTER TABLE import_options ADD COLUMN test_definition text;
  INSERT INTO import_options(project_id,testing,test_definition)
  VALUES ('p1','discover','{"suites":[
  {"key":"whole","kind":"command","paths":["web/**"],"command":{"whole":"make test"}},
@@ -710,7 +707,6 @@ func TestProgressSharedGoSuite(t *testing.T) {
 func testProgressSharedGoSuite(t *testing.T, f *fixture) {
 	f.write("read the two-package baseline", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
- ALTER TABLE import_options ADD COLUMN test_definition text;
  UPDATE projects SET import_start_commit='start' WHERE id='p1';
  INSERT INTO import_options(project_id,testing,run_id,test_definition)
  VALUES ('p1','baseline','run','{"suites":[{"key":"unit","kind":"go","paths":["docs/**"],"go":{"packages":["./apps/web","./apps/server","./apps/web/cmd"]}}]}');

@@ -76,6 +76,13 @@ func Scope(ctx context.Context, q rowReader, project string) (Readiness, error) 
 	return r, err
 }
 
+// Asked reports an open question of the import lead. Its answer can change the requirements.
+func Asked(ctx context.Context, q rowReader, project string) (open bool, err error) {
+	err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM requests r JOIN projects p ON p.id=r.project_id
+ WHERE p.id=$1 AND r.agent_id=p.lead_agent_id AND r.open AND r.kind='question')`, project).Scan(&open)
+	return open, err
+}
+
 // NowPaths lists the components whose part the owner imports now.
 func NowPaths(e *web.ImportExtras, part web.ImportPart) []string {
 	var paths []string

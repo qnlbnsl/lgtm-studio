@@ -77,6 +77,14 @@ VALUES ($1,$2,$3,'Builder','claude',3,'idle',$4,$5,1,false,1,1,1,'builder',$6,'R
 		if response, err := f.part.CallTool(ctx, tx, f.agentMachine, failure); err != nil || response.GetRefusal() == nil {
 			t.Fatal("Missing upload failure", err)
 		}
+		// Only the exact suites of Extras run, whatever the requirements ask for.
+		for _, suites := range [][]string{nil, {"other"}, {"unit", "other"}} {
+			req.Suites = suites
+			if _, err := run(); err == nil {
+				t.Fatalf("the suites %v ran", suites)
+			}
+		}
+		req.Suites = []string{"unit"}
 		stale := definition + " "
 		source.Definition = &stale
 		if _, err := run(); err == nil {

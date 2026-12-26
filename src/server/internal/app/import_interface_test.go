@@ -255,7 +255,8 @@ func TestWholeImportWithItsInterface(t *testing.T) {
 		i.write("UPDATE machines SET runs_agents=true,runs_previews=true WHERE id=$1", i.machine.ID)
 		i.mapped()
 		i.define(preparePreviews)
-		i.approve(&linkv1.StatementSpec{Text: "The drawing shows the pages of the site.\n- [design-edit:design.fig] The drawing holds each page with its states."})
+		i.approved(i.delivers("The guide describes the repository."), &linkv1.StatementSpec{Text: "The drawing shows the pages of the site.\n- [design-edit:design.fig] The drawing holds each page with its states.",
+			Scope: &linkv1.StatementScope{Cells: []*linkv1.StatementCell{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE}}}})
 		var sprint string
 		i.read("SELECT id FROM sprints WHERE project_id=$1 AND number=2", []any{i.project}, &sprint)
 		i.guided()

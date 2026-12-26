@@ -163,7 +163,7 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 				return nil
 			}
 			if strings.HasPrefix(key, "refused-lead") {
-				if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "Codex is signed out on ") || !strings.Contains(err.Error(), "The provider refused the sign-in Shared.") {
+				if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "Codex is signed out.") || !strings.Contains(err.Error(), "The provider refused the sign-in Shared.") {
 					t.Fatalf("The start with a refused sign-in: %v", err)
 				}
 				return nil
@@ -486,7 +486,7 @@ func testWaitingImport(t *testing.T, db *store.Store, machine string, tryQueue f
 	exec(`INSERT INTO sign_in_machines(sign_in_id,harness,machine_id,state,session_revision,checked_at,retry_revision,retry_after) VALUES($1,'codex',$2,'not_checked',1,now(),1,'2099-01-01 00:00:00+00')`, refusedSignIn, machine)
 	project := start()
 	const waiting = "SELECT q.state || ' ' || q.reason || ' ' || coalesce(a.model_id,'no model') FROM workflow_queued_starts q JOIN agents a ON a.id=q.lead_agent_id JOIN projects p ON p.lead_agent_id=a.id WHERE p.id=$1"
-	want := "waiting The sign-in Shared is being checked on " + read("SELECT coalesce(nullif(name,''),host_name) FROM machines WHERE id=$1", machine) + ". no model"
+	want := "waiting The sign-in Shared is being checked. no model"
 	if got := read(waiting, project); got != want {
 		t.Fatalf("The import that waits: %q, want %q", got, want)
 	}

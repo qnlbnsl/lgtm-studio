@@ -29,10 +29,16 @@ const (
 
 // Errors of the registry. Each crosses the store unwrapped.
 var (
-	ErrNoMachine   = store.NewDomainError("No machine has that id.")
-	ErrNameTaken   = store.NewDomainError("Another machine already has that name.")
-	ErrNotWaiting  = store.NewDomainError("This machine does not wait for approval.")
-	ErrInvalidName = store.NewDomainError("A machine needs a name of 1 to 64 characters.")
+	// ErrAgentLimitReached refuses another agent on a machine that runs its most agents. A place
+	// becomes free when one of them ends.
+	ErrAgentLimitReached = store.NewDomainError("The machine has reached its agent limit.")
+	// ErrAccountRefused refuses an agent because its account is signed out or has no usage left, so
+	// that no other agent of the account can start either.
+	ErrAccountRefused = store.NewDomainError("The account cannot answer.")
+	ErrNoMachine      = store.NewDomainError("No machine has that id.")
+	ErrNameTaken      = store.NewDomainError("Another machine already has that name.")
+	ErrNotWaiting     = store.NewDomainError("This machine does not wait for approval.")
+	ErrInvalidName    = store.NewDomainError("A machine needs a name of 1 to 64 characters.")
 	// ErrNoRole refuses a machine without a role, stage 2, part 11.
 	ErrNoRole = store.NewDomainError("A machine needs at least one role.")
 )

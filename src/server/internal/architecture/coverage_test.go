@@ -62,10 +62,9 @@ func describeEvery(t *testing.T, f *fixture, agent string, paths []string) {
 	t.Helper()
 	for start := 0; start < len(paths); start += 40 {
 		var batch []*lgtmv1.ArchitecturePlanDescription
-		for _, path := range paths[start:min(start+40, len(paths))] {
-			n := strings.TrimSuffix(path[strings.LastIndex(path, "/")+1:], ".go")
-			n = strings.TrimPrefix(n, "worker")
-			batch = append(batch, description(path, "Background task "+n, "Runs background task "+n+" so the shop stays current for buyers."))
+		for i, path := range paths[start:min(start+40, len(paths))] {
+			label, summary := distinctText(len(path)*31 + start + i)
+			batch = append(batch, description(path, label, summary))
 		}
 		if result := f.describe(agent, batch...).GetArchitecture(); !result.GetAccepted() {
 			t.Fatalf("A batch of descriptions was refused: %s", result.GetText())

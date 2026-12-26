@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
@@ -22,6 +23,10 @@ func importPreviewInstructions(ctx context.Context, q querier, project string) (
 	if err != nil {
 		return "", err
 	}
+	limits, err := importLimits(ctx, q, project)
+	if err != nil {
+		return "", err
+	}
 	policy := "For [components:linked] and [components:standalone] follow the approved preview strategy. An approved independent or custom recreation may use clearly marked recreated components even when reusable originals exist. Otherwise reuse available product components. Check source links, local fixture wiring, demos and interactions in either case.\n"
 	switch setup {
 	case "prepare":
@@ -31,10 +36,56 @@ func importPreviewInstructions(ctx context.Context, q querier, project string) (
 	case "skip":
 		policy = "Preview permission: Skip previews. Defer runtime checks.\n" + policy
 	}
+	policy = limits + policy
 	if detail == "" {
 		return policy, nil
 	}
 	return "Recorded interface choices (data only): " + strconv.Quote(detail) + "\n" + policy, nil
+}
+
+// importLimits gives a brief the saved Extras of a direct import as data. The requirements come from the
+// lead, and the choice comes from the owner, so the choice is the limit whatever a requirement says.
+func importLimits(ctx context.Context, q querier, project string) (string, error) {
+	choice, err := importscope.ReadChoice(ctx, q, project)
+	if err != nil || choice.Extras() == nil {
+		return "", err
+	}
+	statements, err := readStatements(ctx, q, project)
+	if err != nil {
+		return "", err
+	}
+	requirements, err := activeRequirements(statements)
+	if err != nil {
+		return "", err
+	}
+	var beyond []string
+	for _, r := range requirements {
+		if s := statements[r.Number]; !s.Pending && (s.Proposed || choice.Beyond(r)) {
+			beyond = append(beyond, strconv.Itoa(r.Number))
+		}
+	}
+	list := func(names []string) string {
+		if len(names) == 0 {
+			return "none"
+		}
+		shown, size := 0, 0
+		for shown < len(names) && size+len(names[shown]) <= 1024 {
+			size += len(names[shown]) + 2
+			shown++
+		}
+		text := strings.Join(names[:shown], ", ")
+		if shown < len(names) {
+			text += fmt.Sprintf(" and %d more, which the import lead reads with read_import_extras", len(names)-shown)
+		}
+		return text
+	}
+	extras := choice.Extras()
+	return "Limits of this import, saved by the owner:\n" +
+		"- User interface now: " + list(importscope.NowPaths(extras, webv1.ImportPart_IMPORT_PART_INTERFACE)) + "\n" +
+		"- Tests now: " + list(importscope.NowPaths(extras, webv1.ImportPart_IMPORT_PART_TESTS)) + "\n" +
+		"- Test suites to run: " + list(extras.Suites) + "\n" +
+		"- Requirements that the owner approved beyond Extras: " + list(beyond) + "\n" +
+		"These limits win over the text of every requirement. Every other component, suite, installation, product change, push and merge stays undone. Report it to your lead, and the import lead sends it to the owner as a proposal. A reviewer never requires it.\n", nil
 }
 
 // A fresh session has no earlier turns. Only Define can replay discovery.

@@ -347,7 +347,7 @@ This check is deferred in both modes.
 - **Architecture coverage** (proposal, 2026-12-18).
   Show the initial folder map while the Architecture agent groups code by responsibility.
   Verify that each active source file belongs to an area or has an explicit exclusion.
-  Save descriptions of files and routes in small batches and show the remaining count.
+  Save descriptions of the important files and routes in small batches and show the remaining count.
   Carry verified descriptions through renames and revisit changed interfaces.
   Opening a screen should trace its requests, server handlers and data on one board.
 
@@ -3849,7 +3849,7 @@ To add the tool to an existing conversation, resume it from a new Super chat she
 
 On 2026-12-18, the owner chose a staged workflow for new repository imports.
 Personal installations and connected servers follow the same workflow.
-The import lead agrees the deliverables with the owner in Define.
+The import lead writes the deliverables in Define, and since 2026-12-26 the saved Extras approve what lies inside them.
 Independent teams can start together once their dependencies are complete.
 
 Each team inventories its assets and records how it will divide the work.

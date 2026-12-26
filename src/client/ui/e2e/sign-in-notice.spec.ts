@@ -179,7 +179,7 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     peer.state.signIns = [codex(refused), claudeWith(refused)];
     await page.goto(peer.web + '/#/r/shop');
     const refusal = panel(page).locator('[data-standing="refused"]');
-    await expect(refusal).toContainText('Codex sign-in refused on Studio machine');
+    await expect(refusal).toContainText('Codex sign-in refused');
     await expect(choice(page)).toHaveValue('codex');
     await expect(choice(page).locator('option')).toHaveText(['Codex · Sign-in refused', 'Claude Code · Sign-in refused']);
     await expect(start(page)).toBeDisabled();
@@ -193,7 +193,7 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     await choice(page).selectOption('codex');
     await expect(start(page)).toBeDisabled();
 
-    await panel(page).getByRole('button', { name: 'Sign in on Studio machine', ...exact }).click();
+    await panel(page).getByRole('button', { name: 'Sign in', ...exact }).click();
     const dialog = page.getByRole('dialog', { name: 'Sign in to Codex', ...exact });
     await expect(dialog.getByRole('combobox', { name: 'Machine', ...exact })).toHaveValue(studio.id);
     await dialog.getByRole('button', { name: 'Sign in', ...exact }).click();
@@ -205,19 +205,19 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     await dialog.getByRole('button', { name: 'Done', ...exact }).click();
     await expect(refusal).toHaveCount(0);
     await expect(choice(page), 'The choice of the owner stays.').toHaveValue('codex');
-    peer.onStart(() => new ConnectError('Codex is signed out on Studio machine. The provider refused the sign-in Work.', Code.FailedPrecondition));
+    peer.onStart(() => new ConnectError('Codex is signed out. The provider refused the sign-in Work.', Code.FailedPrecondition));
     await start(page).click();
     await expect.poll(() => peer.actions.length).toBe(1);
     expect(peer.actions[0]).toMatchObject({ action: 'start_import', importLead: { harness: 'codex' } });
     // The server decides last, and the page shows its reason where the owner pressed Start.
-    await expect(panel(page).getByRole('alert')).toContainText('Codex is signed out on Studio machine.');
+    await expect(panel(page).getByRole('alert')).toContainText('Codex is signed out.');
     await shot(page, 'start-server-refused');
   });
 
   for (const outcome of ['works', 'refused'] as const) noticeTest(`a sign-in that another machine refused is checked here first, and it ${outcome === 'works' ? 'works' : 'is refused'}`, async ({ page, peer }) => {
     peer.state.signIns = [codex(doubtful, refused), claudeWith(refused)];
     await page.goto(peer.web + '/#/r/shop');
-    await expect(notice(page, 'checking').first()).toContainText('Checking Codex sign-in on Studio machine…');
+    await expect(notice(page, 'checking').first()).toContainText('Checking Codex sign-in…');
     await expect(start(page)).toBeDisabled();
     await expect.poll(() => peer.check.calls.length).toBe(1);
     expect(peer.check.calls[0]!.body).toMatchObject({ signInId: CODEX, runnerId: studio.id });
@@ -244,7 +244,7 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     peer.check.calls[0]!.reply({});
     await expect(start(page)).toBeDisabled();
     await page.clock.runFor(31_000);
-    await expect(notice(page, 'checking').first()).toContainText('Checking Codex sign-in on Studio machine…');
+    await expect(notice(page, 'checking').first()).toContainText('Checking Codex sign-in…');
     await expect(panel(page).getByText('Check again', exact)).toHaveCount(0);
     await expect(start(page)).toBeEnabled();
     await shot(page, 'start-no-answer');
@@ -289,11 +289,11 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     const text = panel(page).locator('[data-standing] .grow');
     await page.clock.fastForward(125_000);
     await expect(start(page)).toBeEnabled();
-    await expect(text).toHaveText('Checking Codex sign-in on buildserver…');
+    await expect(text).toHaveText('Checking Codex sign-in…');
     await expect(again).toHaveCount(0);
     await shot(page, 'checking');
     await page.clock.fastForward(176_000);
-    await expect(text).toHaveText('Codex sign-in on buildserver not checked yet');
+    await expect(text).toHaveText('Codex sign-in status is unknown. Pending checks.');
     await expect(again).toBeEnabled();
     await shot(page, 'unknown');
     await again.click();
@@ -308,7 +308,7 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     await expect.poll(() => peer.check.calls.length).toBe(3);
     peer.check.calls[2]!.reply({});
     peer.saveSignIn(codex({ ...refused, checkedAt: at(8) }));
-    await expect(text).toHaveText('Codex sign-in refused on buildserver');
+    await expect(text).toHaveText('Codex sign-in refused');
     await expect(start(page)).toBeDisabled();
     await shot(page, 'refused');
   });
@@ -319,7 +319,7 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     peer.state.signIns = [codex(refused), spare(refused)];
     peer.state.leads = ['codex'];
     await page.goto(peer.web + '/#/r/shop');
-    await expect(panel(page).locator('[data-standing] .grow')).toHaveText('Codex sign-in Work refused on buildserver');
+    await expect(panel(page).locator('[data-standing] .grow')).toHaveText('Codex sign-in Work refused');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await shot(page, 'two-accounts');
   });
@@ -354,13 +354,13 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     peer.state.signIns = [codex(doubtful, refused), claudeWith({ state: SignInMachineState.NOT_CHECKED })];
     await page.clock.install();
     await page.goto(peer.web + '/#/r/shop');
-    await expect(notice(page, 'checking').first()).toContainText('Checking Codex sign-in on Studio machine…');
+    await expect(notice(page, 'checking').first()).toContainText('Checking Codex sign-in…');
     await expect(start(page)).toBeDisabled();
     await page.clock.runFor(27_000);
     await expect(start(page)).toBeDisabled();
     peer.saveSignIn(codex(refused, refused));
     await expect(choice(page)).toHaveValue('claude');
-    await expect(notice(page, 'checking').first()).toContainText('Checking Claude Code sign-in on Studio machine…');
+    await expect(notice(page, 'checking').first()).toContainText('Checking Claude Code sign-in…');
     await expect.poll(() => peer.check.calls.map((x) => (x.body as { signInId: string }).signInId)).toEqual([CODEX, CLAUDE]);
     await page.clock.runFor(4_000);
     await expect(start(page), 'The wait ends 30 seconds after it began.').toBeEnabled();
@@ -390,10 +390,10 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     };
 
     // The server knows of a refusal that the page has not seen. The page scans the repository again.
-    const refusal = 'Codex is signed out on Studio machine. The provider refused the sign-in Work.';
+    const refusal = 'Codex is signed out. The provider refused the sign-in Work.';
     peer.onStart(() => { peer.saveSignIn(codex(refused)); return new ConnectError(refusal, Code.FailedPrecondition); });
     await start(page).click();
-    await expect(panel(page).locator('[data-standing="refused"]')).toContainText('Codex sign-in refused on Studio machine');
+    await expect(panel(page).locator('[data-standing="refused"]')).toContainText('Codex sign-in refused');
     await expect(start(page)).toHaveText('Start importing');
     await expect(panel(page).getByText(refusal), 'The server and the notice describe the same refusal.').toHaveCount(0);
     await kept();
@@ -448,7 +448,7 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     await page.goto(peer.web + '/#/projects');
     await page.reload();
     await page.goto(peer.web + '/#/p/import/center');
-    await expect(status(page)).toContainText('The Codex sign-in Spare works on Studio machine.');
+    await expect(status(page)).toContainText('The Codex sign-in Spare works.');
     await expect(status(page).getByRole('button', { name: 'Resume', ...exact })).toBeEnabled();
     await shot(page, 'stopped-second-account');
   });
@@ -458,9 +458,9 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     peer.state.leads = ['codex'];
     peer.state.choices = [{ id: 'choice', runnerId: studio.id, harness: 'codex', result: { case: 'failure', value: HarnessDescriptionFailure.SIGNED_OUT } }];
     await page.goto(peer.web + '/#/r/shop');
-    await expect(notice(page, 'signed_out').first()).toHaveText(/^Codex is signed out on Studio machine\./);
+    await expect(notice(page, 'signed_out').first()).toHaveText(/^Codex is signed out\./);
     await expect(start(page)).toBeDisabled();
-    await panel(page).getByRole('button', { name: 'Sign in on Studio machine', ...exact }).click();
+    await panel(page).getByRole('button', { name: 'Sign in', ...exact }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.keyboard.press('Escape');
 
@@ -469,9 +469,9 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     await page.goto(peer.web + '/#/projects');
     await page.reload();
     await page.goto(peer.web + '/#/p/import/center');
-    await expect(status(page)).toContainText('Codex is signed out on Studio machine.');
+    await expect(status(page)).toContainText('Codex is signed out.');
     await expect(status(page)).not.toContainText('works on');
-    await expect(status(page).getByRole('button', { name: 'Sign in on Studio machine', ...exact })).toHaveClass(/primary/);
+    await expect(status(page).getByRole('button', { name: 'Sign in', ...exact })).toHaveClass(/primary/);
     await expect(status(page).getByRole('button', { name: 'Resume', ...exact })).toBeDisabled();
   });
 
@@ -479,14 +479,14 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     peer.state.signIns = [codex(doubtful, refused)];
     peer.state.projects = [importProject];
     peer.state.agents = [lead({ state: AgentState.STARTING })];
-    peer.state.waits = 'The sign-in Work is being checked on Studio machine.';
+    peer.state.waits = 'The sign-in Work is being checked.';
     await page.goto(peer.web + '/#/p/import/center');
-    await expect(status(page)).toHaveText('Import waits · The sign-in Work is being checked on Studio machine.');
+    await expect(status(page)).toHaveText('Import waits · The sign-in Work is being checked.');
     await shot(page, 'waits');
     peer.saveSignIn(codex(refused, refused));
     peer.saveAgent(lead({ state: AgentState.FAILED, failure: { reason: AgentFailureReason.SIGNED_OUT, beforeStart: true } }));
-    await expect(status(page)).toContainText('Import stopped · Codex sign-in refused on Studio machine');
-    await expect(status(page).getByRole('button', { name: 'Sign in on Studio machine', ...exact })).toBeEnabled();
+    await expect(status(page)).toContainText('Import stopped · Codex sign-in refused');
+    await expect(status(page).getByRole('button', { name: 'Sign in', ...exact })).toBeEnabled();
     await expect(status(page).getByRole('button', { name: 'Resume', ...exact })).toBeVisible();
     await shot(page, 'waited-refused');
   });
@@ -496,8 +496,8 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     peer.state.projects = [importProject];
     peer.state.agents = [lead({ ...signInFailure, canResume: false })];
     await page.goto(peer.web + '/#/p/import/center');
-    await expect(status(page)).toContainText('Import stopped · Codex sign-in refused on Studio machine');
-    const signIn = status(page).getByRole('button', { name: 'Sign in on Studio machine', ...exact });
+    await expect(status(page)).toContainText('Import stopped · Codex sign-in refused');
+    const signIn = status(page).getByRole('button', { name: 'Sign in', ...exact });
     const resume = status(page).getByRole('button', { name: 'Resume', ...exact });
     await expect(signIn).toHaveClass(/primary/);
     await expect(resume).toBeDisabled();
@@ -508,7 +508,7 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     await page.keyboard.press('Escape');
     peer.saveSignIn({ ...codex({ ...works, checkedAt: at(9) }, { ...works, checkedAt: at(9) }), secretChangedAt: at(9) });
     peer.saveAgent(lead(signInFailure));
-    await expect(status(page)).toContainText('The Codex sign-in Work works on Studio machine.');
+    await expect(status(page)).toContainText('The Codex sign-in Work works.');
     await expect(signIn).toHaveCount(0);
     await expect(resume).toHaveClass(/primary/);
     await shot(page, 'stopped-signed-in');
@@ -557,7 +557,7 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     peer.state.projects = [importProject];
     peer.state.agents = [lead(signInFailure)];
     await page.goto(peer.web + '/#/');
-    const text = 'Codex is signed out on Studio machine, Laptop machine';
+    const text = 'Codex is signed out';
     const row = page.locator('tr').filter({ hasText: text });
     await expect(row).toHaveCount(1);
     await shot(page, 'home');
@@ -583,7 +583,7 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     peer.state.runners = [studio, { ...laptop, harnesses: [both[1]!] }];
     peer.state.signIns = [codex(works, refused), claudeWith(refused)];
     await page.goto(peer.web + '/#/');
-    await expect(page.locator('tr').filter({ hasText: 'Claude Code is signed out on Studio machine' })).toHaveCount(1);
+    await expect(page.locator('tr').filter({ hasText: 'Claude Code is signed out' })).toHaveCount(1);
     await expect(page.locator('tr').filter({ hasText: 'Codex is signed out' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /1 refused sign-in/ })).toBeVisible();
   });
@@ -597,7 +597,7 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     await dialog.locator('textarea').first().fill('Add a wishlist to the shop.');
     await expect(dialog.locator('[data-standing="refused"]')).toBeVisible();
     await shot(page, 'new-project');
-    await dialog.getByRole('button', { name: 'Sign in on Studio machine', ...exact }).click();
+    await dialog.getByRole('button', { name: 'Sign in', ...exact }).click();
     await expect(page.getByRole('dialog', { name: 'Sign in to Codex', ...exact })).toBeVisible();
     await page.getByRole('button', { name: 'Cancel', ...exact }).click();
     await expect(dialog.locator('textarea').first()).toHaveValue('Add a wishlist to the shop.');
@@ -632,11 +632,11 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
 
     // Work stays usable all the time, and it never takes the place of Spare.
     peer.saveSignIn(spare({ ...refused, checkedAt: at(6) }));
-    await expect(box.locator('[data-standing="refused"]')).toContainText('Codex sign-in Spare refused on Studio machine');
+    await expect(box.locator('[data-standing="refused"]')).toContainText('Codex sign-in Spare refused');
     await named();
     await expect(send).toBeDisabled();
     await shot(page, (project ? 'new-project' : 'repository-agent') + '-picked-refused');
-    await box.getByRole('button', { name: 'Sign in on Studio machine', ...exact }).click();
+    await box.getByRole('button', { name: 'Sign in', ...exact }).click();
     await expect(page.getByRole('dialog', { name: 'Sign in to Codex', ...exact })).toBeVisible();
     await page.getByRole('button', { name: 'Cancel', ...exact }).click();
     await named();
@@ -652,7 +652,7 @@ for (const width of [1440, 900]) noticeTest.describe(`${width} pixels`, () => {
     peer.update.calls[0]!.reply({});
 
     peer.saveSignIn(spare({ state: SignInMachineState.NOT_CHECKED }));
-    await expect(box.locator('[data-standing="checking"]')).toContainText('Checking Codex sign-in Spare on Studio machine…');
+    await expect(box.locator('[data-standing="checking"]')).toContainText('Checking Codex sign-in Spare…');
     await named();
     await expect(send).toBeDisabled();
     await page.clock.runFor(31_000);

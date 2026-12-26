@@ -2,7 +2,7 @@
 // its test runs, its end-result page, and the settings of the loop.
 import { useEffect, useState } from 'preact/hooks';
 import { Icon, cx, href, go, swap, useQuery, ago, useNow } from '../lib';
-import { agentsOfProject, routeForAgent, agentLabel } from '../data';
+import { agentsOfProject, resultRoute, routeForAgent, agentLabel } from '../data';
 import * as act from '../actions';
 import { Avatar, Back, Dialog, Menu } from '../ui';
 import { ProjectSettingRow, Section, ServerWorkflowSettings, Switch, markSaved } from './service';
@@ -619,7 +619,7 @@ export function ServerStatusNav({ project, current }: { project: Project; curren
   const views = [
     { id: 'overview', label: tx('board.status.nav.overview'), to: `/p/${project.id}/status` },
     ...(work.workOffered() ? [{ id: 'review', label: tx('board.reviews.nav.reviews'), to: `/p/${project.id}/status/review`, mark }] : []),
-    { id: 'result', label: tx('board.status.nav.end_result'), to: `/p/${project.id}/end-result` },
+    { id: 'result', label: tx('board.status.nav.end_result'), to: resultRoute(project.id) },
     ...(isFinishedPhase(work.projectStage(project.id)?.phaseId)
       ? [{ id: 'finished', label: tx('workflow.finished.title'), to: `/p/${project.id}/status/result` }] : []),
     { id: 'messages', label: tx('board.status.nav.message_board'), to: `/p/${project.id}/message-board` },
@@ -697,8 +697,8 @@ export function ServerOverview({ s, p }: { s: State; p: Project }) {
     <p class="wf-status">
       {stage && <span>{entered != null ? tx('board.status.in_phase_for', { phase: work.phaseName(p.id, stage.phaseId), ago: ago(entered, now) }) : work.phaseName(p.id, stage.phaseId)}</span>}
       <span>{sprints.length ? tx('board.status.sprints_done', { done, count: sprints.length }) : tx('workflow.overview.no_sprints')}</span>
-      {count > 0 && <a class="link" href={href(`/p/${p.id}/end-result`)}>{tx('board.status.statements_hold', { holds, count })}</a>}
-      {pending > 0 && <a class="link" href={href(`/p/${p.id}/end-result`)}>{tx('board.end_result.pending', { count: pending })}</a>}
+      {count > 0 && <a class="link" href={href(resultRoute(p.id))}>{tx('board.status.statements_hold', { holds, count })}</a>}
+      {pending > 0 && <a class="link" href={href(resultRoute(p.id))}>{tx('board.end_result.pending', { count: pending })}</a>}
     </p>
     <section class="wf-detail wf-open" aria-label={tx('board.status.the_project')}>
       <dl class="wf-parts">
@@ -903,7 +903,7 @@ export function ServerFinished({ s, p }: { s: State; p: Project }) {
           <h3>{tx('workflow.result.open_items')}</h3>
           {unresolved.length + otherStuck.length + unfinished.length + tasks.length > 0 ? <ul class="wf-open">
             {unresolved.map((statement) => <li key={statement.number}>
-              {tx('workflow.server_finished.e_statement_text', { a: (children) => <a class="link" href={href(`${base}/end-result`)}>{children}</a>, statement: statement.number, text: statement.text })}
+              {tx('workflow.server_finished.e_statement_text', { a: (children) => <a class="link" href={href(resultRoute(p.id))}>{children}</a>, statement: statement.number, text: statement.text })}
             </li>)}
             {otherStuck.map(({ series, item }) => <li key={`${series.id}/${item.statement}`}><a class="link" href={reviewLink(series)}>{item.statement}</a>{' '}{item.text}</li>)}
             {unfinished.map((sp) => <li key={sp.id}>{sprintLink(sp)}</li>)}
@@ -965,7 +965,7 @@ function StatementRef({ p, statement }: { p: Project; statement: string }) {
   if (!statement) return <span class="faint">—</span>;
   const n = endResultNumber(statement);
   const text = n === undefined ? undefined : work.projectStage(p.id)?.endResult?.statements.find((x) => x.number === n)?.text;
-  return n === undefined ? <span class="mono">{statement}</span> : <a class="link mono" href={href(`/p/${p.id}/end-result`)} title={text}>{statement}</a>;
+  return n === undefined ? <span class="mono">{statement}</span> : <a class="link mono" href={href(resultRoute(p.id))} title={text}>{statement}</a>;
 }
 
 function reviewMode(mode: work.ReviewRoundMode): string {
@@ -1198,7 +1198,7 @@ export function ServerReviews({ s, p }: { s: State; p: Project }) {
       <span class={cx('badge', state[0])}>{passedWithNotes ? tx('board.reviews.with_notes') : state[1]}</span>
     </header>
     {importing && series.state === work.ReviewSeriesState.STUCK && <p>
-      <a class="link" href={href(`/p/${p.id}/end-result`)}>{tx('board.reviews.import_pause')}</a>
+      <a class="link" href={href(resultRoute(p.id))}>{tx('board.reviews.import_pause')}</a>
     </p>}
     <ServerStuckCard series={series} all />
     <ServerApprovalCard key={series.id + ':' + (work.roundWaiting(series) ?? 0)} series={series} />
