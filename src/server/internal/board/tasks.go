@@ -1510,10 +1510,11 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	if commitForm.MatchString(req.GetHeadCommit()) {
 		task.HeadCommit = req.HeadCommit
 	}
-	verified, err := reviewedChecks(ctx, tx, task, worker.ID, req)
+	verified, summary, err := reviewedChecks(ctx, tx, task, worker.ID, req)
 	if err != nil {
 		return nil, err
 	}
+	req.Summary = summary
 	var tested *taskTestEvidence
 	if state == stateDone {
 		// Tool refusals commit. Check the run before giving the assignment completion credit.

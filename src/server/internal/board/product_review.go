@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -251,19 +250,23 @@ func CheckProductPass(ctx context.Context, q Querier, sprintID, summary string) 
 		return err
 	}
 	if err := productEvidence(checks, summary); err != nil {
-		return invalid("Give one evidence line per product check in the review summary. " + err.Error() + ".")
+		return invalid(evidenceRefusal(err))
 	}
 	return nil
 }
 
-// A stale keyed result must not be mistaken for a legacy prose summary.
-var evidenceKey = regexp.MustCompile(`(?m)^\s*[a-f0-9]{16}-[0-9]+:`)
+// evidenceRefusal tells a reviewer how to complete the evidence of a pass at the next try.
+func evidenceRefusal(err error) string {
+	return "A pass needs one line per assigned check in the summary, in the format " + acceptance.Format +
+		" with a specific result on the same line. Other lines are allowed. " + err.Error() + "."
+}
 
+// A stale keyed result must not be mistaken for a legacy prose summary.
 func productEvidence(checks []*acceptance.Check, summary string) error {
 	summary = strings.TrimSpace(summary)
-	if len(checks) == 1 && !evidenceKey.MatchString(summary) {
+	if len(checks) == 1 && !acceptance.Keyed(summary) {
 		if len(summary) < 8 {
-			return errors.New("give the observed result of the check")
+			return errors.New("Give the observed result of the check")
 		}
 		checks[0].Evidence = cut(summary, 2048)
 		return nil

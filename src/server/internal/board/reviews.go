@@ -133,7 +133,8 @@ func checkReviewFinish(task taskRow, req *linkv1.FinishTaskRequest) error {
 	case given && task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW:
 		return invalid("Only a review task has a verdict, a grade and flags.")
 	case given && !complete:
-		return invalid("A review gives its verdict, grade and flags only when it finishes as complete.")
+		return invalid("A review gives its verdict, grade and flags only when it finishes as complete. " +
+			"When the work needs repair, finish with the outcome complete and the verdict changes.")
 	case verdict != linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED && linkv1.ReviewVerdict_name[int32(verdict)] == "":
 		return invalid("The verdict must be pass or changes.")
 	case task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW && complete && verdict == linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED:
@@ -185,6 +186,7 @@ func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary s
 			time.Duration(tested.TestMS)*time.Millisecond, time.Duration(tested.WallMS)*time.Millisecond)
 	}
 	head.WriteString(acceptance.Instructions(taskChecks(subject.ID, subject.Title, subject.DoneWhen)))
+	head.WriteString("Put findings in the findings field of finish_task, each with the severity minor, major or blocker. A pass takes only minor findings.\n")
 	head.WriteString("\nIts brief:\n" + subject.Brief + "\n")
 	if subject.DoneWhen != "" {
 		head.WriteString("\nIts \"done when\" checks:\n" + subject.DoneWhen + "\n")
@@ -343,7 +345,7 @@ func (b *Board) settleSubject(ctx context.Context, tx *store.Tx, review taskRow,
 	if err != nil {
 		return err
 	}
-	return b.transition(ctx, tx, p, reviewer, recipient, &subject, key, text, kind)
+	return b.transition(ctx, tx, p, reviewer, recipient, &subject, key, cutPost(text, review.ID), kind)
 }
 
 // maxMessageBytes is the longest message that an agent receives.

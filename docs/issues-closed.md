@@ -28082,3 +28082,28 @@ The import lead must rebuild the import branch if the files came from there.
 The import lead, team leads and builders receive the same list of allowed paths in their briefs.
 The fix applies in all four deployment modes.
 The checks include `TestImportDeliveryProbe`, `TestImportPathsBeforeReview`, `TestLocalImportChecksTheEntireHistory` and `TestVerifiedImportPush`.
+
+## 2714. The result of a task review is refused when it has findings or an explanation
+
+Found on 2026-12-26 in a real import. State: closed.
+`finish_task` offered a field for findings, but the server refused it for the review of a single task.
+A passed review was refused as soon as its summary had a line that was not an evidence line.
+In one import 29 of 31 reviewers were refused at least once.
+
+The review of a single task now takes findings.
+Studio puts them before the summary, so they reach every post and record that carries the summary, and `read_task` shows them.
+A review round gets no finding record for them.
+Each finding needs a severity or a risk score, as in a round.
+A pass takes only minor findings.
+A post that is too long for the whole result names the task to read.
+
+A pass still needs one line of evidence for each assigned check.
+The evidence stands on the line of the identifier, which may be a list item, bold text or code.
+Every other line is kept as the explanation, also a line that continues the evidence.
+A repeated identifier and an identifier of no assigned check are still refused.
+One refusal names every missing check and every other problem, and it repeats the format.
+The refusal lists up to 24 missing checks and gives the number of the others.
+The same rule applies to the pass of a product review.
+A reviewer that gives a verdict or findings with the outcome `blocked` is told how to ask for changes.
+The fix applies in all four deployment modes.
+The checks include `TestTaskReviewWithFindingsAndExplanation`, `TestFindingsOfATaskReview` and `TestChecklist`.

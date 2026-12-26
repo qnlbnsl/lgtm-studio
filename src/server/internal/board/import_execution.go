@@ -316,7 +316,7 @@ func (b *Board) taskPost(ctx context.Context, tx *store.Tx, t taskRow, a Agent, 
 	if err != nil {
 		return err
 	}
-	d := draft{project: p, channel: channel, author: &a, kind: int32(kind), task: &t, text: cut(t.Title+" — "+text, maxPostBytes), actionRequired: action}
+	d := draft{project: p, channel: channel, author: &a, kind: int32(kind), task: &t, text: cutPost(t.Title+" — "+text, t.ID), actionRequired: action}
 	if action {
 		d.eventKey, err = taskEventKey(ctx, tx, t.ID)
 		if err != nil {
