@@ -190,8 +190,9 @@ async function missingFonts(browser, page, loaded) {
 
 // Reads the font files on an empty page of its own, so the product never gets the right to see them.
 async function machineFonts(browser, wanted) {
-  const context = await browser.newContext({ serviceWorkers: 'block' });
+  let context;
   try {
+    context = await browser.newContext({ serviceWorkers: 'block' });
     await context.route('**/*', route => route.fulfill({ status: 200, contentType: 'text/html', body: '' }));
     await context.grantPermissions(['local-fonts'], { origin });
     const page = await context.newPage();
@@ -200,7 +201,7 @@ async function machineFonts(browser, wanted) {
     const session = await context.newCDPSession(page);
     const { result, exceptionDetails } = await session.send('Runtime.evaluate', { userGesture: true, awaitPromise: true, returnByValue: true, expression: `window.uiCapture.outlines(${JSON.stringify(wanted)})` });
     return exceptionDetails ? [] : result.value;
-  } catch { return []; } finally { await context.close(); }
+  } catch { return []; } finally { await context?.close().catch(() => {}); }
 }
 
 // The part of what the element shows that only a picture supplies. A layer over a picture counts as drawn.
@@ -363,7 +364,7 @@ async function capture(script) {
       const lib = window.uiCapture;
       if (!script.selector) return lib.node(el, { viewport: true });
       const props = Object.fromEntries((script.defaults || []).map((t, i) => [t.property, i]));
-      return lib.component(el, 'master', {}, props).spec;
+      return lib.component(el, 'master', {}, props, Object.fromEntries((script.defaults || []).map(t => [t.property, t.value ?? '']))).spec;
     }, script);
     const untouched = await page.evaluate(() => window.uiCapture.changes());
     let spec = await draw();
@@ -378,11 +379,17 @@ async function capture(script) {
     async function raster(n) {
       if (n.letters) {
         // The element shows only its letters, and the picture has the pixels of a few of them.
-        const { left, top, right, bottom } = n.letters, x = Math.round(left), y = Math.round(top);
+        // The mark of a list has a colour of its own, and the text of its item is hidden instead.
+        const { mark, over, ...at } = n.letters, [width, height] = await page.evaluate(() => ['Width', 'Height'].map(side => Math.max(...[document.documentElement, document.body].flatMap(e => [e['scroll' + side], e['client' + side]]))));
         delete n.letters;
-        n.image = base64(await alone(page, page.locator('[data-uic-text="' + n.raster + '"]'),
-          '& *,&::before,&::after{visibility:hidden!important}&{background:none!important;border-color:transparent!important;box-shadow:none!important;outline:none!important;opacity:1!important;text-decoration-color:transparent!important}',
-          () => page.screenshot({ clip: { x, y, width: Math.max(1, Math.round(right) - x), height: Math.max(1, Math.round(bottom) - y) }, fullPage: true, omitBackground: true })));
+        // Only what lies on the page has pixels.
+        const left = Math.max(0, at.left), top = Math.max(0, at.top), right = Math.min(width, at.right), bottom = Math.min(height, at.bottom), x = Math.round(left), y = Math.round(top);
+        const seen = right > left && bottom > top && x < width && y < height;
+        if (seen) Object.assign(n, { x: n.x + left - at.left, y: n.y + top - at.top, w: right - left, h: bottom - top });
+        const shoot = omitBackground => page.screenshot({ clip: { x, y, width: Math.max(1, Math.round(right) - x), height: Math.max(1, Math.round(bottom) - y) }, fullPage: true, omitBackground });
+        // Over an instance, the picture also covers the letters of its component.
+        n.image = base64(!seen ? encode({ w: 1, h: 1, data: Buffer.alloc(4) }) : over ? await shoot(false) : await alone(page, page.locator('[data-uic-text="' + n.raster + '"]'),
+          (mark ? `&{color:transparent!important}&::marker{color:${mark}!important}` : '') + '& *,&::before,&::after{visibility:hidden!important}&{background:none!important;border-color:transparent!important;box-shadow:none!important;outline:none!important;opacity:1!important;text-decoration-color:transparent!important}', () => shoot(true)));
       } else if (n.raster) {
         if (!/^uic\d+$/.test(n.raster)) throw Error('raster');
         const el = page.locator('[data-uic="' + n.raster + '"]');

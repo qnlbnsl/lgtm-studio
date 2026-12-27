@@ -16,7 +16,12 @@ ol, ul { padding-left: 34px; }
 #no-numbers li::marker { content: ""; }
 #own-numbers li::marker { content: "\2013  "; }
 #counted li::marker { content: counter(list-item) ". "; }
-#counted-roman li::marker { content: "(" counter(list-item, lower-roman) ")  "; }
+#counted-roman li::marker { content: "No " counter(list-item, lower-roman) ".  "; }
+#counted-spoken li::marker { content: counter(list-item) ")  " / "step"; }
+#unmarked-spoken li::marker { content: "" / "step"; }
+#signs-marks li::marker { content: "🚀 " counter(list-item) "  "; color: #2457d6; }
+.key { padding: 4px 10px; background: #eef1f7; }
+#signs-placed .key { width: 300px; margin-bottom: 8px; }
 #words-wide { width: max-content; word-spacing: .25px; }
 #digits { font-variant-numeric: tabular-nums; }
 .code { font: 12px/1.6 "JetBrains Mono"; white-space: pre; background: #f4f6fa; padding: 6px 8px; }
@@ -32,8 +37,6 @@ textarea, input { display: block; font: 12px/1.6 "JetBrains Mono"; }
 <ol id="right-to-left" dir="rtl"><li>Collected</li><li value="10">Sorted at the depot</li></ol>
 <ol id="no-numbers"><li>Collected</li><li>Sorted at the depot</li></ol>
 <ol id="own-numbers"><li>Collected</li><li>Sorted at the depot</li></ol>
-<ol id="counted" start="9"><li>Collected</li><li>Sorted at the depot</li></ol>
-<ol id="counted-roman"><li>Collected</li><li value="4">Sorted at the depot</li></ol>
 <div id="words-wide">Leave it at desk 4 or ask for Isla</div>
 <div id="digits">Total 1111.11</div>
 <div id="code-line" class="code"><b>const</b><span> garden = </span><b>open</b>()</div>
@@ -55,4 +58,13 @@ last</pre>
 <textarea id="editor" rows="4">first line   
 	second	
 end  </textarea>
+<ol id="counted" start="9"><li>Collected</li><li>Sorted at the depot</li></ol>
+<ol id="counted-roman"><li>Collected</li><li value="4">Sorted at the depot</li></ol>
+<ol id="counted-spoken"><li>Collected</li><li>Sorted at the depot</li></ol>
+<ol id="unmarked-spoken"><li>Collected</li><li>Sorted at the depot</li></ol>
+<ol id="signs-marks"><li>Collected</li><li>Sorted at the depot</li></ol>
+<div id="sign-only" class="key">🚀</div>
+<div id="signs-only" class="key">🚀 🎉<i></i></div>
+<div id="word-only" class="key">Open</div>
+<div id="signs-placed"><div class="key one">🚀</div><div class="key one">🎉</div><div class="key two">🚀 up</div><div class="key two">Shut</div></div>
 </html>

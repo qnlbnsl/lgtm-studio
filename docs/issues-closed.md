@@ -28495,9 +28495,12 @@ The rules are now these:
 
 A state that shows a character which its named font lacks needs a new capture.
 A property of a component is one text, so spaces keep the room of such a picture in it, and the letters beside it can be a part of a pixel off.
-An override of an instance cannot hold a picture, so the comparison marks such a character there.
+A property whose text is nothing but such pictures keeps a text layer of spaces, so it stays editable.
+An instance that sets such a text gets the pictures over it.
+When the instance sets another text than its component, a picture of the component that the new one does not cover stays visible, and the comparison marks it.
+The mark of a list with such a character is one picture as a whole.
 A picture of a leaning letter can lose the edge that stands out of its own room, and the comparison marks it as well.
 A capture takes about two seconds longer, only when a font of the machine is needed.
 Every deployment mode behaves in the same way.
-The checks are the samples `signs`, `signs-words`, `signs-label`, `signs-entry`, `japanese` and `emoji` in `tools/ui-capture/samples/text.html`, and the test of the embedding flag in `tools/ui-capture/fidelity.test.mjs`.
+The checks are the samples `signs`, `signs-words`, `signs-label`, `signs-entry`, `japanese`, `emoji`, `signs-marks`, `sign-only`, `signs-only` and `signs-placed` in `tools/ui-capture/samples/text.html`, and the test of the embedding flag in `tools/ui-capture/fidelity.test.mjs`.
 Where: `missingFonts` in `tools/ui-capture/studio.mjs`, `subset` and `textNodes` in `tools/ui-capture/lib/capture.js`, and `deploy/openpencil-tools/ui-fonts.mjs`.

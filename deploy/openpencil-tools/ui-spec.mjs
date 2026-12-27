@@ -45,8 +45,9 @@ export function renderSpec(job, masterNames) {
       if (n.prop && defaults.has(n.prop)) {
         valid(property.test(n.prop));
         // The captured text has the browser's line breaks, which the plain value does not know.
-        const value = defaults.get(n.prop), plain = t => t.replace(/\s+/g,' ').trim();
-        if (plain(n.value ?? n.text) !== plain(value)) n.text = value;
+        // A text with pictures has spaces in their place, and its value has the characters and the page's own case.
+        const value = defaults.get(n.prop), plain = t => t.replace(/\s+/g,' ').trim(), low = t => plain(t).toLowerCase();
+        if (n.value === undefined ? plain(n.text) !== plain(value) : low(n.value) !== low(value)) n.text = value;
         defaults.delete(n.prop);
       } else delete n.prop;
     }
@@ -56,6 +57,8 @@ export function renderSpec(job, masterNames) {
       valid(values.every(([k,v]) => property.test(k) && typeof v === 'string'));
       valid(script.instances.some(i => i.key === n.of && (i.overrides || []).length === values.length &&
         (i.overrides || []).every(t => n.text[t.property] === (t.value ?? ''))));
+      // The characters that are pictures over the instance are spaces in its texts.
+      for (const [k,v] of Object.entries(n.shown || {})) { valid(Object.hasOwn(n.text,k) && typeof v === 'string'); n.text[k] = v; }
       placements.push(n.of);
       n.of = masterNames.get(n.of);
       n.name = n.of;

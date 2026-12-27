@@ -77,7 +77,7 @@ const forPerson = {
 // The design tool has no word spacing, and a property of a component is one text, in which spaces keep the room
 // of a picture. The capture spreads the rest over the letters, so the text keeps its width and its place,
 // and a person decides on letters that are a part of a pixel off.
-const spread = ['words-wide', 'signs-label'];
+const spread = ['words-wide', 'signs-label', 'signs-placed'];
 
 test('faithful drawings pass and faulty drawings do not', async t => {
   const right = await pool(samples, jobs, captureSample);
@@ -97,7 +97,8 @@ test('faithful drawings pass and faulty drawings do not', async t => {
     for (let y = 8; y < h - 8; y++) for (let x = 8; x < w - 8; x++) assert.ok([0, 255].includes(data[(y * w + x) * 4]), `${x},${y}`);
   });
   // The fonts of the machine decide which of the two ways a character takes, and it must take one of them.
-  for (const [component, text] of [['signs', '❯✓▲'], ['signs-words', '✓▲'], ['japanese', '東京'], ['emoji', '🚀'], ['signs-entry', '❯🚀']]) {
+  for (const [component, text] of [['signs', '❯✓▲'], ['signs-words', '✓▲'], ['japanese', '東京'], ['emoji', '🚀'], ['signs-entry', '❯🚀'],
+    ['signs-marks', '🚀'], ['sign-only', '🚀'], ['signs-only', '🚀🎉'], ['signs-placed', '🚀🎉']]) {
     await t.test(`${component} has a font or a named picture for every character that its font lacks`, () => {
       const { fonts, spec } = right.find(i => i.component === component).capture;
       const known = fonts.map(f => f.characters ?? '').join('') + spec.picture.pictures.map(p => p.name).join('');
@@ -155,6 +156,13 @@ test('a font that forbids a copy in a document is not used', async () => {
 
 test('a component that is larger than the server takes is refused before its picture', async () => {
   await assert.rejects(captureSample({ component: 'huge', state: 'default', script: { selector: '#huge', route: '/plain#huge' } }), /"tooLarge":true/);
+});
+
+test('a character that must be a picture can lie outside the page', async () => {
+  const html = '<!doctype html><meta charset="utf-8"><style>body,ul{margin:0;padding:0}li::marker{content:"🚀 "}</style><ul><li>Order</ul>' +
+    '<div style="overflow:hidden;white-space:nowrap;width:200px">Ship <span style="padding-left:3000px">🚀 far</span><b style="position:absolute;left:-5px">🚀 near</b></div>';
+  const { spec } = await studio({ capture: { route: '/' } }, () => ({ status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.from(html).toString('base64') }));
+  assert.deepEqual(spec.picture.pictures.map(p => p.name).sort(), ['🚀', '🚀', '🚀']);
 });
 
 test('a blocked frame leaves the rest of the screen in the capture', async () => {
