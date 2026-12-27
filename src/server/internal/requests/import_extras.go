@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
+	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
@@ -84,12 +85,13 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 		}
 		return nil, err
 	}
-	if _, err := s.registry.Lock(ctx, tx, machine); err != nil {
+	host, err := s.registry.Lock(ctx, tx, machine)
+	if err != nil {
 		return nil, err
 	}
 	// importForm takes the same project lock before creating a serial question. The owner can decide
 	// about a refused interface also after the import ended without it.
-	err := tx.QueryRow(ctx, `SELECT p.lead_agent_id,p.import_extras,o.test_definition,o.testing
+	err = tx.QueryRow(ctx, `SELECT p.lead_agent_id,p.import_extras,o.test_definition,o.testing
  FROM projects p JOIN import_options o ON o.project_id=p.id
  WHERE p.id=$1 AND p.machine_id=$2 AND p.kind='import' AND (p.import_status=1 OR $3 AND p.import_status IN (3,4)) AND NOT p.import_end_requested AND p.import_start_commit IS NOT NULL AND NOT p.archived AND NOT p.deleted FOR UPDATE`, id, machine, msg.ReconsiderPreviews).Scan(&lead, &raw, &definition, &testing)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -105,7 +107,13 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 		if err != nil {
 			return nil, err
 		}
+		if err := importscope.ResolveAgents(ctx, tx, id, saved); err != nil {
+			return nil, err
+		}
 		e.Suites, e.TestDefinitionSha256 = saved.Suites, saved.TestDefinitionSha256
+		if msg.ReconsiderPreviews || e.Agents == 0 {
+			e.Agents = saved.Agents
+		}
 		if msg.ReconsiderPreviews {
 			return result, s.reconsiderPreviews(ctx, tx, id, machine, lead, saved, e)
 		}
@@ -147,6 +155,16 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 	}
 	if !matchesInventory(inventory, msg) {
 		return nil, errNotOffered
+	}
+	var facts link.Facts
+	if err := proto.Unmarshal(host.Facts, &facts); err != nil {
+		return nil, err
+	}
+	// A machine that takes no agent now can take some later.
+	if limit := max(facts.GetAgentLimit(), 1); e.Agents > limit {
+		return nil, errNotOffered
+	} else if e.Agents == 0 {
+		e.Agents = importscope.AgentsOf(&facts)
 	}
 	hasTests := len(importscope.NowPaths(e, web.ImportPart_IMPORT_PART_TESTS)) > 0
 	if hasTests && msg.TestDefinitionSha256 != inventory.TestDefinitionSha256 {

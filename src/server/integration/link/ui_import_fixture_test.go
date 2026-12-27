@@ -257,7 +257,7 @@ func (a *uiActor) chooseExtras() {
 	a.call("set_read_up", uiArgs{"text": "Orders is the only product. Start it with python3 product.py.", "single_product": true})
 	const now = web.ImportExtraChoice_TIMING_NOW
 	const ui = web.ImportPart_IMPORT_PART_INTERFACE
-	extras := &web.ImportExtras{Cells: []*web.ImportExtraChoice{
+	extras := &web.ImportExtras{Agents: 4, Cells: []*web.ImportExtraChoice{
 		{Component: "src", Part: ui, Timing: now}, {Component: "shop", Part: ui, Timing: now},
 		{Component: "src/detail", Part: ui, Timing: web.ImportExtraChoice_TIMING_AS_YOU_GO},
 		{Component: "skipped", Part: ui, Timing: web.ImportExtraChoice_TIMING_SKIP},

@@ -3,10 +3,11 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
 import type { ImportTestSuite } from '@lgtm/api/requests';
-import { Icon } from '../../lib';
+import { Icon, cx } from '../../lib';
 import { osWord } from '../../server/tests';
 import { t } from '../../texts';
-import { duration, eligible, estimateOf, type Cap, type Estimate, type ExtrasComponent, type Level } from './extras-model';
+import { WorkflowStepper } from '../workflows/stepper';
+import { duration, eligible, estimateOf, sizeOf, type Cap, type Estimate, type ExtraRow, type ExtrasComponent, type Level } from './extras-model';
 
 export const CAP_ICON: Record<Cap, string> = { tests: 'test-tube-diagonal', ui: 'palette' };
 export const capName = (cap: Cap): string => cap === 'tests' ? t('import_center.extras.cap_tests') : t('import_center.extras.cap_ui');
@@ -34,6 +35,41 @@ export const countOf = (cap: Cap, count: number): string => t(cap === 'tests' ? 
 
 function Section({ icon, title, children }: { icon: string; title: string; children: ComponentChildren }) {
   return <section class="ex-sec"><h4><Icon name={icon} size={13} />{title}</h4>{children}</section>;
+}
+
+/** One number of the summary. A partial scan gives a lower bound, and a missing count gives none. */
+function Count({ now, count, least, cap }: { now: boolean; count: number; least?: boolean; cap?: Cap }) {
+  const number = count.toLocaleString('en-GB');
+  return <td class={cx('num', now && 'on', !count && !least && 'ex-faint')}>
+    {!least ? number : count ? <span title={t('import_center.extras.at_least', { size: countOf(cap!, count) })}>≥ {number}</span> : '—'}
+  </td>;
+}
+
+interface SummaryProps {
+  groups: { timing: Timing; items: ExtraRow[] }[]; caps: Cap[]; time: { low: number; high: number } | null;
+  agents: number; most: number; locked: boolean; choose: (agents: number) => void;
+}
+/** What the selection imports now and later, with how many agents and in what time. */
+export function Summary({ groups, caps, time, agents, most, locked, choose }: SummaryProps) {
+  const now = groups.some(g => g.timing === Timing.NOW && g.items.length > 0);
+  return <div class="ex-summary">
+    <h3 id="ex-summary">{t('import_center.extras.summary')}</h3>
+    <table aria-labelledby="ex-summary">
+      <thead><tr><td />{groups.map(g => <th key={g.timing} scope="col" class={timingClass(g.timing)}>{timingName(g.timing)}</th>)}</tr></thead>
+      <tbody>
+        <tr><th scope="row">{t('import_center.extras.title')}</th>
+          {groups.map(g => <Count key={g.timing} now={g.timing === Timing.NOW} count={g.items.length} />)}</tr>
+        {caps.toReversed().map(cap => <tr key={cap}><th scope="row">{t(cap === 'tests' ? 'import_center.extras.cap_tests' : 'import_center.extras.screens')}</th>
+          {groups.map(g => <Count key={g.timing} now={g.timing === Timing.NOW} cap={cap} {...sizeOf(g.items, cap)} />)}</tr>)}
+      </tbody>
+    </table>
+    {now && <>
+      <div class="ex-summary-row"><span>{t('import_center.extras.agents')}</span>
+        <WorkflowStepper value={agents} max={most} label={t('import_center.extras.agents')} disabled={locked} onChange={choose} /></div>
+      <div class="ex-summary-row"><span>{t('import_center.extras.time')}</span>
+        {time ? <b class="num">{duration(time.low, time.high)}</b> : <span>{t('import_center.extras.unknown')}</span>}</div>
+    </>}
+  </div>;
 }
 
 interface PanelHead { icon: string; title: string; sub: string; path?: string }

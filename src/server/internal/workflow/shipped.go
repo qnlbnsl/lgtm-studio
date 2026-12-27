@@ -137,7 +137,7 @@ var shippedProfiles = sync.OnceValue(func() []*webv1.AgentProfile {
 		{Id: repositoryAgent, Name: "Repository agent", Purpose: "Looks after one repository and its projects", Label: "Lead", Prompt: text(webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT), Tools: repositoryTools},
 		{Id: "import-lead", Name: "Import lead", Purpose: "Leads the import of a repository", Label: "Lead", Prompt: roles.ImportLeadText(), Tools: append(importLead, mapTools...)},
 		{Id: "import-team-lead", Name: "Import team lead", Purpose: "Leads one part of an import", Label: "Lead", Prompt: text(webv1.AgentRole_AGENT_ROLE_TEAM_LEAD), Tools: append(importTeamLead, mapTools...)},
-		{Id: "import-builder", Name: "Import builder", Purpose: "Makes one asset of an import", Label: "Builder", Prompt: text(webv1.AgentRole_AGENT_ROLE_BUILDER), Tools: append(slices.Clone(importWorker), mapTools...)},
+		{Id: "import-builder", Name: "Import builder", Purpose: "Makes one asset of an import", Label: "Builder", Prompt: text(webv1.AgentRole_AGENT_ROLE_BUILDER), Tools: append(append(slices.Clone(importWorker), "capture_ui_page"), mapTools...)},
 		{Id: "import-test-writer", Name: "Import checker", Purpose: "Checks the assets of an import", Label: "Test writer", Prompt: roles.ImportCheckerText, Tools: importWorker},
 		{Id: "import-reviewer", Name: "Import reviewer", Purpose: "Reviews an import", Label: "Reviewer", Prompt: text(webv1.AgentRole_AGENT_ROLE_REVIEWER), Tools: importWorker},
 		{Id: "import-explorer", Name: "Import explorer", Purpose: "Reads one part of a repository for its import", Label: "Explorer", Prompt: roles.ImportExplorerText, Tools: []string{"submit_discovery_report"}},

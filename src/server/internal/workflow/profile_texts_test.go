@@ -30,7 +30,8 @@ func TestShippedPromptsNameTheirOwnTools(t *testing.T) {
 		}
 		for _, line := range strings.Split(p.GetPrompt(), "\n") {
 			if strings.Contains(line, "The project lead keeps") || importing && strings.HasPrefix(line, "- For ordinary projects only.") ||
-				p.GetId() == "team-lead" && (strings.Contains(line, "start_import_preview") || strings.Contains(line, "For interface cells set to Now during Import,")) {
+				p.GetId() == "team-lead" && (strings.Contains(line, "start_import_preview") || strings.Contains(line, "For interface cells set to Now during Import,")) ||
+				p.GetId() == "builder" && strings.HasPrefix(line, "When an import task names interface items,") {
 				continue
 			}
 			line = strings.ReplaceAll(line, "Never use `browser_tab`", "")

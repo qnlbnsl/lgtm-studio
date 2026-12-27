@@ -640,6 +640,9 @@ func (f *leadRecordsFixture) machine(t *testing.T) string {
 		if err := f.registry.SetApproved(ctx, tx, machine.ID, machine.ID); err != nil {
 			return err
 		}
+		if err := f.registry.NoteReady(ctx, tx, machine.ID); err != nil {
+			return err
+		}
 		// Every machine reports its limit before it runs an agent.
 		return f.registry.ApplyFacts(ctx, tx, machine.ID, &linkv1.Facts{Os: "Linux", AgentLimit: 64})
 	})

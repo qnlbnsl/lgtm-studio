@@ -187,7 +187,17 @@ func inventoryPage(items []*link.UiItem, offset int) ([]*link.UiItem, int, bool)
 	}
 }
 
-// The same import and selection checks apply before every drawing tool.
+// uiTeam returns the agent whose declarations a caller works on. A builder works on those of its team lead.
+func uiTeam(ctx context.Context, tx *store.Tx, c caller, role string) (team string, err error) {
+	if role != "builder" {
+		return c.agent, nil
+	}
+	err = tx.QueryRow(ctx, "SELECT coalesce(started_by_agent_id,'') FROM agents WHERE id=$1", c.agent).Scan(&team)
+	return team, err
+}
+
+// The same import and selection checks apply before every drawing tool. A builder passes them while it holds
+// a task of a team with an unfinished sprint. Its profile and uiPlan leave it only the capture.
 func uiScope(ctx context.Context, tx *store.Tx, c caller, role string) (*web.ImportExtras, error) {
 	if c.projectID == "" {
 		return nil, nil
@@ -200,8 +210,10 @@ func uiScope(ctx context.Context, tx *store.Tx, c caller, role string) (*web.Imp
  WHERE p.id=$1 AND p.import_request_id IS NOT NULL AND NOT p.archived AND NOT p.deleted
  AND ps.phase_id='import' AND a.state='working'
  AND o.setup_policy IN ('prepare','manual')
- AND (p.lead_agent_id=a.id OR (a.role='team_lead' AND a.started_by_agent_id=p.lead_agent_id
- AND EXISTS (SELECT 1 FROM teams t WHERE t.id=a.id AND t.project_id=p.id AND NOT t.deleted AND EXISTS (SELECT 1 FROM sprints sp WHERE sp.project_id=p.id AND sp.id=ANY(t.sprint_ids) AND sp.phase_id<>'done')))))`, c.projectID, c.agent).Scan(&allowed)
+ AND (p.lead_agent_id=a.id OR EXISTS (SELECT 1 FROM teams t JOIN agents l ON l.id=t.id AND l.role='team_lead' AND l.started_by_agent_id=p.lead_agent_id
+ JOIN sprints sp ON sp.project_id=p.id AND sp.id=ANY(t.sprint_ids) AND sp.phase_id<>'done'
+ WHERE t.project_id=p.id AND NOT t.deleted AND (t.id=a.id OR (a.role='builder' AND a.started_by_agent_id=t.id
+ AND EXISTS (SELECT 1 FROM tasks k WHERE k.sprint_id=sp.id AND k.holder_agent_id=a.id AND k.state='claimed'))))))`, c.projectID, c.agent).Scan(&allowed)
 	if err != nil || !allowed {
 		return nil, err
 	}
@@ -286,6 +298,9 @@ func uiSourceMatches(item *link.UiItem, data []byte) bool {
 }
 
 func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller, role string, req *link.RecordUiInventoryRequest) (*link.CallToolResponse, error) {
+	if role == "builder" {
+		return toolRefusal(errInvalid)
+	}
 	extras, err := uiScope(ctx, tx, c, role)
 	if err != nil {
 		return nil, err

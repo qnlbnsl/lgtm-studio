@@ -1161,7 +1161,10 @@ func (f *leadReportsFixture) signedMachine(t *testing.T) (*machinetest.Machine, 
 		if err != nil {
 			return err
 		}
-		return f.registry.SetApproved(ctx, tx, machine.ID, machine.ID)
+		if err := f.registry.SetApproved(ctx, tx, machine.ID, machine.ID); err != nil {
+			return err
+		}
+		return f.registry.NoteReady(ctx, tx, machine.ID)
 	}), "The fixture could not register the signed peer.")
 	return &machinetest.Machine{
 		ID: machine.ID, Key: private, ServerKey: serverPublic, RunID: recordsID(t), FirstEventNumber: 1,

@@ -2602,6 +2602,15 @@ export declare type ImportExtras = Message<"lgtm.v1.ImportExtras"> & {
    * @generated from field: string test_definition_sha256 = 260;
    */
   testDefinitionSha256: string;
+
+  /**
+   * How many builders and reviewers of the import work at the same time, from 1 to the agent limit of the
+   * project's machine. Absent in FinishImportExtras for 4, or for the machine's limit when that is lower. A
+   * later decision about previews keeps the saved number.
+   *
+   * @generated from field: uint32 agents = 261;
+   */
+  agents: number;
 };
 
 /**

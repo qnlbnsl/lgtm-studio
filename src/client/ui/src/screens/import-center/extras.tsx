@@ -4,17 +4,17 @@ import { machineOf } from '../../data';
 import { ReviewDeliverables } from './review-deliverables';
 import { selectedProducts } from './products-logic';
 import type { StepProps } from './index';
-import { Icon, cx } from '../../lib';
+import { Icon } from '../../lib';
 import { t } from '../../texts';
 import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
 import type { ImportTestSuite } from '@lgtm/api/requests';
 import { importExtrasInventory } from '../../server/settings';
 import {
-  allowedCaps, CAPS, partOf, combine, offeredComponents, eligible, estimateOf, rowsOf, keyOf, sizeOf, type ExtraRow, duration, type Cap, type ExtrasComponent,
+  allowedCaps, partOf, combine, DEFAULT_AGENTS, offeredComponents, eligible, estimateOf, rowsOf, type ExtraRow, type Cap, type ExtrasComponent,
 } from './extras-model';
 import { discoveryRunning, discoveryStopped, hasResult } from './discover';
 import { storeChoice } from './extras-answers';
-import { CellPanel, countOf, Complexity, RunningSuites, Time, capName, firstUse, timingClass, timingIcon, timingName } from './extras-parts';
+import { CellPanel, options, RunningSuites, Summary } from './extras-parts';
 import { ExtrasGrid } from './extras-grid';
 import '../../css/import-extras.css';
 
@@ -69,6 +69,9 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
   const saved = project.importExtras;
   const [draft, setDraft] = useState(() => new Map<string, Timing>());
   const [focus, setFocus] = useState<string>();
+  const [side, setSide] = useState(DEFAULT_AGENTS);
+  const most = Math.max(1, machineOf(s, project.machine)?.slots.limit ?? DEFAULT_AGENTS);
+  const agents = saved?.agents || Math.min(side, most);
   const [busy, setBusy] = useState(false);
   // The project watch and the save reply can arrive in either order.
   const [confirmed, setConfirmed] = useState(false);
@@ -90,8 +93,6 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
   const available = rows.filter(r => eligible(r.component[r.cap]));
   const matching = (value: Timing) => available.filter(r => r.timing === value);
   const items = matching(Timing.NOW).map(r => ({ ...r, estimate: estimateOf(r.component[r.cap]) }));
-  const total = combine(items);
-  const later = matching(Timing.AS_YOU_GO);
   const skipped = matching(Timing.SKIP);
   const now = new Set(matching(Timing.NOW).filter(r => r.cap === 'tests').map(r => r.component.path));
   const runs = (suite: ImportTestSuite) => saved ? saved.suites.includes(suite.key)
@@ -116,16 +117,12 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
     const cells = reconsider
       ? saved!.cells.map(c => ({ ...c, timing: available.find(r => r.component.path === c.component && partOf(r.cap) === c.part)?.timing ?? c.timing }))
       : available.map(r => ({ component: r.component.path, part: partOf(r.cap), timing: r.timing }));
-    const stored = await storeChoice(s, project, { cells, suites: [] }, definition, reconsider);
+    const stored = await storeChoice(s, project, { cells, suites: [], agents }, definition, reconsider);
     if (!stored) { setBusy(false); setFailed(true); setRefused(definition); refresh(); return; }
     setConfirmed(true);
   };
-  const chip = (value: Timing) => <span class={cx('ex-chip', timingClass(value))}>
-    <Icon name={timingIcon(value)} size={12} />{timingName(value)} <b>{matching(value).length}</b>
-  </span>;
   // A later selection of the interface joins an import that has started.
   const action = t(settled ? 'import_center.extras.save' : 'import_center.extras.start');
-  const size = CAPS.toReversed().map(cap => ({ cap, ...sizeOf(items, cap) })).filter(x => x.count > 0);
 
   const architecture = project.importDiscovery?.find(part => part.part === 'architecture');
   const stopped = !settled && discoveryStopped(s, project);
@@ -144,24 +141,9 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
         <p>{t(status === 'failed' ? 'import_center.extras.scan_failed' : status === 'pending' ? 'import_center.extras.products_pending' : 'import_center.extras.scanning')}</p>
         {refresh && status !== 'loading' && <button type="button" class="btn" onClick={refresh}>{t('import_center.extras.retry')}</button>}
       </div>}
-      {!unavailable && (available.length ? <>
-          <ExtrasGrid components={components} caps={caps} rows={rows} focus={shown?.key} show={setFocus} choose={choose} locked={rows => rows.every(fixed)} />
-          <div class="ex-sum">
-            <h3>{t('import_center.extras.estimate', { count: items.length })}</h3>
-            {total ? <>
-              <div class="ex-sum-row"><span>{t('import_center.extras.complexity')}</span><Complexity level={total.level} /></div>
-              <div class="ex-sum-row"><span>{t('import_center.extras.time')}</span><b>{duration(total.low, total.high)}</b>
-                <span class="ex-muted">{t('import_center.extras.agents', { count: total.agents })}</span></div>
-              <div class="ex-sum-row"><span>{t('import_center.extras.drives')}</span><span class="ex-drivers">
-                {total.drivers.map(d => <span key={keyOf(d.component, d.cap)} class="ex-tag outline">{d.component.name} · {capName(d.cap)}</span>)}</span></div>
-            </> : <p class="ex-muted">{t(items.length ? 'import_center.extras.unknown' : 'import_center.extras.empty')}</p>}
-            {[later, skipped].map(group => group.length > 0 && <div key={group[0].timing} class="ex-list">
-              <b>{timingName(group[0].timing)}</b>
-              {group.map(row => <div key={row.key}><span>{capName(row.cap)} · {row.component.name}</span>
-                {row.timing === Timing.AS_YOU_GO && <span class="ex-muted">{firstUse(row.cap)}</span>}</div>)}
-            </div>)}
-          </div>
-        </> : <p class="ex-note">{t(caps.length ? 'import_center.extras.no_estimates' : 'import_center.extras.outside_update')}</p>)}
+      {!unavailable && (available.length
+        ? <ExtrasGrid components={components} caps={caps} rows={rows} focus={shown?.key} show={setFocus} choose={choose} locked={rows => rows.every(fixed)} />
+        : <p class="ex-note">{t(caps.length ? 'import_center.extras.no_estimates' : 'import_center.extras.outside_update')}</p>)}
     </div>
     <aside class="ex-side" aria-label={t('import_center.extras.panel')}>
       {shown && <div class="ex-side-body" key={shown.key}>
@@ -169,16 +151,8 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
           locked={fixed(shown)} choose={value => choose([shown], value)} suites={suites} runs={runs} />
       </div>}
       <footer class="ex-foot">
-        {!unavailable && <>
-          <div class="ex-foot-sum">
-            {chip(Timing.NOW)}
-            {total ? <><Complexity level={total.level} /><Time low={total.low} high={total.high} /></>
-              : <span>{t(items.length ? 'import_center.extras.unknown' : saved && !later.length ? 'import_center.extras.skipped' : 'import_center.extras.nothing_up_front')}</span>}
-          </div>
-          {size.length > 0 && <div class="ex-foot-sum">{size.map(x => <span key={x.cap} class="ex-size">
-            {x.least ? t('import_center.extras.at_least', { size: countOf(x.cap, x.count) }) : countOf(x.cap, x.count)}</span>)}</div>}
-          <div class="ex-foot-sum">{chip(Timing.AS_YOU_GO)}{chip(Timing.SKIP)}</div>
-        </>}
+        {!unavailable && available.length > 0 && <Summary groups={options.map(value => ({ timing: value, items: matching(value) }))}
+          caps={caps.filter(cap => available.some(r => r.cap === cap))} time={combine(items, agents)} agents={agents} most={most} locked={!!saved || busy} choose={setSide} />}
         {!unavailable && running.length > 0 && <>
           <p class="ex-foot-sum">{t('import_center.extras.suites_run', { count: running.length, suites: running.map(suite => suite.key).join(', ') })}</p>
           <RunningSuites key={offer} suites={running} replaced={failed} unread={unread} onSeen={() => setSeen(offer)} />

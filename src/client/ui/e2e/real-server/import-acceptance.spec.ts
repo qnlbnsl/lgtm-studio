@@ -73,7 +73,8 @@ test('an approved import requires all three checks even without child tasks', as
   const skip = page.getByRole('button', { name: 'Skip all extras', ...exact });
   if (await skip.count() && await skip.isEnabled()) await skip.click();
   await save.click();
-  await expect(page.getByText('Extras skipped', exact)).toBeVisible();
+  await expect(page.getByRole('radio', { name: /^Now for/, checked: true })).toHaveCount(0);
+  await expect(save).toHaveCount(0);
   await release(request, 'extras-saved');
   // No approval follows. The confirmed scope of the lead starts the work.
   await page.getByRole('navigation', { name: 'Project views', ...exact }).getByRole('link', { name: 'Deliverables', ...exact }).click();

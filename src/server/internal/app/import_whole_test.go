@@ -78,7 +78,9 @@ type wholeImport struct {
 	requests lgtmv1connect.RequestServiceClient
 	work     lgtmv1connect.WorkServiceClient
 	maps     lgtmv1connect.ArchitectureServiceClient
-	keys     int
+	// agents is the number of agents that the owner chooses with the Extras. Zero leaves it to the server.
+	agents uint32
+	keys   int
 }
 
 func startWholeImport(t *testing.T, w wholeServer) *wholeImport {
@@ -122,14 +124,23 @@ func (i *wholeImport) ask(question *linkv1.AskOwnerRequest, options ...uint32) {
 
 func (i *wholeImport) extras(ui webv1.ImportExtraChoice_Timing, reconsider bool) *webv1.ImportExtras {
 	i.t.Helper()
+	saved, err := i.finishExtras(ui, reconsider)
+	sqliteCheck(i.t, err)
+	return saved
+}
+
+func (i *wholeImport) finishExtras(ui webv1.ImportExtraChoice_Timing, reconsider bool) (*webv1.ImportExtras, error) {
+	i.t.Helper()
 	const tests, now = webv1.ImportPart_IMPORT_PART_TESTS, webv1.ImportExtraChoice_TIMING_NOW
 	shown, err := i.requests.GetImportExtrasInventory(i.t.Context(), connect.NewRequest(&webv1.GetImportExtrasInventoryRequest{ProjectId: i.project}))
 	sqliteCheck(i.t, err)
 	reply, err := i.requests.FinishImportExtras(i.t.Context(), projectRequest(&webv1.FinishImportExtrasRequest{ProjectId: i.project, ReconsiderPreviews: reconsider, TestDefinitionSha256: shown.Msg.TestDefinitionSha256,
-		Extras: &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Timing: ui},
+		Extras: &webv1.ImportExtras{Agents: i.agents, Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Timing: ui},
 			{Component: "web", Part: tests, Timing: now}, {Component: "api", Part: tests, Timing: now}, {Component: "worker", Part: tests, Timing: now}}}}, i.key()))
-	sqliteCheck(i.t, err)
-	return reply.Msg.Extras
+	if err != nil {
+		return nil, err
+	}
+	return reply.Msg.Extras, nil
 }
 
 // The options of the question about the previews.
@@ -138,8 +149,8 @@ const (
 	skipPreviews    = 2
 )
 
-// define takes the import from its discovery to the confirmed scope. The map is settled before.
-func (i *wholeImport) define(previews uint32) {
+// products settles the discovery and the choice of the products. The map is settled before.
+func (i *wholeImport) products() {
 	i.t.Helper()
 	i.write("UPDATE import_discovery SET state='reported' WHERE project_id=$1 AND part<>'architecture'", i.project)
 	product := func(label string, paths ...string) *linkv1.QuestionOption {
@@ -147,6 +158,12 @@ func (i *wholeImport) define(previews uint32) {
 	}
 	i.ask(&linkv1.AskOwnerRequest{Question: "Which products are active?", ImportChoice: "products",
 		Options: []*linkv1.QuestionOption{product("Site", "web"), product("Services", "api", "worker"), product("Legacy", "legacy")}}, 0, 1)
+}
+
+// define takes the import from its discovery to the confirmed scope.
+func (i *wholeImport) define(previews uint32) {
+	i.t.Helper()
+	i.products()
 	if saved := i.extras(webv1.ImportExtraChoice_TIMING_NOW, false); !slices.Equal(slices.Sorted(slices.Values(saved.Suites)), []string{"api", "web", "worker"}) {
 		i.t.Fatalf("The import holds the suites %v.", saved.Suites)
 	}

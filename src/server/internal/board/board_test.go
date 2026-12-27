@@ -86,6 +86,7 @@ CREATE TABLE repositories (id text PRIMARY KEY, letters text NOT NULL);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
     role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL);
 CREATE TABLE thread_items (agent_id text, text text, number bigint, turn bigint, kind text);
+CREATE TABLE machines (id text, approval text, facts bytea);
 INSERT INTO repositories VALUES ('r1', 'HT'), ('r2', 'LS');
 INSERT INTO projects (id, repository_id, machine_id, lead_agent_id, code)
 VALUES ('p1', 'r1', 'm1', 'lead-1', 'B03'), ('p2', 'r2', 'm1', 'lead-2', 'A01');

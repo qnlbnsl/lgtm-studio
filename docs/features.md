@@ -3860,6 +3860,12 @@ Each team inventories its assets and records how it will divide the work.
 Multiple acceptance checks, multiple screens or linked components call for at least two tasks.
 A lead working alone records the reason for the independent reviewer.
 Workers use the configured model choices and respect available capacity.
+Since 2026-12-27, the owner chooses in Extras how many builders and reviewers of the import work side by side.
+The number goes from one to the agent limit of the machine, and without a choice it is four or that limit, whichever is smaller.
+A start above the number waits in the queue and begins when an agent of the import submits its task or ends.
+A builder whose task comes back from a review takes its place again at once, so for a moment the reviewer and the builder can both be at work.
+An idle agent with an open task keeps its place for ten minutes, and a stopped or errored agent keeps none.
+In an import, a further builder or team lead also waits while its start would take the last free place of the machine, because that place is kept for a reviewer.
 A small installation can run the tasks in sequence.
 
 Studio posts starts, handoffs, blockers and results to the team channel.
