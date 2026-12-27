@@ -18,7 +18,7 @@ function vector(markup) {
 // width then says nothing about its place, so the layers beside it get places of their own and the
 // placement check leaves the width to the comparison of the pictures.
 export function markForeignText(job) {
-  const own = job.Capture?.fonts && new Set(job.Capture.fonts.map(f => f.family.toLowerCase()));
+  const own = job.Capture?.fonts && new Set(job.Capture.fonts.filter(f => !f.from).map(f => f.family.toLowerCase()));
   if (own) (function visit(n) {
     if (n.t === 'text' && !own.has(n.font.toLowerCase())) n.foreign = true;
     n.children?.forEach(visit);
@@ -46,7 +46,7 @@ export function renderSpec(job, masterNames) {
         valid(property.test(n.prop));
         // The captured text has the browser's line breaks, which the plain value does not know.
         const value = defaults.get(n.prop), plain = t => t.replace(/\s+/g,' ').trim();
-        if (plain(n.text) !== plain(value)) n.text = value;
+        if (plain(n.value ?? n.text) !== plain(value)) n.text = value;
         defaults.delete(n.prop);
       } else delete n.prop;
     }

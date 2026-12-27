@@ -7346,19 +7346,3 @@ The agent gets one answer with the states that passed and the states that need a
 A finished check stays valid when a later capture leaves its state unchanged.
 Every deployment mode behaves in the same way.
 Where: `capture_ui_page` and `check_ui_item`, with `ui_drawing.go` and `ui_check.go` in `src/server/internal/mockups/`.
-
-## 2757. A character that the named font lacks is drawn as an empty box
-
-Found on 2026-12-27 during an import. State: open. Priority: P1.
-The terminal preview of the Appearance settings page shows the characters ❯ (U+276F) and ✓ (U+2713).
-The code font of the product does not hold them, so the browser takes them from a font of the machine.
-The capture sends only the font files that the page loaded, so the drawing has no font for these characters.
-The drawing then shows an empty box, and the text also gets another width, so the placement fails too.
-Every other character that the named font lacks has the same fault, for example ▲ and Japanese letters.
-What must hold: such a character is drawn from the font that the browser really used, or it is reported as a known difference.
-It is never an empty box.
-A possible way: the capture asks Chromium for the font that it used and reads that file with `queryLocalFonts`.
-The drawing then adds that font after the fonts of the page.
-A font file that is too large for a capture needs a picture of the character instead, which the check already reports.
-Every deployment mode behaves in the same way.
-Where: `tools/ui-capture/studio.mjs`, and `ui-fonts.mjs` in `deploy/openpencil-tools/`.

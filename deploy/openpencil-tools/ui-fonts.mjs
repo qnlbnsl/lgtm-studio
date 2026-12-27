@@ -4,7 +4,8 @@ import { fontManager, sfntFont } from '@open-pencil/core/text';
 import { parseFontStyle } from '@open-pencil/scene-graph/font-style';
 
 const { Capture } = await Bun.file('arguments.json').json();
-const fonts = Capture?.fonts || [];
+// An entry with `from` stands behind the font of its family: it has characters which that font lacks.
+const fonts = (Capture?.fonts || []).filter(face => !face.from), behind = (Capture?.fonts || []).filter(face => face.from);
 const decoded = new Map();
 
 // The file whose descriptors fit best: the slant first, then a weight range that holds the weight.
@@ -20,12 +21,27 @@ function pick(family, style) {
 
 fontManager.setOnlineFontProviders({});
 fontManager.setWebFontFetch(async () => new Response(null, { status: 404 }));
+const decode = face => {
+  if (!decoded.has(face.data)) decoded.set(face.data, sfntFont(new Uint8Array(Buffer.from(face.data, 'base64')).buffer));
+  return decoded.get(face.data);
+};
 fontManager.setHostFontLoader(async (family, style) => {
   const face = pick(family, style)[0];
   if (!face) return null;
-  if (!decoded.has(face.data)) decoded.set(face.data, sfntFont(new Uint8Array(Buffer.from(face.data, 'base64')).buffer));
-  return decoded.get(face.data);
+  // The browser looks for a character in the other files of the family, then in the next font. The tool does so
+  // too for the files that an earlier file of the same style is replaced by, in this order.
+  const { weight, italic } = parseFontStyle(style), like = faces => faces.filter(f => f.weight === faces[0].weight && f.style === faces[0].style);
+  const others = behind.filter(f => f.family.toLowerCase() === family.toLowerCase() && Number(f.weight) === weight && (f.style === 'italic') === italic);
+  const more = [...like(pick(family, style)), ...others.flatMap(f => f.data ? [f] : like(pick(f.from, style)))].filter(f => f.data !== face.data);
+  for (const data of new Set(await Promise.all(more.map(decode)))) fontManager.registerAndCache(family, style, data, 'fallback');
+  return decode(face);
 });
+// A family that the page did not load is drawn in another font, which lacks these characters too.
+for (const [i, face] of behind.entries()) if (face.data && !fonts.some(f => f.family.toLowerCase() === face.family.toLowerCase())) {
+  const name = `${face.from} behind ${face.family} ${i}`;
+  fontManager.registerAndCache(name, 'Regular', await decode(face), 'fallback');
+  fontManager.setCJKFallbackFamily(name);
+}
 
 /** Whether the page has its own italic letters for a family. A family that it did not load is left to the editor. */
 export const hasItalic = family => {

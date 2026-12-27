@@ -123,6 +123,86 @@ async function alone(page, element, css, work) {
   }
 }
 
+// The fonts of the characters that the page's own first font does not have. The browser takes them from another
+// font of the page or from a font of the machine, and the drawing needs that font as well. The answer has a
+// font entry for each, with only the outlines of those characters when the font is the machine's. The characters
+// whose font cannot go into a drawing become pictures.
+async function missingFonts(browser, page, loaded) {
+  const looks = await page.evaluate(() => window.uiCapture.letters());
+  if (!looks.length) return { entries: [], pictures: [] };
+  const session = await page.context().newCDPSession(page);
+  const own = name => loaded.some(f => f.family.toLowerCase() === name.toLowerCase());
+  // The browser leans upright letters when a font has no italic ones, and the drawing does the same.
+  const slanted = name => loaded.some(f => f.family.toLowerCase() === name.toLowerCase() && /^(italic|oblique)/.test(f.style));
+  // The fonts that the browser uses for each of the texts.
+  const ask = async texts => {
+    const before = await page.evaluate(() => window.uiCapture.changes());
+    await page.evaluate(texts => window.uiCapture.probe(texts), texts);
+    try {
+      const { root } = await session.send('DOM.getDocument', { depth: 0 });
+      const { nodeIds } = await session.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '[data-uic-probe]' });
+      const used = [];
+      for (let i = 0; i < nodeIds.length; i += 64) used.push(...await Promise.all(nodeIds.slice(i, i + 64).map(async nodeId => (await session.send('CSS.getPlatformFontsForNode', { nodeId })).fonts)));
+      return used;
+    } finally { await page.evaluate(n => window.uiCapture.restore(n), before); }
+  };
+  try {
+    await session.send('DOM.enable');
+    await session.send('CSS.enable');
+    // Most styles have one font for everything, which one question tells.
+    const whole = await ask(looks.map(look => ({ ...look, text: look.text.join(' ') })));
+    const mixed = looks.filter((look, i) => own(look.families[0]) ? whole[i].some(f => !f.isCustomFont) || own(look.families[1] ?? '') || look.families.slice(2).some(own) : whole[i].length > 1);
+    const each = mixed.flatMap(look => look.text.map(text => ({ ...look, look, text })));
+    const used = await ask([...each, ...mixed.map(look => ({ ...look, text: 'x' }))]);
+    const entries = new Map(), pictures = await page.evaluate(() => window.uiCapture.unknown()), wanted = new Map(), other = [];
+    each.forEach((one, i) => {
+      const { look, text } = one, fonts = used[i], [font] = fonts, web = own(look.families[0]);
+      if (!font) { pictures.push([look.key, [text]]); return; }
+      if (fonts.length === 1 && font.isCustomFont) { if (look.families.slice(1).some(own)) other.push(one); return; }
+      // A text in a font of the machine is drawn in another font as a whole, and the check says so.
+      if (!web && fonts.length === 1 && font.postScriptName === used[each.length + mixed.indexOf(look)][0]?.postScriptName) return;
+      const shaped = /[\p{M}\p{Emoji_Presentation}\ufe0f\p{Script=Arabic}\p{Script=Syriac}\p{Script=Mongolian}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
+      if (fonts.length > 1 || [...text].length > 1 || shaped.test(text)) { pictures.push([look.key, [text]]); return; }
+      const key = [look.font, look.weight, look.italic, font.postScriptName].join('|');
+      if (!wanted.has(key)) wanted.set(key, { look, name: font.familyName, font: font.postScriptName, bold: look.weight >= 600, italic: look.italic && slanted(look.font), text: '', keys: new Map() });
+      const want = wanted.get(key);
+      if (!want.text.includes(text)) want.text += text;
+      want.keys.set(look.key, [...want.keys.get(look.key) ?? [], text]);
+    });
+    // Another font of the page: the first in the list of the style that has the character.
+    const tries = other.flatMap(one => one.look.families.filter(own).map(family => ({ ...one, family })));
+    const found = new Set();
+    (tries.length ? await ask(tries) : []).forEach(([font], i) => {
+      const { look, text, family } = tries[i], key = look.key + '|' + text;
+      if (!font?.isCustomFont || found.has(key)) return;
+      found.add(key);
+      if (family !== look.families[0]) entries.set([look.font, look.weight, look.italic, family].join('|'), { family: look.font, weight: String(look.weight), style: look.italic ? 'italic' : 'normal', from: family });
+    });
+    const list = [...wanted.values()], files = list.length ? await machineFonts(browser, list.map(({ font, text, bold, italic }) => ({ font, text, bold, italic }))) : [];
+    let room = 2 << 20;
+    list.forEach(({ look, name, text, keys }, i) => {
+      if (files[i] && (room -= files[i].length) > 0) entries.set('file' + i, { family: look.font, weight: String(look.weight), style: look.italic ? 'italic' : 'normal', from: name, characters: text, data: files[i] });
+      else pictures.push(...keys);
+    });
+    return { entries: [...entries.values()], pictures };
+  } finally { await session.detach().catch(() => {}); }
+}
+
+// Reads the font files on an empty page of its own, so the product never gets the right to see them.
+async function machineFonts(browser, wanted) {
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    await context.route('**/*', route => route.fulfill({ status: 200, contentType: 'text/html', body: '' }));
+    await context.grantPermissions(['local-fonts'], { origin });
+    const page = await context.newPage();
+    await page.goto(origin);
+    await page.evaluate(readFileSync(new URL('./lib/capture.js', import.meta.url), 'utf8'));
+    const session = await context.newCDPSession(page);
+    const { result, exceptionDetails } = await session.send('Runtime.evaluate', { userGesture: true, awaitPromise: true, returnByValue: true, expression: `window.uiCapture.outlines(${JSON.stringify(wanted)})` });
+    return exceptionDetails ? [] : result.value;
+  } catch { return []; } finally { await context.close(); }
+}
+
 // The part of what the element shows that only a picture supplies. A layer over a picture counts as drawn.
 function pictures(spec, { x = 0, y = 0, w, h }) {
   const seen = new Int32Array(w * h), names = [];
@@ -259,36 +339,6 @@ async function capture(script) {
     const taken = screen ? { shot: await page.screenshot({ fullPage: true }) } : await element(page, root);
     if (!taken) return { tooLarge:true };
     const { shot, picture } = taken;
-    const spec = await root.evaluate((el, script) => {
-      const lib = window.uiCapture;
-      if (!script.selector) return lib.node(el, { viewport: true });
-      const props = Object.fromEntries((script.defaults || []).map((t, i) => [t.property, i]));
-      return lib.component(el, 'master', {}, props).spec;
-    }, script);
-    // A whole screen has nothing around it, and only the white of an empty window behind it.
-    const whole = { x: 0, y: 0, w: shot.readUInt32BE(16), h: shot.readUInt32BE(20) };
-    spec.picture = { ...picture ?? whole, fonts: await page.evaluate(() => window.uiCapture.ascents) };
-    async function raster(n) {
-      if (n.raster) {
-        if (!/^uic\d+$/.test(n.raster)) throw Error('raster');
-        const el = page.locator('[data-uic="' + n.raster + '"]');
-        // Only the layer itself: what stands in it or over it is drawn, and a missing one must be missed. The
-        // drawing has the border, the corners, the shadow and the opacity of a box of its own.
-        const css = await el.getAttribute('data-uic-icon') !== null ? '' :
-          '& *,&::before,&::after{visibility:hidden!important}' +
-          '&{opacity:1!important;outline:none!important;-webkit-text-fill-color:transparent!important;text-decoration-color:transparent!important;text-shadow:none!important' +
-          (n.border ? ';border-color:transparent!important' : '') + (n.radius ? ';border-radius:0!important' : '') + (n.shadow ? ';box-shadow:none!important' : '') + '}';
-        // The browser paints the box on whole pixels, so the picture has exactly those.
-        const clip = await el.evaluate(el => {
-          const r = el.getBoundingClientRect(), x = Math.round(r.left + scrollX), y = Math.round(r.top + scrollY);
-          return { x, y, width: Math.max(1, Math.round(r.right + scrollX) - x), height: Math.max(1, Math.round(r.bottom + scrollY) - y) };
-        });
-        n.image = base64(await alone(page, el, css, () => page.screenshot({ clip, fullPage: true, omitBackground: true })));
-      }
-      for (const child of n.children || []) await raster(child);
-    }
-    await raster(spec);
-    spec.picture.pictures = pictures(spec, spec.picture);
     const faces = await page.evaluate(() => {
       const found = [];
       function collect(sheet) {
@@ -309,9 +359,53 @@ async function capture(script) {
       return found;
     });
     const loaded = faces.filter(face => fonts.has(face.url)).map(({ url, ...face }) => ({ ...face, data: fonts.get(url) }));
+    const draw = () => root.evaluate((el, script) => {
+      const lib = window.uiCapture;
+      if (!script.selector) return lib.node(el, { viewport: true });
+      const props = Object.fromEntries((script.defaults || []).map((t, i) => [t.property, i]));
+      return lib.component(el, 'master', {}, props).spec;
+    }, script);
+    const untouched = await page.evaluate(() => window.uiCapture.changes());
+    let spec = await draw();
+    const { entries, pictures: unknown } = await missingFonts(browser, page, loaded);
+    if (unknown.length) {
+      await page.evaluate(([n, list]) => { window.uiCapture.restore(n); window.uiCapture.picture(list); }, [untouched, unknown]);
+      spec = await draw();
+    }
+    // A whole screen has nothing around it, and only the white of an empty window behind it.
+    const whole = { x: 0, y: 0, w: shot.readUInt32BE(16), h: shot.readUInt32BE(20) };
+    spec.picture = { ...picture ?? whole, fonts: await page.evaluate(() => window.uiCapture.ascents) };
+    async function raster(n) {
+      if (n.letters) {
+        // The element shows only its letters, and the picture has the pixels of a few of them.
+        const { left, top, right, bottom } = n.letters, x = Math.round(left), y = Math.round(top);
+        delete n.letters;
+        n.image = base64(await alone(page, page.locator('[data-uic-text="' + n.raster + '"]'),
+          '& *,&::before,&::after{visibility:hidden!important}&{background:none!important;border-color:transparent!important;box-shadow:none!important;outline:none!important;opacity:1!important;text-decoration-color:transparent!important}',
+          () => page.screenshot({ clip: { x, y, width: Math.max(1, Math.round(right) - x), height: Math.max(1, Math.round(bottom) - y) }, fullPage: true, omitBackground: true })));
+      } else if (n.raster) {
+        if (!/^uic\d+$/.test(n.raster)) throw Error('raster');
+        const el = page.locator('[data-uic="' + n.raster + '"]');
+        // Only the layer itself: what stands in it or over it is drawn, and a missing one must be missed. The
+        // drawing has the border, the corners, the shadow and the opacity of a box of its own.
+        const css = await el.getAttribute('data-uic-icon') !== null ? '' :
+          '& *,&::before,&::after{visibility:hidden!important}' +
+          '&{opacity:1!important;outline:none!important;-webkit-text-fill-color:transparent!important;text-decoration-color:transparent!important;text-shadow:none!important' +
+          (n.border ? ';border-color:transparent!important' : '') + (n.radius ? ';border-radius:0!important' : '') + (n.shadow ? ';box-shadow:none!important' : '') + '}';
+        // The browser paints the box on whole pixels, so the picture has exactly those.
+        const clip = await el.evaluate(el => {
+          const r = el.getBoundingClientRect(), x = Math.round(r.left + scrollX), y = Math.round(r.top + scrollY);
+          return { x, y, width: Math.max(1, Math.round(r.right + scrollX) - x), height: Math.max(1, Math.round(r.bottom + scrollY) - y) };
+        });
+        n.image = base64(await alone(page, el, css, () => page.screenshot({ clip, fullPage: true, omitBackground: true })));
+      }
+      for (const child of n.children || []) await raster(child);
+    }
+    await raster(spec);
+    spec.picture.pictures = pictures(spec, spec.picture);
     const final = new URL(page.url());
     if (final.origin !== origin) throw Error('navigation');
-    return { spec, state, browser: base64(shot), fonts: loaded, script, blockedFrames, landed: final.href.slice(origin.length) };
+    return { spec, state, browser: base64(shot), fonts: [...loaded, ...entries], script, blockedFrames, landed: final.href.slice(origin.length) };
   } finally {
     // A page that does not answer must not keep the browser open, or hide why the capture failed.
     let timer;

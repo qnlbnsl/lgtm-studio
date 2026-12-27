@@ -99,6 +99,132 @@
     if (cs.fontVariantLigatures === 'none') { f.liga = false; f.calt = false; }
     return Object.keys(f).length ? f : null;
   }
+  // The characters that every style shows, so that the capture can ask the browser for their fonts, and the ones
+  // that must be pictures because the drawing cannot have their font. `HOLE` keeps the place of such a character.
+  const letters = new Map(), pictured = new Map(), HOLE = '\u0091';
+  const looks = ['font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'font-variation-settings', 'font-variant-emoji'];
+  const languageOf = (el) => el.closest('[lang]')?.lang ?? '';
+  const lookOf = (cs, el) => [...looks.map((name) => cs.getPropertyValue(name)), languageOf(el)].join('|');
+  // A letter with its accents, or the parts of one emoji, is one character for a reader.
+  const characters = (text) => [...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(text)].map((s) => [s.segment, s.index]);
+  function record(cs, el, text) {
+    const key = lookOf(cs, el);
+    let look = letters.get(key);
+    if (!look) {
+      const families = cs.fontFamily.split(',').map((f) => f.trim().replace(/^["']|["']$/g, ''));
+      letters.set(key, look = { key, families, ...face(families[0], cs.fontWeight), italic: cs.fontStyle !== 'normal', lang: languageOf(el), css: looks.map((name) => [name, cs.getPropertyValue(name)]), text: new Set() });
+    }
+    // Nothing is drawn for a space or for a sign that only joins others.
+    for (const [c] of characters(text)) if (/[^\s\p{Default_Ignorable_Code_Point}]/u.test(c)) look.text.add(c);
+  }
+  // The outlines of a few characters of a font file, as a small font. It is null when the file forbids a copy in
+  // a document that people edit (the embedding flag fsType), when it has colours, axes or other outlines than
+  // TrueType ones, when the letters are only made bold by the browser or have the other slant, or when it lacks a character.
+  function subset(buffer, name, text, bold, italic) {
+    const d = new DataView(buffer), u16 = (o) => d.getUint16(o), u32 = (o) => d.getUint32(o);
+    const tag = (o) => String.fromCharCode(...new Uint8Array(buffer, o, 4));
+    const tablesAt = (o) => new Map(Array.from({ length: u16(o + 4) }, (_, i) => o + 12 + i * 16).map((t) => [tag(t), { at: u32(t + 8), size: u32(t + 12) }]));
+    const named = (tables) => {
+      const at = tables.get('name')?.at;
+      if (at === undefined) return false;
+      for (let i = 0; i < u16(at + 2); i++) {
+        const r = at + 6 + i * 12, from = at + u16(at + 4) + u16(r + 10);
+        if (u16(r + 6) === 6 && String.fromCharCode(...new Uint8Array(buffer, from, u16(r + 8)).filter((v) => v)) === name) return true;
+      }
+      return false;
+    };
+    const starts = tag(0) === 'ttcf' ? Array.from({ length: u32(8) }, (_, i) => u32(12 + i * 4)) : [0];
+    const tables = starts.map(tablesAt).find((t) => starts.length === 1 || named(t)), at = (t) => tables.get(t).at;
+    if (!tables || ['COLR', 'CBDT', 'sbix', 'SVG ', 'fvar'].some((t) => tables.has(t)) || ['head', 'hhea', 'hmtx', 'maxp', 'cmap', 'glyf', 'loca'].some((t) => !tables.has(t))) return null;
+    if (tables.has('OS/2')) {
+      const use = u16(at('OS/2') + 8);
+      if (use & 0x300 || use & 0xf && !(use & 8)) return null;
+    }
+    const style = u16(at('head') + 44);
+    if (bold && !(style & 1) || italic !== !!(style & 2)) return null;
+    // The glyph of a character.
+    const maps = Array.from({ length: u16(at('cmap') + 2) }, (_, i) => at('cmap') + 4 + i * 8).filter((r) => u16(r) === 0 || u16(r) === 3 && [1, 10].includes(u16(r + 2))).map((r) => at('cmap') + u32(r + 4));
+    const glyphOf = (code) => {
+      for (const m of maps) {
+        if (u16(m) === 12) {
+          for (let i = 0; i < u32(m + 12); i++) { const g = m + 16 + i * 12; if (code >= u32(g) && code <= u32(g + 4)) return u32(g + 8) + code - u32(g); }
+        } else if (u16(m) === 4) {
+          const half = u16(m + 6), end = m + 14, start = end + half + 2;
+          for (let i = 0; i < half; i += 2) if (code <= u16(end + i)) {
+            if (code < u16(start + i)) break;
+            const delta = u16(start + half + i), offset = start + 2 * half + i, far = u16(offset);
+            const g = far ? u16(offset + far + 2 * (code - u16(start + i))) : code;
+            if (g) return g + delta & 0xffff;
+            break;
+          }
+        }
+      }
+      return 0;
+    };
+    const codes = [...new Set([...text].map((c) => c.codePointAt(0)))].sort((a, b) => a - b), old = [0], fresh = new Map([[0, 0]]);
+    const take = (g) => { if (!fresh.has(g)) { fresh.set(g, old.length); old.push(g); } return fresh.get(g); };
+    const pairs = codes.map((code) => [code, glyphOf(code)]);
+    if (pairs.some(([, g]) => !g)) return null;
+    for (const pair of pairs) pair[1] = take(pair[1]);
+    // Glyphs without the instructions for small screens. A glyph can be made of others, which come along.
+    const long = u16(at('head') + 50), offset = (g) => at('glyf') + (long ? u32(at('loca') + g * 4) : u16(at('loca') + g * 2) * 2), glyphs = [];
+    for (let i = 0; i < old.length; i++) {
+      const from = offset(old[i]), bytes = new Uint8Array(buffer.slice(from, offset(old[i] + 1))), g = new DataView(bytes.buffer);
+      if (!bytes.length) { glyphs.push(bytes); continue; }
+      const contours = g.getInt16(0);
+      if (contours >= 0) {
+        const hints = 10 + contours * 2, size = g.getUint16(hints);
+        g.setUint16(hints, 0);
+        glyphs.push(Uint8Array.from([...bytes.subarray(0, hints + 2), ...bytes.subarray(hints + 2 + size)]));
+        continue;
+      }
+      let o = 10, flags;
+      do {
+        flags = g.getUint16(o);
+        g.setUint16(o, flags & ~0x100);
+        g.setUint16(o + 2, take(g.getUint16(o + 2)));
+        o += 4 + (flags & 1 ? 4 : 2) + (flags & 8 ? 2 : flags & 0x40 ? 4 : flags & 0x80 ? 8 : 0);
+      } while (flags & 0x20);
+      glyphs.push(bytes.slice(0, o));
+    }
+    const copy = (t, size = tables.get(t).size) => new Uint8Array(buffer.slice(at(t), at(t) + size));
+    const make = (size, fill) => { const v = new DataView(new ArrayBuffer(size)); fill(v); return new Uint8Array(v.buffer); };
+    const edit = (bytes, fill) => { fill(new DataView(bytes.buffer)); return bytes; };
+    const padded = glyphs.map((g) => g.length + 3 & ~3), places = padded.reduce((all, size) => [...all, all.at(-1) + size], [0]);
+    const wide = u16(at('hhea') + 34);
+    const out = [
+      ...(tables.has('OS/2') ? [['OS/2', copy('OS/2')]] : []),
+      ['cmap', make(28 + pairs.length * 12, (v) => {
+        v.setUint16(2, 1); v.setUint16(4, 3); v.setUint16(6, 10); v.setUint32(8, 12); v.setUint16(12, 12); v.setUint32(16, 16 + pairs.length * 12); v.setUint32(24, pairs.length);
+        pairs.forEach(([code, g], i) => { v.setUint32(28 + i * 12, code); v.setUint32(32 + i * 12, code); v.setUint32(36 + i * 12, g); });
+      })],
+      ['glyf', edit(new Uint8Array(places.at(-1)), (v) => glyphs.forEach((g, i) => new Uint8Array(v.buffer).set(g, places[i])))],
+      ['head', edit(copy('head'), (v) => v.setUint16(50, 1))],
+      ['hhea', edit(copy('hhea'), (v) => v.setUint16(34, old.length))],
+      ['hmtx', make(old.length * 4, (v) => old.forEach((g, i) => {
+        v.setUint16(i * 4, u16(at('hmtx') + Math.min(g, wide - 1) * 4));
+        v.setUint16(i * 4 + 2, u16(at('hmtx') + (g < wide ? g * 4 + 2 : wide * 4 + (g - wide) * 2)));
+      }))],
+      ['loca', make(places.length * 4, (v) => places.forEach((o, i) => v.setUint32(i * 4, o)))],
+      ['maxp', edit(copy('maxp'), (v) => v.setUint16(4, old.length))],
+      // The names hold the copyright and the licence, so they stay with the outlines.
+      ...(tables.has('name') ? [['name', copy('name')]] : []),
+      ['post', make(32, (v) => v.setUint32(0, 0x00030000))],
+    ];
+    let end = 12 + out.length * 16;
+    const starting = out.map(([, bytes]) => { const o = end; end += bytes.length + 3 & ~3; return o; });
+    return make(end, (v) => {
+      const power = Math.floor(Math.log2(out.length));
+      v.setUint32(0, 0x00010000); v.setUint16(4, out.length); v.setUint16(6, 16 << power); v.setUint16(8, power); v.setUint16(10, (out.length << 4) - (16 << power));
+      out.forEach(([name, bytes], i) => {
+        const r = 12 + i * 16;
+        [...name].forEach((c, k) => v.setUint8(r + k, c.charCodeAt(0)));
+        v.setUint32(r + 8, starting[i]); v.setUint32(r + 12, bytes.length);
+        new Uint8Array(v.buffer).set(bytes, starting[i]);
+      });
+    });
+  }
+
   function nameOf(el) {
     const cls = [...el.classList].slice(0, 2).join('.');
     return el.getAttribute('data-name') || el.id || (el.tagName.toLowerCase() + (cls ? '.' + cls : ''));
@@ -132,6 +258,16 @@
         if (Math.abs(width - count * space) > 0.25) loose = true;
       }
     }
+    // A character whose font the drawing cannot have is a picture, and the words beside it get their own places.
+    const holes = pictured.get(lookOf(cs, el)), pictures = [], held = new Set();
+    if (holes) for (const [c, i] of characters(raw)) if (holes.has(c)) {
+      loose = true;
+      range.setStart(at[i][0], at[i][1]); range.setEnd(at[i + c.length - 1][0], at[i + c.length - 1][1] + 1);
+      const r = range.getBoundingClientRect(), last = pictures.at(-1), [space] = advances(cs, [' ']);
+      for (let k = i; k < i + c.length; k++) { held.add(k); shown[k] = k === i ? HOLE.repeat(Math.max(1, Math.round(r.width / space))) : ''; }
+      if (last && last.to === i && Math.abs(last.top - r.top) < 1 && r.left >= last.left) Object.assign(last, { to: i + c.length, text: last.text + c, right: r.right });
+      else pictures.push({ to: i + c.length, text: c, left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+    }
     let cur = null, part = null;
     for (let i = 0; i < raw.length; i++) {
       range.setStart(at[i][0], at[i][1]); range.setEnd(at[i][0], at[i][1] + 1);
@@ -150,7 +286,7 @@
         cur.top = Math.min(cur.top, rc.top); cur.bottom = Math.max(cur.bottom, rc.bottom);
       }
       if (!loose) continue;
-      if (raw[i] === '\t') part = null;
+      if (raw[i] === '\t' || held.has(i)) part = null;
       else if (part?.line === cur) { part.end = i; part.right = rc.right; part.top = Math.min(part.top, rc.top); part.bottom = Math.max(part.bottom, rc.bottom); }
       else parts.push(part = { line: cur, start: i, end: i, left: rc.left, right: rc.right, top: rc.top, bottom: rc.bottom });
     }
@@ -169,9 +305,18 @@
     if (apart) {
       // A component property needs the text in one piece, so the first line remembers it.
       const [whole] = textLines(shown, lines.slice(), el, cs, fix);
-      return (loose ? pieces : lines).map((l, i) => ({ ...textLines(shown, [l], el, cs, fix)[0], ...(i ? { extra: true } : { whole }), ...extra }));
+      if (held.size) whole.value = fix(raw);
+      return [...(loose ? pieces : lines).map((l, i) => ({ ...textLines(shown, [l], el, cs, fix)[0], ...(i ? { extra: true } : { whole }), ...extra })),
+        ...pictures.filter((p) => p.right > p.left).map((p) => pictureOf(ctx.owner ?? el, p))];
     }
     return textLines(shown, lines, el, cs, fix).map((n) => ({ ...n, ...extra }));
+  }
+  // The picture of a few characters of an element. `raster` takes it from the page.
+  function pictureOf(el, { text, left, right, top, bottom }) {
+    const id = el.getAttribute('data-uic-text') ?? 'uic' + (++counter);
+    if (!el.hasAttribute('data-uic-text')) mark(el, 'data-uic-text', id);
+    return { t: 'frame', name: text, ...abs({ left, top, width: right - left, height: bottom - top }), children: [], absolute: false, bg: null, raster: id, letters: { left: left + scrollX, top: top + scrollY, right: right + scrollX, bottom: bottom + scrollY }, substitute: true,
+      shadow: null, radius: null, border: null, opacity: 1, clip: false, layout: null };
   }
   function textLines(shown, lines, el, cs, fix) {
     const drawn = face(cs.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''), cs.fontWeight);
@@ -182,7 +327,8 @@
       const empty = Math.round((lines[i].top - lines[i - 1].top) / pitch) - 1;
       for (let k = 0; k < empty; k++) lines.splice(i, 0, { ...lines[i], start: 0, end: -1 });
     }
-    const text = lines.map((l) => fix(shown.slice(l.start, l.end + 1).join(''))).join('\n');
+    const text = lines.map((l) => fix(shown.slice(l.start, l.end + 1).join(''))).join('\n').replaceAll(HOLE, '\u00a0');
+    record(cs, el, text);
     const left = Math.min(...lines.map((l) => l.left));
     const right = Math.max(...lines.map((l) => l.right));
     const top = lines[0].top, bottom = lines[lines.length - 1].bottom;
@@ -269,12 +415,17 @@
       const at = box.getBoundingClientRect();
       box.style.left = left - at.left + 'px';
       box.style.top = (tag === 'TEXTAREA' ? top - el.scrollTop : top + (height - at.height) / 2) - at.top + 'px';
-      const [n, ...more] = textNodes([box.firstChild], box, getComputedStyle(box), {});
+      const [n, ...more] = textNodes([box.firstChild], box, getComputedStyle(box), { owner: el });
       if (!n) return [];
       // An input with a height of its own ignores its line height: the browser centres the letters themselves.
-      if (tag === 'INPUT' && String(el.computedStyleMap().get('height')) !== 'auto') n.ay = top + (height - n.h) / 2 + scrollY;
+      const down = tag === 'INPUT' && String(el.computedStyleMap().get('height')) !== 'auto' ? top + (height - n.h) / 2 + scrollY - n.ay : 0;
+      for (const part of [n, ...more]) {
+        part.ay += down;
+        if (part.letters) { part.letters.top += down; part.letters.bottom += down; }
+        if (part.whole) part.whole.ay += down;
+      }
       if (!text) Object.assign(n, { name: 'value', text: '', w: 0 });
-      return [{ ...n, prop: 'Value' }, ...more];
+      return [n.t === 'text' ? { ...n, prop: 'Value' } : n, ...more];
     } finally { box.remove(); }
   }
 
@@ -496,6 +647,9 @@
     const abspos = cs.position === 'absolute' || cs.position === 'fixed';
     const inst = instances.get(el);
     if (inst) {
+      // The texts of an instance are not captured, but the drawing shows them and needs their fonts.
+      const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n; (n = words.nextNode());) if (n.data.trim() && n.parentElement.checkVisibility()) record(getComputedStyle(n.parentElement), n.parentElement, n.data);
       return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, ...abs(r), absolute: abspos }];
     }
     if (tag === 'IMG') {
@@ -693,6 +847,7 @@
     for (let a = first.parentElement; inside && a !== el; a = a.parentElement) if (getComputedStyle(a).display !== 'inline') return [];
     const whole = markerText(el, type), mark = whole?.trim();
     if (!mark || inside && rtl) return [];
+    record(ms, el, mark);
     // The browser gives the digits of a mark one width, whatever the font of the list says.
     const [all, w] = advances(ms, [whole, whole.trimEnd()], 'word-spacing'), lh = up + down;
     // From right to left, the point is on the left of the number.
@@ -765,6 +920,7 @@
     clearInstances() { instances.clear(); },
     ascents,
     /** Takes back what the capture changed on the page. Text that a program put in parts stays joined. */
+    changes: () => undo.length,
     restore(to = 0) { while (undo.length > to) undo.pop()(); },
     /** What an element and everything visible in it paints, with shadows, outlines and overflow, in the window. */
     ink(root) {
@@ -858,6 +1014,56 @@
       return { t: 'component', component: name, variant, spec, nodes: count(spec) };
     },
     count,
+    /** The styles of the text of the last captures, each with the characters that it shows. */
+    letters: () => [...letters.values()].map((look) => ({ ...look, text: [...look.text] })),
+    /** Characters that become pictures from now on: [the key of the style, the characters]. */
+    picture(list) { for (const [key, text] of list) pictured.set(key, new Set([...pictured.get(key) ?? [], ...text])); },
+    /** Puts texts on the page, each in a style and out of sight, for a question about their fonts. */
+    probe(texts) {
+      const box = document.createElement('div');
+      box.style.cssText = 'all:initial;position:absolute;left:0;top:0;visibility:hidden';
+      for (const { css, lang, text, family } of texts) {
+        const one = document.createElement('span');
+        one.setAttribute('data-uic-probe', '');
+        one.lang = lang;
+        for (const [name, value] of css) one.style.setProperty(name, value);
+        if (family) one.style.fontFamily = JSON.stringify(family);
+        one.textContent = text;
+        box.append(one);
+      }
+      document.body.append(box);
+      // The browser answers with nothing for a text that has no place yet.
+      box.getBoundingClientRect();
+      undo.push(() => box.remove());
+    },
+    /** Characters that no font of the machine has: the browser itself shows the box of a missing letter. */
+    unknown() {
+      const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), out = [];
+      c.canvas.width = c.canvas.height = 48;
+      const look = (text) => { c.clearRect(0, 0, 48, 48); c.fillText(text, 8, 32); return new Uint32Array(c.getImageData(0, 0, 48, 48).data.buffer); };
+      for (const { key, families, weight, italic, text } of letters.values()) {
+        c.font = `${italic ? 'italic ' : ''}${weight} 24px ${families.map((f) => /^[\w-]+$/.test(f) ? f : JSON.stringify(f)).join()}`;
+        const box = look('\u{10fffd}'), missing = [...text].filter((t) => [...t].some((one) => one > '\u024f' && /[^\s\p{Default_Ignorable_Code_Point}]/u.test(one) && look(one).every((v, i) => v === box[i])));
+        if (missing.length) out.push([key, missing]);
+      }
+      return out;
+    },
+    subset,
+    /** Runs on an empty page: the outlines of characters from the font files of the machine. */
+    async outlines(wanted) {
+      const files = await queryLocalFonts({ postscriptNames: [...new Set(wanted.map((w) => w.font))] }), read = new Map();
+      const base64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(s); };
+      const out = [];
+      for (const { font, text, bold, italic } of wanted) {
+        const file = files.find((f) => f.postscriptName === font);
+        try {
+          if (file && !read.has(font)) read.set(font, await (await file.blob()).arrayBuffer());
+          const bytes = file && subset(read.get(font), font, text, bold, italic);
+          out.push(bytes ? base64(bytes) : null);
+        } catch { out.push(null); }
+      }
+      return out;
+    },
   };
   function variantName(v) { return Object.entries(v).map(([k, x]) => `${k}=${x}`).join(', '); }
 })();

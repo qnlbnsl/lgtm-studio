@@ -28470,3 +28470,34 @@ The same import also drew characters that the named font lacks as empty boxes, w
 Every deployment mode behaves in the same way.
 The checks are the samples in `tools/ui-capture/samples/text.html`, which `tools/ui-capture/fidelity.test.mjs` captures, draws and compares.
 Where: `advances`, `features`, `textNodes` and `marker` in `tools/ui-capture/lib/capture.js`, and `keptSpaces` in `deploy/openpencil-tools/jsx.mjs`.
+
+## 2757. A character that the named font lacks is drawn as an empty box
+
+Found on 2026-12-27 during an import. State: closed.
+The terminal preview of the Appearance settings page shows the characters ❯ (U+276F) and ✓ (U+2713).
+The code font of the product does not hold them, so the browser takes them from a font of the machine.
+The capture sent only the font files that the page loaded, so the drawing had no font for these characters.
+The drawing then showed an empty box, and the text also got another width, so the placement failed too.
+Every other character that the named font lacks had the same fault, for example ▲ and Japanese letters.
+
+The rules are now these:
+
+- The capture asks Chromium which font it used for every character that the page's named font may lack.
+- When it is another font of the page, the drawing looks there next, and also in the other files of the same family.
+- When it is a font of the machine, the capture reads the file and sends only the outlines of these characters, with the names and the licence text of the font.
+  All such outlines of one capture together may have 2 MiB.
+- The characters become a picture when the font cannot go into a drawing.
+  This is so when its embedding flag (`fsType`) forbids a copy in a document that people edit, when it has colours, axes or outlines that are not TrueType, when the browser only made its letters bold, or when the writing system needs the font's own rules for joined letters.
+  A character that no font of the machine has is a picture too, because the browser itself shows a box.
+  The check names these pictures as it names the others.
+- The `.fig` file holds no font file.
+  It holds the outline of every shown letter, and the editor draws these outlines on a machine that lacks the font.
+
+A state that shows a character which its named font lacks needs a new capture.
+A property of a component is one text, so spaces keep the room of such a picture in it, and the letters beside it can be a part of a pixel off.
+An override of an instance cannot hold a picture, so the comparison marks such a character there.
+A picture of a leaning letter can lose the edge that stands out of its own room, and the comparison marks it as well.
+A capture takes about two seconds longer, only when a font of the machine is needed.
+Every deployment mode behaves in the same way.
+The checks are the samples `signs`, `signs-words`, `signs-label`, `signs-entry`, `japanese` and `emoji` in `tools/ui-capture/samples/text.html`, and the test of the embedding flag in `tools/ui-capture/fidelity.test.mjs`.
+Where: `missingFonts` in `tools/ui-capture/studio.mjs`, `subset` and `textNodes` in `tools/ui-capture/lib/capture.js`, and `deploy/openpencil-tools/ui-fonts.mjs`.
