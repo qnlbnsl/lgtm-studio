@@ -67,8 +67,13 @@ func localConfig(t *testing.T) config.Config {
 
 func startLocal(t *testing.T, cfg config.Config, keys *testUserKeys) *Server {
 	t.Helper()
+	return startLocalWith(t, cfg, keys, Limits{})
+}
+
+func startLocalWith(t *testing.T, cfg config.Config, keys *testUserKeys, limits Limits) *Server {
+	t.Helper()
 	output := &fixtureLog{}
-	server, err := StartWithLinkSeams(t.Context(), cfg, slog.New(slog.NewJSONHandler(output, nil)), LinkSeams{LocalKeys: keys})
+	server, err := StartWithLinkSeams(t.Context(), cfg, slog.New(slog.NewJSONHandler(output, nil)), LinkSeams{LocalKeys: keys, Limits: limits})
 	if err != nil {
 		t.Fatal(err)
 	}

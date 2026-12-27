@@ -246,7 +246,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 			return nil, err
 		}
 		if !allowed {
-			return previewUnavailable("The owner must approve the work before this import can register or change assets."), nil
+			return previewUnavailable(uiUnapproved), nil
 		}
 	}
 	switch tool := req.GetTool().(type) {

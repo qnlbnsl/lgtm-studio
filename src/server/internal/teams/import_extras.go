@@ -41,8 +41,10 @@ func readImportExtras(ctx context.Context, tx *store.Tx, machine string, req *li
 		result.Remaining = session.Remaining
 	}
 	result.Inventory = importscope.PinnedInventory(inventory, head)
-	result.Extras, err = importscope.DecodeExtras(raw)
-	if err != nil {
+	if result.Extras, err = importscope.DecodeExtras(raw); err != nil {
+		return nil, err
+	}
+	if err = importscope.ResolveAgents(ctx, tx, project, result.Extras); err != nil {
 		return nil, err
 	}
 	response := &link.CallToolResponse{Result: &link.CallToolResponse_ReadImportExtras{ReadImportExtras: result}}

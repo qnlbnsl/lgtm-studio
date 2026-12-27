@@ -373,9 +373,13 @@ func (w wholeServer) enroll(t *testing.T) *machinetest.Machine {
 
 // wholeServers runs a test against the assembled server on both databases.
 func wholeServers(t *testing.T, test func(*testing.T, wholeServer)) {
+	wholeServersWith(t, Limits{}, test)
+}
+
+func wholeServersWith(t *testing.T, limits Limits, test func(*testing.T, wholeServer)) {
 	t.Run("PostgreSQL", func(t *testing.T) {
 		t.Parallel()
-		f := startProjectApp(t)
+		f := startProjectAppWith(t, nil, limits)
 		db, err := store.Open(t.Context(), f.cfg.Postgres.Copy(), store.ConnectionPolicy{})
 		sqliteCheck(t, err)
 		t.Cleanup(db.Close)
@@ -387,7 +391,7 @@ func wholeServers(t *testing.T, test func(*testing.T, wholeServer)) {
 		sqliteCheck(t, makeWorkspace(cfg.DataFolder))
 		path := filepath.Join(cfg.DataFolder, "studio.sqlite")
 		sqliteSchema(t, path)
-		startLocal(t, cfg, keys)
+		startLocalWith(t, cfg, keys, limits)
 		owner := appClient(t)
 		signIn(t, owner, cfg)
 		db, err := store.OpenSQLite(t.Context(), path)

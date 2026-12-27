@@ -107,6 +107,9 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 		if err != nil {
 			return nil, err
 		}
+		if err := importscope.ResolveAgents(ctx, tx, id, saved); err != nil {
+			return nil, err
+		}
 		e.Suites, e.TestDefinitionSha256 = saved.Suites, saved.TestDefinitionSha256
 		if msg.ReconsiderPreviews || e.Agents == 0 {
 			e.Agents = saved.Agents
@@ -161,7 +164,7 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 	if limit := max(facts.GetAgentLimit(), 1); e.Agents > limit {
 		return nil, errNotOffered
 	} else if e.Agents == 0 {
-		e.Agents = min(importscope.DefaultAgents, limit)
+		e.Agents = importscope.AgentsOf(&facts)
 	}
 	hasTests := len(importscope.NowPaths(e, web.ImportPart_IMPORT_PART_TESTS)) > 0
 	if hasTests && msg.TestDefinitionSha256 != inventory.TestDefinitionSha256 {

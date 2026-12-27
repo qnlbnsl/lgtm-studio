@@ -22,6 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
 )
@@ -35,6 +36,12 @@ var errUISave = store.NewDomainError("Studio cannot save the shared drawing at t
 var errUIStopping = store.NewDomainError("This agent is stopping. No further tool call is accepted.")
 var errUIUnconfirmed = store.NewDomainError("The machine did not confirm that it saved the drawing. Try again.")
 var errUIScope = store.NewDomainError("The interface item, assignment or drawing is unavailable. The item must belong to the selected import and its components must be drawn first.")
+
+const uiUnapproved = "The owner must approve the work before this import can register or change assets."
+
+var errUIUnapproved = store.NewDomainError(uiUnapproved)
+var errUIComponent = store.NewDomainError("The team lead captures the components. Capture the pages that your task names.")
+var errUIOtherTask = store.NewDomainError("Another open task captured this item. Capture the pages that your own task names, and tell your team lead when two tasks name the same page.")
 
 var errUIReleased = store.NewDomainError("The source of this item changed since its evidence was recorded. Declare it again with record_ui_inventory, then capture it.")
 
@@ -50,6 +57,8 @@ type uiCapture struct {
 	Script        *pb.UiPageScript     `json:"script"`
 	Landed        string               `json:"landed"`
 	BlockedFrames []int                `json:"blockedFrames,omitempty"`
+	// Task is the task of the builder that captured the item last. A capture of a lead leaves it.
+	Task string `json:"task,omitempty"`
 }
 type uiJob struct {
 	Action, Key, Node, Snapshot, Name, Kind, Path string
@@ -264,6 +273,9 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 		}
 		job.Capture.Preview = capReq.PreviewId
 		job.Capture.Script = capReq.Script
+		if job.Capture.Task, err = captureTask(ctx, tx, c, role, item); err != nil {
+			return nil, err
+		}
 		job.Capture.Landed = item.Route
 		if item.Route == "" {
 			job.Capture.Landed = capReq.Script.Route
@@ -385,6 +397,39 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 	return job, nil
 }
 
+// captureTask returns the task that the capture of an item belongs to. A builder captures the pages of its own
+// task, so an item of another task stays until that task is over. The next holder of a released task has the
+// same task, and a lead can capture every item.
+func captureTask(ctx context.Context, tx *store.Tx, c caller, role string, item *pb.UiItem) (string, error) {
+	var data, pending []byte
+	if err := tx.QueryRow(ctx, "SELECT capture,pending_save FROM ui_items WHERE repository_id=$1 AND item_key=$2", c.repositoryID, item.Key).Scan(&data, &pending); err != nil {
+		return "", err
+	}
+	var last uiCapture
+	var unfinished uiSaveIntent
+	if len(data) > 0 && json.Unmarshal(data, &last) != nil || len(pending) > 0 && json.Unmarshal(pending, &unfinished) != nil {
+		return "", errUIScope
+	}
+	if role != "builder" {
+		return last.Task, nil
+	}
+	if item.Route == "" {
+		return "", errUIComponent
+	}
+	var task string
+	if err := tx.QueryRow(ctx, "SELECT id FROM tasks WHERE holder_agent_id=$1 AND state='claimed'", c.agent).Scan(&task); err != nil {
+		return "", err
+	}
+	var taken bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tasks WHERE id IN ($1,$2) AND id<>$3 AND state NOT IN ('done','dropped'))", last.Task, unfinished.Capture.Task, task).Scan(&taken); err != nil {
+		return "", err
+	}
+	if taken {
+		return "", errUIOtherTask
+	}
+	return task, nil
+}
+
 func (s *Service) uiExchange(ctx context.Context, machine string, req *pb.HttpExchange, body []byte, out any) error {
 	if len(body) > 8<<20 || s.options.Machines == nil {
 		return errMachineReply
@@ -475,7 +520,7 @@ func (s *Service) captureUI(ctx context.Context, job *uiJob, r *pb.CaptureUiPage
 	if capture.Landed != job.Capture.Landed || !proto.Equal(capture.Script, r.Script) || len(capture.Spec) == 0 || !uiPNG(capture.Browser) {
 		return nil, errors.New("The capture did not reach the recorded route and state.")
 	}
-	capture.Preview = r.PreviewId
+	capture.Preview, capture.Task = r.PreviewId, job.Capture.Task
 	return capture, nil
 }
 
@@ -648,6 +693,14 @@ func revalidateUISave(ctx context.Context, tx *store.Tx, c caller, role string, 
 	} else if stopping {
 		return errUIStopping
 	}
+	// The owner can end the import while the browser works.
+	if job.Action != "check" {
+		if allowed, err := projects.ImportWorkApproved(ctx, tx, c.projectID, false); err != nil {
+			return err
+		} else if !allowed {
+			return errUIUnapproved
+		}
+	}
 	now, err := uiPlan(ctx, tx, c, role, req)
 	if failed, ok := err.(*uiPreviewFailure); ok {
 		job.blocked = failed.failure
@@ -670,7 +723,7 @@ func uiRefusal(err error) (*pb.CallToolResponse, error) {
 		return previewBlocked(failed.failure), nil
 	}
 	switch err {
-	case errUIPath, errUIMaster, errUIScope, errUIReleased, errUIPreview, errPencilChanged, errUIUnconfirmed, errInvalid, errUISave, errUIStopping, errMachineReply, previews.ErrImportStarting:
+	case errUIUnapproved, errUIComponent, errUIOtherTask, errUIPath, errUIMaster, errUIScope, errUIReleased, errUIPreview, errPencilChanged, errUIUnconfirmed, errInvalid, errUISave, errUIStopping, errMachineReply, previews.ErrImportStarting:
 		return pencilRefusal(err)
 	}
 	var db *store.Error

@@ -93,6 +93,9 @@ func importLimits(ctx context.Context, q querier, project string) (string, error
 		return text
 	}
 	extras := choice.Extras()
+	if err := importscope.ResolveAgents(ctx, q, project, extras); err != nil {
+		return "", err
+	}
 	return "Limits of this import, saved by the owner:\n" +
 		"- User interface now: " + list(importscope.NowPaths(extras, webv1.ImportPart_IMPORT_PART_INTERFACE)) + "\n" +
 		"- Tests now: " + list(importscope.NowPaths(extras, webv1.ImportPart_IMPORT_PART_TESTS)) + "\n" +
