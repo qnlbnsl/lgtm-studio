@@ -82,6 +82,19 @@ func TestInstallsPackages(t *testing.T) {
 		`git commit -m "npm install is described"`:                                      false,
 		"git add docs/npm install":                                                      false,
 		"node scripts/check-private.mjs":                                                false,
+		`git commit -m "Document setup (pnpm install)"`:                                 false,
+		"git commit -m \"Cost $5; pnpm install\"":                                       false,
+		`git commit -m 'Run it with sh -c "npm ci"' && git status`:                      false,
+		"uv sync --frozen --no-build --no-install-project":                              true,
+		`UV_PROJECT_ENVIRONMENT="$VIRTUAL_ENV" uv sync --frozen`:                        true,
+		"uv run pytest":                                                                 false,
+		"python3 -m pip install --only-binary=:all: -r requirements.txt":                true,
+		"python3 -m pytest":                                                             false,
+		"cargo fetch --locked":                                                          true,
+		"cargo test":                                                                    false,
+		"GOTOOLCHAIN=local go mod download":                                             true,
+		"go test ./...":                                                                 false,
+		"go vet ./internal/install":                                                     false,
 	} {
 		if got := installsPackages(command); got != want {
 			t.Errorf("installsPackages(%q) = %t, want %t.", command, got, want)
