@@ -110,6 +110,25 @@ func checkUIRules(t *testing.T, ctx context.Context, tx *store.Tx) error {
 	if p := page.GetCheckUiItem().GetProblems(); len(p) != 2 || !strings.HasSuffix(p[0], found.Problem) || p[1] != found.Pictures {
 		t.Fatal("the agent does not learn what the check found", p)
 	}
+	// An unreachable frame does not excuse another defect or a bad placement.
+	found.blocked = frameLimitation([]int{2})
+	found.Regions = []uiRegion{{Element: "Toolbar", W: 1, H: 1, Browser: testPNG(2), Design: testPNG(5), Scores: &pb.UiScores{Local: 1}}}
+	if err := saveUICheck(ctx, tx, "r", "s", found); err != nil {
+		return err
+	}
+	page, err = uiPage(ctx, tx, "r", "s", 0)
+	got := page.GetCheckUiItem()
+	if err != nil || got.GetVisualOk() || got.GetPlacementOk() || len(got.GetEntries()) != 1 ||
+		len(got.GetProblems()) != 3 || !strings.Contains(got.Problems[0], "/ · Home") || !strings.Contains(got.Problems[0], "frame 2") {
+		t.Fatal("the check must name the state, frame and unrelated problems", got, err)
+	}
+	if err := saveUICheck(ctx, tx, "r", "s", uiCheck{Placement: true, Interaction: true}); err != nil {
+		return err
+	}
+	page, err = uiPage(ctx, tx, "r", "s", 0)
+	if err != nil || len(page.GetCheckUiItem().GetProblems()) != 0 {
+		t.Fatal("a clean check kept an old limitation", page, err)
+	}
 	return nil
 }
 

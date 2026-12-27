@@ -36,6 +36,14 @@ type uiCheck struct {
 	Regions                []uiRegion
 	// The layer that breaks the placement, and the layers that are pictures instead of drawings.
 	Problem, Pictures string
+	blocked           string
+}
+
+func frameLimitation(numbers []int) string {
+	if len(numbers) == 0 {
+		return ""
+	}
+	return "Studio blocked frame " + strings.ReplaceAll(frameNumbers(numbers), ",", ", frame ") + "."
 }
 
 func (s *Service) compareUI(ctx context.Context, j *uiJob, raw []byte) (uiCheck, error) {
@@ -268,7 +276,7 @@ func saveUICheck(ctx context.Context, tx *store.Tx, repo, key string, check uiCh
 			return e
 		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5,placement_problem=$6,picture_layers=$7 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest, check.Problem, check.Pictures)
+	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5,placement_problem=$6,picture_layers=$7,blocked_frames=$8 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest, check.Problem, check.Pictures, check.blocked)
 	if err != nil {
 		return err
 	}
@@ -291,13 +299,16 @@ var uiVerdicts = map[string]pb.UiVerdict{"review": pb.UiVerdict_UI_VERDICT_REVIE
 
 func uiPage(ctx context.Context, tx *store.Tx, repo, key string, offset uint32) (*pb.CallToolResponse, error) {
 	result := &pb.CheckUiItemResult{}
-	var problem, pictures string
-	err := tx.QueryRow(ctx, "SELECT placement_ok,interaction_ok,visual_ok,placement_problem,picture_layers FROM ui_items WHERE repository_id=$1 AND item_key=$2 AND checked", repo, key).Scan(&result.PlacementOk, &result.InteractionOk, &result.VisualOk, &problem, &pictures)
+	var problem, pictures, blocked, name, state string
+	err := tx.QueryRow(ctx, "SELECT placement_ok,interaction_ok,visual_ok,placement_problem,picture_layers,blocked_frames,component_name||route,state FROM ui_items WHERE repository_id=$1 AND item_key=$2 AND checked", repo, key).Scan(&result.PlacementOk, &result.InteractionOk, &result.VisualOk, &problem, &pictures, &blocked, &name, &state)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return toolRefusal(errInvalid)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if blocked != "" {
+		result.Problems = append(result.Problems, name+" · "+state+" — "+blocked+" This is a known limitation. Check the rest of the state.")
 	}
 	if !result.PlacementOk {
 		result.Problems = append(result.Problems, strings.TrimSpace("The frame, dimensions or component placements differ from the capture. "+problem))
@@ -431,12 +442,14 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 			return toolRefusal(errMachineReply)
 		}
 		comparison.Capture.Browser = live.Browser
+		comparison.Capture.BlockedFrames = live.BlockedFrames
 	}
 	check, err := s.compareUI(ctx, &comparison, raw)
 	if err != nil {
 		return pencilRefusal(err)
 	}
 	check.digest = base
+	check.blocked = frameLimitation(comparison.Capture.BlockedFrames)
 	if check.Interaction {
 		check.Interaction, err = s.uiInteractions(ctx, j, live)
 		if err != nil {

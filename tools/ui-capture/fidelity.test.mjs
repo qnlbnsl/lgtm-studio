@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { decode } from './lib/png.mjs';
-import { pool, replay, table } from './replay.mjs';
+import { pool, replay, studio, table } from './replay.mjs';
 import { captureSample, samples } from './samples.mjs';
 
 const jobs = Number(process.env.LGTM_UI_TEST_JOBS) || 8;
@@ -116,6 +116,16 @@ test('faithful drawings pass and faulty drawings do not', async t => {
 
 test('a component that is larger than the server takes is refused before its picture', async () => {
   await assert.rejects(captureSample({ component: 'huge', state: 'default', script: { selector: '#huge', route: '/plain#huge' } }), /"tooLarge":true/);
+});
+
+test('a blocked frame leaves the rest of the screen in the capture', async () => {
+  const html = '<h1>Toolbar</h1><iframe hidden></iframe><iframe src="https://external.invalid/frame?private"></iframe>';
+  const capture = await studio({ capture: { route: '/' } }, () => ({
+    status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.from(html).toString('base64'),
+  }));
+  assert.deepEqual(capture.blockedFrames, [2]);
+  assert.equal(text(capture.spec, 'Toolbar').text, 'Toolbar');
+  assert.doesNotMatch(JSON.stringify(capture), /external\.invalid|private/);
 });
 
 test('the page is as before after a capture', async () => {

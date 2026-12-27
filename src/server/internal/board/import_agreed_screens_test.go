@@ -84,7 +84,7 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 		}
 		finish := func(want web.ImportStatus) *link.ImportRemainder {
 			t.Helper()
-			if _, err := tx.Exec(ctx, "UPDATE projects SET import_status=1,import_end_requested=true WHERE id='p1'"); err != nil {
+			if _, err := tx.Exec(ctx, "UPDATE projects SET import_status=1,import_end_requested=$1 WHERE id='p1'", want == web.ImportStatus_IMPORT_STATUS_PARTIAL); err != nil {
 				t.Fatal(err)
 			}
 			_, got, err := FinishImport(ctx, tx, "m1", &link.CallToolRequest{AgentId: lead, StartId: "start", RunId: "run", Tool: &link.CallToolRequest_FinishImport{FinishImport: &link.FinishImportRequest{SessionReport: "The screens are imported."}}})

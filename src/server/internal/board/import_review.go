@@ -110,7 +110,7 @@ The approved requirement above includes the latest owner-approved replacement if
 Required checks, assigned by Studio:%s
 This review has no board task. Do not call finish_task. End with one JSON line. On success include every assigned id exactly once and an observed result or reference per id. For [suite:key] begin evidence with the actual Studio run identifier, a space, then the observed status and counts. A diagnostic assignment can report failed tests honestly. Do not count an unstarted run. Example format (replace the example):
 {"pass":true,"checks":[{"id":"assigned id","evidence":"specific check and observed result"}],"findings":[]}
-Score each distinct issue once by observed impact. Use findings like {"id":"assigned id","risk_score":25,"text":"specific consequence and proof"}. A verified minor issue (0-149) belongs in a passing verdict with every check. A major defect (150-399) or blocker (400 or more) needs pass false and the affected check. Never lower a score to pass missing evidence, a broken required interaction, an isolation violation or an explicit strict check. Distinguish browser limitations and pre-existing diagnostics from new defects. Compare the same action, build and fixtures when possible. Apply agreed console requirements and their exceptions in context. Verify any conditions for an exception. Only [console:strict] automatically blocks every console error. Record incidental diagnostics as minor findings when the required behavior is proven. Check frames.populated against frames.visible and verify the expected content inside each visible frame. A toolbar around a blank document fails the check. Exercise canvas and video output with visual evidence, not just DOM changes. If the runner lacks a required capability, use {"pass":false,"checks":[],"findings":[],"unavailable":"observed limitation and required capability"} instead of blaming the product. Do not infer capability from a console string alone. Never edit product code to silence a diagnostic.`, goal, evidence, importBrowserChecks, previewMode+reviewRecordInstructions(records.String()), exclusions, checklist.String())
+Score each distinct issue once by observed impact. Use findings like {"id":"assigned id","risk_score":25,"text":"specific consequence and proof"}. A verified minor issue (0-149) belongs in a passing verdict with every check. A major defect (150-399) or blocker (400 or more) needs pass false and the affected check. Never lower a score to pass missing evidence, a broken required interaction, an isolation violation or an explicit strict check. Distinguish browser limitations and pre-existing diagnostics from new defects. Compare the same action, build and fixtures when possible. Apply agreed console requirements and their exceptions in context. Verify any conditions for an exception. Only [console:strict] automatically blocks every console error. Record incidental diagnostics as minor findings when the required behavior is proven. Verify each visible frame. Only the numbered frames in frames.blocked are known limitations. Studio records them in Reviews. Check the rest of that state and its controls. Every other empty frame fails, even with a working toolbar. Exercise canvas and video output with visual evidence, not just DOM changes. If the runner lacks a required capability, use {"pass":false,"checks":[],"findings":[],"unavailable":"observed limitation and required capability"} instead of blaming the product. Do not infer capability from a console string alone. Never edit product code to silence a diagnostic.`, goal, evidence, importBrowserChecks, previewMode+reviewRecordInstructions(records.String()), exclusions, checklist.String())
 	inventory, err := importStageOutput(ctx, tx, r.Sprint, "inventory")
 	if err != nil {
 		return r, err
@@ -324,13 +324,16 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 			}
 		}
 		if problem == "" {
-			var repair bool
-			problem, repair, err = browserGap(ctx, tx, projectID, id, submission, snapshot, checks)
+			result, err := browserCheck(ctx, tx, projectID, id, submission, snapshot, checks)
 			if err != nil {
 				return false, err
 			}
+			problem = result.gap
+			for _, note := range result.limitations {
+				findings = append(findings, &linkv1.Finding{Text: cut(note, 384), RiskScore: proto.Uint32(0)})
+			}
 			// Incomplete review is not a product defect. Keep the same submission.
-			retry = problem != "" && !repair
+			retry = problem != "" && !result.repair
 		}
 		if problem == "" {
 			problem, err = lastInterfaceGap(ctx, tx, projectID, id, checks)

@@ -7030,17 +7030,6 @@ What must hold: the check, the brief and the delivery of an import always use th
 Every deployment mode with GitHub is affected by the first case.
 Where: `returnToImport` in `src/server/internal/board/import_previews.go`; `src/server/internal/board/import_prompts.go`.
 
-## 2717. The preview browser cannot show a page that frames another approved preview
-
-Found on 2026-12-26 in a real import. State: open. Priority: P3.
-The design pages of Studio show a recorded screen in a frame from another address.
-The preview browser allows only frames that a page contains itself, and a saved page has the same rule.
-Two agreed states of the design pages therefore stay empty in an import of Studio.
-The rule protects the browser from foreign pages, so an exception needs its own design and a decision of the owner.
-What must hold: an import says early that such a state cannot be shown, and it can end with that state recorded as a limitation.
-Every deployment mode behaves in the same way.
-Where: `deploy/review-browser/browser.mjs`; `src/server/internal/display/frames.go`.
-
 ## 2720. The comparison of imported states knows only the letters of Chromium on Linux
 
 Found on 2026-12-26 while issue 2713 was fixed. State: open. Priority: P2.
