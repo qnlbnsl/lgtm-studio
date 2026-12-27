@@ -300,3 +300,26 @@ export function placementProblem(graph,root,job) {
 }
 
 export const placementMatches = (graph,root,job) => !placementProblem(graph,root,job);
+
+// The editor snapshot deliberately ignores the expanded children of an
+// instance. Include its master's snapshot in the proof for a saved check.
+// Imported components have no nested instances. Decline to carry a check
+// across an unknown or nested master, including an owner's custom artwork.
+export function checkedRoots(graph) {
+  const roots = new Map();
+  const masters = new Map();
+  for (const node of graph.nodes.values()) {
+    if (graph.getNode(node.parentId)?.type !== 'CANVAS') continue;
+    if (node.type === 'COMPONENT' && !instances(graph,node,{}).length) {
+      const digest = snapshot(graph,node);
+      masters.set(node.id,digest);
+      roots.set(node.id,digest);
+    }
+  }
+  for (const node of graph.nodes.values()) {
+    if (node.type !== 'FRAME' || graph.getNode(node.parentId)?.type !== 'CANVAS') continue;
+    const dependencies = instances(graph,node,{}).map(i => masters.get(graph.getNode(i.node_id)?.componentId));
+    if (dependencies.every(Boolean)) roots.set(node.id,[snapshot(graph,node),...dependencies].join('/'));
+  }
+  return roots;
+}

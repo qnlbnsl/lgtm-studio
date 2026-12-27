@@ -39,15 +39,18 @@ const (
 )
 
 type uiPeer struct {
-	t                         *testing.T
-	doc, picture              []byte
-	during                    func()
-	writes                    int
-	refusal                   string
-	loseReply                 bool
-	missing, wrongDestination bool
-	clicks                    int
+	offline, fastReconnect, disconnectOnCheck, discrepancy bool
+	t                                                      *testing.T
+	doc, picture                                           []byte
+	during                                                 func()
+	writes                                                 int
+	refusal                                                string
+	loseReply                                              bool
+	missing, wrongDestination                              bool
+	clicks                                                 int
 }
+
+func (m *uiPeer) Online(string) bool { return !m.offline }
 
 func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request) (machinecalls.Result, error) {
 	if machine != uiMachineID {
@@ -66,6 +69,15 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 		}
 		ans.Result = &pb.CallReply_HttpExchange{HttpExchange: &pb.HttpResponseHead{Status: 200}}
 		if ex.CompareUi {
+			if m.disconnectOnCheck {
+				m.offline = !m.fastReconnect
+				m.fastReconnect = true
+				return result, machinecalls.NotConnected()
+			}
+			if m.discrepancy {
+				result.Data, _ = json.Marshal([]any{map[string]any{"element": "Button", "w": 1, "h": 1, "scores": map[string]any{"ssim": 1}, "browser": m.picture, "design": m.picture}})
+				break
+			}
 			result.Data = []byte("[]")
 			break
 		}
@@ -174,16 +186,24 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {w.FormDataContentType()}}, Body: io.NopCloser(&b)}, nil
 }
 
-func TestSQLiteUIDeferredTools(t *testing.T) {
+type uiCall func(string, int, *pb.CallToolRequest) *pb.CallToolResponse
+
+func uiFixture(t *testing.T, postgres bool) (*store.Store, *uiPeer, uiCall, func(string, ...any)) {
 	ctx, cancel := context.WithCancelCause(t.Context())
-	defer cancel(nil)
+	t.Cleanup(func() { cancel(nil) })
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	db := migrated.OpenSQLite(t, machines.Migrations(), projects.Migrations(), mockups.Migrations(), workflow.Migrations())
+	parts := []store.Migrations{machines.Migrations(), projects.Migrations(), mockups.Migrations(), workflow.Migrations()}
+	var db *store.Store
+	if postgres {
+		db = migrated.NewStore(t, "ui_lists", parts...)
+	} else {
+		db = migrated.OpenSQLite(t, parts...)
+	}
 	workflowtest.RoleTexts(t, db)
 	exec := func(sql string, args ...any) {
 		t.Helper()
@@ -194,7 +214,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
  CREATE TABLE link_connections(machine_id text,stream_id text);
  CREATE TABLE agents(id text,project_id text,machine_id text,state text,role text,start_id text,run_id text,worktree_path text,branch text,started_by_agent_id text,permission_level integer,requested_level integer);
  CREATE TABLE project_stages(project_id text,phase_id text,end_result_agreed boolean);
- CREATE TABLE teams(id text,project_id text,deleted boolean,sprint_ids text);
+ CREATE TABLE teams(id text,project_id text,deleted boolean,sprint_ids text[]);
  CREATE TABLE sprints(id text,project_id text,phase_id text);
  CREATE TABLE tasks(id text,holder_agent_id text,sprint_id text,state text,last_event_number integer);
  CREATE TABLE import_reviews(worker_id text,sprint_id text);
@@ -214,7 +234,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	exec("INSERT INTO repository_folders(id,repository_id,machine_id,resolved_path) VALUES('f','r',$1,'/main')", uiMachineID)
 	exec("INSERT INTO import_options(project_id,setup_policy) VALUES ('p','prepare')")
 	exec(`INSERT INTO agents VALUES($1,'p',$2,'working','lead',$3,$4,'/work','work',NULL,3,NULL),($5,'p',$2,'working','team_lead',$3,$4,'/team','team',$1,3,NULL)`, uiLead, uiMachineID, uiStart, uiRun, uiTeam)
-	exec(`INSERT INTO teams VALUES($1,'p',false,'["s"]')`, uiTeam)
+	exec(`INSERT INTO teams VALUES($1,'p',false,$2)`, uiTeam, []string{"s"})
 	exec("INSERT INTO previews VALUES ('preview','running','p',$1,5000)", uiMachineID)
 	exec("INSERT INTO import_preview_launches VALUES('preview',$1,'/work','launch',false,0,NULL,'"+strings.Repeat("c", 40)+"')", uiLead)
 	original, err := proto.Marshal(&pb.RecordDesignRequest{File: "original.pen", Commit: strings.Repeat("c", 40)})
@@ -222,7 +242,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	exec("INSERT INTO design_file_revisions(repository_id,revision,agent_id,machine_id,checkout_path,record) VALUES('r',1,$1,$2,'/work',$3)", uiLead, uiMachineID, original)
 	hub := link.NewHub()
 	handle := hub.Track(uiMachineID, "stream", ctx, cancel)
-	defer hub.Unregister(handle)
+	t.Cleanup(func() { hub.Unregister(handle) })
 	token := strings.Repeat("a", 43)
 	must(hub.Admit(handle, func() (int64, bool, error) { return 1, false, nil }))
 	must(hub.WelcomeForTest(handle, token))
@@ -253,6 +273,18 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	}
 	workflowtest.Caller(t, db, uiLead)
 	workflowtest.Caller(t, db, uiTeam)
+	return db, peer, call, exec
+}
+
+func TestSQLiteUIDeferredTools(t *testing.T) {
+	db, peer, call, exec := uiFixture(t, false)
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	inventory := &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordUiInventory{RecordUiInventory: &pb.RecordUiInventoryRequest{Cell: "web", Components: []*pb.UiComponent{{Name: "Button", SourcePath: "web/button.ts", States: []string{"Default"}}}}}}
 	inventory.GetRecordUiInventory().Components[0].Name = "Missing"
 	if reply := call(uiLead, 112, inventory); reply.GetRefusal() == nil {

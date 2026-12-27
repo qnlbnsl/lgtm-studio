@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
 import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@open-pencil/scene-graph';
-import { backdropProblem, flowSource, importedRoot, instances, markForeignText, pictureNote, placementProblem, renderSpec, replaceTree, snapshot } from './ui-spec.mjs';
+import { checkedRoots, backdropProblem, flowSource, importedRoot, instances, markForeignText, pictureNote, placementProblem, renderSpec, replaceTree, snapshot } from './ui-spec.mjs';
 import { renderLayer } from './ui-render.mjs';
 import './ui-fonts.mjs';
 
@@ -61,6 +61,7 @@ async function main() {
     if (job.Action === 'flow') return {error:'The source screen changed in OpenPencil.'};
     return { ...info(root),preserved:true,recreated };
   }
+  const prior = checkedRoots(graph);
   let id = root?.id;
   const missingDestinations = [];
   if (job.Action === 'flow') {
@@ -118,7 +119,9 @@ async function main() {
     }
   }
   await Bun.write('edited.fig',Bun.file(file));
-  return { ...info(saved), recreated, missingDestinations };
+  const currentRoots = checkedRoots(graph);
+  const unchanged = [...prior.keys()].filter(key => prior.get(key) === currentRoots.get(key));
+  return { ...info(saved), recreated, missingDestinations, unchanged };
 }
 
 console.log(JSON.stringify(await main()));

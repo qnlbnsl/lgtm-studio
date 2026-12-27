@@ -48,15 +48,16 @@ var errUIReleased = store.NewDomainError("The source of this item changed since 
 var errUIPreview = store.NewDomainError("This preview does not run the code of the import's source commit. Update its worktree to that commit, then start the preview again with start_import_preview.")
 
 type uiCapture struct {
-	Preview       string               `json:"preview"`
-	State         json.RawMessage      `json:"state"`
-	Instances     []*pb.UiInstanceNode `json:"placements,omitempty"`
-	Spec          json.RawMessage      `json:"spec"`
-	Browser       []byte               `json:"browser"`
-	Fonts         json.RawMessage      `json:"fonts"`
-	Script        *pb.UiPageScript     `json:"script"`
-	Landed        string               `json:"landed"`
-	BlockedFrames []int                `json:"blockedFrames,omitempty"`
+	Preserved, Recreated, Fallback bool
+	Preview                        string               `json:"preview"`
+	State                          json.RawMessage      `json:"state"`
+	Instances                      []*pb.UiInstanceNode `json:"placements,omitempty"`
+	Spec                           json.RawMessage      `json:"spec"`
+	Browser                        []byte               `json:"browser"`
+	Fonts                          json.RawMessage      `json:"fonts"`
+	Script                         *pb.UiPageScript     `json:"script"`
+	Landed                         string               `json:"landed"`
+	BlockedFrames                  []int                `json:"blockedFrames,omitempty"`
 	// Task is the task of the builder that captured the item last. A capture of a lead leaves it.
 	Task string `json:"task,omitempty"`
 }
@@ -77,6 +78,7 @@ type uiJob struct {
 	launch                                        previews.Launch
 }
 type uiDrawing struct {
+	Unchanged            []string
 	Node, Snapshot       string
 	MissingDestinations  []string
 	Instances            []*pb.UiInstanceNode
@@ -197,8 +199,7 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 		return nil, errUIScope
 	}
 	capReq, check, flow := req.GetCaptureUiPage(), req.GetCheckUiItem(), req.GetAddUiFlow()
-	// Each capture takes back the checks of the whole drawing, so checks and links follow the last one. They
-	// stay with the lead of the team.
+	// Checks and links stay with the lead of the team.
 	if role == "builder" && capReq == nil {
 		return nil, errUIScope
 	}
@@ -293,7 +294,7 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 		if check.GetPreviewId() != "" {
 			job.Capture.Preview = check.PreviewId
 		}
-		job.launch, err = previews.ImportLaunch(ctx, tx, job.Capture.Preview, c.agent)
+		job.launch, err = previews.DrawingLaunch(ctx, tx, job.Capture.Preview, c.agent)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errUIScope
 		}
@@ -435,6 +436,9 @@ func (s *Service) uiExchange(ctx context.Context, machine string, req *pb.HttpEx
 		return errMachineReply
 	}
 	result, err := s.options.Machines.Call(ctx, machine, machinecalls.Request{Call: &pb.MachineCall{Kind: &pb.MachineCall_HttpExchange{HttpExchange: req}}, Upload: body, Download: uiBytes})
+	if connect.CodeOf(err) == connect.CodeUnavailable {
+		return errUIOffline
+	}
 	for _, failure := range []*pb.CallError{result.Reply.GetError(), result.EndError} {
 		if detail := failure.GetDetail(); detail != "" && len(detail) <= 1024 {
 			return errors.New(detail)
@@ -524,7 +528,10 @@ func (s *Service) captureUI(ctx context.Context, job *uiJob, r *pb.CaptureUiPage
 	return capture, nil
 }
 
-func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.CallToolRequest) (*pb.CallToolResponse, error) {
+type uiWork = func(context.Context) (*pb.CallToolResponse, error)
+type deferUI func(context.Context, uiWork) (*pb.CallToolResponse, error)
+
+func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.CallToolRequest, schedule deferUI) (*pb.CallToolResponse, error) {
 	job, err := uiPlan(ctx, tx, c, role, req)
 	if check := req.GetCheckUiItem(); check != nil && check.Offset == 0 && (err == nil || err == errUIMaster) {
 		if job != nil && job.Kind == "component" {
@@ -548,14 +555,14 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 	if err := tx.QueryRow(ctx, "SELECT pending_save IS NOT NULL FROM ui_items WHERE repository_id=$1 AND item_key=$2", c.repositoryID, job.Key).Scan(&unfinished); err != nil {
 		return nil, err
 	}
-	return link.PreparePreview(ctx, func(ctx context.Context) (*pb.CallToolResponse, error) {
+	return schedule(ctx, func(ctx context.Context) (*pb.CallToolResponse, error) {
 		// No capture, render or comparison holds the link's machine lock.
 		var captured *uiCapture
 		if job.Action == "capture" && !unfinished {
 			// The browser does not touch the drawing, so the captures of several agents run at the same time. Only
 			// the changes of the drawing wait for each other.
 			if captured, err = s.captureUI(ctx, job, req.GetCaptureUiPage()); err != nil {
-				return pencilRefusal(err)
+				return uiWorkRefusal(err)
 			}
 		}
 		unlock, err := s.lockUI(ctx, job)
@@ -570,7 +577,7 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 			}
 		}
 		if err != nil {
-			return pencilRefusal(err)
+			return uiWorkRefusal(err)
 		}
 		work := *job
 		var drawing uiDrawing
@@ -586,7 +593,7 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 			if job.Action == "capture" {
 				if captured == nil {
 					if captured, err = s.captureUI(ctx, job, req.GetCaptureUiPage()); err != nil {
-						return pencilRefusal(err)
+						return uiWorkRefusal(err)
 					}
 				}
 				work.Capture = *captured
@@ -604,7 +611,7 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 			var raw []byte
 			raw, updated, err = s.runOpenPencil(ctx, openPencilInput{Operation: "ui_import", Arguments: args, CanSave: job.Action != "check"}, ext, doc)
 			if err != nil {
-				return pencilRefusal(err)
+				return uiWorkRefusal(err)
 			}
 			if job.Action == "check" {
 				if updated != nil {
@@ -656,8 +663,13 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 			if drawing.Preserved {
 				return nil
 			}
-			// Every checked state must refer to the same final drawing.
-			if _, e = tx.Exec(ctx, "UPDATE ui_items SET checked=false WHERE repository_id=$1 AND design_path=$2 AND checked", c.repositoryID, job.Path); e != nil {
+			// A recovered write has no trusted pre-edit file in memory.
+			// Keep the conservative invalidation in that case.
+			digest := sha256.Sum256(updated)
+			if recovered {
+				drawing.Unchanged = nil
+			}
+			if e = carryUIChecks(ctx, tx, c.repositoryID, job, base, digest[:], drawing.Unchanged); e != nil {
 				return e
 			}
 			if e = publishDesignSave(tx, target{repositoryID: c.repositoryID}); e != nil {
@@ -716,6 +728,15 @@ func (j *uiJob) saveRefusal(err error) (*pb.CallToolResponse, error) {
 		return previewBlocked(j.blocked), nil
 	}
 	return uiRefusal(err)
+}
+
+// A lost connection must survive a fast reconnect between the machine
+// call and the worker checking which machines are online.
+func uiWorkRefusal(err error) (*pb.CallToolResponse, error) {
+	if err == errUIOffline {
+		return nil, err
+	}
+	return pencilRefusal(err)
 }
 
 func uiRefusal(err error) (*pb.CallToolResponse, error) {
@@ -786,6 +807,7 @@ func saveUIDrawing(ctx context.Context, tx *store.Tx, repo string, j *uiJob, d u
 			return nil, err
 		}
 	}
+	j.Capture.Preserved, j.Capture.Recreated, j.Capture.Fallback = d.Preserved, d.Recreated, j.fallback
 	j.Capture.Instances = d.Instances
 	data, err := json.Marshal(j.Capture)
 	if err != nil {
@@ -938,4 +960,20 @@ func invalidateDependents(ctx context.Context, tx *store.Tx, repo, master string
 		}
 	}
 	return nil
+}
+
+// A saved check can follow an editor round trip only from the exact input
+// file and only with proof about the layer and all of its masters. A new
+// capture of a click target changes its recorded state outside the file.
+// checked_digest remains the file actually checked for final delivery.
+func carryUIChecks(ctx context.Context, tx *store.Tx, repo string, j *uiJob, base, next []byte, unchanged []string) error {
+	if len(base) == 0 || len(unchanged) == 0 {
+		_, err := tx.Exec(ctx, "UPDATE ui_items SET checked=false WHERE repository_id=$1 AND design_path=$2 AND checked", repo, j.Path)
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE ui_items SET valid_digest=$4,
+ checked=coalesce(valid_digest=$3 AND node_id=ANY($5::text[]) AND item_key<>$6
+ AND item_key NOT IN (SELECT screen_key FROM ui_flows WHERE repository_id=$1 AND destination_key=$6),false)
+ WHERE repository_id=$1 AND design_path=$2 AND checked`, repo, j.Path, base, next, unchanged, j.Key)
+	return err
 }

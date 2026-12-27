@@ -274,7 +274,7 @@ const importLaunchAccess = ` FROM import_preview_launches b
     LEFT JOIN teams t ON t.id=owner.id AND t.project_id=p.id AND NOT t.deleted
     LEFT JOIN sprints sp ON sp.project_id=p.id AND sp.id=ANY(t.sprint_ids) AND sp.phase_id <> 'done'
     LEFT JOIN tasks task ON task.holder_agent_id=a.id AND task.sprint_id=sp.id AND task.state='claimed'
-    WHERE v.id=$1 AND NOT b.superseded AND a.id=$2 AND a.state='working'
+    WHERE v.id=$1 AND NOT b.superseded AND a.id=$2
     AND owner.worktree_path=b.checkout AND owner.machine_id=v.machine_id
     AND (owner.id=p.lead_agent_id OR (owner.role='team_lead' AND owner.started_by_agent_id=p.lead_agent_id AND sp.id IS NOT NULL))
     AND owner.state NOT IN ('failed','stopped')
@@ -293,7 +293,7 @@ const importAssignment = `b.launch_id,b.source_commit,a.start_id || '/' || coale
 func FailedImportLaunch(ctx context.Context, q querier, id, agent string, expected *Launch) (*web.ImportPreviewFailure, error) {
 	var current Launch
 	r := record{id: id}
-	err := q.QueryRow(ctx, `SELECT v.port,b.failure_reason,coalesce(b.sprint_id,''),`+importAssignment+importLaunchAccess+` AND v.state IN ('failed','stopped')`, id, agent).Scan(&r.port, &r.reason, &r.sprint, &current.ID, &current.SourceCommit, &current.Assignment)
+	err := q.QueryRow(ctx, `SELECT v.port,b.failure_reason,coalesce(b.sprint_id,''),`+importAssignment+importLaunchAccess+` AND a.state='working' AND v.state IN ('failed','stopped')`, id, agent).Scan(&r.port, &r.reason, &r.sprint, &current.ID, &current.SourceCommit, &current.Assignment)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -309,9 +309,19 @@ func FailedImportLaunch(ctx context.Context, q querier, id, agent string, expect
 // ImportLaunch limits access to the lead, its assigned workers, and the
 // independent reviewer of the very same deliverable.
 func ImportLaunch(ctx context.Context, q querier, id, agent string) (Launch, error) {
+	return importLaunch(ctx, q, id, agent, false)
+}
+
+// DrawingLaunch also admits a submitted job between the caller's turns.
+// New calls still require a working agent before reaching the drawing tools.
+func DrawingLaunch(ctx context.Context, q querier, id, agent string) (Launch, error) {
+	return importLaunch(ctx, q, id, agent, true)
+}
+
+func importLaunch(ctx context.Context, q querier, id, agent string, queued bool) (Launch, error) {
 	var info Launch
 	var state string
-	err := q.QueryRow(ctx, `SELECT v.state,`+importAssignment+importLaunchAccess+` AND v.state IN ('running','starting')`, id, agent).Scan(&state, &info.ID, &info.SourceCommit, &info.Assignment)
+	err := q.QueryRow(ctx, `SELECT v.state,`+importAssignment+importLaunchAccess+` AND (a.state='working' OR ($3 AND a.state='idle')) AND v.state IN ('running','starting')`, id, agent, queued).Scan(&state, &info.ID, &info.SourceCommit, &info.Assignment)
 	if err == nil && state == stateStarting {
 		return info, ErrImportStarting
 	}

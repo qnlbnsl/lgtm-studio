@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
@@ -61,7 +62,14 @@ func (p *Part) CallTool(ctx context.Context, tx *store.Tx, machineID string, req
 		}
 	}
 	// Keep logs and conversation text out of receipts. Check the caller on each read.
-	if req.GetCheckUiItem() != nil || req.GetReadImportExtras() != nil || req.GetRepairCheckout() != nil || req.GetReadDesignRecord() != nil || req.GetReadActionRun() != nil || req.GetReadPromotedChat() != nil || req.GetReadWorker() != nil {
+	// Preserve the normal call receipt for submissions. Result and detail
+	// reads see fresh progress and leave no copies of browser crops.
+	listRead := false
+	if op := req.GetOpenpencil(); agentactions.UIListTool(op) != "" {
+		args, ok := agentactions.ParseUIList(op)
+		listRead = ok && args.States == nil
+	}
+	if listRead || req.GetCheckUiItem() != nil || req.GetReadImportExtras() != nil || req.GetRepairCheckout() != nil || req.GetReadDesignRecord() != nil || req.GetReadActionRun() != nil || req.GetReadPromotedChat() != nil || req.GetReadWorker() != nil {
 		if refused != nil {
 			return workflowReply(refused)
 		}

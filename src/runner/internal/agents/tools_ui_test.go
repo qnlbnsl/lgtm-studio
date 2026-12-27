@@ -20,16 +20,19 @@ func TestUIImportToolScope(t *testing.T) {
 			}
 		}
 	}
-	req, why := toolRequest("capture_ui_page", []byte(`{"preview_id":"p","key":"k","script":{"route":"/","instances":[{"key":"m","selector":"button","overrides":[{"property":"Label","value":""}]}]}}`))
-	if why != "" || len(req.GetCaptureUiPage().GetScript().GetInstances()[0].Overrides) != 1 {
+	req, why := toolRequest("capture_ui_page", []byte(`{"preview_id":"p","list_id":"first","states":[{"key":"k","script":{"route":"/","instances":[{"key":"m","selector":"button","overrides":[{"property":"Label","value":""}]}]}}]}`))
+	if why != "" || req.GetOpenpencil().GetTool() != "capture_ui_page" || !strings.Contains(req.GetOpenpencil().ArgumentsJson, "overrides") {
 		t.Fatal(why)
 	}
-	if _, why := toolRequest("capture_ui_page", []byte(`{"script":{"code":"noop"}}`)); why == "" {
+	if _, why := toolRequest("capture_ui_page", []byte(`{"list_id":"bad","preview_id":"p","states":[{"key":"k","script":{"code":"noop"}}]}`)); why == "" {
 		t.Fatal("free script accepted")
 	}
-	req, why = toolRequest("check_ui_item", []byte(`{"key":"k","preview_id":"integrated"}`))
-	if why != "" || req.GetCheckUiItem().GetPreviewId() != "integrated" {
+	req, why = toolRequest("check_ui_item", []byte(`{"list_id":"final","states":[{"key":"k"}],"preview_id":"integrated"}`))
+	if why != "" || req.GetOpenpencil().GetTool() != "check_ui_item" {
 		t.Fatal(why)
+	}
+	if _, why := toolRequest("check_ui_item", []byte(`{"key":"k"}`)); why == "" {
+		t.Fatal("old single-state input accepted")
 	}
 	req, why = toolRequest("add_ui_flow", []byte(`{"screen_key":"s","instance_id":"1:5","remove":true}`))
 	if why != "" || !req.GetAddUiFlow().GetRemove() {
