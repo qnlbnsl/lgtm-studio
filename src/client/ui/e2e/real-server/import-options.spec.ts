@@ -18,7 +18,7 @@ test('Products follow the settled discovery, and their selection unlocks the inv
   await page.getByRole('button', { name: 'Start importing', ...exact }).click();
   const steps = page.getByRole('list', { name: 'Import steps' });
   const products = steps.getByRole('button', { name: /Products/ });
-  const open = page.getByRole('region', { name: 'Needs attention', ...exact });
+  const open = page.getByRole('region', { name: 'Progress', ...exact });
   await expect(open.locator('[data-part="tests"]')).toContainText('before it started this explorer');
   await expect(products).toBeDisabled();
   await expect(page.getByRole('checkbox', { name: /Site/ })).toHaveCount(0);
@@ -26,7 +26,7 @@ test('Products follow the settled discovery, and their selection unlocks the inv
   for (const part of ['products', 'dependencies', 'interface', 'tests', 'architecture']) {
     const row = open.locator(`[data-part="${part}"]`);
     await row.getByRole('button', { name: 'Skip', ...exact }).click();
-    await expect(row).toHaveCount(0);
+    await expect(row.getByRole('button', { name: 'Skip', ...exact })).toHaveCount(0);
   }
   await expect(products).toHaveAttribute('aria-current', 'step');
   const inventory = async () => {

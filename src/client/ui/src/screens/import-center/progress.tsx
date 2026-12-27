@@ -4,8 +4,9 @@
 // Each percentage sits beside the work it measures, and a part that the server does not offer is left out.
 import type { StepProps } from './index';
 import { t } from '../../texts';
-import { resultRoute } from '../../data';
 import { Icon, href } from '../../lib';
+import { discoveryRunning } from './discover';
+import { ReviewDeliverables } from './review-deliverables';
 import { buildProgress, type Asset, type MeasureRow, type Overall, type ProgressItem, type ProgressGroup, type Step } from './progress-model';
 import { progressInputOf } from './progress-input';
 import { useServerProgress } from './progress-server';
@@ -31,7 +32,7 @@ export function ProgressStep({ s, project, blockedSprints }: StepProps & { block
   return <section class="ic-progress" aria-label={t('import_center.progress.title')}>
     {overall && <OverallCard o={overall} extras={extras} />}
     <div class="ip-scope">
-      <a class="link" href={href(resultRoute(project.id))}>{t('import_center.extras.requirements')}</a>
+      <ReviewDeliverables project={project} scanning={!!project.importDiscovery?.length && discoveryRunning(project)} />
     </div>
     {loading && <p class="ip-empty">{t('import_center.progress.loading')}</p>}
     {!loading && !decision && groups.length === 0 && <p class="ip-empty">{t('import_center.progress.empty')}</p>}

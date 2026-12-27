@@ -11,6 +11,10 @@ export function approvalWaits(project: Project): boolean {
     && (stage.phaseId !== 'define' || !!project.importScopeReady);
 }
 
+/** The deliverables can be read: the lead confirmed them, or the owner approved them before a later change took the confirmation back. */
+export const deliverablesReady = (project: Project): boolean =>
+  !!project.importScopeReady || !!projectStage(project.id)?.endResult?.agreed;
+
 /** A delivery that works leaves its phase in the same write, so an import that is still in it needs the owner. */
 const deliveryWaits = (project: Project) => importActive(project) && projectStage(project.id)?.phaseId === 'delivery';
 

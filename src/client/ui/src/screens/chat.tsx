@@ -1,3 +1,5 @@
+import { ReviewDeliverables } from './import-center/review-deliverables';
+import { deliverablesReady } from './import-center/waits';
 import { VoiceButton, voiceLevelFor } from './lead-voice';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
@@ -7,6 +9,7 @@ import { RunMode } from '@lgtm/api/harness_settings';
 import { Icon, cx, dayLabel, href, useNow } from '../lib';
 import {
   agentOf, teamName, machineOf, pendingProposals, importRetries, proposalRoute, resultRoute, openRequests, taskPath, agentWaitWord, agentTerminalPlace,
+  importActive,
 } from '../data';
 import { toolKindLabel } from '../tool-output';
 import { pendingTool, turnActivity } from '../turn-activity';
@@ -400,6 +403,11 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
     <ThreadView viewport={viewport} activity={activityBar} layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, scope, view, shown, now, progress, !interactive && !readOnly && !hideComposer)} resetKey={agent.id} history={thread} focusId={focusId}
       label={tx('mission.lead_rows.conversation_with_the_name', { name: agent.name.toLowerCase() })}
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
+    {importProject?.kind === 'import' && importProject.lead === agent.id && importActive(importProject) && deliverablesReady(importProject) &&
+      <section class="chat-decision" aria-live="polite">
+        <div class="row">{tx('chat.real_agent_thread.import_ready')}</div>
+        <ReviewDeliverables project={importProject} />
+      </section>}
     {!readOnly && !hideComposer && retry && importProject &&
       <section class="chat-decision" aria-label={tx('chat.real_agent_thread.import_review_paused')} aria-live="polite">
         <div class="row"><strong class="grow">{tx('chat.real_agent_thread.review_paused_name', { name: retry.name })}</strong>

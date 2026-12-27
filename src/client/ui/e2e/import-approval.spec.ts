@@ -83,7 +83,10 @@ test('the lead writes the requirements while nothing waits for the owner', async
   await expect(tab(page)).toHaveText('Deliverables');
   await expect(page.locator('.ex-foot')).toContainText('Import requirements saved. Preparing deliverables');
   await shoot(page, '2-lead-writes-requirements');
-  await page.locator('.ex-foot').getByRole('link', { name: 'Review Deliverables', ...exact }).click();
+  const review = page.locator('.ex-foot').getByRole('button', { name: 'Review deliverables', ...exact });
+  await expect(review).toBeDisabled();
+  await expect(review).toHaveAccessibleDescription('Deliverables not ready.');
+  await tab(page).click();
   await expect(page).toHaveURL(new RegExp(`#${root}/deliverables$`));
   // A draft offers no approval before the lead has confirmed it.
   stage(studio, 'define', { ...written, revision: 1 });
@@ -91,6 +94,50 @@ test('the lead writes the requirements while nothing waits for the owner', async
   await expect(view.locator('.mc-st')).toHaveCount(4);
   await expect(view.getByText('The import lead is preparing the requirements.', exact)).toBeVisible();
   await expect(view.getByRole('button', { name: 'Approve requirements and start import' })).toHaveCount(0);
+});
+
+test('the Import lead and the review buttons follow readiness without a new chat message', async ({ page, studio }) => {
+  saveExtras(studio, false);
+  await open(page, studio, '/center/extras');
+  await page.getByRole('button', { name: 'Import lead', ...exact }).click();
+  const talk = page.locator('.mc-talk');
+  const text = "We're done preparing the import. You can review the deliverables here.";
+  const message = talk.getByText(text, exact);
+  const review = (selector: string) => page.locator(selector).getByRole('button', { name: 'Review deliverables', ...exact });
+  await expect(talk).toBeVisible();
+  await expect(message).toHaveCount(0);
+  await expect(review('.mc-talk')).toHaveCount(0);
+  await expect(review('.ex-foot')).toBeDisabled();
+  saveExtras(studio, true);
+  await expect(message).toBeVisible();
+  await expect(review('.mc-talk')).toHaveClass(/primary/);
+  await expect(review('.ex-foot')).toBeEnabled();
+  saveExtras(studio, false);
+  await expect(message).toHaveCount(0);
+  await expect(review('.mc-talk')).toHaveCount(0);
+  await expect(review('.ex-foot')).toBeDisabled();
+  saveExtras(studio, true);
+  await review('.mc-talk').click();
+  await expect(page).toHaveURL(new RegExp(`#${root}/deliverables$`));
+
+  await goTo(page, root + '/conversation/' + id + '-s1');
+  await expect(page.getByText('Explorer 1', exact).first()).toBeVisible();
+  await expect(page.getByText(text, exact)).toHaveCount(0);
+  await goTo(page, root + '/center/discover');
+  await expect(page.locator('.dc-next .primary')).toHaveText('Review deliverables');
+  await review('.dc-next').click();
+  await expect(page).toHaveURL(new RegExp(`#${root}/deliverables$`));
+  stage(studio, 'import', { ...written, agreed: true, agreedRevision: 2 });
+  await goTo(page, root + '/center');
+  await expect(review('.ip-scope')).toHaveClass(/primary/);
+  await expect(message).toBeVisible();
+  // Refused previews take the confirmation back during the work. Approved deliverables stay open.
+  saveExtras(studio, false);
+  await expect(page.getByText('Deliverables not ready.', exact)).toHaveCount(0);
+  await expect(review('.ip-scope')).toHaveClass(/primary/);
+  await expect(message).toBeVisible();
+  await review('.ip-scope').click();
+  await expect(page).toHaveURL(new RegExp(`#${root}/deliverables$`));
 });
 
 test('requirements outside Extras wait in Deliverables, and every place leads there', async ({ page, studio }) => {
@@ -105,7 +152,7 @@ test('requirements outside Extras wait in Deliverables, and every place leads th
   await expect(status(page)).toHaveText('Waiting for your approval');
   await expect(tree(page)).toHaveText('Waiting for you');
   await expect(tab(page)).toHaveText(/Deliverables\s*1/);
-  await expect(page.locator('.ex-foot').getByRole('link', { name: 'Review Deliverables', ...exact })).toHaveAttribute('href', `#${root}/deliverables`);
+  await expect(page.locator('.ex-foot').getByRole('button', { name: 'Review deliverables', ...exact })).toHaveClass(/primary/);
   await shoot(page, '3-waits-for-decision');
   await status(page).getByRole('link', { name: 'Waiting for your approval', ...exact }).click();
   await expect(page).toHaveURL(new RegExp(`#${root}/deliverables$`));
