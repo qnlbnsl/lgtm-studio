@@ -71,9 +71,9 @@ machine, so commit the workflow files before testing them there.
 | [Server tests](../.github/workflows/server-tests.yml) | It runs the Go server test pool with the race detector and a disposable PostgreSQL instance. |
 | [Protocol contracts](../.github/workflows/contracts.yml) | It lints the Protocol Buffers, regenerates the bindings, runs the contract tests, and checks that generation leaves the bindings clean. |
 | [Interface checks and build](../.github/workflows/website.yml) | It checks the types of the interface, verifies the text catalog, and uploads the built interface. |
-| [Interface browser tests](../.github/workflows/website-browser.yml) | It runs the desktop and phone Playwright projects as separate matrix jobs. Each job uploads its test report and any test output. |
+| [Interface browser tests](../.github/workflows/website-browser.yml) | It runs the desktop Playwright project, including the narrow-window tests. Set the repository variable `LGTM_TEST_PHONE` to `1` to include the phone project in the same job. The job uploads one report and any test output. |
 | [Paired server and runner checks](../.github/workflows/paired-tests.yml) | It runs the paired Go and browser checks with disposable PostgreSQL. Choose `link` to run just the Actions checks across the runner-server link. |
-| [Deployment script checks](../.github/workflows/deploy-checks.yml) | It checks the installer, runner provisioning, Docker Compose model, startup, test ports and recovery policy with disposable fixtures. |
+| [Deployment script checks](../.github/workflows/deploy-checks.yml) | It checks the installer, runner provisioning, Docker Compose model, startup, test ports and recovery policy with disposable fixtures. The `editor` job builds the editor and review browser images. It tests the review browser and compares website captures with editor drawings. |
 | [Private details check](../.github/workflows/private-details.yml) | It checks tracked files for private details. |
 
 Use a Linux machine for the full set. Put Go 1.26.11, Node.js 26.13.0 and pnpm

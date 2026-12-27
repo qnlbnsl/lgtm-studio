@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, test } from 'vitest';
 import type { State } from '../src/types';
 import { matches, ordered, projectRows, template } from '../src/screens/home/views.ts';

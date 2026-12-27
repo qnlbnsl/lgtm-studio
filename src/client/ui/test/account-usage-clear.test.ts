@@ -1,11 +1,8 @@
-import { fileURLToPath } from 'node:url';
+import { expect, test } from 'vitest';
 import { AccountLimitSignal } from '@lgtm/api/usage';
-import { expect, test } from '@playwright/test';
-import type { AccountRestriction, AccountView, LimitView } from '../src/server/usage';
-import { serveAgentProbe } from './support/agent-server';
-import type {} from './support/account-usage-clear.probe';
+import { accountRestriction, type AccountRestriction, type AccountView, type LimitView } from '../src/server/usage';
 
-test('only current limits that block ordinary selection offer a clear', async ({ page }) => {
+test('only current limits that block ordinary selection offer a clear', () => {
   const now = Date.parse('2026-12-02T09:00:00Z');
   const row: AccountView = {
     id: 'host/claude', accountId: 'a'.repeat(64), runnerId: 'host', harness: 'claude', signedIn: true,
@@ -28,13 +25,5 @@ test('only current limits that block ordinary selection offer a clear', async ({
     [withWindow({ usedBasisPoints: 9000, observedAt: hoursAgo }), null],
     [withWindow({ usedBasisPoints: 8999 }), null],
   ];
-  const site = await serveAgentProbe(fileURLToPath(new URL('./support/account-usage-clear.probe.ts', import.meta.url)));
-  try {
-    await page.goto(site.origin);
-    const results = await page.evaluate(({ accounts, now }) =>
-      accounts.map((account) => window.accountRestriction(account, now)), { accounts: cases.map(([row]) => row), now });
-    expect(results).toEqual(cases.map(([, expected]) => expected));
-  } finally {
-    await site.stop();
-  }
+  for (const [account, expected] of cases) expect(accountRestriction(account, now)).toBe(expected);
 });

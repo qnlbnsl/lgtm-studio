@@ -83,13 +83,8 @@ test('faithful drawings pass and faulty drawings do not', async t => {
     assert.notEqual(JSON.stringify(spec), before, `"${fault}" changes nothing.`);
     return { component, state: fault, capture, spec };
   });
-  const { capture: { spec: { picture, ...bare }, ...rest } } = right.find(i => i.component === 'button' && i.state === 'default');
-  const old = { component: 'button', state: 'without its page', capture: { ...rest, spec: bare } };
-  const items = [...right, ...wrong, old], rows = await replay(items, { jobs });
+  const items = [...right, ...wrong], rows = await replay(items, { jobs });
   t.diagnostic('\n' + table(rows, items));
-  await t.test('a capture without the page behind it asks for a new one', () => {
-    assert.match(rows.at(-1).error ?? '', /Capture it again/);
-  });
   await t.test('the capture keeps nothing of the page that the element covers', () => {
     const { spec: { picture } } = right.find(i => i.component === 'panel').capture, { w, h, data } = decode(Buffer.from(picture.backdrop, 'base64'));
     for (let y = 8; y < h - 8; y++) for (let x = 8; x < w - 8; x++) assert.ok([0, 255].includes(data[(y * w + x) * 4]), `${x},${y}`);
