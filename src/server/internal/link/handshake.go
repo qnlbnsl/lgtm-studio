@@ -275,6 +275,7 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 		AcknowledgedEventNumber: hello.GetAcknowledgedEventNumber(), LastEventNumber: hello.GetLastEventNumber(),
 	}
 	h.handle = link.hub.Track(machineID, streamID, ctx, cancel)
+	h.handle.needsUpdate = release != nil
 	var admitted Stream
 	err = link.hub.Admit(h.handle, func() (int64, bool, error) {
 		var admissionErr error

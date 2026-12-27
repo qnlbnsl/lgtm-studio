@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -45,26 +44,23 @@ func TestUnfiled(t *testing.T) {
 }
 
 func filingBackends(t *testing.T, run func(*testing.T, *store.Store)) {
-	for _, backend := range []string{"PostgreSQL", "SQLite"} {
+	for _, backend := range filingDatabases {
 		t.Run(backend, func(t *testing.T) {
-			parts := []store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations(), agents.Migrations(), Migrations(), board.Migrations(), testruns.Migrations(), actions.Migrations(), modelpolicy.Migrations(), signins.Migrations(), settings.Migrations(), harnesssettings.Migrations(), usage.Migrations()}
-			var db *store.Store
-			if backend == "SQLite" {
-				var err error
-				db, err = store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "test.sqlite"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(db.Close)
-				if err = db.Migrate(t.Context(), parts...); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				db = migrated.NewStore(t, "unfiled", parts...)
-			}
-			run(t, db)
+			t.Parallel()
+			run(t, filingStore(t, backend))
 		})
 	}
+}
+
+var filingDatabases = []string{"PostgreSQL", "SQLite"}
+
+func filingStore(t *testing.T, backend string) *store.Store {
+	t.Helper()
+	parts := []store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations(), agents.Migrations(), Migrations(), board.Migrations(), testruns.Migrations(), actions.Migrations(), modelpolicy.Migrations(), signins.Migrations(), settings.Migrations(), harnesssettings.Migrations(), usage.Migrations()}
+	if backend == "SQLite" {
+		return migrated.OpenSQLite(t, parts...)
+	}
+	return migrated.NewStore(t, "unfiled", parts...)
 }
 
 func testFilingSweep(t *testing.T, db *store.Store) {

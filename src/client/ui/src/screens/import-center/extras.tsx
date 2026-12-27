@@ -1,9 +1,10 @@
 // Extras keeps one timing per offered component and part, independent of the visible grouping.
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { machineOf, resultRoute } from '../../data';
+import { machineOf } from '../../data';
+import { ReviewDeliverables } from './review-deliverables';
 import { selectedProducts } from './products-logic';
 import type { StepProps } from './index';
-import { Icon, href } from '../../lib';
+import { Icon } from '../../lib';
 import { t } from '../../texts';
 import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
 import type { ImportTestSuite } from '@lgtm/api/requests';
@@ -160,7 +161,7 @@ export function ExtrasStep(props: StepProps & { settled: boolean; reconsider?: b
           ? 'import_center.extras.definition_changed' : 'import_center.extras.failed')}</p>}
         {saved && !settled && !reconsider && <p role="status">{t(project.importScopeReady ? 'import_center.extras.ready' : 'import_center.extras.waiting')}</p>}
         <div class="ex-actions">
-          {saved && !settled && !reconsider ? <a class="btn primary" href={href(resultRoute(project.id))}>{t('import_center.extras.requirements')}</a>
+          {saved && !settled && !reconsider ? <ReviewDeliverables project={project} scanning={discovering && !stopped} />
             : saved && !reconsider ? <button type="button" class="btn primary" onClick={next}>{t('import_center.extras.progress')}</button>
             : <>
               <button type="button" class="btn primary" disabled={locked || unavailable || unread} onClick={finish}>{action}</button>

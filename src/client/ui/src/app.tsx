@@ -552,7 +552,7 @@ function Bell({ s }: { s: State }) {
 function Live({ s }: { s: State }) {
   const now = useNow(5000); const c = s.conn;
   const word = connectionWord(c);
-  const host = s.machines.find((m) => m.here);
+  const host = s.machines.find((m) => m.role === 'master');
   const serviceOn = host?.name;
   const connected = serviceOn ? tx('app.live.connected_to_the_service_on_service', { service_on: serviceOn }) : tx('app.live.connected_to_the_service');
   const lastHeard = c.lastHeard ? tx('app.live.last_heard_from_the_service_ago', { ago: ago(c.lastHeard, now) }) : tx('app.live.the_service_has_not_answered_yet');

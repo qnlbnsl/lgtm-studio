@@ -3,7 +3,6 @@ package architecture
 import (
 	"context"
 	"io/fs"
-	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -76,14 +75,7 @@ func TestArchitectureMigratesFreshAndFromVersionFive(t *testing.T) {
 	}
 	stores := map[string]func(t *testing.T, parts []store.Migrations) *store.Store{
 		"sqlite": func(t *testing.T, parts []store.Migrations) *store.Store {
-			db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(db.Close)
-			if err := db.Migrate(t.Context(), parts...); err != nil {
-				t.Fatalf("The migrations could not be applied: %v", err)
-			}
+			db := migrated.OpenSQLite(t, parts...)
 			return db
 		},
 		"postgres": func(t *testing.T, parts []store.Migrations) *store.Store {

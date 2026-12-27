@@ -1,5 +1,5 @@
 import { create, fromJson } from '@bufbuild/protobuf';
-import { ArchitectureBoardSchema, ArchitectureStateSchema, type ArchitectureState } from '@lgtm/api/architecture';
+import { ArchitectureBoardSchema, ArchitectureJobStage, ArchitectureJobState, ArchitectureStateSchema, type ArchitectureState } from '@lgtm/api/architecture';
 import { ArchitectureComponentSchema, ImportPart } from '@lgtm/api/checkouts';
 import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
 import { FinishImportExtrasResponseSchema, GetImportExtrasInventoryResponseSchema } from '@lgtm/api/requests';
@@ -12,6 +12,7 @@ import { CAPS, componentsOf, eligible, rowsOf } from '../src/screens/import-cent
 import { ExtrasStep } from '../src/screens/import-center/extras';
 import { DiscoverStep } from '../src/screens/import-center/discover';
 import { ProductsStep } from '../src/screens/import-center/products';
+import { ProgressStep } from '../src/screens/import-center/progress';
 import { ProductsMap, useProductsGraph } from '../src/screens/import-center/products-map';
 import { cardHoldsPath } from '../src/screens/import-center/products-paths';
 import * as architecture from '../src/server/architecture';
@@ -69,6 +70,105 @@ it('shows only the assigned preview and historical map, even while a newer scan 
   render(h(MapStep, { jobId: '' }), root);
   expect(root.textContent).not.toContain('Saved own');
   expect(reads).toEqual(['own']);
+});
+
+it('counts only assigned results, keeps failed parts actionable and follows review readiness both ways', () => {
+  const s = store.state = emptyState() as State;
+  const project = { id: 'p', repo: 'r', importDiscovery: [
+    { part: 'products', state: 'reused' }, { part: 'tests', state: 'working', workerId: 'worker' },
+  ] } as Project;
+  const show = () => render(h(DiscoverStep, { s, project, settled: false, skipped: false, next: () => {},
+    nextStep: project.importDiscoverySettled ? 'products' : undefined }), root);
+  const review = () => root.querySelector<HTMLButtonElement>('.dc-next button')!;
+  const tests = project.importDiscovery![1]!;
+  show();
+  expect(root.textContent).toContain('1 of 2 done');
+  expect(root.querySelectorAll('[role=progressbar]')).toHaveLength(1);
+  expect(root.querySelector('[data-part=products]')?.textContent).toContain('Report ready');
+  expect(root.querySelector('[data-part=tests] a')?.getAttribute('href')).toBe('#/p/p/conversation/worker');
+  expect(review().textContent).toBe('Review deliverables');
+  expect(review().getAttribute('aria-disabled')).toBe('true');
+  expect(root.querySelector('[role=tooltip]')?.textContent).toBe('Scan in progress.');
+  const before = location.hash;
+  review().click();
+  expect(location.hash).toBe(before);
+  tests.state = 'failed';
+  tests.detail = 'The explorer stopped.';
+  show();
+  expect(root.textContent).toContain('1 of 2 done');
+  expect(root.textContent).toContain(tests.detail);
+  expect([...root.querySelectorAll('[data-part=tests] button')].map(b => b.textContent)).toEqual(['Restart', 'Skip']);
+  tests.state = 'reported';
+  project.importDiscoverySettled = true;
+  show();
+  expect(root.textContent).toContain('2 of 2 done');
+  expect(root.querySelector('[role=tooltip]')?.textContent).toBe('Deliverables not ready.');
+  expect(root.querySelector('.dc-next .primary')?.textContent).toBe('Choose products');
+  project.importScopeReady = true;
+  show();
+  expect(root.querySelector('.dc-next .primary')).toBe(review());
+  expect(review().hasAttribute('aria-disabled')).toBe(false);
+  expect(root.querySelector('[role=tooltip]')).toBeNull();
+  project.importScopeReady = false;
+  show();
+  expect(review().getAttribute('aria-disabled')).toBe('true');
+  expect(root.querySelector('.dc-next .primary')?.textContent).toBe('Choose products');
+});
+
+it('only navigates from the Import step for a ready project', () => {
+  const s = store.state = emptyState() as State;
+  const project = { id: 'p', kind: 'import', importScopeReady: false } as Project;
+  s.projects.push(project);
+  const show = () => render(h(ProgressStep, { s, project, next: () => {}, blockedSprints: [] }), root);
+  const before = location.hash;
+  show();
+  const review = root.querySelector<HTMLButtonElement>('.ip-scope button')!;
+  expect(review.getAttribute('aria-disabled')).toBe('true');
+  expect(root.querySelector('[role=tooltip]')?.textContent).toBe('Deliverables not ready.');
+  project.importScopeReady = true;
+  show();
+  try {
+    review.click();
+    expect(location.hash).toBe('#/p/p/deliverables');
+  } finally {
+    location.hash = before;
+  }
+  project.importScopeReady = false;
+  project.importDiscovery = [{ part: 'architecture', state: 'working', workerId: '', detail: '', jobId: 'retry' }];
+  show();
+  expect(root.querySelector('[role=tooltip]')?.textContent).toBe('Scan in progress.');
+  review.click();
+  expect(location.hash).toBe(before);
+});
+
+it('measures descriptions while the assigned job has finished reading files', async () => {
+  const s = store.state = emptyState() as State;
+  const project = { id: 'p', repo: 'r', importDiscovery: [
+    { part: 'architecture', state: 'working', jobId: 'mine' },
+  ] } as Project;
+  vi.spyOn(sync, 'captureSession').mockReturnValue({} as sync.SessionScope);
+  vi.spyOn(architecture, 'architectureOffered').mockReturnValue(true);
+  let send!: (state: ArchitectureState) => void;
+  vi.spyOn(architecture, 'watchArchitecture').mockImplementation((_, __, receive) => { send = receive; return () => {}; });
+  render(h(DiscoverStep, { s, project, next: () => {}, settled: false, skipped: false }), root);
+  await vi.waitFor(() => expect(send).toBeDefined());
+  const job = { id: 'mine', state: ArchitectureJobState.RUNNING, stage: ArchitectureJobStage.DESCRIBING,
+    filesDone: 500, filesTotal: 500, descriptionsDone: 21, descriptionsRequired: 300, activity: 'Private activity' };
+  send(create(ArchitectureStateSchema, { repositoryId: 'r', job }));
+  await vi.waitFor(() => expect(root.textContent).toContain('21 of 300'));
+  expect(root.textContent).toContain('0 of 1 done');
+  expect(root.textContent).toContain('Describing important files and routes');
+  expect(root.textContent).not.toMatch(/500|Private activity/);
+  const bar = () => root.querySelector('[data-part=architecture] [role=progressbar]');
+  expect(bar()?.getAttribute('aria-valuenow')).toBe('21');
+  expect(bar()?.getAttribute('aria-valuemax')).toBe('300');
+  send(create(ArchitectureStateSchema, { repositoryId: 'r', job: { ...job, descriptionsDone: 0, descriptionsRequired: 0 } }));
+  await vi.waitFor(() => expect(bar()).toBeNull());
+  expect(root.textContent).not.toContain('0 of 0');
+  send(create(ArchitectureStateSchema, { repositoryId: 'r', job: { ...job, id: 'other' } }));
+  await vi.waitFor(() => expect(root.textContent).not.toContain('Describing important files and routes'));
+  expect(bar()).toBeNull();
+  expect(root.textContent).toContain('Working');
 });
 
 it('only announces basic completion in Extras once the map and scouts are finished', () => {

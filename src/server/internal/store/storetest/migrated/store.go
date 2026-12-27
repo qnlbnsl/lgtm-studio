@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io/fs"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -15,31 +17,37 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
-// NewStore opens a new fixture database after applying its migrations.
+// NewStore opens a store on a private PostgreSQL database with the tables of the given parts in the named schema,
+// and closes it at the end of the test.
 func NewStore(t testing.TB, schema string, parts ...store.Migrations) *store.Store {
 	t.Helper()
-	config := storetest.NewDatabase(t, schema)
-	ctx := t.Context()
-	s, err := store.Open(ctx, config, store.ConnectionPolicy{})
+	s, err := store.Open(t.Context(), NewDatabase(t, schema, parts...), store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatalf("Opening the PostgreSQL fixture store failed. %v", err)
 	}
 	t.Cleanup(s.Close)
-	if err := s.Migrate(ctx, parts...); err != nil {
-		t.Fatalf("Applying the PostgreSQL fixture migrations failed. %v", err)
-	}
 	return s
 }
 
+// NewDatabase is storetest.NewDatabase with the tables of the given parts in the named schema. All processes at
+// one disposable server copy one database for equal parts, which takes a tenth of the time of the migrations.
+// A test of the migrations themselves takes an empty database instead.
+func NewDatabase(t testing.TB, schema string, parts ...store.Migrations) *pgxpool.Config {
+	t.Helper()
+	return Template(parts...).NewDatabaseIn(t, schema)
+}
+
 // Key names the schema that Migrate makes, by the parts, names and contents of the store's own migrations
-// and the given ones.
+// and the given ones. Migrate orders the parts itself, so the order of the given parts makes no difference.
 func Key(parts ...store.Migrations) (string, error) {
 	own, err := store.OwnMigrations()
 	if err != nil {
 		return "", err
 	}
+	parts = append([]store.Migrations{own}, parts...)
+	slices.SortFunc(parts, func(a, b store.Migrations) int { return strings.Compare(a.Part, b.Part) })
 	hash := sha256.New()
-	for _, part := range append([]store.Migrations{own}, parts...) {
+	for _, part := range parts {
 		fmt.Fprintf(hash, "part %q\n", part.Part)
 		err := fs.WalkDir(part.Files, ".", func(path string, entry fs.DirEntry, err error) error {
 			if err != nil || entry.IsDir() {
@@ -60,7 +68,7 @@ func Key(parts ...store.Migrations) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil))[:32], nil
 }
 
-// Template prepares a schema once. Each caller of NewDatabase gets its own
+// Template prepares the tables once. Each caller of NewDatabase gets its own
 // PostgreSQL database, without any of the previous caller's data or sessions.
 func Template(parts ...store.Migrations) *storetest.Template {
 	return &storetest.Template{Key: func() (string, error) { return Key(parts...) }, Prepare: func(ctx context.Context, config *pgxpool.Config) error {

@@ -3,7 +3,6 @@ package agents
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -17,6 +16,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
@@ -84,23 +84,11 @@ func shareMapWith(t *testing.T, db *store.Store, service *Service, migrated []st
 func mapStartStores(t *testing.T, run func(t *testing.T, db *store.Store)) {
 	t.Run("SQLite", func(t *testing.T) {
 		t.Parallel()
-		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "map-start.sqlite"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(db.Close)
-		if err := db.Migrate(t.Context(), mapStartParts()...); err != nil {
-			t.Fatalf("The schema could not migrate on SQLite: %v", err)
-		}
-		run(t, db)
+		run(t, migrated.OpenSQLite(t, mapStartParts()...))
 	})
 	t.Run("PostgreSQL", func(t *testing.T) {
 		t.Parallel()
-		db := openRecordsStore(t, storetest.NewDatabase(t, "agents_map_start"))
-		if err := db.Migrate(t.Context(), mapStartParts()...); err != nil {
-			t.Fatalf("The schema could not migrate on PostgreSQL: %v", err)
-		}
-		run(t, db)
+		run(t, migrated.NewStore(t, "agents_map_start", mapStartParts()...))
 	})
 }
 

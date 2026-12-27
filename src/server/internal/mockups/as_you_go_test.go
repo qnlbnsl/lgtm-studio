@@ -3,7 +3,6 @@ package mockups
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -23,14 +22,7 @@ func TestOriginalScreen(t *testing.T) {
 }
 func TestSQLiteOriginalScreen(t *testing.T) {
 	t.Parallel()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "screen.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), board.Migrations(), Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, projects.Migrations(), agents.Migrations(), board.Migrations(), Migrations())
 	checkOriginalScreen(t, db)
 }
 func checkOriginalScreen(t *testing.T, db *store.Store) {

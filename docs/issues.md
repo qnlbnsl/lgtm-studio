@@ -7182,6 +7182,17 @@ The line can hold free text in this case, so the correction must not demand a re
 Every deployment mode behaves in the same way.
 Where: `src/server/internal/board/import_execution.go`, in the function that compares the inventory.
 
+## 2739. A hosting machine that is approved but can never connect has no way out on the screen
+
+Found on 2026-12-27 by the review of the first start of a machine. State: open. Priority: P3.
+A runner can fail on its own disk after the server accepted its join and before it saved its identity.
+Such a machine waits for approval, and a person can approve it although its runner is gone.
+A worker in this state offers Remove after a minute.
+The machine that hosts the server does not, because its removal would strand a runner that works.
+What must hold: a hosting machine whose runner never connected can be joined again.
+Personal mode approves its runner itself, so only a server installation is affected.
+Where: `src/client/ui/src/screens/service.tsx` and `src/server/internal/machines/join.go`.
+
 ## 2740. An import cannot review its work on a machine with one place beside its leads
 
 Found on 2026-12-27 by the review of the number of agents in an import. State: open. Priority: P3.

@@ -3,7 +3,6 @@ package testruns
 import (
 	"context"
 	"crypto/sha256"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -25,11 +24,7 @@ func TestImportBaselineIsPrivateAndPinned(t *testing.T) {
 
 func TestSQLiteImportBaselineIsPrivateAndPinned(t *testing.T) {
 	t.Parallel()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "candidate.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	testImportBaselineIsPrivateAndPinned(t, newFixtureFromStore(t, db))
+	testImportBaselineIsPrivateAndPinned(t, newSQLiteFixture(t))
 }
 
 func testImportBaselineIsPrivateAndPinned(t *testing.T, f *fixture) {
@@ -173,11 +168,7 @@ func TestImportBaselinePreparationRecovery(t *testing.T) {
 			t.Parallel()
 			var f *fixture
 			if engine == "SQLite" {
-				db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				f = newFixtureFromStore(t, db)
+				f = newSQLiteFixture(t)
 			} else {
 				f = newFixture(t, "baseline_failure")
 			}
@@ -258,11 +249,7 @@ func TestImportPromotionKeepsOrdinaryRunsInScope(t *testing.T) {
 
 func TestSQLiteImportPromotionKeepsOrdinaryRunsInScope(t *testing.T) {
 	t.Parallel()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "promotion.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkImportPromotion(t, newFixtureFromStore(t, db))
+	checkImportPromotion(t, newSQLiteFixture(t))
 }
 
 func checkImportPromotion(t *testing.T, f *fixture) {
@@ -344,11 +331,7 @@ func TestImportPromotionNeedsTheConfirmedDefinition(t *testing.T) {
 			t.Parallel()
 			var f *fixture
 			if engine == "SQLite" {
-				db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "confirmed.sqlite"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				f = newFixtureFromStore(t, db)
+				f = newSQLiteFixture(t)
 			} else {
 				f = newFixture(t, "confirmed")
 			}

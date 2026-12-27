@@ -123,10 +123,11 @@ func productFolders(inv *web.RepositoryInventory, files []string, sources map[st
 	return folders
 }
 
-func hasInterfaceFile(file string) bool {
+// interfaceFile says whether the extension of the file is one of a view, for a file that is no test.
+func interfaceFile(file string) bool {
 	switch strings.ToLower(path.Ext(file)) {
 	case ".tsx", ".jsx", ".svelte", ".vue":
-		return !isTestFile(file, nil)
+		return true
 	}
 	return false
 }
@@ -148,6 +149,7 @@ type fileCounts struct {
 	tests, screens               uint32
 	testsPartial, screensPartial bool
 	drawing                      bool
+	view                         bool // Known from the path alone, so only unreadCounts sets it.
 }
 
 // unreadCounts says what is unknown about a file that was not read. A file that can hold no screen says nothing
@@ -157,6 +159,7 @@ func unreadCounts(file string) fileCounts {
 	return fileCounts{
 		testsPartial:   testPattern(file, isTest) != nil || architecture.BareTestScript(file),
 		screensPartial: screenCandidate(file, isTest),
+		view:           interfaceFile(file) && !isTest,
 	}
 }
 
@@ -195,11 +198,16 @@ func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.Repo
 	views := map[string]int{}
 	queues := map[string][]string{}
 	var order []string
+	// To classify a path is the slow part of the scan of a large repository, so this is done once for each path. Only a
+	// file that is read is classified again, with its contents.
+	unreads := make(map[string]fileCounts, len(files))
 	for _, file := range files {
-		if hasInterfaceFile(file) {
+		unread := unreadCounts(file)
+		unreads[file] = unread
+		if unread.view {
 			views[file] = interfaceSource
 		}
-		if unread := unreadCounts(file); !unread.testsPartial && !unread.screensPartial {
+		if !unread.testsPartial && !unread.screensPartial {
 			continue
 		}
 		group := sources[file]
@@ -245,7 +253,7 @@ func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.Repo
 	found := make([]fileCounts, len(candidates))
 	sideBySide(len(candidates), func(i int) {
 		c := candidates[i]
-		found[i] = unreadCounts(c.file)
+		found[i] = unreads[c.file]
 		if c.limit < 0 || ctx.Err() != nil {
 			return
 		}
@@ -274,7 +282,7 @@ func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.Repo
 	}
 	// Eligibility follows every tracked view file, independently of the four display examples.
 	for file := range views {
-		if !hasInterfaceFile(file) {
+		if !unreads[file].view {
 			continue
 		}
 		g := groups[sources[file]]

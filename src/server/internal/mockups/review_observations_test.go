@@ -2,14 +2,13 @@ package mockups
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 func TestObservedOutcome(t *testing.T) {
@@ -52,18 +51,10 @@ func TestReviewObservations(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			var db *store.Store
-			var err error
 			if mode == "sqlite" {
-				db, err = store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "reviews.sqlite"))
+				db = migrated.OpenSQLite(t, projects.Migrations())
 			} else {
-				db, err = store.Open(ctx, storetest.NewDatabase(t, "reviewproof"), store.ConnectionPolicy{})
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(db.Close)
-			if err := db.Migrate(ctx, projects.Migrations()); err != nil {
-				t.Fatal(err)
+				db = migrated.NewStore(t, "reviewproof", projects.Migrations())
 			}
 			// Worker history reads this table while migrating the board.
 			if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
@@ -75,7 +66,7 @@ func TestReviewObservations(t *testing.T) {
 			if err := db.Migrate(ctx, projects.Migrations(), board.Migrations(), Migrations()); err != nil {
 				t.Fatal(err)
 			}
-			err = db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 				for i, stmt := range []string{
 					`INSERT INTO agents VALUES ('review','p','reviewer',2,'working')`,
 					`INSERT INTO sprints(id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)

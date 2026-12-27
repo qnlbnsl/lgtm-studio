@@ -80,6 +80,13 @@ export function renderSpec(job, masterNames) {
   return { jsx, images, placements };
 }
 
+// What the page showed around the element decides whether a missing part can be seen.
+export function backdropProblem(job) {
+  if (job.Kind === 'component' && !job.Capture.spec.picture?.backdrop) {
+    return 'This state was captured without the page behind it. Capture it again.';
+  }
+}
+
 // A first save may be present even when Studio lost the machine reply.
 // A nested layer or a different kind of node cannot stand in for the item.
 export function importedRoot(graph, job) {

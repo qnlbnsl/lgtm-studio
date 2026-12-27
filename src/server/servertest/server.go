@@ -29,7 +29,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/app"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/porttest"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault/vaulttest"
 )
 
@@ -45,8 +45,6 @@ type Options struct {
 	Log io.Writer
 	// LinkSeams lets tests observe link phases on start and after restart.
 	LinkSeams LinkSeams
-	// PreparedSchema starts the fixture with a private copy of an empty, migrated database.
-	PreparedSchema bool
 	// ConfigurePostgres configures a fresh copy of the pool settings before each launch.
 	ConfigurePostgres func(*pgxpool.Config)
 	// Limits sets the service time limits for each launch. A zero field uses the production value.
@@ -109,15 +107,9 @@ type Server struct {
 // 2026-11-29, and sign-ins of many paired cases side by side ran past ten seconds on a loaded host.
 const clientTimeout = 30 * time.Second
 
-func dedicatedSettings(t testing.TB, prepared bool) map[string]string {
+func dedicatedSettings(t testing.TB) map[string]string {
 	t.Helper()
-	var database *pgxpool.Config
-	if prepared {
-		database = postgresTemplate.NewDatabase(t)
-	} else {
-		database = storetest.NewDatabase(t, "public")
-	}
-	conn := database.ConnConfig
+	conn := migrated.NewDatabase(t, "public", serverSchema...).ConnConfig
 
 	// The fixture's credential file is readable only by the process owner.
 	passwordFile := filepath.Join(t.TempDir(), "postgres.password")
@@ -159,15 +151,13 @@ func prepare(t testing.TB, options Options) *Server {
 			"LGTM_SERVER_PROFILE": "local",
 			"LGTM_DATA_FOLDER":    filepath.Join(t.TempDir(), "server"),
 		}
-		if options.PreparedSchema {
-			dir := env["LGTM_DATA_FOLDER"]
-			if err := platform.Mkdir(dir); err != nil {
-				t.Fatal(err)
-			}
-			sqliteTemplate(t, filepath.Join(dir, "studio.sqlite"))
+		dir := env["LGTM_DATA_FOLDER"]
+		if err := platform.Mkdir(dir); err != nil {
+			t.Fatal(err)
 		}
+		migrated.SQLiteFile(t, filepath.Join(dir, "studio.sqlite"), serverSchema...)
 	} else {
-		env = dedicatedSettings(t, options.PreparedSchema)
+		env = dedicatedSettings(t)
 	}
 	port := porttest.Hold(t)
 	listen := port.Address()

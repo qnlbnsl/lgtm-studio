@@ -158,3 +158,17 @@ func TestTemplatesOfEqualMigrationsShareOneDatabase(t *testing.T) {
 		t.Fatalf("the template was prepared %d times, want 1", n)
 	}
 }
+
+func TestKeyIgnoresTheOrderOfTheParts(t *testing.T) {
+	t.Parallel()
+	part := func(name string) store.Migrations {
+		return store.Migrations{Part: name, Files: fstest.MapFS{"0001_" + name + ".sql": &fstest.MapFile{Data: []byte("CREATE TABLE " + name + " (id text);")}}}
+	}
+	first, err := Key(part("gadgets"), part("widgets"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second, err := Key(part("widgets"), part("gadgets")); err != nil || second != first {
+		t.Fatalf("the parts in another order have the key %q and the error %v, want %q", second, err, first)
+	}
+}

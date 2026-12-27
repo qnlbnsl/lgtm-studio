@@ -183,8 +183,8 @@ messageTest('the empty channel centers its icon and label within the post area',
   expect(gap).toBeLessThan(3);
 });
 
-messageTest('the phone Message board names its channel chooser', async ({ page, rig }, info) => {
-  messageTest.skip(info.project.name !== 'phone', 'The channel chooser is shown on the phone.');
+messageTest('the Message board names its channel chooser in a narrow window', async ({ page, rig }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await openMessages(page, rig, 'message-board/waiting');
   await page.getByRole('button', { name: 'Choose a channel', ...exact }).click();
   await page.getByRole('menuitemradio', { name: /^#Message project/ }).click();

@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	migratedstore "github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
 )
 
@@ -44,7 +45,18 @@ func (k *testUserKeys) Load(_ context.Context, _, id string) ([]byte, error) {
 	return bytes.Clone(k.key), nil
 }
 
+// localConfig is the configuration of a server whose database already has its tables. The migrations are most of
+// the work of a first start, and TestLocalProfileRestart covers them from an absent data folder.
 func localConfig(t *testing.T) config.Config {
+	t.Helper()
+	cfg := firstStartConfig(t)
+	sqliteCheck(t, makeWorkspace(cfg.DataFolder))
+	migratedstore.SQLiteFile(t, filepath.Join(cfg.DataFolder, "studio.sqlite"), migrations()...)
+	return cfg
+}
+
+// firstStartConfig is the configuration of a server that never ran. Its data folder does not exist.
+func firstStartConfig(t *testing.T) config.Config {
 	t.Helper()
 	values := map[string]string{
 		"LGTM_SERVER_PROFILE": "local",
@@ -86,7 +98,7 @@ func startLocalWith(t *testing.T, cfg config.Config, keys *testUserKeys, limits 
 
 func TestLocalProfileRestart(t *testing.T) {
 	t.Parallel()
-	cfg, keys := localConfig(t), new(testUserKeys)
+	cfg, keys := firstStartConfig(t), new(testUserKeys)
 	if _, err := CreateLocalJoinToken(t.Context(), cfg, keys, true); err == nil {
 		t.Fatal("A join command initialized the local server.")
 	}

@@ -20,7 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 // The tokens of the tests. Each is long enough to be found in any row or reply that leaks it.
@@ -83,20 +83,18 @@ type fixture struct {
 
 func newFixture(t *testing.T, schema string) *fixture {
 	t.Helper()
-	config := storetest.NewDatabase(t, schema)
-	ctx := t.Context()
-	s, err := store.Open(ctx, config, store.ConnectionPolicy{})
-	if err != nil {
-		t.Fatalf("Opening the fixture store failed: %v", err)
-	}
-	return fixtureWithStore(t, s)
+	return fixtureWithStore(t, migrated.NewStore(t, schema, fixtureMigrations()...))
+}
+
+func fixtureMigrations() []store.Migrations {
+	return []store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
+		agents.Migrations(), Migrations()}
 }
 
 func fixtureWithStore(t *testing.T, s *store.Store) *fixture {
 	t.Helper()
 	t.Cleanup(s.Close)
-	if err := s.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
-		agents.Migrations(), Migrations()); err != nil {
+	if err := s.Migrate(t.Context(), fixtureMigrations()...); err != nil {
 		t.Fatalf("Applying the migrations failed: %v", err)
 	}
 	secrets := &memorySecrets{values: map[string][]byte{}}

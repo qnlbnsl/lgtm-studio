@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +21,7 @@ import (
 	serverlink "github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 // previewSelection imports the interface of one of three applications now.
@@ -490,14 +490,7 @@ func TestImportTeamBrowserAccess(t *testing.T) {
 }
 
 func personalPreviewFixture(t *testing.T) *fixture {
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "previews.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, Migrations())
 	return fixtureOnStore(t, db)
 }
 

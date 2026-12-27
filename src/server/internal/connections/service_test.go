@@ -23,7 +23,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 // The tokens of the stand-in. Each is long enough to be found in any reply or row that leaks it.
@@ -147,16 +147,13 @@ type fixture struct {
 
 func newFixture(t *testing.T, schema string) *fixture {
 	t.Helper()
-	config := storetest.NewDatabase(t, schema)
+	config := migrated.NewDatabase(t, schema, machines.Migrations(), projects.Migrations(), connections.Migrations())
 	ctx := t.Context()
 	s, err := store.Open(ctx, config, store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatalf("Opening the fixture store failed: %v", err)
 	}
 	t.Cleanup(s.Close)
-	if err := s.Migrate(ctx, machines.Migrations(), projects.Migrations(), connections.Migrations()); err != nil {
-		t.Fatalf("Applying the migrations failed: %v", err)
-	}
 	gh := &gitHub{logins: map[string]string{}, repos: map[string][]standInRepo{}}
 	api := httptest.NewServer(gh)
 	t.Cleanup(api.Close)
@@ -556,7 +553,7 @@ func (g *beginGate) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndD
 // its token from B must still be in OpenBao.
 func TestConcurrentConnectKeepsTheStoredToken(t *testing.T) {
 	t.Parallel()
-	config := storetest.NewDatabase(t, "connections_race")
+	config := migrated.NewDatabase(t, "connections_race", machines.Migrations(), projects.Migrations(), connections.Migrations())
 	gate := &beginGate{release: make(chan struct{})}
 	config.ConnConfig.Tracer = gate
 	ctx := t.Context()
@@ -565,9 +562,6 @@ func TestConcurrentConnectKeepsTheStoredToken(t *testing.T) {
 		t.Fatalf("Opening the fixture store failed: %v", err)
 	}
 	t.Cleanup(s.Close)
-	if err := s.Migrate(ctx, machines.Migrations(), projects.Migrations(), connections.Migrations()); err != nil {
-		t.Fatalf("Applying the migrations failed: %v", err)
-	}
 	const newerOctoToken = "ghp_octoNEWERtokenThatReplacesTheOld4"
 	gh := &gitHub{logins: map[string]string{octoToken: "Octo", newerOctoToken: "Octo"}, repos: map[string][]standInRepo{}}
 	api := httptest.NewServer(gh)
