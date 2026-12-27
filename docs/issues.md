@@ -7345,3 +7345,18 @@ An import that shows numbered lists or code therefore cannot be finished complet
 What must hold: a faithful capture of both kinds of text passes its check.
 Every deployment mode behaves in the same way.
 Where: `marker` in `tools/ui-capture/lib/capture.js`, and `deploy/openpencil-tools/`.
+
+## 2755. The number of components to draw jumps during an import, and it counts states
+
+Found by the owner on 2026-12-27 during an import. State: open. Priority: P2.
+The page first named about 100 components, and later 553.
+The team lead registers its components in parts, and Studio counts only what is registered.
+The team had listed 538 states about half an hour before Studio knew them all.
+The number also counts every state of a component, so 51 components appear as 553.
+One component alone has 90 states, one for each role, state and size.
+What must hold: the total is known before the drawing starts, or the page says that it is still growing.
+The page tells components from their states.
+A team lists a combination of states only when it looks different in a way that matters.
+The new texts need the approval of the owner before they are built.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/mockups/ui_inventory.go`, `src/client/ui/src/screens/import-center/progress-model.ts`, and the brief in `src/server/internal/board/import_prompts.go`.
