@@ -273,6 +273,12 @@ test('A page keeps its check only while its node and every master stay unchanged
   assert.notEqual(before.get('m'),after.get('m'));
   assert.notEqual(before.get('p'),after.get('p'));
   assert.equal(before.get('q'),after.get('q'));
+  nodes.get('m').childIds=['t'];
+  nodes.set('t',{id:'t',type:'TEXT',parentId:'m',fills:['red']});
+  const detailed=()=>checkedRoots(graph,[{Masters:{button:'m'}}]).get('p');
+  const red=detailed();
+  nodes.get('t').fills=['green'];
+  assert.notEqual(detailed(),red);
   nodes.delete('m');
   assert.equal(checkedRoots(graph).has('p'),false);
 });
@@ -293,4 +299,24 @@ test('The proof sees raw glyph bytes and their type without changing the stored 
   node.derivedTextGlyphs=[new Int8Array(glyph)];
   assert.equal(snapshot(graph,node),original);
   assert.notEqual(proof(),before);
+});
+
+test('The save proof catches moved and deleted layers without serializing every glyph',async()=>{
+  const {checkedRoots}=await import('./ui-spec.mjs');
+  const root={id:'page',parentId:'c',type:'FRAME',childIds:['t']};
+  const text={id:'t',parentId:'page',type:'TEXT',x:0,get derivedTextGlyphs(){ throw Error('Unrelated glyph data read'); }};
+  const nodes=new Map([['c',{type:'CANVAS'}],['page',root],['t',text]]);
+  const graph={nodes,getNode:id=>nodes.get(id),getChildren:id=>(nodes.get(id).childIds||[]).map(c=>nodes.get(c))};
+  const proof=()=>checkedRoots(graph).get('page');
+  const initial=proof();
+  text.x=20;
+  assert.notEqual(proof(),initial);
+  text.x=0;
+  text.source={fig:{rawNodeFields:{prototypeInteractions:[{destinationId:'q'}]}}};
+  assert.notEqual(proof(),initial);
+  root.childIds=[];
+  nodes.delete('t');
+  assert.notEqual(proof(),initial);
+  nodes.delete('page');
+  assert.equal(proof(),undefined);
 });

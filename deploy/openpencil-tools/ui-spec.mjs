@@ -113,7 +113,7 @@ export function snapshot(graph, root) {
 
 // The persistent edit guard must keep its original encoding. Only the
 // short-lived proof hashes binary fields directly, framed by type and size.
-function layerHash(graph,root,proof) {
+function layerHash(graph,root,proof,deep=true) {
   const hash = createHash('sha256');
   let fields = 0;
   function visit(node) {
@@ -147,7 +147,7 @@ function layerHash(graph,root,proof) {
       if (!value || typeof value !== 'object' || Array.isArray(value) || ArrayBuffer.isView(value)) return value;
       return Object.fromEntries(Object.keys(value).sort().map(key => [key,value[key]]));
     }));
-    if (node.type !== 'INSTANCE') graph.getChildren(node.id).forEach(visit);
+    if (deep && node.type !== 'INSTANCE') graph.getChildren(node.id).forEach(visit);
   }
   visit(root);
   if (proof) hash.update(String(fields));
@@ -316,25 +316,40 @@ export function placementProblem(graph,root,job) {
 
 export const placementMatches = (graph,root,job) => !placementProblem(graph,root,job);
 
-// The editor snapshot deliberately ignores the expanded children of an
-// instance. Include its master's snapshot in the proof for a saved check.
-// Imported components have no nested instances. Decline to carry a check
-// across an unknown or nested master, including an owner's custom artwork.
-export function checkedRoots(graph) {
-  const roots = new Map();
-  const masters = new Map();
-  for (const node of graph.nodes.values()) {
-    if (graph.getNode(node.parentId)?.type !== 'CANVAS') continue;
-    if (node.type === 'COMPONENT' && !instances(graph,node,{}).length) {
-      const digest = layerHash(graph,node,true);
-      masters.set(node.id,digest);
-      roots.set(node.id,digest);
+// This guards Studio's own round trip, not an arbitrary editor change.
+// The server requires the exact input digest, clears the edited items and
+// click dependencies, and still requires renders of the registered file
+// for delivery. Keep the expensive full proof for masters used in this edit.
+export function checkedRoots(graph, jobs = []) {
+  const detailed = new Set(jobs.flatMap(j=>[j.Node,...Object.values(j.Masters)]));
+  const roots = new Map(), frames = [];
+  function proof(root) {
+    const hash = createHash('sha256');
+    const full = root.type==='COMPONENT' && detailed.has(root.id);
+    hash.update(layerHash(graph,root,true,full));
+    let known = true;
+    // Include the ordered structure and geometry without serializing the
+    // glyphs, fills and paths of every descendant on unrelated screens.
+    function visit(n) {
+      if (!n) { known=false; return; }
+      if (n!==root) hash.update(JSON.stringify([n.id,n.parentId,n.type,n.name,n.x,n.y,n.width,n.height,n.text,
+        n.componentId,n.source?.fig?.rawNodeFields?.prototypeInteractions,n.prototypeInteractions]));
+      if (n.type==='INSTANCE') {
+        const master = roots.get(n.componentId);
+        if (root.type==='COMPONENT' || !master) known=false;
+        else hash.update(master).update(layerHash(graph,n,true));
+        return;
+      }
+      for (const child of graph.getChildren(n.id)) visit(child);
     }
+    visit(root);
+    if (known) roots.set(root.id,hash.digest('hex'));
   }
   for (const node of graph.nodes.values()) {
-    if (node.type !== 'FRAME' || graph.getNode(node.parentId)?.type !== 'CANVAS') continue;
-    const dependencies = instances(graph,node,{}).map(i => masters.get(graph.getNode(i.node_id)?.componentId));
-    if (dependencies.every(Boolean)) roots.set(node.id,[layerHash(graph,node,true),...dependencies].join('/'));
+    if (graph.getNode(node.parentId)?.type!=='CANVAS') continue;
+    if (node.type==='COMPONENT') proof(node);
+    if (node.type==='FRAME') frames.push(node);
   }
+  for (const frame of frames) proof(frame);
   return roots;
 }

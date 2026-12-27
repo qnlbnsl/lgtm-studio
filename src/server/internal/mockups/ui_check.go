@@ -492,9 +492,15 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 	// too. Keep the original plan untouched for the final authorization.
 	comparison := *j
 	var live uiCapture
-	var rendered struct{ Interaction bool }
+	var rendered struct {
+		Interaction bool
+		Error       string
+	}
 	if json.Unmarshal(raw, &rendered) != nil {
 		return toolRefusal(errMachineReply)
+	}
+	if rendered.Error != "" {
+		return previewUnavailable(uiSentence(rendered.Error)), nil
 	}
 	replacement := req.GetCheckUiItem().GetPreviewId() != ""
 	// The current preview replay also attests to the comparator version.

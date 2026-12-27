@@ -28464,7 +28464,7 @@ Measured on 2026-12-27 during an import. State: closed. Priority: P1.
 With about 200 states in the drawing, a capture of one state took about 10 seconds, and its check took about 7 seconds.
 The editor opened the whole drawing four or five times for each capture, so every new state made the next one slower.
 A capture into a drawing with all states of the import would have reached the limit of 45 seconds.
-The import has 936 states, and only a team lead captures shared components, so the other teams wait for one agent.
+The import has 943 states, and only a team lead captures shared components, so the other teams wait for one agent.
 Each later capture into the same drawing also takes back the finished checks, so they run again.
 What must hold: an agent hands Studio a list of declared states, and Studio captures and checks them one after another without the agent.
 The agent gets one answer with the states that passed and the states that need a decision.
@@ -28475,14 +28475,20 @@ Where: `capture_ui_page` and `check_ui_item`, with `ui_drawing.go` and `ui_check
 On 2026-12-27, the server began saving lists of up to 128 states in both deployment modes.
 The agent gives each attempt a name.
 After a lost answer, the agent can read the result by that name.
-The server takes one group of up to 16 states per team in turn.
+The server gives each team a turn of up to 32 captures or 64 checks.
+The editor can finish a turn early to stay within the time and size limits.
+Only an interface import gets five minutes in the editor.
+A stop cancels a wait for the file or the editor.
+The states in a group share their primary fonts.
+The editor also receives each distinct fallback font subset once.
 A group ends before a page that needs a component from the group.
 The editor draws the group in memory.
 It saves the drawing once per group.
 It reopens that file to check the layers and render the pictures.
-The editor reads the glyph bytes directly when it compares the layers before and after the save.
-The stored snapshots that protect a person's edits keep their original encoding.
-The server splits a failed group to isolate the bad state.
+A rejected input leaves the preceding drawings intact.
+A failed render leaves the other checks intact.
+After an interrupted render, the server uses the saved receipts to resume the missing checks.
+If the editor cannot return a safe partial drawing, the server splits the group.
 An unexpected server error gives the other teams a turn while the affected list waits.
 After three attempts, the server records the failure for that state.
 The list continues with the next state.
@@ -28497,14 +28503,24 @@ The agent gets one notice with the counts, the keys that passed and the reasons 
 
 The old check described the bytes of the whole drawing.
 A later save changed those bytes even when it changed an unrelated layer.
-The editor now compares the layer and its component masters before and after a save.
-The server keeps a check only when it can trace the input file and prove that the state and its dependencies stayed the same.
+The server carries a check across its own save only from the exact input file.
+It withdraws checks for edited states, dependent pages and sources of clicks to changed targets.
+The editor checks the layer structure, geometry and links across the save.
+It compares all the properties of the component masters involved in the group.
+It skips the glyph data of unrelated pages.
+The stored snapshots that protect a person's edits keep their original encoding.
 The runner uses up to two comparison processes for the pictures of the group.
 Studio reuses a comparison only when the browser picture, the rendered picture, the specification, the kind and the comparison code all match.
 The decisions for the same evidence still apply.
 The Import lead's final checks still render every state from the registered file.
 Each state still needs its placement and its interactions checked.
-The original file digest still governs delivery.
+Delivery requires a passing check against the digest of the registered file.
+
+On 2026-12-27, a copy grown with real page layers reached 175,168 nodes.
+The editor drew and checked 32 pages in 132.31 seconds.
+It checked 64 saved pages in 46.75 seconds.
+The capture inputs used the geometry and text of the original pages with substitute vector paths and a bundled font.
+These times exclude the live preview and the runner.
 
 The checks include `TestUILists`, `TestUIComparisonReuse`, `TestUIComparisonBatch`, `TestUICheckValidity`, `TestWholeImportWithItsInterface` and `TestImportWithThreeInterfaceTeams`.
 Where: `src/server/internal/mockups/ui_list.go`, `src/server/internal/mockups/ui_group.go`, `src/server/internal/mockups/ui_drawing.go`, `src/server/internal/mockups/ui_check.go`, `src/runner/internal/serve/ui_capture.go` and `deploy/openpencil-tools/ui-import.mjs`.

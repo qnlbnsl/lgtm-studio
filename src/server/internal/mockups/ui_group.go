@@ -8,6 +8,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 // The plan remains immutable for the last authorization, while job receives
 // browser pixels and the editor's saved placement identifiers.
 type uiPart struct {
+	fonts   json.RawMessage // Union for the editor only, on the first part.
 	index   int
 	req     *pb.CallToolRequest
 	c       caller
@@ -37,12 +39,71 @@ type uiBatch struct {
 	Jobs   []uiJob
 }
 type uiBatchResult struct {
-	Drawings  []uiDrawing
-	Checks    []json.RawMessage
-	Unchanged []string
+	RetryPrefix int
+	NextError   string
+	Drawings    []uiDrawing
+	Checks      []json.RawMessage
+	Unchanged   []string
 }
 
-const groupLimit = 16
+const (
+	captureLimit = 32
+	checkLimit   = 64
+)
+
+// Keep the primary faces in capture order. A "from" entry is a fallback
+// for a particular family and style. Two subsets from the same face can
+// contain different characters, so deduplicate only complete entries.
+type uiFonts struct {
+	primary []string
+	pieces  map[string]bool
+	faces   []json.RawMessage
+	size    int
+}
+
+func (f *uiFonts) add(data json.RawMessage, room int) bool {
+	var faces []json.RawMessage
+	if len(data) > 0 && json.Unmarshal(data, &faces) != nil {
+		return false
+	}
+	var primary []string
+	var extra []json.RawMessage
+	size := f.size
+	added := map[string]bool{}
+	for _, face := range faces {
+		var meta struct{ From string }
+		if json.Unmarshal(face, &meta) != nil {
+			return false
+		}
+		if meta.From == "" {
+			primary = append(primary, string(face))
+			if f.pieces == nil {
+				size += len(face) + 1
+			}
+		} else if !f.pieces[string(face)] && !added[string(face)] {
+			added[string(face)] = true
+			extra = append(extra, face)
+			size += len(face) + 1
+		}
+	}
+	if size > room || f.pieces != nil && !slices.Equal(primary, f.primary) {
+		return false
+	}
+	if f.pieces == nil {
+		f.pieces = map[string]bool{}
+		f.primary = primary
+		f.faces = make([]json.RawMessage, 0, len(faces))
+		for _, face := range primary {
+			f.faces = append(f.faces, json.RawMessage(face))
+		}
+	}
+	for _, face := range extra {
+		f.pieces[string(face)] = true
+		f.faces = append(f.faces, face)
+	}
+	f.size = size
+	return true
+}
 
 // Four live browser requests leave room for other preview work. The runner
 // additionally limits CPU-bound comparison work to two processes.
@@ -59,10 +120,14 @@ func parallelUI(parts []uiPart, run func(*uiPart)) {
 func (s *Service) planGroup(ctx context.Context, l *uiList) ([]uiPart, error) {
 	start := l.done()
 	capture := l.input.States[start].Script != nil
-	parts := make([]uiPart, 0, groupLimit)
-	budget := time.Now().Add(8 * time.Second)
+	parts := make([]uiPart, 0, checkLimit)
+	budget := time.Now().Add(45 * time.Second)
+	var fonts uiFonts
 	size := 0
-	limit := groupLimit
+	limit := checkLimit
+	if capture {
+		limit = captureLimit
+	}
 	if l.progress.Limit > 0 {
 		limit = min(limit, l.progress.Limit)
 	}
@@ -131,12 +196,11 @@ func (s *Service) planGroup(ctx context.Context, l *uiList) ([]uiPart, error) {
 				l.record(p.job.Key, previewUnavailable(p.err.Error()))
 				return nil, nil
 			}
-			if i == 0 {
-				size += len(p.job.Capture.Fonts)
-			}
 			size += len(p.job.Capture.Spec) + len(p.job.Capture.State)
-			// Different captured fonts require separate font managers.
-			if i > 0 && (p.err != nil || size > uiBytes || !bytes.Equal(parts[0].job.Capture.Fonts, p.job.Capture.Fonts)) {
+			if p.err != nil || !fonts.add(p.job.Capture.Fonts, uiBytes-size) {
+				if i == 0 {
+					return nil, errInvalid
+				}
 				parts = parts[:i]
 				break
 			}
@@ -145,6 +209,13 @@ func (s *Service) planGroup(ctx context.Context, l *uiList) ([]uiPart, error) {
 			parts = parts[:min(end, len(parts))]
 			break
 		}
+	}
+	if len(parts) > 0 {
+		merged, err := json.Marshal(fonts.faces)
+		if err != nil {
+			return nil, err
+		}
+		parts[0].fonts = merged
 	}
 	return parts, nil
 }
@@ -210,7 +281,16 @@ func (s *Service) groupTurn(ctx context.Context, l *uiList) error {
 		}
 		return nil
 	}
+	if result.RetryPrefix > 0 {
+		l.progress.Limit = result.RetryPrefix
+		return nil
+	}
 	if capture {
+		parts = parts[:len(result.Drawings)]
+		if len(parts) == 0 {
+			l.record(l.input.States[start].Key, previewUnavailable(result.NextError))
+			return nil
+		}
 		for i := range parts {
 			parts[i].drawing = result.Drawings[i]
 		}
@@ -223,7 +303,16 @@ func (s *Service) groupTurn(ctx context.Context, l *uiList) error {
 		}
 	}
 	replays.Wait()
-	return s.checkGroup(ctx, l, parts, base, result.Checks, live, capture)
+	if l.role != "builder" {
+		parts = parts[:len(result.Checks)]
+	}
+	if err := s.checkGroup(ctx, l, parts, base, result.Checks, live, capture); err != nil {
+		return err
+	}
+	if result.NextError != "" && len(parts) == len(result.Drawings) {
+		l.record(l.input.States[l.done()].Key, previewUnavailable(result.NextError))
+	}
+	return nil
 }
 
 func (s *Service) beginGroupCheck(ctx context.Context, l *uiList, parts []uiPart) error {
@@ -308,11 +397,9 @@ func (s *Service) resumeItem(ctx context.Context, l *uiList, index int, capture 
 
 func (s *Service) renderGroup(ctx context.Context, parts []uiPart, doc []byte, capture, check bool) (uiBatchResult, []byte, error) {
 	batch := uiBatch{Action: parts[0].job.Action, Check: check}
-	for i, part := range parts {
+	for _, part := range parts {
 		job := part.job
-		if i > 0 {
-			job.Capture.Fonts = nil
-		}
+		job.Capture.Fonts = part.fonts
 		job.Capture.Browser = nil
 		batch.Jobs = append(batch.Jobs, job)
 	}
@@ -329,7 +416,23 @@ func (s *Service) renderGroup(ctx context.Context, parts []uiPart, doc []byte, c
 	if e != nil {
 		return result, nil, e
 	}
-	if json.Unmarshal(raw, &result) != nil || check && len(result.Checks) != len(parts) || capture && len(result.Drawings) != len(parts) || !capture && updated != nil {
+	if json.Unmarshal(raw, &result) != nil || !capture && (updated != nil || result.NextError != "") {
+		return result, nil, errMachineReply
+	}
+	n := len(parts)
+	if result.RetryPrefix != 0 {
+		if !capture || updated != nil || result.RetryPrefix < 1 || result.RetryPrefix >= n || len(result.Drawings)+len(result.Checks) != 0 {
+			return result, nil, errMachineReply
+		}
+		return result, nil, nil
+	}
+	if capture {
+		if len(result.Drawings) > n || result.NextError != "" && len(result.Drawings) >= n {
+			return result, nil, errMachineReply
+		}
+		n = len(result.Drawings)
+	}
+	if n == 0 && (result.NextError == "" || updated != nil) || check && (len(result.Checks) > n || n > 0 && len(result.Checks) == 0) {
 		return result, nil, errMachineReply
 	}
 	if capture {

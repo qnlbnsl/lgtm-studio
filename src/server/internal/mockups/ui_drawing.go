@@ -580,6 +580,8 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 		return nil, err
 	}
 	return schedule(ctx, func(ctx context.Context) (*pb.CallToolResponse, error) {
+		ctx, cancel := s.watchUIStop(ctx, c.machine, c.agent, req.StartId)
+		defer cancel()
 		// No capture, render or comparison holds the link's machine lock.
 		var captured *uiCapture
 		if job.Action == "capture" && !unfinished {

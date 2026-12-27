@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { decode } from './lib/png.mjs';
-import { pool, replay, studio, table } from './replay.mjs';
+import { draw, pool, replay, studio, table } from './replay.mjs';
 import { captureSample, samples } from './samples.mjs';
 
 const jobs = Number(process.env.LGTM_UI_TEST_JOBS) || 8;
@@ -92,6 +92,25 @@ test('faithful drawings pass and faulty drawings do not', async t => {
   });
   const items = [...right, ...wrong], rows = await replay(items, { jobs });
   t.diagnostic('\n' + table(rows, items));
+  await t.test('a neighbouring font subset never replaces a sign or leaves an empty box', async () => {
+    const signs = right.filter(item => ['signs', 'signs-entry', 'signs-words', 'japanese', 'signs-label'].includes(item.component));
+    const subsets = signs.flatMap(i => i.capture.fonts).filter(f => f.from && f.data);
+    assert.ok(subsets.some(a => subsets.some(b => a.from === b.from && a.data !== b.data)));
+    const cases = [signs, [...signs].reverse()];
+    const batches = cases.map(items => {
+      const fonts = [...new Map(items.flatMap(i => i.capture.fonts).map(f => [JSON.stringify(f), f])).values()];
+      return { group: items.map((item, i) => ({ ...item, capture: { ...item.capture, fonts: i ? null : fonts } })) };
+    });
+    const answers = await draw(batches, { jobs: 1 });
+    for (const [i, items] of cases.entries()) {
+      assert.equal(answers[i].error, undefined);
+      for (const [n, item] of items.entries()) {
+        const single = rows[right.indexOf(item)], together = answers[i].checks[n];
+        assert.equal(together.placement, true, item.component);
+        assert.deepEqual(together.renders, single.renders, item.component);
+      }
+    }
+  });
   await t.test('the capture keeps nothing of the page that the element covers', () => {
     const { spec: { picture } } = right.find(i => i.component === 'panel').capture, { w, h, data } = decode(Buffer.from(picture.backdrop, 'base64'));
     for (let y = 8; y < h - 8; y++) for (let x = 8; x < w - 8; x++) assert.ok([0, 255].includes(data[(y * w + x) * 4]), `${x},${y}`);

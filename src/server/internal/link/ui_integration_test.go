@@ -40,6 +40,7 @@ const (
 )
 
 type uiPeer struct {
+	blockEditor   func(context.Context)
 	captures      int
 	dropAfterSave bool
 	dropOnStat    bool
@@ -49,6 +50,7 @@ type uiPeer struct {
 	render        []byte
 	unavailable   bool
 	rejectKey     string
+	checkLimit    int
 	groups        []int
 	compares      int
 
@@ -177,6 +179,10 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 }
 
 func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
+	if m.blockEditor != nil {
+		m.blockEditor(req.Context())
+		return nil, io.ErrUnexpectedEOF
+	}
 	if m.unavailable {
 		return nil, io.ErrUnexpectedEOF
 	}
@@ -196,9 +202,11 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 	if jobs := meta.Arguments.Jobs; len(jobs) > 0 {
 		m.groups = append(m.groups, len(jobs))
 		var drawings, checks []any
+		var nextError string
 		for i, job := range jobs {
 			if job.Key == m.rejectKey {
-				return &http.Response{StatusCode: 422, Body: io.NopCloser(strings.NewReader(`{"error":"Cannot reach this selector."}`))}, nil
+				nextError = "Cannot reach this selector."
+				break
 			}
 			nodes := []any{}
 			renders := [][]byte{m.picture}
@@ -217,9 +225,12 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 			drawings = append(drawings, map[string]any{"node": node, "snapshot": "saved", "instances": nodes})
 			checks = append(checks, map[string]any{"placement": true, "interaction": true, "renders": renders})
 		}
-		data, _ := json.Marshal(map[string]any{"unchanged": []string{"1:2"}, "drawings": drawings, "checks": checks})
+		if m.checkLimit > 0 && len(checks) > m.checkLimit {
+			checks = checks[:m.checkLimit]
+		}
+		data, _ := json.Marshal(map[string]any{"unchanged": []string{"1:2"}, "drawings": drawings, "checks": checks, "nextError": nextError})
 		w.WriteField("result", string(data))
-		if meta.Arguments.Action != "check" {
+		if meta.Arguments.Action != "check" && len(drawings) > 0 {
 			w.WriteField("document", fmt.Sprintf("drawing-%d", m.writes))
 		}
 	} else if meta.Arguments.Action == "check" {

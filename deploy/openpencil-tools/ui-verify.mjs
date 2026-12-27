@@ -58,6 +58,25 @@ export async function verifyImport(request) {
   assert.ok(checks.length===2 && checks.every(c=>c.placement && c.interaction && c.renders.length===2));
   const rechecked = await request({operation:'ui_import',arguments:{Action:'check',Jobs:jobs.map((j,i)=>({...j,Action:'check',Node:drawings[i].node}))},canSave:false},group.get('document'));
   assert.deepEqual(JSON.parse(rechecked.get('result')).checks,checks);
+  // A rejected input leaves the prefix saved. The next turn starts
+  // after that rejection and never draws the prefix a second time.
+  const bad = {...jobs[1],Capture:{...jobs[1].Capture,spec:{t:'invalid'}}};
+  const partial = await request({operation:'ui_import',arguments:{Action:'capture',Check:true,Jobs:[jobs[0],bad,jobs[1]]},canSave:true});
+  const prefix = JSON.parse(partial.get('result'));
+  assert.ok(prefix.nextError && prefix.drawings.length===1 && prefix.checks.length===1 && partial.get('document'));
+  // This corrupt image fails after the renderer created a layer. Nothing
+  // from that working copy may escape, including the partially drawn state.
+  const broken = structuredClone(jobs[1]);
+  broken.Capture.spec.children.push({...frame,t:'image',image:'iVBORw0KGgoA='});
+  const dirty=await request({operation:'ui_import',arguments:{Action:'capture',Check:true,Jobs:[jobs[0],broken]},canSave:true});
+  assert.equal(dirty.get('document'),null);
+  assert.equal(JSON.parse(dirty.get('result')).retryPrefix,1);
+  const checkJobs=jobs.map((j,i)=>({...j,Action:'check',Node:drawings[i].node}));
+  const invalid = {...checkJobs[0],Capture:{...checkJobs[0].Capture,spec:frame}};
+  const isolated=await request({operation:'ui_import',arguments:{Action:'check',Jobs:[checkJobs[0],invalid,checkJobs[1]]},canSave:false},group.get('document'));
+  const {checks:individual}=JSON.parse(isolated.get('result'));
+  assert.ok(individual[1].error);
+  assert.deepEqual([individual[0],individual[2]],checks);
   const button = await run(master);
   const adopted = await run({...master,Node:'',Snapshot:'',PendingSnapshot:button.snapshot});
   assert.equal(adopted.node,button.node);

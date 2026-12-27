@@ -262,7 +262,12 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 	start := l.done()
 	l.recoverResults()
 	if start == l.done() && l.done() < len(l.input.States) {
-		err = s.groupTurn(ctx, &l)
+		work, cancel := s.watchUIStop(ctx, l.machine, l.agent, l.start)
+		err = s.groupTurn(work, &l)
+		cancel()
+		if errors.Is(context.Cause(work), errUIStopping) {
+			err = errUIStopping
+		}
 	}
 	l.recoverResults()
 	if ctx.Err() != nil {
@@ -504,4 +509,34 @@ func (l *uiList) current(ctx context.Context, tx *store.Tx) (run, owner string, 
 		return "", "", e
 	}
 	return run, owner, nil
+}
+
+// A stop can arrive while waiting for the drawing lock or during a long
+// render. Cancel both waits and the HTTP request, which kills the editor
+// child. The ordinary plan and stop checks still authorize every save.
+func (s *Service) watchUIStop(parent context.Context, machine, agent, start string) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancelCause(parent)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				var live bool
+				err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+					return tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agents a WHERE a.machine_id=$1 AND a.id=$2 AND a.start_id=$3
+ AND a.state IN ('working','idle') AND NOT EXISTS (SELECT 1 FROM agent_stop_intents WHERE machine_id=$1 AND agent_id=$2 AND start_id=$3))`, machine, agent, start).Scan(&live)
+				})
+				if err == nil && !live {
+					cancel(errUIStopping)
+					return
+				}
+			}
+		}
+	}()
+	return ctx, func() { cancel(nil); <-done }
 }

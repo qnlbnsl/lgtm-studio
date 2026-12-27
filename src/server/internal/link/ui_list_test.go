@@ -3,8 +3,11 @@ package link_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
@@ -69,17 +72,18 @@ func TestUILists(t *testing.T) {
 			if peer.writes != 0 {
 				t.Fatal("list ran inside the call")
 			}
-			// Split the bad group. The next team gets one whole turn.
+			// Save the good prefix. The next team gets one whole turn.
 			peer.rejectKey = a[1]
 			step()
 			svc = restart()
 			step()
-			if !strings.Contains(submit(uiTeam, "second"), b[1]) || peer.writes != 1 || len(peer.groups) != 2 || peer.groups[0] != 3 || peer.groups[1] != 2 {
+			if !strings.Contains(submit(uiTeam, "second"), b[1]) || peer.writes != 2 || len(peer.groups) != 2 || peer.groups[0] != 3 || peer.groups[1] != 2 {
 				t.Fatal("teams did not alternate after the split", peer.groups, peer.writes, notices)
 			}
 			exec("UPDATE agents SET state='idle'")
-			for range 4 {
-				step()
+			step()
+			if len(peer.groups) != 3 || peer.groups[2] != 1 {
+				t.Fatal("replayed the good prefix", peer.groups)
 			}
 			exec("UPDATE agents SET state='working'")
 			result := submit(uiLead, "first", a...)
@@ -121,6 +125,24 @@ func TestUILists(t *testing.T) {
 			step()
 			if peer.writes != 5 || !strings.Contains(submit(uiTeam, "stop"), "stopped") {
 				t.Fatal("stopped work resumed", peer.writes)
+			}
+			submit(uiTeam, "editor-stop", b...)
+			peer.blockEditor = func(ctx context.Context) {
+				if limit, ok := ctx.Deadline(); !ok || time.Until(limit) < 5*time.Minute {
+					t.Error("short import deadline")
+				}
+				exec("INSERT INTO agent_stop_intents VALUES ($1,$2,$3,'owner',clock_timestamp(),false,NULL,false)", uiMachineID, uiTeam, uiStart)
+				select {
+				case <-ctx.Done():
+				case <-time.After(5 * time.Second):
+					t.Error("editor stayed open after stop")
+				}
+			}
+			step()
+			peer.blockEditor = nil
+			exec("DELETE FROM agent_stop_intents")
+			if peer.writes != 5 || !strings.Contains(submit(uiTeam, "editor-stop"), "stopped") {
+				t.Fatal("did not cancel stopped editor")
 			}
 			submit(uiLead, "disconnect", a[0])
 			peer.disconnectOnCheck = true
@@ -231,10 +253,41 @@ func TestUILists(t *testing.T) {
 			if result := submit(uiTeam, "foreign"); peer.writes != 10 || !strings.Contains(result, `"failed_count":1`) {
 				t.Fatal("cross-team capture", result)
 			}
+			// The editor can reach its render budget after saving all 32.
+			// A restart then needs only the 12 missing checks.
+			states := make([]string, 65)
+			for i := range states {
+				states[i] = fmt.Sprint("State", i)
+			}
+			keys := declare(uiTeam, states...)
+			submit(uiTeam, "large", keys...)
+			groups = len(peer.groups)
+			peer.checkLimit = 20
+			step()
+			peer.checkLimit = 0
+			svc = restart()
+			for range 3 {
+				step()
+			}
+			if got := submit(uiTeam, "large"); !slices.Equal(peer.groups[groups:], []int{32, 12, 32, 1}) || peer.writes != 13 || !strings.Contains(got, `"passed_count":65`) {
+				t.Fatal("saved group after partial render", peer.groups[groups:], peer.writes, got)
+			}
+			var items []map[string]string
+			for _, key := range keys {
+				items = append(items, map[string]string{"key": key})
+			}
+			body, _ := json.Marshal(map[string]any{"list_id": "all", "states": items, "preview_id": "preview"})
+			call(uiLead, 916, &pb.CallToolRequest{Tool: &pb.CallToolRequest_Openpencil{Openpencil: &pb.OpenPencilRequest{Operation: "call", Tool: "check_ui_item", ArgumentsJson: string(body)}}})
+			groups = len(peer.groups)
+			step()
+			step()
+			if !slices.Equal(peer.groups[groups:], []int{64, 1}) || !strings.Contains(notices[len(notices)-1], `"passed_count":65`) {
+				t.Fatal("final groups", peer.groups[groups:], notices[len(notices)-1])
+			}
 			exec("UPDATE import_preview_launches SET source_commit='wrong' WHERE preview_id='preview'")
 			submit(uiLead, "stale", a[1])
 			step()
-			if result := submit(uiLead, "stale"); peer.writes != 10 || !strings.Contains(result, "source commit") {
+			if result := submit(uiLead, "stale"); peer.writes != 13 || !strings.Contains(result, "source commit") {
 				t.Fatal("wrong preview revision", result)
 			}
 		})

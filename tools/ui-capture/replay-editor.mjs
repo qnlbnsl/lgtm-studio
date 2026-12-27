@@ -11,7 +11,14 @@ let wake = () => {}, closed = false;
 
 // `spec` is a drawing with a fault, for a test of the comparison. The check still knows the true one.
 // `masters` holds the captures of the components whose instances the state shows, by their keys.
-async function draw({ id, component, state, capture, spec, masters = {} }) {
+async function draw({ id, component, state, capture, spec, masters = {}, group }) {
+  if (group) {
+    const Jobs = group.map(({ component, state, capture }) => ({
+      Kind:'component', Key:key(component + state), Name:component + ' ' + state, Masters:{}, Links:{}, Action:'capture', Capture:capture,
+    }));
+    const { result } = await runUIImport({ Action:'capture', Check:true, Jobs }, null, true, signal);
+    return { id, ...result };
+  }
   let start = null;
   const nodes = {};
   for (const [of, master] of Object.entries(masters)) {

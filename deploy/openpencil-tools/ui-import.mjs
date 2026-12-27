@@ -9,6 +9,7 @@ import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks 
 import { checkedRoots, backdropProblem, flowSource, importedRoot, instances, markForeignText, pictureNote, placementProblem, renderSpec, replaceTree, snapshot } from './ui-spec.mjs';
 import { renderLayer } from './ui-render.mjs';
 import './ui-fonts.mjs';
+import { maxImport } from './adapter.mjs';
 
 const input = await Bun.file('arguments.json').json();
 const file = 'document.fig';
@@ -16,7 +17,6 @@ const load = () => readFigFile(Bun.file(file),{ populate:'all' });
 async function save(graph) {
   const { data } = await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',graph,{renderThumbnail:false});
   await Bun.write(file,data);
-  return load();
 }
 const render = ALL_TOOLS.find(tool=>tool.name==='render');
 
@@ -45,7 +45,7 @@ function prepareCheck(graph,job) {
   };
 }
 
-async function edit(graph,job) {
+async function edit(graph,job,begin) {
   const root = importedRoot(graph,job);
   const recreated = Boolean(job.Node && root?.id !== job.Node);
   if (recreated && job.Action !== 'capture') return { error:'Recapture the missing screen before editing its links.' };
@@ -64,6 +64,7 @@ async function edit(graph,job) {
   if (job.Action === 'flow') {
     const source = job.Flow.instance_id;
     if (!flowSource(graph,root,job)) return {error:'The instance is outside this screen.'};
+    begin();
     if (job.Flow.remove) removePrototypeLinks(graph,source,{trigger:'ON_CLICK'});
     else setPrototypeLink(graph,source,{ destinationId:job.Links[source],trigger:'ON_CLICK',navigation:'NAVIGATE' });
   } else {
@@ -76,7 +77,7 @@ async function edit(graph,job) {
       }
     }
     const { jsx,images } = renderSpec(job,masters);
-    const before = new Set(graph.nodes.keys());
+    const before = new Set(graph.getPages(true).flatMap(page=>page.childIds));
     const figma = new FigmaAPI(graph);
     // Measure only newly authored text with the captured fonts. Existing
     // layers must keep the geometry stored by the person who edited them.
@@ -87,24 +88,33 @@ async function edit(graph,job) {
     installTextMeasurer((node,width)=>renderer.measureTextNode(node,width));
     installTextInkMeasurer(node=>renderer.measureTextInk(node));
     await render.loadFonts(figma,{jsx});
+    begin();
     const result = await render.execute(figma,{jsx});
     if (result?.error) throw Error('Unable to render the captured tree.');
+    // The tool returns the root it created. Search only that subtree,
+    // even when a person's layer elsewhere has the same image marker.
+    const fresh = graph.getNode(result.id);
+    if (!fresh || before.has(fresh.id) || graph.getNode(fresh.parentId)?.type!=='CANVAS' ||
+        fresh.name!==job.Name + ' [' + job.Key.slice(0,12) + ']') throw Error('Missing new frame.');
+    const labels = [], markers = new Map();
+    function collect(n) {
+      if (n.type==='TEXT') labels.push(n.id);
+      if (images.length) markers.set(n.name,n.id);
+      graph.getChildren(n.id).forEach(collect);
+    }
+    collect(fresh);
     for (const item of images) {
-      const layer = figma.currentPage.findOne(n=>n.name===item.marker && !before.has(n.id));
+      const layer = figma.getNodeById(markers.get(item.marker));
       if (!layer) throw Error('Missing image.');
       const image = figma.createImage(Uint8Array.from(atob(item.data),c=>c.charCodeAt(0)));
       layer.fills = [{type:'IMAGE',scaleMode:'FILL',imageHash:image.hash}];
       layer.name = item.name;
     }
-    const labels = [...graph.nodes.values()].filter(n=>n.type==='TEXT' && !before.has(n.id)).map(n=>n.id);
     if (labels.length) {
       await prepareGraphFonts(graph,labels);
       for (const label of labels) sizeAutoResizingText(graph,label);
     }
     flushPendingLayout(graph);
-    const fresh = [...graph.nodes.values()].find(n => !before.has(n.id) &&
-      n.name === job.Name + ' [' + job.Key.slice(0,12) + ']' && graph.getNode(n.parentId)?.type==='CANVAS');
-    if (!fresh) throw Error('Missing new frame.');
     const old = graph.getNode(id);
     const siblings = graph.getChildren(fresh.parentId).filter(n => n.id!==fresh.id);
     const right = siblings.reduce((x,n)=>Math.max(x,n.x+n.width+64),0);
@@ -135,33 +145,47 @@ function describe(graph,job,{id,...changes}) {
 }
 
 async function main() {
-  const jobs = input.Jobs ?? [input];
-  if (!jobs.length || jobs.length>16 || jobs.some(j=>j.Action!==input.Action)) throw Error('Incompatible drawing jobs.');
+  const start = performance.now();
+  let jobs = input.Jobs ?? [input];
+  if (!jobs.length || jobs.length>(input.Action==='check'?64:32) || jobs.some(j=>j.Action!==input.Action)) throw Error('Incompatible drawing jobs.');
   const fonts = jobs[0].Capture.fonts;
   for (const job of jobs.slice(1)) {
     if (job.Capture.fonts && JSON.stringify(job.Capture.fonts)!==JSON.stringify(fonts)) throw Error('Incompatible fonts.');
     job.Capture.fonts = fonts;
   }
-  jobs.forEach(markForeignText);
   let graph = await Bun.file(file).exists() ? await load() : new SceneGraph();
   const result = {};
   if (input.Action!=='check') {
-    const prior = checkedRoots(graph);
+    const prior = checkedRoots(graph,jobs);
+    const planned = jobs;
     const edits = [];
-    const started = performance.now();
+    // Reserve the writer and reopen time before the five-minute limit.
+    const editUntil = performance.now()+60_000;
     for (const job of jobs) {
-      // Leave time for the file writer and the proof before the adapter
-      // deadline. Nothing in this working graph has reached the checkout.
-      if (performance.now()-started>10000) return {error:'Split the drawing group.'};
-      const editResult = await edit(graph,job);
-      if (editResult.error) return editResult;
-      edits.push(editResult);
+      if (edits.length && performance.now()>editUntil) break;
+      let writing = false;
+      try {
+        markForeignText(job);
+        const change = await edit(graph,job,()=>{ writing=true; });
+        if (change.error) { result.nextError=change.error; break; }
+        edits.push(change);
+      } catch (error) {
+        // Never save a partial mutation. The server can retry the exact
+        // clean prefix in one turn instead of searching by bisection.
+        if (writing && edits.length) return {preserved:true,retryPrefix:edits.length};
+        result.nextError='The captured interface tree could not be drawn.';
+        break;
+      }
     }
+    if (!input.Jobs && result.nextError) return {error:result.nextError};
+    jobs = jobs.slice(0,edits.length);
     if (edits.every(e=>e.preserved)) result.preserved=true;
     else {
-      graph = await save(graph);
+      await save(graph);
+      graph = null; // Release the working graph before materializing the proof.
+      graph = await load();
       await Bun.write('edited.fig',Bun.file(file));
-      const current = checkedRoots(graph);
+      const current = checkedRoots(graph,planned);
       result.unchanged = [...prior.keys()].filter(key=>prior.get(key)===current.get(key));
     }
     result.drawings = edits.map((edit,i)=>describe(graph,jobs[i],edit));
@@ -172,11 +196,22 @@ async function main() {
     if (!input.Jobs) return {...result.drawings[0],unchanged:result.unchanged};
   }
   if (input.Action==='check' || input.Check) {
-    const checks = jobs.map(job=>prepareCheck(graph,{...job,Action:'check'}));
+    const checks = jobs.map(job=>{
+      try { if (input.Action==='check') markForeignText(job); return prepareCheck(graph,{...job,Action:'check'}); }
+      catch { return {error:'The saved layer could not be inspected.'}; }
+    });
+    let bytes = Buffer.byteLength(JSON.stringify(result))+32;
     result.checks = [];
     for (const check of checks) {
-      if (check.error) return check;
-      result.checks.push(typeof check==='function' ? await check() : check);
+      // Captures beyond the checked prefix have durable receipts. Only
+      // their checks need a later turn if time or response space runs out.
+      if (result.checks.length && performance.now()-start>220_000) break;
+      let answer;
+      try { answer = typeof check==='function' ? await check() : check; }
+      catch { answer = {error:'The saved layer could not be rendered.'}; }
+      bytes += Buffer.byteLength(JSON.stringify(answer))+1;
+      if (input.Jobs && bytes>maxImport && result.checks.length) break;
+      result.checks.push(answer);
     }
     if (!input.Jobs) return result.checks[0];
   }
