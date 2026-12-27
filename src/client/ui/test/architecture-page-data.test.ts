@@ -127,7 +127,7 @@ describe('reading a graph in parts', () => {
     const reader = graphReader(scope, 'g1');
     expect(graphReader(scope, 'g1')).toBe(reader);
     await Promise.all([reader.graph('repo'), reader.graph('repo')]);
-    await reader.graph('repo');
+    expect((await reader.graph('repo')).info?.id).toBe('g1');
     expect(getGraph).toHaveBeenCalledTimes(1);
     const query = { itemId: 'a:web', page: 0, hiddenKinds: [], hiddenStatuses: [] };
     expect(reader.boardNow(query)).toBeUndefined();
@@ -488,15 +488,14 @@ describe('the list of Design pages', () => {
     expect(pages[0]!.hidesRowInFocus).toBe(true);
     offers.mockRestore();
   });
-
-  it('reads a graph without its lists as a graph', () => {
-    expect(create(ArchitectureGraphSchema, { info: { id: 'g1' } }).info?.id).toBe('g1');
-  });
 });
 
 describe('how far the agent got', () => {
   const info = (fields: Parameters<typeof create<typeof ArchitectureGraphInfoSchema>>[1]) => create(ArchitectureGraphInfoSchema, fields);
-  it('reads an older saved graph by its flag, and never calls it incomplete', () => {
+  it('uses the review flag when a graph has no analysis and never calls it incomplete', () => {
+    const blueprint = info({ blueprint: true, agentReviewed: true });
+    expect(analysisOf(blueprint)).toBe(ArchitectureAnalysis.COMPLETE);
+    expect(incompleteView(blueprint)).toBeNull();
     expect(analysisOf(info({ agentReviewed: true }))).toBe(ArchitectureAnalysis.COMPLETE);
     expect(analysisOf(info({ agentReviewed: false }))).toBe(ArchitectureAnalysis.SCAN_ONLY);
     expect(incompleteView(info({ agentReviewed: true }))).toBeNull();

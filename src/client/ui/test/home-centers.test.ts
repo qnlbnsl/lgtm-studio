@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, test } from 'vitest';
 import {
   centerTabs, pickCenter, countRows, inScope, joinWords, landingIndex, mergeShown, moveTo, nearestSize, newCenterName, nextSort,

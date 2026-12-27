@@ -49,5 +49,15 @@ jobs:
         run: |
           pnpm typecheck
           pnpm exec vitest run
+      - name: Check the editor tools and the local picture comparisons
+        run: pnpm test:tools
+      - name: Check the candidate, remote and preflight scripts
+        run: pnpm test:python
+      - name: Install Chromium and the locked Electron runtime
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          node src/client/electron/node_modules/electron/install.js
       - name: Type-check and unit-test the desktop
-        run: bash scripts/check-desktop.sh
+        run: bash scripts/check-desktop.sh --contracts-checked
+      - name: Check the desktop launch window
+        run: pnpm test:launch

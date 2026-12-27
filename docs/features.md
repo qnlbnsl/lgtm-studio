@@ -30,6 +30,10 @@ They also describe how to check that an agent can finish the work it receives.
 
 ## Stabilize Studio after importing its repository
 
+- **Tablet and phone browser tests** (agreed, 2026-12-27). Restore routine tablet and phone runs when their layouts are designed.
+  Until then, run the desktop project and check sorting, keyboard focus and channel selection in narrow windows.
+  Set `LGTM_TEST_PHONE=1` to include the phone project in `pnpm test:browser`.
+
 - **[Candidate installation](candidate.md)** (agreed, 2026-12-22). Studio can test a changed checkout in a separate installation while keeping the task.
 
 On 2026-12-18, the owner chose to use Studio to review its own backlog after import.

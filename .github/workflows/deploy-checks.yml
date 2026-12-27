@@ -26,3 +26,35 @@ jobs:
           bash deploy/test/website-start-test.sh
           bash deploy/test/test-ports-test.sh
           bash deploy/test/restore-policy.sh
+
+  editor:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      LGTM_IMAGE_TAG: checks-${{ github.run_id }}
+      LGTM_UI_TEST_JOBS: '2'
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '26.13.0'
+      - name: Install the capture program and Chromium
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/lgtm-pnpm" pnpm@12.16.1
+          export PATH="$RUNNER_TEMP/lgtm-pnpm/bin:$PATH"
+          echo "$RUNNER_TEMP/lgtm-pnpm/bin" >> "$GITHUB_PATH"
+          pnpm --filter lgtm-studio install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+      - name: Test the review browser in its own image
+        run: |
+          docker compose -f deploy/compose.yaml build review-browser
+          docker run --rm --init --network none --shm-size 256m \
+            -v "$PWD/deploy/review-browser/browser.test.mjs:/opt/studio/browser.test.mjs:ro" \
+            -v "$PWD/deploy/review-browser/scheduling.test.mjs:/opt/studio/scheduling.test.mjs:ro" \
+            "lgtm-review-browser:$LGTM_IMAGE_TAG" node --test browser.test.mjs scheduling.test.mjs
+      - name: Compare captures with drawings from this checkout's editor
+        run: |
+          docker compose -f deploy/compose.yaml build editor
+          LGTM_UI_EDITOR_IMAGE="lgtm-editor:$LGTM_IMAGE_TAG" pnpm test:ui-capture
