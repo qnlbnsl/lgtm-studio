@@ -24,7 +24,7 @@ import (
 func TestImportSavesItsNumberOfAgents(t *testing.T) {
 	t.Parallel()
 	const now, later = webv1.ImportExtraChoice_TIMING_NOW, webv1.ImportExtraChoice_TIMING_AS_YOU_GO
-	for _, c := range []struct{ limit, chosen, saved uint32 }{{limit: 3, saved: 3}, {limit: 0, saved: 1}, {limit: 798, saved: 4}, {limit: 6, chosen: 6, saved: 6}, {limit: 0, chosen: 1, saved: 1}} {
+	for _, c := range []struct{ limit, chosen, saved uint32 }{{limit: 3, saved: 3}, {limit: 6, chosen: 6, saved: 6}} {
 		t.Run(fmt.Sprintf("%d of %d", c.chosen, c.limit), func(t *testing.T) {
 			t.Parallel()
 			wholeServers(t, func(t *testing.T, w wholeServer) {

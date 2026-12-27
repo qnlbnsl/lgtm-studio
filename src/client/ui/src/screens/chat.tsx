@@ -404,7 +404,7 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
       label={tx('mission.lead_rows.conversation_with_the_name', { name: agent.name.toLowerCase() })}
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
     {importProject?.kind === 'import' && importProject.lead === agent.id && importActive(importProject) && deliverablesReady(importProject) &&
-      <section class="chat-decision" aria-live="polite">
+      <section class="chat-ready" aria-live="polite">
         <div class="row">{tx('chat.real_agent_thread.import_ready')}</div>
         <ReviewDeliverables project={importProject} />
       </section>}

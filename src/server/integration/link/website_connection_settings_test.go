@@ -147,6 +147,7 @@ func TestSettingsAccountClearBrowser(t *testing.T) {
 	machineID := joined.Msg.GetMachineId()
 	approve(t, clients, machineID, "Restriction fixture")
 	db := openObserver(t, server)
+	execute(t, db, "UPDATE machines SET ready_at = clock_timestamp() WHERE id = $1", machineID)
 	row := machineID + "/claude"
 	execute(t, db, `INSERT INTO usage_accounts (id, machine_id, harness, account_id, signed_in, observed_at, ordinary_usage_allowed)
 VALUES ($1, $2, 'claude', repeat('a', 64), true, clock_timestamp(), false)`, row, machineID)
