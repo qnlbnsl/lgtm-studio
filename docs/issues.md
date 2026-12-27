@@ -7250,3 +7250,16 @@ The website of this repository lives in `src/client/ui/`, so the import creates 
 What must hold: the folder of the previews follows the layout of the imported repository, and the teams, the checks and the pages read it from one place.
 Every deployment mode behaves in the same way.
 Where: `deliveryFolders` in `src/contracts/importpaths/delivery.go`.
+
+## 2745. A board card says "0 of 7 verified" without saying what is counted
+
+Found on 2026-12-27 while Studio imported its own repository. State: open. Priority: P2.
+A card of the board shows the finished tasks, such as "3/9", and below it "0 of 7 verified".
+The second number counts the requirements of the deliverable, not its tasks.
+In the list of tasks, the same words count the requirements of one task, such as "9 of 9 verified".
+A person who opens the card therefore expects the two numbers to agree, and they never do.
+The number of a deliverable also stays at zero until its final review, so a deliverable with much finished work looks untouched.
+What must hold: each number names what it counts, and a deliverable that is still being built does not look as if its checks had failed.
+The new wording needs a picture that the owner approves before it is built.
+Every deployment mode behaves in the same way.
+Where: `count` and `AcceptanceLink` in `src/client/ui/src/screens/acceptance.tsx`, their use on the card in `src/client/ui/src/screens/project.tsx`, and the text `acceptance.progress`.
