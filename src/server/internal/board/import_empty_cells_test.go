@@ -54,9 +54,7 @@ func beginInterfaceImport(t *testing.T, ctx context.Context, tx *store.Tx, f *fi
  UPDATE agents SET role='team_lead',worktree_path='/team' WHERE id='builder-1';
  UPDATE agents SET role='reviewer' WHERE id='builder-2';
  DELETE FROM project_stages WHERE project_id='p1';
- UPDATE projects SET import_request_id='import',import_extras='` + selection + `' WHERE id='p1';` + progressItems + `
- ALTER TABLE ui_items ADD COLUMN inventory_team text DEFAULT '';
- ALTER TABLE ui_items ADD COLUMN source_commit text DEFAULT 'start'`)
+ UPDATE projects SET import_request_id='import',import_extras='` + selection + `' WHERE id='p1';` + progressItems)
 	if _, err := tx.Exec(ctx, "UPDATE projects SET import_deliverables=$1 WHERE id='p1'", string(deliverables)); err != nil {
 		t.Fatal(err)
 	}
@@ -309,6 +307,29 @@ func testTeamsFinishBeforeTheDrawingIsRegistered(t *testing.T, f *fixture) {
 		exec(`INSERT INTO ui_items(repository_id,cell,item_key,source_path,inventory_team,design_path,node_id,snapshot,checked,placement_ok,interaction_ok,visual_ok)
  VALUES('r1','lib','badge','lib/badge.ts','second-team','','','',false,false,false,false)`)
 		submit(sprints[2])
+		review(2, "second-team", "second-reviewer")
+		if at := phases(); at == "done done" {
+			t.Fatal("the second team passed without a drawing of its own component", at)
+		}
+		// The component of another team lost its check, and only the Import lead can restore that.
+		captured := func(master string) string {
+			t.Helper()
+			exec(`UPDATE ui_items SET design_path='design.fig',node_id='1:3',snapshot='snapshot',capture=$1 WHERE item_key='badge'`, []byte(`{"script":{"instances":[`+master+`]}}`))
+			gap, err := lastInterfaceGap(ctx, tx, "p1", sprints[2], acceptance.Checks("sprint/"+sprints[2], goals[1], ""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return gap
+		}
+		if gap := captured(`{"key":"home"}`); gap != "" {
+			t.Fatal("the second team cannot check the component of the first team", gap)
+		}
+		if gap := captured(""); !strings.Contains(gap, "until each of these captured states passes: ") || !strings.Contains(gap, "(lib)") {
+			t.Fatal("the review misses a state that its team never checked", gap)
+		}
+		// Any later capture into the shared drawing takes the check back. The team has passed it once.
+		exec(`UPDATE ui_items SET design_path='design.fig',node_id='1:3',snapshot='snapshot',capture=$1,placement_ok=true,interaction_ok=true,visual_ok=true WHERE item_key='badge'`, digest)
+		submit(sprints[2])
 		before := len(f.told)
 		review(2, "second-team", "second-reviewer")
 		if at := phases(); at != "done done" {
@@ -437,7 +458,6 @@ func testEmptyCellContradictsTheRecords(t *testing.T, f *fixture) {
 		// A refresh reopens the sprint of a changed path, because the change can bring a first screen.
 		exec("UPDATE sprints SET phase_id='done' WHERE project_id='p1'")
 		changed := []*web.ImportExtraChoice{{Component: "lib", Part: kind, Timing: now}}
-		exec("ALTER TABLE ui_items ADD COLUMN inventory_team text DEFAULT ''; ALTER TABLE ui_items ADD COLUMN source_commit text DEFAULT ''")
 		reopened, err := releaseInterface(ctx, tx, "p1", changed)
 		if err != nil || !slices.Equal(reopened, []string{sprint.SprintId}) {
 			t.Fatal("the refresh kept the declaration", reopened, err)

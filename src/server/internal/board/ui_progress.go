@@ -5,7 +5,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"path"
+	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -114,24 +117,25 @@ func uiMeasures(ctx context.Context, q querier, project string, extras *web.Impo
 	return nil
 }
 
-func registeredUIDrawing(ctx context.Context, q querier, project string) (string, []byte, error) {
+func registeredUIDrawing(ctx context.Context, q querier, project string) (string, uint32, []byte, error) {
 	// Separate design assignments (including a .pen original) may be
 	// registered later. Only the newest revision of this drawing counts.
 	var body, digest []byte
 	var file string
-	err := q.QueryRow(ctx, `SELECT d.record,d.content_digest,d.design_path
+	var revision uint32
+	err := q.QueryRow(ctx, `SELECT d.record,d.content_digest,d.design_path,d.revision
  FROM design_file_revisions d JOIN projects p ON p.repository_id=d.repository_id
  WHERE p.id=$1 AND d.design_path<>'' AND EXISTS (
  SELECT 1 FROM ui_items i WHERE i.repository_id=d.repository_id AND i.inventory_project=p.id AND i.design_path=d.design_path)
- ORDER BY d.revision DESC LIMIT 1`, project).Scan(&body, &digest, &file)
+ ORDER BY d.revision DESC LIMIT 1`, project).Scan(&body, &digest, &file, &revision)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return "", nil, err
+		return "", 0, nil, err
 	}
 	var design link.RecordDesignRequest
 	if proto.Unmarshal(body, &design) != nil || design.File != file || design.Commit == "" || len(digest) != sha256.Size {
-		return "", nil, nil
+		return "", 0, nil, nil
 	}
-	return file, digest, nil
+	return file, revision, digest, nil
 }
 
 // Delivery is the first point at which all teams' drawing work must
@@ -155,7 +159,7 @@ func uiDeliveryGap(ctx context.Context, q querier, project string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	if gap := uncaptured.gap(extras); gap != "" {
+	if gap := uncaptured.uncaptured().gap(extras); gap != "" {
 		return gap, nil
 	}
 	open, draws, err := openCells(ctx, q, project, extras)
@@ -168,24 +172,55 @@ func uiDeliveryGap(ctx context.Context, q querier, project string) (string, erro
 	if !draws {
 		return "", nil
 	}
-	file, digest, err := registeredUIDrawing(ctx, q, project)
+	file, revision, digest, err := registeredUIDrawing(ctx, q, project)
 	if err != nil {
 		return "", err
 	}
-	if file == "" {
-		return "The selected interface needs a registered drawing.", nil
-	}
-	var out web.GetImportProgressResponse
-	if err := uiMeasures(ctx, q, project, extras, &out, file, digest); err != nil {
+	items, err := interfaceItems(ctx, q, project, extras)
+	if err != nil {
 		return "", err
 	}
-	for _, part := range out.Parts {
-		if isEmptyPart(part) {
-			continue
-		}
-		if part.ScreensVerified.GetCount()+part.ComponentsVerified.GetCount() != 1 {
-			return "The interface in " + part.Component + " still has undrawn states or checks from a different drawing.", nil
-		}
+	items = slices.DeleteFunc(items, func(i interfaceItem) bool {
+		return i.drawn && i.checked && i.passedOnce && file != "" && i.file == file && bytes.Equal(i.digest, digest)
+	})
+	if len(items) == 0 {
+		return "", nil
 	}
-	return "", nil
+	return finalDrawingGap(file, revision, items), nil
+}
+
+// maxNamedChecks bounds the text of the states that the Import lead still has to check. A message to an
+// agent holds 32 KiB. The next message names the states that did not fit.
+const maxNamedChecks = 16 << 10
+
+// finalDrawingGap tells the Import lead which states have no passed check on the registered drawing. Only
+// the Import lead can check the states of every team after their sprints ended, and check_ui_item needs
+// the exact key. The revision makes a repeated gap on a later drawing a new message.
+func finalDrawingGap(file string, revision uint32, items []interfaceItem) string {
+	var out strings.Builder
+	if file == "" {
+		out.WriteString("The selected interface needs a registered drawing. Commit the shared drawing and register it with record_design. ")
+	} else {
+		fmt.Fprintf(&out, "Revision %d of the registered drawing %s", revision, file)
+		out.WriteString(" has undrawn states or checks from a different drawing. If the shared drawing changed since, commit it and register it again with record_design. ")
+	}
+	out.WriteString("Then start a preview of your own with start_import_preview and run check_ui_item with its preview_id for each state below, in this order. Capture a state without a drawing first. Do not start a team for this. ")
+	fmt.Fprintf(&out, "%d states:", len(items))
+	for n, item := range items {
+		line := " " + item.key + " " + item.label()
+		if !item.drawn {
+			line += " without a drawing"
+		}
+		if out.Len()+len(line) > maxNamedChecks {
+			fmt.Fprintf(&out, " and %d more, which Studio names after these.", len(items)-n)
+			break
+		}
+		if n < len(items)-1 {
+			line += ";"
+		} else {
+			line += "."
+		}
+		out.WriteString(line)
+	}
+	return out.String()
 }

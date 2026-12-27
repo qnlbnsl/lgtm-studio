@@ -81,7 +81,7 @@ func TestSQLiteImportDrawingTargets(t *testing.T) {
 			}
 			for _, goal := range []string{original, edit} {
 				checks := acceptance.Checks("s", goal, "")
-				problem, err := validateImportRecords(ctx, tx, "p1", checks)
+				problem, err := validateImportRecords(ctx, tx, "p1", "", checks)
 				if err != nil || (problem == "") != (file == "app.fig") {
 					t.Fatalf("%s with %s: %q %v", goal, file, problem, err)
 				}
@@ -130,7 +130,7 @@ func TestImportIndependentInventory(t *testing.T) {
 			for i, c := range cs {
 				c.Evidence = fmt.Sprintf("run%d observed status and counts", i+1)
 			}
-			problem, err := validateImportRecords(ctx, tx, "p1", cs)
+			problem, err := validateImportRecords(ctx, tx, "p1", "", cs)
 			if err != nil || (problem == "") != ok {
 				t.Fatalf("%s: %q %v", text, problem, err)
 			}

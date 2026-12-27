@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -91,6 +92,22 @@ func snapshotWithEvidence(ctx context.Context, q querier, project, sprint string
 			return [32]byte{}, err
 		}
 		digest := sha256.Sum256(raw)
+		if record.kind == "design" {
+			// Every team draws into the shared drawing, and the Import lead registers it again after the
+			// last capture. The delivery checks each declared state against that revision, so a new one
+			// opens no review again.
+			var design linkv1.RecordDesignRequest
+			if err := proto.Unmarshal(raw, &design); err != nil {
+				return [32]byte{}, err
+			}
+			shared, err := sharedDrawing(ctx, q, project, design.File)
+			if err != nil {
+				return [32]byte{}, err
+			}
+			if shared {
+				digest = sha256.Sum256([]byte("shared drawing " + design.File))
+			}
+		}
 		if record.kind == "mockups" {
 			inventory, err := importStageOutput(ctx, q, sprint, "inventory")
 			if err != nil {
@@ -161,6 +178,21 @@ func snapshotWithEvidence(ctx context.Context, q querier, project, sprint string
 		scope.WriteString("\x00" + emptyText(empty))
 	}
 	return sha256.Sum256(scope.Bytes()), nil
+}
+
+// sharedDrawing reports whether the declared states of a selected interface are drawn in this file.
+func sharedDrawing(ctx context.Context, q querier, project, file string) (bool, error) {
+	extras, err := capturedInterface(ctx, q, project)
+	if err != nil || extras == nil || file == "" {
+		return false, err
+	}
+	// The first capture creates this file, and a review can be earlier.
+	if file == importpaths.DefaultDrawing {
+		return true, nil
+	}
+	var shared bool
+	err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM ui_items i JOIN projects p ON p.repository_id=i.repository_id AND p.id=i.inventory_project WHERE p.id=$1 AND i.design_path=$2)`, project, file).Scan(&shared)
+	return shared, err
 }
 
 // A declaredState is one state of a component or route that a review covers.
@@ -386,7 +418,7 @@ func staleImport(ctx context.Context, q querier, project string) (string, string
 		if reason, err := inventoryGap(ctx, q, project, r.ID, checks); reason != "" || err != nil {
 			return r.ID, reason, err
 		}
-		if reason, err := validateImportRecords(ctx, q, project, checks); reason != "" || err != nil {
+		if reason, err := validateImportRecords(ctx, q, project, r.ID, checks); reason != "" || err != nil {
 			return r.ID, reason, err
 		}
 	}
@@ -404,7 +436,7 @@ func staleImport(ctx context.Context, q querier, project string) (string, string
 		}
 		// Only the team of a gap gets its review again. The Import lead learns about everything else.
 		for _, r := range slices.Backward(all) {
-			gap, err := sprintInterfaceGap(ctx, q, project, r.Number, acceptance.Checks("sprint/"+r.ID, r.Goal, ""))
+			gap, err := sprintInterfaceGap(ctx, q, project, r.ID, r.Number, acceptance.Checks("sprint/"+r.ID, r.Goal, ""))
 			if gap != "" || err != nil {
 				return r.ID, gap, err
 			}

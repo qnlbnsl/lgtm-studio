@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -146,7 +145,7 @@ func importExclusions(ctx context.Context, q querier, project string) (string, e
 
 // Check stored records in addition to the independent review. A report cannot
 // invent a test run or relabel a different screen as an agreed deliverable.
-func validateImportRecords(ctx context.Context, q querier, project string, checks []*acceptance.Check) (string, error) {
+func validateImportRecords(ctx context.Context, q querier, project, sprint string, checks []*acceptance.Check) (string, error) {
 	var tree string
 	var screens map[string]bool
 	linked, standalone := acceptance.ComponentChecks(checks)
@@ -190,6 +189,18 @@ func validateImportRecords(ctx context.Context, q querier, project string, check
 			if err != nil || proto.Unmarshal(raw, &record) != nil || len(record.Screens) == 0 && (!standalone || linked) {
 				return "Record the approved mockup inventory before completion.", nil
 			}
+			inventory, err := importStageOutput(ctx, q, sprint, "inventory")
+			if err != nil {
+				return "", err
+			}
+			assigned, err := assignedScreens(ctx, q, project, sprint, inventory, checks)
+			if err != nil {
+				return "", err
+			}
+			share, err := readMockShare(ctx, q, project, sprint, inventory, checks, assigned, &record)
+			if err != nil {
+				return "", err
+			}
 			screens = make(map[string]bool, len(record.Screens))
 			views := make(map[string]bool)
 			for _, s := range record.Screens {
@@ -204,16 +215,12 @@ func validateImportRecords(ctx context.Context, q querier, project string, check
 				screens[s.Id] = true
 			}
 			if linked || standalone {
-				ids, err := importscope.StandaloneComponents(ctx, q, project)
-				if err != nil {
-					return "", err
-				}
-				if reason := acceptance.ComponentCoverage(&record, true, ids); reason != "" {
+				if reason := acceptance.ComponentCoverage(share.links(&record), true, share.standalone); reason != "" {
 					return reason, nil
 				}
 			}
 			for _, f := range record.Fields {
-				if f.Match == linkv1.FieldMatch_FIELD_MATCH_UNCHECKED || f.Match == linkv1.FieldMatch_FIELD_MATCH_UNSPECIFIED {
+				if share.coversField(f) && (f.Match == linkv1.FieldMatch_FIELD_MATCH_UNCHECKED || f.Match == linkv1.FieldMatch_FIELD_MATCH_UNSPECIFIED) {
 					return "Check every recorded mockup field against the contract.", nil
 				}
 			}

@@ -66,7 +66,7 @@ func importProgressFor(ctx context.Context, q querier, project string, extras *w
 	// drawings that a previous import already saved in the repository.
 	selected = (extras == nil || selected) && !slices.ContainsFunc(left, func(x *webv1.ImportLeftOut) bool { return x.Kind == "interface" })
 	if selected && extras != nil {
-		file, digest, err := registeredUIDrawing(ctx, q, project)
+		file, _, digest, err := registeredUIDrawing(ctx, q, project)
 		if err != nil {
 			return err
 		}

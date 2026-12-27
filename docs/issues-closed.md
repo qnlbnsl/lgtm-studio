@@ -28408,6 +28408,18 @@ The sprint returns to its team with this finding, so the import does not repeat 
 The registration of the shared drawing and the checks against it stay with the Import lead.
 When only such work is left, no review opens again, and Studio tells the Import lead once what the delivery lacks.
 
+Several teams draw into one shared drawing, and every capture takes back the checks of all states in it.
+The last review therefore blamed its team for the states of the earlier teams, which that team may not check.
+The sprint then returned for a repair that nobody could do.
+The rules are now these:
+
+- A review names only the agreed screens and states of its own team that have no capture, and the captured states that this team never brought to a passed check although it can check them.
+  A captured state of another team is never a finding, and neither is a state that lost its check through a later capture.
+- The delivery names every state without a passed check on the registered drawing, with its key, and the components come first.
+  Studio sends this list to the Import lead, who checks the states with a preview of its own.
+- A new registration of the shared drawing opens no accepted review again, because the delivery checks every state against the registered revision.
+- An unfinished part of another team in the shared mockup record is no finding either.
+
 A map or an inventory can finish after a declaration.
 The delivery check and the progress therefore compare every declaration again with what Studio knows at that moment.
 A contradicted path counts as open again, and the delivery check names the screen or the component that contradicts the declaration.
@@ -28416,5 +28428,5 @@ The first scan describes only the commit at which the import started.
 After a refresh, Studio compares the declaration with the other records alone.
 The declarations are in the new table `import_empty_cells`, which PostgreSQL and SQLite both have.
 Every deployment mode behaves in the same way.
-The checks include `TestImportWithAnEmptyInterfaceCell`, `TestEmptyCellContradictsTheRecords`, `TestInterfaceInventoryAcrossCommits` and `TestSQLiteInterfaceInventoryAcrossCommits`.
-Where: `src/server/internal/board/import_empty_cells.go`, `src/server/internal/board/ui_progress.go` and `src/server/internal/mockups/ui_inventory.go`.
+The checks include `TestImportWithAnEmptyInterfaceCell`, `TestEmptyCellContradictsTheRecords`, `TestInterfaceInventoryAcrossCommits`, `TestSQLiteInterfaceInventoryAcrossCommits`, `TestImportWithThreeInterfaceTeams` and `TestReviewSkipsTheRecordsOfOtherTeams`.
+Where: `src/server/internal/board/import_empty_cells.go`, `src/server/internal/board/import_agreed_screens.go`, `src/server/internal/board/ui_progress.go` and `src/server/internal/mockups/ui_inventory.go`.

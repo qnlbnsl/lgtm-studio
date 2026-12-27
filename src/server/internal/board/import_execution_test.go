@@ -388,7 +388,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			undo := errors.New("undo")
 			if err := tx.Savepoint(ctx, func(tx *store.Tx) error {
 				if _, err := tx.Exec(ctx, `DELETE FROM import_reviews; DELETE FROM import_options WHERE project_id='p1'; INSERT INTO import_options(project_id,setup_policy) VALUES('p1','manual');
- CREATE TABLE ui_items(repository_id text,inventory_project text,inventory_team text,cell text,source_path text,component_name text,route text,state text,source_commit text,screen_ids text,node_id text,snapshot text,capture bytea,agreed_states text,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean)`); err != nil {
+ CREATE TABLE ui_items(repository_id text,inventory_project text,inventory_team text,cell text,source_path text,component_name text,route text,state text,source_commit text,screen_ids text,node_id text,snapshot text,capture bytea,agreed_states text,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean,item_key text DEFAULT '',design_path text DEFAULT '',checked_digest bytea)`); err != nil {
 					return err
 				}
 				r, err := PrepareImportReview(ctx, tx, lead, builder1)
@@ -791,4 +791,71 @@ func checkSharedProgress(t *testing.T, ctx context.Context, tx *store.Tx, id str
 	if len(owners) != 2 || !owners["apps/web"] || !owners["packages/buttons"] {
 		t.Fatal("missing Home owner", owners)
 	}
+}
+
+func TestReviewSkipsTheRecordsOfOtherTeams(t *testing.T) {
+	t.Parallel()
+	t.Run("SQLite", func(t *testing.T) { testReviewSkipsTheRecordsOfOtherTeams(t, personalWorkflow(t)) })
+	t.Run("PostgreSQL", func(t *testing.T) { testReviewSkipsTheRecordsOfOtherTeams(t, newFixture(t)) })
+}
+
+// Two teams share one mockup record. The team of settings has not finished its part yet, which is no
+// finding against the team of home. Its own review still names the same gap.
+func testReviewSkipsTheRecordsOfOtherTeams(t *testing.T, f *fixture) {
+	const goal = "- [screens:1] The pages open.\n- [components:linked] The controls work."
+	home, settings := f.plan(lead, "Home"), f.plan(lead, "Settings")
+	f.write("review each part", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "CREATE TABLE mockup_revisions(scope text,revision bigint,record bytea)"); err != nil {
+			return err
+		}
+		for id, screen := range map[string]string{home.SprintId: "home", settings.SprintId: "settings"} {
+			if _, err := tx.Exec(ctx, "UPDATE sprints SET goal=$2 WHERE id=$1", id, goal); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES($1,1,'inventory',$2,false)", id, "Screens: "+screen); err != nil {
+				return err
+			}
+		}
+		record := &linkv1.RecordMocksRequest{
+			Screens: []*linkv1.MockScreenRecord{{Id: "home", Path: "home.html"}, {Id: "settings", Path: "settings.html"}},
+			Components: []*linkv1.MockComponentRecord{{Id: "header", SourcePath: "header.ts", DemoPath: "header.html", ScreenIds: []string{"home"}},
+				{Id: "form", SourcePath: "form.ts", DemoPath: "form.html", ScreenIds: []string{"settings"}}},
+			Fields: []*linkv1.MockFieldRecord{{Entity: "User", Name: "email", Match: linkv1.FieldMatch_FIELD_MATCH_UNCHECKED, ScreenIds: []string{"settings"}}},
+		}
+		checks := acceptance.Checks("s", goal, "")
+		save := func() {
+			t.Helper()
+			raw, err := proto.Marshal(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.Exec(ctx, "DELETE FROM mockup_revisions"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.Exec(ctx, "INSERT INTO mockup_revisions VALUES('project:p1',1,$1)", raw); err != nil {
+				t.Fatal(err)
+			}
+		}
+		records := func(sprint, want string) {
+			t.Helper()
+			problem, err := validateImportRecords(ctx, tx, "p1", sprint, checks)
+			if err != nil || (problem == "") != (want == "") || !strings.Contains(problem, want) {
+				t.Fatalf("The records say %q, want %q: %v", problem, want, err)
+			}
+		}
+		save()
+		records(home.SprintId, "")
+		records(settings.SprintId, "Check every recorded mockup field")
+		record.Fields, record.Components = nil, record.Components[:1]
+		save()
+		records(home.SprintId, "")
+		records(settings.SprintId, "Include the approved components")
+		record.Components = append(record.Components, &linkv1.MockComponentRecord{Id: "form", SourcePath: "form.ts", DemoPath: "form.html", ScreenIds: []string{"settings"}})
+		save()
+		gap, repair, err := browserGap(ctx, tx, "p1", home.SprintId, 1, []byte("scope"), checks)
+		if err != nil || repair || !strings.Contains(gap, "demo:header") || strings.Contains(gap, "demo:form") || strings.Contains(gap, "screen:settings") {
+			t.Fatalf("The review of home needs %q: %v", gap, err)
+		}
+		return nil
+	})
 }

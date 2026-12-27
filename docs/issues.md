@@ -7145,3 +7145,16 @@ The person then reads that the account changed or could not be read, and looks f
 What must hold: a program that did not start or that died is named as that, and only a real answer about the account is shown as an account problem.
 Every deployment mode behaves in the same way.
 Where: `readAccount` and `checkStartAccount` in `src/runner/internal/agents/usage.go`; `src/client/ui/src/screens/chat.tsx`.
+
+## 2736. A later part of the mockup record repeats the review of an accepted import sprint
+
+Found on 2026-12-27 while issue 2735 was fixed. State: open. Priority: P3.
+A requirement can combine a check of the shared drawing with a count of screens or components, or with a named screen.
+When another team records its part of the mockups later, the accepted sprint counts as outdated and goes back to its review.
+The team has nothing to repair, and each affected sprint costs one more independent review.
+It ends after the last part of the record.
+When only one vendor is signed in, that review can ask the owner for the permission again.
+What must hold: a review belongs to the screens and demos of its own sprint, and it stays valid while their content stays the same.
+The content of the demo files is not stored today, so the correction probably needs a migration in both databases.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/board/import_freshness.go`; `src/server/internal/board/import_evidence.go`.

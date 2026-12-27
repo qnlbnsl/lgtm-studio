@@ -14,6 +14,7 @@ import (
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -30,6 +31,8 @@ type agreedScreen struct {
 	cells []string
 	// declared tells that a route names the screen but has no capture yet.
 	declared bool
+	// sprints are the numbers of the sprints whose inventory names the screen.
+	sprints []int
 }
 
 // An interfaceRemainder is what the selected interface lacks of the agreed mockups.
@@ -46,6 +49,11 @@ type agreedState struct {
 	cells []string
 	// declared tells that a state of a route shows it but was not captured and checked yet.
 	declared bool
+	// captured tells that only the check on the final drawing is missing.
+	captured bool
+	// screen and sprints name the agreed screen and the sprints whose inventory names it.
+	screen  string
+	sprints []int
 }
 
 // agreedScreens returns the screens of the latest inventory of every sprint with their paths. It is
@@ -60,18 +68,23 @@ func agreedScreens(ctx context.Context, q querier, project string, extras *web.I
 	if len(now) == 0 {
 		return nil, nil
 	}
-	rows, err := q.Query(ctx, `SELECT coalesce((SELECT text FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='inventory' AND NOT by_owner ORDER BY number DESC LIMIT 1),'')
+	rows, err := q.Query(ctx, `SELECT s.number,coalesce((SELECT text FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='inventory' AND NOT by_owner ORDER BY number DESC LIMIT 1),'')
  FROM sprints s JOIN projects p ON p.id=s.project_id WHERE p.id=$1 AND p.import_status<>$2 ORDER BY s.number`, project, int32(web.ImportStatus_IMPORT_STATUS_COMPLETE))
 	if err != nil {
 		return nil, err
 	}
-	inventories, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	type stored struct {
+		Number int
+		Text   string
+	}
+	inventories, err := pgx.CollectRows(rows, pgx.RowToStructByPos[stored])
 	if err != nil {
 		return nil, err
 	}
 	var agreed []agreedScreen
 	position := map[string]int{}
-	for _, text := range inventories {
+	for _, inventory := range inventories {
+		text := inventory.Text
 		// An inventory without usable paths leaves its screens to every selected cell.
 		named, _ := inventoryScreenPaths(text)
 		for _, id := range inventoryScreens(text) {
@@ -86,6 +99,7 @@ func agreedScreens(ctx context.Context, q querier, project string, extras *web.I
 				paths = every
 			}
 			agreed[at].paths = append(agreed[at].paths, paths...)
+			agreed[at].sprints = append(agreed[at].sprints, inventory.Number)
 		}
 	}
 	for i := range agreed {
@@ -180,6 +194,7 @@ func missingInterface(ctx context.Context, q querier, project string, extras *we
 			if i := shownState(states[id], renamed, id+"/"+state); i >= 0 {
 				s := &states[id][i]
 				s.declared = true
+				s.captured = s.captured || drawn
 				shown[s.name] = shown[s.name] || drawn && passed
 			}
 		}
@@ -243,7 +258,7 @@ func agreedStates(ctx context.Context, q querier, project string, agreed []agree
 	states := map[string][]agreedState{}
 	add := func(screen, state string) {
 		if at := slices.IndexFunc(agreed, func(s agreedScreen) bool { return s.id == screen }); at >= 0 {
-			states[screen] = append(states[screen], agreedState{name: screen + "/" + state, cells: agreed[at].cells})
+			states[screen] = append(states[screen], agreedState{name: screen + "/" + state, cells: agreed[at].cells, screen: screen, sprints: agreed[at].sprints})
 		}
 	}
 	for _, screen := range record.Screens {
@@ -271,6 +286,12 @@ func stateExcluded(statements map[int]statementRow, name string) bool {
 		}
 	}
 	return false
+}
+
+// uncaptured leaves out the states that only need another check on the drawing.
+func (r interfaceRemainder) uncaptured() interfaceRemainder {
+	r.states = slices.DeleteFunc(slices.Clone(r.states), func(s agreedState) bool { return s.captured })
+	return r
 }
 
 // gap names the missing screens and states for a refusal or a finding.
@@ -325,37 +346,62 @@ func lastInterfaceGap(ctx context.Context, q querier, project, sprint string, ch
  NOT EXISTS(SELECT 1 FROM sprints WHERE project_id=$1 AND id<>$2 AND phase_id<>'done')`, project, sprint).Scan(&number, &last); err != nil || !last {
 		return "", err
 	}
-	return sprintInterfaceGap(ctx, q, project, number, checks)
+	gap, err := sprintInterfaceGap(ctx, q, project, sprint, number, checks)
+	if gap != "" || err != nil {
+		return gap, err
+	}
+	return uncheckedByTeam(ctx, q, project, sprint)
 }
 
-// sprintInterfaceGap names the open interface work that belongs to the team of one sprint: the agreed
-// screens and states without a capture, and the paths that nobody declared. A path belongs to the sprints
-// whose requirement covers it, and without one to every sprint that draws. The registration of the shared
-// drawing and the checks against it belong to the Import lead, so they are no finding against a team.
+// sprintInterfaceGap names the open interface work that only the team of one sprint can finish: its declared
+// states and the agreed screens and states of its inventory without a capture, and the paths that nobody
+// declared. A path belongs to the sprints whose requirement covers it, and without one to every sprint that
+// draws. What another team or the Import lead declared is no finding against this team, and neither is a
+// captured state that lost its check, because every later capture into the shared drawing takes all checks
+// back. The Import lead checks the final drawing.
 //
 // The delivery reopens a review only for such a gap, and the same function decides the review. So a
 // reopened review never passes unchanged.
-func sprintInterfaceGap(ctx context.Context, q querier, project string, number int, checks []*acceptance.Check) (string, error) {
-	var raw string
-	var allowed bool
-	// Without the owner's permission for previews no team can capture anything.
-	if err := q.QueryRow(ctx, `SELECT coalesce(import_extras,''),EXISTS(SELECT 1 FROM import_options WHERE project_id=$1 AND setup_policy IN ('prepare','manual'))
- FROM projects WHERE id=$1`, project).Scan(&raw, &allowed); err != nil || !allowed || raw == "" {
+func sprintInterfaceGap(ctx context.Context, q querier, project, sprint string, number int, checks []*acceptance.Check) (string, error) {
+	extras, err := capturedInterface(ctx, q, project)
+	if err != nil || extras == nil {
 		return "", err
 	}
-	extras, err := importscope.DecodeExtras(raw)
-	if err != nil || len(nowInterface(extras)) == 0 {
+	items, err := interfaceItems(ctx, q, project, extras)
+	if err != nil {
 		return "", err
 	}
-	draws := drawsInterface(checks)
-	if draws {
-		missing, err := missingInterface(ctx, q, project, extras)
-		if err != nil {
-			return "", err
+	holds, err := declaringTeams(ctx, q, project, sprint)
+	if err != nil {
+		return "", err
+	}
+	missing, err := missingInterface(ctx, q, project, extras)
+	if err != nil {
+		return "", err
+	}
+	// The team that declared a route declares its states too. Before a declaration, and after its team
+	// was replaced, the inventory decides.
+	mine := func(id string, sprints []int) bool {
+		held := false
+		for _, item := range items {
+			if !slices.Contains(item.screens, id) || !holds.active(item.team) {
+				continue
+			}
+			if holds.own[item.team] {
+				return true
+			}
+			held = true
 		}
-		if gap := missing.gap(extras); gap != "" {
-			return gap, nil
-		}
+		return !held && slices.Contains(sprints, number)
+	}
+	missing = missing.uncaptured()
+	missing.screens = slices.DeleteFunc(missing.screens, func(s agreedScreen) bool { return !mine(s.id, s.sprints) })
+	missing.states = slices.DeleteFunc(missing.states, func(s agreedState) bool { return !mine(s.screen, s.sprints) })
+	if gap := missing.gap(extras); gap != "" {
+		return gap, nil
+	}
+	if gap := stateList("Capture and check the declared states without a drawing: ", items, func(i interfaceItem) bool { return holds.own[i.team] && !i.drawn }); gap != "" {
+		return gap, nil
 	}
 	open, _, err := openCells(ctx, q, project, extras)
 	if err != nil || len(open) == 0 {
@@ -365,12 +411,199 @@ func sprintInterfaceGap(ctx context.Context, q querier, project string, number i
 	if err != nil {
 		return "", err
 	}
+	draws := drawsInterface(checks)
 	for _, c := range open {
 		if slices.Contains(owners[c.cell], number) || draws && len(owners[c.cell]) == 0 {
 			return c.reason, nil
 		}
 	}
 	return "", nil
+}
+
+// uncheckedByTeam names the captured states that the team of a sprint never brought to a passed check,
+// although it can check them now. A state with a component of another team waits for the check of that
+// component, so it stays with the Import lead.
+func uncheckedByTeam(ctx context.Context, q querier, project, sprint string) (string, error) {
+	extras, err := capturedInterface(ctx, q, project)
+	if err != nil || extras == nil {
+		return "", err
+	}
+	items, err := interfaceItems(ctx, q, project, extras)
+	if err != nil {
+		return "", err
+	}
+	holds, err := declaringTeams(ctx, q, project, sprint)
+	if err != nil {
+		return "", err
+	}
+	open := map[string]bool{}
+	byKey := map[string]interfaceItem{}
+	for _, item := range items {
+		byKey[item.key] = item
+	}
+	for _, item := range items {
+		if !holds.own[item.team] || !item.drawn || item.passedOnce {
+			continue
+		}
+		var raw []byte
+		if err := q.QueryRow(ctx, "SELECT i.capture FROM ui_items i JOIN projects p ON p.repository_id=i.repository_id WHERE p.id=$1 AND i.item_key=$2", project, item.key).Scan(&raw); err != nil {
+			return "", err
+		}
+		var capture struct {
+			Script *struct {
+				Instances []struct {
+					Key string `json:"key"`
+				} `json:"instances"`
+			}
+		}
+		if json.Unmarshal(raw, &capture) != nil || capture.Script == nil {
+			continue
+		}
+		open[item.key] = !slices.ContainsFunc(capture.Script.Instances, func(i struct {
+			Key string `json:"key"`
+		}) bool {
+			master := byKey[i.Key]
+			return !holds.own[master.team] && !(master.checked && master.passedOnce)
+		})
+	}
+	gap := stateList("Run check_ui_item until each of these captured states passes: ", items, func(i interfaceItem) bool { return open[i.key] })
+	if gap == "" {
+		return "", nil
+	}
+	// Without a running preview the team cannot check anything.
+	failure, err := previews.SprintFailure(ctx, q, project, sprint)
+	if err != nil || failure != nil {
+		return "", err
+	}
+	return gap, nil
+}
+
+// capturedInterface returns the saved Extras when they select an interface that agents can capture. It is
+// nil without the owner's permission for previews.
+func capturedInterface(ctx context.Context, q querier, project string) (*web.ImportExtras, error) {
+	var raw string
+	var allowed bool
+	if err := q.QueryRow(ctx, `SELECT coalesce(import_extras,''),EXISTS(SELECT 1 FROM import_options WHERE project_id=$1 AND setup_policy IN ('prepare','manual'))
+ FROM projects WHERE id=$1`, project).Scan(&raw, &allowed); err != nil || !allowed || raw == "" {
+		return nil, err
+	}
+	extras, err := importscope.DecodeExtras(raw)
+	if err != nil || len(nowInterface(extras)) == 0 {
+		return nil, err
+	}
+	return extras, nil
+}
+
+// An interfaceItem is one declared state of a component or a route in a selected path.
+type interfaceItem struct {
+	key, cell, team, name string
+	route                 bool
+	// screens are the agreed screens of the route, and agreed the agreed states that this state shows
+	// under another name.
+	screens, agreed []string
+	// passedOnce tells that the last check since the capture passed. checked tells that the drawing did
+	// not change after that check.
+	drawn, checked, passedOnce bool
+	file                       string
+	digest                     []byte
+}
+
+// label names the state for an agent.
+func (i interfaceItem) label() string {
+	text := i.name + " (" + i.cell
+	if len(i.agreed) > 0 {
+		text += ", agreed as " + strings.Join(i.agreed, " and ")
+	}
+	return text + ")"
+}
+
+// interfaceItems returns the declared states of the selected paths, components first, because a screen
+// can only be checked after its components.
+func interfaceItems(ctx context.Context, q querier, project string, extras *web.ImportExtras) ([]interfaceItem, error) {
+	const kind = web.ImportPart_IMPORT_PART_INTERFACE
+	rows, err := q.Query(ctx, `SELECT i.item_key,i.cell,i.source_path,i.inventory_team,i.component_name,i.route,i.state,i.screen_ids,i.agreed_states,
+ i.node_id<>'' AND i.snapshot<>'' AND i.capture IS NOT NULL,i.checked,i.placement_ok AND i.interaction_ok AND i.visual_ok,i.design_path,i.checked_digest
+ FROM ui_items i JOIN projects p ON p.repository_id=i.repository_id
+ WHERE p.id=$1 AND i.inventory_project=p.id ORDER BY CASE WHEN i.route='' THEN 0 ELSE 1 END,i.cell,i.component_name,i.route,i.state`, project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []interfaceItem
+	for rows.Next() {
+		var i interfaceItem
+		var source, component, route, state, screens, agreed string
+		if err := rows.Scan(&i.key, &i.cell, &source, &i.team, &component, &route, &state, &screens, &agreed, &i.drawn, &i.checked, &i.passedOnce, &i.file, &i.digest); err != nil {
+			return nil, err
+		}
+		if !importInterfaceOwner(extras, i.cell) || source != "" && progressComponent(extras, kind, path.Dir(source)) != i.cell {
+			continue
+		}
+		i.route, i.name = route != "", component+route+" · "+state
+		if screens != "" {
+			i.screens = strings.Split(screens, ",")
+		}
+		if agreed != "" {
+			if err := json.Unmarshal([]byte(agreed), &i.agreed); err != nil {
+				return nil, err
+			}
+		}
+		items = append(items, i)
+	}
+	return items, rows.Err()
+}
+
+// stateList names at most five of the chosen states and counts the others.
+func stateList(text string, items []interfaceItem, chosen func(interfaceItem) bool) string {
+	const shown = 5
+	var names []string
+	count := 0
+	for _, item := range items {
+		if !chosen(item) {
+			continue
+		}
+		if count++; count <= shown {
+			names = append(names, item.label())
+		}
+	}
+	if count == 0 {
+		return ""
+	}
+	text += strings.Join(names, ", ")
+	if more := count - shown; more > 0 {
+		text += fmt.Sprintf(" and %d more", more)
+	}
+	return text + "."
+}
+
+// interfaceTeams are the teams of an import that can hold declared states.
+type interfaceTeams struct {
+	// all are the teams with a sprint, and own those of the sprint in question.
+	all, own map[string]bool
+}
+
+// active reports whether a declaration still has a holder. The empty team is the Import lead.
+func (t interfaceTeams) active(team string) bool { return team == "" || t.all[team] }
+
+func declaringTeams(ctx context.Context, q querier, project, sprint string) (interfaceTeams, error) {
+	t := interfaceTeams{all: map[string]bool{}, own: map[string]bool{}}
+	rows, err := q.Query(ctx, "SELECT id,$2=ANY(sprint_ids) FROM teams WHERE project_id=$1 AND NOT deleted AND cardinality(sprint_ids)>0", project, sprint)
+	if err != nil {
+		return t, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var own bool
+		if err := rows.Scan(&id, &own); err != nil {
+			return t, err
+		}
+		t.all[id] = true
+		if own {
+			t.own[id] = true
+		}
+	}
+	return t, rows.Err()
 }
 
 // interfaceOwners returns the numbers of the requirements that declare each interface path. A sprint has

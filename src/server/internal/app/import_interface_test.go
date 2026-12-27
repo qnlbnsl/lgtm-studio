@@ -197,7 +197,7 @@ func (i *wholeImport) preview() string {
 }
 
 // review starts the independent reviewer with the permission of the owner, because one vendor is signed
-// in. It opens each screen in the isolated browser and accepts every check.
+// in. It opens each screen, or its state after a slash, in the isolated browser and accepts every check.
 func (i *wholeImport) review(sprint, team string, screens []string) {
 	i.t.Helper()
 	question := i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_AskOwner{AskOwner: &linkv1.AskOwnerRequest{Question: "May the author's vendor review the interface?",
@@ -210,7 +210,12 @@ func (i *wholeImport) review(sprint, team string, screens []string) {
 	start := i.worker(&linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_REVIEWER, ReviewedSubjectId: team, UserModelGrantId: &grant,
 		WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, ComplexityReason: "It has one drawing.", Task: "Review the interface."}, nil)
 	for _, screen := range screens {
-		reply := i.tool(start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadDesignRecord{ReadDesignRecord: &linkv1.ReadDesignRecordRequest{Kind: "preview", ScreenId: &screen}}})
+		request := &linkv1.ReadDesignRecordRequest{Kind: "preview"}
+		id, state, named := strings.Cut(screen, "/")
+		if request.ScreenId = &id; named {
+			request.State = &state
+		}
+		reply := i.tool(start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadDesignRecord{ReadDesignRecord: request}})
 		if refusal := reply.GetRefusal(); refusal != nil {
 			i.t.Fatalf("The reviewer cannot open %s: %s", screen, refusal.Sentence)
 		}
@@ -234,13 +239,10 @@ func (i *wholeImport) review(sprint, team string, screens []string) {
 			Selection: policy.GetApprovedModel().GetModel(), Placement: policy.GetPlacement()}}}})
 }
 
-// A whole import that keeps its 66 screens on Now. The owner permits the previews, a team agrees the
-// screens, the lead captures and checks each one in the running application, and an independent review
-// accepts them. Then the lead delivers and completes the import. The test stands in for the runner, for
-// both browsers and for the design editor, and it writes the results of the discovery, of the guide and
-// of the test run.
-func TestWholeImportWithItsInterface(t *testing.T) {
-	// The server reads the addresses of the design editor and of the review browser when it starts.
+// standInTools plays the design editor and the review browser. The server reads their addresses when it
+// starts. It returns the picture of every page.
+func standInTools(t *testing.T) []byte {
+	t.Helper()
 	picture := sitePicture(t)
 	tools := http.NewServeMux()
 	tools.Handle("POST /tool", drawingTools(picture))
@@ -252,6 +254,16 @@ func TestWholeImportWithItsInterface(t *testing.T) {
 	t.Cleanup(stand.Close)
 	t.Setenv("LGTM_OPENPENCIL_TOOLS_URL", stand.URL)
 	t.Setenv("LGTM_REVIEW_BROWSER_URL", stand.URL)
+	return picture
+}
+
+// A whole import that keeps its 66 screens on Now. The owner permits the previews, a team agrees the
+// screens, the lead captures and checks each one in the running application, and an independent review
+// accepts them. Then the lead delivers and completes the import. The test stands in for the runner, for
+// both browsers and for the design editor, and it writes the results of the discovery, of the guide and
+// of the test run.
+func TestWholeImportWithItsInterface(t *testing.T) {
+	picture := standInTools(t)
 	wholeServers(t, func(t *testing.T, w wholeServer) {
 		i := startWholeImport(t, w)
 		i.checkouts.site = &importSite{picture: picture}
@@ -366,4 +378,220 @@ func TestWholeImportWithItsInterface(t *testing.T) {
 			t.Fatalf("The complete import leaves %v.", left)
 		}
 	})
+}
+
+// Three interface teams draw into one shared drawing, and the mockup record names the states of their
+// screens. Each capture takes back the checks of every team. No review may ask a team for the states of
+// another one, the Import lead hears once which states it has to check at the end, and its checks open no
+// review again. The teams finish one after the other, or all captures come first and the reviews follow
+// in the opposite order.
+func TestImportWithThreeInterfaceTeams(t *testing.T) {
+	picture := standInTools(t)
+	for _, order := range []string{"one after the other", "the first team last"} {
+		t.Run(order, func(t *testing.T) {
+			wholeServers(t, func(t *testing.T, w wholeServer) {
+				i := startWholeImport(t, w)
+				i.checkouts.site = &importSite{picture: picture}
+				i.threeTeams(order == "the first team last")
+			})
+		})
+	}
+}
+
+func (i *wholeImport) threeTeams(firstLast bool) {
+	t := i.t
+	const drawing = "design/import-interface.fig"
+	i.write("UPDATE machines SET runs_agents=true,runs_previews=true WHERE id=$1", i.machine.ID)
+	i.mapped()
+	i.define(preparePreviews)
+	work := []*linkv1.StatementSpec{i.delivers("The guide describes the repository.")}
+	for n := range 3 {
+		work = append(work, &linkv1.StatementSpec{Text: fmt.Sprintf("The drawing shows part %d of the site.\n- [design-edit:%s] The drawing holds each page with its states.", n+1, drawing),
+			Scope: &linkv1.StatementScope{Cells: []*linkv1.StatementCell{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE}}}})
+	}
+	i.approved(work...)
+	i.guided()
+
+	type interfaceTeam struct {
+		sprint, id string
+		start      *linkv1.Command
+		// screens are the agreed screens, and keys the declared states.
+		screens, keys []string
+	}
+	states := []string{"Default", "Empty"}
+	// rest ends the running turn of an agent. The messages that wait for it start its next turn.
+	rest := func(start *linkv1.Command) (working bool) {
+		t.Helper()
+		agent := start.GetStartAgent()
+		var turn uint64
+		i.read("SELECT coalesce(active_turn,0) FROM agents WHERE id=$1", []any{agent.AgentId}, &turn)
+		if turn == 0 {
+			return false
+		}
+		policy := agent.GetLaunchPolicy()
+		i.event(&linkv1.Event{Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{AgentId: agent.AgentId, StartId: start.Id, RunId: i.machine.RunID, Turn: turn,
+			Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: &webv1.ModelObservedSelection{ResolutionId: policy.GetResolutionId(),
+				Selection: policy.GetApprovedModel().GetModel(), Placement: policy.GetPlacement()}}}})
+		return true
+	}
+	call := func(start *linkv1.Command, request *linkv1.CallToolRequest) *linkv1.CallToolResponse {
+		t.Helper()
+		reply := i.tool(start, request)
+		if refusal := reply.GetRefusal(); refusal != nil {
+			t.Fatalf("%T was refused: %s", request.Tool, refusal.Sentence)
+		}
+		return reply
+	}
+	port := uint32(4310)
+	preview := func(start *linkv1.Command) string {
+		t.Helper()
+		port++
+		id := call(start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_StartImportPreview{StartImportPreview: &linkv1.StartImportPreviewRequest{
+			Name: fmt.Sprintf("site-%d", port), Component: "web", Command: "go run ./web", Port: port}}}).GetStartImportPreview().GetPreviewId()
+		command := i.next(func(c *linkv1.Command) bool { return c.GetRunPreview().GetPreviewId() == id })
+		i.event(&linkv1.Event{Report: &linkv1.Event_PreviewObserved{PreviewObserved: &linkv1.PreviewObserved{PreviewId: id, State: linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING}}})
+		i.done(command)
+		return id
+	}
+	check := func(start *linkv1.Command, preview, key string) {
+		t.Helper()
+		result := call(start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_CheckUiItem{CheckUiItem: &linkv1.CheckUiItemRequest{Key: key, PreviewId: preview}}}).GetCheckUiItem()
+		if !result.GetPlacementOk() || !result.GetVisualOk() || !result.GetInteractionOk() {
+			t.Fatalf("The check of %s says %v.", key, result)
+		}
+	}
+	register := func() {
+		t.Helper()
+		i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_RecordDesign{RecordDesign: &linkv1.RecordDesignRequest{File: drawing, Commit: strings.Repeat("b", 40)}}})
+	}
+	move := func(team *interfaceTeam, phase, output string) {
+		t.Helper()
+		call(team.start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_MoveSprint{MoveSprint: &linkv1.MoveSprintRequest{SprintId: team.sprint, ToPhaseId: phase, Output: output}}})
+	}
+	phases := func() string {
+		t.Helper()
+		var at []string
+		for n := 2; n <= 4; n++ {
+			var phase string
+			i.read("SELECT phase_id FROM sprints WHERE project_id=$1 AND number=$2", []any{i.project, n}, &phase)
+			at = append(at, phase)
+		}
+		return strings.Join(at, " ")
+	}
+
+	var teams []*interfaceTeam
+	for n := range 3 {
+		team := &interfaceTeam{}
+		i.read("SELECT id FROM sprints WHERE project_id=$1 AND number=$2", []any{i.project, n + 2}, &team.sprint)
+		team.start = i.worker(&linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_TEAM_LEAD, SprintId: &team.sprint, WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Task: "Import a part of the interface."}, proto.String(fmt.Sprintf("/work/team-%d", n+1)))
+		team.id = team.start.GetStartAgent().AgentId
+		for page := 2 * n; page < 2*n+2; page++ {
+			team.screens = append(team.screens, fmt.Sprintf("page-%02d", page))
+		}
+		move(team, "decompose", "Two pages.\nScreens: "+strings.Join(team.screens, ", ")+"\nScreen path: * = web")
+		move(team, "execute", "Solo: One drawing needs one author.")
+		teams = append(teams, team)
+	}
+	// draw is the work of one team: the agreed states, the captures and the passed checks.
+	draw := func(n int) {
+		t.Helper()
+		team := teams[n]
+		var mocks []*linkv1.MockScreenRecord
+		var screens []*linkv1.UiScreen
+		for _, id := range team.screens {
+			mocks = append(mocks, &linkv1.MockScreenRecord{Id: id, Name: "Page " + id, Kind: linkv1.ScreenKind_SCREEN_KIND_DESKTOP, Path: "design/mockups/" + id + ".html",
+				States: []*linkv1.MockStateRecord{{Name: "Empty", Path: "design/mockups/" + id + "-empty.html"}}})
+			screens = append(screens, &linkv1.UiScreen{Route: "/" + id, SourcePath: "web/routes.ts", States: states, ScreenIds: []string{id}})
+		}
+		call(team.start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_RecordMocks{RecordMocks: &linkv1.RecordMocksRequest{Commit: strings.Repeat("b", 40), Screens: mocks, AddToRecord: true}}})
+		running := preview(team.start)
+		for _, item := range call(team.start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_RecordUiInventory{RecordUiInventory: &linkv1.RecordUiInventoryRequest{Cell: "web", Screens: screens}}}).GetRecordUiInventory().Items {
+			team.keys = append(team.keys, item.Key)
+			call(team.start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_CaptureUiPage{CaptureUiPage: &linkv1.CaptureUiPageRequest{Key: item.Key, PreviewId: running, Script: &linkv1.UiPageScript{Route: item.Route}}}})
+		}
+		if len(team.keys) != 4 {
+			t.Fatalf("The team declared %d states.", len(team.keys))
+		}
+		for _, key := range team.keys {
+			check(team.start, running, key)
+		}
+	}
+	submit := func(n int) {
+		t.Helper()
+		register()
+		move(teams[n], "collect", "The drawing holds two pages.")
+		move(teams[n], "verify", "The drawing holds two pages.")
+	}
+	reviews := 0
+	review := func(n int) {
+		t.Helper()
+		var opened []string
+		for _, id := range teams[n].screens {
+			opened = append(opened, id, id+"/Empty")
+		}
+		i.review(teams[n].sprint, teams[n].id, opened)
+		reviews++
+		var phase, answer string
+		i.read("SELECT phase_id,(SELECT text FROM sprint_outputs WHERE sprint_id=s.id ORDER BY number DESC LIMIT 1) FROM sprints s WHERE id=$1", []any{teams[n].sprint}, &phase, &answer)
+		if phase != "done" {
+			t.Fatalf("The review of team %d left its deliverable in %s: %s", n+1, phase, answer)
+		}
+		if done := strings.Count(phases(), "done"); done != reviews {
+			t.Fatalf("After %d reviews the deliverables are %s.", reviews, phases())
+		}
+	}
+	if firstLast {
+		for n := range teams {
+			draw(n)
+		}
+		for n := range teams {
+			submit(n)
+		}
+		for n := len(teams) - 1; n >= 0; n-- {
+			review(n)
+		}
+	} else {
+		for n := range teams {
+			draw(n)
+			submit(n)
+			review(n)
+		}
+	}
+	i.tested()
+
+	// After its next turns the lead hears which states of the earlier teams it has to check.
+	var count int
+	var text string
+	for turns := 0; count == 0; turns++ {
+		if working := rest(teams[0].start) || rest(teams[1].start) || rest(teams[2].start) || rest(i.lead); !working || turns == 40 {
+			t.Fatalf("The lead never heard about its checks. The deliverables are %s.", phases())
+		}
+		i.read("SELECT count(*),coalesce(max(text),'') FROM thread_items WHERE agent_id=$1 AND kind='user' AND text LIKE '%check_ui_item with its preview_id%'", []any{i.lead.GetStartAgent().AgentId}, &count, &text)
+	}
+	if at := phases(); count != 1 || at != "done done done" {
+		t.Fatalf("The lead heard about its checks %d times, and the deliverables are %s.", count, at)
+	}
+	running := preview(i.lead)
+	for _, team := range teams {
+		for _, key := range team.keys {
+			// Only the last capture is followed by the checks of its own team.
+			if named := strings.Contains(text, key); named != (team != teams[2]) {
+				t.Fatalf("The lead heard about the state %s of %s: %t\n%s", key, team.screens, named, text)
+			}
+			check(i.lead, running, key)
+		}
+	}
+	register()
+	i.deliver()
+	if at := phases(); at != "done done done" {
+		t.Fatal("The delivery opened a review again.", at)
+	}
+	var questions, answered int
+	i.read("SELECT count(*),count(*) FILTER (WHERE NOT open) FROM requests WHERE project_id=$1 ", []any{i.project}, &questions, &answered)
+	if questions != answered {
+		t.Fatalf("The owner has %d open questions.", questions-answered)
+	}
+	if refusal := i.finish().GetRefusal(); refusal != nil {
+		t.Fatalf("The lead cannot complete the import: %s", refusal.Sentence)
+	}
 }

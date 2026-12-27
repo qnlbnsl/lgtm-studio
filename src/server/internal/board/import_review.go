@@ -123,7 +123,7 @@ Score each distinct issue once by observed impact. Use findings like {"id":"assi
 		r.Brief += "\nAll retained screens are assigned elsewhere. Check inventory registration and any assigned component demos."
 	}
 	if len(assigned) > 0 {
-		r.Brief += "\nFor browser checks, open only " + screenSelection(assigned, inventoryScreens(inventory)) + ". Check retained screens in the combined inventory for registration only. A linked component assignment also requires every screen-linked demo."
+		r.Brief += "\nFor browser checks, open only " + screenSelection(assigned, inventoryScreens(inventory)) + ". Check retained screens in the combined inventory for registration only. A linked component assignment also requires the demos of these screens and of each screen that no other linked assignment names."
 	}
 	historyOutputs, err := verificationHistory(ctx, tx, r.Sprint, r.Submission)
 	if err != nil {
@@ -163,7 +163,7 @@ Score each distinct issue once by observed impact. Use findings like {"id":"assi
 	if found || len(empty) > 0 {
 		text := interfaceText(states) + emptyText(empty)
 		if found {
-			r.Brief += interfaceSummary(states, text)
+			r.Brief += interfaceSummary(states, text) + " A later capture of any team takes back the checks of all states in the shared drawing. A captured state without a current check is no finding against this team, because the Import lead checks every state on the final drawing."
 		}
 		if len(r.Brief)+len(text)+len(direction)+len(history)+2 <= reviewBriefBytes {
 			r.Brief += "\n" + text
@@ -319,7 +319,7 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 		}
 	}
 	if pass {
-		problem, err := validateImportRecords(ctx, tx, projectID, checks)
+		problem, err := validateImportRecords(ctx, tx, projectID, id, checks)
 		if err != nil {
 			return false, err
 		}

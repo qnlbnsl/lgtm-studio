@@ -324,7 +324,7 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 	})
 }
 
-const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture bytea,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean,inventory_project text DEFAULT 'p1',checked_digest bytea,route text DEFAULT '/',screen_ids text DEFAULT '',state text DEFAULT 'Ready',agreed_states text DEFAULT '',component_name text DEFAULT '');`
+const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture bytea,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean,inventory_project text DEFAULT 'p1',checked_digest bytea,route text DEFAULT '/',screen_ids text DEFAULT '',state text DEFAULT 'Ready',agreed_states text DEFAULT '',component_name text DEFAULT '',inventory_team text DEFAULT '',source_commit text DEFAULT 'start');`
 
 func TestProgressSkipPreviews(t *testing.T) {
 	t.Parallel()
@@ -605,7 +605,7 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 		}
 		gap("empty", true)
 		for i, cell := range []string{"web", "lib"} {
-			if _, err := tx.Exec(ctx, `INSERT INTO ui_items VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,'p1',$2,'/','','Ready','','')`, cell, digest); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO ui_items VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,'p1',$2,'/','','Ready','','','','')`, cell, digest); err != nil {
 				return err
 			}
 			gap("selected coverage", i == 0)
@@ -631,7 +631,7 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 		}
 		gap("the original was registered after the combined drawing", false)
 		both := acceptance.Checks("s", "- [design-edit:design.fig] Check the drawing\n- [design:original.pen] Check the original", "")
-		if problem, err := validateImportRecords(ctx, tx, "p1", both); err != nil || problem != "" || len(both) != 2 {
+		if problem, err := validateImportRecords(ctx, tx, "p1", "", both); err != nil || problem != "" || len(both) != 2 {
 			t.Fatal(problem, err)
 		}
 		if after, err := importSnapshot(ctx, tx, "p1", "", drawingCheck, ""); err != nil || after != before {
@@ -642,7 +642,7 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 			return err
 		}
 		gap("same path replaced", true)
-		file, latest, err := registeredUIDrawing(ctx, tx, "p1")
+		file, _, latest, err := registeredUIDrawing(ctx, tx, "p1")
 		if err != nil {
 			return err
 		}

@@ -55,6 +55,10 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 		if _, err := tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',1,$1,$2,'design.fig')", registered, digest); err != nil {
 			return err
 		}
+		// The team of the sprint declares every route.
+		if _, err := tx.Exec(ctx, "INSERT INTO teams(id,project_id,number,name,sprint_ids) VALUES('screens','p1',9,'Screens',$1)", []string{sprint.SprintId}); err != nil {
+			return err
+		}
 		var ids []string
 		exec := func(sql string, args ...any) {
 			t.Helper()
@@ -64,8 +68,8 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 		}
 		add := func(i int) {
 			t.Helper()
-			if _, err := tx.Exec(ctx, `INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest,route,screen_ids)
- VALUES('r1','web',$1,'web/router.ts','design.fig',$1,'snapshot',$2,true,true,true,true,$2,$3,$1)`, ids[i], digest, "/"+ids[i]); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest,route,screen_ids,inventory_team)
+ VALUES('r1','web',$1,'web/router.ts','design.fig',$1,'snapshot',$2,true,true,true,true,$2,$3,$1,'screens')`, ids[i], digest, "/"+ids[i]); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -139,6 +143,8 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 			return err
 		}
 		exec("INSERT INTO mockup_revisions VALUES('project:p1',1,$1)", mock)
+		// Only the check of a captured state is left to the Import lead.
+		teamCaptured := false
 		lacks := func(what string, states ...string) {
 			t.Helper()
 			exec("UPDATE projects SET import_status=1 WHERE id='p1'")
@@ -151,7 +157,7 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 				t.Fatal(err)
 			}
 			for _, state := range states {
-				if !strings.Contains(delivery, state) || !strings.Contains(review, state) {
+				if !strings.Contains(delivery, state) || strings.Contains(review, state) == teamCaptured {
 					t.Fatal("accepts", what, "without", state, delivery, review)
 				}
 			}
@@ -172,13 +178,15 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 		lacks("only the default state", "page-0/Empty", "page-0/Loaded list")
 		addState := func(state, agreed string, checked bool) {
 			t.Helper()
-			exec(`INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest,route,screen_ids,state,agreed_states)
- VALUES('r1','web',$1,'web/router.ts','design.fig',$1,'snapshot',$2,$3,true,true,true,$2,'/page-0','page-0',$4,$5)`, "page-0-"+state, digest, checked, state, agreed)
+			exec(`INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest,route,screen_ids,state,agreed_states,inventory_team)
+ VALUES('r1','web',$1,'web/router.ts','design.fig',$1,'snapshot',$2,$3,true,true,true,$2,'/page-0','page-0',$4,$5,'screens')`, "page-0-"+state, digest, checked, state, agreed)
 		}
 		addState("empty", "", true)
 		lacks("one of two states", "page-0/Loaded list")
 		addState("Busy", `["page-0/Loaded list"]`, false)
-		lacks("a state that nobody checked", "page-0/Loaded list")
+		teamCaptured = true
+		lacks("a state that lost its check", "page-0/Loaded list")
+		teamCaptured = false
 		exec("UPDATE ui_items SET checked=true WHERE item_key='page-0-Busy'")
 		lacks("every agreed state")
 		// One captured state shows one agreed state of a screen, by its own name or by a mapping.
@@ -225,8 +233,8 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 		}
 		addAdmin := func(route, screens string) {
 			t.Helper()
-			exec(`INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest,route,screen_ids)
- VALUES('r1','admin',$1,'admin/router.ts','design.fig',$1,'snapshot',$2,true,true,true,true,$2,$3,$4)`, "admin"+route, digest, route, screens)
+			exec(`INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest,route,screen_ids,inventory_team)
+ VALUES('r1','admin',$1,'admin/router.ts','design.fig',$1,'snapshot',$2,true,true,true,true,$2,$3,$4,'screens')`, "admin"+route, digest, route, screens)
 		}
 		agree(2, "console")
 		addAdmin("/console", "console")

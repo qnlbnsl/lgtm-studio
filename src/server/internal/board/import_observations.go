@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -66,6 +67,112 @@ func assignedScreens(ctx context.Context, q querier, project, sprint, inventory 
 		}
 	}
 	return ids, nil
+}
+
+// A mockShare is the part of the shared mockup record that the review of one sprint covers. Teams add
+// their parts at different times, so an unfinished part of another team is no finding against this one.
+type mockShare struct {
+	// screens are the assigned screens. They are nil when no inventory names any.
+	screens map[string]bool
+	// linked are the screens whose links to components the review checks.
+	linked map[string]bool
+	// unlinked tells that a component without any screen is a finding, unless an inventory names it as standalone.
+	unlinked bool
+	// demos are the components whose demo the review opens.
+	demos map[string]bool
+	// standalone are the components that the inventories of the whole import name without a screen.
+	standalone map[string]bool
+	// whole tells that nothing limits the review, so it covers the complete record.
+	whole bool
+}
+
+// readMockShare divides the record. A sprint with a check for linked components also covers each component
+// and screen that no other sprint with such a check covers.
+func readMockShare(ctx context.Context, q querier, project, sprint, inventory string, checks []*acceptance.Check, screens map[string]bool, m *linkv1.RecordMocksRequest) (mockShare, error) {
+	share := mockShare{screens: screens, linked: screens, demos: map[string]bool{}}
+	linked, standalone := acceptance.ComponentChecks(checks)
+	counted := slices.ContainsFunc(checks, func(c *acceptance.Check) bool { return acceptance.Tag(c, "screens") != "" })
+	share.whole = screens == nil && (counted || linked || !standalone)
+	var err error
+	if share.standalone, err = importscope.StandaloneComponents(ctx, q, project); err != nil {
+		return share, err
+	}
+	if standalone {
+		for _, id := range acceptance.InventoryComponents(inventory) {
+			share.demos[id] = true
+		}
+	}
+	if linked {
+		others, err := linkedElsewhere(ctx, q, project, sprint)
+		if err != nil {
+			return share, err
+		}
+		share.linked, share.unlinked = map[string]bool{}, true
+		for _, screen := range m.Screens {
+			share.linked[screen.Id] = screens[screen.Id] || !others[screen.Id]
+		}
+		for _, c := range m.Components {
+			if slices.ContainsFunc(c.ScreenIds, func(id string) bool { return share.linked[id] }) {
+				share.demos[c.Id] = true
+			}
+		}
+	}
+	return share, nil
+}
+
+// linkedElsewhere returns the assigned screens of the other sprints that check linked components.
+func linkedElsewhere(ctx context.Context, q querier, project, sprint string) (map[string]bool, error) {
+	rows, err := q.Query(ctx, "SELECT id,goal FROM sprints WHERE project_id=$1 AND id<>$2", project, sprint)
+	if err != nil {
+		return nil, err
+	}
+	type peer struct{ ID, Goal string }
+	peers, err := pgx.CollectRows(rows, pgx.RowToStructByPos[peer])
+	if err != nil {
+		return nil, err
+	}
+	covered := map[string]bool{}
+	for _, p := range peers {
+		checks := acceptance.Checks("peer", p.Goal, "")
+		if linked, _ := acceptance.ComponentChecks(checks); !linked {
+			continue
+		}
+		inventory, err := importStageOutput(ctx, q, p.ID, "inventory")
+		if err != nil {
+			return nil, err
+		}
+		screens, err := assignedScreens(ctx, q, project, p.ID, inventory, checks)
+		if err != nil {
+			return nil, err
+		}
+		for id := range screens {
+			covered[id] = true
+		}
+	}
+	return covered, nil
+}
+
+// coversField reports whether the review checks a field. A field without a screen belongs to every review.
+func (s mockShare) coversField(f *linkv1.MockFieldRecord) bool {
+	return s.whole || len(f.ScreenIds) == 0 || slices.ContainsFunc(f.ScreenIds, func(id string) bool { return s.screens[id] })
+}
+
+// links returns the components and screens whose links the review checks.
+func (s mockShare) links(record *linkv1.RecordMocksRequest) *linkv1.RecordMocksRequest {
+	m := new(linkv1.RecordMocksRequest)
+	for _, screen := range record.Screens {
+		if s.linked[screen.Id] {
+			m.Screens = append(m.Screens, screen)
+		}
+	}
+	for _, c := range record.Components {
+		if s.demos[c.Id] || s.unlinked && len(c.ScreenIds) == 0 && !s.standalone[c.Id] {
+			c = proto.CloneOf(c)
+			c.ScreenIds = slices.DeleteFunc(c.ScreenIds, func(id string) bool { return !s.linked[id] })
+			m.Components = append(m.Components, c)
+		}
+	}
+	return m
 }
 
 func requiresClick(c *acceptance.Check) bool {
@@ -145,10 +252,12 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 		}
 	}
 	if linked {
-		for _, demo := range m.Components {
-			if len(demo.ScreenIds) > 0 {
-				demos["demo:"+demo.Id] = true
-			}
+		share, err := readMockShare(ctx, q, project, sprint, inventory, checks, screens, &m)
+		if err != nil {
+			return none, err
+		}
+		for id := range share.demos {
+			demos["demo:"+id] = true
 		}
 	}
 	// Reuse observations only after comparing the record actually viewed.
