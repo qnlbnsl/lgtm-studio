@@ -131,6 +131,11 @@ test('the Import lead and the review buttons follow readiness without a new chat
   await goTo(page, root + '/center');
   await expect(review('.ip-scope')).toHaveClass(/primary/);
   await expect(message).toBeVisible();
+  // Refused previews take the confirmation back during the work. Approved deliverables stay open.
+  saveExtras(studio, false);
+  await expect(page.getByText('Deliverables not ready.', exact)).toHaveCount(0);
+  await expect(review('.ip-scope')).toHaveClass(/primary/);
+  await expect(message).toBeVisible();
   await review('.ip-scope').click();
   await expect(page).toHaveURL(new RegExp(`#${root}/deliverables$`));
 });

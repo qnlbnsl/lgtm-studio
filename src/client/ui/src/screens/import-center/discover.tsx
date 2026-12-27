@@ -10,6 +10,7 @@ import { decideDiscovery, jobRunning } from '../../server/architecture';
 import { captureSession, reason } from '../../server/sync';
 import { failureText, jobEndedBadly } from '../architecture/logic';
 import { ReviewDeliverables } from './review-deliverables';
+import { deliverablesReady } from './waits';
 import { selectedProducts } from './products-logic';
 import { DiscoveryMap, useDiscoveryMap } from './discover-map';
 import type { StepId, StepProps } from './index';
@@ -200,7 +201,7 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
       <footer class="dc-next">
         {mapped && <span class="dc-tag ok"><Icon name="circle-check" size={12} />{t('import_center.discover.complete')}</span>}
         <ReviewDeliverables project={project} scanning={scanning} />
-        {nextStep && <button type="button" class={cx('btn', !project.importScopeReady && 'primary')} onClick={next}>
+        {nextStep && <button type="button" class={cx('btn', !deliverablesReady(project) && 'primary')} onClick={next}>
           {t(nextStep === 'products' ? 'import_center.discover.choose' : 'import_center.step.extras')}<Icon name="arrow-right" size={14} />
         </button>}
       </footer>

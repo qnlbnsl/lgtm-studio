@@ -1,4 +1,5 @@
 import { ReviewDeliverables } from './import-center/review-deliverables';
+import { deliverablesReady } from './import-center/waits';
 import { VoiceButton, voiceLevelFor } from './lead-voice';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
@@ -402,7 +403,7 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
     <ThreadView viewport={viewport} activity={activityBar} layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, scope, view, shown, now, progress, !interactive && !readOnly && !hideComposer)} resetKey={agent.id} history={thread} focusId={focusId}
       label={tx('mission.lead_rows.conversation_with_the_name', { name: agent.name.toLowerCase() })}
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
-    {importProject?.kind === 'import' && importProject.lead === agent.id && importActive(importProject) && importProject.importScopeReady &&
+    {importProject?.kind === 'import' && importProject.lead === agent.id && importActive(importProject) && deliverablesReady(importProject) &&
       <section class="chat-decision" aria-live="polite">
         <div class="row">{tx('chat.real_agent_thread.import_ready')}</div>
         <ReviewDeliverables project={importProject} />
