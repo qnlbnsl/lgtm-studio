@@ -727,7 +727,7 @@ func (s *acpSession) configure(ctx context.Context, start *linkv1.StartAgent) (s
 	if signedOut {
 		return sessionChoices{}, acpSignedOut
 	}
-	mode := harnessPermissionMode(s.harness, start.GetPermissionLevel())
+	mode := s.levelMode(start.GetPermissionLevel())
 	switch {
 	case !s.safeKey(mode):
 		return sessionChoices{}, acpDiagnostic{acpChoiceRefused, "Studio blocked the permission mode during its secret check."}

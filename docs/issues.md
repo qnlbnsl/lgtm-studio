@@ -7198,3 +7198,16 @@ The person then reads that the account changed or could not be read, and looks f
 What must hold: a program that did not start or that died is named as that, and only a real answer about the account is shown as an account problem.
 Every deployment mode behaves in the same way.
 Where: `readAccount` and `checkStartAccount` in `src/runner/internal/agents/usage.go`; `src/client/ui/src/screens/chat.tsx`.
+
+## 2731. Claude refuses to save the descriptions of the Architecture map
+
+Found on 2026-12-26 in a real import. State: fixed on the branch, and open until an import confirms it. Priority: P1.
+Studio ran each overall chat of Claude Code in the plan mode, because such a chat has the level Read only.
+The plan mode tells the model to change nothing.
+Most agents of the map then read their items and refused to save a description, and a reminder did not help.
+Two attempts saved 117 of 300 descriptions, so the import reported an unfinished map twice.
+The mode adds no protection in an overall chat, which has none of the harness's own tools and an empty read-only folder.
+What must hold: an agent of the map saves its descriptions with every harness, and an overall chat still gets no other tool.
+Every deployment mode behaves in the same way.
+Explorers and reviewers keep the plan mode, because they work in a checkout.
+Where: `levelMode` in `src/runner/internal/agents/level.go`.
