@@ -7263,3 +7263,27 @@ What must hold: each number names what it counts, and a deliverable that is stil
 The new wording needs a picture that the owner approves before it is built.
 Every deployment mode behaves in the same way.
 Where: `count` and `AcceptanceLink` in `src/client/ui/src/screens/acceptance.tsx`, their use on the card in `src/client/ui/src/screens/project.tsx`, and the text `acceptance.progress`.
+
+## 2746. The message "Review deliverables" stays in the chat of the Import lead for the whole import
+
+Found by the owner on 2026-12-27 during an import. State: open. Priority: P2. It needs a redesign.
+When the deliverables are ready, a green box with the button Review deliverables appears under the conversation.
+It stays there until the import ends, although it is news only for a short time.
+What must hold: the box goes away after a short time, and the deliverables stay easy to reach from the chat.
+How the button is shown is to be designed again, together with issue 2747.
+The new design needs a picture that the owner approves before it is built.
+Every deployment mode behaves in the same way.
+Where: the section `chat-ready` in `src/client/ui/src/screens/chat.tsx`, and `ReviewDeliverables` in `src/client/ui/src/screens/import-center/review-deliverables.tsx`.
+
+## 2747. The Import step of the Import center needs a redesign of its progress bar and its button
+
+Found by the owner on 2026-12-27 during an import. State: open. Priority: P2. It needs a redesign.
+The step begins with a card that holds one long bar over the whole width.
+The button Review deliverables stands alone in a row under this card, without a relation to anything beside it.
+The bar joins interface work, tests that ran and other tasks into one percentage, so a person cannot tell what it measures.
+Its text, "of interface work, tests run and other tasks done", stands beside a second count, such as "0 of 9 extras done", and the two do not agree.
+What must hold: a person sees at one look what is done, what runs now and what comes next, and each number says what it counts.
+The button has a fixed place that belongs to the design of the page.
+The new design needs a picture that the owner approves before it is built.
+Every deployment mode behaves in the same way.
+Where: `ProgressStep` and `OverallCard` in `src/client/ui/src/screens/import-center/progress.tsx`, `summary` in `progress-model.ts` beside it, and `src/client/ui/src/css/import-progress.css`.
