@@ -263,6 +263,9 @@ func TestWorkflowDeletedProjectGivesItsFoldersBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.twoPasses(t)
+	if !scalar[bool](t, f.db, "SELECT bool_or(folder_kept) FROM workflow_assignments") {
+		t.Fatal("The server released the archived project's folders before deletion.")
+	}
 	if _, err := os.Stat(folder); err != nil {
 		t.Fatalf("The folder of an archived project is gone: %v", err)
 	}

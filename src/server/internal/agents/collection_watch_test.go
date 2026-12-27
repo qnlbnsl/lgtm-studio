@@ -25,7 +25,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -119,10 +118,9 @@ func TestAgentCollectionWatches(t *testing.T) {
 		requireRecordsWrite(t, f.create(t, lead, initialRecordsGoal, recordsID(t)), "The blocked-send fixture could not save a lead.")
 		lead.State, lead.HoldsFolder, lead.ThreadRevision = webv1.AgentState_AGENT_STATE_STARTING, true, 1
 
-		ticks := make(chan time.Time, 4)
 		heldLead := newBlockedCollectionWriter(t)
 		heldChoice := newBlockedCollectionWriter(t)
-		client, token, sessions := serveCollectionsWithTicks(t, f, ticks, map[string]*blockedCollectionWriter{
+		client, token, sessions := serveCollections(t, f, map[string]*blockedCollectionWriter{
 			lgtmv1connect.AgentServiceWatchAgentsProcedure:         heldLead,
 			lgtmv1connect.AgentServiceWatchHarnessChoicesProcedure: heldChoice,
 		})
@@ -137,9 +135,6 @@ func TestAgentCollectionWatches(t *testing.T) {
 		idleAgents, idleChoices := openCollections(t, client, token)
 		requireCollectionSnapshots(t, idleAgents, idleChoices, head, []*webv1.Agent{lead}, []*webv1.HarnessChoice{choice})
 		revokeCollectionSession(t, sessions, token)
-		for range 4 {
-			ticks <- time.Now()
-		}
 
 		requireCollectionEnd(t, agents, connect.CodeUnauthenticated, "Sign in again to reopen this watch.")
 		requireCollectionEnd(t, harnesses, connect.CodeUnauthenticated, "Sign in again to reopen this watch.")
@@ -190,11 +185,6 @@ func (h collectionRoutesDouble) WatchHarnessChoices(ctx context.Context, req *co
 
 func serveCollections(t *testing.T, f *leadRecordsFixture, blocked map[string]*blockedCollectionWriter, policies ...*modelpolicy.Service) (lgtmv1connect.AgentServiceClient, string, *auth.Sessions) {
 	t.Helper()
-	return serveCollectionsWithTicks(t, f, nil, blocked, policies...)
-}
-
-func serveCollectionsWithTicks(t *testing.T, f *leadRecordsFixture, ticks <-chan time.Time, blocked map[string]*blockedCollectionWriter, policies ...*modelpolicy.Service) (lgtmv1connect.AgentServiceClient, string, *auth.Sessions) {
-	t.Helper()
 	parts := []store.Migrations{machines.Migrations(), Migrations(), workflow.Migrations(), auth.Migrations(), link.Migrations(), projects.Migrations()}
 	if len(policies) != 0 {
 		parts = append(parts, settings.Migrations(), modelpolicy.Migrations())
@@ -224,7 +214,7 @@ func serveCollectionsWithTicks(t *testing.T, f *leadRecordsFixture, ticks <-chan
 			held.ResponseWriter, held.ctx = w, r.Context()
 			w = held
 		}
-		router.ServeHTTP(w, r.WithContext(watch.WithAuthorizationTicks(r.Context(), ticks)))
+		router.ServeHTTP(w, r)
 	}))
 	t.Cleanup(server.Close)
 	return lgtmv1connect.NewAgentServiceClient(server.Client(), server.URL), token, sessions

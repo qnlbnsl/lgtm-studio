@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -555,6 +557,38 @@ func TestWatchRejectsInvalidSource(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWatchAuthorizationTicker(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "watch.sqlite"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		var checks atomic.Int32
+		check := func(context.Context, *store.ReadTx) error {
+			if checks.Add(1) == 1 {
+				return nil
+			}
+			return ErrWatchUnauthorized
+		}
+		go reauthorize(ctx, db, check, cancel, nil)
+		synctest.Wait()
+		time.Sleep(30 * time.Second)
+		synctest.Wait()
+		if checks.Load() != 1 || ctx.Err() != nil {
+			t.Fatalf("After 30 seconds, got %d checks and cause %v, want one successful check.", checks.Load(), context.Cause(ctx))
+		}
+		time.Sleep(30 * time.Second)
+		synctest.Wait()
+		if checks.Load() != 2 || !errors.Is(context.Cause(ctx), ErrWatchUnauthorized) {
+			t.Fatalf("After 60 seconds, got %d checks and cause %v, want cancellation after revocation.", checks.Load(), context.Cause(ctx))
+		}
+	})
 }
 
 func TestWatchRechecksAuthorization(t *testing.T) {

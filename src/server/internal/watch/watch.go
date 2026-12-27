@@ -73,13 +73,6 @@ type Message[T any] struct {
 	RemovedKey string
 }
 
-type authorizationTicksKey struct{}
-
-// WithAuthorizationTicks replaces the periodic session check for one watch with controlled ticks.
-func WithAuthorizationTicks(ctx context.Context, ticks <-chan time.Time) context.Context {
-	return context.WithValue(ctx, authorizationTicksKey{}, ticks)
-}
-
 // Serve sends a snapshot and later matching changes until the stream ends.
 // The send callback must honor cancellation of the context it receives.
 func Serve[T any](
@@ -89,8 +82,7 @@ func Serve[T any](
 	source Source[T],
 	send func(context.Context, Message[T]) error,
 ) error {
-	ticks, _ := ctx.Value(authorizationTicksKey{}).(<-chan time.Time)
-	return serve(ctx, s, follower, source, send, ticks)
+	return serve(ctx, s, follower, source, send, nil)
 }
 
 func serve[T any](

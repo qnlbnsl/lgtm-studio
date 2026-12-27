@@ -238,53 +238,8 @@ func TestSignInMethodsKeys(t *testing.T) {
 		})
 	}
 
-	platforms := watchedMethodPlatforms(t, f)
-	if len(platforms) == 0 {
-		return
-	}
-	t.Error("The shipped server advertised cloud platforms without configured fields.")
-	m := newMethodMachine(t, f, "claude", methodCases())
-	for _, c := range methodCases() {
-		if c.platform == "" {
-			continue
-		}
-		t.Run(c.platform, func(t *testing.T) {
-			// Serial. The cases share the parent fixture (f, m).
-			fields := platforms[c.platform]
-			if fields == nil {
-				t.Errorf("WatchSignInMethods did not offer %s for Claude Code.", c.platform)
-			} else {
-				for name := range c.variables {
-					if !slices.Contains(fields.GetVariables(), name) {
-						t.Errorf("The %s catalogue did not offer %s.", c.platform, name)
-					}
-				}
-				if c.fileEnv != "" && !fields.GetCredentialsFile() {
-					t.Errorf("The %s catalogue did not offer a credentials file.", c.platform)
-				}
-			}
-			signIn := addMethodSignIn(t, f, c)
-
-			// The same accepted document becomes invalid with one foreign variable.
-			rejected := c.request()
-			rejected.Name += " invalid"
-			rejected.GetPlatform().Variables = append(rejected.GetPlatform().Variables,
-				&webv1.SecretVariable{Name: "LGTM_G11_UNLISTED", Value: "fixture-outside-platform-list"})
-			if _, err := f.signIns.AddSignIn(t.Context(), keyed(rejected)); connect.CodeOf(err) != connect.CodeInvalidArgument {
-				t.Errorf("AddSignIn with an unlisted %s variable returned %s, want invalid_argument.", c.platform, connect.CodeOf(err))
-			}
-
-			agent, start, seen := runMethodLead(t, m, signIn.GetId(), c)
-			requireWindowlessUsage(t, f, signIn.GetId())
-			if c.fileEnv != "" {
-				requireInside(t, seen.CredentialsPath, filepath.Join(m.opts.StateDir, "sign-ins", "claude", signIn.GetId()), c.fileEnv)
-				info, err := os.Lstat(seen.CredentialsPath)
-				if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
-					t.Fatal("The credential path does not name a regular file with mode 0600.")
-				}
-			}
-			requireNoMethodSecrets(t, m, c.forms(), seen.CredentialsPath, start, agent)
-		})
+	if len(watchedMethodPlatforms(t, f)) != 0 {
+		t.Error("The shipped server advertised cloud platforms without configured fields.")
 	}
 }
 
