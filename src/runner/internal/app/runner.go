@@ -618,7 +618,7 @@ func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string
 		options.MachineID = runtime.MachineID
 		options.RunID, options.Emit, options.SpaceAvailable = runtime.RunID, runtime.Emit, runtime.SpaceAvailable
 		options.Workspace, options.Instructions, options.Tools = runtime.Workspace, runtime.Instructions, runtime.Tools
-		options.KeeperTaken = runtime.KeeperTaken
+		options.KeeperTaken, options.Previews = runtime.KeeperTaken, runtime.Previews
 		// Every launch runs in the machine's sandbox (stage 2, part 12).
 		options.Isolation = linkOptions.Isolation
 		return agents.New(ctx, options)

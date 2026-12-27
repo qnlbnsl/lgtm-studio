@@ -431,6 +431,15 @@ func ownWorktreePath(workspace, agentID string) string {
 	return filepath.Join(parent, agentID)
 }
 
+// FolderPreviews stops the previews that run in a folder which the runner is about to remove.
+type FolderPreviews interface {
+	// Runs reports whether a preview runs or starts in the folder.
+	Runs(folder string) bool
+	// Leave stops them, waits until their processes ended, and lets no other preview start in the
+	// folder until the returned function runs.
+	Leave(ctx context.Context, folder string) (func(), error)
+}
+
 // releaseWorktree removes the worktree of agentID at path at the release of startID that ended
 // with reason, and reports whether it is gone. From stage 1 the worktree
 // stays while another start still claims it, such as a worker that works in its lead's worktree
@@ -441,7 +450,7 @@ func ownWorktreePath(workspace, agentID string) string {
 // commitRelease retires the start's claim. Otherwise a worker that opened the folder before the
 // removal could join it through the releasing start's claim, which lasts until then, and start in
 // a deleted folder.
-func releaseWorktree(mu *sync.Mutex, claims *checkoutClaims, workspace, agentID, startID, path string, reason linkv1.AgentReportReason) bool {
+func releaseWorktree(mu *sync.Mutex, claims *checkoutClaims, previews FolderPreviews, workspace, agentID, startID, path string, reason linkv1.AgentReportReason) bool {
 	// Both recovery paths resume in the recorded checkout. A direct import
 	// cannot recreate an advanced branch from the pinned first-launch commit.
 	if reason == reasonMachineRestarted || reason == reasonRunnerUpdated {
@@ -456,7 +465,7 @@ func releaseWorktree(mu *sync.Mutex, claims *checkoutClaims, workspace, agentID,
 	if !free {
 		return false
 	}
-	removed := removeWorktree(workspace, agentID, path)
+	removed := removeWorktree(previews, workspace, agentID, path)
 	if !removed {
 		mu.Lock()
 		claims.endRemoval(startID)
@@ -475,7 +484,10 @@ func releaseWorktree(mu *sync.Mutex, claims *checkoutClaims, workspace, agentID,
 //
 // Git refuses that removal for every worktree that holds a submodule. Such a worktree is removed
 // with Git's force option only when submoduleWorkSafe finds no work that the removal would lose.
-func removeWorktree(workspace, agentID, path string) bool {
+//
+// A preview that runs in the worktree ends before the removal. In a worktree that stays because it
+// holds work, it keeps running.
+func removeWorktree(previews FolderPreviews, workspace, agentID, path string) bool {
 	own := ownWorktreePath(workspace, agentID)
 	if own == "" || path != own {
 		return false
@@ -531,6 +543,16 @@ func removeWorktree(workspace, agentID, path string) bool {
 	} else if !os.IsNotExist(err) {
 		return false
 	}
+	if previews != nil {
+		if previews.Runs(path) && !worktreeRemovable(ctx, git, path, gitDir) {
+			return false
+		}
+		done, err := previews.Leave(ctx, path)
+		if err != nil {
+			return false
+		}
+		defer done()
+	}
 	if _, err := worktreeGitOutput(ctx, git, commonDir, "worktree", "remove", path); err != nil {
 		// A single force option still refuses a locked worktree.
 		if !submoduleWorkSafe(ctx, git, path, gitDir) {
@@ -552,6 +574,20 @@ const (
 	maxWorktreeModuleFolders  = 4096
 )
 
+// worktreeRemovable reports whether Git would remove the worktree at path, before anything in it stops.
+func worktreeRemovable(ctx context.Context, git, path, gitDir string) bool {
+	if _, err := os.Lstat(filepath.Join(gitDir, "modules")); !errors.Is(err, os.ErrNotExist) {
+		return submoduleWorkSafe(ctx, git, path, gitDir)
+	}
+	return worktreeUnchanged(ctx, git, path)
+}
+
+// worktreeUnchanged is Git's own check of a removal: no changed and no untracked file.
+func worktreeUnchanged(ctx context.Context, git, path string) bool {
+	status, err := worktreeGitOutput(ctx, git, path, "status", "--porcelain", "-z", "--ignore-submodules=none", "--untracked-files=normal")
+	return err == nil && status == ""
+}
+
 // submoduleWorkSafe reports whether the worktree at path holds at least one submodule and a
 // forced removal of it loses no work. That is the case when:
 //
@@ -565,8 +601,7 @@ const (
 //
 // gitDir is the worktree's own Git folder. Each check that cannot be completed keeps the worktree.
 func submoduleWorkSafe(ctx context.Context, git, path, gitDir string) bool {
-	status, err := worktreeGitOutput(ctx, git, path, "status", "--porcelain", "-z", "--ignore-submodules=none", "--untracked-files=normal")
-	if err != nil || status != "" {
+	if !worktreeUnchanged(ctx, git, path) {
 		return false
 	}
 	checked := make(map[string]bool)

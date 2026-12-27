@@ -28167,3 +28167,30 @@ The server now stores the sentence with the result of the check and gives it to 
 It does the same for the sentence that names the layers which are only pictures.
 Every deployment mode behaves in the same way.
 The check is `checkUIRules` in `src/server/internal/mockups/ui_check_test.go`.
+
+## 2724. The previews of an ended import keep running and can take many gigabytes
+
+Found on 2026-12-26 in a real import. State: closed.
+The owner ended an import, and Studio removed the folder of the team, but its four previews kept running in that removed folder.
+The end of an import, the archive and the deletion of a project stopped only the agents.
+The runner removed the folder of a stopped agent without a look at the previews in it.
+
+A preview now ends with its owner:
+
+- The end of an import, whether it is complete or partial, stops every preview of the project, and so do the archive and the deletion of a project.
+  The server shows a preview as stopped after the runner has reported it.
+  A runner that was away receives the stop again when it returns.
+- The runner stops the previews in the folder of an agent before it removes the folder, and it starts no other preview there meanwhile.
+- The runner checks once per second that the folder of each preview still exists, and it stops a preview whose folder is gone.
+  This check needs no server.
+- A preview of an archived or deleted project cannot be started.
+
+A preview keeps running while somebody can still need it.
+The end of a sprint or of a team does not stop it by itself, so a preview stays available for a review while its folder exists.
+The runner keeps a folder that holds unsaved work, and then it also keeps the preview.
+The previews of other teams and other projects keep running.
+A recorded preview needs no process, because Studio reads it from its commit, as issue 2327 describes.
+After the end of an import, the owner can start a preview of their own again.
+Every deployment mode behaves in the same way.
+The missing limit on the memory of a preview is issue 2725.
+The checks include `TestPreviewsEndWithTheirProject`, `TestPreviewEndsWithItsFolder`, `TestLeaveStopsThePreviewsOfOneFolder`, `TestRemovedWorktreeStopsItsPreview` and `TestPreviewEndsWithItsOwner`.

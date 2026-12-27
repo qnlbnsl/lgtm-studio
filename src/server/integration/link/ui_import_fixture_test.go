@@ -382,6 +382,9 @@ func (f *uiFixture) session(status web.ImportStatus) *pb.ImportRemainder {
 	waitFor(t, 40*time.Second, "the Import lead to stop", func() bool {
 		return scalar[bool](t, f.db, "SELECT a.state='stopped' FROM agents a JOIN projects p ON p.lead_agent_id=a.id WHERE p.id=$1", f.project)
 	})
+	waitFor(t, 40*time.Second, "the previews of the ended import to stop", func() bool {
+		return !scalar[bool](t, f.db, "SELECT EXISTS(SELECT 1 FROM previews WHERE project_id=$1 AND state IN ('starting','running'))", f.project)
+	})
 	return session.Remaining
 }
 
