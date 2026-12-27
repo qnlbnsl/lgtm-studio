@@ -54,9 +54,8 @@ func settle(reader graph.Reader, row *graphRow, scan *linkv1.ArchitectureScan) e
 // that a read of the cached graph shows the same analysis as the watch.
 func (s *Service) keepJudged(tx interface{ AfterCommit(func()) }, entry *built, row graphRow) {
 	tx.AfterCommit(func() {
-		fresh := *entry
-		fresh.row = row
-		s.cache.put(&fresh)
+		// The cache changes entry.used under its lock, so the copy leaves it out.
+		s.cache.put(&built{key: entry.key, version: entry.version, reader: entry.reader, scan: entry.scan, previous: entry.previous, row: row})
 	})
 }
 
