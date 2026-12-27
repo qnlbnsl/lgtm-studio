@@ -394,6 +394,11 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		if err = repositories.StopProject(ctx, tx, id); err != nil {
 			return nil, err
 		}
+		if stop := p.parts().stopPreviews; stop != nil {
+			if err = stop(ctx, tx, id); err != nil {
+				return nil, err
+			}
+		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_FinishImport{FinishImport: &linkv1.FinishImportResult{Status: status}}}, nil
 	case *linkv1.CallToolRequest_ReadImportExtras:
 		return readImportExtras(ctx, tx, machineID, req)
@@ -785,6 +790,7 @@ type withParts struct {
 	actions       *actions.Part
 	mockups       mockupTool
 	importPreview func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)
+	stopPreviews  func(context.Context, *store.Tx, string) error
 	// architecture answers the tools of the dedicated Architecture agent (decision of 2026-12-15).
 	architecture architectureTool
 	// mapLookup answers the map tools of leads and builders (2026-12-18).
@@ -801,10 +807,12 @@ type withParts struct {
 
 type mockupTool func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)
 
-// SetImportPreview connects the lead's managed preview action to the preview service.
-func (p *Part) SetImportPreview(start func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)) {
+// SetImportPreview connects the lead's managed preview action, and the stop of a project's previews
+// at the end of its import, to the preview service.
+func (p *Part) SetImportPreview(start func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error),
+	stop func(context.Context, *store.Tx, string) error) {
 	parts := p.parts()
-	parts.importPreview = start
+	parts.importPreview, parts.stopPreviews = start, stop
 	p.workers = parts
 }
 

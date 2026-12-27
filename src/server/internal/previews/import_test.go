@@ -50,8 +50,6 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
         ALTER TABLE projects ADD COLUMN import_extras_inventory text DEFAULT '{"head":"head","components":[{"name":"web","packageManifests":["web/ui/package.json","web/admin/package.json"],"workspaceLockfiles":["pnpm-lock.yaml"]},{"name":"static"}]}';
         ALTER TABLE projects ADD COLUMN import_checked_commit text DEFAULT '';
         ALTER TABLE projects ADD COLUMN import_extras text DEFAULT '`+previewSelection+`';
-        ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
-        ALTER TABLE projects ADD COLUMN deleted boolean DEFAULT false;
         ALTER TABLE agents ADD COLUMN project_id text DEFAULT 'p1';
         ALTER TABLE agents ADD COLUMN started_by_agent_id text;
         ALTER TABLE agents ADD COLUMN role text DEFAULT 'lead';
@@ -320,6 +318,119 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 	}
 }
 
+// The previews of a project end with its import, its archive or its deletion. The previews of another
+// project, and those of an import in progress, keep running.
+func TestPreviewsEndWithTheirProject(t *testing.T) {
+	t.Parallel()
+	t.Run("Connect", func(t *testing.T) {
+		t.Parallel()
+		testPreviewsEndWithTheirProject(t, newFixture(t))
+	})
+	t.Run("Personal", func(t *testing.T) {
+		t.Parallel()
+		testPreviewsEndWithTheirProject(t, personalPreviewFixture(t))
+	})
+}
+
+func testPreviewsEndWithTheirProject(t *testing.T, f *fixture) {
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		f.apply(func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, sql, args...)
+			return err
+		})
+	}
+	exec("UPDATE projects SET kind='import'")
+	exec("INSERT INTO projects(id,lead_agent_id) VALUES('p2',$1)", lead)
+	start := func(id string) error {
+		_, err := f.service.StartPreview(t.Context(), connect.NewRequest(&web.StartPreviewRequest{Id: id}))
+		return err
+	}
+	running := func(project, name string) string {
+		t.Helper()
+		saved, err := f.save(&web.SavePreviewRequest{ProjectId: project, Name: name, Command: "pnpm dev", Port: 5173})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := start(saved.GetId()); err != nil {
+			t.Fatal(err)
+		}
+		f.observe(desk, saved.GetId(), link.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "")
+		return saved.GetId()
+	}
+	// stops runs a write and returns the previews that it asked the desk to stop.
+	stops := func(write func(context.Context, *store.Tx) error) map[string]bool {
+		t.Helper()
+		before := len(f.link.sent())
+		f.apply(write)
+		asked := make(map[string]bool)
+		for _, sent := range f.link.sent()[before:] {
+			id := sent.command.GetStopPreview().GetPreviewId()
+			if sent.machineID != desk || id == "" || asked[id] {
+				t.Fatalf("The write sent %v.", sent)
+			}
+			asked[id] = true
+		}
+		return asked
+	}
+	end := func(ctx context.Context, tx *store.Tx) error { return f.service.StopProject(ctx, tx, "p1") }
+	reconnect := func(ctx context.Context, tx *store.Tx) error {
+		return f.service.streamAdmitted(ctx, tx, serverlink.Admission{MachineID: desk, Ready: true})
+	}
+
+	team, own, other := running("p1", "Team"), running("p1", "Own"), running("p2", "Other")
+	exec("INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,sprint_id) VALUES($1,'team','/work/trees/team','launch','sprint')", team)
+	if got := stops(reconnect); len(got) != 0 {
+		t.Fatalf("A reconnection stopped the previews %v of an import in progress.", got)
+	}
+
+	exec("UPDATE projects SET import_status=3 WHERE id='p1'")
+	if got := stops(end); len(got) != 2 || !got[team] || !got[own] {
+		t.Fatalf("The end of the import stopped %v, want %s and %s.", got, team, own)
+	}
+	if state, _ := f.state(team); state != web.PreviewState_PREVIEW_STATE_RUNNING {
+		t.Fatalf("Before the machine's report the preview is %v.", state)
+	}
+	// The machine was away and did not take the stop.
+	if got := stops(reconnect); len(got) != 1 || !got[team] {
+		t.Fatalf("The reconnection stopped %v, want the managed preview %s.", got, team)
+	}
+	for _, id := range []string{team, own} {
+		f.observe(desk, id, link.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
+		if state, _ := f.state(id); state != web.PreviewState_PREVIEW_STATE_STOPPED {
+			t.Fatalf("After the machine's report the preview is %v.", state)
+		}
+	}
+	// The stop at the end is no failure that a later session of the import has to repair.
+	for _, preview := range f.list(place{projectID: "p1"}) {
+		if preview.GetImportFailure() != nil {
+			t.Fatalf("The ended import shows %v.", preview.GetImportFailure())
+		}
+	}
+
+	// The owner looks at the result again after the import.
+	if err := start(own); err != nil {
+		t.Fatal(err)
+	}
+	if got := stops(reconnect); len(got) != 0 {
+		t.Fatalf("A reconnection stopped the previews %v that the owner started.", got)
+	}
+	for _, change := range []string{"archived=true", "archived=false,deleted=true"} {
+		exec("UPDATE projects SET " + change + " WHERE id='p1'")
+		if got := stops(end); len(got) != 1 || !got[own] {
+			t.Fatalf("The project with %s stopped %v, want %s.", change, got, own)
+		}
+		if got := stops(reconnect); len(got) != 1 || !got[own] {
+			t.Fatalf("The reconnection of the project with %s stopped %v, want %s.", change, got, own)
+		}
+	}
+	f.observe(desk, own, link.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
+	wantCode(t, start(own), connect.CodeFailedPrecondition, errNoCheckout.Error())
+	if state, _ := f.state(other); state != web.PreviewState_PREVIEW_STATE_RUNNING {
+		t.Fatalf("The preview of another project is %v.", state)
+	}
+}
+
 func TestImportTeamBrowserAccess(t *testing.T) {
 	t.Parallel()
 	for _, policy := range []string{"prepare", "manual"} {
@@ -355,8 +466,6 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
         ALTER TABLE projects ADD COLUMN import_extras_inventory text DEFAULT '{"head":"head","components":[{"name":"web","packageManifests":["web/ui/package.json","web/admin/package.json"],"workspaceLockfiles":["pnpm-lock.yaml"]},{"name":"static"}]}';
         ALTER TABLE projects ADD COLUMN import_checked_commit text DEFAULT '';
         ALTER TABLE projects ADD COLUMN import_extras text DEFAULT '`+previewSelection+`';
-        ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
-        ALTER TABLE projects ADD COLUMN deleted boolean DEFAULT false;
         ALTER TABLE agents ADD COLUMN project_id text DEFAULT 'p1';
         ALTER TABLE agents ADD COLUMN role text DEFAULT 'lead';
         ALTER TABLE agents ADD COLUMN state text DEFAULT 'working';

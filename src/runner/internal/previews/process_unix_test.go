@@ -377,3 +377,114 @@ importers:
 	}
 	got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING)
 }
+
+// startedGroup runs a stand-in product in dir and returns its process group once it answers.
+func startedGroup(t *testing.T, runner *Runner, got *reports, id, dir string) int {
+	t.Helper()
+	request := &linkv1.RunPreview{FolderTarget: inWorktree(), PreviewId: id, CheckoutPath: dir, Command: productCommand(t), Port: freePort(t)}
+	if outcome := runner.Run(request, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
+		t.Fatalf("The start of %s returned %v.", id, outcome)
+	}
+	got.wait(t, id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING)
+	runner.mu.Lock()
+	defer runner.mu.Unlock()
+	return runner.previews[id].group
+}
+
+// Issue 2724: a preview whose folder was removed or replaced ends without a command of the server.
+func TestPreviewEndsWithItsFolder(t *testing.T) {
+	t.Parallel()
+	runner := newRunner(t, t.TempDir())
+	t.Cleanup(runner.Shutdown)
+	got := newReports()
+	const replaced, kept = "0190a1b2-c3d4-7e5f-8a9b-000000000002", "0190a1b2-c3d4-7e5f-8a9b-000000000003"
+	root := t.TempDir()
+	folder := func(name string) string {
+		dir := filepath.Join(root, name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	removedDir, replacedDir := folder("removed"), folder("replaced")
+	removedGroup := startedGroup(t, runner, got, previewOne, removedDir)
+	replacedGroup := startedGroup(t, runner, got, replaced, replacedDir)
+	keptGroup := startedGroup(t, runner, got, kept, folder("kept"))
+
+	if err := os.RemoveAll(removedDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Rename(replacedDir, filepath.Join(root, "old")), os.Mkdir(replacedDir, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{previewOne, replaced} {
+		events := got.wait(t, id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED)
+		if last := events[len(events)-1]; last.GetError() != "" {
+			t.Fatalf("The preview without its folder reported %v.", last)
+		}
+	}
+	if groupAlive(removedGroup) || groupAlive(replacedGroup) {
+		t.Fatal("A preview without its folder kept its processes.")
+	}
+	if !groupAlive(keptGroup) || !runner.Managed(kept) {
+		t.Fatal("The preview of another folder ended too.")
+	}
+}
+
+// Issue 2724: the runner stops the previews of a folder before it removes the folder.
+func TestLeaveStopsThePreviewsOfOneFolder(t *testing.T) {
+	t.Parallel()
+	runner := newRunner(t, t.TempDir())
+	t.Cleanup(runner.Shutdown)
+	got := newReports()
+	const other = "0190a1b2-c3d4-7e5f-8a9b-000000000002"
+	root := t.TempDir()
+	leaving, staying := filepath.Join(root, "team"), filepath.Join(root, "team-2")
+	if err := errors.Join(os.Mkdir(leaving, 0o700), os.Mkdir(staying, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	group, otherGroup := startedGroup(t, runner, got, previewOne, leaving), startedGroup(t, runner, got, other, staying)
+	if !runner.Runs(leaving) || runner.Runs(filepath.Join(root, "absent")) {
+		t.Fatal("Runs does not name the folder of the preview.")
+	}
+	done, err := runner.Leave(t.Context(), leaving)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if groupAlive(group) || runner.Runs(leaving) {
+		t.Fatal("The preview still runs in the folder that is about to go.")
+	}
+	if !groupAlive(otherGroup) || !runner.Runs(staying) {
+		t.Fatal("The preview of another team ended.")
+	}
+	got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED)
+
+	again := &linkv1.RunPreview{FolderTarget: inWorktree(), PreviewId: previewOne, CheckoutPath: leaving, Command: productCommand(t), Port: freePort(t)}
+	if outcome := runner.Run(again, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED {
+		t.Fatalf("A start during the removal returned %v.", outcome)
+	}
+	done()
+	if outcome := runner.Run(again, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
+		t.Fatalf("A start in the folder that stayed returned %v.", outcome)
+	}
+}
+
+// A preview that an earlier runner left ends before its folder goes, also when its stop is not reported yet.
+func TestLeaveWaitsForThePreviewsOfAnEarlierRunner(t *testing.T) {
+	t.Parallel()
+	stateDir, dir := t.TempDir(), t.TempDir()
+	crashed := newRunner(t, stateDir)
+	got := newReports()
+	group := startedGroup(t, crashed, got, previewOne, dir)
+	t.Cleanup(func() { signalGroup(group, syscall.SIGKILL); crashed.Shutdown() })
+	next := newRunner(t, stateDir)
+	t.Cleanup(next.Shutdown)
+	done, err := next.Leave(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	if groupAlive(group) {
+		t.Fatal("The preview of the earlier runner still runs in the folder.")
+	}
+}

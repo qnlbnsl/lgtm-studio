@@ -764,7 +764,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Commands: state,
 		Held: machineHeld, Display: displays,
 	})
-	tools.SetImportPreview(previewService.StartImportPreview)
+	tools.SetImportPreview(previewService.StartImportPreview, previewService.StopProject)
+	projectService.StopPreviews = previewService.StopProject
 	if err := previewService.Register(state); err != nil {
 		return nil, []string{err.Error()}
 	}
@@ -784,7 +785,12 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	// The dedicated Architecture agent: its conversation is a chat of the Chats part, and the tool
 	// route sends the calls of its eight tools to the Architecture part.
-	work.StopImport = agentService.StopProjectAgents
+	work.StopImport = func(ctx context.Context, tx *store.Tx, projectID string) error {
+		if err := agentService.StopProjectAgents(ctx, tx, projectID); err != nil {
+			return err
+		}
+		return previewService.StopProject(ctx, tx, projectID)
+	}
 	work.ImportOnline = hub.Online
 	work.CancelImportMap = architectureService.CancelImport
 	agentService.FinishPendingImport = work.FinishPendingImport

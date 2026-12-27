@@ -7111,3 +7111,40 @@ Each row still shows its own counts, and 100% still needs every check to pass.
 What must hold: the tasks of a sprint count only for the screens that the sprint owns.
 The behaviour is the same in every deployment mode.
 Where: `src/client/ui/src/screens/import-center/progress-model.ts`; `src/client/ui/src/screens/import-center/progress-scope.ts`; `src/server/internal/board/import_progress_built.go`.
+
+## 2723. The share of pictures in an imported drawing is measured by boxes
+
+Found on 2026-12-26 in the review of issue 2713. State: open. Priority: P2.
+The check of an imported state names each layer that is only a picture, with its share of the visible area.
+It subtracts the whole box of every child, also of an invisible child, and it counts the border of a gradient as part of the picture.
+A gradient with an invisible overlay therefore reported 0%, although every visible pixel came from the picture.
+A gradient button reported 84% instead of 96%, so the state passed without a decision of the lead.
+The drawing looks right in these cases, but the lead does not learn that the layer cannot be edited as a shape.
+What must hold: the share follows the visible pixels, and the limit of 90% applies before rounding.
+Every deployment mode behaves in the same way.
+Where: `tools/ui-capture/studio.mjs`.
+
+## 2725. A preview has no limit on its memory
+
+Found on 2026-12-26 in a real import. State: open. Priority: P1.
+One of the previews of issue 2724 held more than 9 gigabytes after three hours, and four of them held about 14 gigabytes together.
+Nothing in Studio showed the memory.
+Issue 2724 ends the previews that nobody needs any more, but a preview that is still needed can grow without a limit.
+What must hold: a preview that takes too much memory is stopped and named.
+Every deployment mode behaves in the same way.
+Where: `src/runner/internal/previews/run.go`; `src/server/internal/previews/service.go`.
+
+## 2726. A few rare sequences still leave a preview running or repeat an action
+
+Found on 2026-12-26 in the review of issue 2724. State: open. Priority: P2.
+None of them was observed in use. The review read the code.
+A worktree that a person swaps for another clean one while its preview stops can be removed in its place.
+A preview that a person started stays when its import ends while the runner is away for more than two minutes.
+A queued start can reach the runner after its project was archived.
+A full report queue delays the end of a preview, and the removal of its folder then times out.
+Two archives at once can wait for each other, and the database then refuses one of them.
+A preview whose record could not be saved is not found again after a crash of the runner.
+Parallel tests of the previews can also pick the same free port, and then one of them fails.
+What must hold: a preview ends with its owner in each of these sequences, and only its own folder is removed.
+Every deployment mode behaves in the same way.
+Where: `src/runner/internal/previews/run.go`; `src/runner/internal/agents/worktree.go`; `src/server/internal/previews/service.go`; `src/server/internal/projects/project_settings.go`.

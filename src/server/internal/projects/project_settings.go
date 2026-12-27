@@ -247,6 +247,9 @@ SELECT EXISTS (SELECT FROM agents WHERE project_id = $1 AND state NOT IN ('faile
 		if _, err := tx.Exec(ctx, "UPDATE projects SET archived = true WHERE id = $1", id); err != nil {
 			return nil, err
 		}
+		if err := s.stopPreviews(ctx, tx, id); err != nil {
+			return nil, err
+		}
 		if kind != nil && *kind == projectKindImport {
 			if err := releaseImport(ctx, tx, id); err != nil {
 				return nil, err
@@ -260,6 +263,13 @@ SELECT EXISTS (SELECT FROM agents WHERE project_id = $1 AND state NOT IN ('faile
 	return savedProjectReply(ctx, tx, id, func(project *webv1.Project) proto.Message {
 		return &webv1.ArchiveProjectResponse{Project: project}
 	})
+}
+
+func (s *Service) stopPreviews(ctx context.Context, tx *store.Tx, id string) error {
+	if s.StopPreviews == nil {
+		return nil
+	}
+	return s.StopPreviews(ctx, tx, id)
 }
 
 // requireNoOpenProjectMerges checks projects whose rows the caller has already locked.
@@ -539,6 +549,9 @@ func (s *Service) deleteProject(ctx context.Context, tx *store.Tx, id string) ([
 		}
 	}
 	if _, err := tx.Exec(ctx, "UPDATE projects SET deleted = true WHERE id = $1", id); err != nil {
+		return nil, err
+	}
+	if err := s.stopPreviews(ctx, tx, id); err != nil {
 		return nil, err
 	}
 	if kind == projectKindImport {

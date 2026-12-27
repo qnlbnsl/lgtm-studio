@@ -45,6 +45,8 @@ type Runtime struct {
 	Tools ToolCaller
 	// KeeperTaken is the link's value for Options.KeeperTaken.
 	KeeperTaken KeeperTakenStore
+	// Previews is the link's value for Options.Previews.
+	Previews FolderPreviews
 }
 
 // Options supplies the process, screening and numbering boundaries.
@@ -99,6 +101,10 @@ type Options struct {
 	// Workspace is the runner's repositories folder. A start with a worktree branch makes its
 	// worktree in the folder worktrees inside it.
 	Workspace string
+
+	// Previews holds the previews of the machine. The runner stops those in a worktree before it
+	// removes the worktree. Nil means that no preview runs.
+	Previews FolderPreviews
 
 	// GuardStartupLimit bounds the setup of a guarded start: the guard's launch, the adapter's start and
 	// the first report. Zero means the production value of 120 seconds.
@@ -1526,7 +1532,7 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 			keepCheckout := l.keepCheckout || r.keepsCheckout(l.id)
 			r.mu.Unlock()
 			if !keepCheckout {
-				evidence.WorktreeRemoved = releaseWorktree(&r.mu, &r.claims, r.opts.Workspace, l.agent, l.id, path, evidence.Reason)
+				evidence.WorktreeRemoved = releaseWorktree(&r.mu, &r.claims, r.opts.Previews, r.opts.Workspace, l.agent, l.id, path, evidence.Reason)
 			}
 		}
 	}

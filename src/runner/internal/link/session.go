@@ -354,6 +354,7 @@ func (r *runnerRun) startRunner() error {
 		MachineID: r.opts.Server.MachineID,
 		RunID:     r.announcement.id, Emit: r.emitKept, SpaceAvailable: r.store.spaceAvailable,
 		Workspace: root, KeeperTaken: r.store,
+		Previews: r.opts.Previews,
 	}
 	if r.opts.Calls != nil {
 		runtime.Instructions = startInstructions{r.opts.Calls}

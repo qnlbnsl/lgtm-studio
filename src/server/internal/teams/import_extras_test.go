@@ -177,6 +177,11 @@ func TestSQLiteFinishImportReceipt(t *testing.T) {
 	f := toolsFixture{db: db, part: teams.New(nil)}
 	stops := &importStopRecorder{}
 	f.part.SetRepositories(stops)
+	var ended []string
+	f.part.SetImportPreview(nil, func(_ context.Context, _ *store.Tx, project string) error {
+		ended = append(ended, project)
+		return nil
+	})
 	req := &link.CallToolRequest{AgentId: "lead", StartId: "start", RunId: "run", CallId: "finish", Tool: &link.CallToolRequest_FinishImport{FinishImport: &link.FinishImportRequest{SessionReport: "Discovery was interrupted."}}}
 	for range 2 {
 		reply, err := f.call(t, req)
@@ -186,6 +191,9 @@ func TestSQLiteFinishImportReceipt(t *testing.T) {
 	}
 	if len(stops.stopped) != 1 || stops.stopped[0] != "project" {
 		t.Fatal(stops.stopped)
+	}
+	if len(ended) != 1 || ended[0] != "project" {
+		t.Fatal("finish_import ended the previews of", ended)
 	}
 	req.CallId = "again"
 	reply, err := f.call(t, req)
