@@ -652,9 +652,8 @@
     return all;
   }
 
-  // The text of a list item's mark, with the space after it, or null for a style that has another kind of mark.
-  function markerText(el, type) {
-    if (/^"/.test(type)) return type.slice(1, -1).replace(/\\(.)/g, '$1');
+  // The number of a list item in a style, or null for a style that has another kind of mark.
+  function itemNumber(el, type) {
     const list = el.parentElement;
     if (!/^(OL|UL|MENU)$/.test(list?.tagName)) return null;
     const n = numbersOf(list).get(el);
@@ -663,15 +662,33 @@
     const plain = type === 'decimal' || !/^((lower|upper)-(alpha|latin|roman)|decimal-leading-zero)$/.test(type) ? type === 'decimal' && String(n)
       : type === 'decimal-leading-zero' ? (n < 0 ? '-' : '') + String(Math.abs(n)).padStart(2, '0')
       : n < 1 || /roman/.test(type) && n > 3999 ? String(n) : /roman/.test(type) ? roman() : letters('a', 26);
-    return plain ? (/^upper/.test(type) ? plain.toUpperCase() : plain) + '. ' : null;
+    return plain ? /^upper/.test(type) ? plain.toUpperCase() : plain : null;
+  }
+
+  // The text of the mark of a list style, with the space after it.
+  function listMark(el, type) {
+    if (/^"/.test(type)) return type.slice(1, -1).replace(/\\(.)/g, '$1');
+    const number = itemNumber(el, type);
+    return number && number + '. ';
+  }
+
+  // The text that the page itself gives a mark: quoted parts and the number of the item. Null for any other content.
+  function ownMark(el, content) {
+    let text = '';
+    for (const [part, quoted, style] of content.matchAll(/"((?:[^"\\]|\\.)*)"|counter\(list-item(?:, ([\w-]+))?\)|\S+/g)) {
+      const piece = quoted !== undefined ? quoted.replace(/\\(.)/g, '$1') : part.startsWith('counter(list-item') ? itemNumber(el, style || 'decimal') : null;
+      if (piece === null) return null;
+      text += piece;
+    }
+    return text;
   }
 
   // The mark of a list item has no box that a script can read. Its place follows Chromium's own rule for the font.
   function marker(el, cs, r) {
-    const ms = getComputedStyle(el, '::marker'), own = /^"(?:[^"\\]|\\.)*"$/.test(ms.content), type = own ? ms.content : cs.listStyleType, ink = color(ms.color);
+    const ms = getComputedStyle(el, '::marker'), own = ms.content === 'normal' ? null : ownMark(el, ms.content), type = own === null ? cs.listStyleType : '', ink = color(ms.color);
     const inside = cs.listStylePosition !== 'outside', rtl = cs.direction === 'rtl';
-    // The page can give the mark a text of its own, which may be empty.
-    if (!ink || !own && (ms.content !== 'normal' || type === 'none' || cs.listStyleImage !== 'none')) return [];
+    // The page can give the mark a text of its own, which may be empty. One that cannot be read keeps the number of the list.
+    if (!ink || own === null && (ms.content === 'none' || type === 'none' || cs.listStyleImage !== 'none')) return [];
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let first; while ((first = walker.nextNode()) && !first.data.trim());
     if (!first) return [];
@@ -691,7 +708,7 @@
     }
     // Inside the item the mark stands before the first word, unless a block of its own holds that word.
     for (let a = first.parentElement; inside && a !== el; a = a.parentElement) if (getComputedStyle(a).display !== 'inline') return [];
-    const whole = markerText(el, type), mark = whole?.trim();
+    const whole = own ?? listMark(el, type), mark = whole?.trim();
     if (!mark || inside && rtl) return [];
     // The browser gives the digits of a mark one width, whatever the font of the list says.
     const [all, w] = advances(ms, [whole, whole.trimEnd()], 'word-spacing'), lh = up + down;
