@@ -217,6 +217,14 @@ export declare type Runner = Message<"lgtm.v1.Runner"> & {
    * @generated from field: optional lgtm.v1.RunnerIsolation isolation = 28;
    */
   isolation?: RunnerIsolation | undefined;
+
+  /**
+   * The first start of the runner. Set from its approval until it is ready for work for the first
+   * time, and absent from then on. A runner with it is never online.
+   *
+   * @generated from field: lgtm.v1.RunnerStart start = 29;
+   */
+  start?: RunnerStart | undefined;
 };
 
 /**
@@ -224,6 +232,37 @@ export declare type Runner = Message<"lgtm.v1.Runner"> & {
  * Use `create(RunnerSchema)` to create a new message.
  */
 export declare const RunnerSchema: GenMessage<Runner>;
+
+/**
+ * RunnerStart is the first start of an approved runner.
+ *
+ * It ends when the server has the facts and the harnesses of the runner from a connection of the
+ * program that the server hands out. A runner with another program first replaces it and restarts,
+ * and its earlier connections do not end the first start.
+ *
+ * @generated from message lgtm.v1.RunnerStart
+ */
+export declare type RunnerStart = Message<"lgtm.v1.RunnerStart"> & {
+  /**
+   * The host name of the runner, which it had as its name while it waited for approval.
+   *
+   * @generated from field: string host_name = 1;
+   */
+  hostName: string;
+
+  /**
+   * When the owner approved it.
+   *
+   * @generated from field: google.protobuf.Timestamp approved_at = 2;
+   */
+  approvedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.RunnerStart.
+ * Use `create(RunnerStartSchema)` to create a new message.
+ */
+export declare const RunnerStartSchema: GenMessage<RunnerStart>;
 
 /**
  * RunnerIsolation is the result of the probe of a runner's sandbox. Stage 2, part 12.

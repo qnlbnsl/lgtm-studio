@@ -235,6 +235,9 @@ func TestProjectStreamPresence(t *testing.T) {
 	}
 	c = f.snapshot(t)
 	requireProjectedState(t, c, webv1.RunnerState_RUNNER_STATE_JOINING)
+	if c.GetStart().GetHostName() != "projection machine" || c.GetStart().GetApprovedAt() == nil {
+		t.Fatal("An approved machine did not project its first start.")
+	}
 	f.apply(t, id, row.ID, 1, true)
 	f.apply(t, id, row.ID, 2, false)
 	if _, err := f.presence.Heartbeat(t.Context(), id, row.ID, &linkv1.Heartbeat{CpuPercent: proto.Uint32(0)}); err != nil {
@@ -242,6 +245,9 @@ func TestProjectStreamPresence(t *testing.T) {
 	}
 	c = f.snapshot(t)
 	requireProjectedState(t, c, webv1.RunnerState_RUNNER_STATE_ONLINE)
+	if c.GetStart() != nil {
+		t.Fatal("An online machine still projected its first start.")
+	}
 	if c.CpuPercent == nil || *c.CpuPercent != 0 || c.MemoryPercent != nil || c.Os != "Fixture OS" || !c.HarnessesScanned {
 		t.Fatal("The online projection lost present zero, absent memory or committed report fields.")
 	}

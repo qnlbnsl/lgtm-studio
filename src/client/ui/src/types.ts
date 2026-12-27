@@ -22,7 +22,7 @@ export interface FailedMachineRequest {
 export interface Machine {
   id: Id; name: string; role: 'master' | 'worker' | string; status: 'online' | 'offline' | 'pairing' | string;
   failedRequests?: FailedMachineRequest[];
-  here?: boolean; slots: { used: number; limit: number }; address: string; workspace: string; os?: string;
+  slots: { used: number; limit: number }; address: string; workspace: string; os?: string;
   /** A missing timestamp in repository mode is represented by NaN. */
   lastSeen: Ms;
   connectedFor?: number; cpu?: number; mem?: number; cores?: number; ram?: number; version?: string;
@@ -258,6 +258,8 @@ export interface JoiningRunner {
   id: Id; host: string; address: string; os: string; cores: number; ram: number; tokenId: string;
   /** True when the server marked it as the machine that runs the server, from the token of its own command. */
   hostsServer?: boolean;
+  /** Its first start after the approval, with the name that the owner gave it and the time of the approval. */
+  start?: { name: string; since: Ms };
 }
 export interface Session { status: 'checking' | 'in' | 'out' | 'rejected' | 'expired' | 'unavailable' | string; firstRun: boolean; [more: string]: unknown }
 export interface Connection {

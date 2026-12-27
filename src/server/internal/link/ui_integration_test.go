@@ -204,6 +204,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
  CREATE TABLE agent_stop_intents(machine_id text,agent_id text,start_id text,owner_requested_by text,requested_at timestamptz,unknown_start boolean,command_id text,keep_checkout boolean);
  CREATE TABLE previews(id text,state text,project_id text,machine_id text,port integer);
  CREATE TABLE import_preview_launches(preview_id text,agent_id text,checkout text,launch_id text,superseded boolean,failure_reason integer,sprint_id text,source_commit text);
+ CREATE TABLE import_empty_cells(project_id text,cell text,sprint_id text,source_commit text,reason text,PRIMARY KEY(project_id,cell));
  CREATE TABLE tool_call_receipts(agent_id text,start_id text,call_id text,request_sha256 bytea,reply bytea,PRIMARY KEY(agent_id,start_id,call_id));
  INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES('r','Repo','main',true);
  INSERT INTO project_stages VALUES ('p','import',true);

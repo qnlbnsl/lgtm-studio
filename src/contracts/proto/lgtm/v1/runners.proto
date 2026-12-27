@@ -149,6 +149,21 @@ message Runner {
   // The result of the probe of the runner's sandbox. Absent until the runner reported a probe.
   // Stage 2, part 12.
   optional RunnerIsolation isolation = 28;
+  // The first start of the runner. Set from its approval until it is ready for work for the first
+  // time, and absent from then on. A runner with it is never online.
+  RunnerStart start = 29;
+}
+
+// RunnerStart is the first start of an approved runner.
+//
+// It ends when the server has the facts and the harnesses of the runner from a connection of the
+// program that the server hands out. A runner with another program first replaces it and restarts,
+// and its earlier connections do not end the first start.
+message RunnerStart {
+  // The host name of the runner, which it had as its name while it waited for approval.
+  string host_name = 1;
+  // When the owner approved it.
+  google.protobuf.Timestamp approved_at = 2;
 }
 
 // RunnerIsolation is the result of the probe of a runner's sandbox. Stage 2, part 12.

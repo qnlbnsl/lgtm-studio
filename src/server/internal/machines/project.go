@@ -30,6 +30,9 @@ func ProjectWithPresence(machine Machine, presence *Presence) *lgtmv1.Runner {
 		client.Name = machine.HostName
 		client.TokenId = machine.TokenID
 	}
+	if machine.Starting() {
+		client.Start = &lgtmv1.RunnerStart{HostName: machine.HostName, ApprovedAt: timestamppb.New(*machine.ApprovedAt)}
+	}
 	if machine.LastSeenAt != nil {
 		client.LastSeen = timestamppb.New(*machine.LastSeenAt)
 	}
@@ -42,7 +45,7 @@ func ProjectWithPresence(machine Machine, presence *Presence) *lgtmv1.Runner {
 		client.LastSeen = timestamppb.New(presence.LastHeardAt)
 		if machine.Approval == ApprovalApproved {
 			client.State = lgtmv1.RunnerState_RUNNER_STATE_JOINING
-			if presence.FactsReceived && presence.HarnessesReceived {
+			if presence.FactsReceived && presence.HarnessesReceived && !machine.Starting() {
 				client.State = lgtmv1.RunnerState_RUNNER_STATE_ONLINE
 				client.CpuPercent = presence.CPUPercent
 				client.MemoryPercent = presence.MemoryPercent

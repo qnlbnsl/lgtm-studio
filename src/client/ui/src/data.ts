@@ -1,5 +1,6 @@
 import { ImportStatus } from '@lgtm/api/projects';
 import type { ServerRequest } from './server/requests';
+import { desktopSite } from './desktop';
 import { agentsOfProject } from './worker-history';
 import { t as tx } from './texts';
 // The records of the page, and the functions that read them.
@@ -196,6 +197,9 @@ export const leadOf = (s: State, p: Project): Agent => agentOf(s, p.lead);
 export const sprintsOf = (s: State, pid: Id): Sprint[] => s.sprints.filter((x) => x.project === pid);
 export const tasksOfSprint = (s: State, sid: Id): Task[] => s.tasks.filter((t) => t.sprint === sid);
 export const tasksOfTeam = (s: State, tid: Id): Task[] => s.tasks.filter((t) => t.team === tid);
+/** Whether the person sits at this machine. Only the desktop knows its computer, and Personal runs its server there. */
+export const isThisComputer = (s: State, m: Machine): boolean =>
+  desktopSite() === 'personal' ? m.role === 'master' : !!s.computer?.runnerId && m.id === s.computer.runnerId;
 export const machineOf = (s: State, id: Id | null | undefined): Machine => byId(s.machines, id)!;
 
 // What an agent is called in a sentence, with its team when that helps.

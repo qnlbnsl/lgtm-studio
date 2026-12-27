@@ -115,7 +115,7 @@ func (s *Service) startFolderScans(ctx context.Context, machineID, kind string, 
 		if err != nil {
 			return err
 		}
-		if machine.Approval != machines.ApprovalApproved || s.commands == nil {
+		if machine.Approval != machines.ApprovalApproved || machine.Starting() || s.commands == nil {
 			return errFolderMachineUnavailable
 		}
 		if !machine.RunsAgents {
