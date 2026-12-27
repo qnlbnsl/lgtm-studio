@@ -2721,7 +2721,7 @@ message CheckUiItemResult {
   repeated UiReviewEntry entries = 4;
   // Present only when more evidence is available.
   optional uint32 next_offset = 5;
-  // The failed checks and any browser limitations on this state.
+  // The failed structural or interaction checks.
   repeated string problems = 6;
 }
 // Paired crops with the location of a representative occurrence.

@@ -7522,7 +7522,7 @@ export declare type CheckUiItemResult = Message<"lgtm.link.v1.CheckUiItemResult"
   nextOffset?: number | undefined;
 
   /**
-   * The failed checks and any browser limitations on this state.
+   * The failed structural or interaction checks.
    *
    * @generated from field: repeated string problems = 6;
    */

@@ -15440,7 +15440,7 @@ type CheckUiItemResult struct {
 	Entries []*UiReviewEntry `protobuf:"bytes,4,rep,name=entries,proto3" json:"entries,omitempty"`
 	// Present only when more evidence is available.
 	NextOffset *uint32 `protobuf:"varint,5,opt,name=next_offset,json=nextOffset,proto3,oneof" json:"next_offset,omitempty"`
-	// The failed checks and any browser limitations on this state.
+	// The failed structural or interaction checks.
 	Problems      []string `protobuf:"bytes,6,rep,name=problems,proto3" json:"problems,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
