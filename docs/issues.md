@@ -7169,3 +7169,15 @@ A requirement without a count is not affected.
 What must hold: a missing screen that another open sprint names is no finding against a team that only counts it.
 Every deployment mode behaves in the same way.
 Where: `validateImportRecords` in `src/server/internal/board/import_evidence.go`.
+
+## 2738. A shared component that a team lists but never records is not noticed
+
+Found on 2026-12-27 by the review of issue 2735. State: open. Priority: P3.
+A team can list its shared components on a `Components:` line of its inventory.
+Its review compares that list with the mockup record only when the requirement has the check for standalone components.
+With the check for linked components, a listed component that is missing from the record passes without a finding.
+This was already so before issue 2735 was corrected.
+What must hold: the review names each listed component that the record does not hold.
+The line can hold free text in this case, so the correction must not demand a record for ordinary words.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/board/import_execution.go`, in the function that compares the inventory.
