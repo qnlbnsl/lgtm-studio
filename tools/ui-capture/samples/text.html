@@ -22,6 +22,8 @@ ol, ul { padding-left: 34px; }
 #signs-marks li::marker { content: "🚀 " counter(list-item) "  "; color: #2457d6; }
 .key { padding: 4px 10px; background: #eef1f7; }
 #signs-placed .key { width: 300px; margin-bottom: 8px; }
+#wrapped { width: 60px; }
+#wrapped button { display: block; margin-top: 6px; padding: 2px 10px; border: 0; background: #2457d6; color: #fff; font: inherit; }
 #words-wide { width: max-content; word-spacing: .25px; }
 #digits { font-variant-numeric: tabular-nums; }
 .code { font: 12px/1.6 "JetBrains Mono"; white-space: pre; background: #f4f6fa; padding: 6px 8px; }
@@ -67,4 +69,5 @@ end  </textarea>
 <div id="signs-only" class="key">🚀 🎉<i></i></div>
 <div id="word-only" class="key">Open</div>
 <div id="signs-placed"><div class="key one">🚀</div><div class="key one">🎉</div><div class="key two">🚀 up</div><div class="key two">Shut</div></div>
+<div id="wrapped"><span>Alpha Bravo</span><button>Go</button></div>
 </html>

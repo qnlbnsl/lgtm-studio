@@ -96,6 +96,11 @@ test('faithful drawings pass and faulty drawings do not', async t => {
     const { spec: { picture } } = right.find(i => i.component === 'panel').capture, { w, h, data } = decode(Buffer.from(picture.backdrop, 'base64'));
     for (let y = 8; y < h - 8; y++) for (let x = 8; x < w - 8; x++) assert.ok([0, 255].includes(data[(y * w + x) * 4]), `${x},${y}`);
   });
+  await t.test('a label on two lines and the one after it keep their properties', () => {
+    const texts = [];
+    (function visit(n) { if (n.t === 'text') texts.push([n.prop, n.text.replace('\n', ' ')]); n.children?.forEach(visit); })(right.find(i => i.component === 'wrapped').capture.spec);
+    assert.deepEqual(texts, [['Label', 'Alpha Bravo'], ['Action', 'Go']]);
+  });
   // The fonts of the machine decide which of the two ways a character takes, and it must take one of them.
   for (const [component, text] of [['signs', '❯✓▲'], ['signs-words', '✓▲'], ['japanese', '東京'], ['emoji', '🚀'], ['signs-entry', '❯🚀'],
     ['signs-marks', '🚀'], ['sign-only', '🚀'], ['signs-only', '🚀🎉'], ['signs-placed', '🚀🎉']]) {

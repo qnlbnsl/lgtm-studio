@@ -26,6 +26,8 @@ export const samples = [
   ...['signs', 'signs-words', 'japanese', 'emoji', 'signs-entry'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/text' } })),
   label('signs-label', 'Ship 🚀 it ✓ now'),
   label('sign-only', '🚀'), label('signs-only', '🚀 🎉'),
+  // A label on two lines before another one: each keeps its own property.
+  { component: 'wrapped', state: 'default', script: { selector: '#wrapped', route: '/text', defaults: [{ property: 'Label', value: 'Alpha Bravo' }, { property: 'Action', value: 'Go' }] } },
   // The instances of two components, whose labels need a picture in one of them or in both.
   { component: 'signs-placed', state: 'default', masters: { sign: label('sign-only', '🚀').script, word: label('word-only', 'Open').script },
     script: { selector: '#signs-placed', route: '/text', instances: [['sign', 1, '🚀'], ['sign', 2, '🎉'], ['word', 3, '🚀 up'], ['word', 4, 'Shut']]

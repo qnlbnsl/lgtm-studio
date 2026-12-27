@@ -310,8 +310,9 @@
       const [whole] = textLines(shown, lines.slice(), el, cs, fix);
       if (held.size) whole.value = raw;
       // Nothing but pictures: the text shows only spaces, and it stays when a property needs it.
-      if (!pieces.length) Object.assign(whole, { blank: true, trunc: false, align: 'left', ls: cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing), w: Math.max(...advances(cs, whole.text.split('\n'))) });
-      return [...(!pieces.length ? [{ ...whole, ...extra }] : []), ...(loose ? pieces : lines).map((l, i) => ({ ...textLines(shown, [l], el, cs, fix)[0], ...(i ? { extra: true } : { whole }), ...extra })),
+      const blank = held.size && !pieces.length;
+      if (blank) Object.assign(whole, { blank: true, trunc: false, align: 'left', ls: cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing), w: Math.max(...advances(cs, whole.text.split('\n'))) });
+      return [...(blank ? [{ ...whole, ...extra }] : []), ...(loose ? pieces : lines).map((l, i) => ({ ...textLines(shown, [l], el, cs, fix)[0], ...(i ? { extra: true } : { whole }), ...extra })),
         ...pictures.filter((p) => p.right > p.left).map((p) => pictureOf(ctx.owner ?? el, p))];
     }
     return textLines(shown, lines, el, cs, fix).map((n) => ({ ...n, ...extra }));
@@ -324,8 +325,10 @@
       if (n.closest('svg') || !n.checkVisibility()) continue;
       const cs = getComputedStyle(n), control = /^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName), own = [...n.childNodes].filter((c) => c.nodeType === 3);
       const runs = own.reduce((all, c) => { if (all.at(-1)?.at(-1) === c.previousSibling && c.previousSibling) all.at(-1).push(c); else all.push([c]); return all; }, []);
+      const typed = control && !/^(checkbox|radio|range|file|hidden|button|submit|password)$/.test(n.type) && (n.tagName === 'SELECT' ? n.selectedOptions[0]?.textContent : n.value || n.placeholder);
+      if (typed) record(cs, n, typed);
       if (!control) for (const run of runs) if (run.some((c) => c.data.trim())) record(cs, n, run.map((c) => c.data).join(''));
-      if (!control && !pictured.size) continue;
+      if (!pictured.size) continue;
       for (const layers of control ? [formText(n, cs)] : runs.map((run) => textNodes(run, n, cs, ctx))) {
         const found = layers.filter((l) => l.letters), text = layers.find((l) => l.t === 'text'), whole = text?.whole ?? text;
         const props = found.length ? Object.keys(inst.text || {}).filter((k) => plain(inst.text[k]) === plain(whole.value)) : [];
