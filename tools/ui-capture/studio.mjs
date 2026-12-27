@@ -127,7 +127,8 @@ async function alone(page, element, css, work) {
 // The fonts of the characters that the page's own first font does not have. The browser takes them from another
 // font of the page or from a font of the machine, and the drawing needs that font as well. The answer has a
 // font entry for each, with only the outlines of those characters when the font is the machine's. The characters
-// whose font cannot go into a drawing become pictures.
+// whose font cannot go into a drawing become pictures. When the page did not load the first font at all, the entry
+// for the font that the browser took instead has `base`, and the drawing uses it like a font of the page.
 async function missingFonts(browser, page, loaded) {
   const looks = await page.evaluate(() => window.uiCapture.letters());
   if (!looks.length) return { entries: [], pictures: [] };
@@ -156,13 +157,21 @@ async function missingFonts(browser, page, loaded) {
     const each = mixed.flatMap(look => look.text.map(text => ({ ...look, look, text })));
     const used = await ask([...each, ...mixed.map(look => ({ ...look, text: 'x' }))]);
     const entries = new Map(), pictures = await page.evaluate(() => window.uiCapture.unknown()), wanted = new Map(), other = [];
+    const shaped = /[\p{M}\p{Emoji_Presentation}\ufe0f\p{Script=Arabic}\p{Script=Syriac}\p{Script=Mongolian}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
+    const base = (look, font, text) => {
+      // The tool has one font for each hundred of the weight.
+      const weight = Math.round(look.weight / 100) * 100, key = [look.font, weight, look.italic].join('|');
+      if (!wanted.has(key)) wanted.set(key, { look: { ...look, weight }, name: font.familyName, font: font.postScriptName, bold: look.weight >= 600, italic: look.italic, text: '', keys: new Map(), whole: true });
+      const want = wanted.get(key);
+      // Two styles can name the same missing font and get different ones. The first has the name.
+      if (want.font === font.postScriptName) for (const c of text) if (!want.text.includes(c) && [...c].length === 1 && !shaped.test(c)) want.text += c;
+    };
+    looks.forEach((look, i) => { if (!own(look.families[0]) && whole[i].length === 1 && !whole[i][0].isCustomFont) base(look, whole[i][0], look.text); });
     each.forEach((one, i) => {
       const { look, text } = one, fonts = used[i], [font] = fonts, web = own(look.families[0]);
       if (!font) { pictures.push([look.key, [text]]); return; }
       if (fonts.length === 1 && font.isCustomFont) { if (look.families.slice(1).some(own)) other.push(one); return; }
-      // A text in a font of the machine is drawn in another font as a whole, and the check says so.
-      if (!web && fonts.length === 1 && font.postScriptName === used[each.length + mixed.indexOf(look)][0]?.postScriptName) return;
-      const shaped = /[\p{M}\p{Emoji_Presentation}\ufe0f\p{Script=Arabic}\p{Script=Syriac}\p{Script=Mongolian}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
+      if (!web && fonts.length === 1 && font.postScriptName === used[each.length + mixed.indexOf(look)][0]?.postScriptName) { base(look, font, [text]); return; }
       if (fonts.length > 1 || [...text].length > 1 || shaped.test(text)) { pictures.push([look.key, [text]]); return; }
       const key = [look.font, look.weight, look.italic, font.postScriptName].join('|');
       if (!wanted.has(key)) wanted.set(key, { look, name: font.familyName, font: font.postScriptName, bold: look.weight >= 600, italic: look.italic && slanted(look.font), text: '', keys: new Map() });
@@ -179,10 +188,11 @@ async function missingFonts(browser, page, loaded) {
       found.add(key);
       if (family !== look.families[0]) entries.set([look.font, look.weight, look.italic, family].join('|'), { family: look.font, weight: String(look.weight), style: look.italic ? 'italic' : 'normal', from: family });
     });
-    const list = [...wanted.values()], files = list.length ? await machineFonts(browser, list.map(({ font, text, bold, italic }) => ({ font, text, bold, italic }))) : [];
+    const list = [...wanted.values()], files = list.length ? await machineFonts(browser, list.map(({ font, text, bold, italic, whole }) => ({ font, text, bold, italic, whole }))) : [];
     let room = 2 << 20;
-    list.forEach(({ look, name, text, keys }, i) => {
-      if (files[i] && (room -= files[i].length) > 0) entries.set('file' + i, { family: look.font, weight: String(look.weight), style: look.italic ? 'italic' : 'normal', from: name, characters: text, data: files[i] });
+    const common = await page.evaluate(() => window.uiCapture.COMMON);
+    list.forEach(({ look, name, text, keys, whole }, i) => {
+      if (files[i] && (room -= files[i].length) > 0) entries.set('file' + i, { family: look.font, weight: String(look.weight), style: look.italic ? 'italic' : 'normal', from: name, characters: whole ? [...new Set(common + text)].sort().join('') : text, data: files[i], ...(whole && { base: true }) });
       else pictures.push(...keys);
     });
     return { entries: [...entries.values()], pictures };

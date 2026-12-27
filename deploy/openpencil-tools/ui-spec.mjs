@@ -16,11 +16,14 @@ function vector(markup) {
 
 // A text in a font of the machine, which the page did not load, is drawn in another font here. Its
 // width then says nothing about its place, so the layers beside it get places of their own and the
-// placement check leaves the width to the comparison of the pictures.
+// placement check leaves the width to the comparison of the pictures. A font of the machine that came with the
+// capture (`base`) is drawn as it is.
 export function markForeignText(job) {
   const own = job.Capture?.fonts && new Set(job.Capture.fonts.filter(f => !f.from).map(f => f.family.toLowerCase()));
+  const base = new Set((job.Capture?.fonts || []).filter(f => f.base).map(f => [f.family.toLowerCase(),f.weight,f.style].join()));
   if (own) (function visit(n) {
-    if (n.t === 'text' && !own.has(n.font.toLowerCase())) n.foreign = true;
+    if (n.t === 'text' && !own.has(n.font.toLowerCase()) &&
+      !base.has([n.font.toLowerCase(),Math.round(n.weight/100)*100,n.italic ? 'italic' : 'normal'].join())) n.foreign = true;
     n.children?.forEach(visit);
   })(job.Capture.spec);
 }

@@ -89,6 +89,8 @@ function textEl(n, inLayout) {
     p.push('textAutoResize="width"');
   }
   p.push(`font=${q(n.font)} size={${n.size}} weight={${n.weight}} lineHeight={${n.lh}} color=${q(n.color)}`);
+  // The tool has names for whole hundreds. A variable font takes any weight.
+  if (n.weight % 100) p.push(`fontVariations={{ wght: ${n.weight} }}`);
   if (n.ls) p.push(`letterSpacing={${n.ls}}`);
   if (n.italic) p.push('italic');
   if (n.deco) p.push(`textDecoration=${q(n.deco.includes('underline') ? 'underline' : 'strikethrough')}`);

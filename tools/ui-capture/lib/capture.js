@@ -120,10 +120,14 @@
     // Nothing is drawn for a space or for a sign that only joins others.
     for (const [c] of characters(text)) if (/[^\s\p{Default_Ignorable_Code_Point}]/u.test(c)) look.text.add(c);
   }
+  // The characters of ordinary western text.
+  const COMMON = [...Array(95).keys()].map((i) => String.fromCharCode(32 + i)).join('') + [...Array(96).keys()].map((i) => String.fromCharCode(160 + i)).join('') + '\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026';
   // The outlines of a few characters of a font file, as a small font. It is null when the file forbids a copy in
   // a document that people edit (the embedding flag fsType), when it has colours, axes or other outlines than
   // TrueType ones, when the letters are only made bold by the browser or have the other slant, or when it lacks a character.
-  function subset(buffer, name, text, bold, italic) {
+  // Whole texts need the distances between letters and the joined letters too. With `whole`, the font keeps the
+  // tables for them, and every glyph keeps its number, because those tables use the numbers.
+  function subset(buffer, name, text, bold, italic, whole = false) {
     const d = new DataView(buffer), u16 = (o) => d.getUint16(o), u32 = (o) => d.getUint32(o);
     const tag = (o) => String.fromCharCode(...new Uint8Array(buffer, o, 4));
     const tablesAt = (o) => new Map(Array.from({ length: u16(o + 4) }, (_, i) => o + 12 + i * 16).map((t) => [tag(t), { at: u32(t + 8), size: u32(t + 12) }]));
@@ -164,11 +168,14 @@
       }
       return 0;
     };
-    const codes = [...new Set([...text].map((c) => c.codePointAt(0)))].sort((a, b) => a - b), old = [0], fresh = new Map([[0, 0]]);
-    const take = (g) => { if (!fresh.has(g)) { fresh.set(g, old.length); old.push(g); } return fresh.get(g); };
+    // Two screens with other words then get the same font, so a group of them draws each like a screen alone.
+    const usual = whole ? [...COMMON].filter((c) => !text.includes(c) && glyphOf(c.codePointAt(0))) : [];
+    const codes = [...new Set([...text, ...usual].map((c) => c.codePointAt(0)))].sort((a, b) => a - b), old = [0], fresh = new Map([[0, 0]]);
+    const take = (g) => { if (!fresh.has(g)) { fresh.set(g, whole ? g : old.length); old.push(g); } return fresh.get(g); };
     const pairs = codes.map((code) => [code, glyphOf(code)]);
     if (pairs.some(([, g]) => !g)) return null;
     for (const pair of pairs) pair[1] = take(pair[1]);
+    if (whole && tables.has('GSUB')) joined(d, at('GSUB'), fresh, take);
     // Glyphs without the instructions for small screens. A glyph can be made of others, which come along.
     const long = u16(at('head') + 50), offset = (g) => at('glyf') + (long ? u32(at('loca') + g * 4) : u16(at('loca') + g * 2) * 2), glyphs = [];
     for (let i = 0; i < old.length; i++) {
@@ -193,9 +200,15 @@
     const copy = (t, size = tables.get(t).size) => new Uint8Array(buffer.slice(at(t), at(t) + size));
     const make = (size, fill) => { const v = new DataView(new ArrayBuffer(size)); fill(v); return new Uint8Array(v.buffer); };
     const edit = (bytes, fill) => { fill(new DataView(bytes.buffer)); return bytes; };
+    if (whole) {
+      const kept = new Map(old.map((g, i) => [g, glyphs[i]]));
+      old.splice(0, old.length, ...Array(u16(at('maxp') + 4)).keys());
+      glyphs.splice(0, glyphs.length, ...old.map((g) => kept.get(g) ?? new Uint8Array()));
+    }
     const padded = glyphs.map((g) => g.length + 3 & ~3), places = padded.reduce((all, size) => [...all, all.at(-1) + size], [0]);
     const wide = u16(at('hhea') + 34);
     const out = [
+      ...(whole ? ['GDEF', 'GPOS', 'GSUB'].filter((t) => tables.has(t)).map((t) => [t, copy(t)]) : []),
       ...(tables.has('OS/2') ? [['OS/2', copy('OS/2')]] : []),
       ['cmap', make(28 + pairs.length * 12, (v) => {
         v.setUint16(2, 1); v.setUint16(4, 3); v.setUint16(6, 10); v.setUint32(8, 12); v.setUint16(12, 12); v.setUint32(16, 16 + pairs.length * 12); v.setUint32(24, pairs.length);
@@ -208,6 +221,7 @@
         v.setUint16(i * 4, u16(at('hmtx') + Math.min(g, wide - 1) * 4));
         v.setUint16(i * 4 + 2, u16(at('hmtx') + (g < wide ? g * 4 + 2 : wide * 4 + (g - wide) * 2)));
       }))],
+      ...(whole && tables.has('kern') ? [['kern', copy('kern')]] : []),
       ['loca', make(places.length * 4, (v) => places.forEach((o, i) => v.setUint32(i * 4, o)))],
       ['maxp', edit(copy('maxp'), (v) => v.setUint16(4, old.length))],
       // The names hold the copyright and the licence, so they stay with the outlines.
@@ -226,6 +240,31 @@
         new Uint8Array(v.buffer).set(bytes, starting[i]);
       });
     });
+  }
+
+  // Takes the glyphs that a font puts in the place of the ones in `have`: another form of a letter, the parts
+  // of one, or several letters joined. These are the kinds 1, 2 and 4 of its substitution table.
+  function joined(d, gsub, have, take) {
+    const u16 = (o) => d.getUint16(o), list = (o, base = 0) => Array.from({ length: u16(o) }, (_, i) => base + u16(o + 2 + i * 2));
+    const covered = (o) => u16(o) === 1 ? list(o + 2) : Array.from({ length: u16(o + 2) }, (_, i) => o + 4 + i * 6).flatMap((r) => Array.from({ length: u16(r + 2) - u16(r) + 1 }, (_, i) => u16(r) + i));
+    const lookups = gsub + u16(gsub + 8), rules = [];
+    for (const l of list(lookups, lookups)) for (const at of list(l + 4, l)) {
+      // Kind 7 only points at a table that lies further away.
+      const far = u16(l) === 7, kind = far ? u16(at + 2) : u16(l), t = far ? at + d.getUint32(at + 4) : at;
+      if (![1, 2, 4].includes(kind)) continue;
+      covered(t + u16(t + 2)).forEach((g, i) => {
+        if (kind === 1) rules.push([[g], [u16(t) === 1 ? g + u16(t + 4) & 0xffff : u16(t + 6 + i * 2)]]);
+        else if (kind === 2) rules.push([[g], list(t + u16(t + 6 + i * 2))]);
+        else {
+          const set = t + u16(t + 6 + i * 2);
+          for (const o of list(set, set)) rules.push([[g, ...Array.from({ length: u16(o + 2) - 1 }, (_, k) => u16(o + 4 + k * 2))], [u16(o)]]);
+        }
+      });
+    }
+    for (let size = -1; size !== have.size;) {
+      size = have.size;
+      for (const [from, to] of rules) if (from.every((g) => have.has(g))) to.forEach(take);
+    }
   }
 
   function nameOf(el) {
@@ -1235,20 +1274,20 @@
       }
       return out;
     },
-    subset,
+    subset, COMMON,
     /** Runs on an empty page: the outlines of characters from the font files of the machine. */
     async outlines(wanted) {
       const files = await queryLocalFonts({ postscriptNames: [...new Set(wanted.map((w) => w.font))] }), read = new Map();
       const base64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(s); };
       const out = [];
-      for (const { font, text, bold, italic } of wanted) {
+      for (const { font, text, bold, italic, whole } of wanted) {
         const file = files.find((f) => f.postscriptName === font);
         try {
           if (file && !read.has(font)) {
             const blob = await file.blob();
             read.set(font, blob.size <= 32 << 20 ? await blob.arrayBuffer() : null);
           }
-          const bytes = read.get(font) && subset(read.get(font), font, text, bold, italic);
+          const bytes = read.get(font) && subset(read.get(font), font, text, bold, italic, whole);
           out.push(bytes ? base64(bytes) : null);
         } catch { out.push(null); }
       }
