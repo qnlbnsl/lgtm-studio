@@ -7350,19 +7350,3 @@ The pause of an import is a state of Studio, which a person sets and ends, and i
 The new wording and the control need the approval of the owner before they are built.
 Every deployment mode behaves in the same way.
 Where: `src/server/internal/agents/stall_watch.go`, `src/server/internal/teams/stall.go`, and the state of an import in `src/server/internal/board/`.
-
-## 2757. A character that the named font lacks is drawn as an empty box
-
-Found on 2026-12-27 during an import. State: open. Priority: P1.
-The terminal preview of the Appearance settings page shows the characters ❯ (U+276F) and ✓ (U+2713).
-The code font of the product does not hold them, so the browser takes them from a font of the machine.
-The capture sends only the font files that the page loaded, so the drawing has no font for these characters.
-The drawing then shows an empty box, and the text also gets another width, so the placement fails too.
-Every other character that the named font lacks has the same fault, for example ▲ and Japanese letters.
-What must hold: such a character is drawn from the font that the browser really used, or it is reported as a known difference.
-It is never an empty box.
-A possible way: the capture asks Chromium for the font that it used and reads that file with `queryLocalFonts`.
-The drawing then adds that font after the fonts of the page.
-A font file that is too large for a capture needs a picture of the character instead, which the check already reports.
-Every deployment mode behaves in the same way.
-Where: `tools/ui-capture/studio.mjs`, and `ui-fonts.mjs` in `deploy/openpencil-tools/`.

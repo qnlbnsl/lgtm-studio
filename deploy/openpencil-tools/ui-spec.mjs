@@ -18,7 +18,7 @@ function vector(markup) {
 // width then says nothing about its place, so the layers beside it get places of their own and the
 // placement check leaves the width to the comparison of the pictures.
 export function markForeignText(job) {
-  const own = job.Capture?.fonts && new Set(job.Capture.fonts.map(f => f.family.toLowerCase()));
+  const own = job.Capture?.fonts && new Set(job.Capture.fonts.filter(f => !f.from).map(f => f.family.toLowerCase()));
   if (own) (function visit(n) {
     if (n.t === 'text' && !own.has(n.font.toLowerCase())) n.foreign = true;
     n.children?.forEach(visit);
@@ -45,8 +45,9 @@ export function renderSpec(job, masterNames) {
       if (n.prop && defaults.has(n.prop)) {
         valid(property.test(n.prop));
         // The captured text has the browser's line breaks, which the plain value does not know.
-        const value = defaults.get(n.prop), plain = t => t.replace(/\s+/g,' ').trim();
-        if (plain(n.text) !== plain(value)) n.text = value;
+        // A text with pictures has spaces in their place, and its value has the characters and the page's own case.
+        const value = defaults.get(n.prop), plain = t => t.replace(/\s+/g,' ').trim(), low = t => plain(t).toLowerCase();
+        if (n.value === undefined ? plain(n.text) !== plain(value) : low(n.value) !== low(value)) n.text = value;
         defaults.delete(n.prop);
       } else delete n.prop;
     }
@@ -56,6 +57,8 @@ export function renderSpec(job, masterNames) {
       valid(values.every(([k,v]) => property.test(k) && typeof v === 'string'));
       valid(script.instances.some(i => i.key === n.of && (i.overrides || []).length === values.length &&
         (i.overrides || []).every(t => n.text[t.property] === (t.value ?? ''))));
+      // The characters that are pictures over the instance are spaces in its texts.
+      for (const [k,v] of Object.entries(n.shown || {})) { valid(Object.hasOwn(n.text,k) && typeof v === 'string'); n.text[k] = v; }
       placements.push(n.of);
       n.of = masterNames.get(n.of);
       n.name = n.of;

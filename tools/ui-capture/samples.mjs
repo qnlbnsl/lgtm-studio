@@ -11,6 +11,7 @@ const files = new Map([
   ['/fonts/mono.woff2', ['../../third_party/jetbrains-mono/JetBrainsMono-latin.woff2', 'font/woff2']],
 ]);
 
+const label = (id, value) => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/text', defaults: [{ property: 'Label', value }] } });
 export const samples = [
   ...['button', 'button-main', 'button-off', 'badge', 'face', 'icon', 'tab', 'meter', 'gauge', 'route', 'switch', 'card', 'toast', 'menu', 'dialog',
     'code', 'prose', 'form', 'composer', 'table', 'steps', 'quote', 'bar', 'fields', 'note', 'price', 'glass', 'notice', 'at', 'greeting'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id } })),
@@ -20,16 +21,26 @@ export const samples = [
   ...['white-card', 'gradient', 'over', 'search', 'long', 'panel', 'translucent', 'spill', 'corner', 'date', 'progress'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/plain' } })),
   { component: 'search', state: 'focused', script: { selector: '#search', route: '/plain', focus: '#search input' } },
   { component: 'body', state: 'default', script: { selector: 'body', route: '/plain#tinted' } },
-  ...['numbers', 'numbers-plain', 'numbers-bold', 'letters', 'roman', 'padded', 'right-to-left', 'no-numbers', 'own-numbers', 'words-wide', 'digits', 'code-line', 'code-middle', 'code-block', 'code-tabs', 'words-tabs', 'entry', 'editor']
+  ...['numbers', 'numbers-plain', 'numbers-bold', 'letters', 'roman', 'padded', 'right-to-left', 'no-numbers', 'own-numbers', 'counted', 'counted-roman', 'counted-spoken', 'unmarked-spoken', 'signs-marks', 'words-wide', 'digits', 'code-line', 'code-middle', 'code-block', 'code-tabs', 'words-tabs', 'entry', 'editor']
     .map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/text' } })),
+  ...['signs', 'signs-words', 'japanese', 'emoji', 'signs-entry'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/text' } })),
+  label('signs-label', 'Ship 🚀 it ✓ now'),
+  label('sign-only', '🚀'), label('signs-only', '🚀 🎉'),
+  // A label on two lines before another one: each keeps its own property.
+  { component: 'wrapped', state: 'default', script: { selector: '#wrapped', route: '/text', defaults: [{ property: 'Label', value: 'Alpha Bravo' }, { property: 'Action', value: 'Go' }] } },
+  // The instances of two components, whose labels need a picture in one of them or in both.
+  { component: 'signs-placed', state: 'default', masters: { sign: label('sign-only', '🚀').script, word: label('word-only', 'Open').script },
+    script: { selector: '#signs-placed', route: '/text', instances: [['sign', 1, '🚀'], ['sign', 2, '🎉'], ['word', 3, '🚀 up'], ['word', 4, 'Shut']]
+      .map(([key, nth, value]) => ({ key, selector: `#signs-placed > :nth-child(${nth})`, overrides: [{ property: 'Label', value }] })) } },
   { component: 'page', state: 'default', script: {} },
 ];
 
 /** Captures one sample with the client's program. */
-export async function captureSample({ component, state, script }) {
+export async function captureSample({ component, state, script, masters }) {
   const capture = await studio({ capture: { route: '/', ...script } }, ({ target }) => {
     const file = files.get(target);
     return file ? { status: 200, headers: { 'content-type': file[1] }, body: read(file[0]).toString('base64') } : { status: 404, headers: {}, body: '' };
   });
-  return { component, state, capture };
+  const captured = masters && Object.fromEntries(await Promise.all(Object.entries(masters).map(async ([key, script]) => [key, (await captureSample({ script })).capture])));
+  return { component, state, capture, ...(masters && { masters: captured }) };
 }

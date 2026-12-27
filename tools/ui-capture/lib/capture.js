@@ -99,6 +99,135 @@
     if (cs.fontVariantLigatures === 'none') { f.liga = false; f.calt = false; }
     return Object.keys(f).length ? f : null;
   }
+  // The characters that every style shows, so that the capture can ask the browser for their fonts, and the ones
+  // that must be pictures because the drawing cannot have their font. `HOLE` keeps the place of such a character.
+  const letters = new Map(), pictured = new Map(), HOLE = '\u0091';
+  // The page can change the case of a text and its spaces, and the value of a property does not know this.
+  const plain = (text) => text.replace(/\s+/g, ' ').trim().toLowerCase();
+  let values = new Set();
+  const looks = ['font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'font-variation-settings', 'font-variant-emoji'];
+  const languageOf = (el) => el.closest('[lang]')?.lang ?? '';
+  const lookOf = (cs, el) => [...looks.map((name) => cs.getPropertyValue(name)), languageOf(el)].join('|');
+  // A letter with its accents, or the parts of one emoji, is one character for a reader.
+  const characters = (text) => [...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(text)].map((s) => [s.segment, s.index]);
+  function record(cs, el, text) {
+    const key = lookOf(cs, el);
+    let look = letters.get(key);
+    if (!look) {
+      const families = cs.fontFamily.split(',').map((f) => f.trim().replace(/^["']|["']$/g, ''));
+      letters.set(key, look = { key, families, ...face(families[0], cs.fontWeight), italic: cs.fontStyle !== 'normal', lang: languageOf(el), css: looks.map((name) => [name, cs.getPropertyValue(name)]), text: new Set() });
+    }
+    // Nothing is drawn for a space or for a sign that only joins others.
+    for (const [c] of characters(text)) if (/[^\s\p{Default_Ignorable_Code_Point}]/u.test(c)) look.text.add(c);
+  }
+  // The outlines of a few characters of a font file, as a small font. It is null when the file forbids a copy in
+  // a document that people edit (the embedding flag fsType), when it has colours, axes or other outlines than
+  // TrueType ones, when the letters are only made bold by the browser or have the other slant, or when it lacks a character.
+  function subset(buffer, name, text, bold, italic) {
+    const d = new DataView(buffer), u16 = (o) => d.getUint16(o), u32 = (o) => d.getUint32(o);
+    const tag = (o) => String.fromCharCode(...new Uint8Array(buffer, o, 4));
+    const tablesAt = (o) => new Map(Array.from({ length: u16(o + 4) }, (_, i) => o + 12 + i * 16).map((t) => [tag(t), { at: u32(t + 8), size: u32(t + 12) }]));
+    const named = (tables) => {
+      const at = tables.get('name')?.at;
+      if (at === undefined) return false;
+      for (let i = 0; i < u16(at + 2); i++) {
+        const r = at + 6 + i * 12, from = at + u16(at + 4) + u16(r + 10);
+        if (u16(r + 6) === 6 && String.fromCharCode(...new Uint8Array(buffer, from, u16(r + 8)).filter((v) => v)) === name) return true;
+      }
+      return false;
+    };
+    const starts = tag(0) === 'ttcf' ? Array.from({ length: u32(8) }, (_, i) => u32(12 + i * 4)) : [0];
+    const tables = starts.map(tablesAt).find((t) => starts.length === 1 || named(t)), at = (t) => tables.get(t).at;
+    if (!tables || ['COLR', 'CBDT', 'sbix', 'SVG ', 'fvar'].some((t) => tables.has(t)) || ['head', 'hhea', 'hmtx', 'maxp', 'cmap', 'glyf', 'loca'].some((t) => !tables.has(t))) return null;
+    if (tables.has('OS/2')) {
+      const use = u16(at('OS/2') + 8);
+      if (use & 0x300 || use & 0xf && !(use & 8)) return null;
+    }
+    const style = u16(at('head') + 44);
+    if (bold && !(style & 1) || italic !== !!(style & 2)) return null;
+    // The glyph of a character.
+    const maps = Array.from({ length: u16(at('cmap') + 2) }, (_, i) => at('cmap') + 4 + i * 8).filter((r) => u16(r) === 0 || u16(r) === 3 && [1, 10].includes(u16(r + 2))).map((r) => at('cmap') + u32(r + 4));
+    const glyphOf = (code) => {
+      for (const m of maps) {
+        if (u16(m) === 12) {
+          for (let i = 0; i < u32(m + 12); i++) { const g = m + 16 + i * 12; if (code >= u32(g) && code <= u32(g + 4)) return u32(g + 8) + code - u32(g); }
+        } else if (u16(m) === 4) {
+          const half = u16(m + 6), end = m + 14, start = end + half + 2;
+          for (let i = 0; i < half; i += 2) if (code <= u16(end + i)) {
+            if (code < u16(start + i)) break;
+            const delta = u16(start + half + i), offset = start + 2 * half + i, far = u16(offset);
+            const g = far ? u16(offset + far + 2 * (code - u16(start + i))) : code;
+            if (g) return g + delta & 0xffff;
+            break;
+          }
+        }
+      }
+      return 0;
+    };
+    const codes = [...new Set([...text].map((c) => c.codePointAt(0)))].sort((a, b) => a - b), old = [0], fresh = new Map([[0, 0]]);
+    const take = (g) => { if (!fresh.has(g)) { fresh.set(g, old.length); old.push(g); } return fresh.get(g); };
+    const pairs = codes.map((code) => [code, glyphOf(code)]);
+    if (pairs.some(([, g]) => !g)) return null;
+    for (const pair of pairs) pair[1] = take(pair[1]);
+    // Glyphs without the instructions for small screens. A glyph can be made of others, which come along.
+    const long = u16(at('head') + 50), offset = (g) => at('glyf') + (long ? u32(at('loca') + g * 4) : u16(at('loca') + g * 2) * 2), glyphs = [];
+    for (let i = 0; i < old.length; i++) {
+      const from = offset(old[i]), bytes = new Uint8Array(buffer.slice(from, offset(old[i] + 1))), g = new DataView(bytes.buffer);
+      if (!bytes.length) { glyphs.push(bytes); continue; }
+      const contours = g.getInt16(0);
+      if (contours >= 0) {
+        const hints = 10 + contours * 2, size = g.getUint16(hints);
+        g.setUint16(hints, 0);
+        glyphs.push(Uint8Array.from([...bytes.subarray(0, hints + 2), ...bytes.subarray(hints + 2 + size)]));
+        continue;
+      }
+      let o = 10, flags;
+      do {
+        flags = g.getUint16(o);
+        g.setUint16(o, flags & ~0x100);
+        g.setUint16(o + 2, take(g.getUint16(o + 2)));
+        o += 4 + (flags & 1 ? 4 : 2) + (flags & 8 ? 2 : flags & 0x40 ? 4 : flags & 0x80 ? 8 : 0);
+      } while (flags & 0x20);
+      glyphs.push(bytes.slice(0, o));
+    }
+    const copy = (t, size = tables.get(t).size) => new Uint8Array(buffer.slice(at(t), at(t) + size));
+    const make = (size, fill) => { const v = new DataView(new ArrayBuffer(size)); fill(v); return new Uint8Array(v.buffer); };
+    const edit = (bytes, fill) => { fill(new DataView(bytes.buffer)); return bytes; };
+    const padded = glyphs.map((g) => g.length + 3 & ~3), places = padded.reduce((all, size) => [...all, all.at(-1) + size], [0]);
+    const wide = u16(at('hhea') + 34);
+    const out = [
+      ...(tables.has('OS/2') ? [['OS/2', copy('OS/2')]] : []),
+      ['cmap', make(28 + pairs.length * 12, (v) => {
+        v.setUint16(2, 1); v.setUint16(4, 3); v.setUint16(6, 10); v.setUint32(8, 12); v.setUint16(12, 12); v.setUint32(16, 16 + pairs.length * 12); v.setUint32(24, pairs.length);
+        pairs.forEach(([code, g], i) => { v.setUint32(28 + i * 12, code); v.setUint32(32 + i * 12, code); v.setUint32(36 + i * 12, g); });
+      })],
+      ['glyf', edit(new Uint8Array(places.at(-1)), (v) => glyphs.forEach((g, i) => new Uint8Array(v.buffer).set(g, places[i])))],
+      ['head', edit(copy('head'), (v) => v.setUint16(50, 1))],
+      ['hhea', edit(copy('hhea'), (v) => v.setUint16(34, old.length))],
+      ['hmtx', make(old.length * 4, (v) => old.forEach((g, i) => {
+        v.setUint16(i * 4, u16(at('hmtx') + Math.min(g, wide - 1) * 4));
+        v.setUint16(i * 4 + 2, u16(at('hmtx') + (g < wide ? g * 4 + 2 : wide * 4 + (g - wide) * 2)));
+      }))],
+      ['loca', make(places.length * 4, (v) => places.forEach((o, i) => v.setUint32(i * 4, o)))],
+      ['maxp', edit(copy('maxp'), (v) => v.setUint16(4, old.length))],
+      // The names hold the copyright and the licence, so they stay with the outlines.
+      ...(tables.has('name') ? [['name', copy('name')]] : []),
+      ['post', make(32, (v) => v.setUint32(0, 0x00030000))],
+    ];
+    let end = 12 + out.length * 16;
+    const starting = out.map(([, bytes]) => { const o = end; end += bytes.length + 3 & ~3; return o; });
+    return make(end, (v) => {
+      const power = Math.floor(Math.log2(out.length));
+      v.setUint32(0, 0x00010000); v.setUint16(4, out.length); v.setUint16(6, 16 << power); v.setUint16(8, power); v.setUint16(10, (out.length << 4) - (16 << power));
+      out.forEach(([name, bytes], i) => {
+        const r = 12 + i * 16;
+        [...name].forEach((c, k) => v.setUint8(r + k, c.charCodeAt(0)));
+        v.setUint32(r + 8, starting[i]); v.setUint32(r + 12, bytes.length);
+        new Uint8Array(v.buffer).set(bytes, starting[i]);
+      });
+    });
+  }
+
   function nameOf(el) {
     const cls = [...el.classList].slice(0, 2).join('.');
     return el.getAttribute('data-name') || el.id || (el.tagName.toLowerCase() + (cls ? '.' + cls : ''));
@@ -132,6 +261,16 @@
         if (Math.abs(width - count * space) > 0.25) loose = true;
       }
     }
+    // A character whose font the drawing cannot have is a picture, and the words beside it get their own places.
+    const holes = pictured.size && pictured.get(lookOf(cs, el)), pictures = [], held = new Set();
+    if (holes) for (const [c, i] of characters(raw)) if (holes.has(c)) {
+      loose = true;
+      range.setStart(at[i][0], at[i][1]); range.setEnd(at[i + c.length - 1][0], at[i + c.length - 1][1] + 1);
+      const r = range.getBoundingClientRect(), last = pictures.at(-1), [space] = advances(cs, [' ']);
+      for (let k = i; k < i + c.length; k++) { held.add(k); shown[k] = k === i ? HOLE.repeat(Math.max(1, Math.round(r.width / space))) : ''; }
+      if (last && last.to === i && Math.abs(last.top - r.top) < 1 && r.left >= last.left) Object.assign(last, { to: i + c.length, text: last.text + c, right: r.right });
+      else pictures.push({ to: i + c.length, text: c, left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+    }
     let cur = null, part = null;
     for (let i = 0; i < raw.length; i++) {
       range.setStart(at[i][0], at[i][1]); range.setEnd(at[i][0], at[i][1] + 1);
@@ -150,7 +289,7 @@
         cur.top = Math.min(cur.top, rc.top); cur.bottom = Math.max(cur.bottom, rc.bottom);
       }
       if (!loose) continue;
-      if (raw[i] === '\t') part = null;
+      if (raw[i] === '\t' || held.has(i)) part = null;
       else if (part?.line === cur) { part.end = i; part.right = rc.right; part.top = Math.min(part.top, rc.top); part.bottom = Math.max(part.bottom, rc.bottom); }
       else parts.push(part = { line: cur, start: i, end: i, left: rc.left, right: rc.right, top: rc.top, bottom: rc.bottom });
     }
@@ -169,9 +308,42 @@
     if (apart) {
       // A component property needs the text in one piece, so the first line remembers it.
       const [whole] = textLines(shown, lines.slice(), el, cs, fix);
-      return (loose ? pieces : lines).map((l, i) => ({ ...textLines(shown, [l], el, cs, fix)[0], ...(i ? { extra: true } : { whole }), ...extra }));
+      if (held.size) whole.value = raw;
+      // Nothing but pictures: the text shows only spaces, and it stays when a property needs it.
+      const blank = held.size && !pieces.length;
+      if (blank) Object.assign(whole, { blank: true, trunc: false, align: 'left', ls: cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing), w: Math.max(...advances(cs, whole.text.split('\n'))) });
+      return [...(blank ? [{ ...whole, ...extra }] : []), ...(loose ? pieces : lines).map((l, i) => ({ ...textLines(shown, [l], el, cs, fix)[0], ...(i ? { extra: true } : { whole }), ...extra })),
+        ...pictures.filter((p) => p.right > p.left).map((p) => pictureOf(ctx.owner ?? el, p))];
     }
     return textLines(shown, lines, el, cs, fix).map((n) => ({ ...n, ...extra }));
+  }
+  // An instance shows the texts of its properties. A character that must be a picture is a space in such a text,
+  // and its picture lies over the instance.
+  function instanceTexts(el, inst, ctx) {
+    const shown = {}, pictures = [];
+    for (const n of [el, ...el.querySelectorAll('*')]) {
+      if (n.closest('svg') || !n.checkVisibility()) continue;
+      const cs = getComputedStyle(n), control = /^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName), own = [...n.childNodes].filter((c) => c.nodeType === 3);
+      const runs = own.reduce((all, c) => { if (all.at(-1)?.at(-1) === c.previousSibling && c.previousSibling) all.at(-1).push(c); else all.push([c]); return all; }, []);
+      const typed = control && !/^(checkbox|radio|range|file|hidden|button|submit|password)$/.test(n.type) && (n.tagName === 'SELECT' ? n.selectedOptions[0]?.textContent : n.value || n.placeholder);
+      if (typed) record(cs, n, typed);
+      if (!control) for (const run of runs) if (run.some((c) => c.data.trim())) record(cs, n, run.map((c) => c.data).join(''));
+      if (!pictured.size) continue;
+      for (const layers of control ? [formText(n, cs)] : runs.map((run) => textNodes(run, n, cs, ctx))) {
+        const found = layers.filter((l) => l.letters), text = layers.find((l) => l.t === 'text'), whole = text?.whole ?? text;
+        const props = found.length ? Object.keys(inst.text || {}).filter((k) => plain(inst.text[k]) === plain(whole.value)) : [];
+        for (const k of props) shown[k] = whole.text.replaceAll('\n', ' ');
+        if (props.length) pictures.push(...found.map((l) => ({ ...l, absolute: true, letters: { ...l.letters, over: true } })));
+      }
+    }
+    return [{ ...(pictures.length && { shown }) }, pictures];
+  }
+  // The picture of a few characters of an element. `raster` takes it from the page.
+  function pictureOf(el, { text, left, right, top, bottom }) {
+    const id = el.getAttribute('data-uic-text') ?? 'uic' + (++counter);
+    if (!el.hasAttribute('data-uic-text')) mark(el, 'data-uic-text', id);
+    return { t: 'frame', name: text, ...abs({ left, top, width: right - left, height: bottom - top }), children: [], absolute: false, bg: null, raster: id, letters: { left: left + scrollX, top: top + scrollY, right: right + scrollX, bottom: bottom + scrollY }, substitute: true,
+      shadow: null, radius: null, border: null, opacity: 1, clip: false, layout: null };
   }
   function textLines(shown, lines, el, cs, fix) {
     const drawn = face(cs.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''), cs.fontWeight);
@@ -182,7 +354,8 @@
       const empty = Math.round((lines[i].top - lines[i - 1].top) / pitch) - 1;
       for (let k = 0; k < empty; k++) lines.splice(i, 0, { ...lines[i], start: 0, end: -1 });
     }
-    const text = lines.map((l) => fix(shown.slice(l.start, l.end + 1).join(''))).join('\n');
+    const text = lines.map((l) => fix(shown.slice(l.start, l.end + 1).join(''))).join('\n').replaceAll(HOLE, '\u00a0');
+    record(cs, el, text);
     const left = Math.min(...lines.map((l) => l.left));
     const right = Math.max(...lines.map((l) => l.right));
     const top = lines[0].top, bottom = lines[lines.length - 1].bottom;
@@ -269,12 +442,17 @@
       const at = box.getBoundingClientRect();
       box.style.left = left - at.left + 'px';
       box.style.top = (tag === 'TEXTAREA' ? top - el.scrollTop : top + (height - at.height) / 2) - at.top + 'px';
-      const [n, ...more] = textNodes([box.firstChild], box, getComputedStyle(box), {});
+      const [n, ...more] = textNodes([box.firstChild], box, getComputedStyle(box), { owner: el });
       if (!n) return [];
       // An input with a height of its own ignores its line height: the browser centres the letters themselves.
-      if (tag === 'INPUT' && String(el.computedStyleMap().get('height')) !== 'auto') n.ay = top + (height - n.h) / 2 + scrollY;
+      const down = tag === 'INPUT' && String(el.computedStyleMap().get('height')) !== 'auto' ? top + (height - n.h) / 2 + scrollY - n.ay : 0;
+      for (const part of [n, ...more]) {
+        part.ay += down;
+        if (part.letters) { part.letters.top += down; part.letters.bottom += down; }
+        if (part.whole) part.whole.ay += down;
+      }
       if (!text) Object.assign(n, { name: 'value', text: '', w: 0 });
-      return [{ ...n, prop: 'Value' }, ...more];
+      return [n.t === 'text' ? { ...n, prop: 'Value' } : n, ...more];
     } finally { box.remove(); }
   }
 
@@ -496,7 +674,9 @@
     const abspos = cs.position === 'absolute' || cs.position === 'fixed';
     const inst = instances.get(el);
     if (inst) {
-      return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, ...abs(r), absolute: abspos }];
+      // The texts of an instance are not captured, but the drawing shows them and needs their fonts.
+      const [shown, pictures] = instanceTexts(el, inst, ctx);
+      return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, ...shown, ...abs(r), absolute: abspos }, ...pictures];
     }
     if (tag === 'IMG') {
       let src = null;
@@ -517,7 +697,9 @@
     const visual = p.bg || p.rasterBg || p.shadow || p.border || opacity < 1;
     const childClip = clips ? { left: Math.max(r.left, ctx.clip ? ctx.clip.left : -1e9), right: Math.min(r.right, ctx.clip ? ctx.clip.right : 1e9), top: Math.max(r.top, ctx.clip ? ctx.clip.top : -1e9), bottom: Math.min(r.bottom, ctx.clip ? ctx.clip.bottom : 1e9) } : ctx.clip;
     // An icon font glyph or an emoji (private-use or pictographic characters only) cannot be drawn by the design tool: keep it as a picture of the element.
-    if (!el.children.length && /^[\uE000-\uF8FF\p{Extended_Pictographic}\uFE0F\u200D\s]+$/u.test(el.textContent) && el.textContent.trim()) {
+    // One that a property holds is a text all the same.
+    const iconic = !el.children.length && /^[\uE000-\uF8FF\p{Extended_Pictographic}\uFE0F\u200D\s]+$/u.test(el.textContent) && el.textContent.trim(), icon = iconic && values.has(plain(iconic));
+    if (iconic && !icon) {
       const f = { t: 'frame', name: 'icon', ...abs(r), children: [], absolute: false, bg: null, raster: 'uic' + (++counter), substitute: true, shadow: null, radius: null, border: null, opacity: 1, clip: false, layout: null };
       mark(el, 'data-uic', f.raster); mark(el, 'data-uic-icon', '1');
       return [f];
@@ -527,7 +709,7 @@
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') kids.push(...formText(el, cs));
     else {
       let run = [];
-      const flush = () => { if (run.length) kids.push(...textNodes(run, el, cs, ctx)); run = []; };
+      const flush = () => { if (run.length) kids.push(...textNodes(run, el, cs, ctx).map((n) => icon && n.t === 'text' ? { ...n, icon } : n)); run = []; };
       for (const n of el.childNodes) {
         if (n.nodeType === 3) run.push(n);
         else if (n.nodeType === 1) {
@@ -641,37 +823,57 @@
       border: { w: { t: w, r: w, b: w, l: w }, color: c }, opacity: 1, clip: false, layout: null };
   }
 
-  // The number of every item of a list. One capture reads each list once.
+  // The two numbers of every item of a list: the browser's own, and the one of `counter(list-item)`. In Chromium
+  // that counter ignores `value` and the length of a reversed list. One capture reads each list once.
   let numbers = new WeakMap();
   function numbersOf(list) {
     if (numbers.has(list)) return numbers.get(list);
     const items = [...list.children].filter((n) => getComputedStyle(n).display === 'list-item'), step = list.reversed ? -1 : 1, all = new Map();
-    let n = list.reversed && !list.hasAttribute('start') ? items.length : list.start ?? 1;
-    for (const item of items) { if (item.tagName === 'LI' && item.hasAttribute('value')) n = item.value; all.set(item, n); n += step; }
+    let n = list.reversed && !list.hasAttribute('start') ? items.length : list.start ?? 1, counter = list.reversed && !list.hasAttribute('start') ? 0 : n;
+    for (const item of items) { if (item.tagName === 'LI' && item.hasAttribute('value')) n = item.value; all.set(item, [n, counter]); n += step; counter += step; }
     numbers.set(list, all);
     return all;
   }
 
-  // The text of a list item's mark, with the space after it, or null for a style that has another kind of mark.
-  function markerText(el, type) {
-    if (/^"/.test(type)) return type.slice(1, -1).replace(/\\(.)/g, '$1');
+  // The number of a list item in a style, or null for a style that has another kind of mark.
+  function itemNumber(el, type, counter = 0) {
     const list = el.parentElement;
     if (!/^(OL|UL|MENU)$/.test(list?.tagName)) return null;
-    const n = numbersOf(list).get(el);
+    const n = numbersOf(list).get(el)?.[counter];
     const letters = (first, count) => { let out = ''; for (let v = n; v > 0; v = Math.floor((v - 1) / count)) out = String.fromCodePoint(first.codePointAt(0) + (v - 1) % count) + out; return out; };
     const roman = () => { let v = n, out = ''; for (const [sign, value] of [['m', 1000], ['cm', 900], ['d', 500], ['cd', 400], ['c', 100], ['xc', 90], ['l', 50], ['xl', 40], ['x', 10], ['ix', 9], ['v', 5], ['iv', 4], ['i', 1]]) for (; v >= value; v -= value) out += sign; return out; };
     const plain = type === 'decimal' || !/^((lower|upper)-(alpha|latin|roman)|decimal-leading-zero)$/.test(type) ? type === 'decimal' && String(n)
       : type === 'decimal-leading-zero' ? (n < 0 ? '-' : '') + String(Math.abs(n)).padStart(2, '0')
       : n < 1 || /roman/.test(type) && n > 3999 ? String(n) : /roman/.test(type) ? roman() : letters('a', 26);
-    return plain ? (/^upper/.test(type) ? plain.toUpperCase() : plain) + '. ' : null;
+    return plain ? /^upper/.test(type) ? plain.toUpperCase() : plain : null;
+  }
+
+  // The text of the mark of a list style, with the space after it.
+  function listMark(el, type) {
+    if (/^"/.test(type)) return type.slice(1, -1).replace(/\\(.)/g, '$1');
+    const number = itemNumber(el, type);
+    return number && number + '. ';
+  }
+
+  // The text that the page itself gives a mark: quoted parts and the number of the item. Null for any other content.
+  function ownMark(el, content) {
+    let text = '';
+    for (const [part, quoted, style] of content.matchAll(/"((?:[^"\\]|\\.)*)"|counter\(list-item(?:, ([\w-]+))?\)|\S+/g)) {
+      // Only the text for a screen reader comes after a slash.
+      if (part === '/') break;
+      const piece = quoted !== undefined ? quoted.replace(/\\(.)/g, '$1') : part.startsWith('counter(list-item') ? itemNumber(el, style || 'decimal', 1) : null;
+      if (piece === null) return null;
+      text += piece;
+    }
+    return text;
   }
 
   // The mark of a list item has no box that a script can read. Its place follows Chromium's own rule for the font.
   function marker(el, cs, r) {
-    const ms = getComputedStyle(el, '::marker'), own = /^"(?:[^"\\]|\\.)*"$/.test(ms.content), type = own ? ms.content : cs.listStyleType, ink = color(ms.color);
+    const ms = getComputedStyle(el, '::marker'), own = ms.content === 'normal' ? null : ownMark(el, ms.content), type = own === null ? cs.listStyleType : '', ink = color(ms.color);
     const inside = cs.listStylePosition !== 'outside', rtl = cs.direction === 'rtl';
-    // The page can give the mark a text of its own, which may be empty.
-    if (!ink || !own && (ms.content !== 'normal' || type === 'none' || cs.listStyleImage !== 'none')) return [];
+    // The page can give the mark a text of its own, which may be empty. One that cannot be read keeps the number of the list.
+    if (!ink || own === null && (ms.content === 'none' || type === 'none' || cs.listStyleImage !== 'none')) return [];
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let first; while ((first = walker.nextNode()) && !first.data.trim());
     if (!first) return [];
@@ -691,13 +893,20 @@
     }
     // Inside the item the mark stands before the first word, unless a block of its own holds that word.
     for (let a = first.parentElement; inside && a !== el; a = a.parentElement) if (getComputedStyle(a).display !== 'inline') return [];
-    const whole = markerText(el, type), mark = whole?.trim();
+    const whole = own ?? listMark(el, type), mark = whole?.trim();
     if (!mark || inside && rtl) return [];
+    record(ms, el, mark);
     // The browser gives the digits of a mark one width, whatever the font of the list says.
     const [all, w] = advances(ms, [whole, whole.trimEnd()], 'word-spacing'), lh = up + down;
     // From right to left, the point is on the left of the number.
-    const text = rtl && whole !== mark ? mark.replace(/^(.*)\.$/, '.$1') : mark;
-    return [{ t: 'text', name: text, text, extra: true, trunc: false, ax: inside ? line.left + scrollX - all : rtl ? right + all - w : left - all, ay: base, w, h: lh, lines: 1, absolute: true,
+    const text = rtl && whole !== mark ? mark.replace(/^(.*)\.$/, '.$1') : mark, ax = inside ? line.left + scrollX - all : rtl ? right + all - w : left - all;
+    // A mark with a character whose font the drawing cannot have is one picture.
+    const holes = pictured.get(lookOf(ms, el));
+    if (holes && characters(mark).some(([c]) => holes.has(c))) {
+      const picture = pictureOf(el, { text, left: ax - scrollX, right: ax + w - scrollX, top: base - scrollY, bottom: base + lh - scrollY });
+      return [{ ...picture, absolute: true, letters: { ...picture.letters, mark: ms.color } }];
+    }
+    return [{ t: 'text', name: text, text, extra: true, trunc: false, ax, ay: base, w, h: lh, lines: 1, absolute: true,
       ...font, families: ms.fontFamily.split(',').map((x) => x.trim().replace(/^["']|["']$/g, '')), size, italic: ms.fontStyle === 'italic', lh, ls: ms.letterSpacing === 'normal' ? 0 : parseFloat(ms.letterSpacing),
       color: ink, align: 'left', deco: null, features: features(ms) }];
   }
@@ -765,6 +974,7 @@
     clearInstances() { instances.clear(); },
     ascents,
     /** Takes back what the capture changed on the page. Text that a program put in parts stays joined. */
+    changes: () => undo.length,
     restore(to = 0) { while (undo.length > to) undo.pop()(); },
     /** What an element and everything visible in it paints, with shadows, outlines and overflow, in the window. */
     ink(root) {
@@ -820,7 +1030,7 @@
         const root = { t: 'frame', name: opts.name || 'page', ax: 0, ay: 0, w: W, h: H, children: kids, bg: bgc, clip: true, opacity: 1, layout: null, absolute: false };
         for (const k of kids) k.absolute = true;
         relativize(root, 0, 0); root.x = 0; root.y = 0;
-        (function clean(n) { delete n.extra; delete n.whole; (n.children || []).forEach(clean); })(root);
+        (function clean(n) { delete n.extra; delete n.whole; n.children = n.children?.filter((c) => !c.blank); (n.children || []).forEach(clean); })(root);
         return root;
       }
       const r = el.getBoundingClientRect();
@@ -836,13 +1046,19 @@
       if (opts.name) root.name = opts.name;
       return root;
     },
-    /** A component definition: the node tree plus the text layers that become component properties. */
-    component(el, name, variant, textProps = {}) {
-      const spec = this.node(el, { name: variantName(variant) });
+    /** A component definition: the node tree plus the text layers that become component properties. An icon
+     *  of letters is a text only when `defaults` has it as the value of a property. */
+    component(el, name, variant, textProps = {}, defaults = {}) {
+      values = new Set(Object.values(defaults).map(plain));
+      let spec;
+      try { spec = this.node(el, { name: variantName(variant) }); } finally { values = new Set(); }
       const flat = []; (function f(n) { flat.push(n); (n.children || []).forEach(f); })(spec);
-      const texts = flat.filter((n) => n.t === 'text' && !n.extra);
+      const texts = flat.filter((n) => n.t === 'text' && !n.extra && !n.icon), icons = flat.filter((n) => n.icon);
+      let before = 0;
       for (const [prop, index] of Object.entries(textProps)) {
-        const n = texts[index];
+        const icon = icons.findIndex((n) => prop in defaults && plain(n.value ?? n.text) === plain(defaults[prop]));
+        if (icon >= 0) before++;
+        const n = icon >= 0 ? icons.splice(icon, 1)[0] : texts[index - before];
         if (!n) continue;
         if (n.whole) {
           // The property holds the whole text, so its other lines are part of it again.
@@ -854,10 +1070,63 @@
         }
         n.prop = prop;
       }
-      for (const n of flat) { delete n.extra; delete n.whole; }
+      for (const n of flat) { delete n.extra; delete n.whole; delete n.icon; n.children = n.children?.filter((c) => !c.blank || c.prop); }
       return { t: 'component', component: name, variant, spec, nodes: count(spec) };
     },
     count,
+    /** The styles of the text of the last captures, each with the characters that it shows. */
+    letters: () => [...letters.values()].map((look) => ({ ...look, text: [...look.text] })),
+    /** Characters that become pictures from now on: [the key of the style, the characters]. */
+    picture(list) { for (const [key, text] of list) pictured.set(key, new Set([...pictured.get(key) ?? [], ...text])); },
+    /** Puts texts on the page, each in a style and out of sight, for a question about their fonts. */
+    probe(texts) {
+      const box = document.createElement('div');
+      box.style.cssText = 'all:initial;position:absolute;left:0;top:0;visibility:hidden';
+      for (const { css, lang, text, family } of texts) {
+        const one = document.createElement('span');
+        one.setAttribute('data-uic-probe', '');
+        one.lang = lang;
+        for (const [name, value] of css) one.style.setProperty(name, value);
+        if (family) one.style.fontFamily = JSON.stringify(family);
+        one.textContent = text;
+        box.append(one);
+      }
+      document.body.append(box);
+      // The browser answers with nothing for a text that has no place yet.
+      box.getBoundingClientRect();
+      undo.push(() => box.remove());
+    },
+    /** Characters that no font of the machine has: the browser itself shows the box of a missing letter. */
+    unknown() {
+      const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), out = [];
+      c.canvas.width = c.canvas.height = 48;
+      const look = (text) => { c.clearRect(0, 0, 48, 48); c.fillText(text, 8, 32); return new Uint32Array(c.getImageData(0, 0, 48, 48).data.buffer); };
+      for (const { key, families, weight, italic, text } of letters.values()) {
+        c.font = `${italic ? 'italic ' : ''}${weight} 24px ${families.map((f) => /^[\w-]+$/.test(f) ? f : JSON.stringify(f)).join()}`;
+        const box = look('\u{10fffd}'), missing = [...text].filter((t) => [...t].some((one) => one > '\u024f' && /[^\s\p{Default_Ignorable_Code_Point}]/u.test(one) && look(one).every((v, i) => v === box[i])));
+        if (missing.length) out.push([key, missing]);
+      }
+      return out;
+    },
+    subset,
+    /** Runs on an empty page: the outlines of characters from the font files of the machine. */
+    async outlines(wanted) {
+      const files = await queryLocalFonts({ postscriptNames: [...new Set(wanted.map((w) => w.font))] }), read = new Map();
+      const base64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(s); };
+      const out = [];
+      for (const { font, text, bold, italic } of wanted) {
+        const file = files.find((f) => f.postscriptName === font);
+        try {
+          if (file && !read.has(font)) {
+            const blob = await file.blob();
+            read.set(font, blob.size <= 32 << 20 ? await blob.arrayBuffer() : null);
+          }
+          const bytes = read.get(font) && subset(read.get(font), font, text, bold, italic);
+          out.push(bytes ? base64(bytes) : null);
+        } catch { out.push(null); }
+      }
+      return out;
+    },
   };
   function variantName(v) { return Object.entries(v).map(([k, x]) => `${k}=${x}`).join(', '); }
 })();

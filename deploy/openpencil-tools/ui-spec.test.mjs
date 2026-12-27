@@ -22,6 +22,17 @@ test('A master default is separate from a deliberately empty instance label',()=
   assert.throws(()=>renderSpec({...job,Capture:{script:{},spec:{...frame,t:'svg',markup:'<svg onload="boom"></svg>'}}},new Map()));
 });
 
+test('A text keeps the room of its pictures and its property',()=>{
+  const [label]=job.Capture.spec.children, room='\u00a0\u00a0';
+  const draw=value=>renderSpec({...job,Capture:{...job.Capture,spec:{...frame,children:[{...label,text:room,value}]}}},new Map()).jsx;
+  assert.ok(draw(' SAVE ').includes(`property("Label", "${room}")`));
+  assert.ok(draw('Open').includes('property("Label", "Save")'));
+  const screen=shown=>({...job,Kind:'screen',Capture:{script:{instances:[{key:'k',overrides:[{property:'Label',value:'Save'}]}]},
+    spec:{...frame,children:[{...frame,t:'instance',of:'k',text:{Label:'Save'},shown}]}}});
+  assert.ok(renderSpec(screen({Label:room}),new Map([['k','Button']])).jsx.includes(`Label={"${room}"}`));
+  assert.throws(()=>renderSpec(screen({Other:room}),new Map([['k','Button']])));
+});
+
 test('A component captured without the page behind it asks for a new capture', () => {
   assert.match(backdropProblem(job), /Capture it again/);
   assert.equal(backdropProblem({ ...job, Kind: 'screen' }), undefined);

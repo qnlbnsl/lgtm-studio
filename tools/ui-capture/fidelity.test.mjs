@@ -74,9 +74,10 @@ const forPerson = {
   date: 'A picture supplies 100% of this: date',
   progress: 'A picture supplies 100% of this: progress',
 };
-// The design tool has no word spacing. The capture spreads it over the letters, so the text keeps its width and
-// its place, and a person decides on letters that are a part of a pixel off.
-const spread = ['words-wide'];
+// The design tool has no word spacing, and a property of a component is one text, in which spaces keep the room
+// of a picture. The capture spreads the rest over the letters, so the text keeps its width and its place,
+// and a person decides on letters that are a part of a pixel off.
+const spread = ['words-wide', 'signs-label', 'signs-placed'];
 
 test('faithful drawings pass and faulty drawings do not', async t => {
   const right = await pool(samples, jobs, captureSample);
@@ -95,6 +96,20 @@ test('faithful drawings pass and faulty drawings do not', async t => {
     const { spec: { picture } } = right.find(i => i.component === 'panel').capture, { w, h, data } = decode(Buffer.from(picture.backdrop, 'base64'));
     for (let y = 8; y < h - 8; y++) for (let x = 8; x < w - 8; x++) assert.ok([0, 255].includes(data[(y * w + x) * 4]), `${x},${y}`);
   });
+  await t.test('a label on two lines and the one after it keep their properties', () => {
+    const texts = [];
+    (function visit(n) { if (n.t === 'text') texts.push([n.prop, n.text.replace('\n', ' ')]); n.children?.forEach(visit); })(right.find(i => i.component === 'wrapped').capture.spec);
+    assert.deepEqual(texts, [['Label', 'Alpha Bravo'], ['Action', 'Go']]);
+  });
+  // The fonts of the machine decide which of the two ways a character takes, and it must take one of them.
+  for (const [component, text] of [['signs', '❯✓▲'], ['signs-words', '✓▲'], ['japanese', '東京'], ['emoji', '🚀'], ['signs-entry', '❯🚀'],
+    ['signs-marks', '🚀'], ['sign-only', '🚀'], ['signs-only', '🚀🎉'], ['signs-placed', '🚀🎉']]) {
+    await t.test(`${component} has a font or a named picture for every character that its font lacks`, () => {
+      const { fonts, spec } = right.find(i => i.component === component).capture;
+      const known = fonts.map(f => f.characters ?? '').join('') + spec.picture.pictures.map(p => p.name).join('');
+      for (const c of text) assert.ok(known.includes(c), `"${c}" is in none of ${JSON.stringify(known)}`);
+    });
+  }
   for (const row of rows.slice(0, right.length)) {
     await t.test(`${row.component} ${row.state} is drawn faithfully`, () => {
       assert.equal(row.error, undefined);
@@ -117,8 +132,42 @@ test('faithful drawings pass and faulty drawings do not', async t => {
   }
 });
 
+test('a font that forbids a copy in a document is not used', async () => {
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext(), origin = 'https://studio.invalid';
+    await context.route('**/*', route => route.fulfill({ status: 200, contentType: 'text/html', body: '' }));
+    await context.grantPermissions(['local-fonts'], { origin });
+    const page = await context.newPage();
+    await page.goto(origin);
+    await page.evaluate(readFileSync(new URL('lib/capture.js', import.meta.url), 'utf8'));
+    const session = await context.newCDPSession(page);
+    const { result } = await session.send('Runtime.evaluate', { userGesture: true, awaitPromise: true, returnByValue: true, expression: `(async () => {
+      for (const font of await queryLocalFonts()) {
+        const file = await (await font.blob()).arrayBuffer(), d = new DataView(file), subset = () => window.uiCapture.subset(file, font.postscriptName, 'Az', false, false)?.length ?? 0;
+        if (d.getUint32(0) !== 0x10000) continue;
+        let at = 0;
+        for (let i = 0; i < d.getUint16(4); i++) if (d.getUint32(12 + i * 16) === 0x4f532f32) at = d.getUint32(20 + i * 16) + 8;
+        if (!at) continue;
+        const sizes = [0, 8, 2, 4, 0x100, 0x200].map(flag => { d.setUint16(at, flag); return subset(); });
+        if (sizes[0]) return { file: file.byteLength, sizes };
+      }
+    })()` });
+    const { file, sizes: [free, editable, ...forbidden] } = result.value;
+    assert.ok(free > 0 && free < file && editable === free, JSON.stringify(result.value));
+    assert.deepEqual(forbidden, [0, 0, 0, 0]);
+  } finally { await browser.close(); }
+});
+
 test('a component that is larger than the server takes is refused before its picture', async () => {
   await assert.rejects(captureSample({ component: 'huge', state: 'default', script: { selector: '#huge', route: '/plain#huge' } }), /"tooLarge":true/);
+});
+
+test('a character that must be a picture can lie outside the page', async () => {
+  const html = '<!doctype html><meta charset="utf-8"><style>body,ul{margin:0;padding:0}li::marker{content:"🚀 "}</style><ul><li>Order</ul>' +
+    '<div style="overflow:hidden;white-space:nowrap;width:200px">Ship <span style="padding-left:3000px">🚀 far</span><b style="position:absolute;left:-5px">🚀 near</b></div>';
+  const { spec } = await studio({ capture: { route: '/' } }, () => ({ status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.from(html).toString('base64') }));
+  assert.deepEqual(spec.picture.pictures.map(p => p.name).sort(), ['🚀', '🚀', '🚀']);
 });
 
 test('a blocked frame leaves the rest of the screen in the capture', async () => {
