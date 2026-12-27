@@ -307,6 +307,16 @@ function fillProblem(n,s) {
   return cover(n) ? ' has a fill of another opacity.' : ' has no fill.';
 }
 
+// A border whose sides have several colours is one shape for each colour. Every shape must have its paint.
+function borderProblem(graph,n,s) {
+  const rgb = c => c[0]==='#' ? c.slice(1,7).match(/../g).map(h => parseInt(h,16)) : c.match(/[\d.]+/g).slice(0,3).map(Number);
+  const shapes = n => n.type==='VECTOR' ? [n] : graph.getChildren(n.id).flatMap(shapes);
+  const wanted = s.gradients?.map(g => g.color) ?? [...s.markup.matchAll(/ fill="([^"]+)"/g)].map(m => m[1]), drawn = shapes(n);
+  const same = (v,colour) => { const f = v.fills.find(f => f.visible); return v.visible && f?.color && Math.abs(cover(v)-alpha(colour))<=0.02 &&
+    rgb(colour).every((c,i) => Math.abs(c-255*[f.color.r,f.color.g,f.color.b][i])<=1); };
+  return drawn.length===wanted.length && wanted.every((colour,i) => same(drawn[i],colour)) ? '' : ' has a side that is missing or has another colour.';
+}
+
 // Says which parts of the drawing are only pictures, and how much of the visible area they supply.
 export function pictureNote(job) {
   const all = job.Capture.spec.picture?.pictures ?? [];
@@ -428,7 +438,8 @@ export function placementProblem(graph,root,job) {
       return '';
     }
     const children = graph.getChildren(n.id);
-    if (s.t==='svg') return children.length ? '' : name + ' has no drawing.';
+    if (s.t==='svg') return !children.length ? name + ' has no drawing.' : s.edges ? borderProblem(graph,n,s).replace(/^(?=.)/,name) : '';
+    if (s.unloaded) return name + ' holds a page that did not load, so its content is missing.';
     const wanted = s.children || [];
     if (children.length!==wanted.length) return name + ' has ' + children.length + ' layers instead of ' + wanted.length + '.';
     const flow = exactLayout(s);

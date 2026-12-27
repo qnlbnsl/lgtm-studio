@@ -205,7 +205,7 @@
       old.splice(0, old.length, ...Array(u16(at('maxp') + 4)).keys());
       glyphs.splice(0, glyphs.length, ...old.map((g) => kept.get(g) ?? new Uint8Array()));
     }
-    const padded = glyphs.map((g) => g.length + 3 & ~3), places = padded.reduce((all, size) => [...all, all.at(-1) + size], [0]);
+    const padded = glyphs.map((g) => g.length + 3 & ~3), places = padded.reduce((all, size) => { all.push(all.at(-1) + size); return all; }, [0]);
     const wide = u16(at('hhea') + 34);
     const out = [
       ...(whole ? ['GDEF', 'GPOS', 'GSUB'].filter((t) => tables.has(t)).map((t) => [t, copy(t)]) : []),
@@ -638,6 +638,8 @@
       else shape.setAttribute('stroke', 'none');
     }
     for (const path of clone.querySelectorAll('path[d]')) if (/a/i.test(path.getAttribute('d'))) path.setAttribute('d', curves(path.getAttribute('d')));
+    // The design tool forgets the size of an icon at a group whose transform is empty.
+    clone.querySelectorAll('[transform=""]').forEach((n) => n.removeAttribute('transform'));
     if (gradients.length) clone.querySelectorAll('linearGradient, radialGradient').forEach((g) => g.remove());
     for (const a of ['class', 'aria-hidden', 'role', 'style', 'data-uic']) clone.removeAttribute(a);
     for (const a of ['stroke', 'fill']) {
@@ -743,9 +745,10 @@
     const raised = Object.keys(halves).filter((k) => bw[k] && /^(inset|outset|groove|ridge)$/.test(cs['border' + halves[k] + 'Style'])), text = cs.color;
     if (raised.some((k) => cs['border' + halves[k] + 'Color'] === text)) {
       const style = el.getAttribute('style');
-      el.style.setProperty('color', text === 'rgb(1, 2, 3)' ? '#000' : 'rgb(1, 2, 3)', 'important');
-      for (const k of raised) if (cs['border' + halves[k] + 'Color'] === cs.color) bc[k] = inner[k] = '#eeeeee';
-      style === null ? el.removeAttribute('style') : el.setAttribute('style', style);
+      try {
+        el.style.setProperty('color', text === 'rgb(1, 2, 3)' ? '#000' : 'rgb(1, 2, 3)', 'important');
+        for (const k of raised) if (cs['border' + halves[k] + 'Color'] === cs.color) bc[k] = inner[k] = '#eeeeee';
+      } finally { style === null ? el.removeAttribute('style') : el.setAttribute('style', style); }
     }
     for (const k of raised) {
       const style = cs['border' + halves[k] + 'Style'], upper = /[tl]/.test(k), dark = { inset: [upper, upper], outset: [!upper, !upper], groove: [upper, !upper], ridge: [!upper, upper] }[style];
@@ -877,9 +880,11 @@
     const clips = ['hidden', 'auto', 'scroll', 'clip'].includes(cs.overflowX) || ['hidden', 'auto', 'scroll', 'clip'].includes(cs.overflowY);
     const isFlex = cs.display === 'flex' || cs.display === 'inline-flex';
     // What a script painted and what another document shows are no elements of this page, so they are pictures. The
-    // frame of a page that could not be opened is hidden, and has none.
-    const embedded = tag === 'CANVAS' || tag === 'IFRAME' && cs.visibility !== 'hidden';
-    const visual = embedded || p.bg || p.rasterBg || p.shadow || p.border || opacity < 1;
+    // frame of a page that could not be opened is hidden, and has none. One that is not known to have loaded stays
+    // empty, and the placement check names it.
+    const unloaded = tag === 'IFRAME' && el.hasAttribute('data-uic-unloaded');
+    const embedded = tag === 'CANVAS' || tag === 'IFRAME' && !unloaded && cs.visibility !== 'hidden';
+    const visual = embedded || unloaded || p.bg || p.rasterBg || p.shadow || p.border || opacity < 1;
     const childClip = clips ? { left: Math.max(r.left, ctx.clip ? ctx.clip.left : -1e9), right: Math.min(r.right, ctx.clip ? ctx.clip.right : 1e9), top: Math.max(r.top, ctx.clip ? ctx.clip.top : -1e9), bottom: Math.min(r.bottom, ctx.clip ? ctx.clip.bottom : 1e9) } : ctx.clip;
     // An icon font glyph or an emoji (private-use or pictographic characters only) cannot be drawn by the design tool: keep it as a picture of the element.
     // One that a property holds is a text all the same.
@@ -939,7 +944,8 @@
       p.border = null;
     }
     const native = p.border && !p.rasterBg && nativeButton(el, cs);
-    if (p.border && p.colors && !native) { kids.unshift(...sides(r, p)); p.border = null; }
+    const edged = p.border && p.colors && !native;
+    if (edged) { kids.unshift(...sides(r, p)); p.border = null; }
     if (cs.display === 'list-item') kids.push(...marker(el, cs, r));
     const keep = visual || clips || isFlex && kids.length > 1 || tag === 'BUTTON' || tag === 'INPUT' || el === ctx.root || el.hasAttribute('data-name');
     const paintOrder = () => { if (kids.some((k) => k.paint)) { const order = new Map(kids.map((k, i) => [k, i])); kids.sort((a, b) => ((a.paint || 0) - (b.paint || 0)) || order.get(a) - order.get(b)); } };
@@ -965,7 +971,10 @@
       f.native = 'uic' + (++counter);
       mark(el, 'data-uic', f.native);
     }
-    if (embedded) f.name = el.getAttribute('aria-label') || el.title || f.name;
+    // A picture of the box must not hold the border that its own layers draw.
+    if (edged) f.edged = true;
+    if (unloaded) f.unloaded = true;
+    if (embedded || unloaded) f.name = el.getAttribute('aria-label') || el.title || f.name;
     if (p.rasterBg || list || embedded) {
       f.raster = 'uic' + (++counter);
       // An image file that the page shows is an image in the drawing too. Anything else is a stand-in for a drawing.
@@ -1006,7 +1015,14 @@
     const w = parseFloat(cs.outlineWidth), c = cs.outlineStyle !== 'none' && color(cs.outlineColor);
     if (cs.outlineStyle === 'none' || !(w > 0) || !c) return [];
     const off = Math.max(-Math.min(r.width, r.height) / 2, parseFloat(cs.outlineOffset) || 0);
-    return [around(r, paintOf(el, cs, r), off, w, c, 'outline')];
+    const p = paintOf(el, cs, r);
+    // The browser's own ring around a button that it paints itself lies on the border and is two pixels wide, with a
+    // white line around it on a light page.
+    if (cs.outlineStyle === 'auto' && nativeButton(el, cs)) {
+      const own = { ...p, radius: [2.5, 2.5, 2.5, 2.5] };
+      return [...(cs.colorScheme.includes('dark') ? [] : [around(r, own, off, 1, '#ffffff', 'outline')]), around(r, own, off - 2, 2, c, 'outline')];
+    }
+    return [around(r, p, off, w, c, 'outline')];
   }
   function around(r, p, off, w, c, name) {
     const out = off + w;

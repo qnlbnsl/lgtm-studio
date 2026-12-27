@@ -68,10 +68,11 @@ const faults = [
   ['a tint has another opacity', 'translucent', 'default', s => { s.bg = 'rgba(36,87,214,0.2)'; }, true],
   // What the browser, a script or another document paints.
   ['a page inside the page is empty', 'frames', 'default', s => { delete layer(s, 'The new design').image; }],
+  ['the border around a page inside the page is missing', 'frames', 'default', s => { for (const n of all(s)) if (n.edges) n.markup = n.markup.replace(/fill="[^"]+"/g, 'fill="none"'); }, true],
   ['a canvas is empty', 'canvas', 'default', s => { delete layer(s, 'Usage').image; }],
   ['a button has the thick black border of its style', 'buttons', 'default', s => { Object.assign(layer(s, 'button'), { border: { w: { t: 2, r: 2, b: 2, l: 2 }, color: '#000000' }, radius: null }); }],
-  ['a raised border has one colour', 'raised', 'default', s => { for (const n of all(s)) if (n.edges) n.markup = n.markup.replace(/fill="[^"]+"/g, 'fill="#5b6475"'); }],
-  ['a ring has one colour', 'spinner', 'default', s => { for (const n of all(s)) if (n.edges && n.gradients) n.gradients = n.gradients.map(() => ({ color: '#2457d6' })); }],
+  ['a raised border has one colour', 'raised', 'default', s => { for (const n of all(s)) if (n.edges) n.markup = n.markup.replace(/fill="[^"]+"/g, 'fill="#5b6475"'); }, true],
+  ['a ring has one colour', 'spinner', 'default', s => { for (const n of all(s)) if (n.edges && n.gradients) n.gradients = n.gradients.map(() => ({ color: '#2457d6' })); }, true],
   ['the lines of a picture are black instead of a gradient', 'waves', 'default', s => { const n = layer(s, 'icon'); n.markup = n.markup.replace(/#00000\d/g, '#000000'); delete n.gradients; }],
   ['a heading in a font of the machine has the weight of the text', 'machine', 'default', s => { text(s, 'Studio').weight = 400; }],
   ['a log line is drawn in the font of the text', 'log', 'default', s => { text(s, '09:00:00.120').font = 'system-ui'; }],
@@ -253,6 +254,21 @@ test('a blocked frame leaves the rest of the screen in the capture', async () =>
   assert.deepEqual(capture.blockedFrames, [2]);
   assert.equal(text(capture.spec, 'Toolbar').text, 'Toolbar');
   assert.doesNotMatch(JSON.stringify(capture), /external\.invalid|private/);
+});
+
+test('a frame that did not load is empty in the drawing, and the check names it', async () => {
+  const pages = { '/': '<iframe title="Good" src="/good"></iframe><iframe title="Broken" src="/broken"></iframe><iframe title="Refused" src="/refused"></iframe>' +
+    '<iframe title="Around" src="/around"></iframe>', '/good': 'Content', '/around': '<iframe src="/broken"></iframe>' };
+  const capture = await studio({ capture: { route: '/' } }, ({ target }) => target === '/broken' ? { status: 0 }
+    : { status: pages[target] ? 200 : 500, headers: { 'content-type': 'text/html' }, body: Buffer.from(pages[target] ?? 'Error').toString('base64') });
+  const frames = Object.fromEntries(['Good', 'Broken', 'Refused', 'Around'].map(name => [name, layer(capture.spec, name)]));
+  assert.ok(frames.Good.image && !frames.Good.unloaded);
+  for (const name of ['Broken', 'Refused', 'Around']) assert.ok(frames[name].unloaded && !frames[name].image, name);
+  assert.deepEqual(capture.blockedFrames, []);
+  assert.equal(capture.spec.picture.pictures.some(p => /Broken|Refused|Around/.test(p.name)), false);
+  const [row] = await replay([{ component: 'page', state: 'default', capture }], { jobs });
+  assert.equal(row.placement, false);
+  assert.match(row.problem, /"Broken" holds a page that did not load/);
 });
 
 test('the page is as before after a capture', async () => {
