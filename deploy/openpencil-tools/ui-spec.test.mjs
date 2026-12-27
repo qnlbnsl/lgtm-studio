@@ -91,6 +91,46 @@ test('Placement checks the expanded text even when the assignment is right',asyn
   assert.match(problem(),/Other.*New.*missing/);
 });
 
+test('Only the browser line breaks may change an assigned text',async()=>{
+  const {wrappedText}=await import('./ui-spec.mjs');
+  const box={wrapped:'Something\nelse'};
+  assert.equal(wrappedText('Something else',box),box.wrapped);
+  assert.equal(wrappedText('Somethingelse',box),box.wrapped);
+  assert.equal(wrappedText('Some thing else',box),'Some thing else');
+  assert.equal(wrappedText('Different text',box),'Different text');
+});
+
+test('Placement checks nested text and neighbours only when the browser supplied boxes',async()=>{
+  const {placementProblem}=await import('./ui-spec.mjs');
+  const {graph,add}=drawing();
+  const box={x:0,y:0,width:100,height:20,visible:true,opacity:1,fills:[]};
+  const root=add('root','page','FRAME','Screen',box);
+  add('master','page','COMPONENT','Button',button.get('k'));
+  add('i','root','INSTANCE','Button',{...box,componentId:'master'});
+  add('inner','i','FRAME','Body',box);
+  const label=add('label','inner','TEXT','Caption',{...box,width:50,text:'Read',
+    componentPropertyReferences:[{propertyId:'0:7',field:'TEXT'}]});
+  const icon=add('icon','inner','FRAME','Close',{...box,x:60,width:20});
+  const instance={...frame,t:'instance',of:'k',text:{Label:'Read'}};
+  const problem=()=>placementProblem(graph,root,{Kind:'screen',Masters:{k:'master'},
+    Capture:{spec:{...frame,children:[instance]}}});
+  assert.equal(problem(),'');
+  instance.boxes=[{...frame,children:[{...frame,t:'text',w:50},{...frame,t:'svg',x:60,w:20}]}];
+  for (const field of ['x','y','width','height']) {
+    label[field]++;
+    assert.equal(problem(),'');
+    label[field]++;
+    assert.match(problem(),/Caption.*instead of/);
+    label[field]-=2;
+  }
+  icon.x=45;
+  assert.match(problem(),/Close/);
+  delete instance.boxes;
+  assert.equal(problem(),'');
+  label.text='Wrong';
+  assert.match(problem(),/Caption.*Wrong/);
+});
+
 test('An inserted sibling retains the linked instance and remaps references',()=>{
   const {graph,nodes,add}=drawing();
   const old=add('a','page','FRAME','Screen');
