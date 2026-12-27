@@ -186,7 +186,7 @@ func validateImportRecords(ctx context.Context, q querier, project, sprint strin
 				return "", err
 			}
 			var record linkv1.RecordMocksRequest
-			if err != nil || proto.Unmarshal(raw, &record) != nil || len(record.Screens) == 0 && (!standalone || linked) {
+			if err != nil || proto.Unmarshal(raw, &record) != nil {
 				return "Record the approved mockup inventory before completion.", nil
 			}
 			inventory, err := importStageOutput(ctx, q, sprint, "inventory")
@@ -196,6 +196,11 @@ func validateImportRecords(ctx context.Context, q querier, project, sprint strin
 			assigned, err := assignedScreens(ctx, q, project, sprint, inventory, checks)
 			if err != nil {
 				return "", err
+			}
+			// The teams of the assigned screens can record them after the shared components.
+			elsewhere := assigned != nil && len(assigned) == 0 && len(record.Components) > 0
+			if len(record.Screens) == 0 && (!standalone || linked) && !elsewhere {
+				return "Record the approved mockup inventory before completion.", nil
 			}
 			share, err := readMockShare(ctx, q, project, sprint, inventory, checks, assigned, &record)
 			if err != nil {
@@ -215,7 +220,7 @@ func validateImportRecords(ctx context.Context, q querier, project, sprint strin
 				screens[s.Id] = true
 			}
 			if linked || standalone {
-				if reason := acceptance.ComponentCoverage(share.links(&record), true, share.standalone); reason != "" {
+				if reason := share.linkGap(&record); reason != "" {
 					return reason, nil
 				}
 			}

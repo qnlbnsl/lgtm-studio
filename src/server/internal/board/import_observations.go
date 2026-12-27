@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -77,6 +78,7 @@ type mockShare struct {
 	// linked are the screens whose links to components the review checks.
 	linked map[string]bool
 	// unlinked tells that a component without any screen is a finding, unless an inventory names it as standalone.
+	// It is false while the record still lacks a screen that another sprint names, because the component can belong there.
 	unlinked bool
 	// demos are the components whose demo the review opens.
 	demos map[string]bool
@@ -86,8 +88,8 @@ type mockShare struct {
 	whole bool
 }
 
-// readMockShare divides the record. A sprint with a check for linked components also covers each component
-// and screen that no other sprint with such a check covers.
+// readMockShare divides the record. A sprint with a check for linked components also covers the components
+// that its own inventory names, and each component and screen that no other sprint with such a check covers.
 func readMockShare(ctx context.Context, q querier, project, sprint, inventory string, checks []*acceptance.Check, screens map[string]bool, m *linkv1.RecordMocksRequest) (mockShare, error) {
 	share := mockShare{screens: screens, linked: screens, demos: map[string]bool{}}
 	linked, standalone := acceptance.ComponentChecks(checks)
@@ -97,20 +99,22 @@ func readMockShare(ctx context.Context, q querier, project, sprint, inventory st
 	if share.standalone, err = importscope.StandaloneComponents(ctx, q, project); err != nil {
 		return share, err
 	}
-	if standalone {
+	if standalone || linked {
 		for _, id := range acceptance.InventoryComponents(inventory) {
 			share.demos[id] = true
 		}
 	}
 	if linked {
-		others, err := linkedElsewhere(ctx, q, project, sprint)
+		others, named, err := linkedElsewhere(ctx, q, project, sprint)
 		if err != nil {
 			return share, err
 		}
-		share.linked, share.unlinked = map[string]bool{}, true
+		share.linked = map[string]bool{}
 		for _, screen := range m.Screens {
 			share.linked[screen.Id] = screens[screen.Id] || !others[screen.Id]
+			delete(named, screen.Id)
 		}
+		share.unlinked = len(named) == 0
 		for _, c := range m.Components {
 			if slices.ContainsFunc(c.ScreenIds, func(id string) bool { return share.linked[id] }) {
 				share.demos[c.Id] = true
@@ -120,36 +124,42 @@ func readMockShare(ctx context.Context, q querier, project, sprint, inventory st
 	return share, nil
 }
 
-// linkedElsewhere returns the assigned screens of the other sprints that check linked components.
-func linkedElsewhere(ctx context.Context, q querier, project, sprint string) (map[string]bool, error) {
+// linkedElsewhere returns the assigned screens of the other sprints that check linked components, and the
+// screens that any other sprint names in its requirement.
+func linkedElsewhere(ctx context.Context, q querier, project, sprint string) (covered, named map[string]bool, err error) {
 	rows, err := q.Query(ctx, "SELECT id,goal FROM sprints WHERE project_id=$1 AND id<>$2", project, sprint)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	type peer struct{ ID, Goal string }
 	peers, err := pgx.CollectRows(rows, pgx.RowToStructByPos[peer])
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	covered := map[string]bool{}
+	covered, named = map[string]bool{}, map[string]bool{}
 	for _, p := range peers {
 		checks := acceptance.Checks("peer", p.Goal, "")
+		for _, c := range checks {
+			if id := acceptance.Tag(c, "screen"); id != "" {
+				named[id] = true
+			}
+		}
 		if linked, _ := acceptance.ComponentChecks(checks); !linked {
 			continue
 		}
 		inventory, err := importStageOutput(ctx, q, p.ID, "inventory")
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		screens, err := assignedScreens(ctx, q, project, p.ID, inventory, checks)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for id := range screens {
 			covered[id] = true
 		}
 	}
-	return covered, nil
+	return covered, named, nil
 }
 
 // coversField reports whether the review checks a field. A field without a screen belongs to every review.
@@ -157,22 +167,31 @@ func (s mockShare) coversField(f *linkv1.MockFieldRecord) bool {
 	return s.whole || len(f.ScreenIds) == 0 || slices.ContainsFunc(f.ScreenIds, func(id string) bool { return s.screens[id] })
 }
 
-// links returns the components and screens whose links the review checks.
-func (s mockShare) links(record *linkv1.RecordMocksRequest) *linkv1.RecordMocksRequest {
-	m := new(linkv1.RecordMocksRequest)
+// linkGap checks the sources and demos of the components in this share, and their links to the screens
+// whose links it covers. The other reviews check the other links.
+func (s mockShare) linkGap(record *linkv1.RecordMocksRequest) string {
+	m, unlinked := new(linkv1.RecordMocksRequest), maps.Clone(s.standalone)
 	for _, screen := range record.Screens {
 		if s.linked[screen.Id] {
 			m.Screens = append(m.Screens, screen)
 		}
 	}
 	for _, c := range record.Components {
-		if s.demos[c.Id] || s.unlinked && len(c.ScreenIds) == 0 && !s.standalone[c.Id] {
-			c = proto.CloneOf(c)
-			c.ScreenIds = slices.DeleteFunc(c.ScreenIds, func(id string) bool { return !s.linked[id] })
-			m.Components = append(m.Components, c)
+		if !s.demos[c.Id] && (!s.unlinked || len(c.ScreenIds) > 0 || s.standalone[c.Id]) {
+			continue
 		}
+		if len(c.ScreenIds) > 0 || !s.unlinked {
+			unlinked[c.Id] = true
+		}
+		c = proto.CloneOf(c)
+		c.ScreenIds = slices.DeleteFunc(c.ScreenIds, func(id string) bool { return !s.linked[id] })
+		m.Components = append(m.Components, c)
 	}
-	return m
+	// Other reviews can cover the whole record of a team that names no component itself.
+	if len(m.Components) == 0 && len(m.Screens) == 0 && len(record.Components) > 0 {
+		return ""
+	}
+	return acceptance.ComponentCoverage(m, true, unlinked)
 }
 
 func requiresClick(c *acceptance.Check) bool {

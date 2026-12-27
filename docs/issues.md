@@ -7158,3 +7158,14 @@ What must hold: a review belongs to the screens and demos of its own sprint, and
 The content of the demo files is not stored today, so the correction probably needs a migration in both databases.
 Every deployment mode behaves in the same way.
 Where: `src/server/internal/board/import_freshness.go`; `src/server/internal/board/import_evidence.go`.
+
+## 2737. A count of screens sends a team back while other teams have not recorded theirs
+
+Found on 2026-12-27 by reading the code while issue 2735 was fixed. State: open. Priority: P3.
+A requirement can combine shared components with a minimum count of screens, although the screens belong to other teams.
+When its review comes before those teams recorded their screens, the count is not reached and the sprint returns to its team.
+The team can only wait for the others or record their screens itself.
+A requirement without a count is not affected.
+What must hold: a missing screen that another open sprint names is no finding against a team that only counts it.
+Every deployment mode behaves in the same way.
+Where: `validateImportRecords` in `src/server/internal/board/import_evidence.go`.

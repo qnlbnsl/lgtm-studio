@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -100,7 +101,7 @@ func (s *importSite) answer(call *linkv1.MachineCall, upload []byte, reply *link
 			for n := range siteScreens {
 				routes = append(routes, "'"+siteRoute(n)+"'")
 			}
-			data = []byte("export const routes = [" + strings.Join(routes, ", ") + "]")
+			data = []byte("export function Button() {}\nexport function Header() {}\nexport const routes = [" + strings.Join(routes, ", ") + "]")
 		}
 		if data == nil {
 			reply.Result = &linkv1.CallReply_Error{Error: &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, Detail: "The checkout has no drawing."}}
@@ -130,8 +131,8 @@ func drawingTools(picture []byte) http.HandlerFunc {
 		var call struct {
 			Operation string
 			Arguments struct {
-				Action  string
-				Capture struct{ Script *linkv1.UiPageScript }
+				Action, Kind string
+				Capture      struct{ Script *linkv1.UiPageScript }
 			}
 		}
 		if err := json.Unmarshal([]byte(req.FormValue("request")), &call); err != nil {
@@ -148,7 +149,11 @@ func drawingTools(picture []byte) http.HandlerFunc {
 		case call.Operation != "ui_import":
 			result([]string{})
 		case call.Arguments.Action == "check":
-			result(map[string]any{"placement": true, "interaction": true, "renders": [][]byte{picture}})
+			renders := [][]byte{picture}
+			if call.Arguments.Kind == "component" {
+				renders = append(renders, picture)
+			}
+			result(map[string]any{"placement": true, "interaction": true, "renders": renders})
 		default:
 			var drawing bytes.Buffer
 			if document, _, err := req.FormFile("document"); err == nil {
@@ -197,7 +202,7 @@ func (i *wholeImport) preview() string {
 }
 
 // review starts the independent reviewer with the permission of the owner, because one vendor is signed
-// in. It opens each screen, or its state after a slash, in the isolated browser and accepts every check.
+// in. It opens each screen, its state after a slash or the demo of a component, in the isolated browser and accepts every check.
 func (i *wholeImport) review(sprint, team string, screens []string) {
 	i.t.Helper()
 	question := i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_AskOwner{AskOwner: &linkv1.AskOwnerRequest{Question: "May the author's vendor review the interface?",
@@ -212,7 +217,12 @@ func (i *wholeImport) review(sprint, team string, screens []string) {
 	for _, screen := range screens {
 		request := &linkv1.ReadDesignRecordRequest{Kind: "preview"}
 		id, state, named := strings.Cut(screen, "/")
-		if request.ScreenId = &id; named {
+		if component, demo := strings.CutPrefix(id, "demo:"); demo {
+			request.ComponentId = &component
+		} else {
+			request.ScreenId = &id
+		}
+		if named {
 			request.State = &state
 		}
 		reply := i.tool(start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadDesignRecord{ReadDesignRecord: request}})
@@ -384,21 +394,24 @@ func TestWholeImportWithItsInterface(t *testing.T) {
 // screens. Each capture takes back the checks of every team. No review may ask a team for the states of
 // another one, the Import lead hears once which states it has to check at the end, and its checks open no
 // review again. The teams finish one after the other, or all captures come first and the reviews follow
-// in the opposite order.
+// in the opposite order. In the second division of the work the first team draws the components that the
+// screens of the other two share, and all three link their components.
 func TestImportWithThreeInterfaceTeams(t *testing.T) {
 	picture := standInTools(t)
 	for _, order := range []string{"one after the other", "the first team last"} {
-		t.Run(order, func(t *testing.T) {
-			wholeServers(t, func(t *testing.T, w wholeServer) {
-				i := startWholeImport(t, w)
-				i.checkouts.site = &importSite{picture: picture}
-				i.threeTeams(order == "the first team last")
+		for _, work := range []string{"screens", "shared components"} {
+			t.Run(work+", "+order, func(t *testing.T) {
+				wholeServers(t, func(t *testing.T, w wholeServer) {
+					i := startWholeImport(t, w)
+					i.checkouts.site = &importSite{picture: picture}
+					i.threeTeams(order == "the first team last", work == "shared components")
+				})
 			})
-		})
+		}
 	}
 }
 
-func (i *wholeImport) threeTeams(firstLast bool) {
+func (i *wholeImport) threeTeams(firstLast, shared bool) {
 	t := i.t
 	const drawing = "design/import-interface.fig"
 	i.write("UPDATE machines SET runs_agents=true,runs_previews=true WHERE id=$1", i.machine.ID)
@@ -406,7 +419,14 @@ func (i *wholeImport) threeTeams(firstLast bool) {
 	i.define(preparePreviews)
 	work := []*linkv1.StatementSpec{i.delivers("The guide describes the repository.")}
 	for n := range 3 {
-		work = append(work, &linkv1.StatementSpec{Text: fmt.Sprintf("The drawing shows part %d of the site.\n- [design-edit:%s] The drawing holds each page with its states.", n+1, drawing),
+		text := fmt.Sprintf("The drawing shows part %d of the site.\n- [design-edit:%s] The drawing holds each page with its states.", n+1, drawing)
+		if shared {
+			for page := 2 * n; n > 0 && page < 2*n+2; page++ {
+				text += fmt.Sprintf("\n- [screen:page-%02d] The page opens.", page)
+			}
+			text += "\n- [components:linked] Each component has its source, its demo and its screens."
+		}
+		work = append(work, &linkv1.StatementSpec{Text: text,
 			Scope: &linkv1.StatementScope{Cells: []*linkv1.StatementCell{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE}}}})
 	}
 	i.approved(work...)
@@ -488,7 +508,12 @@ func (i *wholeImport) threeTeams(firstLast bool) {
 		for page := 2 * n; page < 2*n+2; page++ {
 			team.screens = append(team.screens, fmt.Sprintf("page-%02d", page))
 		}
-		move(team, "decompose", "Two pages.\nScreens: "+strings.Join(team.screens, ", ")+"\nScreen path: * = web")
+		inventory := "Two pages.\nScreens: " + strings.Join(team.screens, ", ")
+		if shared && n == 0 {
+			team.screens = nil
+			inventory = "Two components.\nScreens: page-02, page-03, page-04, page-05\nComponents: button, header"
+		}
+		move(team, "decompose", inventory+"\nScreen path: * = web")
 		move(team, "execute", "Solo: One drawing needs one author.")
 		teams = append(teams, team)
 	}
@@ -503,11 +528,29 @@ func (i *wholeImport) threeTeams(firstLast bool) {
 				States: []*linkv1.MockStateRecord{{Name: "Empty", Path: "design/mockups/" + id + "-empty.html"}}})
 			screens = append(screens, &linkv1.UiScreen{Route: "/" + id, SourcePath: "web/routes.ts", States: states, ScreenIds: []string{id}})
 		}
-		call(team.start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_RecordMocks{RecordMocks: &linkv1.RecordMocksRequest{Commit: strings.Repeat("b", 40), Screens: mocks, AddToRecord: true}}})
+		var controls []*linkv1.MockComponentRecord
+		var components []*linkv1.UiComponent
+		if shared {
+			// The components come before the screens that use them. Only the last team uses the header.
+			controls = append(controls, &linkv1.MockComponentRecord{Id: "button", Name: "Button", SourcePath: "web/button.ts", DemoPath: "design/mockups/button.html", ScreenIds: team.screens})
+			if n != 1 {
+				controls = append(controls, &linkv1.MockComponentRecord{Id: "header", Name: "Header", SourcePath: "web/header.ts", DemoPath: "design/mockups/header.html", ScreenIds: team.screens})
+			}
+			if n == 0 {
+				for _, name := range []string{"Button", "Header"} {
+					components = append(components, &linkv1.UiComponent{SourcePath: "web/routes.ts", Name: name, States: states})
+				}
+			}
+		}
+		call(team.start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_RecordMocks{RecordMocks: &linkv1.RecordMocksRequest{Commit: strings.Repeat("b", 40), Screens: mocks, Components: controls, AddToRecord: true}}})
 		running := preview(team.start)
-		for _, item := range call(team.start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_RecordUiInventory{RecordUiInventory: &linkv1.RecordUiInventoryRequest{Cell: "web", Screens: screens}}}).GetRecordUiInventory().Items {
+		for _, item := range call(team.start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_RecordUiInventory{RecordUiInventory: &linkv1.RecordUiInventoryRequest{Cell: "web", Screens: screens, Components: components}}}).GetRecordUiInventory().Items {
 			team.keys = append(team.keys, item.Key)
-			call(team.start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_CaptureUiPage{CaptureUiPage: &linkv1.CaptureUiPageRequest{Key: item.Key, PreviewId: running, Script: &linkv1.UiPageScript{Route: item.Route}}}})
+			script := &linkv1.UiPageScript{Route: item.Route}
+			if item.Route == "" {
+				script.Route, script.Selector = siteRoute(0), "button"
+			}
+			call(team.start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_CaptureUiPage{CaptureUiPage: &linkv1.CaptureUiPageRequest{Key: item.Key, PreviewId: running, Script: script}}})
 		}
 		if len(team.keys) != 4 {
 			t.Fatalf("The team declared %d states.", len(team.keys))
@@ -528,6 +571,11 @@ func (i *wholeImport) threeTeams(firstLast bool) {
 		var opened []string
 		for _, id := range teams[n].screens {
 			opened = append(opened, id, id+"/Empty")
+		}
+		if shared {
+			if opened = append(opened, "demo:button"); n != 1 {
+				opened = append(opened, "demo:header")
+			}
 		}
 		i.review(teams[n].sprint, teams[n].id, opened)
 		reviews++
@@ -563,6 +611,11 @@ func (i *wholeImport) threeTeams(firstLast bool) {
 	var count int
 	var text string
 	for turns := 0; count == 0; turns++ {
+		// A later part of the mockup record repeats the review of the components, which is issue 2736.
+		if at := strings.Fields(phases()); shared && slices.Contains(at, "verify") {
+			reviews = strings.Count(phases(), "done")
+			review(slices.Index(at, "verify"))
+		}
 		if working := rest(teams[0].start) || rest(teams[1].start) || rest(teams[2].start) || rest(i.lead); !working || turns == 40 {
 			t.Fatalf("The lead never heard about its checks. The deliverables are %s.", phases())
 		}

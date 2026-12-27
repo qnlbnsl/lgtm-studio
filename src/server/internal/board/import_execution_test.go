@@ -856,6 +856,64 @@ func testReviewSkipsTheRecordsOfOtherTeams(t *testing.T, f *fixture) {
 		if err != nil || repair || !strings.Contains(gap, "demo:header") || strings.Contains(gap, "demo:form") || strings.Contains(gap, "screen:settings") {
 			t.Fatalf("The review of home needs %q: %v", gap, err)
 		}
+
+		// A third team has the components that both screens share, and the screens belong to the other two.
+		shared, err := f.board.PlanSprint(ctx, tx, lead, &linkv1.PlanSprintRequest{Name: "Shared", Goal: "- [components:linked] The controls work."})
+		if err != nil {
+			return err
+		}
+		for id, screen := range map[string]string{home.SprintId: "home", settings.SprintId: "settings"} {
+			if _, err := tx.Exec(ctx, "UPDATE sprints SET goal=$2 WHERE id=$1", id, "- [screen:"+screen+"] The page opens.\n- [components:linked] The controls work."); err != nil {
+				return err
+			}
+		}
+		checks = acceptance.Checks("s", "- [components:linked] The controls work.", "")
+		inventory := func(text string) {
+			t.Helper()
+			if _, err := tx.Exec(ctx, "DELETE FROM sprint_outputs WHERE sprint_id=$1", shared.SprintId); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.Exec(ctx, "INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES($1,1,'inventory',$2,false)", shared.SprintId, text); err != nil {
+				t.Fatal(err)
+			}
+		}
+		demos := func(want bool) {
+			t.Helper()
+			gap, repair, err := browserGap(ctx, tx, "p1", shared.SprintId, 1, []byte("scope"), checks)
+			if err != nil || repair || strings.Contains(gap, "demo:header") != want || !want && gap != "" || strings.Contains(gap, "demo:form") || strings.Contains(gap, "screen:") {
+				t.Fatalf("The review of the shared components needs %q: %v", gap, err)
+			}
+		}
+		inventory("Screens: home, settings")
+		records(shared.SprintId, "")
+		demos(false)
+		inventory("Screens: home, settings\nComponents: header")
+		records(shared.SprintId, "")
+		demos(true)
+		record.Components[0].DemoPath = ""
+		save()
+		records(shared.SprintId, "separate interactive demo")
+		record.Components[0].DemoPath = "header.html"
+		// The components come first. Their screens and links follow with the other teams.
+		screens, links := record.Screens, record.Components[0].ScreenIds
+		record.Screens, record.Components[0].ScreenIds, record.Components[1].ScreenIds = nil, nil, nil
+		save()
+		records(shared.SprintId, "")
+		demos(true)
+		if gap, err := inventoryGap(ctx, tx, "p1", shared.SprintId, checks); err != nil || gap != "" {
+			t.Fatalf("The team of the components misses %q: %v", gap, err)
+		}
+		// With all screens recorded, a component without a link is a finding.
+		record.Screens = screens
+		save()
+		records(shared.SprintId, "unlinked components")
+		record.Components[0].ScreenIds = links
+		record.Components[1].ScreenIds = []string{"settings"}
+		save()
+		records(shared.SprintId, "")
+		record.Components = nil
+		save()
+		records(shared.SprintId, "Include the approved components")
 		return nil
 	})
 }

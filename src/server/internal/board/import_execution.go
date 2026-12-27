@@ -141,8 +141,13 @@ func inventoryGap(ctx context.Context, q querier, project, id string, checks []*
 	for _, s := range m.Screens {
 		seen[s.Id] = true
 	}
+	assigned, err := assignedScreens(ctx, q, project, id, text, checks)
+	if err != nil {
+		return "", err
+	}
 	for _, key := range ids {
-		if !seen[key] {
+		// The review of the sprint that names a screen misses it there.
+		if !seen[key] && assigned[key] {
 			return "The integrated record is missing inventory screen " + key + ". Restore it and verify its states.", nil
 		}
 	}

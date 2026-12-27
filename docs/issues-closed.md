@@ -28419,6 +28419,9 @@ The rules are now these:
   Studio sends this list to the Import lead, who checks the states with a preview of its own.
 - A new registration of the shared drawing opens no accepted review again, because the delivery checks every state against the registered revision.
 - An unfinished part of another team in the shared mockup record is no finding either.
+- A team can own only the components that the screens of other teams share.
+  Its review checks the source and the demo of each component that its inventory names, and the reviews of the screens check the links.
+  Screens and links that the other teams have not recorded yet are no finding against it.
 
 A map or an inventory can finish after a declaration.
 The delivery check and the progress therefore compare every declaration again with what Studio knows at that moment.
