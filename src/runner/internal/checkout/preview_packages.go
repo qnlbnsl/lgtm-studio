@@ -61,17 +61,12 @@ type cellPackages struct {
 	manifests map[string]bool
 }
 
-func addPreviewPackages(inv *web.RepositoryInventory, inputs previewpackages.Files, files []string, sources map[string]string, screens map[string]bool, folders map[string]*web.ImportSubpath) {
+func addPreviewPackages(inv *web.RepositoryInventory, inputs previewpackages.Files, files []string, sources map[string]string, views map[string]int, folders map[string]*web.ImportSubpath) {
 	// Prefer actual screens. Component-only products may have views but no
 	// routes. Plain sources are a fallback for a cell with neither.
 	cells := map[string]*cellPackages{}
 	for _, file := range files {
-		priority := plainSource
-		if screens[file] {
-			priority = screenSource
-		} else if hasInterfaceFile(file) {
-			priority = interfaceSource
-		}
+		priority := max(plainSource, views[file])
 		group := sources[file]
 		manifest := owningManifest(inputs, file)
 		record := func(cell string) {

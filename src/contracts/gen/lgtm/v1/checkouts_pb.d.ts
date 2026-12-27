@@ -2211,12 +2211,12 @@ export declare type ArchitectureComponent = Message<"lgtm.v1.ArchitectureCompone
   screens: number;
 
   /**
-   * True when the scan could not read every test file or screen candidate of the component. Its counts are then
-   * a lower bound, and the component has no estimate for tests or screens, which differs from a measured zero.
+   * True when the scan could not read every file of the component that can hold a test. The count of tests is then
+   * a lower bound without an estimate, which differs from a measured zero.
    *
-   * @generated from field: bool counts_partial = 8;
+   * @generated from field: bool tests_partial = 8;
    */
-  countsPartial: boolean;
+  testsPartial: boolean;
 
   /**
    * At least one tracked, non-test view file supplies interface components, even without routes.
@@ -2245,6 +2245,13 @@ export declare type ArchitectureComponent = Message<"lgtm.v1.ArchitectureCompone
    * @generated from field: repeated string package_manifests = 12;
    */
   packageManifests: string[];
+
+  /**
+   * The same as tests_partial, for the files that can hold a screen.
+   *
+   * @generated from field: bool screens_partial = 13;
+   */
+  screensPartial: boolean;
 };
 
 /**
@@ -2833,9 +2840,9 @@ export declare type ImportSubpath = Message<"lgtm.v1.ImportSubpath"> & {
   screens: number;
 
   /**
-   * @generated from field: bool counts_partial = 4;
+   * @generated from field: bool tests_partial = 4;
    */
-  countsPartial: boolean;
+  testsPartial: boolean;
 
   /**
    * @generated from field: bool has_interface_components = 5;
@@ -2855,6 +2862,11 @@ export declare type ImportSubpath = Message<"lgtm.v1.ImportSubpath"> & {
    * @generated from field: repeated string package_manifests = 7;
    */
   packageManifests: string[];
+
+  /**
+   * @generated from field: bool screens_partial = 8;
+   */
+  screensPartial: boolean;
 };
 
 /**

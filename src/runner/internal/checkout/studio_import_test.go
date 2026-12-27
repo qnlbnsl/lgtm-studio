@@ -1,6 +1,7 @@
 package checkout
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -391,7 +392,7 @@ func TestRepositoryScanCountsTestsAndScreens(t *testing.T) {
 	got := map[string][2]uint32{}
 	for _, c := range inv.Components {
 		got[c.Name] = [2]uint32{c.Tests, c.Screens}
-		if c.CountsPartial {
+		if c.TestsPartial || c.ScreensPartial {
 			t.Errorf("%s is partial", c.Name)
 		}
 	}
@@ -403,6 +404,53 @@ func TestRepositoryScanCountsTestsAndScreens(t *testing.T) {
 	}
 	if got["src/api"] != [2]uint32{2, 0} || got["src/web"] != [2]uint32{6, 1} || got["src/core"] != [2]uint32{2, 0} || inv.Tests != 10 || inv.ScreenFiles != 1 {
 		t.Fatalf("counts %v tests %d screens %d", got, inv.Tests, inv.ScreenFiles)
+	}
+}
+
+// A file above the size limit stands for every file that a scan does not read.
+func TestUnreadFilesSayNothingAboutOtherParts(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	long := strings.Repeat("// filler\n", scanFileBytes/10+1)
+	for name, text := range map[string]string{
+		"src/server/plain.go":             "package server\n" + long,
+		"src/server/a_test.go":            "package server\nfunc TestOne(t *testing.T) {}\n",
+		"src/tested/a_test.go":            "package tested\n" + long,
+		"src/web/lib/Big.tsx":             long,
+		"src/web/a.test.ts":               "it('one', () => {})\n",
+		"src/script/test.ts":              long,
+		"tools/out/render.jsx":            "<Frame name={\"Sign in\"}>\n<Text>{\"export\"}</Text>\n</Frame>\n",
+		"packages/kit/Card.jsx":           "export default () => <div />\n",
+		"shop/Orders.jsx":                 "if (location.pathname === '/') document.body.append(Button())\n",
+		"packages/view/Page.vue":          "<template><div /></template>\n",
+		"apps/shop/testdata/Checkout.tsx": "export function Checkout() { return <div /> }\n",
+	} {
+		write(t, filepath.Join(f.main, name), text)
+	}
+	run(t, f.main, "add", "src", "tools", "packages", "apps", "shop")
+	run(t, f.main, "commit", "-m", "Add source")
+	c := f.open(t, f.main)
+	for _, scan := range []func(context.Context) (*web.RepositoryInventory, error){c.RepositoryScan, c.ImportSnapshot} {
+		inv, err := scan(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		type facts struct{ tests, screens, view bool }
+		got := map[string]facts{}
+		for _, c := range inv.Components {
+			got[c.Name] = facts{c.TestsPartial, c.ScreensPartial, c.HasInterfaceComponents}
+			for _, sub := range c.Subpaths {
+				got[sub.Name] = facts{sub.TestsPartial, sub.ScreensPartial, sub.HasInterfaceComponents}
+			}
+		}
+		for name, want := range map[string]facts{
+			"src/server": {}, "src/tested": {tests: true}, "src/web": {screens: true, view: true}, "src/web/lib": {screens: true, view: true},
+			"src/script": {tests: true, screens: true}, "tools": {}, "tools/out": {}, "packages/kit": {view: true}, "shop": {view: true}, "packages/view": {view: true}, "apps/shop": {},
+		} {
+			if got[name] != want {
+				t.Errorf("%s is %+v, want %+v", name, got[name], want)
+			}
+		}
 	}
 }
 
@@ -449,7 +497,7 @@ func TestImportSnapshotIgnoresLaterFilesAndFindsWidgets(t *testing.T) {
 			t.Fatal("included a staged application")
 		}
 		if c.Name == "packages/widgets" {
-			if len(c.Examples) != 4 || !c.HasInterfaceComponents || c.Screens != 0 || c.Tests != 0 || c.CountsPartial {
+			if len(c.Examples) != 4 || !c.HasInterfaceComponents || c.Screens != 0 || c.Tests != 0 || c.TestsPartial || c.ScreensPartial {
 				t.Fatal(c)
 			}
 			for _, example := range c.Examples {

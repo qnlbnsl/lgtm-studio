@@ -374,9 +374,12 @@ func (c *Checkout) SetupInventory(ctx context.Context) (*web.RepositoryInventory
 }
 
 const (
-	scanPathBudget       = 8 << 20
-	dependencyFileLimit  = 6000
-	dependencyByteBudget = 32 << 20
+	scanPathBudget = 8 << 20
+	// The counts and the dependencies each read at most this many files and bytes. A larger repository gets partial results.
+	scanFileLimit  = 20000
+	scanByteBudget = 128 << 20
+	// A larger file is not read.
+	scanFileBytes = 256 << 10
 )
 
 func (c *Checkout) RepositoryScan(ctx context.Context) (*web.RepositoryInventory, error) {
@@ -393,7 +396,7 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 		inv.TestMarkers, _ = testsource.ImportMarkers(ctx, c.git, c.Path, inv.Head)
 	}
 	// Index tracked paths only. Never execute a build, parse a user script, or read ignored files.
-	firstOmitted := map[string]string{}
+	firstTestOmitted, firstScreenOmitted := map[string]string{}, map[string]string{}
 	groups := map[string]*web.ArchitectureComponent{}
 	packages := previewpackages.Files{}
 	sources := map[string]string{}
@@ -408,9 +411,16 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 		if len(file)+1 > remaining {
 			remaining = 0
 			inv.Partial = true
-			if g := groups[importpaths.Group(file)]; g != nil && !g.CountsPartial && importSourceFile(file) {
-				g.CountsPartial = true
-				firstOmitted[g.Name] = file
+			if g := groups[importpaths.Group(file)]; g != nil && !(g.TestsPartial && g.ScreensPartial) && importSourceFile(file) {
+				unread := unreadCounts(file)
+				if unread.testsPartial && !g.TestsPartial {
+					g.TestsPartial = true
+					firstTestOmitted[g.Name] = file
+				}
+				if unread.screensPartial && !g.ScreensPartial {
+					g.ScreensPartial = true
+					firstScreenOmitted[g.Name] = file
+				}
 			}
 			return false
 		}
@@ -443,8 +453,6 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 			groups[group] = g
 			inv.Components = append(inv.Components, g)
 		}
-		// Eligibility follows every tracked path, independently of the four display examples.
-		g.HasInterfaceComponents = g.HasInterfaceComponents || hasInterfaceFile(file)
 		if len(g.Examples) < 4 {
 			g.Examples = append(g.Examples, file)
 		}
@@ -467,34 +475,58 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 		}
 	}
 	folders := productFolders(inv, files, sources)
-	screens := source.countTestsAndScreens(ctx, inv, groups, files, sources, folders)
-	budget := dependencyByteBudget
-	for i, file := range files {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		if i >= dependencyFileLimit || budget <= 0 {
-			inv.Partial = true
-			break
-		}
-		b := source.sample(file, 256<<10)
-		if b == nil {
-			inv.Partial = true
+	views := source.countTestsAndScreens(ctx, inv, groups, files, sources, folders)
+	budget, readable := scanByteBudget, 0
+	for ; readable < len(files) && readable < scanFileLimit; readable++ {
+		size := source.size(files[readable])
+		if size > scanFileBytes {
 			continue
 		}
-		budget -= len(b)
-		g := groups[sources[file]]
-		if len(b) > 0 {
-			g.Lines += uint32(bytes.Count(b, []byte("\n")))
-			if b[len(b)-1] != '\n' {
-				g.Lines++
-			}
+		if size > int64(budget) {
+			break
+		}
+		budget -= int(size)
+	}
+	inv.Partial = inv.Partial || readable < len(files)
+	type sourceFacts struct {
+		read    bool
+		lines   uint32
+		targets []string
+	}
+	facts := make([]sourceFacts, readable)
+	sideBySide(readable, func(i int) {
+		if ctx.Err() != nil {
+			return
+		}
+		b := source.sample(files[i], scanFileBytes)
+		if b == nil {
+			return
+		}
+		f := sourceFacts{read: true, lines: uint32(bytes.Count(b, []byte("\n")))}
+		if len(b) > 0 && b[len(b)-1] != '\n' {
+			f.lines++
 		}
 		for _, match := range importLine.FindAllSubmatch(b, 256) {
 			target := string(match[1])
 			if target == "" {
 				target = strings.ReplaceAll(string(match[2]), ".", "/")
 			}
+			f.targets = append(f.targets, target)
+		}
+		facts[i] = f
+	})
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	for i, f := range facts {
+		if !f.read {
+			inv.Partial = true
+			continue
+		}
+		file := files[i]
+		g := groups[sources[file]]
+		g.Lines += f.lines
+		for _, target := range f.targets {
 			if strings.HasPrefix(target, ".") {
 				target = path.Join(path.Dir(file), target)
 			} else if module != "" && strings.HasPrefix(target, module) {
@@ -524,7 +556,7 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 		for file := range packages {
 			packages[file] = source.blobs[file]
 		}
-		addPreviewPackages(inv, packages, files, sources, screens, folders)
+		addPreviewPackages(inv, packages, files, sources, views, folders)
 	}
 	// The bounded reply keeps whole components before optional subdivisions.
 	for _, name := range slices.Sorted(maps.Keys(folders)) {
@@ -535,8 +567,9 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 		}
 		folder := folders[name]
 		// A folder's entries are contiguous. Only folders containing the
-		// first omitted source can straddle the path limit.
-		folder.CountsPartial = folder.CountsPartial || strings.HasPrefix(firstOmitted[group], name+"/")
+		// first omitted candidate can straddle the path limit.
+		folder.TestsPartial = folder.TestsPartial || strings.HasPrefix(firstTestOmitted[group], name+"/")
+		folder.ScreensPartial = folder.ScreensPartial || strings.HasPrefix(firstScreenOmitted[group], name+"/")
 		g.Subpaths = append(g.Subpaths, folder)
 		if proto.Size(inv) > 58<<10 {
 			g.Subpaths = g.Subpaths[:len(g.Subpaths)-1]

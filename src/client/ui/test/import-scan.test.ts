@@ -1,6 +1,6 @@
-import { create } from '@bufbuild/protobuf';
+import { create, fromJson } from '@bufbuild/protobuf';
 import { ArchitectureBoardSchema, ArchitectureStateSchema, type ArchitectureState } from '@lgtm/api/architecture';
-import { ImportPart } from '@lgtm/api/checkouts';
+import { ArchitectureComponentSchema, ImportPart } from '@lgtm/api/checkouts';
 import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
 import { FinishImportExtrasResponseSchema, GetImportExtrasInventoryResponseSchema } from '@lgtm/api/requests';
 import * as settings from '../src/server/settings';
@@ -8,6 +8,7 @@ import { h, render } from 'preact';
 import { afterEach, expect, it, vi } from 'vitest';
 import { emptyState } from '../src/data';
 import { store } from '../src/lib';
+import { CAPS, componentsOf, eligible, rowsOf } from '../src/screens/import-center/extras-model';
 import { ExtrasStep } from '../src/screens/import-center/extras';
 import { DiscoverStep } from '../src/screens/import-center/discover';
 import { ProductsStep } from '../src/screens/import-center/products';
@@ -16,6 +17,7 @@ import { cardHoldsPath } from '../src/screens/import-center/products-paths';
 import * as architecture from '../src/server/architecture';
 import * as sync from '../src/server/sync';
 import type { Project, State } from '../src/types';
+import shared from '../../../contracts/testdata/import-estimates.json';
 
 const root = document.createElement('div');
 const previous = store.state;
@@ -154,4 +156,17 @@ it('saves the same mixed Extras grid after a group edit, a panel edit and regrou
   show();
   expect(root.querySelectorAll('table input:disabled')).toHaveLength(9);
   expect(root.querySelector('.ex-foot')?.textContent).toContain('Import requirements saved');
+});
+
+it('offers the cells that the server expects and starts every one at Now', () => {
+  for (const { name, component, tests, interface: ui } of shared.cells) {
+    const offered = componentsOf([fromJson(ArchitectureComponentSchema, { name: 'part', ...component })], []);
+    const cells = rowsOf(offered, CAPS, [], new Map()).filter(row => eligible(row.component[row.cap]));
+    expect(cells.map(row => row.cap), name).toEqual([...tests ? ['tests'] : [], ...ui ? ['ui'] : []]);
+    expect(cells.every(row => row.timing === Timing.NOW), name).toBe(true);
+  }
+  // A saved choice is kept, and a cell that a saved grid leaves out never gains permission.
+  const both = componentsOf([create(ArchitectureComponentSchema, { name: 'web', tests: 1, screens: 1 })], []);
+  const saved = [{ component: 'web', part: ImportPart.TESTS, timing: Timing.AS_YOU_GO }];
+  expect(rowsOf(both, CAPS, saved).map(row => row.timing)).toEqual([Timing.AS_YOU_GO, Timing.SKIP]);
 });

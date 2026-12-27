@@ -1,10 +1,15 @@
 package checkout
 
 import (
+	"bytes"
 	"context"
+	"iter"
 	"path"
 	"regexp"
+	"runtime"
 	"strings"
+
+	"golang.org/x/sync/errgroup"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -16,13 +21,9 @@ import (
 // The counts of tests and screens feed the time estimate of an import. They are read by their own
 // pass, with their own budget, so that the sampling of dependencies cannot starve them. The pass
 // takes one file of each component in turn, so that a large component cannot use the whole budget.
-const (
-	countFileLimit  = 4000
-	countByteBudget = 16 << 20
-	countFileBytes  = 256 << 10
-	// A file that holds more test declarations than this makes its component partial.
-	countPerFile = 5000
-)
+
+// A file that holds more test declarations than this makes its component partial.
+const countPerFile = 5000
 
 // Each pattern matches the start of one declaration, so a declaration is counted once.
 var (
@@ -105,7 +106,6 @@ func productFolders(inv *web.RepositoryInventory, files []string, sources map[st
 		if group == "Root" {
 			continue
 		}
-		view := hasInterfaceFile(file)
 		for i := len(group) + 1; i < len(file); i++ {
 			if file[i] != '/' {
 				continue
@@ -117,9 +117,6 @@ func productFolders(inv *web.RepositoryInventory, files []string, sources map[st
 					break
 				}
 				folders[name] = &web.ImportSubpath{Name: name}
-			}
-			if view {
-				folders[name].HasInterfaceComponents = true
 			}
 		}
 	}
@@ -134,28 +131,75 @@ func hasInterfaceFile(file string) bool {
 	return false
 }
 
-// countTestsAndScreens fills the counts of every component. A component whose candidate files were
-// not all read has partial counts, and it gets no estimate for tests or screens.
-func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.RepositoryInventory, groups map[string]*web.ArchitectureComponent, files []string, sources map[string]string, folders map[string]*web.ImportSubpath) map[string]bool {
-	screens := map[string]bool{}
-	record := func(file string, tests, screens uint32, partial bool) {
-		g := groups[sources[file]]
-		g.Tests += tests
-		g.Screens += screens
-		g.CountsPartial = g.CountsPartial || partial
-		for dir := path.Dir(file); dir != "." && dir != g.Name; dir = path.Dir(dir) {
-			if sub := folders[dir]; sub != nil {
-				sub.Tests += tests
-				sub.Screens += screens
-				sub.CountsPartial = sub.CountsPartial || partial
-			}
-		}
+// componentCode matches the start of an import, an export or a declaration. A file that starts with an element of JSX
+// and has none of them only holds a drawing, such as the output of a tool. A program without any still draws its page.
+var componentCode = regexp.MustCompile(`(?m)(?:^|;)\s*(?:import|export|module|function|async|class|const|let|var)\b`)
+
+func drawingOnly(file string, content []byte) bool {
+	switch strings.ToLower(path.Ext(file)) {
+	case ".tsx", ".jsx":
+		return bytes.HasPrefix(bytes.TrimSpace(content), []byte("<")) && !componentCode.Match(content)
 	}
+	return false
+}
+
+// fileCounts is what one file adds to its component and to the folders around it.
+type fileCounts struct {
+	tests, screens               uint32
+	testsPartial, screensPartial bool
+	drawing                      bool
+}
+
+// unreadCounts says what is unknown about a file that was not read. A file that can hold no screen says nothing
+// about screens, and the same holds for tests. A script with a bare test name can hold either.
+func unreadCounts(file string) fileCounts {
+	isTest := isTestFile(file, nil)
+	return fileCounts{
+		testsPartial:   testPattern(file, isTest) != nil || architecture.BareTestScript(file),
+		screensPartial: screenCandidate(file, isTest),
+	}
+}
+
+func readCounts(file string, content []byte) fileCounts {
+	var c fileCounts
+	isTest := isTestFile(file, content)
+	if re := testPattern(file, isTest); re != nil {
+		n := len(re.FindAllIndex(content, countPerFile+1))
+		c.tests, c.testsPartial = uint32(min(n, countPerFile)), n > countPerFile
+	}
+	if screenCandidate(file, isTest) {
+		n, ok := screensOf(file, content)
+		c.screens, c.screensPartial = uint32(n), !ok
+		c.drawing = drawingOnly(file, content)
+	}
+	return c
+}
+
+// sideBySide calls work once for each index below n, several at a time. The server waits 20 seconds for a scan.
+func sideBySide(n int, work func(int)) {
+	var group errgroup.Group
+	group.SetLimit(min(8, runtime.GOMAXPROCS(0)))
+	for i := range n {
+		group.Go(func() error {
+			work(i)
+			return nil
+		})
+	}
+	_ = group.Wait()
+}
+
+// countTestsAndScreens fills the counts of every component. A component whose files with possible tests were not all
+// read has a partial count of tests, and it gets no estimate for them. The same holds for its screens. It returns
+// interfaceSource or screenSource for each file that supplies a part of an interface.
+func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.RepositoryInventory, groups map[string]*web.ArchitectureComponent, files []string, sources map[string]string, folders map[string]*web.ImportSubpath) map[string]int {
+	views := map[string]int{}
 	queues := map[string][]string{}
 	var order []string
 	for _, file := range files {
-		isTest := isTestFile(file, nil)
-		if testPattern(file, isTest) == nil && !screenCandidate(file, isTest) {
+		if hasInterfaceFile(file) {
+			views[file] = interfaceSource
+		}
+		if unread := unreadCounts(file); !unread.testsPartial && !unread.screensPartial {
 			continue
 		}
 		group := sources[file]
@@ -164,7 +208,12 @@ func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.Repo
 		}
 		queues[group] = append(queues[group], file)
 	}
-	budget, read := countByteBudget, 0
+	type candidate struct {
+		file  string
+		limit int64
+	}
+	var candidates []candidate
+	budget, read := scanByteBudget, 0
 	for round := 0; ; round++ {
 		any := false
 		for _, group := range order {
@@ -174,47 +223,83 @@ func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.Repo
 			}
 			any = true
 			file := queue[round]
-			if ctx.Err() != nil || read >= countFileLimit || budget <= 0 {
-				record(file, 0, 0, true)
+			if read >= scanFileLimit || budget <= 0 {
+				candidates = append(candidates, candidate{file, -1})
 				continue
 			}
 			// Every attempt counts against both limits, and a read never goes past what is left of the budget.
 			read++
-			cost := min(source.size(file), int64(countFileBytes))
+			cost := min(source.size(file), int64(scanFileBytes))
 			if cost > int64(budget) {
-				record(file, 0, 0, true)
+				candidates = append(candidates, candidate{file, -1})
 				budget = 0
 				continue
 			}
 			budget -= int(cost)
-			b := source.sample(file, min(countFileBytes, cost))
-			if b == nil {
-				record(file, 0, 0, true)
-				continue
-			}
-			isTest := isTestFile(file, b)
-			if re := testPattern(file, isTest); re != nil {
-				n := len(re.FindAllIndex(b, countPerFile+1))
-				record(file, uint32(min(n, countPerFile)), 0, n > countPerFile)
-			}
-			if screenCandidate(file, isTest) {
-				n, ok := screensOf(file, b)
-				if n > 0 {
-					screens[file] = true
-				}
-				record(file, 0, uint32(n), !ok)
-			}
+			candidates = append(candidates, candidate{file, cost})
 		}
 		if !any {
 			break
 		}
 	}
+	found := make([]fileCounts, len(candidates))
+	sideBySide(len(candidates), func(i int) {
+		c := candidates[i]
+		found[i] = unreadCounts(c.file)
+		if c.limit < 0 || ctx.Err() != nil {
+			return
+		}
+		if b := source.sample(c.file, c.limit); b != nil {
+			found[i] = readCounts(c.file, b)
+		}
+	})
+	for i, c := range found {
+		file := candidates[i].file
+		if c.screens > 0 {
+			views[file] = screenSource
+		} else if c.drawing {
+			delete(views, file)
+		}
+		g := groups[sources[file]]
+		g.Tests += c.tests
+		g.Screens += c.screens
+		g.TestsPartial = g.TestsPartial || c.testsPartial
+		g.ScreensPartial = g.ScreensPartial || c.screensPartial
+		for sub := range foldersAbove(folders, g.Name, file) {
+			sub.Tests += c.tests
+			sub.Screens += c.screens
+			sub.TestsPartial = sub.TestsPartial || c.testsPartial
+			sub.ScreensPartial = sub.ScreensPartial || c.screensPartial
+		}
+	}
+	// Eligibility follows every tracked view file, independently of the four display examples.
+	for file := range views {
+		if !hasInterfaceFile(file) {
+			continue
+		}
+		g := groups[sources[file]]
+		g.HasInterfaceComponents = true
+		for sub := range foldersAbove(folders, g.Name, file) {
+			sub.HasInterfaceComponents = true
+		}
+	}
 	for _, g := range groups {
-		if g.CountsPartial {
+		if g.TestsPartial || g.ScreensPartial {
 			inv.Partial = true
 		}
 	}
-	return screens
+	return views
+}
+
+// foldersAbove yields the product folders of a scanner group that hold the file.
+func foldersAbove(folders map[string]*web.ImportSubpath, group, file string) iter.Seq[*web.ImportSubpath] {
+	return func(yield func(*web.ImportSubpath) bool) {
+		for dir := path.Dir(file); dir != "." && dir != group; dir = path.Dir(dir) {
+			if sub := folders[dir]; sub != nil && !yield(sub) {
+				return
+			}
+		}
+	}
 }
 
 // screenCap is the number of screens at which the analyzer stops collecting them in one file.

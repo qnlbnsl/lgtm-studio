@@ -91,8 +91,8 @@ func TestScanPathBudget(t *testing.T) {
 				t.Fatalf("budget %d (committed %t): %v, %v", limit, committed, inv, err)
 			}
 			root, clients := inv.Components[0], inv.Components[1]
-			if !root.CountsPartial || !clients.CountsPartial || len(clients.Subpaths) != 2 ||
-				clients.Subpaths[0].CountsPartial || !clients.Subpaths[1].CountsPartial {
+			if !root.TestsPartial || !clients.TestsPartial || root.ScreensPartial || clients.ScreensPartial || len(clients.Subpaths) != 2 ||
+				clients.Subpaths[0].TestsPartial || !clients.Subpaths[1].TestsPartial {
 				t.Fatalf("only Root, clients and clients/web lost files: %v", inv)
 			}
 		}
@@ -105,7 +105,7 @@ func TestImportSnapshotBlobLimitKeepsLaterPaths(t *testing.T) {
 	c := f.open(t, f.main)
 	blob := scanObject(t, c, "func TestOne() {}\n", "hash-object", "-w", "--stdin")
 	var files strings.Builder
-	for i := range dependencyFileLimit + countFileLimit {
+	for i := range scanFileLimit {
 		fmt.Fprintf(&files, "100644 blob %s\tf%05d.go\n", blob, i)
 	}
 	bulk := scanObject(t, c, files.String(), "mktree")
@@ -118,7 +118,7 @@ func TestImportSnapshotBlobLimitKeepsLaterPaths(t *testing.T) {
 		t.Fatalf("missing later component: %v, %v", inv, err)
 	}
 	last := inv.Components[1]
-	if last.Name != "tail" || last.Files != 1 || last.Tests != 0 || !last.CountsPartial {
+	if last.Name != "tail" || last.Files != 1 || last.Tests != 0 || !last.TestsPartial || last.ScreensPartial {
 		t.Fatalf("unsampled test was dropped or counted from the worktree: %v", last)
 	}
 }

@@ -16,7 +16,8 @@ type golden struct {
 		Components []struct {
 			Name           string
 			Tests, Screens uint32
-			CountsPartial  bool
+			TestsPartial   bool
+			ScreensPartial bool
 		}
 		Expect [][]any
 	}
@@ -36,7 +37,7 @@ func TestEstimateMatchesTheSharedCases(t *testing.T) {
 	for _, c := range g.Scans {
 		inv := &web.RepositoryInventory{Files: c.Files}
 		for _, k := range c.Components {
-			inv.Components = append(inv.Components, &web.ArchitectureComponent{Name: k.Name, Tests: k.Tests, Screens: k.Screens, CountsPartial: k.CountsPartial})
+			inv.Components = append(inv.Components, &web.ArchitectureComponent{Name: k.Name, Tests: k.Tests, Screens: k.Screens, TestsPartial: k.TestsPartial, ScreensPartial: k.ScreensPartial})
 		}
 		got := Estimate(inv)
 		if len(got) != len(c.Expect) {

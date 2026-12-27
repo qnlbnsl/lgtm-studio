@@ -6953,19 +6953,6 @@ The result, such as a disk image, reaches the owner from the website.
 The permission level, the approval of the machine and its limit of agents apply as on every other machine.
 Where: `StartWorker` in `src/server/internal/agents/workers.go`; `StartWorkerRequest` in `src/contracts/proto/lgtm/link/v1/tools.proto`; `src/server/internal/testruns/legs.go`.
 
-## 2702. The Extras step has no time estimate for a large component
-
-Found on 2026-12-26 in a scan of this repository. State: open.
-The scan of an import reads at most 16 megabytes of source to count the tests and the screens.
-This repository holds about 47 megabytes of source, so the counts of `src/client`, `src/server` and `src/runner` are partial.
-A partial count has no time estimate, and the choice of such a part starts at Skip.
-The step therefore shows the 46 screens that the scan found as a lower bound, and it says that a time estimate is unavailable.
-The requirements of the real import named 42 screens of the website, 3 screens of the desktop application and 17 components.
-The scan counts no components of a user interface, so the size leaves them out.
-Every deployment mode behaves in the same way, because the machine that holds the folder scans it.
-What must hold: a component whose screens were all read has an estimate for its user interface, even when some of its tests were not read.
-Where: `countByteBudget` in `src/runner/internal/checkout/import_counts.go`; `Estimate` in `src/server/internal/importscope/estimate.go`; `cellOf` in `src/client/ui/src/screens/import-center/extras-model.ts`.
-
 ## 2703. The usage of describing agents can reach the wrong job or no job
 
 Found on 2026-12-26 in a review of issue 2695. State: open.

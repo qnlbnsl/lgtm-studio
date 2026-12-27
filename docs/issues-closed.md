@@ -28000,6 +28000,32 @@ The four revised notices name the account only when the harness has more than on
 The fixes apply in all four deployment modes.
 The checks are in `start-state.test.ts`, `repository-entry.test.ts`, `sign-in-standing.test.ts`, `repository-page.spec.ts` and `sign-in-notice.spec.ts`.
 
+## 2702. The Extras step has no time estimate for a large component
+
+Found on 2026-12-26 in a scan of this repository. State: closed.
+The scan of an import read at most 16 megabytes of source to count the tests and the screens.
+This repository holds about 38 megabytes of source that the scan can read, so the counts of `src/client`, `src/server` and `src/runner` were partial.
+A partial count has no time estimate, and the choice of such a part started at Skip.
+One fact stood for both parts, so a server without any screen was also offered an import of its interface.
+
+What was changed on 2026-12-27:
+
+- Every offered choice of the Extras step starts at Now, with or without an estimate, as the owner decided on 2026-12-26.
+  A saved choice is kept, and a saved grid without a cell still gives no permission.
+- The scan says separately whether the tests and whether the screens of a component were counted completely.
+  An unread file counts only against the part that it can hold, so an unread Go file says nothing about screens.
+  A component keeps the estimate of its interface when only some of its tests were not read.
+- The scan reads at most 128 megabytes and 20,000 files, and it reads several files at the same time.
+  This repository is now counted completely, and its scan takes about 1.3 seconds instead of 3.2 seconds.
+  A larger repository still gets partial counts, and its parts still start at Now.
+- A JSX file without an import, an export or a declaration is a drawing and supplies no interface component.
+  The saved output of the capture program had offered an interface of the folder `tools`, which has none.
+
+Every deployment mode behaves in the same way, because the machine that holds the folder scans it.
+The website and the server read the same cases in `src/contracts/testdata/import-estimates.json`, because a save must name exactly the offered cells.
+The checks include `TestUnreadFilesSayNothingAboutOtherParts`, `TestOfferedCellsMatchTheSharedCases` and the last case of `src/client/ui/test/import-scan.test.ts`.
+Where: `src/runner/internal/checkout/import_counts.go`; `src/server/internal/importscope/estimate.go`; `src/server/internal/requests/import_inventory.go`; `src/client/ui/src/screens/import-center/extras-model.ts`.
+
 ## 2708. The first capture of an import can bind the shared drawing to a file that cannot be delivered
 
 Found on 2026-12-26 in a real import. State: closed.

@@ -2,7 +2,9 @@ package requests
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -213,6 +216,34 @@ func TestExtrasInventoryRequiresEveryCell(t *testing.T) {
 	cell.Component = "apps/other"
 	if matchesInventory(offer, msg) {
 		t.Fatal("accepted a different product")
+	}
+}
+
+// The website reads the same cases, because a save must name exactly the cells that the server offers.
+func TestOfferedCellsMatchTheSharedCases(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("../../../contracts/testdata/import-estimates.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shared struct {
+		Cells []struct {
+			Name             string
+			Component        json.RawMessage
+			Tests, Interface bool
+		}
+	}
+	if err := json.Unmarshal(raw, &shared); err != nil || len(shared.Cells) == 0 {
+		t.Fatal("no shared cells", err)
+	}
+	for _, c := range shared.Cells {
+		component := new(web.ArchitectureComponent)
+		if err := protojson.Unmarshal(c.Component, component); err != nil {
+			t.Fatal(err)
+		}
+		if hasTestsCell(component) != c.Tests || hasInterfaceCell(component) != c.Interface {
+			t.Errorf("%s: tests %t, interface %t", c.Name, hasTestsCell(component), hasInterfaceCell(component))
+		}
 	}
 }
 
