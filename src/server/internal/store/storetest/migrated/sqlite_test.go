@@ -22,6 +22,9 @@ func TestSQLiteSchemaIsPreparedOnceForTheRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// An earlier run of this test in the same process keeps the schema too.
+	sqliteSchemas.Delete(key)
+	t.Cleanup(func() { sqliteSchemas.Delete(key) })
 	path := filepath.Join(folder, key+".sqlite")
 	// A process that ended during the preparation left its lock file and a part of the schema.
 	for _, rest := range []string{filepath.Join(folder, key+".lock"), path + ".new"} {
