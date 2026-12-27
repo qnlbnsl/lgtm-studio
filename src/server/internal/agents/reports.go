@@ -310,7 +310,7 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 				return err
 			}
 			if ended && (reason == "worktree_refused" || reason == "account_unreadable") && report.ObservedSelection == nil {
-				if _, err = s.modelPolicy.CancelUnworkedStart(ctx, tx, report.AgentId, report.StartId); err != nil {
+				if err = s.modelPolicy.CancelUnworkedStart(ctx, tx, report.AgentId, report.StartId); err != nil {
 					return err
 				}
 			}
@@ -496,16 +496,8 @@ func (s *Service) ApplyAgentEnded(ctx context.Context, tx *store.Tx, machineID s
 	// it before any work. An end for another reason, such as a restart of the runner, can lose the report
 	// of an agent that worked. A start that reached its limit can have written its goal too.
 	if s.modelPolicy != nil && lead != nil && lead.runID == nil && lead.holdsFolder && report.Reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED {
-		var early bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM link_commands
-    WHERE id = $1 AND transaction_timestamp() < created_at + $2::bigint * interval '1 microsecond')`,
-			report.StartId, unworkedStartLimit.Microseconds()).Scan(&early); err != nil {
+		if err := s.releaseUnworkedStart(ctx, tx, report.AgentId, report.StartId); err != nil {
 			return err
-		}
-		if early {
-			if _, err := s.releaseUnworkedStart(ctx, tx, report.AgentId, report.StartId); err != nil {
-				return err
-			}
 		}
 	}
 	return s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, false, "")
@@ -515,15 +507,21 @@ func (s *Service) ApplyAgentEnded(ctx context.Context, tx *store.Tx, machineID s
 // start had not reached its limit on the machine. Both times are the server's.
 const unworkedStartLimit = agentreports.StartLimit - 20*time.Second
 
-// releaseUnworkedStart ends the attempt of a start that is proved to have ended before any work, and
-// releases its assignment. It reports whether it released one.
-func (s *Service) releaseUnworkedStart(ctx context.Context, tx *store.Tx, agentID, startID string) (bool, error) {
+// releaseUnworkedStart ends the attempt of a start that a stop ended before any work, and releases its
+// assignment. A start that came near its limit keeps both.
+func (s *Service) releaseUnworkedStart(ctx context.Context, tx *store.Tx, agentID, startID string) error {
+	var early bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM link_commands
+    WHERE id = $1 AND transaction_timestamp() < created_at + $2::bigint * interval '1 microsecond')`,
+		startID, unworkedStartLimit.Microseconds()).Scan(&early); err != nil || !early {
+		return err
+	}
 	selection, err := s.modelPolicy.Selection(ctx, tx, agentID, startID)
 	if err != nil || selection == nil {
-		return false, err
+		return err
 	}
 	if ended, err := s.modelPolicy.EndAttempt(ctx, tx, selection.Requested.GetId()); err != nil || !ended {
-		return false, err
+		return err
 	}
 	return s.modelPolicy.CancelUnworkedStart(ctx, tx, agentID, startID)
 }

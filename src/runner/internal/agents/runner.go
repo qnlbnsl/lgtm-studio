@@ -257,7 +257,8 @@ type lead struct {
 	startNumber chan struct{}
 	startAbort  chan struct{}
 	// startLost says that the agent may have worked although its AgentStarted is never numbered: its
-	// keeper died without naming an end, or the report was refused. Runner.mu guards it.
+	// keeper died without naming an end, the runner stopped first, or the report was refused.
+	// Runner.mu guards it.
 	startLost      bool
 	spawnAttempted bool
 	spawnCancel    context.CancelFunc
@@ -1972,6 +1973,10 @@ func (r *Runner) Shutdown(ctx context.Context) error {
 			if l.keeper != nil && l.keeper.keeps(l) && l.release == nil {
 				l.keeper.conn.close()
 				continue
+			}
+			if l.keeper != nil && l.release == nil {
+				// The keeper named no end, and it can hold the AgentStarted of the start.
+				l.loseStartLocked()
 			}
 			r.signalEndLocked(l, linkv1.AgentReportReason_AGENT_REPORT_REASON_RUNNER_RESTARTED, true)
 			if !l.preparing && l.release == nil {
