@@ -7162,3 +7162,17 @@ That idea changes the decision of 2026-12-07 that Studio scans no folder that no
 The redesign starts with a picture for the owner.
 The deployment modes differ only in the number of machines, and personal mode usually has one.
 Where: `src/client/ui/src/screens/setup.tsx`; `src/client/ui/src/server/folders.ts`; `ScanFolders` and `ListFolders` in `src/contracts/proto/lgtm/v1/projects.proto`.
+
+## 2728. Harnesses can only be updated one at a time
+
+Found on 2026-12-26 in real use. State: open. Priority: P2. This is a note for later, and no change is made now.
+The Harnesses page has an Update button on each harness.
+That button updates one harness on one machine, and the dialog asks for the machine when several have it.
+A person with several harnesses on several machines has to repeat the same steps for each pair.
+The button also appears whenever the harness is installed, because the page does not compare the installed version with the one Studio would install.
+What must hold: one "Update all" button updates every harness that Studio can update, on every connected machine.
+The person sees the progress and the result for each harness and machine, and one failure does not stop the others.
+The new button starts with a picture for the owner.
+OpenCode is left out, because its button changes the local model's settings and does not update the program.
+The deployment modes differ only in the number of machines, and personal mode usually has one.
+Where: `canUpdate` and `InstallHarnessDialog` in `src/client/ui/src/harnesses.tsx`; `InstallHarness` in `src/contracts/proto/lgtm/v1/harness_settings.proto`.
