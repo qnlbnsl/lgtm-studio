@@ -24,6 +24,7 @@ Synapse fork. It is at `docs/message-board/features.md` in the
 The [agent and review checks](specs/2026-12-22-agent-and-review-checks.md) collect the December decisions on shared setup, custom agents and review of proposed additions.
 They also describe how to check that an agent can finish the work it receives.
 
+- **A video of the finished feature before the merge** (agreed, 2026-12-27, not started). When the work on a feature is done, Studio records a video of the feature in action. For a change to the onboarding, the video walks through the new onboarding from its first step to its last. The video is proof for the person who decides. Studio's own checks against the design stay separate and run before it. The person watches the video and then approves the merge or sends the work back.
 - **Visual comparison disagreements** (idea, 2026-12-20). Give reviewers the affected image regions and each comparison result. Group repeated discrepancies so the reviewer can decide once.
 - **Scrollable widgets** (agreed, 2026-12-19). Keep the header and controls visible when the Workers list grows. Scroll long content inside each widget so the rest of the dashboard stays in place.
 - **Interactive canvases beside chat** (idea, 2026-12-19). Let a person reopen a dashboard or report and request updates without losing selections. An import dashboard could filter teams by status and open evidence for a blocked check.
