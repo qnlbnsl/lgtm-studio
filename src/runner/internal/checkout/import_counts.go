@@ -1,6 +1,7 @@
 package checkout
 
 import (
+	"bytes"
 	"context"
 	"iter"
 	"path"
@@ -130,14 +131,14 @@ func hasInterfaceFile(file string) bool {
 	return false
 }
 
-// componentCode matches the start of an import, an export or a declaration. A file of JSX without any of them only
-// holds a drawing, such as the output of a tool, and it supplies no component.
+// componentCode matches the start of an import, an export or a declaration. A file that starts with an element of JSX
+// and has none of them only holds a drawing, such as the output of a tool. A program without any still draws its page.
 var componentCode = regexp.MustCompile(`(?m)(?:^|;)\s*(?:import|export|module|function|async|class|const|let|var)\b`)
 
 func drawingOnly(file string, content []byte) bool {
 	switch strings.ToLower(path.Ext(file)) {
 	case ".tsx", ".jsx":
-		return !componentCode.Match(content)
+		return bytes.HasPrefix(bytes.TrimSpace(content), []byte("<")) && !componentCode.Match(content)
 	}
 	return false
 }

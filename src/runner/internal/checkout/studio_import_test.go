@@ -421,12 +421,13 @@ func TestUnreadFilesSayNothingAboutOtherParts(t *testing.T) {
 		"src/script/test.ts":              long,
 		"tools/out/render.jsx":            "<Frame name={\"Sign in\"}>\n<Text>{\"export\"}</Text>\n</Frame>\n",
 		"packages/kit/Card.jsx":           "export default () => <div />\n",
+		"shop/Orders.jsx":                 "if (location.pathname === '/') document.body.append(Button())\n",
 		"packages/view/Page.vue":          "<template><div /></template>\n",
 		"apps/shop/testdata/Checkout.tsx": "export function Checkout() { return <div /> }\n",
 	} {
 		write(t, filepath.Join(f.main, name), text)
 	}
-	run(t, f.main, "add", "src", "tools", "packages", "apps")
+	run(t, f.main, "add", "src", "tools", "packages", "apps", "shop")
 	run(t, f.main, "commit", "-m", "Add source")
 	c := f.open(t, f.main)
 	for _, scan := range []func(context.Context) (*web.RepositoryInventory, error){c.RepositoryScan, c.ImportSnapshot} {
@@ -444,7 +445,7 @@ func TestUnreadFilesSayNothingAboutOtherParts(t *testing.T) {
 		}
 		for name, want := range map[string]facts{
 			"src/server": {}, "src/tested": {tests: true}, "src/web": {screens: true, view: true}, "src/web/lib": {screens: true, view: true},
-			"src/script": {tests: true, screens: true}, "tools": {}, "tools/out": {}, "packages/kit": {view: true}, "packages/view": {view: true}, "apps/shop": {},
+			"src/script": {tests: true, screens: true}, "tools": {}, "tools/out": {}, "packages/kit": {view: true}, "shop": {view: true}, "packages/view": {view: true}, "apps/shop": {},
 		} {
 			if got[name] != want {
 				t.Errorf("%s is %+v, want %+v", name, got[name], want)
