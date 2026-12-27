@@ -100,8 +100,9 @@ type Server struct {
 	port              *porttest.Port
 
 	// mu guards app, which launch sets and stop clears.
-	mu  sync.Mutex
-	app *app.Server
+	mu          sync.Mutex
+	app         *app.Server
+	queuePasses chan chan error
 }
 
 // clientTimeout bounds one request from the fixture's website runner. It is a bound for a stuck request, not a
@@ -257,6 +258,30 @@ func (s *Server) Environment() map[string]string {
 	return maps.Clone(s.env)
 }
 
+// PassQueue waits for the same worker that handles periodic queue passes.
+func (s *Server) PassQueue(t testing.TB) {
+	t.Helper()
+	s.mu.Lock()
+	passes := s.queuePasses
+	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(t.Context(), clientTimeout)
+	defer cancel()
+	reply := make(chan error, 1)
+	select {
+	case passes <- reply:
+	case <-ctx.Done():
+		t.Fatal("The queue did not take a pass.")
+	}
+	select {
+	case err := <-reply:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("The queue did not finish its pass.")
+	}
+}
+
 func (s *Server) launch(t testing.TB) {
 	t.Helper()
 	cfg := s.cfg
@@ -264,7 +289,9 @@ func (s *Server) launch(t testing.TB) {
 		cfg.Postgres = cfg.Postgres.Copy()
 		s.configurePostgres(cfg.Postgres)
 	}
+	s.queuePasses = make(chan chan error)
 	seams := app.LinkSeams{
+		QueuePasses:       s.queuePasses,
 		AfterProof:        s.linkSeams.AfterProof,
 		AfterAdmission:    s.linkSeams.AfterAdmission,
 		BeforeEventAck:    s.linkSeams.BeforeEventAck,

@@ -2,6 +2,7 @@ package addonpkg
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -145,17 +146,24 @@ func TestDocumentedWidgets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, heading := range []string{"### CI runs, Widget", "### Release watch, Dashboard"} {
-		_, body, _ := strings.Cut(string(doc), heading)
-		_, body, _ = strings.Cut(body, "```json")
-		text, _, _ := strings.Cut(body, "```")
+	wanted := map[string]bool{"ci-runs": true, "release-watch": true}
+	for _, block := range strings.Split(string(doc), "```json")[1:] {
+		text, _, _ := strings.Cut(block, "```")
+		var header struct{ ID string }
+		if json.Unmarshal([]byte(text), &header) != nil || !wanted[header.ID] {
+			continue
+		}
 		m, err := Parse([]byte(text))
 		if err != nil {
-			t.Fatal(heading, err)
+			t.Fatal(header.ID, err)
 		}
-		if err = Validate(m); err != nil {
-			t.Fatal(heading, err)
+		if err := Validate(m); err != nil {
+			t.Fatal(header.ID, err)
 		}
+		delete(wanted, header.ID)
+	}
+	for id := range wanted {
+		t.Errorf("Missing or malformed example for %s.", id)
 	}
 }
 

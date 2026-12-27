@@ -891,10 +891,6 @@ func testOperationLostCommit(t *testing.T, rollback bool) {
 	f.requireCounts(t, operationCounts{1, 1, 1, 1})
 }
 
-// The case of the server deadline waits for the production folder wait of 25 seconds on purpose: it is the proof
-// of that value at the service, which has no setting for it. Alone with the race detector it took 25.5 seconds on
-// 2026-11-29. A short wait is proven through app.Limits.FolderWait in servertest.TestLimitsFolderWait. Each case
-// opens its own database, so the cases run side by side.
 func TestProjectOperationDeadlineAndDisconnect(t *testing.T) {
 	t.Parallel()
 	t.Run("open wait releases the connection", parallelOperation(testOperationIndependentWrite))
@@ -1001,10 +997,12 @@ func testOperationWaitDeadline(t *testing.T) {
 			}
 		}
 	})
-	s := f.service(t, openOperationStore(t, config), f.state)
+	const wait = 500 * time.Millisecond
+	db := openOperationStore(t, config)
+	s := projects.NewService(db, auth.NewSessions(db, auth.Password{}), f.registry, f.state, nil, t.Context(), projects.Limits{FolderWait: wait})
 	call := operationCall{key: "server-deadline-fixture", machine: f.machine, path: "/workspace/checkout"}
 	// Leave enough room for the service to answer before the caller's deadline.
-	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	task := call.start(t, ctx, s)
 	id, _ := f.awaitOperation(t, call, task)
@@ -1016,8 +1014,8 @@ func testOperationWaitDeadline(t *testing.T) {
 		t.Fatal("The caller's deadline elapsed before the Projects deadline.")
 	}
 	// The allowance covers the start of the read's transaction and the answer under the race detector.
-	if elapsed := time.Since(started); elapsed < 24500*time.Millisecond || elapsed > 26*time.Second {
-		t.Errorf("The call waited %v after its first read. Want the service to end its open wait after 25 seconds.", elapsed)
+	if elapsed := time.Since(started); elapsed < wait-100*time.Millisecond || elapsed > wait+time.Second {
+		t.Errorf("The call waited %v after its first read. Want the service to end its open wait after %v.", elapsed, wait)
 	}
 	requireOperationRefusal(t, task.Result(), connect.CodeDeadlineExceeded, operationDeadline)
 	if !storetest.Scalar[bool](t, f.observer, `

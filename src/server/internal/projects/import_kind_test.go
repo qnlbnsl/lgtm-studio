@@ -1,14 +1,17 @@
 package projects_test
 
 import (
-	"slices"
-	"time"
-
 	"errors"
+	"io/fs"
+	"slices"
+	"strings"
 	"testing"
+	"testing/fstest"
+	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth/authtest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -43,6 +46,28 @@ VALUES ($1, $2, $3, $4, $5, 'Import', 'Document the repository.', 'import', 'lgt
 	if err := insert(mergeID(t), mergeID(t)); err != nil {
 		t.Fatalf("An import project after an archived one was refused: %v", err)
 	}
+}
+
+// projectMigrationsBefore returns the Projects migrations whose names sort before prefix.
+func projectMigrationsBefore(t *testing.T, prefix string) store.Migrations {
+	t.Helper()
+	current := projects.Migrations()
+	entries, err := fs.ReadDir(current.Files, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := fstest.MapFS{}
+	for _, entry := range entries {
+		if strings.Compare(entry.Name(), prefix) >= 0 {
+			break
+		}
+		data, err := fs.ReadFile(current.Files, entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[entry.Name()] = &fstest.MapFile{Data: data}
+	}
+	return store.Migrations{Part: current.Part, Files: files}
 }
 
 // TestImportKindMigrationKeepsTheNewestLiveImport upgrades a database at version 36 that holds

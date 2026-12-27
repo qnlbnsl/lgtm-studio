@@ -120,6 +120,7 @@ func TestGlobalChatHistory(t *testing.T) {
 			f.resume(t, first.AgentId)
 			f.idle(t, first.AgentId, "the chat to open its session again")
 			told(first, count, firstPrompt)
+			checkStarterProposal(t, f, m, id, len(names))
 		})
 	}
 }

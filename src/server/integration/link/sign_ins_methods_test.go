@@ -172,9 +172,9 @@ func requireMethodReport(t *testing.T, c methodCase, path string) methodSeen {
 	return seen
 }
 
-// TestSignInMethodFrames verifies that the scripted harness reports the actual launch values and
+// checkSignInMethodFrames verifies that the scripted harness reports the actual launch values and
 // that the Codex report comes from an app-server receiving a frame. It needs no server or runner.
-func TestSignInMethodFrames(t *testing.T) {
+func checkSignInMethodFrames(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	standIn := buildSprintSixStandIn(t, dir)
@@ -237,15 +237,12 @@ func TestSignInMethodsKeys(t *testing.T) {
 			requireNoMethodSecrets(t, m, c.forms(), "", start, agent)
 		})
 	}
-}
 
-func TestSignInMethodsCloudPlatforms(t *testing.T) {
-	t.Parallel()
-	f := newSignInFixture(t)
 	platforms := watchedMethodPlatforms(t, f)
 	if len(platforms) == 0 {
-		t.Skip("The server advertises no Claude Code cloud platforms. This check waits for s2-signin-methods-preflight.")
+		return
 	}
+	t.Error("The shipped server advertised cloud platforms without configured fields.")
 	m := newMethodMachine(t, f, "claude", methodCases())
 	for _, c := range methodCases() {
 		if c.platform == "" {

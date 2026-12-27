@@ -105,9 +105,11 @@ var (
 	errUIComparison = errors.New("The interface renders could not be compared.")
 )
 
+const uiProbeTimeout = 5 * time.Second
+
 // CheckUIRuntime opens the same sandboxed browser as capture without loading a page.
 func CheckUIRuntime(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, uiProbeTimeout)
 	defer cancel()
 	data, err := (uiExchange{}).execute(ctx, "", map[string]bool{"probe": true})
 	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {

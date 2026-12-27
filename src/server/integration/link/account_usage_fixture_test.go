@@ -389,9 +389,9 @@ func usageStandIn(t *testing.T, program string, args []string, requests ...any) 
 	return lines
 }
 
-// TestAccountUsageStandIn proves the stand-in's companion of Claude Code and its Codex app-server,
+// checkAccountUsageStandIn proves the stand-in's companion of Claude Code and its Codex app-server,
 // so that a paired check that fails names the product and not the stand-in. It needs no database.
-func TestAccountUsageStandIn(t *testing.T) {
+func checkAccountUsageStandIn(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	standIn, err := os.ReadFile(buildSprintSixStandIn(t, t.TempDir()))

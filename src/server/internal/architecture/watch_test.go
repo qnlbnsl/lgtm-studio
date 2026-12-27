@@ -458,3 +458,10 @@ func TestWatchDropsExitedAgentWithoutReload(t *testing.T) {
 		})
 	}
 }
+
+func TestDefaultArchitectureProbeTTL(t *testing.T) {
+	t.Parallel()
+	if got := (Limits{}).withDefaults().ProbeTTL; got != 30*time.Second {
+		t.Fatalf("Default comparison interval = %v, want 30 seconds.", got)
+	}
+}

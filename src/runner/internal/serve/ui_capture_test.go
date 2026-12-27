@@ -2,6 +2,7 @@ package serve
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"image"
 	"image/color"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -103,9 +105,17 @@ func TestUIRuntimeDiagnostics(t *testing.T) {
 		}
 	}
 	// A browser that does not answer in time says nothing about the installation.
-	write("index.js", `exports.chromium = {executablePath:()=>process.execPath,launch:()=>new Promise(()=>setTimeout(()=>{},60000))};`)
-	if err := CheckUIRuntime(t.Context()); err != ErrUIBusy {
+	write("index.js", `exports.chromium = {executablePath:()=>process.execPath,launch:()=>{require("fs").writeFileSync(__dirname+"/launched","");return new Promise(()=>setTimeout(()=>{},60000))}};`)
+	if uiProbeTimeout != 5*time.Second {
+		t.Fatalf("Default browser probe timeout = %v", uiProbeTimeout)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 750*time.Millisecond)
+	defer cancel()
+	if err := CheckUIRuntime(ctx); err != ErrUIBusy {
 		t.Fatalf("a check that ran out of time returned %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "launched")); err != nil {
+		t.Fatal("The simulated browser never launched", err)
 	}
 	// Exercise the document size check without opening a real browser.
 	write("index.js", `

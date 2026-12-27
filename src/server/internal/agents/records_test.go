@@ -742,33 +742,45 @@ SET present = EXCLUDED.present, describe_command_id = EXCLUDED.describe_command_
 
 func (f *leadRecordsFixture) seedCountLead(t *testing.T, machineID, state string, held bool) string {
 	t.Helper()
-	lead := recordsLead(t, machineID)
-	start, run := recordsID(t), recordsID(t)
+	return f.seedCountLeads(t, machineID, state, held, 1)[0]
+}
+
+func (f *leadRecordsFixture) seedCountLeads(t *testing.T, machineID, state string, held bool, count int) []string {
+	t.Helper()
+	ids := make([]string, 0, count)
 	err := f.write(t, machineID, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
-		if _, err := tx.Exec(ctx, `
+		for range count {
+			lead := recordsLead(t, machineID)
+			ids = append(ids, lead.GetId())
+			start, run := recordsID(t), recordsID(t)
+			if _, err := tx.Exec(ctx, `
 INSERT INTO agents (id, project_id, machine_id, name, harness, permission_level, state, created_at,
     last_turn, holds_folder, start_id, last_item_number, thread_revision, state_thread_revision)
 VALUES ($1, $2, $3, $4, 'claude', $5, 'starting', transaction_timestamp(), 1, true, $6, 1, 1, 1)`,
-			lead.GetId(), lead.GetProjectId(), machineID, lead.GetName(), int32(lead.GetPermissionLevel()), start); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `
+				lead.GetId(), lead.GetProjectId(), machineID, lead.GetName(), int32(lead.GetPermissionLevel()), start); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `
 INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind, text)
 VALUES ($1, 1, 1, transaction_timestamp(), 1, 'user', $2)`, lead.GetId(), initialRecordsGoal); err != nil {
-			return err
-		}
-		if state == "starting" {
-			return nil
-		}
-		_, err := tx.Exec(ctx, `
+				return err
+			}
+			if state == "starting" {
+				continue
+			}
+			_, err := tx.Exec(ctx, `
 UPDATE agents SET state = $2, holds_folder = $3, run_id = $4, session_id = 'scripted-session',
     started_at = transaction_timestamp(), active_turn = CASE WHEN $2 = 'working' THEN 1 END,
     failure_reason = CASE WHEN $2 = 'failed' THEN 'other' END, failure_before_start = false
 WHERE id = $1`, lead.GetId(), state, held, run)
-		return err
+			if err != nil {
+				return err
+			}
+		}
+		return nil
 	})
-	requireRecordsWrite(t, err, "The direct database fixture could not seed the stated lead and hold.")
-	return lead.GetId()
+	requireRecordsWrite(t, err, "The direct database fixture could not seed the leads and holds.")
+	return ids
 }
 
 // releaseRecordsProjectionDouble supplies the hold change that item 2 will apply after exact cleanup.

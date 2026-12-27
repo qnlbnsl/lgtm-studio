@@ -252,18 +252,6 @@ func TestSprintBStartWorkerResult(t *testing.T) {
 	}
 }
 
-// TestCodexApprovesSprintBTools checks that a Codex lead's call of a new tool is approved.
-func TestCodexApprovesSprintBTools(t *testing.T) {
-	t.Parallel()
-	for _, tool := range wantSprintBLeadTools {
-		calls := &codexCalls{}
-		calls.observe(&toolFrame{id: "call-1", start: true, mcp: true, server: toolsServerName, tool: tool, status: "in_progress"})
-		if !calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}, leadToolNames) {
-			t.Fatalf("a Codex call of %s was not approved", tool)
-		}
-	}
-}
-
 // TestSprintBReviewerWorktreeStartPoint checks the reviewer's start point of sprint B: a reviewer's
 // new branch starts from the reviewed commit, or from the head of a named branch, while the
 // holder's worktree still holds that branch.

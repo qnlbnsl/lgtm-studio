@@ -75,12 +75,14 @@ func usePrivateTempFolder() {
 // spec waits for the stand-in, the runner and the server, so one run takes a minute or more.
 func TestRealServerBrowser(t *testing.T) {
 	// Serial. The browser cases share the output directory and browser installation.
-	if os.Getenv("LGTM_TEST_POSTGRES") == "" {
-		t.Skip("Run deploy/test/browser-real-server.sh, which starts this test inside deploy/test/with-postgres.sh.")
+	site, hasSite := os.LookupEnv("LGTM_REAL_SERVER_SITE")
+	selection, hasSpecs := os.LookupEnv("LGTM_REAL_SERVER_SPECS")
+	if !hasSite && !hasSpecs {
+		t.Skip("Run deploy/test/browser-real-server.sh.")
 	}
-	site, specs := os.Getenv("LGTM_REAL_SERVER_SITE"), strings.Fields(os.Getenv("LGTM_REAL_SERVER_SPECS"))
-	if site == "" || len(specs) == 0 {
-		t.Skip("Run deploy/test/browser-real-server.sh, which builds the website and names the specs.")
+	specs := strings.Fields(selection)
+	if site == "" || len(specs) == 0 || os.Getenv("LGTM_TEST_POSTGRES") == "" {
+		t.Fatal("The browser run requires a built website, selected specs and a disposable PostgreSQL database.")
 	}
 	root, err := filepath.Abs("../../..")
 	if err != nil {
@@ -91,6 +93,9 @@ func TestRealServerBrowser(t *testing.T) {
 		t.Run(strings.TrimSuffix(filepath.Base(spec), ".spec.ts"), func(t *testing.T) {
 			// Serial. The browser cases share the output directory and browser installation.
 			s := startStack(t, built, site, filepath.Base(spec))
+			if filepath.Base(spec) == "rest-gap-views.spec.ts" {
+				s.prepareRestGapViews(t)
+			}
 			s.runSpec(t, root, spec)
 		})
 	}

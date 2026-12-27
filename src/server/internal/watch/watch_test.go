@@ -558,6 +558,9 @@ func TestWatchRejectsInvalidSource(t *testing.T) {
 }
 
 func TestWatchRechecksAuthorization(t *testing.T) {
+	if authorizationInterval != 30*time.Second {
+		t.Fatalf("Default authorization interval = %v", authorizationInterval)
+	}
 	t.Parallel()
 	t.Run("revoked before the snapshot", func(t *testing.T) {
 		t.Parallel()

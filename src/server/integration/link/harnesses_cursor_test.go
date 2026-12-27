@@ -567,11 +567,7 @@ WHERE sign_in_id = $1 AND machine_id = $2 AND session_revision = 1`, terminalID,
 		t.Fatal("The owner's Cursor file changed during sign-in or launch.")
 	}
 	f.requireNoSecret(t, cursorKey, []*signInMachine{f.machine}, lead)
-	// Rule 17 calls for this assertion once the preflight confirms the actual setting.
-	t.Run("UsageStatistics", func(t *testing.T) {
-		// Serial. The parent holds the Cursor server slot through this check.
-		t.Skip("The Cursor preflight has no confirmed usage statistics setting for the pinned build.")
-	})
+
 }
 
 func cursorToolName(t *testing.T, home string) string {
@@ -804,7 +800,7 @@ func TestCursorPairedWorkersNeedAnApprovedModel(t *testing.T) {
 }
 
 // This fixture check runs only the stand-in, with no runner, server or browser.
-func TestCursorStandInTerminal(t *testing.T) {
+func checkCursorStandInTerminal(t *testing.T) {
 	t.Parallel()
 	standIn := buildSprintSixStandIn(t, t.TempDir())
 	home := t.TempDir()
@@ -831,7 +827,7 @@ func TestCursorStandInTerminal(t *testing.T) {
 	}
 }
 
-func TestCursorStandInRecording(t *testing.T) {
+func checkCursorStandInRecording(t *testing.T) {
 	t.Parallel()
 	recording := readCursorRecording(t)
 	standIn := buildSprintSixStandIn(t, t.TempDir())

@@ -30,7 +30,7 @@ func shopCheckout(t *testing.T) string {
 // of the graph, a correction, both exports, a refresh after an edit, and a second repository.
 func TestArchitectureShop(t *testing.T) {
 	// Serial. The stacks share the Git command log installed by TestMain.
-	s := startStack(t)
+	s := startStackIn(t, true, 100*time.Millisecond)
 	checkout := shopCheckout(t)
 	head := git(t, checkout, "rev-parse", "HEAD")
 	shop := s.addRepository(t, checkout)
@@ -246,8 +246,7 @@ func TestArchitectureShop(t *testing.T) {
 	if err := os.WriteFile(edited, append(body, []byte("\n// cancelOrder is planned.\nfunc cancelOrder() {}\n")...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// The server compares the graph with its checkout when a page opens, at most once in 30
-	// seconds, so the test opens the page again until the comparison shows the edit.
+	// Reopen the page until a new checkout comparison reports the actual edit.
 	var stale *webv1.ArchitectureState
 	for deadline := time.Now().Add(2 * time.Minute); ; {
 		stale = s.state(t, shop.id)
@@ -257,7 +256,7 @@ func TestArchitectureShop(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("The graph never became stale after the edit: %v.", stale.GetFreshness())
 		}
-		time.Sleep(2 * time.Second)
+		time.Sleep(50 * time.Millisecond)
 	}
 	t.Logf("Freshness after the edit: %v.", stale.GetFreshness())
 	if !slices.Contains(stale.GetFreshness().GetPaths(), "internal/api/orders.go") {

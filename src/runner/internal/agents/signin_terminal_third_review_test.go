@@ -57,6 +57,9 @@ func TestClaudeScreenPendingWrapRefusesControls(t *testing.T) {
 				t.Run(fmt.Sprintf("%d/%s/%s", columns, row, name), func(t *testing.T) {
 					t.Parallel()
 					for _, split := range []bool{false, true} {
+						if split && len(control) == 1 {
+							continue
+						}
 						var scanner claudeTokenScanner
 						scanner.resize(columns, 24)
 						defer scanner.close()

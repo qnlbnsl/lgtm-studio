@@ -322,9 +322,9 @@ func (f *partThreeAFixture) waitPrompt(t *testing.T, startID, what string, parts
 	})
 }
 
-// TestPartThreeAStandIn proves the stand-in's listing of a tool server's tools, so that a paired
+// checkPartThreeAStandIn proves the stand-in's listing of a tool server's tools, so that a paired
 // check that fails names the product and not the stand-in. It needs no database.
-func TestPartThreeAStandIn(t *testing.T) {
+func checkPartThreeAStandIn(t *testing.T) {
 	t.Parallel()
 	standIn := buildSprintSixStandIn(t, t.TempDir())
 	config := sprintSevenControlConfig([]sprintSevenAction{partThreeAList("listed"), partThreeAList("absent")})

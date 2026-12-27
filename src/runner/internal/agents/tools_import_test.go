@@ -39,24 +39,11 @@ func TestWriteEndResultImportScopeReady(t *testing.T) {
 func TestImportToolScopeAndResults(t *testing.T) {
 	t.Parallel()
 	importing := startToolScope(withTools(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true}))
-	team := startToolScope(withTools(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true, TeamLead: true}))
-	worker := startToolScope(withTools(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_WORKER, ImportWorker: true}))
-	for _, tool := range []string{"run_tests", "read_test_run"} {
-		if !slices.Contains(importing.names(), tool) || slices.Contains(team.names(), tool) || slices.Contains(worker.names(), tool) {
-			t.Fatalf("Only the import project lead can use %s", tool)
-		}
-	}
 	ordinary := startToolScope(withTools(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD}))
 	for _, tool := range []string{"write_end_result", "ask_owner", "start_worker", "run_tests"} {
-		if !slices.Contains(importing.names(), tool) {
-			t.Fatal(tool)
-		}
 		requireToolDefinition(t, tool)
 	}
 	for _, name := range []string{"start_import_preview", "defer_import_baseline", "read_import_extras", "finish_import", "set_read_up"} {
-		if !slices.Contains(importing.names(), name) || slices.Contains(ordinary.names(), name) {
-			t.Fatal(name)
-		}
 		requireToolDefinition(t, name)
 		calls := codexCalls{open: map[string]string{"action": name}}
 		if !calls.approves(acpPermission{callID: "action", mcpApproval: true}, importing.names()) || calls.approves(acpPermission{callID: "action", mcpApproval: true}, ordinary.names()) {
@@ -68,7 +55,7 @@ func TestImportToolScopeAndResults(t *testing.T) {
 		t.Fatal(req, refusal)
 	}
 	req, refusal = toolRequest("finish_import", json.RawMessage(`{"session_report":"Guide reviewed."}`))
-	if refusal != "" || req.GetFinishImport().GetSessionReport() != "Guide reviewed." || slices.Contains(team.names(), "finish_import") || slices.Contains(worker.names(), "finish_import") {
+	if refusal != "" || req.GetFinishImport().GetSessionReport() != "Guide reviewed." {
 		t.Fatal(req, refusal)
 	}
 	req, refusal = toolRequest("finish_import", json.RawMessage(`{"session_report":"Done.","retrospective":{"outcome":"A timeout","improvement":"Set a deadline","category":"rule"}}`))

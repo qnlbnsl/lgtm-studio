@@ -9,6 +9,11 @@ func TestProjectBranchNames(t *testing.T) {
 	t.Parallel()
 	const id = "019ae900-0000-7aba-8000-0000001a2b3c"
 	for _, tc := range []struct{ name, want string }{
+		{"Build the import page now", "lgtm/build-the-import-page-1a2b3c"},
+		{"Fix it", "lgtm/fix-it-1a2b3c"},
+		{"Write the 2nd release_notes, today", "lgtm/write-the-2nd-release-notes-1a2b3c"},
+		{"Reconcile extraordinarily longwinded subsystems", "lgtm/reconcile-extraordinarily-longwinded-sub-1a2b3c"},
+		{"Fix...it!!!", "lgtm/fix-it-1a2b3c"},
 		{"Review the chosen checkout before writing", "lgtm/review-the-chosen-checkout-1a2b3c"},
 		{"C++ & Go: fast! now", "lgtm/c-go-fast-1a2b3c"},
 		{"Abcdefghij Klmnopqrst Uvwxyz0123 456789abcd", "lgtm/abcdefghij-klmnopqrst-uvwxyz0123-456789a-1a2b3c"},

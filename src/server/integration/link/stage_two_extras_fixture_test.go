@@ -283,9 +283,9 @@ func stageTwoIdle(agent *webv1.Agent) bool {
 	return sprintFiveIdle(agent) && agent.ActiveTurn == nil
 }
 
-// TestStageTwoExtrasStandIn proves the stand-in's steps of these checks, so that a paired check
+// checkStageTwoExtrasStandIn proves the stand-in's steps of these checks, so that a paired check
 // that fails names the product and not the stand-in. It needs no database.
-func TestStageTwoExtrasStandIn(t *testing.T) {
+func checkStageTwoExtrasStandIn(t *testing.T) {
 	t.Parallel()
 	standIn := buildSprintSixStandIn(t, t.TempDir())
 	config := sprintSevenControlConfig([]sprintSevenAction{

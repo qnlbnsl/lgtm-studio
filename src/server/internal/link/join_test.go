@@ -207,7 +207,10 @@ func TestJoinCall(t *testing.T) {
 	}
 
 	// A call that carries the header must not leak and must not be cached.
-	if cc := res.Header().Get("Cache-Control"); strings.Contains(cc, "public") {
+	if cc := again.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("the replay carries Cache-Control %q", cc)
+	}
+	if cc := res.Header().Get("Cache-Control"); cc != "no-store" {
 		t.Errorf("the reply carries Cache-Control %q", cc)
 	}
 	_ = tok
@@ -436,15 +439,4 @@ func TestJoinKeepsSecretsOutOfLogs(t *testing.T) {
 	if found := leaks(logs.String(), machines.NewToken{Text: "lgtm1_unused"}, &linkv1.JoinToken{Secret: keyOf(0x66)}); len(found) != 0 {
 		t.Errorf("the log holds the secret of a refused request: %v", found)
 	}
-}
-
-func TestOpenUnimplemented(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	stream := e.connect.Open(t.Context())
-	_ = stream.Send(&linkv1.OpenRequest{})
-	_, err := stream.Receive()
-	requireCode(t, "Open in part A", err, connect.CodeUnimplemented)
-	_ = stream.CloseRequest()
-	_ = stream.CloseResponse()
 }

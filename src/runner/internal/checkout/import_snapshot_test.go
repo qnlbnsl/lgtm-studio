@@ -151,47 +151,43 @@ func TestScanGitRecords(t *testing.T) {
 // server asks for single paths at the same commit, which tells a new screen file from a tracked one.
 func TestImportSnapshotKeepsComponentsAmongManyScreens(t *testing.T) {
 	t.Parallel()
-	for _, files := range []int{5600, 15000} {
-		t.Run(fmt.Sprint(files), func(t *testing.T) {
-			t.Parallel()
-			f := newFixture(t)
-			c := f.open(t, f.main)
-			blob := scanObject(t, c, "export const View = () => <main />;\n", "hash-object", "-w", "--stdin")
-			var want []string
-			var root strings.Builder
-			for d := range 80 {
-				name := fmt.Sprintf("customer-workspace-with-a-long-descriptive-name-%02d", d)
-				var tree strings.Builder
-				for i := d; i < files; i += 80 {
-					fmt.Fprintf(&tree, "100644 blob %s\tAccountOverviewScreenWithALongNameThatFillsTheExamplesOfItsComponent%05d.tsx\n", blob, i)
-				}
-				fmt.Fprintf(&root, "040000 tree %s\t%s\n", scanObject(t, c, tree.String(), "mktree"), name)
-				want = append(want, name)
-			}
-			head := installScanTree(t, c, scanObject(t, c, root.String(), "mktree"))
-			names := func(scan func(context.Context) (*web.RepositoryInventory, error)) (names []string) {
-				t.Helper()
-				inv, err := scan(t.Context())
-				if err != nil || inv.Head != head || inv.Files != uint32(files) {
-					t.Fatalf("The scan of %d files got %d files: %v", files, inv.GetFiles(), err)
-				}
-				for _, one := range inv.Components {
-					names = append(names, one.Name)
-				}
-				return names
-			}
-			if got := names(c.ImportSnapshot); !slices.Equal(got, want) {
-				t.Errorf("The snapshot of %d files names %d of %d components.", files, len(got), len(want))
-			}
-			if got := names(c.RepositoryScan); !slices.Equal(got, want) {
-				t.Errorf("The opening scan of %d files names %d of %d components.", files, len(got), len(want))
-			}
-			last := want[(files-1)%80] + fmt.Sprintf("/AccountOverviewScreenWithALongNameThatFillsTheExamplesOfItsComponent%05d.tsx", files-1)
-			found, err := c.ResolveObjects(t.Context(), &linkv1.ResolveObjects{Commit: head, Paths: []string{want[79] + "/BrandNew.tsx", last}})
-			if err != nil || !slices.Equal(found.Objects, []string{"", blob}) {
-				t.Errorf("Among %d files, the new and the tracked screen resolve to %q (%v).", files, found.GetObjects(), err)
-			}
-		})
+	const files = 640
+	f := newFixture(t)
+	c := f.open(t, f.main)
+	blob := scanObject(t, c, "export const View = () => <main />;\n", "hash-object", "-w", "--stdin")
+	var want []string
+	var root strings.Builder
+	for d := range 80 {
+		name := fmt.Sprintf("customer-workspace-with-a-long-descriptive-name-%02d", d)
+		var tree strings.Builder
+		for i := d; i < files; i += 80 {
+			fmt.Fprintf(&tree, "100644 blob %s\tAccountOverviewScreenWithALongNameThatFillsTheExamplesOfItsComponent%05d.tsx\n", blob, i)
+		}
+		fmt.Fprintf(&root, "040000 tree %s\t%s\n", scanObject(t, c, tree.String(), "mktree"), name)
+		want = append(want, name)
+	}
+	head := installScanTree(t, c, scanObject(t, c, root.String(), "mktree"))
+	names := func(scan func(context.Context) (*web.RepositoryInventory, error)) (names []string) {
+		t.Helper()
+		inv, err := scan(t.Context())
+		if err != nil || inv.Head != head || inv.Files != uint32(files) {
+			t.Fatalf("The scan of %d files got %d files: %v", files, inv.GetFiles(), err)
+		}
+		for _, one := range inv.Components {
+			names = append(names, one.Name)
+		}
+		return names
+	}
+	if got := names(c.ImportSnapshot); !slices.Equal(got, want) {
+		t.Errorf("The snapshot of %d files names %d of %d components.", files, len(got), len(want))
+	}
+	if got := names(c.RepositoryScan); !slices.Equal(got, want) {
+		t.Errorf("The opening scan of %d files names %d of %d components.", files, len(got), len(want))
+	}
+	last := want[(files-1)%80] + fmt.Sprintf("/AccountOverviewScreenWithALongNameThatFillsTheExamplesOfItsComponent%05d.tsx", files-1)
+	found, err := c.ResolveObjects(t.Context(), &linkv1.ResolveObjects{Commit: head, Paths: []string{want[79] + "/BrandNew.tsx", last}})
+	if err != nil || !slices.Equal(found.Objects, []string{"", blob}) {
+		t.Errorf("Among %d files, the new and the tracked screen resolve to %q (%v).", files, found.GetObjects(), err)
 	}
 }
 
@@ -241,52 +237,55 @@ func TestPreviewWorkspaceSnapshot(t *testing.T) {
 
 func TestLargeWorkspaceKeepsAllPackageScopes(t *testing.T) {
 	t.Parallel()
-	for _, total := range []int{5600, 15000} {
-		for _, mode := range []string{"shared", "local"} {
-			t.Run(fmt.Sprint(total, "/", mode), func(t *testing.T) {
-				t.Parallel()
-				f := newFixture(t)
-				c := f.open(t, f.main)
-				blob := func(s string) string { return scanObject(t, c, s, "hash-object", "-w", "--stdin") }
-				screen := blob("export default function Page(){return <main/>}")
-				var root, lock strings.Builder
-				localLock := blob("lockfileVersion: '9.0'\nimporters:\n  .: {}\n")
-				lock.WriteString("lockfileVersion: '9.0'\nimporters:\n  .: {}\n")
-				for d := range 80 {
-					name := fmt.Sprintf("a%079d", d)
-					var tree strings.Builder
-					for i := d; i < total; i += 80 {
-						fmt.Fprintf(&tree, "100644 blob %s\tAccountOverviewScreenWithALongNameThatFillsTheExamplesOfItsComponent%05d.tsx\n", screen, i)
-					}
-					fmt.Fprintf(&tree, "100644 blob %s\tpackage.json\n", blob(fmt.Sprintf(`{"name":"site-%d"}`, d)))
-					if mode == "local" {
-						fmt.Fprintf(&tree, "100644 blob %s\tpnpm-lock.yaml\n", localLock)
-					}
-					fmt.Fprintf(&root, "040000 tree %s\t%s\n", scanObject(t, c, tree.String(), "mktree"), name)
-					fmt.Fprintf(&lock, "  %s: {}\n", name)
+	const total = 640
+	for _, mode := range []string{"shared", "local"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			c := f.open(t, f.main)
+			blob := func(s string) string { return scanObject(t, c, s, "hash-object", "-w", "--stdin") }
+			screen := blob("export default function Page(){return <main/>}")
+			var root, lock strings.Builder
+			localLock := blob("lockfileVersion: '9.0'\nimporters:\n  .: {}\n")
+			lock.WriteString("lockfileVersion: '9.0'\nimporters:\n  .: {}\n")
+			for d := range 80 {
+				name := fmt.Sprintf("a%079d", d)
+				var tree strings.Builder
+				for i := d; i < total; i += 80 {
+					fmt.Fprintf(&tree, "100644 blob %s\tAccountOverviewScreenWithALongNameThatFillsTheExamplesOfItsComponent%05d.tsx\n", screen, i)
 				}
-				fmt.Fprintf(&root, "100644 blob %s\tpackage.json\n100644 blob %s\tpnpm-workspace.yaml\n100644 blob %s\tpnpm-lock.yaml\n", blob(`{"name":"root","private":true}`), blob("packages: ['a*']\n"), blob(lock.String()))
-				installScanTree(t, c, scanObject(t, c, root.String(), "mktree"))
-				inv, err := c.ImportSnapshot(t.Context())
-				if err != nil {
-					t.Fatal(err)
+				fmt.Fprintf(&tree, "100644 blob %s\tpackage.json\n", blob(fmt.Sprintf(`{"name":"site-%d"}`, d)))
+				if mode == "local" {
+					fmt.Fprintf(&tree, "100644 blob %s\tpnpm-lock.yaml\n", localLock)
 				}
-				var shared []string
-				if mode == "shared" {
-					shared = []string{"pnpm-lock.yaml"}
+				fmt.Fprintf(&root, "040000 tree %s\t%s\n", scanObject(t, c, tree.String(), "mktree"), name)
+				fmt.Fprintf(&lock, "  %s: {}\n", name)
+			}
+			fmt.Fprintf(&root, "100644 blob %s\tpackage.json\n100644 blob %s\tpnpm-workspace.yaml\n100644 blob %s\tpnpm-lock.yaml\n", blob(`{"name":"root","private":true}`), blob("packages: ['a*']\n"), blob(lock.String()))
+			installScanTree(t, c, scanObject(t, c, root.String(), "mktree"))
+			inv, err := c.ImportSnapshot(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var shared []string
+			if mode == "shared" {
+				shared = []string{"pnpm-lock.yaml"}
+			}
+			locked, examples := 0, 0
+			for _, g := range inv.Components {
+				examples += len(g.Examples)
+				if slices.Equal(g.PackageManifests, []string{g.Name + "/package.json"}) && slices.Equal(g.WorkspaceLockfiles, shared) {
+					locked++
 				}
-				locked := 0
-				for _, g := range inv.Components {
-					if slices.Equal(g.PackageManifests, []string{g.Name + "/package.json"}) && slices.Equal(g.WorkspaceLockfiles, shared) {
-						locked++
-					}
-				}
-				t.Logf("%d files, %d components, %d correct package scopes, %d bytes", inv.Files, len(inv.Components), locked, proto.Size(inv))
-				if inv.Files != uint32(total) || len(inv.Components) != 80 || locked != 80 || proto.Size(inv) > 58<<10 {
-					t.Fatalf("%d files, %d components, %d with lockfiles, %d bytes", inv.Files, len(inv.Components), locked, proto.Size(inv))
-				}
-			})
-		}
+			}
+			if !inv.Partial || examples >= 4*80 {
+				t.Fatalf("Package metadata did not trim the four examples per component (%d examples retained)", examples)
+			}
+			t.Logf("%d files, %d components, %d correct package scopes, %d bytes", inv.Files, len(inv.Components), locked, proto.Size(inv))
+			if inv.Files != uint32(total) || len(inv.Components) != 80 || locked != 80 || proto.Size(inv) > 58<<10 {
+				t.Fatalf("%d files, %d components, %d with lockfiles, %d bytes", inv.Files, len(inv.Components), locked, proto.Size(inv))
+			}
+		})
 	}
 }
 

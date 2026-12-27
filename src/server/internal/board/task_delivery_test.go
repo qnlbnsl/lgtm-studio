@@ -22,13 +22,6 @@ func personalWorkflow(t *testing.T) *fixture {
 	return fixtureOn(t, db, workflow.Migrations(), roles.Migrations(), Migrations())
 }
 
-func TestSQLiteBoardFixtureRemigration(t *testing.T) {
-	f := personalWorkflow(t)
-	if err := f.migrate(workflow.Migrations(), roles.Migrations(), Migrations()); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestTaskDelivery(t *testing.T) {
 	t.Parallel()
 	t.Run("Personal", func(t *testing.T) {

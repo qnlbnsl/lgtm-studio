@@ -238,7 +238,7 @@ func TestLaterStopKeepsTheCheckout(t *testing.T) {
 // start has no reason for a stop, and the link refuses it and stops the whole runner.
 func TestStopOfAStartIsAnEnd(t *testing.T) {
 	t.Parallel()
-	f := newRunnerFixture(t, buildACPFixture(t), 2)
+	f := newRunnerFixture(t, acpFixtureBuild{}, 2)
 	r := f.runner
 	r.mu.Lock()
 	l := newLead(runnerAgent, runnerStart, runnerRun)

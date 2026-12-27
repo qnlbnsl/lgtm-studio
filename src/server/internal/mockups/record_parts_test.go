@@ -148,18 +148,23 @@ INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,go
 			t.Fatalf("lost the other part: %d screens, %v", len(record.Screens), record.Screens[5])
 		}
 
-		// The combined record has a limit of its own, and a part beyond it changes nothing.
-		for from := 100; from < 100+importlimits.Screens; from += 64 {
-			part := partScreens(second, from, from+64)
-			part.AddToRecord = true
-			_, why := send(part)
-			if want := len(record.Screens)+64 > importlimits.Screens; want != (why == errRecordSize.Error()) {
-				t.Fatalf("%d screens: %q", len(record.Screens), why)
-			} else if want && len(saved().Screens) != len(record.Screens) {
-				t.Fatal("a refused part changed the record")
-			}
-			record = saved()
+		// Fill the record to one below the limit and cross it through the real merge path.
+		const limit = importlimits.Screens
+		if _, err := saveMocks(ctx, tx, c, partScreens(second, 0, limit-1), map[string]string{}); err != nil {
+			t.Fatal(err)
 		}
+		last = partScreens(second, limit-1, limit)
+		last.AddToRecord = true
+		if result, why := send(last); result == nil || len(saved().Screens) != limit {
+			t.Fatalf("At the limit: %q", why)
+		}
+		full := saved()
+		over := partScreens(second, limit, limit+1)
+		over.AddToRecord = true
+		if _, why := send(over); why != errRecordSize.Error() || !proto.Equal(full, saved()) {
+			t.Fatalf("Beyond the limit: %q", why)
+		}
+
 		return nil
 	})
 	if err != nil {

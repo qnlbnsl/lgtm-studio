@@ -140,6 +140,8 @@ type phaseBudgets struct {
 
 // LinkSeams lets tests observe handshake, event and command phases.
 type LinkSeams struct {
+	// QueuePasses lets tests request a pass from the queue worker and await its result.
+	QueuePasses <-chan chan error
 	// LocalKeys lets a test use disposable keys without opening a real user's key store.
 	LocalKeys                  vault.UserKeys
 	AfterProof, AfterAdmission func(context.Context, string)
@@ -163,6 +165,8 @@ type LinkSeams struct {
 
 // Limits holds the time limits that a test may shorten. A zero field means the production value.
 type Limits struct {
+	// ArchitectureProbeTTL controls how long a checkout comparison stays fresh.
+	ArchitectureProbeTTL time.Duration
 	// ProjectStart is the lifetime of the start command of a new project's lead (production five minutes).
 	ProjectStart time.Duration
 	// FolderWait bounds how long a folder procedure waits for the machine's answer (production 25 seconds).
@@ -773,6 +777,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// the end of each turn after the usage part recorded it, so it registers after that part. Its
 	// loop picks up the jobs that were running when the server last stopped. A new import also schedules one analysis from its pinned worktree.
 	architectureService, err := architecture.New(architecture.Options{
+		Limits:       architecture.Limits{ProbeTTL: seams.Limits.ArchitectureProbeTTL},
 		ImportModels: modelPolicy, ImportNotices: work,
 		SettleDiscovery: func(ctx context.Context) error { return teams.SettleDiscovery(ctx, s) },
 		Store:           s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls, Logger: log, TeamWork: true,
@@ -1067,7 +1072,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		report(err)
 		return nil, []string{"The server could not read the workflows of its projects."}
 	}
-	st.workers.Go(func() { tools.RunQueue(st.life, s, agentService, report) })
+	st.workers.Go(func() { tools.RunQueue(st.life, s, agentService, report, seams.QueuePasses) })
 	st.workers.Go(func() {
 		agentService.RunSweep(st.life, report)
 		if agentSeams.afterAgentSweep != nil {

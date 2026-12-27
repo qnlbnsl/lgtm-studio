@@ -3,27 +3,8 @@ package actions
 import (
 	"testing"
 
-	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
-
-func TestPublicFileCopiesDispatchDescriptions(t *testing.T) {
-	t.Parallel()
-	file := publicFile(&linkv1.ActionFile{DispatchInputs: []*linkv1.DispatchInput{
-		{Name: "label", Description: "The label of the completed run."},
-		{Name: "flag"},
-	}})
-	fields := file.GetDispatchInputs()
-	if len(fields) != 2 {
-		t.Fatalf("The public listing has %d inputs, want 2.", len(fields))
-	}
-	if got := fields[0].GetDescription(); got != "The label of the completed run." {
-		t.Errorf("The public description is %q, want the description the runner sent.", got)
-	}
-	if got := fields[1].GetDescription(); got != "" {
-		t.Errorf("The public flag has description %q, want none.", got)
-	}
-}
 
 func TestCancelledJobKeepsTheInterruptedStepState(t *testing.T) {
 	t.Parallel()

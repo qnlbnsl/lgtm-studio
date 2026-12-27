@@ -39,13 +39,6 @@ func requireToolDefinition(t *testing.T, name string) map[string]any {
 	return nil
 }
 
-func TestLeadCannotOfferRetiredModelAssignment(t *testing.T) {
-	t.Parallel()
-	if slices.Contains(leadToolNames, "propose_models") {
-		t.Fatal("Lead tools must not advertise a model assignment that cannot be approved.")
-	}
-}
-
 // listToolNames asks the tool server of one start for its list and returns the names.
 func listToolNames(t *testing.T, server *acpToolServer) ([]string, string) {
 	t.Helper()

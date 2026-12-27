@@ -408,24 +408,6 @@ func (r *importRunner) mapAgent(project string) (state, detail string) {
 	}
 }
 
-// The agent of the map starts in an import whose account offers its models by their short names. The
-// policy names the model claude-opus-5-6, and the adapter of the account knows it only as opus.
-func TestImportStartsTheArchitectureAgent(t *testing.T) {
-	t.Parallel()
-	wholeServers(t, func(t *testing.T, w wholeServer) {
-		r, repo := startImportRunner(t, w)
-		project, _ := r.startImport(repo)
-		if state, detail := r.mapAgent(project); state != "working" {
-			t.Fatalf("The map ended as %q without an agent: %s", state, detail)
-		}
-		start := r.start().GetStartAgent()
-		if start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE || start.GetModelId() != "opus" || start.GetEffortId() != "high" ||
-			start.GetSignInId() != claudeAccount || start.GetOwnerAccountRevision() != 8 || start.GetPermissionLevel() != linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
-			t.Fatalf("The map got another agent: %v", start)
-		}
-	})
-}
-
 // An import whose map ended without an agent takes the map of a retry, also after its explorers ended.
 func TestImportTakesTheMapOfARetry(t *testing.T) {
 	t.Parallel()
@@ -546,6 +528,15 @@ func TestImportDiscoveryEndsEachWait(t *testing.T) {
 	wholeServers(t, func(t *testing.T, w wholeServer) {
 		r, repo := startImportRunner(t, w)
 		project, lead := r.startImport(repo)
+		// The account offers the policy model under its short name.
+		if state, detail := r.mapAgent(project); state != "working" {
+			t.Fatalf("The map ended as %q without an agent: %s", state, detail)
+		}
+		mapStart := r.start().GetStartAgent()
+		if mapStart.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE || mapStart.GetModelId() != "opus" || mapStart.GetEffortId() != "high" ||
+			mapStart.GetSignInId() != claudeAccount || mapStart.GetOwnerAccountRevision() != 8 || mapStart.GetPermissionLevel() != linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+			t.Fatalf("The map got another agent: %v", mapStart)
+		}
 		start := lead.GetStartAgent()
 		part := func(name string) (state, detail string, waived bool) {
 			t.Helper()
@@ -681,7 +672,7 @@ func TestImportDiscoverySettlesItsExplorers(t *testing.T) {
 		// While an explorer works, the parts that the lead has not started stay open for it.
 		third := explore("tests")
 		rests()
-		time.Sleep(2500 * time.Millisecond)
+		sqliteCheck(t, teams.SettleDiscovery(t.Context(), r.db))
 		reaches("products", "pending", "")
 		// The explorer is gone without a word, as after a restart of the server.
 		r.write("UPDATE agents SET state='stopped',active_turn=NULL WHERE id=$1", third)
