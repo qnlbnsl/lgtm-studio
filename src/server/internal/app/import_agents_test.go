@@ -239,8 +239,8 @@ func TestImportKeepsThePlaceOfAReturnedTask(t *testing.T) {
 		}
 		// A person cancelled the turn of this builder, so nothing wakes it. Its place serves the review in the end.
 		i.quiet(second)
-		i.write("UPDATE agents SET cancel_requested_turn=last_turn,last_output_at=$2 WHERE id=$1", second.GetStartAgent().AgentId, time.Now().Add(-11*time.Minute))
-		i.write("UPDATE task_events SET at=$2 WHERE task_id=$1", tasks[1].TaskId, time.Now().Add(-11*time.Minute))
+		i.write("UPDATE agents SET cancel_requested_turn=last_turn,last_output_at=$2 WHERE id=$1", second.GetStartAgent().AgentId, time.Now().Add(-61*time.Second))
+		i.write("UPDATE task_events SET at=$2 WHERE task_id=$1", tasks[1].TaskId, time.Now().Add(-61*time.Second))
 		i.submit(i.arrives(), review, reviewPasses)
 		var state string
 		i.read("SELECT state FROM tasks WHERE id=$1", []any{tasks[0].TaskId}, &state)
@@ -293,6 +293,30 @@ func TestImportKeepsAPlaceForTheReviewer(t *testing.T) {
 		}
 		if other := i.arrives().GetStartAgent(); !other.TeamLead {
 			t.Fatalf("The second team never started: %v", other)
+		}
+	})
+}
+
+// A builder that hands its task back stays idle on the machine without work. No review follows, so the
+// builder that continues the task can take the last place.
+func TestImportGivesTheLastPlaceAfterAHandoff(t *testing.T) {
+	t.Parallel()
+	wholeServers(t, func(t *testing.T, w wholeServer) {
+		i := startWholeImport(t, w)
+		i.checkouts.site = &importSite{}
+		team, tasks := i.pages(4)
+		i.event(&linkv1.Event{Report: &linkv1.Event_Facts{Facts: &linkv1.Facts{Os: "Fixture", Cores: 8, AgentLimit: 4}}})
+		first, reason := i.begin(team, buildTask(tasks[0]))
+		if first == nil {
+			t.Fatalf("The first builder waits: %s", reason)
+		}
+		if refusal := i.tool(first, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_FinishTask{FinishTask: &linkv1.FinishTaskRequest{
+			TaskId: tasks[0].TaskId, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_HANDOFF, Summary: "The page needs another builder."}}}).GetRefusal(); refusal != nil {
+			t.Fatalf("The handoff was refused: %s", refusal.Sentence)
+		}
+		i.quiet(first)
+		if next, reason := i.begin(team, buildTask(tasks[0])); next == nil {
+			t.Fatalf("The next builder waits for a review that never comes: %s", reason)
 		}
 	})
 }

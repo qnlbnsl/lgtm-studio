@@ -7181,3 +7181,15 @@ What must hold: the review names each listed component that the record does not 
 The line can hold free text in this case, so the correction must not demand a record for ordinary words.
 Every deployment mode behaves in the same way.
 Where: `src/server/internal/board/import_execution.go`, in the function that compares the inventory.
+
+## 2740. An import cannot review its work on a machine with one place beside its leads
+
+Found on 2026-12-27 by the review of the number of agents in an import. State: open. Priority: P3.
+A builder keeps its place on the machine while its task is in review.
+When the leads and this builder fill the machine, the reviewer waits until a lead stops the builder.
+Two team leads and the Import lead reach this state on a machine with four places.
+The limit of a machine follows from its memory, and a machine with eight gigabytes has about sixty places.
+The case therefore needs a limit that the owner set to four or less, or other agents that fill the machine.
+What must hold: an import moves on by itself on each machine that can hold its leads and one more agent, or Studio says that the machine is too small before the import starts.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/agents/workers.go`, in the function `importBuilds`.

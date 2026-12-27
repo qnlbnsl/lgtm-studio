@@ -1944,8 +1944,8 @@ const (
 // project's machine, so two starts cannot take the same place.
 //
 // An idle agent whose task is with it keeps its place, because a review that asks for changes or a reminder
-// wakes it without asking for one. After ten minutes without a sign of it, it no longer counts, so an agent
-// that waits for a person or for its account cannot hold up the others. One that stopped or failed never counts.
+// wakes it without asking for one. After a minute without a sign of it, it no longer counts, so an agent
+// that waits for a person or for its account cannot hold up the others until the recovery asks the owner. One that stopped or failed never counts.
 func importFull(ctx context.Context, tx *store.Tx, projectID string) (bool, error) {
 	extras, err := projects.ImportExtras(ctx, tx, projectID)
 	if err != nil || extras == nil {
@@ -1958,17 +1958,17 @@ func importFull(ctx context.Context, tx *store.Tx, projectID string) (bool, erro
 	err = tx.QueryRow(ctx, `SELECT count(*) FROM agents a WHERE a.project_id = $1 AND a.role IN ('builder', 'test_writer', 'reviewer')
  AND (a.state IN ('starting', 'working') OR a.state = 'idle' AND EXISTS (SELECT 1 FROM tasks t JOIN task_events e ON e.task_id = t.id
     WHERE t.holder_agent_id = a.id AND t.state = 'claimed'
-    AND (e.at > statement_timestamp() - interval '10 minutes' OR a.last_output_at > statement_timestamp() - interval '10 minutes')))`, projectID).Scan(&working)
+    AND (e.at > statement_timestamp() - interval '1 minute' OR a.last_output_at > statement_timestamp() - interval '1 minute')))`, projectID).Scan(&working)
 	return working >= extras.Agents, err
 }
 
-// importBuilds reports whether a builder of an import has a place on the machine. It keeps the place while its
-// task is in review, so its reviewer needs one more. If builders and team leads took every place, each of
+// importBuilds reports whether a builder of an import has a place on the machine and holds a task. It keeps the
+// place while the task is in review, so its reviewer needs one more. If builders and team leads took every place, each of
 // them would wait for a reviewer that can never start.
 func importBuilds(ctx context.Context, tx *store.Tx, machineID string) (bool, error) {
 	var builds bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agents a JOIN projects p ON p.id = a.project_id AND p.import_request_id IS NOT NULL
- WHERE a.machine_id = $1 AND a.role IN ('builder', 'test_writer')
+ WHERE a.machine_id = $1 AND a.role IN ('builder', 'test_writer') AND EXISTS (SELECT 1 FROM tasks t WHERE t.holder_agent_id = a.id)
  AND (a.state NOT IN ('failed', 'stopped') AND a.start_id IS NOT NULL OR a.holds_folder))`, machineID).Scan(&builds)
 	return builds, err
 }
