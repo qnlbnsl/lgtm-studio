@@ -31,6 +31,8 @@ type importSite struct {
 	picture, drawing []byte
 	// lost picks calls that the machine carries out without a usable answer.
 	lost func(*linkv1.MachineCall) bool
+	// meet holds back each capture until the test lets it go on.
+	meet func()
 }
 
 // lose lets the machine lose its answers to these calls until the next change.
@@ -65,6 +67,9 @@ func (s *importSite) answers(call *linkv1.MachineCall) bool {
 
 // answer returns the bytes that follow the reply.
 func (s *importSite) answer(call *linkv1.MachineCall, upload []byte, reply *linkv1.CallReply) []byte {
+	if s.meet != nil && call.GetHttpExchange().GetCapture() != nil {
+		s.meet()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.lost != nil && s.lost(call) {
@@ -390,6 +395,37 @@ func TestWholeImportWithItsInterface(t *testing.T) {
 	})
 }
 
+// rest ends the running turn of an agent. The messages that wait for it start its next turn.
+func (i *wholeImport) rest(start *linkv1.Command) (working bool) {
+	i.t.Helper()
+	agent := start.GetStartAgent()
+	var turn uint64
+	i.read("SELECT coalesce(active_turn,0) FROM agents WHERE id=$1", []any{agent.AgentId}, &turn)
+	if turn == 0 {
+		return false
+	}
+	policy := agent.GetLaunchPolicy()
+	i.event(&linkv1.Event{Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{AgentId: agent.AgentId, StartId: start.Id, RunId: i.machine.RunID, Turn: turn,
+		Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: &webv1.ModelObservedSelection{ResolutionId: policy.GetResolutionId(),
+			Selection: policy.GetApprovedModel().GetModel(), Placement: policy.GetPlacement()}}}})
+	return true
+}
+
+// site starts the application in the checkout of an agent.
+func (i *wholeImport) site(start *linkv1.Command, port uint32) string {
+	i.t.Helper()
+	reply := i.tool(start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_StartImportPreview{StartImportPreview: &linkv1.StartImportPreviewRequest{
+		Name: fmt.Sprintf("site-%d", port), Component: "web", Command: "go run ./web", Port: port}}})
+	id := reply.GetStartImportPreview().GetPreviewId()
+	if id == "" {
+		i.t.Fatalf("The preview did not start: %v", reply)
+	}
+	command := i.next(func(c *linkv1.Command) bool { return c.GetRunPreview().GetPreviewId() == id })
+	i.event(&linkv1.Event{Report: &linkv1.Event_PreviewObserved{PreviewObserved: &linkv1.PreviewObserved{PreviewId: id, State: linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING}}})
+	i.done(command)
+	return id
+}
+
 // Three interface teams draw into one shared drawing, and the mockup record names the states of their
 // screens. Each capture takes back the checks of every team. No review may ask a team for the states of
 // another one, the Import lead hears once which states it has to check at the end, and its checks open no
@@ -439,21 +475,6 @@ func (i *wholeImport) threeTeams(firstLast, shared bool) {
 		screens, keys []string
 	}
 	states := []string{"Default", "Empty"}
-	// rest ends the running turn of an agent. The messages that wait for it start its next turn.
-	rest := func(start *linkv1.Command) (working bool) {
-		t.Helper()
-		agent := start.GetStartAgent()
-		var turn uint64
-		i.read("SELECT coalesce(active_turn,0) FROM agents WHERE id=$1", []any{agent.AgentId}, &turn)
-		if turn == 0 {
-			return false
-		}
-		policy := agent.GetLaunchPolicy()
-		i.event(&linkv1.Event{Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{AgentId: agent.AgentId, StartId: start.Id, RunId: i.machine.RunID, Turn: turn,
-			Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: &webv1.ModelObservedSelection{ResolutionId: policy.GetResolutionId(),
-				Selection: policy.GetApprovedModel().GetModel(), Placement: policy.GetPlacement()}}}})
-		return true
-	}
 	call := func(start *linkv1.Command, request *linkv1.CallToolRequest) *linkv1.CallToolResponse {
 		t.Helper()
 		reply := i.tool(start, request)
@@ -466,12 +487,7 @@ func (i *wholeImport) threeTeams(firstLast, shared bool) {
 	preview := func(start *linkv1.Command) string {
 		t.Helper()
 		port++
-		id := call(start, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_StartImportPreview{StartImportPreview: &linkv1.StartImportPreviewRequest{
-			Name: fmt.Sprintf("site-%d", port), Component: "web", Command: "go run ./web", Port: port}}}).GetStartImportPreview().GetPreviewId()
-		command := i.next(func(c *linkv1.Command) bool { return c.GetRunPreview().GetPreviewId() == id })
-		i.event(&linkv1.Event{Report: &linkv1.Event_PreviewObserved{PreviewObserved: &linkv1.PreviewObserved{PreviewId: id, State: linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING}}})
-		i.done(command)
-		return id
+		return i.site(start, port)
 	}
 	check := func(start *linkv1.Command, preview, key string) {
 		t.Helper()
@@ -616,7 +632,7 @@ func (i *wholeImport) threeTeams(firstLast, shared bool) {
 			reviews = strings.Count(phases(), "done")
 			review(slices.Index(at, "verify"))
 		}
-		if working := rest(teams[0].start) || rest(teams[1].start) || rest(teams[2].start) || rest(i.lead); !working || turns == 40 {
+		if working := i.rest(teams[0].start) || i.rest(teams[1].start) || i.rest(teams[2].start) || i.rest(i.lead); !working || turns == 40 {
 			t.Fatalf("The lead never heard about its checks. The deliverables are %s.", phases())
 		}
 		i.read("SELECT count(*),coalesce(max(text),'') FROM thread_items WHERE agent_id=$1 AND kind='user' AND text LIKE '%check_ui_item with its preview_id%'", []any{i.lead.GetStartAgent().AgentId}, &count, &text)

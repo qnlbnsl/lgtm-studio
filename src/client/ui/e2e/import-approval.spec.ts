@@ -60,10 +60,13 @@ test('Extras names the size of the selected work, and the save starts the import
   await expect(tree(page)).toHaveText('Choosing extras');
   const foot = page.locator('.ex-foot');
   // 38 screens of the website with 14 of the library, and the tests of four components.
-  await expect(foot.locator('.ex-size')).toHaveText(['52 screens', '543 tests']);
+  const count = (name: string) => foot.getByRole('row').filter({ has: page.getByRole('rowheader', { name, ...exact }) }).getByRole('cell').first();
+  await expect(count('Screens')).toHaveText('52');
+  await expect(count('Tests')).toHaveText('543');
   await page.getByRole('radio', { name: 'Skip for User interface of packages/ui', ...exact }).check();
-  await expect(foot.locator('.ex-size')).toHaveText(['38 screens', '543 tests']);
-  await expect(foot.locator('.ex-time')).toBeVisible();
+  await expect(count('Screens')).toHaveText('38');
+  await expect(count('Tests')).toHaveText('543');
+  await expect(foot).toContainText('Estimated time');
   await page.getByRole('radio', { name: 'Now for User interface of packages/ui', ...exact }).check();
   await shoot(page, '1-extras-before-saving');
   await expect(page.getByRole('button', { name: 'Skip all extras', ...exact })).toBeVisible();

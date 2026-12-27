@@ -1,4 +1,6 @@
 // The Extras step of the Import center: one choice of timing for each component and kind of extra, then Save.
+import { ImportPart, type ArchitectureComponent } from '@lgtm/api/checkouts';
+import { RequestService } from '@lgtm/api/requests';
 import { expect, type Page } from '@playwright/test';
 import { checkImportLayout } from './support/import-layout';
 import { openStudio, studioTest, type StudioSite } from './support/studio/server';
@@ -23,6 +25,13 @@ async function chooseMix(page: Page) {
   await grid.getByRole('radio', { name: 'Skip for Tests of packages/sdk', ...exact }).check();
 }
 
+/** One row of the Import summary: the numbers for Now, As you go and Skip. */
+const row = (page: Page, name: string) => page.getByRole('table', { name: 'Import summary', ...exact })
+  .getByRole('row').filter({ has: page.getByRole('rowheader', { name, ...exact }) }).getByRole('cell');
+const foot = (page: Page) => page.locator('.ex-foot');
+const shots = process.env.LGTM_IMPORT_SCREENSHOTS;
+const shoot = async (page: Page, name: string) => { if (shots) await page.screenshot({ path: `${shots}/extras-${name}.png`, animations: 'disabled' }); };
+
 async function expectImport(page: Page) {
   await expect(page.locator('.ic-steps').getByRole('button', { name: /Import$/ })).toHaveAttribute('aria-current', 'step');
   await expect(page).toHaveURL(/#\/p\/importlgtm\/center\/import$/);
@@ -42,9 +51,9 @@ test.describe('Extras step', () => {
       }
       await expect(page.locator('.ex-done li')).toHaveText(['Architecture map', 'Repository guide', /Workspace on .+/, 'Web app, Server, and Runner']);
       // Every offered extra starts as Now.
-      await expect(page.locator('.ex-foot .ex-chip')).toHaveText(['Now 6', 'As you go 0', 'Skip 0']);
+      await expect(row(page, 'Extras')).toHaveText(['6', '0', '0']);
       await chooseMix(page);
-      await expect(page.locator('.ex-foot .ex-chip')).toHaveText(['Now 3', 'As you go 1', 'Skip 2']);
+      await expect(row(page, 'Extras')).toHaveText(['3', '1', '2']);
       await checkImportLayout(page, test.info(), 'extras');
       await expect(grid).toContainText('No screens');
       await expect(grid.getByRole('radio')).toHaveCount(18);
@@ -106,7 +115,10 @@ test.describe('Extras step', () => {
     test(skip ? 'Skip all changes the draft before Finish' : 'As you go starts with nothing up front', async ({ page, studio }) => {
         await openExtras(page, studio);
         await page.getByRole('button', { name: skip ? 'Skip all extras' : 'As you go for every extra', ...exact }).click();
-        await expect(page.locator('.ex-foot')).toContainText('Nothing up front');
+        await expect(row(page, 'Extras')).toHaveText(skip ? ['0', '0', '6'] : ['0', '6', '0']);
+        await expect(foot(page)).not.toContainText('Agents side by side');
+        await expect(foot(page)).not.toContainText('Estimated time');
+        await shoot(page, skip ? 'nothing-skip' : 'nothing-as-you-go');
         await page.getByRole('button', { name: 'Save and start import', ...exact }).click();
         await expectImport(page);
         const left = page.locator('[data-group="left"] li');
@@ -114,4 +126,68 @@ test.describe('Extras step', () => {
         await expect(left.filter({ hasText: skip ? 'Skipped.' : 'Included as work reaches it.' })).toHaveCount(6);
     });
   }
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`the summary follows the choices and the agents in ${scheme} mode`, async ({ page, studio }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openExtras(page, studio);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
+      await expect(row(page, 'Extras')).toHaveText(['6', '0', '0']);
+      await expect(row(page, 'Screens')).toHaveText([/^[1-9]\d*$/, '0', '0']);
+      await expect(row(page, 'Tests')).toHaveText([/^[\d,]+$/, '0', '0']);
+      // The complexity of a selection has left the page. The one of a single extra stays in its details.
+      await expect(foot(page).locator('.ex-cx')).toHaveCount(0);
+      await expect(page.locator('.ex-side-body .ex-cx')).toHaveCount(1);
+      await expect(page.locator('.ex-main')).not.toContainText('What drives it');
+      const agents = foot(page).locator('.wfb-stepper b'), time = foot(page).locator('.ex-summary-row > b');
+      const step = (name: string) => page.getByRole('button', { name: name + ' Agents side by side', ...exact });
+      await expect(agents).toHaveText('4');
+      await shoot(page, `all-${scheme}`);
+      const four = await time.textContent();
+      for (const n of ['3', '2', '1']) { await step('Decrease').click(); await expect(agents).toHaveText(n); }
+      await expect(step('Decrease')).toBeDisabled();
+      expect(await time.textContent()).not.toBe(four);
+      // Six extras keep six agents busy, and a seventh saves no time.
+      for (let n = 2; n <= 6; n++) await step('Increase').click();
+      const six = await time.textContent();
+      await step('Increase').click();
+      await expect(agents).toHaveText('7');
+      await expect(time).toHaveText(six!);
+      await chooseMix(page);
+      await expect(row(page, 'Extras')).toHaveText(['3', '1', '2']);
+      await expect(row(page, 'Screens').nth(1)).toHaveText(/^[1-9]/);
+      await shoot(page, `mixed-${scheme}`);
+      await page.getByRole('button', { name: 'Save and start import', ...exact }).click();
+      await expectImport(page);
+      expect((studio.server.callsOf(RequestService.method.finishImportExtras).at(-1)!.request as { extras: { agents: number } }).extras.agents).toBe(7);
+      await page.locator('.ic-steps').getByRole('button', { name: /Extras/ }).click();
+      await expect(agents).toHaveText('7');
+      await expect(step('Decrease')).toBeDisabled();
+      await expect(step('Increase')).toBeDisabled();
+      await shoot(page, `saved-${scheme}`);
+    });
+  }
+
+  test('a partial count is a lower bound, and a part that is not offered has no row', async ({ page, studio }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const components = [{ name: 'apps/web', tests: 1240, testsPartial: true, screens: 53 }, { name: 'packages/ui', tests: 0, hasInterfaceComponents: true }] as ArchitectureComponent[];
+    let allowedParts = [ImportPart.TESTS, ImportPart.INTERFACE];
+    studio.server.answer(RequestService.method.getImportExtrasInventory, () => ({
+      inventory: { components }, componentPaths: components.map((c) => c.name), allowedParts,
+    }));
+    await openExtras(page, studio);
+    await expect(row(page, 'Tests')).toHaveText(['≥ 1,240', '0', '0']);
+    await expect(foot(page).getByTitle('At least 1240 tests')).toBeVisible();
+    // Nobody counted the screens.
+    await expect(row(page, 'Screens').first()).toHaveText('—');
+    await expect(foot(page)).toContainText('A time estimate is unavailable.');
+    await expect(foot(page).locator('.wfb-stepper b')).toHaveText('4');
+    await shoot(page, 'partial');
+    allowedParts = [ImportPart.INTERFACE];
+    await page.reload();
+    await expect(row(page, 'Extras')).toHaveText(['2', '0', '0']);
+    await expect(row(page, 'Tests')).toHaveCount(0);
+    await shoot(page, 'interface-only');
+  });
 });

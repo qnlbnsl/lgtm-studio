@@ -7,6 +7,9 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
+// DefaultAgents is how many builders and reviewers of an import work at the same time when the owner chose no number.
+const DefaultAgents = 4
+
 // ValidTiming rejects omitted and unknown enum values on both writes and reads.
 func ValidTiming(t web.ImportExtraChoice_Timing) bool {
 	switch t {
@@ -29,6 +32,9 @@ func DecodeExtras(raw string) (*web.ImportExtras, error) {
 		if !ValidTiming(cell.Timing) {
 			return nil, errors.New("invalid import extra timing")
 		}
+	}
+	if extras.Agents == 0 {
+		extras.Agents = DefaultAgents
 	}
 	return &extras, nil
 }

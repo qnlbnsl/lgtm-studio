@@ -762,6 +762,14 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 			wait = full
 		}
 	}
+	if caller != nil && importing && pooledRole(roleText) {
+		// An idle reviewer that takes the next task works again, so it waits for a place as a new one does.
+		if full, err := importFull(ctx, tx, lead.projectID); err != nil {
+			return StartedWorker{}, err
+		} else if full {
+			return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Reason: importAgentsFull}
+		}
+	}
 	if request.PreviousReviewer != "" && request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER && request.Branch == nil &&
 		(request.InLeadCheckout || request.Review != nil && request.Review.StartPoint != "" && len(request.Review.StartPoint) <= maxStartPointBytes) &&
 		permission == webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY && request.UserModelGrantID == "" {
@@ -1912,6 +1920,21 @@ func workerRejectedFor(r *webv1.ModelResolution, code webv1.ModelRejectionCode) 
 		}
 	}
 	return false
+}
+
+const importAgentsFull = "The import already runs as many builders and reviewers side by side as the owner chose."
+
+// importFull reports whether an import runs as many agents as the owner chose for it. The leads wait for these
+// agents, so a lead that took a place could leave none for the work. The caller holds the lock of the
+// project's machine, so two starts cannot take the same place.
+func importFull(ctx context.Context, tx *store.Tx, projectID string) (bool, error) {
+	extras, err := projects.ImportExtras(ctx, tx, projectID)
+	if err != nil || extras == nil {
+		return false, err
+	}
+	var working uint32
+	err = tx.QueryRow(ctx, `SELECT count(*) FROM agents WHERE project_id = $1 AND role IN ('builder', 'test_writer', 'reviewer') AND state IN ('starting', 'working')`, projectID).Scan(&working)
+	return working >= extras.Agents, err
 }
 
 // NoPlace reports a start that the rules allow and that finds no free place now, in the run or on

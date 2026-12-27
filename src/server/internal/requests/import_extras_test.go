@@ -79,7 +79,7 @@ func TestFinishImportExtrasRollsBackAndRepeats(t *testing.T) {
 		}
 		return delivery
 	})
-	msg := &web.FinishImportExtrasRequest{ProjectId: f.project, Extras: &web.ImportExtras{}}
+	msg := &web.FinishImportExtrasRequest{ProjectId: f.project, Extras: &web.ImportExtras{Agents: 1}}
 	finish := func() error {
 		return f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 			got, err := f.service.finishExtras(ctx, tx, msg)

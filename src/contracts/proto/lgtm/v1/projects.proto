@@ -1243,6 +1243,10 @@ message ImportExtras {
   // Server-resolved. The SHA-256 in hexadecimal of the test definition that the owner confirmed for
   // these suites. Another definition never runs in the import.
   string test_definition_sha256 = 260;
+  // How many builders and reviewers of the import work at the same time, from 1 to the agent limit of the
+  // project's machine. Absent in FinishImportExtras for 4, or for the machine's limit when that is lower. A
+  // later decision about previews keeps the saved number.
+  uint32 agents = 261;
 }
 
 // ImportExtraChoice is the owner's choice for one cell of the Extras step: a component and a kind of extra.

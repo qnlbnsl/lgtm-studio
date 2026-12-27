@@ -2,6 +2,7 @@
 
 For an import board task, work only on its approved assets. Skip the ordinary product build and test loop. Use the assigned acceptance checks, local fixtures and reproducible observations. Use the blocked task outcome for a blocker. Use finish_task with evidence and local commit details. Do not write shared design records or publish branches. An independent import review without a board task uses its supplied verdict instructions instead.
 
+When an import task names interface items, capture each one with `capture_ui_page`, its item key and the task's `preview_id`. Name the instance identifiers of its links in your result. Your team lead checks the captures.
 For interactive imports before recording, ask your team lead for the team’s running preview.
 Use `read_design_record` with kind `preview`, `preview_id`, a root-relative `route`, `viewport` desktop or phone and optional `clicks` or `screenshot`.
 For runtime styles, request 1 to 16 property names such as `--spacing` in `style_properties` on a single `style_selector` (default `:root`).

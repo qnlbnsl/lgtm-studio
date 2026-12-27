@@ -188,6 +188,15 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 		return nil, errUIScope
 	}
 	capReq, check, flow := req.GetCaptureUiPage(), req.GetCheckUiItem(), req.GetAddUiFlow()
+	// Each capture takes back the checks of the whole drawing, so checks and links follow the last one. They
+	// stay with the lead of the team.
+	if role == "builder" && capReq == nil {
+		return nil, errUIScope
+	}
+	team, err := uiTeam(ctx, tx, c, role)
+	if err != nil {
+		return nil, err
+	}
 	job := &uiJob{Action: "check", Key: check.GetKey(), Flow: flow, Masters: map[string]string{}, Links: map[string]string{}, machine: c.machine}
 	// A team supplies its preview and script. All drawing I/O goes to the
 	// project's lead, including rechecks after the team's sprint closes.
@@ -205,7 +214,7 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 		if !agents.CanSaveDrawing(level) {
 			return nil, errUISave
 		}
-		if failure, err := previews.AssignmentFailure(ctx, tx, c.projectID, c.agent); err != nil {
+		if failure, err := previews.AssignmentFailure(ctx, tx, c.projectID, team); err != nil {
 			return nil, err
 		} else if failure != nil {
 			return nil, &uiPreviewFailure{failure}
@@ -220,9 +229,9 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 	if err != nil {
 		return nil, err
 	}
-	if role == "team_lead" {
+	if role != "lead" {
 		var own bool
-		if err := tx.QueryRow(ctx, "SELECT inventory_team=$3 FROM ui_items WHERE repository_id=$1 AND item_key=$2", c.repositoryID, job.Key, c.agent).Scan(&own); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT inventory_team=$3 FROM ui_items WHERE repository_id=$1 AND item_key=$2", c.repositoryID, job.Key, team).Scan(&own); err != nil {
 			return nil, err
 		}
 		if !own {
@@ -289,7 +298,7 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 			return nil, errUIPreview
 		}
 		if err = tx.QueryRow(ctx, `SELECT v.machine_id FROM previews v JOIN import_preview_launches b ON b.preview_id=v.id
- WHERE v.id=$1 AND v.project_id=$2 AND (b.agent_id=$3 OR $4='lead' OR b.agent_id=$5)`, job.Capture.Preview, c.projectID, c.agent, role, job.owner.agent).Scan(&job.machine); err != nil {
+ WHERE v.id=$1 AND v.project_id=$2 AND (b.agent_id=$3 OR $4='lead' OR b.agent_id=$5)`, job.Capture.Preview, c.projectID, team, role, job.owner.agent).Scan(&job.machine); err != nil {
 			return nil, err
 		}
 	}
@@ -425,7 +434,7 @@ type uiQueue struct {
 	users int
 }
 
-// Wait outside the link transaction. Capture, flow edits and checks on one
+// Wait outside the link transaction. The changes, flow edits and checks of one
 // drawing share a queue. Owner saves still use the final digest comparison.
 func (s *Service) lockUI(ctx context.Context, job *uiJob) (func(), error) {
 	key := uiFile{job.owner.machine, job.owner.checkout, job.Path}
@@ -457,6 +466,19 @@ func (s *Service) lockUI(ctx context.Context, job *uiJob) (func(), error) {
 	}
 }
 
+// captureUI reads one state of the running application in the browser of its machine.
+func (s *Service) captureUI(ctx context.Context, job *uiJob, r *pb.CaptureUiPageRequest) (*uiCapture, error) {
+	capture := new(uiCapture)
+	if err := s.uiExchange(ctx, job.machine, &pb.HttpExchange{PreviewId: r.PreviewId, Capture: r.Script}, []byte{}, capture); err != nil {
+		return nil, err
+	}
+	if capture.Landed != job.Capture.Landed || !proto.Equal(capture.Script, r.Script) || len(capture.Spec) == 0 || !uiPNG(capture.Browser) {
+		return nil, errors.New("The capture did not reach the recorded route and state.")
+	}
+	capture.Preview = r.PreviewId
+	return capture, nil
+}
+
 func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.CallToolRequest) (*pb.CallToolResponse, error) {
 	job, err := uiPlan(ctx, tx, c, role, req)
 	if check := req.GetCheckUiItem(); check != nil && check.Offset == 0 && (err == nil || err == errUIMaster) {
@@ -476,8 +498,21 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 	if check := req.GetCheckUiItem(); check.GetOffset() > 0 {
 		return uiPage(ctx, tx, c.repositoryID, job.Key, check.Offset)
 	}
+	// An unfinished save can already hold the capture of this call.
+	var unfinished bool
+	if err := tx.QueryRow(ctx, "SELECT pending_save IS NOT NULL FROM ui_items WHERE repository_id=$1 AND item_key=$2", c.repositoryID, job.Key).Scan(&unfinished); err != nil {
+		return nil, err
+	}
 	return link.PreparePreview(ctx, func(ctx context.Context) (*pb.CallToolResponse, error) {
 		// No capture, render or comparison holds the link's machine lock.
+		var captured *uiCapture
+		if job.Action == "capture" && !unfinished {
+			// The browser does not touch the drawing, so the captures of several agents run at the same time. Only
+			// the changes of the drawing wait for each other.
+			if captured, err = s.captureUI(ctx, job, req.GetCaptureUiPage()); err != nil {
+				return pencilRefusal(err)
+			}
+		}
 		unlock, err := s.lockUI(ctx, job)
 		if err != nil {
 			return nil, err
@@ -503,17 +538,13 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 			}
 		}
 		if !recovered {
-			if r := req.GetCaptureUiPage(); r != nil {
-				var capture uiCapture
-				err := s.uiExchange(ctx, job.machine, &pb.HttpExchange{PreviewId: r.PreviewId, Capture: r.Script}, []byte{}, &capture)
-				if err != nil {
-					return pencilRefusal(err)
+			if job.Action == "capture" {
+				if captured == nil {
+					if captured, err = s.captureUI(ctx, job, req.GetCaptureUiPage()); err != nil {
+						return pencilRefusal(err)
+					}
 				}
-				if capture.Landed != job.Capture.Landed || !proto.Equal(capture.Script, r.Script) || len(capture.Spec) == 0 || !uiPNG(capture.Browser) {
-					return pencilRefusal(errors.New("The capture did not reach the recorded route and state."))
-				}
-				capture.Preview = r.PreviewId
-				work.Capture = capture
+				work.Capture = *captured
 			}
 			input := work
 			input.Capture.Browser = nil

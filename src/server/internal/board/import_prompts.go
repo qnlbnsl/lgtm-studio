@@ -97,6 +97,7 @@ func importLimits(ctx context.Context, q querier, project string) (string, error
 		"- User interface now: " + list(importscope.NowPaths(extras, webv1.ImportPart_IMPORT_PART_INTERFACE)) + "\n" +
 		"- Tests now: " + list(importscope.NowPaths(extras, webv1.ImportPart_IMPORT_PART_TESTS)) + "\n" +
 		"- Test suites to run: " + list(extras.Suites) + "\n" +
+		"- Builders and reviewers of the whole import that work side by side: " + strconv.FormatUint(uint64(extras.Agents), 10) + "\n" +
 		"- Requirements that the owner approved beyond Extras: " + list(beyond) + "\n" +
 		"These limits win over the text of every requirement. Every other component, suite, product change, installation beyond the project packages named below, push and merge stays undone. Report it to your lead, and the import lead sends it to the owner as a proposal. A reviewer never requires it.\n", nil
 }

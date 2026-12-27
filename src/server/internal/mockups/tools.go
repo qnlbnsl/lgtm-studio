@@ -251,6 +251,9 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 	}
 	switch tool := req.GetTool().(type) {
 	case *linkv1.CallToolRequest_DecideUiRegion:
+		if role == "builder" {
+			return toolRefusal(errInvalid)
+		}
 		extras, err := uiScope(ctx, tx, caller, role)
 		if err != nil {
 			return nil, err

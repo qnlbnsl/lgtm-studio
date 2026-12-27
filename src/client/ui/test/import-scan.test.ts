@@ -131,7 +131,7 @@ it('saves the same mixed Extras grid after a group edit, a panel edit and regrou
     inventory: { components: [{ name: 'web', tests: 2, screens: 3 }, { name: 'api', tests: 1 }] },
   }));
   const finish = vi.spyOn(settings, 'finishImportExtras').mockResolvedValue(create(FinishImportExtrasResponseSchema, {
-    extras: { cells, suites: ['web'] },
+    extras: { cells, suites: ['web'], agents: 4 },
   }));
   const show = () => render(h(ExtrasStep, { s, project, settled: false, next: () => {} }), root);
   show();
@@ -151,7 +151,7 @@ it('saves the same mixed Extras grid after a group edit, a panel edit and regrou
   expect(root.querySelector('[aria-label="Now for web"]')?.getAttribute('aria-pressed')).toBe('mixed');
   expect(root.querySelectorAll('table input:checked')).toHaveLength(3);
   await click('.ex-foot .primary');
-  expect(finish).toHaveBeenCalledWith('p', { cells, suites: [] }, 'shown', false);
+  expect(finish).toHaveBeenCalledWith('p', { cells, suites: [], agents: 4 }, 'shown', false);
   project.importExtras = { cells, suites: ['web'] };
   show();
   expect(root.querySelectorAll('table input:disabled')).toHaveLength(9);

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -141,6 +142,22 @@ func (r *importRunner) serve(ctx context.Context) {
 	go func() {
 		// An interface call is answered after the bytes that the server sends with it.
 		waiting, uploads := map[string]*linkv1.MachineCall{}, map[string][]byte{}
+		var sending sync.Mutex
+		send := func(call *linkv1.MachineCall, reply *linkv1.CallReply, part []byte, offset uint64) bool {
+			sending.Lock()
+			defer sending.Unlock()
+			if calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: reply}}) != nil {
+				return false
+			}
+			for at := uint64(0); at < uint64(len(part)); {
+				piece := part[at:min(at+32<<10, uint64(len(part)))]
+				if calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Bytes{Bytes: &linkv1.CallBytes{CallId: call.CallId, Offset: offset + at, Data: piece}}}) != nil {
+					return false
+				}
+				at += uint64(len(piece))
+			}
+			return part == nil || calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_End{End: &linkv1.CallEnd{CallId: call.CallId}}}) == nil
+		}
 		for {
 			frame, err := calls.Receive()
 			if err != nil {
@@ -167,6 +184,10 @@ func (r *importRunner) serve(ctx context.Context) {
 			switch {
 			case r.checkouts != nil && (call.GetRepositoryScan() != nil || call.GetCommitSetup() != nil):
 				r.checkouts.answer(call, reply)
+			case r.checkouts != nil && r.checkouts.site.answers(call) && call.GetHttpExchange().GetCapture() != nil:
+				// The browser captures of a machine run beside each other.
+				go func() { send(call, reply, r.checkouts.site.answer(call, upload, reply), 0) }()
+				continue
 			case r.checkouts != nil && r.checkouts.site.answers(call):
 				part = r.checkouts.site.answer(call, upload, reply)
 			case call.GetResolveObjects() != nil && r.objects != nil:
@@ -198,17 +219,7 @@ func (r *importRunner) serve(ctx context.Context) {
 			default:
 				reply.Result = &linkv1.CallReply_Error{Error: &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, Detail: "The checkout has no such file."}}
 			}
-			if calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: reply}}) != nil {
-				return
-			}
-			for at := uint64(0); at < uint64(len(part)); {
-				piece := part[at:min(at+32<<10, uint64(len(part)))]
-				if calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Bytes{Bytes: &linkv1.CallBytes{CallId: call.CallId, Offset: offset + at, Data: piece}}}) != nil {
-					return
-				}
-				at += uint64(len(piece))
-			}
-			if part != nil && calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_End{End: &linkv1.CallEnd{CallId: call.CallId}}}) != nil {
+			if !send(call, reply, part, offset) {
 				return
 			}
 		}
