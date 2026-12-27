@@ -783,8 +783,8 @@ Shipped add-ons carry Studio's version.
 ```json
 {
   "schema": 1, "id": "grok-bot", "name": "Grok bot", "kind": "control", "version": "0.6.0",
-  "line": "Lets a Grok bot automate Studio.", "by": "anneli-voss", "studio": ">=0.1.0", "license": "MIT",
-  "links": {"source": "https://github.com/anneli-voss/lgtm-grok-bot"},
+  "line": "Lets a Grok bot automate Studio.", "by": "Example author", "studio": ">=0.1.0", "license": "MIT",
+  "links": {"source": "https://example.com/lgtm-grok-bot"},
   "needs": [{"id": "studio-mcp", "version": ">=0.1.0"}],
   "may": ["projects.read", "sprints.read", "requests.read", "requests.answer", "agents.control"],
   "network": [{"host": "api.x.ai", "sends": "requests and project names", "to": "xAI"}],
@@ -805,7 +805,7 @@ The bot runs its tool loop through `http.request` to xAI and `mcp.call` to Studi
 ```json
 {
   "schema": 1, "id": "ci-runs", "name": "CI runs", "kind": "widget", "version": "2.0.1",
-  "line": "The latest workflow runs across repositories.", "by": "mira-okafor", "studio": ">=0.1.0",
+  "line": "The latest workflow runs across repositories.", "by": "Example author", "studio": ">=0.1.0",
   "license": "MIT", "may": ["runs.read"],
   "provides": {
     "widgets": [
@@ -842,7 +842,7 @@ This manifest uses merge requests, which Studio has.
 ```json
 {
   "schema": 1, "id": "release-watch", "name": "Release watch", "kind": "dashboard", "version": "1.3.0",
-  "line": "A command center for release week.", "by": "tomas-lind", "studio": ">=0.1.0", "license": "MIT",
+  "line": "A command center for release week.", "by": "Example author", "studio": ">=0.1.0", "license": "MIT",
   "may": ["requests.read", "runs.read"],
   "provides": {
     "centers": [
