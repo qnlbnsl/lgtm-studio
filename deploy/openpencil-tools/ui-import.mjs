@@ -52,7 +52,7 @@ async function edit(graph,job,begin) {
   const masters = new Map(Object.entries(job.Masters).map(([key,id]) => {
     const master = graph.getNode(id);
     if (master?.type !== 'COMPONENT') throw Error('Missing master.');
-    return [key,master.name];
+    return [key,master];
   }));
   const current = root && snapshot(graph,root);
   if (root && (job.Node || job.PendingSnapshot) && current !== job.Snapshot && current !== job.PendingSnapshot) {

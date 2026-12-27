@@ -124,7 +124,8 @@ export function toJsx(n, inLayout = false) {
     case 'instance': {
       const p = [`of=${q(n.of)}`, `name={${q(n.name)}}`];
       for (const [k, v] of Object.entries(n.variant || {})) p.push(`${k}=${q(v)}`);
-      for (const [k, v] of Object.entries(n.text || {})) p.push(`${k}={${q(v)}}`);
+      // Component text is data. Top-level props such as label and x belong to the drawing.
+      if (n.text && Object.keys(n.text).length) p.push(`properties={${q(n.text)}}`);
       if (!inLayout || n.absolute) p.push(`x={${num(n.x)}} y={${num(n.y)}}`);
       if (inLayout && n.absolute) p.push('position="absolute"');
       p.push(`w={${num(n.w)}} h={${num(n.h)}}`);

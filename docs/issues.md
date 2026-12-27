@@ -7376,3 +7376,16 @@ What must hold: a person can open and edit the finished drawing on an ordinary c
 A possible way is one design page per area, of which only the needed ones are opened.
 Every deployment mode behaves in the same way, and personal mode has less memory.
 Where: `deploy/openpencil-tools/ui-import.mjs` and `src/server/internal/mockups/ui_drawing.go`.
+
+## 2760. A placed component can show its sample text and pass the placement check
+
+Found during an import on 2026-12-27. State: fixed in the editor and the server in this change.
+The importer gave each text property to the drawing tool as a separate attribute.
+The tool reserves some of those names for the layer itself.
+The placement check stopped at the box and the identity of the component.
+What must hold: the importer assigns each text by the identifier of its property in the saved component.
+The placement check reads the bound text layers after reopening the drawing.
+A fresh check of every state finds earlier false passes.
+Only the affected pages need a new capture.
+Every deployment mode behaves in the same way.
+Where: `deploy/openpencil-tools/jsx.mjs`, `deploy/openpencil-tools/ui-spec.mjs`, and `src/server/internal/mockups/ui_drawing.go`.

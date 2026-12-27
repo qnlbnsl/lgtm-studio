@@ -92,6 +92,23 @@ test('faithful drawings pass and faulty drawings do not', async t => {
   });
   const items = [...right, ...wrong], rows = await replay(items, { jobs });
   t.diagnostic('\n' + table(rows, items));
+  await t.test('a reserved text name draws the same letters, and placement catches a stale value', async () => {
+    const sample = structuredClone(samples.find(item => item.component === 'signs-placed'));
+    sample.masters.word.defaults[0].property = 'label';
+    for (const instance of sample.script.instances) {
+      if (instance.key === 'word') instance.overrides[0].property = 'label';
+    }
+    const item = await captureSample(sample);
+    const spec = structuredClone(item.capture.spec);
+    const words = all(spec).filter(n => n.t === 'instance' && n.of === 'word');
+    // Give the second placement the first one's text while keeping its box and master.
+    words[1].text = words[0].text;
+    const [correct, stale] = await draw([item, { ...item, spec }], { jobs: 2 });
+    assert.equal(correct.placement, true, correct.problem ?? correct.error);
+    assert.deepEqual(correct.renders, rows[right.findIndex(i => i.component === sample.component)].renders);
+    assert.equal(stale.placement, false, stale.error);
+    assert.match(stale.problem, /label.*Shut.*🚀 up/);
+  });
   await t.test('a neighbouring font subset never replaces a sign or leaves an empty box', async () => {
     const signs = right.filter(item => ['signs', 'signs-entry', 'signs-words', 'japanese', 'signs-label'].includes(item.component));
     const subsets = signs.flatMap(i => i.capture.fonts).filter(f => f.from && f.data);

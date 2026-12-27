@@ -30,7 +30,7 @@ import (
 
 const uiBytes = 16 << 20
 
-var uiProperty = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{0,47}$")
+var uiProperty = regexp.MustCompile(`^[^\p{Cc}]{1,48}$`)
 var errUIMaster = store.NewDomainError("The component master and a fresh instance must pass before the screen check.")
 var errUIPath = store.NewDomainError("Ask the Import lead to register an unchanged copy of the shared drawing at a deliverable path such as " + importpaths.DefaultDrawing + " with record_design before capturing another state.")
 var errUISave = store.NewDomainError("Studio cannot save the shared drawing at the current permission level. Pause the edit until the owner allows edits without a prompt.")
@@ -135,9 +135,9 @@ func validUIScript(item *pb.UiItem, script *pb.UiPageScript) bool {
 		return false
 	}
 	valid := func(props []*pb.UiText) bool {
-		seen := map[string]bool{"of": true, "name": true, "x": true, "y": true, "w": true, "h": true, "position": true, "constructor": true, "prototype": true}
+		seen := make(map[string]bool)
 		for _, v := range props {
-			if !uiProperty.MatchString(v.GetProperty()) || seen[v.Property] {
+			if !uiProperty.MatchString(v.GetProperty()) || strings.TrimSpace(v.Property) == "" || seen[v.Property] {
 				return false
 			}
 			seen[v.Property] = true

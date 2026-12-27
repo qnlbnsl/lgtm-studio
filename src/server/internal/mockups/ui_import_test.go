@@ -230,9 +230,21 @@ func TestUIScriptScope(t *testing.T) {
 	if !validUIScript(screen, script) || validUIScript(component, script) {
 		t.Fatal("screen selector")
 	}
-	script.Instances[0].Overrides[0].Property = "of"
+	for _, name := range []string{"of", "x", "name", "constructor", "prototype", "two words", "with-dash"} {
+		script.Instances[0].Overrides[0].Property = name
+		if !validUIScript(screen, script) {
+			t.Fatalf("rejected text property %q", name)
+		}
+	}
+	script.Instances[0].Overrides = append(script.Instances[0].Overrides, &link.UiText{Property: "with-dash"})
 	if validUIScript(screen, script) {
-		t.Fatal("instance may not choose a master by override")
+		t.Fatal("accepted duplicate property")
+	}
+	for _, name := range []string{"", " ", "bad\nname", strings.Repeat("x", 49)} {
+		script.Instances[0].Overrides = []*link.UiText{{Property: name}}
+		if validUIScript(screen, script) {
+			t.Fatalf("accepted invalid property %q", name)
+		}
 	}
 	script.Instances = nil
 	script.Route = "//outside"

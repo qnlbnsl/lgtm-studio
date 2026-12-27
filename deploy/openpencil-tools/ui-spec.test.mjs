@@ -3,6 +3,7 @@ import test from 'node:test';
 import { backdropProblem, flowSource, importedRoot, renderSpec, snapshot, replaceTree } from './ui-spec.mjs';
 
 const frame = { t:'frame',name:'button',x:0,y:0,w:100,h:20 };
+const button = new Map([['k',{name:'Button',componentPropertyDefinitions:[{name:'Label',type:'TEXT',id:'0:7'}]}]]);
 const job = { Key:'1234',Name:'button',Kind:'component',Capture:{
   script:{defaults:[{property:'Label',value:'Save'}]},
   spec:{ ...frame,children:[{...frame,t:'text',text:'Old',prop:'Label',font:'Inter',size:12,weight:400,lh:14,color:'#fff'}] }
@@ -15,8 +16,8 @@ test('A master default is separate from a deliberately empty instance label',()=
     script:{ instances:[{key:'k',overrides:[{property:'Label'}]}] },
     spec:{ ...frame,children:[{...frame,t:'instance',of:'k',text:{Label:''}}] }
   }};
-  const out = renderSpec(screen,new Map([['k','Button']]));
-  assert.match(out.jsx,/<Instance\b[^>]*\bLabel\s*=\s*\{\s*""\s*\}/);
+  const out = renderSpec(screen,button);
+  assert.ok(out.jsx.includes('properties={{"0:7":""}}'));
   assert.deepEqual(out.placements,['k']);
   assert.throws(()=>renderSpec(screen,new Map()));
   assert.throws(()=>renderSpec({...job,Capture:{script:{},spec:{...frame,t:'svg',markup:'<svg onload="boom"></svg>'}}},new Map()));
@@ -29,8 +30,8 @@ test('A text keeps the room of its pictures and its property',()=>{
   assert.ok(draw('Open').includes('property("Label", "Save")'));
   const screen=shown=>({...job,Kind:'screen',Capture:{script:{instances:[{key:'k',overrides:[{property:'Label',value:'Save'}]}]},
     spec:{...frame,children:[{...frame,t:'instance',of:'k',text:{Label:'Save'},shown}]}}});
-  assert.ok(renderSpec(screen({Label:room}),new Map([['k','Button']])).jsx.includes(`Label={"${room}"}`));
-  assert.throws(()=>renderSpec(screen({Other:room}),new Map([['k','Button']])));
+  assert.ok(renderSpec(screen({Label:room}),button).jsx.includes(`properties={{"0:7":"${room}"}}`));
+  assert.throws(()=>renderSpec(screen({Other:room}),button));
 });
 
 test('A component captured without the page behind it asks for a new capture', () => {
@@ -68,6 +69,27 @@ function drawing() {
   add('page',null,'CANVAS','Page');
   return {graph,nodes,add};
 }
+
+test('Placement checks the expanded text even when the assignment is right',async()=>{
+  const {placementProblem}=await import('./ui-spec.mjs');
+  const {graph,add}=drawing();
+  const box={x:0,y:0,width:100,height:20,visible:true,opacity:1,fills:[]};
+  const root=add('root','page','FRAME','Screen',box);
+  add('master','page','COMPONENT','Button',button.get('k'));
+  add('i','root','INSTANCE','Button',{...box,componentId:'master',componentPropertyAssignments:{'0:7':''}});
+  add('inner','i','FRAME','Body');
+  const refs=[{propertyId:'0:7',field:'TEXT'}];
+  add('a','inner','TEXT','First',{componentPropertyReferences:refs,text:''});
+  const last=add('b','inner','TEXT','Last',{componentPropertyReferences:refs,text:'Old'});
+  const instance={...frame,t:'instance',of:'k',text:{Label:''}};
+  const problem=()=>placementProblem(graph,root,{Kind:'screen',Masters:{k:'master'},
+    Capture:{spec:{...frame,children:[instance]}}});
+  assert.match(problem(),/Last.*Label.*captured as "".*drawn as "Old"/);
+  last.text='';
+  assert.equal(problem(),'');
+  instance.text={Other:'New'};
+  assert.match(problem(),/Other.*New.*missing/);
+});
 
 test('An inserted sibling retains the linked instance and remaps references',()=>{
   const {graph,nodes,add}=drawing();
