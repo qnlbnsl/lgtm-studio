@@ -7043,25 +7043,6 @@ What must hold: the check, the brief and the delivery of an import always use th
 Every deployment mode with GitHub is affected by the first case.
 Where: `returnToImport` in `src/server/internal/board/import_previews.go`; `src/server/internal/board/import_prompts.go`.
 
-## 2715. The lead of an import team runs the type check for every builder
-
-Found on 2026-12-26 in a real import. State: open. Priority: P2.
-The builders have no installed packages in their folders, so each of them sends its commit to the lead, who copies the files, runs the checks and answers.
-One lead was woken 86 times in 50 minutes, and four builders waited because their messages were notes that wake nobody.
-What must hold: a builder can run the checks that its task names, without its lead.
-Every deployment mode behaves in the same way.
-Where: the briefs of an import in `src/server/internal/board`; the preparation of a checkout in `src/runner/internal/checkout`.
-
-## 2716. The privacy check fails in the sandbox of a Codex agent
-
-Found on 2026-12-26 in a real import. State: open. Priority: P2.
-`scripts/check-private.mjs` starts Git, and the sandbox refuses it.
-The agent then asks for more rights, the request is refused by itself for a reviewer, and the turn ends without a result.
-It happened to three reviewers and two builders on one day.
-What must hold: a check that a repository asks of its agents runs in the rights that the agents have, or the agent says so and continues.
-Every deployment mode behaves in the same way.
-Where: `scripts/check-private.mjs`; the permission levels in `src/runner/internal/agents`.
-
 ## 2717. The preview browser cannot show a page that frames another approved preview
 
 Found on 2026-12-26 in a real import. State: open. Priority: P3.

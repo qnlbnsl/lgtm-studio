@@ -28158,6 +28158,46 @@ A reviewer that gives a verdict or findings with the outcome `blocked` is told h
 The fix applies in all four deployment modes.
 The checks include `TestTaskReviewWithFindingsAndExplanation`, `TestTaskPassNeedsTheIdentifierOfItsCheck`, `TestPassRefusalKeepsEveryKindOfProblem`, `TestProductPassRefusesPlaceholders`, `TestFindingsOfATaskReview` and `TestChecklist`.
 
+## 2715. The lead of an import team runs the type check for every builder
+
+Found on 2026-12-26 in a real import. State: closed.
+The builders had no installed packages in their folders, so each of them sent its commit to the lead, who copied the files, ran the checks and answered.
+One lead was woken 86 times in 50 minutes, and four builders waited because their messages were notes that wake nobody.
+The sandbox of Studio was not the cause: it lets a builder write in its own worktree and reach a package registry, and nobody had tried an installation.
+The briefs were the cause: they left every installation undone and gave only Studio the permission to install packages, so the leads forbade it to their builders.
+
+The brief of an import now says who runs a check that needs project packages:
+
+- With the permission to prepare, a builder installs the locked packages once in its own worktree, with install scripts turned off, and runs the checks of its task there.
+  The builders share no packages.
+- Without that permission, a builder installs nothing, finishes its task and names the checks that did not run.
+  The lead runs them once on the integrated work, and no builder waits for them.
+
+The own sandbox of Codex blocks every download at the levels below Full access.
+A Codex builder may therefore ask once for this one installation, which then still runs inside the sandbox of Studio, and the checks after it need no further right.
+If the installation is refused or fails, the builder finishes its task and names the checks that did not run.
+On macOS a Codex agent reaches only the service of its model, so there it always takes this last way.
+Every deployment mode behaves in the same way.
+The checks are `TestBuilderInstallsPackagesInItsOwnWorktree` and `TestImportBriefsCarryTheLimits`.
+Where: `src/server/internal/board/import_prompts.go`; `src/server/internal/teams/roles/shipped/builder.md`; `src/server/internal/teams/roles/shipped/team-lead.md`.
+
+## 2716. The privacy check fails in the sandbox of a Codex agent
+
+Found on 2026-12-26 in a real import. State: closed.
+`scripts/check-private.mjs` ended with the error `spawnSync git EPERM`.
+The agent then asked for more rights, the request was refused, and the turn ended without a result.
+It happened to three reviewers and two builders on one day.
+Git was not refused: it ran and returned the whole list of files.
+The sandbox of Codex refuses the system calls of a network, and `shutdown` is one of them.
+Node.js gives a child process a pipe for its input by default, closes it with that call, and reports the refusal as an error of the child process.
+The script now gives Git no input, so Node.js does not make the call, and the check runs with read-only rights.
+The script `scripts/texts-extract.mjs` had the same fault and the same repair.
+No permission level changed, because the ordinary read-only commands of Git already work for a Codex reviewer.
+A script of another repository that starts a child process in this way still fails in the sandbox of Codex, and the agent then names the check that did not run.
+Every deployment mode behaves in the same way.
+The check is `TestPrivacyCheckRunsWithoutShutdown`.
+Where: `scripts/check-private.mjs`; `scripts/texts-extract.mjs`.
+
 ## 2718. The progress of an import hides the work that is finished
 
 Found on 2026-12-26 in a real import. State: closed.

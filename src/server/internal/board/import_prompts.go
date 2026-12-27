@@ -14,6 +14,14 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
 
+// A worktree of a builder starts without installed packages. These texts say who runs a check that
+// needs them, so that no builder waits for its lead (issue 2715). The owner's preview permission
+// covers the installation, and the install scripts stay off as they do for a preview.
+const (
+	importOwnPackages = "Project packages: The preview permission also covers the locked packages in a builder's own worktree. If a check of a build task needs them, the builder installs them there once with the repository's lockfile command and with install scripts turned off, for example pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile or npm ci --ignore-scripts. The builder then runs the check itself and names the command and its exit code in finish_task. Never link, copy or share installed packages between folders. If the installation is refused or fails, finish the task and name each check that did not run. A reviewer installs nothing and reads the recorded results. The team lead names these checks in the task and does not run them for a builder.\n"
+	importNoPackages  = "Project packages: No builder or reviewer installs any. If a check needs missing packages, the builder finishes the task without it and names it in finish_task. The team lead runs the named checks once on the integrated work if its worktree has the packages, and otherwise reports them as not run. No builder waits for them.\n"
+)
+
 // Share the public choice labels, never private owner notes. The agreed
 // requirement carries any custom strategy from the conversation.
 func importPreviewInstructions(ctx context.Context, q querier, project string) (string, error) {
@@ -28,15 +36,17 @@ func importPreviewInstructions(ctx context.Context, q querier, project string) (
 		return "", err
 	}
 	policy := "For [components:linked] and [components:standalone] follow the approved preview strategy. An approved independent or custom recreation may use clearly marked recreated components even when reusable originals exist. Otherwise reuse available product components. Check source links, local fixture wiring, demos and interactions in either case.\n"
+	packages := importNoPackages
 	switch setup {
 	case "prepare":
+		packages = importOwnPackages
 		policy = "Preview permission: Prepare when needed.\n" + policy
 	case "manual":
 		policy = "Preview permission: Run with existing packages. The owner handles preparation.\n" + policy
 	case "skip":
 		policy = "Preview permission: Skip previews. Defer runtime checks.\n" + policy
 	}
-	policy = importPathBrief + limits + policy
+	policy = importPathBrief + limits + policy + packages
 	if detail == "" {
 		return policy, nil
 	}
@@ -85,7 +95,7 @@ func importLimits(ctx context.Context, q querier, project string) (string, error
 		"- Tests now: " + list(importscope.NowPaths(extras, webv1.ImportPart_IMPORT_PART_TESTS)) + "\n" +
 		"- Test suites to run: " + list(extras.Suites) + "\n" +
 		"- Requirements that the owner approved beyond Extras: " + list(beyond) + "\n" +
-		"These limits win over the text of every requirement. Every other component, suite, installation, product change, push and merge stays undone. Report it to your lead, and the import lead sends it to the owner as a proposal. A reviewer never requires it.\n", nil
+		"These limits win over the text of every requirement. Every other component, suite, product change, installation beyond the project packages named below, push and merge stays undone. Report it to your lead, and the import lead sends it to the owner as a proposal. A reviewer never requires it.\n", nil
 }
 
 // A fresh session has no earlier turns. Only Define can replay discovery.
