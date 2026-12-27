@@ -112,7 +112,7 @@ func TestUIRuntimeDiagnostics(t *testing.T) {
 		global.innerWidth=1280;global.innerHeight=800;
 		global.window={scrollTo(){},uiCapture:{freeze(){}}};
 		global.document={images:[],fonts:{ready:true},documentElement:{scrollWidth:1280,scrollHeight:7000}};
-		const page={setDefaultTimeout(){},clock:{setFixedTime(){}},goto:()=>({ok:()=>true}),
+		const page={on(){},mainFrame:()=>({childFrames:()=>[]}),setDefaultTimeout(){},clock:{setFixedTime(){}},goto:()=>({ok:()=>true}),
 			addStyleTag(){},locator:()=>({waitFor(){},evaluate:()=>[]}),evaluate:fn=>fn()};
 		const context={routeWebSocket(){},route(){},addInitScript(){},newPage:()=>page};
 		exports.chromium={executablePath:()=>process.execPath,launch:()=>({close(){},newContext:()=>context})};`)
