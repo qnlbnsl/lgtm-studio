@@ -71,23 +71,12 @@ type sandboxLaunch struct {
 	// read-only at its own path.
 	AttachmentsFolder string `json:",omitempty"`
 	// Scope starts the sandbox in the agents' slice, when the machine has limits (rule 51e).
-	Scope *sandboxScope `json:",omitempty"`
+	Scope *sandbox.Scope `json:",omitempty"`
 	// Pasta gives the sandbox a private network joined by this pasta (sprint B, rule 52). Empty
 	// shares the machine's network, on a machine whose private network does not work (rule 57).
 	Pasta string `json:",omitempty"`
 	// PastaSHA256 checks a pinned copy that is not owned by root.
 	PastaSHA256 [32]byte `json:",omitempty"`
-}
-
-// sandboxScope is the command line of a systemd user scope in the agents' slice, which comes before
-// the sandbox's, and the variables with which systemd-run reaches the user's manager. The scope
-// removes those variables before the sandbox starts.
-type sandboxScope struct {
-	Prefix    []string
-	Variables []string `json:",omitempty"`
-	Systemctl string   `json:",omitempty"`
-	// Unit is assigned by the guard supervisor for this invocation.
-	Unit string `json:",omitempty"`
 }
 
 // errIsolationUnavailable fails a start on a machine whose sandbox did not pass its probe, or whose
@@ -434,7 +423,7 @@ func (i *Isolation) attach(launch adapterLaunch, result sandbox.Result, digest [
 	}
 	if result.Limits != nil && i.limiter != nil {
 		if prefix := i.limiter.Wrap(sandbox.Command{}).Args; len(prefix) > 0 {
-			box.Scope = &sandboxScope{Prefix: prefix, Variables: slices.Clone(i.opts.ScopeVariables), Systemctl: i.limiter.ControlProgram()}
+			box.Scope = &sandbox.Scope{Prefix: prefix, Variables: slices.Clone(i.opts.ScopeVariables), Systemctl: i.limiter.ControlProgram()}
 		}
 	}
 	// Sprint B: a machine whose private network works gives each start its own (rules 52 and 57).
@@ -749,7 +738,7 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	// sandbox when pasta fails. A sandbox that never starts ends the wait when the plan closes.
 	plan.JoinNetwork()
 	if scope := box.Scope; scope != nil {
-		command.Args = append(scope.commandPrefix(), command.Args...)
+		command.Args = append(scope.CommandPrefix(), command.Args...)
 		command.Path = scope.Prefix[0]
 		// systemd-run reaches the user's manager through these, and the scope removes them inside.
 		env = append(slices.Clone(env), scope.Variables...)

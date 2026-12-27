@@ -5,7 +5,8 @@
 // A registered site keeps its own process. A managed preview starts in its own
 // process tree with the runner's base environment and PORT. The preview is running when an HTTP or HTTPS readiness probe on loopback
 // succeeds within 120 seconds; otherwise, or when its process ends, it has failed, with the last
-// 2 KiB of its output as the error. StopPreviewCommand ends the tree through a Windows
+// 2 KiB of its output as the error. A preview that exceeds the tree's memory limit reports
+// that reason in place of its output. StopPreviewCommand ends the tree through a Windows
 // job or a Unix process group. A runner restart stops its previews, and the next runner reports each one
 // as stopped. A managed preview also ends with its folder: the runner stops it before it removes
 // the folder, and a preview whose folder is gone stops by itself.
@@ -15,6 +16,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -33,6 +35,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sandbox"
 )
 
 // Limits of a preview, from the rules of "Previews".
@@ -49,8 +52,11 @@ const (
 	readyPoll = 100 * time.Millisecond
 	// drainWait bounds the wait for the last output of a process that ended.
 	drainWait = time.Second
-	// folderPoll is how often a running preview checks that its folder still exists.
-	folderPoll = time.Second
+	// A cold load of this website used about 1.4 GiB across Vite and its helpers.
+	// Leave room for rebuilds and additional routes.
+	previewMemoryLimit = 4 << 30
+	// Check the folder and memory during startup as well as after readiness.
+	previewPoll = time.Second
 	// stateFile is the file of the state folder that lists the previews that run.
 	stateFile = "previews.json"
 )
@@ -98,11 +104,12 @@ type Options struct {
 // Runner runs the previews of one machine. It is safe for concurrent use. A nil Runner answers
 // every command unsupported and holds no preview.
 type Runner struct {
-	opts   Options
-	logger *slog.Logger
-	ctx    context.Context
-	cancel context.CancelFunc
-	wait   sync.WaitGroup
+	memoryLimit uint64
+	opts        Options
+	logger      *slog.Logger
+	ctx         context.Context
+	cancel      context.CancelFunc
+	wait        sync.WaitGroup
 
 	mu       sync.Mutex
 	previews map[string]*preview
@@ -143,6 +150,10 @@ type preview struct {
 	group         int
 	processRecord record
 	stopTree      func(time.Duration)
+	scope         *sandbox.Scope
+	memoryBytes   func() uint64
+	endOnce       sync.Once
+	overLimit     bool // Set only by the call that ends the process tree.
 	output        *ring
 	endpoint      *endpoint
 	stopped       chan struct{}
@@ -169,7 +180,8 @@ func New(opts Options) (*Runner, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &Runner{
-		opts: opts, logger: logger, ctx: ctx, cancel: cancel,
+		memoryLimit: previewMemoryLimit,
+		opts:        opts, logger: logger, ctx: ctx, cancel: cancel,
 		previews: make(map[string]*preview), ended: make(map[string]endReport),
 		leaving: make(map[string]bool),
 	}
@@ -350,6 +362,7 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 		if err != nil {
 			return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_SANDBOX, "The preview sandbox is unavailable.")
 		}
+		p.scope = r.limitPreview(ctx, cmd)
 	}
 	cleanup := func() {
 		if scratch != "" {
@@ -374,7 +387,7 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 	}
 	cmd.Stdin = nil
 	cmd.Stdout, cmd.Stderr = write, write
-	stop, err := startTree(cmd)
+	stop, err := p.startTree(cmd)
 	if err != nil {
 		cleanup()
 		r.mu.Unlock()
@@ -394,7 +407,7 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 	if err := r.remember(p.processRecord); err != nil {
 		r.logger.Warn("previews_state_unwritable", "preview_id", id, "message", err.Error())
 	}
-	go r.watchFolder(p, dir, folder)
+	go r.watchPreview(p, dir, folder)
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
@@ -451,7 +464,10 @@ func (r *Runner) follow(p *preview, cmd *exec.Cmd, drained <-chan struct{}, emit
 		reason, detail = web.PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED, detailExited
 	default:
 	}
-	r.endGroup(p)
+	if r.endGroup(p) {
+		r.memoryFailure(p, emit)
+		return
+	}
 	select {
 	case <-drained:
 	case <-time.After(drainWait):
@@ -485,10 +501,19 @@ func (p *preview) in(folder string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
-// watchFolder stops a preview whose folder is gone, whoever removed it. It needs no server. A new
-// folder at the same path is not the preview's.
-func (r *Runner) watchFolder(p *preview, dir string, folder os.FileInfo) {
-	timer := time.NewTicker(folderPoll)
+// The preview's own output must never replace the memory diagnostic.
+func (r *Runner) memoryFailure(p *preview, emit Emit) {
+	r.logger.Warn("preview_memory_limit", "preview_id", p.id, "limit_bytes", r.memoryLimit)
+	r.finish(p, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, failure{
+		web.PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED,
+		fmt.Sprintf("The preview exceeded its memory limit of %g GiB.", float64(r.memoryLimit)/(1<<30)),
+	})
+}
+
+// A new folder at the same path is not the preview's. Without a kernel
+// limit, sample the process tree on the same timer.
+func (r *Runner) watchPreview(p *preview, dir string, folder os.FileInfo) {
+	timer := time.NewTicker(previewPoll)
 	defer timer.Stop()
 	for {
 		select {
@@ -499,6 +524,15 @@ func (r *Runner) watchFolder(p *preview, dir string, folder os.FileInfo) {
 		case <-r.ctx.Done():
 			return
 		case <-timer.C:
+		}
+		if p.scope == nil && p.memoryBytes() > r.memoryLimit {
+			// Stop even if the link is still numbering an earlier report.
+			// The leader's exit wakes follow during a probe or while serving.
+			p.endOnce.Do(func() {
+				p.overLimit = true
+				p.stopTree(0)
+			})
+			return
 		}
 		current, err := os.Stat(dir)
 		if errors.Is(err, os.ErrNotExist) || err == nil && !os.SameFile(folder, current) {
@@ -608,10 +642,16 @@ func (r *Runner) waitReady(p *preview) *endpoint {
 	}
 }
 
-// endGroup waits for the preview leader after stopping its process tree.
-func (r *Runner) endGroup(p *preview) {
-	p.stopTree(r.opts.StopGrace)
+// endGroup waits for the leader and reports whether the runner or the kernel
+// ended this tree for exceeding its memory limit.
+func (r *Runner) endGroup(p *preview) bool {
+	p.endOnce.Do(func() { p.stopTree(r.opts.StopGrace) })
 	<-p.exited
+	memory, failed := p.scope.End()
+	if failed {
+		p.scope.ResetFailed()
+	}
+	return p.overLimit || memory
 }
 
 // finish reserves the last report before freeing the ID for another start.

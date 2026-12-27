@@ -28221,3 +28221,37 @@ After the end of an import, the owner can start a preview of their own again.
 Every deployment mode behaves in the same way.
 The missing limit on the memory of a preview is issue 2725.
 The checks include `TestPreviewsEndWithTheirProject`, `TestPreviewEndsWithItsFolder`, `TestLeaveStopsThePreviewsOfOneFolder`, `TestRemovedWorktreeStopsItsPreview` and `TestPreviewEndsWithItsOwner`.
+
+## 2725. A preview has no limit on its memory
+
+Found on 2026-12-26 in a real import. State: closed.
+One preview held more than 9 gigabytes after three hours.
+The runner isolated the preview and could stop its process group, but the preview ran outside the agents' memory controls.
+The runner limited the output it kept and never measured the processes that produced it.
+
+On 2026-12-27, Studio set a limit of 4 gibibytes for the entire process tree of each preview the runner starts.
+Loading this website through Vite used about 1.4 gibibytes in a local check.
+The limit leaves room for rebuilds and more pages.
+On Linux, the runner uses a separate systemd scope after checking that the kernel enforces the limit.
+On macOS and on Linux without that support, it checks the resident memory of the tree once per second.
+On Windows, it checks the peak memory of the job once per second.
+These checks cover startup and serving.
+A website that the owner shares from an existing process stays outside the limit.
+
+The runner identifies the preview and reports a failed exit with the memory limit as the diagnostic.
+The agent can read the reason and retry the same preview.
+A successful response clears the import failure.
+Every deployment mode behaves in the same way.
+The checks are `TestPreviewMemoryLimit`, `TestPreviewScopeMemoryLimit` and `TestManagedImportPreview`.
+
+## 2732. A preview of an import can start again after the import ended
+
+Found on 2026-12-26 by reading. State: closed.
+An agent could still be working after the import ended and its previews stopped.
+Both the agent's launch and a manual restart checked the assignment and the stage without checking whether the import still ran.
+
+On 2026-12-27, both routes began requiring an import in progress with no request to end it.
+The server checks the project in the same transaction that queues the launch.
+The owner can still start a separately defined preview after the import ends.
+Every deployment mode behaves in the same way.
+The checks are `TestManagedImportPreview` and `TestPreviewsEndWithTheirProject`.

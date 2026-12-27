@@ -7124,16 +7124,6 @@ What must hold: the share follows the visible pixels, and the limit of 90% appli
 Every deployment mode behaves in the same way.
 Where: `tools/ui-capture/studio.mjs`.
 
-## 2725. A preview has no limit on its memory
-
-Found on 2026-12-26 in a real import. State: open. Priority: P1.
-One of the previews of issue 2724 held more than 9 gigabytes after three hours, and four of them held about 14 gigabytes together.
-Nothing in Studio showed the memory.
-Issue 2724 ends the previews that nobody needs any more, but a preview that is still needed can grow without a limit.
-What must hold: a preview that takes too much memory is stopped and named.
-Every deployment mode behaves in the same way.
-Where: `src/runner/internal/previews/run.go`; `src/server/internal/previews/service.go`.
-
 ## 2726. A few rare sequences still leave a preview running or repeat an action
 
 Found on 2026-12-26 in the review of issue 2724. State: open. Priority: P2.
@@ -7211,16 +7201,6 @@ What must hold: an agent of the map saves its descriptions with every harness, a
 Every deployment mode behaves in the same way.
 Explorers and reviewers keep the plan mode, because they work in a checkout.
 Where: `levelMode` in `src/runner/internal/agents/level.go`.
-
-## 2732. A preview of an import can start again after the import ended
-
-Found on 2026-12-26 by reading. State: open. Priority: P2.
-The end of an import marks its previews as replaced and stops them.
-A start of such a preview checks the agent and the stage, but it does not check that the import still runs.
-The preview can therefore start again while the agent is still stopping, and nothing stops it later.
-What must hold: a preview that an import manages starts only while the import runs, and a preview that the owner defined can still be opened after it.
-Every deployment mode behaves in the same way.
-Where: both start routes of a preview in `src/server/internal/display/`.
 
 ## 2733. The image of the Windows worker asks for a package that does not exist
 
