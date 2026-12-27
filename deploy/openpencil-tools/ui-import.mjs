@@ -5,6 +5,8 @@ import { ALL_TOOLS } from '@open-pencil/core/tools';
 import { FigmaAPI, flushPendingLayout } from '@open-pencil/core/figma-api';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
+import { parseColor } from '@open-pencil/scene-graph/color';
+import { ellipticalGradientTransform, linearGradientTransformFromAxes } from '@open-pencil/scene-graph/gradient';
 import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@open-pencil/scene-graph';
 import { checkedRoots, backdropProblem, flowSource, importedRoot, instances, markForeignText, pictureNote, placementProblem, renderSpec, replaceTree, snapshot } from './ui-spec.mjs';
 import { renderLayer } from './ui-render.mjs';
@@ -19,6 +21,18 @@ async function save(graph) {
   await Bun.write(file,data);
 }
 const render = ALL_TOOLS.find(tool=>tool.name==='render');
+
+// The colour of a shape can be the number of a gradient, which the tool's own reader of icons does not know.
+function withGradient(paint,paints,{x,y,width,height}) {
+  const { r,g,b } = paint.color, found = paints[(Math.round(r*255)<<16 | Math.round(g*255)<<8 | Math.round(b*255)) - 1];
+  if (!found) return paint;
+  if (found.color) { const c = parseColor(found.color); return { ...paint,color:{...c,a:1},opacity:c.a }; }
+  const [start,end,side] = found.points.map(([u,v]) => ({ x:(u-x)/width,y:(v-y)/height }));
+  const gradientStops = found.stops.map(({at,color,opacity}) => { const c = parseColor(color); return { position:at,color:{...c,a:c.a*opacity} }; });
+  return { ...paint,opacity:found.opacity,color:gradientStops[0].color,gradientStops,
+    type:found.linear ? 'GRADIENT_LINEAR' : 'GRADIENT_RADIAL',
+    gradientTransform:found.linear ? linearGradientTransformFromAxes(start,end,{ x:side.x-start.x,y:side.y-start.y }) : ellipticalGradientTransform(start,end,side) };
+}
 
 function prepareCheck(graph,job) {
   const root = importedRoot(graph,job);
@@ -76,7 +90,7 @@ async function edit(graph,job,begin) {
         delete retained[source];
       }
     }
-    const { jsx,images } = renderSpec(job,masters);
+    const { jsx,images,gradients } = renderSpec(job,masters);
     const before = new Set(graph.getPages(true).flatMap(page=>page.childIds));
     const figma = new FigmaAPI(graph);
     // Measure only newly authored text with the captured fonts. Existing
@@ -99,7 +113,7 @@ async function edit(graph,job,begin) {
     const labels = [], markers = new Map();
     function collect(n) {
       if (n.type==='TEXT') labels.push(n.id);
-      if (images.length) markers.set(n.name,n.id);
+      if (images.length || gradients.length) markers.set(n.name,n.id);
       graph.getChildren(n.id).forEach(collect);
     }
     collect(fresh);
@@ -109,6 +123,14 @@ async function edit(graph,job,begin) {
       const image = figma.createImage(Uint8Array.from(atob(item.data),c=>c.charCodeAt(0)));
       layer.fills = [{type:'IMAGE',scaleMode:'FILL',imageHash:image.hash}];
       layer.name = item.name;
+      if (item.clear) layer.effects = layer.effects.map(e=>e.type==='DROP_SHADOW' ? {...e,showShadowBehindNode:false} : e);
+    }
+    for (const { marker,name,paints } of gradients) {
+      const icon = graph.getNode(markers.get(marker));
+      if (!icon) throw Error('Missing icon.');
+      graph.updateNode(icon.id,{name});
+      const shapes = n => n.type==='VECTOR' ? [n] : graph.getChildren(n.id).flatMap(shapes);
+      for (const n of shapes(icon)) graph.updateNode(n.id,{ fills:n.fills.map(p=>withGradient(p,paints,n)),strokes:n.strokes.map(p=>withGradient(p,paints,n)) });
     }
     if (labels.length) {
       await prepareGraphFonts(graph,labels);

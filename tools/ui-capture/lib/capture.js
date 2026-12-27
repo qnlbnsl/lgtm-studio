@@ -120,10 +120,14 @@
     // Nothing is drawn for a space or for a sign that only joins others.
     for (const [c] of characters(text)) if (/[^\s\p{Default_Ignorable_Code_Point}]/u.test(c)) look.text.add(c);
   }
+  // The characters of ordinary western text.
+  const COMMON = [...Array(95).keys()].map((i) => String.fromCharCode(32 + i)).join('') + [...Array(96).keys()].map((i) => String.fromCharCode(160 + i)).join('') + '\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026';
   // The outlines of a few characters of a font file, as a small font. It is null when the file forbids a copy in
   // a document that people edit (the embedding flag fsType), when it has colours, axes or other outlines than
   // TrueType ones, when the letters are only made bold by the browser or have the other slant, or when it lacks a character.
-  function subset(buffer, name, text, bold, italic) {
+  // Whole texts need the distances between letters and the joined letters too. With `whole`, the font keeps the
+  // tables for them, and every glyph keeps its number, because those tables use the numbers.
+  function subset(buffer, name, text, bold, italic, whole = false) {
     const d = new DataView(buffer), u16 = (o) => d.getUint16(o), u32 = (o) => d.getUint32(o);
     const tag = (o) => String.fromCharCode(...new Uint8Array(buffer, o, 4));
     const tablesAt = (o) => new Map(Array.from({ length: u16(o + 4) }, (_, i) => o + 12 + i * 16).map((t) => [tag(t), { at: u32(t + 8), size: u32(t + 12) }]));
@@ -164,11 +168,14 @@
       }
       return 0;
     };
-    const codes = [...new Set([...text].map((c) => c.codePointAt(0)))].sort((a, b) => a - b), old = [0], fresh = new Map([[0, 0]]);
-    const take = (g) => { if (!fresh.has(g)) { fresh.set(g, old.length); old.push(g); } return fresh.get(g); };
+    // Two screens with other words then get the same font, so a group of them draws each like a screen alone.
+    const usual = whole ? [...COMMON].filter((c) => !text.includes(c) && glyphOf(c.codePointAt(0))) : [];
+    const codes = [...new Set([...text, ...usual].map((c) => c.codePointAt(0)))].sort((a, b) => a - b), old = [0], fresh = new Map([[0, 0]]);
+    const take = (g) => { if (!fresh.has(g)) { fresh.set(g, whole ? g : old.length); old.push(g); } return fresh.get(g); };
     const pairs = codes.map((code) => [code, glyphOf(code)]);
     if (pairs.some(([, g]) => !g)) return null;
     for (const pair of pairs) pair[1] = take(pair[1]);
+    if (whole && tables.has('GSUB')) joined(d, at('GSUB'), fresh, take);
     // Glyphs without the instructions for small screens. A glyph can be made of others, which come along.
     const long = u16(at('head') + 50), offset = (g) => at('glyf') + (long ? u32(at('loca') + g * 4) : u16(at('loca') + g * 2) * 2), glyphs = [];
     for (let i = 0; i < old.length; i++) {
@@ -193,9 +200,15 @@
     const copy = (t, size = tables.get(t).size) => new Uint8Array(buffer.slice(at(t), at(t) + size));
     const make = (size, fill) => { const v = new DataView(new ArrayBuffer(size)); fill(v); return new Uint8Array(v.buffer); };
     const edit = (bytes, fill) => { fill(new DataView(bytes.buffer)); return bytes; };
+    if (whole) {
+      const kept = new Map(old.map((g, i) => [g, glyphs[i]]));
+      old.splice(0, old.length, ...Array(u16(at('maxp') + 4)).keys());
+      glyphs.splice(0, glyphs.length, ...old.map((g) => kept.get(g) ?? new Uint8Array()));
+    }
     const padded = glyphs.map((g) => g.length + 3 & ~3), places = padded.reduce((all, size) => [...all, all.at(-1) + size], [0]);
     const wide = u16(at('hhea') + 34);
     const out = [
+      ...(whole ? ['GDEF', 'GPOS', 'GSUB'].filter((t) => tables.has(t)).map((t) => [t, copy(t)]) : []),
       ...(tables.has('OS/2') ? [['OS/2', copy('OS/2')]] : []),
       ['cmap', make(28 + pairs.length * 12, (v) => {
         v.setUint16(2, 1); v.setUint16(4, 3); v.setUint16(6, 10); v.setUint32(8, 12); v.setUint16(12, 12); v.setUint32(16, 16 + pairs.length * 12); v.setUint32(24, pairs.length);
@@ -208,6 +221,7 @@
         v.setUint16(i * 4, u16(at('hmtx') + Math.min(g, wide - 1) * 4));
         v.setUint16(i * 4 + 2, u16(at('hmtx') + (g < wide ? g * 4 + 2 : wide * 4 + (g - wide) * 2)));
       }))],
+      ...(whole && tables.has('kern') ? [['kern', copy('kern')]] : []),
       ['loca', make(places.length * 4, (v) => places.forEach((o, i) => v.setUint32(i * 4, o)))],
       ['maxp', edit(copy('maxp'), (v) => v.setUint16(4, old.length))],
       // The names hold the copyright and the licence, so they stay with the outlines.
@@ -226,6 +240,31 @@
         new Uint8Array(v.buffer).set(bytes, starting[i]);
       });
     });
+  }
+
+  // Takes the glyphs that a font puts in the place of the ones in `have`: another form of a letter, the parts
+  // of one, or several letters joined. These are the kinds 1, 2 and 4 of its substitution table.
+  function joined(d, gsub, have, take) {
+    const u16 = (o) => d.getUint16(o), list = (o, base = 0) => Array.from({ length: u16(o) }, (_, i) => base + u16(o + 2 + i * 2));
+    const covered = (o) => u16(o) === 1 ? list(o + 2) : Array.from({ length: u16(o + 2) }, (_, i) => o + 4 + i * 6).flatMap((r) => Array.from({ length: u16(r + 2) - u16(r) + 1 }, (_, i) => u16(r) + i));
+    const lookups = gsub + u16(gsub + 8), rules = [];
+    for (const l of list(lookups, lookups)) for (const at of list(l + 4, l)) {
+      // Kind 7 only points at a table that lies further away.
+      const far = u16(l) === 7, kind = far ? u16(at + 2) : u16(l), t = far ? at + d.getUint32(at + 4) : at;
+      if (![1, 2, 4].includes(kind)) continue;
+      covered(t + u16(t + 2)).forEach((g, i) => {
+        if (kind === 1) rules.push([[g], [u16(t) === 1 ? g + u16(t + 4) & 0xffff : u16(t + 6 + i * 2)]]);
+        else if (kind === 2) rules.push([[g], list(t + u16(t + 6 + i * 2))]);
+        else {
+          const set = t + u16(t + 6 + i * 2);
+          for (const o of list(set, set)) rules.push([[g, ...Array.from({ length: u16(o + 2) - 1 }, (_, k) => u16(o + 4 + k * 2))], [u16(o)]]);
+        }
+      });
+    }
+    for (let size = -1; size !== have.size;) {
+      size = have.size;
+      for (const [from, to] of rules) if (from.every((g) => have.has(g))) to.forEach(take);
+    }
   }
 
   function nameOf(el) {
@@ -537,8 +576,33 @@
     }
     return out;
   }
+  // A gradient of an icon as the browser paints it on one shape: its line or circle in the pixels of the icon,
+  // and its stops with their final colours. Null for another kind of paint.
+  function gradientOf(shape, paint, svg, scale) {
+    const own = document.getElementById(/^url\("?#(.+?)"?\)/.exec(paint)?.[1]), chain = [];
+    for (let g = own; g && !chain.includes(g); g = document.getElementById(g.href.baseVal.slice(1))) {
+      if (!/^(linear|radial)Gradient$/.test(g.tagName)) return null;
+      chain.push(g);
+    }
+    const from = (name) => chain.find((g) => g.hasAttribute(name)) ?? own, stops = chain.map((g) => [...g.children].filter((n) => n.tagName === 'stop')).find((list) => list.length);
+    if (!stops || from('spreadMethod').spreadMethod.baseVal > 1) return null;
+    const box = from('gradientUnits').gradientUnits.baseVal === 2 && shape.getBBox();
+    if (box && !(box.width && box.height) || !shape.getScreenCTM()) return null;
+    // A part of the shape's box can be written as a percentage, whose own value would be a part of the window.
+    const at = (name) => { const { baseVal: v } = from(name)[name]; return !box ? v.value : v.unitType === 2 ? v.valueInSpecifiedUnits / 100 : v.valueInSpecifiedUnits; };
+    const view = svg.viewBox.baseVal, m = new DOMMatrix([scale, 0, 0, scale, -(view?.x ?? 0) * scale, -(view?.y ?? 0) * scale])
+      .multiply(svg.getScreenCTM().inverse().multiply(shape.getScreenCTM()));
+    if (box) m.multiplySelf(new DOMMatrix([box.width, 0, 0, box.height, box.x, box.y]));
+    const turned = from('gradientTransform').cloneNode().gradientTransform.baseVal.consolidate();
+    if (turned) m.multiplySelf(turned.matrix);
+    const linear = own.tagName === 'linearGradient', [x, y] = linear ? [at('x1'), at('y1')] : [at('cx'), at('cy')];
+    const [u, v] = linear ? [at('x2') - x, at('y2') - y] : [at('r'), 0];
+    // Where it starts, where it ends, and a step of the same length to its side.
+    const points = [[x, y], [x + u, y + v], [x - v, y + u]].map(([a, b]) => { const p = m.transformPoint({ x: a, y: b }); return [P(p.x), P(p.y)]; });
+    return { linear, points, stops: stops.map((s) => { const c = getComputedStyle(s); return { at: P(s.offset.baseVal), color: color(c.stopColor) ?? '#00000000', opacity: +c.stopOpacity }; }) };
+  }
   function svgSpec(el, cs) {
-    const r = el.getBoundingClientRect();
+    const r = el.getBoundingClientRect(), gradients = [], scale = el.viewBox.baseVal?.width ? r.width / el.viewBox.baseVal.width : 1;
     const clone = el.cloneNode(true), cut = [];
     const resolve = (src, dst) => {
       const s = getComputedStyle(src);
@@ -546,6 +610,14 @@
         // The painted colour may come from the style sheet, and an attribute may name the text colour.
         const paint = s[a];
         if (paint && !paint.startsWith('url')) dst.setAttribute(a, paint === 'none' ? 'none' : color(paint) || 'none');
+        // The design tool reads one colour here. It is the number of a gradient, which then takes its place.
+        const gradient = src.getTotalLength && paint?.startsWith('url') && gradientOf(src, paint, el, scale);
+        if (gradient) {
+          let opacity = +s[a + 'Opacity'];
+          for (let n = src; n !== el; n = n.parentElement) opacity *= +getComputedStyle(n).opacity;
+          gradients.push({ ...gradient, opacity: P(opacity) });
+          dst.setAttribute(a, '#' + gradients.length.toString(16).padStart(6, '0'));
+        }
       }
       for (const a of ['stroke-width', 'stroke-linecap', 'stroke-linejoin', 'opacity', 'fill-opacity', 'stroke-opacity']) {
         const value = s.getPropertyValue(a), initial = { 'stroke-width': '1px', 'stroke-linecap': 'butt', 'stroke-linejoin': 'miter' }[a] ?? '1';
@@ -566,6 +638,7 @@
       else shape.setAttribute('stroke', 'none');
     }
     for (const path of clone.querySelectorAll('path[d]')) if (/a/i.test(path.getAttribute('d'))) path.setAttribute('d', curves(path.getAttribute('d')));
+    if (gradients.length) clone.querySelectorAll('linearGradient, radialGradient').forEach((g) => g.remove());
     for (const a of ['class', 'aria-hidden', 'role', 'style', 'data-uic']) clone.removeAttribute(a);
     for (const a of ['stroke', 'fill']) {
       if (clone.getAttribute(a) === 'currentColor') clone.setAttribute(a, color(cs.color) || 'none');
@@ -579,7 +652,7 @@
       const t = getComputedStyle(e).transform;
       if (t && t !== 'none') { const m = new DOMMatrixReadOnly(t); rot += Math.round(Math.atan2(m.b, m.a) * 180 / Math.PI); }
     }
-    return { t: 'svg', name: el.getAttribute('aria-label') || 'icon', ...abs(r), markup: clone.outerHTML, opacity: +cs.opacity, rotate: rot };
+    return { t: 'svg', name: el.getAttribute('aria-label') || 'icon', ...abs(r), markup: clone.outerHTML, opacity: +cs.opacity, rotate: rot, ...(gradients.length && { gradients }) };
   }
 
   // ---- layout fitting ------------------------------------------------------------------
@@ -633,6 +706,27 @@
   }
 
   // ---- the walker ----------------------------------------------------------------------
+  // The two tones that Chromium gives a raised or sunk border (Color::Dark and Color::Light). A colour that is not
+  // brighter than #202020 has no darker one, so both tones of it are lighter.
+  function shade(css, dark) {
+    const [r, g, b, a = 1] = css[0] === '#' ? css.slice(1).match(/../g).map((h, i) => parseInt(h, 16) / (i < 3 ? 1 : 255)) : css.match(/[\d.]+/g).map(Number);
+    const tone = (rgb, by) => { const v = Math.max(...rgb) / 255; return v ? rgb.map((c) => Math.floor(Math.max(0, Math.min(1, v + by)) / v * c / 255 * 255.99998)) : [84, 84, 84]; };
+    const own = [r, g, b], light = (rgb) => tone(rgb, 0.33);
+    const luminance = (rgb) => rgb.map((c) => c / 255).map((c) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const black = luminance(own) < 0.01446;
+    // The browser leaves a colour that is brighter than #ebebeb as it is.
+    const bright = luminance(own) > 0.8308;
+    const to = !dark && bright ? own : black ? dark ? light(own) : light(light(own)) : !dark ? light(own) : Math.min(...own) === 255 ? [171, 171, 171] : tone(own, -0.33);
+    return color(`rgba(${to.join()},${a})`);
+  }
+  // Whether the browser paints a button itself: it does while the page leaves its border and background alone.
+  function nativeButton(el, cs) {
+    if (!(el.tagName === 'BUTTON' || el.tagName === 'INPUT' && /^(button|submit|reset)$/.test(el.type)) || cs.appearance === 'none') return false;
+    const like = el.cloneNode();
+    like.style.cssText = `all:revert!important;color-scheme:${cs.colorScheme}!important`;
+    document.body.append(like);
+    try { const s = getComputedStyle(like); return ['backgroundColor', 'borderTopColor', 'borderTopStyle', 'borderTopWidth', 'borderTopLeftRadius'].every((name) => s[name] === cs[name]); } finally { like.remove(); }
+  }
   function paintOf(el, cs, r) {
     const bg = color(cs.backgroundColor);
     const bi = cs.backgroundImage !== 'none';
@@ -643,13 +737,69 @@
     // A text field without a style of its own says that it has an inset border of two pixels, and the browser draws one.
     const plain = /^(INPUT|TEXTAREA)$/.test(el.tagName || '') && cs.appearance !== 'none' && cs.borderTopStyle === 'inset' && bw.t === 2;
     if (plain) for (const k of ['t', 'r', 'b', 'l']) bw[k] = 1;
+    // The outer and the inner half of a border that looks raised or sunk. A groove is sunk and then raised.
+    const halves = !plain && { t: 'Top', r: 'Right', b: 'Bottom', l: 'Left' }, inner = { ...bc };
+    // Without a colour of its own, the browser starts from a light grey and not from the colour of the text.
+    const raised = Object.keys(halves).filter((k) => bw[k] && /^(inset|outset|groove|ridge)$/.test(cs['border' + halves[k] + 'Style'])), text = cs.color;
+    if (raised.some((k) => cs['border' + halves[k] + 'Color'] === text)) {
+      const style = el.getAttribute('style');
+      el.style.setProperty('color', text === 'rgb(1, 2, 3)' ? '#000' : 'rgb(1, 2, 3)', 'important');
+      for (const k of raised) if (cs['border' + halves[k] + 'Color'] === cs.color) bc[k] = inner[k] = '#eeeeee';
+      style === null ? el.removeAttribute('style') : el.setAttribute('style', style);
+    }
+    for (const k of raised) {
+      const style = cs['border' + halves[k] + 'Style'], upper = /[tl]/.test(k), dark = { inset: [upper, upper], outset: [!upper, !upper], groove: [upper, !upper], ridge: [!upper, upper] }[style];
+      if (!(bw[k] < 2 && /^(groove|ridge)$/.test(style))) [bc[k], inner[k]] = dark.map((d) => shade(bc[k], d));
+    }
     const hasB = bw.t || bw.r || bw.b || bw.l;
-    const bcol = bc.t || bc.r || bc.b || bc.l;
+    const bcol = bc.t || bc.r || bc.b || bc.l, shown = ['t', 'r', 'b', 'l'].filter((k) => bw[k]).map((k) => bc[k]);
     const radius = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map((c) => Math.min(parseFloat(cs['border' + c + 'Radius']) || 0, Math.min(r.width, r.height) / 2));
     return {
       bg, rasterBg: bi, shadow: shadows(cs.boxShadow), radius: radius.some((v) => v) ? radius.map(R) : plain ? [1, 1, 1, 1] : null,
       border: hasB ? { w: bw, color: (bw.t && bc.t) || (bw.r && bc.r) || (bw.b && bc.b) || (bw.l && bc.l) || bcol } : null,
+      colors: !plain && ['t', 'r', 'b', 'l'].some((k) => bw[k] && (bc[k] !== shown[0] || inner[k] !== shown[0])) ? [bc, inner] : null,
     };
+  }
+  // A border whose sides have several colours, as one shape for each run of sides of the same colour. The browser
+  // cuts two sides apart on the line from the outer corner to the inner one.
+  function sides(r, { border: { w }, radius, colors: [outer, inner] }) {
+    const left = Math.round(r.left + scrollX), top = Math.round(r.top + scrollY), W = Math.round(r.right + scrollX) - left, H = Math.round(r.bottom + scrollY) - top;
+    if (['t', 'r', 'b', 'l'].every((k) => !w[k] || outer[k] === inner[k])) return [ring(left, top, W, H, w, radius, outer)];
+    const half = { t: Math.ceil(w.t / 2), r: Math.floor(w.r / 2), b: Math.floor(w.b / 2), l: Math.ceil(w.l / 2) }, rest = Object.fromEntries(Object.keys(w).map((k) => [k, w[k] - half[k]]));
+    return [ring(left, top, W, H, half, radius, outer), ring(left + half.l, top + half.t, W - half.l - half.r, H - half.t - half.b, rest, radius?.map((v) => Math.max(0, v - half.t)), inner)];
+  }
+  function ring(left, top, W, H, w, radius, colors) {
+    const corners = [[0, 0, 1, 1, w.l, w.t], [W, 0, -1, 1, w.r, w.t], [W, H, -1, -1, w.r, w.b], [0, H, 1, -1, w.l, w.b]].map(([x, y, sx, sy, wx, wy], i) => {
+      const q = radius?.[i] ?? 0, round = q > wx && q > wy, at = (a, b) => [P(x + sx * a), P(y + sy * b)];
+      // Where the line of the cut meets a corner that starts `a` and `b` further in.
+      const cut = (a, b) => {
+        if (!wx && !wy) return at(a, b);
+        const A = (wx / (q - a)) ** 2 + (wy / (q - b)) ** 2, B = q * wx / (q - a) ** 2 + q * wy / (q - b) ** 2, C = (q / (q - a)) ** 2 + (q / (q - b)) ** 2 - 1;
+        const t = (B - Math.sqrt(Math.max(0, B * B - A * C))) / A;
+        return at(t * wx, t * wy);
+      };
+      return { outer: { cut: q ? cut(0, 0) : at(0, 0), flat: at(q, 0), up: at(0, q), arc: [q, q] },
+        inner: { cut: round ? cut(wx, wy) : at(wx, wy), flat: at(round ? q : wx, wy), up: at(wx, round ? q : wy), arc: round ? [q - wx, q - wy] : [0, 0] } };
+    });
+    const names = ['t', 'r', 'b', 'l'], paint = names.map((k) => w[k] ? colors[k] : null), start = Math.max(0, paint.findIndex((c, i) => c !== paint[(i + 3) % 4]));
+    // The design tool draws a translucent colour of a shape solid, so all colours go beside the shapes then.
+    const paints = [], clear = paint.some((c) => c?.length > 7);
+    let shapes = '';
+    for (let i = start; i < start + 4;) {
+      let end = i + 1;
+      while (end < start + 4 && paint[end % 4] === paint[i % 4]) end++;
+      // Along the outer edge from corner to corner, and back along the inner one. The sides 0 and 2 lie flat.
+      const corner = (n, edge) => corners[n % 4][edge], touch = (n, side, edge) => corner(n, edge)[side % 2 ? 'up' : 'flat'];
+      const arc = (n, edge, turn, to) => `A${corner(n, edge).arc.join(' ')} 0 0 ${turn} ${to.join(' ')}`;
+      let d = `M${corner(i, 'outer').cut.join(' ')}`, back = `L${corner(end, 'inner').cut.join(' ')}`;
+      for (let k = i; k < end; k++) d += arc(k, 'outer', 1, touch(k, k, 'outer')) + `L${touch(k + 1, k, 'outer').join(' ')}`;
+      for (let k = end - 1; k >= i; k--) back += arc(k + 1, 'inner', 0, touch(k + 1, k, 'inner')) + `L${touch(k, k, 'inner').join(' ')}`;
+      d += arc(end, 'outer', 1, corner(end, 'outer').cut) + back + arc(i, 'inner', 0, corner(i, 'inner').cut) + 'Z';
+      if (paint[i % 4] && clear) paints.push({ color: paint[i % 4] });
+      if (paint[i % 4]) shapes += `<path d="${curves(d)}" fill="${clear ? '#' + paints.length.toString(16).padStart(6, '0') : paint[i % 4]}"/>`;
+      i = end;
+    }
+    return { t: 'svg', name: 'border', ax: left, ay: top, w: W, h: H, absolute: true, edges: w, ...(clear && { gradients: paints }), markup: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${shapes}</svg>` };
   }
 
   // Every change to the page, so that restore() can take it back.
@@ -694,7 +844,10 @@
     const opacity = +cs.opacity;
     const clips = ['hidden', 'auto', 'scroll', 'clip'].includes(cs.overflowX) || ['hidden', 'auto', 'scroll', 'clip'].includes(cs.overflowY);
     const isFlex = cs.display === 'flex' || cs.display === 'inline-flex';
-    const visual = p.bg || p.rasterBg || p.shadow || p.border || opacity < 1;
+    // What a script painted and what another document shows are no elements of this page, so they are pictures. The
+    // frame of a page that could not be opened is hidden, and has none.
+    const embedded = tag === 'CANVAS' || tag === 'IFRAME' && cs.visibility !== 'hidden';
+    const visual = embedded || p.bg || p.rasterBg || p.shadow || p.border || opacity < 1;
     const childClip = clips ? { left: Math.max(r.left, ctx.clip ? ctx.clip.left : -1e9), right: Math.min(r.right, ctx.clip ? ctx.clip.right : 1e9), top: Math.max(r.top, ctx.clip ? ctx.clip.top : -1e9), bottom: Math.min(r.bottom, ctx.clip ? ctx.clip.bottom : 1e9) } : ctx.clip;
     // An icon font glyph or an emoji (private-use or pictographic characters only) cannot be drawn by the design tool: keep it as a picture of the element.
     // One that a property holds is a text all the same.
@@ -753,6 +906,8 @@
       }
       p.border = null;
     }
+    const native = p.border && !p.rasterBg && nativeButton(el, cs);
+    if (p.border && p.colors && !native) { kids.unshift(...sides(r, p)); p.border = null; }
     if (cs.display === 'list-item') kids.push(...marker(el, cs, r));
     const keep = visual || clips || isFlex && kids.length > 1 || tag === 'BUTTON' || tag === 'INPUT' || el === ctx.root || el.hasAttribute('data-name');
     const paintOrder = () => { if (kids.some((k) => k.paint)) { const order = new Map(kids.map((k, i) => [k, i])); kids.sort((a, b) => ((a.paint || 0) - (b.paint || 0)) || order.get(a) - order.get(b)); } };
@@ -774,10 +929,15 @@
     // The arrow of a list that the browser paints itself has no style either, and its picture holds the box too.
     const list = tag === 'SELECT' && cs.appearance !== 'none';
     if (list) f.border = f.radius = f.bg = null;
-    if (p.rasterBg || list) {
+    if (native) {
+      f.native = 'uic' + (++counter);
+      mark(el, 'data-uic', f.native);
+    }
+    if (embedded) f.name = el.getAttribute('aria-label') || el.title || f.name;
+    if (p.rasterBg || list || embedded) {
       f.raster = 'uic' + (++counter);
       // An image file that the page shows is an image in the drawing too. Anything else is a stand-in for a drawing.
-      f.substitute = list || /gradient\(|paint\(|element\(/.test(cs.backgroundImage);
+      f.substitute = list || embedded || /gradient\(|paint\(|element\(/.test(cs.backgroundImage);
       mark(el, 'data-uic', f.raster);
     }
     // The two lines in the corner of a text area that a person can pull larger.
@@ -965,6 +1125,12 @@
         (focus ? '' : ':focus:not(:focus-visible){outline:none!important}');
       document.head.appendChild(st);
       undo.push(() => st.remove());
+      // A page of the same origin inside this one stands still as well. The capture has it as a picture.
+      for (const frame of document.querySelectorAll('iframe')) if (frame.contentDocument?.documentElement) {
+        const still = st.cloneNode(true);
+        frame.contentDocument.documentElement.append(still);
+        undo.push(() => still.remove());
+      }
       // A program that puts a text together from parts leaves a node for each part, and the browser starts
       // each part on a step of its own. The drawing holds one text, so the picture shows one as well.
       document.body.normalize();
@@ -1108,20 +1274,20 @@
       }
       return out;
     },
-    subset,
+    subset, COMMON,
     /** Runs on an empty page: the outlines of characters from the font files of the machine. */
     async outlines(wanted) {
       const files = await queryLocalFonts({ postscriptNames: [...new Set(wanted.map((w) => w.font))] }), read = new Map();
       const base64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(s); };
       const out = [];
-      for (const { font, text, bold, italic } of wanted) {
+      for (const { font, text, bold, italic, whole } of wanted) {
         const file = files.find((f) => f.postscriptName === font);
         try {
           if (file && !read.has(font)) {
             const blob = await file.blob();
             read.set(font, blob.size <= 32 << 20 ? await blob.arrayBuffer() : null);
           }
-          const bytes = read.get(font) && subset(read.get(font), font, text, bold, italic);
+          const bytes = read.get(font) && subset(read.get(font), font, text, bold, italic, whole);
           out.push(bytes ? base64(bytes) : null);
         } catch { out.push(null); }
       }

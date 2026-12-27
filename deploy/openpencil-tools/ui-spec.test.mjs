@@ -193,6 +193,20 @@ test('A text in a font that the page did not load is placed by itself and may ha
   assert.doesNotMatch(renderSpec(other,new Map()).jsx,/flex="row"/);
   child.x=2;
   assert.ok(!placementMatches(graph,root,other));
+  // The font of the machine that came with the capture draws only the weight and the slant it was made for.
+  const sent=face=>{ const j=job([{family:'Inter'},{family:'Arial',weight:'400',style:'normal',from:'Liberation Sans',...face}]); markForeignText(j); return !j.Capture.spec.children[0].foreign; };
+  assert.deepEqual([sent({base:true}),sent({}),sent({base:true,weight:'700'}),sent({base:true,style:'italic'})],[true,false,false,false]);
+});
+
+test('The gradients of an icon stay beside its markup and hold numbers and colours only',()=>{
+  const gradient={linear:true,points:[[0,0],[10,0],[0,10]],stops:[{at:0,color:'#ff0000',opacity:1}],opacity:1};
+  const icon=gradients=>({...frame,t:'svg',name:'wave',markup:'<svg xmlns="x"><path d="M0 0" fill="#000001"/></svg>',gradients});
+  const run=gradients=>renderSpec({Kind:'screen',Key:'0'.repeat(64),Name:'Page',Capture:{script:{},spec:{...frame,children:[icon(gradients)]}}},new Map());
+  const drawn=run([gradient]);
+  assert.deepEqual([drawn.gradients[0].name,drawn.gradients[0].paints],['wave',[gradient]]);
+  assert.ok(drawn.jsx.includes(drawn.gradients[0].marker));
+  assert.throws(()=>run([{...gradient,points:[[0,NaN],[1,0],[0,1]]}]),/invalid/);
+  assert.throws(()=>run([{...gradient,stops:[]}]),/invalid/);
 });
 
 test('Removing a flow after recreating its master still requires the original screen',()=>{

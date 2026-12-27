@@ -66,10 +66,19 @@ const faults = [
   ['a white card is half transparent on a white page', 'white-card', 'default', s => { s.bg = '#ffffff80'; }, true],
   ['a coloured body has no fill', 'body', 'default', s => { s.bg = null; }, true],
   ['a tint has another opacity', 'translucent', 'default', s => { s.bg = 'rgba(36,87,214,0.2)'; }, true],
+  // What the browser, a script or another document paints.
+  ['a page inside the page is empty', 'frames', 'default', s => { delete layer(s, 'The new design').image; }],
+  ['a canvas is empty', 'canvas', 'default', s => { delete layer(s, 'Usage').image; }],
+  ['a button has the thick black border of its style', 'buttons', 'default', s => { Object.assign(layer(s, 'button'), { border: { w: { t: 2, r: 2, b: 2, l: 2 }, color: '#000000' }, radius: null }); }],
+  ['a raised border has one colour', 'raised', 'default', s => { for (const n of all(s)) if (n.edges) n.markup = n.markup.replace(/fill="[^"]+"/g, 'fill="#5b6475"'); }],
+  ['a ring has one colour', 'spinner', 'default', s => { for (const n of all(s)) if (n.edges && n.gradients) n.gradients = n.gradients.map(() => ({ color: '#2457d6' })); }],
+  ['the lines of a picture are black instead of a gradient', 'waves', 'default', s => { const n = layer(s, 'icon'); n.markup = n.markup.replace(/#00000\d/g, '#000000'); delete n.gradients; }],
+  ['a heading in a font of the machine has the weight of the text', 'machine', 'default', s => { text(s, 'Studio').weight = 400; }],
+  ['a log line is drawn in the font of the text', 'log', 'default', s => { text(s, '09:00:00.120').font = 'system-ui'; }],
 ];
 // The drawing has no true equal for these, so a person decides on the difference that the check reports.
 const forPerson = {
-  native: 'In a font of the machine',
+  'frame-only': 'A picture supplies 100% of this: Only a frame',
   bar: 'A picture supplies 100% of this: bar',
   date: 'A picture supplies 100% of this: date',
   progress: 'A picture supplies 100% of this: progress',
@@ -110,7 +119,7 @@ test('faithful drawings pass and faulty drawings do not', async t => {
     assert.match(stale.problem, /label.*Shut.*🚀 up/);
   });
   await t.test('a neighbouring font subset never replaces a sign or leaves an empty box', async () => {
-    const signs = right.filter(item => ['signs', 'signs-entry', 'signs-words', 'japanese', 'signs-label'].includes(item.component));
+    const signs = right.filter(item => ['signs', 'signs-entry', 'signs-words', 'japanese', 'signs-label', 'native', 'machine', 'log', 'buttons'].includes(item.component));
     const subsets = signs.flatMap(i => i.capture.fonts).filter(f => f.from && f.data);
     assert.ok(subsets.some(a => subsets.some(b => a.from === b.from && a.data !== b.data)));
     const cases = [signs, [...signs].reverse()];
