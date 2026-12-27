@@ -79,6 +79,36 @@ const forPerson = {
 // and a person decides on letters that are a part of a pixel off.
 const spread = ['words-wide', 'signs-label', 'signs-placed'];
 
+test('a linked control follows its longer, shorter, empty and wrapped labels', async () => {
+  const tabs = ['first', 'count1', 'second', 'count2'];
+  const props = (names, values) => names.map((property, i) => ({ property, value: values[i] }));
+  const master = (selector, names, values) => ({ route: '/instances', selector, defaults: props(names, values) });
+  const place = (key, selector, names, values) => ({ key, selector, overrides: props(names, values) });
+  const sample = { component: 'instances', state: 'default', masters: {
+    tabs: master('#tabs', tabs, ['Files', '1', 'Open requests', '123']),
+    row: master('#row', ['title', 'time'], ['Title', '12:34 PM']),
+    field: master('#field', ['value'], ['Sample']),
+  }, script: { route: '/instances', selector: '#placed', instances: [
+    place('tabs', '#placed nav:first-child', tabs, ['Review changes', '105', 'All', '3']),
+    place('tabs', '#placed nav:nth-child(2)', tabs, ['', '4', 'Archive', '24']),
+    place('row', '#placed article', ['title', 'time'], ['New notes for the planning meeting', '9:05']),
+    place('field', '#placed input', ['value'], ['Ready for review']),
+  ] } };
+  const item = await captureSample(sample);
+  const [long, empty, row, input] = item.capture.spec.children;
+  assert.ok(long.boxes[0].w > empty.boxes[0].w);
+  assert.equal(row.boxes[0].wrapped, 'New notes for the\nplanning meeting');
+  assert.equal(input.boxes[0].align, 'right');
+  const spec = structuredClone(item.capture.spec);
+  // Move only the first text, leaving its characters and both containing boxes intact.
+  spec.children[0].boxes[0].children[0].x += 3;
+  const [correct, shifted] = await replay([item, { ...item, spec }], { jobs: 2 });
+  assert.equal(correct.placement, true, correct.problem ?? correct.error);
+  assert.deepEqual(correct.regions.map(r => r.element), []);
+  assert.equal(shifted.placement, false, shifted.error);
+  assert.match(shifted.problem, /Files.*instead of/);
+});
+
 test('faithful drawings pass and faulty drawings do not', async t => {
   const right = await pool(samples, jobs, captureSample);
   const wrong = faults.map(([fault, component, state, spoil]) => {

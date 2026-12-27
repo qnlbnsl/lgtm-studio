@@ -6,7 +6,8 @@ import { FigmaAPI, flushPendingLayout } from '@open-pencil/core/figma-api';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
 import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@open-pencil/scene-graph';
-import { checkedRoots, backdropProblem, flowSource, importedRoot, instances, markForeignText, pictureNote, placementProblem, renderSpec, replaceTree, snapshot } from './ui-spec.mjs';
+import { setInstanceOverride } from '@open-pencil/scene-graph/instances/overrides';
+import { checkedRoots, backdropProblem, flowSource, importedRoot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, renderSpec, replaceTree, snapshot, wrappedText } from './ui-spec.mjs';
 import { renderLayer } from './ui-render.mjs';
 import './ui-fonts.mjs';
 import { maxImport } from './adapter.mjs';
@@ -45,6 +46,44 @@ function prepareCheck(graph,job) {
   };
 }
 
+// Apply the measured bounds after automatic layout. The file stores the
+// positions as instance geometry and the sizes as explicit overrides.
+function placeBoxes(graph, instance, boxes) {
+  const { matched, problem } = instanceBoxes(graph,instance,boxes);
+  if (problem) return; // The placement check reports the incompatible layer.
+  const assignments = {...instance.componentPropertyAssignments};
+  for (const [node,box] of matched) {
+    let x = box.x;
+    const fields = { width:box.w, height:box.h };
+    if (graph.getNode(node.parentId).layoutMode!=='NONE') fields.layoutPositioning = 'ABSOLUTE';
+    if (node.layoutMode!=='NONE') fields.primaryAxisSizing = fields.counterAxisSizing = 'FIXED';
+    if (node.type==='TEXT') {
+      // Skia fits a line to a whole pixel width. Keep the alignment point
+      // still when rounding the box out so the last letter stays on its line.
+      const extra = box.trunc ? 0 : Math.ceil(box.w) - box.w;
+      fields.width += extra;
+      const right = box.align==='end' || box.align==='right';
+      x -= extra * (box.align==='center' ? 0.5 : right ? 1 : 0);
+      fields.textAutoResize = 'NONE';
+      fields.textAlignHorizontal = box.align==='center' ? 'CENTER' : right ? 'RIGHT' : 'LEFT';
+      const text = wrappedText(node.text,box);
+      if (text!==node.text) {
+        fields.text = text;
+        for (const ref of node.componentPropertyReferences) {
+          if (ref.field==='TEXT' && Object.hasOwn(assignments,ref.propertyId)) assignments[ref.propertyId] = text;
+        }
+      }
+      fields.textTruncation = box.trunc ? 'ENDING' : 'DISABLED';
+      fields.maxLines = box.trunc ? 1 : null;
+    }
+    graph.updateNode(node.id,{x,y:box.y,...fields});
+    for (const [field,value] of Object.entries(fields)) {
+      setInstanceOverride(instance.instanceOverrides,instance.id,node.id,field,value);
+    }
+  }
+  graph.updateNode(instance.id,{instanceOverrides:instance.instanceOverrides,componentPropertyAssignments:assignments});
+}
+
 async function edit(graph,job,begin) {
   const root = importedRoot(graph,job);
   const recreated = Boolean(job.Node && root?.id !== job.Node);
@@ -76,7 +115,7 @@ async function edit(graph,job,begin) {
         delete retained[source];
       }
     }
-    const { jsx,images } = renderSpec(job,masters);
+    const { jsx,images,measurements } = renderSpec(job,masters);
     const before = new Set(graph.getPages(true).flatMap(page=>page.childIds));
     const figma = new FigmaAPI(graph);
     // Measure only newly authored text with the captured fonts. Existing
@@ -96,8 +135,9 @@ async function edit(graph,job,begin) {
     const fresh = graph.getNode(result.id);
     if (!fresh || before.has(fresh.id) || graph.getNode(fresh.parentId)?.type!=='CANVAS' ||
         fresh.name!==job.Name + ' [' + job.Key.slice(0,12) + ']') throw Error('Missing new frame.');
-    const labels = [], markers = new Map();
+    const labels = [], copies = [], markers = new Map();
     function collect(n) {
+      if (n.type==='INSTANCE') copies.push(n);
       if (n.type==='TEXT') labels.push(n.id);
       if (images.length) markers.set(n.name,n.id);
       graph.getChildren(n.id).forEach(collect);
@@ -115,6 +155,9 @@ async function edit(graph,job,begin) {
       for (const label of labels) sizeAutoResizingText(graph,label);
     }
     flushPendingLayout(graph);
+    for (const [i,boxes] of measurements.entries()) {
+      if (boxes) placeBoxes(graph,copies[i],boxes);
+    }
     const old = graph.getNode(id);
     const siblings = graph.getChildren(fresh.parentId).filter(n => n.id!==fresh.id);
     const right = siblings.reduce((x,n)=>Math.max(x,n.x+n.width+64),0);

@@ -660,6 +660,38 @@
     undo.push(() => was === null ? el.removeAttribute(name) : el.setAttribute(name, was));
   }
 
+  // Use the component walk so that flattened wrappers, form values and pseudo-elements
+  // have the same places in the tree as in the master. Keep only local measurements.
+  function instanceBoxes(el, inst) {
+    const saved = values, before = undo.length;
+    values = new Set(Object.values(inst.text || {}).map(plain));
+    function boxes(nodes, left, top) {
+      const result = [];
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i].whole ?? nodes[i];
+        if (nodes[i].whole) while (nodes[i + 1]?.extra) i++;
+        const box = { t: n.t, x: P(n.ax - left), y: P(n.ay - top), w: n.w, h: n.h };
+        if (n.t === 'text') {
+          box.align = n.align;
+          box.trunc = n.trunc;
+          if (n.text.includes('\n')) box.wrapped = n.text;
+        }
+        if (n.letters) box.picture = true;
+        if (n.children?.length) box.children = boxes(n.children, n.ax, n.ay);
+        result.push(box);
+      }
+      return result;
+    }
+    try {
+      const nodes = walk(el, { root: el, measuring: true, clip: null });
+      const root = nodes.length === 1 ? nodes[0] : { ...abs(el.getBoundingClientRect()), children: nodes };
+      return boxes(root.children || [], root.ax, root.ay);
+    } finally {
+      values = saved;
+      window.uiCapture.restore(before);
+    }
+  }
+
   function walk(el, ctx) {
     // Returns an array of specs: a flattened element returns its children's specs.
     if (el.nodeType !== 1) return [];
@@ -672,11 +704,11 @@
     if (cs.display !== 'contents' && !intersects(r, ctx.clip)) return [];
     if (tag === 'svg' || tag === 'SVG') return [svgSpec(el, cs)];
     const abspos = cs.position === 'absolute' || cs.position === 'fixed';
-    const inst = instances.get(el);
+    const inst = !ctx.measuring && instances.get(el);
     if (inst) {
-      // The texts of an instance are not captured, but the drawing shows them and needs their fonts.
       const [shown, pictures] = instanceTexts(el, inst, ctx);
-      return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, ...shown, ...abs(r), absolute: abspos }, ...pictures];
+      const boxes = instanceBoxes(el, inst);
+      return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, boxes, ...shown, ...abs(r), absolute: abspos }, ...pictures];
     }
     if (tag === 'IMG') {
       let src = null;

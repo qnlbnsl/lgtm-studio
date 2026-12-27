@@ -90,9 +90,11 @@ export async function verifyImport(request) {
   function page(Key) {
     const overrides = names.map((property,i)=>({property,value:Key+' '+i}));
     const values = Object.fromEntries(overrides.map(t=>[t.property,t.value]));
+    const x = Key==='left' ? 8 : 20;
+    const boxes = [{...panel,x,w:160,children:labels.map(l=>({t:'text',x:4,y:l.y,w:100,h:l.h}))}];
     return {Action:'capture',Kind:'screen',Key,Name:Key,Masters:{panel:stored.node},Links:{},
       Capture:{fonts,script:{instances:[{key:'panel',overrides}]},
-        spec:{...panel,children:[{...panel,t:'instance',of:'panel',text:values}]}}};
+        spec:{...panel,children:[{...panel,t:'instance',of:'panel',text:values,boxes}]}}};
   }
   const pages = [page('left'),page('right')];
   const grouped = await request({operation:'ui_import',arguments:{Action:'capture',Jobs:pages,Check:true},canSave:true},file);
@@ -105,10 +107,18 @@ export async function verifyImport(request) {
     const copy = placed.getNode(draw.instances[0].node_id);
     assert.equal(copy.componentId,stored.node);
     const [body] = placed.getChildren(copy.id);
+    assert.equal(body.x,i ? 20 : 8);
+    assert.equal(body.width,160);
+    const [line] = placed.getChildren(body.id);
+    assert.equal(line.width,100);
+    assert.equal(copy.instanceOverrides.descendants.get(line.id).get('width'),100);
     assert.deepEqual(placed.getChildren(body.id).map(n=>n.text),names.map((_,j)=>pages[i].Key+' '+j));
   }
   const [first] = saved.drawings;
   const again = {...pages[0],Node:first.node,Snapshot:first.snapshot};
+  const resized = again.Capture.spec.children[0].boxes[0].children[0];
+  resized.x = 14;
+  resized.w = 125;
   again.Capture.spec.children[0].text.label = 'Replaced';
   again.Capture.script.instances[0].overrides[0].value = 'Replaced';
   const redrawn = await run(again);

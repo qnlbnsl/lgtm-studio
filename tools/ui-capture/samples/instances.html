@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: Inter; src: url("/fonts/inter.woff2"); font-weight: 100 900; }
+* { box-sizing:border-box }
+body { margin:0; font:14px/20px Inter; color:#234; }
+main { padding:16px; display:grid; justify-items:start; gap:12px; width:480px; }
+nav,button { display:flex; align-items:center; gap:6px; }
+nav { background:#eef2f7; padding:3px; border-radius:9px; }
+button { font:inherit; color:inherit; border:0; padding:4px 9px; border-radius:6px; background:white; }
+b { font:12px/18px Inter; background:#dde6ff; padding:0 5px; border-radius:9px; }
+i { background:#087755; width:10px; height:10px; border-radius:5px; }
+article { display:flex; width:248px; justify-content:space-between; padding:8px; background:#eff6fa; }
+strong { font:inherit; width:130px; text-align:center; }
+input { font:inherit; color:inherit; text-align:right; background:#f4f7fa; border:0; padding:8px; width:240px; }
+</style>
+<main id="placed">
+<nav><button><span>Review changes</span><b>105</b></button><button><span>All</span><b>3</b><i></i></button></nav>
+<nav><button><span></span><b>4</b></button><button><span>Archive</span><b>24</b><i></i></button></nav>
+<article><strong>New notes for the planning meeting</strong><time>9:05</time></article>
+<input value="Ready for review">
+</main>
+<main>
+<nav id="tabs"><button><span>Files</span><b>1</b></button><button><span>Open requests</span><b>123</b><i></i></button></nav>
+<article id="row"><strong>Title</strong><time>12:34 PM</time></article>
+<input id="field" value="Sample">
+</main>

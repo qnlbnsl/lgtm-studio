@@ -7,6 +7,7 @@ const files = new Map([
   ['/', ['samples/index.html', 'text/html; charset=utf-8']],
   ['/plain', ['samples/plain.html', 'text/html; charset=utf-8']],
   ['/text', ['samples/text.html', 'text/html; charset=utf-8']],
+  ['/instances', ['samples/instances.html', 'text/html; charset=utf-8']],
   ['/fonts/inter.woff2', ['../../third_party/inter/InterVariable-latin.woff2', 'font/woff2']],
   ['/fonts/mono.woff2', ['../../third_party/jetbrains-mono/JetBrainsMono-latin.woff2', 'font/woff2']],
 ]);

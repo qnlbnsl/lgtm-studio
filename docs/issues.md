@@ -7389,3 +7389,15 @@ A fresh check of every state finds earlier false passes.
 Only the affected pages need a new capture.
 Every deployment mode behaves in the same way.
 Where: `deploy/openpencil-tools/jsx.mjs`, `deploy/openpencil-tools/ui-spec.mjs`, and `src/server/internal/mockups/ui_drawing.go`.
+
+## 2761. Changed text can overlap the next control in a placed component
+
+Found during an import on 2026-12-27. State: fixed for new page captures in this change.
+The browser recorded the outer box of each placement and omitted the boxes inside it.
+A changed label could run over the next button while the placement check passed.
+What must hold: the runner measures the inner layers where the browser placed them.
+The editor saves those measurements on the linked instance and checks the reopened drawing within one pixel.
+Older page captures still open and need a fresh capture to supply the measurements.
+The shared components remain in place.
+Every deployment mode behaves in the same way.
+Where: `tools/ui-capture/lib/capture.js`, `deploy/openpencil-tools/ui-import.mjs` and `deploy/openpencil-tools/ui-spec.mjs`.

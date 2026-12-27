@@ -38,8 +38,17 @@ export function renderSpec(job, masters) {
   const { script, spec } = job.Capture;
   const defaults = new Map((script.defaults || []).map(v => [v.property, v.value ?? '']));
   const images = [];
-  const placements = [];
+  const placements = [], measurements = [];
   let count = 0;
+  function validateBoxes(boxes,depth) {
+    valid(Array.isArray(boxes) && depth < 96);
+    for (const b of boxes) {
+      valid(++count<=12000 && ['frame','image','svg','text'].includes(b.t));
+      valid([b.x,b.y,b.w,b.h].every(v=>Number.isFinite(v) && Math.abs(v)<=1e6) && b.w>=0 && b.h>=0);
+      if (b.wrapped != null) valid(b.t==='text' && typeof b.wrapped==='string');
+      if (b.children) validateBoxes(b.children,depth+1);
+    }
+  }
   function visit(n, depth) {
     valid(depth < 96 && ++count <= 12000 && ['frame','text','svg','image','instance'].includes(n.t));
     for (const v of [n.w,n.h,n.x,n.y,n.size,n.weight,n.lh,n.ls,n.opacity,n.rotate,n.layout?.gap,n.decoWidth,n.decoOffset,
@@ -69,6 +78,8 @@ export function renderSpec(job, masters) {
         (i.overrides || []).every(t => n.text[t.property] === (t.value ?? ''))));
       for (const [k,v] of Object.entries(n.shown || {})) valid(Object.hasOwn(n.text,k) && typeof v === 'string');
       placements.push(n.of);
+      if (n.boxes) validateBoxes(n.boxes,depth+1);
+      measurements.push(n.boxes);
       // Use the current file's IDs, even for properties whose names a JavaScript
       // object validator would discard (for example, constructor).
       n.text = Object.fromEntries(values.map(([name,value]) => {
@@ -96,7 +107,7 @@ export function renderSpec(job, masters) {
   Object.assign(root,{ name: job.Name + ' [' + job.Key.slice(0,12) + ']', x:0, y:0 });
   let jsx = toJsx(root);
   if (job.Kind === 'component') jsx = jsx.replace(/^<Frame /,'<Component ').replace(/<\/Frame>$/,'</Component>');
-  return { jsx, images, placements };
+  return { jsx, images, placements, measurements };
 }
 
 // What the page showed around the element decides whether a missing part can be seen.
@@ -294,9 +305,55 @@ export function pictureNote(job) {
   return 'These layers are pictures and not drawn, with their share of the visible area: ' + list + (all.length>8 ? ' and ' + (all.length-8) + ' more.' : '.');
 }
 
+// Match the measured layers before changing any geometry. A missing empty
+// text run takes no width. Picture characters may be separate overlays.
+export function instanceBoxes(graph, instance, boxes) {
+  const matched = new Map();
+  function pair(parent, expected) {
+    const children = graph.getChildren(parent.id);
+    let index = 0;
+    for (const [i,child] of children.entries()) {
+      let box = expected[index];
+      const left = children.length-i;
+      while (box?.picture && expected.length-index > left) box = expected[++index];
+      if (child.type==='TEXT' && !child.text && (box?.t!=='text' || expected.length-index < left)) {
+        matched.set(child,{x:child.x,y:child.y,w:0,h:child.height});
+        continue;
+      }
+      if (!box || (box.t==='text' ? 'TEXT' : 'FRAME')!==child.type) {
+        return `The layer "${child.name}" in "${parent.name}" has no matching browser box.`;
+      }
+      index++;
+      matched.set(child,box);
+      if (box.t==='frame') {
+        const problem = pair(child,box.children || []);
+        if (problem) return problem;
+      }
+    }
+    if (expected.slice(index).some(box=>!box.picture)) return `The layer "${parent.name}" is missing a captured child.`;
+  }
+  const problem = boxes && pair(instance,boxes);
+  return { matched, problem };
+}
+
+// The same words may wrap differently in two properties. Use the breaks
+// on this layer only, and never substitute other words for the assignment.
+export function wrappedText(value, box) {
+  if (!box?.wrapped) return value;
+  // A break may replace a space or divide a long word. All other
+  // characters, including spaces inside each line, must match exactly.
+  let offset = 0;
+  for (const [i,line] of box.wrapped.split('\n').entries()) {
+    if (i && (value[offset]===' ' || value[offset]==='\n')) offset++;
+    if (!value.startsWith(line,offset)) return value;
+    offset += line.length;
+  }
+  return offset===value.length ? box.wrapped : value;
+}
+
 // Read the expanded layers, not the assignment record. A property may be
 // bound below several frames, and the layer name need not match its property.
-function instanceTextProblem(graph, instance, spec) {
+function instanceTextProblem(graph, instance, spec, matched) {
   const expected = Object.entries(spec.text || {});
   if (!expected.length) return '';
   const master = graph.getNode(instance.componentId);
@@ -318,7 +375,7 @@ function instanceTextProblem(graph, instance, spec) {
     if (!targets) return `The text layer "${name}" was captured as ${captured} but is missing from the drawing.`;
     const shown = shownText(spec,name,value);
     for (const layer of targets) {
-      if (layer.text !== shown) {
+      if (layer.text !== wrappedText(shown,matched.get(layer))) {
         return `The layer "${layer.name}" (property "${name}") was captured as ${captured} but drawn as ${JSON.stringify(layer.text)}.`;
       }
     }
@@ -348,7 +405,17 @@ export function placementProblem(graph,root,job) {
     if (fill) return name + fill;
     if (s.t==='instance') {
       if (n.componentId!==job.Masters[s.of]) return name + ' is an instance of another component.';
-      return instanceTextProblem(graph,n,s);
+      const { matched, problem } = instanceBoxes(graph,n,s.boxes);
+      if (problem) return problem;
+      const text = instanceTextProblem(graph,n,s,matched);
+      if (text) return text;
+      for (const [layer,b] of matched) {
+        if (!near(layer.x,b.x) || !near(layer.y,b.y) || !near(layer.width,b.w) || !near(layer.height,b.h)) {
+          const rect = (...values) => values.map(round).join(', ');
+          return `The layer "${layer.name}" in "${n.name}" has box ${rect(layer.x,layer.y,layer.width,layer.height)} instead of ${rect(b.x,b.y,b.w,b.h)}.`;
+        }
+      }
+      return '';
     }
     const children = graph.getChildren(n.id);
     if (s.t==='svg') return children.length ? '' : name + ' has no drawing.';
