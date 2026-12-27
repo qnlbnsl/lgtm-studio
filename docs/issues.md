@@ -7287,3 +7287,48 @@ The button has a fixed place that belongs to the design of the page.
 The new design needs a picture that the owner approves before it is built.
 Every deployment mode behaves in the same way.
 Where: `ProgressStep` and `OverallCard` in `src/client/ui/src/screens/import-center/progress.tsx`, `summary` in `progress-model.ts` beside it, and `src/client/ui/src/css/import-progress.css`.
+
+## 2748. A builder that is stopped while it starts blocks the review of its task for good
+
+Found on 2026-12-27 during an import. State: open. Priority: P1.
+A team lead stopped three builders a few seconds after their start, before any of them had reported a model or an output.
+Other builders then finished the three tasks.
+Studio refuses to start the reviews of these tasks, because it still counts the stopped builders as authors and does not know their models.
+The assignment of such a builder stays active, and its attempt stays uncertain.
+No tool of an agent and no control of the website can release it, so the deliverable cannot be finished.
+What must hold: a builder that ended before it did any work is not an author of its task, and the review of the task can start.
+A builder that can have written something stays an author.
+The refusal names the agent that causes it.
+Every deployment mode behaves in the same way.
+Where: `ReviewContext` in `src/server/internal/modelpolicy/review.go`, and `CancelRefusedStart` in `src/server/internal/modelpolicy/attempt.go`, which covers only a start that the runner refuses.
+
+## 2749. A team lead that finished its deliverable is shown as "stopped"
+
+Found on 2026-12-27 during an import. State: open. Priority: P3.
+Studio closes a team that was idle for 60 minutes and has no open task.
+Its lead is then shown as stopped, which reads as a fault although the deliverable is done.
+What must hold: a person sees that the team finished its work.
+The new wording needs the approval of the owner before it is built.
+Every deployment mode behaves in the same way.
+Where: `watchIdleTeams` in `src/server/internal/agents/stall_watch.go`, and the state of an agent on the website.
+
+## 2750. An import cannot record a screen of the desktop application as a screen
+
+Found on 2026-12-27 during an import. State: open. Priority: P3.
+Studio counts a screen as captured only through a web address.
+The launch, log and failure pages of the desktop application have no address, so the import had to count them as components.
+The owner had to decide about this change without a clear explanation of its effect.
+What must hold: a screen without an address can be captured, checked and counted as a screen.
+Every deployment mode behaves in the same way.
+Where: the inventory and the captures of an import in `src/server/internal/`.
+
+## 2751. The limit of agents counts the whole import and not each team
+
+Found on 2026-12-27 during an import. State: open. Priority: P2. It needs a decision of the owner.
+The number "Agents side by side" in Extras limits the builders and reviewers of all teams of an import together.
+The five teams of one import shared ten places, so a team stopped its builders to give places to another team.
+The owner expected one limit for each team and one limit for each machine.
+The workflow has a limit for a whole run and for each role in it, and a machine has its own limit, but no team has one.
+What must hold: the limits that a person sets are the limits that apply, and each one says what it counts.
+Every deployment mode behaves in the same way.
+Where: `importFull` in `src/server/internal/agents/workers.go`, `src/server/internal/importscope/extras.go`, and `src/server/internal/workflow/limits.go`.
