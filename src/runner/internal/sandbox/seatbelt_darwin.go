@@ -56,8 +56,9 @@ func SeatbeltCommand(program string, plan *Plan, argv []string) (Command, error)
 	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
 		args = append(args, name+"="+plan.TempFolder)
 	}
-	if plan.interactive {
-		// Claude Code creates Bash tool files in its own temporary directory.
+	if plan.interactive || plan.globalChat {
+		// Claude Code creates Bash tool files in its own temporary directory. Without this name it
+		// makes a folder in /tmp, which a global chat cannot write, and then does not start.
 		args = append(args, "CLAUDE_CODE_TMPDIR="+plan.TempFolder)
 	}
 	args = append(args, argv...)
@@ -142,6 +143,14 @@ func seatbeltProfile(plan *Plan) (string, error) {
 		// Other agents can read outside the owner and state folders. A global
 		// chat can read only the paths that its plan grants below.
 		w.line("(deny file-read*)")
+		// macOS lists the root folder while it loads any program, and stops the program without
+		// this. The grant is for the names in that folder, not for anything below it.
+		w.line(`(allow file-read-data (literal "/"))`)
+		// These are links of macOS into /private. A path through one of them, such as TMPDIR,
+		// resolves only when the link itself can be read. What it leads to keeps its own rule.
+		for _, link := range []string{"/etc", "/tmp", "/var", "/private/var/select/sh"} {
+			w.line(`(allow file-read* (literal "` + link + `"))`)
+		}
 		hidden = []string{"/"}
 	}
 	w.line("(deny file-write*)")

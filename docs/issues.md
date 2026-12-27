@@ -7176,3 +7176,25 @@ The new button starts with a picture for the owner.
 OpenCode is left out, because its button changes the local model's settings and does not update the program.
 The deployment modes differ only in the number of machines, and personal mode usually has one.
 Where: `canUpdate` and `InstallHarnessDialog` in `src/client/ui/src/harnesses.tsx`; `InstallHarness` in `src/contracts/proto/lgtm/v1/harness_settings.proto`.
+
+## 2729. No overall chat starts on a Mac
+
+Found on 2026-12-26 in real use. State: fixed on the branch, and open until it is confirmed in the app. Priority: P1.
+An overall chat reads only a fixed list of paths.
+That list left out the names in the root folder, and macOS 26 stops every program that cannot read them.
+The check of the account runs in the same sandbox, so the chat ended with "account_unreadable" although the sign-in worked.
+Codex and the Architecture chat were affected in the same way.
+Claude Code also needed a temporary folder that such a chat can write.
+The two tests that show this fault were never run on a Mac.
+What must hold: an overall chat starts with each harness on macOS, and still reads nothing outside its own list.
+Only a runner on macOS is affected, in every deployment mode.
+Where: `src/runner/internal/sandbox/seatbelt_darwin.go`; `src/runner/internal/sandbox/global_chat_darwin_test.go`.
+
+## 2730. A harness that dies during the account check is shown as an account problem
+
+Found on 2026-12-26 with issue 2729. State: open. Priority: P2.
+The account check drops the reason when the harness program ends before it answers.
+The person then reads that the account changed or could not be read, and looks for the fault in the sign-in.
+What must hold: a program that did not start or that died is named as that, and only a real answer about the account is shown as an account problem.
+Every deployment mode behaves in the same way.
+Where: `readAccount` and `checkStartAccount` in `src/runner/internal/agents/usage.go`; `src/client/ui/src/screens/chat.tsx`.
