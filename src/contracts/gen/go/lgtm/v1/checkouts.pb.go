@@ -5074,9 +5074,9 @@ type ArchitectureComponent struct {
 	Tests uint32 `protobuf:"varint,6,opt,name=tests,proto3" json:"tests,omitempty"`
 	// Files that look like screens, such as a page or a view of a user interface framework.
 	Screens uint32 `protobuf:"varint,7,opt,name=screens,proto3" json:"screens,omitempty"`
-	// True when the scan could not read every test file or screen candidate of the component. Its counts are then
-	// a lower bound, and the component has no estimate for tests or screens, which differs from a measured zero.
-	CountsPartial bool `protobuf:"varint,8,opt,name=counts_partial,json=countsPartial,proto3" json:"counts_partial,omitempty"`
+	// True when the scan could not read every file of the component that can hold a test. The count of tests is then
+	// a lower bound without an estimate, which differs from a measured zero.
+	TestsPartial bool `protobuf:"varint,8,opt,name=tests_partial,json=testsPartial,proto3" json:"tests_partial,omitempty"`
 	// At least one tracked, non-test view file supplies interface components, even without routes.
 	HasInterfaceComponents bool `protobuf:"varint,9,opt,name=has_interface_components,json=hasInterfaceComponents,proto3" json:"has_interface_components,omitempty"`
 	// Tracked folders inside this group. Their counts are already included above.
@@ -5085,8 +5085,10 @@ type ArchitectureComponent struct {
 	WorkspaceLockfiles []string `protobuf:"bytes,11,rep,name=workspace_lockfiles,json=workspaceLockfiles,proto3" json:"workspace_lockfiles,omitempty"`
 	// Repository-relative manifests of the packages that own this cell's interface files.
 	PackageManifests []string `protobuf:"bytes,12,rep,name=package_manifests,json=packageManifests,proto3" json:"package_manifests,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The same as tests_partial, for the files that can hold a screen.
+	ScreensPartial bool `protobuf:"varint,13,opt,name=screens_partial,json=screensPartial,proto3" json:"screens_partial,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ArchitectureComponent) Reset() {
@@ -5168,9 +5170,9 @@ func (x *ArchitectureComponent) GetScreens() uint32 {
 	return 0
 }
 
-func (x *ArchitectureComponent) GetCountsPartial() bool {
+func (x *ArchitectureComponent) GetTestsPartial() bool {
 	if x != nil {
-		return x.CountsPartial
+		return x.TestsPartial
 	}
 	return false
 }
@@ -5201,6 +5203,13 @@ func (x *ArchitectureComponent) GetPackageManifests() []string {
 		return x.PackageManifests
 	}
 	return nil
+}
+
+func (x *ArchitectureComponent) GetScreensPartial() bool {
+	if x != nil {
+		return x.ScreensPartial
+	}
+	return false
 }
 
 // The elapsed time of one part, as a wide range. Tests and the user interface have one entry for each component.
@@ -6175,12 +6184,13 @@ type ImportSubpath struct {
 	Name                   string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Tests                  uint32                 `protobuf:"varint,2,opt,name=tests,proto3" json:"tests,omitempty"`
 	Screens                uint32                 `protobuf:"varint,3,opt,name=screens,proto3" json:"screens,omitempty"`
-	CountsPartial          bool                   `protobuf:"varint,4,opt,name=counts_partial,json=countsPartial,proto3" json:"counts_partial,omitempty"`
+	TestsPartial           bool                   `protobuf:"varint,4,opt,name=tests_partial,json=testsPartial,proto3" json:"tests_partial,omitempty"`
 	HasInterfaceComponents bool                   `protobuf:"varint,5,opt,name=has_interface_components,json=hasInterfaceComponents,proto3" json:"has_interface_components,omitempty"`
 	// Shared workspace lockfiles for this folder in the starting scan.
 	WorkspaceLockfiles []string `protobuf:"bytes,6,rep,name=workspace_lockfiles,json=workspaceLockfiles,proto3" json:"workspace_lockfiles,omitempty"`
 	// Repository-relative manifests of the packages that own this cell's interface files.
 	PackageManifests []string `protobuf:"bytes,7,rep,name=package_manifests,json=packageManifests,proto3" json:"package_manifests,omitempty"`
+	ScreensPartial   bool     `protobuf:"varint,8,opt,name=screens_partial,json=screensPartial,proto3" json:"screens_partial,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -6236,9 +6246,9 @@ func (x *ImportSubpath) GetScreens() uint32 {
 	return 0
 }
 
-func (x *ImportSubpath) GetCountsPartial() bool {
+func (x *ImportSubpath) GetTestsPartial() bool {
 	if x != nil {
-		return x.CountsPartial
+		return x.TestsPartial
 	}
 	return false
 }
@@ -6262,6 +6272,13 @@ func (x *ImportSubpath) GetPackageManifests() []string {
 		return x.PackageManifests
 	}
 	return nil
+}
+
+func (x *ImportSubpath) GetScreensPartial() bool {
+	if x != nil {
+		return x.ScreensPartial
+	}
+	return false
 }
 
 var File_lgtm_v1_checkouts_proto protoreflect.FileDescriptor
@@ -6547,7 +6564,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x1dGenerateCommitMessageResponse\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12C\n" +
 	"\x10model_resolution\x18\x02 \x01(\v2\x18.lgtm.v1.ModelResolutionR\x0fmodelResolution\x12N\n" +
-	"\x12observed_selection\x18\x03 \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\"\xba\x03\n" +
+	"\x12observed_selection\x18\x03 \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\"\xe1\x03\n" +
 	"\x15ArchitectureComponent\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05files\x18\x02 \x01(\rR\x05files\x12\x14\n" +
@@ -6555,13 +6572,14 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\bexamples\x18\x04 \x03(\tR\bexamples\x12\"\n" +
 	"\fdependencies\x18\x05 \x03(\tR\fdependencies\x12\x14\n" +
 	"\x05tests\x18\x06 \x01(\rR\x05tests\x12\x18\n" +
-	"\ascreens\x18\a \x01(\rR\ascreens\x12%\n" +
-	"\x0ecounts_partial\x18\b \x01(\bR\rcountsPartial\x128\n" +
+	"\ascreens\x18\a \x01(\rR\ascreens\x12#\n" +
+	"\rtests_partial\x18\b \x01(\bR\ftestsPartial\x128\n" +
 	"\x18has_interface_components\x18\t \x01(\bR\x16hasInterfaceComponents\x122\n" +
 	"\bsubpaths\x18\n" +
 	" \x03(\v2\x16.lgtm.v1.ImportSubpathR\bsubpaths\x12/\n" +
 	"\x13workspace_lockfiles\x18\v \x03(\tR\x12workspaceLockfiles\x12+\n" +
-	"\x11package_manifests\x18\f \x03(\tR\x10packageManifests\"\xf0\x01\n" +
+	"\x11package_manifests\x18\f \x03(\tR\x10packageManifests\x12'\n" +
+	"\x0fscreens_partial\x18\r \x01(\bR\x0escreensPartial\"\xf0\x01\n" +
 	"\x12ImportPartEstimate\x12'\n" +
 	"\x04part\x18\x01 \x01(\x0e2\x13.lgtm.v1.ImportPartR\x04part\x12\x1c\n" +
 	"\tcomponent\x18\x02 \x01(\tR\tcomponent\x12\x14\n" +
@@ -6673,15 +6691,16 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x13definition_problems\x18e \x03(\tR\x12definitionProblems\x123\n" +
 	"\x15import_lead_harnesses\x18\x84\x01 \x03(\tR\x13importLeadHarnessesJ\x04\b\n" +
 	"\x10\vJ\x04\b\f\x10\x12R\n" +
-	"basic_baseR\fbasic_branchR\x11basic_publicationR\fbasic_remoteR\rbasic_problemR\x11basic_destination\"\x92\x02\n" +
+	"basic_baseR\fbasic_branchR\x11basic_publicationR\fbasic_remoteR\rbasic_problemR\x11basic_destination\"\xb9\x02\n" +
 	"\rImportSubpath\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05tests\x18\x02 \x01(\rR\x05tests\x12\x18\n" +
-	"\ascreens\x18\x03 \x01(\rR\ascreens\x12%\n" +
-	"\x0ecounts_partial\x18\x04 \x01(\bR\rcountsPartial\x128\n" +
+	"\ascreens\x18\x03 \x01(\rR\ascreens\x12#\n" +
+	"\rtests_partial\x18\x04 \x01(\bR\ftestsPartial\x128\n" +
 	"\x18has_interface_components\x18\x05 \x01(\bR\x16hasInterfaceComponents\x12/\n" +
 	"\x13workspace_lockfiles\x18\x06 \x03(\tR\x12workspaceLockfiles\x12+\n" +
-	"\x11package_manifests\x18\a \x03(\tR\x10packageManifests*\x92\x01\n" +
+	"\x11package_manifests\x18\a \x03(\tR\x10packageManifests\x12'\n" +
+	"\x0fscreens_partial\x18\b \x01(\bR\x0escreensPartial*\x92\x01\n" +
 	"\fCheckoutKind\x12\x1d\n" +
 	"\x19CHECKOUT_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12CHECKOUT_KIND_MAIN\x10\x01\x12\x19\n" +

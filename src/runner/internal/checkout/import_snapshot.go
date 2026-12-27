@@ -113,8 +113,8 @@ func (s *scanSource) indexPaths(ctx context.Context, head string, committed bool
 	// Workspace declarations often sort after the last sampled source file.
 	// Bound their bytes independently. Lockfiles only need a tracked name.
 	const manifestBytes = 8 << 20
-	const batchBytes = dependencyByteBudget + countByteBudget + manifestBytes
-	sourceBytes, sourceFiles := dependencyByteBudget+countByteBudget, dependencyFileLimit+countFileLimit
+	const batchBytes = scanByteBudget + manifestBytes
+	sourceBytes, sourceFiles := scanByteBudget, scanFileLimit
 	remainingManifests, manifestFiles := manifestBytes, 8192
 	s.blobs = make(map[string][]byte)
 	err := c.scanGitRecords(ctx, func(record []byte) error {
@@ -138,7 +138,7 @@ func (s *scanSource) indexPaths(ctx context.Context, head string, committed bool
 		if packageDeclaration(path.Base(name)) || name == "go.mod" {
 			budget, limit = &remainingManifests, &manifestFiles
 		}
-		if n > countFileBytes || n > *budget || *limit == 0 {
+		if n > scanFileBytes || n > *budget || *limit == 0 {
 			return nil
 		}
 		*budget -= n

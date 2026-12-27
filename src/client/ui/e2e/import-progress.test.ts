@@ -479,7 +479,7 @@ test('progress retries missing estimates and keeps partial and excluded cells un
       if (attempts === 2) return create(GetImportExtrasInventoryResponseSchema, { productsPending: true });
       return create(GetImportExtrasInventoryResponseSchema, {
         componentPaths: ['web', 'kit'], allowedParts: [ImportPart.TESTS],
-        inventory: { components: [{ name: 'web' }, { name: 'kit', countsPartial: true }],
+        inventory: { components: [{ name: 'web' }, { name: 'kit', testsPartial: true }],
           estimates: [
             { component: 'web', part: ImportPart.TESTS, minutesLow: 1, minutesHigh: 2 },
             { component: 'web', part: ImportPart.INTERFACE, minutesLow: 5, minutesHigh: 10 },

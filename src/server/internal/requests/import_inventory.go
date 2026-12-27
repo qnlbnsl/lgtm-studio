@@ -75,7 +75,11 @@ func readExtrasInventory(ctx context.Context, q machines.Querier, project string
 	return result, err
 }
 
-func hasTestsCell(c *web.ArchitectureComponent) bool { return c.CountsPartial || c.Tests > 0 }
+func hasTestsCell(c *web.ArchitectureComponent) bool { return c.TestsPartial || c.Tests > 0 }
+
+func hasInterfaceCell(c *web.ArchitectureComponent) bool {
+	return c.ScreensPartial || c.Screens > 0 || c.HasInterfaceComponents
+}
 
 func readExtrasCells(ctx context.Context, q machines.Querier, project string) (*web.GetImportExtrasInventoryResponse, error) {
 	inv, err := readPinnedInventory(ctx, q, project)
@@ -133,7 +137,7 @@ func productComponents(inv *web.RepositoryInventory) map[string]*web.Architectur
 		for _, sub := range c.Subpaths {
 			paths[sub.Name] = &web.ArchitectureComponent{
 				Name: sub.Name, Tests: sub.Tests, Screens: sub.Screens,
-				CountsPartial: sub.CountsPartial, HasInterfaceComponents: sub.HasInterfaceComponents,
+				TestsPartial: sub.TestsPartial, ScreensPartial: sub.ScreensPartial, HasInterfaceComponents: sub.HasInterfaceComponents,
 			}
 		}
 	}
@@ -236,7 +240,7 @@ func matchesInventory(offer *web.GetImportExtrasInventoryResponse, msg *web.Fini
 		if tests && hasTestsCell(c) {
 			expected[key{c.Name, web.ImportPart_IMPORT_PART_TESTS}] = true
 		}
-		if ui && (c.CountsPartial || c.Screens > 0 || c.HasInterfaceComponents) {
+		if ui && hasInterfaceCell(c) {
 			expected[key{c.Name, web.ImportPart_IMPORT_PART_INTERFACE}] = true
 		}
 	}

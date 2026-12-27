@@ -71,10 +71,12 @@ for (const width of [1440, 900]) wizard(`a tests cell shows the commands that th
   });
   await openStudio(page, studio);
   await goTo(page, '/p/importlgtm/center/extras');
-  await tests(page, 'services/api', 'Now').check();
+  // Every extra starts at Now. A click shows the row in the panel.
+  await expect(tests(page, 'services/api', 'Now')).toBeChecked();
+  await tests(page, 'services/api', 'Now').click();
   for (const text of ['Runs in this import', 'go mod download', 'go generate ./services/api/...', 'go test -race -tags=integration ./services/api/... -test.timeout=10m',
     'PostgreSQL (API_DATABASE)', 'API_MODE=test', 'Linux, macOS']) await expect(suite(page, 'api')).toContainText(text);
-  await tests(page, 'packages/sdk', 'Now').check();
+  await tests(page, 'packages/sdk', 'Now').click();
   await expect(page.locator('.ex-foot')).toContainText('2 suites run: api, sdk');
   await expect(suite(page, 'sdk')).toContainText('Runs in this import');
   await expect(suite(page, 'browser')).toContainText('Does not run');
@@ -119,9 +121,8 @@ for (const width of [1440, 900]) wizard(`the save stands beside every command th
   });
   await openStudio(page, studio);
   await goTo(page, '/p/importlgtm/center/extras');
-  // The focus rests on an interface row, and one click puts every extra on Now.
+  // The focus rests on an interface row, and every extra starts at Now.
   await page.locator('.ex-table').getByRole('button', { name: 'User interface of apps/web', exact: true }).click();
-  await page.locator('.ex-table thead .ex-now').click();
   await expect(page.locator('.ex-head')).toContainText('User interface');
   await expect(suite(page, 'api')).toContainText('-test.timeout=10m');
   await expect(suite(page, 'sdk')).toContainText('go test ./packages/sdk/...');
@@ -170,6 +171,7 @@ for (const width of [1440, 900]) wizard(`a jump of the focus past a command keep
   studio.server.answer(RequestService.method.getImportExtrasInventory, () => inventory([{ ...api!, prepare: preparations, needs: ['go>=1.26', preparations[0]!] }], 'tall'));
   await openStudio(page, studio);
   await goTo(page, '/p/importlgtm/center/extras');
+  await tests(page, 'services/api', 'Skip').check();
   await watchMarks(page);
   await tests(page, 'services/api', 'Now').focus();
   await page.keyboard.press('Space');
@@ -197,7 +199,7 @@ wizard('a tests cell without a definition says that no test runs', async ({ page
   studio.server.answer(RequestService.method.getImportExtrasInventory, () => inventory([], ''));
   await openStudio(page, studio);
   await goTo(page, '/p/importlgtm/center/extras');
-  await tests(page, 'services/api', 'Now').check();
+  await tests(page, 'services/api', 'Now').click();
   await expect(page.locator('.ex-side')).toContainText('No test definition. No test runs in this import.');
   await expect(page.locator('.ex-foot')).not.toContainText('suite');
   if (shots) await page.screenshot({ path: `${shots}/extras-no-definition.png` });

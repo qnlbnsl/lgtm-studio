@@ -28,9 +28,10 @@ export const eligible = (cell: Cell) => 'estimate' in cell || cell.absent !== 'n
 const toLevel = (n: number): Level => (n >= 5 ? 5 : n <= 1 ? 1 : n) as Level;
 const cellOf = (estimates: ImportPartEstimate[], part: ImportPart, component: ArchitectureComponent): Cell => {
   const found = estimates.find(e => e.part === part && e.component === component.name);
-  if (component.countsPartial) return { absent: 'partial', least: part === ImportPart.TESTS ? component.tests : component.screens };
+  const tests = part === ImportPart.TESTS;
+  if (tests ? component.testsPartial : component.screensPartial) return { absent: 'partial', least: tests ? component.tests : component.screens };
   if (found) return { estimate: { level: toLevel(found.complexity), low: found.minutesLow, high: found.minutesHigh, count: found.count } };
-  const available = part === ImportPart.TESTS ? component.tests > 0 : component.screens > 0 || component.hasInterfaceComponents;
+  const available = tests ? component.tests > 0 : component.screens > 0 || component.hasInterfaceComponents;
   return { absent: available ? 'unknown' : 'none' };
 };
 
@@ -70,13 +71,13 @@ export function componentsOf(components: ArchitectureComponent[], estimates: Imp
 
 export interface ExtraRow { component: ExtrasComponent; cap: Cap; key: string; timing: Timing }
 
-/** A saved grid has no draft. A missing saved cell must never acquire permission from a new estimate. */
+/** Every offered cell starts at Now. A saved grid has no draft, and a missing saved cell must never acquire permission. */
 export function rowsOf(components: ExtrasComponent[], caps: Cap[], initial: Pick<ImportExtraChoice, 'component' | 'part' | 'timing'>[],
   draft?: ReadonlyMap<string, Timing>): ExtraRow[] {
   const choices = new Map(initial.map(c => [c.component + ':' + (c.part === ImportPart.TESTS ? 'tests' : 'ui'), c.timing]));
   return components.flatMap(component => caps.map(cap => {
     const key = keyOf(component, cap);
-    const fallback = estimateOf(component[cap]) ? Timing.NOW : Timing.SKIP;
+    const fallback = eligible(component[cap]) ? Timing.NOW : Timing.SKIP;
     const timing = draft?.get(key) ?? choices.get(key) ?? (draft ? fallback : Timing.SKIP);
     return { component, cap, key, timing };
   }));

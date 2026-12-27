@@ -1,5 +1,5 @@
 {
-  "note": "Shared by the Go server and the mock server so that their time estimates agree. Each expected row is part, component, count, low minutes, high minutes, complexity score. Rates are from 2026-12-20.",
+  "note": "Shared by the Go server and the mock server so that their time estimates agree. Each expected row is part, component, count, low minutes, high minutes, complexity score. Rates are from 2026-12-20. The cells say which extras a component is offered. The website and the server must agree on them.",
   "scans": [
     {
       "name": "a mixed repository",
@@ -189,14 +189,20 @@
       ]
     },
     {
-      "name": "a component with partial counts has no tests or screens estimate",
+      "name": "tests that were not all read have no estimate, and the screens keep theirs",
       "files": 10,
       "components": [
         {
           "name": "x",
           "tests": 50,
           "screens": 3,
-          "countsPartial": true
+          "testsPartial": true
+        },
+        {
+          "name": "y",
+          "tests": 50,
+          "screens": 3,
+          "screensPartial": true
         }
       ],
       "expect": [
@@ -222,6 +228,22 @@
           0,
           5,
           20,
+          2
+        ],
+        [
+          "tests",
+          "y",
+          50,
+          1,
+          3,
+          1
+        ],
+        [
+          "interface",
+          "x",
+          3,
+          9,
+          24,
           2
         ]
       ]
@@ -291,6 +313,48 @@
       "files": 5000,
       "low": 10,
       "high": 40
+    }
+  ],
+  "cells": [
+    {
+      "name": "a server with unread tests has no interface",
+      "component": {
+        "tests": 9,
+        "testsPartial": true
+      },
+      "tests": true,
+      "interface": false
+    },
+    {
+      "name": "unread files that can hold a screen offer the interface",
+      "component": {
+        "screensPartial": true
+      },
+      "tests": false,
+      "interface": true
+    },
+    {
+      "name": "complete counts offer what they found",
+      "component": {
+        "tests": 2,
+        "screens": 1
+      },
+      "tests": true,
+      "interface": true
+    },
+    {
+      "name": "a component library has no screen",
+      "component": {
+        "hasInterfaceComponents": true
+      },
+      "tests": false,
+      "interface": true
+    },
+    {
+      "name": "nothing is found",
+      "component": {},
+      "tests": false,
+      "interface": false
     }
   ]
 }
