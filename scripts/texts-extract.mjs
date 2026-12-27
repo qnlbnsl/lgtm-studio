@@ -212,8 +212,11 @@ function parseTarget(arg) {
   return { file, rel: relative(SRC, file), from, to };
 }
 
+// Git gets no input: the sandbox of Codex refuses the shutdown(2) of a pipe for it (issue 2716).
+const GIT_STDIO = ['ignore', 'pipe', 'inherit'];
+
 function allTargets() {
-  const out = execFileSync('git', ['ls-files', '--', 'src'], { cwd: FRONTEND, encoding: 'utf8' });
+  const out = execFileSync('git', ['ls-files', '--', 'src'], { cwd: FRONTEND, encoding: 'utf8', stdio: GIT_STDIO });
   return out.split('\n').filter((f) => /\.(ts|tsx)$/.test(f) && !f.endsWith('.d.ts'))
     .map((f) => join(FRONTEND, f)).filter((f) => existsSync(f))
     .map((file) => ({ file, rel: relative(SRC, file) }));
@@ -239,7 +242,7 @@ const overrides = new Map();
 if (baseGiven) {
   for (const tg of work) {
     const path = relative(ROOT, tg.file);
-    try { overrides.set(tg.file, execFileSync('git', ['show', `${baseGiven}:${path}`], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 })); }
+    try { overrides.set(tg.file, execFileSync('git', ['show', `${baseGiven}:${path}`], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26, stdio: GIT_STDIO })); }
     catch { fail(`${path} is not in revision ${baseGiven}.`); }
   }
 }

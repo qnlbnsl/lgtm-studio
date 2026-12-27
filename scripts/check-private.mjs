@@ -71,7 +71,9 @@ const check = (file, text) => {
   return findings;
 };
 
-const files = execFileSync("git", ["-C", root, "ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean);
+// Git gets no input. With a pipe for it, Node.js calls shutdown(2), which the sandbox of Codex refuses,
+// and then reports EPERM although Git succeeded (issue 2716).
+const files = execFileSync("git", ["-C", root, "ls-files", "-z"], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).split("\0").filter(Boolean);
 const findings = [];
 for (const file of files) {
   if (file === "pnpm-lock.yaml") continue;

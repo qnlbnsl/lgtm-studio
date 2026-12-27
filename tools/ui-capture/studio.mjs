@@ -159,11 +159,18 @@ async function capture(script) {
       serviceWorkers: 'block', acceptDownloads: false, timezoneId: 'UTC', locale: 'en-US',
     });
     const fonts = new Map();
+    const denied = new WeakMap();
     let pending = Promise.resolve();
     await context.routeWebSocket(/.*/, ws => ws.close());
     await context.route('**/*', async (route, req) => {
       const url = new URL(req.url());
-      if (url.origin !== origin || !['GET', 'HEAD'].includes(req.method())) return route.abort();
+      if (url.origin !== origin || !['GET', 'HEAD'].includes(req.method())) {
+        if (url.origin !== origin && req.resourceType() === 'document') {
+          // A navigation can be denied before Chromium has attached a frame.
+          try { denied.set(req.frame(), url.origin); } catch {}
+        }
+        return route.abort();
+      }
       // Serialize the pipe, but let the browser schedule its own requests.
       const exchange = pending.then(async () => {
         send({ method: req.method(), target: url.pathname + url.search, headers: req.headers() });
@@ -177,6 +184,14 @@ async function capture(script) {
       await route.fulfill({ ...response, body });
     });
     page = await context.newPage();
+    // A preview's own policy may stop the navigation before routing. Only
+    // accept Chromium's diagnostic for that origin, never a page console call.
+    const policyBlocks = new Set();
+    page.on('console', msg => {
+      if (msg.type() !== 'error' || msg.args().length) return;
+      const match = /^Framing '(https?:\/\/[^/']+)\/?' violates the following Content Security Policy directive/.exec(msg.text());
+      if (match) policyBlocks.add(match[1]);
+    });
     page.setDefaultTimeout(5000);
     await page.clock.setFixedTime(new Date('2026-12-01T09:00:00Z'));
     await context.addInitScript(() => {
@@ -214,6 +229,27 @@ async function capture(script) {
       ]);
     });
     const screen = !script.selector;
+    const blockedFrames = [];
+    for (const child of page.mainFrame().childFrames()) {
+      if (!child.url().startsWith('chrome-error:')) continue;
+      const frame = await child.frameElement();
+      const source = await frame.evaluate(el => !el.hasAttribute('srcdoc') && /^https?:/.test(el.src) ? new URL(el.src).origin : '');
+      if (!source || (source !== denied.get(child) && !policyBlocks.has(source))) {
+        await frame.dispose();
+        continue;
+      }
+      const number = await root.evaluate((root, el) => {
+        if (!root.contains(el) || !el.clientWidth || !el.clientHeight ||
+            !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return 0;
+        const index = [...document.querySelectorAll('iframe,frame')].indexOf(el);
+        // Leave the layout in place but keep Chromium's error page out of
+        // the pixels and the drawing. The rest goes through normal comparison.
+        if (index >= 0) el.style.setProperty('visibility', 'hidden', 'important');
+        return index + 1;
+      }, frame);
+      await frame.dispose();
+      if (number) blockedFrames.push(number);
+    }
     // A click may have scrolled the window. Coordinates in the node tree
     // and in the full document screenshot must have the same origin.
     if (screen && tooLarge(...await page.evaluate(() => {
@@ -275,7 +311,7 @@ async function capture(script) {
     const loaded = faces.filter(face => fonts.has(face.url)).map(({ url, ...face }) => ({ ...face, data: fonts.get(url) }));
     const final = new URL(page.url());
     if (final.origin !== origin) throw Error('navigation');
-    return { spec, state, browser: base64(shot), fonts: loaded, script, landed: final.href.slice(origin.length) };
+    return { spec, state, browser: base64(shot), fonts: loaded, script, blockedFrames, landed: final.href.slice(origin.length) };
   } finally {
     // A page that does not answer must not keep the browser open, or hide why the capture failed.
     let timer;

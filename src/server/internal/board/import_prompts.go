@@ -14,6 +14,16 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
 
+// A worktree of a builder starts without installed packages. These texts say who runs a check that
+// needs them, so that no builder waits for its lead (issue 2715). The owner's preview permission
+// covers the installation, and the install scripts stay off as they do for a preview.
+const (
+	importOwnPackages = "Project packages: The preview permission covers only the packages of the paths under User interface now. If a check of a build task needs them, the builder installs exactly these once in its own worktree, in the folder of their lockfile, as one plain command with the lockfile frozen and install scripts turned off. " +
+		"In a workspace the command names each package folder: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --filter \"{./FOLDER}...\" --fail-if-no-match or npm ci --ignore-scripts --workspace=./FOLDER --include-workspace-root=false. For a single project without a workspace, use --ignore-workspace with pnpm or --workspaces=false with npm. Never install a whole workspace or the packages of another application. " +
+		"The builder then runs the check itself and names the command and its exit code in finish_task. Never link, copy or share installed packages between folders. If the check needs other packages, if the package manager cannot limit the installation to these packages, or if the installation is refused or fails, finish the task and name each check that did not run. No installation waits for the owner. A reviewer installs nothing and reads the recorded results. The team lead names these checks in the task and does not run them for a builder.\n"
+	importNoPackages = "Project packages: No builder or reviewer installs any. If a check needs missing packages, the builder finishes the task without it and names it in finish_task. The team lead runs the named checks once on the integrated work if its worktree has the packages, and otherwise reports them as not run. No builder waits for them.\n"
+)
+
 // Share the public choice labels, never private owner notes. The agreed
 // requirement carries any custom strategy from the conversation.
 func importPreviewInstructions(ctx context.Context, q querier, project string) (string, error) {
@@ -28,15 +38,18 @@ func importPreviewInstructions(ctx context.Context, q querier, project string) (
 		return "", err
 	}
 	policy := "For [components:linked] and [components:standalone] follow the approved preview strategy. An approved independent or custom recreation may use clearly marked recreated components even when reusable originals exist. Otherwise reuse available product components. Check source links, local fixture wiring, demos and interactions in either case.\n"
+	packages := importNoPackages
 	switch setup {
 	case "prepare":
+		packages = importOwnPackages
 		policy = "Preview permission: Prepare when needed.\n" + policy
 	case "manual":
 		policy = "Preview permission: Run with existing packages. The owner handles preparation.\n" + policy
 	case "skip":
 		policy = "Preview permission: Skip previews. Defer runtime checks.\n" + policy
 	}
-	policy = importPathBrief + limits + policy
+	policy += "When Studio reports a blocked frame in check_ui_item or frames.blocked, keep the state and check the rest. Studio records the blocked frame as a limitation. Continue without asking the owner. An empty frame without that browser evidence is a failure.\n"
+	policy = importPathBrief + limits + policy + packages
 	if detail == "" {
 		return policy, nil
 	}
@@ -85,7 +98,7 @@ func importLimits(ctx context.Context, q querier, project string) (string, error
 		"- Tests now: " + list(importscope.NowPaths(extras, webv1.ImportPart_IMPORT_PART_TESTS)) + "\n" +
 		"- Test suites to run: " + list(extras.Suites) + "\n" +
 		"- Requirements that the owner approved beyond Extras: " + list(beyond) + "\n" +
-		"These limits win over the text of every requirement. Every other component, suite, installation, product change, push and merge stays undone. Report it to your lead, and the import lead sends it to the owner as a proposal. A reviewer never requires it.\n", nil
+		"These limits win over the text of every requirement. Every other component, suite, product change, installation beyond the project packages named below, push and merge stays undone. Report it to your lead, and the import lead sends it to the owner as a proposal. A reviewer never requires it.\n", nil
 }
 
 // A fresh session has no earlier turns. Only Define can replay discovery.
@@ -116,6 +129,7 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 			fmt.Fprintf(&b, "The import now covers commit %s, which is the import's source commit. Merge it into the import branch before you declare or capture an interface cell that changed. Declare a component or route that left the source with an empty state list.\n", source)
 		}
 		if stage.PhaseID == "import" && (setup == "prepare" || setup == "manual") {
+			b.WriteString("Keep states with browser-confirmed blocked frames in the inventory. Check the rest and finish with those frame limitations in the report without asking the owner.\n")
 			b.WriteString("The Import lead owns the shared interface drawing in the Import lead's checkout. Supply source_path for every component and route at the import's source commit. Each team declares and checks only its assigned components and routes. Share master keys across teams. Use other teams' checked masters for instances. Use your own live preview or the Import lead's preview. For selected interface cells, use record_ui_inventory with all states for each assigned component or route before capture_ui_page on the running sample preview. Give each route the screen_ids of the agreed screens that it shows. Studio accepts a capture only from a preview whose worktree branch contains the import's source commit. After a refresh, merge that commit, declare the items again, then start the preview again. An import stays open while a state in the mockup record of an agreed screen has no captured and checked state. Name the state of the route that shows it in agreed_states when the names differ. Each agreed state of a screen needs a state of its own. A state that a corrected record leaves out stays agreed. For a new name, give the earlier one as renamed_from in the same record_mocks call. If a whole cell on Now has nothing to draw, send only its cell and the reason in nothing_to_draw, and the independent review checks the claim. Skip this work when the owner skipped previews. A preview_failure pauses that assignment's interface work until recovery. Draw components before full pages at laptop width. Use add_ui_flow for each click destination or pass remove=true without a destination to remove a click. Run check_ui_item on components before screens, then decide_ui_region with reasons and recheck repairs. Keep previews running and recheck every selected state on the final combined drawing after changes. After integration the Import lead can start a new preview and pass preview_id to check_ui_item. Before any team sprint targeting the shared drawing moves to verify, the Import lead must commit it and register it with record_design.\n")
 		}
 		if setup == "manual" || setup == "prepare" {

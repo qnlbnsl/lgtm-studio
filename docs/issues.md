@@ -2789,7 +2789,7 @@ The reserved-key rejection remains covered.
 It covers AGENTS.md precedence, the CLAUDE.md fallback, imports from both files, missing approval, and an import changed after approval.
 It compares the selected text and approval report with the other harnesses.
 `TestCursorLaunchMergesTheComposedAgentFiles` preserves the Cursor settings and tool-server composition assertions.
-The optional `TestCursorLiveReadsTheComposedInstructionsFile` composes approved imports into a temporary AGENTS.md and asks the installed Cursor command for a nonce found only in that file.
+The optional `TestCursorLiveReadsTheComposedInstructionsFile` composes approved imports into a temporary AGENTS.md and asks the installed Cursor command for a nonce found only in that file. It runs only with `LGTM_TEST_CURSOR_LIVE` set.
 It uses a read-only request with fast mode disabled.
 It skips when the command is absent or its sign-in is unusable.
 It never reads, copies, or prints credentials.
@@ -7030,36 +7030,6 @@ What must hold: the check, the brief and the delivery of an import always use th
 Every deployment mode with GitHub is affected by the first case.
 Where: `returnToImport` in `src/server/internal/board/import_previews.go`; `src/server/internal/board/import_prompts.go`.
 
-## 2715. The lead of an import team runs the type check for every builder
-
-Found on 2026-12-26 in a real import. State: open. Priority: P2.
-The builders have no installed packages in their folders, so each of them sends its commit to the lead, who copies the files, runs the checks and answers.
-One lead was woken 86 times in 50 minutes, and four builders waited because their messages were notes that wake nobody.
-What must hold: a builder can run the checks that its task names, without its lead.
-Every deployment mode behaves in the same way.
-Where: the briefs of an import in `src/server/internal/board`; the preparation of a checkout in `src/runner/internal/checkout`.
-
-## 2716. The privacy check fails in the sandbox of a Codex agent
-
-Found on 2026-12-26 in a real import. State: open. Priority: P2.
-`scripts/check-private.mjs` starts Git, and the sandbox refuses it.
-The agent then asks for more rights, the request is refused by itself for a reviewer, and the turn ends without a result.
-It happened to three reviewers and two builders on one day.
-What must hold: a check that a repository asks of its agents runs in the rights that the agents have, or the agent says so and continues.
-Every deployment mode behaves in the same way.
-Where: `scripts/check-private.mjs`; the permission levels in `src/runner/internal/agents`.
-
-## 2717. The preview browser cannot show a page that frames another approved preview
-
-Found on 2026-12-26 in a real import. State: open. Priority: P3.
-The design pages of Studio show a recorded screen in a frame from another address.
-The preview browser allows only frames that a page contains itself, and a saved page has the same rule.
-Two agreed states of the design pages therefore stay empty in an import of Studio.
-The rule protects the browser from foreign pages, so an exception needs its own design and a decision of the owner.
-What must hold: an import says early that such a state cannot be shown, and it can end with that state recorded as a limitation.
-Every deployment mode behaves in the same way.
-Where: `deploy/review-browser/browser.mjs`; `src/server/internal/display/frames.go`.
-
 ## 2720. The comparison of imported states knows only the letters of Chromium on Linux
 
 Found on 2026-12-26 while issue 2713 was fixed. State: open. Priority: P2.
@@ -7110,16 +7080,6 @@ The drawing looks right in these cases, but the lead does not learn that the lay
 What must hold: the share follows the visible pixels, and the limit of 90% applies before rounding.
 Every deployment mode behaves in the same way.
 Where: `tools/ui-capture/studio.mjs`.
-
-## 2725. A preview has no limit on its memory
-
-Found on 2026-12-26 in a real import. State: open. Priority: P1.
-One of the previews of issue 2724 held more than 9 gigabytes after three hours, and four of them held about 14 gigabytes together.
-Nothing in Studio showed the memory.
-Issue 2724 ends the previews that nobody needs any more, but a preview that is still needed can grow without a limit.
-What must hold: a preview that takes too much memory is stopped and named.
-Every deployment mode behaves in the same way.
-Where: `src/runner/internal/previews/run.go`; `src/server/internal/previews/service.go`.
 
 ## 2726. A few rare sequences still leave a preview running or repeat an action
 
@@ -7185,44 +7145,3 @@ The person then reads that the account changed or could not be read, and looks f
 What must hold: a program that did not start or that died is named as that, and only a real answer about the account is shown as an account problem.
 Every deployment mode behaves in the same way.
 Where: `readAccount` and `checkStartAccount` in `src/runner/internal/agents/usage.go`; `src/client/ui/src/screens/chat.tsx`.
-
-## 2731. Claude refuses to save the descriptions of the Architecture map
-
-Found on 2026-12-26 in a real import. State: fixed on the branch, and open until an import confirms it. Priority: P1.
-Studio ran each overall chat of Claude Code in the plan mode, because such a chat has the level Read only.
-The plan mode tells the model to change nothing.
-Most agents of the map then read their items and refused to save a description, and a reminder did not help.
-Two attempts saved 117 of 300 descriptions, so the import reported an unfinished map twice.
-The mode adds no protection in an overall chat, which has none of the harness's own tools and an empty read-only folder.
-What must hold: an agent of the map saves its descriptions with every harness, and an overall chat still gets no other tool.
-Every deployment mode behaves in the same way.
-Explorers and reviewers keep the plan mode, because they work in a checkout.
-Where: `levelMode` in `src/runner/internal/agents/level.go`.
-
-## 2732. A preview of an import can start again after the import ended
-
-Found on 2026-12-26 by reading. State: open. Priority: P2.
-The end of an import marks its previews as replaced and stops them.
-A start of such a preview checks the agent and the stage, but it does not check that the import still runs.
-The preview can therefore start again while the agent is still stopping, and nothing stops it later.
-What must hold: a preview that an import manages starts only while the import runs, and a preview that the owner defined can still be opened after it.
-Every deployment mode behaves in the same way.
-Where: both start routes of a preview in `src/server/internal/display/`.
-
-## 2733. The image of the Windows worker asks for a package that does not exist
-
-Found on 2026-12-26 by a real import, by reading. State: open. Priority: P2.
-The list of packages names `openssh-runner`, because a rename of the machine program also changed the package `openssh-client`.
-The image can probably not be built, so a Windows computer gets no worker.
-What must hold: the image builds from the repository, and a release check builds it.
-It concerns each deployment mode with a Windows computer.
-Where: `src/runner/windows-worker/Dockerfile`; the rename is commit `15e481807`.
-
-## 2734. The test of the Windows installer reads the recipe from an old folder
-
-Found on 2026-12-26 by a real import, by reading. State: open. Priority: P2.
-The test reads the recipe from `src/desktop/packaging`, but the recipe is in `src/client/packaging`.
-The Windows check of a release therefore probably fails.
-What must hold: the check reads the recipe that the release uses.
-It concerns the desktop app on Windows only.
-Where: `scripts/release/installer.test.ps1`.

@@ -36,6 +36,18 @@ func TestSQLiteSharedScreenProgress(t *testing.T) {
 	testImportInventory(t, personalWorkflow(t), "shared")
 }
 
+type frameReview struct{ ImportRound }
+
+func (r *frameReview) RecordImportRound(_ context.Context, _ *store.Tx, round ImportRound) (string, error) {
+	r.ImportRound = round
+	return "", nil
+}
+
+func TestBlockedFrameReview(t *testing.T) {
+	t.Run("SQLite", func(t *testing.T) { testImportInventory(t, personalWorkflow(t), "frame") })
+	t.Run("PostgreSQL", func(t *testing.T) { testImportInventory(t, newFixture(t), "frame") })
+}
+
 func testImportInventory(t *testing.T, f *fixture, scenario string) {
 	b := f.board
 	goal, inventory := "- [screens:2] Save both pages.", "Screens: home, settings"
@@ -166,6 +178,9 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			second = "settings"
 		}
 		record := &linkv1.RecordMocksRequest{Screens: []*linkv1.MockScreenRecord{{Id: "home", Path: "home.html"}, {Id: second, Path: "other.html"}}}
+		if scenario == "frame" {
+			record.Screens[0].States = []*linkv1.MockStateRecord{{Name: "Plan", Path: "plan.html"}}
+		}
 		if scenario == "library" {
 			record.Screens = nil
 			for _, key := range []string{"home", "settings"} {
@@ -211,6 +226,35 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 		}
 		check := acceptance.Checks("sprint/"+id, goal, "")[0]
 		verdict := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Both pages open."}],"findings":[]}`, check.Id)
+		if scenario == "frame" {
+			review := &frameReview{}
+			b.SetImportRounds(review)
+			if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES
+ ($1,$2,$3,1,'screen:home','','desktop','reviewer-2',$4,$5,'viewed'),
+ ($1,$2,$3,1,'screen:settings','','desktop','reviewer-2',$4,$5,'viewed'),
+ ($1,$2,$3,1,'screen:home','Plan','desktop','reviewer-2',$4,$5,'blocked:2:interactive')`, id, r.Submission, r.Scope[:], []byte("x"), []byte("a")); err != nil {
+				return err
+			}
+			gap, _, err := browserGap(ctx, tx, "p1", id, r.Submission, r.Scope[:], []*acceptance.Check{check})
+			if err != nil || !strings.Contains(gap, "working interaction") {
+				t.Fatal("a blocked frame excused a missing click", gap, err)
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES
+ ($1,$2,$3,1,'screen:home','Plan','desktop','reviewer-2',$4,$5,'blocked:2:changed')`, id, r.Submission, r.Scope[:], []byte("x"), []byte("b")); err != nil {
+				return err
+			}
+			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil {
+				return err
+			}
+			if !review.Pass || len(review.Findings) != 1 || !strings.Contains(review.Findings[0].Text, "Plan") || !strings.Contains(review.Findings[0].Text, "frame 2") {
+				t.Fatal("missing frame limitation", review.ImportRound)
+			}
+			var phase string
+			if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", id).Scan(&phase); err != nil || phase != "done" {
+				t.Fatal(phase, err)
+			}
+			return nil
+		}
 		if scenario == "scoped" {
 			checks := acceptance.Checks("sprint/"+id, "- [screens:2] Keep both.\n- [screen:home] Verify home.", "")
 			allClicks := acceptance.Checks("sprint/"+id, "- [screens:2] Click through every screen.\n- [screen:home] Verify home.", "")

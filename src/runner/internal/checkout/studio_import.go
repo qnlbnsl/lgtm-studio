@@ -477,10 +477,15 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 	folders := productFolders(inv, files, sources)
 	views := source.countTestsAndScreens(ctx, inv, groups, files, sources, folders)
 	budget, readable := scanByteBudget, 0
-	for ; readable < len(files) && readable < scanFileLimit && budget > 0; readable++ {
-		if size := source.size(files[readable]); size <= scanFileBytes {
-			budget -= int(size)
+	for ; readable < len(files) && readable < scanFileLimit; readable++ {
+		size := source.size(files[readable])
+		if size > scanFileBytes {
+			continue
 		}
+		if size > int64(budget) {
+			break
+		}
+		budget -= int(size)
 	}
 	inv.Partial = inv.Partial || readable < len(files)
 	type sourceFacts struct {

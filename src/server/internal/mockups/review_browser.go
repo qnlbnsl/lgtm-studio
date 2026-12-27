@@ -168,9 +168,10 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 	fragment, err := json.Marshal(struct {
 		Commit      string          `json:"commit"`
 		Entry       string          `json:"entry"`
+		State       string          `json:"state,omitempty"`
 		Browser     json.RawMessage `json:"browser"`
 		Observation string          `json:"observation"`
-	}{saved.record.Commit, entry, report, observation})
+	}{saved.record.Commit, entry, req.GetState(), report, observation})
 	if err != nil {
 		return nil, err
 	}

@@ -316,6 +316,50 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 	if !proto.Equal(actual, expected) {
 		t.Errorf("scope sent to the runner: %v", actual)
 	}
+
+	// The runner reports a memory stop as an exit. The requesting agent can
+	// read the diagnostic, then retry the same preview and clear the failure.
+	id := f.link.sent()[len(sent)+1].command.GetRunPreview().PreviewId
+	f.observe(desk, id, link.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "")
+	report := &link.PreviewObserved{PreviewId: id, State: link.PreviewRunState_PREVIEW_RUN_STATE_FAILED,
+		FailureReason: web.PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED,
+		Error:         "The preview exceeded its memory limit of 4 GiB."}
+	if !serverlink.ValidPreviewObserved(report) {
+		t.Fatal(report)
+	}
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		return f.service.applyObserved(ctx, tx, desk, &link.Event{Report: &link.Event_PreviewObserved{PreviewObserved: report}})
+	})
+	msg.RetryFailed = false
+	status := call("prepare", desk, lead).GetStartImportPreview()
+	if status.GetState() != "failed" || status.GetDiagnostic() != report.Error || status.GetPreviewFailure().GetReason() != report.FailureReason {
+		t.Fatal(status)
+	}
+	msg.RetryFailed = true
+	if retry := call("prepare", desk, lead).GetStartImportPreview(); retry.GetPreviewId() != id || retry.GetState() != "starting" {
+		t.Fatal(retry)
+	}
+	f.observe(desk, id, link.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "")
+	check(0)
+
+	// The lead and its checkout still look active when the import ends.
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		return f.service.StopProject(ctx, tx, "p1")
+	})
+	f.observe(desk, id, link.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
+	before = len(f.link.sent())
+	for _, change := range []string{"import_end_requested=true", "import_end_requested=false,import_status=3", "import_status=2", "import_status=4"} {
+		f.apply(func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE projects SET "+change+" WHERE id='p1'")
+			return err
+		})
+		if _, err := f.service.StartPreview(t.Context(), connect.NewRequest(&web.StartPreviewRequest{Id: id})); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+			t.Errorf("The manual restart with %s returned %v.", change, err)
+		}
+		if call("prepare", desk, lead).GetRefusal() == nil || len(f.link.sent()) != before {
+			t.Errorf("The import still allowed a launch with %s.", change)
+		}
+	}
 }
 
 // The previews of a project end with its import, its archive or its deletion. The previews of another

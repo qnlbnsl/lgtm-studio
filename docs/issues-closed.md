@@ -28184,6 +28184,68 @@ A reviewer that gives a verdict or findings with the outcome `blocked` is told h
 The fix applies in all four deployment modes.
 The checks include `TestTaskReviewWithFindingsAndExplanation`, `TestTaskPassNeedsTheIdentifierOfItsCheck`, `TestPassRefusalKeepsEveryKindOfProblem`, `TestProductPassRefusesPlaceholders`, `TestFindingsOfATaskReview` and `TestChecklist`.
 
+## 2715. The lead of an import team runs the type check for every builder
+
+Found on 2026-12-26 in a real import. State: closed.
+The builders had no installed packages in their folders, so each of them sent its commit to the lead, who copied the files, ran the checks and answered.
+One lead was woken 86 times in 50 minutes, and four builders waited because their messages were notes that wake nobody.
+The sandbox of Studio was not the cause: it lets a builder write in its own worktree and reach a package registry, and nobody had tried an installation.
+The briefs were the cause: they left every installation undone and gave only Studio the permission to install packages, so the leads forbade it to their builders.
+
+The brief of an import now says who runs a check that needs project packages:
+
+- With the permission to prepare, a builder installs the locked packages once in its own worktree, with install scripts turned off, and runs the checks of its task there.
+  The installation is limited to the packages of the interface paths on Now, because the owner's permission covers no other application.
+  A check that needs other packages does not run, and the builder names it.
+  The builders share no packages.
+- Without that permission, a builder installs nothing, finishes its task and names the checks that did not run.
+  The lead runs them once on the integrated work, and no builder waits for them.
+
+The own sandbox of Codex blocks every download at the levels below Full access.
+A Codex builder may therefore ask once for this one installation, which then still runs inside the sandbox of Studio, and the checks after it need no further right.
+The request never waits for the owner.
+At Automatic review the reviewer of Codex answers it.
+A request that still reaches Studio, below that level or because the reviewer could not decide, is refused at once unless a standing rule answers it.
+If the installation is refused or fails, the builder finishes its task and names the checks that did not run.
+On macOS a Codex agent reaches only the service of its model, so there it always takes this last way.
+Every deployment mode behaves in the same way.
+The checks are `TestBuilderInstallsPackagesInItsOwnWorktree`, `TestImportBriefsCarryTheLimits` and `TestImportInstallationNeverWaits`.
+Where: `src/server/internal/board/import_prompts.go`; `src/server/internal/requests/apply.go`; `src/server/internal/teams/roles/shipped/builder.md`; `src/server/internal/teams/roles/shipped/team-lead.md`.
+
+## 2716. The privacy check fails in the sandbox of a Codex agent
+
+Found on 2026-12-26 in a real import. State: closed.
+`scripts/check-private.mjs` ended with the error `spawnSync git EPERM`.
+The agent then asked for more rights, the request was refused, and the turn ended without a result.
+It happened to three reviewers and two builders on one day.
+Git was not refused: it ran and returned the whole list of files.
+The sandbox of Codex refuses the system calls of a network, and `shutdown` is one of them.
+Node.js gives a child process a pipe for its input by default, closes it with that call, and reports the refusal as an error of the child process.
+The script now gives Git no input, so Node.js does not make the call, and the check runs with read-only rights.
+The script `scripts/texts-extract.mjs` had the same fault and the same repair.
+No permission level changed, because the ordinary read-only commands of Git already work for a Codex reviewer.
+A script of another repository that starts a child process in this way still fails in the sandbox of Codex, and the agent then names the check that did not run.
+Every deployment mode behaves in the same way.
+The check is `TestPrivacyCheckRunsWithoutShutdown`.
+Where: `scripts/check-private.mjs`; `scripts/texts-extract.mjs`.
+
+## 2717. The preview browser cannot show a page that frames another approved preview
+
+Found on 2026-12-26 in a real import. State: closed.
+Two agreed states of the design pages showed a recorded screen in a frame from another address.
+The preview browser blocked those frames, and the team stopped to ask the owner how to proceed.
+
+The browser still blocks foreign frames.
+The check now names the state and identifies each blocked frame by its position in the document.
+The check keeps the evidence even when a later click hides the frame or opens another page.
+Studio compares the rest of the state and keeps the state in the import.
+Agents see the limitation in the check result.
+The independent review records the limitation as a finding in Reviews.
+An empty frame without evidence of a block still fails the review.
+The lead can finish the import without an owner decision when the remaining checks pass.
+Every deployment mode behaves in the same way.
+The checks include `TestObservedOutcome`, `TestBlockedFrameReview` and `TestImportComparesAgreedScreens`.
+
 ## 2718. The progress of an import hides the work that is finished
 
 Found on 2026-12-26 in a real import. State: closed.
@@ -28247,6 +28309,74 @@ After the end of an import, the owner can start a preview of their own again.
 Every deployment mode behaves in the same way.
 The missing limit on the memory of a preview is issue 2725.
 The checks include `TestPreviewsEndWithTheirProject`, `TestPreviewEndsWithItsFolder`, `TestLeaveStopsThePreviewsOfOneFolder`, `TestRemovedWorktreeStopsItsPreview` and `TestPreviewEndsWithItsOwner`.
+
+## 2725. A preview has no limit on its memory
+
+Found on 2026-12-26 in a real import. State: closed.
+One preview held more than 9 gigabytes after three hours.
+The runner isolated the preview and could stop its process group, but the preview ran outside the agents' memory controls.
+The runner limited the output it kept and never measured the processes that produced it.
+
+On 2026-12-27, Studio set a limit of 6 gibibytes for the entire process tree of each preview the runner starts.
+Loading this website through Vite used about 1.4 gibibytes in a local check.
+The limit leaves room for rebuilds and more pages.
+On Linux, the runner uses a separate systemd scope after checking that the kernel enforces the limit.
+On macOS and on Linux without that support, it checks the resident memory of the tree once per second.
+On Windows, it checks the peak memory of the job once per second.
+These checks cover startup and serving.
+A website that the owner shares from an existing process stays outside the limit.
+
+The runner identifies the preview and reports a failed exit with the memory limit as the diagnostic.
+The agent can read the reason and retry the same preview.
+A successful response clears the import failure.
+Every deployment mode behaves in the same way.
+The checks are `TestPreviewMemoryLimit`, `TestPreviewScopeMemoryLimit` and `TestManagedImportPreview`.
+
+## 2731. Claude refuses to save the descriptions of the Architecture map
+
+Found on 2026-12-26 in a real import. State: closed. Priority: P1.
+Studio ran each overall chat of Claude Code in the plan mode, because such a chat has the level Read only.
+The plan mode tells the model to change nothing.
+Most agents of the map then read their items and refused to save a description, and a reminder did not help.
+Two attempts saved 117 of 300 descriptions, so the import reported an unfinished map twice.
+The mode adds no protection in an overall chat, which has none of the harness's own tools and an empty read-only folder.
+What must hold: an agent of the map saves its descriptions with every harness, and an overall chat still gets no other tool.
+Every deployment mode behaves in the same way.
+Explorers and reviewers keep the plan mode, because they work in a checkout.
+Where: `levelMode` in `src/runner/internal/agents/level.go`.
+A repeated map of a real import saved all of its 300 descriptions with the correction.
+
+## 2732. A preview of an import can start again after the import ended
+
+Found on 2026-12-26 by reading. State: closed.
+An agent could still be working after the import ended and its previews stopped.
+Both the agent's launch and a manual restart checked the assignment and the stage without checking whether the import still ran.
+
+On 2026-12-27, both routes began requiring an import in progress with no request to end it.
+The server checks the project in the same transaction that queues the launch.
+The owner can still start a separately defined preview after the import ends.
+Every deployment mode behaves in the same way.
+The checks are `TestManagedImportPreview` and `TestPreviewsEndWithTheirProject`.
+
+## 2733. The image of the Windows worker asks for a package that does not exist
+
+Found on 2026-12-26 by a real import, by reading. State: closed. Priority: P2.
+The list of packages names `openssh-runner`, because a rename of the machine program also changed the package `openssh-client`.
+The image can probably not be built, so a Windows computer gets no worker.
+What must hold: the image builds from the repository, and a release check builds it.
+It concerns each deployment mode with a Windows computer.
+Where: `src/runner/windows-worker/Dockerfile`; the rename is commit `15e481807`.
+The list names `openssh-client` again. The image was not built after the correction, because that needs its release inputs.
+
+## 2734. The test of the Windows installer reads the recipe from an old folder
+
+Found on 2026-12-26 by a real import, by reading. State: closed. Priority: P2.
+The test reads the recipe from `src/desktop/packaging`, but the recipe is in `src/client/packaging`.
+The Windows check of a release therefore probably fails.
+What must hold: the check reads the recipe that the release uses.
+It concerns the desktop app on Windows only.
+Where: `scripts/release/installer.test.ps1`.
+The test reads the recipe from `src/client/packaging`. It was not run after the correction, because it needs Windows.
 
 ## 2735. An import cannot end when a selected interface path has nothing to draw
 
