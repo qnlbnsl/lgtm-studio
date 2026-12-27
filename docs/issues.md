@@ -7346,3 +7346,16 @@ The agent gets one answer with the states that passed and the states that need a
 A finished check stays valid when a later capture leaves its state unchanged.
 Every deployment mode behaves in the same way.
 Where: `capture_ui_page` and `check_ui_item`, with `ui_drawing.go` and `ui_check.go` in `src/server/internal/mockups/`.
+
+## 2753. The capture tool measures list numbers and text with a space at its end wrongly
+
+Found on 2026-12-27 during an import. State: open. Priority: P1.
+The number "1." of a list is drawn 13 pixels wide instead of 9.7.
+The browser gives the digits of a list number an equal width, and the capture measures the number without this feature.
+A piece of code that ends with a space is drawn 65 pixels wide instead of 72.
+The browser counts the space in the width, and the drawn text does not.
+The check of the placement allows a difference of 1 pixel, and nobody can accept a failed placement.
+An import that shows numbered lists or code therefore cannot be finished completely.
+What must hold: a faithful capture of both kinds of text passes its check.
+Every deployment mode behaves in the same way.
+Where: `marker` in `tools/ui-capture/lib/capture.js`, and `deploy/openpencil-tools/`.
