@@ -284,6 +284,10 @@ async function capture(script) {
       const match = /^Framing '(https?:\/\/[^/']+)\/?' violates the following Content Security Policy directive/.exec(msg.text());
       if (match) policyBlocks.add(match[1]);
     });
+    const refused = new Set();
+    page.on('response', response => {
+      if (response.request().isNavigationRequest()) try { refused[response.status() >= 400 ? 'add' : 'delete'](response.frame()); } catch {}
+    });
     page.setDefaultTimeout(5000);
     await page.clock.setFixedTime(new Date('2026-12-01T09:00:00Z'));
     await context.addInitScript(() => {
@@ -299,7 +303,8 @@ async function capture(script) {
     const root = page.locator(script.selector || 'body');
     await root.waitFor({ state: 'visible' });
     // A program can open a frame after the page itself has loaded.
-    await Promise.all(page.mainFrame().childFrames().map(frame => frame.waitForLoadState('load', { timeout: 2000 }).catch(() => {})));
+    const settled = frame => frame.waitForLoadState('load', { timeout: 2000 }).then(() => true, () => false);
+    await Promise.all(page.mainFrame().childFrames().map(settled));
     await page.evaluate(async focus => {
       window.uiCapture.freeze(focus);
       await Promise.all([...document.images].map(img => img.decode().catch(() => {})));
@@ -344,6 +349,21 @@ async function capture(script) {
       await frame.dispose();
       if (number) blockedFrames.push(number);
     }
+    // Chromium's error page, an answer with an error and a page that is still on its way are no content of the page.
+    const arrived = async (frame, blocked) => {
+      if (refused.has(frame) || frame.url().startsWith('chrome-error:') && !blocked || !await settled(frame)) return false;
+      const el = await frame.frameElement();
+      const waits = await el.evaluate(el => !el.hasAttribute('srcdoc') && /^https?:/.test(el.src));
+      await el.dispose();
+      if (waits && !/^(https?|chrome-error|blob|data):/.test(frame.url())) return false;
+      return (await Promise.all(frame.childFrames().map(child => arrived(child, false)))).every(Boolean);
+    };
+    await Promise.all(page.mainFrame().childFrames().map(async frame => {
+      const el = await frame.frameElement();
+      const hidden = await el.evaluate(el => el.style.visibility === 'hidden');
+      if (!await arrived(frame, hidden)) await el.evaluate(el => el.setAttribute('data-uic-unloaded', ''));
+      await el.dispose();
+    }));
     // A click may have scrolled the window. Coordinates in the node tree
     // and in the full document screenshot must have the same origin.
     if (screen && tooLarge(...await page.evaluate(() => {
@@ -412,7 +432,7 @@ async function capture(script) {
         const css = await el.getAttribute('data-uic-icon') !== null ? '' :
           '& *,&::before,&::after{visibility:hidden!important}' +
           '&{opacity:1!important;outline:none!important;-webkit-text-fill-color:transparent!important;text-decoration-color:transparent!important;text-shadow:none!important' +
-          (n.border && n.raster ? ';border-color:transparent!important' : '') + (n.radius ? ';border-radius:0!important' : '') + (n.shadow ? ';box-shadow:none!important' : '') + '}';
+          ((n.border || n.edged) && n.raster ? ';border-color:transparent!important' : '') + (n.radius ? ';border-radius:0!important' : '') + (n.shadow ? ';box-shadow:none!important' : '') + '}';
         // The browser paints the box on whole pixels, so the picture has exactly those.
         const clip = await el.evaluate(el => {
           const r = el.getBoundingClientRect(), x = Math.round(r.left + scrollX), y = Math.round(r.top + scrollY);
