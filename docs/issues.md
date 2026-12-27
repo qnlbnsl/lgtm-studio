@@ -7360,3 +7360,20 @@ A team lists a combination of states only when it looks different in a way that 
 The new texts need the approval of the owner before they are built.
 Every deployment mode behaves in the same way.
 Where: `src/server/internal/mockups/ui_inventory.go`, `src/client/ui/src/screens/import-center/progress-model.ts`, and the brief in `src/server/internal/board/import_prompts.go`.
+
+## 2756. A paused import and finished work are reported as stalled or stopped
+
+Found by the owner on 2026-12-27 during an import. State: open. Priority: P1.
+The owner asked the Import lead to pause the import for an update of Studio.
+The lead told its teams to save their work and to wait.
+Studio does not know this pause, because it exists only in the messages of the agents.
+It therefore reports the waiting reviews of the paused teams as stalled, and it asks the owner about them.
+A team whose deliverable is finished is shown as stopped (issue 2749).
+What must hold: work counts as stalled only when it should move and does not.
+Paused work is shown as paused, and it causes no notice.
+Finished work is shown as finished, and it causes no notice.
+Work that waits for a place, for another team or for a decision is shown as waiting, and it names what it waits for (issue 2741).
+The pause of an import is a state of Studio, which a person sets and ends, and it stops new starts.
+The new wording and the control need the approval of the owner before they are built.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/agents/stall_watch.go`, `src/server/internal/teams/stall.go`, and the state of an import in `src/server/internal/board/`.
