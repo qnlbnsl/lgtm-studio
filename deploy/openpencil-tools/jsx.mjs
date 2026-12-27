@@ -67,7 +67,12 @@ export function exactLayout(n) {
   });
 }
 
-function textEl(n, inLayout, ctx) {
+// A browser keeps the room of the spaces at the end of a line of code, and it aligns and underlines the line
+// with them. The design tool drops them from the width of a line. A space without a break is as
+// wide as an ordinary one, and the tool counts it.
+const keptSpaces = (text) => text.replace(/ +$/gm, (s) => '\u00a0'.repeat(s.length));
+
+function textEl(n, inLayout) {
   const p = [`name={${q(n.name)}}`], box = textBox(n, inLayout);
   if (!inLayout || n.absolute) p.push(`x={${num(box.x)}} y={${num(n.y)}}`);
   if (inLayout && n.absolute) p.push('position="absolute"');
@@ -90,8 +95,9 @@ function textEl(n, inLayout, ctx) {
   if (n.deco && n.decoWidth) p.push(`textDecorationThickness={${num(n.decoWidth)}} textUnderlineOffset={${num(n.decoOffset)}}`);
   if (n.deco && n.decoColor) p.push(`textDecorationColor=${q(n.decoColor)}`);
   if (n.features) p.push(`fontFeatures={{ ${Object.entries(n.features).map(([k, v]) => `${k}: ${v}`).join(', ')} }}`);
-  if (n.prop) p.push(`text={property(${q(n.prop)}, ${q(n.text)})}`);
-  return `<Text ${p.join(' ')}>{${q(n.text)}}</Text>`;
+  const text = keptSpaces(n.text);
+  if (n.prop) p.push(`text={property(${q(n.prop)}, ${q(text)})}`);
+  return `<Text ${p.join(' ')}>{${q(text)}}</Text>`;
 }
 
 // Inline svg: attribute names become JSX camel case.

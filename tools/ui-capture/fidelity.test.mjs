@@ -46,6 +46,9 @@ const faults = [
   ['a heading has the weight of the text', 'card', 'default', s => { text(s, 'Weekly').weight = 400; }],
   ['a label is half a pixel smaller', 'button', 'default', s => { text(s, 'Save').size = 12.5; }],
   ['a number has its other digits', 'table', 'default', s => { text(s, '18').features = null; }],
+  ['a list number has its other digits', 'numbers', 'default', s => { text(s, '111').features = null; }, true],
+  ['a list number is missing', 'letters', 'default', s => drop(s, text(s, 'ab.')), true],
+  ['a line of code lost its spaces', 'code-line', 'default', s => { const n = text(s, ' garden'); n.text = n.text.trim(); }, true],
   ['a link has no line', 'prose', 'default', s => { text(s, 'planning').deco = null; }],
   ['a gauge is full instead of an arc', 'gauge', 'default', s => { s.markup = s.markup.replace(/<circle [^>]*>(<\/circle>)?/, m => m + m.replace('#d5dae3', '#2457d6')).replace(/<path [^>]*>(<\/path>)?/, ''); }],
   ['a gauge is a disc instead of a ring', 'gauge', 'default', s => { s.markup = s.markup.replace(/<circle [^>]*>/, m => m.replace('fill="none"', 'fill="#d5dae3"')); }],
@@ -71,6 +74,9 @@ const forPerson = {
   date: 'A picture supplies 100% of this: date',
   progress: 'A picture supplies 100% of this: progress',
 };
+// The design tool has no word spacing. The capture spreads it over the letters, so the text keeps its width and
+// its place, and a person decides on letters that are a part of a pixel off.
+const spread = ['words-wide'];
 
 test('faithful drawings pass and faulty drawings do not', async t => {
   const right = await pool(samples, jobs, captureSample);
@@ -95,6 +101,8 @@ test('faithful drawings pass and faulty drawings do not', async t => {
       assert.equal(row.placement, true, row.problem);
       if (forPerson[row.component]) {
         assert.ok(row.regions.length && row.regions.every(r => r.verdict === 'review' && r.element.includes(forPerson[row.component])), JSON.stringify(row.regions.map(r => r.element)));
+      } else if (spread.includes(row.component)) {
+        assert.ok(row.regions.every(r => r.verdict === 'review'), JSON.stringify(row.regions.map(r => [r.verdict, r.element])));
       } else assert.deepEqual(row.regions, [], JSON.stringify(row.regions.map(r => [r.x, r.y, r.w, r.h, r.scores, r.element])));
     });
   }

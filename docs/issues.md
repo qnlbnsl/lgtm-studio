@@ -7333,19 +7333,6 @@ A finished check stays valid when a later capture leaves its state unchanged.
 Every deployment mode behaves in the same way.
 Where: `capture_ui_page` and `check_ui_item`, with `ui_drawing.go` and `ui_check.go` in `src/server/internal/mockups/`.
 
-## 2753. The capture tool measures list numbers and text with a space at its end wrongly
-
-Found on 2026-12-27 during an import. State: open. Priority: P1.
-The number "1." of a list is drawn 13 pixels wide instead of 9.7.
-The browser gives the digits of a list number an equal width, and the capture measures the number without this feature.
-A piece of code that ends with a space is drawn 65 pixels wide instead of 72.
-The browser counts the space in the width, and the drawn text does not.
-The check of the placement allows a difference of 1 pixel, and nobody can accept a failed placement.
-An import that shows numbered lists or code therefore cannot be finished completely.
-What must hold: a faithful capture of both kinds of text passes its check.
-Every deployment mode behaves in the same way.
-Where: `marker` in `tools/ui-capture/lib/capture.js`, and `deploy/openpencil-tools/`.
-
 ## 2755. The number of components to draw jumps during an import, and it counts states
 
 Found by the owner on 2026-12-27 during an import. State: open. Priority: P2.
@@ -7377,3 +7364,19 @@ The pause of an import is a state of Studio, which a person sets and ends, and i
 The new wording and the control need the approval of the owner before they are built.
 Every deployment mode behaves in the same way.
 Where: `src/server/internal/agents/stall_watch.go`, `src/server/internal/teams/stall.go`, and the state of an import in `src/server/internal/board/`.
+
+## 2757. A character that the named font lacks is drawn as an empty box
+
+Found on 2026-12-27 during an import. State: open. Priority: P1.
+The terminal preview of the Appearance settings page shows the characters ❯ (U+276F) and ✓ (U+2713).
+The code font of the product does not hold them, so the browser takes them from a font of the machine.
+The capture sends only the font files that the page loaded, so the drawing has no font for these characters.
+The drawing then shows an empty box, and the text also gets another width, so the placement fails too.
+Every other character that the named font lacks has the same fault, for example ▲ and Japanese letters.
+What must hold: such a character is drawn from the font that the browser really used, or it is reported as a known difference.
+It is never an empty box.
+A possible way: the capture asks Chromium for the font that it used and reads that file with `queryLocalFonts`.
+The drawing then adds that font after the fonts of the page.
+A font file that is too large for a capture needs a picture of the character instead, which the check already reports.
+Every deployment mode behaves in the same way.
+Where: `tools/ui-capture/studio.mjs`, and `ui-fonts.mjs` in `deploy/openpencil-tools/`.

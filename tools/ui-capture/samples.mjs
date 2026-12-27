@@ -6,6 +6,7 @@ const read = path => readFileSync(new URL(path, import.meta.url));
 const files = new Map([
   ['/', ['samples/index.html', 'text/html; charset=utf-8']],
   ['/plain', ['samples/plain.html', 'text/html; charset=utf-8']],
+  ['/text', ['samples/text.html', 'text/html; charset=utf-8']],
   ['/fonts/inter.woff2', ['../../third_party/inter/InterVariable-latin.woff2', 'font/woff2']],
   ['/fonts/mono.woff2', ['../../third_party/jetbrains-mono/JetBrainsMono-latin.woff2', 'font/woff2']],
 ]);
@@ -19,6 +20,8 @@ export const samples = [
   ...['white-card', 'gradient', 'over', 'search', 'long', 'panel', 'translucent', 'spill', 'corner', 'date', 'progress'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/plain' } })),
   { component: 'search', state: 'focused', script: { selector: '#search', route: '/plain', focus: '#search input' } },
   { component: 'body', state: 'default', script: { selector: 'body', route: '/plain#tinted' } },
+  ...['numbers', 'numbers-plain', 'numbers-bold', 'letters', 'roman', 'padded', 'right-to-left', 'no-numbers', 'own-numbers', 'words-wide', 'digits', 'code-line', 'code-middle', 'code-block', 'code-tabs', 'words-tabs', 'entry', 'editor']
+    .map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/text' } })),
   { component: 'page', state: 'default', script: {} },
 ];
 
