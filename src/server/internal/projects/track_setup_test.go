@@ -242,6 +242,9 @@ func TestSetUpRepository(t *testing.T) {
 	reported := seedSprintFiveRepository(t, f.observer)
 	requireOperationRefusal(t, f.setUp(t, reported, "setup-untracked"), connect.CodeFailedPrecondition, trackNotTracked)
 
+	execProjectMigrationSQL(t, f.observer, "UPDATE machines SET ready_at = NULL")
+	requireOperationRefusal(t, f.setUp(t, repository, "setup-while-starting"), connect.CodeUnavailable, operationUnavailable)
+	f.ready(t)
 	reply, ok := f.setUp(t, repository, "setup-first").reply.(*webv1.SetUpRepositoryResponse)
 	if !ok {
 		t.Fatal("SetUpRepository must return its operation at once.")

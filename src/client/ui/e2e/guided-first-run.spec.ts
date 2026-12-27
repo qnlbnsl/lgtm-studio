@@ -472,6 +472,41 @@ firstRun('Skip setup and Open Home leave the first run for Home', async ({ page,
   await expect(page).toHaveURL(/#\/home/);
 });
 
+const startingHost = (approvedAt: number) => ({ id: 'studio', name: 'Workstation', state: RunnerState.JOINING, hostsServer: true, agentLimit: 4,
+  start: { hostName: 'workstation', approvedAt: timestampFromMs(approvedAt) } });
+
+firstRun('Agents names a worker, not this computer, while the hosting computer starts', async ({ page, studio }) => {
+  const { watchRunners } = RunnerService.method;
+  const [host] = studio.server.list(watchRunners);
+  studio.server.set(watchRunners, [startingHost(Date.now()), { ...host, id: 'laptop', name: 'Laptop', hostsServer: false }]);
+  await agents(page, studio);
+  await expect(page.getByText('Starting Workstation…', exact)).toBeVisible();
+  await expect(page.getByText('On Laptop · 0 ready · 2 need a sign-in', exact)).toBeVisible();
+  await expect(page.getByText(/On this computer/)).toHaveCount(0);
+  await page.locator('[data-installed]').filter({ hasText: 'Codex' }).getByRole('button', { name: /^Sign in/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('On Laptop', exact)).toBeVisible();
+  await expect(dialog.getByText('On this computer', exact)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  studio.server.save(watchRunners, host!);
+  await expect(page.getByText('On this computer · 0 ready · 2 need a sign-in', exact)).toBeVisible();
+});
+
+firstRun('Agents stops looking when the only machine has not connected, and does not offer to remove the host', async ({ page, studio }) => {
+  const { watchRunners } = RunnerService.method;
+  studio.server.set(watchRunners, [startingHost(Date.now())]);
+  await agents(page, studio);
+  await expect(page.getByText('Looking for agents…', exact)).toBeVisible();
+  // The change to the late state happens on the open page.
+  studio.server.save(watchRunners, startingHost(Date.now() - 56_000));
+  await expect(page.getByText('Workstation has not connected', exact)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText('Looking for agents…', exact)).toHaveCount(0);
+  await expect(page.locator('.gs-step .auth-spin')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Remove/ })).toHaveCount(0);
+  studio.server.save(watchRunners, startingHost(Date.now()));
+  await expect(page.getByText('Looking for agents…', exact)).toBeVisible();
+});
+
 firstRun('Agents combines installed and available agents in a searchable directory', async ({ page, studio }, info) => {
   await agents(page, studio);
   if (info.project.name === 'desktop') await expect(page.getByText('Personal · step 1 of 5', exact)).toBeVisible();

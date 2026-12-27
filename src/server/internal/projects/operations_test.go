@@ -182,12 +182,28 @@ func (f *operationFixture) awaitPresence(t *testing.T, want bool) {
 	})
 }
 
+// approve approves the machine and ends its first start, as the report of its runner does.
 func (f *operationFixture) approve(t *testing.T) {
+	t.Helper()
+	f.approveStarting(t)
+	f.ready(t)
+}
+
+func (f *operationFixture) approveStarting(t *testing.T) {
 	t.Helper()
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		return f.registry.SetApproved(ctx, tx, f.machine, "Operation fixture")
 	}); err != nil {
 		t.Fatal("The operation fixture could not approve its machine.")
+	}
+}
+
+func (f *operationFixture) ready(t *testing.T) {
+	t.Helper()
+	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		return f.registry.NoteReady(ctx, tx, f.machine)
+	}); err != nil {
+		t.Fatal("The operation fixture could not end the first start of its machine.")
 	}
 }
 
@@ -1076,7 +1092,20 @@ func testOperationUnavailable(t *testing.T) {
 	call := operationCall{key: "available-after-approval", machine: f.machine, path: "/workspace/checkout"}
 	requireOperationRefusal(t, call.run(t.Context(), s, call.key), connect.CodeUnavailable, operationUnavailable)
 	f.requireCounts(t, operationCounts{})
-	f.approve(t)
+	// A connected machine takes no request before its first start ended.
+	f.approveStarting(t)
+	add := call
+	add.add = true
+	requireOperationRefusal(t, call.run(t.Context(), s, call.key), connect.CodeUnavailable, operationUnavailable)
+	requireOperationRefusal(t, add.run(t.Context(), s, "add-while-starting"), connect.CodeUnavailable, operationUnavailable)
+	requireOperationRefusal(t, createRepositoryCall{machine: f.machine, name: "new"}.run(t.Context(), s, "create-while-starting"),
+		connect.CodeUnavailable, operationUnavailable)
+	requireOperationRefusal(t, runProjectCall(t.Context(), s.ScanFolders, &webv1.ScanFoldersRequest{RunnerId: f.machine, Folders: []string{"/workspace"}}, "scan-while-starting"),
+		connect.CodeUnavailable, operationUnavailable)
+	requireOperationRefusal(t, runProjectCall(t.Context(), s.ListFolders, &webv1.ListFoldersRequest{RunnerId: f.machine, Path: "/workspace"}, "list-while-starting"),
+		connect.CodeUnavailable, operationUnavailable)
+	f.requireCounts(t, operationCounts{})
+	f.ready(t)
 	task := call.start(t, t.Context(), s)
 	id, _ := f.awaitOperation(t, call, task)
 	want := f.settleFixtureReply(t, id, inspectOperationReply())

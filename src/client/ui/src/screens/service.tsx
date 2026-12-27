@@ -464,6 +464,8 @@ function WaitingMachine({ s, j }: ScreenProps & { j: JoiningRunner }) {
       act.toast(tx('service.machines.name_is_approved', { name }));
     }, (e) => { if (scope.isCurrent()) { setBusy(false); said(e); } });
   };
+  // The master runs the service, so it cannot be removed here either.
+  const removable = !j.hostsServer;
   const remove = () => {
     const scope = server.captureSession();
     const name = j.start?.name ?? j.host;
@@ -477,26 +479,29 @@ function WaitingMachine({ s, j }: ScreenProps & { j: JoiningRunner }) {
       {facts && <div class="mono muted" style="font-size:var(--text-sm)">{facts}</div>}
       {taken && !j.start && <div class="warn-text" style="font-size:var(--text-sm)">{tx('service.pair_machine.a_machine_already_has_that_name')}</div>}
     </div>
-    {j.start ? <FirstStart name={j.start.name} since={j.start.since} remove={remove} /> : <form class="row" style="gap:6px;flex-wrap:wrap" onSubmit={(e) => { e.preventDefault(); approve(); }}>
+    {j.start ? <FirstStart name={j.start.name} since={j.start.since} remove={removable ? remove : undefined} /> : <form class="row" style="gap:6px;flex-wrap:wrap" onSubmit={(e) => { e.preventDefault(); approve(); }}>
       <input class="input" style="width:12em;max-width:100%" aria-label={tx('service.machines.name_for_host', { host: j.host })} value={typed ?? offeredName(j.host)} onInput={(e) => setTyped(e.currentTarget.value)} />
       <ApprovalRoles value={roles} onChange={setRoles} />
       <button type="submit" class="btn primary" disabled={!name || taken || busy || !rolesChosen(roles)}>
         {name ? tx('service.machines.approve_as_name', { name }) : tx('service.machines.approve_machine')}
       </button>
-      <button type="button" class="btn" aria-label={tx('service.machines.remove_name_button', { name: j.host })} onClick={remove}>{tx('service.machines.remove')}</button>
+      {removable && <button type="button" class="btn" aria-label={tx('service.machines.remove_name_button', { name: j.host })} onClick={remove}>{tx('service.machines.remove')}</button>}
     </form>}
   </li>;
 }
 
+/** Whether a first start takes too long. */
+export const startsLate = (since: number, now: number) => now - since >= MIN;
+
 /** What an approved machine does until it is ready, and its removal when that takes more than a minute. */
-function FirstStart({ name, since, remove }: { name: string; since: number; remove: () => void }) {
-  const late = useNow(1000) - since >= MIN;
+function FirstStart({ name, since, remove }: { name: string; since: number; remove?: () => void }) {
+  const late = startsLate(since, useNow(1000));
   return <div class="row" style="gap:10px;flex-wrap:wrap">
     <span role="status" class={cx('row', late ? 'warn-text' : 'muted')} style="gap:8px">
       {!late && <Icon name="loader-circle" size={14} class="auth-spin" />}
       {late ? tx('service.machines.name_has_not_connected', { name }) : tx('service.machines.starting_name', { name })}
     </span>
-    {late && <button type="button" class="btn" aria-label={tx('service.machines.remove_name_button', { name })} onClick={remove}>{tx('service.machines.remove')}</button>}
+    {late && remove && <button type="button" class="btn" aria-label={tx('service.machines.remove_name_button', { name })} onClick={remove}>{tx('service.machines.remove')}</button>}
   </div>;
 }
 
