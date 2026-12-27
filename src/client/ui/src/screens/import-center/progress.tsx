@@ -127,7 +127,6 @@ function Measure({ x }: { x: ProgressItem }) {
     return <>{word}{x.detail ? ' ' + x.detail : ''}</>;
   }
   if (x.state === 'deferred') {
-    if (x.leftKind === 'frame') return <>{x.answer}</>;
     if (x.component && !x.answer) return <>{t(x.asYouGo ? 'import_center.progress.left.later' : 'import_center.progress.left.skipped')}</>;
     return <>{x.leftKind === 'product' ? t('import_center.progress.left.product')
       : t('import_center.progress.left.answered', { answer: x.answer })}</>;

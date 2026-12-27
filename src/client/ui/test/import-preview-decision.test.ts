@@ -7,7 +7,6 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { emptyState } from '../src/data';
 import { ExtrasStep } from '../src/screens/import-center/extras';
 import { PreviewDecision, interfaceLater, refusedCells } from '../src/screens/import-center/preview-decision';
-import { scopeWork } from '../src/screens/import-center/progress-scope';
 import * as settings from '../src/server/settings';
 import type { Project } from '../src/types';
 
@@ -22,16 +21,6 @@ const cells = [
 ];
 const project = { id: 'p', repo: 'r', lead: 'lead', kind: 'import', importExtras: { cells, suites: ['unit'] } } as unknown as Project;
 const leftOut = [{ kind: 'interface', label: 'web' }, { kind: 'product', label: 'Old site' }];
-
-it('keeps a blocked frame visible without deferring its interface or asking for a decision', () => {
-  const frame = { kind: 'frame', label: 'web · /design · Plan', answer: 'Studio blocked frame 2.' };
-  const { rows, leftOut } = scopeWork([], {
-    cells: [{ kind: 'interface', component: 'web', timing: Timing.NOW }], estimates: [], parts: [], leftOut: [frame],
-  });
-  expect(leftOut).toEqual([frame]);
-  expect(rows.map(row => row.component)).toEqual(['web']);
-  expect(refusedCells(project, leftOut)).toEqual([]);
-});
 
 it('offers the decision only for refused cells that are still on Now', () => {
   expect(refusedCells(project, leftOut)).toEqual([cells[1]]);

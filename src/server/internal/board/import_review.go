@@ -330,7 +330,7 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 			}
 			problem = result.gap
 			for _, note := range result.limitations {
-				findings = append(findings, &linkv1.Finding{Text: note, RiskScore: proto.Uint32(0)})
+				findings = append(findings, &linkv1.Finding{Text: cut(note, 384), RiskScore: proto.Uint32(0)})
 			}
 			// Incomplete review is not a product defect. Keep the same submission.
 			retry = problem != "" && !result.repair

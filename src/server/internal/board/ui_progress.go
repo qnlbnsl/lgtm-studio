@@ -40,8 +40,7 @@ func uiMeasures(ctx context.Context, q querier, project string, extras *web.Impo
 		}
 	}
 	rows, err := q.Query(ctx, `SELECT i.cell,i.item_key,i.source_path,i.route,i.design_path,i.checked_digest,i.node_id<>'' AND i.snapshot<>'' AND i.capture IS NOT NULL,
- i.checked AND i.placement_ok AND i.interaction_ok AND i.visual_ok, i.component_name,i.state,i.blocked_frames
- FROM ui_items i JOIN projects p ON p.repository_id=i.repository_id
+ i.checked AND i.placement_ok AND i.interaction_ok AND i.visual_ok FROM ui_items i JOIN projects p ON p.repository_id=i.repository_id
  WHERE p.id=$1 AND i.inventory_project=p.id ORDER BY i.cell,i.item_key`, project)
 	if err != nil {
 		return err
@@ -49,10 +48,10 @@ func uiMeasures(ctx context.Context, q querier, project string, extras *web.Impo
 	defer rows.Close()
 	var screens, components uiCounts
 	for rows.Next() {
-		var owner, key, source, route, file, name, state, blocked string
+		var owner, key, source, route, file string
 		var checked []byte
 		var drawn, passed bool
-		if err := rows.Scan(&owner, &key, &source, &route, &file, &checked, &drawn, &passed, &name, &state, &blocked); err != nil {
+		if err := rows.Scan(&owner, &key, &source, &route, &file, &checked, &drawn, &passed); err != nil {
 			return err
 		}
 		if !owners[owner] || source != "" && progressComponent(extras, kind, path.Dir(source)) != owner {
@@ -60,9 +59,6 @@ func uiMeasures(ctx context.Context, q querier, project string, extras *web.Impo
 		}
 		passed = passed && requiredFile != "" && bytes.Equal(checked, digest)
 		drawn = drawn && file != "" && (requiredFile == "" || file == requiredFile)
-		if drawn && passed && blocked != "" {
-			out.LeftOut = append(out.LeftOut, &web.ImportLeftOut{Kind: "frame", Label: owner + " · " + name + route + " · " + state, Answer: blocked})
-		}
 		part := &web.ImportProgressPart{Component: owner, Capability: kind, Directory: owner}
 		var one uiCounts
 		one.add(drawn, passed)

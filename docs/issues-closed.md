@@ -28166,8 +28166,10 @@ The preview browser blocked those frames, and the team stopped to ask the owner 
 
 The browser still blocks foreign frames.
 The check now names the state and identifies each blocked frame by its position in the document.
-Studio compares the rest of the state and lists the blocked frame in the import results.
-The independent review records the limitation in Reviews.
+The check keeps the evidence even when a later click hides the frame or opens another page.
+Studio compares the rest of the state and keeps the state in the import.
+Agents see the limitation in the check result.
+The independent review records the limitation as a finding in Reviews.
 An empty frame without evidence of a block still fails the review.
 The lead can finish the import without an owner decision when the remaining checks pass.
 Every deployment mode behaves in the same way.

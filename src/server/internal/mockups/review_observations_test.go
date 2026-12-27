@@ -35,6 +35,7 @@ func TestObservedOutcome(t *testing.T) {
 		{`{"before":{"elements":2,"controls":["button Save"]}}`, 0, "interactive"},
 		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Save"},"changes":[false]}`, 1, "unchanged"},
 		{`{"before":{"elements":2,"text":"Save"},"completed":2,"after":{"elements":2,"text":"Open"},"changes":[false,true]}`, 2, "unchanged"},
+		{`{"before":{"elements":1,"controls":["button Preview"]},"completed":2,"after":{"elements":1,"controls":["button Preview"]},"changes":[true,true],"frames":{"blocked":[2]}}`, 2, "blocked:2:changed"},
 		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true],"errors":["broken"]}`, 1, "failed"},
 		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true]}`, 1, "changed"},
 	} {

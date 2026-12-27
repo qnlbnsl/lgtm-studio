@@ -30,6 +30,7 @@ func frameNumbers(numbers []int) string {
 func previewOutcome(report []byte, clicks int, goal string, screenshot bool) string {
 	var v struct {
 		Before, After                json.RawMessage
+		Frames                       struct{ Blocked []int }
 		Completed                    int
 		Changes                      []bool
 		Errors                       []string
@@ -66,7 +67,11 @@ func previewOutcome(report []byte, clicks int, goal string, screenshot bool) str
 		Text     string
 		Controls []string
 	}
-	var blocked []int
+	// A click may reveal a blocked frame that neither endpoint shows.
+	blocked := v.Frames.Blocked
+	if slices.ContainsFunc(blocked, func(n int) bool { return n <= 0 }) {
+		return "failed"
+	}
 	visible := func(view snapshot) bool {
 		frames := view.Frames
 		if frames != nil {

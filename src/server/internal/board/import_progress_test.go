@@ -324,7 +324,7 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 	})
 }
 
-const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture bytea,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean,inventory_project text DEFAULT 'p1',checked_digest bytea,route text DEFAULT '/',screen_ids text DEFAULT '',state text DEFAULT 'Ready',agreed_states text DEFAULT '',component_name text DEFAULT '',blocked_frames text DEFAULT '');`
+const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture bytea,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean,inventory_project text DEFAULT 'p1',checked_digest bytea,route text DEFAULT '/',screen_ids text DEFAULT '',state text DEFAULT 'Ready',agreed_states text DEFAULT '',component_name text DEFAULT '');`
 
 func TestProgressSkipPreviews(t *testing.T) {
 	t.Parallel()
@@ -605,7 +605,7 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 		}
 		gap("empty", true)
 		for i, cell := range []string{"web", "lib"} {
-			if _, err := tx.Exec(ctx, `INSERT INTO ui_items VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,'p1',$2,'/','','Ready','','','Studio blocked frame 2.')`, cell, digest); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO ui_items VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,'p1',$2,'/','','Ready','','')`, cell, digest); err != nil {
 				return err
 			}
 			gap("selected coverage", i == 0)
@@ -651,7 +651,7 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 		if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest); err != nil {
 			return err
 		}
-		if out.ScreensRecorded.Count != 1 || out.ScreensVerified.Count != 0 || len(out.LeftOut) != 0 {
+		if out.ScreensRecorded.Count != 1 || out.ScreensVerified.Count != 0 {
 			t.Fatal("replacement kept progress credit", &out)
 		}
 		if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked_digest=$1", latest); err != nil {
@@ -661,7 +661,7 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 		if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest); err != nil {
 			return err
 		}
-		if out.ScreensVerified.Count != 1 || len(out.LeftOut) != 1 || out.LeftOut[0].Kind != "frame" || out.LeftOut[0].Label != "web · / · Ready" || out.LeftOut[0].Answer != "Studio blocked frame 2." {
+		if out.ScreensVerified.Count != 1 {
 			t.Fatal("recheck missing", &out)
 		}
 		gap("rechecked", false)

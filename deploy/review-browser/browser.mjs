@@ -486,21 +486,26 @@ async function inspect(options, res) {
       }, attributes)
       await frame.waitForTimeout(200)
     }
+    // Only the first and last snapshots travel with the report. Keep the
+    // blocked frames even if a later click closes them or leaves the page.
+    const blocked = new Set()
     async function observe() {
       const view = await snapshot(frame)
       if (!frame.childFrames().length) return view
       // Allow a late mount or navigation to settle, even when the toolbar
       // already passed the outer page's readiness check.
       const until = Date.now() + 1000
+      let frames, complete
       do {
-        const frames = await embeddedDocuments(frame, frameDenied).catch(() => ({ incomplete: true }))
-        if (frames.visible || frames.incomplete) view.frames = frames
-        else delete view.frames
-        if (!frames.incomplete && frames.visible === frames.populated + (frames.blocked?.length ?? 0)) return view
+        frames = await embeddedDocuments(frame, frameDenied).catch(() => ({ incomplete: true }))
+        complete = !frames.incomplete && frames.visible === frames.populated + (frames.blocked?.length ?? 0)
+        if (complete) break
         await frame.waitForTimeout(100)
       } while (Date.now() < until)
-      if (view.frames.incomplete) issue('Studio could not verify all embedded documents. Check a smaller preview.')
-      else runtimeIssue('A visible embedded document is empty or blocked. Check the frame content.')
+      if (frames.visible || frames.incomplete) view.frames = frames
+      for (const number of frames.blocked ?? []) blocked.add(number)
+      if (frames.incomplete) issue('Studio could not verify all embedded documents. Check a smaller preview.')
+      else if (!complete) runtimeIssue('A visible embedded document is empty or blocked. Check the frame content.')
       return view
     }
     const before = await observe()
@@ -546,8 +551,9 @@ async function inspect(options, res) {
       }
     }
     // Bound the result even for multibyte content and hostile documents.
-    if (frameDenied && !before.frames?.blocked && !after?.frames?.blocked) runtimeIssue('Studio blocked a frame. Embed a self-contained document in the preview.')
+    if (frameDenied && !blocked.size) runtimeIssue('Studio blocked a frame. Embed a self-contained document in the preview.')
     const report = { before, completed, changes, after, errors: [...errors], loadFailure }
+    if (blocked.size) report.frames = { blocked: [...blocked] }
     if (runtimeFailure) report.runtimeFailure = true
     if (autofocus || otherConsole) {
       report.diagnostics = [...diagnostics]

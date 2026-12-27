@@ -4944,14 +4944,14 @@ func (x *ImportMeasure) GetTotalKnown() bool {
 	return false
 }
 
-// ImportLeftOut names work the owner left out or a frame the browser blocked.
+// ImportLeftOut is a piece of the repository that the owner's answers left out of the import.
 type ImportLeftOut struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The kind is product, tests, interface or frame.
+	// What was left out: product, tests or interface.
 	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
-	// The product, part or state.
+	// The product, or the part, that was left out.
 	Label string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
-	// The owner's answer or the browser finding for a frame.
+	// The answer that left it out, as the owner saw it.
 	Answer        string `protobuf:"bytes,3,opt,name=answer,proto3" json:"answer,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5315,7 +5315,7 @@ type GetImportProgressResponse struct {
 	TestsMapped *ImportMeasure `protobuf:"bytes,3,opt,name=tests_mapped,json=testsMapped,proto3" json:"tests_mapped,omitempty"`
 	// Distinct suite and test pairs attempted on at least one platform of the authorized baseline.
 	TestsRun *ImportMeasure `protobuf:"bytes,4,opt,name=tests_run,json=testsRun,proto3" json:"tests_run,omitempty"`
-	// The saved exclusions and the frames that the browser could not show.
+	// What the answered import choices left out. Read from the durable request records.
 	LeftOut []*ImportLeftOut `protobuf:"bytes,5,rep,name=left_out,json=leftOut,proto3" json:"left_out,omitempty"`
 	// Counts for the selected work rows.
 	Parts []*ImportProgressPart `protobuf:"bytes,6,rep,name=parts,proto3" json:"parts,omitempty"`

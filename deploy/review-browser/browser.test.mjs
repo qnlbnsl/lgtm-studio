@@ -454,6 +454,35 @@ test('a playing stream provides progression evidence separately from a pause con
   assert.deepEqual(view.changes, [false, true])
 })
 
+test('a blocked frame survives a second click that closes it or opens another page', async t => {
+  const { inspect } = await fixture(t, (req, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    res.setHeader('Content-Security-Policy', "frame-src blob: data:")
+    if (req.url.endsWith('/next')) return res.end('<p>Next page</p>')
+    res.end(`<button onclick="toggle()">Preview</button><a href="next">Next</a>
+      <script>
+        function toggle() {
+          const frame = document.querySelector('iframe')
+          if (frame) return frame.remove()
+          const preview = document.createElement('iframe')
+          preview.src = 'https://external.invalid/frame?private'
+          document.body.append(preview)
+        }
+      </script>`)
+  })
+  for (const second of ['button', 'a']) {
+    const report = await inspect('demo', ['button', second])
+    assert.deepEqual(report.changes, [true, true])
+    assert.equal(report.before.frames, undefined)
+    assert.equal(report.after.frames, undefined)
+    assert.equal(report.after.text, second === 'button' ? report.before.text : 'Next page')
+    assert.deepEqual(report.frames.blocked, [1])
+    assert.equal(report.runtimeFailure, undefined)
+    assert.deepEqual(report.errors, [])
+    assert.doesNotMatch(JSON.stringify(report), /external\.invalid|private/)
+  }
+})
+
 test('managed and saved previews inspect local frames without trusting a rendered toolbar', async t => {
   const requests = []
   const { inspect } = await fixture(t, (req, res) => {
