@@ -40,13 +40,18 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '26.13.0'
-      - name: Install the capture program and Chromium
+      - name: Install the capture program
         run: |
           npm install --global --prefix "$RUNNER_TEMP/lgtm-pnpm" pnpm@12.16.1
           export PATH="$RUNNER_TEMP/lgtm-pnpm/bin:$PATH"
           echo "$RUNNER_TEMP/lgtm-pnpm/bin" >> "$GITHUB_PATH"
           pnpm --filter lgtm-studio install --frozen-lockfile
-          pnpm exec playwright install --with-deps chromium
+      - name: Install Chromium and system libraries on GitHub
+        if: ${{ !env.ACT }}
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Install Chromium on the local runner
+        if: ${{ env.ACT }}
+        run: pnpm exec playwright install chromium
       - name: Test the review browser in its own image
         run: |
           docker compose -f deploy/compose.yaml build review-browser

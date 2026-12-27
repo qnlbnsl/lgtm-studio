@@ -29,22 +29,37 @@ test('another page and an unopened Architecture tab start no analysis and make n
   await expect(page.locator('.hc-home')).toBeVisible();
   await expect(page).toHaveURL(/#\/home$/);
   await expect.poll(() => site.allCalls()).toContain('ProjectService/WatchRepositories');
-  // Advance delayed effects only once the requested tab is current, including the repository with a saved graph.
-  await page.clock.runFor(400);
+  async function checkNoAnalysis() {
+    await page.clock.runFor(600);
+    // Wait for a real server reply so the browser has reported requests started by the timers.
+    const product = await page.evaluate(async (server) => {
+      const response = await fetch(server + '/lgtm.v1.SessionService/GetServer', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+      return (await response.json()).product;
+    }, site.server);
+    expect(product).toBe('lgtm-studio');
+    expect(site.calls()).toEqual([]);
+    expect(site.control.calls).toEqual([]);
+    expect(site.control.jobs()).toEqual([]);
+  }
+  await checkNoAnalysis();
+  const files = page.locator('main .fx');
   const tabs = [
-    [repository, ''], [repository, 'files'], [repository, 'board'], [repository, 'settings'],
-    [sample.saved.id, 'files'],
+    [repository, '', page.getByRole('button', { name: 'Retry the scan', ...exact })],
+    [repository, 'files', files],
+    [repository, 'board', page.getByRole('link', { name: 'Roadmap', ...exact })],
+    [repository, 'settings', page.getByRole('button', { name: 'Remove repository', ...exact })],
+    [sample.saved.id, 'files', files],
   ] as const;
-  for (const [id, path] of tabs) {
+  for (const [id, path, content] of tabs) {
     await page.goto(site.other(id, path));
     await expect(page.locator('nav.tabrow .tab[aria-current="page"]')).toHaveAttribute('href', `#/r/${id}/${path || 'center'}`);
-    await page.clock.runFor(600);
+    await expect(content).toBeVisible();
+    // The desktop can hide the tree, but both layouts populate it after the folder reply.
+    if (path === 'files') await expect(files.locator('[role="treeitem"]').first()).toBeAttached();
+    await checkNoAnalysis();
   }
-  expect(site.calls()).toEqual([]);
-  expect(site.control.calls).toEqual([]);
-  expect(site.control.jobs()).toEqual([]);
-  // The page did talk to the server, so the count is not empty by accident.
-  expect(site.allCalls()).toContain('ProjectService/WatchRepositories');
 });
 
 test('opening the tab makes only the watch call, and the start panel says what the analysis reads and costs', async ({ page, site }, info) => {

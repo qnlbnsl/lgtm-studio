@@ -53,10 +53,14 @@ jobs:
         run: pnpm test:tools
       - name: Check the candidate, remote and preflight scripts
         run: pnpm test:python
-      - name: Install Chromium and the locked Electron runtime
-        run: |
-          pnpm exec playwright install --with-deps chromium
-          node src/client/electron/node_modules/electron/install.js
+      - name: Install Chromium and system libraries on GitHub
+        if: ${{ !env.ACT }}
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Install Chromium on the local runner
+        if: ${{ env.ACT }}
+        run: pnpm exec playwright install chromium
+      - name: Install the locked Electron runtime
+        run: node src/client/electron/node_modules/electron/install.js
       - name: Type-check and unit-test the desktop
         run: bash scripts/check-desktop.sh --contracts-checked
       - name: Check the desktop launch window

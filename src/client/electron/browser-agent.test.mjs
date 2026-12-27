@@ -182,9 +182,12 @@ test('Chromium applies the commands only to the selected page and omits private 
   });
   const executable = chromium.executablePath();
   await access(executable, constants.X_OK);
-  const profile = await mkdtemp(join(tmpdir(), 'studio-test-'));
-  const chrome = spawn(executable, ['--headless', '--remote-debugging-port=0',
-    '--user-data-dir=' + profile, '--disable-background-networking', '--no-first-run', site + '/?private#private']);
+  // The local runner's temporary path is too long for Chromium's Linux socket.
+  const profile = await mkdtemp(join(process.platform === 'linux' ? '/tmp' : tmpdir(), 'studio-test-'));
+  // This browser visits only the test's loopback servers. Ubuntu runners restrict user namespaces.
+  const chrome = spawn(executable, ['--headless', '--window-size=1280,800', '--no-sandbox', '--remote-debugging-port=0',
+    '--user-data-dir=' + profile, '--disable-background-networking', '--no-first-run', site + '/?private#private'],
+    { env: { ...process.env, TMPDIR: profile } });
   const done = once(chrome, 'exit');
   t.after(async () => {
     chrome.kill();
