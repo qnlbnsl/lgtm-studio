@@ -1,5 +1,6 @@
 // Runs outside the checkout. The only page requests go through the existing
 // managed preview exchange. Page scripts contain data, never executable code.
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { accessSync, constants, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -482,18 +483,41 @@ async function compare({ browser, design, spec, kind }) {
   });
 }
 
+// Bind reuse to the installed comparator, including Playwright's actual
+// implementation. A missing fingerprint simply disables reuse.
+function comparisonVersion() {
+  try {
+    const hash = createHash('sha256').update(process.version);
+    const require = createRequire(import.meta.url);
+    const core = require.resolve('playwright-core/package.json',{paths:[require.resolve('@playwright/test')]});
+    for (const file of ['studio.mjs','lib/compare-all.mjs','lib/compare-local.mjs','lib/png.mjs','lib/regions.mjs']) {
+      hash.update(createHash('sha256').update(readFileSync(new URL(file,import.meta.url))).digest());
+    }
+    return hash.update(readFileSync(core.replace('package.json','lib/coreBundle.js'))).digest('hex');
+  } catch { return ''; }
+}
+
 try {
-  const job = await read();
+  let job = await read();
   if (job.probe) {
     const browser = await launch();
     if (browser) {
       await browser.close();
       send({ result:true });
     }
+  } else if (job.compare) {
+    const comparator = comparisonVersion();
+    for (;;) {
+      send({result:await compare(job.compare),comparator});
+      const next = await lines.next();
+      if (next.done) break;
+      job = JSON.parse(next.value);
+      if (!job.compare) throw Error('Expected a comparison.');
+    }
   } else {
-    const result = job.compare ? await compare(job.compare) : await capture(job.capture);
+    const result = await capture(job.capture);
     if (result?.tooLarge) send({ tooLarge:true });
-    else if (result) send({ result });
+    else if (result) send({ result, comparator:comparisonVersion() });
   }
 } catch {
   send({ failure: true });

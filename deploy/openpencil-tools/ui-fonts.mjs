@@ -3,7 +3,8 @@
 import { fontManager, sfntFont } from '@open-pencil/core/text';
 import { parseFontStyle } from '@open-pencil/scene-graph/font-style';
 
-const { Capture } = await Bun.file('arguments.json').json();
+const input = await Bun.file('arguments.json').json();
+const { Capture } = input.Jobs?.[0] ?? input;
 // An entry with `from` stands behind the font of its family: it has characters which that font lacks.
 const fonts = (Capture?.fonts || []).filter(face => !face.from), behind = (Capture?.fonts || []).filter(face => face.from);
 const decoded = new Map();

@@ -28,6 +28,8 @@ func UIListPending(ctx context.Context, tx *store.Tx, agent string) (bool, error
 }
 
 type uiList struct {
+	staged                    int
+	completed                 map[int]uiFailure
 	id, project, agent, start string
 	machine, team, role, task string
 	tool, status, call        string
@@ -36,8 +38,11 @@ type uiList struct {
 }
 
 type uiProgress struct {
-	Passed []string    `json:"passed"`
-	Failed []uiFailure `json:"failed"`
+	Limit   int         `json:"limit,omitempty"`
+	Calls   []string    `json:"calls"`
+	Retries int         `json:"retries,omitempty"`
+	Passed  []string    `json:"passed"`
+	Failed  []uiFailure `json:"failed"`
 }
 
 type uiFailure struct {
@@ -77,11 +82,11 @@ func (l *uiList) account(offset uint32) string {
 	return string(data)
 }
 
-const listColumns = `id,project_id,agent_id,start_id,machine_id,team_id,role,task_id,tool,status,call_id,request,progress`
+const listColumns = `id,project_id,agent_id,start_id,machine_id,team_id,role,task_id,tool,status,call_id,request,progress,staged`
 
 func (l *uiList) scan(row pgx.Row) error {
 	var input, progress []byte
-	if err := row.Scan(&l.id, &l.project, &l.agent, &l.start, &l.machine, &l.team, &l.role, &l.task, &l.tool, &l.status, &l.call, &input, &progress); err != nil {
+	if err := row.Scan(&l.id, &l.project, &l.agent, &l.start, &l.machine, &l.team, &l.role, &l.task, &l.tool, &l.status, &l.call, &input, &progress, &l.staged); err != nil {
 		return err
 	}
 	if err := json.Unmarshal(input, &l.input); err != nil {
@@ -139,9 +144,20 @@ func (s *Service) uiListTool(ctx context.Context, tx *store.Tx, c caller, role s
 				return uiRefusal(err)
 			}
 		}
+		// Assign the child receipts before acknowledging the list. Splitting
+		// a group or replaying it after a crash never changes these IDs.
+		l.progress.Calls = []string{id}
+		for range in.States[1:] {
+			child, err := store.NewID()
+			if err != nil {
+				return nil, err
+			}
+			l.progress.Calls = append(l.progress.Calls, child)
+		}
+		progress, _ := json.Marshal(l.progress)
 		data, _ := json.Marshal(in)
 		_, err = tx.Exec(ctx, `INSERT INTO ui_lists(id,project_id,agent_id,start_id,machine_id,team_id,role,tool,list_id,request,call_id,progress,task_id)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$1,$11,$12)`, id, c.projectID, c.agent, req.StartId, c.machine, team, role, op.Tool, in.ID, data, []byte("{}"), l.task)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$1,$11,$12)`, id, c.projectID, c.agent, req.StartId, c.machine, team, role, op.Tool, in.ID, data, progress, l.task)
 		if err != nil {
 			return nil, err
 		}
@@ -205,64 +221,100 @@ func (s *Service) RunUILists(ctx context.Context) {
 	}
 }
 
-// StepUILists runs one state for the least recently served team, then
+// StepUILists runs one group for the least recently served team, then
 // advances that team's turn even when the state failed or must wait.
 func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 	var l uiList
 	err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		err := l.scan(tx.QueryRow(ctx, "SELECT "+listColumns+` FROM ui_lists l WHERE status='queued' AND ready_at<=clock_timestamp()
- ORDER BY (SELECT max(t.last_turn) FROM ui_lists t WHERE t.team_id=l.team_id),last_turn,ready_at,id LIMIT 1`))
+ ORDER BY (staged>0) DESC,(SELECT max(t.last_turn) FROM ui_lists t WHERE t.team_id=l.team_id),last_turn,ready_at,id LIMIT 1`))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, "SELECT ordinal,answer FROM ui_list_results WHERE list_id=$1 AND ordinal>=$2", l.id, l.done())
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		l.completed = map[int]uiFailure{}
+		for rows.Next() {
+			var i int
+			var data []byte
+			var answer uiFailure
+			if e := rows.Scan(&i, &data); e != nil {
+				return e
+			}
+			if e := json.Unmarshal(data, &answer); e != nil {
+				return e
+			}
+			l.completed[i] = answer
+		}
+		return rows.Err()
 	})
 	if err != nil || l.id == "" {
 		return false, err
 	}
-	state := l.input.States[l.done()]
-	var reply *pb.CallToolResponse
-	if state.Script != nil {
-		reply, err = s.listOperation(ctx, &l, state, false)
-		// A runner may have installed the staged file before losing its reply.
-		if err == nil && reply.GetRefusal().GetSentence() == errUIUnconfirmed.Error() {
-			reply, err = s.listOperation(ctx, &l, state, false)
-		}
+	// Persist a recovered cursor before staging another group. Its first
+	// call ID must still be current if the file write loses its reply.
+	start := l.done()
+	l.recoverResults()
+	if start == l.done() && l.done() < len(l.input.States) {
+		err = s.groupTurn(ctx, &l)
 	}
-	if err == nil && reply.GetRefusal() == nil && l.role != "builder" {
-		reply, err = s.listOperation(ctx, &l, state, true)
+	l.recoverResults()
+	if ctx.Err() != nil {
+		return false, ctx.Err()
 	}
-	retry := errors.Is(err, errUIOffline)
-	if err != nil && !retry && !errors.Is(err, errListStopped) {
-		return false, err
-	}
-	if !retry {
-		if errors.Is(err, errListStopped) {
-			l.status = "stopped"
+	delay := time.Duration(0)
+	switch {
+	case errors.Is(err, errListStopped), errors.Is(err, errUIStopping):
+		l.status = "stopped"
+	case errors.Is(err, errUIOffline), errors.Is(err, errUIUnconfirmed):
+		delay = 3 * time.Second
+	case err != nil:
+		slog.WarnContext(ctx, "Interface state interrupted.", "error", err)
+		l.progress.Retries++
+		if l.progress.Retries >= 3 {
+			l.record(l.input.States[l.done()].Key, previewUnavailable("Studio could not complete this state after three attempts."))
 		} else {
-			l.record(state.Key, reply)
-			if l.done() == len(l.input.States) {
-				l.status = "finished"
-			}
+			delay = time.Second << l.progress.Retries
 		}
 	}
-	next, err := store.NewID()
-	if err != nil {
-		return false, err
+	if l.done() == len(l.input.States) && l.status == "queued" {
+		l.status = "finished"
 	}
-	ready := time.Now()
-	if retry {
-		next = l.call
-		ready = ready.Add(3 * time.Second)
+	if err = s.advanceList(ctx, &l, delay); err != nil && ctx.Err() == nil {
+		// Even a failed notification or authorization query must give up
+		// the turn. The committed answers remain available on the retry.
+		pause := time.Now().Add(5 * time.Second)
+		if e := s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			_, e := tx.Exec(ctx, `UPDATE ui_lists SET ready_at=$2,last_turn=(SELECT max(last_turn)+1 FROM ui_lists)
+ WHERE id=$1 AND status='queued' AND call_id=$3`, l.id, pause, l.call)
+			return e
+		}); e != nil {
+			return false, e
+		}
 	}
+	return true, err
+}
+
+func (s *Service) advanceList(ctx context.Context, l *uiList, delay time.Duration) error {
+	next := l.call
+	if l.done() < len(l.input.States) {
+		next = l.progress.Calls[l.done()]
+	}
+	ready := time.Now().Add(delay)
 	progress, _ := json.Marshal(l.progress)
-	err = s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+	return s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if _, owner, e := l.current(ctx, tx); e != nil {
 			return e
 		} else if owner == "" {
 			l.status = "stopped"
 		}
-		tag, e := tx.Exec(ctx, `UPDATE ui_lists SET progress=$2,status=$3,call_id=$4,ready_at=$5,last_turn=(SELECT max(last_turn)+1 FROM ui_lists)
+		tag, e := tx.Exec(ctx, `UPDATE ui_lists SET progress=$2,status=$3,call_id=$4,ready_at=$5,staged=CASE WHEN call_id=$4 AND $3='queued' THEN staged ELSE 0 END,last_turn=(SELECT max(last_turn)+1 FROM ui_lists)
  WHERE id=$1 AND status='queued' AND call_id=$6`, l.id, progress, l.status, next, ready, l.call)
 		if e != nil || tag.RowsAffected() != 1 {
 			return e
@@ -272,10 +324,23 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 		}
 		return nil
 	})
-	return true, err
+}
+
+func (l *uiList) recoverResults() {
+	for {
+		f, ok := l.completed[l.done()]
+		if !ok {
+			return
+		}
+		l.addResult(f)
+	}
 }
 
 func (l *uiList) record(key string, reply *pb.CallToolResponse) {
+	l.addResult(uiResult(key, reply))
+}
+
+func uiResult(key string, reply *pb.CallToolResponse) uiFailure {
 	f := uiFailure{Key: key, Reason: uiSentence(reply.GetRefusal().GetSentence())}
 	if check := reply.GetCheckUiItem(); check != nil && !(check.PlacementOk && check.InteractionOk && check.VisualOk) {
 		reasons := check.Problems
@@ -295,8 +360,14 @@ func (l *uiList) record(key string, reply *pb.CallToolResponse) {
 			}
 		}
 	}
+	return f
+}
+
+func (l *uiList) addResult(f uiFailure) {
+	l.progress.Limit = 0
+	l.progress.Retries = 0
 	if f.Reason == "" {
-		l.progress.Passed = append(l.progress.Passed, key)
+		l.progress.Passed = append(l.progress.Passed, f.Key)
 	} else {
 		l.progress.Failed = append(l.progress.Failed, f)
 	}
@@ -305,8 +376,9 @@ func (l *uiList) record(key string, reply *pb.CallToolResponse) {
 var errListStopped = errors.New("The list no longer belongs to a current agent start.")
 var errUIOffline = errors.New("The runner disconnected during the interface list.")
 
-func (s *Service) listOperation(ctx context.Context, l *uiList, state agentactions.UIState, check bool) (*pb.CallToolResponse, error) {
-	req := &pb.CallToolRequest{AgentId: l.agent, StartId: l.start, CallId: l.call}
+func (s *Service) listOperation(ctx context.Context, l *uiList, index int, check bool, part *uiPart) (*pb.CallToolResponse, error) {
+	state := l.input.States[index]
+	req := &pb.CallToolRequest{AgentId: l.agent, StartId: l.start, CallId: l.progress.Calls[index]}
 	if check {
 		request := &pb.CheckUiItemRequest{Key: state.Key}
 		if state.Script == nil {
@@ -367,7 +439,7 @@ func (s *Service) listOperation(ctx context.Context, l *uiList, state agentactio
 			// This receipt committed atomically with the drawing. A crash between
 			// capture and comparison can only repeat the comparison.
 			var saved []byte
-			err = tx.QueryRow(ctx, "SELECT reply FROM tool_call_receipts WHERE agent_id=$1 AND start_id=$2 AND call_id=$3", l.agent, l.start, l.call).Scan(&saved)
+			err = tx.QueryRow(ctx, "SELECT reply FROM tool_call_receipts WHERE agent_id=$1 AND start_id=$2 AND call_id=$3", l.agent, l.start, req.CallId).Scan(&saved)
 			if err == nil {
 				reply = new(pb.CallToolResponse)
 				return proto.Unmarshal(saved, reply)
@@ -375,6 +447,21 @@ func (s *Service) listOperation(ctx context.Context, l *uiList, state agentactio
 			if !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
+		}
+		if part != nil {
+			plan, e := uiPlan(ctx, tx, c, l.role, req)
+			if e != nil {
+				reply, err = uiRefusal(e)
+				return err
+			}
+			var pending bool
+			if !check {
+				if e = tx.QueryRow(ctx, "SELECT pending_save IS NOT NULL FROM ui_items WHERE repository_id=$1 AND item_key=$2", c.repositoryID, plan.Key).Scan(&pending); e != nil {
+					return e
+				}
+			}
+			*part = uiPart{index: index, req: req, c: c, plan: plan, job: *plan, pending: pending}
+			return nil
 		}
 		reply, err = s.prepareUI(ctx, tx, c, l.role, req, func(_ context.Context, fn uiWork) (*pb.CallToolResponse, error) { work = fn; return nil, nil })
 		return err
@@ -390,6 +477,9 @@ func (s *Service) listOperation(ctx context.Context, l *uiList, state agentactio
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+	if part != nil && part.plan != nil {
+		return nil, nil
 	}
 	if reply == nil && err == nil || reply.GetRefusal() != nil && !online() {
 		return nil, errUIOffline

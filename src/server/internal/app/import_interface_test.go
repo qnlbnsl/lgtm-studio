@@ -139,7 +139,10 @@ func drawingTools(picture []byte) http.HandlerFunc {
 			Operation string
 			Arguments struct {
 				Action, Kind string
-				Capture      struct{ Script *linkv1.UiPageScript }
+				Jobs         []struct {
+					Capture struct{ Script *linkv1.UiPageScript }
+				}
+				Capture struct{ Script *linkv1.UiPageScript }
 			}
 		}
 		if err := json.Unmarshal([]byte(req.FormValue("request")), &call); err != nil {
@@ -155,6 +158,22 @@ func drawingTools(picture []byte) http.HandlerFunc {
 		switch {
 		case call.Operation != "ui_import":
 			result([]string{})
+		case len(call.Arguments.Jobs) > 0:
+			var drawing bytes.Buffer
+			if document, _, err := req.FormFile("document"); err == nil {
+				_, _ = drawing.ReadFrom(document)
+			}
+			var drawings, checks []any
+			for _, job := range call.Arguments.Jobs {
+				route := job.Capture.Script.GetRoute()
+				fmt.Fprintln(&drawing, route)
+				drawings = append(drawings, map[string]any{"node": "1:" + strings.TrimPrefix(route, "/page-"), "snapshot": "saved"})
+				checks = append(checks, map[string]any{"placement": true, "interaction": true, "renders": [][]byte{picture}})
+			}
+			result(map[string]any{"drawings": drawings, "checks": checks})
+			if call.Arguments.Action != "check" {
+				_ = form.WriteField("document", drawing.String())
+			}
 		case call.Arguments.Action == "check":
 			renders := [][]byte{picture}
 			if call.Arguments.Kind == "component" {

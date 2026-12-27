@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -48,6 +49,7 @@ var errUIReleased = store.NewDomainError("The source of this item changed since 
 var errUIPreview = store.NewDomainError("This preview does not run the code of the import's source commit. Update its worktree to that commit, then start the preview again with start_import_preview.")
 
 type uiCapture struct {
+	comparator                     string
 	Preserved, Recreated, Fallback bool
 	Preview                        string               `json:"preview"`
 	State                          json.RawMessage      `json:"state"`
@@ -444,28 +446,58 @@ func (s *Service) uiExchange(ctx context.Context, machine string, req *pb.HttpEx
 			return errors.New(detail)
 		}
 	}
+	var version string
+	for _, header := range result.Reply.GetHttpExchange().GetHeaders() {
+		if header.Name == "X-Studio-Comparator" && len(header.Value) == 64 {
+			version = header.Value
+		}
+	}
+	switch v := out.(type) {
+	case *uiCapture:
+		v.comparator = version
+	case *uiComparison:
+		v.Version = version
+		out = &v.Regions
+	}
 	if err != nil || result.EndError != nil || result.Reply.GetHttpExchange().GetStatus() != 200 || len(result.Data) > uiBytes || json.Unmarshal(result.Data, out) != nil {
 		return errors.New("The runner could not capture or compare this page. The managed sample preview, selectors, Node and Chromium must be available.")
 	}
 	return nil
 }
 
-func (s *Service) uiDocument(ctx context.Context, j *uiJob) ([]byte, []byte, error) {
-	info, kind := s.statDesignFile(ctx, j.owner, j.Path, nil)
-	if kind == pb.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND && j.Action == "capture" && len(j.Masters) == 0 {
-		return nil, nil, nil
+// StatFile hashes the entire working file on the runner. Recheck that
+// digest for each result without transferring the drawing again.
+func (s *Service) uiFileDigest(ctx context.Context, j *uiJob) ([]byte, error) {
+	result, err := s.call(ctx, j.owner, machinecalls.Request{Call: &pb.MachineCall{Kind: &pb.MachineCall_StatFile{StatFile: &pb.StatFile{Path: j.Path}}}})
+	if connect.CodeOf(err) == connect.CodeUnavailable {
+		return nil, errUIOffline
 	}
-	if info == nil {
-		// Only an answer about the file proves that it is missing. A busy machine can leave the call open.
-		if kind != pb.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND {
-			return nil, nil, errDesignUnread
+	if err != nil || result.EndError != nil {
+		return nil, errDesignUnread
+	}
+	if result.Reply.GetError().GetKind() == pb.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND {
+		if j.Action == "capture" && len(j.Masters) == 0 {
+			return nil, nil
 		}
-		return nil, nil, errNoDesign
+		return nil, errNoDesign
+	}
+	info := result.Reply.GetStatFile()
+	if len(info.GetSha256()) != sha256.Size || info.Size > maxFrameFile {
+		return nil, errDesignUnread
+	}
+	return info.Sha256, nil
+}
+
+func (s *Service) uiDocument(ctx context.Context, j *uiJob) ([]byte, []byte, error) {
+	if digest, err := s.uiFileDigest(ctx, j); err != nil || digest == nil {
+		return nil, nil, err
 	}
 	doc, err := s.readDesignBytes(ctx, j.owner, nil, j.Path)
 	if err != nil {
 		var known *connect.Error
 		switch {
+		case connect.CodeOf(err) == connect.CodeUnavailable && !errors.Is(err, errMachineReply):
+			return nil, nil, errUIOffline
 		case connect.CodeOf(err) == connect.CodeNotFound:
 			return nil, nil, errNoDesign
 		case errors.As(err, &known) && known.Code() == connect.CodeResourceExhausted:
@@ -533,16 +565,8 @@ type deferUI func(context.Context, uiWork) (*pb.CallToolResponse, error)
 
 func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.CallToolRequest, schedule deferUI) (*pb.CallToolResponse, error) {
 	job, err := uiPlan(ctx, tx, c, role, req)
-	if check := req.GetCheckUiItem(); check != nil && check.Offset == 0 && (err == nil || err == errUIMaster) {
-		if job != nil && job.Kind == "component" {
-			if e := invalidateDependents(ctx, tx, c.repositoryID, job.Key); e != nil {
-				return nil, e
-			}
-		}
-		// A refusal or lost browser after this point cannot leave an earlier pass.
-		if _, e := tx.Exec(ctx, "UPDATE ui_items SET checked=false WHERE repository_id=$1 AND item_key=$2", c.repositoryID, check.Key); e != nil {
-			return nil, e
-		}
+	if e := beginUICheck(ctx, tx, c, req, job, err); e != nil {
+		return nil, e
 	}
 	if err != nil {
 		return uiRefusal(err)
@@ -617,7 +641,7 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 				if updated != nil {
 					return toolRefusal(errMachineReply)
 				}
-				return s.finishUICheck(ctx, c, role, req, job, base, raw)
+				return s.finishUICheck(ctx, c, role, req, job, base, raw, checkOrigin{})
 			}
 
 			if json.Unmarshal(raw, &drawing) != nil || drawing.Node == "" || !drawing.validIdentity(job) || drawing.Snapshot == "" || len(drawing.Instances) > 384 || len(updated) == 0 && !drawing.Preserved {
@@ -884,12 +908,8 @@ func swapUIIntent(ctx context.Context, tx *store.Tx, repo, key string, previous,
 }
 
 func (s *Service) stageUIDrawing(ctx context.Context, c caller, role string, req *pb.CallToolRequest, job, work *uiJob, d uiDrawing, updated []byte) error {
-	hash, err := uiSaveHash(req)
-	if err != nil {
-		return err
-	}
 	digest := sha256.Sum256(updated)
-	data, err := json.Marshal(uiSaveIntent{Request: hash, Digest: digest[:], Checkout: job.owner.checkout, Snapshot: job.Snapshot, Launch: job.launch, Capture: work.Capture, Drawing: d})
+	data, err := uiIntent(req, job, work, d, digest[:])
 	if err != nil {
 		return err
 	}
@@ -926,7 +946,7 @@ func sameUIPlan(a, b *uiJob) bool {
 	return true
 }
 
-func invalidateDependents(ctx context.Context, tx *store.Tx, repo, master string) error {
+func invalidateDependents(ctx context.Context, tx *store.Tx, repo string, masters ...string) error {
 	// Only dependent screens lose their checks.
 	rows, e := tx.Query(ctx, `SELECT item_key,capture FROM ui_items WHERE repository_id=$1 AND route<>'' AND checked`, repo)
 	if e != nil {
@@ -940,10 +960,11 @@ func invalidateDependents(ctx context.Context, tx *store.Tx, repo, master string
 			rows.Close()
 			return e
 		}
-		var record uiCapture
+		// A group scans each screen once. Skip the binary pictures and fonts.
+		var record struct{ Script *pb.UiPageScript }
 		if json.Unmarshal(capture, &record) == nil {
 			for _, inst := range record.Script.GetInstances() {
-				if inst.Key == master {
+				if slices.Contains(masters, inst.Key) {
 					stale = append(stale, key)
 					break
 				}
@@ -976,4 +997,35 @@ func carryUIChecks(ctx context.Context, tx *store.Tx, repo string, j *uiJob, bas
  AND item_key NOT IN (SELECT screen_key FROM ui_flows WHERE repository_id=$1 AND destination_key=$6),false)
  WHERE repository_id=$1 AND design_path=$2 AND checked`, repo, j.Path, base, next, unchanged, j.Key)
 	return err
+}
+
+func beginUICheck(ctx context.Context, tx *store.Tx, c caller, req *pb.CallToolRequest, job *uiJob, err error) error {
+	check := req.GetCheckUiItem()
+	if check == nil || check.Offset != 0 || err != nil && err != errUIMaster {
+		return nil
+	}
+	return clearUIChecks(ctx, tx, c.repositoryID, []string{check.Key}, job != nil && job.Kind == "component")
+}
+
+func clearUIChecks(ctx context.Context, tx *store.Tx, repo string, keys []string, components bool) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	if components {
+		if e := invalidateDependents(ctx, tx, repo, keys...); e != nil {
+			return e
+		}
+	}
+	// A refusal or lost browser after this point cannot leave an earlier pass.
+	_, e := tx.Exec(ctx, "UPDATE ui_items SET checked=false WHERE repository_id=$1 AND item_key=ANY($2::text[])", repo, keys)
+	return e
+}
+
+func uiIntent(req *pb.CallToolRequest, job, work *uiJob, d uiDrawing, digest []byte) ([]byte, error) {
+	hash, err := uiSaveHash(req)
+	if err != nil {
+		return nil, err
+	}
+	d.Unchanged = nil
+	return json.Marshal(uiSaveIntent{Request: hash, Digest: digest, Checkout: job.owner.checkout, Snapshot: job.Snapshot, Launch: job.launch, Capture: work.Capture, Drawing: d})
 }

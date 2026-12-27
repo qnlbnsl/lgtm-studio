@@ -20,7 +20,14 @@ The checks and the links stay with the team lead.
 
 In both deployment modes, the server saves each list before it acknowledges the call.
 A lead sends up to 128 declared states to `capture_ui_page` with a preview identifier and a script for each key.
-The server takes one state per team in turn and checks each capture before moving on.
+The server gives each team a turn of up to 16 states.
+A turn can end sooner when the time or size budget runs out.
+The states in a group share one drawing and one set of fonts.
+A component and a page that uses it belong to separate groups.
+The editor saves the group once and reopens the drawing for the checks.
+The server splits a failed group until it can identify the affected state.
+After an unexpected server error, the list waits two seconds and then four seconds before the last attempt.
+The other teams keep their turns while it waits.
 A builder can submit only the captures of the pages of its task.
 The lead submits keys to `check_ui_item` for those pages, changed links and final checks.
 Both tools accept a caller-chosen `list_id` that identifies the same attempt across retries.
@@ -29,7 +36,11 @@ The agent gets one notice when the list ends.
 A call with `detail_key` reads placements or the current evidence without starting work.
 A stopped start loses permission to continue and the stored results remain available.
 The server preserves checks across a save only when the file it read and the layer and master snapshots prove continuity.
+The runner compares the pictures in up to two processes.
+The server matches each pair of pictures against the last saved comparison for that state.
+The pictures, the specification, the kind and the comparison code must all match for reuse.
 The Import lead still checks the finished file.
+Studio always renders the saved layers and checks their placement and interactions.
 The tools `capture_ui_page`, `add_ui_flow` and `check_ui_item` all use that same file.
 A capture uses the Import lead's preview or an authorized team preview that is still running.
 After integration, the Import lead can start a new preview and pass its identifier to the checks.

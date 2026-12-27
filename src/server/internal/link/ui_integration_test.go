@@ -13,6 +13,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -39,6 +40,18 @@ const (
 )
 
 type uiPeer struct {
+	captures      int
+	dropAfterSave bool
+	dropOnStat    bool
+	reads         int
+	mu            sync.Mutex
+	comparator    string
+	render        []byte
+	unavailable   bool
+	rejectKey     string
+	groups        []int
+	compares      int
+
 	offline, fastReconnect, disconnectOnCheck, discrepancy bool
 	t                                                      *testing.T
 	doc, picture                                           []byte
@@ -50,11 +63,16 @@ type uiPeer struct {
 	clicks                                                 int
 }
 
-func (m *uiPeer) Online(string) bool { return !m.offline }
+func (m *uiPeer) Online(string) bool { m.mu.Lock(); defer m.mu.Unlock(); return !m.offline }
 
 func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request) (machinecalls.Result, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if machine != uiMachineID {
 		m.t.Fatal("wrong machine")
+	}
+	if m.dropAfterSave && m.offline {
+		return machinecalls.Result{}, machinecalls.NotConnected()
 	}
 	ans := &pb.CallReply{}
 	result := machinecalls.Result{Reply: ans}
@@ -68,7 +86,11 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 			break
 		}
 		ans.Result = &pb.CallReply_HttpExchange{HttpExchange: &pb.HttpResponseHead{Status: 200}}
+		if m.comparator != "" {
+			ans.GetHttpExchange().Headers = []*pb.HttpHeader{{Name: "X-Studio-Comparator", Value: m.comparator}}
+		}
 		if ex.CompareUi {
+			m.compares++
 			if m.disconnectOnCheck {
 				m.offline = !m.fastReconnect
 				m.fastReconnect = true
@@ -87,6 +109,7 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 		if m.during != nil {
 			m.during()
 		}
+		m.captures++
 		landed := ex.Capture.Route
 		if len(ex.Capture.Clicks) > 0 {
 			if ex.Capture.Clicks[0] != "button >> nth=0" {
@@ -105,6 +128,10 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 	case r.Call.GetResolveObjects() != nil:
 		ans.Result = &pb.CallReply_ResolveObjects{ResolveObjects: &pb.ResolvedObjects{Objects: []string{strings.Repeat("b", 40)}}}
 	case r.Call.GetStatFile() != nil:
+		if m.dropOnStat {
+			m.dropOnStat = false
+			return result, machinecalls.NotConnected()
+		}
 		if r.Call.CheckoutPath == "/main" && r.Call.GetStatFile().GetCommit() != strings.Repeat("a", 40) {
 			m.t.Fatal("stat did not use the commit")
 		}
@@ -122,6 +149,7 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 			ans.Result = &pb.CallReply_ReadFile{ReadFile: &pb.FileInfo{Size: uint64(len(result.Data))}}
 			break
 		}
+		m.reads++
 		ans.Result = &pb.CallReply_ReadFile{ReadFile: info}
 		result.Data = m.doc
 	case r.Call.GetWriteFile() != nil:
@@ -133,6 +161,10 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 		}
 		m.doc = r.Upload
 		m.writes++
+		if m.dropAfterSave {
+			m.offline = true
+			return result, machinecalls.NotConnected()
+		}
 		if m.loseReply {
 			return result, io.ErrUnexpectedEOF
 		}
@@ -145,10 +177,14 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 }
 
 func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
+	if m.unavailable {
+		return nil, io.ErrUnexpectedEOF
+	}
 	var meta struct {
 		Operation string
 		Arguments struct {
 			Action, Kind string
+			Jobs         []struct{ Key, Kind string }
 			Capture      struct{ Script *pb.UiPageScript }
 		}
 	}
@@ -157,8 +193,40 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	var b bytes.Buffer
 	w := multipart.NewWriter(&b)
-	if meta.Arguments.Action == "check" {
+	if jobs := meta.Arguments.Jobs; len(jobs) > 0 {
+		m.groups = append(m.groups, len(jobs))
+		var drawings, checks []any
+		for i, job := range jobs {
+			if job.Key == m.rejectKey {
+				return &http.Response{StatusCode: 422, Body: io.NopCloser(strings.NewReader(`{"error":"Cannot reach this selector."}`))}, nil
+			}
+			nodes := []any{}
+			renders := [][]byte{m.picture}
+			if m.render != nil {
+				renders[0] = m.render
+			}
+			node := "1:2"
+			if job.Kind == "component" {
+				renders = append(renders, m.picture)
+			} else {
+				node = "1:3"
+			}
+			if i > 0 {
+				node = fmt.Sprintf("1:%d", 10+i)
+			}
+			drawings = append(drawings, map[string]any{"node": node, "snapshot": "saved", "instances": nodes})
+			checks = append(checks, map[string]any{"placement": true, "interaction": true, "renders": renders})
+		}
+		data, _ := json.Marshal(map[string]any{"unchanged": []string{"1:2"}, "drawings": drawings, "checks": checks})
+		w.WriteField("result", string(data))
+		if meta.Arguments.Action != "check" {
+			w.WriteField("document", fmt.Sprintf("drawing-%d", m.writes))
+		}
+	} else if meta.Arguments.Action == "check" {
 		renders := [][]byte{m.picture}
+		if m.render != nil {
+			renders[0] = m.render
+		}
 		if meta.Arguments.Kind == "component" {
 			renders = append(renders, m.picture)
 		}

@@ -202,9 +202,12 @@ func TestUICaptureBrowser(t *testing.T) {
 			script.Instances = []*link.UiInstance{{Key: "save", Selector: "button", Overrides: []*link.UiText{{Property: "Label", Value: ""}}}}
 		}
 		req := &link.HttpExchange{PreviewId: "0190a1b2-c3d4-7e5f-8a9b-000000000001", Capture: script}
-		_, reader, refusal := p.Exchange(t.Context(), req, nil)
+		head, reader, refusal := p.Exchange(t.Context(), req, nil)
 		if refusal != nil {
 			t.Fatal(refusal)
+		}
+		if len(head.Headers) != 1 || head.Headers[0].Name != "X-Studio-Comparator" || len(head.Headers[0].Value) != 64 {
+			t.Fatal("capture did not identify the installed comparator", head)
 		}
 		var out struct {
 			Spec    json.RawMessage
@@ -237,5 +240,37 @@ func TestUICaptureBrowser(t *testing.T) {
 	_, _, failure := p.Exchange(t.Context(), &link.HttpExchange{PreviewId: "0190a1b2-c3d4-7e5f-8a9b-000000000001", Capture: &link.UiPageScript{Route: "/demo"}}, nil)
 	if failure.GetDetail() != errUISize.Error() {
 		t.Fatal("missing page size refusal", failure)
+	}
+}
+
+func TestUIComparisonBatch(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node is unavailable")
+	}
+	deps, err := filepath.Abs("../../../../node_modules")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LGTM_UI_NODE_MODULES", deps)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewGray(image.Rect(0, 0, 64, 64))); err != nil {
+		t.Fatal(err)
+	}
+	job, _ := json.Marshal(map[string]any{"browser": buf.Bytes(), "design": buf.Bytes(), "kind": "screen", "spec": map[string]any{"w": 64, "h": 64}})
+	for i := range 6 {
+		if i == 2 {
+			if _, _, failure := (uiExchange{}).Exchange(t.Context(), &link.HttpExchange{CompareUi: true}, []byte("{}")); failure == nil {
+				t.Fatal("missing comparison failure")
+			}
+		}
+		head, reader, failure := (uiExchange{}).Exchange(t.Context(), &link.HttpExchange{CompareUi: true}, job)
+		if failure != nil {
+			t.Fatal(failure)
+		}
+		data, err := io.ReadAll(reader)
+		reader.Close()
+		if err != nil || string(data) != "[]" || len(head.Headers) != 1 || len(head.Headers[0].Value) != 64 {
+			t.Fatalf("comparison %d: %s %v %v", i, data, err, head)
+		}
 	}
 }
