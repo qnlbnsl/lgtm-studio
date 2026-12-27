@@ -28221,3 +28221,37 @@ After the end of an import, the owner can start a preview of their own again.
 Every deployment mode behaves in the same way.
 The missing limit on the memory of a preview is issue 2725.
 The checks include `TestPreviewsEndWithTheirProject`, `TestPreviewEndsWithItsFolder`, `TestLeaveStopsThePreviewsOfOneFolder`, `TestRemovedWorktreeStopsItsPreview` and `TestPreviewEndsWithItsOwner`.
+
+## 2731. Claude refuses to save the descriptions of the Architecture map
+
+Found on 2026-12-26 in a real import. State: closed. Priority: P1.
+Studio ran each overall chat of Claude Code in the plan mode, because such a chat has the level Read only.
+The plan mode tells the model to change nothing.
+Most agents of the map then read their items and refused to save a description, and a reminder did not help.
+Two attempts saved 117 of 300 descriptions, so the import reported an unfinished map twice.
+The mode adds no protection in an overall chat, which has none of the harness's own tools and an empty read-only folder.
+What must hold: an agent of the map saves its descriptions with every harness, and an overall chat still gets no other tool.
+Every deployment mode behaves in the same way.
+Explorers and reviewers keep the plan mode, because they work in a checkout.
+Where: `levelMode` in `src/runner/internal/agents/level.go`.
+A repeated map of a real import saved all of its 300 descriptions with the correction.
+
+## 2733. The image of the Windows worker asks for a package that does not exist
+
+Found on 2026-12-26 by a real import, by reading. State: closed. Priority: P2.
+The list of packages names `openssh-runner`, because a rename of the machine program also changed the package `openssh-client`.
+The image can probably not be built, so a Windows computer gets no worker.
+What must hold: the image builds from the repository, and a release check builds it.
+It concerns each deployment mode with a Windows computer.
+Where: `src/runner/windows-worker/Dockerfile`; the rename is commit `15e481807`.
+The list names `openssh-client` again. The image was not built after the correction, because that needs its release inputs.
+
+## 2734. The test of the Windows installer reads the recipe from an old folder
+
+Found on 2026-12-26 by a real import, by reading. State: closed. Priority: P2.
+The test reads the recipe from `src/desktop/packaging`, but the recipe is in `src/client/packaging`.
+The Windows check of a release therefore probably fails.
+What must hold: the check reads the recipe that the release uses.
+It concerns the desktop app on Windows only.
+Where: `scripts/release/installer.test.ps1`.
+The test reads the recipe from `src/client/packaging`. It was not run after the correction, because it needs Windows.

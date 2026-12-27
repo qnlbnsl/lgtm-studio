@@ -2789,7 +2789,7 @@ The reserved-key rejection remains covered.
 It covers AGENTS.md precedence, the CLAUDE.md fallback, imports from both files, missing approval, and an import changed after approval.
 It compares the selected text and approval report with the other harnesses.
 `TestCursorLaunchMergesTheComposedAgentFiles` preserves the Cursor settings and tool-server composition assertions.
-The optional `TestCursorLiveReadsTheComposedInstructionsFile` composes approved imports into a temporary AGENTS.md and asks the installed Cursor command for a nonce found only in that file.
+The optional `TestCursorLiveReadsTheComposedInstructionsFile` composes approved imports into a temporary AGENTS.md and asks the installed Cursor command for a nonce found only in that file. It runs only with `LGTM_TEST_CURSOR_LIVE` set.
 It uses a read-only request with fast mode disabled.
 It skips when the command is absent or its sign-in is unusable.
 It never reads, copies, or prints credentials.
@@ -7199,19 +7199,6 @@ What must hold: a program that did not start or that died is named as that, and 
 Every deployment mode behaves in the same way.
 Where: `readAccount` and `checkStartAccount` in `src/runner/internal/agents/usage.go`; `src/client/ui/src/screens/chat.tsx`.
 
-## 2731. Claude refuses to save the descriptions of the Architecture map
-
-Found on 2026-12-26 in a real import. State: fixed on the branch, and open until an import confirms it. Priority: P1.
-Studio ran each overall chat of Claude Code in the plan mode, because such a chat has the level Read only.
-The plan mode tells the model to change nothing.
-Most agents of the map then read their items and refused to save a description, and a reminder did not help.
-Two attempts saved 117 of 300 descriptions, so the import reported an unfinished map twice.
-The mode adds no protection in an overall chat, which has none of the harness's own tools and an empty read-only folder.
-What must hold: an agent of the map saves its descriptions with every harness, and an overall chat still gets no other tool.
-Every deployment mode behaves in the same way.
-Explorers and reviewers keep the plan mode, because they work in a checkout.
-Where: `levelMode` in `src/runner/internal/agents/level.go`.
-
 ## 2732. A preview of an import can start again after the import ended
 
 Found on 2026-12-26 by reading. State: open. Priority: P2.
@@ -7221,21 +7208,3 @@ The preview can therefore start again while the agent is still stopping, and not
 What must hold: a preview that an import manages starts only while the import runs, and a preview that the owner defined can still be opened after it.
 Every deployment mode behaves in the same way.
 Where: both start routes of a preview in `src/server/internal/display/`.
-
-## 2733. The image of the Windows worker asks for a package that does not exist
-
-Found on 2026-12-26 by a real import, by reading. State: open. Priority: P2.
-The list of packages names `openssh-runner`, because a rename of the machine program also changed the package `openssh-client`.
-The image can probably not be built, so a Windows computer gets no worker.
-What must hold: the image builds from the repository, and a release check builds it.
-It concerns each deployment mode with a Windows computer.
-Where: `src/runner/windows-worker/Dockerfile`; the rename is commit `15e481807`.
-
-## 2734. The test of the Windows installer reads the recipe from an old folder
-
-Found on 2026-12-26 by a real import, by reading. State: open. Priority: P2.
-The test reads the recipe from `src/desktop/packaging`, but the recipe is in `src/client/packaging`.
-The Windows check of a release therefore probably fails.
-What must hold: the check reads the recipe that the release uses.
-It concerns the desktop app on Windows only.
-Where: `scripts/release/installer.test.ps1`.
