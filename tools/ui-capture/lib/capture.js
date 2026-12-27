@@ -638,6 +638,8 @@
       else shape.setAttribute('stroke', 'none');
     }
     for (const path of clone.querySelectorAll('path[d]')) if (/a/i.test(path.getAttribute('d'))) path.setAttribute('d', curves(path.getAttribute('d')));
+    // The design tool forgets the size of an icon at a group whose transform is empty.
+    clone.querySelectorAll('[transform=""]').forEach((n) => n.removeAttribute('transform'));
     if (gradients.length) clone.querySelectorAll('linearGradient, radialGradient').forEach((g) => g.remove());
     for (const a of ['class', 'aria-hidden', 'role', 'style', 'data-uic']) clone.removeAttribute(a);
     for (const a of ['stroke', 'fill']) {
@@ -974,7 +976,10 @@
     const w = parseFloat(cs.outlineWidth), c = cs.outlineStyle !== 'none' && color(cs.outlineColor);
     if (cs.outlineStyle === 'none' || !(w > 0) || !c) return [];
     const off = Math.max(-Math.min(r.width, r.height) / 2, parseFloat(cs.outlineOffset) || 0);
-    return [around(r, paintOf(el, cs, r), off, w, c, 'outline')];
+    const p = paintOf(el, cs, r);
+    // The browser's own ring around a button that it paints itself lies on the border and is two pixels wide.
+    if (cs.outlineStyle === 'auto' && nativeButton(el, cs)) return [around(r, { ...p, radius: [2.5, 2.5, 2.5, 2.5] }, off - 2, 2, c, 'outline')];
+    return [around(r, p, off, w, c, 'outline')];
   }
   function around(r, p, off, w, c, name) {
     const out = off + w;
