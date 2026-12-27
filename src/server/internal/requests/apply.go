@@ -92,6 +92,19 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, transaction_timestamp(), $10, $11, $
 	if err != nil || answered {
 		return err
 	}
+	// The owner's permission in an import covers a builder's installation, and an import never waits
+	// for a second answer. A harness asks here below Automatic review, and Codex also asks at that
+	// level when its own reviewer cannot decide. The builder then names the check that did not run.
+	if agent.LeadID != "" && installsPackages(permission.GetCommand()) {
+		var importing bool
+		if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id = $1", agent.ProjectID).Scan(&importing); err != nil {
+			return err
+		}
+		if importing {
+			return s.close(ctx, tx, refresh, request, webv1.RequestOutcome_REQUEST_OUTCOME_REFUSED_BY_LEVEL,
+				decisionAnswer(webv1.RequestAnswerer_REQUEST_ANSWERER_LEVEL, false), nil, deny)
+		}
+	}
 	return recordRequest(ctx, tx, refresh, id)
 }
 

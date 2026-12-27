@@ -28169,17 +28169,22 @@ The briefs were the cause: they left every installation undone and gave only Stu
 The brief of an import now says who runs a check that needs project packages:
 
 - With the permission to prepare, a builder installs the locked packages once in its own worktree, with install scripts turned off, and runs the checks of its task there.
+  The installation is limited to the packages of the interface paths on Now, because the owner's permission covers no other application.
+  A check that needs other packages does not run, and the builder names it.
   The builders share no packages.
 - Without that permission, a builder installs nothing, finishes its task and names the checks that did not run.
   The lead runs them once on the integrated work, and no builder waits for them.
 
 The own sandbox of Codex blocks every download at the levels below Full access.
 A Codex builder may therefore ask once for this one installation, which then still runs inside the sandbox of Studio, and the checks after it need no further right.
+The request never waits for the owner.
+At Automatic review the reviewer of Codex answers it.
+A request that still reaches Studio, below that level or because the reviewer could not decide, is refused at once unless a standing rule answers it.
 If the installation is refused or fails, the builder finishes its task and names the checks that did not run.
 On macOS a Codex agent reaches only the service of its model, so there it always takes this last way.
 Every deployment mode behaves in the same way.
-The checks are `TestBuilderInstallsPackagesInItsOwnWorktree` and `TestImportBriefsCarryTheLimits`.
-Where: `src/server/internal/board/import_prompts.go`; `src/server/internal/teams/roles/shipped/builder.md`; `src/server/internal/teams/roles/shipped/team-lead.md`.
+The checks are `TestBuilderInstallsPackagesInItsOwnWorktree`, `TestImportBriefsCarryTheLimits` and `TestImportInstallationNeverWaits`.
+Where: `src/server/internal/board/import_prompts.go`; `src/server/internal/requests/apply.go`; `src/server/internal/teams/roles/shipped/builder.md`; `src/server/internal/teams/roles/shipped/team-lead.md`.
 
 ## 2716. The privacy check fails in the sandbox of a Codex agent
 

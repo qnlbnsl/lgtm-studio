@@ -109,7 +109,7 @@ func TestBuilderInstallsPackagesInItsOwnWorktree(t *testing.T) {
 	defer plan.Close()
 	command, err := wrapCommand(program, plan, []string{"/bin/sh", "-c", `set -eu
 echo 'the work of the builder' > source.txt
-npm ci --ignore-scripts --no-audit --no-fund
+npm ci --ignore-scripts --no-audit --no-fund --workspaces=false
 npm exec --offline -- checker
 git add source.txt
 git commit -q -m 'The builder checked its work.'

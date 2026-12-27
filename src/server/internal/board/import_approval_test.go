@@ -411,7 +411,8 @@ func TestImportBriefsCarryTheLimits(t *testing.T) {
 				}
 			}
 			// Only the permission to prepare lets a builder install the packages for its own checks (issue
-			// 2715). Without it, no builder waits for its lead to run a check.
+			// 2715), and only those of the interface paths on Now. Without it, no builder waits for its
+			// lead to run a check.
 			for policy, install := range map[string]bool{"prepare": true, "manual": false, "skip": false, "": false} {
 				if _, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy=$1 WHERE project_id='p1'", policy); err != nil {
 					return err
@@ -425,7 +426,11 @@ func TestImportBriefsCarryTheLimits(t *testing.T) {
 					return err
 				}
 				for _, brief := range []string{team, shared} {
-					if strings.Contains(brief, "the builder installs them there once with the repository's lockfile command") != install ||
+					if strings.Contains(brief, "the builder installs exactly these once in its own worktree") != install ||
+						strings.Contains(brief, "covers only the packages of the paths under User interface now.") != install ||
+						strings.Contains(brief, `--filter "{./FOLDER}..." --fail-if-no-match`) != install ||
+						strings.Contains(brief, "--workspace=./FOLDER --include-workspace-root=false") != install ||
+						strings.Contains(brief, "Never install a whole workspace") != install ||
 						strings.Contains(brief, "No builder waits for them.") == install {
 						t.Errorf("The permission %q gives the wrong rule for packages: %s", policy, brief)
 					}

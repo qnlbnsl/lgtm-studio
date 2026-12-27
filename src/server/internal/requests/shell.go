@@ -1,6 +1,41 @@
 package requests
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
+
+// packageManager finds each place where a command starts a package manager of Node, also after
+// another command, in a shell's -c text and behind variables or a wrapper. Its groups are the
+// manager and its arguments.
+var packageManager = regexp.MustCompile("(?:^|[;&|(`\\n]|\\s-[a-z]*c\\s+[\"']?)\\s*" +
+	"(?:(?:env|exec|command|corepack|timeout\\s+\\S+|\\w+=(?:\"[^\"]*\"|'[^']*'|[^\\s;&|]*))\\s+)*" +
+	"(?:[^\\s;&|\"']*/)?(npm|pnpm|yarn|bun)((?:[ \\t]+(?:\"[^\"]*\"|'[^']*'|[^\\s;&|)\"'`]+)+)*)(?:[\\s;&|)\"'`]|$)")
+
+// installsPackages reports whether a command installs packages of Node. It reads the text without
+// the full rules of a shell, so it may only lead to a refusal and never to an approval.
+func installsPackages(command string) bool {
+	for _, found := range packageManager.FindAllStringSubmatch(command, -1) {
+		if installArguments(found[1], strings.Fields(found[2])) {
+			return true
+		}
+	}
+	return false
+}
+
+func installArguments(manager string, words []string) bool {
+	named := false
+	for _, word := range words {
+		switch word {
+		case "install", "i", "ci", "add", "focus":
+			return true
+		case "run", "run-script", "exec", "test", "dlx", "x":
+			return false
+		}
+		named = named || !strings.HasPrefix(word, "-")
+	}
+	return manager == "yarn" && !named
+}
 
 // shellWords splits a simple command into its words with the quoting of the shell. It returns
 // false for a command that is not simple: one with an unquoted ";", "&", "|", "<", ">", "(", ")"

@@ -127,7 +127,8 @@ func TestImportTeamAssignments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, rule := range []string{"Decompose", "generated review task", "without a manual round", "For ordinary projects only. Call `start_review_round`", "For ordinary projects only. Call `close_review_round`"} {
+	for _, rule := range []string{"Decompose", "generated review task", "without a manual round", "For ordinary projects only. Call `start_review_round`", "For ordinary projects only. Call `close_review_round`",
+		"For ordinary projects, also run a check yourself. During an import, read the command and the exit code that the builder recorded.", "only the packages of the interface paths on Now"} {
 		if !strings.Contains(team.Text, rule) {
 			t.Errorf("missing team rule %q", rule)
 		}
@@ -136,7 +137,7 @@ func TestImportTeamAssignments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, rule := range []string{"For an import, use only the assigned observations and local fixtures", "Do not run test suites during an import", "For ordinary projects only. Search for other tests"} {
+	for _, rule := range []string{"For an import, use only the assigned observations and local fixtures", "Do not run test suites during an import", "For ordinary projects only. Search for other tests", "Studio never passes this request to the owner."} {
 		if !strings.Contains(builder.Text, rule) {
 			t.Errorf("missing builder rule %q", rule)
 		}
