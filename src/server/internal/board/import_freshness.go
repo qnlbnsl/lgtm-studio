@@ -361,7 +361,6 @@ func staleImport(ctx context.Context, q querier, project string) (string, string
 	if err != nil {
 		return "", "", err
 	}
-	var interfaceSprint string
 	for _, r := range all {
 		item, found := items[r.Number]
 		if !found || item.Pending || item.Exclusion || item.Dropped || item.Removed || item.Text != r.Goal {
@@ -376,9 +375,6 @@ func staleImport(ctx context.Context, q querier, project string) (string, string
 		problem := fmt.Sprintf("Deliverable %d needs an independent review of the current scope and records.", r.Number)
 		if !bytes.Equal(snapshot[:], r.Snapshot) || !acceptance.Restore(checks, r.Result) {
 			return r.ID, problem, nil
-		}
-		if drawsInterface(checks) {
-			interfaceSprint = r.ID
 		}
 		for _, c := range checks {
 			if c.State != "verified" || c.VerifierAgentId == "" || c.Evidence == "" {
@@ -403,7 +399,17 @@ func staleImport(ctx context.Context, q querier, project string) (string, string
 		return "", "An import needs at least one verified deliverable.", nil
 	}
 	if problem, err := uiDeliveryGap(ctx, q, project); problem != "" || err != nil {
-		return interfaceSprint, problem, err
+		if err != nil {
+			return "", "", err
+		}
+		// Only the team of a gap gets its review again. The Import lead learns about everything else.
+		for _, r := range slices.Backward(all) {
+			gap, err := sprintInterfaceGap(ctx, q, project, r.Number, acceptance.Checks("sprint/"+r.ID, r.Goal, ""))
+			if gap != "" || err != nil {
+				return r.ID, gap, err
+			}
+		}
+		return "", problem, nil
 	}
 	return "", "", nil
 }

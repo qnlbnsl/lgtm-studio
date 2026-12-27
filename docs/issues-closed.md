@@ -28272,8 +28272,15 @@ A path can now be declared with nothing to draw:
 - A later declaration of a component or a route in the path removes the empty declaration.
   A refresh that changes a file in the path removes it too, and it opens the sprint again.
 
-The review of the last sprint that draws the interface now names everything that the delivery still lacks.
+The review of the last open sprint now also names a selected path that nobody declared.
+It names only a path of that sprint's own requirement, or a path that no requirement declares, because the team can finish only such a path.
 The sprint returns to its team with this finding, so the import does not repeat a review that cannot help.
+The registration of the shared drawing and the checks against it stay with the Import lead.
+When only such work is left, no review opens again, and Studio tells the Import lead once what the delivery lacks.
+
+A map or an inventory can finish after a declaration.
+The delivery check and the progress therefore compare every declaration again with what Studio knows at that moment.
+A contradicted path counts as open again, and the delivery check names the screen or the component that contradicts the declaration.
 
 The first scan describes only the commit at which the import started.
 After a refresh, Studio compares the declaration with the other records alone.

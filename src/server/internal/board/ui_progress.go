@@ -77,14 +77,12 @@ func uiMeasures(ctx context.Context, q querier, project string, extras *web.Impo
 		return err
 	}
 	rows.Close()
-	empty, err := emptyCells(ctx, q, project, "")
+	empty, _, err := checkedEmptyCells(ctx, q, project, extras)
 	if err != nil {
 		return err
 	}
-	for _, e := range empty {
-		if owners[e.Cell] {
-			out.Parts = append(out.Parts, emptyPart(e.Cell))
-		}
+	for _, cell := range empty {
+		out.Parts = append(out.Parts, emptyPart(cell))
 	}
 	missing, err := missingInterface(ctx, q, project, extras)
 	if err != nil {
@@ -147,13 +145,7 @@ func uiDeliveryGap(ctx context.Context, q querier, project string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	missing := map[string]bool{}
-	for _, cell := range extras.GetCells() {
-		if cell.Timing == web.ImportExtraChoice_TIMING_NOW && cell.Part == web.ImportPart_IMPORT_PART_INTERFACE {
-			missing[cell.Component] = true
-		}
-	}
-	if len(missing) == 0 {
+	if len(nowInterface(extras)) == 0 {
 		return "", nil
 	}
 	if skipped, err := previewsRefused(ctx, q, project); err != nil || skipped {
@@ -166,14 +158,14 @@ func uiDeliveryGap(ctx context.Context, q querier, project string) (string, erro
 	if gap := uncaptured.gap(extras); gap != "" {
 		return gap, nil
 	}
-	empty, err := emptyCells(ctx, q, project, "")
+	open, draws, err := openCells(ctx, q, project, extras)
 	if err != nil {
 		return "", err
 	}
-	for _, e := range empty {
-		delete(missing, e.Cell)
+	if len(open) > 0 {
+		return open[0].reason, nil
 	}
-	if len(missing) == 0 {
+	if !draws {
 		return "", nil
 	}
 	file, digest, err := registeredUIDrawing(ctx, q, project)
@@ -193,12 +185,6 @@ func uiDeliveryGap(ctx context.Context, q querier, project string) (string, erro
 		}
 		if part.ScreensVerified.GetCount()+part.ComponentsVerified.GetCount() != 1 {
 			return "The interface in " + part.Component + " still has undrawn states or checks from a different drawing.", nil
-		}
-		delete(missing, part.Component)
-	}
-	for _, cell := range extras.Cells {
-		if missing[cell.Component] {
-			return "The selected interface in " + cell.Component + " has no drawing inventory. Declare its components and routes with record_ui_inventory, or give nothing_to_draw the reason why it has none.", nil
 		}
 	}
 	return "", nil

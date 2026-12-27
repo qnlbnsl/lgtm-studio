@@ -316,24 +316,96 @@ func (r interfaceRemainder) addTo(left *link.ImportRemainder) {
 	}
 }
 
-// lastInterfaceGap names what the delivery still lacks of the interface when the reviewed sprint is the
-// last one that can supply it. Without this finding, a delivery would ask for the same review again and again.
+// lastInterfaceGap names what the team of the reviewed sprint has to add to the interface, when it is the
+// last sprint that can do so. Without this finding, a delivery would ask for the same review again and again.
 func lastInterfaceGap(ctx context.Context, q querier, project, sprint string, checks []*acceptance.Check) (string, error) {
-	if !drawsInterface(checks) {
-		return "", nil
-	}
-	var raw string
+	var number int
 	var last bool
+	if err := q.QueryRow(ctx, `SELECT coalesce((SELECT number FROM sprints WHERE id=$2),0),
+ NOT EXISTS(SELECT 1 FROM sprints WHERE project_id=$1 AND id<>$2 AND phase_id<>'done')`, project, sprint).Scan(&number, &last); err != nil || !last {
+		return "", err
+	}
+	return sprintInterfaceGap(ctx, q, project, number, checks)
+}
+
+// sprintInterfaceGap names the open interface work that belongs to the team of one sprint: the agreed
+// screens and states without a capture, and the paths that nobody declared. A path belongs to the sprints
+// whose requirement covers it, and without one to every sprint that draws. The registration of the shared
+// drawing and the checks against it belong to the Import lead, so they are no finding against a team.
+//
+// The delivery reopens a review only for such a gap, and the same function decides the review. So a
+// reopened review never passes unchanged.
+func sprintInterfaceGap(ctx context.Context, q querier, project string, number int, checks []*acceptance.Check) (string, error) {
+	var raw string
+	var allowed bool
 	// Without the owner's permission for previews no team can capture anything.
-	if err := q.QueryRow(ctx, `SELECT coalesce(import_extras,''),NOT EXISTS(SELECT 1 FROM sprints WHERE project_id=$1 AND id<>$2 AND phase_id<>'done')
- AND EXISTS(SELECT 1 FROM import_options WHERE project_id=$1 AND setup_policy IN ('prepare','manual')) FROM projects WHERE id=$1`, project, sprint).Scan(&raw, &last); err != nil || !last || raw == "" {
+	if err := q.QueryRow(ctx, `SELECT coalesce(import_extras,''),EXISTS(SELECT 1 FROM import_options WHERE project_id=$1 AND setup_policy IN ('prepare','manual'))
+ FROM projects WHERE id=$1`, project).Scan(&raw, &allowed); err != nil || !allowed || raw == "" {
 		return "", err
 	}
 	extras, err := importscope.DecodeExtras(raw)
 	if err != nil || len(nowInterface(extras)) == 0 {
 		return "", err
 	}
-	return uiDeliveryGap(ctx, q, project)
+	draws := drawsInterface(checks)
+	if draws {
+		missing, err := missingInterface(ctx, q, project, extras)
+		if err != nil {
+			return "", err
+		}
+		if gap := missing.gap(extras); gap != "" {
+			return gap, nil
+		}
+	}
+	open, _, err := openCells(ctx, q, project, extras)
+	if err != nil || len(open) == 0 {
+		return "", err
+	}
+	owners, err := interfaceOwners(ctx, q, project)
+	if err != nil {
+		return "", err
+	}
+	for _, c := range open {
+		if slices.Contains(owners[c.cell], number) || draws && len(owners[c.cell]) == 0 {
+			return c.reason, nil
+		}
+	}
+	return "", nil
+}
+
+// interfaceOwners returns the numbers of the requirements that declare each interface path. A sprint has
+// the number of its requirement, and an amendment belongs to the requirement that it replaces.
+func interfaceOwners(ctx context.Context, q querier, project string) (map[string][]int, error) {
+	items, err := readStatements(ctx, q, project)
+	if err != nil {
+		return nil, err
+	}
+	scopes := map[int]string{}
+	for n, item := range items {
+		scopes[n] = item.Scope
+	}
+	amended, err := importItems(items)
+	if err != nil {
+		return nil, err
+	}
+	owners := map[string][]int{}
+	for n, item := range items {
+		if item.Pending || item.Exclusion || item.Dropped || item.Removed {
+			continue
+		}
+		for _, from := range append([]int32{int32(n)}, amended[n]...) {
+			scope, err := importscope.DecodeScope(scopes[int(from)])
+			if err != nil {
+				return nil, err
+			}
+			for _, cell := range scope.GetCells() {
+				if cell.Part == web.ImportPart_IMPORT_PART_INTERFACE && !slices.Contains(owners[cell.Component], n) {
+					owners[cell.Component] = append(owners[cell.Component], n)
+				}
+			}
+		}
+	}
+	return owners, nil
 }
 
 func drawsInterface(checks []*acceptance.Check) bool {

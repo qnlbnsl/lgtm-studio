@@ -66,18 +66,14 @@ func DeclareEmptyCell(ctx context.Context, tx *store.Tx, project, team string, e
 	if reason != strings.TrimSpace(reason) || len(reason) > 300 || strings.ContainsAny(reason, "\x00\r\n") {
 		return "Give the reason why the path has nothing to draw on one line of at most 300 bytes. Nothing was saved.", nil
 	}
-	known, commit, err := knownInterface(ctx, tx, project, extras, cell)
+	records, err := readInterfaceRecords(ctx, tx, project, extras)
 	if err != nil {
 		return "", err
 	}
-	if len(known) > 0 {
-		shown := strings.Join(known[:min(len(known), 5)], ", ")
-		if more := len(known) - 5; more > 0 {
-			shown += fmt.Sprintf(" and %d more", more)
-		}
-		return "Studio knows an interface in " + cell + ": " + shown + ". Declare its components and routes with their states. Nothing was saved.", nil
+	if known := records.of(cell); known != "" {
+		return "Studio knows an interface in " + cell + ": " + known + ". Declare its components and routes with their states. Nothing was saved.", nil
 	}
-	if commit == "" {
+	if records.commit == "" {
 		return "The import has no source commit yet. Nothing was saved.", nil
 	}
 	// The sprint keeps the declaration, so that its independent review covers it.
@@ -92,7 +88,7 @@ func DeclareEmptyCell(ctx context.Context, tx *store.Tx, project, team string, e
 		return "", err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO import_empty_cells(project_id,cell,sprint_id,source_commit,reason) VALUES($1,$2,$3,$4,$5)
- ON CONFLICT (project_id,cell) DO UPDATE SET source_commit=excluded.source_commit,reason=excluded.reason`, project, cell, sprint, commit, reason)
+ ON CONFLICT (project_id,cell) DO UPDATE SET source_commit=excluded.source_commit,reason=excluded.reason`, project, cell, sprint, records.commit, reason)
 	if err != nil {
 		return "", err
 	}
@@ -105,77 +101,167 @@ func RemoveEmptyCell(ctx context.Context, tx *store.Tx, project, cell string) er
 	return err
 }
 
-// knownInterface names what the records hold of the interface of one path, and returns the import's
-// source commit. The records are the declared items, the agreed screens, the mockup record, the
-// screens of the Architecture map and the scan at the start of the import. Files that no scan read
-// name nothing.
-func knownInterface(ctx context.Context, q querier, project string, extras *web.ImportExtras, cell string) ([]string, string, error) {
-	const kind = web.ImportPart_IMPORT_PART_INTERFACE
-	var known []string
-	var start, commit, inventory string
-	if err := q.QueryRow(ctx, "SELECT coalesce(p.import_start_commit,''),"+importscope.SourceCommit+",p.import_extras_inventory FROM projects p WHERE p.id=$1", project).Scan(&start, &commit, &inventory); err != nil {
-		return nil, "", err
+// interfaceRecords is what the records hold of the interface of the selected paths. The records are
+// the declared items, the agreed screens, the mockup record, the screens of the Architecture map and
+// the scan at the start of the import. Files that no scan read name nothing.
+type interfaceRecords struct {
+	extras *web.ImportExtras
+	// commit is the import's source commit.
+	commit string
+	// known names the parts of the interface of each path.
+	known map[string][]string
+	// scan is the first scan. It is nil when the import covers a later commit than the scan.
+	scan *web.RepositoryInventory
+}
+
+func readInterfaceRecords(ctx context.Context, q querier, project string, extras *web.ImportExtras) (*interfaceRecords, error) {
+	r := &interfaceRecords{extras: extras, known: map[string][]string{}}
+	add := func(cell, name string) { r.known[cell] = append(r.known[cell], name) }
+	owner := func(file string) string {
+		return progressComponent(extras, web.ImportPart_IMPORT_PART_INTERFACE, path.Dir(file))
 	}
-	rows, err := q.Query(ctx, `SELECT DISTINCT i.component_name,i.route FROM ui_items i JOIN projects p ON p.repository_id=i.repository_id
- WHERE p.id=$1 AND i.inventory_project=p.id AND i.cell=$2 ORDER BY i.component_name,i.route`, project, cell)
+	var start, inventory string
+	if err := q.QueryRow(ctx, "SELECT coalesce(p.import_start_commit,''),"+importscope.SourceCommit+",p.import_extras_inventory FROM projects p WHERE p.id=$1", project).Scan(&start, &r.commit, &inventory); err != nil {
+		return nil, err
+	}
+	rows, err := q.Query(ctx, `SELECT DISTINCT i.cell,i.component_name,i.route FROM ui_items i JOIN projects p ON p.repository_id=i.repository_id
+ WHERE p.id=$1 AND i.inventory_project=p.id ORDER BY i.cell,i.component_name,i.route`, project)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	type item struct{ Name, Route string }
+	type item struct{ Cell, Name, Route string }
 	declared, err := pgx.CollectRows(rows, pgx.RowToStructByPos[item])
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	for _, i := range declared {
 		if i.Route != "" {
-			known = append(known, "the declared route "+i.Route)
+			add(i.Cell, "the declared route "+i.Route)
 		} else {
-			known = append(known, "the declared component "+i.Name)
+			add(i.Cell, "the declared component "+i.Name)
 		}
 	}
 	agreed, err := agreedScreens(ctx, q, project, extras)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	for _, s := range agreed {
-		if slices.Contains(s.cells, cell) {
-			known = append(known, "the agreed screen "+s.id)
+		for _, cell := range s.cells {
+			add(cell, "the agreed screen "+s.id)
 		}
 	}
 	raw, err := importMockupRecord(ctx, q, project)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	var record link.RecordMocksRequest
 	if err := proto.Unmarshal(raw, &record); err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	for _, c := range record.Components {
-		if c.SourcePath != "" && progressComponent(extras, kind, path.Dir(c.SourcePath)) == cell {
-			known = append(known, "the recorded component "+c.Id)
+		if c.SourcePath != "" {
+			add(owner(c.SourcePath), "the recorded component "+c.Id)
 		}
 	}
 	// Only a finished map tells which files are screens.
 	paths := "[]"
 	err = q.QueryRow(ctx, "SELECT screen_paths FROM import_discovery WHERE project_id=$1 AND part='architecture' AND state IN ('mapped','reused')", project).Scan(&paths)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, "", err
+		return nil, err
 	}
 	var screens []string
 	if err := json.Unmarshal([]byte(paths), &screens); err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	slices.Sort(screens)
 	for _, file := range slices.Compact(screens) {
-		if progressComponent(extras, kind, path.Dir(file)) == cell {
-			known = append(known, "the screen in "+file)
+		add(owner(file), "the screen in "+file)
+	}
+	if r.commit == start {
+		r.scan = importscope.PinnedInventory(inventory, start)
+	}
+	return r, nil
+}
+
+// of names at most five known parts of the interface of one path. It is empty when the records hold none.
+func (r *interfaceRecords) of(cell string) string {
+	known := r.known[cell]
+	if r.scan != nil {
+		known = slices.Concat(known, scannedInterface(r.scan, r.extras, cell))
+	}
+	text := strings.Join(known[:min(len(known), 5)], ", ")
+	if more := len(known) - 5; more > 0 {
+		text += fmt.Sprintf(" and %d more", more)
+	}
+	return text
+}
+
+// checkedEmptyCells compares every saved declaration of a path on Now with the records of this moment,
+// because a map or an inventory can finish after the declaration. It returns the paths that have
+// nothing to draw, and what the records know of the others.
+func checkedEmptyCells(ctx context.Context, q querier, project string, extras *web.ImportExtras) (empty []string, contradicted map[string]string, err error) {
+	cells, err := emptyCells(ctx, q, project, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	cells = slices.DeleteFunc(cells, func(c emptyCell) bool { return !importInterfaceOwner(extras, c.Cell) })
+	if len(cells) == 0 {
+		return nil, nil, nil
+	}
+	records, err := readInterfaceRecords(ctx, q, project, extras)
+	if err != nil {
+		return nil, nil, err
+	}
+	contradicted = map[string]string{}
+	for _, c := range cells {
+		if known := records.of(c.Cell); known != "" {
+			contradicted[c.Cell] = known
+		} else {
+			empty = append(empty, c.Cell)
 		}
 	}
-	// The first scan describes the commit at which the import started, and no later one.
-	if inv := importscope.PinnedInventory(inventory, start); inv != nil && commit == start {
-		known = append(known, scannedInterface(inv, extras, cell)...)
+	return empty, contradicted, nil
+}
+
+// An openCell is a path on Now whose interface nobody declared, or whose empty declaration is wrong.
+type openCell struct{ cell, reason string }
+
+// openCells returns the open paths in the order of Extras. It also reports whether any path has an
+// interface to draw.
+func openCells(ctx context.Context, q querier, project string, extras *web.ImportExtras) (open []openCell, draws bool, err error) {
+	const kind = web.ImportPart_IMPORT_PART_INTERFACE
+	empty, contradicted, err := checkedEmptyCells(ctx, q, project, extras)
+	if err != nil {
+		return nil, false, err
 	}
-	return known, commit, nil
+	rows, err := q.Query(ctx, `SELECT DISTINCT i.cell,i.source_path FROM ui_items i JOIN projects p ON p.repository_id=i.repository_id
+ WHERE p.id=$1 AND i.inventory_project=p.id`, project)
+	if err != nil {
+		return nil, false, err
+	}
+	type item struct{ Cell, Source string }
+	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[item])
+	if err != nil {
+		return nil, false, err
+	}
+	declared := map[string]bool{}
+	for _, i := range items {
+		if i.Source == "" || progressComponent(extras, kind, path.Dir(i.Source)) == i.Cell {
+			declared[i.Cell] = true
+		}
+	}
+	for _, c := range nowInterface(extras) {
+		if slices.Contains(empty, c.Component) {
+			continue
+		}
+		draws = true
+		if known := contradicted[c.Component]; known != "" {
+			open = append(open, openCell{c.Component, "The interface in " + c.Component + " is declared with nothing to draw, but Studio knows " + known + ". Declare its components and routes with record_ui_inventory."})
+		} else if !declared[c.Component] {
+			open = append(open, openCell{c.Component, "The selected interface in " + c.Component + " has no drawing inventory. Declare its components and routes with record_ui_inventory, or give nothing_to_draw the reason why it has none."})
+		}
+	}
+	return open, draws, nil
 }
 
 // scannedInterface names the counts of the first scan. The scan counts a folder with everything below
