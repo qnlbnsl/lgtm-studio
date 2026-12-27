@@ -288,6 +288,8 @@ async function capture(script) {
     if (script.focus) await page.locator(script.focus).focus();
     const root = page.locator(script.selector || 'body');
     await root.waitFor({ state: 'visible' });
+    // A program can open a frame after the page itself has loaded.
+    await Promise.all(page.mainFrame().childFrames().map(frame => frame.waitForLoadState('load', { timeout: 2000 }).catch(() => {})));
     await page.evaluate(async focus => {
       window.uiCapture.freeze(focus);
       await Promise.all([...document.images].map(img => img.decode().catch(() => {})));
@@ -405,7 +407,10 @@ async function capture(script) {
           const r = el.getBoundingClientRect(), x = Math.round(r.left + scrollX), y = Math.round(r.top + scrollY);
           return { x, y, width: Math.max(1, Math.round(r.right + scrollX) - x), height: Math.max(1, Math.round(r.bottom + scrollY) - y) };
         });
-        n.image = base64(await alone(page, el, css, () => page.screenshot({ clip, fullPage: true, omitBackground: true })));
+        const shot = await alone(page, el, css, () => page.screenshot({ clip, fullPage: true, omitBackground: true }));
+        n.image = base64(shot);
+        // A browser paints no shadow under the box itself, which a clear picture would show.
+        if (n.shadow && !n.bg && decode(shot).data.some((v, i) => i % 4 === 3 && v < 255)) n.clear = true;
       }
       for (const child of n.children || []) await raster(child);
     }

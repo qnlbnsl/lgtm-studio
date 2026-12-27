@@ -68,7 +68,7 @@ export function renderSpec(job, masterNames) {
     if (image) {
       valid(/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(image));
       const marker = 'import-image-' + job.Key + '-' + count;
-      images.push({ marker, name: n.name, data: image });
+      images.push({ marker, name: n.name, data: image, clear: n.clear === true });
       n.name = marker;
     }
     for (const child of n.children || []) visit(child,depth+1);

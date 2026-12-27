@@ -109,6 +109,7 @@ async function edit(graph,job,begin) {
       const image = figma.createImage(Uint8Array.from(atob(item.data),c=>c.charCodeAt(0)));
       layer.fills = [{type:'IMAGE',scaleMode:'FILL',imageHash:image.hash}];
       layer.name = item.name;
+      if (item.clear) layer.effects = layer.effects.map(e=>e.type==='DROP_SHADOW' ? {...e,showShadowBehindNode:false} : e);
     }
     if (labels.length) {
       await prepareGraphFonts(graph,labels);

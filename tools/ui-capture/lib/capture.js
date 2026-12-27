@@ -694,7 +694,10 @@
     const opacity = +cs.opacity;
     const clips = ['hidden', 'auto', 'scroll', 'clip'].includes(cs.overflowX) || ['hidden', 'auto', 'scroll', 'clip'].includes(cs.overflowY);
     const isFlex = cs.display === 'flex' || cs.display === 'inline-flex';
-    const visual = p.bg || p.rasterBg || p.shadow || p.border || opacity < 1;
+    // What a script painted and what another document shows are no elements of this page, so they are pictures. The
+    // frame of a page that could not be opened is hidden, and has none.
+    const embedded = tag === 'CANVAS' || tag === 'IFRAME' && cs.visibility !== 'hidden';
+    const visual = embedded || p.bg || p.rasterBg || p.shadow || p.border || opacity < 1;
     const childClip = clips ? { left: Math.max(r.left, ctx.clip ? ctx.clip.left : -1e9), right: Math.min(r.right, ctx.clip ? ctx.clip.right : 1e9), top: Math.max(r.top, ctx.clip ? ctx.clip.top : -1e9), bottom: Math.min(r.bottom, ctx.clip ? ctx.clip.bottom : 1e9) } : ctx.clip;
     // An icon font glyph or an emoji (private-use or pictographic characters only) cannot be drawn by the design tool: keep it as a picture of the element.
     // One that a property holds is a text all the same.
@@ -774,10 +777,11 @@
     // The arrow of a list that the browser paints itself has no style either, and its picture holds the box too.
     const list = tag === 'SELECT' && cs.appearance !== 'none';
     if (list) f.border = f.radius = f.bg = null;
-    if (p.rasterBg || list) {
+    if (embedded) f.name = el.getAttribute('aria-label') || el.title || f.name;
+    if (p.rasterBg || list || embedded) {
       f.raster = 'uic' + (++counter);
       // An image file that the page shows is an image in the drawing too. Anything else is a stand-in for a drawing.
-      f.substitute = list || /gradient\(|paint\(|element\(/.test(cs.backgroundImage);
+      f.substitute = list || embedded || /gradient\(|paint\(|element\(/.test(cs.backgroundImage);
       mark(el, 'data-uic', f.raster);
     }
     // The two lines in the corner of a text area that a person can pull larger.
@@ -965,6 +969,12 @@
         (focus ? '' : ':focus:not(:focus-visible){outline:none!important}');
       document.head.appendChild(st);
       undo.push(() => st.remove());
+      // A page of the same origin inside this one stands still as well. The capture has it as a picture.
+      for (const frame of document.querySelectorAll('iframe')) if (frame.contentDocument?.documentElement) {
+        const still = st.cloneNode(true);
+        frame.contentDocument.documentElement.append(still);
+        undo.push(() => still.remove());
+      }
       // A program that puts a text together from parts leaves a node for each part, and the browser starts
       // each part on a step of its own. The drawing holds one text, so the picture shows one as well.
       document.body.normalize();
