@@ -7211,3 +7211,31 @@ What must hold: an agent of the map saves its descriptions with every harness, a
 Every deployment mode behaves in the same way.
 Explorers and reviewers keep the plan mode, because they work in a checkout.
 Where: `levelMode` in `src/runner/internal/agents/level.go`.
+
+## 2732. A preview of an import can start again after the import ended
+
+Found on 2026-12-26 by reading. State: open. Priority: P2.
+The end of an import marks its previews as replaced and stops them.
+A start of such a preview checks the agent and the stage, but it does not check that the import still runs.
+The preview can therefore start again while the agent is still stopping, and nothing stops it later.
+What must hold: a preview that an import manages starts only while the import runs, and a preview that the owner defined can still be opened after it.
+Every deployment mode behaves in the same way.
+Where: both start routes of a preview in `src/server/internal/display/`.
+
+## 2733. The image of the Windows worker asks for a package that does not exist
+
+Found on 2026-12-26 by a real import, by reading. State: open. Priority: P2.
+The list of packages names `openssh-runner`, because a rename of the machine program also changed the package `openssh-client`.
+The image can probably not be built, so a Windows computer gets no worker.
+What must hold: the image builds from the repository, and a release check builds it.
+It concerns each deployment mode with a Windows computer.
+Where: `src/runner/windows-worker/Dockerfile`; the rename is commit `15e481807`.
+
+## 2734. The test of the Windows installer reads the recipe from an old folder
+
+Found on 2026-12-26 by a real import, by reading. State: open. Priority: P2.
+The test reads the recipe from `src/desktop/packaging`, but the recipe is in `src/client/packaging`.
+The Windows check of a release therefore probably fails.
+What must hold: the check reads the recipe that the release uses.
+It concerns the desktop app on Windows only.
+Where: `scripts/release/installer.test.ps1`.
