@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +13,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -323,15 +323,8 @@ func TestOrdinaryQuestionRejectsComponentPaths(t *testing.T) {
 
 func TestProductsChecklistRevisesSingleProduct(t *testing.T) {
 	t.Parallel()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "products.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+	db := migrated.OpenSQLite(t)
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `CREATE TABLE projects(id text,lead_agent_id text,import_start_commit text,deleted boolean,archived boolean,import_extras text,kind text,import_extras_inventory text);
 CREATE TABLE project_stages(project_id text,phase_id text);
 CREATE TABLE import_options(project_id text,parts text,setup_policy text);
@@ -385,15 +378,8 @@ INSERT INTO import_discovery(project_id,part,single_product) VALUES('p','product
 
 func TestPreviewEnvironmentDecisionAfterFinish(t *testing.T) {
 	t.Parallel()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "preview.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.Migrate(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+	db := migrated.OpenSQLite(t)
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `CREATE TABLE projects(id text,lead_agent_id text,import_start_commit text,deleted boolean,archived boolean,import_extras text);
 CREATE TABLE project_stages(project_id text,phase_id text);
 CREATE TABLE import_options(project_id text,parts text,setup_policy text);

@@ -91,9 +91,15 @@ wizard.describe('Import center', () => {
     await expect(page.locator('.dc-product')).toHaveCount(0);
     await expect(page.locator('.dc-count b')).toHaveText(['0', '2', '–']);
     await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText('Discovering');
-    await expect(page.locator('.dc-parts')).toBeHidden();
+    const progress = page.getByRole('region', { name: 'Progress', ...exact });
+    await expect(progress).toContainText('1 of 5 done');
+    await expect(progress.getByRole('progressbar')).toHaveCount(1);
+    await expect(progress.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1');
+    await expect(progress.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '5');
+    await expect(page.locator('.dc-head').getByRole('progressbar')).toHaveCount(0);
+    await expect(page.locator('.dc-panel')).not.toContainText('Reading services/payments');
+    await expect(page.getByRole('heading', { name: 'Found so far', ...exact })).toBeVisible();
     const parts = page.locator('.dc-parts');
-    await page.locator('.dc-panel summary').click();
     await expect(parts.getByRole('listitem')).toHaveCount(5);
     await expect(parts.getByRole('listitem').filter({ hasText: 'Dependencies' })).toContainText('Working');
     await expect(parts.getByRole('listitem').filter({ hasText: 'Test suites' })).toContainText('Errored');
@@ -101,7 +107,18 @@ wizard.describe('Import center', () => {
     await expect(page.getByRole('button', { name: 'Choose products', ...exact })).toHaveCount(0);
     await expect(page.locator('.tabrow .ic-steps')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Widgets', ...exact })).toHaveCount(0);
-    await expect(page.locator('.dc-progress')).toContainText(/of 1,?180 files read/);
+    const review = page.getByRole('button', { name: 'Review deliverables', ...exact });
+    await expect(review).toBeDisabled();
+    await expect(review).toHaveAccessibleDescription('Scan in progress.');
+    await review.hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Scan in progress.');
+    await page.mouse.move(0, 0);
+    await review.focus();
+    await expect(review).toBeFocused();
+    await expect(page.getByRole('tooltip')).toHaveText('Scan in progress.');
+    await review.press('Enter');
+    await expect(page).toHaveURL(/#\/p\/importbilling\/center/);
+    await review.blur();
     await expect(page.locator('.dc-map [data-card]')).toHaveCount(5);
     // A products question opens no step while the other scouts still read. The center stays on Discover.
     studio.server.save(RequestService.method.watchRequests, productsQuestion('importbilling', billingProducts));
@@ -109,9 +126,7 @@ wizard.describe('Import center', () => {
     await expect(page.locator('.dc-count b')).toHaveText(['2', '2', '–']);
     await expect(page.locator('.dc-product .dc-tag')).toHaveText(['Certain', 'Certain']);
     for (const later of ['Products', 'Extras', 'Import']) await expect(step(page, later)).toBeDisabled();
-    await page.locator('.dc-panel summary').click();
     if (wizard.info().project.name === 'desktop') await checkImportLayout(page, wizard.info(), 'discover');
-    await page.locator('.dc-panel summary').click();
     await parts.getByRole('link', { name: 'Products', ...exact }).click();
     await expect(page).toHaveURL(/conversation\/importbilling-s1/);
     await expect(page.getByText('Explorer 1', exact).first()).toBeVisible();
@@ -128,6 +143,10 @@ wizard.describe('Import center', () => {
     await step(page, 'Discover').click();
     await expect(page).toHaveURL(/#\/p\/importatlas\/center\/discover/);
     await expect(page.getByRole('heading', { name: 'atlas-docs is mapped', ...exact })).toBeVisible();
+    const review = page.getByRole('button', { name: 'Review deliverables', ...exact });
+    await expect(review).toBeDisabled();
+    await expect(review).toHaveAccessibleDescription('Deliverables not ready.');
+    await expect(page.locator('.dc-next .primary')).toHaveText('Choose products');
     await shoot(page, 'discover-done');
     await page.getByRole('button', { name: 'Choose products', ...exact }).click();
     await expect(page).toHaveURL(/#\/p\/importatlas\/center\/products/);

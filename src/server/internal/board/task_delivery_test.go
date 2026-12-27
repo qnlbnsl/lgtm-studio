@@ -2,23 +2,17 @@ package board
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 func personalWorkflow(t *testing.T) *fixture {
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "workflow.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Migrate(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t)
 	return fixtureOn(t, db, workflow.Migrations(), roles.Migrations(), Migrations())
 }
 

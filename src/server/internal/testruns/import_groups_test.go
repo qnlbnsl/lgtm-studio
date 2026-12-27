@@ -2,7 +2,6 @@ package testruns
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -39,11 +38,7 @@ func TestSQLiteDirectAndNestedImportSuites(t *testing.T) {
 	} {
 		t.Run(tc.component, func(t *testing.T) {
 			t.Parallel()
-			db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "groups.db"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			f := newFixtureFromStore(t, db)
+			f := newSQLiteFixture(t)
 			cells := []*web.ImportExtraChoice{
 				{Component: tc.component, Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_NOW},
 				{Component: tc.component, Part: web.ImportPart_IMPORT_PART_INTERFACE, Timing: web.ImportExtraChoice_TIMING_AS_YOU_GO},

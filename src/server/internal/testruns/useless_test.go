@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -63,11 +62,7 @@ func onBothDatabases(t *testing.T, name string, run func(t *testing.T, f *fixtur
 	})
 	t.Run(name+" on SQLite", func(t *testing.T) {
 		t.Parallel()
-		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "useless.sqlite"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		run(t, newFixtureFromStore(t, db))
+		run(t, newSQLiteFixture(t))
 	})
 }
 

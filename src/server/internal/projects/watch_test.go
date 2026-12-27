@@ -26,6 +26,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
@@ -267,12 +268,9 @@ func requireProjectWatchSnapshot(t *testing.T, response *webv1.WatchRepositories
 
 func newProjectWatchStore(t *testing.T, trace pgx.QueryTracer) *store.Store {
 	t.Helper()
-	config := storetest.NewDatabase(t, "projects_watch")
+	config := migrated.NewDatabase(t, "projects_watch", auth.Migrations(), machines.Migrations(), projects.Migrations(), workflow.Migrations())
 	config.ConnConfig.Tracer = trace
 	db := openOperationStore(t, config)
-	if err := db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), projects.Migrations(), workflow.Migrations()); err != nil {
-		t.Fatal("The watch fixture could not apply its migrations.")
-	}
 	return db
 }
 

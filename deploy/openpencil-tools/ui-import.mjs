@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
 import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@open-pencil/scene-graph';
-import { flowSource, importedRoot, instances, markForeignText, pictureNote, placementProblem, renderSpec, replaceTree, snapshot } from './ui-spec.mjs';
+import { backdropProblem, flowSource, importedRoot, instances, markForeignText, pictureNote, placementProblem, renderSpec, replaceTree, snapshot } from './ui-spec.mjs';
 import { renderLayer } from './ui-render.mjs';
 import './ui-fonts.mjs';
 
@@ -41,8 +41,8 @@ async function main() {
     return [key,master.name];
   }));
   if (job.Action === 'check') {
-    // What the page showed around the element decides whether a missing part can be seen.
-    if (job.Kind==='component' && !job.Capture.spec.picture?.backdrop) return { error:'This state was captured without the page behind it. Capture it again.' };
+    const error = backdropProblem(job);
+    if (error) return { error };
     const problem = placementProblem(graph,root,job);
     const ignored = {...job.Deferred,...job.Retired};
     const links = listPrototypeLinks(graph,root.id).filter(l => l.trigger==='ON_CLICK' && l.navigation==='NAVIGATE' &&

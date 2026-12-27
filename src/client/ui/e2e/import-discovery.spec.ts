@@ -54,11 +54,13 @@ for (const width of [1440, 900]) wizard(`each part that ended without a result i
   });
   await openStudio(page, studio);
   await goTo(page, `/p/${id}/center`);
-  const open = page.getByRole('region', { name: 'Needs attention', exact: true });
+  const open = page.getByRole('group', { name: 'Needs attention', exact: true });
   const part = (name: string) => page.locator(`.dc-panel [data-part="${name}"]`);
-  const progress = page.getByRole('region', { name: 'In progress', exact: true });
-  await expect(open.locator('[data-part]')).toHaveCount(3);
-  await expect(progress.locator('[data-part]')).toHaveCount(1);
+  const progress = page.getByRole('region', { name: 'Progress', exact: true });
+  await expect(open).toHaveCount(3);
+  await expect(progress.getByRole('listitem')).toHaveCount(5);
+  await expect(progress).toContainText('1 of 5 done');
+  await expect(part('tests').getByRole('link')).toHaveAttribute('href', '#/p/importbilling/conversation/importbilling-s3');
   await expect(part('dependencies')).toContainText('Working');
   await expect(part('dependencies').getByRole('button')).toHaveCount(0);
   for (const name of ['interface', 'tests', 'architecture'])

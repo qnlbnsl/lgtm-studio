@@ -20,6 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
@@ -581,14 +582,13 @@ type leadRecordsFixture struct {
 
 func newLeadRecordsFixture(t *testing.T) *leadRecordsFixture {
 	t.Helper()
-	config := storetest.NewDatabase(t, "agents_records")
-	db := openRecordsStore(t, config)
 	parts := []store.Migrations{machines.Migrations(), projects.Migrations(), workflow.Migrations()}
 	// A zero manifest leaves the schema absent, which the table assertion detects.
 	if manifest := Migrations(); manifest.Part != "" && manifest.Files != nil {
 		parts = append(parts, manifest)
 	}
-	requireRecordsWrite(t, db.Migrate(t.Context(), parts...), "The fixture schema could not be migrated.")
+	config := migrated.NewDatabase(t, "agents_records", parts...)
+	db := openRecordsStore(t, config)
 	observer := openRecordsObserver(t, config)
 	if !storetest.Scalar[bool](t, observer, "SELECT to_regclass('agents') IS NOT NULL") {
 		t.Fatal("The Agents migration did not create the lead table.")

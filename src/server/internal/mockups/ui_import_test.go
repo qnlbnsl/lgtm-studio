@@ -2,7 +2,6 @@ package mockups
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -17,14 +16,7 @@ import (
 )
 
 func TestUIRecordsSQLite(t *testing.T) {
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "ui.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err = db.Migrate(t.Context(), agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations())
 	checkUIRecords(t, db)
 }
 
@@ -133,14 +125,7 @@ func TestUIRetirement(t *testing.T) {
 	})
 	t.Run("SQLite", func(t *testing.T) {
 		t.Parallel()
-		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "retirement.db"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(db.Close)
-		if err := db.Migrate(t.Context(), parts...); err != nil {
-			t.Fatal(err)
-		}
+		db := migrated.OpenSQLite(t, parts...)
 		checkUIRetirement(t, db)
 	})
 }

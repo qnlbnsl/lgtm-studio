@@ -174,15 +174,23 @@ Every pull request into `dev` runs [one automatic check](.github/workflows/pull-
 It checks generated contracts, the text catalog and private details.
 It builds and vets the Go packages, checks the import boundary and runs fast unit tests.
 It also type-checks and unit-tests the website and desktop.
+It exercises the desktop launch window, the editor tools, local picture comparisons and the Python scripts.
 The longer browser, database and paired suites start manually.
 
 - `bash scripts/check-fast-go.sh` runs the fast Go checks.
 - `npm ci --prefix src/client/electron --ignore-scripts` installs the desktop declarations without downloading Electron.
+- `pnpm exec playwright install --with-deps chromium` installs the browser for the website and desktop checks.
 - `bash scripts/check-desktop.sh` checks the desktop sources and runs the desktop unit tests.
+- `node src/client/electron/node_modules/electron/install.js` installs the locked runtime for `pnpm test:launch`.
+- `pnpm test:python` checks the candidate, remote and preflight scripts on Linux with Go, Git, Make and rsync.
+- `pnpm test:tools` checks the editor tools, document saves and local picture comparisons.
+- `docker compose -f deploy/compose.yaml build editor` builds the editor for `LGTM_UI_EDITOR_IMAGE=lgtm-editor:local pnpm test:ui-capture`.
+  The manual deployment checks build their own editor and review browser images.
 - `node scripts/texts-extract.mjs --verify` checks the text catalog.
 - `bash deploy/test/with-postgres.sh -- scripts/check-go.sh` checks the formatting, the module and the vet diagnostics of the Go code, and runs every Go test against a disposable PostgreSQL. It needs `LGTM_LINK_BASE`, the commit of the link's freeze. In a full clone, `git log -1 --format=%h -- src/contracts/testdata/link-frozen.json` prints it.
 - `pnpm --filter @lgtm/ui typecheck` checks the types of the interface.
-- `pnpm exec playwright test --config src/client/ui/playwright.config.ts` runs the browser tests of the interface.
+- `pnpm test:browser` runs the desktop browser tests, including the narrow-window checks.
+  Set `LGTM_TEST_PHONE=1` to add the phone project.
 - `pnpm check:private` refuses private details in tracked files.
 
 A change to what the parts exchange starts in `src/contracts/proto/`.

@@ -78,15 +78,12 @@ func TestLinkIdentityRefusesReplacement(t *testing.T) {
 
 func pinDatabase(t *testing.T) (*store.Store, *pgx.Conn) {
 	t.Helper()
-	config := storetest.NewDatabase(t, "public")
+	config := migrated.NewDatabase(t, "public", vault.Migrations())
 	s, err := store.Open(t.Context(), config, store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal("The PostgreSQL fixture store could not be opened.")
 	}
 	t.Cleanup(s.Close)
-	if err := s.Migrate(t.Context(), vault.Migrations()); err != nil {
-		t.Fatalf("The vault migration could not be applied. %v", err)
-	}
 	observer, err := pgx.ConnectConfig(t.Context(), config.ConnConfig.Copy())
 	if err != nil {
 		t.Fatal("The independent PostgreSQL observer could not connect.")

@@ -14,6 +14,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 func changeLeads(t *testing.T, db *store.Store, statements ...string) {
@@ -174,14 +175,7 @@ func TestVoiceMessageExcerpts(t *testing.T) {
 func TestVoiceMigratedLead(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "studio.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err = db.Migrate(ctx, machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), chats.Migrations(), board.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), chats.Migrations(), board.Migrations())
 	changeLeads(t, db,
 		"INSERT INTO machines (id,public_key,host_name,name,approval,state_revision,token_id) VALUES ('00000000-0000-7000-8000-000000000001',zeroblob(32),'desk','desk','approved',1,'token')",
 		"INSERT INTO link_connections (machine_id,stream_id,generation,connected_at,last_heard_at) SELECT id,'s',1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP FROM machines",

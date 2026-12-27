@@ -19,7 +19,8 @@ test('the repository opens an independent import project from the Start importin
   await expect(page).toHaveURL(/#\/p\/[^/]+\/center(?:\/discover)?$/);
   const steps = page.getByRole('list', { name: 'Import steps' });
   await expect(steps.getByRole('button', { name: /Discover/ })).toHaveAttribute('aria-current', 'step');
-  await page.getByRole('link', { name: 'Review Deliverables', ...exact }).click();
+  await expect(page.getByRole('button', { name: 'Review deliverables', ...exact })).toBeDisabled();
+  await page.getByRole('navigation', { name: 'Project views', ...exact }).getByRole('link', { name: 'Deliverables', ...exact }).click();
   await expect(page).toHaveURL(/#\/p\/[^/]+\/deliverables$/);
   const draft = page.getByRole('complementary', { name: 'Import requirements' });
   await expect(draft).toContainText('The guide describes the repository');
@@ -49,7 +50,7 @@ test('the repository opens an independent import project from the Start importin
   expect(workers.size).toBe(2);
   const discovery = page.getByRole('region', { name: 'Discover', ...exact });
   await expect(discovery.getByText('Report ready', exact)).toHaveCount(2);
-  await discovery.getByText('Found so far', exact).click();
+  await expect(discovery.getByRole('heading', { name: 'Found so far', ...exact })).toBeVisible();
   await expect(discovery.getByRole('link', { name: 'Products', ...exact })).toBeVisible();
   await expect(discovery.getByRole('link', { name: 'Dependencies', ...exact })).toBeVisible();
   const architecture = discovery.getByRole('link', { name: 'Architecture', ...exact });
@@ -60,12 +61,12 @@ test('the repository opens an independent import project from the Start importin
   await expect(discovery.getByText('Basic import complete', exact)).toHaveCount(0);
   // The reports alone open no choice. The lead left two explorers out, and the map is partial.
   await expect(steps.getByRole('button', { name: /Products/ })).toBeDisabled();
-  const open = discovery.getByRole('region', { name: 'Needs attention', ...exact });
-  await expect(open.locator('[data-part]')).toHaveCount(3);
+  const open = discovery.getByRole('region', { name: 'Progress', ...exact });
+  await expect(open.getByRole('group', { name: 'Needs attention', ...exact })).toHaveCount(3);
   for (const part of ['interface', 'tests', 'architecture']) {
     const row = open.locator(`[data-part="${part}"]`);
     await row.getByRole('button', { name: 'Skip', ...exact }).click();
-    await expect(row).toHaveCount(0);
+    await expect(row.getByRole('button', { name: 'Skip', ...exact })).toHaveCount(0);
   }
   await discovery.getByRole('button', { name: 'Choose products', ...exact }).click();
   const lead = page.getByRole('button', { name: 'Import lead', ...exact });

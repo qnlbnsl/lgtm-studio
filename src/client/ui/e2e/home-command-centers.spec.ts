@@ -328,8 +328,8 @@ homeTest('Change scope saves the repositories and request types of a command cen
   await expect(chips).toHaveText(['All repositories', 'Every type']);
 });
 
-homeTest('on a phone, Needs attention sorts from a menu and the Widgets panel keeps the keyboard', async ({ page, studio }, info) => {
-  test.skip(info.project.name !== 'phone', 'The column titles sort on a desk.');
+homeTest('in a narrow window, Needs attention sorts from a menu and the Widgets panel keeps the keyboard', async ({ page, studio }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await openHome(page, studio);
   const attention = widget(page, 'Needs attention');
   const titles = attention.locator('tr.rq .rq-title .truncate');

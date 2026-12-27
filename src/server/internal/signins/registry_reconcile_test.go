@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -51,11 +51,7 @@ func registryBackends(t *testing.T, schema string, test func(*testing.T, *regist
 	t.Helper()
 	t.Run("SQLite", func(t *testing.T) {
 		t.Parallel()
-		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "signins.sqlite"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		test(t, registryFixtureWithStore(t, fixtureWithStore(t, db)))
+		test(t, registryFixtureWithStore(t, fixtureWithStore(t, migrated.OpenSQLite(t, fixtureMigrations()...))))
 	})
 	t.Run("PostgreSQL", func(t *testing.T) {
 		t.Parallel()

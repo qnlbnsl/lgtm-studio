@@ -8,8 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -890,28 +888,6 @@ func newID(t testing.TB) string {
 	return id
 }
 
-// Build the empty schema once. Closing all connections checkpoints the write-ahead
-// log before we read the file. Only the immutable file contents are shared.
-var sqliteSchema = sync.OnceValues(func() ([]byte, error) {
-	dir, err := os.MkdirTemp("", "architecture-schema-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(dir)
-	path := filepath.Join(dir, "studio.sqlite")
-	ctx := context.Background()
-	db, err := store.OpenSQLite(ctx, path)
-	if err != nil {
-		return nil, err
-	}
-	err = db.Migrate(ctx, fixtureMigrations()...)
-	db.Close()
-	if err != nil {
-		return nil, err
-	}
-	return os.ReadFile(path)
-})
-
 // Each live fixture polls its database every few milliseconds. With 78 polling
 // services the race build misses job deadlines even on separate databases.
 var sqliteSlots = make(chan struct{}, 8)
@@ -921,20 +897,7 @@ func openSQLite(t *testing.T) *store.Store {
 	t.Helper()
 	sqliteSlots <- struct{}{}
 	t.Cleanup(func() { <-sqliteSlots })
-	schema, err := sqliteSchema()
-	if err != nil {
-		t.Fatalf("The SQLite schema could not be prepared: %v", err)
-	}
-	path := filepath.Join(t.TempDir(), "studio.sqlite")
-	if err := os.WriteFile(path, schema, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	db, err := store.OpenSQLite(t.Context(), path)
-	if err != nil {
-		t.Fatalf("The SQLite store could not be opened: %v", err)
-	}
-	t.Cleanup(db.Close)
-	return db
+	return migrated.OpenSQLite(t, fixtureMigrations()...)
 }
 
 // newFixture makes a fixture on SQLite with a running service. A tweak changes the limits.

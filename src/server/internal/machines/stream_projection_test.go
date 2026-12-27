@@ -24,6 +24,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 type projectionLink struct {
@@ -55,7 +56,7 @@ type streamRecordsFixture struct {
 
 func newStreamRecordsFixture(t *testing.T) *streamRecordsFixture {
 	t.Helper()
-	cfg := storetest.NewDatabase(t, "public")
+	cfg := migrated.NewDatabase(t, "public", machines.Migrations(), auth.Migrations(), link.Migrations())
 	obs, err := pgx.ConnectConfig(t.Context(), cfg.ConnConfig.Copy())
 	if err != nil {
 		t.Fatal("The independent projection observer could not connect.")
@@ -66,9 +67,6 @@ func newStreamRecordsFixture(t *testing.T) *streamRecordsFixture {
 		t.Fatal("The projection store could not open.")
 	}
 	t.Cleanup(s.Close)
-	if s.Migrate(t.Context(), machines.Migrations(), auth.Migrations(), link.Migrations()) != nil {
-		t.Fatal("The projection database could not migrate.")
-	}
 	reg := machines.NewRegistry()
 	key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public().(ed25519.PublicKey)
 	tokens := machines.NewTokens(s, reg, machines.Issuer{PublicURL: recordsIssuerURL, ServerKey: key})
@@ -235,6 +233,9 @@ func TestProjectStreamPresence(t *testing.T) {
 	}
 	c = f.snapshot(t)
 	requireProjectedState(t, c, webv1.RunnerState_RUNNER_STATE_JOINING)
+	if c.GetStart().GetHostName() != "projection machine" || c.GetStart().GetApprovedAt() == nil {
+		t.Fatal("An approved machine did not project its first start.")
+	}
 	f.apply(t, id, row.ID, 1, true)
 	f.apply(t, id, row.ID, 2, false)
 	if _, err := f.presence.Heartbeat(t.Context(), id, row.ID, &linkv1.Heartbeat{CpuPercent: proto.Uint32(0)}); err != nil {
@@ -242,6 +243,9 @@ func TestProjectStreamPresence(t *testing.T) {
 	}
 	c = f.snapshot(t)
 	requireProjectedState(t, c, webv1.RunnerState_RUNNER_STATE_ONLINE)
+	if c.GetStart() != nil {
+		t.Fatal("An online machine still projected its first start.")
+	}
 	if c.CpuPercent == nil || *c.CpuPercent != 0 || c.MemoryPercent != nil || c.Os != "Fixture OS" || !c.HarnessesScanned {
 		t.Fatal("The online projection lost present zero, absent memory or committed report fields.")
 	}

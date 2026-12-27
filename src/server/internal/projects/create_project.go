@@ -440,7 +440,7 @@ func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1
 	if err != nil {
 		return nil, err
 	}
-	if machine.Approval != machines.ApprovalApproved || s.commands == nil {
+	if machine.Approval != machines.ApprovalApproved || machine.Starting() || s.commands == nil {
 		return nil, errFolderMachineUnavailable
 	}
 	presence, err := s.commands.Presence(ctx, tx, []string{machine.ID})

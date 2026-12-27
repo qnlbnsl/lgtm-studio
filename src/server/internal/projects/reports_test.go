@@ -82,7 +82,10 @@ func (f *reportFixture) registerPeer(t *testing.T, name string) *machinetest.Mac
 		if err != nil {
 			return err
 		}
-		return f.registry.SetApproved(ctx, tx, machine.ID, name)
+		if err := f.registry.SetApproved(ctx, tx, machine.ID, name); err != nil {
+			return err
+		}
+		return f.registry.NoteReady(ctx, tx, machine.ID)
 	}); err != nil {
 		t.Fatal("The report fixture could not register and approve its machine.")
 	}

@@ -2,29 +2,22 @@ package architecture
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"google.golang.org/protobuf/proto"
 )
 
 func TestImportRefreshSQLite(t *testing.T) {
 	ctx := t.Context()
-	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "refresh.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err = db.Migrate(ctx, projects.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, projects.Migrations())
 	s := Service{limits: Limits{MaxScanBytes: 1 << 20}}
 	w := importWatch{Project: "p", Repo: "repo", Since: "base"}
-	if err = db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `CREATE TABLE agents(id text,state text);
  CREATE TABLE link_commands(id text PRIMARY KEY,outcome text,expires_at timestamptz);
  CREATE TABLE architecture_graphs(repository_id text,job_id text,seq int,scan blob);

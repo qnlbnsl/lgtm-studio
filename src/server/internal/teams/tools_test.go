@@ -15,11 +15,11 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 )
 
@@ -91,14 +91,7 @@ type toolsFixture struct {
 
 func newToolsFixture(t *testing.T, name string, workers teams.Workers) toolsFixture {
 	t.Helper()
-	db, err := store.Open(t.Context(), storetest.NewDatabase(t, name), store.ConnectionPolicy{})
-	if err != nil {
-		t.Fatal("The fixture store could not open.")
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations()); err != nil {
-		t.Fatalf("The schema could not migrate: %v", err)
-	}
+	db := migrated.NewStore(t, name, teams.Migrations(), workflow.Migrations())
 	workflowtest.RoleTexts(t, db)
 	return toolsFixture{db: db, part: teams.NewWithWorkers(workers)}
 }

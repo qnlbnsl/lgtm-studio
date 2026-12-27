@@ -28,15 +28,18 @@ type hubMachine struct {
 }
 
 type Handle struct {
-	machineID, streamID    string
-	machine                *hubMachine
-	ctx                    context.Context
-	cancel                 context.CancelCauseFunc
-	wake                   chan struct{}
-	admissionMark          uint64
-	replayThrough          uint64
-	reset                  bool
-	firstFramePending      bool
+	machineID, streamID string
+	machine             *hubMachine
+	ctx                 context.Context
+	cancel              context.CancelCauseFunc
+	wake                chan struct{}
+	admissionMark       uint64
+	replayThrough       uint64
+	reset               bool
+	firstFramePending   bool
+	// needsUpdate tells that the runner reported another program than this server hands out. An
+	// approved runner then replaces its program and restarts instead of working on this stream.
+	needsUpdate            bool
 	verifiesActionWorkflow bool
 	// fetchesMergeCommit tells that the runner obeys fetch_only instead of merging.
 	fetchesMergeCommit    bool
@@ -234,6 +237,14 @@ func (h *Hub) Unregister(handle *Handle) {
 
 func (h *Hub) Holds(machineID, streamID string) bool {
 	return h.holds(machineID, streamID, false)
+}
+
+// needsUpdate reports whether the runner of a current stream has to replace its program.
+func (h *Hub) needsUpdate(machineID, streamID string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	m := h.machines[machineID]
+	return m != nil && m.current != nil && m.current.streamID == streamID && m.current.needsUpdate
 }
 
 // Online reports a current admitted agent-command connection.

@@ -275,7 +275,7 @@ for (const [name, server] of Object.entries({
 
 test('a configured website at a plain HTTP network address opens from a loopback address', async (t) => {
   const address = Object.values(networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal)?.address;
-  if (!address) return t.skip('this computer has no network address besides loopback');
+  assert.ok(address, 'The loopback test needs a non-loopback IPv4 address.');
   const seen = [];
   const { launch, desktop, url } = await start(t, (req, res) => {
     seen.push([req.url, req.headers.host, req.headers.origin]);

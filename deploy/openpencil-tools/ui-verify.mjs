@@ -57,6 +57,10 @@ export async function verifyImport(request) {
   master.Snapshot=adopted.snapshot;
   const checked = await run({...master,Action:'check'});
   assert.ok(checked.placement && checked.interaction && checked.renders.length===2);
+  const picture = {...master.Capture.spec.picture,backdrop:undefined};
+  await assert.rejects(run({...master,Action:'check',
+    Capture:{...master.Capture,spec:{...master.Capture.spec,picture}}}),
+    /captured without the page behind it/);
   const home = { Action:'capture',Kind:'screen',Key:'home',Name:'Home',Masters:{button:button.node},Links:{},
     Capture:{script:{instances:[{key:'button',overrides:[{property:'Label',value:''}]}]},
       spec:{...frame,children:[{...frame,t:'instance',of:'button',text:{Label:''}}]}} };

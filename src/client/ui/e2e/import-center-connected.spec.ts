@@ -1,6 +1,6 @@
 // These cases use the connected project router. They deliberately supply no import request identifier.
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
-import { ArchitectureItemKind, ArchitectureJobState, ArchitectureService } from '@lgtm/api/architecture';
+import { ArchitectureItemKind, ArchitectureJobStage, ArchitectureJobState, ArchitectureService } from '@lgtm/api/architecture';
 import { RunnerService, RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { RequestService } from '@lgtm/api/requests';
@@ -64,6 +64,7 @@ const fixture = test.extend<{ connected: { origin: string; architecture: ReturnT
           importDiscoverySettled: id !== 'failed' && id !== 'live' && !id.startsWith('map-'),
           importDiscovery: [
             { part: 'products', state: id === 'failed' ? 'pending' : 'reported', singleProduct: id === 'headless' },
+            ...(id === 'live' ? [{ part: 'dependencies', state: 'working' }, { part: 'interface', state: 'reported' }, { part: 'tests', state: 'working' }] : []),
             { part: 'architecture', state: id === 'live' ? 'working' : id.startsWith('map-') ? id.slice(4) : 'mapped', jobId: id === 'live' || id === 'saved' ? 'scan' : '' },
           ],
           importChoices: [
@@ -165,6 +166,7 @@ fixture('skips, cancellations and gaps use the project snapshot after old reques
   await expect(page).toHaveURL(base + 'report-only/center/products');
   await page.goto(base + 'headless/center/discover');
   await expect(step(page, 'Products')).toBeDisabled();
+  await expect(page.locator('.dc-next .primary')).toHaveText('Extras');
   await page.locator('.dc-next').getByRole('button', { name: 'Extras' }).click();
   await expect(page).toHaveURL(base + 'headless/center/extras');
   for (const id of ['finished', 'confirmed']) {
@@ -176,7 +178,15 @@ fixture('skips, cancellations and gaps use the project snapshot after old reques
     const items = page.locator('.ex-done li');
     await expect(items).toHaveText(id === 'confirmed' ? ['Architecture map', 'Repository guide', 'Workspace on Machine']
       : ['Architecture map', 'Workspace on Machine']);
-    await expect(page.locator('.ex-foot a')).toHaveAttribute('href', '#/p/' + id + '/deliverables');
+    const review = page.locator('.ex-foot').getByRole('button', { name: 'Review deliverables', exact: true });
+    if (id === 'confirmed') {
+      await expect(review).toBeEnabled();
+      await review.click();
+      await expect(page).toHaveURL(base + id + '/deliverables');
+    } else {
+      await expect(review).toBeDisabled();
+      await expect(review).toHaveAccessibleDescription('Deliverables not ready.');
+    }
   }
   for (const id of ['cancelled', 'gap', 'interrupted']) {
     await page.goto(base + id + '/center/import');
@@ -191,8 +201,7 @@ fixture('skips, cancellations and gaps use the project snapshot after old reques
     const open = page.locator('.dc-panel [data-part="architecture"]');
     await expect(open.getByRole('button')).toHaveText(['Restart', 'Skip']);
     await expect(page.getByRole('heading', { name: 'The map of Demo is incomplete' })).toBeVisible();
-    await page.locator('.dc-panel summary').click();
-    await expect(page.locator('.dc-parts [data-state="' + state + '"]')).toBeVisible();
+    await expect(open).toHaveAttribute('data-state', state);
     await expect(page.getByText('Basic import complete')).toHaveCount(0);
   }
   await page.goto(base + 'stopped/center');
@@ -200,7 +209,7 @@ fixture('skips, cancellations and gaps use the project snapshot after old reques
   await page.goto(base + 'failed/center/unknown');
   await expect(page).toHaveURL(base + 'failed/center/discover');
   await expect(page.getByRole('heading', { name: 'Discovery stopped for Demo' })).toBeVisible();
-  await expect(page.locator('.dc-progress')).toHaveCount(0);
+  await expect(page.locator('.dc-head').getByRole('progressbar')).toHaveCount(0);
   await expect(page.locator('.ic-status')).toContainText('Import stopped · Machine: The agent errored.');
   await expect(page.locator('.ic-status').getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
   // The lead's conversation opens where both halves fit, and the owner can close it.
@@ -223,7 +232,9 @@ fixture('the live board follows the assignment through publication and a newer m
   const own = { ...graph, id: 'own', jobId: 'scan' };
   const job = { id: 'scan', state: ArchitectureJobState.RUNNING, filesDone: 42, filesTotal: 99 };
   watch.send({ change: { case: 'all', value: { states: [{ repositoryId: 'repo', graph, job }] } } });
-  await expect(page.locator('.dc-progress')).toContainText('42 of 99 files read');
+  const part = page.locator('.dc-part[data-part="architecture"]');
+  await expect(part).toContainText('Working');
+  await expect(part.getByRole('progressbar')).toHaveCount(0);
   await expect(page.locator('.dc-map [data-card]')).toHaveCount(2);
   await expect(page.locator('.dc-map')).not.toContainText('Unrelated map');
   const files = [{ path: 'cmd/main.go', entryPoint: true, imports: ['net/http'] }];
@@ -235,10 +246,33 @@ fixture('the live board follows the assignment through publication and a newer m
   watch.send({ change: { case: 'saved', value: { repositoryId: 'repo', graph, job: { ...job, preview: { files: more } } } } });
   await expect(page.locator('.dc-map [data-card]')).toHaveCount(4);
   await expect(page.locator('.dc-map [data-link]')).toHaveCount(2);
-  watch.send({ change: { case: 'saved', value: { repositoryId: 'repo', graph: own, job } } });
+  const describing = { ...job, filesDone: 99, stage: ArchitectureJobStage.DESCRIBING, descriptionsDone: 21, descriptionsRequired: 300 };
+  watch.send({ change: { case: 'saved', value: { repositoryId: 'repo', graph: own, job: describing } } });
   await expect(page.locator('.dc-map')).toContainText('Checkout server');
-  watch.send({ change: { case: 'saved', value: { repositoryId: 'repo', graph, history: [own], job: { ...job, id: 'other' } } } });
-  await expect(page.locator('.dc-progress')).toHaveCount(0);
+  await expect(part).toContainText('21 of 300');
+  await expect(part).toContainText('Describing important files and routes');
+  await expect(part.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '21');
+  await expect(part.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '300');
+  const progress = page.getByRole('region', { name: 'Progress', exact: true });
+  await expect(progress).toContainText('2 of 5 done');
+  await expect(progress.getByRole('listitem')).toHaveText([
+    'ProductsReport ready', 'Screens and designReport ready', 'DependenciesWorking', 'Test suitesWorking',
+    'Architecture21 of 300Describing important files and routes',
+  ]);
+  await expect(progress.getByRole('progressbar')).toHaveCount(2);
+  await expect(page.locator('.dc-next')).not.toContainText('Basic import complete');
+  if (page.viewportSize()!.width === 1440) {
+    for (const colorScheme of ['dark', 'light'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
+      await expect(progress).toBeInViewport({ ratio: 0.99 });
+      await expect(page.locator('.dc-next button')).toBeInViewport({ ratio: 0.99 });
+      expect(await progress.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    }
+  }
+  watch.send({ change: { case: 'saved', value: { repositoryId: 'repo', graph, history: [own], job: { ...describing, id: 'other' } } } });
+  await expect(part.getByRole('progressbar')).toHaveCount(0);
+  await expect(part).toContainText('Working');
   await expect(page.locator('.dc-map')).toContainText('Checkout server');
 });
 
@@ -249,7 +283,6 @@ fixture('Discover retries the same board and summary and retires the link when h
   const graph = { id: 'manual', jobId: 'other', rootId: 'sys', repositoryId: 'repo' };
   const own = { ...graph, id: 'retry', jobId: 'scan' };
   const saved = page.getByText('Basic import complete', { exact: true });
-  await page.locator('.dc-panel summary').click();
   const link = page.locator('.dc-parts').getByRole('link', { name: 'Architecture', exact: true });
   watch.send({ change: { case: 'all', value: { states: [{ repositoryId: 'repo', graph, history: [own] }] } } });
   await expect(page.locator('.dc-map')).toContainText('Checkout server');

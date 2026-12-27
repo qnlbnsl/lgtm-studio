@@ -183,7 +183,7 @@ FOR UPDATE OF r`, msg.RepositoryId, msg.RunnerId).Scan(&tracked, &cloneLink, &on
 	case setupState != nil && *setupState == setupStateCloning:
 		return nil, errTrackSettingUp
 	}
-	if machine.Approval != machines.ApprovalApproved || s.commands == nil {
+	if machine.Approval != machines.ApprovalApproved || machine.Starting() || s.commands == nil {
 		return nil, errFolderMachineUnavailable
 	}
 	if !machine.RunsAgents {

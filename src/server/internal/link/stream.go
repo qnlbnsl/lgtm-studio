@@ -70,8 +70,14 @@ func (s *Service) serve(ctx context.Context, handle *Handle, frames <-chan recei
 		default:
 		}
 		if checkIdentity {
-			if _, err := s.streaming.state.CheckCurrent(ctx, machineID, streamID); err != nil {
+			approval, err := s.streaming.state.CheckCurrent(ctx, machineID, streamID)
+			if err != nil {
 				return err
+			}
+			if handle.needsUpdate && approval == machines.ApprovalApproved {
+				// Only a Welcome offers the update. A runner that was approved on this stream
+				// connects again at once and receives it before the machine gets any work.
+				return errLinkFinished
 			}
 			checkIdentity, tryCommand = false, true
 		}

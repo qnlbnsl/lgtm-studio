@@ -6,7 +6,7 @@ import type { ComponentChildren } from 'preact';
 import { Icon, ago, cx, followed, go, store } from './lib';
 import {
   projectOf, repoOf, teamOf, teamName, byId, HARNESSES, agentStatus, projectStatus, routeForAgent,
-  HARNESS_ORDER, PERMISSION_MODES, permissionModesOf, offeredLevel, stageWord,
+  HARNESS_ORDER, PERMISSION_MODES, permissionModesOf, offeredLevel, stageWord, isThisComputer,
 } from './data';
 import { homeTab } from './define';
 import * as act from './actions';
@@ -624,7 +624,7 @@ function RealNewProject({ s, d }: DialogProps) {
         {!m && <option value="" />}
         {s.machines.map((x) => <option value={x.id} disabled={x.status !== 'online'}>
           {x.name}
-          {x.status !== 'online' ? (" " + tx('dialogs.real_new_project.offline')) : x.here ? (" " + tx('dialogs.real_new_project.this_computer')) : ''}
+          {x.status !== 'online' ? (" " + tx('dialogs.real_new_project.offline')) : isThisComputer(s, x) ? (" " + tx('dialogs.real_new_project.this_computer')) : ''}
         </option>)}
       </select>)}
       <span class="np-sep" aria-hidden="true">/</span>

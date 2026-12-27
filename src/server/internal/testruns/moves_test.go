@@ -2,7 +2,6 @@ package testruns
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -412,11 +411,7 @@ WHERE run_id = $1 AND state = 'queued' AND machine_id IS NULL AND kind = 'part'`
 
 func TestUnassignedRetryGetsFreshWaitAfterBusyReconnect(t *testing.T) {
 	t.Parallel()
-	s, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := newFixtureFromStore(t, s)
+	f := newSQLiteFixture(t)
 	machine := f.addMachine(t, "runner", "linux", "amd64", true)
 	run := startPoolLeg(t, f, poolSource(t, f), machine, []string{"pkg Test"})
 	if err := f.part.pass(t.Context()); err != nil {

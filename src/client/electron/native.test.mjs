@@ -141,7 +141,8 @@ async function fixture(t, role = 'single') {
     : { LGTM_DESKTOP_ROLE: role } });
   if (role !== 'client') {
     settings.url.port = await freePort();
-    settings.serverURL.port = await freePort();
+    // The system can offer the port that it just got back.
+    do settings.serverURL.port = await freePort(); while (settings.serverURL.port === settings.url.port);
     await mkdir(join(resources, 'editor'), { recursive: true });
     await writeFile(join(resources, 'editor/index.html'), 'editor');
     if (process.env.STUDIO_TEST_WEB) await cp(process.env.STUDIO_TEST_WEB, join(resources, 'web'), { recursive: true });

@@ -709,7 +709,12 @@ func testCreateProjectSelectionAndAdmission(t *testing.T) {
 		f.commands.currentInventory = false
 		refuse(t, valid, connect.CodeUnavailable, operationUnavailable)
 	})
-	base.approve(t)
+	base.approveStarting(t)
+	t.Run("FirstStartBeforeStartGate", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
+		refuse(t, valid, connect.CodeUnavailable, operationUnavailable)
+	})
+	base.ready(t)
 	t.Run("OfflineBeforeStartGate", func(t *testing.T) {
 		// Serial. The cases share the project fixture and its database.
 		online := f.commands.state

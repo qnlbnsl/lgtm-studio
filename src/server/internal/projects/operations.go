@@ -193,7 +193,7 @@ func (s *Service) startFolderOperation(ctx context.Context, tx *store.Tx, key st
 	if err != nil {
 		return nil, err
 	}
-	if machine.Approval != machines.ApprovalApproved || s.commands == nil {
+	if machine.Approval != machines.ApprovalApproved || machine.Starting() || s.commands == nil {
 		return nil, errFolderMachineUnavailable
 	}
 	if !machine.RunsAgents {
