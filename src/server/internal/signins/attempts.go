@@ -1119,7 +1119,7 @@ WHERE sign_in_id = $1 AND (NOT $3 OR machine_id = $2 OR state <> 'signed_out')`,
 			}
 		}
 	}
-	if err := recordChange(tx, r.id, store.Saved); err != nil {
+	if err := recordStanding(ctx, tx, r.id, store.Saved); err != nil {
 		return nil, err
 	}
 	if sharedMaterial != nil {

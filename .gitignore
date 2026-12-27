@@ -36,6 +36,4 @@ docs/sessions/
 # Local selection of agent plugins.
 .skillpack.json
 
-# Temporary desktop debug helper builds.
-src/client/electron/.debug-bin/
 tools/ui-capture/out-live/

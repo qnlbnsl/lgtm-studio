@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { access, constants, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { chromium } from '@playwright/test';
 import { chromeTabs, runChrome, runGuest, watchChrome } from './browser-agent.mjs';
 
 const origin = 'https://example.test';
@@ -108,10 +109,9 @@ test('the isolated guest refuses a late result after revocation, navigation or a
   await assert.rejects(runGuest(guest(async () => 'π'.repeat(6145)), origin, blocked, read));
 });
 
-// Set LGTM_TEST_CHROME to a disposable Chromium or headless shell executable.
 // Never reuse an existing profile, debugger address or external website.
 test('Chromium applies the commands only to the selected page and omits private controls', {
-  skip: !process.env.LGTM_TEST_CHROME, timeout: 20000,
+  timeout: 20000,
 }, async t => {
   const away = 'http://' + await listen(t, (_req, res) => res.end('Different site'));
   // The test server can change the live page between an observation and a click.
@@ -180,9 +180,14 @@ test('Chromium applies the commands only to the selected page and omits private 
       </script>
     </body>`);
   });
-  const profile = await mkdtemp(join(tmpdir(), 'studio-test-'));
-  const chrome = spawn(process.env.LGTM_TEST_CHROME, ['--headless', '--remote-debugging-port=0',
-    '--user-data-dir=' + profile, '--disable-background-networking', '--no-first-run', site + '/?private#private']);
+  const executable = chromium.executablePath();
+  await access(executable, constants.X_OK);
+  // The local runner's temporary path is too long for Chromium's Linux socket.
+  const profile = await mkdtemp(join(process.platform === 'linux' ? '/tmp' : tmpdir(), 'studio-test-'));
+  // This browser visits only the test's loopback servers. Ubuntu runners restrict user namespaces.
+  const chrome = spawn(executable, ['--headless', '--window-size=1280,800', '--no-sandbox', '--remote-debugging-port=0',
+    '--user-data-dir=' + profile, '--disable-background-networking', '--no-first-run', site + '/?private#private'],
+    { env: { ...process.env, TMPDIR: profile } });
   const done = once(chrome, 'exit');
   t.after(async () => {
     chrome.kill();

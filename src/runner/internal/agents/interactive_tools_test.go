@@ -235,6 +235,7 @@ func TestInteractiveWorkerUsesItsTools(t *testing.T) {
 	request := interactiveRequest()
 	request.AgentId, request.ResolvedPath, request.Goal = runnerAgent, f.repo(t, "worker"), "Claim task 1.1"
 	request.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
+	withTools(request)
 	f.admit(t, &linkv1.Command{Id: runnerStart, Action: &linkv1.Command_StartAgent{StartAgent: request}}, nil).require(t, runnerDone)
 	waitRow(t, f, "READY", terminalState(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_READY))
 

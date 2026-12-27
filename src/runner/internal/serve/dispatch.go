@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
@@ -92,8 +93,7 @@ func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 		_ = c.session.send(reply(s.readOwnSettings(id, own)))
 		return
 	}
-	if !sprintA(machineCall) && machineCall.GetStatMap() == nil &&
-		machineCall.GetResolveObjects() == nil && machineCall.GetStatFile() == nil && machineCall.GetArchitecture() == nil {
+	if !sprintA(machineCall) && machineCall.GetResolveObjects() == nil && machineCall.GetStatFile() == nil && machineCall.GetArchitecture() == nil {
 		_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported))
 		return
 	}
@@ -118,6 +118,18 @@ func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 			s.inputFailed(c, err)
 			return
 		}
+	}
+	if setup := machineCall.GetCommitSetup(); setup.GetAssetsSize() > 0 {
+		data, err := c.receiveInput(min(setup.AssetsSize, importlimits.SetupBytes))
+		assets := new(linkv1.CommitSetup)
+		if err == nil && (uint64(len(data)) != setup.AssetsSize || proto.Unmarshal(data, assets) != nil) {
+			err = errBadInput
+		}
+		if err != nil {
+			s.inputFailed(c, err)
+			return
+		}
+		setup.Screens, setup.AssetPaths, setup.AssetIndex = assets.Screens, assets.AssetPaths, assets.AssetIndex
 	}
 	entry, first := s.receipts.begin(id)
 	if !first {
@@ -459,10 +471,22 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 	switch kind := machineCall.GetKind().(type) {
 	case *linkv1.MachineCall_RepositoryScan:
 		scan := opened.RepositoryScan
-		if kind.RepositoryScan.GetSetupOnly() {
+		if r := kind.RepositoryScan; r.GetTriggerBranch() != "" || r.GetTriggerCommit() != "" {
+			x, err := opened.TriggerSnapshot(ctx, r.GetTriggerBranch(), r.GetTriggerCommit())
+			if err != nil {
+				failed(err)
+				return
+			}
+			send(&linkv1.CallReply{Result: &linkv1.CallReply_RepositoryScan{RepositoryScan: x}})
+			return
+		} else if kind.RepositoryScan.GetSetupOnly() {
 			scan = opened.SetupInventory
 		} else if kind.RepositoryScan.GetImportSnapshot() {
 			scan = opened.ImportSnapshot
+		}
+		if commit := kind.RepositoryScan.GetContainsCommit(); commit != "" && !opened.Contains(ctx, commit) {
+			failed(checkout.MissingBase())
+			return
 		}
 		x, err := scan(ctx)
 		if err != nil {
@@ -475,9 +499,16 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 		if slices.Contains(x.Settings, ".lgtm/tests.json") {
 			x.TestDefinition = opened.ImportTestDefinition(ctx, x.Head)
 		}
+		index := x.AssetIndex
+		if len(index) > importlimits.InlineBytes {
+			x.AssetIndex, x.AssetIndexSize = nil, uint64(len(index))
+		}
 		send(&linkv1.CallReply{Result: &linkv1.CallReply_RepositoryScan{RepositoryScan: x}})
+		if x.AssetIndexSize > 0 {
+			c.finishBytes(0, index)
+		}
 	case *linkv1.MachineCall_ListFolder:
-		listed, err := opened.ListFolder(ctx, kind.ListFolder.GetPath())
+		listed, err := opened.ListFolder(ctx, kind.ListFolder.GetPath(), kind.ListFolder.Commit)
 		if err != nil {
 			failed(err)
 			return
@@ -555,13 +586,6 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 		}
 		shown.Body = string(body)
 		send(&linkv1.CallReply{Result: &linkv1.CallReply_GitShowCommit{GitShowCommit: shown}})
-	case *linkv1.MachineCall_StatMap:
-		stat, err := opened.StatMap()
-		if err != nil {
-			failed(err)
-			return
-		}
-		send(&linkv1.CallReply{Result: &linkv1.CallReply_StatMap{StatMap: stat}})
 	case *linkv1.MachineCall_ResolveObjects:
 		objects, err := opened.ResolveObjects(ctx, kind.ResolveObjects)
 		if err != nil {
@@ -681,11 +705,8 @@ const (
 	detailResponseBroken = "The machine could not complete the call."
 )
 
-// exchange answers HttpExchange. The server sends the request's body as CallBytes and always ends
-// it with CallEnd, also when the body is empty. The runner then passes the request to the preview,
-// replies with the head of the response, sends its body as CallBytes, and ends the call with
-// CallEnd. A response body is passed as it is: the owner decided on 2026-12-02 that what a product
-// serves is not screened.
+// An ordinary exchange reads the request through CallEnd before replying.
+// A WebSocket upgrade starts both directions after the reply head.
 func (s *Server) exchange(c *call, id string, request *linkv1.HttpExchange) {
 	backend := s.opts.Previews
 	limit, detail := uint64(maxResponseBody), detailResponseTooLarge
@@ -697,10 +718,21 @@ func (s *Server) exchange(c *call, id string, request *linkv1.HttpExchange) {
 		_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported))
 		return
 	}
-	body, err := c.receiveInput(maxRequestBody)
+	var body []byte
+	var err error
+	if !request.Websocket {
+		body, err = c.receiveInput(maxRequestBody)
+	}
 	if err != nil {
 		s.inputFailed(c, err)
 		return
+	}
+	if request.GetCapture() != nil {
+		managed, ok := backend.(interface{ Managed(string) bool })
+		if !ok || !managed.Managed(request.PreviewId) {
+			_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported))
+			return
+		}
 	}
 	if request.GetCapture() != nil || request.GetCompareUi() {
 		backend = uiExchange{backend}
@@ -713,6 +745,15 @@ func (s *Server) exchange(c *call, id string, request *linkv1.HttpExchange) {
 	defer response.Close()
 	if err := c.session.send(reply(&linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_HttpExchange{HttpExchange: head}})); err != nil {
 		return
+	}
+	if request.Websocket {
+		socket, ok := response.(io.ReadWriteCloser)
+		if !ok || head.GetStatus() != 101 {
+			return
+		}
+		done := make(chan struct{})
+		go func() { defer close(done); defer socket.Close(); c.socketInput(socket) }()
+		defer func() { c.cancel(); socket.Close(); <-done }()
 	}
 	end := &linkv1.CallEnd{CallId: id}
 	block := make([]byte, responseBlock)

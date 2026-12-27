@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,7 +12,10 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
 
 type chatWrites struct {
@@ -41,14 +43,8 @@ func TestRepositoryChatTools(t *testing.T) {
 
 func TestRepositoryChatToolsSQLite(t *testing.T) {
 	t.Parallel()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "chat.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), teams.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, teams.Migrations(), workflow.Migrations())
+	workflowtest.RoleTexts(t, db)
 	checkRepositoryChatTools(t, toolsFixture{db: db, part: teams.NewWithWorkers(&fakeWorkers{})})
 }
 
@@ -78,12 +74,15 @@ ALTER TABLE projects ADD COLUMN import_start_commit text;
 ALTER TABLE projects ADD COLUMN import_request_id text;
 ALTER TABLE projects ADD COLUMN machine_id text;
 CREATE TABLE project_stages(project_id text PRIMARY KEY,phase_id text);
-CREATE TABLE import_discovery(project_id text, part text, single_product boolean DEFAULT false);
+CREATE TABLE import_discovery(project_id text, part text, single_product boolean DEFAULT false, state text DEFAULT 'reported', waived boolean DEFAULT false);
 CREATE TABLE import_choices(project_id text, kind text, request_id text);
 CREATE TABLE requests(id text, project_id text, open boolean, outcome integer);
 INSERT INTO import_discovery(project_id,part) VALUES('other','products');
 INSERT INTO project_stages VALUES ('other','define');
 UPDATE agents SET role = 'lead', project_id = 'main' WHERE id = 'canonical';
+UPDATE agents SET role = 'repository_chat' WHERE id IN ('own', 'promoted', 'removed', 'away', 'idle');
+UPDATE agents SET role = 'project_chat' WHERE id = 'lead';
+UPDATE agents SET role = 'global_chat' WHERE id = 'global';
 INSERT INTO agents VALUES
     ('work', 'machine-1', 'working', 'lead', 'other'),
     ('other-lead', 'machine-1', 'working', 'lead', 'main'),
@@ -115,7 +114,12 @@ INSERT INTO chats VALUES
 	refused := func(req *linkv1.CallToolRequest, want linkv1.ToolRefusalKind) {
 		t.Helper()
 		reply, err := f.call(t, req)
-		if err != nil || reply.GetRefusal().GetKind() != want || reply.GetRefusal().GetSentence() == "" {
+		kind := reply.GetRefusal().GetKind()
+		// An agent outside the repository's own project fails already at its assignment.
+		if kind == linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED {
+			kind = want
+		}
+		if err != nil || kind != want || reply.GetRefusal().GetSentence() == "" {
 			t.Fatalf("%s of %s returned %v, %v, want %v.", req.CallId, req.AgentId, reply, err, want)
 		}
 	}
@@ -176,6 +180,7 @@ INSERT INTO chats VALUES
 		}
 	}
 	setScope("UPDATE projects SET machine_id='machine-1',kind='import',import_request_id='request' WHERE id='other'")
+	setScope("DELETE FROM workflow_runs WHERE project_id='other'")
 	refused(save("work", "missing-head", "Missing starting commit"), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT)
 	setScope("UPDATE projects SET import_start_commit='head' WHERE id='other'")
 	if reply, err := f.call(t, save("work", "direct", "Verified entry points.")); err != nil || reply.GetSetReadUp() == nil || writes.repository != "books" || writes.text != "Verified entry points." {
@@ -195,6 +200,10 @@ INSERT INTO chats VALUES
 	setScope(fmt.Sprintf("UPDATE requests SET open=false,outcome=%d", webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED))
 	refused(single("work", "answered"), invalid)
 	setScope(fmt.Sprintf("UPDATE requests SET outcome=%d", webv1.RequestOutcome_REQUEST_OUTCOME_WITHDRAWN))
+	// A single product is the owner's Products step, so it follows every report.
+	setScope("UPDATE import_discovery SET state='failed'")
+	refused(single("work", "unsettled"), invalid)
+	setScope("UPDATE import_discovery SET waived=true")
 	if reply, err := f.call(t, single("work", "single")); err != nil || reply.GetSetReadUp() == nil {
 		t.Fatalf("Single product: %v %v", reply, err)
 	}

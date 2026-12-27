@@ -56,3 +56,44 @@ func TestPreviewRunsOnlyInTheFolderThatItNames(t *testing.T) {
 		}
 	}
 }
+
+// TestPreviewRunsOnlyWithTheSourceCommit holds issue 2661. An application whose checkout lacks the
+// commit that an import covers would show other code than the evidence names.
+func TestPreviewRunsOnlyWithTheSourceCommit(t *testing.T) {
+	t.Parallel()
+	runner := newRunner(t, t.TempDir())
+	t.Cleanup(runner.Shutdown)
+	checkout := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", checkout, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"}, args...)...)
+		cmd.Env = testgit.Env()
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v. %s", args, err, output)
+		}
+		return strings.TrimSpace(string(output))
+	}
+	git("init", "--quiet", "--initial-branch=main")
+	git("commit", "--quiet", "--allow-empty", "-m", "start")
+	git("checkout", "--quiet", "-b", "upstream")
+	git("commit", "--quiet", "--allow-empty", "-m", "refreshed")
+	refreshed := git("rev-parse", "HEAD")
+	git("checkout", "--quiet", "main")
+	got := newReports()
+	request := &linkv1.RunPreview{FolderTarget: inWorktree(), PreviewId: previewOne, CheckoutPath: checkout,
+		Command: "sleep 300", Port: freePort(t), SourceCommit: refreshed}
+	if outcome := runner.Run(request, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED {
+		t.Fatal("started an application without the source commit", outcome)
+	}
+	failed := got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED)
+	if last := failed[len(failed)-1]; !strings.Contains(last.GetError(), refreshed) {
+		t.Fatal("the failure does not name the commit", last)
+	}
+	// The team's own commits may follow the source commit.
+	git("merge", "--quiet", "upstream")
+	git("commit", "--quiet", "--allow-empty", "-m", "drawing")
+	if outcome := runner.Run(request, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
+		t.Fatal("refused a checkout with the source commit", outcome)
+	}
+}

@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 const testPassword = "fixture owner password"
@@ -36,15 +37,12 @@ func newSessionDatabase(t *testing.T) sessionDatabase {
 
 func sessionDatabaseWithPassword(t *testing.T, value string) sessionDatabase {
 	t.Helper()
-	cfg := storetest.NewDatabase(t, "api_test")
+	cfg := migrated.NewDatabase(t, "api_test", auth.Migrations())
 	db, err := store.Open(t.Context(), cfg, store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), auth.Migrations()); err != nil {
-		t.Fatal(err)
-	}
 	observer, err := pgx.ConnectConfig(t.Context(), cfg.ConnConfig.Copy())
 	if err != nil {
 		t.Fatal(err)

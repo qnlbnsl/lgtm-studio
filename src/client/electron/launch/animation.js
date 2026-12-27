@@ -175,8 +175,8 @@ function drawWaves() {
 }
 
 async function prepare() {
-  const canvas = document.querySelector('.mark');
-  const name = document.querySelector('.name');
+  const canvas = /** @type {HTMLCanvasElement} */ (document.querySelector('.mark'));
+  const name = /** @type {HTMLElement} */ (document.querySelector('.name'));
   const style = getComputedStyle(name);
   const face = style.fontFamily;
   await Promise.allSettled([
@@ -197,7 +197,7 @@ async function prepare() {
   ctx.font = style.fontWeight + ' ' + em + 'px ' + face;
   const s = ctx.measureText('S');
   const capHeight = (s.actualBoundingBoxAscent + s.actualBoundingBoxDescent) / em;
-  const baseline = name.querySelector('.baseline').offsetTop - name.offsetHeight / 2;
+  const baseline = /** @type {HTMLElement} */ (name.querySelector('.baseline')).offsetTop - name.offsetHeight / 2;
   const stackScale = capHeight / (0.6 + 0.7 * capHeight);
   const stackY = (baseline + s.actualBoundingBoxDescent) / em - (0.3 + 0.36 * 0.7) * stackScale;
   const gap = 0.25;
@@ -219,7 +219,7 @@ async function prepare() {
 async function play() {
   const layout = await prepare();
   const waves = drawWaves();
-  const duration = Math.max(endTime, ...waves.map((wave) => wave.effect.getComputedTiming().endTime));
+  const duration = Math.max(endTime, ...waves.map((wave) => Number(wave.effect.getComputedTiming().endTime)));
   let previous;
   let elapsed = 0;
   function tick(now) {

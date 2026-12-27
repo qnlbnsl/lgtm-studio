@@ -11,6 +11,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 	"google.golang.org/protobuf/proto"
@@ -25,7 +26,7 @@ func TestFinishTaskAndObservedDriftSerializeWithoutCompletionCredit(t *testing.T
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := newFixtureAt(t, workflow.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations())
+			f := newFixtureAt(t, workflow.Migrations(), roles.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations())
 			sprint := f.plan(lead, "Completion race")
 			id := f.add(sprint.SprintId, &linkv1.TaskSpec{Title: "Build the parser", Brief: "Keep the parser bounded.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, WorkArea: v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, ComplexityReason: "A bounded parser change."})[0].TaskId
 			dependent := f.add(sprint.SprintId, build("Use the parser", nil, id))[0].TaskId
@@ -120,7 +121,7 @@ func boardBuilderPolicy(f *fixture) *modelpolicy.Service {
 
 func verifiedBuilderFixture(t *testing.T) (*fixture, *modelpolicy.Service, string) {
 	t.Helper()
-	f := newFixtureAt(t, workflow.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations())
+	f := newFixtureAt(t, workflow.Migrations(), roles.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations())
 	sprint := f.plan(lead, "Automatic claim")
 	id := f.add(sprint.SprintId, &linkv1.TaskSpec{
 		Title: "Build the parser", Brief: "Implement the parser.", Kind: linkv1.TaskKind_TASK_KIND_BUILD,

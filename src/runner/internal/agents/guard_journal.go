@@ -78,8 +78,8 @@ type guardJournal struct {
 	BootIdentity        string `json:"boot_identity"`
 	CheckoutPath        string `json:"checkout_path"`
 	GlobalChatID        string `json:"global_chat_id,omitempty"`
-	// ArchitectureTools is true for the global chat of the dedicated Architecture agent, the only
-	// global chat with tools. A replayed start must agree with it.
+	// A replayed start must keep the same read-only chat tool set.
+	StarterTools      bool            `json:"starter_tools,omitempty"`
 	ArchitectureTools bool            `json:"architecture_tools,omitempty"`
 	Device            uint64          `json:"device"`
 	Inode             uint64          `json:"inode"`

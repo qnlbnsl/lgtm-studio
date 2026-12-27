@@ -18,7 +18,9 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -90,7 +92,9 @@ type taskRow struct {
 	Outcome                *int32
 	Summary                string
 	Commit                 *string
-	HandoffNote            string
+	// HeadCommit is the head of the holder's checkout at the finish, as its runner read it.
+	HeadCommit  *string
+	HandoffNote string
 	// TestsTaskID is the tests task of a build task, and SubjectID the task that a review task
 	// that the server added reviews.
 	TestsTaskID *string
@@ -103,7 +107,7 @@ const taskRowSelect = `
 SELECT t.id, t.project_id, t.sprint_id, s.number, s.name, t.number, t.title, t.brief, t.kind, t.files,
     t.depends_on, t.done_when, t.complexity, t.plan_section, t.state, t.holder_agent_id,
     coalesce(a.name, ''), coalesce(a.state IN ('stopped', 'failed'), false),
-    t.outcome, t.summary, t.commit, t.handoff_note, t.tests_task_id, t.subject_task_id, t.work_area,t.complexity_reason,t.required_capabilities,t.classification_revision,t.paired_build_task_id,t.read_only_boundary,t.whole_flow_review
+    t.outcome, t.summary, t.commit, t.handoff_note, t.tests_task_id, t.subject_task_id, t.work_area,t.complexity_reason,t.required_capabilities,t.classification_revision,t.paired_build_task_id,t.read_only_boundary,t.whole_flow_review,t.head_commit
 FROM tasks t JOIN sprints s ON s.id = t.sprint_id LEFT JOIN agents a ON a.id = t.holder_agent_id`
 
 func scanTaskRow(row pgx.Row) (taskRow, error) {
@@ -111,7 +115,7 @@ func scanTaskRow(row pgx.Row) (taskRow, error) {
 	var kind, complexity int32
 	err := row.Scan(&t.ID, &t.ProjectID, &t.SprintID, &t.SprintNumber, &t.SprintName, &t.Number, &t.Title, &t.Brief,
 		&kind, &t.Files, &t.DependsOn, &t.DoneWhen, &complexity, &t.PlanSection, &t.State, &t.Holder, &t.HolderName,
-		&t.HolderEnded, &t.Outcome, &t.Summary, &t.Commit, &t.HandoffNote, &t.TestsTaskID, &t.SubjectID, &t.WorkArea, &t.ComplexityReason, &t.RequiredCapabilities, &t.ClassificationRevision, &t.PairedBuildID, &t.ReadOnlyBoundary, &t.WholeFlowReview)
+		&t.HolderEnded, &t.Outcome, &t.Summary, &t.Commit, &t.HandoffNote, &t.TestsTaskID, &t.SubjectID, &t.WorkArea, &t.ComplexityReason, &t.RequiredCapabilities, &t.ClassificationRevision, &t.PairedBuildID, &t.ReadOnlyBoundary, &t.WholeFlowReview, &t.HeadCommit)
 	t.Kind, t.Complexity = linkv1.TaskKind(kind), linkv1.WorkerComplexity(complexity)
 	return t, err
 }
@@ -126,6 +130,18 @@ func readTask(ctx context.Context, q querier, projectID, taskID string) (taskRow
 		return t, false, nil
 	}
 	return t, err == nil, err
+}
+
+// revision is the commit that a review of the task reads: the one that its holder named, or else the
+// head of the holder's checkout at the finish. It is empty when neither is known.
+func (t taskRow) revision() string {
+	if t.Commit != nil {
+		return *t.Commit
+	}
+	if t.HeadCommit != nil {
+		return *t.HeadCommit
+	}
+	return ""
 }
 
 func (t taskRow) summary() *linkv1.TaskSummary {
@@ -249,9 +265,13 @@ func checkSpec(ctx context.Context, q querier, projectID string, spec *linkv1.Ta
 			return checked, invalid("The paired build task must belong to this project.")
 		}
 	}
-	if err := checkFiles(spec.GetFiles()); err != nil {
+	files, err := taskFiles(spec.GetFiles())
+	if err != nil {
 		return checked, err
 	}
+	// The caller's message is a part of its request, which stays as it was sent.
+	checked.spec = proto.CloneOf(spec)
+	checked.spec.Files = files
 	if len(spec.GetDependsOn()) > maxTaskDepends {
 		return checked, invalid("A task depends on at most 32 tasks.")
 	}
@@ -329,23 +349,49 @@ func setTestsTask(ctx context.Context, tx *store.Tx, taskID string, testsTaskID 
 	return err
 }
 
-func checkFiles(files []string) error {
+// taskFiles returns the files of a task in the one spelling of the repository.
+func taskFiles(files []string) ([]string, error) {
 	if len(files) > maxTaskFiles {
-		return invalid("A task names at most 64 files.")
+		return nil, invalid("A task names at most 64 files.")
 	}
-	total := 0
-	seen := map[string]bool{}
+	const each = "Each file of a task must be one nonblank line of at most 1,024 bytes, named once."
+	named, err := repositoryFiles(files, each)
+	if err != nil {
+		return nil, err
+	}
+	if len(named) < len(files) {
+		return nil, invalid(each)
+	}
+	if size(files) > maxFilesBytes {
+		return nil, invalid("The files of a task hold at most 8,192 bytes together.")
+	}
+	return named, nil
+}
+
+// repositoryFiles returns each file once, by its path from the root of the repository. It refuses a name that
+// is no line of text with the sentence, and one that can stand for another file.
+func repositoryFiles(files []string, sentence string) ([]string, error) {
+	var named []string
+	for _, file := range files {
+		if !validLine(file, maxPathBytes) {
+			return nil, invalid(sentence)
+		}
+		name, ok := importpaths.File(file)
+		if !ok {
+			return nil, invalid("Name each file by its path from the root of the repository, with / between the folders. \"" + file + "\" is no such path.")
+		}
+		if !slices.Contains(named, name) {
+			named = append(named, name)
+		}
+	}
+	return named, nil
+}
+
+func size(files []string) (total int) {
 	for _, file := range files {
 		total += len(file)
-		if !validLine(file, maxPathBytes) || seen[file] {
-			return invalid("Each file of a task must be one nonblank line of at most 1,024 bytes, named once.")
-		}
-		seen[file] = true
 	}
-	if total > maxFilesBytes {
-		return invalid("The files of a task hold at most 8,192 bytes together.")
-	}
-	return nil
+	return total
 }
 
 // insertTask stores a new task in a sprint and returns its identifier and number.
@@ -588,6 +634,7 @@ func (b *Board) UpdateTask(ctx context.Context, tx *store.Tx, callerID string, r
 	if err != nil {
 		return nil, err
 	}
+	spec = checked.spec
 	if req.DependsOn != nil {
 		if err := checkNoCycle(ctx, tx, task.ID, checked.dependsOn); err != nil {
 			return nil, err
@@ -605,6 +652,13 @@ func (b *Board) UpdateTask(ctx context.Context, tx *store.Tx, callerID string, r
 	}
 	if b.modelPolicy != nil {
 		if err := validateTaskClassification(ctx, tx, task.SprintID, task.ID, spec); err != nil {
+			return nil, err
+		}
+	}
+	if spec.ReadOnlyBoundary && !task.ReadOnlyBoundary && task.Holder != nil {
+		limited := task
+		limited.ReadOnlyBoundary = true
+		if err := b.checkAccess(ctx, tx, limited, *task.Holder); err != nil {
 			return nil, err
 		}
 	}
@@ -909,7 +963,7 @@ WHERE id = $1 AND state = $3 AND coalesce(holder_agent_id, '') = $4`, task.ID, w
 	if err := addEvent(ctx, tx, task.ID, e); err != nil {
 		return err
 	}
-	return b.taskPost(ctx, tx, task, worker, linkv1.PostKind_POST_KIND_NOTE, "Started.")
+	return b.taskPost(ctx, tx, task, worker, linkv1.PostKind_POST_KIND_NOTE, false, "Started.")
 }
 
 func (b *Board) checkOriginals(ctx context.Context, q querier, task taskRow, files []string) error {
@@ -917,6 +971,9 @@ func (b *Board) checkOriginals(ctx context.Context, q querier, task taskRow, fil
 		return nil
 	}
 	reason, err := b.beforeEdit(ctx, q, task.ProjectID, files)
+	if unanswered := (*importscope.Unanswered)(nil); errors.As(err, &unanswered) {
+		return &Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: unanswered.Sentence, Passes: true}
+	}
 	if err != nil {
 		return err
 	}
@@ -973,9 +1030,6 @@ func (b *Board) ClaimTask(ctx context.Context, tx *store.Tx, callerID string, re
 		if err := checkTakeable(ctx, tx, task, worker.Role, worker.ID, false); err != nil {
 			return nil, err
 		}
-		if err := b.checkRoleText(ctx, tx, task, worker.ID); err != nil {
-			return nil, err
-		}
 		if err := b.checkOriginals(ctx, tx, task, task.Files); err != nil {
 			return nil, err
 		}
@@ -1015,9 +1069,6 @@ ORDER BY t.created_at, s.number, t.number LIMIT $4`, worker.ProjectID, kindsOf(w
 			err = checkTaker(ctx, tx, candidate, worker.ID)
 			if err == nil {
 				err = b.checkAccess(ctx, tx, candidate, worker.ID)
-			}
-			if err == nil {
-				err = b.checkRoleText(ctx, tx, candidate, worker.ID)
 			}
 			if err == nil {
 				err = b.checkOriginals(ctx, tx, candidate, candidate.Files)
@@ -1108,9 +1159,6 @@ func (b *Board) checkAssign(ctx context.Context, tx *store.Tx, leadID, taskID, r
 		if err := b.checkAccess(ctx, tx, task, workerID); err != nil {
 			return assignment{}, err
 		}
-		if err := b.checkRoleText(ctx, tx, task, workerID); err != nil {
-			return assignment{}, err
-		}
 	}
 	if err := checkTakeable(ctx, tx, task, role, workerID, true); err != nil {
 		return assignment{}, err
@@ -1141,9 +1189,6 @@ func (b *Board) checkAssignWorker(ctx context.Context, tx *store.Tx, leadID stri
 	lead, err := ReadAgent(ctx, tx, leadID)
 	if err != nil {
 		return assignment{}, Agent{}, err
-	}
-	if !lead.IsLead() {
-		return assignment{}, Agent{}, errNotLead
 	}
 	unknown := refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_WORKER, "The lead started no worker with that identifier.")
 	if !validID(req.GetWorkerId()) {
@@ -1253,6 +1298,7 @@ func Brief(ctx context.Context, q querier, taskID string) (string, error) {
 		b.WriteString(repair)
 	}
 	if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW {
+		b.WriteString("You may use Studio tools, including finish_task, at Read only and in plan mode. Filing changes Studio records and leaves the checkout unchanged. File the verdict or report what blocks you with finish_task before your last answer.\n")
 		instructions, err := productReviewInstructions(ctx, q, task.ID)
 		if err != nil {
 			return "", err
@@ -1322,31 +1368,57 @@ func kindWord(kind linkv1.TaskKind) string {
 }
 
 // checkWorkSaved refuses a completion that leaves nothing to check. It holds with the tests of the
-// project off, because a commit is then the only record of the work. A task of an import may only
-// inspect, and its own review checks it.
-func checkWorkSaved(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.FinishTaskRequest) error {
-	works := task.Kind == linkv1.TaskKind_TASK_KIND_BUILD || task.Kind == linkv1.TaskKind_TASK_KIND_TESTS
-	if req.GetCommit() != "" || task.ReadOnlyBoundary || !works && len(req.GetFilesChanged()) == 0 {
+// project off, because a commit is then the only record of the work. An assignment that may not write
+// leaves no work.
+func checkWorkSaved(importing bool, task taskRow, req *linkv1.FinishTaskRequest) error {
+	if task.ReadOnlyBoundary {
 		return nil
 	}
-	var importing bool
-	if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id = $1", task.ProjectID).Scan(&importing); err != nil || importing {
-		return err
+	if importing {
+		if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW {
+			return nil
+		}
+		return checkObservedHead(req)
+	}
+	works := task.Kind == linkv1.TaskKind_TASK_KIND_BUILD || task.Kind == linkv1.TaskKind_TASK_KIND_TESTS
+	if req.GetCommit() != "" || !works && len(req.GetFilesChanged()) == 0 {
+		return nil
 	}
 	return invalid("Name the commit that holds the work. If the task needs no change, finish it as blocked and say why.")
+}
+
+// checkObservedHead holds a completion to the head that the runner read in a clean checkout. The task may
+// only inspect, so it needs no commit of its own, and its review reads that head. A commit that the agent
+// names must be the same one.
+func checkObservedHead(req *linkv1.FinishTaskRequest) error {
+	if err := checkHeadKnown(req); err != nil {
+		return err
+	}
+	if head := req.GetHeadCommit(); req.GetCommit() != "" && req.GetCommit() != head {
+		return invalid("The commit is not the head of your checkout, which is " + head + ". Finish the task with that commit, or check out the commit that holds the work.")
+	}
+	return nil
+}
+
+// checkHeadKnown refuses a completion when the runner did not read a head in a clean checkout.
+func checkHeadKnown(req *linkv1.FinishTaskRequest) error {
+	switch {
+	case req.GetUncommittedChanges():
+		return invalid("Your checkout holds uncommitted changes. Commit them in a worktree of your own, or let your lead commit a shared checkout. Then finish the task again.")
+	case !commitForm.MatchString(req.GetHeadCommit()):
+		return invalid("The runner could not read your checkout. Finish the task again. If it is refused again, finish it as blocked and say why.")
+	}
+	return nil
 }
 
 // checkWorkObserved refuses a completion whose commit the runner did not find. The runner names the
 // tree of a commit only when it is the head of the worker's checkout and nothing there is
 // uncommitted, so the text of the agent alone is never the record of a change. A review that names
-// a commit claims to have read it there, so it needs the same proof, also with tests turned off.
-func checkWorkObserved(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.FinishTaskRequest) error {
-	if req.GetCommit() == "" || commitForm.MatchString(req.GetTreeId()) || task.ReadOnlyBoundary {
+// a commit claims to have read it there, so it needs the same proof, also with tests turned off. The
+// work of an import passed checkObservedHead before.
+func checkWorkObserved(importing bool, task taskRow, req *linkv1.FinishTaskRequest) error {
+	if importing || req.GetCommit() == "" || commitForm.MatchString(req.GetTreeId()) || task.ReadOnlyBoundary {
 		return nil
-	}
-	var importing bool
-	if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id = $1", task.ProjectID).Scan(&importing); err != nil || importing {
-		return err
 	}
 	if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW && len(req.GetFilesChanged()) == 0 {
 		return invalid("The runner did not find this commit as the head of a clean checkout. Check out the commit that you reviewed, or finish the review without a commit.")
@@ -1391,27 +1463,37 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	case len(req.GetFilesChanged()) > maxChangedFiles:
 		return nil, invalid("A finish names at most 256 changed files.")
 	}
-	total := 0
-	for _, file := range req.GetFilesChanged() {
-		total += len(file)
-		if !validLine(file, maxPathBytes) {
-			return nil, invalid("Each changed file must be one nonblank line of at most 1,024 bytes.")
-		}
-	}
-	if total > maxFilesBytes {
+	if size(req.GetFilesChanged()) > maxFilesBytes {
 		return nil, invalid("The changed files hold at most 8,192 bytes together.")
 	}
+	changed, err := repositoryFiles(req.GetFilesChanged(), "Each changed file must be one nonblank line of at most 1,024 bytes.")
+	if err != nil {
+		return nil, err
+	}
+	// The receipt of the call holds the hash of the request as it was sent.
+	req = proto.CloneOf(req)
+	req.FilesChanged = changed
 	if err := checkReviewFinish(task, req); err != nil {
+		return nil, err
+	}
+	var importing bool
+	if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id = $1", task.ProjectID).Scan(&importing); err != nil {
 		return nil, err
 	}
 	var state string
 	switch req.GetOutcome() {
 	case linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE:
-		if err := checkWorkSaved(ctx, tx, task, req); err != nil {
+		if err := checkWorkSaved(importing, task, req); err != nil {
 			return nil, err
 		}
 		if err := b.checkOriginals(ctx, tx, task, req.FilesChanged); err != nil {
 			return nil, err
+		}
+		if importing && task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW && !task.ReadOnlyBoundary {
+			// checkWorkSaved also binds any named commit to the observed head.
+			if err := b.checkImportPaths(ctx, tx, task.ProjectID, worker.ID, req.GetHeadCommit()); err != nil {
+				return nil, err
+			}
 		}
 		state = stateDone
 	case linkv1.TaskOutcome_TASK_OUTCOME_BLOCKED:
@@ -1424,10 +1506,15 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	default:
 		return nil, invalid("The outcome must be complete, blocked or handoff.")
 	}
-	verified, err := reviewedChecks(ctx, tx, task, worker.ID, req)
+	task.Commit, task.HeadCommit = req.Commit, nil
+	if commitForm.MatchString(req.GetHeadCommit()) {
+		task.HeadCommit = req.HeadCommit
+	}
+	verified, summary, err := reviewedChecks(ctx, tx, task, worker.ID, req)
 	if err != nil {
 		return nil, err
 	}
+	req.Summary = summary
 	var tested *taskTestEvidence
 	if state == stateDone {
 		// Tool refusals commit. Check the run before giving the assignment completion credit.
@@ -1438,16 +1525,11 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 		if err != nil {
 			return nil, err
 		}
-		if err := checkWorkObserved(ctx, tx, task, req); err != nil {
+		if err := checkWorkObserved(importing, task, req); err != nil {
 			return nil, err
 		}
 		if err := checkPropertyAdmission(ctx, tx, task, tested, req); err != nil {
 			return nil, err
-		}
-		if b.modelPolicy != nil {
-			if err := b.modelPolicy.CompleteAssignment(ctx, tx, worker.ID, task.ID); err != nil {
-				return nil, err
-			}
 		}
 		review, err := goesToReview(ctx, tx, task)
 		if err != nil {
@@ -1455,6 +1537,19 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 		}
 		if review || (task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW && tested != nil && len(tested.ChangedTests) > 0) {
 			state = stateReview
+			// The reviewer starts at the commit of the work, and the owner's permission holds it. The
+			// runner names the tree of a commit that it found in the checkout. An assignment that may
+			// not write has no such commit, so its review reads the head of the checkout.
+			if req.GetCommit() == "" || !commitForm.MatchString(req.GetTreeId()) {
+				if err := checkObservedHead(req); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if b.modelPolicy != nil {
+			if err := b.modelPolicy.CompleteAssignment(ctx, tx, worker.ID, task.ID); err != nil {
+				return nil, err
+			}
 		}
 	}
 	holder := &worker.ID
@@ -1486,9 +1581,9 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	if _, err := tx.Exec(ctx, `
 UPDATE tasks SET state = $2, holder_agent_id = $3, outcome = $4, summary = $5, commit = $6, files_changed = $7,
     handoff_note = $8, verdict = $9, grade = $10, flags = $11,
-    completed_by_agent_id = coalesce($12, completed_by_agent_id)
+    completed_by_agent_id = coalesce($12, completed_by_agent_id), head_commit = $13
 WHERE id = $1`, task.ID, state, holder, int32(req.GetOutcome()), req.GetSummary(), req.Commit,
-		nonNil(req.GetFilesChanged()), handoff, verdict, grade, flags, completedBy); err != nil {
+		nonNil(req.GetFilesChanged()), handoff, verdict, grade, flags, completedBy, task.HeadCommit); err != nil {
 		return nil, err
 	}
 	if tested != nil {
@@ -1508,7 +1603,7 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 		return nil, err
 	}
 	if state == stateReview {
-		if err := addReviewTask(ctx, tx, task, req.GetSummary(), req.Commit, tested); err != nil {
+		if err := addReviewTask(ctx, tx, task, req.GetSummary(), tested); err != nil {
 			return nil, err
 		}
 	}
@@ -1516,7 +1611,7 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 		checks := verdictCheck(task.ID)
 		acceptance.Set(checks, "verified", worker.ID, task.ID)
 		for _, c := range checks {
-			c.Evidence = cut(req.GetSummary(), 1024)
+			c.Evidence = excerpt(req.GetSummary(), 1024, task.ID)
 		}
 		if err := saveChecks(ctx, tx, task.ID, checks, false); err != nil {
 			return nil, err
@@ -1531,6 +1626,11 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 		}
 	}
 	if req.GetOutcome() == linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE {
+		if state == stateDone && task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW && b.OnTaskCompleted != nil {
+			if err := b.OnTaskCompleted(ctx, tx, task.ID, req.GetCommit()); err != nil {
+				return nil, err
+			}
+		}
 		if err := recordTaskProperties(ctx, tx, task, tested, req); err != nil {
 			return nil, err
 		}
@@ -1568,7 +1668,10 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 			detail = "Check the newly ready work or advance the sprint. " + detail
 		}
 	}
-	if err := b.taskPost(ctx, tx, task, worker, kind, detail); err != nil {
+	// The author hears a request for changes, and nobody else has work from it. The lead can read it,
+	// and the findings of a pass, in the channel.
+	forLead := task.SubjectID != nil && (req.GetVerdict() == linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES || len(req.GetFindings()) > 0)
+	if err := b.taskPost(ctx, tx, task, worker, kind, forLead, detail); err != nil {
 		return nil, err
 	}
 	return &linkv1.FinishTaskResult{State: stateValues[state]}, nil
@@ -1653,7 +1756,7 @@ func (b *Board) ownerAddTask(ctx context.Context, tx *store.Tx, sprintID string,
 	if err != nil {
 		return "", err
 	}
-	id, number, err := insertTask(ctx, tx, p.ID, sprint.ID, linkSpec, checked.dependsOn, true)
+	id, number, err := insertTask(ctx, tx, p.ID, sprint.ID, checked.spec, checked.dependsOn, true)
 	if err != nil {
 		return "", err
 	}
@@ -1865,4 +1968,30 @@ SELECT EXISTS (
 		seen[c] = true
 	}
 	return nil
+}
+
+// ReplaceFailedClaim transfers the locked claim to a fresh process in the
+// same seat. Keep the task wording and vendor, and record the new assignment
+// so a reminder for the first process cannot count against its replacement.
+func ReplaceFailedClaim(ctx context.Context, tx *store.Tx, task, agent, start string) (int, error) {
+	worker, err := ReadAgent(ctx, tx, agent)
+	if err != nil {
+		return 0, err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE tasks SET state='queued',holder_agent_id=NULL
+ WHERE id=$1 AND state='claimed' AND holder_agent_id=$2 AND EXISTS (
+ SELECT 1 FROM agents WHERE id=$2 AND start_id=$3 AND state='failed'
+ AND failure_before_start AND NOT holds_folder AND resume_mark IS NULL)`, task, agent, start)
+	if err != nil {
+		return 0, err
+	}
+	if tag.RowsAffected() != 1 {
+		return 0, modelpolicy.ErrAssignment
+	}
+	var revision int
+	if err = tx.QueryRow(ctx, `UPDATE tasks SET state='claimed',holder_agent_id=$2
+ WHERE id=$1 AND state='queued' RETURNING last_event_number`, task, agent).Scan(&revision); err != nil {
+		return 0, err
+	}
+	return revision + 1, addEvent(ctx, tx, task, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_ASSIGNED, agent: &worker, withSeat: true})
 }

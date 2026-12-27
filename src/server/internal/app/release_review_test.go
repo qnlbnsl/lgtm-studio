@@ -96,7 +96,7 @@ func TestStartNamesTheFaultySetting(t *testing.T) {
 	})
 	t.Run("migration", func(t *testing.T) {
 		t.Parallel()
-		cfg, observer := appConfig(t)
+		cfg, observer := databaseConfig(t, storetest.NewDatabase(t, "public"))
 		// A table of the same name makes the Store's first file fail.
 		if _, err := observer.Exec(t.Context(), "CREATE TABLE feed (id integer)"); err != nil {
 			t.Fatal(err)

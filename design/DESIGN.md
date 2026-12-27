@@ -701,7 +701,7 @@ add a repository, or remove. Removing a machine asks for confirmation.
 The master cannot be removed from the table.
 
 An expanded machine shows “This machine”, its harnesses, repositories,
-and “Worktrees and agents”. Agents and Tests can be machine roles.
+and “Worktrees and agents”. The machine roles are Agents, Tests and Preview.
 On a phone the table keeps the machine, status, agent count, and
 actions visible. The expanded layout stacks its details. Harness
 sign-ins and their configuration have their own “Harnesses” page.

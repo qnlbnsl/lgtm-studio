@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -21,11 +20,7 @@ func TestAsYouGoSuites(t *testing.T) {
 
 func TestSQLiteAsYouGoSuites(t *testing.T) {
 	t.Parallel()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "suites.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkDeferredSuites(t, newFixtureFromStore(t, db))
+	checkDeferredSuites(t, newSQLiteFixture(t))
 }
 
 func stageDeferredTests(t *testing.T, f *fixture, candidate *string, markers ...string) {
@@ -138,11 +133,7 @@ func TestDeferredProposals(t *testing.T) {
 			t.Parallel()
 			t.Run("SQLite", func(t *testing.T) {
 				t.Parallel()
-				db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "suites.db"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				check(t, newFixtureFromStore(t, db))
+				check(t, newSQLiteFixture(t))
 			})
 			t.Run("PostgreSQL", func(t *testing.T) { check(t, newFixture(t, "deferred")) })
 		})

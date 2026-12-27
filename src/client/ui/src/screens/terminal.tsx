@@ -45,7 +45,7 @@ export function termPlace(s: State, id: string | null | undefined): Project | nu
   if (!id) return null;
   if (id.startsWith(MAIN)) { const r = byId(s.repos, id.slice(MAIN.length)); return r && Object.keys(r.folders).length ? mainOf(s, r) : null; }
   const m = id.startsWith(MACHINE) ? byId(s.machines, id.slice(MACHINE.length)) : undefined;
-  return m ? { id, repo: '', name: m.name, prefix: '', goal: '', stage: 'Machine', phase: '', branch: '', folder: m.workspace, machine: m.id, lead: '', createdAt: 0 } : null;
+  return m ? { id, repo: '', name: m.name, prefix: '', goal: '', stage: t('terminal.place.machine'), phase: '', branch: '', folder: m.workspace, machine: m.id, lead: '', createdAt: 0 } : null;
 }
 
 // ---- the tab ---------------------------------------------------------------------

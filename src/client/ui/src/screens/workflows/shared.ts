@@ -3,17 +3,30 @@ import { t } from '../../texts';
 import { ago } from '../../lib';
 import type { State } from '../../types';
 import * as wf from '../../server/workflows';
-export type Tab = 'diagram' | 'text';
+export type Tab = 'diagram' | 'text' | 'agents' | 'steps';
 export type Edit = (change: (draft: wf.Workflow) => void) => void;
 export type Select = (phase: string, block?: string) => void;
-export const placeOf = (entry: wf.WorkflowEntry, folder?: string): wf.WorkflowPlace => ({ scope: entry.scope, ...(entry.repositoryId ? { repositoryId: entry.repositoryId } : {}), ...(entry.scope === wf.WorkflowScope.SERVICE && folder !== undefined ? { folder } : {}) });
-export const placePath = (place: wf.WorkflowPlace): string => '/workflows/' + (place.scope === wf.WorkflowScope.SHIPPED ? 'default' : place.scope === wf.WorkflowScope.SERVICE ? 'server' : 'repo/' + encodeURIComponent(place.repositoryId ?? ''));
-export const placeName = (place: wf.WorkflowPlace, s: State): string => place.scope === wf.WorkflowScope.SHIPPED ? t('workflows.place.shipped') : place.scope === wf.WorkflowScope.SERVICE ? t('workflows.place.server') : s.repos.find((r) => r.id === place.repositoryId)?.name ?? place.repositoryId ?? '';
+/** The page of a definition, such as `/workflows/agent/global/writer`. */
+export const placePath = (ref: wf.Ref): string => '/workflows/' + (ref.kind === wf.DefinitionKind.AGENT ? 'agent' : 'flow') + '/' +
+  (ref.scope === wf.DefinitionScope.SHIPPED ? 'shipped' : ref.scope === wf.DefinitionScope.GLOBAL ? 'global' : 'repo:' + encodeURIComponent(ref.repositoryId)) + '/' + encodeURIComponent(ref.id);
+export const placeOfRoute = (parts: string[]): wf.Ref => {
+  const at = parts[2] ?? '';
+  return { kind: parts[1] === 'agent' ? wf.DefinitionKind.AGENT : wf.DefinitionKind.WORKFLOW, id: parts[3] ?? '', repositoryId: at.startsWith('repo:') ? at.slice(5) : '',
+    scope: at === 'shipped' ? wf.DefinitionScope.SHIPPED : at === 'global' ? wf.DefinitionScope.GLOBAL : wf.DefinitionScope.REPOSITORY };
+};
+export const placeName = (ref: wf.Ref, s: State): string => ref.scope === wf.DefinitionScope.SHIPPED ? t('workflows.place.shipped') : ref.scope === wf.DefinitionScope.GLOBAL ? t('workflows.place.global') : s.repos.find((r) => r.id === ref.repositoryId)?.name ?? ref.repositoryId;
+export const stateName = (state: wf.DefinitionState): string => ({ [wf.DefinitionState.PROPOSED]: t('workflows.state.proposed'), [wf.DefinitionState.APPROVED]: t('workflows.state.approved'), [wf.DefinitionState.REJECTED]: t('workflows.state.rejected'), [wf.DefinitionState.RETIRED]: t('workflows.state.retired'), [wf.DefinitionState.REVOKED]: t('workflows.state.revoked') } as Record<number, string>)[state] ?? '';
+export const workName = (work: wf.AgentWork): string => ({ [wf.AgentWork.BUILD]: t('workflows.work.build'), [wf.AgentWork.TESTS]: t('workflows.work.tests'), [wf.AgentWork.REVIEW]: t('workflows.work.review'), [wf.AgentWork.EXPLORE]: t('workflows.work.explore') } as Record<number, string>)[work] ?? '';
+export const folderName = (folder: wf.AgentFolder): string => ({ [wf.AgentFolder.OWN]: t('workflows.folder.own'), [wf.AgentFolder.LEAD]: t('workflows.folder.lead'), [wf.AgentFolder.LEAD_READ_ONLY]: t('workflows.folder.lead_read_only'), [wf.AgentFolder.NONE]: t('workflows.folder.none') } as Record<number, string>)[folder] ?? '';
+/** The icon of a place, from what its agent does. */
+export const agentIcon = (draft: wf.Workflow, id: string): string => {
+  const agent = draft.agents.find((a) => a.id === id);
+  if (agent && agent === draft.agents[0]) return 'crown';
+  return agent?.starts.length ? 'flag' : agent?.work === wf.AgentWork.TESTS ? 'list-checks' : agent?.work === wf.AgentWork.REVIEW ? 'eye' : 'hammer';
+};
 export const laneName = (lane: wf.SprintLane): string => ({ [wf.SprintLane.PLANNED]: t('workflows.lane.planned'), [wf.SprintLane.IN_PROGRESS]: t('workflows.lane.progress'), [wf.SprintLane.REVIEW]: t('workflows.lane.review'), [wf.SprintLane.DONE]: t('workflows.lane.done') } as Record<number, string>)[lane] ?? '';
 export const lanes = [wf.SprintLane.PLANNED, wf.SprintLane.IN_PROGRESS, wf.SprintLane.REVIEW, wf.SprintLane.DONE];
 export const laneColor = (lane: wf.SprintLane): string => ({ [wf.SprintLane.PLANNED]: 'var(--color-muted)', [wf.SprintLane.IN_PROGRESS]: 'var(--color-info)', [wf.SprintLane.REVIEW]: 'var(--color-warn)', [wf.SprintLane.DONE]: 'var(--color-success)' } as Record<number, string>)[lane] ?? 'var(--color-muted)';
-export const roleName = (role: wf.AgentRole): string => ({ [wf.AgentRole.PROJECT_LEAD]: t('workflows.role.project'), [wf.AgentRole.TEAM_LEAD]: t('workflows.role.team'), [wf.AgentRole.BUILDER]: t('workflows.role.builder'), [wf.AgentRole.TEST_WRITER]: t('workflows.role.tests'), [wf.AgentRole.REVIEWER]: t('workflows.role.reviewer') } as Record<number, string>)[role] ?? '';
-export const roleIcon = (role: wf.AgentRole): string => ({ [wf.AgentRole.PROJECT_LEAD]: 'crown', [wf.AgentRole.TEAM_LEAD]: 'flag', [wf.AgentRole.BUILDER]: 'hammer', [wf.AgentRole.TEST_WRITER]: 'list-checks', [wf.AgentRole.REVIEWER]: 'eye' } as Record<number, string>)[role] ?? 'flag';
 export const gateName = (gate: string): string => ({ end_result_agreed: t('workflows.gate.agreed'), tasks_done: t('workflows.gate.tasks'), review_closed: t('workflows.gate.review'), fix_users_cannot_see: t('workflows.gate.fix') })[gate] ?? gate;
 export const gateHint = (gate: string): string => ({ end_result_agreed: t('workflows.gate.agreed_hint'), tasks_done: t('workflows.gate.tasks_hint'), review_closed: t('workflows.gate.review_hint'), fix_users_cannot_see: t('workflows.gate.fix_hint') })[gate] ?? gate;
 export const gatesFor = (scope: wf.PhaseScope): readonly string[] => scope === wf.PhaseScope.PROJECT ? ['end_result_agreed'] : ['tasks_done', 'review_closed', 'fix_users_cannot_see'];

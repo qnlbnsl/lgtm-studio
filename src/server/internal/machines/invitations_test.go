@@ -1,7 +1,6 @@
 package machines_test
 
 import (
-	"path/filepath"
 	"sync"
 	"testing"
 
@@ -9,7 +8,7 @@ import (
 
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 type inviteEnv struct {
@@ -37,7 +36,7 @@ func (e *inviteEnv) request(t *testing.T, host []byte, again bool) *lgtmv1.Reque
 func (e *inviteEnv) approve(t *testing.T, id, name string) (string, error) {
 	t.Helper()
 	reply, err := e.service.ApproveRunnerInvitation(t.Context(), connect.NewRequest(&lgtmv1.ApproveRunnerInvitationRequest{
-		Id: id, Name: name, RunsAgents: true, RunsTests: true,
+		Id: id, Name: name, RunsAgents: true, RunsTests: true, RunsPreviews: true,
 	}))
 	if err != nil {
 		return "", err
@@ -94,7 +93,7 @@ func TestApprovedInvitationJoinsAsAnApprovedMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	machine, err := e.reg.Get(t.Context(), e.obs, joined.MachineID)
-	if err != nil || machine.Approval != machines.ApprovalApproved || machine.Name != "Desk" || !machine.RunsAgents || !machine.RunsTests {
+	if err != nil || machine.Approval != machines.ApprovalApproved || machine.Name != "Desk" || !machine.RunsAgents || !machine.RunsTests || !machine.RunsPreviews {
 		t.Errorf("the machine is %+v with %v, want an approved Desk with both roles", machine, err)
 	}
 	if got := e.request(t, keyOf(1), true); got.GetRunnerId() != joined.MachineID || got.GetInvitation() != nil {
@@ -396,14 +395,7 @@ func TestNewRequestReplacesTheCanceledOne(t *testing.T) {
 
 func TestNewRequestReplacesTheCanceledOneInSQLite(t *testing.T) {
 	t.Parallel()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "machines.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), machines.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, machines.Migrations())
 	e := &inviteEnv{service: machines.NewService(db, nil, nil, nil)}
 	id := e.request(t, keyOf(1), false).GetInvitation().GetId()
 	// Enough rounds for identifiers of one millisecond in both orders.

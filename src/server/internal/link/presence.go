@@ -153,7 +153,8 @@ RETURNING history_first_frame_pending`, machineID, stream.reset).Scan(&stream.fi
 		}
 		ready := stream.Mark >= stream.replayThrough
 		if err := s.dispatchAdmission(ctx, tx, Admission{
-			MachineID: machineID, StreamID: streamID, RunID: announcement.ID,
+			ServerRestored: stream.Mark > stream.previousMark,
+			MachineID:      machineID, StreamID: streamID, RunID: announcement.ID,
 			FirstEventNumber: announcement.FirstEventNumber, Ready: ready,
 		}); err != nil {
 			return err
@@ -176,10 +177,7 @@ RETURNING history_first_frame_pending`, machineID, stream.reset).Scan(&stream.fi
 }
 
 func (s *State) clearFirstFrameWait(ctx context.Context, machineID, streamID string) error {
-	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		if _, err := s.lockCommandStream(ctx, tx, machineID, streamID); err != nil {
-			return err
-		}
+	return s.writeStream(ctx, machineID, streamID, 0, func(ctx context.Context, tx *store.Tx, _ machines.Machine) error {
 		_, err := tx.Exec(ctx, `UPDATE link_machines SET history_first_frame_pending = false WHERE machine_id = $1`, machineID)
 		return err
 	})
@@ -208,16 +206,7 @@ func (s *State) CheckCurrent(ctx context.Context, machineID, streamID string) (m
 }
 
 func (s *State) noteWelcome(ctx context.Context, machineID, streamID string) error {
-	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		if _, err := s.registry.Lock(ctx, tx, machineID); err != nil {
-			if err == machines.ErrNoMachine {
-				return ErrUnknownMachine
-			}
-			return err
-		}
-		if err := checkCurrentStream(ctx, tx, machineID, streamID); err != nil {
-			return err
-		}
+	return s.writeStream(ctx, machineID, streamID, 0, func(ctx context.Context, tx *store.Tx, _ machines.Machine) error {
 		return s.registry.Touch(ctx, tx, machineID)
 	})
 }
@@ -233,23 +222,15 @@ func checkCurrentStream(ctx context.Context, q machines.Querier, machineID, stre
 	return nil
 }
 
-func (s *State) Heartbeat(ctx context.Context, machineID, streamID string, hb *linkv1.Heartbeat) error {
-	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		_, err := s.registry.Lock(ctx, tx, machineID)
-		if err == machines.ErrNoMachine {
-			return ErrUnknownMachine
-		}
-		if err != nil {
-			return err
-		}
-		s.locked(ctx, machineID)
-		if err := checkCurrentStream(ctx, tx, machineID, streamID); err != nil {
-			return err
-		}
+// Heartbeat records presence and reports approval from the same locked snapshot.
+func (s *State) Heartbeat(ctx context.Context, machineID, streamID string, hb *linkv1.Heartbeat) (bool, error) {
+	var approved bool
+	err := s.writeStream(ctx, machineID, streamID, 0, func(ctx context.Context, tx *store.Tx, machine machines.Machine) error {
+		approved = machine.Approval == machines.ApprovalApproved
 		if hb == nil || hb.GetCpuPercent() > 100 || hb.GetMemoryPercent() > 100 {
 			return ErrInvalidMessage
 		}
-		_, err = tx.Exec(ctx, `
+		_, err := tx.Exec(ctx, `
 UPDATE link_connections SET cpu_percent = $2, memory_percent = $3, last_heard_at = clock_timestamp(), load_at = $4
 WHERE machine_id = $1`, machineID, hb.CpuPercent, hb.MemoryPercent, time.Now())
 		if err != nil {
@@ -257,6 +238,7 @@ WHERE machine_id = $1`, machineID, hb.CpuPercent, hb.MemoryPercent, time.Now())
 		}
 		return s.registry.Touch(ctx, tx, machineID)
 	})
+	return approved, err
 }
 
 func (s *State) Disconnect(ctx context.Context, machineID, streamID string) (bool, error) {

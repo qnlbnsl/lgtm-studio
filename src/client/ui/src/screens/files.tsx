@@ -523,7 +523,7 @@ function ServerFiles({ s, place, base, name, route, scope }: ServerFilesProps & 
     </button>}
     <Menu class="icon-btn" align="end" label={t('files.files_tab.more')} trigger={<Icon name="ellipsis" size={16} />} width={220} items={[
       ...(lines > 0 ? [{ label: t('files.files_tab.wrap_long_lines'), checked: wrap, onSelect: () => setWrap(!wrap) }, { sep: true }] : []),
-      { label: t('files.files_tab.copy_path'), icon: 'copy', onSelect: () => { copyText(sel!).catch(() => {}); act.toast('Path copied'); } },
+      { label: t('files.files_tab.copy_path'), icon: 'copy', onSelect: () => { copyText(sel!).catch(() => {}); act.toast(t('files.server_files.path_copied')); } },
       { label: t('files.files_tab.download'), icon: 'download', disabled: offline || !details, onSelect: () => void download(key, sel!, machineName) },
       ...(readOnly || !details ? [] : [{ sep: true },
         { label: t('checkouts.files.rename'), icon: 'pencil', onSelect: () => rename(sel!) },

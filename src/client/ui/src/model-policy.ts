@@ -4,15 +4,16 @@ import { ModelComplexity as C, ModelDefaultGroup as G, ModelWorkArea as A, Model
   ResolvedModelDefaultsSchema, type ModelDefaultsEdit, type ModelGroupSlot, type ModelLadder,
   type ModelWorkKey, type ResolvedModelDefaults, type ScopedModelOverrides, type ModelSelection,
 } from '@lgtm/api/model_defaults';
+import { t } from './texts';
 
-export const groups = [[G.LEADS, 'Leads'], [G.BUILDERS, 'Builders'], [G.TEST_WRITERS, 'Test writers'],
-  [G.REVIEWERS, 'Reviewers'], [G.SMALL_JOBS, 'Small jobs']] as const;
-export const areas: Record<number, string> = { [A.NONE]: '', [A.ANY]: '', [A.CONTRACTS]: 'Contracts', [A.BACKEND]: 'Server logic',
-  [A.MIGRATIONS]: 'Database migrations', [A.MOBILE_UI]: 'Website and mobile screens', [A.NATIVE_IOS]: 'Native Apple apps',
-  [A.DEBUGGING]: 'Investigating a fault', [A.INFRA]: 'Infrastructure', [A.PLANNING]: 'Plans and architecture', [A.DOCS_RESEARCH]: 'Documentation and research' };
-export const complexities: Record<number, string> = { [C.NONE]: '', [C.LOW]: 'Low', [C.MEDIUM]: 'Medium', [C.HIGH]: 'High' };
-const kinds: Record<number, string> = { [K.REPOSITORY_AGENT]: 'Repository agent', [K.PROJECT_LEAD]: 'Project lead', [K.TEAM_LEAD]: 'Team lead',
-  [K.BUILDER]: 'Builder', [K.TEST_WRITER]: 'Test writer', [K.REVIEWER]: 'Reviewer', [K.GIT_MESSAGES]: 'Git messages' };
+export const groups = [[G.LEADS, t('models.label.leads')], [G.BUILDERS, t('models.label.builders')], [G.TEST_WRITERS, t('model_policy.groups.test_writers')],
+  [G.REVIEWERS, t('models.label.reviewers')], [G.SMALL_JOBS, t('model_policy.groups.small_jobs')]] as const;
+export const areas: Record<number, string> = { [A.NONE]: '', [A.ANY]: '', [A.CONTRACTS]: t('model_policy.areas.contracts'), [A.BACKEND]: t('model_policy.areas.backend'),
+  [A.MIGRATIONS]: t('model_policy.areas.migrations'), [A.MOBILE_UI]: t('model_policy.areas.mobile_ui'), [A.NATIVE_IOS]: t('model_policy.areas.native_ios'),
+  [A.DEBUGGING]: t('model_policy.areas.debugging'), [A.INFRA]: t('model_policy.areas.infra'), [A.PLANNING]: t('model_policy.areas.planning'), [A.DOCS_RESEARCH]: t('model_policy.areas.docs_research') };
+export const complexities: Record<number, string> = { [C.NONE]: '', [C.LOW]: t('models.label.low'), [C.MEDIUM]: t('models.label.medium'), [C.HIGH]: t('models.label.high') };
+const kinds: Record<number, string> = { [K.REPOSITORY_AGENT]: t('model_policy.kinds.repository_agent'), [K.PROJECT_LEAD]: t('model_policy.kinds.project_lead'), [K.TEAM_LEAD]: t('model_policy.kinds.team_lead'),
+  [K.BUILDER]: t('model_policy.kinds.builder'), [K.TEST_WRITER]: t('model_policy.kinds.test_writer'), [K.REVIEWER]: t('model_policy.kinds.reviewer'), [K.GIT_MESSAGES]: t('model_policy.kinds.git_messages') };
 export const keyId = (key?: Pick<ModelWorkKey, 'workKind' | 'workArea' | 'complexity'>) => key ? `${key.workKind}/${key.workArea}/${key.complexity}` : '';
 export const slotId = (slot: Pick<ModelGroupSlot, 'group' | 'workArea' | 'complexity'>) => `${slot.group}/${slot.workArea}/${slot.complexity}`;
 export const groupOf = (key: Pick<ModelWorkKey, 'workKind'>) => key.workKind >= K.REPOSITORY_AGENT && key.workKind <= K.TEAM_LEAD ? G.LEADS :

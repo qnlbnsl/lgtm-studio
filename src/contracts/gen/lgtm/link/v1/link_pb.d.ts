@@ -201,6 +201,13 @@ export declare type GetPushTokenRequest = Message<"lgtm.link.v1.GetPushTokenRequ
    * @generated from field: string clone_operation_id = 4;
    */
   cloneOperationId: string;
+
+  /**
+   * Only a dispatched MakeRepository with explicit publication permission.
+   *
+   * @generated from field: string creation_operation_id = 170;
+   */
+  creationOperationId: string;
 };
 
 /**
@@ -724,7 +731,7 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
   machineNonce: Uint8Array;
 
   /**
-   * The revision of this package that the runner speaks, which is 7. A server refuses a
+   * The revision of this package that the runner speaks, which is 9. A server refuses a
    * revision it does not speak with `failed_precondition`.
    *
    * @generated from field: uint32 link_revision = 3;
@@ -796,6 +803,21 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
    * @generated from field: bool verifies_action_workflow = 12;
    */
   verifiesActionWorkflow: boolean;
+
+  /**
+   * True when the runner obeys GitHubMergeSync.fetch_only. The server never sends such a sync to
+   * another runner, because it would merge the commit into the main checkout.
+   *
+   * @generated from field: bool fetches_merge_commit = 283;
+   */
+  fetchesMergeCommit: boolean;
+
+  /**
+   * This runner installs only the approved packages of a preview cell.
+   *
+   * @generated from field: bool scopes_preview_packages = 285;
+   */
+  scopesPreviewPackages: boolean;
 };
 
 /**
@@ -896,7 +918,7 @@ export declare type Welcome = Message<"lgtm.link.v1.Welcome"> & {
   serverTime?: Timestamp | undefined;
 
   /**
-   * The revision of this package that the server speaks, which is 7.
+   * The revision of this package that the server speaks, which is 9.
    *
    * @generated from field: uint32 link_revision = 5;
    */

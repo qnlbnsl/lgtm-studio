@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 )
@@ -20,6 +21,22 @@ func TestVersionPrintsVersion(t *testing.T) {
 		if out.String() != v+"\n" {
 			t.Fatalf("version %q: stdout %q, want %q", v, out.String(), v+"\n")
 		}
+	}
+}
+
+// deploy/stack-service.sh reads both numbers.
+func TestLinkRevisionPrintsTheRevisionOfTheSource(t *testing.T) {
+	t.Parallel()
+	source, err := os.ReadFile("../../../contracts/linkrevision/revision.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"link-revision"}, &out, &errOut); code != 0 {
+		t.Fatalf("return code %d, want 0", code)
+	}
+	if line := "\nconst Current = " + out.String(); !strings.Contains(string(source), line) {
+		t.Errorf("the source of the revision has no line %q", line)
 	}
 }
 
@@ -56,7 +73,7 @@ func TestUnknownCommandPrintsUsage(t *testing.T) {
 		if code != 2 {
 			t.Errorf("args %v: return code %d, want 2", args, code)
 		}
-		for _, want := range []string{"join", "run", "version"} {
+		for _, want := range []string{"join", "run", "share-preview", "unshare-preview", "version"} {
 			if !strings.Contains(errOut.String(), want) {
 				t.Errorf("args %v: usage %q does not name %q", args, errOut.String(), want)
 			}

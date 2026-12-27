@@ -23,6 +23,7 @@ import {
   type FindingRecord, type ReviewRound as WireReviewRound, type ReviewSeries as WireReviewSeries, type StuckStatement as WireStuckStatement,
   type WatchReviewsResponse,
 } from '@lgtm/api/work';
+import type { ThreadItem } from '@lgtm/api/agents';
 import { toast } from '../actions';
 import { DAY, update } from '../lib';
 import type { Agent, Channel, Id, Post, Sprint, State, Task, TaskSize, Team } from '../types';
@@ -32,6 +33,7 @@ import { agentActionFailure, agentActionUnresolved } from './agent-copy';
 import { offers } from './api';
 import { captureSession, followWatch, reason, type SessionScope, type WatchFeed } from './sync';
 import { t } from '../texts';
+import { ModelRejectionCode } from '@lgtm/api/model_defaults';
 
 export { ChannelKind, MoveActor, PhaseScope, PostKind, PostStatus, SprintLane, SprintPriority, TaskEventKind, TaskKind, TaskOutcome, TaskState, WorkerComplexity };
 export type { ProjectStage, WireChannel, WirePost, WireSprint, WireStatement, WireTask, WireTaskEvent };
@@ -155,6 +157,7 @@ export function stopWorkRecords(): void {
   for (const watch of [...teamWatches.values()]) closeTeams(watch);
   for (const watch of [...reviewWatches.values()]) closeReviews(watch);
   askedStatements.clear();
+  returnedMessages.clear();
   workflows.clear();
   pending.clear();
   intents.clear();
@@ -523,12 +526,20 @@ function toChannel(ch: WireChannel): Channel {
   return { id: ch.id, project: ch.projectId, kind: CHANNEL_KIND[ch.kind] ?? 'team', name: ch.name || null, members: [...ch.memberAgentIds], archived: ch.archived };
 }
 
+export function wakeRefusal(post: WirePost): string | undefined {
+  const code = post.wakeOutcomes.find((outcome) => outcome.refusal !== ModelRejectionCode.UNSPECIFIED)?.refusal;
+  if (code === undefined) return;
+  if (code === ModelRejectionCode.ACCOUNT_BLOCKED) return t('messages.reply_word.account_unavailable');
+  if (code === ModelRejectionCode.STALE_BINDING) return t('messages.reply_word.invalid_assignment');
+  return t('messages.reply_word.refused');
+}
+
 function toPost(p: WirePost): Post {
   const outcome = p.status === PostStatus.ANSWERED ? 'answered' : p.status === PostStatus.CLOSED_BY_OWNER ? 'closed' : undefined;
   return {
     id: p.id, channel: p.channelId, from: p.fromOwner ? 'owner' : p.authorAgentId ?? SERVER_AUTHOR,
     kind: POST_KIND_NAME[p.kind] ?? 'note', action: p.needsReply || outcome || p.status === PostStatus.OPEN ? 'needs-reply' : p.actionRequired ? 'action' : 'fyi', text: p.text,
-    wakeRefused: p.wakeOutcomes.some((outcome) => outcome.refusal !== 0),
+    wakeRefusal: wakeRefusal(p),
     ts: p.sentAt ? timestampMs(p.sentAt) : 0, to: [...p.toAgentIds, ...(p.toOwner ? ['owner'] : [])],
     replyTo: p.replyToPostId ?? null, closed: p.status === PostStatus.CLOSED_BY_OWNER, sequence: Number(p.sequence),
     ...(outcome && { outcome }), ...(p.taskId && { task: p.taskId }),
@@ -779,10 +790,10 @@ export function projectPhaseName(projectId: Id): string | undefined {
   return stage ? phaseName(projectId, stage.phaseId) : undefined;
 }
 
-function projectDecisions(pending: Map<Id, number[]>, stage: ProjectStage): void {
+function projectDecisions(pending: NonNullable<State['pendingProposals']>, stage: ProjectStage): void {
   const numbers = stage.endResult?.statements.filter(x => x.pending && !x.removed && !x.droppedByOwner)
     .map(x => x.number).sort((a, b) => a - b);
-  if (numbers?.length) pending.set(stage.id, numbers);
+  if (numbers?.length) pending.set(stage.id, { phaseId: stage.phaseId, numbers });
   else pending.delete(stage.id);
 }
 
@@ -865,6 +876,18 @@ export function takeAskedStatements(agentId: Id): number[] {
   return list;
 }
 
+// ---- a message that goes back into a composer ---------------------------------------------------
+const returnedMessages = new Map<Id, ThreadItem>();
+
+/** Puts a message that did not reach an agent back into its composer. */
+export const returnMessage = (agentId: Id, item: ThreadItem): void => update(() => { returnedMessages.set(agentId, item); });
+
+/** The message that waits for the composer of an agent. */
+export const returnedMessageOf = (agentId: Id): ThreadItem | undefined => returnedMessages.get(agentId);
+
+/** Takes the message that waits for the composer of an agent. */
+export const takeReturnedMessage = (agentId: Id): void => { returnedMessages.delete(agentId); };
+
 // ---- the phases of a project and of its sprints ----------------------------------------------
 /** The phases of a project's workflow of one scope, in the order of their numbers. Done comes last. */
 export function phasesOf(projectId: Id, scope: PhaseScope): WorkflowPhase[] {
@@ -895,6 +918,12 @@ export function projectMoves(projectId: Id): ProjectMove[] {
     to: m.toPhaseId, name: phaseName(projectId, m.toPhaseId), label: m.label, by: m.by, gate: m.gate,
     met: !m.gate || (m.gate === 'end_result_agreed' && !!stage.endResult?.agreed),
   }));
+}
+
+/** A separate keyed confirmation spends only the displayed session preview. */
+export function endImport(projectId: Id, confirmation = '') {
+  return act('project:' + projectId, (client, _, options, body) => client.endImport(body, options),
+    { procedure: 'EndImport', body: { projectId, confirmation } });
 }
 
 /** Moves a project into another of the project's phases, by a move of its workflow. */

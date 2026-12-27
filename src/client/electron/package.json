@@ -8,9 +8,7 @@
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
-    "start-debug": "node debug/launch.mjs",
-    "check": "node --check main.mjs",
-    "check-debug": "node --check debug-shipping.mjs && node --test debug/*.test.mjs"
+    "check": "node --check main.mjs"
   },
   "devDependencies": {
     "electron": "45.4.1"

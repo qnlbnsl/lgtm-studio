@@ -26,7 +26,7 @@ RETURNING id`, agentID, *branch).Scan(&projectID)
 	if err != nil {
 		return err
 	}
-	return tx.Record(store.ChangeRef{Topic: "projects", Key: projectID, Change: store.Saved})
+	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: projectID, Change: store.Saved})
 }
 
 // ReleaseLeadFolder clears the exact hold after Agents has confirmed cleanup. A lead that started

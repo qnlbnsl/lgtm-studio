@@ -17,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 //go:embed migrations/*.sql
@@ -39,19 +40,33 @@ type Workers interface {
 	DeliverAssignment(ctx context.Context, tx *store.Tx, machineID, leadID, workerID, taskID, text string) (agents.DeliveredMessage, error)
 	ReadWorker(ctx context.Context, tx *store.Tx, leadID, workerID string) (agents.Worker, error)
 	LastAnswer(ctx context.Context, tx *store.Tx, workerID string, limit int) (string, bool, error)
-	StopWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID string) error
+	// StopWorker reports whether the worker files its closing report before it stops.
+	StopWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID string) (closing bool, err error)
 	ListWorkers(ctx context.Context, tx *store.Tx, leadID string) ([]agents.Worker, error)
 }
 
 // Part is the Teams part.
 type Part struct {
 	WorkerStatus func(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
-	SubmitReport func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (bool, error)
+	// SubmitReport saves a report of the calling agent. It returns the sentence of a refusal.
+	SubmitReport func(context.Context, *store.Tx, *linkv1.CallToolRequest) (string, error)
+	// ReportRefused keeps the refusal of a report with the open request of the agent's closing report.
+	ReportRefused func(ctx context.Context, tx *store.Tx, requestID string) error
+	// AwaitPlace makes a lead that was refused a place on a machine wait for the next one, or tells it
+	// at once that the place is free by now. GotPlace ends that wait.
+	AwaitPlace func(ctx context.Context, tx *store.Tx, refusal *agents.WorkerRefusal, leadID string) error
+	GotPlace   func(ctx context.Context, tx *store.Tx, leadID, workerID string) error
+	// ChangedBoard records that the agent changed the board, and Assigned that a worker got a new
+	// assignment, which is a task of the board or empty.
+	ChangedBoard func(ctx context.Context, tx *store.Tx, agentID string) error
+	Assigned     func(ctx context.Context, tx *store.Tx, workerID, taskID string) error
 	// Stopping says whether a stop of this start of an agent was requested.
 	Stopping func(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (bool, error)
 	// CloseImportReport settles the lesson of an import that ends. It returns the sentence of a refusal.
-	CloseImportReport func(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest, reported bool) (string, error)
+	CloseImportReport func(ctx context.Context, tx *store.Tx, req *linkv1.CallToolRequest) (string, error)
 	workers           Workers
+	workflows         *workflow.Service
+	firstStart        FirstStartFunc
 }
 
 // New makes the Teams part over the Agents part.
@@ -96,8 +111,8 @@ func (a agentWorkers) LastAnswer(ctx context.Context, tx *store.Tx, workerID str
 	return agents.LastAnswer(ctx, tx, workerID, limit)
 }
 
-func (a agentWorkers) StopWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID string) error {
-	return a.service.StopWorker(ctx, tx, machineID, leadID, workerID)
+func (a agentWorkers) StopWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID string) (bool, error) {
+	return a.service.CloseWorker(ctx, tx, machineID, leadID, workerID)
 }
 
 func (a agentWorkers) ListWorkers(ctx context.Context, tx *store.Tx, leadID string) ([]agents.Worker, error) {

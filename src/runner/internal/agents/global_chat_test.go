@@ -193,14 +193,14 @@ func TestGlobalChatLaunchAndResume(t *testing.T) {
 			for _, start := range []string{"initial", "resumed"} {
 				req := globalChatRequest()
 				var script acpScript
-				config := acpFixtureConfig("default", "local", "medium")
+				config := acpFixtureConfig("plan", "local", "medium")
 				if start == "initial" {
 					script = acpScript{}.open(config)
 				} else {
 					req.Goal, req.OpeningTurn, req.ResumeSessionId = resumeMessage, resumeOpening, proto.String(acpFixtureSession)
 					script = acpResumeScript(acpFields{"sessionCapabilities": acpFields{"resume": acpFields{}}}).expect(acpResumeMethod, nil).reply(acpFields{"configOptions": config})
 				}
-				f.scriptReported(t, start, script.config("mode", "plan", acpFixtureConfig("plan", "local", "medium")).
+				f.scriptReported(t, start, script.config("mode", "default", acpFixtureConfig("default", "local", "medium")).
 					turn(req.Goal).startReport(acpFixtureSession, runnerCleanReport(scratch)).
 					permission(83, "test", []acpFields{acpPermissionOption("allow", "allow_once"), acpPermissionOption("no", "reject_once")}).permissionReply("").
 					reply(acpFields{"stopReason": "end_turn"}).wait("stay"))
@@ -289,7 +289,7 @@ func TestGlobalChatCannotChangeScopeAtHandover(t *testing.T) {
 func architectureChatRequest() *linkv1.StartAgent {
 	request := globalChatRequest()
 	request.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE
-	return request
+	return withTools(request)
 }
 
 // TestArchitectureChatStartValidation checks the one relaxation of a global chat's start (decision
@@ -519,8 +519,8 @@ func TestArchitectureChatLaunch(t *testing.T) {
 			const start = "architecture"
 			req := architectureChatRequest()
 			scratch := globalScratchPath(f.root, runnerAgent, testGlobalChatID)
-			config := acpFixtureConfig("default", "local", "medium")
-			f.scriptReported(t, start, acpScript{}.open(config).config("mode", "plan", acpFixtureConfig("plan", "local", "medium")).
+			config := acpFixtureConfig("plan", "local", "medium")
+			f.scriptReported(t, start, acpScript{}.open(config).config("mode", "default", acpFixtureConfig("default", "local", "medium")).
 				turn(req.Goal).startReport(acpFixtureSession, runnerCleanReport(scratch)).
 				reply(acpFields{"stopReason": "end_turn"}).wait("stay"))
 			scenario := f.launch[start].Args[0]

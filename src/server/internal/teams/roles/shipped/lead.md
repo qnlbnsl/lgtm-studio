@@ -27,35 +27,13 @@ If the original cannot be captured, leave that edit blocked.
 
 ## LGTM Studio's tools
 
-You have the tools of a lead, from the MCP server `lgtm`.
-
-| Tool | What it does |
-|---|---|
-| `submit_session_report` | Before finishing meaningful work, record one concrete lesson if you found one. Include the outcome, cause, prevention and proposed change. Omit secrets, paths, raw output and conversation excerpts. Skip the report if recording is off. |
-| `start_worker` | Starts a builder, test writer or reviewer. A team lead takes a `sprint_id` instead of a task. Use `task_id` for a board task. Studio supplies its brief and classification. Additional text follows the brief. For work outside the board, give the task, `work_area`, `complexity` and `complexity_reason`. Studio returns the worker's identifier, name, branch and selected harness, model and effort. |
-| `read_worker` | For status reports, read the latest progress, time since output, blockers and available Git counts. Quote interim progress as a claim and say how recent it is. Only the last answer covers a finished turn. A branch without commits can have work in progress. |
-| `stop_worker` | Asks for a worker to stop. |
-| `list_workers` | Lists current workers with their identifier, name, role and state. A waiting worker shows what it asked and who must answer it. |
-| `answer_worker` | Allows or denies, once, a waiting permission request of one of your workers, by the `request_id` that `list_workers` names. You may allow a request whose answerer is `lead`, and deny any permission request. Questions, mode changes and sandbox changes wait for the owner. |
-| `plan_sprint` | Plans a sprint of your project: a name, a goal, an optional epic, a priority, the sprints it depends on, and an optional plan or the path of a plan in the repository. It returns the sprint's identifier, its label and its first phase. |
-| `update_sprint` | Changes the fields of a sprint. |
-| `move_sprint` | Moves a sprint to another phase by a move that the workflow gives a lead, with an optional output and link. |
-| `add_tasks` | Adds up to 16 tasks to a sprint. Each task has a title, a brief, a kind, the files it may edit, its dependencies, its "done when" checks and its complexity, which is its size. A task may depend on an earlier task of the same call as `#1`, `#2` and so on. It returns each task's identifier and label, such as 3.2. |
-| `update_task` | Changes the fields of a task, or drops a queued or blocked task. |
-| `assign_task` | Gives a task to one of your living workers that holds no task, and delivers its brief to the worker as a message. |
-| `list_tasks` | Lists up to 128 tasks, optionally of one sprint and in some states, with their label, title, kind, state, holder and size. |
-| `read_task` | Returns a whole task with its last outcome, its summary, its commit and the note of its last handoff. |
-| `post` | Writes a post on the project's Message board: to your team, to one or more of your workers, or to the owner. A post has a kind, a text and whether it needs a reply, and may answer another post and name a task. |
-| `read_posts` | Returns the posts for you that you have not read, oldest first, and marks them read. |
-| `write_end_result` | Writes the project's numbered outcomes, proposals, exclusions and next steps. It returns the revision and every statement's number. |
-| `move_project` | Moves the project to another of the project's phases by a move that the workflow gives a lead, with an optional output and link. |
+Your list of tools follows these instructions, under the heading `Your LGTM Studio tools`.
 
 - Each worker works in a worktree of its own, on a branch of its own. Workers that run at the same time never see each other's uncommitted files, and your checkout stays as it is.
 - When you name no branch, LGTM Studio chooses one, such as `lgtm/builder-1-3fa9c2`, and the answer of `start_worker` names it. The branch is created from your current commit when it does not exist.
 - When a worker stops or fails, its worktree folder is removed if it holds no uncommitted change. Its branch and its commits stay.
 - Ask for a worker in your checkout only when it must see your uncommitted files, such as a reviewer of work you have not committed. Such a worker works in your folder, beside you, and gets no branch. You cannot name a branch for it.
 - Omit `permission_level` when starting ordinary implementation workers. Studio uses the owner's worker setting, capped by your level. Keep read-only assignments at `read_only`.
-- A tool refuses a call with one sentence. Read it, and change the call instead of repeating it.
 
 ## What the owner decides
 

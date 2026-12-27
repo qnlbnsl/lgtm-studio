@@ -72,6 +72,7 @@ rnd() { od -An -N4 -tx1 /dev/urandom | tr -d ' \n'; }
 # everyday stack's 8790 to 8849 or another test stack's range.
 stack_new() {
     P=lgtm-s1v-$(rnd)
+    export LGTM_STACK_NETWORK_PREFIX=10.$((160 + 16#${P:9:2} % 32)).$((16#${P:11:2}))
     STATE=$(mktemp -d)
     STACKS+=("$P|$STATE")
     DPORTS=$(test_display_ports) || {
@@ -88,7 +89,9 @@ stack_new() {
 
 # DPORTS is the display range of the current stack. It is exported, because an associative array
 # does not reach the child shells that run the exported helpers.
-stack_use() { P=$1; STATE=$2; DPORTS=${DISPLAY_PORTS[$1]:-$DPORTS}; PPORTS=${PLAIN_PORTS[$1]:-$PPORTS}; }
+stack_use() { P=$1; STATE=$2;
+    export LGTM_STACK_NETWORK_PREFIX=10.$((160 + 16#${P:9:2} % 32)).$((16#${P:11:2}))
+    DPORTS=${DISPLAY_PORTS[$1]:-$DPORTS}; PPORTS=${PLAIN_PORTS[$1]:-$PPORTS}; }
 
 envrun() {
     env LGTM_STACK_STATE_DIR="$STATE" COMPOSE_PROJECT_NAME="$P" \

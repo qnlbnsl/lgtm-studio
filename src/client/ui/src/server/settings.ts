@@ -218,9 +218,14 @@ export function importExtrasInventory(projectId: string) {
 }
 
 /** A retry of an identical Finish reuses its request key. */
-export function finishImportExtras(projectId: string, extras: NonNullable<Project['importExtras']>) {
-  const decision = { projectId, extras };
+export function finishImportExtras(projectId: string, extras: NonNullable<Project['importExtras']>, testDefinitionSha256: string, reconsiderPreviews = false) {
+  const decision = { projectId, extras, testDefinitionSha256, reconsiderPreviews };
   return change('import-extras:' + JSON.stringify(decision), (scope, options) => scope.clients.requests.finishImportExtras(decision, options));
+}
+
+/** Opens the products checklist of an import again that closed without an answer. */
+export function reopenProducts(projectId: string) {
+  return change('import-products:' + projectId, (scope, options) => scope.clients.requests.reopenImportChoice({ projectId }, options));
 }
 
 /** Changes the settings of a project. The other settings keep the values the server sent. */

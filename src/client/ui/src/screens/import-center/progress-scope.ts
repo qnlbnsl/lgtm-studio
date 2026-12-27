@@ -10,23 +10,28 @@ export interface Part {
   kind?: Capability; component?: string; testingStage?: string; runState?: string; acceptanceStale?: boolean;
   sharedComponents?: readonly string[]; inventoryPending?: boolean;
   sprintId: string; directory: string; suite: string; screenId?: string; componentId?: string;
-  screensRecorded?: MeasureInput; screensVerified?: MeasureInput;
-  componentsRecorded?: MeasureInput; componentsVerified?: MeasureInput;
+  screensBuilt?: MeasureInput; screensRecorded?: MeasureInput; screensVerified?: MeasureInput;
+  componentsBuilt?: MeasureInput; componentsRecorded?: MeasureInput; componentsVerified?: MeasureInput;
   testsMapped?: MeasureInput; testsRun?: MeasureInput;
 }
+/** An assignment that owns a part of an interface path. Its finished tasks, without the reviews, stand for its built screens. */
+export interface BuildWork { sprintId: string; component: string; tasks?: MeasureInput }
 export interface Decision { suites: readonly string[] }
 export interface Scope {
   decision?: Decision;
   emptyScreenSprintIds?: readonly string[];
-  parts: readonly Part[]; estimates: Estimate[]; cells: Cell[]; leftOut: LeftOutInput[];
+  parts: readonly Part[]; buildWork?: readonly BuildWork[]; estimates: Estimate[]; cells: Cell[]; leftOut: LeftOutInput[];
 }
 export interface Work extends SprintInput {
   kind?: Capability; component?: string; estimate?: Estimate;
   reason?: 'pending' | 'unmapped'; stale?: boolean; testingStage?: string; runState?: string;
   sharedSuites?: Map<string, { mapped?: number; run?: number }>;
-  repeated?: MeasureInput;
-  measures?: Partial<Record<MeasureId, MeasureInput>>;
+  /** The assets that an earlier row already counts. */
+  repeated?: Measures;
+  measures?: Measures;
+  buildTasks?: MeasureInput;
 }
+export type Measures = Partial<Record<MeasureId, MeasureInput>>;
 
 function display(path: string) {
   const words = (path.split('/').filter(Boolean).pop() ?? path).replace(/[-_]+/g, ' ');
@@ -39,11 +44,12 @@ function merge(a: MeasureInput | undefined, b: MeasureInput) {
   return { count: a.count + b.count, totalKnown, total: totalKnown ? a.total + b.total : 0 };
 }
 
-function add(work: Work, part: Part) {
-  const measures = work.measures ??= {};
+function add(measures: Measures, part: Part) {
   const include = (id: MeasureId, m?: MeasureInput) => { if (m) measures[id] = merge(measures[id], m); };
+  include('screens_built', part.screensBuilt);
   include('screens_recorded', part.screensRecorded);
   include('screens_verified', part.screensVerified);
+  include('components_built', part.componentsBuilt);
   include('components_recorded', part.componentsRecorded);
   include('components_verified', part.componentsVerified);
   include('tests_mapped', part.testsMapped);
@@ -169,9 +175,10 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
         // It has one unit of weight and needs evidence for both assignments.
         if (sp) attach(row, sp);
         if (!previous.rows.includes(row)) previous.rows.push(row);
-        const measures = part.componentId ? ['componentsRecorded', 'componentsVerified'] as const : ['screensRecorded', 'screensVerified'] as const;
+        const measures = part.componentId ? ['componentsBuilt', 'componentsRecorded', 'componentsVerified'] as const : ['screensBuilt', 'screensRecorded', 'screensVerified'] as const;
         for (const key of measures) {
-          const a = previous.part[key]!, b = part[key]!;
+          const a = previous.part[key], b = part[key];
+          if (!a || !b) continue;
           previous.part[key] = { count: Math.min(a.count, b.count), total: 1, totalKnown: a.totalKnown && b.totalKnown };
         }
       } else {
@@ -180,15 +187,22 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
           row.runState = part.runState;
         }
         if (asset) assets.set(asset, { rows: [row], part: { ...part } });
-        else add(row, part);
+        else add(row.measures ??= {}, part);
       }
     }
     for (const { rows, part } of assets.values()) {
       for (const [index, row] of rows.entries()) {
-        add(row, part);
-        const verified = part.componentsVerified ?? part.screensVerified;
-        if (index > 0 && verified) row.repeated = merge(row.repeated, verified);
+        add(row.measures ??= {}, part);
+        if (index > 0) add(row.repeated ??= {}, part);
       }
+    }
+    // The server names the assignments of a row, so their tasks never count again as separate work.
+    if (kind === 'interface') for (const { sprintId, component, tasks } of scope.buildWork ?? []) {
+      const row = work.get(kind + ':component:' + component);
+      if (!row) continue;
+      const sp = sprints.find(s => s.id === sprintId);
+      if (sp) attach(row, sp);
+      if (tasks) row.buildTasks = merge(row.buildTasks, tasks);
     }
     for (const sp of candidates) {
       // A title mentioning screens or tests cannot override an explicit empty inventory.

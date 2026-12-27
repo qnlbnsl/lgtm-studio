@@ -125,8 +125,11 @@ func (p *BrowserPages) ReadBrowserPage(ctx context.Context, req *connect.Request
 	}()
 	var machine string
 	err = p.browser.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		if allowed, err := p.browser.permits(ctx, tx, lease.agent); err != nil || !allowed {
+			return err
+		}
 		return tx.QueryRow(ctx, `SELECT machine_id FROM agents
-WHERE id=$1 AND start_id=$2 AND project_id IS NOT NULL AND role IN ('lead','team_lead')
+WHERE id=$1 AND start_id=$2 AND project_id IS NOT NULL
  AND NOT chat_retired AND state IN ('starting','working','idle')`, lease.agent, lease.start).Scan(&machine)
 	})
 	if err != nil || machine == "" {

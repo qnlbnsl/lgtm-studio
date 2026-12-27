@@ -3,7 +3,6 @@ import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { RunnerService, RunnerState } from '@lgtm/api/runners';
-import { MapService } from '@lgtm/api/map';
 import { DesignGroup, FieldMatch, MockStatus, MockupService, ScreenKind } from '@lgtm/api/mockups';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
@@ -30,7 +29,7 @@ function ended(signal: AbortSignal) {
   });
 }
 
-const allServices = [ProjectService.typeName, AgentService.typeName, WorkService.typeName, MapService.typeName, MockupService.typeName];
+const allServices = [ProjectService.typeName, AgentService.typeName, WorkService.typeName, MockupService.typeName];
 
 function fixture(services: string[]) {
   const at = timestampFromMs(Date.now() - 3600_000);

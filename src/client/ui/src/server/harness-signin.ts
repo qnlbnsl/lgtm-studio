@@ -1,3 +1,4 @@
+import { LocalModelFailure } from '@lgtm/api/model_defaults';
 import type { HarnessChoice } from '@lgtm/api/agents';
 import { t } from '../texts';
 
@@ -22,4 +23,15 @@ export function suggestSignInName(harness: string, rows: readonly { harness: str
   let name = base;
   for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base} ${n}`;
   return name;
+}
+
+export function localModelProblem(failure?: LocalModelFailure): string {
+  switch (failure) {
+    case LocalModelFailure.AUTHORIZATION: return t('harnesses.local.refused');
+    case LocalModelFailure.MODELS_PATH: return t('harnesses.local.path');
+    case LocalModelFailure.EMPTY: return t('harnesses.local.empty');
+    case LocalModelFailure.PUBLIC_ADDRESS: return t('harnesses.local.public_address');
+    case LocalModelFailure.LOCAL_NAME: return t('harnesses.local.local_name');
+    default: return t('harnesses.local.unavailable');
+  }
 }

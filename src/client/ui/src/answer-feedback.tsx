@@ -1,4 +1,4 @@
-import { MessageDelivery, MessageOrigin, ThreadItemKind, type ThreadItem } from '@lgtm/api/agents';
+import { MessageDelivery, MessageOrigin, MessageUndeliveredReason, ThreadItemKind, type ThreadItem } from '@lgtm/api/agents';
 import { requestAnswerPending } from './server/agent-actions';
 import { openThreadView } from './server/agent-thread';
 import { currentRequest, questionSubmission } from './server/requests';
@@ -40,6 +40,23 @@ export function ownerReply(scope: SessionScope, agentId: string, item: ThreadIte
     ...receipt, prompt: { title: question?.header || text, text, accepted: prefix === accepted,
       reply: raw.slice(end + separator.length) },
   };
+}
+
+const UNDELIVERED: Record<MessageUndeliveredReason, string> = {
+  [MessageUndeliveredReason.UNSPECIFIED]: t('mission.lead_note_text.message_not_delivered'),
+  [MessageUndeliveredReason.AGENT_STOPPED]: t('thread.undelivered.agent_stopped'),
+  [MessageUndeliveredReason.SEND_LIMIT]: t('thread.undelivered.send_limit'),
+  [MessageUndeliveredReason.REPLACED]: t('thread.undelivered.replaced'),
+  [MessageUndeliveredReason.MACHINE_REFUSED]: t('thread.undelivered.machine_refused'),
+  [MessageUndeliveredReason.UNCONFIRMED]: t('thread.undelivered.unconfirmed'),
+  [MessageUndeliveredReason.MACHINE_REMOVED]: t('thread.undelivered.machine_removed'),
+};
+
+/** Why a message of the owner did not reach its agent. Undefined for every other item. */
+export function undeliveredText(item: ThreadItem): string | undefined {
+  if (item.kind !== ThreadItemKind.USER || item.origin !== MessageOrigin.OWNER || item.postId ||
+    item.delivery !== MessageDelivery.NOT_DELIVERED) return;
+  return UNDELIVERED[item.undeliveredReason] ?? UNDELIVERED[MessageUndeliveredReason.UNSPECIFIED];
 }
 
 export function AnswerDelivery({ delivery }: { delivery: MessageDelivery }) {

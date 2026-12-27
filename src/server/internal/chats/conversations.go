@@ -3,6 +3,7 @@ package chats
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"time"
@@ -23,7 +24,7 @@ const chatQuery = `
 SELECT c.id, c.scope, coalesce(c.repository_id,''), coalesce(c.project_id,''), c.agent_id,
        c.title, c.skills_level, c.pull_review, coalesce(c.architecture_repository_id,''),
        c.created_at, c.updated_at, c.promotion_id, c.promotion_goal,
-       a.state, a.machine_id, coalesce(a.sign_in_id,''), a.started_at, a.last_output_at, i.began_at
+       a.state, a.machine_id, coalesce(a.sign_in_id,''), a.started_at, a.last_output_at, i.began_at,c.starter_files
 FROM chats c JOIN agents a ON a.id = c.agent_id
 LEFT JOIN thread_items i ON i.agent_id = a.id AND i.number = a.last_item_number
 WHERE c.promoted_project_id IS NULL`
@@ -33,11 +34,16 @@ func scanChat(row pgx.Row) (*webv1.Chat, error) {
 	var scope, state string
 	var created, updated time.Time
 	var started, output, item *time.Time
-	var proposal, goal *string
+	var proposal, goal, starter *string
 	err := row.Scan(&chat.Id, &scope, &chat.RepositoryId, &chat.ProjectId, &chat.AgentId,
-		&chat.Title, &chat.SkillsLevel, &chat.PullReview, &chat.ArchitectureRepositoryId, &created, &updated, &proposal, &goal, &state, &chat.RunnerId, &chat.SignInId, &started, &output, &item)
+		&chat.Title, &chat.SkillsLevel, &chat.PullReview, &chat.ArchitectureRepositoryId, &created, &updated, &proposal, &goal, &state, &chat.RunnerId, &chat.SignInId, &started, &output, &item, &starter)
 	if err != nil {
 		return nil, err
+	}
+	if starter != nil {
+		if err := json.Unmarshal([]byte(*starter), &chat.StarterFiles); err != nil {
+			return nil, err
+		}
 	}
 	switch scope {
 	case "global":
@@ -73,7 +79,8 @@ func (s *Service) ListChats(ctx context.Context, req *connect.Request[webv1.List
 	scope := scopeName(m.Scope, m.RepositoryId, m.ProjectId)
 	// The conversation of a dedicated Architecture agent is a global chat that belongs to the
 	// Architecture page of its repository (decision of 2026-12-15). The list of the overall chats
-	// leaves those out. A list that names the repository returns only that repository's.
+	// leaves those out. A list that names the repository returns only that repository's, without the
+	// agents that only describe a share of its map.
 	if scope == "" || m.IncludeRepositoryChats && (scope != "global" || m.ArchitectureRepositoryId != "") || m.ArchitectureRepositoryId != "" && (scope != "global" || !identifier.MatchString(m.ArchitectureRepositoryId)) {
 		return nil, publicError(errInvalid)
 	}
@@ -82,7 +89,7 @@ func (s *Service) ListChats(ctx context.Context, req *connect.Request[webv1.List
 		rows, err := tx.Query(ctx, chatQuery+`
 AND ((c.scope = $1 AND coalesce(c.repository_id,'') = $2 AND coalesce(c.project_id,'') = $3)
      OR ($5 AND c.scope='repository'))
-AND coalesce(c.architecture_repository_id,'') = $4`,
+AND coalesce(c.architecture_repository_id,'') = $4 AND NOT c.architecture_describer`,
 			scope, m.RepositoryId, m.ProjectId, m.ArchitectureRepositoryId, m.IncludeRepositoryChats)
 		if err != nil {
 			return err
@@ -109,7 +116,7 @@ AND coalesce(c.architecture_repository_id,'') = $4`,
 func (s *Service) CreateChat(ctx context.Context, req *connect.Request[webv1.CreateChatRequest]) (*connect.Response[webv1.CreateChatResponse], error) {
 	m := req.Msg
 	scope := scopeName(m.Scope, m.RepositoryId, m.ProjectId)
-	if scope == "" || !validMessage(m.Text) || !validChoices(m) || (m.Title != "" && !validTitle(m.Title)) {
+	if m.Starter && (scope != "global" || m.SkillsLevel != "" || m.PullReview != "") || scope == "" || !validMessage(m.Text) || !validChoices(m) || (m.Title != "" && !validTitle(m.Title)) {
 		return nil, publicError(errInvalid)
 	}
 	title := strings.TrimSpace(m.Title)
@@ -137,8 +144,8 @@ func (s *Service) CreateChat(ctx context.Context, req *connect.Request[webv1.Cre
 			return err
 		}
 		_, err = tx.Exec(ctx, `
-INSERT INTO chats (id,scope,repository_id,project_id,agent_id,title,skills_level,pull_review)
-VALUES ($1,$2,nullif($3,''),nullif($4,''),$5,$6,$7,$8)`, id, scope, m.RepositoryId, m.ProjectId, agentID, title, m.SkillsLevel, m.PullReview)
+INSERT INTO chats (id,scope,repository_id,project_id,agent_id,title,skills_level,pull_review,starter_files)
+VALUES ($1,$2,nullif($3,''),nullif($4,''),$5,$6,$7,$8,CASE WHEN $9 THEN '{}' ELSE NULL END)`, id, scope, m.RepositoryId, m.ProjectId, agentID, title, m.SkillsLevel, m.PullReview, m.Starter)
 		if err != nil {
 			return err
 		}

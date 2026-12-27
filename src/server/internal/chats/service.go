@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 //go:embed migrations/*.sql
@@ -31,12 +32,12 @@ func Migrations() store.Migrations {
 	return store.Migrations{Part: "chats", Files: files}
 }
 
-// Runtime starts the session in the same transaction as the chat. StopIdleChat
+// Runtime starts the session in the same transaction as the chat. CloseIdleChat
 // must recheck the idle cutoff after locking the machine, before queuing a stop.
 type Runtime interface {
 	StartChat(context.Context, *store.Tx, string, *webv1.CreateChatRequest, string) (string, error)
 	LockChatMachine(context.Context, *store.Tx, string) error
-	StopIdleChat(context.Context, *store.Tx, string, time.Time) error
+	CloseIdleChat(context.Context, *store.Tx, string, time.Time) error
 }
 
 // Only StageChatPromotion talks to the runner. The other two methods run
@@ -81,6 +82,10 @@ func publicError(err error) error {
 	case errUnavailable:
 		return connect.NewError(connect.CodeUnavailable, err)
 	}
+	var public *connect.Error
+	if errors.As(err, &public) {
+		return public
+	}
 	if mapped := publicerr.Of(err); mapped != nil {
 		return mapped
 	}
@@ -107,6 +112,9 @@ func (s *Service) write(ctx context.Context, header http.Header, procedure strin
 			// A collaborator may return a public refusal with a more specific code.
 			// Keep that code across the store's sanitization of the rollback.
 			if errors.As(err, &refusal) {
+				return nil, errUnavailable
+			}
+			if refusal = workflow.Public(err); refusal != nil {
 				return nil, errUnavailable
 			}
 			return nil, err

@@ -136,6 +136,7 @@ OVERRIDE
     unset LGTM_WEB_PORT LGTM_WEB_PASSWORD COMPOSE_PROFILES
     export COMPOSE_FILE=${paths[0]} COMPOSE_ENV_FILES=${paths[1]} LGTM_STACK_STATE_DIR=${paths[2]}
     export COMPOSE_PROJECT_NAME=$project LGTM_IMAGE_TAG=$project
+    export LGTM_STACK_NETWORK_PREFIX=10.$((224 + RANDOM % 16)).$((RANDOM % 256))
     export LGTM_STREAM_PROBE_IMAGE=$distroless LGTM_STREAM_PROBE_BINARY=$work/probe
     local image="lgtm-web:$project" built_image config
     config=$(docker compose -p "$project" config --format json) || return 1

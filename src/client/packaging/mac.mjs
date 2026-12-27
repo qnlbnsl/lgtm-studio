@@ -86,7 +86,7 @@ export function buildMac({ work, artifact, input, version, publish, credentials,
     signFrameworks(frameworks, sign, run);
     sign(join(resources, 'bin/lgtm-ui/node'), true);
     signFrameworks(join(resources, 'bin/lgtm-ui/browsers'), sign, run);
-    for (const file of ['bin/lgtm-runner', 'bin/lgtm-server', 'bin/lgtm-log-forwarder', 'bin/lgtm-act',
+    for (const file of ['bin/lgtm-runner', 'bin/lgtm-server', 'bin/lgtm-act',
       'runner-downloads/lgtm-runner-darwin-arm64', 'runner-downloads/lgtm-act-darwin-arm64']) {
       sign(join(resources, file));
     }

@@ -2,7 +2,6 @@ package agents
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +17,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 type blockedPromotionMachine struct {
@@ -43,14 +44,7 @@ func (m *blockedPromotionMachine) Call(ctx context.Context, machine string, req 
 func TestSQLiteChatPromotionReleasesWriterDuringStaging(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "chats.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx, machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), chats.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), chats.Migrations())
 	f := &leadRecordsFixture{db: db, registry: machines.NewRegistry()}
 	machine := f.machine(t)
 	commands := promotionCommands{resumeCommandFixture{&actionCommandsDouble{

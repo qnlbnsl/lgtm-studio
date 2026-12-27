@@ -3,18 +3,16 @@ package harness
 import (
 	"fmt"
 	"os"
-	"runtime"
 	"syscall"
 	"testing"
+
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/toolpath"
 )
 
 // TestMain clears the group's and others' write bits from the creation mask. The scan
 // refuses a folder that its group can write (issue 1834), and a host whose mask is 002
 // would otherwise create every temporary folder of these tests writable by its group.
 // The tests of untrusted folders set their modes explicitly.
-//
-// It also gives the scan an empty account book, so that no group counts as private unless
-// a test says so; the tests of private groups set their own book.
 //
 // It also puts the temporary folders of these tests below a folder that the scan trusts.
 // The scan refuses a folder whose parent holds an entry named .git, and the sandbox of the
@@ -23,7 +21,7 @@ import (
 // explicit TMPDIR or the user's runtime folder is available.
 func TestMain(m *testing.M) {
 	syscall.Umask(0o022)
-	loadAccounts = func() accountBook { return accountBook{} }
+
 	root := trustedTempRoot()
 	if root != "" {
 		os.Setenv("TMPDIR", root)
@@ -41,7 +39,7 @@ func TestMain(m *testing.M) {
 // returns the empty string when no candidate is trusted; the tests then use the system's
 // temporary folder and say why they may fail.
 func trustedTempRoot() string {
-	policy := servicePolicy(runtime.GOOS, "", accountBook{})
+	trusted := toolpath.StrictCheck("")
 	candidates := []string{os.Getenv("TMPDIR"), os.Getenv("XDG_RUNTIME_DIR"), os.TempDir()}
 	if cache, err := os.UserCacheDir(); err == nil {
 		candidates = append(candidates, cache)
@@ -54,7 +52,7 @@ func trustedTempRoot() string {
 		if err != nil {
 			continue
 		}
-		if walkTrusted(dir, policy) {
+		if trusted(dir) {
 			return dir
 		}
 		os.Remove(dir)

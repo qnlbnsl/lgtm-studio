@@ -1,0 +1,44 @@
+{"cells":[{"component":"deploy", "part":4, "timing":1}, {"component":"scripts", "part":4, "timing":1}, {"component":"src/client", "part":4, "timing":1}, {"component":"src/client", "part":5, "timing":1}, {"component":"src/contracts", "part":4, "timing":1}, {"component":"src/internal", "part":4, "timing":1}, {"component":"src/runner", "part":4, "timing":1}, {"component":"src/runner", "part":5, "timing":1}, {"component":"src/server", "part":4, "timing":1}, {"component":"src/server", "part":5, "timing":1}, {"component":"tools", "part":4, "timing":1}, {"component":"tools", "part":5, "timing":1}]}
+=== statement
+Provide a portable .lgtm/repository.md guide for LGTM Studio at source commit 42d5f33a859eb18709cda46ca1c291677b6e0ccd, using discovery and Studio architecture evidence.
+- The committed guide is at most 16 KiB and contains no secrets, private owner input, grants, machine paths or network addresses.
+- Identify product purposes, entry points and supporting paths for the website, Go server, Go runner and Electron desktop.
+- Explain shared contracts, internal helpers, desktop hosting, deployment, packaging and shipped tools/ui-capture relationships.
+- Distinguish reviewed and provisional boundaries, active code, fixtures, maintenance tools and history.
+- List each workspace's tools, versions, manifests, lockfiles, services, operating systems and setup, build and test commands with repository-relative evidence.
+- Distinguish observed commands from executed verification; label unknown capabilities and unexecuted checks.
+- Document test commands for deploy, scripts, src/client, src/contracts, src/internal, src/runner, src/server and tools as not run. The empty suite list authorizes no runner configuration or baseline run.
+- Record Now interface scope src/client, src/runner, src/server and tools, Prepare when needed authorization and running-product sample-data previews with OpenPencil captures. Preserve unselected scope.
+- Record gaps, evidence and capabilities needed for deferred work, including sample-host, desktop-resource and design-currency prerequisites.
+- Keep the guide consistent with the read-up and AGENTS.md.
+=== statement
+Preserve and register the existing design source separately from the captured interface drawing.
+- [design:design/lgtm.fig] Register the committed original and inspect its pages, frames, controls, typography and states without modifying it; record its source commit and any opening or compatibility limitation.
+- Keep the original byte-for-byte unchanged and record differences from the running product rather than silently replacing it.
+- Record design currency and unresolved comparisons in the repository guide; external reference links alone do not establish design access.
+=== statement
+Import reusable interface components for Now paths src/client, src/runner, src/server and tools using actual sources, safe fixtures and Prepare when needed previews.
+- [components:linked] Provide source paths and separate interactive demos for Avatar, Menu, Dialog, Toasts, Resizer, Tabs, Composer, Attachments, Rich, QuestionForm, CodeBox, Back, Empty, NotConnected, StateWord, ContextMeter and Icon from src/client/ui/src/ui.tsx and lib.tsx. Link each component to every screen using it.
+- [design-edit:design/import-interface.fig] Create and register the shared drawing with captured component masters and applicable states from running sample-data previews. Preserve design/lgtm.fig and editor changes.
+- Exercise each demo's applicable selection, open/close, submission and disabled behavior using disposable fixtures.
+- Record source paths for server and runner views and tools capture behavior without inventing backend screens or library components.
+- Check masters and fresh instances against the final drawing before screens; repeat checks after changes.
+- Use the running product with sample data. A different strategy requires a separate owner decision. Missing prerequisites pause affected work and are reported.
+=== statement
+Import website screens from Now paths src/client, src/runner, src/server and tools as interactive pages composed from source components, using safe fixtures and Prepare when needed previews.
+- [screens:42] Record welcome, connect, login, first-run, home, projects, repository, machines, harnesses, notifications, usage, workflows, agent-files, service-settings, project-center, end-result, questions, status, board, sprint, task, team, agents, message-board, conversation, chats, actions, files, git, project-settings, design-screens, design-components, design-data, design-changes, design-file, browser, previews, architecture, import-discover, import-products, import-extras, import-progress.
+- [design-edit:design/import-interface.fig] Add laptop-width captures, applicable states, explicit component instances and click flows to the shared registered drawing.
+- Screen path: * = src/client. Record exact additional screen identifiers for runner-operation views under src/runner and server-operation views under src/server. Tools supplies capture behavior without invented screens.
+- Each screen has source and demo paths, fields, controls and states; verify populated content and applicable empty, loading, error and disabled feedback.
+- Exercise navigation, Back, tabs, filters, menus, dialogs, validation and fixture submissions. Verify actual file, Git, Actions, terminal and browser content where applicable.
+- Keep unavailable agreed screens and states unresolved, with prerequisites recorded; error pages cannot replace them.
+- Capture components first, check masters and instances before pages, follow destinations and recheck states after changes.
+- Verify saved interactive pages separately from live previews. Screenshots or rendered-page copies alone do not satisfy implementation.
+=== statement
+Import native desktop surfaces under the Now src/client cell from actual sources, using safe fixtures and Prepare when needed previews. The full Now interface selection remains src/client, src/runner, src/server and tools.
+- [screens:3] Record desktop-launch from src/client/electron/launch, desktop-debug from src/client/electron/debug-view.html and debug-panel.mjs, and desktop-offline from src/client/electron/main.mjs. Screen path: * = src/client.
+- [components:linked] Reuse actual components where available, recording source paths, separate interactive demos and screen links. Label a stand-in only where no reusable equivalent exists.
+- [design-edit:design/import-interface.fig] Add desktop captures, applicable states and click flows to the shared registered drawing without changing the original.
+- Exercise launch choices, debug controls and offline feedback/recovery with disposable fixture resources; verify saved interactive pages separately from live previews.
+- Missing resources or runtime capabilities pause affected work and are reported; do not claim native behavior from a static toolbar or screenshot. A different strategy requires a separate owner decision.
+- Recheck affected states against the final drawing after changes. Keep combined inventories within 512 screens, 1024 components, 2048 fields and 16 states per screen; split records and assignments within Studio limits without omitting agreed entries.

@@ -145,6 +145,7 @@ func TestToolSetOfStart(t *testing.T) {
 	command := runnerStartCommand(runnerAgent, runnerStart, dir, nil)
 	command.GetStartAgent().Harness = codexHarness
 	command.GetStartAgent().ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
+	withTools(command.GetStartAgent())
 	f.admit(t, command, nil).require(t, runnerDone)
 
 	f.runner.mu.Lock()
@@ -200,7 +201,7 @@ func TestToolSetLists(t *testing.T) {
 	for i, tc := range cases {
 		start := "start-" + string(rune('a'+i))
 		l := newLead("agent-"+start, start, "run-1")
-		l.toolSet = tc.set
+		l.toolScope = testScope{toolSet: tc.set}.scope()
 		r.mu.Lock()
 		r.leads[start] = l
 		r.mu.Unlock()
@@ -242,7 +243,7 @@ func TestProjectChatToolRelay(t *testing.T) {
 		r.workers.Wait()
 	}()
 	l := newLead("chat", "start", "run-1")
-	l.toolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT
+	l.toolScope = testScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT}.scope()
 	r.mu.Lock()
 	r.leads[l.id] = l
 	r.mu.Unlock()
@@ -277,15 +278,72 @@ func TestProjectChatToolRelay(t *testing.T) {
 	if refusal != "" {
 		t.Fatal(refusal)
 	}
-	report.AgentId, report.StartId = "someone-else", "other"
+	// The turn of the request names it, whatever the call says.
+	r.mu.Lock()
+	l.turn = newRunnerTurn(7)
+	l.turn.closing = "request-1"
+	r.mu.Unlock()
+	report.AgentId, report.StartId, report.ClosingRequestId = "someone-else", "other", "forged"
 	if reply, err := r.relayTool(t.Context(), secret, report); err != nil || reply.GetSubmitSessionReport() == nil || toolResult(reply)["isError"] != false {
 		t.Fatalf("report relay: %v %v", err, reply)
 	}
-	if sent := caller.recorded()[2]; sent.AgentId != "chat" || sent.StartId != "start" || sent.GetSubmitSessionReport().GetImprovement() != "Set a deadline" {
+	if sent := caller.recorded()[2]; sent.AgentId != "chat" || sent.StartId != "start" || sent.ClosingRequestId != "request-1" || sent.GetSubmitSessionReport().GetImprovement() != "Set a deadline" {
 		t.Fatal(sent)
 	}
-	if _, refusal := toolRequest("submit_session_report", json.RawMessage(`{"outcome":"A timeout","improvement":"Set a deadline","repository_id":"other"}`)); refusal == "" {
-		t.Fatal("accepted caller-chosen repository")
+	for _, field := range []string{"repository_id", "closing_request_id"} {
+		if _, refusal := toolRequest("submit_session_report", json.RawMessage(`{"outcome":"A timeout","improvement":"Set a deadline","`+field+`":"other"}`)); refusal == "" {
+			t.Fatal("accepted caller-chosen " + field)
+		}
+	}
+}
+
+// Every try of a report names the turn that made the call, also when a later turn runs by then.
+func TestDiscoveryReportNamesItsTurn(t *testing.T) {
+	t.Parallel()
+	saved := &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_SubmitDiscoveryReport{SubmitDiscoveryReport: &linkv1.SubmitDiscoveryReportResult{}}}
+	caller := &fakeToolCaller{replies: []*linkv1.CallToolResponse{saved, saved, saved}}
+	r, err := New(t.Context(), Options{
+		StateDir: t.TempDir(), RunID: "run-1", Limit: 1, Tools: caller, toolsSocket: shortRunnerSocket(t),
+		Emit: func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		r.stop()
+		r.workers.Wait()
+	}()
+	l := newLead("explorer", "start", "run-1")
+	l.toolScope = testScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, explorer: true}.scope()
+	r.mu.Lock()
+	r.leads["start"] = l
+	r.mu.Unlock()
+	server, err := r.grantTools(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := r.redeemToolTicket(server.Ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, call := range []struct {
+		id           string
+		during, want uint64
+	}{{"first", 1, 1}, {"first", 5, 1}, {"second", 5, 5}} {
+		r.mu.Lock()
+		l.turn = newRunnerTurn(call.during)
+		r.mu.Unlock()
+		request, refusal := toolRequest(discoveryReportTool, json.RawMessage(`{"report":"One suite."}`))
+		if refusal != "" {
+			t.Fatal(refusal)
+		}
+		request.CallId, request.Turn = call.id, 99
+		if _, err := r.relayTool(t.Context(), secret, request); err != nil {
+			t.Fatal(err)
+		}
+		if sent := caller.recorded()[i]; sent.GetTurn() != call.want || sent.GetSubmitDiscoveryReport().GetReport() != "One suite." {
+			t.Fatalf("The call %s in turn %d reached the server as %v.", call.id, call.during, sent)
+		}
 	}
 }
 
@@ -303,7 +361,7 @@ func TestRepositoryChatToolSet(t *testing.T) {
 		r.workers.Wait()
 	}()
 	l := newLead("chat", "start", "run-1")
-	l.toolScope = startToolScope(&linkv1.StartAgent{ChatId: "chat", ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY})
+	l.toolScope = startToolScope(withTools(&linkv1.StartAgent{ChatId: "chat", ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY}))
 	r.mu.Lock()
 	r.leads[l.id] = l
 	r.mu.Unlock()
@@ -468,7 +526,7 @@ func TestBoardToolSchemas(t *testing.T) {
 		}
 	}
 	want := make(map[string]bool)
-	for _, names := range [][]string{wantLeadTools, wantWorkerTools, wantRepositoryTools, wantArchitectureTools, mapToolNames, wantUIImportTools, {"start_import_preview", "defer_import_baseline", "read_import_extras", "finish_import", "propose_promotion"}} {
+	for _, names := range [][]string{wantLeadTools, wantWorkerTools, wantRepositoryTools, wantArchitectureTools, mapToolNames, wantUIImportTools, {"start_import_preview", "defer_import_baseline", "read_import_extras", "finish_import", "propose_promotion", "propose_starter"}, {"return_result", "decide_step", discoveryReportTool}} {
 		for _, name := range names {
 			want[name] = true
 		}

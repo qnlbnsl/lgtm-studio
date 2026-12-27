@@ -13,6 +13,20 @@ import (
 	"time"
 )
 
+func TestBubblewrapLoopbackOnly(t *testing.T) {
+	l := newLayout(t)
+	plan, err := NewPlan(l.spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plan.Close()
+	plan.LoopbackOnly = true
+	cmd, err := BubblewrapCommand("/usr/bin/bwrap", plan, []string{"/adapter"})
+	if err != nil || !slices.Contains(cmd.Args, "--unshare-net") || slices.Contains(cmd.Args, "--share-net") {
+		t.Fatal("the local harness would have host networking")
+	}
+}
+
 func TestBubblewrapCommandLine(t *testing.T) {
 	t.Parallel()
 	l := newLayout(t)
@@ -180,4 +194,75 @@ echo DONE`
 	if data, _ := os.ReadFile(filepath.Join(l.gitFolder, "config")); string(data) != "[core]\n" {
 		t.Errorf("the Git folder's config changed: %q", data)
 	}
+}
+
+// The private network adds a bind after the normal plan is assembled.
+// Model the resolver link on Windows Subsystem for Linux without changing the host.
+func TestResolverOutsideSystemMounts(t *testing.T) {
+	for _, kind := range []string{"agent", "job"} {
+		t.Run(kind, func(t *testing.T) {
+			l := newLayout(t)
+			l.spec.ToolSocket, l.spec.SSHAuthSocket = "", ""
+			var plan *Plan
+			var err error
+			if kind == "job" {
+				plan, err = jobPlan(t.Context(), l.state, []string{l.worktree}, nil, "")
+			} else {
+				plan, err = NewPlan(l.spec)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer plan.Close()
+			etc := filepath.Join(l.root, "etc")
+			mustMkdir(t, etc)
+			link := filepath.Join(etc, "resolv.conf")
+			if err := os.Symlink("/mnt/wsl/resolv.conf", link); err != nil {
+				t.Fatal(err)
+			}
+			for i := range plan.Rows {
+				if plan.Rows[i].Target == "/etc" {
+					plan.Rows[i] = Row{Kind: RowBind, Source: etc, Target: "/etc"}
+				}
+			}
+			source := filepath.Join(l.root, "resolver")
+			writeFile(t, source, "private resolver\n")
+			plan.bind(resolvedTarget(link), source, false)
+			cmd, err := BubblewrapCommand(SystemBubblewrap, plan, []string{"/bin/cat", "/etc/resolv.conf"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkRootLast(t, cmd)
+			if _, err := os.Stat(SystemBubblewrap); os.IsNotExist(err) {
+				t.Skip("Bubblewrap is unavailable")
+			}
+			run := exec.CommandContext(t.Context(), cmd.Path, cmd.Args[1:]...)
+			run.ExtraFiles = cmd.ExtraFiles
+			if out, err := run.CombinedOutput(); err != nil || string(out) != "private resolver\n" {
+				t.Fatalf("reading mounted resolver: %v, %s", err, out)
+			}
+		})
+	}
+}
+
+func checkRootLast(t *testing.T, cmd Command) {
+	t.Helper()
+	end := slices.Index(cmd.Args, "--")
+	if end < 2 || !slices.Equal(cmd.Args[end-2:end], []string{"--remount-ro", "/"}) {
+		t.Error("the root must be sealed immediately before the sandbox command")
+	}
+	for i := 1; i < end-2; i++ {
+		if cmd.Args[i] == "--remount-ro" && cmd.Args[i+1] == "/" {
+			t.Error("the root was sealed before all mounts were added")
+		}
+	}
+}
+
+func TestJobRootLast(t *testing.T) {
+	l := newLayout(t)
+	cmd, err := WrapJob(SystemBubblewrap, l.state, []string{l.worktree}, nil, "", true, []string{"/bin/true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkRootLast(t, cmd)
 }

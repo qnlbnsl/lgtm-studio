@@ -11,6 +11,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -140,8 +141,8 @@ func mapHeading(repo repoRow, entry *built) string {
 // repository without a record of this part has not. The Agents part asks it when an agent starts or
 // resumes, to offer the map tools only when a call would be answered; each call is checked again in
 // MapLookup.
-func (s *Service) MapForAgents(ctx context.Context, tx *store.Tx, repositoryID string) (bool, error) {
-	repo, err := readRepo(ctx, tx, repositoryID)
+func (s *Service) MapForAgents(ctx context.Context, q machines.Querier, repositoryID string) (bool, error) {
+	repo, err := readRepo(ctx, q, repositoryID)
 	return err == nil && repo.mapForAgents, err
 }
 

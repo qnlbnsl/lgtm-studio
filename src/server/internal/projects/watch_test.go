@@ -26,7 +26,9 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const watchRepositoryTopic = "repositories"
@@ -266,12 +268,9 @@ func requireProjectWatchSnapshot(t *testing.T, response *webv1.WatchRepositories
 
 func newProjectWatchStore(t *testing.T, trace pgx.QueryTracer) *store.Store {
 	t.Helper()
-	config := storetest.NewDatabase(t, "projects_watch")
+	config := migrated.NewDatabase(t, "projects_watch", auth.Migrations(), machines.Migrations(), projects.Migrations(), workflow.Migrations())
 	config.ConnConfig.Tracer = trace
 	db := openOperationStore(t, config)
-	if err := db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), projects.Migrations()); err != nil {
-		t.Fatal("The watch fixture could not apply its migrations.")
-	}
 	return db
 }
 
@@ -395,7 +394,7 @@ func TestProjectWatchSessionExpiry(t *testing.T) {
 		t.Run(reason, func(t *testing.T) {
 			t.Parallel()
 			start := time.Date(2026, time.November, 27, 12, 0, 0, 0, time.UTC)
-			db, _, setClock := authtest.ClockStore(t, start, auth.Migrations(), machines.Migrations(), projects.Migrations())
+			db, _, setClock := authtest.ClockStore(t, start, auth.Migrations(), machines.Migrations(), projects.Migrations(), workflow.Migrations())
 			sessions := auth.NewSessions(db, auth.Password{})
 			base, verifier := watchSessionContext(t, sessions)
 			head := projectWatchHead(t, db)

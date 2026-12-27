@@ -11,12 +11,12 @@ import {
 } from './lib';
 import {
   agentOf, projectOf, teamOf, teamName, agentStatus, roleIcon, roleLabel, HARNESSES, machineOf,
-  routeForAgent, agentLabel, taskPathById, CONTEXT_WARN_PERCENT,
+  resultRoute, routeForAgent, agentLabel, taskPathById, CONTEXT_WARN_PERCENT,
 } from './data';
 import * as act from './actions';
 import { bindRealLeadActions, type LeadActions, type MessageReference } from './server/agent-actions';
-import { MESSAGE_FILES, attachmentsOffered, uploadAttachments, type AttachmentUpload } from './server/attachments';
-import type { LeadThread } from './server/agent-thread';
+import { MESSAGE_FILES, attachmentsOffered, readFiles, uploadAttachments, type AttachmentUpload } from './server/attachments';
+import { messageReferences as referencesOf, type LeadThread } from './server/agent-thread';
 import { agentChoiceMenus, placeOf } from './server/agent-records';
 import { failure as filesFailure, filesOffered } from './server/checkouts';
 import { SIGN_IN_HARNESSES, SignInMachineState, ofHarness, registryIssue, signInsOffered, stateOn, usableOn, useSignIns } from './server/signins';
@@ -25,7 +25,8 @@ import * as work from './server/work-records';
 import type { ServerRequest } from './server/requests';
 import { questionFeedback } from './answer-feedback';
 import { answerRequestOnServer } from './server/agent-actions';
-import { LeadGrantKind, type Request as RequestRecord } from '@lgtm/api/requests';
+import { LeadGrantKind, type Request as RequestRecord, type SameVendorReviewer } from '@lgtm/api/requests';
+import { modelName } from './model-policy';
 import type { Agent, Attachment, DialogState, Id, Request, RequestOption, State, Status, ToolDetail as ToolDetailRecord } from './types';
 import { t as tx } from './texts';
 
@@ -626,14 +627,15 @@ interface CardProps { s: State; r: Request; openThread?: OpenThread; who?: boole
  */
 interface AskedBrief {
   recommendation?: string; rationale?: string; references: string[]; taskId?: string; sprintId?: string; statement?: number;
-  grant: LeadGrantKind; accepted: boolean;
+  grant: LeadGrantKind; reviewer?: SameVendorReviewer; accepted: boolean;
 }
 function askedBrief(r: Request): AskedBrief | undefined {
   const record = (r as Request & { record?: RequestRecord }).record;
   if (!record || record.body.case !== 'question') return undefined;
   return {
     recommendation: record.recommendation, rationale: record.rationale, references: record.references, taskId: record.taskId,
-    sprintId: record.sprintId, statement: record.statement, grant: record.grant, accepted: record.answer?.answer.case === 'accepted',
+    sprintId: record.sprintId, statement: record.statement, grant: record.grant, reviewer: record.sameVendorReviewer,
+    accepted: record.answer?.answer.case === 'accepted',
   };
 }
 /** True when a request from the server has a recommendation, evidence, blocked work or a grant, so BriefCard draws it. */
@@ -644,7 +646,8 @@ export function briefOfServer(r: Request): boolean {
 }
 /** The answer that "Accept" gives: the option that the recommendation names, or the recommendation or the grant itself. */
 function askedRecommendation(b: AskedBrief, options: RequestOption[]): RequestOption | null {
-  const grant = b.grant === LeadGrantKind.PLAN ? tx('ui.brief_card.grant_plan') : b.grant === LeadGrantKind.START_WORK ? tx('ui.brief_card.grant_start') : undefined;
+  const grant = b.reviewer ? tx('ui.brief_card.grant_same_vendor', { model: modelName(b.reviewer.harness, b.reviewer.modelId), effort: b.reviewer.effortId || 'default' })
+    : b.grant === LeadGrantKind.PLAN ? tx('ui.brief_card.grant_plan') : b.grant === LeadGrantKind.START_WORK ? tx('ui.brief_card.grant_start') : undefined;
   const label = grant ?? b.recommendation;
   if (label === undefined) return null;
   return options.find((o) => o.label === label) ?? { id: 'accept', label, primary: true };
@@ -656,8 +659,7 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
   const questions = r.record.body.case === 'question' ? r.record.body.value.questions : [];
   const brief = askedBrief(r);
   const recommended = brief && questions.length === 1 ? askedRecommendation(brief, r.options ?? []) : null;
-  const grant = brief && brief.grant !== LeadGrantKind.UNSPECIFIED;
-  const importKind = brief && r.record.body.case === 'question' ? r.record.body.value.importChoice : '';
+  const grant = brief && (brief.reviewer || brief.grant !== LeadGrantKind.UNSPECIFIED);
   const [picks, setPicks] = useState<number[][]>(() => {
     const form = r.record.body.case === 'question' ? r.record.body.value : null;
     return questions.map((q, i) => i === 0 && form?.importChoice && brief
@@ -665,7 +667,9 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
   });
   const [texts, setTexts] = useState<string[]>(() => questions.map(() => ''));
   const { locked, feedback, pending } = questionFeedback(r, briefOfServer(r));
-  const ready = questions.length > 0 && questions.every((_, i) => (picks[i]?.length ?? 0) > 0 || !!texts[i]?.trim());
+  // The products of an import need a selection or the explicit none. A text alone settles nothing.
+  const products = r.record.body.case === 'question' && r.record.body.value.importChoice === 'products';
+  const ready = questions.length > 0 && questions.every((_, i) => (picks[i]?.length ?? 0) > 0 || !products && !!texts[i]?.trim());
   const accept = !!recommended && picks[0]?.length === 1 && !texts[0]?.trim() &&
     (picks[0][0] === -1 || recommended.id === 'option:' + picks[0][0]);
   const pick = (i: number, option: number, multiple: boolean) => {
@@ -688,15 +692,6 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
       void act.answerQuestions(r.id, questions.map((_, i) => ({ options: picks[i] ?? [], ...(texts[i]?.trim() && { text: texts[i]!.trim() }) })));
     }
   };
-  if (['testing', 'coverage', 'design_source', 'previews'].includes(importKind)) {
-    const settings = importKind === 'testing' && questions[0]?.options[1]?.description;
-    return <div class="srq-form col">
-      <a href={`#/p/${r.project}/center/extras`}>{tx('import_center.extras.question_link')}</a>
-      {settings && settings.includes('\n') && <details><summary>{tx('import_center.extras.test_settings')}</summary>
-        <pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:16rem;overflow:auto">{settings.split('\n').slice(1).join('\n')}</pre>
-      </details>}
-    </div>;
-  }
   return <form class="srq-form col" onSubmit={send} aria-busy={pending || undefined}>
     {questions.map((q, i) => {
       const own = q.ownText || !q.options.length;
@@ -719,7 +714,9 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
           placeholder={tx('permissions.question.own')} onInput={(e) => type(i, e.currentTarget.value, q.multiple)} />}
       </fieldset>;
     })}
-    <div><button type="submit" class="btn" disabled={!ready || locked}><Icon name="send" size={13} />{tx('permissions.question.send')}</button></div>
+    <div><button type="submit" class="btn" disabled={!ready || locked}><Icon name="send" size={13} />{tx('permissions.question.send')}</button>
+      {products && <button type="button" class="btn ghost" disabled={locked}
+        onClick={() => void act.answerQuestions(r.id, [{ options: [], none: true, ...(texts[0]?.trim() && { text: texts[0].trim() }) }])}>{tx('import_center.products.none')}</button>}</div>
     {feedback}
   </form>;
 }
@@ -784,7 +781,7 @@ export function BriefCard({ s, r: shown, openThread, who }: CardProps) {
       {who && <><Avatar agent={a} s={s} size="sm" status={false} /><span>{tx('ui.brief_card.asked_by_agent_label', { agent_label: agentLabel(s, a, { withTeam: true }) })}</span></>}
       {blocks && <span>{tx('ui.brief_card.blocks', { blocks })}</span>}
       {askedSprint && <a class="link" href={href(`/p/${r.project}/sprint/${askedSprint.id}`)}>{tx('ui.brief_card.sprint', { label: askedSprint.label, name: askedSprint.name })}</a>}
-      {asked?.statement !== undefined && <a class="link" href={href(`/p/${r.project}/end-result`)}>{tx('ui.brief_card.statement', { n: asked.statement })}</a>}
+      {asked?.statement !== undefined && <a class="link" href={href(resultRoute(r.project))}>{tx('ui.brief_card.statement', { n: asked.statement })}</a>}
       {!isQ && r.tool && <span>{tx('ui.brief_card.tool', { tool: r.tool })}</span>}
     </p>
     {isQ && summary && r.body && <section class="qc-part q"><h5>{tx('ui.brief_card.question')}</h5><Rich mode="active" text={r.body} pid={r.project} /></section>}
@@ -946,6 +943,10 @@ const statementItem = (x: { number: number; text: string }): ContextItem => ({
   label: x.text ? tx('board.composer.statement_text', { number: x.number, text: x.text }) : tx('board.composer.statement', { number: x.number }),
   reference: { _tag: 'statement', number: x.number },
 });
+const taskItem = (t: { id: Id; label: string; title: string }): ContextItem =>
+  ({ k: t.id, label: `${t.label} ${t.title}`.trim(), icon: 'list-checks', reference: { _tag: 'task', id: t.id } });
+const fileItem = (checkoutAgentId: Id, path: string): ContextItem =>
+  ({ k: path, label: path, icon: 'file-code', reference: { _tag: 'file', checkoutAgentId, path } });
 function ContextPicker({ s, agent, withFiles, onAdd, onClose }: { s: State; agent: Agent; withFiles: boolean; onAdd: (x: ContextChoice) => void; onClose: () => void }) {
   const withStatements = isLeadRole(agent);
   const [q, setQ] = useState('');
@@ -974,15 +975,13 @@ function ContextPicker({ s, agent, withFiles, onAdd, onClose }: { s: State; agen
   }, [agent.id, q]);
   const match = (x: ContextItem) => x.label.toLowerCase().includes(q.toLowerCase());
   const serverTasks: ContextItem[] = s.tasks.filter((t) => t.project === agent.project && t.state !== 'dropped')
-    .map((t) => ({ k: t.id, label: `${t.label} ${t.title}`, icon: 'list-checks', reference: { _tag: 'task', id: t.id } }));
+    .map(taskItem);
   const serverStatements: ContextItem[] = withStatements ? (work.projectStage(agent.project)?.endResult?.statements ?? [])
     .filter((x) => !x.removed).map(statementItem) : [];
   const S = serverStatements.filter(match).slice(0, 8);
   const T = serverTasks.filter(match).slice(0, 8);
   const result = withFiles && query && fileSearch?.query === query ? fileSearch : undefined;
-  const F: ContextItem[] = (result?.paths ?? []).map((path) => ({
-    k: path, label: path, icon: 'file-code', reference: { _tag: 'file', checkoutAgentId: agent.id, path },
-  }));
+  const F: ContextItem[] = (result?.paths ?? []).map((path) => fileItem(agent.id, path));
   const searching = withFiles && !!query && new TextEncoder().encode(query).length <= 256 && !result;
   useKey((e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }, []);
   const search = withFiles && withStatements ? tx('board.composer.search_tasks_statements_and_files')
@@ -1148,6 +1147,25 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
     const items = work.takeAskedStatements(agentId).map((n) => statementItem(shown.find((x) => x.number === n) ?? { number: n, text: '' }));
     setCtx((cur) => [...cur, ...items.filter((x) => !cur.some((c) => typeof c !== 'string' && c.reference?._tag === 'statement' && c.k === x.k))]);
   }, [agentId, asked.join(',')]);
+  // A message that did not reach the agent comes back whole: its text, its references and its files.
+  const back = work.returnedMessageOf(agentId);
+  useEffect(() => {
+    if (!back) return;
+    work.takeReturnedMessage(agentId);
+    const text = back.content.case === 'text' ? back.content.value : '';
+    leadActions.setDraft([draft, text].filter((x) => x.trim()).join('\n\n'));
+    const statements = work.projectStage(a.project)?.endResult?.statements ?? [];
+    const items = referencesOf(back).map((ref): ContextItem => {
+      if (ref.kind === 'statement') return statementItem(statements.find((x) => x.number === ref.number) ?? { number: ref.number, text: '' });
+      if (ref.kind === 'file') return fileItem(ref.checkoutAgentId, ref.path);
+      const task = s.tasks.find((x) => x.id === ref.taskId);
+      return taskItem(task ?? { id: ref.taskId, label: tx('board.messages.task'), title: '' });
+    });
+    setCtx((cur) => [...cur, ...items.filter((x) => !cur.some((c) => contextKey(c) === contextKey(x)))]);
+    const scope = captureSession();
+    if (scope && back.attachments.length) void readFiles(scope, back.attachments).then((read) => { if (read.length) addFiles(read); });
+    ta.current?.focus();
+  }, [back]);
   const messageReferences = (): MessageReference[] => ctx.flatMap((choice): MessageReference[] => {
     if (typeof choice === 'string') return [];
     const ref = choice.reference;
@@ -1287,7 +1305,10 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
   // A stopped or failed real lead keeps its message box: Resume sends the box's text, or no message when it is blank.
   if ((a.state === 'failed' || a.state === 'stopped')) {
     const failed = a.state === 'failed';
-    const refusedSignIn = leadActions.refusedSignIn;
+    // The harness can refuse the account although the failure only says that Studio could not verify it.
+    const lapsed = failed && machineId ? signIns.rows.find((x) => x.id === leadActions.signInId && x.enabled && (
+      x.registryId ? registryIssue(x, machineId) === 'auth' : [SignInMachineState.REFUSED, SignInMachineState.SIGNED_OUT].includes(stateOn(x, machineId)))) : undefined;
+    const refusedSignIn = leadActions.refusedSignIn ?? lapsed?.id;
     const resumeSentence = leadActions.resumeOpensNewSession ? tx('ui.composer.resume_opens_a_new_session')
       : leadActions.resumeContinuesSession ? tx('ui.composer.resume_continues_from_its_last_turn') : '';
     // Each sentence keeps its own element, so the reason can be read and found by itself.
@@ -1301,9 +1322,9 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
           <b>{failed ? tx('ui.composer.name_failed_to_start', { name: a.name }) : tx('ui.composer.name_is_stopped', { name: a.name })}</b>
           {why.length > 0 && <small>{why}</small>}
         </div>
-        {failed && machineName && leadActions.signedOut && <button type="button" class="btn"
+        {failed && machineName && (leadActions.signedOut || lapsed) && <button type="button" class="btn"
           onClick={refusedSignIn && signInsOffered() ? () => act.openDialog({ type: 'sign-in-machine', signIn: refusedSignIn, machine: machineId }) : unavailable}>
-          {tx('ui.composer.sign_in_on_machine_name', { machine_name: machineName })}
+          {tx('service.sub_row.sign_in')}
         </button>}
         <button type="button" class="btn primary" disabled={!!account || !leadActions.canResume} onClick={() => leadActions.resume()}>
           <Icon name="play" size={13} />
@@ -1461,11 +1482,11 @@ export function StateWord({ status }: { status: Status }) { return <span class={
 export { go };
 
 // ---- the real project lead ------------------------------------------------------
-export function useRealLeadActions(scope: SessionScope, agentId: string, thread: LeadThread): LeadActions {
+export function useRealLeadActions(scope: SessionScope, agentId: string, thread: LeadThread | undefined): LeadActions {
   const binding = useMemo(() => {
     const lifetime = { visible: true };
     // The binding reads the thread itself, so a latch is released from the view that the watch has just changed.
-    const read = bindRealLeadActions(scope, agentId, () => thread.read(), () => lifetime.visible);
+    const read = bindRealLeadActions(scope, agentId, thread && (() => thread.read()), () => lifetime.visible);
     return { lifetime, read };
   }, [scope, agentId, thread]);
   useLayoutEffect(() => () => { binding.lifetime.visible = false; }, [binding]);
@@ -1484,8 +1505,8 @@ export function ContextMeter({ a, actions }: { a: Agent; actions?: LeadActions |
     used: reading.used.toLocaleString(), limit: limit.toLocaleString(), percent: String(percent),
   }) : null;
   const description = usage ?? (percent == null ? tx('chat.context.pending') : percent + '%');
-  const origin = ({ service: 'Global settings', repository: 'Repository', project: 'Project',
-    default: 'Studio default', document: 'Harness settings' } as Record<string, string>)[target?.source ?? ''];
+  const origin = ({ service: tx('ui.context_meter.origin.service'), repository: tx('ui.context_meter.origin.repository'), project: tx('ui.context_meter.origin.project'),
+    default: tx('ui.context_meter.origin.default'), document: tx('ui.context_meter.origin.document') } as Record<string, string>)[target?.source ?? ''];
   const short = (n: number) => n < 1000 ? String(n) : Number((n / 1000).toFixed(1)) + 'K';
   return <>
     <button type="button" class="context-meter" aria-label={tx('chat.context.name')} aria-description={description}
@@ -1497,24 +1518,24 @@ export function ContextMeter({ a, actions }: { a: Agent; actions?: LeadActions |
     </button>
     {open && <Dialog title={tx('chat.context.name')} context={a.name} closeOnNavigation onClose={() => setOpen(false)} foot={<>
       {supported && actions && <button type="button" class="btn" disabled={!actions.canCompact}
-        onClick={() => { setOpen(false); actions.compact(); }}>Compact now</button>}
-      <button type="button" class="btn primary" onClick={() => setOpen(false)}>Close</button>
+        onClick={() => { setOpen(false); actions.compact(); }}>{tx('ui.context_meter.compact_now')}</button>}
+      <button type="button" class="btn primary" onClick={() => setOpen(false)}>{tx('ui.context_meter.close')}</button>
     </>}>
       {reading && !!limit ? <>
         <p><strong>{usage}</strong></p>
-        <progress aria-label="Context used" max={limit} value={Math.min(limit, reading.used)} />
+        <progress aria-label={tx('ui.context_meter.context_used')} max={limit} value={Math.min(limit, reading.used)} />
         <p>{tx(usingTarget ? 'chat.context.until_target' : 'chat.context.until_window', { remaining: Math.max(0, limit - reading.used).toLocaleString() })}</p>
         <p>{tx('chat.context.window', { window: reading.window.toLocaleString(),
           percent: Math.min(100, Math.round(100 * reading.used / reading.window)) })}</p>
       </> : <p>{tx('chat.context.pending')}</p>}
       {target?.tokens ? <>
-        <p>Compaction target · {target.tokens.toLocaleString()} tokens</p>
-        <p>{origin}{target.modelOverride && ' · Model override'} · Applied at start</p>
-        {reading && target.tokens > reading.window && <p>The model’s smaller window applies.</p>}
-        {target.modelId && target.modelId !== a.model && <p>This session started on {target.modelId}. Restart the agent to apply a different model override.</p>}
-        <p>The harness may compact earlier to leave room for its response.</p>
-      </> : <p>{target && origin && <>{origin} · </>}The harness manages automatic compaction.</p>}
-      {supported && actions && !actions.canCompact && <p>Manual compaction needs an idle, connected agent.</p>}
+        <p>{tx('ui.context_meter.compaction_target_to_locale_string_tokens', { to_locale_string: target.tokens.toLocaleString() })}</p>
+        <p>{target.modelOverride ? tx('ui.context_meter.origin_model_override_applied_at_start', { origin }) : tx('ui.context_meter.origin_applied_at_start', { origin })}</p>
+        {reading && target.tokens > reading.window && <p>{tx('ui.context_meter.the_model_s_smaller_window_applies')}</p>}
+        {target.modelId && target.modelId !== a.model && <p>{tx('ui.context_meter.this_session_started_on_model_id', { model_id: target.modelId })}</p>}
+        <p>{tx('ui.context_meter.the_harness_may_compact_earlier_to')}</p>
+      </> : <p>{target && origin && <>{origin} · </>}{tx('ui.context_meter.the_harness_manages_automatic_compaction')}</p>}
+      {supported && actions && !actions.canCompact && <p>{tx('ui.context_meter.manual_compaction_needs_an_idle_connected')}</p>}
     </Dialog>}
   </>;
 }

@@ -422,22 +422,22 @@ export function RepositoriesStep({ s, p, machine, workspace, machines }: {
         : <LinkTab p={p} machine={machine} workspace={workspace} />}
     </div>
     </div>
-    <aside class="gs-review" aria-label="Selected repositories">
-      <h2 class="gs-sect" aria-live="polite">Selected · {selection.length}</h2>
-      {machine && <p class="gs-hint">On {machine.name}</p>}
-      {selection.length === 0 ? <p class="gs-hint">Choose repositories from any tab to review them here.</p> :
+    <aside class="gs-review" aria-label={t('setup.repositories_step.selected_repositories')}>
+      <h2 class="gs-sect" aria-live="polite">{t('setup.repositories_step.selected_selection', { selection: selection.length })}</h2>
+      {machine && <p class="gs-hint">{t('setup.repositories_step.on_name', { name: machine.name })}</p>}
+      {selection.length === 0 ? <p class="gs-hint">{t('setup.repositories_step.choose_repositories_from_any_tab_to')}</p> :
         <ul>{selection.map(pick => {
           const label = pick.kind === 'github' ? pick.fullName : pick.name;
           const parent = pick.kind === 'link' ? pick.parent : workspace;
           return <li key={pick.key}>
-            <span><b>{label}</b><small>{pick.kind === 'folder' ? 'Use ' + pick.shown : 'Clone to ' + parent.replace(/\/$/, '') + '/' + pick.name}</small></span>
-            <button type="button" class="btn ghost icon sm" aria-label={'Remove ' + label}
+            <span><b>{label}</b><small>{pick.kind === 'folder' ? t('setup.repositories_step.use_shown', { shown: pick.shown }) : t('setup.repositories_step.clone_to_value_name', { value: parent.replace(/\/$/, ''), name: pick.name })}</small></span>
+            <button type="button" class="btn ghost icon sm" aria-label={t('setup.repositories_step.remove_label', { label })}
               onClick={() => { if (pick.kind === 'link') { p.setName(''); p.setLink(''); } else p.toggle(pick, false); }}>
               <Icon name="x" size={14} />
             </button>
           </li>;
         })}</ul>}
-      {selection.length > 0 && <p class="gs-hint">Studio adds these checkouts. You can review the first message before starting each import.</p>}
+      {selection.length > 0 && <p class="gs-hint">{t('setup.repositories_step.studio_adds_these_checkouts_you_can')}</p>}
     </aside>
     </div>
   </>;
@@ -578,17 +578,17 @@ function GitHubTab({ s, p, machine, workspace }: { s: State; p: Picker; machine:
   return <>
     <div class="gs-access">
       <section>
-        <b><Icon name="circle-check" size={15} /> {login ? t('setup.github.signed_in_as', { login }) : 'Signed in to GitHub'}</b>
-        <p class="gs-hint">Device sign-in lets Studio act on your behalf within your GitHub permissions.</p>
+        <b><Icon name="circle-check" size={15} /> {login ? t('setup.github.signed_in_as', { login }) : t('setup.git_hub_tab.signed_in_to_github')}</b>
+        <p class="gs-hint">{t('setup.git_hub_tab.device_sign_in_lets_studio_act')}</p>
       </section>
       <section>
-        <b><Icon name="shield-check" size={15} /> GitHub App access</b>
+        <b><Icon name="shield-check" size={15} />{' ' + t('setup.git_hub_tab.github_app_access')}</b>
         <p class="gs-hint">{selected ? selected.allRepositories
-          ? `All repositories on ${selected.login} (${selected.repositoryCount})`
-          : `${selected.repositoryCount} selected repositories on ${selected.login}`
-          : 'Install the app to choose which repositories Studio can access.'}</p>
+          ? t('setup.git_hub_tab.all_repositories_on_login_repository_count', { login: selected.login, repository_count: selected.repositoryCount })
+          : t('setup.git_hub_tab.repository_count_selected_repositories_on_login', { repository_count: selected.repositoryCount, login: selected.login })
+          : t('setup.git_hub_tab.install_the_app_to_choose_which')}</p>
         <button type="button" class="btn sm" disabled={!address} onClick={install}><Icon name="external-link" size={14} />
-          <span>{selected ? 'Manage repository access' : t('setup.github.install')}</span></button>
+          <span>{selected ? t('setup.git_hub_tab.manage_repository_access') : t('setup.github.install')}</span></button>
       </section>
     </div>
     {p.accounts.length === 0 ? <p class="gs-hint">{t('setup.github.no_accounts')} <button type="button" class="link sm" onClick={p.ghRefresh}>{t('setup.github.refresh')}</button></p> : <>
@@ -603,7 +603,7 @@ function GitHubTab({ s, p, machine, workspace }: { s: State; p: Picker; machine:
         onInput={(e) => p.setQuery(e.currentTarget.value)} />
         {p.reposLoading && <span role="status" aria-label={t('setup.github.loading')}><Spinner size={15} /></span>}
       </div>
-      {p.searchFailed ? <p role="alert">GitHub search failed. <button class="link" type="button" onClick={p.ghRefresh}>Retry search</button></p>
+      {p.searchFailed ? <p role="alert">{t('setup.git_hub_tab.github_search_failed') + ' '}<button class="link" type="button" onClick={p.ghRefresh}>{t('setup.git_hub_tab.retry_search')}</button></p>
         : p.reposLoading && !p.repos.length ? null
         : !p.repos.length ? <p class="gs-hint">{t('setup.github.no_repositories')}</p>
         : <div class="gs-pick" role="group" aria-label={t('setup.github.repositories_of', { login: p.account })} aria-busy={p.reposLoading}>

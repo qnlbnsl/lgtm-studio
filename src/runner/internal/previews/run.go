@@ -1,25 +1,29 @@
-// Package previews runs the previews of a machine: the running products of its checkouts, which the
-// website shows in a frame. It is part 9 of stage 2, sprint G, in
+// Package previews shares registered websites and managed products in isolated frames.
+// See part 9 of stage 2, sprint G, in
 // docs/specs/2026-12-02-rest-of-the-website-design.md, "Previews".
 //
-// RunPreview starts a preview's command with the system shell in its own process tree, with the
-// agents' environment and PORT. The preview is running when an HTTP or HTTPS readiness probe on loopback
+// A registered site keeps its own process. A managed preview starts in its own
+// process tree with the runner's base environment and PORT. The preview is running when an HTTP or HTTPS readiness probe on loopback
 // succeeds within 120 seconds; otherwise, or when its process ends, it has failed, with the last
-// 2 KiB of its output as the error. StopPreviewCommand ends the tree through a Windows
+// 2 KiB of its output as the error. A preview that exceeds the tree's memory limit reports
+// that reason in place of its output. StopPreviewCommand ends the tree through a Windows
 // job or a Unix process group. A runner restart stops its previews, and the next runner reports each one
-// as stopped.
+// as stopped. A managed preview also ends with its folder: the runner stops it before it removes
+// the folder, and a preview whose folder is gone stops by itself.
 package previews
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,6 +35,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sandbox"
 )
 
 // Limits of a preview, from the rules of "Previews".
@@ -47,6 +52,12 @@ const (
 	readyPoll = 100 * time.Millisecond
 	// drainWait bounds the wait for the last output of a process that ended.
 	drainWait = time.Second
+	// A cold load of this website used about 1.4 GiB across Vite and its helpers.
+	// Node lets its own heap grow to about 4 GiB, so the limit of the whole tree stays above that.
+	// Leave room for rebuilds and additional routes.
+	previewMemoryLimit = 6 << 30
+	// Check the folder and memory during startup as well as after readiness.
+	previewPoll = time.Second
 	// stateFile is the file of the state folder that lists the previews that run.
 	stateFile = "previews.json"
 )
@@ -78,7 +89,7 @@ type Options struct {
 	Scripted bool
 	// StateDir is the runner's state folder. The agent supervisor lists the previews that run in a file there.
 	StateDir string
-	// Env is the agents' environment. The runner adds PORT.
+	// Env is the base environment. The runner adds PORT.
 	Env []string
 	// Check resolves the checkout of a preview, which must be a checkout that the runner knows. Nil
 	// takes an absolute folder as it is.
@@ -94,11 +105,12 @@ type Options struct {
 // Runner runs the previews of one machine. It is safe for concurrent use. A nil Runner answers
 // every command unsupported and holds no preview.
 type Runner struct {
-	opts   Options
-	logger *slog.Logger
-	ctx    context.Context
-	cancel context.CancelFunc
-	wait   sync.WaitGroup
+	memoryLimit uint64
+	opts        Options
+	logger      *slog.Logger
+	ctx         context.Context
+	cancel      context.CancelFunc
+	wait        sync.WaitGroup
 
 	mu       sync.Mutex
 	previews map[string]*preview
@@ -106,6 +118,8 @@ type Runner struct {
 	earlier []*preview
 	// ended remembers a terminal report until the next run of the same preview.
 	ended map[string]endReport
+	// leaving holds the folders that the runner is removing. No preview starts in them.
+	leaving map[string]bool
 	// stateMu orders the writes of the state file.
 	stateMu sync.Mutex
 }
@@ -124,15 +138,23 @@ type record struct {
 	// Start records when the group's leader started. It tells a later runner that the group is
 	// still the preview's when the leader is alive.
 	Start uint64 `json:"start,omitempty"`
+	// Dir is the folder in which the preview runs.
+	Dir string `json:"dir,omitempty"`
 }
 
 // preview is one preview that this runner started.
 type preview struct {
+	external      bool
 	id            string
 	port          uint32
+	dir           string
 	group         int
 	processRecord record
 	stopTree      func(time.Duration)
+	scope         *sandbox.Scope
+	memoryBytes   func() uint64
+	endOnce       sync.Once
+	overLimit     bool // Set only by the call that ends the process tree.
 	output        *ring
 	endpoint      *endpoint
 	stopped       chan struct{}
@@ -159,8 +181,10 @@ func New(opts Options) (*Runner, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &Runner{
-		opts: opts, logger: logger, ctx: ctx, cancel: cancel,
+		memoryLimit: previewMemoryLimit,
+		opts:        opts, logger: logger, ctx: ctx, cancel: cancel,
 		previews: make(map[string]*preview), ended: make(map[string]endReport),
+		leaving: make(map[string]bool),
 	}
 	earlier, err := r.readState()
 	if err != nil {
@@ -174,7 +198,7 @@ func New(opts Options) (*Runner, error) {
 
 // A repeated stop must join recovery, even before Bind can send reports.
 func (r *Runner) recover(line record, cleanup func(context.Context, record, time.Duration)) {
-	p := &preview{id: line.ID, processRecord: line, stopped: make(chan struct{}), exited: make(chan struct{})}
+	p := &preview{id: line.ID, dir: line.Dir, processRecord: line, stopped: make(chan struct{}), exited: make(chan struct{})}
 	p.stopOne.Do(func() { close(p.stopped) })
 	r.previews[p.id] = p
 	r.earlier = append(r.earlier, p)
@@ -249,7 +273,7 @@ func (r *Runner) Admit(request *linkv1.RunPreview, emit Emit, canStart func() bo
 		}
 	}
 	ctx, cancel := context.WithCancel(r.ctx)
-	p := &preview{id: id, port: port, cancelStart: cancel, stopped: make(chan struct{}), exited: make(chan struct{})}
+	p := &preview{external: request.GetUseRunningSite(), id: id, port: port, dir: request.GetCheckoutPath(), cancelStart: cancel, stopped: make(chan struct{}), exited: make(chan struct{})}
 	r.previews[id] = p
 	r.wait.Add(1)
 	return func(link context.Context) (linkv1.CommandOutcome, error) {
@@ -261,11 +285,25 @@ func (r *Runner) Admit(request *linkv1.RunPreview, emit Emit, canStart func() bo
 	}, 0
 }
 
+// containsCommit reports whether the branch of a checkout holds a commit.
+func containsCommit(ctx context.Context, dir, commit string) bool {
+	if strings.HasPrefix(commit, "-") {
+		return false
+	}
+	cmd := exec.CommandContext(ctx, folders.FindGit(), "--no-replace-objects", "merge-base", "--is-ancestor", commit, "HEAD")
+	cmd.Dir = dir
+	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(entry string) bool { return strings.HasPrefix(entry, "GIT_") }), "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0")
+	return cmd.Run() == nil
+}
+
 func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPreview, emit Emit, canStart func() bool) linkv1.CommandOutcome {
 	id, port := p.id, p.port
 	fail := func(reason web.PreviewFailureReason, detail string) linkv1.CommandOutcome {
 		r.mu.Lock()
 		defer r.mu.Unlock()
+		if r.previews[id] != p {
+			return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
+		}
 		delete(r.previews, id)
 		select {
 		case <-p.stopped:
@@ -274,6 +312,12 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 			r.endLocked(id, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, failure{reason, detail}, nil)
 		}
 		return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
+	}
+	if p.external {
+		if err := r.attach(ctx, p, emit, canStart); err != nil {
+			return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_START, err.Error())
+		}
+		return linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
 	}
 	dir := request.GetCheckoutPath()
 	if err := folders.CheckTarget(ctx, dir, request.GetFolderTarget()); err != nil {
@@ -286,6 +330,16 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 		}
 		dir = resolved
 	}
+	folder, err := os.Stat(dir)
+	if err != nil || !r.enter(p, dir) {
+		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT, detailUnknownCheckout)
+	}
+	if source := request.GetSourceCommit(); source != "" && !containsCommit(ctx, dir, source) {
+		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT, "The branch of this worktree does not contain the import's source commit "+source+". Merge that commit, then start the preview again.")
+	}
+	if request.ComponentPath != "" && checkApp(dir, request.ComponentPath) != nil {
+		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT, "The approved preview folder is missing or unsafe.")
+	}
 	cmd, err := previewCommand(request.GetCommand())
 	if err != nil {
 		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_START, detailNoStart)
@@ -296,7 +350,7 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 	if !r.opts.Scripted {
 		var tools []string
 		if request.GetPreparePackages() {
-			tools, err = preparePreview(ctx, cmd, r.opts.StateDir)
+			tools, err = preparePreview(ctx, cmd, r.opts.StateDir, request.PackageManifests, request.WorkspaceLockfiles)
 			if err != nil {
 				reason := web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES
 				if errors.Is(err, errTools) {
@@ -309,6 +363,7 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 		if err != nil {
 			return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_SANDBOX, "The preview sandbox is unavailable.")
 		}
+		p.scope = r.limitPreview(ctx, cmd)
 	}
 	cleanup := func() {
 		if scratch != "" {
@@ -333,7 +388,7 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 	}
 	cmd.Stdin = nil
 	cmd.Stdout, cmd.Stderr = write, write
-	stop, err := startTree(cmd)
+	stop, err := p.startTree(cmd)
 	if err != nil {
 		cleanup()
 		r.mu.Unlock()
@@ -346,12 +401,14 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 	p.group, p.stopTree, p.output = cmd.Process.Pid, stop, newRing(outputKept)
 	p.cancelStart = nil
 	p.processRecord = p.runningRecord()
+	p.processRecord.Dir = dir
 	previous := r.ended[id].pending
 	delete(r.ended, id)
 	r.mu.Unlock()
 	if err := r.remember(p.processRecord); err != nil {
 		r.logger.Warn("previews_state_unwritable", "preview_id", id, "message", err.Error())
 	}
+	go r.watchPreview(p, dir, folder)
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
@@ -381,6 +438,7 @@ func (r *Runner) follow(p *preview, cmd *exec.Cmd, drained <-chan struct{}, emit
 	if ready := r.waitReady(p); ready != nil {
 		defer ready.transport.CloseIdleConnections()
 		r.mu.Lock()
+		ready.stopped, ready.exited = p.stopped, p.exited
 		p.endpoint = ready
 		r.mu.Unlock()
 		r.report(emit, p.id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, failure{})
@@ -407,7 +465,10 @@ func (r *Runner) follow(p *preview, cmd *exec.Cmd, drained <-chan struct{}, emit
 		reason, detail = web.PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED, detailExited
 	default:
 	}
-	r.endGroup(p)
+	if r.endGroup(p) {
+		r.memoryFailure(p, emit)
+		return
+	}
 	select {
 	case <-drained:
 	case <-time.After(drainWait):
@@ -417,6 +478,140 @@ func (r *Runner) follow(p *preview, cmd *exec.Cmd, drained <-chan struct{}, emit
 		text = detail
 	}
 	r.finish(p, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, failure{reason, text})
+}
+
+// enter records the resolved folder of a starting preview. It refuses a folder that is being removed.
+func (r *Runner) enter(p *preview, dir string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p.dir = dir
+	for folder := range r.leaving {
+		if p.in(folder) {
+			return false
+		}
+	}
+	return true
+}
+
+// in reports whether a managed preview runs in a folder. A shared site runs in no folder of Studio.
+func (p *preview) in(folder string) bool {
+	if p.external || p.dir == "" {
+		return false
+	}
+	rel, err := filepath.Rel(folder, p.dir)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+// The preview's own output must never replace the memory diagnostic.
+func (r *Runner) memoryFailure(p *preview, emit Emit) {
+	r.logger.Warn("preview_memory_limit", "preview_id", p.id, "limit_bytes", r.memoryLimit)
+	r.finish(p, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, failure{
+		web.PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED,
+		fmt.Sprintf("The preview exceeded its memory limit of %g GiB.", float64(r.memoryLimit)/(1<<30)),
+	})
+}
+
+// A new folder at the same path is not the preview's. Without a kernel
+// limit, sample the process tree on the same timer.
+func (r *Runner) watchPreview(p *preview, dir string, folder os.FileInfo) {
+	timer := time.NewTicker(previewPoll)
+	defer timer.Stop()
+	for {
+		select {
+		case <-p.exited:
+			return
+		case <-p.stopped:
+			return
+		case <-r.ctx.Done():
+			return
+		case <-timer.C:
+		}
+		if p.scope == nil && p.memoryBytes() > r.memoryLimit {
+			// Stop even if the link is still numbering an earlier report.
+			// The leader's exit wakes follow during a probe or while serving.
+			p.endOnce.Do(func() {
+				p.overLimit = true
+				p.stopTree(0)
+			})
+			return
+		}
+		current, err := os.Stat(dir)
+		if errors.Is(err, os.ErrNotExist) || err == nil && !os.SameFile(folder, current) {
+			r.logger.Info("preview_folder_gone", "preview_id", p.id)
+			r.mu.Lock()
+			p.stop()
+			r.mu.Unlock()
+			return
+		}
+	}
+}
+
+// Runs reports whether a managed preview runs or starts in a folder.
+func (r *Runner) Runs(folder string) bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, p := range r.previews {
+		if p.in(folder) {
+			return true
+		}
+	}
+	return false
+}
+
+// Leave stops the managed previews in a folder that is about to be removed and waits until their
+// processes ended. No preview starts in the folder until the returned function runs.
+func (r *Runner) Leave(ctx context.Context, folder string) (func(), error) {
+	if r == nil {
+		return func() {}, nil
+	}
+	r.mu.Lock()
+	r.leaving[folder] = true
+	var ending []*preview
+	for _, p := range r.previews {
+		if p.in(folder) {
+			p.stop()
+			ending = append(ending, p)
+		}
+	}
+	r.mu.Unlock()
+	done := func() {
+		r.mu.Lock()
+		delete(r.leaving, folder)
+		r.mu.Unlock()
+	}
+	for _, p := range ending {
+		for !r.over(p) {
+			select {
+			case <-ctx.Done():
+				done()
+				return nil, ctx.Err()
+			case <-time.After(readyPoll):
+			}
+		}
+	}
+	return done, nil
+}
+
+// over reports whether the process tree of a stopped preview ended.
+func (r *Runner) over(p *preview) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.previews[p.id] != p {
+		return true
+	}
+	if p.stopTree != nil {
+		return false
+	}
+	// A preview of an earlier runner stays held until its report, but its processes end before.
+	select {
+	case <-p.exited:
+		return true
+	default:
+		return false
+	}
 }
 
 // waitReady selects one protocol for the process lifetime. A port accepting
@@ -448,20 +643,28 @@ func (r *Runner) waitReady(p *preview) *endpoint {
 	}
 }
 
-// endGroup waits for the preview leader after stopping its process tree.
-func (r *Runner) endGroup(p *preview) {
-	p.stopTree(r.opts.StopGrace)
+// endGroup waits for the leader and reports whether the runner or the kernel
+// ended this tree for exceeding its memory limit.
+func (r *Runner) endGroup(p *preview) bool {
+	p.endOnce.Do(func() { p.stopTree(r.opts.StopGrace) })
 	<-p.exited
+	memory, failed := p.scope.End()
+	if failed {
+		p.scope.ResetFailed()
+	}
+	return p.overLimit || memory
 }
 
 // finish reserves the last report before freeing the ID for another start.
-func (r *Runner) finish(p *preview, emit Emit, state linkv1.PreviewRunState, detail failure) {
+func (r *Runner) finish(p *preview, emit Emit, state linkv1.PreviewRunState, detail failure) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.previews[p.id] == p {
 		r.endLocked(p.id, emit, state, detail, &p.processRecord)
 		delete(r.previews, p.id)
+		return true
 	}
+	return false
 }
 
 // endLocked orders reports of the same preview without making the command
@@ -498,6 +701,33 @@ func (r *Runner) endLocked(id string, emit Emit, state linkv1.PreviewRunState, d
 	}()
 }
 
+// Withdraw stops launches that lost authority, including those still in preparation.
+func (r *Runner) Withdraw(agents, previews bool) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, p := range r.previews {
+		if !previews || !agents && !p.external {
+			p.stop()
+			// The server already stopped this share when it withdrew the role.
+			// A registered site has no process group to reap. Detach it now so
+			// its delayed cleanup cannot refuse or stop a fresh registration.
+			if p.external {
+				delete(r.previews, p.id)
+			}
+		}
+	}
+}
+
+func (p *preview) stop() {
+	if p.cancelStart != nil {
+		p.cancelStart()
+	}
+	p.stopOne.Do(func() { close(p.stopped) })
+}
+
 // Stop stops a preview. A preview that this runner does not hold is reported as stopped, so that
 // the server's record follows the machine.
 func (r *Runner) Stop(request *linkv1.StopPreviewCommand, emit Emit) linkv1.CommandOutcome {
@@ -508,10 +738,7 @@ func (r *Runner) Stop(request *linkv1.StopPreviewCommand, emit Emit) linkv1.Comm
 	r.mu.Lock()
 	p := r.previews[id]
 	if p != nil {
-		if p.cancelStart != nil {
-			p.cancelStart()
-		}
-		p.stopOne.Do(func() { close(p.stopped) })
+		p.stop()
 	} else if last, ok := r.ended[id]; !ok || last.retry != nil {
 		r.endLocked(id, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, failure{}, last.retry)
 	}
@@ -527,6 +754,18 @@ func (r *Runner) Shutdown() {
 	}
 	r.cancel()
 	r.wait.Wait()
+}
+
+// Managed reports whether the runner owns the launch. Sharing an external
+// website does not authorize the browser capture helper.
+func (r *Runner) Managed(id string) bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p := r.previews[id]
+	return p != nil && !p.external && p.endpoint != nil
 }
 
 // endpoint returns the protocol and transport bound to a running preview.
@@ -568,7 +807,7 @@ func observed(id string, state linkv1.PreviewRunState, detail failure) *linkv1.E
 	}}}
 }
 
-// previewEnvironment is the agents' environment with PORT set to the preview's port.
+// previewEnvironment is the base environment with PORT set to the preview's port.
 func previewEnvironment(env []string, port uint32) []string {
 	out := make([]string, 0, len(env)+1)
 	for _, entry := range env {

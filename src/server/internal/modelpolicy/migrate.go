@@ -2,8 +2,9 @@ package modelpolicy
 
 import (
 	"embed"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"io/fs"
+
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
 //go:embed migrations/*.sql

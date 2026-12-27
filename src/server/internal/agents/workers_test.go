@@ -96,7 +96,6 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND number = 1 AND t
 		{"Codex", WorkerStart{Role: webv1.AgentRole_AGENT_ROLE_REVIEWER, Harness: "codex"}, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE},
 		{"NoRole", WorkerStart{}, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST},
 		{"BlankTask", WorkerStart{Role: webv1.AgentRole_AGENT_ROLE_REVIEWER, Task: " \n"}, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST},
-		{"WorkerCalls", WorkerStart{LeadID: builder.ID, Role: webv1.AgentRole_AGENT_ROLE_REVIEWER}, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_LEAD},
 	}
 	for _, refusal := range refusals {
 		t.Run(refusal.name, func(t *testing.T) {
@@ -399,6 +398,9 @@ func (f *workersFixture) record(t *testing.T, agentID string) *webv1.Agent {
 	record, err := scanAgentCollectionRecord(f.observer.QueryRow(t.Context(), agentCollectionSelect+" WHERE a.id = $1", agentID))
 	if err != nil {
 		t.Fatalf("The agents watch could not read agent %s: %v", agentID, err)
+	}
+	if err := f.service.loadCanResume(t.Context(), f.observer, record); err != nil {
+		t.Fatal(err)
 	}
 	return record
 }

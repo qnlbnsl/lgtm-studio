@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -16,7 +17,36 @@ func sqliteSQL(query string) string {
 	return sqliteSQLAt(query, time.Now().UTC().Format(sqliteTimeLayout))
 }
 
+// The server's own query text repeats for as long as it runs, so its translation is kept. A query that is put
+// together from parts can take many forms, so the kept texts are dropped when there are too many of them.
+var sqliteTranslations = struct {
+	sync.Mutex
+	byQuery map[string]string
+}{byQuery: make(map[string]string)}
+
+const (
+	maxSQLiteTranslations = 4096
+	// sqliteStarted stands for the start of the transaction in a kept translation. No query has a zero byte.
+	sqliteStarted = "\x00started\x00"
+)
+
 func sqliteSQLAt(query, started string) string {
+	sqliteTranslations.Lock()
+	sql, known := sqliteTranslations.byQuery[query]
+	sqliteTranslations.Unlock()
+	if !known {
+		sql = sqliteTranslate(query)
+		sqliteTranslations.Lock()
+		if len(sqliteTranslations.byQuery) >= maxSQLiteTranslations {
+			clear(sqliteTranslations.byQuery)
+		}
+		sqliteTranslations.byQuery[query] = sql
+		sqliteTranslations.Unlock()
+	}
+	return strings.ReplaceAll(sql, sqliteStarted, started)
+}
+
+func sqliteTranslate(query string) string {
 	tokens := sqliteTokens(query)
 	// PostgreSQL fixes these three expressions at transaction start.
 	// Replace only complete tokens. Quoted text and identifiers stay intact.
@@ -26,9 +56,9 @@ func sqliteSQLAt(query, started string) string {
 		tokens = tokens[1:]
 		switch {
 		case word == "current_timestamp":
-			word = "'" + started + "'"
+			word = "'" + sqliteStarted + "'"
 		case (word == "now" || word == "transaction_timestamp") && len(tokens) >= 2 && tokens[0] == "(" && tokens[1] == ")":
-			word = "'" + started + "'"
+			word = "'" + sqliteStarted + "'"
 			tokens = tokens[2:]
 		}
 		out = append(out, word)

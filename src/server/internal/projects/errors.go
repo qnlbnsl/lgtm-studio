@@ -75,6 +75,8 @@ func storedFolderFailure(failure string) error {
 		return projectError(connect.CodeFailedPrecondition, "The path is not a folder.")
 	case "not_a_git_repository":
 		return projectError(connect.CodeFailedPrecondition, "The folder is not a Git repository.")
+	case "repository_busy":
+		return projectError(connect.CodeFailedPrecondition, "The inspection timed out waiting for another operation in this repository.")
 	case "not_readable":
 		return projectError(connect.CodeFailedPrecondition, "The folder cannot be read.")
 	case "path_not_usable":

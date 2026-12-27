@@ -9,12 +9,13 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth/authtest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 func TestProjectWatchEntryRefusalSentence(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, time.November, 27, 12, 0, 0, 0, time.UTC)
-	db, _, setClock := authtest.ClockStore(t, start, auth.Migrations(), machines.Migrations(), projects.Migrations())
+	db, _, setClock := authtest.ClockStore(t, start, auth.Migrations(), machines.Migrations(), projects.Migrations(), workflow.Migrations())
 	sessions := auth.NewSessions(db, auth.Password{})
 	const sentence = "Sign in to continue."
 

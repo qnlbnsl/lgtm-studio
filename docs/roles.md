@@ -1,7 +1,8 @@
 # How an agent receives its instructions
 
-The Go server ships [one instruction file per role](../src/server/internal/teams/roles/shipped/).
-The [role editor](../src/client/ui/src/agent-files.tsx) lets the owner save a replacement or restore the shipped text.
+The Go server ships [one instruction file per shipped agent profile](../src/server/internal/teams/roles/shipped/).
+A profile that the owner or a repository adds has its own prompt, as [Agent profiles and workflows](workflows.md) describes.
+The [role editor](../src/client/ui/src/agent-files.tsx) lets the owner save a replacement for a shipped profile's text or restore it.
 The [agent files contract](../src/contracts/proto/lgtm/v1/agent_files.proto) defines `WatchRoleTexts` and `SaveRoleText`.
 
 ## What happens when an agent starts
@@ -11,4 +12,4 @@ The start command identifies the expected content by its digest.
 The runner fetches the text through `GetStartInstructions` and checks the digest before using it.
 
 The [runner link](../src/contracts/proto/lgtm/link/v1/link.proto) carries the same instructions in local and remote installations.
-A change to a role applies when the server composes a new start.
+A project's run keeps the text with which it began, so a changed text reaches the projects that start later.

@@ -20,6 +20,7 @@ type fakePreviewRunner struct {
 	stops []*linkv1.StopPreviewCommand
 }
 
+func (f *fakePreviewRunner) Withdraw(bool, bool) {}
 func (f *fakePreviewRunner) Admit(run *linkv1.RunPreview, emit previews.Emit, canStart func() bool) (func(context.Context) (linkv1.CommandOutcome, error), linkv1.CommandOutcome) {
 	f.runs = append(f.runs, run)
 	return nil, outcomeDone
@@ -45,7 +46,33 @@ func TestPreviewCommandsReachTheRunner(t *testing.T) {
 	if kind, err := runnerCommandKind(run(nil)); err != nil || kind != runnerPreviewRun {
 		t.Fatalf("a valid start: %v, %v", kind, err)
 	}
+	scoped := func(r *linkv1.RunPreview) {
+		r.FolderTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE}
+		r.ComponentPath, r.PreparePackages = "src/client", true
+		r.PackageManifests = []string{"src/client/ui/package.json"}
+		r.WorkspaceLockfiles = []string{"pnpm-lock.yaml"}
+	}
+	if kind, err := runnerCommandKind(run(scoped)); err != nil || kind != runnerPreviewRun {
+		t.Fatalf("nested application: %v, %v", kind, err)
+	}
 	for name, change := range map[string]func(*linkv1.RunPreview){
+		"sibling": func(r *linkv1.RunPreview) {
+			scoped(r)
+			r.PackageManifests = append(r.PackageManifests, "src/other/package.json")
+		},
+		"sibling lockfile": func(r *linkv1.RunPreview) { scoped(r); r.WorkspaceLockfiles = []string{"src/other/pnpm-lock.yaml"} },
+		"no manifests":     func(r *linkv1.RunPreview) { scoped(r); r.PackageManifests = nil },
+		"manifest traversal": func(r *linkv1.RunPreview) {
+			scoped(r)
+			r.PackageManifests = []string{"src/client/../other/package.json"}
+		},
+		"unscoped preparation": func(r *linkv1.RunPreview) { r.PreparePackages = true },
+		"unapproved workspace": func(r *linkv1.RunPreview) { r.WorkspaceLockfiles = []string{"pnpm-lock.yaml"} },
+		"traversal": func(r *linkv1.RunPreview) {
+			r.FolderTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE}
+			r.ComponentPath = "../web"
+			r.PreparePackages = true
+		},
 		"no identifier":    func(r *linkv1.RunPreview) { r.PreviewId = "preview" },
 		"relative folder":  func(r *linkv1.RunPreview) { r.CheckoutPath = "work/repo" },
 		"unclean folder":   func(r *linkv1.RunPreview) { r.CheckoutPath = "/work/../repo" },

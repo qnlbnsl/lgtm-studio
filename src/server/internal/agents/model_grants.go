@@ -1,35 +1,15 @@
 package agents
 
 import (
-	"connectrpc.com/connect"
 	"context"
 	"fmt"
+	"slices"
+
 	"github.com/jackc/pgx/v5"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
-	"slices"
 )
-
-func (s *Service) CreateModelProjectIntent(ctx context.Context, r *connect.Request[v1.CreateModelProjectIntentRequest]) (*connect.Response[v1.CreateModelProjectIntentResponse], error) {
-	if s.modelPolicy == nil {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errLeadStartBinding)
-	}
-	return s.modelPolicy.CreateModelProjectIntent(ctx, r)
-}
-
-func (s *Service) GrantModelOverride(ctx context.Context, r *connect.Request[v1.GrantModelOverrideRequest]) (*connect.Response[v1.GrantModelOverrideResponse], error) {
-	if s.modelPolicy == nil {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errLeadStartBinding)
-	}
-	return s.modelPolicy.GrantModelOverride(ctx, r)
-}
-func (s *Service) RevokeModelOverride(ctx context.Context, r *connect.Request[v1.RevokeModelOverrideRequest]) (*connect.Response[v1.RevokeModelOverrideResponse], error) {
-	if s.modelPolicy == nil {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errLeadStartBinding)
-	}
-	return s.modelPolicy.RevokeModelOverride(ctx, r)
-}
 
 func (s *Service) CheckModelGrantAuthority(ctx context.Context, tx *store.Tx, id string) error {
 	if s.modelPolicy == nil {
@@ -39,11 +19,9 @@ func (s *Service) CheckModelGrantAuthority(ctx context.Context, tx *store.Tx, id
 }
 
 func (s *Service) appliedModelNote(ctx context.Context, tx *store.Tx, g *v1.ModelOverrideGrant, r *v1.ModelResolution) error {
-	agent := g.ThreadAgentId
-	if agent == "" {
-		if err := tx.QueryRow(ctx, `SELECT p.lead_agent_id FROM projects p JOIN tasks t ON t.project_id=p.id WHERE t.id=$1`, g.Scope.TaskId).Scan(&agent); err != nil {
-			return err
-		}
+	var agent string
+	if err := tx.QueryRow(ctx, "SELECT lead_agent_id FROM projects WHERE id=$1", g.Scope.PolicyScope.GetProjectId()).Scan(&agent); err != nil {
+		return err
 	}
 	var turn int64
 	if err := tx.QueryRow(ctx, "SELECT last_turn FROM agents WHERE id=$1", agent).Scan(&turn); err != nil {

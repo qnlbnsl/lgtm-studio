@@ -20,13 +20,14 @@ var _ projects.AgentLifecycle = (*Service)(nil)
 
 var errLeadStartBinding = store.NewDomainError("The lead's start could not be bound.")
 
-// CountHeldLeads counts a machine's live leads and final leads still holding a folder.
+// CountHeldLeads counts a machine's live leads and final leads still holding a folder. The lead of a
+// project whose first start waits for a place holds none.
 // The caller holds the machine row lock.
 func (s *Service) CountHeldLeads(ctx context.Context, tx *store.Tx, machineID string) (uint32, error) {
 	var count uint32
 	err := tx.QueryRow(ctx, `
 SELECT count(*) FROM agents WHERE machine_id = $1
-    AND (state NOT IN ('failed', 'stopped') OR holds_folder)`, machineID).Scan(&count)
+    AND (state NOT IN ('failed', 'stopped') AND start_id IS NOT NULL OR holds_folder)`, machineID).Scan(&count)
 	return count, err
 }
 
@@ -45,13 +46,17 @@ func WithSelectedLeadChoice(ctx context.Context) context.Context {
 // it is set, and otherwise in the saved run mode of the harness (rule 7 of the interactive parity
 // design). The interactive mode needs a machine that proves it (rule 8).
 func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string, steps *webv1.PhaseSteps) error {
-	return s.createConversation(ctx, tx, lead, goal, steps, conversation{role: "lead", ownerDefault: projects.OwnerHarnessDefault(ctx)})
+	c := conversation{role: "lead"}
+	c.ownerSignIn, c.ownerDefault = projects.OwnerHarnessDefault(ctx)
+	return s.createConversation(ctx, tx, lead, goal, steps, c)
 }
 
 type conversation struct {
 	role                    string
 	chatID, opening, parent *string
 	ownerDefault            bool
+	// ownerSignIn is the account that the owner picked for a lead with ownerDefault.
+	ownerSignIn string
 }
 
 // A chat shares start validation and accounting with a lead. It has its own
@@ -63,6 +68,11 @@ func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *we
 	var mode webv1.RunMode
 	if c.ownerDefault {
 		ownerModel, ownerEffort = lead.ModelId, lead.EffortId
+	}
+	if projects.LeadHasNoModelYet(ctx) {
+		// RefreshWaitingLead chooses the model, the account and the run mode when the machine has answered.
+		mode, signInRevision = modeACP, new(int64)
+	} else if c.ownerDefault {
 		account, err := s.chooseLeadSignIn(ctx, tx, lead.RunnerId, lead.Harness, lead.SignInId)
 		if err != nil {
 			return err
@@ -74,8 +84,10 @@ func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *we
 		if err != nil {
 			return err
 		}
+		// ownerModel keeps the name that the owner chose. Only the start carries the account's name.
+		lead.ModelId = s.offeredModel(lead.Harness, description, lead.ModelId)
 		if !supportsLeadSelection(lead.Harness, description, lead.GetModelId(), lead.GetEffortId()) {
-			return projects.ErrLeadChoiceUnavailable
+			return s.leadUnavailable(ctx, tx, lead.RunnerId, lead.Harness, account.ID, description, nil, false)
 		}
 		if !selection.LevelsOf(description).Offers(lead.PermissionLevel) {
 			return selection.ErrLevelNotOffered
@@ -114,28 +126,16 @@ func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *we
 		if !supportsLeadSelection(lead.GetHarness(), description, "", "") {
 			return projects.ErrLeadChoiceUnavailable
 		}
-		defaults, err := harnesssettings.Defaults(ctx, tx, lead.GetHarness())
-		if err != nil {
-			return err
-		}
 		candidates := []selection.Candidate{{Harness: lead.GetHarness(), Model: lead.GetModelId(), Effort: lead.GetEffortId()}}
 		if ctx.Value(leadChoiceSelected{}) == nil {
-			registry, err := selection.ForProject(ctx, tx, lead.GetProjectId())
-			if err != nil {
-				return err
-			}
-			candidates = registry.StartCandidates(lead.GetHarness(), "lead", linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, lead.ModelId, lead.EffortId)
+			candidates = selection.Shipped().StartCandidates(lead.GetHarness(), "lead", linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, lead.ModelId, lead.EffortId)
 		}
 		supports := func(model, effort string) bool {
 			return supportsLeadSelection(lead.GetHarness(), description, model, effort)
 		}
-		signInModelID := ""
-		if signIn != nil {
-			signInModelID = signIn.DefaultModel
-		}
 		found := false
 		for _, candidate := range candidates {
-			choice := resolveLaunchDefaults(candidate, signInModelID, defaults, description, supports)
+			choice := resolveLaunchDefaults(candidate, description, supports)
 			if supports(choice.Model, choice.Effort) {
 				lead.ModelId, lead.EffortId = optionalChoice(choice.Model), optionalChoice(choice.Effort)
 				found = true
@@ -166,11 +166,11 @@ INSERT INTO agents (
     id, project_id, machine_id, name, harness, model_id, effort_id, permission_level,
     state, holds_folder, last_turn, last_item_number, thread_revision, state_thread_revision, branch,
     sign_in_id, sign_in_revision, owner_harness_default, role, chat_id, chat_opening, started_by_agent_id,
-    owner_model_id, owner_effort_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
+    owner_model_id, owner_effort_id, owner_sign_in_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, nullif($21, ''))`,
 		lead.GetId(), lead.GetProjectId(), lead.GetRunnerId(), lead.GetName(), lead.GetHarness(),
 		lead.ModelId, lead.EffortId, int32(lead.GetPermissionLevel()), firstTurn, firstRevision, lead.Branch,
-		lead.SignInId, signInRevision, c.ownerDefault, c.role, c.chatID, c.opening, c.parent, ownerModel, ownerEffort)
+		lead.SignInId, signInRevision, c.ownerDefault, c.role, c.chatID, c.opening, c.parent, ownerModel, ownerEffort, c.ownerSignIn)
 	if err != nil {
 		return err
 	}

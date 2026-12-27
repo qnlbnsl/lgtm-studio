@@ -2,25 +2,25 @@ package checkout
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
-	"math"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
+	"syscall"
 	"unicode/utf8"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -43,8 +43,12 @@ const MaxDesignFileBytes = 64 << 20
 const detailDesignLarge = "The design file is larger than 64 MiB."
 
 // ListFolder lists one folder of the checkout: folders first, then the other entries, each by name
-// in byte order, with their Git marks. `.git` is left out. It returns at most 2,000 entries.
-func (c *Checkout) ListFolder(ctx context.Context, folder string) (*linkv1.ListFolderReply, error) {
+// in byte order, with their Git marks. `.git` is left out. It returns at most 2,000 entries. With a
+// commit it lists the folder as the commit holds it.
+func (c *Checkout) ListFolder(ctx context.Context, folder string, commit *string) (*linkv1.ListFolderReply, error) {
+	if commit != nil {
+		return c.listFolderAtCommit(ctx, folder, *commit)
+	}
 	if folder != "" {
 		info, err := c.statFollowing(folder)
 		if err != nil {
@@ -84,6 +88,41 @@ func (c *Checkout) ListFolder(ctx context.Context, folder string) (*linkv1.ListF
 		}
 		reply.Entries = append(reply.Entries, item)
 	}
+	return sortEntries(reply), nil
+}
+
+// listFolderAtCommit lists the folder of a commit's tree. A path that is no folder there is missing.
+func (c *Checkout) listFolderAtCommit(ctx context.Context, folder, commit string) (*linkv1.ListFolderReply, error) {
+	if !validObjectName(commit) {
+		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, "The commit does not exist.")
+	}
+	data, err := c.gitRead(ctx, "ls-tree", "-z", "--long", commit+":"+folder)
+	if err != nil {
+		return nil, notFound()
+	}
+	reply := &linkv1.ListFolderReply{}
+	for _, line := range strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00") {
+		// "<mode> <type> <object> <size>\t<name>"
+		facts, name, _ := strings.Cut(line, "\t")
+		fields := strings.Fields(facts)
+		if len(fields) != 4 || len(name) > maxNameBytes || !utf8.ValidString(name) {
+			continue
+		}
+		item := &linkv1.FolderEntry{Name: name, Kind: linkv1.EntryKind_ENTRY_KIND_OTHER, Mark: linkv1.GitMark_GIT_MARK_CLEAN}
+		switch {
+		case fields[1] == "tree":
+			item.Kind = linkv1.EntryKind_ENTRY_KIND_FOLDER
+		case fields[0] == "120000":
+			item.Kind = linkv1.EntryKind_ENTRY_KIND_LINK
+		case fields[1] == "blob":
+			item.Kind, item.Size = linkv1.EntryKind_ENTRY_KIND_FILE, parseUint(fields[3])
+		}
+		reply.Entries = append(reply.Entries, item)
+	}
+	return sortEntries(reply), nil
+}
+
+func sortEntries(reply *linkv1.ListFolderReply) *linkv1.ListFolderReply {
 	slices.SortFunc(reply.Entries, func(a, b *linkv1.FolderEntry) int {
 		aFolder, bFolder := a.Kind == linkv1.EntryKind_ENTRY_KIND_FOLDER, b.Kind == linkv1.EntryKind_ENTRY_KIND_FOLDER
 		if aFolder != bFolder {
@@ -100,7 +139,7 @@ func (c *Checkout) ListFolder(ctx context.Context, folder string) (*linkv1.ListF
 	for !fitsMessage(reply) {
 		reply.Entries, reply.Truncated = reply.Entries[:len(reply.Entries)*9/10], true
 	}
-	return reply, nil
+	return reply
 }
 
 // CountEntries counts the entries of a folder that a listing shows, without `.git`.
@@ -183,48 +222,50 @@ type FileRead struct {
 	Data []byte
 }
 
-// ResolveObjects reads the object names of paths in a single commit, in request order.
+// ResolveObjects reads the object names of paths in a single commit, in request order. The trees of the
+// commit name them, so a file counts also when a partial clone lacks its content. A tree that cannot be
+// read is an error, because it does not say that a path is missing.
 func (c *Checkout) ResolveObjects(ctx context.Context, request *linkv1.ResolveObjects) (*linkv1.ResolvedObjects, error) {
 	paths, commit := request.GetPaths(), request.GetCommit()
 	if len(paths) > 600 {
 		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, "The call names too many paths.")
 	}
-	var input bytes.Buffer
 	for _, name := range paths {
 		if err := ValidPath(name); err != nil {
 			return nil, err
 		}
-		input.WriteString(commit + ":" + name)
-		input.WriteByte(0)
 	}
 	badCommit := refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, "The commit does not exist.")
 	if !validObjectName(commit) {
 		return nil, badCommit
 	}
-	if resolved, ok := c.resolveCommit(ctx, commit); !ok || resolved != commit {
+	// The name of a tag resolves to another name.
+	if resolved, err := c.gitRead(ctx, "--no-replace-objects", "rev-parse", "--verify", "--quiet", "--end-of-options", commit+"^{commit}"); err != nil || strings.TrimSpace(string(resolved)) != commit {
 		return nil, badCommit
 	}
-
-	// Nul-terminated input lets Git look up paths containing line breaks. A missing path is
-	// echoed exactly, so consume the entire record before reading the next object name.
-	output, err := gitOutput(ctx, c.git, c.Path, input.Bytes(), "cat-file", "-z", "--batch-check=%(objectname)")
+	if len(paths) == 0 {
+		return &linkv1.ResolvedObjects{}, nil
+	}
+	// With -t, a folder is listed also when the call names a path below it.
+	output, err := c.gitRead(ctx, append([]string{"--no-replace-objects", "--literal-pathspecs", "ls-tree", "-tz", "--full-tree", commit, "--"}, paths...)...)
 	if err != nil {
 		return nil, gitFailed()
 	}
-	objects := make([]string, len(paths))
-	for i, name := range paths {
-		if rest, missing := bytes.CutPrefix(output, []byte(commit+":"+name+" missing\n")); missing {
-			output = rest
+	entries := map[string]string{}
+	for record := range strings.SplitSeq(strings.TrimSuffix(string(output), "\x00"), "\x00") {
+		if record == "" {
 			continue
 		}
-		object, rest, ok := bytes.Cut(output, []byte{'\n'})
-		if !ok || !validObjectName(string(object)) {
+		about, name, ok := strings.Cut(record, "\t")
+		fields := strings.Fields(about)
+		if !ok || len(fields) != 3 || !validObjectName(fields[2]) {
 			return nil, gitFailed()
 		}
-		objects[i], output = string(object), rest
+		entries[name] = fields[2]
 	}
-	if len(output) != 0 {
-		return nil, gitFailed()
+	objects := make([]string, len(paths))
+	for i, name := range paths {
+		objects[i] = entries[name]
 	}
 	return &linkv1.ResolvedObjects{Objects: objects}, nil
 }
@@ -361,8 +402,9 @@ func isSVG(name string, content []byte) bool {
 }
 
 // WriteFile replaces an existing text file with text, when its content is still the one whose
-// SHA-256 the page opened. The text is UTF-8 of at most 1 MiB. The runner writes a temporary file
-// in the same folder with the file's mode, flushes it to disk, and renames it over the file.
+// SHA-256 the page opened. Without a checksum it makes the file, when nothing is at the path.
+// The text is UTF-8 of at most 1 MiB. The runner writes a temporary file in the same folder with
+// the file's mode, flushes it to disk, and exchanges it with the file.
 // A save of the design editor replaces an existing file with any bytes of at most 64 MiB, also in
 // the main checkout, where a repository's design file lives (stage 2, part 9, sprint H).
 func (c *Checkout) WriteFile(request *linkv1.WriteFile, text []byte) (*linkv1.WriteFileReply, error) {
@@ -386,13 +428,18 @@ func (c *Checkout) WriteFile(request *linkv1.WriteFile, text []byte) (*linkv1.Wr
 		}
 	}
 	name := request.GetPath()
-	if design && len(request.BaseSha256) == 0 {
+	if len(request.BaseSha256) == 0 {
 		// An import can recreate a missing drawing at its registered path. Link the
-		// flushed temporary file without replacing a concurrent editor save.
-		if path.Ext(name) != ".fig" || len(text) == 0 {
+		// flushed temporary file without replacing a concurrent save.
+		if design && (path.Ext(name) != ".fig" || len(text) == 0) {
 			return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailBadPath)
 		}
-		if err := c.saveFile(name, text, 0644, true); err != nil {
+		if design && name == importpaths.DefaultDrawing {
+			if err := c.root.Mkdir(path.Dir(name), 0755); err != nil && !errors.Is(err, fs.ErrExist) {
+				return nil, fileError(err)
+			}
+		}
+		if err := c.create(name, text, 0644); err != nil {
 			return nil, err
 		}
 		written := sha256.Sum256(text)
@@ -416,19 +463,84 @@ func (c *Checkout) WriteFile(request *linkv1.WriteFile, text []byte) (*linkv1.Wr
 	if !bytes.Equal(sum[:], request.GetBaseSha256()) {
 		return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED, detailChanged)
 	}
-	if err := c.replace(name, text, info.Mode().Perm()); err != nil {
+	if err := c.replace(name, text, info.Mode().Perm(), current); err != nil {
 		return nil, err
 	}
 	written := sha256.Sum256(text)
 	return &linkv1.WriteFileReply{Sha256: written[:]}, nil
 }
 
-// replace writes data into a temporary file beside name, flushes it, and renames it over name.
-func (c *Checkout) replace(name string, data []byte, mode fs.FileMode) error {
-	return c.saveFile(name, data, mode, false)
+// replace puts data in the place of a file that holds exactly the bytes current. It refuses when another
+// program changed the file, and leaves that change alone.
+func (c *Checkout) replace(name string, data []byte, mode fs.FileMode, current []byte) error {
+	return c.saveFile(name, data, mode, func(temp string) error { return c.exchange(temp, name, data, current) })
 }
 
-func (c *Checkout) saveFile(name string, data []byte, mode fs.FileMode, create bool) error {
+// create puts data at a name that nothing has.
+func (c *Checkout) create(name string, data []byte, mode fs.FileMode) error {
+	return c.saveFile(name, data, mode, func(temp string) error {
+		err := c.root.Link(temp, name)
+		_ = c.root.Remove(temp)
+		if errors.Is(err, fs.ErrExist) {
+			return refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED, detailChanged)
+		}
+		return fileError(err)
+	})
+}
+
+// exchange gives the staged file and the file each other's name, and then compares what came out. An
+// exchange is no comparison, so an edit that another program saves in between can come out. The rule is that
+// only expected bytes and the own ones are deleted: the edit goes back to its place, and when yet another
+// one came out instead, that one stays beside the file. A stop at any point leaves it there too.
+func (c *Checkout) exchange(staged, name string, data, current []byte) error {
+	holds := func(name string, content []byte) bool {
+		info, err := c.root.Lstat(name)
+		if err != nil || !info.Mode().IsRegular() {
+			return false
+		}
+		found, err := c.root.ReadFile(name)
+		return err == nil && bytes.Equal(found, content)
+	}
+	changed := refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED, detailChanged)
+	folder, err := c.root.Open(cmp.Or(pathParent(name), "."))
+	if err != nil {
+		_ = c.root.Remove(staged)
+		return fileError(err)
+	}
+	defer folder.Close()
+	swap := func(step string) error {
+		if c.between != nil {
+			c.between(step)
+		}
+		return exchange(folder, path.Base(staged), path.Base(name))
+	}
+	switch err := swap("exchange"); {
+	case errors.Is(err, errors.ErrUnsupported), errors.Is(err, syscall.EINVAL):
+		// The file system cannot exchange two files. An edit between this comparison and the rename is lost.
+		if holds(name, current) {
+			err = c.root.Rename(staged, name)
+		} else {
+			err = changed
+		}
+		if err != nil {
+			_ = c.root.Remove(staged)
+		}
+		return fileError(err)
+	case err != nil:
+		_ = c.root.Remove(staged)
+		return fileError(err)
+	case holds(staged, current):
+		return fileError(c.root.Remove(staged))
+	}
+	if swap("restore") == nil && holds(staged, data) {
+		return cmp.Or(fileError(c.root.Remove(staged)), error(changed))
+	}
+	changed.Kept = path.Base(staged)
+	return changed
+}
+
+// saveFile writes data into a flushed temporary file beside name, and gives it to place, which uses it up.
+func (c *Checkout) saveFile(name string, data []byte, mode fs.FileMode, place func(temp string) error) error {
 	folder := pathParent(name)
 	temp := tempName(name)
 	file, err := c.root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
@@ -454,29 +566,19 @@ func (c *Checkout) saveFile(name string, data []byte, mode fs.FileMode, create b
 		_ = c.root.Remove(temp)
 		return fileError(err)
 	}
-	if create {
-		err := c.root.Link(temp, name)
-		_ = c.root.Remove(temp)
-		if errors.Is(err, fs.ErrExist) {
-			return refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED, detailChanged)
-		}
-		if err != nil {
-			return fileError(err)
-		}
-	} else if err := c.root.Rename(temp, name); err != nil {
-		_ = c.root.Remove(temp)
-		return fileError(err)
+	if err := place(temp); err != nil {
+		return err
 	}
 	c.syncFolder(folder)
 	return nil
 }
 
+// tempName names the staged file of a save. It can hold an edit of another program after a refused save,
+// so the name tells the file that it belongs to, and nothing removes such a file later.
 func tempName(name string) string {
 	folder, base := pathParent(name), path.Base(name)
-	temp := ".lgtm-save-" + randomSuffix() + "-" + base
-	if len(temp) > maxNameBytes {
-		temp = temp[:maxNameBytes]
-	}
+	end := ".lgtm-save-" + randomSuffix()
+	temp := base[:min(len(base), maxNameBytes-len(end))] + end
 	if folder == "" {
 		return temp
 	}
@@ -667,116 +769,3 @@ func randomSuffix() string {
 	_, _ = rand.Read(raw[:])
 	return hex.EncodeToString(raw[:])
 }
-
-// The codebase map of a checkout (sprint G of part 9 of stage 2): Floorplan's page and its graph.
-const (
-	mapPage  = "floorplan/index.html"
-	mapGraph = "floorplan/graph.json"
-	// maxMapGraph is the largest graph whose counts the runner reads.
-	maxMapGraph = 32 << 20
-)
-
-// StatMap reads the facts of the codebase map: whether its page exists, the page's size and last
-// change, and the counts of its graph when the graph is at most 32 MiB. A page or a graph that is
-// a symbolic link, lies under one, or is not a regular file counts as absent.
-func (c *Checkout) StatMap() (*linkv1.MapStat, error) {
-	page, err := c.regularFile(mapPage)
-	if err != nil {
-		return nil, err
-	}
-	if page == nil {
-		return &linkv1.MapStat{}, nil
-	}
-	stat := &linkv1.MapStat{Exists: true, Size: uint64(max(page.Size(), 0)), ModifiedAt: timestamppb.New(page.ModTime())}
-	stat.Counts = c.mapCounts()
-	return stat, nil
-}
-
-// regularFile returns the facts of a regular file at path, or nil when the path does not exist, an
-// element of it is a symbolic link, or it is not a regular file.
-func (c *Checkout) regularFile(path string) (os.FileInfo, error) {
-	// Each element is read without following it, and a link ends the walk, so nothing outside the
-	// checkout is reached.
-	prefix := ""
-	var info os.FileInfo
-	for element := range strings.SplitSeq(path, "/") {
-		if prefix != "" {
-			prefix += "/"
-		}
-		prefix += element
-		var err error
-		info, err = c.root.Lstat(prefix)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, fileError(err)
-		}
-		if info.Mode()&fs.ModeSymlink != 0 {
-			return nil, nil
-		}
-	}
-	if !info.Mode().IsRegular() {
-		return nil, nil
-	}
-	return info, nil
-}
-
-// mapCounts reads the counts of Floorplan's graph: meta.generatedAt, meta.counts.files and
-// meta.counts.loc, and the numbers of its nodes and links. It returns nil when the graph is absent,
-// too large or not valid.
-func (c *Checkout) mapCounts() *linkv1.MapCounts {
-	info, err := c.regularFile(mapGraph)
-	if err != nil || info == nil || info.Size() > maxMapGraph {
-		return nil
-	}
-	file, err := c.root.Open(mapGraph)
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
-	opened, err := file.Stat()
-	if err != nil || !os.SameFile(info, opened) {
-		return nil
-	}
-	data, err := io.ReadAll(io.LimitReader(file, maxMapGraph+1))
-	if err != nil || len(data) > maxMapGraph {
-		return nil
-	}
-	var graph struct {
-		Meta struct {
-			GeneratedAt string `json:"generatedAt"`
-			Counts      struct {
-				Files *float64 `json:"files"`
-				Loc   *float64 `json:"loc"`
-			} `json:"counts"`
-		} `json:"meta"`
-		Nodes []json.RawMessage `json:"nodes"`
-		Links []json.RawMessage `json:"links"`
-	}
-	if err := json.Unmarshal(data, &graph); err != nil {
-		return nil
-	}
-	counts := &linkv1.MapCounts{Files: mapCount(graph.Meta.Counts.Files), Lines: mapCount(graph.Meta.Counts.Loc)}
-	if at, err := time.Parse(time.RFC3339Nano, graph.Meta.GeneratedAt); err == nil {
-		counts.GeneratedAt = timestamppb.New(at)
-	}
-	if graph.Nodes != nil {
-		counts.Parts = mapCount(mapNumber(len(graph.Nodes)))
-	}
-	if graph.Links != nil {
-		counts.Links = mapCount(mapNumber(len(graph.Links)))
-	}
-	return counts
-}
-
-// mapCount turns a number of the graph into a count, or nil when it is not a whole number that fits.
-func mapCount(value *float64) *uint32 {
-	if value == nil || *value < 0 || *value > math.MaxUint32 || *value != math.Trunc(*value) {
-		return nil
-	}
-	n := uint32(*value)
-	return &n
-}
-
-func mapNumber(value int) *float64 { number := float64(value); return &number }

@@ -3,7 +3,6 @@ package link
 import (
 	"container/list"
 	"context"
-	"errors"
 	"sync"
 	"time"
 
@@ -104,7 +103,7 @@ func (s *State) SendNext(ctx context.Context, machineID, streamID string, send f
 	}
 	command, more, err := s.claimNext(ctx, machineID, streamID, &session.cursor)
 	if err != nil {
-		return false, commandStoreError(ctx, err)
+		return false, err
 	}
 	var sent bool
 	if command != nil {
@@ -139,18 +138,11 @@ WHERE id = $1 AND machine_id = $2 AND sent_stream_id = $3 AND attempt = $4
   AND outcome IS NULL AND staged_outcome IS NULL AND NOT dispatched`
 
 func (s *State) sendClaimed(ctx context.Context, machineID, streamID string, command *linkv1.Command, send func(context.Context) error) (bool, error) {
-	budget, cancel := context.WithTimeout(ctx, commandSendLimit)
-	defer cancel()
-
 	var sent bool
 	var sendErr error
 	var handoffCommitted, needsTransport bool
 	claim := []any{command.GetId(), machineID, streamID, int64(command.GetAttempt())}
-	writeAttempt := func(ctx context.Context, tx *store.Tx) error {
-		machine, err := s.lockCommandStream(ctx, tx, machineID, streamID)
-		if err != nil {
-			return err
-		}
+	writeAttempt := func(ctx context.Context, tx *store.Tx, machine machines.Machine) error {
 		ready, err := runReady(ctx, tx, machineID)
 		if err != nil || !ready {
 			return err
@@ -204,11 +196,25 @@ FROM link_commands
 		command.Action = stored.GetAction()
 		// A role may have been removed since enqueue or claim. Check the stored
 		// payload under the machine lock, including retries after a reconnect.
-		allowed := commandrole.Allowed(command, machine.RunsAgents, machine.RunsTests)
+		allowed := commandrole.Allowed(command, machine.RunsAgents, machine.RunsTests, machine.RunsPreviews)
+		runnerTooOld := false
+		// Older runners ignore the digest of an action and the limit of a fetch. Require explicit
+		// support on this stream.
+		session, _ := ctx.Value(commandSessionKey{}).(*commandSession)
+		supports := func(feature func(*Handle) bool) bool {
+			return session != nil && session.handle != nil && feature(session.handle)
+		}
 		if command.GetRunAction() != nil {
-			// Older runners ignore the digest. Require explicit support on this stream.
-			session, _ := ctx.Value(commandSessionKey{}).(*commandSession)
-			allowed = allowed && session != nil && session.handle != nil && session.handle.verifiesActionWorkflow
+			allowed = allowed && supports(func(h *Handle) bool { return h.verifiesActionWorkflow })
+		}
+		if allowed && command.GetMergeBranch().GetGithubSync().GetFetchOnly() && !supports(func(h *Handle) bool { return h.fetchesMergeCommit }) {
+			allowed, runnerTooOld = false, true
+		}
+		// Never send an unscoped queued preparation or let a previous runner
+		// silently install at the checkout root, even after a reconnect.
+		if run := command.GetRunPreview(); allowed && run.GetPreparePackages() {
+			runnerTooOld = !supports(func(h *Handle) bool { return h.scopesPreviewPackages })
+			allowed = !runnerTooOld && commandrole.ValidPreviewScope(run)
 		}
 		if allowed && s.commandPolicy != nil {
 			allowed, err = s.commandPolicy(ctx, tx, machineID, command)
@@ -225,6 +231,7 @@ FROM link_commands
 				return err
 			}
 			for _, p := range pending {
+				p.runnerTooOld = runnerTooOld
 				if err = s.finishCommand(ctx, tx, machineID, p, OutcomeFailed, nil, ""); err != nil {
 					return err
 				}
@@ -250,26 +257,19 @@ FROM link_commands
 		sent = err == nil
 		return err
 	}
-	err := s.store.Write(budget, writeAttempt)
+	err := s.writeStream(ctx, machineID, streamID, commandSendLimit, writeAttempt)
 	if err == nil && needsTransport {
 		handoffCommitted = true
 		if afterHandoff, _ := ctx.Value(afterCommandHandoffKey{}).(func(context.Context, *linkv1.Command) error); afterHandoff != nil {
-			if err := afterHandoff(budget, command); err != nil {
-				return false, commandStoreError(ctx, err)
+			if err := afterHandoff(ctx, command); err != nil {
+				return false, err
 			}
 		}
-		err = s.store.Write(budget, writeAttempt)
+		err = s.writeStream(ctx, machineID, streamID, commandSendLimit, writeAttempt)
 	}
 	// The store sanitizes callback errors. Keep the transport error for Open's fixed status mapping.
 	if sendErr != nil {
 		return false, sendErr
 	}
-	return sent && err == nil, commandStoreError(ctx, err)
-}
-
-func commandStoreError(ctx context.Context, err error) error {
-	if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
-		return errDatabaseUnavailable
-	}
-	return err
+	return sent && err == nil, err
 }

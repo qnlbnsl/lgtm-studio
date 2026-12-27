@@ -83,6 +83,12 @@ func (s *Service) applySettlement(ctx context.Context, tx *store.Tx, machineID s
 		if reason == "" {
 			return nil
 		}
+		if outcome == link.OutcomeFailed && lead.holdsFolder && !cutoff {
+			// The server itself refuses to send a start whose sign-in is being checked again.
+			if overtaken, err := s.stopOvertakenRenewal(ctx, tx, machineID, target.agentID, target.startID); err != nil || overtaken {
+				return err
+			}
+		}
 		return s.failSettledLead(ctx, tx, machineID, target, reason, lead.holdsFolder, cutoff)
 	}
 	if lead.activeTurn == nil || *lead.activeTurn != target.turn {
@@ -98,14 +104,14 @@ func (s *Service) applySettlement(ctx context.Context, tx *store.Tx, machineID s
 	case link.CommandPrompt:
 		switch {
 		case promptNotDelivered(outcome):
-			_, waited, err := settleWaitingMessage(ctx, tx, target.agentID, target.startID, target.turn, "not_delivered", false)
+			_, waited, err := giveUpMessage(ctx, tx, target.agentID, target.startID, target.turn, false, undeliveredRefused)
 			if err != nil {
 				return err
 			}
 			if !waited {
 				// A Prompt to an idle agent has no waiting row: its message reads as not delivered
 				// beside the note, so that a late receipt does not mark it as begun.
-				if err := settleOwnTurnMessage(ctx, tx, target.agentID, target.startID, target.turn, "not_delivered"); err != nil {
+				if err := settleOwnTurnMessage(ctx, tx, target.agentID, target.startID, target.turn, "not_delivered", undeliveredRefused); err != nil {
 					return err
 				}
 			}
@@ -149,7 +155,7 @@ SELECT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id = $1 AND item =
 		target.agentID, target.turn).Scan(&waiting); err != nil || waiting {
 		return err
 	}
-	return settleOwnTurnMessage(ctx, tx, target.agentID, target.startID, target.turn, "not_delivered")
+	return settleOwnTurnMessage(ctx, tx, target.agentID, target.startID, target.turn, "not_delivered", undeliveredRefused)
 }
 
 func unsettledStartReason(outcome link.SettlementOutcome) string {

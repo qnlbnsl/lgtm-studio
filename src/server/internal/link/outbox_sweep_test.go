@@ -422,7 +422,7 @@ func TestCommandRemovalIsAtomic(t *testing.T) {
 				t.Fatal("The removal route did not commit on retry.")
 			}
 			if mode == "approved revocation" {
-				if queueDigest(t, f) != beforeQueue || f.state.Heartbeat(t.Context(), route.machine, a.ID, &linkv1.Heartbeat{}) != nil {
+				if _, err := f.state.Heartbeat(t.Context(), route.machine, a.ID, &linkv1.Heartbeat{}); queueDigest(t, f) != beforeQueue || err != nil {
 					t.Error("Revoking an approved machine's redeemed token changed its commands or fenced its stream.")
 				}
 				return

@@ -6,18 +6,23 @@
 // The design is docs/specs/2026-12-20-import-wizard/ (plan.md, brief.md and mockups/).
 import { ImportStatus } from '@lgtm/api/projects';
 import type { Project, State } from '../../types';
-import { useEffect } from 'preact/hooks';
-import { go, Icon, swap } from '../../lib';
-import { projectStage, stageLoaded, workOffered } from '../../server/work-records';
+import { useEffect, useState } from 'preact/hooks';
+import { go, href, Icon, swap } from '../../lib';
+import { confirm } from '../../actions';
+import { endImport, projectStage, stageLoaded, workBusy, workOffered } from '../../server/work-records';
+import { useRun } from '../../server/workflows';
 import { questionSubmission, requestRecordsReady, requestsOffered } from '../../server/requests';
 import { captureSession } from '../../server/sync';
 import { t } from '../../texts';
-import { DiscoverStep, discoveryRunning, discoveryStopped } from './discover';
+import { DiscoverStep, discoveryHeld, discoveryStopped } from './discover';
 import { ProductsStep } from './products';
 import { skipsProducts as singleProduct } from './products-logic';
 import { ExtrasStep } from './extras';
 import { PreviewFailures, usePreviewFailures } from './preview-failures';
+import { PreviewDecision, useRefusedCells } from './preview-decision';
 import { ProgressStep, ImportPercentage } from './progress';
+import { ImportStopped, StopWord } from './stopped';
+import { ownerWait, type OwnerWait } from './waits';
 import '../../css/import-center.css';
 
 export type StepId = 'discover' | 'products' | 'extras' | 'import';
@@ -57,20 +62,18 @@ function scopeSettled(s: State, project: Project): boolean {
 
 /** A saved single product can reach Extras before the lead confirms the final scope. */
 export function skipsProducts(s: State, project: Project): boolean {
-  if (productsDecision(s, project) !== 'absent') return false;
-  if (singleProduct(s, project) || scopeSettled(s, project)) return true;
-  return !!project.importScopeReady && !discoveryRunning(project) && !discoveryStopped(s, project);
+  return productsDecision(s, project) === 'absent'
+    && (singleProduct(s, project) || scopeSettled(s, project) || !!project.importScopeReady);
 }
 
 export function reachedStep(s: State, project: Project): StepId {
   if (scopeSettled(s, project)) return 'import';
+  if (project.importExtras) return 'extras';
+  // The server takes no scope choice before each part has its result or the owner goes on without it.
+  if (!project.importDiscoverySettled) return 'discover';
   const decision = productsDecision(s, project);
-  // The lead asks about products as soon as their scout reports; the other scouts can still run.
   if (decision === 'pending') return 'products';
-  if (decision === 'answered' || project.importExtras) return 'extras';
-  if (discoveryRunning(project) || discoveryStopped(s, project)) return 'discover';
-  if (skipsProducts(s, project)) return 'extras';
-  return 'discover';
+  return decision === 'answered' || skipsProducts(s, project) ? 'extras' : 'discover';
 }
 
 const stepPath = (project: Project, step: StepId): string => `/p/${project.id}/center/${step}`;
@@ -81,10 +84,7 @@ export function importNavigation(s: State, project: Project, requested: string |
   const skipped = skipsProducts(s, project);
   const reachedAt = STEPS.indexOf(reached);
   const enabled = (step: StepId, index: number) => index <= reachedAt && !(step === 'products' && skipped);
-  // While the scouts still run, the center opens on Discover and its live map; later steps that
-  // are already reached stay one click away.
-  const landing: StepId = discoveryRunning(project) && reached !== 'import' ? 'discover' : reached;
-  const shown = STEPS.find((step, i) => step === requested && enabled(step, i)) ?? landing;
+  const shown = STEPS.find((step, i) => step === requested && enabled(step, i)) ?? reached;
   const open = (step: StepId) => go(stepPath(project, step));
   // Discover offers only reached steps. The forms call next after saving, using the callback
   // from before the save unlocked the following step. The destination still checks its own route.
@@ -97,7 +97,7 @@ export function importNavigation(s: State, project: Project, requested: string |
   // A completed report and the lead's selection question are separate writes.
   // Keep a Products deep link while the decision is still unknown.
   const awaitingProducts = requested === 'products' && reached === 'discover' && !discoveryStopped(s, project)
-    && !discoveryRunning(project) && productsDecision(s, project) === 'absent' && !skipped;
+    && !!project.importDiscoverySettled && productsDecision(s, project) === 'absent' && !skipped;
   const replacement = ready && !awaitingProducts && requested && requested !== shown ? stepPath(project, shown) : undefined;
   return { reachedAt, skipped, shown, open, next, nextStep, replacement, settled: scopeSettled(s, project) };
 }
@@ -131,30 +131,99 @@ const statusText = {
   [ImportStatus.NEEDS_REFRESH]: 'import_center.status.refresh',
 } as const;
 
+/** An import whose lead ended makes no progress before its delivery, so it does not read as in progress. */
+const leadEnded = (s: State, project: Project) => discoveryStopped(s, project)
+  && (!project.importStatus || project.importStatus === ImportStatus.IN_PROGRESS)
+  && !['delivery', 'publishing', 'handover'].includes(projectStage(project.id)?.phaseId ?? '');
+
+const waitText = { answer: 'import_center.status.answer', approval: 'import_center.status.approval', decision: 'import_center.status.decision' } as const;
+
+/** What the owner decides in the wizard comes first, because the import has no work before it. */
+function importWait(s: State, project: Project): OwnerWait & { step?: StepId } | undefined {
+  const step = reachedStep(s, project);
+  if (step === 'products' || step === 'extras' && !project.importExtras || step === 'discover' && discoveryHeld(project))
+    return { for: 'decision', to: stepPath(project, step), step };
+  return ownerWait(s, project);
+}
+
+/** Whether the project tree marks an import that waits for the owner. */
+export function importWaits(s: State, project: Project): boolean {
+  return !project.importEndRequested && (!project.importStatus || project.importStatus === ImportStatus.IN_PROGRESS)
+    && !leadEnded(s, project) && !!importWait(s, project);
+}
+
 /** Revisiting an earlier step leaves the project's actual state in the tree. */
 export function ImportTreeState({ s, project }: Pick<StepProps, 's' | 'project'>) {
+  if (project.importEndRequested) return <>{t('import_center.status.ending')}</>;
   const status = project.importStatus;
   if (status && status !== ImportStatus.IN_PROGRESS) return <>{t(statusText[status])}</>;
-  switch (reachedStep(s, project)) {
-    case 'discover': return <>{t('import_center.progress.state.found')}</>;
-    case 'products': return <>{t('import_center.sidebar.products')}</>;
-    case 'extras': return <>{t('import_center.sidebar.extras')}</>;
-    case 'import': return <ImportPercentage s={s} project={project} />;
-  }
+  if (leadEnded(s, project)) return <StopWord s={s} project={project} />;
+  const wait = importWait(s, project);
+  if (wait?.step === 'products') return <>{t('import_center.sidebar.products')}</>;
+  if (wait?.step === 'extras') return <>{t('import_center.sidebar.extras')}</>;
+  const step = reachedStep(s, project);
+  if (step === 'import') return <ImportPercentage s={s} project={project} waits={wait && t(waitText[wait.for])} />;
+  // The row has room for a short word. The header says what the import waits for.
+  if (wait) return <span title={t(waitText[wait.for])}>{t('chats.waiting')}</span>;
+  return <>{t(step === 'discover' ? 'import_center.progress.state.found' : statusText[ImportStatus.IN_PROGRESS])}</>;
+}
+
+/** The state of an import that has not stopped. A lead that waits for its start says what it waits for. */
+function ImportState({ s, project }: Pick<StepProps, 's' | 'project'>) {
+  const [scope] = useState(captureSession);
+  const starts = s.agents.find((a) => a.id === project.lead)?.state === 'starting';
+  const { run } = useRun(starts ? scope : null, project.id);
+  const waits = starts && run?.queue[0]?.reason;
+  const active = !project.importStatus || project.importStatus === ImportStatus.IN_PROGRESS;
+  const wait = active && !project.archived ? importWait(s, project) : undefined;
+  if (wait) return <div class="ic-status" role="status">
+    <a class="ic-wait" href={href(wait.to)}>{t(waitText[wait.for])}{wait.step && ' · ' + t(STEP_NAMES[wait.step])}</a>
+  </div>;
+  return <div class="ic-status" role="status">
+    {waits ? t('import_center.status.waits') + ' · ' + waits : t(statusText[project.importStatus ?? ImportStatus.IN_PROGRESS])}
+  </div>;
+}
+
+async function confirmEnd(projectId: string) {
+  const session = captureSession();
+  const preview = await endImport(projectId);
+  if (!preview?.confirmation || !session?.isCurrent()) return;
+  const left = [
+    ...(preview.architecture ? [t('import_center.discover.part.architecture')] : []),
+    ...preview.assignments,
+    ...preview.interfaces.map(path => t('import_center.extras.cap_ui') + ' · ' + path),
+    ...preview.tests.map(path => t('import_center.extras.cap_tests') + ' · ' + path),
+    ...(preview.delivery ? [t('import_center.end.delivery')] : []),
+  ];
+  confirm({
+    title: t('import_center.end.action'),
+    body: left.length ? t('import_center.end.remaining') : t('import_center.status.complete'),
+    lost: left, action: t('import_center.end.action'), waitForReply: true,
+    onConfirm: () => session.isCurrent() && endImport(projectId, preview.confirmation),
+  });
 }
 
 export function ImportCenter({ s, project, navigation }: { s: State; project: Project; navigation: Navigation }) {
   const { shown, next, nextStep, settled, skipped } = navigation;
   const failures = usePreviewFailures(project.id)
     .filter(f => !f.sprintId || !s.sprints.some(sp => sp.id === f.sprintId && sp.phaseId === 'done'));
+  const refused = useRefusedCells(s, project);
   const props: StepProps = { s, project, next };
   return <div class="ic" data-main>
-    <div class="ic-status" role="status">{t(statusText[project.importStatus ?? ImportStatus.IN_PROGRESS])}</div>
+    <div class="ic-header">
+      {project.importEndRequested ? <div class="ic-status" role="status">{t('import_center.status.ending')}</div>
+        : leadEnded(s, project) ? <ImportStopped s={s} project={project} />
+        : <ImportState s={s} project={project} />}
+      {project.importStatus === ImportStatus.IN_PROGRESS && !project.archived &&
+        <button type="button" class="btn sm" disabled={workBusy('project:' + project.id) || projectStage(project.id)?.phaseId === 'publishing'}
+          onClick={() => void confirmEnd(project.id)}>{t('import_center.end.action')}</button>}
+    </div>
     <div class="ic-body">
       <PreviewFailures failures={failures} />
+      <PreviewDecision key={project.id} s={s} project={project} cells={refused} selecting={shown === 'extras'} />
       {shown === 'discover' ? <DiscoverStep key={project.id} {...props} nextStep={nextStep} settled={settled} skipped={skipped} />
         : shown === 'products' ? <ProductsStep {...props} />
-        : shown === 'extras' ? <ExtrasStep key={project.id} {...props} settled={settled} />
+        : shown === 'extras' ? <ExtrasStep key={project.id} {...props} settled={settled} reconsider={refused.length > 0} />
         : <ProgressStep {...props} blockedSprints={failures.map(f => f.sprintId)} />}
     </div>
   </div>;

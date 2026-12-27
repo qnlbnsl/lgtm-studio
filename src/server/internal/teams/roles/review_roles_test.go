@@ -16,7 +16,7 @@ func TestShippedReviewInstructions(t *testing.T) {
 	library := Library{}
 	want := map[webv1.AgentRole][]string{
 		webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD: {
-			"| `write_end_result` |", "| `move_project` |", "after the owner agreed the end result",
+			"after the owner agreed the end result",
 			"team lead", "same_vendor", "tests task",
 			"`proposed`", "`failure_prevented`", "`owner_work`", "`can_defer`",
 			"owner's exclusions", "new proposals", "explicit approval",

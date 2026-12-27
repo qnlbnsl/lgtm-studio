@@ -16,6 +16,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const harnessChoicesTopic = "harness_choices"
@@ -25,7 +26,7 @@ func TestAgentHarnessChoiceReports(t *testing.T) {
 	t.Run("InventoryAndNewestResult", func(t *testing.T) {
 		t.Parallel()
 		f := newLeadRecordsFixture(t)
-		requireRecordsWrite(t, f.db.Migrate(t.Context(), machines.Migrations(), Migrations(), projects.Migrations(), link.Migrations()), "The fixture could not migrate the Link schema.")
+		requireRecordsWrite(t, f.db.Migrate(t.Context(), machines.Migrations(), Migrations(), workflow.Migrations(), projects.Migrations(), link.Migrations()), "The fixture could not migrate the Link schema.")
 		f.service.commands = link.NewState(f.db, f.registry, nil)
 		machine, other := f.machine(t), f.machine(t)
 		f.fixtureStudioSignIn(recordsID(t))
@@ -132,7 +133,7 @@ func TestAgentHarnessChoiceReports(t *testing.T) {
 	t.Run("FourInstalledHarnesses", func(t *testing.T) {
 		t.Parallel()
 		f := newLeadRecordsFixture(t)
-		requireRecordsWrite(t, f.db.Migrate(t.Context(), machines.Migrations(), Migrations(), projects.Migrations(), link.Migrations()), "The fixture could not migrate the Link schema.")
+		requireRecordsWrite(t, f.db.Migrate(t.Context(), machines.Migrations(), Migrations(), workflow.Migrations(), projects.Migrations(), link.Migrations()), "The fixture could not migrate the Link schema.")
 		f.service.commands = link.NewState(f.db, f.registry, nil)
 		machine := f.machine(t)
 		requireRecordsWrite(t, f.write(t, machine, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {

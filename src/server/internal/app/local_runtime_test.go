@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	migratedstore "github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
 )
 
@@ -44,7 +45,18 @@ func (k *testUserKeys) Load(_ context.Context, _, id string) ([]byte, error) {
 	return bytes.Clone(k.key), nil
 }
 
+// localConfig is the configuration of a server whose database already has its tables. The migrations are most of
+// the work of a first start, and TestLocalProfileRestart covers them from an absent data folder.
 func localConfig(t *testing.T) config.Config {
+	t.Helper()
+	cfg := firstStartConfig(t)
+	sqliteCheck(t, makeWorkspace(cfg.DataFolder))
+	migratedstore.SQLiteFile(t, filepath.Join(cfg.DataFolder, "studio.sqlite"), migrations()...)
+	return cfg
+}
+
+// firstStartConfig is the configuration of a server that never ran. Its data folder does not exist.
+func firstStartConfig(t *testing.T) config.Config {
 	t.Helper()
 	values := map[string]string{
 		"LGTM_SERVER_PROFILE": "local",
@@ -60,13 +72,20 @@ func localConfig(t *testing.T) config.Config {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Each frame takes a free port.
+	cfg.DisplayPorts = []int{0}
 	return cfg
 }
 
 func startLocal(t *testing.T, cfg config.Config, keys *testUserKeys) *Server {
 	t.Helper()
+	return startLocalWith(t, cfg, keys, Limits{})
+}
+
+func startLocalWith(t *testing.T, cfg config.Config, keys *testUserKeys, limits Limits) *Server {
+	t.Helper()
 	output := &fixtureLog{}
-	server, err := StartWithLinkSeams(t.Context(), cfg, slog.New(slog.NewJSONHandler(output, nil)), LinkSeams{LocalKeys: keys})
+	server, err := StartWithLinkSeams(t.Context(), cfg, slog.New(slog.NewJSONHandler(output, nil)), LinkSeams{LocalKeys: keys, Limits: limits})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +98,7 @@ func startLocal(t *testing.T, cfg config.Config, keys *testUserKeys) *Server {
 
 func TestLocalProfileRestart(t *testing.T) {
 	t.Parallel()
-	cfg, keys := localConfig(t), new(testUserKeys)
+	cfg, keys := firstStartConfig(t), new(testUserKeys)
 	if _, err := CreateLocalJoinToken(t.Context(), cfg, keys, true); err == nil {
 		t.Fatal("A join command initialized the local server.")
 	}
@@ -224,5 +243,33 @@ func TestLocalAccountSecretsSurviveRestart(t *testing.T) {
 		if err != nil || !found || string(got) != secret {
 			t.Fatal("The protected credential no longer belongs to its original sign-in.")
 		}
+	}
+}
+
+// A start that cannot read the change feed says so and logs what the database answered.
+func TestLocalStartNamesTheFeed(t *testing.T) {
+	t.Parallel()
+	cfg, keys := localConfig(t), new(testUserKeys)
+	server := startLocal(t, cfg, keys)
+	closeApp(t, server)
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(cfg.DataFolder, "studio.sqlite"))
+	sqliteCheck(t, err)
+	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "ALTER TABLE feed_retention RENAME TO feed_retention_gone")
+		return err
+	})
+	db.Close()
+	sqliteCheck(t, err)
+	output := &fixtureLog{}
+	server, err = StartWithLinkSeams(t.Context(), cfg, slog.New(slog.NewJSONHandler(output, nil)), LinkSeams{LocalKeys: keys})
+	if err == nil {
+		closeApp(t, server)
+		t.Fatal("The server started without its change feed.")
+	}
+	if err.Error() != "The server could not follow its SQLite change feed." {
+		t.Errorf("The start ended with %q.", err)
+	}
+	if !strings.Contains(output.String(), "The first read of the change feed errored: The database operation failed.") {
+		t.Errorf("The log does not name the cause: %s", output.String())
 	}
 }

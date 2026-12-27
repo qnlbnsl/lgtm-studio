@@ -4,12 +4,15 @@
 // The four choices follow the rules of a new global chat: only a harness with a working sign-in on that runner is
 // offered, and the model and the effort come from what that sign-in reports. The page remembers the last choice in
 // the browser, so the next analysis and the first question start from it.
+import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { HARNESSES } from '../../data';
 import { href, persist, remember } from '../../lib';
 import { modelOptions } from '../../model-options';
 import { realLeadChoiceOptions, resolveRealLeadChoice } from '../../project-lead';
 import { ofHarness, signInsOffered, usableOn, useSignIns } from '../../server/signins';
+import { useStanding } from '../../server/sign-in-standing';
+import { StandingNotice, standingWord, useHarnessesInNeed } from '../../sign-in-notice';
 import type { SessionScope } from '../../server/sync';
 import { t } from '../../texts';
 import type { State } from '../../types';
@@ -26,6 +29,8 @@ export interface AccountView {
   problem: string;
   /** True when the problem is that no sign-in works on the runner. */
   needsAccount: boolean;
+  /** What is known about the sign-in on the runner, with the way to sign in. Nothing for one that works. */
+  notice: ComponentChildren;
   harnesses: Option[];
   accounts: Option[];
   models: Option[];
@@ -42,10 +47,13 @@ export function useAccount(s: State, scope: SessionScope | null, runnerId: strin
   const [saved, setSaved] = useState<Partial<AccountChoice>>(() => persist<Partial<AccountChoice>>(STORE, {}));
   const offered = scope && runnerId && on ? realLeadChoiceOptions(scope, runnerId)
     .filter(({ harness }) => harness === 'claude' || harness === 'codex') : [];
-  const harness = offered.some((c) => c.harness === saved.harness) ? saved.harness! : offered[0]?.harness ?? '';
+  // A harness whose sign-in does not work on the runner stays in the list with its state.
+  const needy = useHarnessesInNeed(on ? scope : null, s, runnerId, offered.map((c) => c.harness)).filter(({ harness }) => harness === 'claude' || harness === 'codex');
+  const harness = [...offered, ...needy].some((c) => c.harness === saved.harness) ? saved.harness! : offered[0]?.harness ?? needy[0]?.harness ?? '';
   const accounts = ofHarness(rows, harness).filter((a) => a.enabled && usableOn(a, runnerId));
   const signInId = accounts.some((a) => a.id === saved.signInId) && saved.harness === harness
     ? saved.signInId! : offered.find((c) => c.harness === harness)?.signInId ?? '';
+  const standing = useStanding(on ? scope : null, s, 'architecture', harness || undefined, runnerId, signInId);
   const report = scope && signInId ? realLeadChoiceOptions(scope, runnerId, signInId).find((c) => c.harness === harness) : undefined;
   const description = report?.result.case === 'description' ? report.result.value : undefined;
   const models = modelOptions(description?.models ?? []);
@@ -54,12 +62,13 @@ export function useAccount(s: State, scope: SessionScope | null, runnerId: strin
   const effortId = efforts.some((e) => e.id === saved.effortId) ? saved.effortId! : '';
   const machine = s.machines.find((m) => m.id === runnerId);
   const online = machine?.status === 'online';
-  const valid = !!scope && on && online && !!harness && !!signInId && (!signInsOffered() || (ready && accounts.some((a) => a.id === signInId)))
+  const valid = !!scope && on && online && !standing?.held && !!harness && !!signInId && (!signInsOffered() || (ready && accounts.some((a) => a.id === signInId)))
     && !!resolveRealLeadChoice(scope, runnerId, { harness, signInId, ...(modelId && { modelId }), ...(effortId && { effortId }) });
-  const needsAccount = on && online && (!signInsOffered() || ready) && !offered.length;
+  const needsAccount = on && online && (!signInsOffered() || ready) && !offered.length && !needy.length;
   const problem = !on || valid ? ''
     : !online ? t('architecture.account.runner_offline', { runner: machine?.name || runnerName || t('architecture.words.the_runner') })
     : signInsOffered() && !ready ? t('app.app.loading')
+    : standing?.signIn && standing.kind !== 'works' ? ''
     : needsAccount ? t('architecture.account.no_account', { runner: machine?.name || runnerName || t('architecture.words.the_runner') })
     : t('architecture.account.unavailable');
   const choice = { harness, signInId, modelId, effortId };
@@ -67,7 +76,9 @@ export function useAccount(s: State, scope: SessionScope | null, runnerId: strin
   useEffect(() => { if (valid) remember(STORE, choice); }, [valid, harness, signInId, modelId, effortId]);
   return {
     choice, valid, problem, needsAccount,
-    harnesses: offered.map((c) => ({ id: c.harness, label: HARNESSES[c.harness]?.name ?? c.harness })),
+    notice: online && standing?.signIn && <StandingNotice s={s} scope={scope} standing={standing} />,
+    harnesses: [...offered.map((c) => ({ id: c.harness, label: HARNESSES[c.harness]?.name ?? c.harness })),
+      ...needy.map((c) => ({ id: c.harness, label: (HARNESSES[c.harness]?.name ?? c.harness) + ' · ' + standingWord(c.kind) }))],
     accounts: accounts.map((a) => ({ id: a.id, label: a.name })),
     models, efforts,
     pick(change) {
@@ -104,6 +115,7 @@ export function AccountFields({ view, disabled }: { view: AccountView; disabled?
       <Choice label={t('repositories.page.model')} value={choice.modelId} options={view.models} fallback={fallback} onPick={(id) => view.pick({ modelId: id })} />
       <Choice label={t('repositories.page.effort')} value={choice.effortId} options={view.efforts} fallback={fallback} onPick={(id) => view.pick({ effortId: id })} />
     </fieldset>
+    {view.notice}
     {view.problem && <p class="arch-note warn" role="status">{view.problem}{' '}
       {view.needsAccount && <a class="link" href={href('/harnesses')}>{t('ui.page_names.harnesses')}</a>}
     </p>}

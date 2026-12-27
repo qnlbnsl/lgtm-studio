@@ -2,7 +2,7 @@
 
 This document is a design, revised on 2026-12-14 after an independent review.
 It was written against the code at commit `2c84b446`.
-It serves the screens of [the approved add-on interface](2026-12-14-addons-home-and-fonts-ui.md) and its [Add-ons page](../../src/frontend/src/screens/addons-page.tsx).
+It serves the screens of [the approved add-on interface](2026-12-14-addons-home-and-fonts-ui.md) and its [Add-ons page](../../src/client/ui/src/screens/addons-page.tsx).
 The research behind it is in [HACS and Home Assistant](../research/addon-interface/hacs-and-home-assistant.md) and [VS Code, Grafana and Obsidian](../research/addon-interface/vscode-grafana-obsidian.md).
 Anything that does not exist in the code yet is a proposal.
 Claims about today's code name a file and a line.
@@ -71,30 +71,30 @@ The initial package format accepts declarative widgets and dashboards.
 
 | Fact | Where |
 |---|---|
-| Each harness start with tools runs its own MCP server named `lgtm`, as a child of the harness. It serves only that agent. | [`tools.go`](../../src/client/internal/runner/tools.go), lines 26 to 41, and [`fixed.go`](../../src/server/internal/agentfiles/fixed.go), lines 24 to 33. |
+| Each harness start with tools runs its own MCP server named `lgtm`, as a child of the harness. It serves only that agent. | `tools.go`, lines 26 to 41, and [`fixed.go`](../../src/server/internal/agentfiles/fixed.go), lines 24 to 33. |
 | No MCP server answers outside callers. | The router in [`server.go`](../../src/server/internal/api/server.go), lines 989 to 1038, has no MCP path. |
 | The server picks the local encrypted vault or OpenBao at start. | [`start.go`](../../src/server/internal/app/start.go), lines 370 to 388, and [`runtime.go`](../../src/server/internal/app/runtime.go), lines 65 to 73. |
 | OpenBao's policy for the server lists each secret path it may use. It has no path for add-ons. | [`openbao-server-policy.hcl`](../../deploy/openbao-server-policy.hcl), lines 1 to 55. |
 | Tool secrets keep their name in the database and their value in the vault. The website never receives a value. | [`agentfiles/secrets.go`](../../src/server/internal/agentfiles/secrets.go), lines 88 to 110, and [`agent_files.proto`](../../src/contracts/proto/lgtm/v1/agent_files.proto), lines 277 to 282. |
-| The client gives a start's secrets to the harness as environment variables. | [`start_secrets.go`](../../src/client/internal/runner/start_secrets.go), lines 126 to 137, and [`guard_common.go`](../../src/client/internal/runner/guard_common.go), lines 356 to 360. |
+| The client gives a start's secrets to the harness as environment variables. | [`start_secrets.go`](../../src/runner/internal/agents/start_secrets.go), lines 126 to 137, and [`guard_common.go`](../../src/runner/internal/agents/guard_common.go), lines 356 to 360. |
 | The server reads one JSON file at a link today, `LGTM_RELEASE_URL`. The link must be HTTPS or loopback HTTP. The read takes at most 10 seconds and accepts at most 64 kibibytes. Its HTTP client follows redirects without checking them again. | [`config.go`](../../src/server/internal/config/config.go), lines 271 to 287, [`status.go`](../../src/server/internal/settings/status.go), lines 106 to 134, and [`service.go`](../../src/server/internal/settings/service.go), lines 70 to 72. |
 | The shipped model list is built into the server and is not fetched. | [`model_list.go`](../../src/server/internal/teams/selection/model_list.go), lines 9 to 14. |
 | The server reports version `0.1.0`. | [`session.go`](../../src/server/internal/api/session.go), line 23. |
-| The website keeps its preferences, including widget order, in the browser's storage. | [`lib.tsx`](../../src/frontend/src/lib.tsx), lines 294 to 303, and [`actions.ts`](../../src/frontend/src/actions.ts), line 72. |
-| Home's "Needs attention" table has the columns, filters and counts that the approved interface keeps. | [`home.tsx`](../../src/frontend/src/screens/home.tsx), lines 28 to 47 and 177 to 223. |
-| Requests have four kinds: question, approval, merge and failed. | [`types.ts`](../../src/frontend/src/types.ts), line 137. |
+| The website keeps its preferences, including widget order, in the browser's storage. | [`lib.tsx`](../../src/client/ui/src/lib.tsx), lines 294 to 303, and [`actions.ts`](../../src/client/ui/src/actions.ts), line 72. |
+| Home's "Needs attention" table has the columns, filters and counts that the approved interface keeps. | [`home.tsx`](../../src/client/ui/src/screens/home.tsx), lines 28 to 47 and 177 to 223. |
+| Requests have four kinds: question, approval, merge and failed. | [`types.ts`](../../src/client/ui/src/types.ts), line 137. |
 | The workflow-run watch is scoped to one project or one repository, and sends its newest 200 runs. A run has a name, a branch, a state and test counts, but repository and project as identifiers only. | [`actions.proto`](../../src/contracts/proto/lgtm/v1/actions.proto), lines 182 to 220 and 300 to 312. |
 | Usage can be grouped by project, stage, account or agent, but not by repository. | [`usage.proto`](../../src/contracts/proto/lgtm/v1/usage.proto), lines 161 to 172. |
 | A request record holds the question or permission. It has no pull request number, review count or merge status. | [`requests.proto`](../../src/contracts/proto/lgtm/v1/requests.proto), lines 80 to 133. |
 | The website's service handlers act for the website session. | For example [`actions/service.go`](../../src/server/internal/actions/service.go), lines 635 to 638. |
-| The session cookie is HTTP-only. The website sends it with every call to a real server. | [`cookie.go`](../../src/server/internal/auth/cookie.go), lines 40 to 50, and [`api.ts`](../../src/frontend/src/server/api.ts), lines 97 to 100. |
-| In sample mode, the website loads the mock server's engine and serves its routes inside the page. | [`api.ts`](../../src/frontend/src/server/api.ts), lines 90 to 95, and [`engine.ts`](../../src/mock-server/src/engine.ts), line 222. |
+| The session cookie is HTTP-only. The website sends it with every call to a real server. | [`cookie.go`](../../src/server/internal/auth/cookie.go), lines 40 to 50, and [`api.ts`](../../src/client/ui/src/server/api.ts), lines 97 to 100. |
+| In sample mode, the website loads the mock server's engine and serves its routes inside the page. | [`api.ts`](../../src/client/ui/src/server/api.ts), lines 90 to 95, and `engine.ts`, line 222. |
 | The server image is a static image with no shell, Git or Node.js. | [`server.Dockerfile`](../../deploy/server.Dockerfile), line 45. |
-| The client's sandbox is bubblewrap on Linux and Seatbelt on macOS. Other systems have none. | [`sandbox.go`](../../src/client/internal/sandbox/sandbox.go), lines 1 to 6, and [`sandbox_other.go`](../../src/client/internal/sandbox/sandbox_other.go), lines 1 to 15. |
-| The agent's launch adds its checkout, Git, tool sockets and credentials to the sandbox. | [`sandbox_launch.go`](../../src/client/internal/runner/sandbox_launch.go), lines 612 to 659. |
-| The website's status dots are `working`, `waiting`, `failed`, `idle`, `stopped`, `starting` and `paused`. | [`base.css`](../../src/frontend/src/css/base.css), lines 123 to 130. |
-| The terminal reads its font from `--font-mono` when it opens. | [`terminal.tsx`](../../src/frontend/src/live/terminal.tsx), lines 18 to 33. |
-| Studio has one user with one password. Team is not built. | [`config.go`](../../src/server/internal/config/config.go), line 100, and [`setup.tsx`](../../src/frontend/src/screens/setup.tsx), lines 101 to 104. |
+| The client's sandbox is bubblewrap on Linux and Seatbelt on macOS. Other systems have none. | [`sandbox.go`](../../src/runner/internal/sandbox/sandbox.go), lines 1 to 6, and [`sandbox_other.go`](../../src/runner/internal/sandbox/sandbox_other.go), lines 1 to 15. |
+| The agent's launch adds its checkout, Git, tool sockets and credentials to the sandbox. | [`sandbox_launch.go`](../../src/runner/internal/agents/sandbox_launch.go), lines 612 to 659. |
+| The website's status dots are `working`, `waiting`, `failed`, `idle`, `stopped`, `starting` and `paused`. | [`base.css`](../../src/client/ui/src/css/base.css), lines 123 to 130. |
+| The terminal reads its font from `--font-mono` when it opens. | [`terminal.tsx`](../../src/client/ui/src/live/terminal.tsx), lines 18 to 33. |
+| Studio has one user with one password. Team is not built. | [`config.go`](../../src/server/internal/config/config.go), line 100, and [`setup.tsx`](../../src/client/ui/src/screens/setup.tsx), lines 101 to 104. |
 
 ## The first release and what comes later
 
@@ -295,7 +295,7 @@ Studio's widgets are typed parts of the website, not views.
 
 | Key | Sizes | Draws from |
 |---|---|---|
-| `studio/needs-attention` | M, L | Today's table, with its columns, age rule, search, counts, filters, Project and "Show answered" ([`home.tsx`](../../src/frontend/src/screens/home.tsx), lines 28 to 47 and 177 to 223). |
+| `studio/needs-attention` | M, L | Today's table, with its columns, age rule, search, counts, filters, Project and "Show answered" ([`home.tsx`](../../src/client/ui/src/screens/home.tsx), lines 28 to 47 and 177 to 223). |
 | `studio/waiting-on-you` | S, M, L | Agents whose state is `waiting`. |
 | `studio/coming-up` | S, M, L | Account limit resets that the usage watch reports. The mock's forecasts, such as "Full run on dev finishes in 12 min", are sample-only. |
 | `studio/working-now` | S, M, L | Agents whose state is `working`. |
@@ -455,7 +455,7 @@ There is no `read_thread`, because a thread needs a scope that no outside caller
 
 A process is a Node.js program of a Control add-on.
 The client starts it in an **add-on profile**, built from the sandbox's parts.
-It does not reuse the agent's launch, which adds checkouts, Git, tool sockets and credentials ([`sandbox_launch.go`](../../src/client/internal/runner/sandbox_launch.go), lines 612 to 659).
+It does not reuse the agent's launch, which adds checkouts, Git, tool sockets and credentials ([`sandbox_launch.go`](../../src/runner/internal/agents/sandbox_launch.go), lines 612 to 659).
 
 | The process gets | The process does not get |
 |---|---|
@@ -896,8 +896,8 @@ Units A1 and A2 are built, and the built contract is the source of truth for the
 |---|---|
 | Two services, `AddonService` and `HomeService` | [`addons.proto`](../../src/contracts/proto/lgtm/v1/addons.proto), generated into `src/contracts/gen/lgtm/v1/addons_pb.d.ts` and the Go package. |
 | The JSON Schemas of `addon.json` and `addons.json` | `src/contracts/schemas/`, with tests over the worked cases and invalid documents. |
-| The import for screens | [`src/frontend/src/server/addons.ts`](../../src/frontend/src/server/addons.ts), imported as `../server/addons`. |
-| Sample data | [`addons.ts`](../../src/mock-server/src/addons.ts) and [`addon-sample.ts`](../../src/mock-server/src/addon-sample.ts) in the mock server, served in the page in sample mode. |
+| The import for screens | [`src/frontend/src/server/addons.ts`](../../src/client/ui/src/server/addons.ts), imported as `../server/addons`. |
+| Sample data | `addons.ts` and `addon-sample.ts` in the mock server, served in the page in sample mode. |
 
 ### What the screens import
 
@@ -974,7 +974,7 @@ The sample keeps edits for the page's lifetime, never stores a key's value, down
 | Primary action | "Add", "Add with {names}" from `staged.activations`, "Update to {version}" or "Update and allow" from `offer`, or "Refresh". Each is a two-call action. |
 | Foot | "Remove" for every installed add-on except the Studio MCP server. A removed built-in add-on returns to the list people add from. |
 | "Check for updates" | `checkForAddonUpdates`, then `index.readAt`. |
-| "New from a template" and the machine choice | `createFromTemplate`; machines from the existing client watch ([`clients.proto`](../../src/contracts/proto/lgtm/v1/clients.proto), lines 16 to 28). Voice shows "Coming soon". |
+| "New from a template" and the machine choice | `createFromTemplate`; machines from the existing client watch ([`clients.proto`](../../src/contracts/proto/lgtm/v1/runners.proto), lines 16 to 28). Voice shows "Coming soon". |
 | "Callers", in the Studio MCP server's panel | `listMcpCallers`, `createMcpCaller` and `revokeMcpCaller`; "Suspended" while the server is not effectively on. |
 
 ### Home

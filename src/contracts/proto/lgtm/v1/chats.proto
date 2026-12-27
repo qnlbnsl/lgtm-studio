@@ -42,6 +42,8 @@ enum ChatState {
 
 // A global chat has no parent. Every other chat has exactly its scope's parent.
 message Chat {
+  // The latest complete proposal for the creation preview.
+  map<string, string> starter_files = 170;
   string id = 1;
   ChatScope scope = 2;
   string repository_id = 3;
@@ -89,6 +91,8 @@ message ListChatsResponse {
 }
 
 message CreateChatRequest {
+  // Offer the proposal tool in this read-only Studio conversation.
+  bool starter = 170;
   ChatScope scope = 1;
   string repository_id = 2;
   string project_id = 3;

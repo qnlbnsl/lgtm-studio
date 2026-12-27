@@ -27,8 +27,10 @@ import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
-const machine = { id: 'pm-machine', name: 'Preview machine', state: RunnerState.ONLINE, agentLimit: 4 };
-const other = { id: 'pm-other', name: 'Second machine', state: RunnerState.ONLINE, agentLimit: 4 };
+const machine = { id: 'pm-machine', name: 'Preview machine', state: RunnerState.ONLINE, agentLimit: 4, runsAgents: true, runsPreviews: true };
+const other = { id: 'pm-other', name: 'Second machine', state: RunnerState.ONLINE, agentLimit: 4, runsAgents: true, runsPreviews: true };
+const sharing = { ...other, id: 'pm-sharing', name: 'Site host', runsAgents: false };
+const agentOnly = { ...other, id: 'pm-agent', name: 'Agent host', runsPreviews: false };
 const folder = { id: 'pm-folder', runnerId: machine.id, resolvedPath: '/fixture/pm' };
 const repository = { id: 'pm-repo', name: 'Preview repository', mainBranch: 'main', folders: [folder] };
 const project = { id: 'pm-project', name: 'Preview project', leadAgentId: 'pm-lead', repositoryId: repository.id, folderId: folder.id, runnerId: machine.id };
@@ -45,6 +47,8 @@ interface Call { method: string; key: string | null; body: Record<string, unknow
 // The stand-in of a display port. The key passes once and sets a cookie; the script needs the cookie.
 async function displayPort() {
   const keys = new Set<string>();
+  // The end of each key's lease on a clock that the test moves. A key without one does not end.
+  const lease = { now: 0, ends: new Map<string, number>() };
   const seen: { path: string; cookie: string }[] = [];
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
@@ -52,18 +56,23 @@ async function displayPort() {
     seen.push({ path: url.pathname, cookie });
     const key = url.searchParams.get('lgtm_frame');
     const passed = key && keys.has(key) ? key : /lgtm_pass=(\w+)/.exec(cookie)?.[1];
-    if (!passed || !keys.has(passed)) { response.writeHead(404).end(); return; }
+    if (!passed || !keys.has(passed) || (lease.ends.get(passed) ?? Infinity) <= lease.now) { response.writeHead(404).end(); return; }
     if (key) response.setHeader('Set-Cookie', `lgtm_pass=${key}; Path=/; HttpOnly; SameSite=Lax`);
+    if (url.pathname === '/file.txt') { response.writeHead(200, { 'Content-Disposition': 'attachment; filename=file.txt' }).end('file'); return; }
+    if (url.pathname === '/sign-in') {
+      response.writeHead(200, { 'Content-Type': 'text/html', 'X-Frame-Options': 'DENY', 'Cross-Origin-Opener-Policy': 'same-origin' }).end('<!doctype html><title>Sign in</title><a href="/">Continue</a>');
+      return;
+    }
     if (url.pathname === '/app.js') {
       response.writeHead(200, { 'Content-Type': 'text/javascript' }).end("document.getElementById('said').textContent = 'The script ran.';");
     } else {
-      response.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><title>Product</title><h1>Product page</h1><p id="said"></p><script src="/app.js"></script>');
+      response.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><title>Product</title><h1>Product page</h1><p id="said"></p><button onclick="this.textContent = confirm(\'Delete?\')">Delete</button><a href="/file.txt" download>Download</a><a href="/sign-in">Sign in</a><script src="/app.js"></script>');
     }
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
-    origin, keys, seen,
+    origin, keys, seen, lease,
     stop: () => new Promise<void>((done) => { server.closeAllConnections(); server.close(() => done()); }),
   };
 }
@@ -100,6 +109,7 @@ function fixture(display: Display) {
     display.keys.add(key);
     return { id: `frame-${state.frames}`, url: `${display.origin}${path}?lgtm_frame=${key}`, expiresAt: timestampFromMs(Date.now() + 600_000) };
   };
+  const previewsByFrame = new Map<string, ReturnType<typeof frame>>();
   async function* watch<T>(signal: AbortSignal, read: () => T) {
     let wake = () => {};
     const listener = () => wake();
@@ -119,7 +129,7 @@ function fixture(display: Display) {
       services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, ...(state.offered ? [PreviewService.typeName, FileService.typeName, ArchitectureService.typeName] : [])],
     }));
     router.rpc(RunnerService.method.watchRunners, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { runners: [machine, other] } } };
+      yield { change: { case: 'all', value: { runners: [machine, other, sharing, agentOnly] } } };
       await untilAborted(signal);
     });
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -167,14 +177,14 @@ function fixture(display: Display) {
         if (ended.signal.aborted && !context.signal.aborted) throw new ConnectError('The watch fell behind.', Code.Aborted);
       },
       savePreview: (request, context) => {
-        record('savePreview', context, { id: request.id, projectId: request.projectId, repositoryId: request.repositoryId, name: request.name, command: request.command, port: request.port, runnerId: request.runnerId });
+        record('savePreview', context, { id: request.id, projectId: request.projectId, repositoryId: request.repositoryId, name: request.name, command: request.command, useRunningSite: request.useRunningSite, port: request.port, runnerId: request.runnerId });
         const place = placeOf(request);
         const list = previews.get(place) ?? [];
         if (list.some((p) => p.name === request.name && p.id !== request.id)) throw new ConnectError(`The project already has a preview named ${request.name}.`, Code.AlreadyExists);
-        const client = [machine, other].find((m) => m.id === request.runnerId) ?? machine;
+        const client = [machine, other, sharing, agentOnly].find((m) => m.id === request.runnerId) ?? machine;
         const saved = request.id
-          ? Object.assign(list.find((p) => p.id === request.id)!, { name: request.name, command: request.command, port: request.port, runnerId: client.id, runnerName: client.name })
-          : preview(place, { id: `pv-${list.length + 1}-new`, name: request.name, command: request.command, port: request.port, runnerId: client.id, runnerName: client.name });
+          ? Object.assign(list.find((p) => p.id === request.id)!, { name: request.name, command: request.command, useRunningSite: request.useRunningSite, port: request.port, runnerId: client.id, runnerName: client.name })
+          : preview(place, { id: `pv-${list.length + 1}-new`, name: request.name, command: request.command, useRunningSite: request.useRunningSite, port: request.port, runnerId: client.id, runnerName: client.name });
         if (!request.id) list.push(saved);
         previews.set(place, list);
         changed();
@@ -201,8 +211,11 @@ function fixture(display: Display) {
         return {};
       },
       openPreview: (request, context) => {
-        record('openPreview', context, { id: request.id });
-        return { frame: frame('/') };
+        record('openPreview', context, { id: request.id, frameId: request.frameId, ownTab: request.ownTab });
+        const opened = request.frameId ? previewsByFrame.get(request.frameId)! : frame('/');
+        display.lease.ends.set(new URL(opened.url).searchParams.get('lgtm_frame')!, display.lease.now + 600_000);
+        previewsByFrame.set(opened.id, opened);
+        return { frame: opened };
       },
       releasePreview: (request, context) => { record('releasePreview', context, { id: request.id }); return {}; },
     });
@@ -305,6 +318,29 @@ designTest('the website Design view shows Previews and Architecture when the ser
   await expect(page.locator('.bw-pick')).toHaveCount(0);
 });
 
+designTest('a site that is already running saves without a launch command', async ({ page, site }) => {
+  await page.goto(`${site.origin}/#${root}/settings/previews`);
+  await page.getByRole('textbox', { name: 'Name of the new preview', ...exact }).fill('Local site');
+  const machines = page.getByRole('combobox', { name: 'Machine of the new preview', ...exact });
+  await expect(machines.locator('option')).toHaveText([machine.name, other.name, sharing.name]);
+  await machines.selectOption({ label: sharing.name });
+  const choice = page.getByRole('checkbox', { name: 'Already running' });
+  await expect(choice).toBeChecked();
+  await expect(choice).toBeDisabled();
+  await expect(page.getByRole('textbox', { name: 'Command of the new preview', ...exact })).toHaveCount(0);
+  await page.getByRole('textbox', { name: 'Port of the new preview', ...exact }).fill('6007');
+  await page.getByRole('button', { name: 'Add preview', ...exact }).click();
+  await expect(toast(page)).toContainText('Added Local site');
+  expect(site.server.callsOf('savePreview')[0]!.body).toMatchObject({ name: 'Local site', runnerId: sharing.id, useRunningSite: true, command: '', port: 6007 });
+  await page.getByRole('row').filter({ has: page.getByRole('textbox', { name: 'Name of Local site', ...exact }) }).locator('a.bw-state').click();
+  await expect(page.locator('.bw-none code')).toHaveText(/lgtm-runner share-preview pv-\d+-new 6007/);
+  await page.getByRole('button', { name: 'Share site', ...exact }).click();
+  await expect.poll(() => site.server.callsOf('startPreview').length).toBe(1);
+  const error = 'This site has no local registration on the runner.';
+  site.server.setPreview(String(site.server.callsOf('startPreview')[0]!.body.id), { state: PreviewState.FAILED, error });
+  await expect(page.getByText(error, exact)).toBeVisible();
+});
+
 designTest('Settings → Previews adds, changes and removes previews with request keys, and refuses a duplicate name', async ({ page, site }) => {
   await page.goto(`${site.origin}/#${root}/settings/previews`);
   await expect(page.getByRole('textbox', { name: 'Name of Website', ...exact })).toHaveValue('Website');
@@ -317,7 +353,7 @@ designTest('Settings → Previews adds, changes and removes previews with reques
   await expect(toast(page)).toContainText('Added Storybook');
   const added = site.server.callsOf('savePreview')[0];
   keyed(added);
-  expect(added!.body).toEqual({ id: '', projectId: project.id, repositoryId: '', name: 'Storybook', command: 'pnpm storybook', port: 6006, runnerId: other.id });
+  expect(added!.body).toEqual({ id: '', projectId: project.id, repositoryId: '', name: 'Storybook', command: 'pnpm storybook', useRunningSite: false, port: 6006, runnerId: other.id });
   await expect(page.getByRole('textbox', { name: 'Name of Storybook', ...exact })).toHaveValue('Storybook');
   // A change of the command saves when the cursor leaves the field.
   const command = page.getByRole('textbox', { name: 'Command of Website', ...exact });
@@ -366,7 +402,7 @@ designTest('a previews watch that opens again shows the previews as they are now
   await expect(page.getByRole('textbox', { name: 'Name of Website', ...exact })).toBeVisible();
 });
 
-designTest('Previews starts a preview, shows it in a frame with its scripts, reloads, opens a new tab, and stops it', async ({ page, site }) => {
+designTest('Previews starts a preview, shows it in a frame with its scripts, reloads, and stops it', async ({ page, site }) => {
   await page.goto(`${site.origin}/#${root}/design/browser?show=pv-docs`);
   // A failed preview shows its error, and the bar names its machine and port.
   await expect(page.getByText('Docs errored while starting', exact)).toBeVisible();
@@ -387,17 +423,103 @@ designTest('Previews starts a preview, shows it in a frame with its scripts, rel
   await expect(inside.getByRole('heading', { name: 'Product page', ...exact })).toBeVisible();
   await expect(inside.getByText('The script ran.', exact)).toBeVisible();
   const first = await frame.getAttribute('src');
+  // A visible page renews its existing address even when the product has no socket.
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => site.server.callsOf('openPreview').at(-1)?.body.frameId).toMatch(/^frame-/);
+  await expect(frame).toHaveAttribute('src', first!);
+  expect(site.server.callsOf('releasePreview')).toEqual([]);
   // Reload opens a new address and gives the first one back.
   await page.getByRole('button', { name: 'Reload', ...exact }).click();
   await expect(frame).not.toHaveAttribute('src', first!);
   await expect.poll(() => site.server.callsOf('releasePreview').length).toBeGreaterThanOrEqual(1);
-  // The new tab opens the frame's address.
-  const second = await frame.getAttribute('src');
-  await expect(page.getByRole('link', { name: 'Open in a new tab', ...exact })).toHaveAttribute('href', second!);
   // Stop sends the request with a key.
   await page.getByRole('button', { name: 'Stop', ...exact }).click();
   await expect(page.getByText('Website is not running', exact)).toBeVisible();
   keyed(site.server.callsOf('stopPreview')[0]);
+});
+
+designTest('Open in a new tab opens the bare page, renews it from a hidden window, and gives it back when it closes', async ({ page, site }) => {
+  await page.clock.install();
+  site.server.setPreview('pv-web', { state: PreviewState.RUNNING });
+  await page.goto(`${site.origin}/#${root}/design/previews?show=pv-web`);
+  const link = page.getByRole('button', { name: 'Open in a new tab', ...exact });
+  const open = async () => {
+    const popup = page.waitForEvent('popup');
+    await link.click();
+    const tab = await popup;
+    await expect(tab.getByText('The script ran.', exact)).toBeVisible();
+    return { tab, frame: 'frame-' + site.server.state.frames };
+  };
+  const { tab, frame } = await open();
+  // The tab holds the site itself, at its full size, and the site cannot reach Studio.
+  expect(new URL(tab.url()).origin).toBe(site.display.origin);
+  expect(await tab.evaluate(() => [innerWidth, innerHeight, window.opener, document.referrer])).toEqual([page.viewportSize()!.width, page.viewportSize()!.height, null, '']);
+  expect(site.server.callsOf('openPreview').at(-1)?.body).toEqual({ id: 'pv-web', frameId: '', ownTab: true });
+  tab.once('dialog', (dialog) => void dialog.accept());
+  await tab.getByRole('button', { name: 'Delete', ...exact }).click();
+  await expect(tab.getByRole('button', { name: 'true', ...exact })).toBeVisible();
+  const download = tab.waitForEvent('download');
+  await tab.getByRole('link', { name: 'Download', ...exact }).click();
+  expect((await download).suggestedFilename()).toBe('file.txt');
+
+  // Studio is hidden for longer than the lease, and its timers run once a minute.
+  await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { get: () => 'hidden' }));
+  const renewals = () => site.server.callsOf('openPreview').filter((call) => call.body.frameId === frame).length;
+  for (let minute = 0; minute < 25; minute++) {
+    const before = renewals();
+    site.display.lease.now += 60_000;
+    await page.clock.fastForward(60_000);
+    if (minute % 2) await expect.poll(renewals).toBeGreaterThan(before);
+  }
+  await tab.reload();
+  await expect(tab.getByText('The script ran.', exact)).toBeVisible();
+  // Leaving the Previews screen gives back its own frame and keeps the tab.
+  await page.goto(`${site.origin}/#${root}/settings/previews`);
+  const count = renewals();
+  await page.clock.fastForward(120_000);
+  await expect.poll(renewals).toBeGreaterThan(count);
+  const released = () => site.server.callsOf('releasePreview').map((call) => call.body.id);
+  expect(released()).not.toContain(frame);
+  await tab.close();
+  await page.clock.fastForward(60_000);
+  await expect.poll(released).toContain(frame);
+  const last = renewals();
+  await page.clock.fastForward(300_000);
+  await page.waitForTimeout(200);
+  expect(renewals()).toBe(last);
+
+  // A sign-in page that forbids frames and isolates itself opens, and leads back to the site.
+  await page.goto(`${site.origin}/#${root}/design/previews?show=pv-web`);
+  const { tab: signIn } = await open();
+  await signIn.getByRole('link', { name: 'Sign in', ...exact }).click();
+  await expect(signIn).toHaveTitle('Sign in');
+  await page.clock.fastForward(60_000);
+  await signIn.getByRole('link', { name: 'Continue', ...exact }).click();
+  await expect(signIn.getByText('The script ran.', exact)).toBeVisible();
+});
+
+designTest('the desktop hands the bare page to the browser and renews one tab for each preview', async ({ page, site }) => {
+  await page.clock.install();
+  site.server.setPreview('pv-web', { state: PreviewState.RUNNING });
+  await page.goto(`${site.origin}/#${root}/design/previews?show=pv-web`);
+  const link = page.getByRole('button', { name: 'Open in a new tab', ...exact });
+  await expect(link).toBeVisible();
+  await page.evaluate(() => {
+    const opened: string[] = [];
+    Object.assign(window, { opened, studioDesktop: { site: 'server', command: async () => ({}), listen: () => () => {} },
+      open: (url: string) => { opened.push(url); return null; } });
+  });
+  const opened = () => page.evaluate(() => (window as unknown as { opened: string[] }).opened);
+  const tabs = () => site.server.callsOf('openPreview').filter((call) => call.body.ownTab).length;
+  await link.click();
+  await expect.poll(async () => (await opened()).length).toBe(1);
+  expect(new URL((await opened())[0]!).origin).toBe(site.display.origin);
+  expect(tabs()).toBe(1);
+  const first = 'frame-' + site.server.state.frames;
+  await page.clock.fastForward(130_000);
+  await expect.poll(() => site.server.callsOf('openPreview').filter((call) => call.body.frameId === first).length).toBe(1);
+  await link.click();
+  await expect.poll(() => site.server.callsOf('releasePreview').map((call) => call.body.id)).toContain(first);
 });
 
 designTest('the first Start after Stop uses a fresh key when the earlier Start reply was lost', async ({ page, site }) => {

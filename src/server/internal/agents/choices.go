@@ -144,7 +144,7 @@ WHERE hc.machine_id = $1 AND hc.harness = $2 AND hc.present`, machineID, harness
 
 // QueueHarnessInstall requests an installation and tracks the resulting description. The caller
 // checked the inventory and holds the machine lock.
-func (s *Service) QueueHarnessInstall(ctx context.Context, tx *store.Tx, machineID, harness string) (string, error) {
+func (s *Service) QueueHarnessInstall(ctx context.Context, tx *store.Tx, machineID, harness, localURL string) (string, error) {
 	var pending bool
 	err := tx.QueryRow(ctx, `
 SELECT EXISTS (
@@ -156,6 +156,9 @@ SELECT EXISTS (
 	}
 	if pending {
 		return "", connect.NewError(connect.CodeFailedPrecondition, errors.New("This harness is already being installed on the machine."))
+	}
+	if harness == "opencode" {
+		return s.queueProfileDescription(ctx, tx, machineID, &linkv1.DescribeHarness{Harness: harness, Install: true, LocalModelUrl: localURL})
 	}
 	signIn, err := s.chooseLeadSignIn(ctx, tx, machineID, harness, nil)
 	if err != nil {
@@ -260,13 +263,25 @@ func (s *Service) ApplyHarnessDescribed(ctx context.Context, tx *store.Tx, machi
 		if current, err := link.CurrentRegistryCheck(ctx, tx, machineID, report.CommandId, command, check.Revision); err != nil || !current {
 			return err
 		}
-		if err := s.signIns.Outcome(ctx, tx, machineID, command.GetSignInId(), check.Works, nil); err != nil {
-			return err
-		}
 		if !check.Works {
 			if _, known := webv1.RegistryCheckFailure_name[int32(check.Failure)]; !known {
 				return link.ErrInvalidMessage
 			}
+			// A check that could not run says nothing about the account.
+			// Retain a verified profile for this revision and retry the check.
+			if check.Failure != webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED {
+				tag, err := tx.Exec(ctx, `UPDATE sign_in_machines SET check_failure=$3
+ WHERE sign_in_id=$1 AND machine_id=$2 AND state='works'
+ AND description_revision=session_revision AND harness_description IS NOT NULL`, command.GetSignInId(), machineID, int32(check.Failure))
+				if err != nil || tag.RowsAffected() != 0 {
+					return err
+				}
+			}
+		}
+		if err := s.signIns.Outcome(ctx, tx, machineID, command.GetSignInId(), check.Works, nil); err != nil {
+			return err
+		}
+		if !check.Works {
 			_, err = tx.Exec(ctx, `UPDATE sign_in_machines SET check_failure=$3, harness_description=NULL WHERE sign_in_id=$1 AND machine_id=$2 AND state='refused'`,
 				command.GetSignInId(), machineID, int32(check.Failure))
 			return err
@@ -342,6 +357,7 @@ func harnessChoiceResult(harness string, report *linkv1.HarnessDescribed) *webv1
 		}
 		translated := &webv1.HarnessDescription{
 			AdapterVersion:      description.GetAdapterVersion(),
+			LocalModelFailure:   description.GetLocalModelFailure(),
 			SignedIn:            description.GetSignedIn(),
 			Cut:                 description.GetCut(),
 			Modes:               translateHarnessOptions(description.GetModes()),

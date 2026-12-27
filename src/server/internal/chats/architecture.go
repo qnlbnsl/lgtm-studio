@@ -9,6 +9,7 @@ import (
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/architecture"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -26,7 +27,7 @@ import (
 // in the caller's transaction and read no web session.
 type ArchitectureRuntime interface {
 	// StartArchitectureChat starts the dedicated agent for a chat and returns the agent.
-	StartArchitectureChat(ctx context.Context, tx *store.Tx, chatID string, req *webv1.CreateChatRequest) (string, error)
+	StartArchitectureChat(ctx context.Context, tx *store.Tx, chatID, repositoryID string, req *webv1.CreateChatRequest) (string, error)
 	// SendArchitectureMessage adds a message as the person would. It reports false when the agent
 	// can no longer take one.
 	SendArchitectureMessage(ctx context.Context, tx *store.Tx, agentID, text string) (bool, error)
@@ -51,8 +52,19 @@ const architectureTitle = "Architecture"
 
 // Start creates the conversation of a repository and starts its agent with the opening message,
 // in the caller's transaction. It first ends every earlier live conversation of the repository,
-// so that a repository has at most one. The earlier conversations stay readable as history.
+// so that a repository has at most one. The earlier conversations stay readable as history. The
+// agents that describe shares of the map are not conversations of the person, and they stay.
 func (c *ArchitectureConversations) Start(ctx context.Context, tx *store.Tx, repositoryID string, choice architecture.AgentChoice, title, opening string) (architecture.Conversation, error) {
+	return c.start(ctx, tx, repositoryID, choice, title, opening, false)
+}
+
+// StartDescriber starts an agent that describes a share of the map, beside the conversation of the
+// repository. It has the same tools and rules, and no list shows its conversation.
+func (c *ArchitectureConversations) StartDescriber(ctx context.Context, tx *store.Tx, repositoryID string, choice architecture.AgentChoice, title, opening string) (architecture.Conversation, error) {
+	return c.start(ctx, tx, repositoryID, choice, title, opening, true)
+}
+
+func (c *ArchitectureConversations) start(ctx context.Context, tx *store.Tx, repositoryID string, choice architecture.AgentChoice, title, opening string, describer bool) (architecture.Conversation, error) {
 	none := architecture.Conversation{}
 	if c == nil || c.runtime == nil {
 		return none, errUnavailable
@@ -82,8 +94,8 @@ func (c *ArchitectureConversations) Start(ctx context.Context, tx *store.Tx, rep
 	}
 	earlier, err := architectureAgents(ctx, tx, `
 SELECT c.agent_id FROM chats c JOIN agents a ON a.id = c.agent_id
-WHERE c.architecture_repository_id = $1 AND a.state NOT IN ('stopped', 'failed')
-ORDER BY c.id`, repositoryID)
+WHERE c.architecture_repository_id = $1 AND a.state NOT IN ('stopped', 'failed') AND NOT c.architecture_describer AND NOT $2
+ORDER BY c.id`, repositoryID, describer)
 	if err != nil {
 		return none, err
 	}
@@ -96,13 +108,13 @@ ORDER BY c.id`, repositoryID)
 	if err != nil {
 		return none, err
 	}
-	agentID, err := c.runtime.StartArchitectureChat(ctx, tx, id, request)
+	agentID, err := c.runtime.StartArchitectureChat(ctx, tx, id, repositoryID, request)
 	if err != nil {
 		return none, err
 	}
 	if _, err := tx.Exec(ctx, `
-INSERT INTO chats (id, scope, agent_id, title, architecture_repository_id) VALUES ($1, 'global', $2, $3, $4)`,
-		id, agentID, title, repositoryID); err != nil {
+INSERT INTO chats (id, scope, agent_id, title, architecture_repository_id, architecture_describer) VALUES ($1, 'global', $2, $3, $4, $5)`,
+		id, agentID, title, repositoryID, describer); err != nil {
 		return none, err
 	}
 	return architecture.Conversation{ChatID: id, AgentID: agentID}, nil
@@ -144,13 +156,21 @@ WHERE c.id = $1 AND NOT r.removed`, chatID).Scan(&agentID)
 
 // Busy checks the live agent before a job or a different graph takes over its tools.
 // The caller holds the repository lock shared with question delivery.
-func (c *ArchitectureConversations) Busy(ctx context.Context, tx *store.Tx, chatID string) (bool, error) {
+func (c *ArchitectureConversations) Busy(ctx context.Context, q machines.Querier, chatID string) (bool, error) {
 	var busy bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (
+	err := q.QueryRow(ctx, `SELECT EXISTS (
  SELECT 1 FROM chats c JOIN agents a ON a.id = c.agent_id
  WHERE c.id = $1 AND c.architecture_repository_id IS NOT NULL AND a.state IN ('starting','working')
 )`, chatID).Scan(&busy)
 	return busy, err
+}
+
+// Machines returns the machines of the agent of a conversation and of every agent of the repository
+// that still lives. A start ends those, and a message or a stop reaches the first.
+func (c *ArchitectureConversations) Machines(ctx context.Context, q machines.Querier, repositoryID, chatID string) ([]string, error) {
+	return architectureAgents(ctx, q, `
+SELECT DISTINCT a.machine_id FROM chats c JOIN agents a ON a.id = c.agent_id
+WHERE c.architecture_repository_id = $1 AND (c.id = $2 OR a.state NOT IN ('stopped', 'failed'))`, repositoryID, chatID)
 }
 
 // Interrupt asks the agent of a conversation to stop, for a person who cancels an analysis while
@@ -176,22 +196,43 @@ func (c *ArchitectureConversations) Interrupt(ctx context.Context, tx *store.Tx,
 
 // Ended reports whether the agent of a conversation failed or stopped. A runner that cannot run
 // the Architecture tools, such as an older one, refuses the start, and its agent fails without a
-// turn. The job then stops waiting for the agent's plan.
-func (c *ArchitectureConversations) Ended(ctx context.Context, tx *store.ReadTx, chatID string) (bool, error) {
+// turn. The job then stops waiting for the agent's plan, and the sentence names the cause.
+func (c *ArchitectureConversations) Ended(ctx context.Context, tx *store.ReadTx, chatID string) (bool, string, error) {
 	if !identifier.MatchString(chatID) {
-		return true, nil
+		return true, "", nil
 	}
-	var state string
+	var state, reason string
 	err := tx.QueryRow(ctx, `
-SELECT a.state FROM chats c JOIN agents a ON a.id = c.agent_id
-WHERE c.id = $1 AND c.architecture_repository_id IS NOT NULL`, chatID).Scan(&state)
+SELECT a.state, coalesce(a.failure_reason, '') FROM chats c JOIN agents a ON a.id = c.agent_id
+WHERE c.id = $1 AND c.architecture_repository_id IS NOT NULL`, chatID).Scan(&state, &reason)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return true, nil
+		return true, "", nil
 	}
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
-	return state == "failed" || state == "stopped", nil
+	return state == "failed" || state == "stopped", architectureFailures[reason], nil
+}
+
+// architectureFailures are the sentences of the reasons for which an agent does not start. The chat
+// of the agent shows the same ones.
+var architectureFailures = map[string]string{
+	"adapter_missing":        "The machine has no adapter for the agent.",
+	"account_unreadable":     "Studio could not verify the selected account on this machine.",
+	"account_changed":        "Studio could not verify the selected account on this machine.",
+	"choice_refused":         "The harness refused the selected agent choice.",
+	"folder_changed":         "The repository folder changed.",
+	"folder_missing":         "The repository folder is missing.",
+	"instructions_missing":   "The machine could not fetch the role instructions.",
+	"isolation_unavailable":  "Isolation unavailable on this machine.",
+	"machine_did_not_answer": "The machine did not answer.",
+	"machine_removed":        architecture.MachineRemoved,
+	"process_ended":          "The agent's process ended.",
+	"signed_out":             architecture.HarnessSignedOut,
+	"start_interrupted":      "The agent's start was interrupted.",
+	"start_not_delivered":    "The machine did not take the start command.",
+	"start_report_refused":   "The adapter reported an unexpected tool server, plugin, or skill.",
+	"start_timed_out":        "The agent did not start in time.",
 }
 
 type agentQuerier interface {

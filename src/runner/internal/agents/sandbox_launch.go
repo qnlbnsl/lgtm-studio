@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,9 +34,8 @@ import (
 type sandboxLaunch struct {
 	// GlobalChat uses only the verified runtime and this chat's managed sign-in.
 	GlobalChat bool `json:",omitempty"`
-	// ArchitectureTools lets a global chat reach the tool server of its start. Only the start of the
-	// dedicated Architecture agent sets it (decision of 2026-12-15). Every other global chat has no
-	// tool server and no tool socket.
+	// ArchitectureTools mounts the isolated tool socket for Architecture or
+	// starter chats. The ticket grants only the tools of the specific start.
 	ArchitectureTools bool `json:",omitempty"`
 	// ExternalCodex is the fixed checkout policy of a verified Seatbelt launch.
 	ExternalCodex  string `json:",omitempty"`
@@ -58,7 +58,7 @@ type sandboxLaunch struct {
 	RunnerProgram string `json:",omitempty"`
 	// ToolSocket is the socket of the start's tool server, or empty without tools.
 	ToolSocket string `json:",omitempty"`
-	// RelaySocket is the usage relay's socket for this Codex launch.
+	// RelaySocket is the socket of the Codex usage relay or the OpenCode model relay.
 	RelaySocket string `json:",omitempty"`
 	// HookSocket is the keeper's socket of the hooks of an interactive start (native_gate.go).
 	HookSocket string `json:",omitempty"`
@@ -71,23 +71,12 @@ type sandboxLaunch struct {
 	// read-only at its own path.
 	AttachmentsFolder string `json:",omitempty"`
 	// Scope starts the sandbox in the agents' slice, when the machine has limits (rule 51e).
-	Scope *sandboxScope `json:",omitempty"`
+	Scope *sandbox.Scope `json:",omitempty"`
 	// Pasta gives the sandbox a private network joined by this pasta (sprint B, rule 52). Empty
 	// shares the machine's network, on a machine whose private network does not work (rule 57).
 	Pasta string `json:",omitempty"`
 	// PastaSHA256 checks a pinned copy that is not owned by root.
 	PastaSHA256 [32]byte `json:",omitempty"`
-}
-
-// sandboxScope is the command line of a systemd user scope in the agents' slice, which comes before
-// the sandbox's, and the variables with which systemd-run reaches the user's manager. The scope
-// removes those variables before the sandbox starts.
-type sandboxScope struct {
-	Prefix    []string
-	Variables []string `json:",omitempty"`
-	Systemctl string   `json:",omitempty"`
-	// Unit is assigned by the guard supervisor for this invocation.
-	Unit string `json:",omitempty"`
 }
 
 // errIsolationUnavailable fails a start on a machine whose sandbox did not pass its probe, or whose
@@ -434,7 +423,7 @@ func (i *Isolation) attach(launch adapterLaunch, result sandbox.Result, digest [
 	}
 	if result.Limits != nil && i.limiter != nil {
 		if prefix := i.limiter.Wrap(sandbox.Command{}).Args; len(prefix) > 0 {
-			box.Scope = &sandboxScope{Prefix: prefix, Variables: slices.Clone(i.opts.ScopeVariables), Systemctl: i.limiter.ControlProgram()}
+			box.Scope = &sandbox.Scope{Prefix: prefix, Variables: slices.Clone(i.opts.ScopeVariables), Systemctl: i.limiter.ControlProgram()}
 		}
 	}
 	// Sprint B: a machine whose private network works gives each start its own (rules 52 and 57).
@@ -448,6 +437,9 @@ func (i *Isolation) attach(launch adapterLaunch, result sandbox.Result, digest [
 	launch.Sandbox = box
 	if globalChat {
 		return launch, nil
+	}
+	if launch.Harness == openCodeHarness {
+		box.RelaySocket = launch.LocalSocket
 	}
 	box.RunnerProgram = i.opts.RunnerProgram
 	box.GitFolder = trustedGitFolder(agentFolder, i.opts.StateFolder, i.opts.Home)
@@ -610,10 +602,8 @@ func validSandboxLaunch(launch adapterLaunch) bool {
 	return true
 }
 
-// validGlobalChatTools checks the tools of a global chat's launch for the guard. A global chat has
-// no tool server and no tool socket. The one exception is the dedicated Architecture agent: its
-// tool server is the runner program in the role tools, on the socket that its sandbox shows, and
-// its harness is one of the two that a global chat may use.
+// A global chat with a tool grant uses the runner program on the sandbox
+// socket and one of the two harnesses that support global chat.
 func validGlobalChatTools(launch adapterLaunch) bool {
 	box, tools := launch.Sandbox, launch.Tools
 	if !box.ArchitectureTools {
@@ -705,7 +695,9 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	}
 	// Sprint B: the private network checks its pasta again, and the start fails rather than share
 	// the machine's network that the probe did not choose.
-	if box.Pasta != "" {
+	if launch.Harness == openCodeHarness {
+		plan.LoopbackOnly = true
+	} else if box.Pasta != "" {
 		var err error
 		if box.PastaSHA256 != ([32]byte{}) {
 			err = plan.UsePinnedPrivateNetwork(box.Pasta, box.PastaSHA256)
@@ -724,7 +716,9 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	// installation paths and fixed tool settings after filtering.
 	env = box.Development.Apply(env)
 	argv := append([]string{launch.Program}, launch.Args...)
-	if launch.Registry {
+	if launch.Harness == openCodeHarness {
+		argv = []string{box.RunnerProgram, OpenCodeRole, launch.Program, box.RelaySocket, launch.LocalModel, strconv.Itoa(int(launch.LocalContext)), box.AttachmentsFolder}
+	} else if launch.Registry {
 		argv, err = registryArgv(launch, argv)
 		if err != nil {
 			plan.Close()
@@ -744,7 +738,7 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	// sandbox when pasta fails. A sandbox that never starts ends the wait when the plan closes.
 	plan.JoinNetwork()
 	if scope := box.Scope; scope != nil {
-		command.Args = append(scope.commandPrefix(), command.Args...)
+		command.Args = append(scope.CommandPrefix(), command.Args...)
 		command.Path = scope.Prefix[0]
 		// systemd-run reaches the user's manager through these, and the scope removes them inside.
 		env = append(slices.Clone(env), scope.Variables...)

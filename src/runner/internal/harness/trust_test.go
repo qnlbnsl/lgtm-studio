@@ -5,9 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
-	"syscall"
 	"testing"
+
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/toolpath"
 )
 
 // The tests of issue 1834: no executable in a checkout, or in a folder that a checkout or
@@ -127,7 +127,8 @@ func TestScanReportsHarnessInUntrustedFolder(t *testing.T) {
 			dir := c.build(t)
 			claude := writeFake(t, dir, "claude", `: > "$0.ran"
 `+standinVersion)
-			got := Scan(context.Background(), ScanOptions{SearchPath: []string{dir}, Home: t.TempDir()})
+			home := t.TempDir()
+			got := scan(context.Background(), ScanOptions{SearchPath: []string{dir}, Home: home}, toolpath.StrictCheck(home), toolpath.SystemFolders())
 			if exists(claude + ".ran") {
 				t.Error("the scan ran a harness in an untrusted folder")
 			}
@@ -187,19 +188,7 @@ lgtm-test-runtime`)
 	}
 	system := []string{t.TempDir(), t.TempDir()}
 	search := []string{untrusted, runtimeBin, bin, launcherBin, runtimeBin, system[0]}
-	// The fixture keeps the file checks when the sandbox remaps ownership of
-	// the root and places a read-only marker named .git in the temporary folder.
-	root, err := os.Stat("/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rootUID := root.Sys().(*syscall.Stat_t).Uid
-	policy := trustPolicy{
-		owners:    func(uid uint32) bool { return uid == rootUID || uid == uint32(os.Geteuid()) },
-		sticky:    true,
-		gitExempt: []string{"/tmp"},
-	}
-
+	policy := toolpath.ToolCheck(home)
 	got := scan(context.Background(), ScanOptions{SearchPath: search, Home: home}, policy, system)
 	if f := find(t, got, Claude); !f.Installed || f.Version != "2.1.325" || f.Path != filepath.Join(bin, "claude") {
 		t.Errorf("claude is %+v, want installed with 2.1.325 from %s", f, bin)
@@ -215,20 +204,5 @@ lgtm-test-runtime`)
 		if path := childPath(t, fake); !slices.Equal(path, want) {
 			t.Errorf("the search path of %s is %q, want %q", fake, path, want)
 		}
-	}
-}
-
-func TestTrustedSystemFoldersAreOwnedByRoot(t *testing.T) {
-	t.Parallel()
-	for _, dir := range trustedSystemFolders() {
-		if !slices.Contains(systemFolders, dir) {
-			t.Errorf("%s is not a system folder", dir)
-		}
-		if !walkTrusted(dir, rootPolicy) || strings.Contains(dir, "..") {
-			t.Errorf("%s does not pass the check of the system folders", dir)
-		}
-	}
-	if os.Geteuid() != 0 && walkTrusted(t.TempDir(), rootPolicy) {
-		t.Error("a folder of this user passes the check of the system folders")
 	}
 }

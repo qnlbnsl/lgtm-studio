@@ -25,8 +25,8 @@ func pendingRestore(ctx context.Context, tx *store.Tx, agent string) (source, se
 	return source, session, err
 }
 
-// The destination has a different thread. Keep answers on their original
-// questions and settle them only when the transfer becomes permanent.
+// The destination has a different thread. Keep the messages in their original
+// thread and settle them only when the transfer becomes permanent.
 func (s *Service) retireTransferredAnswers(ctx context.Context, tx *store.Tx, source string) error {
 	var machine, reason string
 	if err := tx.QueryRow(ctx, "SELECT machine_id,coalesce(failure_reason,'') FROM agents WHERE id=$1", source).Scan(&machine, &reason); err != nil {
@@ -43,7 +43,7 @@ func (s *Service) retireTransferredAnswers(ctx context.Context, tx *store.Tx, so
 			return err
 		}
 	}
-	if err := s.retireWaitingMessages(ctx, tx, source, waitingRetirement{answers: true}); err != nil {
+	if err := s.retireWaitingMessages(ctx, tx, source, waitingRetirement{answers: true, otherMessages: true}); err != nil {
 		return err
 	}
 	return retireWaitingAnswerNotices(ctx, tx, source)

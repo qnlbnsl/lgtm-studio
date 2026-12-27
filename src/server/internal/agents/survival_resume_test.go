@@ -97,13 +97,16 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND number = $2 AND 
     AND text = $3 AND origin = 'lgtm_studio' AND start_id = $4)`, lead.agent, opening, restartMessage, resumedLead.start) {
 			t.Error("The resumed turn does not open with the fixed message of a restart from LGTM Studio.")
 		}
-		if f.messageWaits(t, lead, item) || storetest.Scalar[string](t, f.observer,
-			"SELECT coalesce(delivery, 'sent') FROM thread_items WHERE agent_id = $1 AND number = $2", lead.agent, item) != "sent" {
-			t.Error("The carried message still waits or was marked as not delivered.")
+		if !f.messageWaits(t, lead, item) {
+			t.Error("The carried message left the queue before the start had it.")
 		}
 		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 			return f.service.ApplyAgentStarted(ctx, tx, f.connected, resumedLead.started(newRun))
 		})
+		if f.messageWaits(t, lead, item) || storetest.Scalar[string](t, f.observer,
+			"SELECT delivery FROM thread_items WHERE agent_id = $1 AND number = $2", lead.agent, item) != "steered" {
+			t.Error("The start had the carried message, and the message still waits.")
+		}
 		record := f.record(t, lead.agent)
 		if record.GetState() != webv1.AgentState_AGENT_STATE_WORKING || record.LostAt != nil || f.resumeMark(t, lead) != "" ||
 			!storetest.Scalar[bool](t, f.observer, "SELECT active_turn = $2 FROM agents WHERE id = $1", lead.agent, opening) {
@@ -202,12 +205,80 @@ func TestAutomaticResumeRefused(t *testing.T) {
 			t.Errorf("The %s is not failed with machine restarted and its loss, without a mark.", name)
 		}
 	}
-	if f.messageWaits(t, lead, item) || storetest.Scalar[string](t, f.observer,
-		"SELECT delivery FROM thread_items WHERE agent_id = $1 AND number = $2", lead.agent, item) != "not_delivered" {
-		t.Error("The waiting message of a lead whose resume was refused was not marked as not delivered.")
+	if !f.messageWaits(t, lead, item) || storetest.Scalar[string](t, f.observer,
+		"SELECT delivery FROM thread_items WHERE agent_id = $1 AND number = $2", lead.agent, item) != "sent" {
+		t.Error("The waiting message of a lead whose resume was refused does not wait for the owner's Resume.")
 	}
 	if notices.Load() != 1 {
 		t.Errorf("The lead heard of %d ends of workers, want the one worker whose resume was refused.", notices.Load())
+	}
+}
+
+// TestAutomaticResumeWaitsForSignInCheck restarts the machine after the token of a refused sign-in
+// was replaced. The stored check still says signed out, so the inventory asks for a new one and
+// every mark waits. The answer decides: a working token resumes both agents, and a check without an
+// answer leaves them failed (issue 2577).
+func TestAutomaticResumeWaitsForSignInCheck(t *testing.T) {
+	t.Parallel()
+	for _, works := range []bool{true, false} {
+		t.Run(map[bool]string{true: "Works", false: "NoAnswer"}[works], func(t *testing.T) {
+			t.Parallel()
+			f, notices := newSurvivalFixture(t)
+			lead := f.leadReport
+			worker := f.idleSurvivalWorker(t)
+			storetest.Exec(t, f.observer, `CREATE TABLE IF NOT EXISTS sign_ins(id text PRIMARY KEY, registry_id text, secret_changed_at timestamptz)`)
+			account := storetest.Scalar[string](t, f.observer, "SELECT sign_in_id FROM agents WHERE id = $1", lead.agent)
+			storetest.Exec(t, f.observer, "INSERT INTO sign_ins(id, registry_id, secret_changed_at) VALUES ($1, '', now() - interval '1 minute')", account)
+			storetest.Exec(t, f.observer, "UPDATE agents SET sign_in_id = $1 WHERE id = $2", account, worker.agent)
+			var check string
+			var checks int
+			f.service.signIns.CheckSecret = func(ctx context.Context, tx *store.Tx, commands CommandLink, machineID, id string) (bool, error) {
+				if id != account {
+					t.Errorf("The machine was asked to check %s, want the agent's sign-in.", id)
+				}
+				checks++
+				var err error
+				check, err = commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{Action: &linkv1.Command_DescribeHarness{
+					DescribeHarness: &linkv1.DescribeHarness{Harness: "claude", SignInId: &id}}}, time.Minute)
+				return err == nil, err
+			}
+			described := storetest.Scalar[[]byte](t, f.observer, "SELECT result FROM harness_choices WHERE machine_id = $1", f.connected)
+			_, newRun := f.restartRunner(t)
+			for _, ended := range []reportLead{worker, lead} {
+				f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+					return f.service.ApplyAgentEnded(ctx, tx, f.connected, ended.ended(newRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED))
+				})
+			}
+			before := len(f.resumeStarts(t, f.connected))
+			f.signOut(t)
+			// A second inventory finds the check on its way and asks for no other.
+			for range 2 {
+				f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+					return f.service.AgentStartsApplied(ctx, tx, f.connected, &linkv1.AgentStarts{})
+				})
+			}
+			if checks != 1 || f.resumeMark(t, lead) != "with_turn" || f.resumeMark(t, worker) != "without_turn" || notices.Load() != 0 {
+				t.Fatalf("The machine was asked for %d checks, want one check for which every mark waits.", checks)
+			}
+
+			if works {
+				storetest.Exec(t, f.observer, "UPDATE harness_choices SET result = $2 WHERE machine_id = $1", f.connected, described)
+			}
+			storetest.Exec(t, f.observer, "UPDATE link_connections SET agent_starts_received = true WHERE machine_id = $1", f.connected)
+			storetest.Exec(t, f.observer, "UPDATE link_commands SET outcome = 'timed_out', finished_at = now(), payload = NULL WHERE id = $1", check)
+			f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+				return f.service.SettleDescription(ctx, tx, link.Settlement{MachineID: f.connected, Outcome: link.OutcomeTimedOut,
+					Command: &linkv1.Command{Id: check, Action: &linkv1.Command_DescribeHarness{
+						DescribeHarness: &linkv1.DescribeHarness{Harness: "claude", SignInId: &account}}}})
+			})
+			want := before
+			if works {
+				want += 2
+			}
+			if got := len(f.resumeStarts(t, f.connected)); got != want || checks != 1 || f.resumeMark(t, lead) != "" || f.resumeMark(t, worker) != "" {
+				t.Fatalf("The settled check left %d starts and %d checks, want %d starts, one check and no mark.", got, checks, want)
+			}
+		})
 	}
 }
 

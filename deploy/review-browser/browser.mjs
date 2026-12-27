@@ -207,7 +207,7 @@ async function mediaSample(page, frame) {
 
 // Inspect through Chromium so the saved page can keep its opaque sandbox.
 // Never include a frame address (which can contain a full document) in the proof.
-async function embeddedDocuments(root) {
+async function embeddedDocuments(root, frameDenied) {
   let checked = 0
   const frames = { visible: 0, populated: 0, samples: [] }
   async function inspectChild(child) {
@@ -219,11 +219,20 @@ async function embeddedDocuments(root) {
     try {
       if (!await element.evaluate(el => el.clientWidth > 0 && el.clientHeight > 0 &&
           el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return false
+      frames.visible++
+      // Both preview policies deny network frames. Require Chromium's error
+      // document too. Identify the element by document order, never its URL.
+      if (child.url().startsWith('chrome-error:')) {
+        if (frameDenied && child.parentFrame() === root) {
+          const number = await element.evaluate(el => !el.hasAttribute('srcdoc') && /^https?:/.test(el.src)
+            ? [...document.querySelectorAll('iframe,frame')].indexOf(el) + 1 : 0)
+          if (number) (frames.blocked ??= []).push(number)
+        }
+        return false
+      }
     } finally {
       await element.dispose()
     }
-    frames.visible++
-    if (child.url().startsWith('chrome-error:')) return false
     const sample = await child.evaluate(() => {
       const body = document.body
       if (!body || !body.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return ''
@@ -360,7 +369,7 @@ async function inspect(options, res) {
     timer = setTimeout(stop, 12000)
     const { page } = tab
     page.once('crash', stop)
-    let hotReloadBlocked = false
+    let hotReloadBlocked = false, frameDenied = false
     const errors = new Set()
     const diagnostics = new Set()
     let autofocus = false, otherConsole = false, runtimeFailure = false
@@ -422,8 +431,8 @@ async function inspect(options, res) {
     })
     page.on('console', msg => {
       if (msg.type() !== 'error' || msg.text() === "Unrecognized Content-Security-Policy directive 'webrtc'.") return
-      if (/^Framing .*violates the following Content Security Policy directive/.test(msg.text())) {
-        runtimeIssue('Studio blocked a frame. Embed a self-contained document in the preview.')
+      if (!msg.args().length && /^Framing .*violates the following Content Security Policy directive/.test(msg.text())) {
+        frameDenied = true
         return
       }
       if (live && msg.text().startsWith('[vite] failed to connect to websocket.')) hotReloadBlocked = true
@@ -477,21 +486,26 @@ async function inspect(options, res) {
       }, attributes)
       await frame.waitForTimeout(200)
     }
+    // Only the first and last snapshots travel with the report. Keep the
+    // blocked frames even if a later click closes them or leaves the page.
+    const blocked = new Set()
     async function observe() {
       const view = await snapshot(frame)
       if (!frame.childFrames().length) return view
       // Allow a late mount or navigation to settle, even when the toolbar
       // already passed the outer page's readiness check.
       const until = Date.now() + 1000
+      let frames, complete
       do {
-        const frames = await embeddedDocuments(frame).catch(() => ({ incomplete: true }))
-        if (frames.visible || frames.incomplete) view.frames = frames
-        else delete view.frames
-        if (!frames.incomplete && frames.visible === frames.populated) return view
+        frames = await embeddedDocuments(frame, frameDenied).catch(() => ({ incomplete: true }))
+        complete = !frames.incomplete && frames.visible === frames.populated + (frames.blocked?.length ?? 0)
+        if (complete) break
         await frame.waitForTimeout(100)
       } while (Date.now() < until)
-      if (view.frames.incomplete) issue('Studio could not verify all embedded documents. Check a smaller preview.')
-      else runtimeIssue('A visible embedded document is empty or blocked. Check the frame content.')
+      if (frames.visible || frames.incomplete) view.frames = frames
+      for (const number of frames.blocked ?? []) blocked.add(number)
+      if (frames.incomplete) issue('Studio could not verify all embedded documents. Check a smaller preview.')
+      else if (!complete) runtimeIssue('A visible embedded document is empty or blocked. Check the frame content.')
       return view
     }
     const before = await observe()
@@ -537,7 +551,9 @@ async function inspect(options, res) {
       }
     }
     // Bound the result even for multibyte content and hostile documents.
+    if (frameDenied && !blocked.size) runtimeIssue('Studio blocked a frame. Embed a self-contained document in the preview.')
     const report = { before, completed, changes, after, errors: [...errors], loadFailure }
+    if (blocked.size) report.frames = { blocked: [...blocked] }
     if (runtimeFailure) report.runtimeFailure = true
     if (autofocus || otherConsole) {
       report.diagnostics = [...diagnostics]

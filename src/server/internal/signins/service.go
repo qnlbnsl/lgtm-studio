@@ -344,7 +344,7 @@ UPDATE sign_in_machines SET state = 'not_checked', checked_at = NULL, harness_de
 		if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
 			return nil, err
 		}
-		if err := recordChange(tx, id, store.Saved); err != nil {
+		if err := recordStanding(ctx, tx, id, store.Saved); err != nil {
 			return nil, err
 		}
 		signIn, err := projectOne(ctx, tx, id)
@@ -384,13 +384,9 @@ func (s *Service) UpdateSignIn(ctx context.Context, req *connect.Request[lgtmv1.
 	if msg.Name != nil && !validName(msg.GetName()) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidName)
 	}
-	if msg.DefaultModelId != nil && msg.GetDefaultModelId() != "" && !validModel(msg.GetDefaultModelId()) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidModel)
-	}
 	id := msg.GetSignInId()
 	write := receipt(key, lgtmv1connect.SignInServiceUpdateSignInProcedure, id,
-		optionalText(msg.Name), optionalText(boolText(msg.Enabled)), optionalText(uintText(msg.Position)),
-		optionalText(msg.DefaultModelId))
+		optionalText(msg.Name), optionalText(boolText(msg.Enabled)), optionalText(uintText(msg.Position)))
 	reply, err := s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		current, err := readRecord(ctx, tx, id)
 		if err != nil {
@@ -433,16 +429,6 @@ func (s *Service) UpdateSignIn(ctx context.Context, req *connect.Request[lgtmv1.
 				}
 			}
 		}
-		if msg.DefaultModelId != nil {
-			var model *string
-			if msg.GetDefaultModelId() != "" {
-				value := msg.GetDefaultModelId()
-				model = &value
-			}
-			if _, err := tx.Exec(ctx, `UPDATE sign_ins SET default_model_id = $2 WHERE id = $1`, id, model); err != nil {
-				return nil, err
-			}
-		}
 		if msg.Position != nil {
 			moved, err := move(ctx, tx, r, msg.GetPosition())
 			if err != nil {
@@ -452,7 +438,7 @@ func (s *Service) UpdateSignIn(ctx context.Context, req *connect.Request[lgtmv1.
 				return nil, err
 			}
 		}
-		if err := recordChange(tx, id, store.Saved); err != nil {
+		if err := recordStanding(ctx, tx, id, store.Saved); err != nil {
 			return nil, err
 		}
 		if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
@@ -574,7 +560,7 @@ UPDATE sign_ins SET position = position - 1 WHERE harness = $1 AND position > $2
 		if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
 			return nil, err
 		}
-		return []byte{}, recordChange(tx, id, store.Removed)
+		return []byte{}, recordStanding(ctx, tx, id, store.Removed)
 	})
 	if err != nil {
 		return nil, publicError(err)
@@ -593,10 +579,13 @@ func (s *Service) CheckSignIn(ctx context.Context, req *connect.Request[lgtmv1.C
 	if !lowerUUID.MatchString(id) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
 	}
+	if req.Msg.RunnerId != nil && !lowerUUID.MatchString(req.Msg.GetRunnerId()) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidMachine)
+	}
 	if s.commands == nil || s.registry == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part sends commands to machines."))
 	}
-	write := receipt(key, lgtmv1connect.SignInServiceCheckSignInProcedure, id)
+	write := receipt(key, lgtmv1connect.SignInServiceCheckSignInProcedure, id, optionalText(req.Msg.RunnerId))
 	_, err = s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		// The sign-in is read without a lock: a hand-over holds a machine's lock and then reads it.
 		r, err := readRecord(ctx, tx, id)
@@ -609,6 +598,12 @@ func (s *Service) CheckSignIn(ctx context.Context, req *connect.Request[lgtmv1.C
 		targets, err := s.checkTargets(ctx, tx, r)
 		if err != nil {
 			return nil, err
+		}
+		if req.Msg.RunnerId != nil {
+			if !slices.Contains(targets, req.Msg.GetRunnerId()) {
+				return nil, errCheckMachine
+			}
+			targets = []string{req.Msg.GetRunnerId()}
 		}
 		slices.Sort(targets)
 		for _, machineID := range targets {
@@ -763,7 +758,7 @@ UPDATE sign_in_machines SET state = 'signed_out', preferred = false, harness_des
 			if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
 				return nil, err
 			}
-			return []byte{}, recordChange(tx, id, store.Saved)
+			return []byte{}, recordStanding(ctx, tx, id, store.Saved)
 		}
 		if !r.hasToken {
 			machineIDs, err := collectIDs(ctx, tx, `
@@ -798,7 +793,7 @@ WHERE sign_in_id = $1 AND ($2::text IS NULL OR machine_id = $2)`, id, target, r.
 		if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
 			return nil, err
 		}
-		return []byte{}, recordChange(tx, id, store.Saved)
+		return []byte{}, recordStanding(ctx, tx, id, store.Saved)
 	})
 	if err != nil {
 		return nil, publicError(err)

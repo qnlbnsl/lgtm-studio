@@ -20,6 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // TestOutOfUsageAccountHoldsIdleAgents checks issue 134. The account of an idle lead's start is used
@@ -31,7 +32,7 @@ func TestOutOfUsageAccountHoldsIdleAgents(t *testing.T) {
 	t.Parallel()
 	f := newActionsFixture(t)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), Migrations(), usage.Migrations()), "The Usage schema could not be added.")
+		projects.Migrations(), Migrations(), workflow.Migrations(), usage.Migrations()), "The Usage schema could not be added.")
 	f.service.SetUsageHold(usage.StartUsageHold)
 	lead := f.idleLead(t, f.connected)
 	account := strings.Repeat("b", 64)

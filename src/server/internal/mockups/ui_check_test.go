@@ -3,12 +3,15 @@ package mockups
 import (
 	"bytes"
 	"context"
-	"google.golang.org/protobuf/proto"
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"math/rand/v2"
+	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -82,6 +85,50 @@ func checkUIRules(t *testing.T, ctx context.Context, tx *store.Tx) error {
 	if !check().VisualOk {
 		t.Fatal("override lost")
 	}
+	// A picture that supplies the element is equal to itself. It passes only after a decision, which holds.
+	r = uiRegion{Element: "A picture supplies 100% of this: date", W: 1, H: 1, Browser: testPNG(9), Design: testPNG(9), Scores: &pb.UiScores{}, Picture: true}
+	if v := check(); v.VisualOk || v.Entries[0].Verdict != pb.UiVerdict_UI_VERDICT_REVIEW {
+		t.Fatal("a picture passed by itself", v)
+	}
+	decide(pb.UiVerdict_UI_VERDICT_FALSE_POSITIVE, "The browser draws this control.", true)
+	if !check().VisualOk {
+		t.Fatal("the decision about a picture is lost")
+	}
+	unmeasured := r
+	unmeasured.Picture = false
+	if _, _, _, err := unmeasured.evidence(); err == nil {
+		t.Fatal("a region without a difference was accepted")
+	}
+	found := uiCheck{Interaction: true, Problem: `The layer "card" has no fill.`, Pictures: `These layers are pictures: "date" (100%).`}
+	if err := saveUICheck(ctx, tx, "r", "s", found); err != nil {
+		return err
+	}
+	page, err := uiPage(ctx, tx, "r", "s", 0)
+	if err != nil {
+		return err
+	}
+	if p := page.GetCheckUiItem().GetProblems(); len(p) != 2 || !strings.HasSuffix(p[0], found.Problem) || p[1] != found.Pictures {
+		t.Fatal("the agent does not learn what the check found", p)
+	}
+	// An unreachable frame does not excuse another defect or a bad placement.
+	found.blocked = frameLimitation([]int{2})
+	found.Regions = []uiRegion{{Element: "Toolbar", W: 1, H: 1, Browser: testPNG(2), Design: testPNG(5), Scores: &pb.UiScores{Local: 1}}}
+	if err := saveUICheck(ctx, tx, "r", "s", found); err != nil {
+		return err
+	}
+	page, err = uiPage(ctx, tx, "r", "s", 0)
+	got := page.GetCheckUiItem()
+	if err != nil || got.GetVisualOk() || got.GetPlacementOk() || len(got.GetEntries()) != 1 ||
+		len(got.GetProblems()) != 3 || !strings.Contains(got.Problems[0], "/ · Home") || !strings.Contains(got.Problems[0], "frame 2") {
+		t.Fatal("the check must name the state, frame and unrelated problems", got, err)
+	}
+	if err := saveUICheck(ctx, tx, "r", "s", uiCheck{Placement: true, Interaction: true}); err != nil {
+		return err
+	}
+	page, err = uiPage(ctx, tx, "r", "s", 0)
+	if err != nil || len(page.GetCheckUiItem().GetProblems()) != 0 {
+		t.Fatal("a clean check kept an old limitation", page, err)
+	}
 	return nil
 }
 
@@ -149,4 +196,42 @@ func checkUINoisyPages(t *testing.T, ctx context.Context, tx *store.Tx) error {
 		t.Fatal("shared review", reply, err)
 	}
 	return nil
+}
+
+func TestUICropStaysReadable(t *testing.T) {
+	// A wide crop with a one pixel line, on a ground that a PNG cannot pack.
+	const w, h = 1232, 88
+	src := image.NewNRGBA(image.Rect(0, 0, w, h))
+	rng := rand.New(rand.NewPCG(5, 77))
+	for i := range src.Pix {
+		src.Pix[i] = 240 + byte(rng.Uint32()&15)
+		if i%4 == 3 || i/src.Stride == 40 {
+			src.Pix[i] = 255 * byte(i%4/3)
+		}
+	}
+	var data bytes.Buffer
+	if err := png.Encode(&data, src); err != nil {
+		t.Fatal(err)
+	}
+	small, err := uiCrop(data.Bytes(), w, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := png.Decode(bytes.NewReader(small))
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := got.Bounds()
+	if len(small) > uiCropBytes || size.Dx() < 200 || math.Abs(float64(size.Dx())/float64(size.Dy())-float64(w)/h) > 1 {
+		t.Fatal("the crop is unreadable", len(small), size)
+	}
+	dark := 0
+	for y := range size.Dy() {
+		if r, _, _, _ := got.At(size.Dx()/2, y).RGBA(); r>>8 < 225 {
+			dark++
+		}
+	}
+	if dark == 0 {
+		t.Fatal("the line is lost")
+	}
 }

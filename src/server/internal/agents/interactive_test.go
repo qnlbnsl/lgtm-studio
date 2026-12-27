@@ -22,6 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // The checks of rules 1 to 8 and 10 of docs/specs/2026-12-04-interactive-parity-design.md on the
@@ -379,7 +380,7 @@ type interactiveActionsFixture struct{ *actionsFixture }
 func newInteractiveAgent(t *testing.T) (interactiveActionsFixture, lgtmv1connect.AgentServiceClient, reportLead) {
 	t.Helper()
 	f := newActionsFixture(t)
-	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), terminals.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), terminals.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	f.service.commands = resumeCommandFixture{f.commands}

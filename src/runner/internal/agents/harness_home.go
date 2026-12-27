@@ -53,9 +53,10 @@ var errHarnessHome = errors.New("runner: the harness folder could not be made")
 // the guard passes in the harness's environment (start_secrets.go). The values live as the token
 // does: in memory and in the handoffs that pipes carry.
 type harnessSignIn struct {
-	SignInID           string `json:",omitempty"`
-	CredentialRevision uint64 `json:",omitempty"`
-	Home               string `json:",omitempty"`
+	LocalCredential    *localCredential `json:",omitempty"`
+	SignInID           string           `json:",omitempty"`
+	CredentialRevision uint64           `json:",omitempty"`
+	Home               string           `json:",omitempty"`
 	// CredentialRevision remains the revision authorized by the launch policy.
 	ClaudeLoginRevision uint64         `json:"-"`
 	ClaudeSyncRevision  uint64         `json:"-"`
@@ -81,11 +82,10 @@ type SignInFetcher interface {
 	GetSignIn(ctx context.Context, signInID string) (*linkv1.GetSignInResponse, error)
 }
 
-// signInHarness reports whether starts and descriptions of a harness run with a sign-in of the
-// server and a harness folder of their own. Sprint A covers Claude Code, and sprint B Codex with its
-// sessions (signin_codex.go). Part 7 adds Cursor.
+// signInHarness reports whether the harness needs its own private home.
+// OpenCode uses that home for session history without a service sign-in.
 func signInHarness(harness string) bool {
-	return harness == claudeHarness || harness == codexHarness || harness == cursorHarness || harness == antigravityHarness
+	return harness == claudeHarness || harness == codexHarness || harness == cursorHarness || harness == antigravityHarness || harness == openCodeHarness
 }
 
 // validClaudeToken accepts one to 4,096 bytes of printable ASCII without spaces.
@@ -254,6 +254,13 @@ func (r *Runner) leadSignIn(ctx context.Context, l *lead, request *linkv1.StartA
 		return harnessSignIn{}, acpSetupFailed
 	}
 	signIn := &harnessSignIn{Home: home}
+	if request.Harness == openCodeHarness {
+		credential, err := fetchLocalCredential(ctx, r.opts.StateDir, r.opts.SignIns)
+		if err != nil {
+			return harnessSignIn{}, err
+		}
+		signIn.LocalCredential = &credential
+	}
 	if request.SignInId != nil {
 		fetched, err := fetchHarnessSignIn(ctx, r.opts.SignIns, r.opts.StateDir, request.GetHarness(), request.GetSignInId())
 		if err != nil {

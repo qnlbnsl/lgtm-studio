@@ -59,7 +59,8 @@ if (mode === 'initial') {
   reopened.updateNode(canvas.id, { name: 'Orders by the owner' })
   const data = await save(reopened)
   inspect(await load(data), '1', 'Mine')
-  await Bun.write(Bun.stdout, data)
+  // Bun.write to a pipe that is full starts again from the first byte, so the file would be damaged.
+  await new Promise((done, failed) => process.stdout.write(data, error => error ? failed(error) : done()))
 } else {
   inspect(graph, '2', 'Mine')
   assert.equal(graph.getNode(graph.getNode(home).parentId).name, 'Orders by the owner')

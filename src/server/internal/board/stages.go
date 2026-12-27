@@ -51,6 +51,43 @@ FROM project_stages WHERE project_id = $1`, projectID).
 	return s, err == nil, err
 }
 
+// BeginProject starts the run of a new project's workflow, gives the project's lead the workflow's
+// first place, and puts the project into its first phase or step. It returns the message with the
+// instructions of that phase or step.
+func (b *Board) BeginProject(ctx context.Context, tx *store.Tx, projectID, leadID, workflowID string) (*webv1.PhaseSteps, error) {
+	if err := b.workflows.OpenRun(ctx, tx, projectID, workflowID); err != nil {
+		return nil, err
+	}
+	_, step, err := b.workflows.AssignFirst(ctx, tx, projectID, leadID)
+	if err != nil {
+		return nil, err
+	}
+	steps, err := b.EnterFirstPhase(ctx, tx, projectID)
+	if err != nil || steps != nil {
+		return steps, err
+	}
+	return step, nil
+}
+
+// restartStage puts a project whose owner chose another workflow into that workflow's first phase.
+// An unfinished sprint keeps the workflow that planned it, so the choice waits for its end.
+func (b *Board) restartStage(ctx context.Context, tx *store.Tx, projectID string) error {
+	var unfinished bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM sprints WHERE project_id = $1 AND lane <> $2)", projectID, int32(webv1.SprintLane_SPRINT_LANE_DONE)).Scan(&unfinished); err != nil {
+		return err
+	}
+	if unfinished {
+		return publicError(codeFailedPrecondition, "The project has an unfinished sprint. Finish it before you choose another workflow.")
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM project_stages WHERE project_id = $1", projectID); err != nil {
+		return err
+	}
+	if _, err := b.EnterFirstPhase(ctx, tx, projectID); err != nil {
+		return err
+	}
+	return recordStage(tx, projectID)
+}
+
 // EnterFirstPhase puts a new project into the first project phase of its effective workflow and
 // keeps a copy of that workflow. It returns the message with the steps of that phase, which a move
 // into a phase sends too, so that the project's lead hears it after its goal in its first turn, with
@@ -71,6 +108,7 @@ func (b *Board) EnterFirstPhase(ctx context.Context, tx *store.Tx, projectID str
 		return nil, err
 	}
 	if p.Import {
+		steps = importPathBrief + steps
 		if err := seedImport(ctx, tx, p.ID); err != nil {
 			return nil, err
 		}
@@ -120,6 +158,28 @@ INSERT INTO opening_stages (start_id, agent_id, turn, phase_id) VALUES ($1, $2, 
 	return recordStage(tx, projectID)
 }
 
+// EndProject ends the runs of a project that the owner deletes.
+func (b *Board) EndProject(ctx context.Context, tx *store.Tx, projectID string) error {
+	return b.workflows.EndProject(ctx, tx, projectID)
+}
+
+// CancelWaiting ends every start of a project that waits for a place, because the owner archives it.
+func (b *Board) CancelWaiting(ctx context.Context, tx *store.Tx, projectID string) error {
+	return b.workflows.CancelWaiting(ctx, tx, projectID)
+}
+
+// FirstStartWaits runs in the write that creates a project on a full machine. Its lead keeps the first
+// place of the run, and the start waits in the run's queue.
+func (b *Board) FirstStartWaits(ctx context.Context, tx *store.Tx, projectID, agentID, machineID string, start []byte, reason string) error {
+	if err := b.workflows.EnqueueFirst(ctx, tx, projectID, agentID, machineID, start, reason); err != nil {
+		return err
+	}
+	if _, found, err := readStage(ctx, tx, projectID); err != nil || !found {
+		return err
+	}
+	return recordStage(tx, projectID)
+}
+
 // stageOrLateEntry returns a project's stage. A project has its stage from the write that created
 // it, unless its workflow then had no phase of the project. This is the one case of a late entry:
 // when such a project's workflow has a project phase now, because its file changed, the project
@@ -157,7 +217,7 @@ SELECT s.phase_id, s.workflow_sha256, p.id, p.import_request_id IS NOT NULL, p.g
 FROM projects p JOIN project_stages s ON s.project_id = p.id
 WHERE p.lead_agent_id = $1`, agentID).Scan(&stage.PhaseID, &stage.Workflow, &stage.ProjectID, &importing, &goal)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
+		return workflow.OpeningStep(ctx, tx, agentID)
 	}
 	if err != nil {
 		return nil, err
@@ -360,7 +420,7 @@ func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage 
 					return err
 				}
 				if local {
-					heading = "The setup is verified on its branch. The local merge could not finish. Do not retry in a loop or claim the base was updated. The owner can retry in Import deliverables."
+					heading = "The setup is verified on its branch. The local merge could not finish. Do not retry in a loop or claim the base was updated. The owner can retry in Deliverables."
 				}
 			}
 			// Delivery verifies the assets. The lead ends the session with finish_import.
@@ -398,6 +458,9 @@ func (b *Board) ownerMoveProject(ctx context.Context, tx *store.Tx, projectID, t
 	}
 	if !found {
 		return "", notFound
+	}
+	if err := checkImportActive(ctx, tx, p); err != nil {
+		return "", err
 	}
 	stage, found, err := b.stageOrLateEntry(ctx, tx, p)
 	if err != nil {

@@ -1180,6 +1180,8 @@ type MachineState struct {
 	RunsAgents bool `protobuf:"varint,5,opt,name=runs_agents,json=runsAgents,proto3" json:"runs_agents,omitempty"`
 	// True when the machine runs tests. Stage 2, part 11.
 	RunsTests bool `protobuf:"varint,6,opt,name=runs_tests,json=runsTests,proto3" json:"runs_tests,omitempty"`
+	// Allows sharing registered websites. Launching commands also requires Agents.
+	RunsPreviews bool `protobuf:"varint,120,opt,name=runs_previews,json=runsPreviews,proto3" json:"runs_previews,omitempty"`
 	// The number of test jobs at a time. 0 means the number of processors. Stage 2, part 11.
 	TestSlots     uint32 `protobuf:"varint,7,opt,name=test_slots,json=testSlots,proto3" json:"test_slots,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1254,6 +1256,13 @@ func (x *MachineState) GetRunsAgents() bool {
 func (x *MachineState) GetRunsTests() bool {
 	if x != nil {
 		return x.RunsTests
+	}
+	return false
+}
+
+func (x *MachineState) GetRunsPreviews() bool {
+	if x != nil {
+		return x.RunsPreviews
 	}
 	return false
 }
@@ -1335,7 +1344,7 @@ const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	"\rScanHarnesses\"\t\n" +
 	"\aRestart\"<\n" +
 	"\bSetState\x120\n" +
-	"\x05state\x18\x01 \x01(\v2\x1a.lgtm.link.v1.MachineStateR\x05state\"\x87\x02\n" +
+	"\x05state\x18\x01 \x01(\v2\x1a.lgtm.link.v1.MachineStateR\x05state\"\xac\x02\n" +
 	"\fMachineState\x122\n" +
 	"\bapproval\x18\x01 \x01(\x0e2\x16.lgtm.link.v1.ApprovalR\bapproval\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
@@ -1345,7 +1354,8 @@ const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	"\vruns_agents\x18\x05 \x01(\bR\n" +
 	"runsAgents\x12\x1d\n" +
 	"\n" +
-	"runs_tests\x18\x06 \x01(\bR\trunsTests\x12\x1d\n" +
+	"runs_tests\x18\x06 \x01(\bR\trunsTests\x12#\n" +
+	"\rruns_previews\x18x \x01(\bR\frunsPreviews\x12\x1d\n" +
 	"\n" +
 	"test_slots\x18\a \x01(\rR\ttestSlotsB\x0e\n" +
 	"\f_agent_limit*\xc6\x01\n" +

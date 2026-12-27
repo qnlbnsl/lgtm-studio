@@ -73,5 +73,5 @@ Use `/import` as the working command to reopen the wizard or check an active imp
 Preserve completed work and flag what has changed.
 An owner redesigning sign-in could import just those screens and their dependencies today, then add the rest later.
 
-The flow is the same in [all four deployment modes](../modes.md).
+The flow is the same in [all four deployment modes](../../modes.md).
 Discovery runs on the client that holds the repository.

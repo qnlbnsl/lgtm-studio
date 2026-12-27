@@ -79,9 +79,9 @@ func (f *limitsFixture) createLead(t *testing.T, name string) (string, *linkv1.C
 	t.Helper()
 	repository := createProbeRepository(t, f.peer, f.projects, f.machine.ID, revisionThreeRoot, name)
 	f.peer.heartbeat(t)
-	reply, err := f.projects.CreateProject(t.Context(), keyedRequest(&webv1.CreateProjectRequest{
+	reply, err := createFirstProject(t, f.peer, f.projects, &webv1.CreateProjectRequest{
 		RunnerId: f.machine.ID, RepositoryId: repository, Goal: revisionThreeGoal, Harness: revisionThreeLeadHarness,
-	}, "fixture-limits-project-"+name))
+	}, "fixture-limits-project-"+name)
 	if err != nil {
 		t.Fatalf("The project was not created: %v", err)
 	}
@@ -136,6 +136,14 @@ func (f *limitsFixture) requireLifetime(t *testing.T, command *linkv1.Command, w
 // Heartbeats keep the stream fresh meanwhile.
 func (f *limitsFixture) expire(t *testing.T, command *linkv1.Command) {
 	t.Helper()
+	f.answerExpired(t, command)
+	storetest.Poll(t, "the expired result to be stored", func() bool {
+		return storetest.Scalar[bool](t, f.observer, "SELECT COALESCE(outcome='expired', false) FROM link_commands WHERE id=$1", command.GetId())
+	})
+}
+
+func (f *limitsFixture) answerExpired(t *testing.T, command *linkv1.Command) {
+	t.Helper()
 	deadline := command.GetExpiresAt().AsTime()
 	if time.Until(deadline) > limitsShort+limitsMargin {
 		t.Fatalf("The command expires in %v. A short limit was set.", time.Until(deadline).Round(time.Millisecond))
@@ -149,9 +157,6 @@ func (f *limitsFixture) expire(t *testing.T, command *linkv1.Command) {
 		}
 	}
 	f.peer.result(t, command, linkv1.CommandOutcome_COMMAND_OUTCOME_EXPIRED, f.peer.written)
-	storetest.Poll(t, "the expired result to be stored", func() bool {
-		return storetest.Scalar[bool](t, f.observer, "SELECT COALESCE(outcome='expired', false) FROM link_commands WHERE id=$1", command.GetId())
-	})
 }
 
 func (f *limitsFixture) hasNote(t *testing.T, lead string, note webv1.ThreadNoteKind) bool {
@@ -284,12 +289,16 @@ func TestLimitsAgentStopAndSweep(t *testing.T) {
 		f := newLimitsFixture(t, app.Limits{AgentStop: limitsShort, AgentSweep: limitsShortSweep})
 		lead, start, stop := f.stopRunningLead(t, "stop-short")
 		f.requireLifetime(t, stop, limitsShort, "The stop")
-		f.expire(t, stop)
+		// A sweep that runs between the expiry and the answer settles the stop itself and replaces it at once.
+		f.answerExpired(t, stop)
 		expired := time.Now()
 		fresh := f.peer.awaitCommand(t, "a fresh stop for the same start", func(command *linkv1.Command) bool {
 			return command.GetStopAgent().GetStartId() == start.GetId() && command.GetId() != stop.GetId()
 		})
 		requireWithin(t, expired, limitsShortSweep, "The fresh stop after the expired stop")
+		if !storetest.Scalar[bool](t, f.observer, "SELECT outcome IN ('expired', 'timed_out') FROM link_commands WHERE id=$1", stop.GetId()) {
+			t.Fatal("The fresh stop came while the expired stop was still open.")
+		}
 		f.requireLifetime(t, fresh, limitsShort, "The fresh stop")
 		f.peer.result(t, fresh, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, f.peer.written)
 		f.peer.event(t, &linkv1.Event{Report: &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{

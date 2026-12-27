@@ -41,7 +41,7 @@ export const REPOSITORY_FILE_BYTES = 32_768;
 export const byteLength = (text: string): number => new TextEncoder().encode(text).length;
 
 /** The four harnesses with a document on every level, in the order of the page. */
-export const DOCUMENT_HARNESSES: readonly string[] = HARNESS_ORDER;
+export const DOCUMENT_HARNESSES: readonly string[] = HARNESS_ORDER.filter(id => id !== 'opencode');
 
 /** A level: the global level when both are absent. Never both. */
 export interface LevelKey { projectId?: string | undefined; repositoryId?: string | undefined }

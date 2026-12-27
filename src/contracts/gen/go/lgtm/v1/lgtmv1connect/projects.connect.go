@@ -158,8 +158,11 @@ type ProjectServiceClient interface {
 	// Creation operates locally and refuses an existing entry. The new checkout must
 	// be the saved root's canonical direct child at the requested name. The report must
 	// match the machine, operation and command. A report with mismatched identifiers
-	// leaves the operation as it was. Success reports both branches as main, a clean
-	// checkout, no first commit or origin, and remote_omitted set to false.
+	// leaves the operation as it was. A clean start reports both branches as main, a clean
+	// checkout, no first commit or origin, and remote_omitted set to false. A reviewed setup can
+	// include starter files and an origin. Reviewed files form one local first commit.
+	// Publication needs separate approval. A check never registers the repository. An interrupted setup retries
+	// with the same key and verifies the original destination and remote before resuming.
 	// A correlated but contradictory success produces the path-unusable refusal and
 	// changes no folder. A fixed runner refusal means the attempt left no usable new folder.
 	// Creation and manual attachment use the same machine-locked resolved-path lookup.
@@ -634,8 +637,11 @@ type ProjectServiceHandler interface {
 	// Creation operates locally and refuses an existing entry. The new checkout must
 	// be the saved root's canonical direct child at the requested name. The report must
 	// match the machine, operation and command. A report with mismatched identifiers
-	// leaves the operation as it was. Success reports both branches as main, a clean
-	// checkout, no first commit or origin, and remote_omitted set to false.
+	// leaves the operation as it was. A clean start reports both branches as main, a clean
+	// checkout, no first commit or origin, and remote_omitted set to false. A reviewed setup can
+	// include starter files and an origin. Reviewed files form one local first commit.
+	// Publication needs separate approval. A check never registers the repository. An interrupted setup retries
+	// with the same key and verifies the original destination and remote before resuming.
 	// A correlated but contradictory success produces the path-unusable refusal and
 	// changes no folder. A fixed runner refusal means the attempt left no usable new folder.
 	// Creation and manual attachment use the same machine-locked resolved-path lookup.

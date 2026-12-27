@@ -57,14 +57,17 @@ var mapToolNames = []string{mapFindTool, mapShowTool, mapPathTool}
 // mapToolLookups maps each map tool to the dedicated agent's tool whose arguments it takes.
 var mapToolLookups = map[string]string{mapFindTool: architectureFindTool, mapShowTool: architectureShowTool, mapPathTool: architecturePathTool}
 
-// mapToolLookup reports whether a request of a start with the map tools is one of their lookups.
-func mapToolLookup(request *linkv1.ArchitectureToolRequest) bool {
+// mapToolOf returns the map tool whose lookup a request is, or an empty text.
+func mapToolOf(request *linkv1.ArchitectureToolRequest) string {
 	switch request.GetLookup().GetKind() {
-	case linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_FIND, linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_SHOW,
-		linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_PATH:
-		return true
+	case linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_FIND:
+		return mapFindTool
+	case linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_SHOW:
+		return mapShowTool
+	case linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_PATH:
+		return mapPathTool
 	}
-	return false
+	return ""
 }
 
 // mapToolDefinitions returns the schemas of the map tools: the arguments of the dedicated agent's
@@ -253,7 +256,7 @@ func architectureToolDefinitions(str func(string) map[string]any,
 			"It lists the programs that run on their own, the folder tree with sizes, the entry points, the heaviest "+
 			"connections between folders, the endpoints with their callers, the stores and the services outside the "+
 			"repository, and what the scan could not cover. The scan holds facts that the source shows, each with a path "+
-			"and a line. It holds no file content. One answer is at most 48 KiB, and a longer one names the next page.",
+			"and a line. It holds no file content. The summary names its sections, and section reads one of them alone. One answer is at most 48 KiB, and a longer one names the next page.",
 			lookup(map[string]any{
 				"section": text(architectureTextLimit, "One part of the summary to read alone, by the name that the summary gives it. "+
 					"Absent for the whole summary."),
@@ -286,8 +289,8 @@ func architectureToolDefinitions(str func(string) map[string]any,
 		{architectureReadSourceTool, object("Read lines of one source file of the repository, with their line numbers. "+
 			"Only a file that Git tracks and that the scan lists can be read. A file that may hold secrets, a binary file "+
 			"and an untracked file are refused. One call returns at most 400 lines and about 40 KiB, and the answer says "+
-			"where to continue. Values that look like secrets are replaced by [redacted]. Read source to confirm what the "+
-			"scan suggests. The scan already names every definition and connection with its line.",
+			"where to continue. Values that look like secrets are replaced by [redacted]. Read source when names and connections do not "+
+			"tell what an item does, and to confirm what the scan suggests. The scan already names every definition and connection with its line.",
 			map[string]any{
 				"path": text(architecturePathLimit, "The path of the file relative to the repository root, with forward slashes."),
 				"start_line": map[string]any{"type": "integer", "minimum": 1,
@@ -320,9 +323,11 @@ func architectureToolDefinitions(str func(string) map[string]any,
 				"descriptions": list(400, description, "Plain names for single files, endpoints, stores and outside services, at most 400."),
 			}, "name", "summary", "areas")},
 		{architectureDescribeTool, object("Name and describe files and routes in batches, after LGTM Studio accepted "+
-			"your boundaries. Every mapped source file and every route needs a plain name of two to six words and one "+
-			"sentence that says what it does for the product today. A name that repeats the file name, a sentence that "+
-			"only restates the path or the defined names, and one sentence used for many items are refused. Send at most "+
+			"your boundaries. The important files and routes, which the answer lists, need a plain name of two to six words "+
+			"and one sentence that says what only that item does for the product today. Read its source when the facts do "+
+			"not say it. A name that repeats the file name, a sentence that only restates the path or the defined names, "+
+			"one sentence used for many items, and a pattern in which only the names differ are refused. Send an item that "+
+			"you cannot describe without label and summary, and the map shows the comment of its code. Send at most "+
 			"40 descriptions per call. The server checks and saves each one on its own, so sending an item again only "+
 			"replaces it. The answer lists the refused items with the reason, the progress, and the next items that still "+
 			"need a description, with the facts that the scan found for each. Call it with no descriptions to read the "+
@@ -336,10 +341,11 @@ func architectureToolDefinitions(str func(string) map[string]any,
 			"when the code calls a service of another company or system through it, never for its name alone.",
 			map[string]any{
 				"descriptions": list(architectureDescribeBatch, record(map[string]any{
-					"item":    item,
-					"label":   text(120, "A plain name of two to six words, such as Order store."),
-					"summary": text(400, "One sentence on what the item does for the product today."),
-				}, "item", "label", "summary"), "The descriptions of this batch, at most 40. Absent or empty to read the next items."),
+					"item":      item,
+					"label":     text(120, "A plain name of two to six words, such as Order store."),
+					"summary":   text(400, "One sentence on what only this item does for the product today."),
+					"technical": text(400, "One sentence in developer terms on how it works. It may name identifiers, and it may not repeat the summary."),
+				}, "item"), "The descriptions of this batch, at most 40. Absent or empty to read the next items."),
 				"notes": list(architectureNotes, record(map[string]any{
 					"item": item,
 					"note": text(architectureNoteBytes, "One or two plain sentences: what changed on this card and why the task needed it."),

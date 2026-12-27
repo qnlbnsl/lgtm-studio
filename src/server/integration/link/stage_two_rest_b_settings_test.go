@@ -335,7 +335,8 @@ func restBWorkingLeadContinues(t *testing.T) {
 }
 
 // B5. The owner lowers the limit while a worker is running. The machine receives the
-// setting, the next worker is refused, and the first worker finishes its original turn.
+// setting, the next worker waits for a place, and the first worker finishes its original turn. A
+// raised limit starts the waiting worker by itself.
 func TestStageTwoRestBMachineLimit(t *testing.T) {
 	t.Parallel()
 	f := newS1RepoFixture(t, lifecycleOptions{})
@@ -349,6 +350,8 @@ func TestStageTwoRestBMachineLimit(t *testing.T) {
 			return [][]sprintNineAction{{restBStartWorker("first"), nineWait("try-second"), restBStartWorker("second")}}
 		case "first":
 			return [][]sprintNineAction{{nineMark("running"), nineWait("finish"), nineText("The first worker completed its turn.")}}
+		case "second":
+			return [][]sprintNineAction{{nineMark("running")}}
 		}
 		return nil
 	})
@@ -400,22 +403,29 @@ func TestStageTwoRestBMachineLimit(t *testing.T) {
 	checkStanding(1)
 	f.release(t, leadStart, "try-second")
 	record := f.record(t, leadStart, "second")
-	var refused linkv1.ToolRefusalKind
+	var queued *linkv1.StartWorkerResult
 	for _, call := range f.relay.sideCalls() {
 		request, ok := call.request.(*linkv1.CallToolRequest)
 		reply, answered := call.reply.(*linkv1.CallToolResponse)
 		if ok && answered && request.GetAgentId() == lead && request.GetStartWorker().GetTask() == "second" {
-			refused = reply.GetRefusal().GetKind()
+			queued = reply.GetStartWorker()
 		}
 	}
-	if !record.refused() || refused != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL {
-		t.Errorf("The second worker got refusal %s, want MACHINE_FULL.", refused)
+	if record.refused() || queued.GetQueuedStartId() == "" || queued.GetWorkerId() != "" {
+		t.Errorf("The second worker got %v, want a waiting start.", queued)
 	}
 	f.release(t, firstStart, "finish")
 	f.waitThread(t, first, "the first worker's original turn to finish", func(items []*webv1.ThreadItem) bool {
 		return hasText(items, "The first worker completed its turn.")
 	})
 	checkStanding(0)
+	var second string
+	waitFor(t, 45*time.Second, "the waiting worker to start by itself", func() bool {
+		second = scalar[string](t, f.db, "SELECT coalesce((SELECT agent_id FROM workflow_queued_starts WHERE id=$1), '')", queued.GetQueuedStartId())
+		return second != ""
+	})
+	secondStart, _ := f.startAgentOf(t, second)
+	f.waitMarker(t, secondStart, "running")
 }
 
 // B6. Drive the real service stream directly so Git reads a real index and the runner sends the

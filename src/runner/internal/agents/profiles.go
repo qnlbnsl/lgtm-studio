@@ -35,6 +35,8 @@ type harnessProfile struct {
 	// steering says that the harness may offer steering. The adapter's initialize answer must still
 	// report it.
 	steering bool
+	// promptRole prepends role instructions on the first turn of a new session.
+	promptRole bool
 	// sessionParams returns the parameters of session/new, session/resume and session/load. Nil
 	// means the plain parameters: the folder and no tool server.
 	sessionParams func(s *acpSession, directory string) map[string]any
@@ -75,6 +77,7 @@ type harnessProfile struct {
 // harnessProfiles holds the profile of each harness by its slug.
 var harnessProfiles = map[string]*harnessProfile{
 	cursorHarness:      cursorProfile,
+	openCodeHarness:    openCodeProfile,
 	antigravityHarness: antigravityProfile,
 	claudeHarness: {
 		name:              claudeHarness,

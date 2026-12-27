@@ -190,7 +190,7 @@ func (s *Service) ApproveRunnerInvitation(ctx context.Context, req *connect.Requ
 	if err != nil {
 		return nil, recordError(err)
 	}
-	if !req.Msg.GetRunsAgents() && !req.Msg.GetRunsTests() {
+	if !req.Msg.GetRunsAgents() && !req.Msg.GetRunsTests() && !req.Msg.GetRunsPreviews() {
 		return nil, recordError(ErrNoRole)
 	}
 	token, err := s.createInvitation(ctx, nil, false, func(ctx context.Context, tx *store.Tx, tokenID string) error {
@@ -222,8 +222,8 @@ SELECT EXISTS (SELECT 1 FROM machines WHERE approval = 'approved' AND lower(name
 			}
 		}
 		_, err = tx.Exec(ctx, `
-UPDATE runner_invitations SET token_id = $2, name = $3, runs_agents = $4, runs_tests = $5 WHERE id = $1`,
-			i.id, tokenID, name, req.Msg.GetRunsAgents(), req.Msg.GetRunsTests())
+UPDATE runner_invitations SET token_id = $2, name = $3, runs_agents = $4, runs_tests = $5, runs_previews = $6 WHERE id = $1`,
+			i.id, tokenID, name, req.Msg.GetRunsAgents(), req.Msg.GetRunsTests(), req.Msg.GetRunsPreviews())
 		return err
 	})
 	if err != nil {
@@ -319,10 +319,10 @@ func joinInvitation(ctx context.Context, tx *store.Tx, id, machineID string) err
 // decided on the request already, so the machine never waits.
 func (r *Registry) admitInvited(ctx context.Context, tx *store.Tx, machineID, tokenID string) error {
 	var id, name string
-	var runsAgents, runsTests bool
+	var runsAgents, runsTests, runsPreviews bool
 	err := tx.QueryRow(ctx, `
-SELECT id, name, runs_agents, runs_tests FROM runner_invitations WHERE token_id = $1 AND state = 'open'`, tokenID).
-		Scan(&id, &name, &runsAgents, &runsTests)
+SELECT id, name, runs_agents, runs_tests, runs_previews FROM runner_invitations WHERE token_id = $1 AND state = 'open'`, tokenID).
+		Scan(&id, &name, &runsAgents, &runsTests, &runsPreviews)
 	if err == pgx.ErrNoRows {
 		return nil
 	}
@@ -332,7 +332,7 @@ SELECT id, name, runs_agents, runs_tests FROM runner_invitations WHERE token_id 
 	if err := joinInvitation(ctx, tx, id, machineID); err != nil {
 		return err
 	}
-	if _, err := r.SetRoles(ctx, tx, machineID, runsAgents, runsTests, 0); err != nil {
+	if _, err := r.SetRoles(ctx, tx, machineID, runsAgents, runsTests, runsPreviews, 0); err != nil {
 		return err
 	}
 	return r.SetApproved(ctx, tx, machineID, name)

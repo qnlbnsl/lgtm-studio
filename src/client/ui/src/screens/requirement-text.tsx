@@ -48,13 +48,13 @@ type Amendment = NonNullable<ReturnType<typeof amendmentOf>>;
 function previewChecks(changed: string[]): string | undefined {
   const checks: string[] = [];
   for (const line of changed) {
-    if (/^Every recorded state finishes loading in a Studio saved preview\b/i.test(line)) checks.push('open every saved state in Studio');
-    else if (/^The click audit follows every tab\b/i.test(line)) checks.push('check every tab and its controls');
-    else if (/^Every demo control.*fixed.*listed.*click path.*result/i.test(line)) checks.push('show proof for each repaired control');
-    else if (/^The localhost page check.*final committed pages/i.test(line)) checks.push('rerun the local page check on the final commit');
+    if (/^Every recorded state finishes loading in a Studio saved preview\b/i.test(line)) checks.push(t('requirement_text.summary.open'));
+    else if (/^The click audit follows every tab\b/i.test(line)) checks.push(t('requirement_text.summary.check'));
+    else if (/^Every demo control.*fixed.*listed.*click path.*result/i.test(line)) checks.push(t('requirement_text.summary.show'));
+    else if (/^The localhost page check.*final committed pages/i.test(line)) checks.push(t('requirement_text.summary.rerun'));
   }
   if (checks.length < 2) return;
-  const text = checks.slice(0, -1).join(', ') + (checks.length > 2 ? ',' : '') + ' and ' + checks.at(-1) + '.';
+  const text = t('requirement_text.summary.list', { items: checks.slice(0, -1).join(', ') + (checks.length > 2 ? ',' : ''), last: checks.at(-1) });
   return text[0]!.toUpperCase() + text.slice(1);
 }
 
@@ -68,7 +68,7 @@ export function proposalSummary(x: WireStatement, amendment: Amendment | undefin
   const retry = !!amendment && changed.some(line => retryWords.test(line));
   const headline = /^Change:\s*([^\n]+)/i.exec(body)?.[1];
   const first = changed.find(line => !retryWords.test(line) && !/^All checks of statement \d+ still apply/i.test(line));
-  const detail = headline || (amendment && previewChecks(changed)) || first || (retry ? 'Retry the agreed checks.' : body);
+  const detail = headline || (amendment && previewChecks(changed)) || first || (retry ? t('requirement_text.proposal_summary.retry_the_agreed_checks') : body);
   const brief = detail.length <= 210 ? detail : detail.slice(0, 210).replace(/\s+\S*$/, '') + '…';
   // Keep a permission to substitute a state visible even in a short summary.
   const condition = changed.find(line => !brief.includes(line) && /\b(?:may|can|is|be) (?:redefined|replaced|omitted|skipped|dropped)\b/i.test(line));

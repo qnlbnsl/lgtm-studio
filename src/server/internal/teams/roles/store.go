@@ -35,34 +35,12 @@ func (i Instructions) Save(ctx context.Context, tx *store.Tx, machineID, agentID
 		return errInvalidComposition
 	}
 	_, err := tx.Exec(ctx, `
-INSERT INTO role_instructions (agent_id, machine_id, start_id, role, text, sprint_id, role_text)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO role_instructions (agent_id, machine_id, start_id, role, text)
+VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (agent_id) DO UPDATE
-SET machine_id = EXCLUDED.machine_id, start_id = EXCLUDED.start_id, role = EXCLUDED.role, text = EXCLUDED.text, sprint_id = EXCLUDED.sprint_id, role_text = EXCLUDED.role_text`,
-		agentID, machineID, startID, int32(i.Role), i.Text, i.Sprint, i.RoleText)
+SET machine_id = EXCLUDED.machine_id, start_id = EXCLUDED.start_id, role = EXCLUDED.role, text = EXCLUDED.text`,
+		agentID, machineID, startID, int32(i.Role), i.Text)
 	return err
-}
-
-// SprintStart names a start whose role text a sprint may keep.
-type SprintStart struct {
-	ProjectID string
-	Role      webv1.AgentRole
-	// AgentID is the agent that starts again, or empty for a new one.
-	AgentID string
-	// TaskID is the task that the start receives, or empty.
-	TaskID string
-	// SprintID is the sprint of the assignment, or empty.
-	SprintID string
-}
-
-// SprintOf returns the sprint whose role text the agent's latest start carries, or empty.
-func SprintOf(ctx context.Context, tx *store.Tx, agentID string) (string, error) {
-	var sprint string
-	err := tx.QueryRow(ctx, "SELECT sprint_id FROM role_instructions WHERE agent_id = $1", agentID).Scan(&sprint)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	return sprint, err
 }
 
 // RoleOf returns the role of the agent's latest stored instructions, or false when none exist.

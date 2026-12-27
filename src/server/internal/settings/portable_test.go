@@ -11,7 +11,7 @@ import (
 func TestPortableSetupValidation(t *testing.T) {
 	t.Parallel()
 	good := &v1.PortableSetup{Version: 1, SiteCheckIntervalSeconds: 5, Checklist: &v1.SetupChecklist{
-		Harnesses:    []string{"claude", "codex", "cursor", "antigravity"},
+		Harnesses:    []string{"claude", "codex", "cursor", "antigravity", "opencode"},
 		Repositories: []*v1.PortableRepository{{Letters: "L2", Tracked: true}, {Letters: "L2A"}},
 	}}
 	if !validPortableSetup(good) || validPortableSetup(nil) {

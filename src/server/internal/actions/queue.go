@@ -15,9 +15,11 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/studioevents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // RunLoop runs the part's loop until the context ends. Each pass sends the next queued run of each
@@ -25,6 +27,24 @@ import (
 // places whose listing is old, and delivers the notices of ended runs. A failed pass is logged and
 // the next pass tries again.
 func (p *Part) RunLoop(ctx context.Context) {
+	// Git calls can take seconds. Ordinary dispatch has its own independent loop.
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(p.limits.Tick)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := p.fireStudio(ctx); err != nil && ctx.Err() == nil {
+					slog.WarnContext(ctx, "Studio delivery failed.", "error", err)
+				}
+			}
+		}
+	}()
+	defer func() { <-done }()
 	ticker := time.NewTicker(p.limits.Tick)
 	defer ticker.Stop()
 	for {
@@ -40,12 +60,75 @@ func (p *Part) RunLoop(ctx context.Context) {
 	}
 }
 
+// cancelUseless cancels the open runs that agents asked for and that their workflow run does not need any
+// more, also when a machine works on them. Such a run keeps its place until the machine reports its end. It
+// also sends each cancellation again that did not reach its machine.
+func (p *Part) cancelUseless(ctx context.Context) error {
+	type asked struct {
+		ID, Machine string
+		Sent        bool
+		Reason      string
+	}
+	var runs []asked
+	if err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		rows, err := tx.Query(ctx, `SELECT id, machine_id, sent, reason FROM action_runs
+WHERE state <= 2 AND NOT cancel_sent AND (starter_agent_id IS NOT NULL OR sent AND reason <> '') ORDER BY machine_id, created_at, id`)
+		if err != nil {
+			return err
+		}
+		all, err := pgx.CollectRows(rows, pgx.RowToStructByPos[asked])
+		if err != nil {
+			return err
+		}
+		for _, r := range all {
+			cancel := r.Sent && r.Reason != ""
+			if !cancel && p.workflows != nil {
+				reason, err := workflow.Useless(ctx, tx, workflow.Asked{Resource: workflow.ResourceAction, Holder: r.ID, Sent: r.Sent})
+				if err != nil {
+					return err
+				}
+				cancel = reason != ""
+			}
+			if cancel {
+				runs = append(runs, r)
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	for _, a := range runs {
+		if err := p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			if err := p.lock(ctx, tx, a.Machine); err != nil {
+				return err
+			}
+			r, err := readRunRecord(ctx, tx, a.ID, true)
+			if err != nil {
+				return err
+			}
+			reason := r.cancelled()
+			if reason == "" {
+				if p.workflows == nil {
+					return nil
+				}
+				if reason, err = p.workflows.StillUseless(ctx, tx, workflow.Asked{Resource: workflow.ResourceAction, Holder: r.id, Sent: r.sent}); err != nil || reason == "" {
+					return err
+				}
+			}
+			return p.cancelRun(ctx, tx, r, reason)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // pass runs every duty of the loop once. Each duty runs even when an earlier one failed, and the
 // first failure is returned.
 func (p *Part) pass(ctx context.Context) error {
 	var first error
 	for _, duty := range []func(context.Context) error{
-		p.dispatch, p.listAsked, p.refreshListings, p.fireMerges, p.fireSchedules, p.fireNightly, p.deliverNotices,
+		p.cancelUseless, p.dispatch, p.listAsked, p.refreshListings, p.fireMerges, p.fireSchedules, p.fireNightly, p.deliverNotices,
 	} {
 		if err := duty(ctx); err != nil && first == nil {
 			first = err
@@ -63,13 +146,13 @@ func (p *Part) kick() {
 	}
 }
 
-// dispatch sends each machine's oldest queued run when the machine has no run that was sent and is
-// open. A machine runs one action at a time.
+// dispatch sends ordinary runs independently of any pending Git checks.
+// Both workers lock the machine and allow one open command at a time.
 func (p *Part) dispatch(ctx context.Context) error {
 	var machineIDs []string
 	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		rows, err := tx.Query(ctx, `SELECT DISTINCT machine_id FROM action_runs
-WHERE (state = 1 AND NOT sent) OR (state <= 2 AND concurrency_group <> '' AND NOT cancel_sent)
+WHERE (state = 1 AND NOT sent AND subscription_id='') OR (state <= 2 AND concurrency_group <> '' AND NOT cancel_sent)
 ORDER BY machine_id`)
 		if err != nil {
 			return err
@@ -81,8 +164,52 @@ ORDER BY machine_id`)
 		return err
 	}
 	for _, machineID := range machineIDs {
-		if err := p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-			return p.sendNext(ctx, tx, machineID)
+		if err := p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error { return p.sendNext(ctx, tx, machineID, studioCheck{}) }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type studioCheck struct {
+	id     string
+	source studioFolder
+	main   *lgtmv1.RepositoryInventory
+}
+
+// Select a bounded set of individual runs. A failed approval read defers
+// only that run. sendNext rechecks its identity under the machine lock.
+func (s *studioPass) dispatchStudio(ctx context.Context) error {
+	type queued struct{ ID, Machine, Branch, Folder, Source, Checkout string }
+	var runs []queued
+	err := s.store.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+		rows, err := q.Query(ctx, `SELECT r.id,r.machine_id,r.branch,coalesce(f.id,''),coalesce(f.machine_id,''),coalesce(f.resolved_path,'')
+ FROM action_runs r LEFT JOIN studio_action_triggers t ON t.id=r.subscription_id
+ LEFT JOIN repository_folders f ON f.id=t.folder_id
+ WHERE r.state=1 AND NOT r.sent AND r.subscription_id<>'' AND r.studio_retry_at<=$1
+ ORDER BY r.studio_retry_at,r.created_at,r.id LIMIT $2`, s.limits.Now().UnixMilli(), studioBatch)
+		if err != nil {
+			return err
+		}
+		runs, err = pgx.CollectRows(rows, pgx.RowToStructByPos[queued])
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	for _, r := range runs {
+		check := studioCheck{id: r.ID, source: studioFolder{r.Folder, r.Source, r.Checkout}}
+		if r.Source != "" && s.machines != nil && s.machines.Online(r.Machine) {
+			check.main = s.main(ctx, check.source, r.Branch)
+		}
+		if err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			if r.Source == "" || check.main != nil {
+				if err := s.sendNext(ctx, tx, r.Machine, check); err != nil {
+					return err
+				}
+			}
+			_, err := tx.Exec(ctx, "UPDATE action_runs SET studio_retry_at=$2 WHERE id=$1 AND state=1 AND NOT sent", r.ID, s.limits.Now().Add(2*time.Second).UnixMilli())
+			return err
 		}); err != nil {
 			return err
 		}
@@ -90,44 +217,56 @@ ORDER BY machine_id`)
 	return nil
 }
 
-// sendNext stores RunAction for the machine's oldest queued run, in a write that holds the
-// machine's lock. A machine that the server no longer knows errors every queued run of it.
-func (p *Part) sendNext(ctx context.Context, tx *store.Tx, machineID string) error {
+// sendNext stores RunAction for the machine's oldest queued run whose agent has room for it in its
+// workflow run, in a write that holds the machine's lock. A machine that the server no longer knows errors
+// every queued run of it.
+func (p *Part) sendNext(ctx context.Context, tx *store.Tx, machineID string, check studioCheck) error {
 	if err := p.lock(ctx, tx, machineID); err != nil {
 		return err
 	}
-	if err := p.cancelSuperseded(ctx, tx, machineID); err != nil {
-		return err
+	if check.id == "" {
+		if err := p.cancelSuperseded(ctx, tx, machineID, ""); err != nil {
+			return err
+		}
 	}
-	var busy bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM action_runs WHERE machine_id = $1 AND sent AND state <= 2)`,
-		machineID).Scan(&busy); err != nil || busy {
-		return err
+	limited := []string{}
+	for {
+		id, err := p.sendOne(ctx, tx, machineID, check, limited)
+		if err != nil || id == "" {
+			return err
+		}
+		limited = append(limited, id)
 	}
+}
+
+// sendOne is sendNext for the oldest run that is not in limited. It returns the run when a limit of the
+// agent's workflow run holds it back.
+func (p *Part) sendOne(ctx context.Context, tx *store.Tx, machineID string, check studioCheck, limited []string) (heldBack string, err error) {
 	var r runRecord
-	var folderID, eventName, repositoryName, remote, digest string
+	var folderID, eventName, repositoryName, remote, digest, subscription string
 	var payload []byte
 	var attempt int16
-	err := tx.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 SELECT r.id, coalesce(r.project_id, ''), r.repository_id, r.checkout_path, r.commit, r.path, r.branch,
-    r.event_name, r.event_payload, r.attempt, r.workflow_sha256,
+    r.event_name, r.event_payload, r.attempt, r.workflow_sha256, r.subscription_id,
     coalesce((SELECT f.id FROM repository_folders f WHERE f.repository_id = r.repository_id AND f.machine_id = r.machine_id
         ORDER BY (f.resolved_path = r.checkout_path) DESC, f.id LIMIT 1), ''),
     coalesce((SELECT name FROM repositories WHERE id = r.repository_id), ''),
     coalesce((SELECT remote FROM repositories WHERE id = r.repository_id), '')
 FROM action_runs r
 WHERE r.machine_id = $1 AND r.state = 1 AND NOT r.sent
-  AND (r.concurrency_group = '' OR NOT EXISTS (
+ AND (($2='' AND r.subscription_id='') OR r.id=$2) AND r.id <> ALL($3)
+  AND (r.concurrency_group = '' OR (r.cancel_in_progress AND r.id=$2) OR NOT EXISTS (
     SELECT FROM action_runs older WHERE older.repository_id = r.repository_id AND older.concurrency_group = r.concurrency_group
-      AND older.state <= 2 AND (older.created_at, older.id) < (r.created_at, r.id)))
-ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID).Scan(
+      AND older.state <= 2 AND (older.sent OR older.subscription_id='') AND (older.created_at, older.id) < (r.created_at, r.id)))
+ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID, check.id, limited).Scan(
 		&r.id, &r.place.projectID, &r.repositoryID, &r.checkoutPath, &r.commit, &r.path, &r.branch,
-		&eventName, &payload, &attempt, &digest, &folderID, &repositoryName, &remote)
+		&eventName, &payload, &attempt, &digest, &subscription, &folderID, &repositoryName, &remote)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return "", nil
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	r.place.repositoryID = r.repositoryID
 	if r.place.projectID != "" {
@@ -135,42 +274,112 @@ ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID).Scan(
 	}
 	ok, err := approved(ctx, tx, r.repositoryID, r.path, digest)
 	if err != nil {
-		return err
+		return "", err
+	}
+	var setupObject, studioEvent string
+	var source studioFolder
+	if ok && subscription != "" {
+		var fresh bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM action_runs r JOIN action_triggers e ON e.key=r.studio_event_key WHERE r.id=$1 AND e.handled_at>$2)`, r.id, p.limits.Now().Add(-triggerHorizon)).Scan(&fresh); err != nil {
+			return "", err
+		}
+		if !fresh {
+			return "", p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_SKIPPED, studioLifetime, nil)
+		}
+		err := tx.QueryRow(ctx, `SELECT t.setup_object,t.event,f.id,f.machine_id,f.resolved_path
+ FROM studio_action_triggers t JOIN repository_folders f ON f.id=t.folder_id AND f.repository_id=t.repository_id
+ JOIN repositories repo ON repo.id=t.repository_id AND repo.main_branch=t.branch
+ WHERE t.id=$1`, subscription).Scan(&setupObject, &studioEvent, &source.ID, &source.Machine, &source.Checkout)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return "", err
+		}
+		if setupObject != "" {
+			if check.source != source || check.main == nil {
+				return "", nil
+			}
+			if !studioevents.Matches(check.main, setupObject, studioEvent, r.path, digest) {
+				if mappingPresent(check.main, setupObject, studioEvent, r.path) {
+					return "", nil
+				}
+				if _, err := tx.Exec(ctx, "DELETE FROM studio_action_triggers WHERE id=$1", subscription); err != nil {
+					return "", err
+				}
+				setupObject = ""
+			}
+		}
+		if setupObject == "" {
+			return "", p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, "The Studio trigger was withdrawn.", nil)
+		}
 	}
 	if !ok {
-		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, errApproval.Error(), nil)
+		return "", p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, errApproval.Error(), nil)
+	}
+	// A Studio run can supersede another run only after verification.
+	if check.id != "" {
+		if err := p.cancelSuperseded(ctx, tx, machineID, r.id); err != nil {
+			return "", err
+		}
+	}
+	var busy bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM action_runs WHERE machine_id = $1 AND sent AND state <= 2)`, machineID).Scan(&busy); err != nil || busy {
+		return "", err
+	}
+	work := workflow.Work{Resource: workflow.ResourceAction, Holder: r.id, Asked: workflow.Asked{Resource: workflow.ResourceAction, Holder: r.id}}
+	if p.workflows != nil {
+		if reason, err := p.workflows.StillUseless(ctx, tx, work.Asked); err != nil {
+			return "", err
+		} else if reason != "" {
+			return "", p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_CANCELLED, reason, nil)
+		}
+		reason, err := p.workflows.RoomForWork(ctx, tx, work)
+		if err != nil {
+			return "", err
+		}
+		if reason != "" {
+			tag, err := tx.Exec(ctx, `UPDATE action_runs SET reason = $2 WHERE id = $1 AND reason <> $2`, r.id, clip(reason, maxReasonBytes))
+			if err != nil || tag.RowsAffected() == 0 {
+				return r.id, err
+			}
+			return r.id, recordRun(tx, r.place, r.id)
+		}
 	}
 	// The run names its folder, which the machine checks before it makes the run's worktree (issue 1718).
 	target, err := foldertarget.ForPath(ctx, tx, machineID, r.checkoutPath)
 	if err != nil {
-		return err
+		return "", err
 	}
 	_, err = p.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: &linkv1.RunAction{
-		RunId: r.id, WorkflowSha256: digest, CheckoutPath: r.checkoutPath, Commit: r.commit, File: r.path, Branch: r.branch,
+		RunId: r.id, WorkflowSha256: digest, StudioSetupObject: setupObject, StudioSetupElsewhere: subscription != "" && source.ID != folderID,
+		CheckoutPath: r.checkoutPath, Commit: r.commit, File: r.path, Branch: r.branch,
 		EventName: eventName, EventPayload: payload, FolderId: folderID, Attempt: uint32(attempt),
 		Repository: runRepository(repositoryName, remote), FolderTarget: target,
 	}}}, commandLife)
 	if errors.Is(err, link.ErrUnknownMachine) {
-		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, sentenceMachineRemoved, nil)
+		return "", p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, sentenceMachineRemoved, nil)
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE action_runs SET sent = true WHERE id = $1`, r.id); err != nil {
-		return err
+	if _, err := tx.Exec(ctx, `UPDATE action_runs SET sent = true, reason = '' WHERE id = $1`, r.id); err != nil {
+		return "", err
 	}
-	return recordRun(tx, r.place, r.id)
+	if p.workflows != nil {
+		if err := p.workflows.HoldWork(ctx, tx, work); err != nil {
+			return "", err
+		}
+	}
+	return "", recordRun(tx, r.place, r.id)
 }
 
 // cancelSuperseded processes older runs under each affected machine's lock.
-func (p *Part) cancelSuperseded(ctx context.Context, tx *store.Tx, machineID string) error {
+func (p *Part) cancelSuperseded(ctx context.Context, tx *store.Tx, machineID, checked string) error {
 	rows, err := tx.Query(ctx, `
 SELECT prior.id FROM action_runs prior
 WHERE prior.machine_id = $1 AND prior.state <= 2 AND NOT prior.cancel_sent AND prior.concurrency_group <> ''
   AND EXISTS (SELECT FROM action_runs later WHERE later.repository_id = prior.repository_id
-    AND later.concurrency_group = prior.concurrency_group AND later.cancel_in_progress
+    AND later.concurrency_group = prior.concurrency_group AND later.cancel_in_progress AND (later.subscription_id='' OR later.sent OR later.id=$2)
     AND (later.created_at, later.id) > (prior.created_at, prior.id))
-ORDER BY prior.created_at, prior.id`, machineID)
+ORDER BY prior.created_at, prior.id`, machineID, checked)
 	if err != nil {
 		return err
 	}
@@ -213,7 +422,7 @@ WHERE NOT p.archived AND NOT p.deleted AND a.worktree_path IS NOT NULL
 AND NOT EXISTS (SELECT FROM action_listings l WHERE l.scope = 'project:' || p.id AND l.listed_at > $1)
 UNION ALL
 SELECT '', r.id FROM repositories r
-WHERE EXISTS (SELECT FROM repository_folders f WHERE f.repository_id = r.id)
+WHERE NOT r.scratch AND EXISTS (SELECT FROM repository_folders f WHERE f.repository_id = r.id)
 AND NOT EXISTS (SELECT FROM action_listings l WHERE l.scope = 'repository:' || r.id AND l.listed_at > $1)`,
 			now.Add(-p.limits.Refresh))
 		if err != nil {
@@ -588,13 +797,14 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, projectID, where.branch).Scan(&last)
 
 // triggers are the events of an action file that LGTM Studio follows.
 type triggers struct {
-	push, pullRequest *branchFilter
-	pullRequestTypes  []string
-	workflowRuns      []string
-	workflowRunTypes  []string
-	workflowRunFilter *branchFilter
-	schedules         []cronSpec
-	dispatch          bool
+	push, pullRequest  *branchFilter
+	pullRequestTypes   []string
+	workflowRuns       []string
+	workflowRunTypes   []string
+	workflowRunFilter  *branchFilter
+	schedules          []cronSpec
+	dispatch           bool
+	repositoryDispatch bool
 }
 
 // parseTriggers reads the lines under `on:` of an action file: an event name, a list of names, or
@@ -645,9 +855,28 @@ func (tr *triggers) add(event string, filters *yaml.Node) {
 				}
 			}
 		}
+	case "repository_dispatch":
+		// GitHub type filters do not authorize or restrict local Studio mappings.
+		tr.repositoryDispatch = true
 	case "workflow_dispatch":
 		tr.dispatch = true
 	}
+}
+
+// A declaration alone supplies no dispatch type. Unsupported listeners on
+// a mixed workflow do not prevent a separate, supported manual run.
+func manualAvailable(options workflowOptions, lines []string) bool {
+	tr := parseTriggers(lines)
+	hasManual := tr.dispatch || tr.push != nil || tr.pullRequest != nil || len(tr.schedules) > 0
+	if options.ManualEvent == "repository_dispatch" || tr.repositoryDispatch && !hasManual {
+		return false
+	}
+	for _, key := range options.Unsupported {
+		if !strings.HasPrefix(key, "on.") || !hasManual {
+			return false
+		}
+	}
+	return true
 }
 
 // triggerField returns a field directly under an event.

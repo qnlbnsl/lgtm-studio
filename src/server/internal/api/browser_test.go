@@ -41,7 +41,7 @@ INSERT INTO agents VALUES ('chat', 'current', 'project_chat', 'idle', false), ('
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := NewBrowserService(db)
+	s := NewBrowserService(db, leadsOnly)
 	open := func(ctx context.Context, agent string) error {
 		_, err := s.OpenBrowser(ctx, connect.NewRequest(&webv1.OpenBrowserRequest{AgentId: agent}))
 		return err
@@ -84,7 +84,7 @@ func TestBrowserServiceRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := NewHandler(Options{Origins: origins, Browser: NewBrowserService(nil), Session: NewSessionService(auth.Password{}, nil)})
+	handler := NewHandler(Options{Origins: origins, Browser: NewBrowserService(nil, leadsOnly), Session: NewSessionService(auth.Password{}, nil)})
 	post := func(path string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "http://localhost"+path, strings.NewReader("{}"))
 		req.Header.Set("Connect-Protocol-Version", "1")
@@ -109,7 +109,7 @@ func TestBrowserServiceRoutes(t *testing.T) {
 func TestBrowserExchange(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		s := NewBrowserService(nil)
+		s := NewBrowserService(nil, leadsOnly)
 		session := auth.Verifier{1}
 		ctx := withVerifier(t.Context(), session)
 		request := browserRequest("chat", "start", "read")
@@ -179,7 +179,7 @@ func TestBrowserExchange(t *testing.T) {
 func TestBrowserTimeoutAndExpiry(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		s := NewBrowserService(nil)
+		s := NewBrowserService(nil, leadsOnly)
 		ctx := withVerifier(t.Context(), auth.Verifier{1})
 		token := s.open(auth.Verifier{1}, "chat", "start")
 		start := time.Now()
@@ -200,7 +200,7 @@ func TestBrowserTimeoutAndExpiry(t *testing.T) {
 func TestBrowserLeadWaitsForApproval(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		s := NewBrowserService(nil)
+		s := NewBrowserService(nil, leadsOnly)
 		session := auth.Verifier{3}
 		ctx := withVerifier(t.Context(), session)
 		token := s.openLocked(session, "lead", "start", true)
@@ -267,4 +267,9 @@ func (s *BrowserService) open(session auth.Verifier, agent, start string) string
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.openLocked(session, agent, start, false)
+}
+
+// leadsOnly stands in for the assignment of the Workflow part.
+func leadsOnly(_ context.Context, _ *store.ReadTx, agentID string) (bool, error) {
+	return agentID == "lead" || agentID == "team", nil
 }

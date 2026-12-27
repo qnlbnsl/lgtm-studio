@@ -8,7 +8,7 @@ import * as server from '../server/sync';
 import { t } from '../texts';
 import type { DialogState, JoiningRunner, State } from '../types';
 import { Dialog } from '../ui';
-import { ApprovalRoles, BOTH_ROLES, rolesChosen } from './tests';
+import { ApprovalRoles, DEFAULT_ROLES, rolesChosen } from './tests';
 
 type Props = { s: State; d: DialogState };
 type Enrollment = Awaited<ReturnType<typeof server.getRunnerEnrollment>>;
@@ -16,6 +16,10 @@ type Invitation = { address: string; command: string; manual: boolean; local: bo
 const guide = 'https://github.com/qnlbnsl/lgtm-studio/releases/latest/download/server-setup.md';
 
 export const offeredName = (host: string) => host.split('.')[0]!.replace(/^./, (c) => c.toUpperCase());
+
+/** Whether another machine has the name already, also one that starts for the first time. */
+export const nameTaken = (s: State, name: string): boolean =>
+  [...s.machines, ...s.joining.flatMap((j) => j.start ?? [])].some((m) => m.name.toLowerCase() === name.trim().toLowerCase());
 
 function Cancel() {
   return <button type="button" class="btn" onClick={act.closeDialog}>{t('service.pair_machine.cancel')}</button>;
@@ -303,9 +307,9 @@ function Approve({ s, d, scope, found }: SessionProps & { found: JoiningRunner }
   const [failed, setFailed] = useState('');
   const [typed, setTyped] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [roles, setRoles] = useState(BOTH_ROLES);
+  const [roles, setRoles] = useState(DEFAULT_ROLES);
   const name = typed ?? offeredName(found.host);
-  const taken = s.machines.some((m) => m.name.toLowerCase() === name.trim().toLowerCase());
+  const taken = nameTaken(s, name);
   const confirm = () => {
     if (!name.trim() || taken || busy || !rolesChosen(roles)) return;
     const current = () => scope.isCurrent() && store.state.dialog === d;
@@ -317,7 +321,7 @@ function Approve({ s, d, scope, found }: SessionProps & { found: JoiningRunner }
       const watched = machines.some((m) => m.id === found.id);
       if (!watched && !joining.some((j) => j.id === found.id)) { act.closeDialog(); return; }
       update((st) => { st.expanded['machine:' + found.id] = true; });
-      act.closeDialog(); act.toast(t('service.pair_machine.paired', { name: name.trim() }));
+      act.closeDialog(); act.toast(t('service.machines.name_is_approved', { name: name.trim() }));
     }, (e) => { if (current()) { setBusy(false); setFailed(server.reason(e)); } });
   };
   return <Dialog title={t('service.pair_machine.add_a_machine')} onClose={act.closeDialog} onSubmit={confirm} closeOnNavigation foot={<>

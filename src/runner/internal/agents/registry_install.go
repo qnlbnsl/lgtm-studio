@@ -47,7 +47,7 @@ type registryEntry struct {
 
 func lookupRegistryEntry(ctx context.Context, id string) (registryEntry, error) {
 	var empty registryEntry
-	if !registryhome.ValidID(id) {
+	if id == openCodeHarness || id == "opencode-v2" || !registryhome.ValidID(id) {
 		return empty, errGuardAdapter
 	}
 	if err := ctx.Err(); err != nil {

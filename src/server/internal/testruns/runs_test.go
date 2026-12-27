@@ -21,7 +21,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // fakeCommands answers every machine as online and keeps the queued commands.
@@ -72,20 +73,24 @@ type fixture struct {
 
 func newFixture(t *testing.T, schema string) *fixture {
 	t.Helper()
-	config := storetest.NewDatabase(t, schema)
-	ctx := t.Context()
-	s, err := store.Open(ctx, config, store.ConnectionPolicy{})
-	if err != nil {
-		t.Fatalf("Opening the fixture store failed: %v", err)
-	}
-	return newFixtureFromStore(t, s)
+	return newFixtureFromStore(t, migrated.NewStore(t, schema, fixtureMigrations()...))
+}
+
+// newSQLiteFixture is newFixture on a local database.
+func newSQLiteFixture(t *testing.T) *fixture {
+	t.Helper()
+	return newFixtureFromStore(t, migrated.OpenSQLite(t, fixtureMigrations()...))
+}
+
+func fixtureMigrations() []store.Migrations {
+	return []store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations(),
+		agents.Migrations(), Migrations()}
 }
 
 func newFixtureFromStore(t *testing.T, s *store.Store) *fixture {
 	t.Helper()
 	t.Cleanup(s.Close)
-	if err := s.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
-		agents.Migrations(), Migrations()); err != nil {
+	if err := s.Migrate(t.Context(), fixtureMigrations()...); err != nil {
 		t.Fatalf("Applying the migrations failed: %v", err)
 	}
 	commands := &fakeCommands{offline: map[string]bool{}, queued: map[string][]*linkv1.Command{}}

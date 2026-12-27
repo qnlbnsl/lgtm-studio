@@ -12,7 +12,7 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]
   await expect(ready).toBeVisible();
   await ready.click();
   await expect(page.getByRole('heading', { name: 'Models for your work', ...exact })).toBeVisible();
-  await page.getByRole('button', { name: /^(Keep defaults and continue|Continue without changing models)$/ }).first().click();
+  await page.getByRole('button', { name: /^(Keep defaults and continue|Continue with saved choices|Continue without changing models)$/ }).first().click();
   await page.getByRole('button', { name: 'Add folder', ...exact }).click();
   const picker = page.getByRole('dialog', { name: 'Add folder', ...exact });
   const response = await request.get('/.harness/picker');
@@ -57,7 +57,7 @@ test('the Go runner picker shows a disconnected runner plainly', async ({ page, 
  await signIn(page, '/setup');
   await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
  await page.getByRole('button', { name: /^(Skip for now|Continue)$/ }).first().click();
- await page.getByRole('button', { name: /^(Keep defaults and continue|Continue without changing models)$/ }).first().click();
+ await page.getByRole('button', { name: /^(Keep defaults and continue|Continue with saved choices|Continue without changing models)$/ }).first().click();
  await page.getByRole('button', { name: 'Add folder', ...exact }).click();
  const picker = page.getByRole('dialog', { name: 'Add folder', ...exact });
  await expect(picker.getByRole('button', { name: 'Add this folder', ...exact })).toBeEnabled();

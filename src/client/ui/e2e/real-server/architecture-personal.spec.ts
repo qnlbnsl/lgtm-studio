@@ -46,18 +46,17 @@ test('the desktop installation scans the sample repository on its own client and
   await expect(card(page, 'a:web')).toBeVisible();
   await expect(card(page, 'a:internal')).toBeVisible();
 
-  // One question. The first question asks for the account once, beside the board.
+  // One question. The conversation beside the board asks for the account once.
   await plan(request, { turns: [[
     { call: { tool: 'architecture_answer', arguments: { text: 'The checkout screen sends the order to the server, which saves it.', title, items, follow_ups: followUps } } },
     text('The answer is on the map.'),
   ]] });
-  await page.getByRole('textbox', { name: 'Question', ...exact }).fill(question);
-  await page.getByRole('form', { name: 'Ask the Architecture agent', ...exact }).getByRole('button', { name: 'Ask', ...exact }).click();
+  await page.getByRole('button', { name: 'Ask the Architecture agent', ...exact }).click();
   const chat = page.getByRole('complementary', { name: 'Architecture conversation', ...exact });
   await expect(chat).toBeVisible();
-  // The account is the desktop's one Claude Code sign-in, chosen already. The panel keeps the question.
+  // The account is the desktop's one Claude Code sign-in, chosen already.
   await expect(chat.getByRole('combobox', { name: 'Account', ...exact }).locator('option:checked')).toHaveText('Personal');
-  await expect(chat.getByRole('textbox', { name: 'Question', ...exact })).toHaveValue(question);
+  await chat.getByRole('textbox', { name: 'Question', ...exact }).fill(question);
   await chat.getByRole('button', { name: 'Ask', ...exact }).click();
   await expect(chat).toContainText(question, { timeout: 60_000 });
 
@@ -65,6 +64,7 @@ test('the desktop installation scans the sample repository on its own client and
   // in the sandbox of a global chat, so the page is the only witness of its call.
   const answer = page.getByRole('region', { name: 'Answer of the agent', ...exact });
   await expect(answer).toContainText(title, { timeout: 60_000 });
+  await answer.getByRole('button', { name: 'Details of the step', ...exact }).click();
   await expect(answer.getByRole('list', { name: 'Questions to ask next', ...exact }).getByRole('button')).toHaveText(followUps);
   for (const item of items) await expect(card(page, item.item_id)).toBeVisible();
   await expect(chat).toContainText('The answer is on the map.');

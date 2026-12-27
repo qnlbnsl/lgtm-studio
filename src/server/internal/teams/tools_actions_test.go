@@ -9,13 +9,16 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
 
 func TestRunActionQueuesOnceInTheCallingAgentsWorktree(t *testing.T) {
 	t.Parallel()
 	const path = ".github/workflows/check.yml"
 	const commit = "1234567890abcdef1234567890abcdef12345678"
-	db := migrated.NewStore(t, "teams_run_action", teams.Migrations(), actions.Migrations())
+	db := migrated.NewStore(t, "teams_run_action", teams.Migrations(), workflow.Migrations(), actions.Migrations())
+	workflowtest.RoleTexts(t, db)
 	f := toolsFixture{db: db, part: teams.NewWithWorkers(&fakeWorkers{})}
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `

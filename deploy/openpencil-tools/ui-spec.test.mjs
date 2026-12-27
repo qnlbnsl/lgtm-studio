@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { flowSource, importedRoot, renderSpec, snapshot, replaceTree } from './ui-spec.mjs';
+import { backdropProblem, flowSource, importedRoot, renderSpec, snapshot, replaceTree } from './ui-spec.mjs';
 
 const frame = { t:'frame',name:'button',x:0,y:0,w:100,h:20 };
 const job = { Key:'1234',Name:'button',Kind:'component',Capture:{
@@ -8,17 +8,26 @@ const job = { Key:'1234',Name:'button',Kind:'component',Capture:{
   spec:{ ...frame,children:[{...frame,t:'text',text:'Old',prop:'Label',font:'Inter',size:12,weight:400,lh:14,color:'#fff'}] }
 }};
 test('A master default is separate from a deliberately empty instance label',()=>{
-  assert.match(renderSpec(job,new Map()).jsx,/^<Component .*\n<Text .*property\("Label", "Save"\)/);
+  const master = renderSpec(job,new Map()).jsx;
+  assert.match(master,/^\s*<Component\b/);
+  assert.match(master,/<Text\b[^>]*\btext\s*=\s*\{\s*property\s*\(\s*"Label"\s*,\s*"Save"\s*\)\s*\}/);
   const screen = { ...job,Kind:'screen',Capture:{
     script:{ instances:[{key:'k',overrides:[{property:'Label'}]}] },
     spec:{ ...frame,children:[{...frame,t:'instance',of:'k',text:{Label:''}}] }
   }};
   const out = renderSpec(screen,new Map([['k','Button']]));
-  assert.match(out.jsx,/Label=\{""\}/);
+  assert.match(out.jsx,/<Instance\b[^>]*\bLabel\s*=\s*\{\s*""\s*\}/);
   assert.deepEqual(out.placements,['k']);
   assert.throws(()=>renderSpec(screen,new Map()));
   assert.throws(()=>renderSpec({...job,Capture:{script:{},spec:{...frame,t:'svg',markup:'<svg onload="boom"></svg>'}}},new Map()));
 });
+
+test('A component captured without the page behind it asks for a new capture', () => {
+  assert.match(backdropProblem(job), /Capture it again/);
+  assert.equal(backdropProblem({ ...job, Kind: 'screen' }), undefined);
+  assert.equal(backdropProblem({ ...job, Capture: { spec: { ...frame, picture: { backdrop: 'image' } } } }), undefined);
+});
+
 test('A repeated import keeps linked identities and detects nested editor changes',()=>{
   const nodes = new Map();
   for (const [id,parentId,childIds] of [['page',null,['a','b']],['a','page',['c']],['b','page',['d']],['c','a',[]],['d','b',[]]]) {
@@ -99,9 +108,33 @@ test('Replacing a master keeps existing screen assignments bound to the new laye
   assert.notEqual(snapshot(graph,screen),initial);
 });
 
+// A fill as the design tool stores it. No colour is no fill.
+const solid=(colour,alpha=1)=>({type:'SOLID',visible:!!colour,opacity:alpha,color:{r:0,g:0,b:0,a:alpha}});
+
+test('A missing fill or another opacity fails placement, and another colour does not',async()=>{
+  const {placementProblem}=await import('./ui-spec.mjs');
+  const root={type:'FRAME',id:'root',width:100,height:20,visible:true,opacity:1,fills:[solid('#ffffff')]};
+  const graph={getChildren:()=>[]};
+  const says=(bg,change)=>placementProblem(graph,{...root,...change},{Kind:'screen',Capture:{spec:{...frame,bg,children:[]}}});
+  assert.ok(!says('#ffffff',{}));
+  assert.ok(!says('rgba(9,9,9,0.5)',{fills:[solid('#090909',0.5)]}));
+  assert.match(says('#ffffff',{fills:[]}),/has no fill/);
+  assert.match(says('#ffffff',{fills:[{...solid('#ffffff'),visible:false}]}),/has no fill/);
+  assert.match(says('#ffffff',{fills:[solid('#ffffff',0.5)]}),/fill of another opacity/);
+  assert.match(says('#ffffff',{opacity:0.5}),/another opacity/);
+  assert.match(says('#ffffff',{visible:false}),/is hidden/);
+});
+
+test('The check names the layers that are only pictures with their share',async()=>{
+  const {pictureNote}=await import('./ui-spec.mjs');
+  const note=pictures=>pictureNote({Capture:{spec:{picture:{pictures}}}});
+  assert.equal(note([]),'');
+  assert.match(note([{name:'date',share:1},{name:'bar',share:0.064}]),/"date" \(100%\), "bar" \(6%\)\.$/);
+});
+
 test('A nested displacement fails placement even at the correct root size',async()=>{
   const {placementMatches}=await import('./ui-spec.mjs');
-  const root={type:'FRAME',width:100,height:20};
+  const root={type:'FRAME',width:100,height:20,visible:true,opacity:1,fills:[solid(frame.bg)]};
   const child={...root,x:0,y:0};
   const graph={getChildren:n=>n==='root'?[child]:[]};
   root.id='root';
@@ -109,6 +142,24 @@ test('A nested displacement fails placement even at the correct root size',async
   assert.ok(placementMatches(graph,root,screen));
   child.x=2;
   assert.ok(!placementMatches(graph,root,screen));
+});
+
+test('A text in a font that the page did not load is placed by itself and may have another width',async()=>{
+  const {markForeignText,placementMatches}=await import('./ui-spec.mjs');
+  const text={...frame,t:'text',name:'Save',text:'Save',font:'Arial',size:13,weight:400,lh:20,color:'#000000',align:'left',w:30,h:20};
+  const spec={...frame,children:[text],layout:{dir:'row',gap:0,pad:{t:0,r:0,b:0,l:0},justify:'start',items:'start'}};
+  const shown={visible:true,opacity:1};
+  const child={...shown,type:'TEXT',x:0,y:0,width:36,height:20,fills:[solid('#000000')]},root={...shown,type:'FRAME',id:'root',width:100,height:20,fills:[solid(frame.bg)]};
+  const graph={getChildren:n=>n==='root'?[child]:[]};
+  const job=fonts=>({Kind:'screen',Key:'0'.repeat(64),Name:'Page',Capture:{script:{},fonts,spec:structuredClone(spec)}});
+  const own=job([{family:'arial'}]),other=job([{family:'Inter'}]);
+  for (const j of [own,other]) markForeignText(j);
+  assert.ok(!placementMatches(graph,root,own));
+  assert.ok(placementMatches(graph,root,other));
+  assert.match(renderSpec(own,new Map()).jsx,/flex="row"/);
+  assert.doesNotMatch(renderSpec(other,new Map()).jsx,/flex="row"/);
+  child.x=2;
+  assert.ok(!placementMatches(graph,root,other));
 });
 
 test('Removing a flow after recreating its master still requires the original screen',()=>{

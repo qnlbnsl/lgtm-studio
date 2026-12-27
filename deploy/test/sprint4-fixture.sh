@@ -425,6 +425,7 @@ sprint4_fixture_open() {
     trap 'exit 143' TERM
     s4_run=$(python3 -c 'import secrets; print(secrets.token_hex(16))') || return 1
     s4_project=lgtm-s4-$s4_run
+    export LGTM_STACK_NETWORK_PREFIX=10.$((192 + 16#${s4_run:0:2} % 32)).$((16#${s4_run:2:2}))
     s4_commit=$commit
     s4_candidate=$s4_dir/candidate s4_state=$s4_dir/state
     S4_REPO_A=$s4_dir/repo-a S4_REPO_B=$s4_dir/repo-b

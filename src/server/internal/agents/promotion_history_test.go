@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 func (f *leadRecordsFixture) promotionChat(t *testing.T, machine, state string) string {
@@ -136,7 +137,7 @@ FROM agents WHERE id = $1`, lead.Id) {
 
 	// Presentation resolves model notes against the chat without copying its assignments.
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()), "The fixture needs model notes.")
+		projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations()), "The fixture needs model notes.")
 	policy := modelpolicy.New(modelpolicy.Options{Store: f.db})
 	f.service.SetModelPolicy(policy)
 	note := &webv1.ThreadNote{Subject: proto.String("Original model."), ModelResolution: &webv1.ModelResolution{Id: "original"}}

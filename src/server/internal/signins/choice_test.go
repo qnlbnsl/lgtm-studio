@@ -18,7 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
 )
@@ -330,16 +330,12 @@ func TestSignInAgentsRenewAndStop(t *testing.T) {
 // newUsageFixture is newFixture with the tables of the Usage part.
 func newUsageFixture(t *testing.T, schema string) *fixture {
 	t.Helper()
-	config := storetest.NewDatabase(t, schema)
+	config := migrated.NewDatabase(t, schema, auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), usage.Migrations(), Migrations())
 	s, err := store.Open(t.Context(), config, store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatalf("Opening the fixture store failed: %v", err)
 	}
 	t.Cleanup(s.Close)
-	if err := s.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
-		agents.Migrations(), usage.Migrations(), Migrations()); err != nil {
-		t.Fatalf("Applying the migrations failed: %v", err)
-	}
 	secrets := &memorySecrets{values: map[string][]byte{}}
 	service := NewService(Options{Store: s, Secrets: secrets, Registry: machines.NewRegistry(), Commands: noCommands{}})
 	return &fixture{store: s, service: service, secrets: secrets}
@@ -430,3 +426,5 @@ ON CONFLICT (machine_id, harness) DO UPDATE SET describe_command_id = EXCLUDED.d
 			account, accountID)
 	}
 }
+
+func (*heldLink) ReplaceCommand(context.Context, *store.Tx, string, string, bool) error { return nil }

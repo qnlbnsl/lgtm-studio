@@ -29,7 +29,9 @@ func TestChatStartsKeepTheirScope(t *testing.T) {
 	promoted.ChatId, promoted.SharedClaimAgentId = "", nil
 	promoted.PromotionSourceAgentId = revisionFourRun
 	promoted.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
-	for _, start := range []*linkv1.StartAgent{global, project, repository, promoted} {
+	prompted := proto.CloneOf(global)
+	prompted.InstructionsSha256 = make([]byte, 32)
+	for _, start := range []*linkv1.StartAgent{global, prompted, project, repository, promoted} {
 		for _, resume := range []bool{false, true} {
 			candidate := proto.CloneOf(start)
 			if resume {
@@ -55,7 +57,7 @@ func TestChatStartsKeepTheirScope(t *testing.T) {
 		{"claim", global, func(s *linkv1.StartAgent) { s.SharedClaimAgentId = proto.String(revisionFourStart) }},
 		{"folder", global, func(s *linkv1.StartAgent) { s.ReadOnlyFolders = []string{"/fixture"} }},
 		{"settings", global, func(s *linkv1.StartAgent) { s.FilesSha256 = make([]byte, 32) }},
-		{"instructions", global, func(s *linkv1.StartAgent) { s.InstructionsSha256 = make([]byte, 32) }},
+		{"instructions", global, func(s *linkv1.StartAgent) { s.InstructionsSha256 = make([]byte, 31) }},
 		{"tools", global, func(s *linkv1.StartAgent) { s.ToolSet = repository.ToolSet }},
 		{"write", global, func(s *linkv1.StartAgent) { s.PermissionLevel = project.PermissionLevel }},
 		{"interactive", global, func(s *linkv1.StartAgent) {

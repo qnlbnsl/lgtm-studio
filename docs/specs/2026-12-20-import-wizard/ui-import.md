@@ -11,6 +11,11 @@ The coordinator made this decision pending the owner's review.
 In every deployment mode, the Import lead owns the one drawing in the Import lead's checkout.
 Team leads record the inventory and page scripts for their assigned states.
 They may request captures of those states.
+Since 2026-12-27, a builder that holds a task of such a team may request the captures of its screens too.
+A builder captures no component, and it cannot replace a capture that belongs to another open task.
+The next holder of a released task can capture the screens of that task again.
+The browser captures of several builders run at the same time, and their changes of the drawing follow one after the other.
+The checks and the links stay with the team lead, because each capture takes back every check of the drawing.
 The tools `capture_ui_page`, `add_ui_flow` and `check_ui_item` all use that same file.
 A capture uses the Import lead's preview or an authorized team preview that is still running.
 After integration, the Import lead can start a new preview and pass its identifier to the checks.

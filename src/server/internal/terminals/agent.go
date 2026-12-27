@@ -47,13 +47,17 @@ WHERE id = $1 AND agent_id = $2 AND state = 'open' AND owner_revision > 0`, id, 
 	return tx.RecordOnce(store.ChangeRef{Topic: topic, Key: id, Change: store.Saved})
 }
 
-// EndAgent removes input eligibility and ends the terminal after its keeper exits.
-func EndAgent(ctx context.Context, tx *store.Tx, id, agentID string) error {
+// EndAgent removes input eligibility and ends the terminal after its keeper exits. With refresh, all
+// the terminals that end in one write share one change, which gives every watch a new snapshot.
+func EndAgent(ctx context.Context, tx *store.Tx, id, agentID string, refresh bool) error {
 	tag, err := tx.Exec(ctx, `
 UPDATE terminals SET owner_revision = -abs(owner_revision), state = 'ended', ended_at = now()
 WHERE id = $1 AND agent_id = $2 AND state <> 'ended'`, id, agentID)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
+	}
+	if refresh {
+		id = refreshKey
 	}
 	return tx.RecordOnce(store.ChangeRef{Topic: topic, Key: id, Change: store.Saved})
 }
@@ -112,7 +116,7 @@ func (s *Service) followAgentTerminals(ctx context.Context) {
 		return
 	}
 	source := watch.Source[record]{
-		Topic:     topic,
+		Topic: topic, RefreshKey: refreshKey,
 		Authorize: func(context.Context, *store.ReadTx) error { return nil },
 		Snapshot: func(ctx context.Context, tx *store.ReadTx) ([]record, error) {
 			rows, err := tx.Query(ctx, "SELECT "+recordColumns+" FROM terminals WHERE agent_id IS NOT NULL")

@@ -10,12 +10,6 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 )
 
-// waitingForTheShape is the list of Watch calls that do not follow the shared shape yet.
-// The design moves the call later, and the list must be empty when it moves.
-var waitingForTheShape = map[string]bool{
-	"lgtm.v1.MapService.WatchMap": true,
-}
-
 // watchMethods returns every method of the package lgtm.v1 whose name starts with Watch.
 func watchMethods() []protoreflect.MethodDescriptor {
 	var out []protoreflect.MethodDescriptor
@@ -41,9 +35,6 @@ func TestEveryWatchCallHasTheSharedShape(t *testing.T) {
 	checked := map[string]bool{}
 	for _, m := range watchMethods() {
 		name := string(m.FullName())
-		if waitingForTheShape[name] {
-			continue
-		}
 		checked[name] = true
 		if !m.IsStreamingServer() || m.IsStreamingClient() {
 			t.Errorf("%s: the server must stream and the runner must not", name)
@@ -163,30 +154,5 @@ func checkHomeSnapshotShape(t *testing.T, list, record protoreflect.MessageDescr
 	}
 	if widgets == nil || widgets.Name() != "widgets" || !widgets.IsList() || widgets.Message() == nil || widgets.Message().FullName() != "lgtm.v1.WidgetEntry" {
 		t.Error("WatchCommandCenters: the snapshot must have a list of widget registry entries")
-	}
-}
-
-// TestOnlyMapWaitsForTheShape holds the waiting list to exactly one call (item 3, and issue 1632 for the previews).
-func TestOnlyMapWaitsForTheShape(t *testing.T) {
-	t.Parallel()
-	var without []string
-	for _, m := range watchMethods() {
-		if m.Output().Oneofs().ByName("change") == nil {
-			without = append(without, string(m.FullName()))
-		}
-	}
-	want := "lgtm.v1.MapService.WatchMap"
-	if got := strings.Join(without, " "); got != want {
-		t.Errorf("the Watch calls without a oneof change are %q, want exactly %q", got, want)
-	}
-	for name := range waitingForTheShape {
-		d, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(name))
-		if err != nil {
-			t.Errorf("%s is not in the registry", name)
-			continue
-		}
-		if o := d.(protoreflect.MethodDescriptor).Output().Oneofs().ByName("change"); o != nil {
-			t.Errorf("%s has a oneof change, so it must leave the waiting list", name)
-		}
 	}
 }

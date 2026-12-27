@@ -272,7 +272,7 @@ func isUnnumberedReport(event *linkv1.Event) bool {
 		}
 		for _, row := range rows {
 			switch row.GetName() {
-			case "claude", "codex", "antigravity", "cursor":
+			case "claude", "codex", "antigravity", "cursor", "opencode":
 			default:
 				return false
 			}
@@ -298,7 +298,7 @@ func validFolderReport(seen *linkv1.FolderSeen) bool {
 	case *linkv1.FolderSeen_Facts:
 		return result != nil && validFolderFacts(result.Facts)
 	case *linkv1.FolderSeen_Refusal:
-		return result != nil && (result.Refusal == linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND ||
+		return result != nil && (result.Refusal == linkv1.FolderRefusal_FOLDER_REFUSAL_BUSY || result.Refusal == linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND ||
 			result.Refusal >= linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER &&
 				result.Refusal <= linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE)
 	default:
@@ -418,6 +418,7 @@ func validAgentReport(event *linkv1.Event) bool {
 			validOptionalReportString(started.EffortId, choiceIDLimit) &&
 			validOptionalReportString(started.ModeId, choiceIDLimit) &&
 			validSkippedReadOnlyFolders(started.SkippedReadOnlyFolders) &&
+			len(started.ToolGuide) <= toolGuideLimit && utf8.ValidString(started.ToolGuide) &&
 			validRootCommits(started.RootCommits) &&
 			validOptionalReportString(started.WorktreePath, worktreePathLimit)
 	case *linkv1.Event_AgentStartFailed:
@@ -519,6 +520,9 @@ func validAgentReport(event *linkv1.Event) bool {
 		return false
 	}
 }
+
+// toolGuideLimit bounds the guide to the tools of a start in its report.
+const toolGuideLimit = 32 << 10
 
 func validSkippedReadOnlyFolders(folders []string) bool {
 	if len(folders) > 16 {

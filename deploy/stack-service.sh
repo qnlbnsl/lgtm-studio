@@ -85,6 +85,9 @@ write_settings() {
     temp=$(mktemp -- "$settings.XXXXXX") || fail 'A temporary settings file could not be created.'
     cat >"$temp" <<EOF
 # The settings of the everyday stack $name. Keep this file private.
+# The first three octets of a private network reserved for this stack.
+LGTM_STACK_NETWORK_PREFIX=10.253.247
+
 # The password of the website's sign-in. The server refuses to start while it is empty.
 LGTM_WEB_PASSWORD=
 
@@ -116,6 +119,13 @@ check_settings() {
     stack_compose config --quiet >/dev/null 2>&1 ||
         fail "The settings cannot be read; check the quoting in $settings."
 }
+
+# Check before a build or systemd stop. ExecStart checks again under the
+# state lock, including when a previous stop left some bridges behind.
+service_network_plan() (
+    source "$here/up.sh"
+    stack_compose config --format json 2>/dev/null | check_stack_routes
+)
 
 set_stack_value() {
     local key=$1 value=$2 temp
@@ -396,13 +406,21 @@ runner_installer() {
         "$here/install-runner.sh" "$@"
 }
 
+# A unit that systemd starts again after a failure counts as running.
+runner_active() {
+    case $(systemctl --user show --property=ActiveState --value lgtm-runner.service 2>/dev/null) in
+        active | activating | reloading) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 # The runner of this computer is updated after the new server answers, so that a change of the
 # link never leaves the machine offline. Only a runner that joined this stack's plain address is
 # updated, so that the update of a second stack on the same computer never restarts the runner
-# of another.
+# of another. The argument tells whether the runner ran before the update.
 update_runner() {
     local runner_unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/lgtm-runner.service
-    local runner_state joined address managed
+    local ran=$1 runner_state joined address managed revision
     if [[ ! -f $runner_unit ]]; then
         printf 'no runner is installed on this computer; the update left the runner out\n'
         return 0
@@ -416,12 +434,27 @@ update_runner() {
             "$name" "${address:-its address}"
         return 0
     fi
-    # The managed runner reconciles its binary on connection. Running the installer
-    # here can restart it a second time while it is reattaching to its agents.
+    # The runner also stops by itself when its saved state is unsafe, so a stopped one is never started here.
+    if ((!ran)); then
+        printf '%s\n' 'the runner of this computer was stopped before the update; the update left it as it is'
+        return 0
+    fi
+    # A managed runner of the same link revision takes its program from the server when it connects.
+    # Running the installer too can restart it a second time while it is reattaching to its agents.
+    # A runner of another revision may not get that far, so the installer updates it. An older runner
+    # does not know the command link-revision, and then the revisions count as different.
     managed=$(sed -n 's/^Environment=LGTM_MANAGED_RUNNER=//p' "$runner_unit" | tail -n 1)
     if [[ $managed == /* && -f $managed && -x $managed ]] &&
         grep -Fqx -- "ExecStart=$managed run --wait-for-join" "$runner_unit"; then
-        printf '%s\n' 'the server manages this runner and updates it when it connects'
+        revision=$(sed -n 's/^const Current = \([0-9]*\)$/\1/p' "$repo/src/contracts/linkrevision/revision.go")
+        if [[ -n $revision && $(timeout 10 "$managed" link-revision 2>/dev/null </dev/null) == "$revision" ]]; then
+            printf '%s\n' 'the server manages this runner and updates it when it connects'
+            return 0
+        fi
+    fi
+    # The owner may have stopped the runner during the backup or restart.
+    if ! runner_active; then
+        printf '%s\n' 'the runner of this computer was stopped during the update; the update left it as it is'
         return 0
     fi
     printf '%s\n' 'updating the runner of this computer; its agents keep running'
@@ -455,6 +488,7 @@ cmd_install() {
         set_web_address "$settings" "$address" || fail 'The website address could not be stored.'
     fi
     check_settings
+    service_network_plan >/dev/null
     prepare_website_admin
     build_images
     write_unit
@@ -469,7 +503,7 @@ cmd_install() {
 }
 
 cmd_update() {
-    local backup=1 runner=1 option binding='' address
+    local backup=1 runner=1 runner_ran=0 option binding='' address
     for option; do
         case $option in
             --lan|--loopback) [[ -z $binding ]] || usage; binding=$option ;;
@@ -490,11 +524,17 @@ cmd_update() {
         set_web_address "$settings" "$address" || fail 'The website address could not be stored.'
     fi
     check_settings
+    local plan
+    plan=$(service_network_plan)
     prepare_website_admin
     # The images are built while the old stack still serves.
     build_images
+    if runner_active; then runner_ran=1; fi
     if unit_active; then
         manage_unit stop "$unit"
+    elif [[ $plan == replace ]]; then
+        # Retry an interrupted ExecStop before the offline backup.
+        stack_compose --profile website-port down
     fi
     require_stopped
     if ((backup)); then
@@ -507,7 +547,7 @@ cmd_update() {
     printf 'updated %s\n' "$name"
     print_addresses
     if ((runner)); then
-        update_runner
+        update_runner "$runner_ran"
     fi
 }
 

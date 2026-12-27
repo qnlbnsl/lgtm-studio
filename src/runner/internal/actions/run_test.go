@@ -439,3 +439,35 @@ func waitFor(t *testing.T, ok func() bool, message string) {
 	}
 	t.Fatal(message)
 }
+
+// After a restore, the next command can arrive before the cancelled run
+// has drained its reports. The link must still be free to number them.
+func TestPinnedActAfterRestoreCancellation(t *testing.T) {
+	program := pinnedAct(t)
+	workspace, repo, commit := fixture(t)
+	r := newTestRunner(t, program, workspace, time.Minute)
+	old, next := newRecorder(), newRecorder()
+	slow := approvedRun(t, newActionRunID(), repo, commit, ".github/workflows/slow.yml")
+	follow := approvedRun(t, newActionRunID(), repo, commit, ".github/workflows/slow.yml")
+	held := make(chan struct{})
+	release := sync.OnceFunc(func() { close(held) })
+	defer release()
+	r.Run(slow, func(ctx context.Context, e *linkv1.Event) (uint64, error) {
+		<-held
+		return old.emit(ctx, e)
+	})
+	waitFor(t, func() bool { return len(r.runProcesses(slow.RunId, "")) >= 3 }, "the slow step did not start")
+	r.Cancel(&linkv1.CancelActionRun{RunId: slow.RunId})
+	if outcome := r.Run(follow, next.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
+		t.Fatalf("next command was refused: %v", outcome)
+	}
+	release()
+	if end := old.wait(t, 30*time.Second); end.Outcome != linkv1.RunState_RUN_STATE_CANCELLED {
+		t.Fatal(end)
+	}
+	waitFor(t, func() bool { return len(r.runProcesses(follow.RunId, "")) >= 3 }, "the next step did not start")
+	r.Cancel(&linkv1.CancelActionRun{RunId: follow.RunId})
+	if end := next.wait(t, 30*time.Second); end.Outcome != linkv1.RunState_RUN_STATE_CANCELLED {
+		t.Fatal(end)
+	}
+}

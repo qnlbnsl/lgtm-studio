@@ -295,3 +295,46 @@ test('Studio chat pins a writable checkout to its machine and sends the chosen a
     await site.stop();
   }
 });
+
+test('The Studio conversation proposes a starter for review before creation', async ({ page, website }) => {
+  const site = await serveWebsite(website);
+  const { peer, create, chats } = await studioPeer(site.origin, accounts);
+  try {
+    const writes: string[] = [];
+    page.on('request', request => { if (request.url().endsWith('/CreateRepository')) writes.push(request.url()); });
+    await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), peer.origin);
+    await page.goto(site.origin + '/#/r/repo');
+    if (page.viewportSize()?.width === 390) await page.getByRole('button', { name: 'Open navigation' }).click();
+    await page.getByRole('button', { name: 'Add a repository', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Create a new repository' }).click();
+    const form = page.getByRole('dialog', { name: 'Create a new repository' });
+    await form.getByLabel('Repository name').fill('demo');
+    await form.getByLabel('Start with boilerplate').check();
+    await form.getByLabel('What are you building?').fill('A calculator');
+    await form.getByRole('button', { name: 'Discuss with the Studio agent' }).click();
+    const panel = page.getByRole('dialog', { name: 'Discuss with the Studio agent' });
+    await panel.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect.poll(() => create.calls.length).toBe(1);
+    const request = create.calls[0]!;
+    expect(request.body).toMatchObject({ starter: true, harness: 'codex', scope });
+    expect(JSON.parse(request.body.text.split('\n').at(-1)!)).toEqual({
+      name: 'demo', goal: 'A calculator', starter: 'web', files: ['README.md', 'index.html', '.gitignore'],
+    });
+    const answer = { ...current, starterFiles: { '.gitignore': 'bin/', 'src/main.py': 'print(4)' } };
+    chats.unshift(answer);
+    request.commitReply({ chat: current });
+    await panel.getByRole('button', { name: 'Back to setup' }).click();
+    for (const label of ['Add src/main.py', 'Change .gitignore', 'Remove index.html']) {
+      await expect(form.locator('summary').filter({ hasText: label })).toBeVisible();
+    }
+    await expect(form.getByText('index.html', { exact: true })).toBeVisible();
+    await form.getByRole('button', { name: 'Use proposed files' }).click();
+    await expect(form.getByText('index.html', { exact: true })).toHaveCount(0);
+    await form.getByText('src/main.py', { exact: true }).click();
+    await expect(form.getByLabel('src/main.py', { exact: true })).toHaveValue('print(4)');
+    expect(writes).toEqual([]);
+  } finally {
+    await peer.stop();
+    await site.stop();
+  }
+});

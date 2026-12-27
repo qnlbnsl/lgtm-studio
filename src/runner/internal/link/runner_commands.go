@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/commandrole"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 
 	"google.golang.org/protobuf/proto"
@@ -102,6 +103,7 @@ const (
 // previewRunner is the runner of previews. A start can defer its outcome until the process starts.
 // Stops return at once and the preview reports its states through the emitter.
 type previewRunner interface {
+	Withdraw(agents, previews bool)
 	Admit(*linkv1.RunPreview, previews.Emit, func() bool) (func(context.Context) (linkv1.CommandOutcome, error), linkv1.CommandOutcome)
 	Stop(*linkv1.StopPreviewCommand, previews.Emit) linkv1.CommandOutcome
 }
@@ -294,10 +296,10 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 		return runnerDeleteSignInCredentials, nil
 	case *linkv1.Command_RunPreview:
 		run := action.RunPreview
-		if action == nil || run == nil || !validCommandID(run.GetPreviewId()) ||
-			!commandString(run.GetCheckoutPath(), resolvedPathLimit) || !filepath.IsAbs(run.GetCheckoutPath()) ||
-			filepath.Clean(run.GetCheckoutPath()) != run.GetCheckoutPath() ||
-			!commandString(run.GetCommand(), previewCommandLimit) || run.GetPort() == 0 || run.GetPort() > previewPortMost {
+		if action == nil || run == nil || !commandrole.ValidPreviewScope(run) || !validCommandID(run.GetPreviewId()) ||
+			!commandrole.RegisteredSite(run) && (run.UseRunningSite || !commandString(run.GetCheckoutPath(), resolvedPathLimit) || !filepath.IsAbs(run.GetCheckoutPath()) ||
+				filepath.Clean(run.GetCheckoutPath()) != run.GetCheckoutPath() ||
+				!commandString(run.GetCommand(), previewCommandLimit)) || run.GetPort() == 0 || run.GetPort() > previewPortMost {
 			return 0, ErrInvalidCommand
 		}
 		return runnerPreviewRun, nil
@@ -563,7 +565,9 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 				return h.finishCommand(ctx, attempt, outcomeDone)
 			}
 		case runnerStop:
-			h.runner.messages.abort(msg.GetStopAgent().GetStartId(), 0)
+			if !msg.GetStopAgent().GetMayRefuse() {
+				h.runner.messages.abort(msg.GetStopAgent().GetStartId(), 0)
+			}
 		}
 		run, err := h.runner.admit(msg, canStart)
 		if err != nil {
@@ -833,7 +837,17 @@ func (h *commandHandler) runCreation(ctx context.Context, id string, request *li
 	// budget that ends preparation also expires the creation without a report. A creation that
 	// published before expiry is verified, numbered and reported whatever the time, and only the
 	// session's context ends it.
+	made := &linkv1.RepositoryMade{OperationId: request.GetOperationId(), CommandId: id}
 	facts, refusal, err := folders.MakeRepository(ctx, h.runner.repositoryRoot, request, folders.RepositoryOptions{
+		StateDir:   h.runnerStateDir(),
+		Report:     made,
+		AfterStage: point("after-repository-stage"),
+		Credentials: func(ctx context.Context) (*linkv1.GetPushTokenResponse, error) {
+			if h.creationTokens == nil {
+				return nil, ErrCallRefused
+			}
+			return h.creationTokens(ctx, request.OperationId)
+		},
 		SafeKey:           func(value string) bool { return !filter.ContainsSecret(value) },
 		InitGit:           h.runner.initRepository,
 		CanPublish:        canStart,
@@ -850,7 +864,6 @@ func (h *commandHandler) runCreation(ctx context.Context, id string, request *li
 	case err != nil:
 		// Publication may have happened. A fixed refusal would be untrue, so send no report.
 	default:
-		made := &linkv1.RepositoryMade{OperationId: request.GetOperationId(), CommandId: id}
 		if facts != nil {
 			made.Result = &linkv1.RepositoryMade_Facts{Facts: facts}
 		} else {

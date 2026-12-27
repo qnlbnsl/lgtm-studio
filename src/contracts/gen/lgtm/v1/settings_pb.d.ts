@@ -52,7 +52,8 @@ export declare type ServiceSettings = Message<"lgtm.v1.ServiceSettings"> & {
   githubAs: GithubAs;
 
   /**
-   * The model that writes commit messages. Absent for none.
+   * The model that writes commit messages. Absent for none. The server fills it from the model
+   * defaults, and SetServiceSettings refuses another value.
    *
    * @generated from field: optional lgtm.v1.GitMessagesModel git_messages = 6;
    */
@@ -893,6 +894,15 @@ export declare type SessionReport = Message<"lgtm.v1.SessionReport"> & {
    * @generated from field: string category = 12;
    */
   category: string;
+
+  /**
+   * The assignments that a closing report covers, in the order of their first turns: the label and
+   * the title of a task, or an empty text for work without a task. Empty for a report of one work
+   * without a task.
+   *
+   * @generated from field: repeated string assignments = 140;
+   */
+  assignments: string[];
 };
 
 /**
@@ -1100,6 +1110,14 @@ export declare type ListSessionReportsResponse = Message<"lgtm.v1.ListSessionRep
    * @generated from field: string model_review_state = 10;
    */
   modelReviewState: string;
+
+  /**
+   * The newest sessions of the last 30 days that closed, or wait to close, without their report.
+   * At most 50, and none when only suggestions are asked for.
+   *
+   * @generated from field: repeated lgtm.v1.UnfiledSessionReport unfiled = 140;
+   */
+  unfiled: UnfiledSessionReport[];
 };
 
 /**
@@ -1107,6 +1125,62 @@ export declare type ListSessionReportsResponse = Message<"lgtm.v1.ListSessionRep
  * Use `create(ListSessionReportsResponseSchema)` to create a new message.
  */
 export declare const ListSessionReportsResponseSchema: GenMessage<ListSessionReportsResponse>;
+
+/**
+ * UnfiledSessionReport is one missing closing report. It holds no text of
+ * the session.
+ *
+ * @generated from message lgtm.v1.UnfiledSessionReport
+ */
+export declare type UnfiledSessionReport = Message<"lgtm.v1.UnfiledSessionReport"> & {
+  /**
+   * The agent that did the work.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The project of the agent. Empty for none.
+   *
+   * @generated from field: string project_id = 2;
+   */
+  projectId: string;
+
+  /**
+   * The repository of the work. Empty for none.
+   *
+   * @generated from field: string repository_id = 3;
+   */
+  repositoryId: string;
+
+  /**
+   * Why the report is missing.
+   *
+   * @generated from field: lgtm.v1.UnfiledReason reason = 4;
+   */
+  reason: UnfiledReason;
+
+  /**
+   * When the reason was recorded.
+   *
+   * @generated from field: google.protobuf.Timestamp recorded_at = 5;
+   */
+  recordedAt?: Timestamp | undefined;
+
+  /**
+   * The assignments without a report, as in SessionReport.
+   *
+   * @generated from field: repeated string assignments = 140;
+   */
+  assignments: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.UnfiledSessionReport.
+ * Use `create(UnfiledSessionReportSchema)` to create a new message.
+ */
+export declare const UnfiledSessionReportSchema: GenMessage<UnfiledSessionReport>;
 
 /**
  * ConfigureSessionReportsRequest replaces both opt-in choices.
@@ -1505,6 +1579,95 @@ export enum UpdateCheck {
 export declare const UpdateCheckSchema: GenEnum<UpdateCheck>;
 
 /**
+ * UnfiledReason says why a session has no closing report.
+ *
+ * @generated from enum lgtm.v1.UnfiledReason
+ */
+export enum UnfiledReason {
+  /**
+   * Not used.
+   *
+   * @generated from enum value: UNFILED_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The agent finished its closing turn and called no report tool.
+   *
+   * @generated from enum value: UNFILED_REASON_NOT_FILED = 1;
+   */
+  NOT_FILED = 1,
+
+  /**
+   * The server refused the report of the closing turn.
+   *
+   * @generated from enum value: UNFILED_REASON_REFUSED = 2;
+   */
+  REFUSED = 2,
+
+  /**
+   * The closing turn failed, was refused by the harness, or lost its sign-in.
+   *
+   * @generated from enum value: UNFILED_REASON_TURN_FAILED = 3;
+   */
+  TURN_FAILED = 3,
+
+  /**
+   * The owner cancelled the closing turn.
+   *
+   * @generated from enum value: UNFILED_REASON_CANCELLED = 4;
+   */
+  CANCELLED = 4,
+
+  /**
+   * The agent's account is out of usage.
+   *
+   * @generated from enum value: UNFILED_REASON_USAGE_LIMIT = 5;
+   */
+  USAGE_LIMIT = 5,
+
+  /**
+   * The machine did not take the request for the report.
+   *
+   * @generated from enum value: UNFILED_REASON_NOT_DELIVERED = 6;
+   */
+  NOT_DELIVERED = 6,
+
+  /**
+   * The agent was stopped before it reported.
+   *
+   * @generated from enum value: UNFILED_REASON_STOPPED = 7;
+   */
+  STOPPED = 7,
+
+  /**
+   * The agent failed before it reported.
+   *
+   * @generated from enum value: UNFILED_REASON_FAILED = 8;
+   */
+  FAILED = 8,
+
+  /**
+   * The agent did not end its closing turn in time.
+   *
+   * @generated from enum value: UNFILED_REASON_NO_ANSWER = 9;
+   */
+  NO_ANSWER = 9,
+
+  /**
+   * The machine of the agent was removed before it reported.
+   *
+   * @generated from enum value: UNFILED_REASON_MACHINE_REMOVED = 10;
+   */
+  MACHINE_REMOVED = 10,
+}
+
+/**
+ * Describes the enum lgtm.v1.UnfiledReason.
+ */
+export declare const UnfiledReasonSchema: GenEnum<UnfiledReason>;
+
+/**
  * SettingsService reads and changes the settings of the service, and reads its status. Every call
  * requires a website session. Each call that changes something requires Lgtm-Request-Key under
  * the rules of AgentService. GetServer lists lgtm.v1.SettingsService when the server has it.
@@ -1625,7 +1788,8 @@ export declare const SettingsService: GenService<{
     output: typeof ReviewSessionReportsResponseSchema;
   },
   /**
-   * ApproveSessionSuggestion keeps the reviewed action for follow-up without executing it.
+   * ApproveSessionSuggestion approves a suggestion and only keeps it for follow-up. SaveDefinition of
+   * WorkflowService approves a suggestion with the version of a profile that carries it.
    *
    * @generated from rpc lgtm.v1.SettingsService.ApproveSessionSuggestion
    */

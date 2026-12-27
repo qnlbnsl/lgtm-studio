@@ -100,7 +100,7 @@ func TestRecordingToolsRelayOverRunnerSocket(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			testRecordingRelay(t, startToolScope(start))
+			testRecordingRelay(t, startToolScope(withTools(start)))
 		})
 	}
 }
@@ -151,8 +151,8 @@ func testRecordingRelay(t *testing.T, scope toolScope) {
 
 	want := 2
 	if scope.importLead {
-		names, errText, _ := listAndCall(t, tool, "start_import_preview", map[string]any{"name": "sample", "command": "pnpm preview", "port": 4179, "retry_failed": true})
-		if errText != "" || slices.Contains(names, "ask_owner") == scope.teamLead || slices.Contains(names, "browser_tab") {
+		names, errText, _ := listAndCall(t, tool, "start_import_preview", map[string]any{"name": "sample", "component": "web", "command": "pnpm preview", "port": 4179, "retry_failed": true})
+		if errText != "" || !slices.Contains(names, "ask_owner") || slices.Contains(names, "browser_tab") {
 			t.Fatalf("unexpected role over socket %v %q", names, errText)
 		}
 		listAndCall(t, tool, "read_design_record", map[string]any{"kind": "preview", "preview_id": "managed", "route": "/", "style_properties": []string{"--accent"}, "style_attributes": map[string]string{"data-theme": "dark"}, "style_selector": ":root", "color_scheme": "dark"})

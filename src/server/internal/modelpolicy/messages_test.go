@@ -2,11 +2,12 @@ package modelpolicy
 
 import (
 	"context"
+	"testing"
+
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 	"google.golang.org/protobuf/proto"
-	"testing"
 )
 
 func TestPostWakeRetainsEachRecipientAndOriginalAuthor(t *testing.T) {

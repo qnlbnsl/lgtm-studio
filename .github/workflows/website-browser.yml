@@ -9,11 +9,6 @@ jobs:
   browser:
     runs-on: ubuntu-22.04
     timeout-minutes: 20
-    name: Browser tests (${{ matrix.project }})
-    strategy:
-      fail-fast: false
-      matrix:
-        project: [desktop, phone]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -43,19 +38,18 @@ jobs:
       - name: Run Playwright
         shell: bash
         env:
-          PROJECT: ${{ matrix.project }}
-          PLAYWRIGHT_JUNIT_OUTPUT_FILE: playwright-report/results-${{ matrix.project }}.xml
+          LGTM_TEST_PHONE: ${{ vars.LGTM_TEST_PHONE }}
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE: playwright-report/results-browser.xml
         run: |
           unshare -rn bash -euc '
             ip link set lo up
-            exec pnpm exec playwright test --config src/client/ui/playwright.config.ts \
-              --project "$PROJECT" --workers=4 --output "playwright-results/$PROJECT" --reporter=line,junit
+            exec pnpm test:browser --workers=4 --output playwright-results --reporter=line,junit
           '
       - name: Record test counts in LGTM Studio
         if: ${{ !cancelled() && env.ACT }}
         shell: bash
         env:
-          REPORT: playwright-report/results-${{ matrix.project }}.xml
+          REPORT: playwright-report/results-browser.xml
         run: |
           if [[ -f "$REPORT" ]]; then
             cp -- "$REPORT" "$LGTM_TEST_REPORTS/"
@@ -63,7 +57,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
-          name: browser-${{ matrix.project }}
+          name: browser-results
           path: |
-            playwright-report/results-${{ matrix.project }}.xml
-            playwright-results/${{ matrix.project }}/
+            playwright-report/results-browser.xml
+            playwright-results/

@@ -1,6 +1,7 @@
 package linktest
 
 import (
+	"errors"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"connectrpc.com/connect"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
 // G1: the owner adds a preview with a name, a command, a port and a machine, changes its command,
@@ -154,9 +156,71 @@ func TestStageTwoRestG2PreviewRunsAndShows(t *testing.T) {
 	})
 }
 
+// Issue 2724: a preview ends when its folder is removed with a stopped agent, when its import ends and
+// when its project is archived. A stopped agent whose folder stays keeps its preview.
+//
+// The check builds the runner, the stand-in and the stand-in product, and starts three project
+// leads and a preview for each, which together can pass 20 seconds on a loaded host.
+func TestPreviewEndsWithItsOwner(t *testing.T) {
+	t.Parallel()
+	f := newRestGFixture(t, true)
+	product := buildRestGProduct(t)
+	stopLead := func(lead string) {
+		t.Helper()
+		restAChange(t, "stop the lead", f.agents.StopAgent, &webv1.StopAgentRequest{AgentId: lead})
+		waitFor(t, 40*time.Second, "the lead to stop", func() bool {
+			return scalar[bool](t, f.db, "SELECT state='stopped' FROM agents WHERE id=$1", lead)
+		})
+	}
+	gone := func(processes restGProcesses) {
+		t.Helper()
+		waitFor(t, 20*time.Second, "the product and its child to end", func() bool {
+			return restGGone(processes.PID) && restGGone(processes.Child)
+		})
+	}
+
+	lead, project, worktree := f.lead(t, "Show the clean product.")
+	preview, record, watch := f.runningPreview(t, product, restGPlace{projectID: project}, "Clean")
+	processes := restGReadProcesses(t, record)
+	stopLead(lead)
+	if _, err := os.Stat(worktree); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("The clean worktree of a stopped lead stays: %v", err)
+	}
+	gone(processes)
+	watch.state(t, 20*time.Second, preview.GetId(), webv1.PreviewState_PREVIEW_STATE_STOPPED)
+
+	for _, end := range []struct {
+		name string
+		end  func(project string)
+	}{
+		{"import", func(project string) {
+			storetest.Exec(t, f.db, "UPDATE projects SET kind='import' WHERE id=$1", project)
+			open := restAChange(t, "read the open work", f.work.work.EndImport, &webv1.EndImportRequest{ProjectId: project})
+			restAChange(t, "end the import", f.work.work.EndImport, &webv1.EndImportRequest{ProjectId: project, Confirmation: open.GetConfirmation()})
+		}},
+		{"archive", func(project string) {
+			restAChange(t, "archive the project", f.projects.ArchiveProject, &webv1.ArchiveProjectRequest{ProjectId: project})
+		}},
+	} {
+		lead, project, worktree := f.lead(t, "Show the product until the "+end.name+".")
+		preview, record, watch := f.runningPreview(t, product, restGPlace{projectID: project}, "Kept")
+		processes := restGReadProcesses(t, record)
+		if err := os.WriteFile(filepath.Join(worktree, "notes.txt"), []byte("draft"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		stopLead(lead)
+		if restGGone(processes.PID) || watch.states(preview.GetId())[len(watch.states(preview.GetId()))-1] != webv1.PreviewState_PREVIEW_STATE_RUNNING {
+			t.Fatalf("Before the end of the %s the preview of the kept folder already ended.", end.name)
+		}
+		end.end(project)
+		watch.state(t, 20*time.Second, preview.GetId(), webv1.PreviewState_PREVIEW_STATE_STOPPED)
+		gone(processes)
+	}
+}
+
 // G3: a request to a display port without the key or its cookie gets 404. The website's session
 // cookie never reaches the product. A response that sets a cookie of that name is refused. A
-// WebSocket upgrade gets 501.
+// WebSocket upgrade without an origin gets 501.
 //
 // The check builds the runner, the stand-in and the stand-in product, and waits for the product's
 // delayed start, which can pass 20 seconds on a loaded host.
@@ -227,6 +291,11 @@ func TestStageTwoRestG3FrameStaysApart(t *testing.T) {
 		strings.Contains(string(logged), "lgtm_frame_") {
 		t.Errorf("The product's log of cookies holds a cookie of the website or of a frame: %q.", logged)
 	}
+	processes := restGReadProcesses(t, record)
+	restAChange(t, "withdraw Preview", f.page.SetRunnerRoles, &webv1.SetRunnerRolesRequest{Id: f.id, RunsAgents: true})
+	waitFor(t, 20*time.Second, "the managed product and its child to end after role withdrawal", func() bool {
+		return restGGone(processes.PID) && restGGone(processes.Child)
+	})
 }
 
 // restGCookieName is the name of the frame's own cookie, which carries the frame's port.

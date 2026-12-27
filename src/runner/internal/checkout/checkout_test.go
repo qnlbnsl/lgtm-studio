@@ -108,10 +108,10 @@ func TestPathsNeverLeaveTheCheckout(t *testing.T) {
 			t.Errorf("read %q: kind %v, want OUTSIDE", path, kind)
 		}
 	}
-	if _, err := worktree.ListFolder(ctx, "away"); kindOf(err) != linkv1.CallErrorKind_CALL_ERROR_KIND_OUTSIDE {
+	if _, err := worktree.ListFolder(ctx, "away", nil); kindOf(err) != linkv1.CallErrorKind_CALL_ERROR_KIND_OUTSIDE {
 		t.Errorf("listing through a link that leaves: %v", err)
 	}
-	listed, err := worktree.ListFolder(ctx, "")
+	listed, err := worktree.ListFolder(ctx, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestFilesReadSaveAndEntries(t *testing.T) {
 	}
 	c := f.open(t, f.worktree)
 
-	listed, err := c.ListFolder(ctx, "")
+	listed, err := c.ListFolder(ctx, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,6 +198,17 @@ func TestFilesReadSaveAndEntries(t *testing.T) {
 	}
 	if marks["src"] != linkv1.GitMark_GIT_MARK_MODIFIED || marks["logo.png"] != linkv1.GitMark_GIT_MARK_UNTRACKED {
 		t.Errorf("marks %v", marks)
+	}
+	// The commit's tree holds neither the untracked files nor the changes.
+	head := strings.TrimSpace(run(t, f.worktree, "rev-parse", "HEAD"))
+	committed, err := c.ListFolder(ctx, "", &head)
+	if err != nil || len(committed.GetEntries()) != 2 || committed.Entries[0].GetName() != "src" ||
+		committed.Entries[0].GetKind() != linkv1.EntryKind_ENTRY_KIND_FOLDER || committed.Entries[1].GetName() != "README.md" ||
+		committed.Entries[1].GetSize() == 0 {
+		t.Errorf("the commit lists %v, %v", committed, err)
+	}
+	if _, err := c.ListFolder(ctx, "missing", &head); kindOf(err) != linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND {
+		t.Errorf("a folder that the commit lacks: %v", err)
 	}
 	found, err := c.SearchFiles(ctx, "APP", 10)
 	if err != nil || len(found.GetPaths()) != 1 || found.GetPaths()[0] != "src/app.go" {

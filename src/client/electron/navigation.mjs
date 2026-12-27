@@ -54,7 +54,10 @@ function guardGitHub(win, address, primary, ownAddress, shell) {
   contents.on('did-navigate', (_event, url) => name(url));
 }
 
-export function guardStudioNavigation(primary, { ownAddress, shell, retry, attachPopup, release = () => {} }) {
+export function guardStudioNavigation(primary, { ownAddress, shell, retry, restart, attachPopup }) {
+  // The buttons of the page that the app itself shows when it has no website.
+  const buttons = { 'about:blank#retry': retry, 'about:blank#restart': restart };
+  const button = (contents, url) => contents === primary && contents.getURL().startsWith('data:') ? buttons[url] : undefined;
   function guard(contents) {
     contents.setWindowOpenHandler(({ url, frameName }) => {
       if (contents === primary && frameName === GITHUB_WINDOW && web(url) && !ownAddress(url)) {
@@ -72,25 +75,25 @@ export function guardStudioNavigation(primary, { ownAddress, shell, retry, attac
       openOutside(shell, url);
     }
     contents.on('will-navigate', (event, url = event.url) => {
-      if (contents === primary && url === 'about:blank#retry' && contents.getURL().startsWith('data:')) {
+      const run = button(contents, url);
+      if (run) {
         event.preventDefault();
-        retry();
+        run();
         return;
       }
       navigate(event, url);
     });
-    // Electron does not report a page's own navigation to about:blank as will-navigate. The offline page's retry
-    // is noted as it starts and runs once the blank page has committed, so the blank page cannot cancel the reload.
-    let offlineRetry = false;
+    // Electron does not report a page's own navigation to about:blank as will-navigate. The button is noted as the
+    // navigation starts and runs once the blank page has committed, so the blank page cannot cancel the reload.
+    let pressed;
     contents.on('did-start-navigation', details => {
-      if (details.isMainFrame) {
-        offlineRetry = contents === primary && details.url === 'about:blank#retry' && contents.getURL().startsWith('data:');
-      }
+      if (details.isMainFrame) pressed = button(contents, details.url);
     });
     contents.on('did-navigate', (_event, url) => {
-      if (!offlineRetry || url !== 'about:blank#retry') return;
-      offlineRetry = false;
-      retry();
+      const run = pressed;
+      if (!run || buttons[url] !== run) return;
+      pressed = undefined;
+      run();
     });
     // Redirects also fire for embedded frames. Only guard the window itself.
     contents.on('will-redirect', (event, url = event.url, _inPlace, main = event.isMainFrame) => {
@@ -101,7 +104,6 @@ export function guardStudioNavigation(primary, { ownAddress, shell, retry, attac
   guard(primary);
   primary.on('did-create-window', (child, details) => {
     if (details?.frameName === GITHUB_WINDOW) {
-      release(child);
       guardGitHub(child, details.url, primary, ownAddress, shell);
       return;
     }

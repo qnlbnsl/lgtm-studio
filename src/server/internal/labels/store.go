@@ -140,7 +140,8 @@ type folder struct {
 
 func readFolders(ctx context.Context, q machines.Querier, condition string, arg string) ([]folder, error) {
 	rows, err := q.Query(ctx, `
-SELECT id, repository_id, machine_id, resolved_path, root_commits FROM repository_folders WHERE `+condition+`
+SELECT id, repository_id, machine_id, resolved_path, root_commits FROM repository_folders f WHERE `+condition+`
+AND NOT EXISTS (SELECT FROM repositories r WHERE r.id = f.repository_id AND r.scratch)
 ORDER BY machine_id COLLATE "C", id COLLATE "C"`, arg)
 	if err != nil {
 		return nil, err

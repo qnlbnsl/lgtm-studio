@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/chats"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
@@ -18,6 +21,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 	"google.golang.org/protobuf/proto"
 )
@@ -25,7 +29,7 @@ import (
 func TestGovernedWorkerContinuationAndDriftStop(t *testing.T) {
 	t.Parallel()
 	f := newWorkersFixture(t, 16)
-	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(), board.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations(), board.Migrations()); err != nil {
 		t.Fatalf("The model policy schema could not be installed: %v", err)
 	}
 	f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}}, "gpt-6.1-sol")
@@ -190,19 +194,12 @@ func TestGovernedWorkerContinuationAndDriftStop(t *testing.T) {
 func TestGovernedWorkerDefinitiveQuotaRefusalRetriesOnce(t *testing.T) {
 	t.Parallel()
 	f := newWorkersFixture(t, 16)
-	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}}, "gpt-6.1-sol")
 	storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=1 WHERE machine_id=$1", f.connected)
-	// Two independently bound accounts make quota fallback observable without changing harnesses.
-	p := modelpolicy.New(modelpolicy.Options{Store: f.db, RequireRunnerPolicy: true, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
-		inv := modelpolicy.Inventory{Revision: "snapshot"}
-		for i, id := range []string{"first", "second"} {
-			inv.Placements = append(inv.Placements, md.Placement{MachineID: f.connected, SignInID: "local:" + f.connected + ":codex:" + id, CredentialRevision: 1, Harness: "codex", RunMode: "acp", Priority: i, EligibleMachine: true, SignedIn: true, Authorized: true, Models: []md.AdvertisedModel{{ModelID: "gpt-6.1-sol", Canonical: "gpt-6.1-sol", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}}})
-		}
-		return inv, nil
-	}})
+	p := quotaPolicy(f.db, f.connected)
 	f.service.SetModelPolicy(p)
 	request := WorkerStart{LeadID: f.leadReport.agent, Role: v1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, InLeadCheckout: true, WorkArea: v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, ComplexityReason: "A bounded parser change."}
 	worker, err := f.start(t, request)
@@ -261,7 +258,7 @@ func TestRefusedWorktreeReleasesItsAssignment(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newWorkersFixture(t, 16)
-			if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+			if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 				t.Fatal(err)
 			}
 			f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}}, "gpt-6.1-sol")
@@ -295,7 +292,7 @@ func TestRefusedWorktreeReleasesItsAssignment(t *testing.T) {
 func TestGovernedAdHocTestWriterStartsAgainstVerifiedBuilder(t *testing.T) {
 	t.Parallel()
 	f := newWorkersFixture(t, 16)
-	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}, "gpt-6-luna": {"medium", "high"}}, "gpt-6.1-sol")
@@ -365,7 +362,7 @@ func TestReviewLegacyQueuedFollowupSurvivesPolicyEnablement(t *testing.T) {
 	f.send(t, lead, "Start the work.", 2, 2)
 	f.send(t, lead, "Keep the owner's queued follow-up.", 2, 3)
 	f.settleSteer(t, lead, 0, link.OutcomeUnsupported)
-	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireRunnerPolicy: true}))
@@ -391,7 +388,7 @@ func TestOwnerMessagesDoNotValidateModelBinding(t *testing.T) {
 			t.Parallel()
 			f := newSteerFixture(t)
 			lead := f.idleLead(t, f.connected)
-			if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+			if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 				t.Fatal(err)
 			}
 			if selected {
@@ -429,7 +426,7 @@ func TestOwnerMessagesDoNotValidateModelBinding(t *testing.T) {
 func TestReviewHealthyOwnerMessageDispatch(t *testing.T) {
 	t.Parallel()
 	f := newWorkersFixture(t, 16)
-	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}}, "gpt-6.1-sol")
@@ -486,7 +483,7 @@ func TestReviewHealthyOwnerMessageDispatch(t *testing.T) {
 func TestGovernedReviewerRepair(t *testing.T) {
 	t.Parallel()
 	f := newWorkersFixture(t, 16)
-	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(), board.Migrations(), store.Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}); err != nil {
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations(), board.Migrations(), store.Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}); err != nil {
 		t.Fatal(err)
 	}
 	f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}, "gpt-6-luna": {"medium", "high"}}, "gpt-6.1-sol")
@@ -567,4 +564,149 @@ func TestGovernedReviewerRepair(t *testing.T) {
 		t.Fatalf("reviewer %s did not resume on its new governed assignment, got %s", first.ID, again.ID)
 	}
 	observe(again)
+}
+
+func quotaPolicy(db *store.Store, machine string) *modelpolicy.Service {
+	// Two independently bound accounts make quota fallback observable without changing harnesses.
+	return modelpolicy.New(modelpolicy.Options{Store: db, RequireRunnerPolicy: true, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
+		inv := modelpolicy.Inventory{Revision: "snapshot"}
+		for i, id := range []string{"first", "second"} {
+			inv.Placements = append(inv.Placements, md.Placement{MachineID: machine, SignInID: "local:" + machine + ":codex:" + id, CredentialRevision: 1, Harness: "codex", RunMode: "acp", Priority: i, EligibleMachine: true, SignedIn: true, Authorized: true, Models: []md.AdvertisedModel{{ModelID: "gpt-6.1-sol", Canonical: "gpt-6.1-sol", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}}})
+		}
+		return inv, nil
+	}})
+}
+
+func TestImportQuotaRefusal(t *testing.T) {
+	for _, sqlite := range []bool{true, false} {
+		t.Run(map[bool]string{true: "SQLite", false: "PostgreSQL"}[sqlite], func(t *testing.T) {
+			t.Parallel()
+			var db *store.Store
+			var svc *Service
+			var machine, lead string
+			if sqlite {
+				f, id := sqliteImportLead(t)
+				db, svc, machine, lead = f.db, f.service, f.machine, id
+				if err := db.Migrate(t.Context(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), chats.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+					t.Fatal(err)
+				}
+				setupImportPolicyMachine(t, f)
+			} else {
+				f := newWorkersFixture(t, 16)
+				db, svc, machine, lead = f.db, f.service, f.connected, f.leadReport.agent
+				if err := db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+					t.Fatal(err)
+				}
+				f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}}, "gpt-6.1-sol")
+				storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=1 WHERE machine_id=$1", machine)
+			}
+			svc.SetModelPolicy(quotaPolicy(db, machine))
+			var worker StartedWorker
+			var project string
+			if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+				if err := tx.QueryRow(ctx, "UPDATE projects SET import_request_id=NULL,kind='work',branch='topic',merge_target='main' WHERE lead_agent_id=$1 RETURNING id", lead).Scan(&project); err != nil {
+					t.Fatal(err)
+				}
+				var err error
+				worker, err = svc.StartWorker(ctx, tx, machine, WorkerStart{LeadID: lead, Role: v1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, InLeadCheckout: true, WorkArea: v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, ComplexityReason: "A bounded parser change."})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			// Replay the same governed start at each boundary, with a second account available.
+			for _, scenario := range []string{"lead stopped", "lead ended", "lead archived session", "worker ending", "worker ended", "worker Define", "worker archived", "machine reconnects", "ordinary retry"} {
+				t.Run(scenario, func(t *testing.T) {
+					rollback := store.NewDomainError("Roll back the test case.")
+					err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+						if _, err := svc.registry.Lock(ctx, tx, machine); err != nil {
+							t.Fatal(err)
+						}
+						exec := func(sql string, args ...any) {
+							t.Helper()
+							if _, err := tx.Exec(ctx, sql, args...); err != nil {
+								t.Fatal(err)
+							}
+						}
+						if scenario != "ordinary retry" && scenario != "machine reconnects" {
+							exec("UPDATE projects SET kind='import', import_request_id='test' WHERE id=$1", project)
+						}
+						if strings.HasPrefix(scenario, "lead") {
+							exec("UPDATE agents SET project_id='previous' WHERE id=$1", lead)
+							exec("UPDATE repository_folders SET held_by_agent_id=NULL WHERE held_by_agent_id=$1", lead)
+							exec("UPDATE agents SET role='lead',started_by_agent_id=NULL,task=NULL WHERE id=$1", worker.ID)
+							exec("UPDATE projects SET lead_agent_id=$1 WHERE id=$2", worker.ID, project)
+						}
+						switch scenario {
+						case "lead ended", "lead archived session", "worker ended":
+							data, err := proto.Marshal(&linkv1.ImportSession{Archived: true, Report: "Partial."})
+							if err != nil {
+								t.Fatal(err)
+							}
+							exec("UPDATE projects SET import_status=3,import_session=$1 WHERE id=$2", data, project)
+						case "worker ending":
+							exec("UPDATE projects SET import_end_requested=true WHERE id=$1", project)
+						case "worker archived":
+							exec("UPDATE projects SET archived=true WHERE id=$1", project)
+						case "worker Define":
+							exec("CREATE TABLE project_stages(project_id text,phase_id text,end_result_agreed boolean)")
+							exec("INSERT INTO project_stages VALUES($1,'define',false)", project)
+						}
+						if scenario == "lead stopped" || scenario == "lead ended" {
+							now, err := stopRequestTime(ctx, tx)
+							if err != nil {
+								t.Fatal(err)
+							}
+							owner := actionOwner
+							if err := svc.putStopIntent(ctx, tx, machine, worker.ID, worker.StartID, false, &owner, now); err != nil {
+								t.Fatal(err)
+							}
+						}
+						if scenario == "machine reconnects" {
+							// A stored report arrives before the inventory that opens the machine's starts.
+							commands := svc.commands
+							binding, ok := commands.(accountStartBinding)
+							if !ok {
+								t.Fatal("The commands of the fixture bind no account.")
+							}
+							svc.commands = closedStarts{commands, binding}
+							defer func() { svc.commands = commands }()
+						}
+						report := &linkv1.AgentStartFailed{AgentId: worker.ID, StartId: worker.StartID, RunId: recordsID(t), Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_QUOTA_EXHAUSTED}
+						if err := svc.ApplyAgentStartFailed(ctx, tx, machine, report); err != nil {
+							t.Fatalf("Report was refused: %v", err)
+						}
+						var state, start string
+						var open int
+						if err := tx.QueryRow(ctx, "SELECT state,start_id,(SELECT count(*) FROM model_policy_attempts WHERE state IN ('prepared','uncertain','started')) FROM agents WHERE id=$1", worker.ID).Scan(&state, &start, &open); err != nil {
+							t.Fatal(err)
+						}
+						if scenario == "ordinary retry" {
+							if start == worker.StartID || state != "starting" || open != 1 {
+								t.Errorf("Missing control retry: %s %d", state, open)
+							}
+						} else if state != "failed" || start != worker.StartID || open != 0 {
+							t.Errorf("Refusal lost: %s, %d open attempts", state, open)
+						}
+						return rollback
+					})
+					if !errors.Is(err, rollback) {
+						t.Fatal(err)
+					}
+				})
+			}
+		})
+	}
+}
+
+// closedStarts is a machine whose inventory has not arrived after a new connection.
+type closedStarts struct {
+	CommandLink
+	accountStartBinding
+}
+
+func (closedStarts) EnqueueCommand(context.Context, *store.Tx, string, *linkv1.Command, time.Duration) (string, error) {
+	return "", link.ErrAgentStartsNotReady
 }

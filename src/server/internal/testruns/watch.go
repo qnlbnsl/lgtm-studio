@@ -23,9 +23,15 @@ var errWatchStopping = errors.New("The server is stopping.")
 // WatchTestRuns sends the newest 50 runs of a repository, or of one of its projects, then each
 // committed change. A run of another project reads as removed.
 func (p *Part) WatchTestRuns(ctx context.Context, req *connect.Request[lgtmv1.WatchTestRunsRequest], stream *connect.ServerStream[lgtmv1.WatchTestRunsResponse]) error {
-	repositoryID := req.Msg.GetRepositoryId()
-	if !lowerUUID.MatchString(repositoryID) || (req.Msg.ProjectId != nil && !lowerUUID.MatchString(req.Msg.GetProjectId())) {
+	if !validPlace(req.Msg.GetRepositoryId(), req.Msg.GetProjectId()) || req.Msg.ProjectId != nil && !lowerUUID.MatchString(req.Msg.GetProjectId()) {
 		return connect.NewError(connect.CodeInvalidArgument, errInvalidID)
+	}
+	var repositoryID string
+	if err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) (err error) {
+		repositoryID, err = placeOf(ctx, tx, req.Msg.GetRepositoryId(), req.Msg.GetProjectId())
+		return err
+	}); err != nil {
+		return publicError(err)
 	}
 	filter := runFilter{repositoryID: repositoryID, projectID: req.Msg.ProjectId, limit: watchLimit}
 	source := watch.Source[*lgtmv1.TestRun]{
@@ -95,16 +101,18 @@ func (p *Part) WatchTestBell(ctx context.Context, _ *connect.Request[lgtmv1.Watc
 // readBell reads the entries of the bell, or the one entry of a proposal or run.
 func readBell(ctx context.Context, q machines.Querier, id string) ([]*lgtmv1.TestBellEntry, error) {
 	entries := []*lgtmv1.TestBellEntry{}
+	// The website reaches the tests of a project without a repository by the project.
+	const project = `coalesce((SELECT p.id FROM projects p JOIN repositories r ON r.id = p.repository_id WHERE r.id = t.repository_id AND r.scratch LIMIT 1), '')`
 	rows, err := q.Query(ctx, `
-SELECT id, repository_id FROM test_proposals WHERE decision IS NULL AND ($1 = '' OR id = $1) ORDER BY seen_at, id`, id)
+SELECT id, repository_id, `+project+` FROM test_proposals t WHERE decision IS NULL AND ($1 = '' OR id = $1) ORDER BY seen_at, id`, id)
 	if err != nil {
 		return nil, err
 	}
-	type owned struct{ ID, RepositoryID string }
+	type owned struct{ ID, RepositoryID, ProjectID string }
 	var proposals []owned
 	for rows.Next() {
 		var row owned
-		if err := rows.Scan(&row.ID, &row.RepositoryID); err != nil {
+		if err := rows.Scan(&row.ID, &row.RepositoryID, &row.ProjectID); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -120,7 +128,7 @@ SELECT id, repository_id FROM test_proposals WHERE decision IS NULL AND ($1 = ''
 			return nil, err
 		}
 		for _, proposal := range found {
-			entries = append(entries, &lgtmv1.TestBellEntry{RepositoryId: row.RepositoryID,
+			entries = append(entries, &lgtmv1.TestBellEntry{RepositoryId: row.RepositoryID, ProjectId: row.ProjectID,
 				Entry: &lgtmv1.TestBellEntry_Proposal{Proposal: proposal}})
 		}
 	}
@@ -136,7 +144,7 @@ ORDER BY finished_at, id`, id)
 			return nil, err
 		}
 		for _, run := range runs {
-			entries = append(entries, &lgtmv1.TestBellEntry{RepositoryId: run.GetRepositoryId(),
+			entries = append(entries, &lgtmv1.TestBellEntry{RepositoryId: run.GetRepositoryId(), ProjectId: run.GetProjectId(),
 				Entry: &lgtmv1.TestBellEntry_FailedRun{FailedRun: run}})
 		}
 	}

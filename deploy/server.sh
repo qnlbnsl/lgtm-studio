@@ -57,7 +57,7 @@ if [[ $action == init ]]; then
     exit 0
 fi
 
-for tool in docker jq flock curl; do
+for tool in docker jq flock curl python3 ip; do
     command -v "$tool" >/dev/null || fail "Install $tool before continuing. See server-setup.md."
 done
 [[ $(docker context inspect --format '{{.Endpoints.docker.Host}}') == unix://* ]] ||

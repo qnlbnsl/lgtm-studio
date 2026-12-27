@@ -36,7 +36,7 @@ This list is a good first design for what LGTM Studio sends and how its picker b
 
 - The website shows the product in a frame. A frame from another origin cannot be read by the page around it. This is the browser's same-origin rule.
 - The owner concluded that whatever renders both the website and the product's page has to be owned by LGTM Studio. That is right. The rule that stands in the way is the same-origin rule more than a content security policy, but the conclusion is the same.
-- [SECURITY.md](../../SECURITY.md) also wants the frame closed: a product's page is untrusted, so the frame has a sandbox without `allow-same-origin`.
+- SECURITY.md also wants the frame closed: a product's page is untrusted, so the frame has a sandbox without `allow-same-origin`.
 - The website is served over HTTPS. A browser refuses to show a plain `http://` address in a frame of an HTTPS page, unless the address is the viewer's own computer. So a frame cannot point straight at `http://192.0.2.20:5173` from a laptop. Either the server passes the page on, or the thing that shows the page is not an HTTPS web page.
 
 ## Four ways to get a picker

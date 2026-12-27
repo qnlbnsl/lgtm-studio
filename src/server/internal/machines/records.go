@@ -87,20 +87,20 @@ func (s *Service) ApproveRunner(ctx context.Context, req *connect.Request[lgtmv1
 	// The roles join the receipt only when the request names one, so that a request without roles
 	// keeps the receipt it had before stage 2.
 	fields := []string{id, name}
-	if req.Msg.GetRunsAgents() || req.Msg.GetRunsTests() {
-		fields = append(fields, strconv.FormatBool(req.Msg.GetRunsAgents()), strconv.FormatBool(req.Msg.GetRunsTests()))
+	if req.Msg.GetRunsAgents() || req.Msg.GetRunsTests() || req.Msg.GetRunsPreviews() {
+		fields = append(fields, strconv.FormatBool(req.Msg.GetRunsAgents()), strconv.FormatBool(req.Msg.GetRunsTests()), strconv.FormatBool(req.Msg.GetRunsPreviews()))
 	}
 	write := recordRequest(req.Header(), lgtmv1connect.RunnerServiceApproveRunnerProcedure, fields...)
 	reply, err := s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		// The approval dialog sends both roles, which are stored before the approval so that the
-		// approval raises the revision once. A request that names neither role keeps the stored
+		// The approval dialog sends all roles, which are stored before the approval so that the
+		// approval raises the revision once. A request that omits the roles keeps the stored
 		// roles, which run agents only, because the contract cannot tell an absent switch from one
 		// that is off. Stage 2, part 11.
-		if runsAgents, runsTests := req.Msg.GetRunsAgents(), req.Msg.GetRunsTests(); runsAgents || runsTests {
+		if runsAgents, runsTests := req.Msg.GetRunsAgents(), req.Msg.GetRunsTests(); runsAgents || runsTests || req.Msg.GetRunsPreviews() {
 			if _, err := s.registry.Lock(ctx, tx, id); err != nil {
 				return nil, err
 			}
-			if _, err := s.registry.SetRoles(ctx, tx, id, runsAgents, runsTests, 0); err != nil {
+			if _, err := s.registry.SetRoles(ctx, tx, id, runsAgents, runsTests, req.Msg.GetRunsPreviews(), 0); err != nil {
 				return nil, err
 			}
 		}
@@ -174,12 +174,12 @@ var errTooManySlots = store.NewDomainError("The test slots must be 1 to the numb
 // its new standing. Stage 2, part 11.
 func (s *Service) SetRunnerRoles(ctx context.Context, req *connect.Request[lgtmv1.SetRunnerRolesRequest]) (*connect.Response[lgtmv1.SetRunnerRolesResponse], error) {
 	msg := req.Msg
-	if !msg.GetRunsAgents() && !msg.GetRunsTests() {
+	if !msg.GetRunsAgents() && !msg.GetRunsTests() && !msg.GetRunsPreviews() {
 		return nil, recordError(ErrNoRole)
 	}
 	id := msg.GetId()
 	write := recordRequest(req.Header(), lgtmv1connect.RunnerServiceSetRunnerRolesProcedure, id,
-		strconv.FormatBool(msg.GetRunsAgents()), strconv.FormatBool(msg.GetRunsTests()),
+		strconv.FormatBool(msg.GetRunsAgents()), strconv.FormatBool(msg.GetRunsTests()), strconv.FormatBool(msg.GetRunsPreviews()),
 		strconv.FormatUint(uint64(msg.GetTestSlots()), 10))
 	err := s.writeRecordChange(ctx, write, func(ctx context.Context, tx *store.Tx) error {
 		machine, err := s.registry.Lock(ctx, tx, id)
@@ -202,8 +202,13 @@ SELECT EXISTS (SELECT FROM repository_folders WHERE machine_id = $1)
 				return errHoldsAgentWork
 			}
 		}
+		if machine.RunsPreviews && !msg.GetRunsPreviews() && s.stopPreviews != nil {
+			if err := s.stopPreviews(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		rolesChanged := machine.RunsAgents != msg.GetRunsAgents() || machine.RunsTests != msg.GetRunsTests()
-		changed, err := s.registry.SetRoles(ctx, tx, id, msg.GetRunsAgents(), msg.GetRunsTests(), msg.GetTestSlots())
+		changed, err := s.registry.SetRoles(ctx, tx, id, msg.GetRunsAgents(), msg.GetRunsTests(), msg.GetRunsPreviews(), msg.GetTestSlots())
 		if err != nil || !changed || machine.Approval != ApprovalApproved {
 			return err
 		}
@@ -237,6 +242,7 @@ SELECT EXISTS (SELECT FROM repository_folders WHERE machine_id = $1)
 func withRoles(machine Machine, client *lgtmv1.Runner) *lgtmv1.Runner {
 	client.RunsAgents = machine.RunsAgents
 	client.RunsTests = machine.RunsTests
+	client.RunsPreviews = machine.RunsPreviews
 	if !machine.RunsAgents {
 		// A previous scan can outlive a role change, especially while offline.
 		client.Harnesses = nil

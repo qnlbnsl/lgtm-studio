@@ -5,10 +5,11 @@ import (
 	"time"
 
 	"errors"
+	"testing"
+
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth/authtest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
-	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )

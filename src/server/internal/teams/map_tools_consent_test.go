@@ -2,7 +2,6 @@ package teams_test
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -15,8 +14,10 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const (
@@ -30,30 +31,16 @@ const (
 // Agents, Teams and Architecture parts.
 func mapConsentStores(t *testing.T, run func(t *testing.T, db *store.Store)) {
 	parts := func() []store.Migrations {
-		return []store.Migrations{machines.Migrations(), projects.Migrations(), agents.Migrations(), teams.Migrations(), architecture.Migrations()}
+		return []store.Migrations{machines.Migrations(), projects.Migrations(), agents.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), architecture.Migrations()}
 	}
 	t.Run("SQLite", func(t *testing.T) {
 		t.Parallel()
-		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "consent.sqlite"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(db.Close)
-		if err := db.Migrate(t.Context(), parts()...); err != nil {
-			t.Fatalf("The schema could not migrate on SQLite: %v", err)
-		}
+		db := migrated.OpenSQLite(t, parts()...)
 		run(t, db)
 	})
 	t.Run("PostgreSQL", func(t *testing.T) {
 		t.Parallel()
-		db, err := store.Open(t.Context(), storetest.NewDatabase(t, "teams_map_consent"), store.ConnectionPolicy{})
-		if err != nil {
-			t.Fatal("The fixture store could not open.")
-		}
-		t.Cleanup(db.Close)
-		if err := db.Migrate(t.Context(), parts()...); err != nil {
-			t.Fatalf("The schema could not migrate on PostgreSQL: %v", err)
-		}
+		db := migrated.NewStore(t, "teams_map_consent", parts()...)
 		run(t, db)
 	})
 }
@@ -117,7 +104,7 @@ VALUES ($1, 'work', $5, 'Lead', 'claude', 3, 'idle', false, 'start-1', $6, NULL,
 			var ok bool
 			if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 				var err error
-				ok, err = decision.MapToolsAtStart(ctx, tx, projectID, "builder")
+				ok, err = decision.MapToolsAtStart(ctx, tx, projectID)
 				return err
 			}); err != nil {
 				t.Fatal(err)

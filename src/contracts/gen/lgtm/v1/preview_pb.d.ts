@@ -74,6 +74,13 @@ export declare type Preview = Message<"lgtm.v1.Preview"> & {
   command: string;
 
   /**
+   * A locally registered site requires an empty command.
+   *
+   * @generated from field: bool use_running_site = 120;
+   */
+  useRunningSite: boolean;
+
+  /**
    * The port the product answers on, on that machine.
    *
    * @generated from field: uint32 port = 5;
@@ -81,7 +88,7 @@ export declare type Preview = Message<"lgtm.v1.Preview"> & {
   port: number;
 
   /**
-   * The machine that runs the command. It is a runner of the server.
+   * The machine that serves the preview. It is a runner of the server.
    *
    * @generated from field: string runner_id = 6;
    */
@@ -316,6 +323,22 @@ export declare type OpenPreviewRequest = Message<"lgtm.v1.OpenPreviewRequest"> &
    * @generated from field: string id = 1;
    */
   id: string;
+
+  /**
+   * A viewer renews its own frame without changing the page address.
+   *
+   * @generated from field: string frame_id = 120;
+   */
+  frameId: string;
+
+  /**
+   * A new frame for the bare page in a tab of its own. An open socket keeps it, and a release only
+   * offers its port to the next viewer, because a browser also reports a live tab as closed after
+   * it visits an isolated page.
+   *
+   * @generated from field: bool own_tab = 180;
+   */
+  ownTab: boolean;
 };
 
 /**
@@ -392,11 +415,18 @@ export declare type SavePreviewRequest = Message<"lgtm.v1.SavePreviewRequest"> &
   name: string;
 
   /**
-   * The command is not empty. The machine runs it in the project's worktree.
+   * Required unless use_running_site is true. The machine runs it in the project's worktree.
    *
    * @generated from field: string command = 4;
    */
   command: string;
+
+  /**
+   * A locally registered site requires an empty command.
+   *
+   * @generated from field: bool use_running_site = 120;
+   */
+  useRunningSite: boolean;
 
   /**
    * A port from 1 to 65535.
@@ -406,7 +436,7 @@ export declare type SavePreviewRequest = Message<"lgtm.v1.SavePreviewRequest"> &
   port: number;
 
   /**
-   * The machine that runs the command. Empty keeps the machine, or takes the project's machine for a new preview.
+   * The machine that serves the preview. Empty keeps the machine, or takes the project's machine for a new preview.
    *
    * @generated from field: string runner_id = 6;
    */
@@ -595,6 +625,11 @@ export enum PreviewFailureReason {
    * @generated from enum value: PREVIEW_FAILURE_REASON_BROWSER = 16;
    */
   BROWSER = 16,
+
+  /**
+   * @generated from enum value: PREVIEW_FAILURE_REASON_RUNNER_UPDATE = 17;
+   */
+  RUNNER_UPDATE = 17,
 }
 
 /**
@@ -608,12 +643,12 @@ export declare const PreviewFailureReasonSchema: GenEnum<PreviewFailureReason>;
  * A repository also has previews. They run in its main checkout, on the base branch. Such a
  * preview names its repository in `repository_id`, and its `project_id` is empty.
  *
- * A preview is one command that a machine runs in a worktree, and the port the product then
- * answers on. The server passes the product's pages on to the website, so the owner sees the
+ * A preview shares a locally registered site or starts a product in a worktree.
+ * The server passes the product's pages on to the website, so the owner sees the
  * product from any device that reaches the server.
  *
  * The product's pages are code that agents wrote. The server treats them as it treats a
- * codebase map: it serves them at a frame's own address, which is its own key, ends after a
+ * mockup: it serves them at a frame's own address, which is its own key, ends after a
  * short time, and never carries the owner's session. The Go server serves each open frame on a
  * display port of its own, from the range that LGTM_DISPLAY_PORTS sets, 8790 to 8809 by default,
  * so the port is the frame's own origin, apart from the website's.
@@ -632,7 +667,7 @@ export declare const PreviewService: GenService<{
     output: typeof WatchPreviewsResponseSchema;
   },
   /**
-   * Asks the preview's machine to run its command.
+   * Asks the preview's machine to share its site or run its command.
    *
    * @generated from rpc lgtm.v1.PreviewService.StartPreview
    */
@@ -642,7 +677,7 @@ export declare const PreviewService: GenService<{
     output: typeof StartPreviewResponseSchema;
   },
   /**
-   * Asks the preview's machine to stop its command. Every open address of the preview ends.
+   * Asks the preview's machine to end sharing and stop any managed command. Every open address of the preview ends.
    *
    * @generated from rpc lgtm.v1.PreviewService.StopPreview
    */

@@ -104,7 +104,7 @@ func TestStage1RemovedWorktreeNotJoinable(t *testing.T) {
 	// The worker's start opened the folder outside the runner's lock, before the removal.
 	early := openClaimTestDirectory(t, path)
 
-	if !releaseWorktree(&mu, &claims, f.workspace, "lead", "lead-start", path, runnerStop) {
+	if !releaseWorktree(&mu, &claims, nil, f.workspace, "lead", "lead-start", path, runnerStop) {
 		t.Fatal("the lead's clean worktree must go at its release")
 	}
 	requireFolder(t, path, false)

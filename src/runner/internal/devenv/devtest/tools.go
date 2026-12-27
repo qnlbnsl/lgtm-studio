@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/harness"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/toolpath"
 )
 
 // ToolDir creates a private directory for tools outside any checkout.
@@ -14,7 +14,7 @@ import (
 // explicit temporary directory or /var/tmp before trying /tmp.
 func ToolDir(t *testing.T) string {
 	t.Helper()
-	trusted := harness.ToolCheck("")
+	trusted := toolpath.ToolCheck("")
 	for _, parent := range []string{os.Getenv("TMPDIR"), "/var/tmp", "/tmp"} {
 		if !trusted(parent) {
 			continue

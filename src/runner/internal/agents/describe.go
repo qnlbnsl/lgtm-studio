@@ -49,7 +49,11 @@ func (d *describer) Describe(ctx context.Context, commandID string, command *lin
 		probe := *d
 		probe.signIn, probe.signInID = signIn, command.GetSignInId()
 		probe.installing(ctx, command)
-		description, err = probe.probe(ctx)
+		if d.harness == openCodeHarness {
+			description, err = probe.describeOpenCode(ctx, command)
+		} else {
+			description, err = probe.probe(ctx)
+		}
 	}
 	if errors.Is(err, errGuardUnproved) {
 		return nil, errGuardUnproved
@@ -438,6 +442,11 @@ func pinnedCaches(harness string) ([]*adapterCache, string) {
 		if part, target, ok := antigravityPin(platform); ok && antigravityPinAdmitted(part, target) {
 			return []*adapterCache{{root: antigravityHarness, part: &part}}, antigravityVersion
 		}
+	case openCodeHarness:
+		if part, ok := openCodePin(platform); ok {
+			rg := openCodeRGPin()
+			return []*adapterCache{{root: openCodeHarness, part: &part}, {root: openCodeSearch, part: &rg}}, openCodeVersion
+		}
 	case cursorHarness:
 		if part, ok := cursorPinForPlatform(platform); ok {
 			return []*adapterCache{{root: cursorHarness, part: &part}}, cursorRelease
@@ -530,6 +539,12 @@ func PinnedParts(harness string) []PinnedPart {
 			return []PinnedPart{{Name: "Antigravity CLI", Version: antigravityVersion, Publisher: "https://antigravity.google/cli/", Licence: "Google Antigravity Terms of Service",
 				Asset: part.Asset, URL: part.URL, SHA512: hex.EncodeToString(part.ArchiveSHA512[:])}}
 		}
+	case openCodeHarness:
+		if part, ok := openCodePin(platform); ok {
+			rg := openCodeRGPin()
+			return []PinnedPart{pinnedPart(pinnedFact{"OpenCode", openCodeVersion, "https://opencode.ai", "MIT"}, part.Asset, part.URL, part.ArchiveSHA256),
+				pinnedPart(pinnedFact{"ripgrep", rg.Version, "https://www.npmjs.com/package/@vscode/ripgrep-linux-x64", "MIT / Unlicense"}, rg.Asset, rg.URL, rg.ArchiveSHA256)}
+		}
 	case cursorHarness:
 		if part, ok := cursorPinForPlatform(platform); ok {
 			fact := pinnedFact{"Cursor", cursorRelease, "https://cursor.com/install", "Cursor terms"}
@@ -596,7 +611,7 @@ func (d *describer) installing(ctx context.Context, command *linkv1.DescribeHarn
 			write([]byte("This Antigravity target is not admitted.\n"))
 		} else if err != nil {
 			write([]byte("The installation failed.\n"))
-		} else {
+		} else if d.harness != openCodeHarness {
 			write([]byte("Installed.\n"))
 		}
 		return launch, err

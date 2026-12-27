@@ -4,15 +4,14 @@ package runnertest
 import (
 	"context"
 	"errors"
-	"io"
-	"os"
-	"path/filepath"
-	"time"
-
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/app"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sandbox"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
 )
 
 // errNoAdapterArchive refuses every adapter download of a runner in a test.
@@ -27,12 +26,10 @@ var refuseAdapterArchive = func(context.Context, string) (io.ReadCloser, error) 
 
 // Options configures a runner with an explicit disposable state folder.
 type Options struct {
-	// DebugOutput mirrors the temporary observer of app.Options.
-	DebugOutput func(*linkv1.Event, func() ([]string, bool))
-	StateDir    string
-	Version     string
-	Getenv      func(string) string
-	Stderr      io.Writer
+	StateDir string
+	Version  string
+	Getenv   func(string) string
+	Stderr   io.Writer
 	// OnFolderInspectionStart observes a read with its context, operation ID and command ID.
 	OnFolderInspectionStart func(context.Context, string, string)
 	// AfterFolderReport receives the durable event number before handoff or receipt completion.
@@ -53,6 +50,10 @@ type Options struct {
 // RunnerFixture is the scripted agent supervisor of the runner.
 type RunnerFixture = app.RunnerFixture
 
+// ToolGuide returns the guide to its tools that the runner adds to the instructions of a start of a
+// harness that offers them under the usual server name.
+func ToolGuide(start *linkv1.StartAgent) string { return agents.ToolGuide(start, "") }
+
 // Join enrolls a runner using the supplied state folder.
 func Join(ctx context.Context, opts Options, address, token string) error {
 	if !filepath.IsAbs(opts.StateDir) {
@@ -68,7 +69,9 @@ func Run(ctx context.Context, opts Options) int {
 	if !filepath.IsAbs(opts.StateDir) {
 		return 1
 	}
-	if opts.Runner == nil {
+	if opts.Runner != nil && opts.Runner.Archive != nil {
+		ctx = agents.WithAdapterCacheHooks(ctx, opts.Runner.Archive, nil)
+	} else if opts.Runner == nil {
 		ctx = agents.WithAdapterCacheHooks(ctx, func(ctx context.Context, address string) (io.ReadCloser, error) {
 			return refuseAdapterArchive(ctx, address)
 		}, nil)

@@ -5,6 +5,7 @@
 // widgets, and a fixed greeting written by Studio in the agent's column. The Repository agent starts when
 // the owner sends a message, and the import starts when the owner presses Start importing. Both read one state of
 // the repository, so a loading or failed scan never reads as not imported.
+import { StudioTriggers } from './studio-triggers';
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { type RepositorySetupResponse } from '@lgtm/api/checkouts';
@@ -14,8 +15,12 @@ import { ThreadView, type ThreadRow } from '../thread';
 import { actionOptions, requestKey } from '../server/agent-actions';
 import { expireSession, reason } from '../server/sync';
 import type { StartView } from './repository-entry';
-import { holdStart, type StartState } from './start-state';
+import { reportDefinitions } from './repository-import';
+import { holdStart, useImportChoices, type StartState } from './start-state';
 import type { Repo, State } from '../types';
+import { ImportLeadField, useImportLead } from './import-lead';
+import { useResumedLead } from './import-center/stopped';
+import { StandingNotice } from '../sign-in-notice';
 
 // ---- what the panel shows ------------------------------------------------------------
 
@@ -127,16 +132,18 @@ export function StartImportGate({ s, repo, state, children }: { s: State; repo: 
     if (!retrying) failedFolder.current = view.kind === 'failed' ? folder : undefined;
   }, [view.kind, folder, retrying]);
   const machine = state.client ? machineName(s, state.client) : '';
+  const retry = state.scan.error && state.scan.data && <FailedScan name={repo.name} machine={machine}
+    error={state.scan.error} retry={state.scan.refresh} known />;
   switch (view.kind) {
-    case 'none': case 'imported': return <>{children}</>;
+    case 'none': case 'imported': return <>{retry}{children}</>;
     case 'loading': return <><p class="si-reading" role="status">{t('start_import.reading')}</p>{retrying && children}</>;
     case 'failed': return <><FailedScan name={repo.name} machine={machine} error={view.reason} retry={state.scan.refresh} />{children}</>;
-    case 'importing': return <><ImportingNote name={repo.name} project={view.project} />{children}</>;
-    case 'finish': return <><p class="si-finish">{t('start_import.finish', { name: repo.name })} <a class="link" href={href(`/r/${repo.id}/settings/import`)}>{t('start_import.review_setup')}</a></p>{children}</>;
+    case 'importing': return <>{retry}<ImportingNote name={repo.name} project={view.project} />{children}</>;
+    case 'finish': return <>{retry}<p class="si-finish">{t('start_import.finish', { name: repo.name })} <a class="link" href={href(`/r/${repo.id}/settings/import`)}>{t('start_import.review_setup')}</a></p>{children}</>;
     default:
-      return <RealPanel key={state.scan.folder} repo={repo} machine={machine} state={state}
+      return <>{retry}<RealPanel key={state.scan.folder + state.scan.data?.inventory?.head} s={s} repo={repo} machine={machine} state={state}
           error={failure?.folder === state.scan.folder ? failure.message : ''}
-          report={message => report(message ? { folder: state.scan.folder, message } : undefined)} />;
+          report={message => report(message ? { folder: state.scan.folder, message } : undefined)} /></>;
   }
 }
 
@@ -146,10 +153,10 @@ function ImportingNote({ name, project }: { name: string; project: string }) {
 }
 
 
-function FailedScan({ name, machine, error, retry }: { name: string; machine: string; error: string; retry: () => void }) {
+function FailedScan({ name, machine, error, retry, known }: { name: string; machine: string; error: string; retry: () => void; known?: boolean }) {
   return <div class="si-failure" data-start-import>
     <div>
-      <h2 class="si-title">{t('start_import.title_unknown', { name })}</h2>
+      {!known && <h2 class="si-title">{t('start_import.title_unknown', { name })}</h2>}
       <p class="error-text" role="alert">{machine && `${machine} · `}{error || t('start_import.scan_failed', { name })}</p>
     </div>
     <button type="button" class="btn" onClick={retry}>{t('start_import.retry')}</button>
@@ -166,17 +173,20 @@ function deliveryLines(inv: { localImportDelivery: boolean; importGithubReposito
 }
 const IMPORT_BRANCH = 'lgtm-studio-import';
 
-function RealPanel({ repo, state, machine, error, report }: {
-  repo: Repo; state: StartState; machine: string; error: string; report: (message: string) => void;
+function RealPanel({ s, repo, state, machine, error, report }: {
+  s: State; repo: Repo; state: StartState; machine: string; error: string; report: (message: string) => void;
 }) {
-  // The gate only opens this panel for a successful, actionable full inventory.
-  const { scan: { folder, scope, data, refresh }, held } = state;
+  // A previous inventory can keep the panel visible, but only a current one can authorize a write.
+  const { scan: { folder, scope, data, refresh, loading, error: scanError }, held } = state;
   const agentState = state.busyAgent();
   const [busy, setBusy] = useState(false);
   const inv = data?.inventory;
-  const disabled = busy || held || !!agentState;
+  const { choices: { triggers }, keep, done } = useImportChoices(folder);
+  const disabled = busy || held || !!agentState || loading || !!scanError;
+  const lead = useImportLead(s, scope, data, state.client, folder, error, () => report(''));
+  const resumed = useResumedLead(s, scope, data?.resumableImportProjectId);
   const send = async (action: 'start_import' | 'restore') => {
-    if (!scope || !inv || disabled) return;
+    if (!scope || !inv || disabled || action === 'start_import' && (data.resumableImportProjectId ? resumed.held : lead.held)) return;
     const release = holdStart(repo.id);
     if (!release) return;
     setBusy(true);
@@ -186,10 +196,12 @@ function RealPanel({ repo, state, machine, error, report }: {
         checkout: { place: { case: 'folderId', value: folder } }, action, head: inv.head, expectedBranch: inv.branch,
         ...(action === 'start_import' && (data.resumableImportProjectId
           ? { resumeImportProjectId: data.resumableImportProjectId }
-          : { mergeLocalImport: inv.localImportDelivery, expectedImportRepository: inv.importGithubRepository })),
+          : { ...lead.request, actionTriggers: triggers ?? [], mergeLocalImport: inv.localImportDelivery, expectedImportRepository: inv.importGithubRepository })),
       }, actionOptions(scope, requestKey(), scope.signal));
       if (!scope.isCurrent()) return;
+      if (reply.activeImportProjectId) done();
       refresh();
+      reportDefinitions(reply);
       if (action === 'start_import' && reply.activeImportProjectId) go('/p/' + reply.activeImportProjectId + '/center');
     } catch (e) {
       if (scope.isCurrent() && !expireSession(scope, e)) { report(reason(e)); refresh(); }
@@ -203,20 +215,24 @@ function RealPanel({ repo, state, machine, error, report }: {
   if (state.view.kind === 'resume') return <div class="si-finish" data-start-import>
     <p>{t('start_import.resume', { name: repo.name, machine, branch: inv.branch })}</p>
     {agentState && <p role="status">{t('start_import.agent_busy', { state: agentState })}</p>}
+    <StandingNotice s={s} scope={scope} standing={resumed.standing} />
     {error && <p role="alert">{error}</p>}
-    <button type="button" class="btn primary" disabled={disabled} aria-busy={busy} onClick={() => void send('start_import')}>
+    <button type="button" class="btn primary" disabled={disabled || resumed.held} aria-busy={busy} onClick={() => void send('start_import')}>
       {busy ? t('start_import.starting') : t('start_import.start')}
     </button>
   </div>;
   if (state.view.kind === 'restore') {
     return <StartImportPanel {...common} title={t('start_import.title_saved', { name: repo.name })}
       restore={{ busy, disabled, run: () => void send('restore') }}
-      notice={<p class="si-finish">{t('start_import.saved', { name: repo.name })}</p>}
+      notice={<><p class="si-finish">{t('start_import.saved', { name: repo.name })}</p>
+        <StudioTriggers data={data} disabled={disabled} folder={loading || scanError ? undefined : folder} refresh={refresh} /></>}
       facts={agentState && <p class="si-finish" role="status">{t('start_import.agent_busy', { state: agentState })}</p>} />;
   }
-  return <StartImportPanel {...common}
-    start={{ busy, disabled, run: () => void send('start_import') }}
+  return <StartImportPanel {...common} error={lead.failure}
+    start={{ busy, disabled: disabled || lead.held, run: () => void send('start_import') }}
     facts={<>
+      <ImportLeadField s={s} lead={lead} disabled={disabled} />
+      <StudioTriggers data={data} disabled={disabled} stage={(items) => keep({ triggers: items })} staged={triggers} />
       <ul class="si-delivery" data-delivery>{deliveryLines(inv, machine).map((line) => <li key={line}>{line}</li>)}</ul>
       {agentState && <p class="si-finish" role="status">{t('start_import.agent_busy', { state: agentState })}</p>}
     </>} />;

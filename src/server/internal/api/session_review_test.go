@@ -50,7 +50,6 @@ func TestGeneratedWebProcedurePreflights(t *testing.T) {
 		webv1.File_lgtm_v1_requests_proto,
 		webv1.File_lgtm_v1_session_proto,
 		webv1.File_lgtm_v1_runners_proto,
-		webv1.File_lgtm_v1_map_proto,
 		webv1.File_lgtm_v1_preview_proto,
 	} {
 		services := file.Services()

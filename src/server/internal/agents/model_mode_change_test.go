@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 )
 
@@ -35,7 +36,7 @@ func TestGovernedModeChangePreservesSessionAuthority(t *testing.T) {
 				// Sign-ins imports Agents. Load its schema directly so this fixture
 				// can exercise account-specific profile reads without an import cycle.
 				signIns := store.Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}
-				if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), terminals.Migrations(), settings.Migrations(), modelpolicy.Migrations(), signIns); err != nil {
+				if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), terminals.Migrations(), settings.Migrations(), modelpolicy.Migrations(), signIns); err != nil {
 					t.Fatal(err)
 				}
 				storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=1 WHERE machine_id=$1", lead.machine)
@@ -182,7 +183,7 @@ func testGovernedCrashQueue(t *testing.T, f interactiveActionsFixture, lead repo
 		if err != nil {
 			return err
 		}
-		// Both prompts lack receipts. Only the answer has a send left.
+		// Both prompts lack receipts. The crash uses up the last send of one of them.
 		if _, err = tx.Exec(ctx, `
 UPDATE agent_waiting_messages SET dispatched=true, sends=CASE WHEN item=$2 THEN 2 ELSE $4::smallint END
 WHERE agent_id=$1 AND item IN ($2,$3)`, lead.agent, answer.Item, exhausted.Item, messageSendLimit); err != nil {
@@ -226,12 +227,17 @@ FROM agents WHERE id=$1`, lead.agent, lead.start) {
 	if start.GetResumeSessionId() != "scripted-session" || start.GetLaunchPolicy() == nil || next.start == lead.start {
 		t.Fatal("Expected a new governed start on the saved session.")
 	}
-	retired := []uint64{stale.Item, notice.Item, exhausted.Item}
 	if change == "manual-after-crash" {
-		if start.GetGoal() != carryOnMessage {
-			t.Fatal("The manual resume replayed earlier input.")
+		if start.GetGoal() != carryOnMessage+"\n\n"+repeatLine+"\n"+survivalWaitingMessage {
+			t.Fatalf("The manual resume opened with %q instead of carrying the owner's message.", start.GetGoal())
 		}
-		retired = append(retired, owner.Item, answer.Item)
+		if !storetest.Scalar[bool](t, f.observer, `
+SELECT count(*) = 2 AND bool_and(w.start_id=$2 AND t.start_id=$2 AND t.delivery='sent' AND w.dispatched = (w.item=$3))
+    AND bool_or(w.item=$3 AND w.opening=$5) AND bool_or(w.item=$4 AND w.opening IS NULL)
+FROM agent_waiting_messages w JOIN thread_items t ON t.agent_id=w.agent_id AND t.number=w.item
+WHERE w.agent_id=$1`, lead.agent, next.start, owner.Item, answer.Item, int64(start.GetOpeningTurn())) {
+			t.Fatal("The new start does not carry the message, or the answer does not wait behind it.")
+		}
 	} else {
 		if start.GetGoal() != crashRestartMessage {
 			t.Fatal("The crash opening must contain only the crash message.")
@@ -245,11 +251,13 @@ WHERE w.agent_id=$1`, lead.agent, next.start, owner.Item, answer.Item, request) 
 			t.Fatal("The new writer did not inherit just the owner's two pending items and their send counts.")
 		}
 	}
-	for _, item := range retired {
+	for item, reason := range map[uint64]v1.MessageUndeliveredReason{
+		stale.Item: undeliveredReplaced, notice.Item: undeliveredReplaced, exhausted.Item: undeliveredSendLimit,
+	} {
 		if !storetest.Scalar[bool](t, f.observer, `
-SELECT delivery='not_delivered' AND NOT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id=$1 AND item=$2)
-FROM thread_items WHERE agent_id=$1 AND number=$2`, lead.agent, item) {
-			t.Errorf("Item %d survived a change of start without authority.", item)
+SELECT delivery='not_delivered' AND undelivered_reason=$3 AND NOT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id=$1 AND item=$2)
+FROM thread_items WHERE agent_id=$1 AND number=$2`, lead.agent, item, reason) {
+			t.Errorf("Item %d was not given up with the reason %v.", item, reason)
 		}
 	}
 }
@@ -289,7 +297,8 @@ func testGovernedRestartQueue(t *testing.T, f interactiveActionsFixture, lead re
 			t.Errorf("Item %d has delivery %q, want %q.", item, got, want)
 		}
 	}
-	if storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM agent_waiting_messages WHERE agent_id=$1", lead.agent) != 0 {
-		t.Fatal("The restart left a carried or retired message in the queue.")
+	if !storetest.Scalar[bool](t, f.observer, "SELECT count(*) = 1 AND bool_and(item=$2 AND opening=$3) FROM agent_waiting_messages WHERE agent_id=$1",
+		lead.agent, owner.Item, start.GetOpeningTurn()) {
+		t.Fatal("The queue must hold only the carried message until the start has it.")
 	}
 }

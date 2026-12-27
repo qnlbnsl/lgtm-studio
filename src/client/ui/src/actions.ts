@@ -27,7 +27,8 @@ export function toast(error: unknown, tone = 'ok', fallback?: string): void {
 }
 export const NOT_CONNECTED = tx('actions.not_connected');
 export function openDialog(dialog: DialogState): void { update((s) => { s.dialog = dialog; }); }
-export function closeDialog(): void { update((s) => { s.dialog = null; }); }
+/** A dialog that another one opened for one step, such as a sign-in, gives way to it with everything typed there. */
+export function closeDialog(): void { update((s) => { s.dialog = (s.dialog?.returnTo as DialogState | undefined) ?? null; }); }
 // Asks before a destructive change. `onConfirm` runs only after the owner agrees.
 /** `second` is another way to do the same thing, drawn as a second button before the first. */
 export interface ConfirmOptions { title: string; body?: string | ((s: State) => string); lost?: string[]; action: string; danger?: boolean; waitForReply?: boolean; pendingLabel?: string; onConfirm: () => unknown; second?: { action: string; onConfirm: () => unknown } }

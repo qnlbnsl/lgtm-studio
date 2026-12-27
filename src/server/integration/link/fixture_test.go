@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io/fs"
 	"net"
 	"net/url"
 	"os"
@@ -199,7 +200,18 @@ func newClient(t *testing.T, logs *diagnostics) runnertest.Options {
 	if err != nil {
 		t.Fatal("Could not create the disposable runner home.")
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(created) })
+	t.Cleanup(func() {
+		// An installed harness lies in read-only folders. A folder that stays holds memory, not disk.
+		_ = filepath.WalkDir(created, func(path string, entry fs.DirEntry, err error) error {
+			if err == nil && entry.IsDir() {
+				_ = os.Chmod(path, 0o700)
+			}
+			return nil
+		})
+		if err := os.RemoveAll(created); err != nil {
+			t.Errorf("Could not remove the disposable runner home: %v.", err)
+		}
+	})
 	home, err := filepath.EvalSymlinks(created)
 	if err != nil {
 		t.Fatal("Could not resolve the disposable runner home.")

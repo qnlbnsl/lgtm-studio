@@ -2,7 +2,7 @@
 // it, and what the owner agreed. The Project view reads it beside the lead's conversation.
 import { store } from './lib';
 import type { Project, State } from './types';
-import { inDefine, stageLoaded, workOffered } from './server/work-records';
+import { inDefine, projectStage, stageLoaded, workOffered } from './server/work-records';
 
 // ---- the record --------------------------------------------------------------------
 // ---- reading -----------------------------------------------------------------------
@@ -17,6 +17,8 @@ export function homeTab(s?: State, p?: Project): string {
   if (p?.kind === 'import') return 'center';
   const state = s ?? store.state;
   if (p && workOffered() && !stageLoaded(p.id)) return '';
+  // A workflow of steps has no phase of the project, so its project opens at the run.
+  if (p && workOffered() && !projectStage(p.id)) return 'status';
   return definedYet(state, p) ? 'center' : 'end-result';
 }
 

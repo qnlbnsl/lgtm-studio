@@ -3,6 +3,7 @@ package modelpolicy
 import (
 	"context"
 	"errors"
+
 	"github.com/jackc/pgx/v5"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -71,13 +72,5 @@ func (s *Service) FillThreadAuthority(ctx context.Context, q Querier, agent stri
 			return err
 		}
 	}
-	err = q.QueryRow(ctx, `SELECT grant_record FROM model_policy_grants WHERE thread_agent_id=$1 AND user_message_item=$2 ORDER BY id DESC LIMIT 1`, agent, item.Number).Scan(&data)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	item.ModelOverrideGrant = &v1.ModelOverrideGrant{}
-	return proto.Unmarshal(data, item.ModelOverrideGrant)
+	return nil
 }

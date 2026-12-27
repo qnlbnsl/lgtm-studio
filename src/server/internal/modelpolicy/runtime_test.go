@@ -243,3 +243,13 @@ func TestVersionedAliasObservation(t *testing.T) {
 		}
 	}
 }
+
+// A database that errors while the refusal is described leaves no refusal to keep.
+func TestRefusedStartReturnsADatabaseError(t *testing.T) {
+	t.Parallel()
+	broken := &store.Error{SQLState: "57014"}
+	r := &v1.ModelResolution{Id: "refused", Failure: v1.ModelRejectionCode_MODEL_REJECTION_CODE_NO_ELIGIBLE_RUNG}
+	if err := (&Service{}).RefusedStart(t.Context(), nil, r, broken); err != broken {
+		t.Errorf("The start errors with %v.", err)
+	}
+}

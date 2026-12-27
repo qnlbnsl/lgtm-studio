@@ -25,11 +25,11 @@ func TestOwnSettingsPaths(t *testing.T) {
 	}
 	for _, def := range Definitions() {
 		source, ok := OwnSettingsSource(string(def.Name))
-		if !ok || source != want[def.Name] {
+		if ok != (def.Name != OpenCode) || source != want[def.Name] {
 			t.Fatalf("OwnSettingsSource(%s) = %q, %v, want %q", def.Name, source, ok, want[def.Name])
 		}
 	}
-	if _, ok := OwnSettingsSource("opencode"); ok {
+	if _, ok := OwnSettingsSource("unknown"); ok {
 		t.Fatal("an unknown harness has a settings file")
 	}
 }

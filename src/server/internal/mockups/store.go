@@ -74,7 +74,8 @@ func resolveTarget(ctx context.Context, q querier, t target, lock bool) (target,
 		arg = t.projectID
 	}
 	if lock {
-		query += " FOR UPDATE"
+		// Inserts that refer to the repository must not wait for this lock.
+		query += " FOR NO KEY UPDATE"
 	}
 	err := q.QueryRow(ctx, query, arg).Scan(result)
 	if errors.Is(err, pgx.ErrNoRows) {

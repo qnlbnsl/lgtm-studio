@@ -53,7 +53,9 @@ type Completion struct {
 	// Partial is true when the scan stopped at a limit.
 	Partial bool
 	// Done, Required and Review count the descriptions: accepted, needed, and needing a new look.
-	Done, Required, Review int
+	// LeftOut counts the important items that the agent left without a description. Required does
+	// not count them.
+	Done, Required, Review, LeftOut int
 }
 
 // CoverageOK reports whether less than MaxUnassignedPercent of the product code is unassigned.
@@ -62,10 +64,14 @@ func (c Completion) CoverageOK() bool {
 }
 
 // Complete reports whether the analysis explains the whole product: the areas place the code, the
-// scan read every file, and every file and route of product code has a current description.
+// scan read every file, every important file and route has a current description, and the agent
+// left few of them out.
 func (c Completion) Complete() bool {
-	return c.CoverageOK() && !c.Partial && c.Done >= c.Required && c.Review == 0
+	return c.CoverageOK() && !c.Partial && c.Done >= c.Required && c.Review == 0 && c.leftFew()
 }
+
+// leftFew reports whether the agent left out at most one in ten of the important items.
+func (c Completion) leftFew() bool { return 10*c.LeftOut <= c.Required+c.LeftOut }
 
 // percent formats the unassigned share with one decimal, as a person reads it.
 func (c Completion) percent() string {
@@ -102,7 +108,10 @@ func (c Completion) Reasons() []string {
 		out = append(out, "The scan stopped at a limit, so some files of the checkout are not on the map.")
 	}
 	if missing := c.Required - c.Done - c.Review; missing > 0 {
-		out = append(out, fmt.Sprintf("%d of %d files and routes still have no accepted description.", missing, c.Required))
+		out = append(out, fmt.Sprintf("%d of %d important files and routes still have no accepted description.", missing, c.Required))
+	}
+	if !c.leftFew() {
+		out = append(out, fmt.Sprintf("The agent left %d of %d important files and routes without a description.", c.LeftOut, c.Required+c.LeftOut))
 	}
 	if c.Review > 0 {
 		out = append(out, fmt.Sprintf("%d files and routes changed what they offer since their description, so it needs a new look.", c.Review))
@@ -163,5 +172,10 @@ func (g *Graph) Completion() Completion {
 	})
 	c.Partial = g.scan.GetPartial()
 	c.Done, c.Required, c.Review = g.DescriptionProgress()
+	for _, state := range g.described {
+		if state == describedLeft {
+			c.LeftOut++
+		}
+	}
 	return c
 }

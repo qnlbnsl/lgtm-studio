@@ -127,6 +127,11 @@ func (r *Reviews) RecordImportRound(ctx context.Context, tx *store.Tx, in board.
 	if err := setState(ctx, tx, &s, state); err != nil {
 		return "", err
 	}
+	if r.OnReviewFinished != nil {
+		if err := r.OnReviewFinished(ctx, tx, s.ProjectID, s.ID, round); err != nil {
+			return "", err
+		}
+	}
 	if r.roundClosed != nil {
 		if err := r.roundClosed(ctx, tx, s.ID); err != nil {
 			return "", err

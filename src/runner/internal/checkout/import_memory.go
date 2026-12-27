@@ -10,16 +10,17 @@ import (
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 )
 
 const guideFile = ".lgtm/repository.md"
-const setupLimit = 512 << 10
+const setupLimit = importlimits.SetupBytes
 
 // Committed object names bind paths to the bytes checked at delivery. Git
 // never traverses a symbolic link when listing a literal tree path.
 func (c *Checkout) importObjects(ctx context.Context, head string, paths []string) (map[string]string, bool) {
 	objects := map[string]string{}
-	if len(paths) > 2048 {
+	if len(paths) > importlimits.Paths {
 		return nil, false
 	}
 	for batch := range slices.Chunk(paths, 96) {

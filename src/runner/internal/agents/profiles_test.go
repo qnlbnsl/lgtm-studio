@@ -20,7 +20,7 @@ import (
 // and a harness without a profile is refused at every entry.
 func TestHarnessProfiles(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"claude", "codex"} {
+	for _, name := range []string{"claude", "codex", "opencode"} {
 		if harnessProfileOf(name) == nil || harnessProfileOf(name).name != name || !knownHarness(name) || !KnownHarness(name) {
 			t.Fatalf("the harness %s has no profile", name)
 		}

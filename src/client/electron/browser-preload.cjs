@@ -24,13 +24,6 @@ if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
       if (['status', 'set', 'ready', 'list', 'package'].includes(action)) return ipcRenderer.invoke('studio:addons', action, value);
     },
   });
-  contextBridge.exposeInMainWorld('studioDebug', {
-    command(action, value) {
-      if (['status', 'enable', 'disable', 'show', 'hide', 'connect', 'disconnect'].includes(action)) {
-        return ipcRenderer.invoke('studio:debug', action, typeof value === 'string' ? value.slice(0, 128) : undefined);
-      }
-    },
-  });
   if (process.platform === 'darwin' && globalThis.isSecureContext) contextBridge.exposeInMainWorld('studioVoice', {
     requestMicrophone: () => ipcRenderer.invoke('studio:microphone'),
     finish: () => ipcRenderer.invoke('studio:microphone-finished'),

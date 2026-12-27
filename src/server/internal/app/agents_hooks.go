@@ -96,13 +96,19 @@ func registerAgentHooks(state *link.State, service *agents.Service, edit func(*l
 			link.ReportContextObserved: service.ApplyContextObserved,
 		},
 		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
-			link.CommandStartAgent:      settle,
-			link.CommandPrompt:          settlePrompt(service),
-			link.CommandSteer:           settle,
-			link.CommandCancelTurn:      settle,
-			link.CommandStopAgent:       settle,
-			link.CommandCloseWhenIdle:   service.SettleCloseWhenIdle,
-			link.CommandDescribeHarness: harnesssettings.SettleInstall,
+			link.CommandStartAgent:    settle,
+			link.CommandPrompt:        settlePrompt(service),
+			link.CommandSteer:         settle,
+			link.CommandCancelTurn:    settle,
+			link.CommandStopAgent:     settle,
+			link.CommandCloseWhenIdle: service.SettleCloseWhenIdle,
+			// A settled check also starts the agents that waited for it (issue 2577).
+			link.CommandDescribeHarness: func(ctx context.Context, tx *store.Tx, settlement link.Settlement) error {
+				if err := harnesssettings.SettleInstall(ctx, tx, settlement); err != nil {
+					return err
+				}
+				return service.SettleDescription(ctx, tx, settlement)
+			},
 			// The level of a living agent, stage 1, part 2.
 			link.CommandSetLevel: service.SettleLevel,
 			// The model and effort of a living agent and a compaction by hand, stage 2, part 8.

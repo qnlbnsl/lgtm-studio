@@ -140,6 +140,7 @@ func TestInteractiveWithheldMessageGoesOutAgain(t *testing.T) {
 	t.Parallel()
 	const owner, message = "x8 the owner's prompt", "drop-once x8-dropped x8 the withheld message"
 	f, lead, keys := startDeliveryLead(t, "x8 goal")
+	requireDiagnostic := watchDiagnosticFailure(t, f)
 	defer explainDelivery(t, f, lead)()
 	keys(owner)
 	item := sendDelivery(t, f, lead, message)
@@ -152,6 +153,7 @@ func TestInteractiveWithheldMessageGoesOutAgain(t *testing.T) {
 	waitFor(t, 30*time.Second, "the message to be answered in its own turn", func() bool {
 		return strings.Contains(turnAnswer(t, f, lead, item), "x8 the withheld message")
 	})
+	requireDiagnostic(lead, "message_delivery", "withheld", uint64(item))
 	if _, err := os.Stat(filepath.Join(f.scripts, "x8-dropped")); err != nil {
 		t.Fatal("The program did not lose the first copy of the message.")
 	}

@@ -269,6 +269,8 @@ message MachineState {
   bool runs_agents = 5;
   // True when the machine runs tests. Stage 2, part 11.
   bool runs_tests = 6;
+  // Allows sharing registered websites. Launching commands also requires Agents.
+  bool runs_previews = 120;
   // The number of test jobs at a time. 0 means the number of processors. Stage 2, part 11.
   uint32 test_slots = 7;
 }

@@ -79,8 +79,10 @@ func (s *Service) GenerationFailure(ctx context.Context, tx *store.Tx, r *v1.Mod
 	if err := Lock(ctx, tx); err != nil {
 		return nil, nil, err
 	}
-	reason := ""
+	var reason string
 	switch failure.GetKind() {
+	case linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND:
+		reason = noProviderRefusal
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED:
 		reason = "quota_exhausted"
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_ACCOUNT_BLOCKED:
@@ -91,7 +93,7 @@ func (s *Service) GenerationFailure(ctx context.Context, tx *store.Tx, r *v1.Mod
 		_, err := tx.Exec(ctx, `UPDATE model_policy_attempts SET state='ended',updated_at=transaction_timestamp() WHERE resolution_id=$1 AND state IN ('prepared','uncertain')`, r.Id)
 		return nil, nil, err
 	}
-	if err := s.RefuseAttempt(ctx, tx, r.Id, reason); err != nil {
+	if err := s.recordRefusal(ctx, tx, r.Id, reason); err != nil {
 		return nil, nil, err
 	}
 	next, err := s.RetryAttempt(ctx, tx, r.Id)

@@ -2,10 +2,10 @@ package modelpolicy
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 )
 
@@ -177,16 +177,9 @@ INSERT INTO tasks(id,project_id,kind,complexity,work_area,complexity_reason,stat
 
 func TestPersonalCancelUndispatchedStart(t *testing.T) {
 	t.Parallel()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "cancel.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t)
 	s := New(Options{Store: db})
-	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `CREATE TABLE service_settings(id integer PRIMARY KEY, revision integer);
         INSERT INTO service_settings VALUES(1,1);
         CREATE TABLE model_policy_assignments(agent_id text, start_id text, task_id text, resolution_id text, state text);

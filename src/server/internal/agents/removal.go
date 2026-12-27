@@ -12,6 +12,11 @@ import (
 
 // RemoveMachine clears the machine's live work while preserving its leads and threads.
 func (s *Service) RemoveMachine(ctx context.Context, tx *store.Tx, machineID string) error {
+	if s.Workflows != nil {
+		if err := s.Workflows.MachineRemoved(ctx, tx, machineID); err != nil {
+			return err
+		}
+	}
 	rows, err := tx.Query(ctx, `
 SELECT id, active_turn, terminal_id FROM agents a WHERE machine_id = $1 AND (
     active_turn IS NOT NULL OR terminal_id IS NOT NULL OR handoff_mode IS NOT NULL
@@ -30,7 +35,7 @@ SELECT id, active_turn, terminal_id FROM agents a WHERE machine_id = $1 AND (
 		return err
 	}
 	for _, lead := range active {
-		if err := withholdWaitingMessages(ctx, tx, lead.ID); err != nil {
+		if err := withholdWaiting(ctx, tx, lead.ID, undeliveredRemoved, "true"); err != nil {
 			return err
 		}
 		if lead.Turn != nil {
@@ -39,7 +44,7 @@ SELECT id, active_turn, terminal_id FROM agents a WHERE machine_id = $1 AND (
 			}
 		}
 		if lead.TerminalID != nil {
-			if err := terminals.EndAgent(ctx, tx, *lead.TerminalID, lead.ID); err != nil {
+			if err := terminals.EndAgent(ctx, tx, *lead.TerminalID, lead.ID, true); err != nil {
 				return err
 			}
 		}
@@ -51,7 +56,7 @@ UPDATE agents SET state = CASE WHEN state = 'stopped' THEN state ELSE 'failed' E
         WHEN state IN ('failed', 'stopped') THEN failure_before_start
         ELSE run_id IS NULL
     END,
-    active_turn = NULL, holds_folder = false, state_thread_revision = thread_revision,
+    active_turn = NULL, holds_folder = false, resume_mark = NULL, state_thread_revision = thread_revision,
     run_mode_change = CASE WHEN run_mode_change = 2 THEN 1 ELSE run_mode_change END,
     handoff_mode = NULL, handoff_stop_id = NULL,
     handoff_closing = false, handoff_replacement = false
@@ -82,6 +87,13 @@ WHERE machine_id = $1 AND (holds_folder OR
 	if _, err := tx.Exec(ctx, "DELETE FROM agent_stop_intents WHERE machine_id = $1", machineID); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, "DELETE FROM agent_deferred_settlements WHERE machine_id = $1", machineID)
-	return err
+	if _, err = tx.Exec(ctx, "DELETE FROM agent_deferred_settlements WHERE machine_id = $1", machineID); err != nil {
+		return err
+	}
+	if s.Closings != nil {
+		if err := s.Closings.MachineRemoved(ctx, tx, machineID); err != nil {
+			return err
+		}
+	}
+	return s.placesGone(ctx, tx, machineID)
 }

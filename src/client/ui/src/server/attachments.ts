@@ -126,7 +126,7 @@ export const drawnAsPicture = (record: Pick<AttachmentRecord, 'kind' | 'mediaTyp
 // The object addresses of the pictures read in one session. They are released when the session ends.
 const picturesBySession = new WeakMap<SessionScope, Map<string, Promise<string>>>();
 
-async function readAll(scope: SessionScope, client: Client<typeof AttachmentService>, attachmentId: string): Promise<string> {
+async function readAll(scope: SessionScope, client: Client<typeof AttachmentService>, attachmentId: string): Promise<Blob> {
   const parts: BlobPart[] = [];
   let offset = 0n;
   let type = '';
@@ -139,7 +139,22 @@ async function readAll(scope: SessionScope, client: Client<typeof AttachmentServ
     if (!reply.data.length) throw new ConnectError(t('server.attachments.labels.the_read_of_the_attachment_stopped_early'), Code.DataLoss);
   }
   // The blob takes the stored type only when it is one of the four raster types, so no other type reaches a tab.
-  return URL.createObjectURL(new Blob(parts, { type: RASTER.has(type) ? type : 'application/octet-stream' }));
+  return new Blob(parts, { type: RASTER.has(type) ? type : 'application/octet-stream' });
+}
+
+/** Reads the files of a sent message again, so that a new message can carry them. It shows a failure and returns nothing. */
+export async function readFiles(scope: SessionScope, records: readonly AttachmentRecord[]): Promise<File[]> {
+  const client = attachmentClient(scope);
+  if (!client) return [];
+  try {
+    return await Promise.all(records.map(async (x) => {
+      const blob = await readAll(scope, client, x.id);
+      return new File([blob], x.name, { type: blob.type });
+    }));
+  } catch (error) {
+    if (!scope.signal.aborted && !expireSession(scope, error)) toast(attachmentFailure(error), 'error');
+    return [];
+  }
 }
 
 /** Reads a sent picture in parts once per session, and returns the object address of its blob. */
@@ -158,7 +173,7 @@ export function readPicture(scope: SessionScope, attachmentId: string): Promise<
   let read = pictures.get(attachmentId);
   if (!read) {
     const cache = pictures;
-    read = readAll(scope, client, attachmentId);
+    read = readAll(scope, client, attachmentId).then((blob) => URL.createObjectURL(blob));
     cache.set(attachmentId, read);
     // A failed read is forgotten, so the row reads again when it comes into view next time.
     read.catch(() => { if (cache.get(attachmentId) === read) cache.delete(attachmentId); });

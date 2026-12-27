@@ -61,6 +61,9 @@ func (e *startRefusal) RetainRefusal(ctx context.Context, tx *store.Tx) error {
 // RefusedStart exports only the immutable failure and fallback history across rollback.
 // The operation's scope edits, agents, folders, grants, commands and feed changes roll back.
 func (s *Service) RefusedStart(ctx context.Context, tx *store.Tx, r *v1.ModelResolution, cause error) error {
+	if _, broken := cause.(*store.Error); broken {
+		return cause
+	}
 	if r == nil || r.Selection != nil || r.Failure == 0 {
 		return cause
 	}

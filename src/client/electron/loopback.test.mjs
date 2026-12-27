@@ -105,7 +105,7 @@ test('a WebSocket reaches the server with the server\'s own origin', async t => 
     handshake = req.headers;
     const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
-    socket.on('data', bytes => socket.write(bytes));
+    socket.on('data', bytes => socket.write(bytes)).on('end', () => socket.end());
   });
   t.after(() => site.close());
   const target = new URL(`http://localhost:${site.address().port}/`);
@@ -206,8 +206,8 @@ test('a server keeps its loopback port across launches when the port is free', a
   // Another program can hold the port that belongs to a server, so take a server whose port is free.
   let site, target, free = false;
   while (!free) {
-    site = await server((_req, res) => res.end('reached'));
-    t.after(() => site.close());
+    const candidate = site = await server((_req, res) => res.end('reached'));
+    t.after(() => candidate.close());
     target = new URL(`http://localhost:${site.address().port}/`);
     const probe = createServer().listen(20000 + createHash('sha256').update(target.origin).digest().readUInt32BE(0) % 40000, '127.0.0.1');
     free = await once(probe, 'listening').then(() => true, () => false);

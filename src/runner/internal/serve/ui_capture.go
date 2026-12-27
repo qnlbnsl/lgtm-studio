@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -35,6 +36,9 @@ func (p uiExchange) Exchange(ctx context.Context, req *link.HttpExchange, body [
 		Compare json.RawMessage    `json:"compare,omitempty"`
 	}{req.Capture, body}
 	data, err := p.execute(ctx, req.PreviewId, job)
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		err = errUISlow
+	}
 	if err != nil {
 		return refused(err.Error())
 	}
@@ -88,7 +92,10 @@ func (p uiExchange) resource(ctx context.Context, id string, msg uiPacket) uiRes
 }
 
 var (
-	errUIRuntime    = errors.New("The interface capture runtime could not start. Check the runner installation and temporary folder.")
+	errUIRuntime = errors.New("The interface capture runtime could not start. Check the runner installation and temporary folder.")
+	// ErrUIBusy says nothing about the installation. A capture can work although the check gave up.
+	ErrUIBusy       = errors.New("The interface capture check ran out of time. The runner checks again in a minute.")
+	errUISlow       = errors.New("The interface capture ran out of time. The machine may be busy. Try the capture again.")
 	errUINode       = errors.New("Interface capture needs a working Node.js executable. Install Node.js and npm and rerun the runner installer.")
 	errUIPackage    = errors.New("Interface capture needs @playwright/test 1.64.1. Rerun the runner installer with Node.js and npm or check LGTM_UI_NODE_MODULES.")
 	errUIBrowser    = errors.New("The Playwright Chromium executable is missing or cannot run. Rerun the runner installer to install Chromium.")
@@ -103,6 +110,9 @@ func CheckUIRuntime(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	data, err := (uiExchange{}).execute(ctx, "", map[string]bool{"probe": true})
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return ErrUIBusy
+	}
 	if err != nil {
 		return err
 	}
@@ -148,7 +158,7 @@ func (p uiExchange) execute(ctx context.Context, id string, job any) (json.RawMe
 	if err = os.CopyFS(dir, capture.Files); err != nil {
 		return nil, errUIRuntime
 	}
-	cmd := exec.CommandContext(ctx, node, "studio.mjs")
+	cmd := exec.Command(node, "studio.mjs")
 	cmd.Dir = dir
 	cmd.Env = []string{"NODE_PATH=" + dependencies}
 	for _, name := range []string{"PATH", "HOME", "USERPROFILE", "SystemRoot", "TEMP", "TMP", "XDG_CACHE_HOME"} {
@@ -163,14 +173,21 @@ func (p uiExchange) execute(ctx context.Context, id string, job any) (json.RawMe
 	if err != nil {
 		return nil, errUIRuntime
 	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, errUIRuntime
-	}
+	out, output := io.Pipe()
+	cmd.Stdout = output
+	prepareCapture(cmd)
 	if err = cmd.Start(); err != nil {
 		return nil, errUINode
 	}
-	defer func() { in.Close(); _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	ended := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		output.Close()
+		close(ended)
+	}()
+	end := sync.OnceFunc(func() { endCapture(cmd, ended) })
+	defer context.AfterFunc(ctx, end)()
+	defer func() { in.Close(); out.Close(); end() }()
 	writer := json.NewEncoder(in)
 	if err = writer.Encode(job); err != nil {
 		return nil, errUIRuntime

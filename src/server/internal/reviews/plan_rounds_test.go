@@ -14,6 +14,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -35,6 +36,16 @@ func TestUpgradeExistingPlanRounds(t *testing.T) {
 		}
 		before[file.Name()] = &fstest.MapFile{Data: data}
 	}
+	// The plans of the fixture use today's code, which writes the columns of migration 0028.
+	columns, err := fs.ReadFile(part.Files, "0028_extras_approval.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, file := range before {
+		if strings.HasPrefix(name, "0015_") {
+			file.Data = append(append(file.Data, '\n'), columns...)
+		}
+	}
 	f := newFixtureAt(t, store.Migrations{Part: part.Part, Files: before})
 	f.plan()
 	f.plan()
@@ -49,7 +60,11 @@ INSERT INTO review_findings (id, series_id, round, number, review_task_id, state
 VALUES ('a', 'plan1', 2, 1, 't1', 'E1', 2, 'A major.', 2), ('b', 'plan2', 2, 1, 't2', 'E2', 3, 'A blocker.', 3)`)
 		return err
 	})
-	if err := f.db.Migrate(t.Context(), workflow.Migrations(), part); err != nil {
+	f.write("The columns that the upgrade adds could not be removed", func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "ALTER TABLE project_stages DROP COLUMN agreed_by_extras; ALTER TABLE end_result_statements DROP COLUMN scope")
+		return err
+	})
+	if err := f.db.Migrate(t.Context(), workflow.Migrations(), roles.Migrations(), part); err != nil {
 		t.Fatal(err)
 	}
 	for id, state := range map[string]int32{"plan1": stateClean, "plan2": stateWaiting, "product": stateOpen} {

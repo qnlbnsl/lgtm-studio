@@ -123,7 +123,7 @@ projectTest('post-7 2: New project keeps its goal and can submit after the last 
   await expect(createProject).toBeEnabled();
 
   for (const id of ['lgtm', 'atlas-docs', 'billing-api']) studio.server.remove(ProjectService.method.watchRepositories, id);
-  await expect(choice.locator('option')).toHaveText([fallback]);
+  await expect(choice.locator('option')).toHaveText([fallback, 'No repository']);
   await expect(goal).toHaveValue(draft);
   await expect(choice.locator('option:checked'), 'The remaining repository option is selected automatically.').toHaveText(fallback);
   await expect(createProject).toBeDisabled();

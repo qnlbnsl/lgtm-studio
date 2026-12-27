@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/sessionrecovery"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 type promotionCommands struct{ resumeCommandFixture }
@@ -148,7 +149,7 @@ started_by_agent_id=$4, sign_in_id=$5, sign_in_revision=1, session_id=$6, chat_i
 			s.SetAgentLifecycle(f.service)
 			s.SetPromotionClient(client)
 			const goal = "  Edited goal.\nKeep every detail, including spaces.  "
-			if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), chats.Migrations()); err != nil {
+			if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), chats.Migrations()); err != nil {
 				t.Fatal(err)
 			}
 			chat.Promotion.Id = recordsID(t)

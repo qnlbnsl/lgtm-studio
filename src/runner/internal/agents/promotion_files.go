@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 	"golang.org/x/sys/unix"
 )
 
@@ -202,7 +203,7 @@ func transferPromotion(ctx context.Context, source, target string, edits []promo
 	if err != nil {
 		return errPromotionConflict
 	}
-	unlock, err := lockWorktreeRepository(ctx, common)
+	unlock, err := folders.LockWorktreeRepository(ctx, common)
 	if err != nil {
 		return err
 	}

@@ -193,6 +193,7 @@ These facts were read in the code at `1d6ac963`.
 | 2026-12-02 | The owner decided that Files is a small editor: it creates, renames and deletes files and folders, and a later part may replace its editor with a full one built on Monaco. |
 | 2026-12-02 | The owner decided that labels on files, from the idea of 2026-11-29, are part of Files. Sprint J builds them after part 12. |
 | 2026-12-02 | The owner decided against WebSocket upgrades through a preview, against pictures of mockups taken on the server, because drawn frames show exactly what runs, and against a screening of pictures for registered secrets (issue 857). |
+| 2026-12-24 | Preview frames can now pass WebSocket upgrades for hot reload. The earlier decision on those upgrades is superseded. |
 | 2026-12-02 | The owner kept for later more of GitHub's Actions tab than the mock shows, after a comparison of what is missing that does not make the view a copy of GitHub's (issue 1615). The owner also kept for later the secrets of a run other than `GITHUB_TOKEN`, which will be kept in OpenBao when they are built. |
 
 ## What the owner observes when this part is done
@@ -462,6 +463,14 @@ These facts were read in the code at `1d6ac963`.
 - **An action runs as its file says,** as the decision of 2026-11-23 and the mock's actions say. The client runs it with a pinned runner of GitHub Actions files on the host, without containers: `nektos/act` at a pinned release, with the label `self-hosted` mapped to the host, in the run's temporary worktree. Expressions, a matrix, `needs`, `uses` steps of published actions, `env`, time limits and `continue-on-error` follow GitHub's rules as that runner implements them. Item s2-rest-F-C first confirms these on the pinned release in a fixture. A job that needs a container or services is refused at its start, with a reason that names the key.
 - **Secrets hold only `GITHUB_TOKEN`,** which is the token of the account that pushes (sprint B). Any other secret of a run is empty. Further secrets are later, and the owner decided on 2026-12-02 that they will be kept in OpenBao.
 - **Triggers are followed.** LGTM Studio starts a run when an action's trigger happens: `push` when a branch that the trigger names gets a commit through LGTM Studio, such as a merge; `pull_request` before a merge into a branch that the trigger names; and `schedule` at its times, by the server's clock. `workflow_dispatch` and the owner's "Run action" start one by hand.
+- **Studio events run locally.** The decision of 2026-12-22 adds [reviewed mappings](2026-12-20-import-wizard/plan.md#how-an-import-keeps-studio-triggers) in all four deployment modes. The server records the event and the approvals it held in one transaction. A repeated delivery cannot queue the same event again. Before creating a run, the server checks the approved main branch and finds a checkout with the event commit. It tries the project’s machine first. Withdrawal discards pending deliveries.
+- **Waiting Studio events expire.** The decision of 2026-12-24 sets the same 24-hour limit in all four deployment modes. The clock starts at the event and continues while a run is queued. Each repository keeps at most 64 waiting deliveries, including queued runs. The oldest deliveries expire first. The Actions page shows each expiry as “Not run” with its reason.
+- **Ordinary runs continue while Studio checks the source.** A separate worker waits longer between unsuccessful attempts to find a commit. Checking an offline machine does not increase the delay. When a machine reconnects, the server clears the delay for deliveries that could use its folders or lead worktrees. An unreadable main branch leaves the approval in place. The server checks the approval again before dispatch.
+- **An ordinary restart keeps waiting deliveries.** On Unix, the server identifies the SQLite file by its inode number. A restart can change the device number. The first start after the update replaces the old identifier without cancelling work. A file system that changes the inode number can still make a restart look like a restore. On Windows, the server uses the file creation time. With PostgreSQL, recreating the database or its migration table triggers restore handling. This includes an upgrade by dump and restore.
+- **A detected restore stops recovered work.** In all four deployment modes, the Actions page marks pending deliveries as “Not run” and gives the reason. The server cancels recovered open runs. It sends a cancellation to the runner for each run it had already sent. The runner finishes stopping that run before starting the next one.
+- **An in-place rollback can go undetected.** A reconnecting runner reveals a rollback when its acknowledged event number exceeds the server’s record. If the database identity stays the same and no runner reports a higher number, the server cannot distinguish a rollback from a restart. A restored Studio event can then run again within its 24-hour limit. An ordinary queued run has no age limit.
+- **The event determines the commit.** A task starts a run when its work is accepted. A reviewer’s task never counts as completed work. The accepted result supplies the commit. A task without a commit uses the current project branch. A closed review round uses the commit named by the review or the current main branch when the review names none. A merge uses the merged commit.
+- **The runner supplies the event in its private workflow copy.** The runner verifies the approved workflow bytes at the run commit. The event name is `repository_dispatch`. The value of `github.event.action` is the selected Studio event. A declaration in the workflow file grants no permission to run it. Job conditions still apply. A reached step that directly requires absent pull request data reports a missing input. An expression with a fallback keeps its normal behavior. Studio uses the same network, tool, cache and sandbox rules as other local runs. Studio sends no dispatch request to GitHub. The job receives no GitHub push credential.
 - **An agent runs an action with the tool `run_action`,** as the mock's runs started by agents show. The tool names an action file and a commit of the agent's worktree, and returns when the run started. The agent hears the outcome as a notice when the run ends.
 - **A run names who started it:** the owner, an agent, or LGTM Studio for a trigger.
 - **A run works on a commit.** It is the head of the project lead's worktree for a project, and the head of the main checkout for a repository. The client makes a temporary worktree of that commit under `actions/<run>` in its workspace, and removes it after the run. Uncommitted changes are not in the run.
@@ -484,18 +493,23 @@ These facts were read in the code at `1d6ac963`.
 - **The key is the frame's only pass.** The first request that carries the key sets a cookie of that port, and later requests must carry the cookie. Any other request gets 404.
 - **A frame never carries the owner's session.** The display listener removes the website's session cookie from every request, and refuses a response that sets a cookie of that name.
 - **A map frame and a mockup frame** end 10 minutes after they open. A page that is open keeps working. They are sandboxed with `allow-scripts allow-popups`, and their Content Security Policy blocks background requests, peer connections and form submissions.
-- **A preview frame** ends 10 minutes after its last request, when the preview stops, or when the page releases it. It is sandboxed with `allow-scripts allow-popups allow-forms allow-same-origin`, because its port is its own origin.
+- **A preview frame** ends when the preview stops or the page releases it. The visible Previews screen renews its frame every two minutes through `OpenPreview` with the frame identifier. A frame expires after ten minutes without a request or renewal, also with an open socket. It is sandboxed with `allow-scripts allow-popups allow-forms allow-same-origin`, because its port is its own origin.
+- **A preview in a tab of its own** shows the bare page of the site, without Studio and without a sandbox. It has its own frame and display port.
+  - The window of Studio that opened the tab renews the frame while the tab exists, also while that window is hidden. An open socket of the site keeps the frame as well.
+  - After the tab is closed, the renewal ends, and the port is free for the next viewer that needs it. The frame ends at the latest ten minutes after its last request or renewal. A page that isolates itself, such as some sign-in pages, looks closed to Studio, so the page can still come back in this time.
+  - When the window of Studio is closed or loaded again, nothing renews a page without a socket. That page ends ten minutes after its last request.
+  - The desktop opens the page in the owner's browser and cannot see that tab. It renews one tab for each preview until the owner opens that preview in a tab again, stops it, or closes the window of Studio.
 
 ### Previews
 
-- **The previews of a project** are kept on the server, by `PreviewService`. A name is 1 to 64 bytes and unique in the project. A command is 1 to 1,024 bytes. A port is 1 to 65,535. The machine is online and approved.
-- **A preview runs in the project lead's worktree,** or in the main checkout for a repository.
-- **Start is a command.** The client runs the command with `/bin/sh -c`, in its own process group, with the agents' environment and `PORT`. It keeps the last 64 KiB of output in memory for the error.
-- **A preview is running** when a connection to `127.0.0.1` on its port succeeds within 120 seconds. Otherwise, or when the process ends, it has failed, with the last 2 KiB of its output as the error.
-- **Stop** sends the process group a termination signal, and a kill after 10 seconds.
-- **A client restart stops its previews.** After the restart, the client reports each one as stopped.
-- **The server passes Hypertext Transfer Protocol (HTTP) requests on.** A request of a preview frame goes to the machine as `HttpExchange`, and the client sends it to `127.0.0.1` on the preview's port. A request body holds at most 8 MiB and a response at most 64 MiB. Headers that name a hop are removed.
-- **A WebSocket upgrade is refused** with 501, by the owner's decision of 2026-12-02.
+- **The server stores the previews of a project.** Each name is unique in that project and takes 1 to 64 bytes. A port ranges from 1 to 65,535.
+- **Preview is an independent role in all four deployment modes.** As of 2026-12-24, the runner can share an existing website without agent permissions, credentials or a harness. The runner account registers one Linux listening socket for the preview. The site can listen on loopback or all interfaces using Internet Protocol version 4 or 6. The runner always connects over loopback. A new listener on that port needs a new registration.
+- **A managed launch also requires Agents.** The runner starts a command of 1 to 1,024 bytes in a checked worktree or repository checkout. It supplies the port and a base environment without the agent settings.
+- **Stop ends the share.** The runner ends a managed process group. An independently started site keeps running. Removing Preview ends the machine's shares and closes its frames.
+- **The server relays Hypertext Transfer Protocol (HTTP) requests.** A request body holds at most 8 mebibytes. A response holds at most 64 mebibytes. The runner resolves the preview identifier to the local endpoint. The server strips Studio cookies.
+- **Hot reload uses the frame's WebSocket connection.** The upgrade requires the frame cookie and its exact origin. The same byte limits apply in each direction over the socket's lifetime. The relay limits queued chunks with credits. Release, expiry and loss of authority close the connection.
+- **Socket limits leave room for other calls.** Each frame can hold four sockets. A machine can hold sixteen across all frames. Only the new upgrade gets a refusal when either limit is reached.
+- **A viewer’s session bounds the lifetime of its frames.** As of 2026-12-24, signing out or reaching the session expiry closes the pages and sockets of that session in every deployment mode. Changing the password closes the frames of every invalidated session.
 
 ### The architecture map
 
@@ -1005,7 +1019,7 @@ The browser parts run in the loopback namespace of the browser suite.
 | F5 | The evidence of a merge | A merge that waits for the owner shows the full run on its head, the newest review's verdict and grade, and the size of the change. |
 | G1 | Previews are kept | The owner adds a preview with a name, a command, a port and a machine, changes its command, and removes another. A duplicate name is refused. |
 | G2 | A preview runs and shows | Start runs the stand-in product. The preview goes from starting to running. The frame shows the product's page and its scripts and styles by absolute paths, reloads, and opens in a new tab. Stop ends the process group. A product that exits shows failed with its output. A client restart reports it stopped. |
-| G3 | A frame stays apart | A request to a display port without the key or its cookie gets 404. The website's session cookie never reaches the product. A response that sets a cookie of that name is refused. A WebSocket upgrade gets 501. |
+| G3 | A frame stays apart | A request to a display port without the key or its cookie gets 404. The website's session cookie never reaches the product. A response that sets a cookie of that name is refused. A WebSocket upgrade without an origin gets 501. |
 | G4 | The map | "Draw" sends the lead the message, and the map shows "being built". The stand-in writes `floorplan/index.html` and `graph.json` and ends its turn. The map shows with its build time and counts, in a frame. A symbolic link in place of the page is refused. |
 | H1 | Mockups are recorded | The stand-in designer commits two screens and records them. The Design view shows both with revision 1 and their thumbnails. A second record changes one file, and that screen shows changed, revision 2, and an unseen change. A record with a missing path is refused. |
 | H2 | Mockups are read and compared | A screen opens at phone and desktop size with its states. Compare shows revision 1 beside revision 2. Marking the change seen clears it. Components and data fields list with their uses and matches. |
@@ -1034,7 +1048,7 @@ The browser parts run in the loopback namespace of the browser suite.
 ### Additions for the owner's yes
 
 These are not in the work items.
-On 2026-12-02 the owner answered this list. Creating, renaming and deleting files became rules of Files (sprint A), and labels on files became sprint J. WebSocket upgrades through a preview and pictures of mockups taken on the server are not built.
+On 2026-12-02 the owner answered this list. Creating, renaming and deleting files became rules of Files (sprint A), and labels on files became sprint J. The server does not take pictures of mockups.
 
 - Later, by the owner's answer of 2026-12-02: more of GitHub's Actions tab than the mock shows, such as pages of runs, stop and rerun, turning an action off, and a run summary (issue 1615). It waits for a comparison of what is missing that does not make the view a copy of GitHub's.
 - Later, by the owner's answer of 2026-12-02: secrets of a run other than `GITHUB_TOKEN`, which will be kept in OpenBao, and jobs that need containers or services.
@@ -1073,7 +1087,7 @@ Each earlier choice is now decided. "Mock" means the website mock decides it, by
 26. **Logs stay on the machine for 7 days.** Detail.
 27. **A frame gets a port of its own.** Detail.
 28. **Previews run a command.** Mock: the preview's command, port and machine in `screens/browser.tsx`.
-29. **WebSocket upgrades are not passed** to a preview. Owner, 2026-12-02.
+29. **WebSocket upgrades pass through authorized preview frames.** Revised on 2026-12-24.
 30. **The map is built by an agent** with Floorplan. Mock: "An agent is reading the code" of `screens/map.tsx`.
 31. **Mockups and the design file are described by agents** through tools. Detail.
 32. **Thumbnails are frames drawn small.** Mock: the small `Frame` of `screens/mocks.tsx`. Owner, 2026-12-02: no pictures are taken on the server.

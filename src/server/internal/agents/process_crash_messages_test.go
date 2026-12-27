@@ -15,6 +15,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 )
 
@@ -56,9 +57,8 @@ func TestProcessCrashPendingInput(t *testing.T) {
 				return f.service.ApplyAgentEnded(ctx, tx, worker.machine,
 					worker.ended(worker.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED))
 			})
-			wantPending := watch.On && scenario != "missing assignment"
-			if f.messageWaits(t, worker, item) != wantPending || f.messageWaits(t, worker, answer) != wantPending || f.resumeMark(t, worker) != "" {
-				t.Fatal("The crash report must leave both messages only for an eligible crash restart.")
+			if !f.messageWaits(t, worker, item) || !f.messageWaits(t, worker, answer) || f.resumeMark(t, worker) != "" {
+				t.Fatal("The crash report must leave both messages in the queue.")
 			}
 			now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
 			switch scenario {
@@ -128,12 +128,22 @@ JOIN thread_items t ON t.agent_id=a.id AND t.number=w.item WHERE a.id=$1 AND w.i
 			if len(f.resumeStarts(t, worker.machine)) != 1 {
 				t.Fatal("An ineligible crash queued another start.")
 			}
-			if f.messageWaits(t, worker, item) || f.messageWaits(t, worker, answer) || !storetest.Scalar[bool](t, f.observer, `
-SELECT count(*)=2 AND bool_and(delivery='not_delivered' AND start_id=$3) AND
-    (SELECT count(*) FROM thread_items WHERE agent_id=$1 AND note_kind=$5)=2
+			if !f.messageWaits(t, worker, item) || !f.messageWaits(t, worker, answer) || !storetest.Scalar[bool](t, f.observer, `
+SELECT count(*)=2 AND bool_and(delivery='sent' AND start_id=$3) AND
+    NOT EXISTS (SELECT FROM thread_items WHERE agent_id=$1 AND note_kind=$5)
 FROM thread_items WHERE agent_id=$1 AND number IN ($2,$4)`, worker.agent, item, worker.start, answer,
 				v1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED) {
-				t.Fatal("An abandoned restart must settle each original item and record one failure note per item.")
+				t.Fatal("Without a restart both messages must wait for the owner's Resume.")
+			}
+			f.apply(t, worker.machine, func(ctx context.Context, tx *store.Tx) error {
+				_, err := f.service.resumeAgent(ctx, tx, worker.agent, "")
+				return err
+			})
+			if start := f.lastStart(t); len(f.resumeStarts(t, worker.machine)) != 2 || start.GetGoal() != carryOnMessage ||
+				!storetest.Scalar[bool](t, f.observer, `
+SELECT count(*)=2 AND bool_and(w.start_id=a.start_id AND a.start_id<>$2 AND NOT w.dispatched) FROM agents a
+JOIN agent_waiting_messages w ON w.agent_id=a.id WHERE a.id=$1`, worker.agent, worker.start) {
+				t.Fatalf("The owner's Resume opened with %q, or its start did not take both messages.", start.GetGoal())
 			}
 		})
 	}
@@ -142,7 +152,7 @@ FROM thread_items WHERE agent_id=$1 AND number IN ($2,$4)`, worker.agent, item, 
 func crashMessageWorker(t *testing.T, f *survivalFixture) (reportLead, *v1.ModelObservedSelection) {
 	t.Helper()
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
-		Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+		Migrations(), workflow.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	const model = "gpt-6.1-sol"

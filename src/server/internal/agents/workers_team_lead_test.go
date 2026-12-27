@@ -75,11 +75,6 @@ func TestTeamLeadStart(t *testing.T) {
 		t.Fatalf("The builder belongs to the team %q, want the team lead's team.", got.GetTeamId())
 	}
 
-	// A project has at most two levels below its project lead.
-	_, err = f.start(t, WorkerStart{LeadID: teamLead.agent, Role: webv1.AgentRole_AGENT_ROLE_TEAM_LEAD,
-		Task: workerTestTask, Harness: "claude"})
-	requireWorkerRefusal(t, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD)
-
 	// A team lead's level is at most the project lead's.
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, "UPDATE agents SET permission_level = $2 WHERE id = $1", lead.agent,

@@ -1,16 +1,17 @@
 // The testing runner on the website (stage 2, part 11, item s2-tests-web).
 //
-// A machine has two roles, "Agents" and "Tests". A machine with the role "Tests" runs the tests of the server's runs
+// A machine with the role "Tests" runs the tests of the server's runs
 // and reports its processor type, its tools and whether a cap of memory holds there. The website reads the runs of a
 // project through one watch for each project that a screen shows, and the bell's entries through one watch for the
 // session. The approved test definition, its proposals and the budgets are read on the repository's Tests view.
 import { useEffect, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import type { CallOptions } from '@connectrpc/connect';
+import { PreviewService } from '@lgtm/api/preview';
 import type { Runner } from '@lgtm/api/runners';
 import {
   TestDefinitionSource, TestLegState, TestNeedKind, TestPartState, TestResultOutcome, TestRunState, TestScope, TestService,
-  type GetTestRunResponse, type GetTestSettingsResponse, type TestBellEntry, type TestBudget, type TestLeg, type TestNeed,
+  type GetTestRunResponse, type GetTestSettingsResponse, type ListTestResultsResponse, type TestBellEntry, type TestBudget, type TestLeg, type TestNeed,
   type TestBellEntryList, type TestResult, type TestRun, type TestRunList, type TestTrendPoint,
 } from '@lgtm/api/tests';
 import type { Machine } from '../types';
@@ -22,7 +23,7 @@ import { captureSession, expireSession, type SessionScope } from './sync';
 import { t } from '../texts';
 
 export { TestDefinitionSource, TestLegState, TestNeedKind, TestPartState, TestResultOutcome, TestRunState, TestScope };
-export type { GetTestRunResponse, GetTestSettingsResponse, TestBellEntry, TestBudget, TestLeg, TestNeed, TestResult, TestRun, TestTrendPoint };
+export type { GetTestRunResponse, GetTestSettingsResponse, ListTestResultsResponse, TestBellEntry, TestBudget, TestLeg, TestNeed, TestResult, TestRun, TestTrendPoint };
 
 /** True when the connected server runs tests on machines with the role "Tests". */
 export const testsOffered = (): boolean => offers(TestService.typeName);
@@ -32,7 +33,7 @@ export const testsOffered = (): boolean => offers(TestService.typeName);
 export interface TestTool { name: string; version: string | null }
 /** What the server says of a machine's roles, and of a runner's facts (rules 2, 7, 8 and 66). */
 export interface MachineRoles {
-  runsAgents: boolean; runsTests: boolean;
+  runsAgents: boolean; runsTests: boolean; runsPreviews: boolean;
   /** The owner's number of test slots. Zero means the number of processors. */
   testSlots: number;
   arch: string | null; tools: TestTool[];
@@ -41,15 +42,12 @@ export interface MachineRoles {
 }
 /** The roles of a runner record, kept on its machine under `roles`. */
 export const rolesOf = (c: Runner): MachineRoles => ({
-  runsAgents: c.runsAgents, runsTests: c.runsTests, testSlots: c.testSlots, arch: c.arch ?? null,
+  runsAgents: c.runsAgents, runsTests: c.runsTests, runsPreviews: c.runsPreviews, testSlots: c.testSlots, arch: c.arch ?? null,
   tools: c.testTools.map((x) => ({ name: x.harness, version: x.version ?? null })), memoryCap: c.testMemoryCap ?? null,
 });
-/**
- * The roles of a machine. A server without the TestService has no roles, and every machine there runs agents, so the
- * answer is undefined.
- */
+export const rolesOffered = (): boolean => testsOffered() || offers(PreviewService.typeName);
 export function machineRoles(m: Machine): MachineRoles | undefined {
-  if (!testsOffered()) return undefined;
+  if (!rolesOffered()) return undefined;
   return (m as Machine & { roles?: MachineRoles }).roles;
 }
 /** True unless the server says that the machine does not run agents (rule 5). */
@@ -59,7 +57,7 @@ export const slotsOf = (m: Machine, roles: MachineRoles): number => roles.testSl
 
 // ---- words ---------------------------------------------------------------------------------------
 /** The name of an operating system of a leg. */
-export const osWord = (os: string): string => os === 'macos' ? 'macOS' : os === 'linux' ? 'Linux' : os;
+export const osWord = (os: string): string => os === 'macos' ? 'macOS' : os === 'linux' ? t('server.tests.os_word.linux') : os;
 
 const RUN_WORD: Record<number, string> = {
   [TestRunState.QUEUED]: t('tests.state.waiting_for_a_machine'), [TestRunState.RUNNING]: t('tests.state.running'),
@@ -142,7 +140,7 @@ function pause(signal: AbortSignal, delay: number): Promise<void> {
 }
 
 /** One kind of watch: its feeds by key, how a frame names its rows, and how a row names itself. */
-function feeds<Row>(open: (scope: SessionScope, key: string, signal: AbortSignal) => AsyncIterable<Frame<Row>>, idOf: (row: Row) => string, changed?: () => void) {
+export function feeds<Row>(open: (scope: SessionScope, key: string, signal: AbortSignal) => AsyncIterable<Frame<Row>>, idOf: (row: Row) => string, changed?: () => void, offered = testsOffered) {
   const all = new Map<string, Feed<Row>>();
   async function follow(f: Feed<Row>): Promise<void> {
     const signal = AbortSignal.any([f.scope.signal, f.controller.signal]);
@@ -191,7 +189,7 @@ function feeds<Row>(open: (scope: SessionScope, key: string, signal: AbortSignal
   };
   /** Follows one feed while the calling component is mounted. */
   function use(scope: SessionScope | null, key: string | null): { rows: Row[]; ready: boolean } {
-    const on = !!scope && !!key && testsOffered();
+    const on = !!scope && !!key && offered();
     const [, redraw] = useState(0);
     useEffect(() => {
       if (!scope || !key || !on) return undefined;
@@ -215,7 +213,7 @@ const runFeeds = feeds<TestRun>((scope, key, signal) => {
 const bellFeeds = feeds<TestBellEntry>((scope, _key, signal) =>
   mapFrames<TestBellEntryList, TestBellEntry>(scope.clients.tests.watchTestBell({}, { signal }), (all) => all.entries), bellId);
 
-async function* mapFrames<All, Row>(
+export async function* mapFrames<All, Row>(
   source: AsyncIterable<{ change: { case: 'all'; value: All } | { case: 'saved'; value: Row } | { case: 'removedId'; value: string } | { case: undefined; value?: undefined } }>,
   rows: (all: All) => Row[],
 ): AsyncIterable<Frame<Row>> {
@@ -230,9 +228,9 @@ export function bellId(entry: TestBellEntry): string {
   return entry.entry.case ? entry.entry.value.id : '';
 }
 
-/** The newest 50 runs of a project, newest first, while the calling component is mounted. */
+/** The newest 50 runs of a project, newest first, while the calling component is mounted. A project without a repository names none. */
 export function useTestRuns(scope: SessionScope | null, repositoryId: string | undefined, projectId?: string): { runs: TestRun[]; ready: boolean } {
-  const { rows, ready } = runFeeds.use(scope, repositoryId ? JSON.stringify([repositoryId, projectId ?? '']) : null);
+  const { rows, ready } = runFeeds.use(scope, repositoryId || projectId ? JSON.stringify([repositoryId ?? '', projectId ?? '']) : null);
   return { runs: rows.sort(newestFirst), ready };
 }
 const created = (run: TestRun) => (run.createdAt ? timestampMs(run.createdAt) : 0);
@@ -297,6 +295,9 @@ async function keyed<T>(scope: SessionScope, intent: string, run: (options: Call
 /** A run with its failed tests, its tests over budget and its slowest tests. */
 export const getTestRun = (scope: SessionScope, runId: string): Promise<GetTestRunResponse> =>
   call(scope, () => scope.clients.tests.getTestRun({ runId }, { signal: scope.signal }));
+/** One page of all the results of a run, in the order of suite, system and test. */
+export const listTestResults = (scope: SessionScope, runId: string, pageToken: string): Promise<ListTestResultsResponse> =>
+  call(scope, () => scope.clients.tests.listTestResults({ runId, pageToken }, { signal: scope.signal }));
 /** Stops an open run. */
 export async function stopTestRun(scope: SessionScope, runId: string): Promise<void> {
   await keyed(scope, JSON.stringify(['stop', runId]), (options) => scope.clients.tests.stopTestRun({ runId }, options));

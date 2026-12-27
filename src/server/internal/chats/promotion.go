@@ -13,6 +13,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // ProposeAgentPromotion takes the chat ID from the authenticated start, never
@@ -209,7 +210,9 @@ func (s *Service) stagePromotion(ctx context.Context, m *webv1.AnswerPromotionRe
 	}
 	var stage *projects.PromotionStage
 	var machine string
+	var refusal *connect.Error
 	err = s.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		refusal = nil
 		chat, plan, err := s.lockProposal(ctx, tx, m)
 		if err != nil || plan.SessionReady != nil {
 			return err
@@ -222,6 +225,7 @@ func (s *Service) stagePromotion(ctx context.Context, m *webv1.AnswerPromotionRe
 			}
 		}
 		if err := s.promoter.PrepareChatPromotion(ctx, tx, chat, approvedGoal(chat, m), plan); err != nil {
+			refusal = workflow.Public(err)
 			return err
 		}
 		stage, machine = plan, chat.RunnerId
@@ -233,6 +237,9 @@ ON CONFLICT (promotion_id) DO UPDATE SET lease_id=excluded.lease_id, lease_until
 			(machinecalls.PromotionReplyLimit + 30*time.Second).Microseconds())
 		return err
 	})
+	if refusal != nil {
+		return refusal
+	}
 	if err != nil || stage == nil {
 		return err
 	}

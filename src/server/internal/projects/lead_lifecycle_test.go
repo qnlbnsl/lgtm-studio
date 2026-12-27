@@ -17,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // leadReportDouble calls Projects where Agents would hand it a correlated report.
@@ -29,7 +30,7 @@ type leadReportDouble struct {
 func newLeadReportDouble(t *testing.T) *leadReportDouble {
 	t.Helper()
 	at := time.Date(2026, time.November, 28, 12, 0, 0, 0, time.UTC)
-	db, observer, _ := authtest.ClockStore(t, at, auth.Migrations(), machines.Migrations(), projects.Migrations())
+	db, observer, _ := authtest.ClockStore(t, at, auth.Migrations(), machines.Migrations(), projects.Migrations(), workflow.Migrations())
 	service := projects.NewService(db, nil, machines.NewRegistry(), nil, nil, t.Context())
 	return &leadReportDouble{db: db, observer: observer, service: service}
 }

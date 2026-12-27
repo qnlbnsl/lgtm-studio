@@ -1,7 +1,7 @@
 import { chooseCheckout } from './start-state';
 import { AddonsPage } from './addons-page';
 import { ExternalChrome } from './browser-tool';
-import { DesktopDebug } from './desktop-debug';
+import { Diagnostics, diagnosticsOffered } from './diagnostics';
 import { SessionReports } from './session-reports';
 import { PortableBackup } from './portable-backup';
 import { WorkflowStepper } from './workflows/stepper';
@@ -13,14 +13,14 @@ import { clampTerminalSize, maxTerminalSize, minTerminalSize, normalizeTerminalF
 // plus one project's Settings tab and the Add repository dialog.
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import {
-  Icon, cx, update, store, go, swap, href, ago, clock, dayLabel, useNow, useQuery, HOUR, DAY, } from '../lib';
+  Icon, cx, update, store, go, swap, href, ago, clock, dayLabel, useNow, useQuery, MIN, HOUR, DAY, } from '../lib';
 import {
   HARNESSES, PERMISSION_MODES, permissionModesOf, KIND_LABEL, byId, projectOf, agentsOfProject,
-  agentStatus, routeForAgent, } from '../data';
+  agentStatus, routeForAgent, isThisComputer, } from '../data';
 import { homeTab } from '../define';
 import * as act from '../actions';
 import * as server from '../server/sync';
-import { AddRunner, offeredName } from './add-runner';
+import { AddRunner, nameTaken, offeredName } from './add-runner';
 import { ComputerRequests } from './computers';
 export { offeredName } from './add-runner';
 import { PermissionLevel } from '@lgtm/api/agents';
@@ -67,7 +67,7 @@ import { StallWatchSchema } from '@lgtm/api/settings';
 import * as wf from '../server/workflows';
 import { MachineSignInCount, accountStateWord } from '../signins';
 import { ofHarness, SIGN_IN_HARNESSES, signInsOffered, usableOn, useSignIns } from '../server/signins';
-import { ApprovalRoles, BOTH_ROLES, MachineRolesDetail, RunnerFacts, RunnerTools, rolesChosen } from './tests';
+import { ApprovalRoles, DEFAULT_ROLES, MachineRolesDetail, RunnerFacts, RunnerTools, rolesChosen } from './tests';
 import { runsAgents } from '../server/tests';
 import { agentFilesOffered } from '../agent-files';
 
@@ -338,8 +338,8 @@ export function Machines({ s }: ScreenProps) {
         act.toast(tx('service.machines.removed_name', { name: m.name })); }) }); };
   const rename = (m: Machine) => {
     const scope = server.captureSession();
-    act.openDialog({ type: 'rename', title: `Rename ${m.name}`, value: m.name, taken: s.machines.map((x) => x.name),
-      onRename: (name: string) => machineAction(scope, (scope) => server.renameRunner(scope, m.id, name), () => act.toast('Machine renamed')) });
+    act.openDialog({ type: 'rename', title: tx('service.machines.rename_name', { name: m.name }), value: m.name, taken: s.machines.map((x) => x.name),
+      onRename: (name: string) => machineAction(scope, (scope) => server.renameRunner(scope, m.id, name), () => act.toast(tx('service.machines.machine_renamed'))) });
   };
   return <div class="view-body">
     <div class="page">
@@ -389,7 +389,7 @@ export function Machines({ s }: ScreenProps) {
                 </button>
                 <Icon name="server" size={14} class="faint" />
                 <b class="truncate" title={m.name}>{m.name}</b>
-                {(m.here || m.id === s.computer?.runnerId) && <span class="badge outline not-phone">{tx('service.machines.this_computer')}</span>}
+                {isThisComputer(s, m) && <span class="badge outline not-phone">{tx('service.machines.this_computer')}</span>}
               </span>
               <RunnerFacts m={m} />
             </td>
@@ -420,11 +420,11 @@ export function Machines({ s }: ScreenProps) {
             <td class="svc-acts" onClick={(e) => e.stopPropagation()}>
               <Menu class="icon-btn sm" label={tx('service.machines.actions_for_name', { name: m.name })} align="end" width={230} trigger={<Icon name="ellipsis" size={15} />} items={[
                 { label: tx('service.machines.rename'), icon: 'pencil', onSelect: () => rename(m) },
-                { label: tx('service.machines.scan_harnesses_again'), icon: 'scan-search', disabled: off || false, why: off ? `${m.name} is offline.` : null,
+                { label: tx('service.machines.scan_harnesses_again'), icon: 'scan-search', disabled: off || false, why: off ? tx('service.machines.name_is_offline', { name: m.name }) : null,
                   onSelect: () => rescanHarnesses(m) },
-                runsAgents(m) && { label: tx('service.machines.add_repository'), icon: 'folder-git-2', disabled: off, why: off ? `${m.name} is offline.` : null, onSelect: () => act.openDialog({ type: 'add-repository', machine: m.id }) },
+                runsAgents(m) && { label: tx('service.machines.add_repository'), icon: 'folder-git-2', disabled: off, why: off ? tx('service.machines.name_is_offline', { name: m.name }) : null, onSelect: () => act.openDialog({ type: 'add-repository', machine: m.id }) },
                 { sep: true },
-                { label: tx('service.machines.remove_machine'), icon: 'trash-2', danger: true, disabled: removalBlocked, why: removalBlocked ? 'The master runs the service and cannot be removed.' : null, onSelect: () => remove(m) },
+                { label: tx('service.machines.remove_machine'), icon: 'trash-2', danger: true, disabled: removalBlocked, why: removalBlocked ? tx('service.machines.the_master_runs_the_service_and') : null, onSelect: () => remove(m) },
               ].filter(Boolean)} />
             </td>
           </tr>
@@ -438,7 +438,7 @@ export function Machines({ s }: ScreenProps) {
 }
 
 // Every machine that waits for approval, whatever made its token: the installer's token is not the dialog's.
-/** The machines that wait for approval, each with its name, its roles, Approve and Remove. */
+/** The machines that wait for approval, each with its name, its roles, Approve and Remove, and those that start after it. */
 export function WaitingMachines({ s, joining = s.joining }: ScreenProps & { joining?: JoiningRunner[] }) {
   return <section class="svc-section" aria-labelledby="waiting-machines" style="max-width:none">
     <div class="section-head"><h2 id="waiting-machines">{tx('service.machines.waiting_for_approval')}</h2></div>
@@ -450,9 +450,9 @@ export function WaitingMachines({ s, joining = s.joining }: ScreenProps & { join
 
 function WaitingMachine({ s, j }: ScreenProps & { j: JoiningRunner }) {
   const [typed, setTyped] = useState<string | null>(null); const [busy, setBusy] = useState(false);
-  const [roles, setRoles] = useState(BOTH_ROLES);
+  const [roles, setRoles] = useState(DEFAULT_ROLES);
   const name = (typed ?? offeredName(j.host)).trim();
-  const taken = s.machines.some((m) => m.name.toLowerCase() === name.toLowerCase());
+  const taken = nameTaken(s, name);
   const facts = [j.address, j.os, j.cores ? tx('service.pair_machine.cores', { cores: j.cores }) : '', j.ram ? tx('service.pair_machine.memory', { ram: j.ram }) : ''].filter(Boolean).join(' · ');
   const approve = () => {
     const scope = server.captureSession();
@@ -466,25 +466,42 @@ function WaitingMachine({ s, j }: ScreenProps & { j: JoiningRunner }) {
   };
   const remove = () => {
     const scope = server.captureSession();
-    act.confirm({ title: tx('service.machines.remove_name', { name: j.host }), body: tx('service.machines.name_is_forgotten_it_joins_again', { name: j.host }), action: tx('service.machines.remove_machine'), lost: [],
-      onConfirm: () => machineAction(scope, (scope) => server.removeRunner(scope, j.id), () => act.toast(tx('service.machines.removed_name', { name: j.host }))) });
+    const name = j.start?.name ?? j.host;
+    act.confirm({ title: tx('service.machines.remove_name', { name }), body: tx('service.machines.name_is_forgotten_it_joins_again', { name }), action: tx('service.machines.remove_machine'), lost: [],
+      onConfirm: () => machineAction(scope, (scope) => server.removeRunner(scope, j.id), () => act.toast(tx('service.machines.removed_name', { name }))) });
   };
   return <li class="svc-found" style="flex-wrap:wrap">
     <Icon name="server" size={16} />
     <div class="grow" style="min-width:160px">
       <b>{j.host}</b>
       {facts && <div class="mono muted" style="font-size:var(--text-sm)">{facts}</div>}
-      {taken && <div class="warn-text" style="font-size:var(--text-sm)">{tx('service.pair_machine.a_machine_already_has_that_name')}</div>}
+      {taken && !j.start && <div class="warn-text" style="font-size:var(--text-sm)">{tx('service.pair_machine.a_machine_already_has_that_name')}</div>}
     </div>
-    <form class="row" style="gap:6px;flex-wrap:wrap" onSubmit={(e) => { e.preventDefault(); approve(); }}>
+    {/* The approved master runs the service, so it cannot be removed. A join that failed before its approval can, and the installer asks for it. */}
+    {j.start ? <FirstStart name={j.start.name} since={j.start.since} remove={j.hostsServer ? undefined : remove} /> : <form class="row" style="gap:6px;flex-wrap:wrap" onSubmit={(e) => { e.preventDefault(); approve(); }}>
       <input class="input" style="width:12em;max-width:100%" aria-label={tx('service.machines.name_for_host', { host: j.host })} value={typed ?? offeredName(j.host)} onInput={(e) => setTyped(e.currentTarget.value)} />
       <ApprovalRoles value={roles} onChange={setRoles} />
       <button type="submit" class="btn primary" disabled={!name || taken || busy || !rolesChosen(roles)}>
         {name ? tx('service.machines.approve_as_name', { name }) : tx('service.machines.approve_machine')}
       </button>
       <button type="button" class="btn" aria-label={tx('service.machines.remove_name_button', { name: j.host })} onClick={remove}>{tx('service.machines.remove')}</button>
-    </form>
+    </form>}
   </li>;
+}
+
+/** Whether a first start takes too long. */
+export const startsLate = (since: number, now: number) => now - since >= MIN;
+
+/** What an approved machine does until it is ready, and its removal when that takes more than a minute. */
+function FirstStart({ name, since, remove }: { name: string; since: number; remove?: () => void }) {
+  const late = startsLate(since, useNow(1000));
+  return <div class="row" style="gap:10px;flex-wrap:wrap">
+    <span role="status" class={cx('row', late ? 'warn-text' : 'muted')} style="gap:8px">
+      {!late && <Icon name="loader-circle" size={14} class="auth-spin" />}
+      {late ? tx('service.machines.name_has_not_connected', { name }) : tx('service.machines.starting_name', { name })}
+    </span>
+    {late && remove && <button type="button" class="btn" aria-label={tx('service.machines.remove_name_button', { name })} onClick={remove}>{tx('service.machines.remove')}</button>}
+  </div>;
 }
 
 registerDialog('pair-machine', AddRunner);
@@ -743,7 +760,7 @@ function WatchedAddRepository({ s, d }: DialogProps) {
         {!m && <option value="" />}
         {agentMachines.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>
           {x.name}
-          {x.status !== 'online' ? (" " + tx('service.watched_add_repository.offline')) : x.here ? (" " + tx('service.watched_add_repository.this_computer')) : ''}
+          {x.status !== 'online' ? (" " + tx('service.watched_add_repository.offline')) : isThisComputer(s, x) ? (" " + tx('service.watched_add_repository.this_computer')) : ''}
         </option>)}
       </select>
     </div>
@@ -761,7 +778,7 @@ function WatchedAddRepository({ s, d }: DialogProps) {
       <dt>{tx('service.watched_add_repository.commit')}</dt>
       <dd class="mono" title={facts?.currentCommit}>{facts ? facts.currentCommit?.slice(0, 7) || '—' : pendingFact}</dd>
       <dt>{tx('service.watched_add_repository.remote')}</dt>
-      <dd class="mono" style="overflow-wrap:anywhere">{facts ? facts.remoteOmitted ? '—' : facts.remote ?? 'No remote' : pendingFact}</dd>
+      <dd class="mono" style="overflow-wrap:anywhere">{facts ? facts.remoteOmitted ? '—' : facts.remote ?? tx('service.watched_add_repository.no_remote') : pendingFact}</dd>
       <dt>{tx('service.watched_add_repository.status')}</dt>
       <dd>{facts ? facts.clean
         ? <span class="row success-text"><Icon name="circle-check" size={14} />{tx('service.watched_add_repository.a_git_repository_with_a_clean')}</span>
@@ -1591,7 +1608,7 @@ function ServerRemote({ s }: ScreenProps) {
   };
   const page = new URL(onServer('/'));
   const port = page.protocol === 'http:' && record?.sitePort ? record.sitePort : page.port || (page.protocol === 'https:' ? '443' : '80');
-  const host = (s.machines.find((m) => m.here)?.name ?? page.hostname).toLowerCase();
+  const host = (s.machines.find((m) => m.role === 'master')?.name ?? page.hostname).toLowerCase();
   const applyState = record?.siteApplyState;
   return <>{terminalsOffered() && <ServerTerminalSwitch />}<form onSubmit={(e) => { e.preventDefault(); void submit(); }} aria-busy={!record || saving}>
     <fieldset disabled={!record || saving} style={settingsFieldset}>
@@ -1795,27 +1812,21 @@ function ServerStallWatch(props: ScreenProps) {
     </div>
   </div>;
 }
-// Workflow on a server: the order of the overrides, "Check again", and the defaults of new projects, which are the
-// settings of the service's override. A change clones the shipped workflow as the service's override when none exists.
-function ServerWorkflowDefaults({ s }: ScreenProps) {
-  const [folder, setFolder] = useState('');
-  const [folderDraft, setFolderDraft] = useState<string | null>(null);
-  const [entries, setEntries] = useState<wf.WorkflowEntry[] | null>(null);
-  const [base, setBase] = useState<{ version: number; workflow: wf.Workflow } | null>(null);
+// Workflow on a server: the defaults of new projects, which are the settings of the owner's version of the build loop.
+// A change saves the next version of it, from the shipped one when the owner has none.
+const buildLoop = (scope: wf.DefinitionScope): wf.Ref => ({ kind: wf.DefinitionKind.WORKFLOW, scope, repositoryId: '', id: 'build-loop' });
+function ServerWorkflowDefaults({}: ScreenProps) {
+  const [base, setBase] = useState<{ from: wf.Base | undefined; workflow: wf.Workflow } | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const [checked, setChecked] = useState<'loading' | { at: number; same: boolean } | null>(null);
   const [scope] = useState(server.captureSession);
-  const mark = (list: wf.WorkflowEntry[]) => list.map((e) => `${e.scope}:${e.repositoryId ?? ''}:${e.version}`).join(',');
   const load = async () => {
-    const { entries: list, folder: activeFolder } = await wf.listWorkflowSettings();
-    const own = list.find((e) => e.scope === wf.WorkflowScope.SERVICE);
-    const r = await wf.readWorkflow(own ? { scope: wf.WorkflowScope.SERVICE, folder: activeFolder } : { scope: wf.WorkflowScope.SHIPPED });
-    if (!scope?.isCurrent()) return list;
-    setEntries(list); setFolder(activeFolder); setBase({ version: own ? r.version : 0, workflow: r.workflow! }); setError('');
-    return list;
+    const { entries } = await wf.listDefinitions();
+    const own = entries.some((e) => e.ref!.kind === wf.DefinitionKind.WORKFLOW && e.ref!.scope === wf.DefinitionScope.GLOBAL && e.ref!.id === 'build-loop' && e.current);
+    const r = await wf.readDefinition(buildLoop(own ? wf.DefinitionScope.GLOBAL : wf.DefinitionScope.SHIPPED));
+    if (!scope?.isCurrent() || r.value.case !== 'workflow') return;
+    setBase({ from: r.base, workflow: r.value.value }); setError('');
   };
   useEffect(() => { load().catch((e) => { if (scope?.isCurrent()) setError(wf.failure(e)); }); }, []);
-  const service = entries?.find((e) => e.scope === wf.WorkflowScope.SERVICE);
   const values = base ? wf.settingsOf(base.workflow) : undefined;
   const change = async (edit: (n: NonNullable<typeof values>) => void) => {
     if (!base || busy) return;
@@ -1823,61 +1834,15 @@ function ServerWorkflowDefaults({ s }: ScreenProps) {
     next.settings = wf.settingsOf(next);
     edit(next.settings);
     setBusy(true);
-    try { await wf.saveWorkflow({ scope: wf.WorkflowScope.SERVICE, folder }, base.version, next); await load(); markSaved(); }
+    try { await wf.saveDefinition(buildLoop(wf.DefinitionScope.GLOBAL), base.from, { case: 'workflow', value: next }); await load(); markSaved(); }
     catch (e) { act.toast(wf.failure(e), 'error'); await load().catch(() => {}); }
     finally { if (scope?.isCurrent()) setBusy(false); }
   };
-  const checkAgain = async () => {
-    if (busy || checked === 'loading') return;
-    const before = entries ? mark(entries) : '';
-    const next = folderDraft?.trim() ?? folder;
-    const changed = next !== folder;
-    setChecked('loading');
-    try {
-      if (changed) {
-        await wf.setWorkflowFolder(next, folder);
-        if (scope?.isCurrent()) setFolderDraft(null);
-      }
-      const list = await load();
-      if (scope?.isCurrent()) {
-        setChecked({ at: Date.now(), same: !changed && mark(list) === before });
-        if (changed) markSaved();
-      }
-    } catch (e) { if (scope?.isCurrent()) { setChecked(null); setError(wf.failure(e)); } }
-  };
-  const disabled = !values || busy || checked === 'loading';
-  return <div class="svc-rows" aria-busy={!entries || busy}>
+  const disabled = !values || busy;
+  return <div class="svc-rows" aria-busy={!base || busy}>
     {error && <p class="error-text" role="alert" style="margin:0">{error}</p>}
-    <Row label={tx('service.workflow_settings.workflow')} hint={tx('service.workflow_settings.lgtm_studio_ships_one_workflow_override')}>
-      <span class="row"><a class="link" href={href('/workflows')} style="font-weight:var(--weight-medium)">{tx('service.workflow_settings.build_loop')}</a><span class="badge outline">{tx('service.workflow_settings.default')}</span></span>
-    </Row>
-    <Row label={tx('service.workflow_settings.your_overrides')} id="wf-path" hint={tx('service.workflow_settings.files_here_replace_the_default_workflow')} top>
-      <form class="row" onSubmit={(e) => { e.preventDefault(); void checkAgain(); }}>
-        <input id="wf-path" class="input mono grow" value={folderDraft ?? folder} spellcheck={false} disabled={disabled}
-          onInput={(e) => setFolderDraft(e.currentTarget.value)} />
-        <button type="submit" class="btn" disabled={busy || checked === 'loading'} aria-busy={checked === 'loading'}>
-          {checked === 'loading' ? tx('service.workflow_settings.checking') : tx('service.workflow_settings.check_again')}
-        </button>
-      </form>
-      <ul class="svc-lines" aria-label={tx('service.workflow_settings.your_overrides')}>
-        <li>
-          <Icon name={service ? 'circle-check' : 'circle'} size={14} class={service ? 'success-text' : 'faint'} />
-          <span class="mono">build-loop.json</span>
-          <span class="muted">{!entries ? '' : service ? tx('workflows.workflows.version', { version: service.version }) : tx('service.workflow_settings.not_found_the_default_is_used')}</span>
-        </li>
-      </ul>
-      {checked && checked !== 'loading' && <span class="svc-hint" role="status">{checked.same ? tx('service.workflow_settings.checked_at_clock_nothing_changed', { clock: clock(checked.at) }) : tx('settings.workflow.checked_at', { clock: clock(checked.at) })}</span>}
-    </Row>
-    <Row label={tx('service.workflow_settings.one_repository')} hint={tx('service.workflow_settings.a_lgtm_folder_in_a_repository')} top>
-      <ul class="svc-lines" aria-label={tx('service.workflow_settings.one_repository')}>
-        {s.repos.map((r) => { const own = entries?.find((e) => e.scope === wf.WorkflowScope.REPOSITORY && e.repositoryId === r.id);
-          return <li key={r.id}>
-            <Icon name="folder-git-2" size={14} class="faint" />
-            <a class="link mono" href={href('/r/' + r.id)}>{r.name}</a>
-            {own ? <><span class="mono">.lgtm/build-loop.json</span><span class="muted">{tx('workflows.workflows.version', { version: own.version })}</span></>
-              : <span class="muted">{entries ? tx('service.workflow_settings.no_lgtm_folder') : ''}</span>}
-          </li>; })}
-      </ul>
+    <Row label={tx('service.workflow_settings.workflow')}>
+      <span class="row"><a class="link" href={href('/workflows')} style="font-weight:var(--weight-medium)">{base?.workflow.name ?? tx('service.workflow_settings.build_loop')}</a><span class="badge outline">{tx('service.workflow_settings.default')}</span></span>
     </Row>
     <Row label={tx('service.workflow_settings.write_tests_first')} hint={tx('service.workflow_settings.new_projects_start_with_tests_on')}>
       <Switch on={values?.testsFirst} label={tx('service.workflow_settings.write_tests_first')} disabled={disabled} onChange={(v) => void change((n) => { n.testsFirst = v; })} />
@@ -2241,25 +2206,25 @@ function RealConnections({ s }: ScreenProps) {
   </div>;
 }
 function GitModelLink() {
-  return <p>Choose one writer for commit and pull request messages in the <a class="link" href={href('/settings?section=models')}>Small jobs ladder</a>.</p>;
+  return <p>{tx('service.git_model_link.choose_one_writer_for_commit_and', { a: (children) => <a class="link" href={href('/settings?section=models')}>{children}</a> })}</p>;
 }
 
 const SECTIONS: [id: string, label: string, icon: string, body: ComponentType<ScreenProps> | undefined, sub: string][] = [
-  ['appearance', 'Appearance', 'palette', Appearance, 'Theme, density and sidebar.'],
-  ['defaults', 'Defaults', 'sliders-horizontal', undefined, 'Starting settings for new agents.'],
-  ['remote', 'Remote access', 'wifi', undefined, 'Access from other devices.'],
-  ['stall-watch', 'Stall watch', 'timer', undefined, 'Detection of stalled agents.'],
-  ['workflow', 'Workflow', 'workflow', undefined, 'The build loop and its overrides.'],
-  ['models', 'Models', 'sliders-horizontal', undefined, 'Guide and ranked defaults for each kind of work.'],
-  ['git', 'Git messages', 'git-commit-horizontal', undefined, 'One writer for commit and pull request messages.'],
-  ['connections', 'Connections', 'plug', undefined, 'Connected accounts and services.'],
+  ['appearance', tx('service.section.appearance'), 'palette', Appearance, tx('service.sections.theme_density_and_sidebar')],
+  ['defaults', tx('service.section.defaults'), 'sliders-horizontal', undefined, tx('service.sections.starting_settings_for_new_agents')],
+  ['remote', tx('service.sections.remote_access'), 'wifi', undefined, tx('service.sections.access_from_other_devices')],
+  ['stall-watch', tx('service.sections.stall_watch'), 'timer', undefined, tx('service.sections.detection_of_stalled_agents')],
+  ['workflow', tx('service.section.workflow'), 'workflow', undefined, tx('service.sections.the_build_loop_and_its_overrides')],
+  ['models', tx('service.section.models'), 'sliders-horizontal', undefined, tx('service.sections.guide_and_ranked_defaults_for_each')],
+  ['git', tx('service.sections.git_messages'), 'git-commit-horizontal', undefined, tx('service.sections.one_writer_for_commit_and_pull')],
+  ['connections', tx('service.section.connections'), 'plug', undefined, tx('service.sections.connected_accounts_and_services')],
   ['reports', tx('reports.title'), 'file-text', undefined, tx('reports.subtitle')],
   ['backup', tx('backup.title'), 'archive-restore', undefined, tx('backup.subtitle')],
   ['chrome', tx('browser.chrome.title'), 'monitor', ExternalChrome, tx('browser.chrome.subtitle')],
-  ['debug', tx('debug.title'), 'terminal', DesktopDebug, tx('debug.subtitle')],
-  ['about', 'About', 'info', undefined, 'Version and service status.'],
+  ['debug', tx('debug.title'), 'terminal', Diagnostics, tx('debug.subtitle')],
+  ['about', tx('service.section.about'), 'info', undefined, tx('service.sections.version_and_service_status')],
 ];
-const sectionAvailable = (id: string) => (id !== 'debug' || !!window.studioDebug) && (id !== 'chrome' || !!window.studioBrowserAgent);
+const sectionAvailable = (id: string) => (id !== 'debug' || diagnosticsOffered()) && (id !== 'chrome' || !!window.studioBrowserAgent);
 // The owner asked on 2026-11-24 to move Machines, Harnesses, Notifications and Workflows into Settings.
 // Each keeps its own address and opens beside the same list as the sections of the service's settings.
 const SETTINGS_PAGES: [id: string, label: string, icon: string][] = [['machines', tx('service.service_tabs.machines'), 'server'], ['harnesses', tx('service.service_tabs.harnesses'), 'key-round'], ['addons', tx('addons.page.title'), 'package'], ['notifications', tx('service.service_tabs.notifications'), 'smartphone'], ['workflows', tx('service.service_tabs.workflows'), 'workflow']];
@@ -2424,14 +2389,14 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
       </div>
       {!interactive && menus?.pending && <span class="muted" role="status">{tx('ui.composer.model_and_effort_apply_from_the')}</span>}
     </Section>
-    {settings.settingsOffered() && <a class="link" href={href(`/p/${p.id}/settings/models`)}>Models for this project</a>}
+    {settings.settingsOffered() && <a class="link" href={href(`/p/${p.id}/settings/models`)}>{tx('service.real_project_settings.models_for_this_project')}</a>}
     <Section title={tx('service.project_settings.permissions')}>
       <div class="svc-rows">
         <ProjectSettingRow label={tx('permissions.settings.project_lead')} id={interactive ? undefined : "ps-lead-level"} hint={tx('permissions.settings.project_lead_hint')}>
           {interactive ? lead?.permission : <span class="col" style="gap:4px">
             <select id="ps-lead-level" class="select" value={value} disabled={!lead || pending} onChange={(e) => { const mode = e.currentTarget.value; e.currentTarget.value = value; void change(mode); }}>
               {!value && <option value="" disabled />}
-              {permissionModesOf(menus?.levels).map((mode) => <option key={mode} value={mode}>{mode}</option>)}
+              {permissionModesOf(menus?.levels, record?.highestLevel).map((mode) => <option key={mode} value={mode}>{mode}</option>)}
             </select>
             {requested && requested !== lead?.permission && <span class="muted" role="status">{tx('permissions.settings.level_requested', { level: requested })}</span>}
           </span>}
@@ -2834,6 +2799,22 @@ export function ServerProjectGeneral({ s, project: p, code }: { s: State; projec
  * Project Settings → Workflow of a project on a server: review and merging. A value that the project does not set shows
  * the effective workflow's value, and a change stores the project's own value.
  */
+// The workflow of a project. The server refuses another one while an agent of the project works.
+function ProjectWorkflow({ project: p }: { project: Project }) {
+  const [scope] = useState(server.captureSession);
+  const { run } = wf.useRun(scope, p.id);
+  const [entries, setEntries] = useState<wf.DefinitionEntry[]>([]), [busy, setBusy] = useState(false);
+  useEffect(() => { wf.listDefinitions().then((r) => { if (scope?.isCurrent()) setEntries(r.entries); }, () => {}); }, []);
+  const id = run?.workflow?.id ?? '';
+  const choose = async (next: string) => {
+    setBusy(true);
+    try { await wf.chooseWorkflow({ projectId: p.id }, next); markSaved(); } catch (e) { if (scope?.isCurrent()) act.toast(wf.failure(e), 'error'); } finally { if (scope?.isCurrent()) setBusy(false); }
+  };
+  if (!run || p.kind === 'import') return <span>{run?.workflowName}</span>;
+  const list = wf.workflowsFor(entries, p.repo);
+  return <select class="input" aria-label={tx('workflows.run.choose')} value={id} disabled={busy} onChange={(e) => { const next = e.currentTarget.value; e.currentTarget.value = id; void choose(next); }}>
+    {!list.some((x) => x.ref!.id === id) && <option value={id}>{run.workflowName}</option>}{list.map((x) => <option key={x.ref!.id} value={x.ref!.id}>{x.name || x.ref!.id}</option>)}</select>;
+}
 export function ServerWorkflowSettings({ s: _s, project: p }: { s: State; project: Project }) {
   const Row = ProjectSettingRow;
   const record = settings.projectSettings(p.id);
@@ -2853,7 +2834,7 @@ export function ServerWorkflowSettings({ s: _s, project: p }: { s: State; projec
   const stepper = (value: number | undefined, lo: number, hi: number, less: string, more: string, set: (n: settings.ProjectSettings, v: number) => void, unit?: string) => <WorkflowStepper value={value} min={lo} max={hi} label={less} less={less} more={more} disabled={busy} unit={unit} onChange={(v) => save((n) => set(n, v))} />;
   return <div class="page svc-project" aria-busy={busy}>
     <dl class="ps-facts">
-      <div><dt>{tx('workflow.settings.workflow')}</dt><dd><a class="link" href={href('/workflows')}>{flow?.name || tx('workflow.settings.build_loop')}</a></dd></div>
+      <div><dt>{tx('workflow.settings.workflow')}</dt><dd>{wf.workflowsOffered() ? <ProjectWorkflow project={p} /> : flow?.name}</dd></div>
       <div><dt>{tx('workflow.settings.on')}</dt><dd class="mono truncate-start" title={p.branch}>{ltr(p.branch)}</dd></div>
     </dl>
     <Section title={tx('workflow.settings.review')}>

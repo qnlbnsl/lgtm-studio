@@ -32,11 +32,12 @@ export async function verifyImport(request) {
   assert.ok(face,'The editor has no bundled font for the capture test.');
   const fonts = [{family:'Capture Test',weight:'400',style:'normal',
     data:readFileSync(new URL(face,assets)).toString('base64')}];
+  const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
   const frame = { t:'frame', name:'Page', x:0,y:0,w:200,h:80 };
   const text = { t:'text', name:'Label', text:'Save', prop:'Label', x:0,y:0,w:32,h:16,
     size:12,weight:400,lh:16,color:'#111111',font:'Capture Test',trunc:true };
   const master = { Action:'capture',Kind:'component',Key:'button',Name:'Button',Masters:{},Links:{},
-    Capture:{ fonts,script:{defaults:[{property:'Label',value:'Save'}]}, spec:{...frame,children:[text]} } };
+    Capture:{ fonts,script:{defaults:[{property:'Label',value:'Save'}]}, spec:{...frame,children:[text],picture:{x:0,y:0,w:200,h:80,backdrop:pixel}} } };
   async function run(job) {
     const response = await request({operation:'ui_import',arguments:job,canSave:job.Action!=='check'},file);
     const result = JSON.parse(response.get('result'));
@@ -56,6 +57,10 @@ export async function verifyImport(request) {
   master.Snapshot=adopted.snapshot;
   const checked = await run({...master,Action:'check'});
   assert.ok(checked.placement && checked.interaction && checked.renders.length===2);
+  const picture = {...master.Capture.spec.picture,backdrop:undefined};
+  await assert.rejects(run({...master,Action:'check',
+    Capture:{...master.Capture,spec:{...master.Capture.spec,picture}}}),
+    /captured without the page behind it/);
   const home = { Action:'capture',Kind:'screen',Key:'home',Name:'Home',Masters:{button:button.node},Links:{},
     Capture:{script:{instances:[{key:'button',overrides:[{property:'Label',value:''}]}]},
       spec:{...frame,children:[{...frame,t:'instance',of:'button',text:{Label:''}}]}} };
@@ -63,7 +68,7 @@ export async function verifyImport(request) {
   const instance = source.instances[0].node_id;
   const next = { Action:'capture',Kind:'screen',Key:'next',Name:'Next',Masters:{},Links:{},
     Capture:{script:{},spec:{...frame,children:[
-      {...frame,t:'image',name:'Picture',w:16,h:16,src:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='},
+      {...frame,t:'image',name:'Picture',w:16,h:16,src:'data:image/png;base64,'+pixel},
       {...frame,t:'svg',name:'Icon',x:30,w:16,h:16,markup:'<svg width="16" height="16"><path d="M0 0 L16 0 L8 16 Z" fill="#123456"/></svg>'},
     ]}} };
   const target = await run(next);

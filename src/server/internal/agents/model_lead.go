@@ -3,30 +3,54 @@ package agents
 import (
 	"context"
 	"errors"
+	"strings"
+
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
-	"strings"
 )
 
 func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.Agent, msg *v1.CreateProjectRequest) error {
+	// Only a pick of the owner limits the lead to its account.
+	picked := projects.PickedSignIn(msg)
+	limit := ""
+	if picked == "" && msg.SignInId != nil {
+		limit = msg.Harness
+	}
+	if known, err := s.startStanding(ctx, tx, lead.RunnerId, limit, picked); err != nil {
+		return err
+	} else if known.Gone {
+		return ErrLeadSignInUnavailable
+	} else if known.Refused != "" {
+		return refusedSignIn(known)
+	}
 	if s.modelPolicy == nil {
 		return nil
 	}
-	if projects.OwnerHarnessDefault(ctx) {
+	if _, ownerDefault := projects.OwnerHarnessDefault(ctx); ownerDefault {
 		if err := modelpolicy.CheckOwnerOptions(ctx, tx, lead.RunnerId, lead.ModelId != nil || lead.EffortId != nil); err != nil {
+			if !modelpolicy.Refusal(err) {
+				return err
+			}
 			return projects.ErrLeadChoiceUnavailable
 		}
-		return nil
+		choice, err := s.chooseOwnerSignIn(ctx, tx, lead.RunnerId, lead.Harness, picked, lead.GetSignInId(), lead.ModelId, lead.EffortId)
+		if err == nil {
+			lead.SignInId = startSignInID(choice)
+		}
+		return err
 	}
 	if err := modelpolicy.CheckRunner(ctx, tx, lead.RunnerId, false); err != nil {
-		return projects.ErrLeadChoiceUnavailable
+		if !modelpolicy.Refusal(err) {
+			return err
+		}
+		return s.leadUnavailable(ctx, tx, lead.RunnerId, msg.Harness, picked, nil, nil, false)
 	}
-	agentStart, fromAgent := projects.AgentStart(ctx)
+	_, fromAgent := projects.AgentStart(ctx)
 	if fromAgent {
-		if (msg.ModelOverrides != nil || msg.Harness != "" || msg.ModelId != nil || msg.EffortId != nil) && agentStart.UserModelGrantID == "" {
+		if msg.ModelOverrides != nil || msg.Harness != "" || msg.ModelId != nil || msg.EffortId != nil {
 			return modelpolicy.ErrAssignment
 		}
 	} else if err := s.modelPolicy.InitializeProject(ctx, tx, lead.ProjectId, lead.RunnerId, msg); err != nil {
@@ -46,28 +70,43 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 	req.ImportPlanning = projects.ImportPlanning(ctx)
 	req.ProjectID = lead.ProjectId
 	req.TargetMachine = lead.RunnerId
-	req.TargetSignIn = msg.GetSignInId()
+	req.TargetSignIn, req.TargetHarness = picked, limit
+	if req.ImportPlanning {
+		req.TargetHarness = msg.Harness
+	}
 	if msg.GetRunMode() == v1.RunMode_RUN_MODE_UNSPECIFIED {
 		req.UseConfiguredRunModes, req.RunMode = true, ""
 	}
 	if msg.GetRunMode() == v1.RunMode_RUN_MODE_INTERACTIVE {
 		req.RunMode = "interactive"
 	}
-	run := modelpolicy.ResolveRequest{Request: req, AssignmentID: lead.Id, LaunchID: lead.Id}
+	run := modelpolicy.ResolveRequest{Request: req, AssignmentID: lead.Id, LaunchID: lead.Id, OwnerSignIn: picked}
 	var r *v1.ModelResolution
-	if fromAgent && agentStart.UserModelGrantID != "" {
-		r, err = s.modelPolicy.ResolveProjectGranted(ctx, tx, run, agentStart.UserModelGrantID, msg.RepositoryId, msg.Goal, msg.WorkArea)
-	} else {
-		r, err = s.modelPolicy.ResolveInTx(ctx, tx, run)
+	err = tx.Savepoint(ctx, func(child *store.Tx) error {
+		if r, err = s.modelPolicy.ResolveInTx(ctx, child, run); err != nil || r.Selection != nil {
+			return err
+		}
+		cause := s.unresolved(ctx, child, lead.RunnerId, msg.Harness, picked, r)
+		if waits := (*projects.LeadWaits)(nil); errors.As(cause, &waits) {
+			return waits
+		}
+		if cause == nil {
+			cause = s.leadUnavailable(ctx, child, lead.RunnerId, msg.Harness, picked, nil, r, false)
+		}
+		return s.modelPolicy.RefusedStart(ctx, child, r, cause)
+	})
+	if waits := (*projects.LeadWaits)(nil); errors.As(err, &waits) {
+		// The order is resolved when the answer is there. Until then the lead has its request, and no model.
+		id, err := s.modelPolicy.KeepRequest(ctx, tx, run)
+		if err != nil {
+			return err
+		}
+		lead.ModelSelection = &v1.AgentModelSelection{Requested: &v1.ModelResolution{Id: id}}
+		lead.Harness, lead.SignInId = waits.Harness, &waits.SignInID
+		return waits
 	}
 	if err != nil {
 		return err
-	}
-	if r.Selection == nil {
-		return s.modelPolicy.RefusedStart(ctx, tx, r, projects.ErrLeadChoiceUnavailable)
-	}
-	if fromAgent && (msg.Harness != "" && msg.Harness != r.Selection.Harness || msg.ModelId != nil && *msg.ModelId != r.Selection.ModelId || msg.EffortId != nil && *msg.EffortId != r.Selection.EffortId) {
-		return modelpolicy.ErrAssignment
 	}
 	lead.Harness = r.Selection.Harness
 	lead.ModelId = proto.String(r.Selection.ModelId)
@@ -79,6 +118,7 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 	lead.ModelSelection = &v1.AgentModelSelection{Requested: r}
 	return nil
 }
+
 func (s *Service) LeadLaunchPolicy(lead *v1.Agent) (*v1.ModelLaunchPolicy, error) {
 	if s.modelPolicy == nil {
 		return nil, nil
@@ -139,5 +179,15 @@ func (s *Service) OwnerModelChoice(ctx context.Context, tx *store.Tx, msg *v1.Cr
 	if s.modelPolicy.GovernedOption(msg.Harness, desc.AdapterVersion, msg.GetModelId(), msg.GetEffortId()) {
 		return false, nil
 	}
-	return supportsLeadSelection(msg.Harness, desc, msg.GetModelId(), msg.GetEffortId()), nil
+	return supportsLeadSelection(msg.Harness, desc, deref(s.offeredModel(msg.Harness, desc, msg.ModelId)), msg.GetEffortId()), nil
+}
+
+// offeredModel returns the name under which an account offers a chosen model. A start without a
+// launch policy compares its model with the account's own list, and the adapter of the account can
+// know the catalog's model by a short name only, such as opus.
+func (s *Service) offeredModel(harness string, description *v1.HarnessDescription, model *string) *string {
+	if s.modelPolicy == nil || model == nil || *model == "" {
+		return model
+	}
+	return new(s.modelPolicy.OfferedOption(harness, description, *model))
 }

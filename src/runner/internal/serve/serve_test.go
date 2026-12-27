@@ -48,6 +48,7 @@ func (f *fakeStream) Receive() (*linkv1.ServeResponse, error) {
 	}
 }
 
+func (f *fakeStream) Roles() (bool, bool)  { return true, true }
 func (f *fakeStream) CloseRequest() error  { f.once.Do(func() { close(f.closed) }); return nil }
 func (f *fakeStream) CloseResponse() error { return f.CloseRequest() }
 

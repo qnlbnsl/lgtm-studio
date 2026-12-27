@@ -2,18 +2,17 @@ package board
 
 import (
 	"context"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
 
 // Issue 1894. A new project enters the first project phase of its workflow in the write that
@@ -132,8 +131,7 @@ func TestOpeningTurnKeepsItsQueuedPhase(t *testing.T) {
 }
 
 // sprintOnlyWorkflow returns the shipped workflow without its project phases and their moves.
-func sprintOnlyWorkflow(t *testing.T) []byte {
-	t.Helper()
+func sprintOnlyWorkflow() *webv1.Workflow {
 	w := proto.CloneOf(workflow.Shipped().Workflow)
 	w.Name = "Sprints only"
 	kept := map[string]bool{}
@@ -152,29 +150,21 @@ func sprintOnlyWorkflow(t *testing.T) []byte {
 		}
 	}
 	w.Moves = moves
-	body, err := protojson.Marshal(w)
-	if err != nil {
-		t.Fatal(err)
+	for _, agent := range w.GetAgents() {
+		agent.Approves = slices.DeleteFunc(agent.Approves, func(id string) bool { return !kept[id] })
 	}
-	if _, err := workflow.Parse(body); err != nil {
-		t.Fatalf("The workflow with sprint phases only is not valid: %v", err)
-	}
-	return body
+	w.Id = "sprints-only"
+	return w
 }
 
 // Issue 1894, review round 1, finding 3. A project made under a workflow without a project phase
-// has no stage, and that stays valid. When its workflow has a project phase later, because the
-// repository's file was removed, the project enters that workflow's first project phase at its
+// has no stage, and that stays valid. When its workflow has a project phase later, the project enters that workflow's first project phase at its
 // lead's next Board write, and the lead hears the phase's steps then.
 func TestLateEntryAfterTheWorkflowGainsAProjectPhase(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	file, _ := workflow.RepositoryFile("r3")
-	path := filepath.Join(f.folder, file)
-	if err := os.WriteFile(path, sprintOnlyWorkflow(t), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	f.addProject("p3", "r3", "lead-3")
+	workflowtest.Run(t, f.db, "p3", sprintOnlyWorkflow())
 	f.write("The project could not be created", func(ctx context.Context, tx *store.Tx) error {
 		steps, err := f.board.EnterFirstPhase(ctx, tx, "p3")
 		if err == nil && steps != nil {
@@ -191,9 +181,7 @@ func TestLateEntryAfterTheWorkflowGainsAProjectPhase(t *testing.T) {
 		t.Fatalf("The project has the stage %v under a workflow without a project phase, want none.", got)
 	}
 
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
+	workflowtest.Run(t, f.db, "p3", workflow.Shipped().Workflow)
 	if _, err := f.writeEndResult("lead-3", statement); err != nil {
 		t.Fatalf("The end result under the shipped workflow was refused: %v", err)
 	}

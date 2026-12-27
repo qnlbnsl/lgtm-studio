@@ -29,7 +29,7 @@ type projectRetryTrace struct {
 type projectRetryRead struct{}
 
 func (tr *projectRetryTrace) TraceQueryStart(ctx context.Context, _ *pgx.Conn, query pgx.TraceQueryStartData) context.Context {
-	if id := tr.operation.Load(); id != nil && strings.Contains(query.SQL, "SELECT state, reply, COALESCE(failure, '') FROM folder_operations WHERE id = $1") &&
+	if id := tr.operation.Load(); id != nil && strings.Contains(query.SQL, "SELECT state, reply, ") && strings.Contains(query.SQL, " FROM folder_operations WHERE id = $1") &&
 		len(query.Args) == 1 && query.Args[0] == *id {
 		return context.WithValue(ctx, projectRetryRead{}, id)
 	}
@@ -192,6 +192,7 @@ func testPairedProjectInterruption(t *testing.T) {
 
 	f.probe.arm(t)
 	approve(t, f.page, f.id, "Interruption fixture")
+	execute(t, f.db, "UPDATE machines SET ready_at = clock_timestamp() WHERE id = $1", f.id)
 	first := startRunnerExpecting(t, f.opts, 1)
 	leg := receive(t, f.relay.legs, "the original stream with a held startup scan")
 	state := waitForCommand(t, leg, stateAction, 0)

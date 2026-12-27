@@ -42,7 +42,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { FolderTarget, GitIdentity } from "./serve_pb.js";
-import type { ModelEffort, ModelLaunchPolicy, ModelLaunchTier, ModelObservedSelection } from "../../v1/model_defaults_pb.js";
+import type { LocalModelFailure, ModelEffort, ModelLaunchPolicy, ModelLaunchTier, ModelObservedSelection } from "../../v1/model_defaults_pb.js";
 import type { AccountUsageObserved, TurnModelUsage } from "./usage_pb.js";
 import type { RegistryCheckFailure } from "../../v1/signins_pb.js";
 
@@ -477,7 +477,8 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
 
   /**
    * A global chat uses an isolated, runner-created scratch directory. There is no
-   * resolved path, folder target, shared claim, repository setup or Studio tool.
+   * resolved path, folder target, shared claim or repository setup. Only
+   * Architecture and starter conversations have dedicated tool sets.
    *
    * @generated from field: bool global_chat = 83;
    */
@@ -539,6 +540,15 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: string import_refresh_commit = 98;
    */
   importRefreshCommit: string;
+
+  /**
+   * The names of the Studio tools of the start, from the profile that the server pinned to the
+   * agent and what its assignment allows. The runner offers these tools and no other one. tool_set
+   * names only the kind of the conversation.
+   *
+   * @generated from field: repeated string tools = 100;
+   */
+  tools: string[];
 };
 
 /**
@@ -673,6 +683,14 @@ export declare type Prompt = Message<"lgtm.link.v1.Prompt"> & {
    * @generated from field: uint64 dispatch_order = 6;
    */
   dispatchOrder: bigint;
+
+  /**
+   * The request for a closing report that this prompt asks. It is empty for every other prompt. The
+   * runner returns it with the report that the agent files in this turn.
+   *
+   * @generated from field: string closing_request_id = 140;
+   */
+  closingRequestId: string;
 };
 
 /**
@@ -1086,13 +1104,25 @@ export declare type StopAgent = Message<"lgtm.link.v1.StopAgent"> & {
   startId: string;
 
   /**
-   * True for a stop that belongs to a change of run mode. The release then keeps the checkout as
-   * it is, a clean linked worktree with ignored files included, and AgentEnded reports no removed
-   * worktree. The interactive parity design, rule 5.
+   * True for a stop that belongs to a change of run mode, for the stop of an agent under a revoked
+   * version, and for the stop of a finished agent while its run goes on. The release then keeps the
+   * checkout as it is, a clean linked worktree with ignored files included, and AgentEnded reports
+   * no removed worktree. A later stop of the same start without this field releases the checkout as
+   * an ordinary stop does, and AgentEnded is reported again.
    *
    * @generated from field: bool keep_checkout = 3;
    */
   keepCheckout: boolean;
+
+  /**
+   * True for a stop that nobody asked for: the work of the agent is over and its place can be used. The
+   * runner refuses it while an interactive start has a turn, unsent text or an open dialog in its
+   * terminal. It then changes nothing, reports AgentIdleClose with IDLE_CLOSE_OUTCOME_NOT_IDLE and the
+   * cause, and answers failed. Without this field a stop is never refused for what the terminal holds.
+   *
+   * @generated from field: bool may_refuse = 200;
+   */
+  mayRefuse: boolean;
 };
 
 /**
@@ -1137,7 +1167,8 @@ export declare const CloseWhenIdleSchema: GenMessage<CloseWhenIdle>;
 
 /**
  * AgentIdleClose is the keeper's answer to CloseWhenIdle. It is ordered before the start's
- * AgentEnded. The interactive parity design, rule 4.
+ * AgentEnded. The interactive parity design, rule 4. With NOT_IDLE and a cause it is also the keeper's
+ * refusal of a StopAgent with may_refuse, whose command then ends as failed.
  *
  * @generated from message lgtm.link.v1.AgentIdleClose
  */
@@ -1240,6 +1271,13 @@ export declare type DescribeHarness = Message<"lgtm.link.v1.DescribeHarness"> & 
    * @generated from field: uint64 account_revision = 5;
    */
   accountRevision: bigint;
+
+  /**
+   * Only an explicit OpenCode installation can change the runner's local model server.
+   *
+   * @generated from field: string local_model_url = 160;
+   */
+  localModelUrl: string;
 };
 
 /**
@@ -1337,6 +1375,13 @@ export declare const HarnessDescribedSchema: GenMessage<HarnessDescribed>;
  * @generated from message lgtm.link.v1.HarnessDescription
  */
 export declare type HarnessDescription = Message<"lgtm.link.v1.HarnessDescription"> & {
+  /**
+   * The reason that the local model server cannot be used, without its address or its answer.
+   *
+   * @generated from field: lgtm.v1.LocalModelFailure local_model_failure = 160;
+   */
+  localModelFailure: LocalModelFailure;
+
   /**
    * The masked adapter version, at most 128 bytes.
    *
@@ -1633,6 +1678,15 @@ export declare type AgentStarted = Message<"lgtm.link.v1.AgentStarted"> & {
    * @generated from field: bytes applied_files_sha256 = 14;
    */
   appliedFilesSha256: Uint8Array;
+
+  /**
+   * The guide to the tools of the start, at most 32,768 bytes. The runner made it from the tools that
+   * it offers to the agent and gave it to the session after the server's instructions. Empty for a
+   * start without tools, and when the report has no room for it.
+   *
+   * @generated from field: string tool_guide = 140;
+   */
+  toolGuide: string;
 };
 
 /**
@@ -2478,6 +2532,13 @@ export enum AgentToolSet {
    * @generated from enum value: AGENT_TOOL_SET_ARCHITECTURE = 8;
    */
   ARCHITECTURE = 8,
+
+  /**
+   * Only propose a file list in a creation conversation.
+   *
+   * @generated from enum value: AGENT_TOOL_SET_STARTER = 170;
+   */
+  STARTER = 170,
 }
 
 /**
@@ -2994,7 +3055,7 @@ export enum AgentReportReason {
 
   /**
    * The account that the harness is signed in with differs from the start's account_id, or could
-   * not be verified.
+   * not be verified, or the start's sign-in changed after the server selected it.
    *
    * @generated from enum value: AGENT_REPORT_REASON_ACCOUNT_CHANGED = 17;
    */

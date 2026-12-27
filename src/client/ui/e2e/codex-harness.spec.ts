@@ -136,7 +136,7 @@ for (const screen of ['machines', 'harnesses'] as const) {
 codexTest('the Harnesses page shows Codex beside Claude Code with its version, sign-in and description', async ({ page, rig }) => {
   await open(page, rig, '/harnesses');
   const cards = page.locator('section.svc-harness');
-  await expect(cards.locator('h2')).toHaveText(['Claude Code', 'Codex', 'Antigravity CLI', 'Cursor']);
+  await expect(cards.locator('h2')).toHaveText(['Claude Code', 'Codex', 'Antigravity CLI', 'Cursor', 'OpenCode']);
 
   const codex = page.getByRole('region', { name: 'Codex', ...exact });
   await expect(codex.getByText('Signed in on 1 machine', exact)).toBeVisible();

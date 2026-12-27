@@ -302,7 +302,10 @@ func (f *threadOutputFixture) secondMachine(t *testing.T) string {
 		if err != nil {
 			return err
 		}
-		return f.registry.SetApproved(ctx, tx, machine.ID, machine.ID)
+		if err := f.registry.SetApproved(ctx, tx, machine.ID, machine.ID); err != nil {
+			return err
+		}
+		return f.registry.NoteReady(ctx, tx, machine.ID)
 	})
 	requireRecordsWrite(t, err, "The fixture could not save a second approved machine.")
 	return machine.ID

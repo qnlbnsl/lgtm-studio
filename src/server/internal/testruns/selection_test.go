@@ -126,7 +126,7 @@ VALUES ($1,$2,$3,'Reviewer','codex',3,'idle',$4,$5,NULL,1,true,1,1,1,'reviewer',
 	reviewPass := func() error {
 		var blocked error
 		f.write(t, func(ctx context.Context, tx *store.Tx) error {
-			_, blocked = b.FinishTask(ctx, tx, reviewer, &linkv1.FinishTaskRequest{TaskId: review, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Checked.", Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS})
+			_, blocked = b.FinishTask(ctx, tx, reviewer, &linkv1.FinishTaskRequest{TaskId: review, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: reviewEvidence(t, ctx, tx, review), Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS})
 			var refused *board.Refusal
 			if errors.As(blocked, &refused) {
 				return nil

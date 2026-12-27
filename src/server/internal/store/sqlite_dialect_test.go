@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -253,5 +254,16 @@ func TestSQLiteDialectTransactionClock(t *testing.T) {
 	}
 	if now != dialect.started || current != dialect.started || started != dialect.started || literal != "lgtm_tx_time() CURRENT_TIMESTAMP now() $1" || bound != "clock_timestamp()" {
 		t.Fatalf("incorrect transaction clock substitution in %s", q)
+	}
+}
+
+// The translation of a query is kept, and the time in it belongs to one transaction.
+func TestSQLiteDialectKeptTranslationTakesEachStart(t *testing.T) {
+	t.Parallel()
+	for _, started := range []string{"2026-04-12 10:00:00.000000001", "2026-04-13 10:00:00.000000002"} {
+		dialect := sqliteTx{started: started}
+		if q := dialect.sql("SELECT now() AS kept_translation"); !strings.Contains(q, "'"+started+"'") {
+			t.Errorf("The query of the transaction from %s became %s", started, q)
+		}
 	}
 }

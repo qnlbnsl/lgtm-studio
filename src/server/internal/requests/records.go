@@ -2,6 +2,7 @@ package requests
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -11,6 +12,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 )
 
 // stored is one row of the table requests, with the rule that answered it or that its answer made.
@@ -37,28 +39,35 @@ type stored struct {
 	taskID, sprintID          *string
 	statement                 *int32
 	grant                     int16
+	// review is the same-vendor review that a lead asks for, or nil.
+	review *modelpolicy.ReviewAsk
 }
 
 const storedColumns = `q.id, q.agent_id, q.project_id, q.machine_id, q.start_id, q.run_id, q.turn, q.number,
     q.thread_item, q.asked_at, q.kind, q.body, q.action, q.agent_folder, q.open, q.outcome, q.closed_at,
     q.answer, q.command_id, r.id, r.allow, r.action, r.match_kind, r.match_text, r.tool_server, r.created_at,
     r.from_request_id, q.by_tool, q.recommendation, q.rationale, q.reference_links, q.task_id, q.sprint_id,
-    q.statement, q.lead_grant`
+    q.statement, q.lead_grant, q.review_permission`
 
 const storedFrom = ` FROM requests AS q LEFT JOIN permission_rules AS r ON r.id = q.rule_id `
 
 func scanStored(row pgx.Row) (stored, error) {
 	var s stored
-	var ruleID, ruleKind, ruleText, ruleServer *string
+	var ruleID, ruleKind, ruleText, ruleServer, review *string
 	var ruleAllow *bool
 	var ruleAction *int16
 	err := row.Scan(&s.id, &s.agentID, &s.projectID, &s.machineID, &s.startID, &s.runID, &s.turn, &s.number,
 		&s.threadItem, &s.askedAt, &s.kind, &s.body, &s.action, &s.agentFolder, &s.open, &s.outcome, &s.closedAt,
 		&s.answer, &s.commandID, &ruleID, &ruleAllow, &ruleAction, &ruleKind, &ruleText, &ruleServer, &s.ruleCreatedAt,
 		&s.ruleFrom, &s.byTool, &s.recommendation, &s.rationale, &s.references, &s.taskID, &s.sprintID,
-		&s.statement, &s.grant)
+		&s.statement, &s.grant, &review)
 	if err != nil {
 		return stored{}, err
+	}
+	if review != nil {
+		if err := json.Unmarshal([]byte(*review), &s.review); err != nil {
+			return stored{}, err
+		}
 	}
 	if ruleID != nil {
 		s.rule = &rule{
@@ -125,6 +134,10 @@ func (s stored) public() (*webv1.Request, error) {
 		record.Statement = &statement
 	}
 	record.Grant = webv1.LeadGrantKind(s.grant)
+	if s.review != nil {
+		chosen := s.review.Permission
+		record.SameVendorReviewer = &webv1.SameVendorReviewer{Harness: chosen.Harness, ModelId: chosen.Model, EffortId: chosen.Effort, SignInId: chosen.Account}
+	}
 	switch s.kind {
 	case permissionKind:
 		permission := new(webv1.PermissionAsked)

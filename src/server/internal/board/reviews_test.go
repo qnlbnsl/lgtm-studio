@@ -14,6 +14,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -26,7 +27,7 @@ var (
 // reviewFixture adds a reviewer, a builder of project p2's lead, and the branch of each worker. The
 // builder of p1 runs on Claude Code and the test writer and the reviewer on Codex.
 func newReviewFixture(t *testing.T) *fixture {
-	return newReviewFixtureAt(t, workflow.Migrations(), Migrations())
+	return newReviewFixtureAt(t, workflow.Migrations(), roles.Migrations(), Migrations())
 }
 
 // newReviewFixtureAt is newReviewFixture with the schema at the given migrations.
@@ -69,6 +70,11 @@ func (f *fixture) reviewOf(taskID string) (ReviewStart, bool) {
 func TestReviews(t *testing.T) {
 	t.Parallel()
 	f := newReviewFixture(t)
+	var accepted []string
+	f.board.OnTaskCompleted = func(_ context.Context, _ *store.Tx, task, commit string) error {
+		accepted = append(accepted, task+":"+commit)
+		return nil
+	}
 	sprint := f.plan(lead, "Reviews")
 	tests := &linkv1.TaskSpec{Title: "the tests", Brief: "Write the tests of the store.", Kind: linkv1.TaskKind_TASK_KIND_TESTS,
 		Files: []string{"store_test.go"}, DoneWhen: "Each test fails on its assertion.",
@@ -100,6 +106,9 @@ func TestReviews(t *testing.T) {
 	if got := f.finish(tester, &linkv1.FinishTaskRequest{TaskId: testsID, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE,
 		Summary: "The tests are written.", Commit: proto.String(testsCommit)}); got.GetState() != linkv1.TaskState_TASK_STATE_REVIEW {
 		t.Fatalf("The complete tests task is %v, want review.", got.GetState())
+	}
+	if len(accepted) != 0 {
+		t.Fatal("unreviewed test task emitted an event", accepted)
 	}
 	subject := f.task(testsID)
 	if len(subject.GetReviewTaskIds()) != 1 || subject.GetHolderAgentId() != tester || subject.GetHolderVendor() != "openai" {
@@ -137,7 +146,7 @@ func TestReviews(t *testing.T) {
 	finishReview := func(id string, verdict linkv1.ReviewVerdict, grade *uint32, flags ...linkv1.LedgerFlag) (*linkv1.FinishTaskResult, error) {
 		return call(f, func(ctx context.Context, tx *store.Tx) (*linkv1.FinishTaskResult, error) {
 			return f.board.FinishTask(ctx, tx, "reviewer-1", &linkv1.FinishTaskRequest{TaskId: id,
-				Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "The review of " + id + ".", Verdict: verdict, Grade: grade, Flags: flags})
+				Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "The review of " + id + "." + f.evidence(f.task(id).GetSubjectTaskId()), Verdict: verdict, Grade: grade, Flags: flags})
 		})
 	}
 	for name, try := range map[string]func() (*linkv1.FinishTaskResult, error){
@@ -209,6 +218,9 @@ func TestReviews(t *testing.T) {
 	if _, err := finishReview(second[0], linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES, proto.Uint32(4)); err != nil {
 		t.Fatalf("The request for changes was refused: %v", err)
 	}
+	if !slices.Equal(accepted, []string{testsID + ":" + testsCommit}) {
+		t.Fatal("only the accepted subject should emit an event", accepted)
+	}
 	if got := f.task(buildID); got.GetState() != webv1.TaskState_TASK_STATE_CLAIMED || got.GetHolderAgentId() != builder1 {
 		t.Fatalf("After the changes the build task is %v held by %q, want claimed by %s.", got.GetState(), got.GetHolderAgentId(), builder1)
 	}
@@ -254,7 +266,7 @@ func TestReviews(t *testing.T) {
 // second task, the lead assigns the third, and a complete task is done without a review.
 func TestNoCapAndNoReview(t *testing.T) {
 	t.Parallel()
-	f := newReviewFixtureAt(t, migrationsBefore(t, workflow.Migrations(), "0004_"), migrationsBefore(t, Migrations(), "0011_"))
+	f := newReviewFixtureAt(t, workflow.Migrations(), roles.Migrations(), migrationsBefore(t, Migrations(), "0011_"))
 	old, err := os.ReadFile("../workflow/testdata/build-loop-04a905fa.json")
 	if err != nil {
 		t.Fatal(err)
@@ -288,7 +300,7 @@ VALUES ('task-x', 'p2', 'capped', 1, 'x', 'Build x.', 1, '{x.go}', '{}', '', 3, 
        ('task-z', 'p2', 'capped', 3, 'z', 'Build z.', 1, '{z.go}', '{}', '', 3, 2, 'queued', false)`)
 		return err
 	})
-	if err := f.migrate(workflow.Migrations(), Migrations()); err != nil {
+	if err := f.migrate(workflow.Migrations(), roles.Migrations(), Migrations()); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
 

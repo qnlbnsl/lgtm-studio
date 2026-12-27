@@ -649,6 +649,8 @@ function ServerIntegrate({ s, w, project, lead }: { s: State; w: Worktree; proje
       </span>
       {merge.mergeCommit && <span class="tag commit">{merge.mergeCommit.slice(0, 7)}</span>}
     </div>;
+    // The work of a project without a repository stays on its lead's branch.
+    if (project.withoutRepository) return null;
     const word = merge && MERGE_WORDS[merge.state];
     const waiting = merge?.state === ProjectMergeState.WAITING_FOR_OWNER;
     return <div class={cx('git-integrate', waiting && 'warn')}>

@@ -47,6 +47,10 @@ type relay struct {
 	workers  sync.WaitGroup
 }
 
+// relayLegs is how many connections a test can leave unread. A runner that restarts opens many while the
+// server is away, and a full channel would hold back the next one for good.
+const relayLegs = 4096
+
 func startRelay(t *testing.T, upstream linkv1connect.LinkServiceClient) *relay {
 	t.Helper()
 	return startRelayWithControls(t, upstream, relayControls{})
@@ -54,7 +58,7 @@ func startRelay(t *testing.T, upstream linkv1connect.LinkServiceClient) *relay {
 
 func startRelayWithControls(t *testing.T, upstream linkv1connect.LinkServiceClient, controls relayControls) *relay {
 	t.Helper()
-	r := &relay{controls: controls, upstream: upstream, joins: make(chan joinReceipt, 8), legs: make(chan *relayLeg, 16)}
+	r := &relay{controls: controls, upstream: upstream, joins: make(chan joinReceipt, 8), legs: make(chan *relayLeg, relayLegs)}
 	_, handler := linkv1connect.NewLinkServiceHandler(r)
 	listener := httptest.NewUnstartedServer(handler)
 	listener.Config.Protocols = new(http.Protocols)

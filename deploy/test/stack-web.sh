@@ -285,7 +285,6 @@ server_settings_are_named() {
             LGTM_POSTGRES_PORT:"5432", LGTM_POSTGRES_DATABASE:"lgtm_app", LGTM_POSTGRES_USER:"lgtm_app",
             LGTM_POSTGRES_PASSWORD_FILE:"/run/lgtm/postgres.password", LGTM_ALLOW_PRIVATE_STACK:"true",
             LGTM_OPENBAO_ADDR:"http://openbao:8200", LGTM_OPENBAO_CREDENTIAL_FILE:"/run/lgtm/openbao.json",
-            LGTM_WORKFLOWS_FOLDER:"/etc/lgtm/workflows",
             LGTM_OPENPENCIL_URL:"http://editor:8080", LGTM_OPENPENCIL_TOOLS_URL:"http://editor:8081"
         }
     ' >/dev/null || return 1
@@ -332,14 +331,11 @@ services_are_unprivileged() {
     ' >/dev/null
 }
 
-# The two secrets are read-only. The folder of workflow files is the one writable bind, so that a
-# save of the service's workflow override from the website reaches it.
+# The server mounts its two secrets, read-only, and nothing else.
 server_mounts_are_read_only() {
     config | jq -e --arg state "$LGTM_STACK_STATE_DIR" '
         ((.services.server.volumes // []) | sort_by(.target)) ==
-        [{type:"bind", source:($state + "/workflows"), target:"/etc/lgtm/workflows",
-          bind:{create_host_path:false}},
-         {type:"bind", source:($state + "/server/openbao.json"), target:"/run/lgtm/openbao.json",
+        [{type:"bind", source:($state + "/server/openbao.json"), target:"/run/lgtm/openbao.json",
           read_only:true, bind:{create_host_path:false}},
          {type:"bind", source:($state + "/server/postgres-app.password"), target:"/run/lgtm/postgres.password",
           read_only:true, bind:{create_host_path:false}}]
@@ -414,7 +410,7 @@ example_settings_list_every_setting() {
         /^[[:space:]]*#[[:space:]]*[^[:space:]]/ { comment = comment " " $0; next }
         {
             if (comment == "" || ($0 != "LGTM_WEB_PASSWORD=" && $0 != "LGTM_WEB_ADDRESS=127.0.0.1" &&
-                $0 != "LGTM_WEB_PORT=8787" && $0 != "LGTM_WEB_HTTPS_PORT=8788" &&
+                $0 != "LGTM_STACK_NETWORK_PREFIX=10.253.247" && $0 != "LGTM_WEB_PORT=8787" && $0 != "LGTM_WEB_HTTPS_PORT=8788" &&
                 $0 != "LGTM_DISPLAY_PORTS=8790-8809" && $0 != "LGTM_DISPLAY_PLAIN_PORTS=8830-8849" &&
                 $0 != "LGTM_WEB_PUBLIC_ORIGIN=")) bad = 1
             count[$0]++
@@ -423,7 +419,7 @@ example_settings_list_every_setting() {
         }
         END {
             exit (bad || count["LGTM_WEB_PASSWORD="] != 1 || count["LGTM_WEB_ADDRESS=127.0.0.1"] != 1 ||
-                count["LGTM_WEB_PORT=8787"] != 1 ||
+                count["LGTM_STACK_NETWORK_PREFIX=10.253.247"] != 1 || count["LGTM_WEB_PORT=8787"] != 1 ||
                 count["LGTM_WEB_HTTPS_PORT=8788"] != 1 || count["LGTM_DISPLAY_PORTS=8790-8809"] != 1 ||
                 count["LGTM_DISPLAY_PLAIN_PORTS=8830-8849"] != 1 || count["LGTM_WEB_PUBLIC_ORIGIN="] != 1 ||
                 above["LGTM_WEB_ADDRESS=127.0.0.1"] !~ /127\.0\.0\.1/ || above["LGTM_WEB_ADDRESS=127.0.0.1"] !~ /0\.0\.0\.0/ ||

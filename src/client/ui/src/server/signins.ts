@@ -26,7 +26,7 @@ export type { PlatformFields, SignIn, SignInAttempt, SignInMachine };
 export const signInsOffered = (): boolean => offers(SignInService.typeName);
 
 /** The harnesses whose sign-ins the server holds, in website order. */
-export const SIGN_IN_HARNESSES = HARNESS_ORDER;
+export const SIGN_IN_HARNESSES = HARNESS_ORDER.filter(id => id !== 'opencode');
 
 /**
  * Codex shows an address and a one-time code. The other harnesses run their sign-in program in the terminal.
@@ -113,7 +113,9 @@ export function ofHarness(list: readonly SignIn[], harness: string): SignIn[] {
  */
 export function preferredOn(list: readonly SignIn[], harness: string, runnerId: string): SignIn | undefined {
   const own = ofHarness(list, harness).filter((x) => x.enabled && usableOn(x, runnerId));
-  return own.find((x) => machineEntry(x, runnerId)?.preferred) ?? own[0];
+  // The server refuses a start with a sign-in that is known to be refused there, so one that is not goes first.
+  const open = own.filter((x) => stateOn(x, runnerId) !== SignInMachineState.REFUSED);
+  return open.find((x) => machineEntry(x, runnerId)?.preferred) ?? open[0] ?? own.find((x) => machineEntry(x, runnerId)?.preferred) ?? own[0];
 }
 /** How many sign-ins of a harness work on a machine. */
 export const workingOn = (list: readonly SignIn[], harness: string, runnerId: string): number =>
@@ -127,7 +129,7 @@ export const attemptOpen = (attempt: SignInAttempt | undefined): boolean =>
   attempt?.state === SignInAttemptState.STARTING || attempt?.state === SignInAttemptState.WAITING_FOR_OWNER;
 
 // ---- the watch -----------------------------------------------------------------------------------
-interface Feed { scope: SessionScope; controller: AbortController; rows: Map<string, SignIn>; ready: boolean; users: number }
+interface Feed { scope: SessionScope; controller: AbortController; rows: Map<string, SignIn>; ready: boolean; seen: boolean; users: number }
 let feed: Feed | null = null;
 
 export function registrySignIn(scope: SessionScope, id: string | undefined): boolean {
@@ -148,7 +150,7 @@ function apply(f: Feed, frame: WatchSignInsResponse): void {
   const { change } = frame;
   if (change.case === 'all') {
     f.rows = new Map(change.value.signIns.map((row) => [row.id, row]));
-    f.ready = true;
+    f.ready = f.seen = true;
   } else if (change.case === 'saved') {
     f.rows.set(change.value.id, change.value);
   } else if (change.case === 'removedId') {
@@ -189,7 +191,7 @@ async function follow(f: Feed): Promise<void> {
 function acquire(scope: SessionScope): void {
   if (feed && feed.scope !== scope) { feed.controller.abort(); feed = null; }
   if (!feed) {
-    feed = { scope, controller: new AbortController(), rows: new Map(), ready: false, users: 0 };
+    feed = { scope, controller: new AbortController(), rows: new Map(), ready: false, seen: false, users: 0 };
     void follow(feed);
   }
   feed.users++;
@@ -208,8 +210,9 @@ function release(scope: SessionScope): void {
   }, LINGER_MS);
 }
 
-export interface SignInsView { rows: SignIn[]; ready: boolean }
-const none: SignInsView = { rows: [], ready: false };
+/** `ready` follows the connection. `seen` stays while the watch reconnects, and the rows are then the last ones that it sent. */
+export interface SignInsView { rows: SignIn[]; ready: boolean; seen: boolean }
+const none: SignInsView = { rows: [], ready: false, seen: false };
 /** Follows the sign-ins of the session while a component that reads them is mounted. */
 export function useSignIns(scope: SessionScope | null): SignInsView {
   const on = !!scope && signInsOffered();
@@ -223,7 +226,7 @@ export function useSignIns(scope: SessionScope | null): SignInsView {
     return () => { listeners.delete(listener); release(scope); };
   }, [scope, on]);
   if (!scope || !on || !feed || feed.scope !== scope) return none;
-  return { rows: [...feed.rows.values()], ready: feed.ready };
+  return { rows: [...feed.rows.values()], ready: feed.ready, seen: feed.seen };
 }
 
 type Methods = Pick<HarnessSignInMethods, 'kinds' | 'platforms'>;
@@ -326,7 +329,7 @@ export async function replaceSignInSecret(scope: SessionScope, signInId: string,
 }
 
 /** The fields of a sign-in that the owner changes. An empty model clears it. */
-export interface SignInPatch { name?: string; enabled?: boolean; position?: number; defaultModelId?: string }
+export interface SignInPatch { name?: string; enabled?: boolean; position?: number }
 export async function updateSignIn(scope: SessionScope, signInId: string, patch: SignInPatch): Promise<SignIn | undefined> {
   const reply = await keyed(scope, JSON.stringify(['update', signInId, patch]), (options) =>
     scope.clients.signIns.updateSignIn({ signInId, ...patch }, options));
@@ -338,9 +341,10 @@ export async function removeSignIn(scope: SessionScope, signInId: string): Promi
   await keyed(scope, JSON.stringify(['remove', signInId]), (options) => scope.clients.signIns.removeSignIn({ signInId }, options));
 }
 
-/** Describes the harness with the sign-in on each machine. The outcomes arrive through the watch. */
-export async function checkSignIn(scope: SessionScope, signInId: string): Promise<void> {
-  await keyed(scope, JSON.stringify(['check', signInId, Date.now()]), (options) => scope.clients.signIns.checkSignIn({ signInId }, options));
+/** Describes the harness with the sign-in on each machine, or on one of them. The outcomes arrive through the watch. */
+export async function checkSignIn(scope: SessionScope, signInId: string, runnerId?: string): Promise<void> {
+  await keyed(scope, JSON.stringify(['check', signInId, runnerId ?? '', Date.now()]), (options) =>
+    scope.clients.signIns.checkSignIn({ signInId, ...(runnerId !== undefined && { runnerId }) }, options));
 }
 
 /** Removes the secret of a sign-in, or the session of one machine. The record stays. */

@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -90,6 +91,50 @@ func TestRunModeChangeStartsWhenTheLastUnknownStartIsReleased(t *testing.T) {
 	if start.GetRunMode() != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE || start.GetResumeSessionId() != "scripted-session" {
 		t.Fatalf("The release of the unknown start did not start the change's replacement: %v", start)
 	}
+}
+
+// TestRunModeChangeOfOneAgentThatCannotStart checks that an error of the start in the new mode, and of
+// the start in the earlier mode after it, ends the change of that agent alone. The write that the
+// changes of all agents share goes on.
+func TestRunModeChangeOfOneAgentThatCannotStart(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		err   error
+		cause string
+	}{
+		"refused":    {refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED, "The profile lacks a permission."), "The profile lacks a permission."},
+		"unexpected": {errors.New("a stored value cannot be read"), "Studio could not start the agent again because of an unexpected error."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, client, acp := newInteractiveAgent(t)
+			if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
+				&webv1.ChangeAgentRunModeRequest{AgentId: acp.agent, RunMode: modeInteractive}, actionKey(t)); err != nil {
+				t.Fatal(err)
+			}
+			f.service.commands = brokenStartCommands{resumeCommandFixture{f.commands}, c.err}
+			f.apply(t, acp.machine, func(ctx context.Context, tx *store.Tx) error {
+				return f.service.ApplyAgentEnded(ctx, tx, acp.machine, acp.ended(acp.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
+			})
+			f.requireMode(t, acp, changeFailed, modeACP, c.cause)
+			if state := storetest.Scalar[string](t, f.observer, "SELECT state FROM agents WHERE id = $1", acp.agent); state != "failed" {
+				t.Fatalf("The agent is %s, want failed.", state)
+			}
+		})
+	}
+}
+
+// brokenStartCommands ends every start with an error.
+type brokenStartCommands struct {
+	resumeCommandFixture
+	err error
+}
+
+func (b brokenStartCommands) EnqueueCommand(ctx context.Context, tx *store.Tx, machine string, command *linkv1.Command, ttl time.Duration) (string, error) {
+	if command.GetStartAgent() != nil {
+		return "", b.err
+	}
+	return b.resumeCommandFixture.EnqueueCommand(ctx, tx, machine, command, ttl)
 }
 
 // gatedStartCommands refuses a StartAgent while the machine's start gate is shut, as the link does.

@@ -22,7 +22,7 @@ var wantProjectTools = []string{"start_project", "list_projects", "read_project"
 	"merge_project", "archive_project", "restore_project", "delete_project", "list_plan", "set_plan_goal", "remove_plan_goal", "set_read_up"}
 
 func TestRepositoryChatPostSchema(t *testing.T) {
-	chat := startToolScope(&linkv1.StartAgent{ChatId: "chat", ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY})
+	chat := startToolScope(withTools(&linkv1.StartAgent{ChatId: "chat", ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY}))
 	for _, d := range chat.definitions() {
 		if d["name"] != "post" {
 			continue
@@ -78,9 +78,9 @@ func TestRepositoryToolRequests(t *testing.T) {
 		want      *linkv1.CallToolRequest
 	}{
 		{"start_project", `{"goal":"Import the data.","harness":"codex","complexity":"high","model_id":"gpt-6.2-sol","effort_id":"high",` +
-			`"permission_level":"edit_without_asking","merge_target":"lgtm/work","plan_goal_id":"g-1","work_area":"backend","user_model_grant_id":"grant-1"}`,
+			`"permission_level":"edit_without_asking","merge_target":"lgtm/work","plan_goal_id":"g-1","work_area":"backend"}`,
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_StartProject{StartProject: &linkv1.StartProjectRequest{
-				Goal: "Import the data.", Harness: "codex", WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, UserModelGrantId: optional("grant-1"), Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH,
+				Goal: "Import the data.", Harness: "codex", WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH,
 				ModelId: optional("gpt-6.2-sol"), EffortId: optional("high"),
 				PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING.Enum(),
 				MergeTarget:     optional("lgtm/work"), PlanGoalId: optional("g-1")}}}},
@@ -352,7 +352,7 @@ func TestRepositoryToolRelay(t *testing.T) {
 		r.workers.Wait()
 	}()
 	l := newLead(agent, start, "run-1")
-	l.toolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY
+	l.toolScope = testScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY}.scope()
 	r.mu.Lock()
 	r.leads[start] = l
 	r.mu.Unlock()

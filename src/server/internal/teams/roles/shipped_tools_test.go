@@ -2,36 +2,28 @@ package roles
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// Stage 1, part 3: the shipped instructions describe the tools of each role's set. A lead plans on
-// the board and gives tasks; a worker reads its task, posts its questions, and finishes its task.
-func TestShippedInstructionsListTheBoardTools(t *testing.T) {
+// The runner writes the list of an agent's tools from the tools that its start has, so no shipped
+// text holds a list of its own, which could name another set.
+func TestShippedInstructionsPointAtTheGeneratedToolList(t *testing.T) {
 	t.Parallel()
 	library := Library{}
-	leadTools := []string{
-		"start_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
-		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
-		"list_tasks", "read_task", "post", "read_posts",
-	}
-	workerTools := []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts"}
-	for _, role := range allRoles {
+	for _, role := range append(slices.Clone(allRoles), webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT) {
 		got, err := library.Compose(role, "Builder 1")
 		if err != nil {
 			t.Fatalf("The shipped instructions of %v did not compose.", role)
 		}
-		want := workerTools
-		if role == webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD {
-			want = leadTools
+		if strings.Contains(got.Text, "| Tool |") || strings.Contains(got.Text, "\n| `") {
+			t.Errorf("The shipped instructions of %v hold a table of tools.", role)
 		}
-		for _, tool := range want {
-			if !strings.Contains(got.Text, "| `"+tool+"` |") {
-				t.Errorf("The shipped instructions of %v do not list the tool %s in their table.", role, tool)
-			}
+		if !strings.Contains(got.Text, "under the heading `Your LGTM Studio tools`") {
+			t.Errorf("The shipped instructions of %v do not name the list of tools.", role)
 		}
 	}
 }

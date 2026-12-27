@@ -54,6 +54,7 @@ type restGFixture struct {
 func newRestGFixture(t *testing.T, withAgents bool) *restGFixture {
 	t.Helper()
 	a := newRestAFixture(t, withAgents)
+	restAChange(t, "enable previews", a.page.SetRunnerRoles, &webv1.SetRunnerRolesRequest{Id: a.id, RunsAgents: true, RunsPreviews: true})
 	calls := copyProjectHTTPClient(a.server.HTTPClient)
 	streams := copyProjectHTTPClient(a.server.HTTPClient)
 	streams.Timeout = 0

@@ -19,11 +19,11 @@ func withBlocks(t *testing.T) *webv1.Workflow {
 	build := workflow.Phase(w, "build")
 	build.Steps = "Plans agreed -> Subitems assigned: Assign up to its cap"
 	build.Blocks = []*webv1.WorkflowBlock{
-		{Id: "write-tests", Name: "Write tests", Role: webv1.AgentRole_AGENT_ROLE_TEST_WRITER, Steps: "Write the tests from the plan.\nRun them; each fails on its assertion."},
-		{Id: "write-code", Name: "Write code", Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Steps: "Write the code until the tests pass."},
+		{Id: "write-tests", Name: "Write tests", Agent: "test-writer", Steps: "Write the tests from the plan.\nRun them; each fails on its assertion."},
+		{Id: "write-code", Name: "Write code", Agent: "builder", Steps: "Write the code until the tests pass."},
 	}
 	workflow.Phase(w, "verify").Blocks = []*webv1.WorkflowBlock{
-		{Id: "check-evidence", Name: "Check evidence", Role: webv1.AgentRole_AGENT_ROLE_REVIEWER},
+		{Id: "check-evidence", Name: "Check evidence", Agent: "reviewer"},
 	}
 	for _, move := range w.GetMoves() {
 		if move.GetFromPhaseId() == "build" && move.GetToPhaseId() == "verify" {
@@ -40,10 +40,10 @@ func TestBlocksOfAPhase(t *testing.T) {
 	shipped := workflow.Shipped().Workflow
 	for _, c := range []struct {
 		phase string
-		role  webv1.AgentRole
+		agent string
 	}{
-		{"define", webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD},
-		{"build", webv1.AgentRole_AGENT_ROLE_TEAM_LEAD},
+		{"define", "lead"},
+		{"build", "team-lead"},
 	} {
 		phase := workflow.Phase(shipped, c.phase)
 		blocks := workflow.Blocks(phase)
@@ -51,8 +51,8 @@ func TestBlocksOfAPhase(t *testing.T) {
 			t.Fatalf("The phase %q without blocks has %d blocks, want 1.", c.phase, len(blocks))
 		}
 		b := blocks[0]
-		if b.GetId() != phase.GetId() || b.GetName() != phase.GetName() || b.GetRole() != c.role || b.GetSteps() != phase.GetSteps() {
-			t.Errorf("The one block of %q is %v, want the phase's identifier, name and steps with the role %v.", c.phase, b, c.role)
+		if b.GetId() != phase.GetId() || b.GetName() != phase.GetName() || b.GetAgent() != c.agent || b.GetSteps() != phase.GetSteps() {
+			t.Errorf("The one block of %q is %v, want the phase's identifier, name and steps with the agent %v.", c.phase, b, c.agent)
 		}
 		if len(phase.GetBlocks()) != 0 {
 			t.Errorf("Blocks changed the phase %q.", c.phase)
@@ -69,15 +69,15 @@ func TestBlocksOfAPhase(t *testing.T) {
 	}
 }
 
-// A workflow file with blocks is read, and its blocks keep their roles and steps.
+// A workflow file with blocks is read, and its blocks keep their agents and steps.
 func TestParseBlocks(t *testing.T) {
 	t.Parallel()
 	body, err := workflow.Marshal(withBlocks(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(body), `"AGENT_ROLE_TEST_WRITER"`) {
-		t.Fatalf("The file names no role:\n%.400s", body)
+	if !strings.Contains(string(body), `"test-writer"`) {
+		t.Fatalf("The file names no agent:\n%.400s", body)
 	}
 	parsed, err := workflow.Parse(body)
 	if err != nil {
@@ -106,11 +106,11 @@ func TestBlockProblems(t *testing.T) {
 		{"name", func(w *webv1.Workflow) { workflow.Phase(w, "build").Blocks[1].Name = " " },
 			`The block "write-code" has a name that is missing or not valid.`},
 		{"no role", func(w *webv1.Workflow) {
-			workflow.Phase(w, "build").Blocks[1].Role = webv1.AgentRole_AGENT_ROLE_UNSPECIFIED
-		}, `The block "write-code" names no role that does work of a project.`},
+			workflow.Phase(w, "build").Blocks[1].Agent = ""
+		}, `The block "write-code" names no agent of the workflow.`},
 		{"repository agent", func(w *webv1.Workflow) {
-			workflow.Phase(w, "build").Blocks[1].Role = webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT
-		}, `The block "write-code" names no role that does work of a project.`},
+			workflow.Phase(w, "build").Blocks[1].Agent = "nobody"
+		}, `The block "write-code" names no agent of the workflow.`},
 		{"control character", func(w *webv1.Workflow) { workflow.Phase(w, "build").Blocks[0].Steps = "a\x01b" },
 			`The steps of the block "write-tests" are not valid text.`},
 		{"steps together", func(w *webv1.Workflow) {
@@ -120,7 +120,7 @@ func TestBlockProblems(t *testing.T) {
 			build := workflow.Phase(w, "build")
 			for i := range 31 {
 				build.Blocks = append(build.Blocks, &webv1.WorkflowBlock{
-					Id: "extra-" + string(rune('a'+i%26)) + string(rune('a'+i/26)), Name: "Extra", Role: webv1.AgentRole_AGENT_ROLE_BUILDER,
+					Id: "extra-" + string(rune('a'+i%26)) + string(rune('a'+i/26)), Name: "Extra", Agent: "builder",
 				})
 			}
 		}, `The phase "build" has more than 32 blocks.`},
@@ -163,8 +163,8 @@ func TestStepsMessageRunsBlocks(t *testing.T) {
 		"Sprint 1 entered 4 Build.",
 		"The steps of 4 Build:\nPlans agreed -> Subitems assigned: Assign up to its cap",
 		"4 Build runs in 2 blocks, in this order.",
-		"Block 1, Write tests, is done by a test writer. Its steps:\nWrite the tests from the plan.\nRun them; each fails on its assertion.",
-		"Block 2, Write code, is done by a builder. Its steps:\nWrite the code until the tests pass.",
+		"Block 1, Write tests, is done by the agent test-writer. Its steps:\nWrite the tests from the plan.\nRun them; each fails on its assertion.",
+		"Block 2, Write code, is done by the agent builder. Its steps:\nWrite the code until the tests pass.",
 		"The settings: ",
 		"- From the block Write code to 5 Verify, block Check evidence, by the lead (All teams merged)",
 	}
@@ -178,7 +178,7 @@ func TestStepsMessageRunsBlocks(t *testing.T) {
 	}
 
 	verify := workflow.StepsMessage(withBlocks(t), "verify", "Sprint 1 entered 5 Verify.")
-	if !strings.Contains(verify, "Block 1, Check evidence, is done by a reviewer. It has no steps.") {
+	if !strings.Contains(verify, "Block 1, Check evidence, is done by the agent reviewer. It has no steps.") {
 		t.Errorf("The message of a block without steps is:\n%s", verify)
 	}
 

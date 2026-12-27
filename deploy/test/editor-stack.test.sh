@@ -10,7 +10,7 @@ for script in deploy/up.sh deploy/stack-service.sh; do
         exit 1
     fi
 done
-grep -qE '\.services\.editor\.image' deploy/up.sh
+grep -qE '\.services .*\.editor\.image' deploy/up.sh
 grep -qE 'compose up .*--wait .*editor' deploy/up.sh
 awk '
     /^phase editor start_editor$/ { editor = NR }

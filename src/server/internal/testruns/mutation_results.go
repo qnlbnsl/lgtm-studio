@@ -153,6 +153,14 @@ FROM test_mutations WHERE parent_id = $1 ORDER BY source_path, byte_offset`, par
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	// The server stopped the proof with a reason. A change that no test caught stays the more useful answer.
+	var stopped string
+	if err := tx.QueryRow(ctx, "SELECT coalesce(max(c.selection_error), '') FROM test_mutations m JOIN test_runs c ON c.id = m.run_id WHERE m.parent_id = $1 AND c.state = 'stopped'", parent).Scan(&stopped); err != nil {
+		return err
+	}
+	if stopped != "" && verdict != "failed" {
+		verdict, findings = "unavailable", []string{stopped}
+	}
 	if err := saveMutationState(ctx, tx, parent, verdict, findings); err != nil {
 		return err
 	}

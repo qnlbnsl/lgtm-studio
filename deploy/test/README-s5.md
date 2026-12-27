@@ -46,7 +46,7 @@ release evidence.
 
 ## Adapter preflight
 
-Follow the [adapter preflight procedure](../../.plans/plans/go-s5-client-runner/plan.md#L147)
+Follow the [adapter preflight procedure](../../.plans/plans/go-s5-client-runner/plan.md)
 for the temporary service, directory check, digest control, and teardown on
 Linux and macOS. Keep the platform results in the
 [adapter preflight record](../../.plans/plans/go-s5-client-runner/preflight.md).

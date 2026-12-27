@@ -417,6 +417,9 @@ func (h *commandHandler) mergeOrSync(ctx context.Context, id string, request *li
 		return folders.MergeResult{Refusal: refusal}, nil
 	}
 	done := &linkv1.MergeDone{MergeCommit: sync.GetCommit(), BranchHead: sync.GetCommit()}
+	if sync.GetFetchOnly() {
+		return folders.MergeResult{Done: done}, nil
+	}
 	folders.IncludeMergePaths(ctx, folders.FindGit(), checkout.Path, done, opts.SafeKey)
 	return folders.MergeResult{Done: done}, nil
 }

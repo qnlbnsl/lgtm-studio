@@ -13,8 +13,8 @@
   "scripts": {
     "generate": "buf generate",
     "lint": "buf lint",
-    "check": "buf lint && buf generate && go test ./... && node --test schemas/*.test.mjs && git diff --exit-code -- gen && test -z \"$(git status --porcelain --untracked-files=all -- gen)\"",
-    "test": "node --test schemas/*.test.mjs"
+    "check": "buf lint && buf generate && go test ./... && node --test schemas/*.test.mjs ../client/electron/calls.test.mjs ../client/electron/contract.test.mjs && git diff --exit-code -- gen && test -z \"$(git status --porcelain --untracked-files=all -- gen)\"",
+    "test": "node --test schemas/*.test.mjs ../client/electron/calls.test.mjs ../client/electron/contract.test.mjs"
   },
   "dependencies": {
     "@bufbuild/protobuf": "catalog:"

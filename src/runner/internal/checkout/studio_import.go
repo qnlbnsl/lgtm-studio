@@ -16,7 +16,10 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/studioevents"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/previewpackages"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/testsource"
 	"google.golang.org/protobuf/proto"
 )
@@ -26,6 +29,8 @@ const importBranch = "lgtm-studio-import"
 
 // Portable data, never a command, an account, a server address or a machine ID.
 type setupDocument struct {
+	ActionTriggers []*web.StudioActionTrigger `json:"actionTriggers,omitempty"`
+
 	Objects  map[string]string `json:"objects,omitempty"`
 	Deferred []string          `json:"deferred,omitempty"`
 	Index    json.RawMessage   `json:"assets,omitempty"`
@@ -37,7 +42,7 @@ type setupDocument struct {
 }
 
 func validSetup(d setupDocument) bool {
-	if len(d.Deferred) > 6 || len(d.Index) > 384<<10 {
+	if !studioevents.Valid(d.ActionTriggers) || len(d.Deferred) > 6 || len(d.Index) > importlimits.IndexBytes {
 		return false
 	}
 	for _, part := range d.Deferred {
@@ -47,7 +52,7 @@ func validSetup(d setupDocument) bool {
 			return false
 		}
 	}
-	if d.Version != 1 || strings.TrimSpace(d.Summary) == "" || len(d.Summary) > 16384 || !utf8.ValidString(d.Summary) || strings.ContainsRune(d.Summary, 0) || !validObjectName(d.Source) || len(d.Screens) > 64 {
+	if d.Version != 1 || strings.TrimSpace(d.Summary) == "" || len(d.Summary) > 16384 || !utf8.ValidString(d.Summary) || strings.ContainsRune(d.Summary, 0) || !validObjectName(d.Source) || len(d.Screens) > importlimits.Screens {
 		return false
 	}
 	if d.Design != "" && (!designName(d.Design) || !assetName(d.Design)) {
@@ -87,14 +92,14 @@ func (c *Checkout) ImportTestDefinition(ctx context.Context, head string) *strin
 // Do not read local credentials, arbitrary JSON, or an untracked replacement.
 // View only a bounded document from the selected commit.
 func (c *Checkout) readSetup(ctx context.Context, inv *web.RepositoryInventory) {
-	inv.SetupRead = c.readCommittedSetup(ctx, inv)
+	inv.SetupRead = c.readCommittedSetup(ctx, inv, new(setupDocument))
 	// Older servers only understand Invalid. Never offer a new import on a
 	// failed or unsupported read during a rolling upgrade.
 	inv.Invalid = inv.SetupRead != web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID &&
 		inv.SetupRead != web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING
 }
 
-func (c *Checkout) readCommittedSetup(ctx context.Context, inv *web.RepositoryInventory) web.RepositorySetupRead {
+func (c *Checkout) readCommittedSetup(ctx context.Context, inv *web.RepositoryInventory, doc *setupDocument) web.RepositorySetupRead {
 	const (
 		unreadable = web.RepositorySetupRead_REPOSITORY_SETUP_READ_UNREADABLE
 		invalid    = web.RepositorySetupRead_REPOSITORY_SETUP_READ_INVALID
@@ -150,6 +155,8 @@ func (c *Checkout) readCommittedSetup(ctx context.Context, inv *web.RepositoryIn
 	if decoder.Decode(&d) != nil || !validSetup(d) {
 		return invalid
 	}
+	*doc = d
+	inv.ActionTriggers, inv.SetupObject = d.ActionTriggers, tree
 	inv.Summary, inv.Source, inv.Design, inv.Screens = d.Summary, d.Source, d.Design, d.Screens
 	if !c.verifyMemory(ctx, inv, d) {
 		return invalid
@@ -161,13 +168,14 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 	if req.LocalTargetBranch != "" || req.LocalImportCommit != "" {
 		return c.advanceLocalImport(ctx, req)
 	}
-	d := setupDocument{Version: 1, Summary: req.Summary, Source: req.Head, Design: req.Design, Screens: req.Screens}
+	edit := req.TriggerBranch != ""
+	d := setupDocument{ActionTriggers: req.ActionTriggers, Version: 1, Summary: req.Summary, Source: req.Head, Design: req.Design, Screens: req.Screens}
 	// A manual setup targets the main checkout. An automatic one must
 	// name a worktree branch. Apply the same no-symlink rule to both.
 	guard := *c
 	guard.ReadOnly = true
 	automatic := req.ImportBranch != ""
-	if automatic == c.ReadOnly || !validSetup(d) || guard.writableAt(setupPath) != nil {
+	if automatic == c.ReadOnly || edit && automatic || !edit && !validSetup(d) || guard.writableAt(setupPath) != nil {
 		return nil, readOnly()
 	}
 	release, ok := c.BeginGitRemote()
@@ -175,19 +183,41 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 		return nil, gitFailed()
 	}
 	defer release()
-	if automatic {
+	if automatic || edit {
+		branch := req.ImportBranch
+		if edit {
+			branch = req.TriggerBranch
+		}
 		status, err := c.Status(ctx, &link.GitStatus{})
 		if err != nil {
 			return nil, err
 		}
-		if status.GetBranch() != req.ImportBranch || status.Truncated || len(status.Changes) != 0 {
+		if status.GetBranch() != branch || status.Truncated || len(status.Changes) != 0 {
 			return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_CHANGED, "The import branch changed. Scan again.")
 		}
 	}
 	if head, ok := c.resolveCommit(ctx, "HEAD"); !ok || head != req.Head {
 		return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_CHANGED, "The checkout changed. Scan again.")
 	}
-	for _, file := range append(slices.Clone(d.Screens), d.Design) {
+	if automatic && req.PreviousSetupSource != "" && len(d.ActionTriggers) == 0 {
+		prior := &web.RepositoryInventory{Head: req.Head}
+		c.readSetup(ctx, prior)
+		if prior.Invalid || prior.Source != req.PreviousSetupSource {
+			return nil, readOnly()
+		}
+		d.ActionTriggers = prior.ActionTriggers
+	}
+	if edit {
+		prior := &web.RepositoryInventory{Head: req.Head}
+		if c.readCommittedSetup(ctx, prior, &d) != web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID {
+			return nil, readOnly()
+		}
+		d.ActionTriggers = req.ActionTriggers
+		if !validSetup(d) {
+			return nil, readOnly()
+		}
+	}
+	for _, file := range append(slices.Clone(req.Screens), req.Design) {
 		if file == "" {
 			continue
 		}
@@ -231,10 +261,10 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 		}
 	}
 	// An import may upgrade its own committed basic document only in a clean worktree.
-	if automatic && importdestination.IsLocalBranch(req.ImportBranch) {
+	if edit || automatic && importdestination.IsLocalBranch(req.ImportBranch) {
 		prior := &web.RepositoryInventory{Head: req.Head}
 		c.readSetup(ctx, prior)
-		if req.PreviousSetupSource != "" && prior.Source == req.PreviousSetupSource && prior.Summary != "" && !prior.Invalid {
+		if (edit || req.PreviousSetupSource != "" && prior.Source == req.PreviousSetupSource) && prior.Summary != "" && !prior.Invalid {
 			// Git status can miss an assume-unchanged entry. Check the actual
 			// file against the selected commit before replacing it atomically.
 			info, err := c.root.Lstat(setupPath)
@@ -249,7 +279,7 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 			if err != nil || !bytes.Equal(actual, expected) {
 				return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_CHANGED, "The basic setup changed. Scan again.")
 			}
-			if err := c.replace(setupPath, data, 0644); err != nil {
+			if err := c.replace(setupPath, data, 0644, expected); err != nil {
 				return nil, err
 			}
 		}
@@ -318,6 +348,9 @@ func (c *Checkout) SetupInventory(ctx context.Context) (*web.RepositoryInventory
 		inv.Upstream = &web.GitUpstream{Remote: u.Remote, Ref: u.Ref}
 	}
 	c.readSetup(ctx, inv)
+	if err := c.studioWorkflows(ctx, inv); err != nil {
+		return nil, err
+	}
 	inv.IsolatedSetup = true
 	inv.TargetedImport = true
 	remotes, remoteErr := c.gitRead(ctx, "remote")
@@ -341,9 +374,12 @@ func (c *Checkout) SetupInventory(ctx context.Context) (*web.RepositoryInventory
 }
 
 const (
-	scanPathBudget       = 8 << 20
-	dependencyFileLimit  = 6000
-	dependencyByteBudget = 32 << 20
+	scanPathBudget = 8 << 20
+	// The counts and the dependencies each read at most this many files and bytes. A larger repository gets partial results.
+	scanFileLimit  = 20000
+	scanByteBudget = 128 << 20
+	// A larger file is not read.
+	scanFileBytes = 256 << 10
 )
 
 func (c *Checkout) RepositoryScan(ctx context.Context) (*web.RepositoryInventory, error) {
@@ -360,8 +396,9 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 		inv.TestMarkers, _ = testsource.ImportMarkers(ctx, c.git, c.Path, inv.Head)
 	}
 	// Index tracked paths only. Never execute a build, parse a user script, or read ignored files.
-	firstOmitted := map[string]string{}
+	firstTestOmitted, firstScreenOmitted := map[string]string{}, map[string]string{}
 	groups := map[string]*web.ArchitectureComponent{}
+	packages := previewpackages.Files{}
 	sources := map[string]string{}
 	var files []string
 	// Only retained paths and their terminators spend the path budget.
@@ -374,14 +411,21 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 		if len(file)+1 > remaining {
 			remaining = 0
 			inv.Partial = true
-			if g := groups[importpaths.Group(file)]; g != nil && !g.CountsPartial && importSourceFile(file) {
-				g.CountsPartial = true
-				firstOmitted[g.Name] = file
+			if g := groups[importpaths.Group(file)]; g != nil && !(g.TestsPartial && g.ScreensPartial) && importSourceFile(file) {
+				unread := unreadCounts(file)
+				if unread.testsPartial && !g.TestsPartial {
+					g.TestsPartial = true
+					firstTestOmitted[g.Name] = file
+				}
+				if unread.screensPartial && !g.ScreensPartial {
+					g.ScreensPartial = true
+					firstScreenOmitted[g.Name] = file
+				}
 			}
 			return false
 		}
 		remaining -= len(file) + 1
-		if file == setupPath || file == ".lgtm/build-loop.json" || file == ".lgtm/tests.json" || file == "AGENTS.md" {
+		if file == setupPath || studioDefinition(file) || file == ".lgtm/tests.json" || file == "AGENTS.md" {
 			inv.Settings = append(inv.Settings, file)
 		}
 		if designName(file) && len(inv.Designs) < 24 {
@@ -390,8 +434,13 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 		if screenName(file) && len(inv.Mockups) < 32 {
 			inv.Mockups = append(inv.Mockups, file)
 		}
+		base := path.Base(file)
+		manifest := committed && packageDeclaration(base)
+		if committed && (manifest || packageMarker(base)) {
+			packages[file] = nil
+		}
 		if !importSourceFile(file) {
-			return file == "go.mod"
+			return manifest || file == "go.mod"
 		}
 		group := importpaths.Group(file)
 		g := groups[group]
@@ -404,8 +453,6 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 			groups[group] = g
 			inv.Components = append(inv.Components, g)
 		}
-		// Eligibility follows every tracked path, independently of the four display examples.
-		g.HasInterfaceComponents = g.HasInterfaceComponents || hasInterfaceFile(file)
 		if len(g.Examples) < 4 {
 			g.Examples = append(g.Examples, file)
 		}
@@ -428,34 +475,58 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 		}
 	}
 	folders := productFolders(inv, files, sources)
-	source.countTestsAndScreens(ctx, inv, groups, files, sources, folders)
-	budget := dependencyByteBudget
-	for i, file := range files {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		if i >= dependencyFileLimit || budget <= 0 {
-			inv.Partial = true
-			break
-		}
-		b := source.sample(file, 256<<10)
-		if b == nil {
-			inv.Partial = true
+	views := source.countTestsAndScreens(ctx, inv, groups, files, sources, folders)
+	budget, readable := scanByteBudget, 0
+	for ; readable < len(files) && readable < scanFileLimit; readable++ {
+		size := source.size(files[readable])
+		if size > scanFileBytes {
 			continue
 		}
-		budget -= len(b)
-		g := groups[sources[file]]
-		if len(b) > 0 {
-			g.Lines += uint32(bytes.Count(b, []byte("\n")))
-			if b[len(b)-1] != '\n' {
-				g.Lines++
-			}
+		if size > int64(budget) {
+			break
+		}
+		budget -= int(size)
+	}
+	inv.Partial = inv.Partial || readable < len(files)
+	type sourceFacts struct {
+		read    bool
+		lines   uint32
+		targets []string
+	}
+	facts := make([]sourceFacts, readable)
+	sideBySide(readable, func(i int) {
+		if ctx.Err() != nil {
+			return
+		}
+		b := source.sample(files[i], scanFileBytes)
+		if b == nil {
+			return
+		}
+		f := sourceFacts{read: true, lines: uint32(bytes.Count(b, []byte("\n")))}
+		if len(b) > 0 && b[len(b)-1] != '\n' {
+			f.lines++
 		}
 		for _, match := range importLine.FindAllSubmatch(b, 256) {
 			target := string(match[1])
 			if target == "" {
 				target = strings.ReplaceAll(string(match[2]), ".", "/")
 			}
+			f.targets = append(f.targets, target)
+		}
+		facts[i] = f
+	})
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	for i, f := range facts {
+		if !f.read {
+			inv.Partial = true
+			continue
+		}
+		file := files[i]
+		g := groups[sources[file]]
+		g.Lines += f.lines
+		for _, target := range f.targets {
 			if strings.HasPrefix(target, ".") {
 				target = path.Join(path.Dir(file), target)
 			} else if module != "" && strings.HasPrefix(target, module) {
@@ -470,9 +541,22 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 			}
 		}
 	}
+	// A long asset index follows the reply as bytes, so it takes no room from the components.
+	index := inv.AssetIndex
+	if len(index) > importlimits.InlineBytes {
+		inv.AssetIndex = nil
+	}
+	defer func() { inv.AssetIndex = index }()
 	for proto.Size(inv) > 58<<10 && len(inv.Components) > 0 {
 		inv.Partial = true
 		inv.Components = inv.Components[:len(inv.Components)-1]
+	}
+	// Only the components retained by the original size trim receive package data.
+	if committed {
+		for file := range packages {
+			packages[file] = source.blobs[file]
+		}
+		addPreviewPackages(inv, packages, files, sources, views, folders)
 	}
 	// The bounded reply keeps whole components before optional subdivisions.
 	for _, name := range slices.Sorted(maps.Keys(folders)) {
@@ -483,8 +567,9 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining
 		}
 		folder := folders[name]
 		// A folder's entries are contiguous. Only folders containing the
-		// first omitted source can straddle the path limit.
-		folder.CountsPartial = folder.CountsPartial || strings.HasPrefix(firstOmitted[group], name+"/")
+		// first omitted candidate can straddle the path limit.
+		folder.TestsPartial = folder.TestsPartial || strings.HasPrefix(firstTestOmitted[group], name+"/")
+		folder.ScreensPartial = folder.ScreensPartial || strings.HasPrefix(firstScreenOmitted[group], name+"/")
 		g.Subpaths = append(g.Subpaths, folder)
 		if proto.Size(inv) > 58<<10 {
 			g.Subpaths = g.Subpaths[:len(g.Subpaths)-1]
@@ -549,4 +634,11 @@ func MergedImportTip(tip, base string, read func(...string) (string, error)) boo
 	}
 	return strings.HasPrefix(delta, ":000000 100644 ") && strings.HasSuffix(delta, " A\x00"+setupPath+"\x00") ||
 		strings.HasPrefix(delta, ":100644 100644 ") && strings.HasSuffix(delta, " M\x00"+setupPath+"\x00")
+}
+
+// studioDefinition reports whether a file is an agent profile or a workflow of the repository.
+func studioDefinition(file string) bool {
+	agents, _ := path.Match(".lgtm/agents/*/agent.yaml", file)
+	workflows, _ := path.Match(".lgtm/workflows/*.json", file)
+	return agents || workflows
 }

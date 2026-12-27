@@ -215,6 +215,10 @@ func (s *Service) saveTeamModel(ctx context.Context, tx *store.Tx, current *v1.R
 		if !selected.Available || !vendorName.MatchString(vendor) || selected.Vendor != "" && !strings.EqualFold(vendor, selected.Vendor) || selected.Revision == 0 && count >= maxTeamModels {
 			return nil, invalid
 		}
+		if choice.ContextWindow != 0 && (selected.Harness != "opencode" || choice.ContextWindow < 1024 || choice.ContextWindow > 10000000) {
+			return nil, invalid
+		}
+		selected.ContextWindow = choice.ContextWindow
 		selected.Vendor = vendor
 		selected.Capabilities = slices.Clone(choice.Capabilities)
 		selected.Revision = next.Revision

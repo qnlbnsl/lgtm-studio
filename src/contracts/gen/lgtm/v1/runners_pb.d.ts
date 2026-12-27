@@ -175,6 +175,13 @@ export declare type Runner = Message<"lgtm.v1.Runner"> & {
   runsTests: boolean;
 
   /**
+   * Allows sharing registered websites. Launching commands also requires Agents.
+   *
+   * @generated from field: bool runs_previews = 120;
+   */
+  runsPreviews: boolean;
+
+  /**
    * The number of test jobs at a time. 0 means the number of processors. Stage 2, part 11.
    *
    * @generated from field: uint32 test_slots = 24;
@@ -210,6 +217,14 @@ export declare type Runner = Message<"lgtm.v1.Runner"> & {
    * @generated from field: optional lgtm.v1.RunnerIsolation isolation = 28;
    */
   isolation?: RunnerIsolation | undefined;
+
+  /**
+   * The first start of the runner. Set from its approval until it is ready for work for the first
+   * time, and absent from then on. A runner with it is never online.
+   *
+   * @generated from field: lgtm.v1.RunnerStart start = 29;
+   */
+  start?: RunnerStart | undefined;
 };
 
 /**
@@ -217,6 +232,37 @@ export declare type Runner = Message<"lgtm.v1.Runner"> & {
  * Use `create(RunnerSchema)` to create a new message.
  */
 export declare const RunnerSchema: GenMessage<Runner>;
+
+/**
+ * RunnerStart is the first start of an approved runner.
+ *
+ * It ends when the server has the facts and the harnesses of the runner from a connection of the
+ * program that the server hands out. A runner with another program first replaces it and restarts,
+ * and its earlier connections do not end the first start.
+ *
+ * @generated from message lgtm.v1.RunnerStart
+ */
+export declare type RunnerStart = Message<"lgtm.v1.RunnerStart"> & {
+  /**
+   * The host name of the runner, which it had as its name while it waited for approval.
+   *
+   * @generated from field: string host_name = 1;
+   */
+  hostName: string;
+
+  /**
+   * When the owner approved it.
+   *
+   * @generated from field: google.protobuf.Timestamp approved_at = 2;
+   */
+  approvedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.RunnerStart.
+ * Use `create(RunnerStartSchema)` to create a new message.
+ */
+export declare const RunnerStartSchema: GenMessage<RunnerStart>;
 
 /**
  * RunnerIsolation is the result of the probe of a runner's sandbox. Stage 2, part 12.
@@ -625,6 +671,13 @@ export declare type ApproveRunnerInvitationRequest = Message<"lgtm.v1.ApproveRun
    * @generated from field: bool runs_tests = 4;
    */
   runsTests: boolean;
+
+  /**
+   * Allows sharing registered websites. Launching commands also requires Agents.
+   *
+   * @generated from field: bool runs_previews = 120;
+   */
+  runsPreviews: boolean;
 };
 
 /**
@@ -906,6 +959,9 @@ export declare type RevokeRunnerTokenResponse = Message<"lgtm.v1.RevokeRunnerTok
 export declare const RevokeRunnerTokenResponseSchema: GenMessage<RevokeRunnerTokenResponse>;
 
 /**
+ * If all role switches are false or omitted, approval keeps the stored roles.
+ * A newly joined runner defaults to Agents only.
+ *
  * @generated from message lgtm.v1.ApproveRunnerRequest
  */
 export declare type ApproveRunnerRequest = Message<"lgtm.v1.ApproveRunnerRequest"> & {
@@ -934,6 +990,13 @@ export declare type ApproveRunnerRequest = Message<"lgtm.v1.ApproveRunnerRequest
    * @generated from field: bool runs_tests = 4;
    */
   runsTests: boolean;
+
+  /**
+   * Allows sharing registered websites. Launching commands also requires Agents.
+   *
+   * @generated from field: bool runs_previews = 120;
+   */
+  runsPreviews: boolean;
 };
 
 /**
@@ -1174,6 +1237,13 @@ export declare type SetRunnerRolesRequest = Message<"lgtm.v1.SetRunnerRolesReque
    * @generated from field: bool runs_tests = 3;
    */
   runsTests: boolean;
+
+  /**
+   * Allows sharing registered websites. Launching commands also requires Agents.
+   *
+   * @generated from field: bool runs_previews = 120;
+   */
+  runsPreviews: boolean;
 
   /**
    * The number of test jobs at a time. 0 means the number of processors.
@@ -1574,8 +1644,8 @@ export declare const RunnerService: GenService<{
     output: typeof SetRunnerAgentLimitResponseSchema;
   },
   /**
-   * SetRunnerRoles sets whether a runner runs agents, tests or both, and its test slots. Neither
-   * role on gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
+   * SetRunnerRoles sets the runner roles and test slots. An empty selection
+   * gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
    *
    * @generated from rpc lgtm.v1.RunnerService.SetRunnerRoles
    */

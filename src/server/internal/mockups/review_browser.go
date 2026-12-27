@@ -168,9 +168,10 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 	fragment, err := json.Marshal(struct {
 		Commit      string          `json:"commit"`
 		Entry       string          `json:"entry"`
+		State       string          `json:"state,omitempty"`
 		Browser     json.RawMessage `json:"browser"`
 		Observation string          `json:"observation"`
-	}{saved.record.Commit, entry, report, observation})
+	}{saved.record.Commit, entry, req.GetState(), report, observation})
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +203,7 @@ func (s *Service) inspectBrowser(ctx context.Context, t target, handler http.Han
 	var frame display.Frame
 	for {
 		var err error
-		frame, err = s.options.Display.Open(ctx, display.Spec{Kind: display.KindPage, Owner: frameOwner + t.key(), Handler: handler, KeyInPath: true})
+		frame, err = s.options.Display.Open(ctx, display.Spec{Internal: true, Kind: display.KindPage, Owner: frameOwner + t.key(), Handler: handler, KeyInPath: true})
 		if err == nil {
 			break
 		}

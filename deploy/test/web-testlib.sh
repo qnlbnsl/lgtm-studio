@@ -32,6 +32,8 @@ web_fixture_create() {
     suffix=$(web_fixture_random 4) || return 1
     [[ $suffix =~ ^[0-9a-f]{8}$ ]] || return 1
     web_project=lgtm-s2w-$suffix
+    # Each parallel test project needs its own bridge range.
+    export LGTM_STACK_NETWORK_PREFIX=10.$((128 + 16#${suffix:0:2} % 32)).$((16#${suffix:2:2}))
     export COMPOSE_PROJECT_NAME=$web_project LGTM_IMAGE_TAG=$web_project
     export LGTM_STACK_STATE_DIR=$web_folder/state COMPOSE_ENV_FILES=$web_folder/settings.env
     export COMPOSE_FILE=$web_root/deploy/compose.yaml COMPOSE_PATH_SEPARATOR=:

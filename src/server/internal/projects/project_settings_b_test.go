@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // Stage 2, part 9, sprint B: the owner renames a project and changes its goal, which the lead hears
@@ -32,7 +33,7 @@ func TestProjectSettingsOfSprintB(t *testing.T) {
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), requests.Migrations(), agents.Migrations(), board.Migrations()); err != nil {
+		projects.Migrations(), workflow.Migrations(), requests.Migrations(), agents.Migrations(), board.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	f.applyLimit(t, f.machine, 4)
@@ -154,8 +155,16 @@ func TestProjectSettingsOfSprintB(t *testing.T) {
 			t.Fatalf("RestoreProject answered %v and %v, want an active project.", restored.reply, restored.err)
 		}
 		execProjectMigrationSQL(t, f.observer, "UPDATE projects SET archived = true WHERE id = $1", id)
+		var ended []string
+		s.StopPreviews = func(_ context.Context, _ *store.Tx, project string) error {
+			ended = append(ended, project)
+			return nil
+		}
 		if deleted := runProjectCall(t.Context(), s.DeleteProject, &webv1.DeleteProjectRequest{ProjectId: id}, "delete"); deleted.err != nil {
 			t.Fatalf("DeleteProject was refused: %v", deleted.err)
+		}
+		if len(ended) != 1 || ended[0] != id {
+			t.Errorf("The deletion ended the previews of %v, want those of %s.", ended, id)
 		}
 		if !observeCreateProject[bool](t, f, `
 SELECT p.deleted AND EXISTS (SELECT FROM feed WHERE topic = 'projects' AND key = p.id AND change = 'removed')

@@ -81,23 +81,24 @@ func (PreviewState) EnumDescriptor() ([]byte, []int) {
 type PreviewFailureReason int32
 
 const (
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_UNSPECIFIED  PreviewFailureReason = 0
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT     PreviewFailureReason = 1
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES     PreviewFailureReason = 2
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_TOOLS        PreviewFailureReason = 3
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_SANDBOX      PreviewFailureReason = 4
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE  PreviewFailureReason = 5
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_START        PreviewFailureReason = 6
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED       PreviewFailureReason = 7
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_TIMEOUT      PreviewFailureReason = 8
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED PreviewFailureReason = 9
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_UNAVAILABLE  PreviewFailureReason = 10
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_STOPPED      PreviewFailureReason = 11
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_DOCUMENT     PreviewFailureReason = 12
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_SCRIPT       PreviewFailureReason = 13
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_STYLESHEET   PreviewFailureReason = 14
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_RUNTIME      PreviewFailureReason = 15
-	PreviewFailureReason_PREVIEW_FAILURE_REASON_BROWSER      PreviewFailureReason = 16
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_UNSPECIFIED   PreviewFailureReason = 0
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT      PreviewFailureReason = 1
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES      PreviewFailureReason = 2
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_TOOLS         PreviewFailureReason = 3
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_SANDBOX       PreviewFailureReason = 4
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE   PreviewFailureReason = 5
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_START         PreviewFailureReason = 6
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED        PreviewFailureReason = 7
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_TIMEOUT       PreviewFailureReason = 8
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED  PreviewFailureReason = 9
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_UNAVAILABLE   PreviewFailureReason = 10
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_STOPPED       PreviewFailureReason = 11
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_DOCUMENT      PreviewFailureReason = 12
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_SCRIPT        PreviewFailureReason = 13
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_STYLESHEET    PreviewFailureReason = 14
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_RUNTIME       PreviewFailureReason = 15
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_BROWSER       PreviewFailureReason = 16
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_RUNNER_UPDATE PreviewFailureReason = 17
 )
 
 // Enum value maps for PreviewFailureReason.
@@ -120,25 +121,27 @@ var (
 		14: "PREVIEW_FAILURE_REASON_STYLESHEET",
 		15: "PREVIEW_FAILURE_REASON_RUNTIME",
 		16: "PREVIEW_FAILURE_REASON_BROWSER",
+		17: "PREVIEW_FAILURE_REASON_RUNNER_UPDATE",
 	}
 	PreviewFailureReason_value = map[string]int32{
-		"PREVIEW_FAILURE_REASON_UNSPECIFIED":  0,
-		"PREVIEW_FAILURE_REASON_CHECKOUT":     1,
-		"PREVIEW_FAILURE_REASON_PACKAGES":     2,
-		"PREVIEW_FAILURE_REASON_TOOLS":        3,
-		"PREVIEW_FAILURE_REASON_SANDBOX":      4,
-		"PREVIEW_FAILURE_REASON_PORT_IN_USE":  5,
-		"PREVIEW_FAILURE_REASON_START":        6,
-		"PREVIEW_FAILURE_REASON_EXITED":       7,
-		"PREVIEW_FAILURE_REASON_TIMEOUT":      8,
-		"PREVIEW_FAILURE_REASON_DISCONNECTED": 9,
-		"PREVIEW_FAILURE_REASON_UNAVAILABLE":  10,
-		"PREVIEW_FAILURE_REASON_STOPPED":      11,
-		"PREVIEW_FAILURE_REASON_DOCUMENT":     12,
-		"PREVIEW_FAILURE_REASON_SCRIPT":       13,
-		"PREVIEW_FAILURE_REASON_STYLESHEET":   14,
-		"PREVIEW_FAILURE_REASON_RUNTIME":      15,
-		"PREVIEW_FAILURE_REASON_BROWSER":      16,
+		"PREVIEW_FAILURE_REASON_UNSPECIFIED":   0,
+		"PREVIEW_FAILURE_REASON_CHECKOUT":      1,
+		"PREVIEW_FAILURE_REASON_PACKAGES":      2,
+		"PREVIEW_FAILURE_REASON_TOOLS":         3,
+		"PREVIEW_FAILURE_REASON_SANDBOX":       4,
+		"PREVIEW_FAILURE_REASON_PORT_IN_USE":   5,
+		"PREVIEW_FAILURE_REASON_START":         6,
+		"PREVIEW_FAILURE_REASON_EXITED":        7,
+		"PREVIEW_FAILURE_REASON_TIMEOUT":       8,
+		"PREVIEW_FAILURE_REASON_DISCONNECTED":  9,
+		"PREVIEW_FAILURE_REASON_UNAVAILABLE":   10,
+		"PREVIEW_FAILURE_REASON_STOPPED":       11,
+		"PREVIEW_FAILURE_REASON_DOCUMENT":      12,
+		"PREVIEW_FAILURE_REASON_SCRIPT":        13,
+		"PREVIEW_FAILURE_REASON_STYLESHEET":    14,
+		"PREVIEW_FAILURE_REASON_RUNTIME":       15,
+		"PREVIEW_FAILURE_REASON_BROWSER":       16,
+		"PREVIEW_FAILURE_REASON_RUNNER_UPDATE": 17,
 	}
 )
 
@@ -246,9 +249,11 @@ type Preview struct {
 	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	// The command the machine runs, such as "pnpm dev".
 	Command string `protobuf:"bytes,4,opt,name=command,proto3" json:"command,omitempty"`
+	// A locally registered site requires an empty command.
+	UseRunningSite bool `protobuf:"varint,120,opt,name=use_running_site,json=useRunningSite,proto3" json:"use_running_site,omitempty"`
 	// The port the product answers on, on that machine.
 	Port uint32 `protobuf:"varint,5,opt,name=port,proto3" json:"port,omitempty"`
-	// The machine that runs the command. It is a runner of the server.
+	// The machine that serves the preview. It is a runner of the server.
 	RunnerId   string `protobuf:"bytes,6,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	RunnerName string `protobuf:"bytes,7,opt,name=runner_name,json=runnerName,proto3" json:"runner_name,omitempty"`
 	// The branch of the worktree the command runs in.
@@ -321,6 +326,13 @@ func (x *Preview) GetCommand() string {
 		return x.Command
 	}
 	return ""
+}
+
+func (x *Preview) GetUseRunningSite() bool {
+	if x != nil {
+		return x.UseRunningSite
+	}
+	return false
 }
 
 func (x *Preview) GetPort() uint32 {
@@ -816,8 +828,14 @@ func (*StopPreviewResponse) Descriptor() ([]byte, []int) {
 }
 
 type OpenPreviewRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// A viewer renews its own frame without changing the page address.
+	FrameId string `protobuf:"bytes,120,opt,name=frame_id,json=frameId,proto3" json:"frame_id,omitempty"`
+	// A new frame for the bare page in a tab of its own. An open socket keeps it, and a release only
+	// offers its port to the next viewer, because a browser also reports a live tab as closed after
+	// it visits an isolated page.
+	OwnTab        bool `protobuf:"varint,180,opt,name=own_tab,json=ownTab,proto3" json:"own_tab,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -857,6 +875,20 @@ func (x *OpenPreviewRequest) GetId() string {
 		return x.Id
 	}
 	return ""
+}
+
+func (x *OpenPreviewRequest) GetFrameId() string {
+	if x != nil {
+		return x.FrameId
+	}
+	return ""
+}
+
+func (x *OpenPreviewRequest) GetOwnTab() bool {
+	if x != nil {
+		return x.OwnTab
+	}
+	return false
 }
 
 type OpenPreviewResponse struct {
@@ -990,11 +1022,13 @@ type SavePreviewRequest struct {
 	ProjectId string `protobuf:"bytes,2,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	// The name is not empty, and no other preview of the project has it.
 	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	// The command is not empty. The machine runs it in the project's worktree.
+	// Required unless use_running_site is true. The machine runs it in the project's worktree.
 	Command string `protobuf:"bytes,4,opt,name=command,proto3" json:"command,omitempty"`
+	// A locally registered site requires an empty command.
+	UseRunningSite bool `protobuf:"varint,120,opt,name=use_running_site,json=useRunningSite,proto3" json:"use_running_site,omitempty"`
 	// A port from 1 to 65535.
 	Port uint32 `protobuf:"varint,5,opt,name=port,proto3" json:"port,omitempty"`
-	// The machine that runs the command. Empty keeps the machine, or takes the project's machine for a new preview.
+	// The machine that serves the preview. Empty keeps the machine, or takes the project's machine for a new preview.
 	RunnerId string `protobuf:"bytes,6,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
 	// Set in place of `project_id` to add a preview to a repository's main checkout.
 	RepositoryId  string `protobuf:"bytes,7,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
@@ -1058,6 +1092,13 @@ func (x *SavePreviewRequest) GetCommand() string {
 		return x.Command
 	}
 	return ""
+}
+
+func (x *SavePreviewRequest) GetUseRunningSite() bool {
+	if x != nil {
+		return x.UseRunningSite
+	}
+	return false
 }
 
 func (x *SavePreviewRequest) GetPort() uint32 {
@@ -1215,13 +1256,14 @@ const file_lgtm_v1_preview_proto_rawDesc = "" +
 	"preview_id\x18\x01 \x01(\tR\tpreviewId\x125\n" +
 	"\x06reason\x18\x02 \x01(\x0e2\x1d.lgtm.v1.PreviewFailureReasonR\x06reason\x12\x1a\n" +
 	"\bsentence\x18\x03 \x01(\tR\bsentence\x12\x1b\n" +
-	"\tsprint_id\x18\x04 \x01(\tR\bsprintId\"\xb9\x03\n" +
+	"\tsprint_id\x18\x04 \x01(\tR\bsprintId\"\xe3\x03\n" +
 	"\aPreview\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x02 \x01(\tR\tprojectId\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x18\n" +
-	"\acommand\x18\x04 \x01(\tR\acommand\x12\x12\n" +
+	"\acommand\x18\x04 \x01(\tR\acommand\x12(\n" +
+	"\x10use_running_site\x18x \x01(\bR\x0euseRunningSite\x12\x12\n" +
 	"\x04port\x18\x05 \x01(\rR\x04port\x12\x1b\n" +
 	"\trunner_id\x18\x06 \x01(\tR\brunnerId\x12\x1f\n" +
 	"\vrunner_name\x18\a \x01(\tR\n" +
@@ -1257,20 +1299,23 @@ const file_lgtm_v1_preview_proto_rawDesc = "" +
 	"\x14StartPreviewResponse\"$\n" +
 	"\x12StopPreviewRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x15\n" +
-	"\x13StopPreviewResponse\"$\n" +
+	"\x13StopPreviewResponse\"Y\n" +
 	"\x12OpenPreviewRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"B\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
+	"\bframe_id\x18x \x01(\tR\aframeId\x12\x18\n" +
+	"\aown_tab\x18\xb4\x01 \x01(\bR\x06ownTab\"B\n" +
 	"\x13OpenPreviewResponse\x12+\n" +
 	"\x05frame\x18\x01 \x01(\v2\x15.lgtm.v1.PreviewFrameR\x05frame\"'\n" +
 	"\x15ReleasePreviewRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x18\n" +
-	"\x16ReleasePreviewResponse\"\xc7\x01\n" +
+	"\x16ReleasePreviewResponse\"\xf1\x01\n" +
 	"\x12SavePreviewRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x02 \x01(\tR\tprojectId\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x18\n" +
-	"\acommand\x18\x04 \x01(\tR\acommand\x12\x12\n" +
+	"\acommand\x18\x04 \x01(\tR\acommand\x12(\n" +
+	"\x10use_running_site\x18x \x01(\bR\x0euseRunningSite\x12\x12\n" +
 	"\x04port\x18\x05 \x01(\rR\x04port\x12\x1b\n" +
 	"\trunner_id\x18\x06 \x01(\tR\brunnerId\x12#\n" +
 	"\rrepository_id\x18\a \x01(\tR\frepositoryId\"A\n" +
@@ -1284,7 +1329,7 @@ const file_lgtm_v1_preview_proto_rawDesc = "" +
 	"\x15PREVIEW_STATE_STOPPED\x10\x01\x12\x1a\n" +
 	"\x16PREVIEW_STATE_STARTING\x10\x02\x12\x19\n" +
 	"\x15PREVIEW_STATE_RUNNING\x10\x03\x12\x18\n" +
-	"\x14PREVIEW_STATE_FAILED\x10\x04*\x8b\x05\n" +
+	"\x14PREVIEW_STATE_FAILED\x10\x04*\xb5\x05\n" +
 	"\x14PreviewFailureReason\x12&\n" +
 	"\"PREVIEW_FAILURE_REASON_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fPREVIEW_FAILURE_REASON_CHECKOUT\x10\x01\x12#\n" +
@@ -1303,7 +1348,8 @@ const file_lgtm_v1_preview_proto_rawDesc = "" +
 	"\x1dPREVIEW_FAILURE_REASON_SCRIPT\x10\r\x12%\n" +
 	"!PREVIEW_FAILURE_REASON_STYLESHEET\x10\x0e\x12\"\n" +
 	"\x1ePREVIEW_FAILURE_REASON_RUNTIME\x10\x0f\x12\"\n" +
-	"\x1ePREVIEW_FAILURE_REASON_BROWSER\x10\x102\xb0\x04\n" +
+	"\x1ePREVIEW_FAILURE_REASON_BROWSER\x10\x10\x12(\n" +
+	"$PREVIEW_FAILURE_REASON_RUNNER_UPDATE\x10\x112\xb0\x04\n" +
 	"\x0ePreviewService\x12P\n" +
 	"\rWatchPreviews\x12\x1d.lgtm.v1.WatchPreviewsRequest\x1a\x1e.lgtm.v1.WatchPreviewsResponse0\x01\x12K\n" +
 	"\fStartPreview\x12\x1c.lgtm.v1.StartPreviewRequest\x1a\x1d.lgtm.v1.StartPreviewResponse\x12H\n" +

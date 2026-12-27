@@ -64,6 +64,7 @@ import "lgtm/link/v1/requests.proto";
 import "lgtm/link/v1/signins.proto";
 import "lgtm/link/v1/tests.proto";
 import "lgtm/link/v1/usage.proto";
+import "lgtm/v1/diagnostics.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
@@ -292,9 +293,31 @@ message Heartbeat {
   optional uint32 cpu_percent = 1;
   // The memory in use, from 0 to 100. Absent when the machine could not measure it.
   optional uint32 memory_percent = 2;
+  // Only in response to a diagnostic request on this stream.
+  RunnerDiagnostic diagnostic = 170;
+}
+
+// Only counters, flags and screened service events may cross the link. No process output,
+// environment, error text or other free-form data is admitted.
+message RunnerDiagnostic {
+  // Echo the generation requested on this stream.
+  uint64 generation = 1;
+  // Live goroutines in the runner process.
+  uint32 goroutines = 2;
+  // Last event handed to the sender.
+  uint64 last_sent_event = 3;
+  // Credential screening has paused event replay.
+  bool replay_held = 4;
+  // Up to 64 screened events since the previous sample, in order.
+  repeated lgtm.v1.DiagnosticLog logs = 170;
+  // Records lost at the source since the previous sample.
+  uint32 dropped = 171;
 }
 
 // HeartbeatAck answers each heartbeat of the current stream, so that traffic moves both ways
 // and a web server in front of the server does not cut the stream.
 // A machine that hears nothing from the server for 30 seconds ends the stream and dials again.
-message HeartbeatAck {}
+message HeartbeatAck {
+  // A nonzero value requests one sample on the next approved heartbeat.
+  uint64 diagnostic_generation = 170;
+}

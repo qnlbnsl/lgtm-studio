@@ -1,5 +1,3 @@
-import { installDebugShipping } from './debug-shipping';
-installDebugShipping();
 
 // Starts the mock in this folder's own page. A page that loads the mock as a package
 // imports mount() from app and calls it itself.

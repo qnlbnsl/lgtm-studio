@@ -69,6 +69,7 @@ func startCodexLead(t *testing.T, f *runnerFixture, dir string, script acpScript
 	command.GetStartAgent().Harness = codexHarness
 	if tools {
 		command.GetStartAgent().ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
+		withTools(command.GetStartAgent())
 	}
 	f.admit(t, command, nil).require(t, runnerDone)
 }
@@ -297,7 +298,7 @@ func TestCodexSteering(t *testing.T) {
 // one call by its identifier, or about the server when several calls wait.
 func TestCodexApprovesArchitectureTools(t *testing.T) {
 	t.Parallel()
-	offered := toolScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE}.names()
+	offered := testScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE}.names()
 	var calls codexCalls
 	for _, tool := range wantArchitectureTools {
 		calls.observe(&toolFrame{id: tool, start: true, mcp: true, server: toolsServerName, tool: tool, status: "in_progress"})
@@ -317,7 +318,7 @@ func TestCodexApprovesArchitectureTools(t *testing.T) {
 		if set == linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE {
 			continue
 		}
-		for _, other := range []toolScope{{toolSet: set}, {toolSet: set, repositoryChat: true}, {toolSet: set, importLead: true}} {
+		for _, other := range []testScope{{toolSet: set}, {toolSet: set, repositoryChat: true}, {toolSet: set, importLead: true}} {
 			if calls.approves(acpPermission{mcpApproval: true, callID: "architecture_submit_plan"}, other.names()) {
 				t.Errorf("the set %s approved architecture_submit_plan", set)
 			}
@@ -366,7 +367,7 @@ func TestToolInventoryHasNoDrift(t *testing.T) {
 	offered := map[string]bool{}
 	for number := range linkv1.AgentToolSet_name {
 		set := linkv1.AgentToolSet(number)
-		for _, scope := range []toolScope{{toolSet: set}, {toolSet: set, repositoryChat: true}, {toolSet: set, importLead: true}, {toolSet: set, mapTools: true}} {
+		for _, scope := range []testScope{{toolSet: set}, {toolSet: set, repositoryChat: true}, {toolSet: set, importLead: true}, {toolSet: set, mapTools: true}, {toolSet: set, steps: true}, {toolSet: set, explorer: true}} {
 			names := scope.names()
 			for _, name := range names {
 				offered[name] = true

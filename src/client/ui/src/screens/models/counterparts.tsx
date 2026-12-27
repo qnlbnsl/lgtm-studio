@@ -2,6 +2,7 @@ import { create } from '@bufbuild/protobuf';
 import { ModelTestCounterpartSchema, ModelWorkKind, type ModelLadder, type ModelSelection, type ResolvedModelDefaults } from '@lgtm/api/model_defaults';
 import { useState } from 'preact/hooks';
 import { selectionLabel } from './projection';
+import { t } from '../../texts';
 
 const builderKey = (model: string, effort: string) => JSON.stringify([model, effort]);
 
@@ -25,8 +26,8 @@ export function Counterparts({ live, order, disabled, change }: {
   const writer = writers.find((r) => r.rungId === writerId);
   const canSave = !!builder && !!writer && (matched ? matched.testRungId !== writer.rungId : order.testCounterparts.length < 32);
   return <section class="model-panel-section model-pairings">
-    <h3>Test writer counterparts</h3>
-    <p class="model-meta">Choose a preferred test writer for a builder and effort. If that writer is unavailable, Studio tries the order above and skips the builder’s model.</p>
+    <h3>{t('models.counterparts.counterparts.test_writer_counterparts')}</h3>
+    <p class="model-meta">{t('models.counterparts.counterparts.choose_a_preferred_test_writer_for')}</p>
     {order.testCounterparts.map((rule, index) => {
       const key = builderKey(rule.builderCanonicalModel, rule.builderEffortId);
       const source = builders.get(key);
@@ -34,22 +35,22 @@ export function Counterparts({ live, order, disabled, change }: {
       return <div key={key} class="model-pairing">
         <span>{source ? selectionLabel(source) : rule.builderCanonicalModel + ' · ' + rule.builderEffortId}</span>
         <strong>→ {selectionLabel(target)}</strong>
-        <button type="button" class="model-text-action" disabled={disabled} onClick={() => change((next) => next.testCounterparts.splice(index, 1))}>Remove pairing</button>
+        <button type="button" class="model-text-action" disabled={disabled} onClick={() => change((next) => next.testCounterparts.splice(index, 1))}>{t('models.counterparts.counterparts.remove_pairing')}</button>
       </div>;
     })}
-    <label>Builder and effort
+    <label>{t('models.counterparts.counterparts.builder_and_effort')}
       <select class="select" value={builderId} disabled={disabled} onChange={(event) => { chooseBuilder(event.currentTarget.value); chooseWriter(''); }}>
-        <option value="">Choose a builder</option>
+        <option value="">{t('models.counterparts.counterparts.choose_a_builder')}</option>
         {[...builders].map(([key, candidate]) => <option key={key} value={key}>{selectionLabel(candidate)}</option>)}
       </select>
     </label>
-    <label>Preferred test writer
+    <label>{t('models.counterparts.counterparts.preferred_test_writer')}
       <select class="select" value={writerId} disabled={disabled || !builder || !writers.length} onChange={(event) => chooseWriter(event.currentTarget.value)}>
-        <option value="">Choose from the order above</option>
+        <option value="">{t('models.counterparts.counterparts.choose_from_the_order_above')}</option>
         {writers.map((r) => <option key={r.rungId} value={r.rungId}>{selectionLabel(r.selection)}</option>)}
       </select>
     </label>
-    {builder && !writers.length && <p>Add a different model to the test writer order first.</p>}
+    {builder && !writers.length && <p>{t('models.counterparts.counterparts.add_a_different_model_to_the')}</p>}
     <button type="button" class="btn" disabled={disabled || !canSave} onClick={() => {
       if (!canSave || !builder || !writer) return;
       change((next) => {
@@ -59,6 +60,6 @@ export function Counterparts({ live, order, disabled, change }: {
         }));
       });
       chooseBuilder(''); chooseWriter('');
-    }}>{matched ? 'Update pairing' : 'Add pairing'}</button>
+    }}>{matched ? t('models.counterparts.counterparts.update_pairing') : t('models.counterparts.counterparts.add_pairing')}</button>
   </section>;
 }

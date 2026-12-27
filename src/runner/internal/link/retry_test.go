@@ -368,6 +368,12 @@ func (l *wireLeg) hello(t *testing.T) *linkv1.Hello {
 		t.Error("the new stream sent a connection token")
 	}
 	hello := l.next(t).GetHello()
+	if !hello.GetScopesPreviewPackages() {
+		t.Fatal("runner omitted scoped preview preparation")
+	}
+	if !hello.GetFetchesMergeCommit() {
+		t.Fatal("the runner does not say that it can fetch a merge commit without merging it")
+	}
 	if hello == nil || hello.GetLinkRevision() != linkRevision {
 		t.Fatal("the first frame is missing a hello of the active link revision")
 	}

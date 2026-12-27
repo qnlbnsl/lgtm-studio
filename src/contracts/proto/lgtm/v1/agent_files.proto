@@ -362,7 +362,7 @@ message GetAgentSetupRequest {
 message GetAgentSetupResponse {
   // The current start.
   string start_id = 1;
-  // The composed instructions.
+  // The composed instructions, with the guide to its tools that the runner added.
   string instructions = 2;
   // The agent files, with each secret as its reference.
   repeated StartFile files = 3;

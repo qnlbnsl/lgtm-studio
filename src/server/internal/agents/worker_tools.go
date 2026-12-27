@@ -21,21 +21,18 @@ var (
 		"The message is blank, is not valid text, or is longer than 32,768 bytes.")
 )
 
-// CheckToolCaller checks the caller of one of LGTM Studio's tools against its record: it is a
-// lead of the machine, and it is working, because a tool is called inside a turn. A caller that
-// breaks a rule returns a *WorkerRefusal.
+// CheckToolCaller checks the caller of one of LGTM Studio's tools against its record: it is an
+// agent of the machine, and it is working, because a tool is called inside a turn. A caller that
+// breaks a rule returns a *WorkerRefusal. The Workflow part checked its authority before.
 func CheckToolCaller(ctx context.Context, q machines.Querier, machineID, agentID string) error {
-	var role, state string
-	err := q.QueryRow(ctx, "SELECT role, state FROM agents WHERE id = $1 AND machine_id = $2",
-		agentID, machineID).Scan(&role, &state)
+	var state string
+	err := q.QueryRow(ctx, "SELECT state FROM agents WHERE id = $1 AND machine_id = $2",
+		agentID, machineID).Scan(&state)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return errWorkerNotALead
+		return errToolAgentUnknown
 	}
 	if err != nil {
 		return err
-	}
-	if role != "lead" && role != roleTeamLead {
-		return errWorkerNotALead
 	}
 	if state != "working" {
 		return errWorkerNotWorking
@@ -147,6 +144,9 @@ ORDER BY role <> 'lead', id`, projectID)
 		if err := s.stopAgent(ctx, tx, on, target.actionLead); err != nil && !errors.Is(err, errActionEnded) {
 			return err
 		}
+	}
+	if s.CancelImportMap != nil {
+		return s.CancelImportMap(ctx, tx, projectID)
 	}
 	return nil
 }

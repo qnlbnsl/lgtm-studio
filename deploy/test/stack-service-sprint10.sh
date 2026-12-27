@@ -3,9 +3,10 @@
 # the runner in `deploy/stack-service.sh update`, the removal of the nightly backup timer of an
 # earlier version (2026-12-01), and the installer's `--agent-env` and `--agent-limit`. It runs copies of the two
 # scripts in a scratch folder, with stand-ins for systemctl, loginctl, docker, curl and go first
-# on the search path, so that no command reaches the user's service manager, Docker or a stack.
+# on the search path. Only configuration rendering uses the real Compose client.
 set -u -o pipefail
 export LC_ALL=C
+umask 077
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 work=$(mktemp -d) || exit 1
@@ -46,7 +47,13 @@ case ${1:-} in
         [[ ${2:-} == --quiet ]] || printf 'active\n'
         exit 0 ;;
     start | restart) touch -- "$FAKE_STATE/active-${!#}" ;;
-    stop) rm -f -- "$FAKE_STATE/active-${!#}" ;;
+    show) if [[ -s $FAKE_STATE/active-${!#} ]]; then cat -- "$FAKE_STATE/active-${!#}"
+        elif [[ -e $FAKE_STATE/active-${!#} ]]; then printf 'active\n'; else printf 'inactive\n'; fi ;;
+    stop) rm -f -- "$FAKE_STATE/active-${!#}"
+        if [[ -f $FAKE_STATE/stop-runner-during-update ]]; then
+            rm -f -- "$FAKE_STATE/active-lgtm-runner.service"
+        fi
+        [[ ! -f $FAKE_STATE/old-network ]] || exit 1 ;;
 esac
 exit 0
 FAKE
@@ -56,10 +63,17 @@ printf 'loginctl %s\n' "$*" >>"$FAKE_LOG"
 [[ ${1:-} == show-user ]] && printf 'yes\n'
 exit 0
 FAKE
+    printf '#!/bin/sh\necho "[]"\n' >"$work/bin/ip" && chmod 0755 "$work/bin/ip" || return 1
     cat >"$work/bin/docker" <<'FAKE' || return 1
 #!/usr/bin/env bash
 args=" $* "
 case $args in
+    *' config --format json '*) exec "$TEST_COMPOSE" "$@" ;;
+    *' network ls '*) echo networks >>"$FAKE_LOG"
+        [[ -z ${FAIL_INSPECT:-} ]] || exit 1
+        if [[ -f $FAKE_STATE/old-network ]]; then echo '0123456789abcdef lgtm-s10-proof_data'; fi ;;
+    *' network inspect '*) printf '[{"Subnet":"%s.0/24"}]\n' '10.211.31' ;;
+    *' --profile website-port down ') echo down >>"$FAKE_LOG"; rm -f "$FAKE_STATE/old-network" ;;
     *' port web 8080 '*) printf '127.0.0.1:18790\n' ;;
     *' port web 8443 '*) printf '127.0.0.1:18791\n' ;;
     *' image inspect '*) printf 'sha256:0\n' ;;
@@ -118,19 +132,57 @@ installed_stack() {
 }
 
 # The installed runner's unit names its state folder, and its identity names the server's address.
-# The stand-in for docker publishes the stack's plain port at 127.0.0.1:18790.
+# The stand-in for docker publishes the stack's plain port at 127.0.0.1:18790. The runner runs.
 installed_runner_unit() {
     local address=${1:-http://127.0.0.1:18790}
     mkdir -p -- "$units" "$case_dir/runner" &&
         printf '[Service]\nEnvironment=LGTM_RUNNER_STATE_DIR=%s\n' "$case_dir/runner" \
             >"$units/lgtm-runner.service" &&
         jq -n --arg address "$address" '{version: 1, address: $address, machineId: "m"}' \
-            >"$case_dir/runner/identity.json"
+            >"$case_dir/runner/identity.json" && touch "$FAKE_STATE/active-lgtm-runner.service"
+}
+
+# The unit of a managed runner whose program answers link-revision with the given number.
+# Without a number the program refuses the command, as every runner before it does.
+managed_runner_unit() {
+    local bin=$case_dir/runner/lgtm-runner
+    installed_runner_unit && printf 'Environment=LGTM_MANAGED_RUNNER=%s\nExecStart=%s run --wait-for-join\n' \
+        "$bin" "$bin" >>"$units/lgtm-runner.service" &&
+        printf '#!/bin/sh\n[ "$1" = link-revision ] && [ -n "%s" ] && echo "%s" || exit 2\n' "${1:-}" "${1:-}" >"$bin" &&
+        chmod 0755 -- "$bin"
 }
 
 # The line number of the first log line that matches the pattern.
 log_line() {
     grep -n -m 1 -E -- "$1" "$FAKE_LOG" | cut -d: -f1
+}
+
+service_checks_networks_before_restart_or_update() {
+    installed_stack || return 1
+    local unit=$units/lgtm-s10-proof.service
+    grep -q '^ExecStart=.*/deploy/up.sh --no-build$' "$unit" &&
+        grep -q '^ExecStop=.* compose -f .*/deploy/compose.yaml --profile website-port down$' "$unit" || return 1
+    FAIL_INSPECT=1 stack install && return 1
+    FAIL_INSPECT=1 stack update && return 1
+    [[ $(grep -cx networks "$FAKE_LOG") == 2 ]] &&
+        ! grep -Eq '^systemctl (restart|stop|start) ' "$FAKE_LOG" || return 1
+    : >"$FAKE_LOG"
+    stack install && stack update --no-runner || return 1
+    local restart stop start
+    restart=$(log_line '^systemctl restart ')
+    stop=$(log_line '^systemctl stop ')
+    start=$(log_line '^systemctl start ')
+    ((0 < restart && restart < stop && stop < start)) || return 1
+
+    # An interrupted stop leaves the unit inactive with an old bridge.
+    touch "$FAKE_STATE/old-network"
+    stack update --no-backup --no-runner && return 1
+    : >"$FAKE_LOG"
+    stack update --no-backup --no-runner || return 1
+    local down
+    down=$(log_line '^down$')
+    start=$(log_line '^systemctl start ')
+    ((0 < down && down < start))
 }
 
 update_updates_the_runner_after_the_stack() {
@@ -146,16 +198,44 @@ update_updates_the_runner_after_the_stack() {
 }
 
 update_leaves_a_managed_runner_to_its_server() {
-    installed_stack && installed_runner_unit || return 1
-    local bin=$case_dir/runner/lgtm-runner unit=$units/lgtm-runner.service
-    cp /bin/true "$bin" &&
-        printf 'Environment=LGTM_MANAGED_RUNNER=%s\nExecStart=%s run --wait-for-join\n' "$bin" "$bin" >>"$unit" &&
-        touch "$FAKE_STATE/active-lgtm-runner.service" && stack update || return 1
+    installed_stack && managed_runner_unit 9 && stack update || return 1
     grep -q 'server manages this runner' <<<"$output" &&
         ! grep -Eq '^installer|^systemctl (restart|stop|start) lgtm-runner' "$FAKE_LOG" || return 1
     # A stale marker on a different executable does not enable server management.
-    sed -i 's|^ExecStart=.*|ExecStart=/other/runner run --wait-for-join|' "$unit" &&
-        stack update && grep -q '^installer' "$FAKE_LOG"
+    sed -i 's|^ExecStart=.*|ExecStart=/other/runner run --wait-for-join|' "$units/lgtm-runner.service" &&
+        stack update --no-backup && grep -q '^installer' "$FAKE_LOG"
+}
+
+# The server may not reach a managed runner of another link revision, so the script updates it.
+update_installs_a_managed_runner_of_another_revision() {
+    local revision start installer
+    for revision in 8 10 ''; do
+        installed_stack && managed_runner_unit "$revision" && stack update --no-backup || return 1
+        start=$(log_line '^systemctl start lgtm-s10-proof\.service$')
+        installer=$(log_line '^installer  project=lgtm-s10-proof$')
+        [[ -n $start && -n $installer ]] && ((start < installer)) || return 1
+    done
+}
+
+# A runner that somebody stopped, or that stopped because its state is unsafe, is not started.
+update_leaves_a_stopped_runner() {
+    local kind
+    for kind in 'managed_runner_unit 8' 'managed_runner_unit 9' installed_runner_unit; do
+        installed_stack && $kind && rm -f -- "$FAKE_STATE/active-lgtm-runner.service" &&
+            stack update --no-backup || return 1
+        ! grep -Eq '^installer|^systemctl (restart|stop|start) lgtm-runner' "$FAKE_LOG" &&
+            [[ $(grep -c 'was stopped before the update; the update left it as it is' <<<"$output") == 1 ]] || return 1
+    done
+    # A runner that systemd starts again after a failure is not stopped.
+    installed_stack && managed_runner_unit 8 && printf 'activating\n' >"$FAKE_STATE/active-lgtm-runner.service" &&
+        stack update --no-backup && grep -q '^installer' "$FAKE_LOG"
+}
+
+update_respects_a_stop_during_the_update() {
+    installed_stack && managed_runner_unit 8 && touch "$FAKE_STATE/stop-runner-during-update" &&
+        stack update --no-backup || return 1
+    ! grep -Eq '^installer|^systemctl (restart|stop|start) lgtm-runner' "$FAKE_LOG" &&
+        [[ $(grep -c 'stopped during the update; the update left it as it is' <<<"$output") == 1 ]]
 }
 
 update_no_runner_leaves_the_runner() {
@@ -287,10 +367,13 @@ installer_refuses_more_than_32_pairs() {
 }
 
 setup() {
+    export TEST_COMPOSE=$(command -v docker)
     write_fakes || return 1
     # The stack's copy runs the fake installer beside it.
-    cp -- "$root/deploy/stack-service.sh" "$root/deploy/web-address.sh" "$root/deploy/lgtm-stack.service" "$work/repo/deploy/" &&
+    cp -- "$root/deploy/"{stack-service.sh,up.sh,compose.yaml,web-address.sh,lgtm-stack.service} "$work/repo/deploy/" &&
         mv -- "$work/repo/deploy/install-runner.sh.fake" "$work/repo/deploy/install-runner.sh" || return 1
+    mkdir -p -- "$work/repo/src/contracts/linkrevision" &&
+        printf 'package linkrevision\n\nconst Current = 9\n' >"$work/repo/src/contracts/linkrevision/revision.go" || return 1
     mkdir -p -- "$work/installer/deploy" &&
         cp -- "$root/deploy/install-runner.sh" "$root/deploy/lgtm-runner.service" "$root/deploy/act.sha256" \
             "$work/installer/deploy/"
@@ -301,8 +384,12 @@ if ! setup; then
     printf '0 passed, 1 failed\n'
     exit 1
 fi
+check service_checks_networks_before_restart_or_update
 check update_updates_the_runner_after_the_stack
 check update_leaves_a_managed_runner_to_its_server
+check update_installs_a_managed_runner_of_another_revision
+check update_leaves_a_stopped_runner
+check update_respects_a_stop_during_the_update
 check update_no_runner_leaves_the_runner
 check update_without_an_installed_runner_skips_it
 check update_reports_a_failed_runner_update

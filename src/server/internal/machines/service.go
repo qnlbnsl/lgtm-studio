@@ -25,12 +25,20 @@ type Service struct {
 	watchShutdown   context.Context
 	access          *RunnerAccess
 	installerDigest string
+	stopPreviews    func(context.Context, *store.Tx, string) error
 	localAccounts   func(context.Context, *store.Tx, Machine) error
 }
 
 // NewService creates a Machines service for one server.
 func NewService(s *store.Store, sessions *auth.Sessions, r *Registry, t *Tokens) *Service {
 	return &Service{store: s, sessions: sessions, registry: r, tokens: t}
+}
+
+// WithPreviewStop retires live previews in the same write as role withdrawal.
+func (s *Service) WithPreviewStop(stop func(context.Context, *store.Tx, string) error) *Service {
+	service := *s
+	service.stopPreviews = stop
+	return &service
 }
 
 // WithFollower returns a service that uses the caller's shared feed follower.

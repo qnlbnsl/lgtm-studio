@@ -44,6 +44,7 @@
   /* The floating chat button sits below the browser in this arrangement. */
   .mc.browser-split .bw-origin { min-height: 28px; padding: var(--space-1) var(--space-2); }
 }
+.mc-pane[hidden] { display: none; }
 .mc-cols.solo .mc-pane { border-left: 0; }
 .mc-pane .mc-doc { flex: 1; border-left: 0; }
 /* The two panel buttons of a project: the conversation's at the left end of the row of views, the list's at the right end. */
@@ -125,15 +126,16 @@
 .mc-unit .composer, .mc-unit .composer:focus-within, .mc-unit .composer-state { border: 0; border-radius: 0 0 var(--r) var(--r); box-shadow: none; background: none; }
 .mc-unit > :first-child, .mc-unit > .composer-wrap:first-child > * { border-top-left-radius: var(--r); border-top-right-radius: var(--r); }
 .mc-unit .composer.drop { outline: 1px dashed var(--color-focus); outline-offset: -2px; }
-.chat-decision {
+.chat-decision, .chat-ready {
   flex: none; min-width: 0; max-height: min(25vh, 14rem); overflow: auto; overflow-wrap: anywhere;
   margin: var(--space-1) var(--space-4) var(--space-2); padding: var(--space-2) var(--space-3);
   border-inline-start: 3px solid var(--color-warn); border-radius: var(--radius-md);
   background: var(--color-warn-soft); font-size: var(--text-sm); line-height: 1.45;
 }
-.chat-decision .row { gap: var(--space-2); margin-bottom: var(--space-1); }
+.chat-decision .row, .chat-ready .row { gap: var(--space-2); margin-bottom: var(--space-1); }
 .chat-decision strong { color: var(--color-warn); }
 .chat-decision .btn { flex: none; }
+.chat-ready { border-color: var(--color-success); background: var(--color-success-soft); }
 .chat-activity { display: flex; align-items: center; gap: var(--space-2); flex: none; min-width: 0; color: var(--color-muted); font-size: var(--text-sm); padding: var(--space-1) var(--space-3); }
 .chat-activity .icon, .chat-activity .num { flex: none; }
 .chat-activity .link { margin-left: auto; }
@@ -161,6 +163,7 @@
 .mc-doc-head h2 { font-size: var(--text-lg); font-weight: var(--weight-strong); }
 .mc-doc-body { flex: 1; min-height: 0; overflow: auto; display: grid; gap: var(--space-5); align-content: start; padding: var(--space-4) var(--space-5) var(--space-6); }
 .mc-doc-body > section { display: grid; gap: 8px; min-width: 0; max-width: 820px; }
+.mc-doc-body > section:empty { display: none; }
 .mc-goal { min-width: 0; max-width: var(--measure-read); padding-inline-start: 12px; border-inline-start: 2px solid var(--color-line-strong); font-size: var(--text-md); line-height: 1.55; }
 .mc-prose { min-width: 0; max-width: 66ch; overflow-wrap: anywhere; line-height: 1.55; }
 .mc-prose > * + *, .mc-goal .mc-disclosure { margin-block-start: .6em; }
@@ -196,6 +199,7 @@
 .mc-proposals .mc-label, .mc-doc-foot .mc-remaining { color: var(--color-warn); }
 .mc-doc-foot .mc-remaining { background: var(--color-warn-soft); border-color: currentColor; }
 .mc-doc-foot .mc-remaining:hover { text-decoration: underline; }
+.mc-reasons { display: grid; gap: 4px; margin: 0; padding-inline-start: 18px; list-style: disc; overflow-wrap: anywhere; }
 .mc-proposals .mc-st:focus-within { outline: 2px solid var(--color-warn); outline-offset: 2px; }
 .mc-proposals .mc-st { grid-template-columns: 20px minmax(0, 1fr); }
 .mc-proposals .t { gap: 8px; overflow-wrap: anywhere; }
@@ -229,6 +233,7 @@
 .mc-change { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: var(--color-muted); font-size: var(--text-sm); }
 .mc-change:hover { color: var(--color-primary); text-decoration: underline; }
 .mc-open-q { display: inline-flex; align-items: center; gap: 5px; color: var(--color-warn); font-size: var(--text-sm); font-weight: var(--weight-medium); text-align: left; }
+.mc-tasks { color: var(--color-muted); font-size: var(--text-sm); }
 .mc-open-q:hover, .mc-was-toggle:hover { text-decoration: underline; }
 .mc-was-toggle { display: inline-flex; align-items: center; gap: 3px; color: var(--color-muted); font-size: var(--text-sm); }
 .mc-st .t p.mc-was { padding-left: 10px; border-left: 2px solid var(--color-line-strong); color: var(--color-muted); font-size: var(--text-md); line-height: 1.5; }

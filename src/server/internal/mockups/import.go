@@ -28,14 +28,26 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 	if err != nil {
 		return "", "", err
 	}
+	// The next delivery of a merged import starts from the merge commit on GitHub.
+	var merged string
+	err = tx.QueryRow(ctx, `SELECT d.base_commit FROM import_github_delivery d JOIN project_merges m ON m.project_id=d.project_id
+ WHERE d.project_id=$1 AND m.state='merged' AND m.github_merge_commit=d.base_commit`, project).Scan(&merged)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", "", err
+	}
+	apart := false
 	scan := func() *webv1.RepositoryInventory {
-		result, err := s.call(ctx, p, machinecalls.Request{Call: &linkv1.MachineCall{Kind: &linkv1.MachineCall_RepositoryScan{RepositoryScan: &linkv1.RepositoryScan{}}}})
+		result, err := s.call(ctx, p, machinecalls.Request{Call: &linkv1.MachineCall{Kind: &linkv1.MachineCall_RepositoryScan{RepositoryScan: &linkv1.RepositoryScan{ContainsCommit: merged}}}})
 		if err != nil {
 			return nil
 		}
+		apart = merged != "" && result.Reply.GetError().GetKind() == linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED
 		return result.Reply.GetRepositoryScan()
 	}
 	inv := scan()
+	if apart {
+		return "", "GitHub merged the last delivery at " + merged + ". Merge this commit into the import branch in the import worktree, then call move_project to delivery again.", nil
+	}
 	if inv == nil {
 		return "", "Studio could not scan the import checkout. Reconnect the runner and retry.", nil
 	}
@@ -56,6 +68,16 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 	direct := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", "", err
+	}
+	triggers := inv.ActionTriggers
+	if direct {
+		var raw, start string
+		if err := tx.QueryRow(ctx, "SELECT import_extras_inventory,import_start_commit FROM projects WHERE id=$1", project).Scan(&raw, &start); err != nil {
+			return "", "", err
+		}
+		if pinned := importscope.PinnedInventory(raw, start); pinned != nil {
+			triggers = pinned.ActionTriggers
+		}
 	}
 	var assets []string
 	design, err := selectDesign(ctx, tx, repo)
@@ -130,7 +152,7 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 		if len(screens) > 0 {
 			summary += fmt.Sprintf(" Mockup pages recorded: %d.", len(screens))
 		}
-		setup := &linkv1.CommitSetup{ImportBranch: branch, Head: inv.Head, Identity: git.Identity, Summary: summary, Design: designFile, Screens: screens}
+		setup := &linkv1.CommitSetup{ActionTriggers: triggers, ImportBranch: branch, Head: inv.Head, Identity: git.Identity, Summary: summary, Design: designFile, Screens: screens}
 		if direct {
 			setup.RequireGuide = true
 			setup.PreviousSetupSource = previous
@@ -163,7 +185,11 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 				}
 			}
 		}
-		saved, err := s.call(ctx, p, machinecalls.Request{Call: &linkv1.MachineCall{Changes: true, Kind: &linkv1.MachineCall_CommitSetup{CommitSetup: setup}}})
+		request, err := machinecalls.SetupRequest(setup)
+		if err != nil {
+			return "", "", err
+		}
+		saved, err := s.call(ctx, p, request)
 		commit := saved.Reply.GetCommitSetup().GetCommit()
 		if err != nil || !validCommit(commit) {
 			return "", "Studio could not commit .lgtm/studio.json. Check the runner version, Git identity and import worktree before retrying.", nil
@@ -172,6 +198,11 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 		if inv == nil || importscope.SetupProblem(inv) != "" || inv.Changed || inv.Head != commit || inv.Branch != branch || inv.Source != setup.Head || inv.Summary != summary {
 			return "", "Studio could not verify its setup commit. Check the import branch and retry.", nil
 		}
+	}
+	if !slices.EqualFunc(triggers, inv.ActionTriggers, func(a, b *webv1.StudioActionTrigger) bool {
+		return a.GetEvent() == b.GetEvent() && a.GetWorkflow() == b.GetWorkflow()
+	}) {
+		return "", "The committed Studio triggers differ from the reviewed import.", nil
 	}
 	if direct && inv.RepositoryGuide == "" {
 		return "", "Commit .lgtm/repository.md and check the saved guide before delivery.", nil

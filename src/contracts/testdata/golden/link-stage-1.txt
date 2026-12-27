@@ -5,6 +5,7 @@ enum lgtm.link.v1.AgentToolSet
   3 AGENT_TOOL_SET_REPOSITORY
   4 AGENT_TOOL_SET_PROJECT_CHAT
   8 AGENT_TOOL_SET_ARCHITECTURE
+  170 AGENT_TOOL_SET_STARTER
 message lgtm.link.v1.CloneRepository
   1 operation_id string
   2 clone_link string
@@ -34,6 +35,7 @@ message lgtm.link.v1.GitHubMergeSync
   1 folder_id string
   2 commit string
   3 repository string
+  283 fetch_only bool
 message lgtm.link.v1.BranchMerged
   1 operation_id string
   2 command_id string
@@ -353,6 +355,8 @@ message lgtm.link.v1.FinishTaskRequest
   8 flags lgtm.link.v1.LedgerFlag repeated
   9 findings lgtm.link.v1.Finding repeated
   10 tree_id string optional
+  150 head_commit string optional
+  151 uncommitted_changes bool
 message lgtm.link.v1.FinishTaskResult
   1 state lgtm.link.v1.TaskState
 message lgtm.link.v1.PostRequest
@@ -411,9 +415,19 @@ message lgtm.link.v1.StatementSpec
   5 failure_prevented string
   6 owner_work string
   7 can_defer bool optional
+  8 scope lgtm.link.v1.StatementScope optional
+message lgtm.link.v1.StatementScope
+  1 guide bool
+  2 original_design bool
+  3 cells lgtm.link.v1.StatementCell repeated
+message lgtm.link.v1.StatementCell
+  1 component string
+  2 part lgtm.v1.ImportPart
 message lgtm.link.v1.WriteEndResultResult
   1 revision uint32
   2 numbers uint32 repeated
+  3 approved_by_extras bool
+  4 owner_decides string repeated
 message lgtm.link.v1.MoveProjectRequest
   1 to_phase_id string
   2 output string
@@ -460,7 +474,8 @@ message lgtm.link.v1.StartProjectRequest
   7 merge_target string optional
   8 plan_goal_id string optional
   9 work_area lgtm.v1.ModelWorkArea
-  10 user_model_grant_id string optional
+  reserved 10-10
+  reserved user_model_grant_id
 message lgtm.link.v1.StartProjectResult
   1 project_id string
   2 name string

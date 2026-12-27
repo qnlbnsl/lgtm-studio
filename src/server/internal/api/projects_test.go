@@ -279,8 +279,8 @@ func TestProjectRouterDiscovery(t *testing.T) {
 				if err != nil {
 					t.Fatalf("GetServer with signed_in=%t returned %s.", signedIn, connect.CodeOf(err))
 				}
-				if res.Msg.GetContract() != 3 || res.Msg.GetSignedIn() != signedIn {
-					t.Errorf("GetServer must preserve revision 3, signed_in=%t and sample=false.", signedIn)
+				if res.Msg.GetContract() != 4 || res.Msg.GetSignedIn() != signedIn {
+					t.Errorf("GetServer must preserve revision 4, signed_in=%t and sample=false.", signedIn)
 				}
 				count := 0
 				for _, name := range res.Msg.GetServices() {

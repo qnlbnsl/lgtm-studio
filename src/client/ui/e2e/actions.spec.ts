@@ -123,8 +123,8 @@ function fixture() {
       yield { change: { case: 'all', value: { choices: [] } } };
     });
     router.rpc(AgentService.method.watchThread, async function* (_, { signal }) { await untilAborted(signal); });
-    // The Status view waits for the project's stage and board, which hold nothing here.
-    router.rpc(WorkService.method.watchProjectStages, async function* (_, { signal }) { yield { change: { case: 'all', value: { stages: [] } } }; await untilAborted(signal); });
+    // The Status view waits for the project's stage and board. The board is empty here.
+    router.rpc(WorkService.method.watchProjectStages, async function* (_, { signal }) { yield { change: { case: 'all', value: { stages: [{ id: 'ac-project', phaseId: 'define' }] } } }; await untilAborted(signal); });
     router.rpc(WorkService.method.watchSprints, async function* (_, { signal }) { yield { change: { case: 'all', value: { sprints: [] } } }; await untilAborted(signal); });
     router.rpc(WorkService.method.watchTasks, async function* (_, { signal }) { yield { change: { case: 'all', value: { tasks: [] } } }; await untilAborted(signal); });
     router.rpc(WorkService.method.watchTeams, async function* (_, { signal }) { yield { change: { case: 'all', value: { teams: [] } } }; await untilAborted(signal); });

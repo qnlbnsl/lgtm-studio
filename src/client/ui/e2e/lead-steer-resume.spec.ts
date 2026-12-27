@@ -194,6 +194,23 @@ resumeTest('Resume continues a stopped lead with the text of the box, and withou
   expect(second.requestKey).not.toBe(first.requestKey);
 });
 
+resumeTest('the owner reads why a stopped lead cannot resume on a full machine, and keeps the message', async ({ page, peer }) => {
+  await openLead(page, peer, stopped(3n), [goal, firstAnswer, note(3n, 1n, 3n, ThreadNoteKind.AGENT_STOPPED)]);
+  await box(page).fill('How did you do it?');
+  await resumeButton(page).click();
+  const first = await call(peer.resume.calls, 0, 'ResumeAgent on the full machine');
+  const full = 'The machine has reached its agent limit.';
+  expect(first.refuse(new ConnectError(full, Code.FailedPrecondition))).toBe(true);
+  await expect(page.getByText(full, exact).last()).toBeVisible();
+  await expect(box(page)).toHaveValue('How did you do it?');
+  await expect(resumeButton(page)).toBeEnabled();
+  await resumeButton(page).click();
+  const second = await call(peer.resume.calls, 1, 'ResumeAgent after a place is free');
+  expect(second.body).toMatchObject({ agentId: lead.id, text: 'How did you do it?' });
+  expect(second.reply({ turn: 5n })).toBe(true);
+  await expect(box(page)).toHaveValue('');
+});
+
 resumeTest('Repair and resume is available only for a failed managed checkout', async ({ page, peer }) => {
   const { startedAt: _started, ...unstarted } = lead;
   const failed: Agent = {
@@ -216,6 +233,17 @@ resumeTest('Repair and resume is available only for a failed managed checkout', 
   expect(first.body.text).toBeUndefined();
   expect(first.reply({ turn: 3n })).toBe(true);
   await expect(repair).toBeDisabled();
+});
+
+resumeTest('A withdrawn model is visible before anyone tries Resume', async ({ page, peer }) => {
+  const crashed: Agent = {
+    ...lead, state: AgentState.FAILED, threadRevision: 2n,
+    failure: { beforeStart: false, reason: AgentFailureReason.PROCESS_ENDED },
+  };
+  await openLead(page, peer, crashed, [goal, note(2n, 1n, 2n, ThreadNoteKind.AGENT_FAILED)]);
+  saveAgent(peer, { ...crashed, failure: { beforeStart: false, reason: AgentFailureReason.MODEL_UNAVAILABLE } });
+  await expect(region(page).getByText('The saved model assignment is no longer available.', exact)).toBeVisible();
+  expect(peer.resume.calls).toHaveLength(0);
 });
 
 resumeTest('Resume waits for the server and the machine, and names a missing session', async ({ page, peer }) => {

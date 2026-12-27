@@ -136,8 +136,13 @@ type Reader interface {
 	// one, and those whose description no longer fits their changed interface.
 	DescriptionProgress() (done, required, review int)
 	// PendingDescriptions lists up to limit items that still need a description, with their facts,
-	// and how many there are in all.
-	PendingDescriptions(limit int) ([]PendingItem, int)
+	// and how many there are in all. A list of items that is not nil narrows both to those items.
+	PendingDescriptions(limit int, only []string) ([]PendingItem, int)
+	// Wording returns the shapes of the descriptions that the map holds, to check new ones against.
+	Wording() *Wording
+	// Refused returns the descriptions whose text this build found to be filler for the first time,
+	// with the reason. The caller saves them, so that the refusal stays until the text is replaced.
+	Refused() []Description
 	// PlanDescriptions returns the plan's descriptions that passed the check and that count for
 	// items without a saved description.
 	PlanDescriptions() []Description

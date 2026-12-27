@@ -2,12 +2,15 @@ package board
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
@@ -29,13 +32,13 @@ func TestFullImportInventory(t *testing.T) {
 }
 
 func testFullImportInventory(t *testing.T, f *fixture, width int) {
-	const goal = "- [screens:64] Retain the complete screen inventory."
+	const goal = "- [screens:66] Retain the complete screen inventory."
 	const extras = `{"cells":[
  {"component":"apps/web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"},
  {"component":"packages/button kit","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"}]}`
 	var ids []string
 	var record linkv1.RecordMocksRequest
-	for i := range 64 {
+	for i := range 66 {
 		id := fmt.Sprintf("page-%0*d", width-5, i)
 		ids = append(ids, id)
 		record.Screens = append(record.Screens, &linkv1.MockScreenRecord{Id: id, Path: id + ".html"})
@@ -45,7 +48,7 @@ func testFullImportInventory(t *testing.T, f *fixture, width int) {
 		t.Fatal(err)
 	}
 	list := strings.Join(ids, ",")
-	inventory := "Screens: " + list + "\nScreen path: * = apps/web\nScreen path: #1,#64 = packages/button kit\nRetain loaded and empty states from apps/web. Exclude test fixtures."
+	inventory := "Screens: " + list + "\nScreen path: * = apps/web\nScreen path: #1,#66 = packages/button kit\nRetain loaded and empty states from apps/web. Exclude test fixtures."
 	if width == 32 && (len(inventory) > 4096 || len("Screens: "+list+"\nScreen path: "+list+" = apps/web") <= 4096) {
 		t.Fatal("expected the compact mapping alone to fix the 32-byte case")
 	}
@@ -93,14 +96,14 @@ func testFullImportInventory(t *testing.T, f *fixture, width int) {
 		}
 		if width == 32 {
 			// Sixteen potential owners fit with the actual retained names.
-			// Charging all 64 of them at maximum width would reject the draft.
+			// Charging all 66 of them at maximum width would reject the draft.
 			paths = nil
 			for i := range 16 {
 				paths = append(paths, fmt.Sprintf(`{"component":"apps/web%d","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"}`, i))
 			}
 			setPaths(`{"cells":[` + strings.Join(paths, ",") + `]}`)
-			budget, err := projectInventoryBudget(ctx, tx, "p1")
-			if err != nil || budget.screenBytes(nil, 64) > maxInventoryBytes || len(budget.retained) != 64 {
+			budget, err := projectInventoryBudget(ctx, tx, "p1", map[int]statementRow{1: {Text: goal}})
+			if err != nil || budget.screenBytes(nil, 66) > maxInventoryBytes || len(budget.retained) != 66 {
 				t.Fatal("did not account for actual retained identifiers", err)
 			}
 		}
@@ -159,11 +162,11 @@ func testFullImportInventory(t *testing.T, f *fixture, width int) {
 		if err := screenMeasures(ctx, tx, "p1", selected, &out); err != nil {
 			return err
 		}
-		if len(out.Parts) != 66 || out.ScreensRecorded.GetCount() != 64 || out.ScreensVerified.GetTotal() != 64 {
+		if len(out.Parts) != 68 || out.ScreensRecorded.GetCount() != 66 || out.ScreensVerified.GetTotal() != 66 {
 			t.Fatal("lost or double-counted shared screens", len(out.Parts), out.ScreensRecorded, out.ScreensVerified)
 		}
 		for _, part := range out.Parts {
-			if part.Component == "packages/button kit" && part.ScreenId != ids[0] && part.ScreenId != ids[63] {
+			if part.Component == "packages/button kit" && part.ScreenId != ids[0] && part.ScreenId != ids[65] {
 				t.Fatal("wrong shared screen", part)
 			}
 		}
@@ -174,8 +177,91 @@ func testFullImportInventory(t *testing.T, f *fixture, width int) {
 		if err != nil || !strings.Contains(review.Brief, inventory) {
 			t.Fatal("reviewer lost the original inventory", err)
 		}
+		testReviewedInterface(t, ctx, tx, ids, inventory)
 		return nil
 	})
+}
+
+// A review of 66 screens with six states each has to start, and the reviewer has to see all of them.
+func testReviewedInterface(t *testing.T, ctx context.Context, tx *store.Tx, ids []string, inventory string) {
+	t.Helper()
+	start, refreshed := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	if _, err := tx.Exec(ctx, `CREATE TABLE ui_items(repository_id text,inventory_project text,inventory_team text,cell text,source_path text,component_name text,route text,state text,source_commit text,screen_ids text,agreed_states text DEFAULT '');
+ INSERT INTO import_options(project_id,setup_policy) VALUES('p1','manual');
+ UPDATE projects SET import_start_commit='`+start+`' WHERE id='p1'`); err != nil {
+		t.Fatal(err)
+	}
+	states := []string{"Loading", "Ready", "Empty", "Errored", "Read only", "Offline after a change"}
+	for i, id := range ids {
+		commit := start
+		if i%2 == 0 {
+			commit = refreshed
+		}
+		for _, state := range states {
+			if _, err := tx.Exec(ctx, "INSERT INTO ui_items(repository_id,inventory_project,inventory_team,cell,source_path,component_name,route,state,source_commit,screen_ids) VALUES('r1','p1','','apps/web','apps/web/src/routes/index.tsx','',$1,$2,$3,$4)", "/workspace/"+id, state, commit, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// One line per state, as the freshness hash holds them, is longer than a whole brief.
+	if rows, err := reviewUIInventory(ctx, tx, "p1", ""); err != nil || len(rows) <= reviewBriefBytes {
+		t.Fatal(len(rows), err)
+	}
+	review, err := PrepareImportReview(ctx, tx, lead, builder1)
+	if err != nil {
+		t.Fatal("the reviewer cannot start", err)
+	}
+	if len(review.Brief) > reviewBriefBytes || strings.Count(review.Brief, `"Offline after a change"`) != len(ids) && !strings.Contains(review.Brief, "kind interface") {
+		t.Fatal("the brief hides a part of the interface", len(review.Brief))
+	}
+	// Longer names do not fit any brief. The reviewer reads them in pages.
+	states[5] += strings.Repeat(" with unsaved work", 20)
+	if _, err := tx.Exec(ctx, "UPDATE ui_items SET state=$1 WHERE state='Offline after a change'", states[5]); err != nil {
+		t.Fatal(err)
+	}
+	if review, err = PrepareImportReview(ctx, tx, lead, builder1); err != nil {
+		t.Fatal("the reviewer cannot start", err)
+	}
+	if len(review.Brief) > reviewBriefBytes || !strings.Contains(review.Brief, inventory) || !strings.Contains(review.Brief, "66 routes with 396 states") {
+		t.Fatal("the brief lost a part of the assignment", len(review.Brief))
+	}
+	if !strings.Contains(review.Brief, "kind interface") {
+		t.Fatal("the brief does not say where the whole inventory is")
+	}
+	if err := review.Bind(ctx, tx, "interface-reviewer"); err != nil {
+		t.Fatal(err)
+	}
+	text, err := ReviewedInterface(ctx, tx, "p1", "interface-reviewer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if digest := fmt.Sprintf("%x", sha256.Sum256([]byte(text))); !strings.Contains(review.Brief, digest) {
+		t.Fatal("the brief is not bound to the whole inventory")
+	}
+	for _, id := range ids {
+		want := fmt.Sprintf("route %q shows %s: ", "/workspace/"+id, id)
+		_, rest, found := strings.Cut(text, want)
+		line, _, _ := strings.Cut(rest, "\n")
+		if !found || strings.Count(line, `"`) != 2*len(states) {
+			t.Fatal("the inventory lost states of", id, line)
+		}
+	}
+	if strings.Count(text, start) != 1 || strings.Count(text, refreshed) != 1 {
+		t.Fatal("the inventory repeats its commits")
+	}
+	if other, err := ReviewedInterface(ctx, tx, "p1", "someone-else"); err != nil || other != "" {
+		t.Fatal("an agent without this review read its inventory", err)
+	}
+	// A small inventory stands in the brief itself.
+	if _, err := tx.Exec(ctx, "DELETE FROM import_reviews; DELETE FROM ui_items WHERE screen_ids<>'"+ids[0]+"'"); err != nil {
+		t.Fatal(err)
+	}
+	if review, err = PrepareImportReview(ctx, tx, lead, builder1); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(review.Brief, "kind interface") || !strings.Contains(review.Brief, states[5]) {
+		t.Fatal("a small inventory is not in the brief")
+	}
 }
 
 func TestScreenInventoryByteBudget(t *testing.T) {
@@ -215,5 +301,31 @@ func TestCompactScreenReferences(t *testing.T) {
 	}
 	if _, err := inventoryScreenPaths("Screens: none\nScreen path: * = web"); err == nil {
 		t.Fatal("mapped an empty inventory")
+	}
+}
+
+func TestCombinedRecordLimits(t *testing.T) {
+	t.Parallel()
+	var budget inventoryBudget
+	goal := func(n int) string { return fmt.Sprintf("- [screens:%d] Record the screens.", n) }
+	if err := checkImportCapacity(map[int]statementRow{1: {Text: goal(66)}, 2: {Text: goal(66)}}, budget); err != nil {
+		t.Fatal("two assignments of 66 screens", err)
+	}
+	if err := checkImportCapacity(map[int]statementRow{1: {Text: goal(importlimits.Screens + 1)}}, budget); err == nil || !strings.Contains(err.Error(), strconv.Itoa(importlimits.Screens)) {
+		t.Fatal("more than a combined record holds", err)
+	}
+	// An assignment lists its screens in 8,192 bytes. The refusal names the way on.
+	if err := checkImportCapacity(map[int]statementRow{1: {Text: goal(200)}}, budget); err == nil || !strings.Contains(err.Error(), "several assignments") {
+		t.Fatal("one assignment with too many screens", err)
+	}
+	var ids []string
+	for i := range importlimits.Screens + 1 {
+		ids = append(ids, strconv.Itoa(i))
+	}
+	if err := checkInventory(goal(66), "Screens: "+strings.Join(ids[:66], ",")); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkInventory(goal(66), "Screens: "+strings.Join(ids, ",")); err == nil {
+		t.Fatal("accepted more screens than a combined record holds")
 	}
 }

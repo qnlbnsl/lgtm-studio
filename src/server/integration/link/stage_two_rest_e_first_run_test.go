@@ -5,14 +5,13 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/proto"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
 // E5. The fresh server supplies the state that opens setup after sign-in. Its real runner
 // inspects the entered repository, and the lead of the first project actually starts.
-// A server restart preserves the model, the completed mark and the first project.
+// A server restart preserves the completed mark and the first project.
 func TestStageTwoRestEFirstRun(t *testing.T) {
 	t.Parallel()
 	const (
@@ -47,10 +46,9 @@ func TestStageTwoRestEFirstRun(t *testing.T) {
 
 func (f *restEFixture) finishFirstRun(t *testing.T, machine *sprintSevenFixture, goal string) {
 	t.Helper()
-	model := &webv1.GitMessagesModel{Harness: "claude", ModelId: "fixture-model"}
 	lead, _, project := machine.createLead(t, goal)
 	settings := f.serviceSettings(t)
-	settings.GitMessages, settings.FirstRunDone = model, true
+	settings.FirstRunDone = true
 	f.saveService(t, settings)
 	if launch := machine.log.wait(t, sprintSixWait, "the first project's lead to start", lead, sprintFiveIdle); launch.GetProjectId() != project {
 		t.Errorf("The started lead belongs to project %q, want %q.", launch.GetProjectId(), project)
@@ -58,9 +56,8 @@ func (f *restEFixture) finishFirstRun(t *testing.T, machine *sprintSevenFixture,
 
 	f.server.Restart(t)
 	settings = f.serviceSettings(t)
-	if !settings.GetFirstRunDone() || !proto.Equal(settings.GetGitMessages(), model) {
-		t.Errorf("After restart, service settings report first run done %t and Git model %v.",
-			settings.GetFirstRunDone(), settings.GetGitMessages())
+	if !settings.GetFirstRunDone() {
+		t.Errorf("After restart, service settings report an unfinished first run.")
 	}
 	repositories := f.repositories(t)
 	if len(repositories) != 1 || repositories[0].GetId() != machine.repositoryID {

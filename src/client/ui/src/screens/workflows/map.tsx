@@ -4,7 +4,7 @@ import { Empty } from '../../ui';
 import { t } from '../../texts';
 import * as wf from '../../server/workflows';
 import type { NextStepRequest } from './next-step';
-import { back, gateName, laneName, laneColor, lanes, roleName, sideName, type Problem, type Select } from './shared';
+import { back, gateName, laneName, laneColor, lanes, sideName, type Problem, type Select } from './shared';
 
 type Point = { x: number; y: number };
 type Box = { x: number; y: number; width: number; height: number };
@@ -250,7 +250,10 @@ export function WorkflowMap({ draft, selected, selectedTransition, select, selec
     }
     return path;
   };
-  const nameOf = (m: wf.WorkflowMove) => `${sideName(draft, m.fromPhaseId, m.fromBlockId)} → ${sideName(draft, m.toPhaseId, m.toBlockId)}: ${m.label} · ${m.by === wf.MoveActor.OWNER ? t('workflows.moves.owner') : t('workflows.moves.lead')}${m.gate ? ' · ' + gateName(m.gate) : ''}`;
+  const nameOf = (m: wf.WorkflowMove) => t('workflows.moves.description', {
+    from: sideName(draft, m.fromPhaseId, m.fromBlockId), to: sideName(draft, m.toPhaseId, m.toBlockId), label: m.label,
+    actor: m.by === wf.MoveActor.OWNER ? t('workflows.moves.owner') : t('workflows.moves.lead'), gate: m.gate ? ' · ' + gateName(m.gate) : '',
+  });
   const opacity = (m: wf.WorkflowMove) => dense.includes(phases.get(m.fromPhaseId)!.scope) && back(draft, m) && m.fromPhaseId !== active && m.toPhaseId !== active ? .4 : 1;
   const chartWidth = Math.max(width, ...annotations.map((r) => r.x + r.width + pad));
   const issue = (m: wf.WorkflowMove) => problems.some((p) => p.move === draft.moves.indexOf(m));
@@ -296,7 +299,7 @@ export function WorkflowMap({ draft, selected, selectedTransition, select, selec
         {bands.map((band) => { const first = peers(band.scope)[0], point = first && points.get(first.id); return point && <div key={band.scope} class="wfb-map-start" style={{ left: point.x + nodeW / 2 - size('--space-4') + 'px', top: band.top + captionH + 'px', height: startH + 'px' }}><span>{t('workflows.map.start')}</span><span aria-hidden="true">↓</span></div>; })}
         {bands.filter((band) => band.scope === wf.PhaseScope.SPRINT).map((band) => <span key={band.scope} class="wfb-map-repeat" style={{ top: band.bottom - captionH - pad + 'px', left: band.nodeX + 'px' }}>{t('workflows.map.repeats')}</span>)}
         {draft.phases.map((p) => { const point = points.get(p.id)!, band = bands.find((b) => b.scope === p.scope)!;
-          const doer = p.blocks.length ? p.blocks.map((b) => roleName(b.role)).join(' → ') : t('workflows.phase.doer');
+          const doer = p.blocks.length ? p.blocks.map((b) => b.agent).join(' → ') : wf.leadOf(draft, p);
           const count = [p.steps, ...p.blocks.map((b) => b.steps)].reduce((total, text) => total + text.split(/\r?\n/).filter((line) => line.trim()).length, 0);
           const stepCount = t(count ? 'workflows.phase.step_count' : 'workflows.phase.no_steps', { count });
           const summary = doer + ' · ' + stepCount;

@@ -2,8 +2,10 @@ package agents
 
 import (
 	"context"
+	"strings"
 	"testing"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentreports"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -68,32 +70,52 @@ func requirePendingDescription(t *testing.T, f *leadReportsFixture, choiceID, co
 
 func TestIdentityFailureChecksOnlyTheFailedStart(t *testing.T) {
 	t.Parallel()
-	f := newSettlementFixture(t)
-	machine, selected := f.machine(t), recordsID(t)
-	f.saveChoice(t, machine)
-	lead := f.lead(t, machine, "starting", true)
-	storetest.Exec(t, f.observer, "UPDATE agents SET sign_in_id=$1,sign_in_revision=7 WHERE id=$2", selected, lead.agent)
-	var checks int
-	f.service.signIns.RecheckRegistry = func(_ context.Context, _ *store.Tx, _ CommandLink, host, id string, revision int64) (bool, error) {
-		if host != machine || id != selected || revision != 7 {
-			t.Fatal("The identity failure did not target the failed launch's account and revision.")
-		}
-		checks++
-		return true, nil
-	}
-	for _, start := range []string{recordsID(t), lead.start, lead.start} {
-		f.apply(t, machine, func(ctx context.Context, tx *store.Tx) error {
-			return f.service.ApplyAgentStartFailed(ctx, tx, machine, &linkv1.AgentStartFailed{
-				AgentId: lead.agent, StartId: start, RunId: recordsID(t),
-				Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED,
+	for _, tc := range []struct {
+		reason          linkv1.AgentReportReason
+		message, stored string
+	}{
+		{linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED, "", "account_changed"},
+		{linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER, agentreports.IdentityUnreadable, "account_unreadable"},
+	} {
+		t.Run(tc.stored, func(t *testing.T) {
+			f := newSettlementFixture(t)
+			machine, selected := f.machine(t), recordsID(t)
+			f.saveChoice(t, machine)
+			lead := f.lead(t, machine, "starting", true)
+			storetest.Exec(t, f.observer, "UPDATE agents SET sign_in_id=$1,sign_in_revision=7 WHERE id=$2", selected, lead.agent)
+			var checks int
+			f.service.signIns.RecheckRegistry = func(_ context.Context, _ *store.Tx, _ CommandLink, host, id string, revision int64) (bool, error) {
+				if host != machine || id != selected || revision != 7 {
+					t.Fatal("The identity failure did not target the failed launch's account and revision.")
+				}
+				checks++
+				return true, nil
+			}
+			for _, start := range []string{recordsID(t), lead.start, lead.start} {
+				f.apply(t, machine, func(ctx context.Context, tx *store.Tx) error {
+					return f.service.ApplyAgentStartFailed(ctx, tx, machine, &linkv1.AgentStartFailed{
+						AgentId: lead.agent, StartId: start, RunId: recordsID(t),
+						Reason: tc.reason, ErrorMessage: tc.message,
+					})
+				})
+			}
+			if checks != 1 {
+				t.Fatalf("Expected one check for the released start, got %d.", checks)
+			}
+			f.requireLead(t, lead, "failed", "", 0, tc.stored, true, false, 2)
+			requireDescribeCommands(t, f.leadRecordsFixture, machine, 0)
+			f.apply(t, machine, func(ctx context.Context, tx *store.Tx) error {
+				a, err := scanAgentCollectionRecord(tx.QueryRow(ctx, agentCollectionSelect+" WHERE a.id=$1", lead.agent))
+				if err != nil {
+					return err
+				}
+				if a.GetFailure().GetReason().String() != "AGENT_FAILURE_REASON_"+strings.ToUpper(tc.stored) {
+					t.Fatal(a.GetFailure())
+				}
+				return nil
 			})
 		})
 	}
-	if checks != 1 {
-		t.Fatalf("Expected one check for the released start, got %d.", checks)
-	}
-	f.requireLead(t, lead, "failed", "", 0, "account_changed", true, false, 2)
-	requireDescribeCommands(t, f.leadRecordsFixture, machine, 0)
 }
 
 func TestRegistryChatAuthentication(t *testing.T) {

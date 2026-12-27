@@ -168,7 +168,9 @@ func TestUnsupportedTriggersAreListed(t *testing.T) {
 		{"on:\n  workflow_run:\n    workflows: [CI]\n    types: [completed]\n", []string{"on.workflow_run"}},
 		{"on: [workflow_call, issues]\n", []string{"on.workflow_call", "on.issues"}},
 		{"on: release\n", []string{"on.release"}},
-		{"on:\n  push:\n  workflow_run:\n    workflows: [CI]\n", nil},
+		{"on:\n  push:\n  workflow_run:\n    workflows: [CI]\n", []string{"on.workflow_run"}},
+		{"on: [repository_dispatch, issues]\n", []string{"on.issues"}},
+		{"on: repository_dispatch\n", nil},
 		{"on: [workflow_dispatch]\n", nil},
 	} {
 		workflow := Parse(".github/workflows/w.yml", []byte(c.on+"jobs:\n  a:\n    steps:\n      - run: exit 0\n"))

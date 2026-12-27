@@ -2,7 +2,6 @@ package teams_test
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -12,7 +11,10 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const (
@@ -70,14 +72,7 @@ func architectureLookup(query string) *linkv1.ArchitectureToolRequest {
 // process, and seeds a dedicated Architecture agent, an ordinary global chat and a project lead.
 func newArchitectureToolsFixture(t *testing.T) (toolsFixture, *architectureAnswers) {
 	t.Helper()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "teams.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), teams.Migrations()); err != nil {
-		t.Fatalf("The schema could not migrate on SQLite: %v", err)
-	}
+	db := migrated.OpenSQLite(t, projects.Migrations(), agents.Migrations(), teams.Migrations(), workflow.Migrations(), roles.Migrations())
 	f := toolsFixture{db: db, part: teams.New(nil)}
 	answers := &architectureAnswers{}
 	f.part.SetArchitecture(answers.CallTool)
@@ -207,8 +202,8 @@ func TestArchitectureToolRoute(t *testing.T) {
 	for name, req := range others {
 		req.AgentId, req.StartId, req.RunId, req.CallId = architectureAgent, architectureStart, testRun, "other-"+name
 		reply, err := f.call(t, req)
-		if err != nil || reply.GetRefusal() == nil || reply.GetRefusal().GetSentence() != "The Architecture agent has only the Architecture tools." {
-			t.Errorf("The Architecture agent's %s returned %v, %v, want the refusal of the route.", name, reply, err)
+		if err != nil || reply.GetRefusal().GetKind() != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED {
+			t.Errorf("The Architecture agent's %s returned %v, %v, want the refusal of its assignment.", name, reply, err)
 		}
 	}
 	if n := f.receipts(t, architectureAgent); n != 0 {

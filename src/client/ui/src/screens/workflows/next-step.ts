@@ -1,13 +1,13 @@
 import * as wf from '../../server/workflows';
 import { t } from '../../texts';
-import { roleName } from './shared';
+import { workName } from './shared';
 
 export type PickerAnchor = { left: number; right: number; top: number; bottom: number };
 export type NextStepRequest = {
   source: string; scope: wf.PhaseScope; anchor: PickerAnchor; trigger: HTMLElement;
   insert?: number; toolbar?: boolean; ghost?: { x: number; y: number }; rules?: number;
 };
-export type NextStepChoice = { id: string; name: string; description: string; group: 'suggested' | 'workers' | 'existing' | 'blank'; phase?: wf.WorkflowPhase; role?: wf.AgentRole; existing?: string };
+export type NextStepChoice = { id: string; name: string; description: string; group: 'suggested' | 'workers' | 'existing' | 'blank'; phase?: wf.WorkflowPhase; agent?: string; existing?: string };
 const phaseWords = (name: string) => name.replace(/^\d+\s+/, '');
 const words = (name: string) => phaseWords(name).trim().toLocaleLowerCase();
 const aliases: Record<string, string> = { 'design and teams': 'design', 'keep running': 'running' };
@@ -21,7 +21,6 @@ export const phaseDescription = (phase: wf.WorkflowPhase) => {
   const kind = phaseKind(phase) as keyof typeof phaseKeys;
   return kind in phaseKeys ? t(`workflows.next.about_${kind === 'hand over' ? 'hand_over' : phaseKeys[kind]}`) : t('workflows.next.existing_hint');
 };
-const workerHints = { [wf.AgentRole.BUILDER]: 'workflows.next.role_2', [wf.AgentRole.TEST_WRITER]: 'workflows.next.role_3', [wf.AgentRole.REVIEWER]: 'workflows.next.role_4', [wf.AgentRole.TEAM_LEAD]: 'workflows.next.role_5' } as const;
 export function nextStepChoices(draft: wf.Workflow, templates: wf.Workflow | null, request: NextStepRequest, query: string): NextStepChoice[] {
   const source = draft.phases.find((p) => p.id === request.source);
   const template = templates?.phases.find((p) => source && phaseKind(p) === phaseKind(source));
@@ -39,7 +38,7 @@ export function nextStepChoices(draft: wf.Workflow, templates: wf.Workflow | nul
       if (suggested.length === 3) break;
     }
   }
-  const workers: NextStepChoice[] = source && request.insert === undefined && !request.toolbar ? [wf.AgentRole.BUILDER, wf.AgentRole.TEST_WRITER, wf.AgentRole.REVIEWER, wf.AgentRole.TEAM_LEAD].map((role) => ({ id: 'worker-' + role, group: 'workers', role, name: roleName(role), description: t(workerHints[role as keyof typeof workerHints]) })) : [];
+  const workers: NextStepChoice[] = source && request.insert === undefined && !request.toolbar ? draft.agents.slice(1).map((a) => ({ id: 'worker-' + a.id, group: 'workers', agent: a.id, name: a.id, description: workName(a.work) })) : [];
   const existing: NextStepChoice[] = draft.phases.filter((p) => p.id !== source?.id && p.id !== (request.insert === undefined ? undefined : draft.moves[request.insert]?.toPhaseId)).map((p) => ({ id: 'existing-' + p.id, group: 'existing', name: p.name, description: phaseDescription(p), phase: p, existing: p.id }));
   const blank: NextStepChoice = { id: 'blank', group: 'blank', name: t('workflows.next.blank'), description: t('workflows.next.blank_hint') };
   const matches = (c: NextStepChoice) => (c.name + ' ' + c.description).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
@@ -49,8 +48,8 @@ export function nextStepChoices(draft: wf.Workflow, templates: wf.Workflow | nul
 // A picker action always changes a copy in one operation. The editor owns its undo snapshot.
 export function applyNextStep(draft: wf.Workflow, templates: wf.Workflow | null, request: NextStepRequest, choice: NextStepChoice): { next: wf.Workflow; phase: string; block?: string; transition?: number; message: string; blank?: boolean } {
   const next = wf.copyWorkflow(draft), source = next.phases.find((p) => p.id === request.source);
-  if (choice.role !== undefined && source) {
-    const block = wf.newBlock(next, choice.name); block.role = choice.role; source.blocks.push(block);
+  if (choice.agent !== undefined && source) {
+    const block = wf.newBlock(next, choice.name); block.agent = choice.agent; source.blocks.push(block);
     return { next, phase: source.id, block: block.id, message: t('workflows.next.added_worker', { name: choice.name, source: phaseWords(source.name) }) };
   }
   let phase = next.phases.find((p) => p.id === choice.existing);
@@ -62,7 +61,7 @@ export function applyNextStep(draft: wf.Workflow, templates: wf.Workflow | null,
       const copy = wf.copyWorkflow(templates).phases.find((p) => p.id === choice.phase!.id)!;
       phase.lane = copy.lane; phase.steps = copy.steps;
       const taken = wf.identifiers(next); taken.add(phase.id);
-      phase.blocks = copy.blocks.map((b) => { b.id = wf.newId('block', taken); taken.add(b.id); return b; });
+      phase.blocks = copy.blocks.map((b) => { b.id = wf.newId('block', taken); taken.add(b.id); if (!next.agents.some((a) => a.id === b.agent)) b.agent = wf.leadOf(next, phase!); return b; });
     }
     next.phases.splice(source ? next.phases.indexOf(source) + 1 : next.phases.length, 0, phase);
   }

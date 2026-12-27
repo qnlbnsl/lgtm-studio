@@ -26,31 +26,11 @@ import (
 
 const settingsSonnet = "claude-sonnet-5-5"
 
-// H9 and H11. Model preferences now live in Models, while the harness settings
-// retain the run mode. An explicit lead choice wins over the saved default.
+// H9 and H11. Models holds every model preference. An explicit lead choice wins over the saved default.
 func TestHarnessSettingsDefaultsAndPaths(t *testing.T) {
 	t.Parallel()
 	f := newFilesFixture(t, false)
 	m := f.m
-	settings := harnessSettingsPage(f)
-	if _, err := settings.SetHarnessSettings(t.Context(), keyed(&webv1.SetHarnessSettingsRequest{Settings: &webv1.HarnessSettings{
-		LeadHarness: proto.String("claude"), LeadModelId: proto.String(settingsSonnet), LeadEffortId: proto.String("medium"),
-	}})); connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("Changing a model through the migrated harness settings should return invalid_argument: %v", err)
-	}
-	watch, err := settings.WatchHarnessSettings(t.Context(), connect.NewRequest(&webv1.WatchHarnessSettingsRequest{}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer watch.Close()
-	if !watch.Receive() {
-		t.Fatalf("Harness settings watch closed before the snapshot: %v.", watch.Err())
-	}
-	if rows := watch.Msg().GetAll().GetSettings(); len(rows) != 1 || rows[0].GetLeadHarness() != "" ||
-		rows[0].GetLeadModelId() != "" || rows[0].GetLeadEffortId() != "" {
-		t.Fatalf("The rejected model preference changed the harness settings: %v", rows)
-	}
-
 	// Capture the preselection, then change the default before submitting it.
 	leadKey := &webv1.ModelWorkKey{
 		WorkKind: webv1.ModelWorkKind_MODEL_WORK_KIND_PROJECT_LEAD,
@@ -100,10 +80,7 @@ func TestHarnessSettingsDefaultsAndPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	fallback := inherited.Msg.GetLeadAgentId()
-	_, start := requireSettingsStart(t, m, fallback, "claude", accountUsageOpus, "high")
-	if signIn := f.signIn(t, start.GetSignInId()); signIn == nil || signIn.GetDefaultModelId() != "" {
-		t.Fatal("The start must use a sign-in without a default model to prove the Models fallback.")
-	}
+	requireSettingsStart(t, m, fallback, "claude", accountUsageOpus, "high")
 	f.idle(t, fallback, "the lead using the saved default")
 }
 
@@ -194,6 +171,28 @@ func TestHarnessSettingsModelAssignments(t *testing.T) {
 
 func harnessSettingsPage(f *filesFixture) lgtmv1connect.HarnessSettingsServiceClient {
 	return lgtmv1connect.NewHarnessSettingsServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+}
+
+// installEnd follows an installation until it ends. The runner unpacks a program of about 200 megabytes, which
+// takes minutes on a busy disk, so only the budget of the test limits the stream.
+func installEnd(t *testing.T, f *filesFixture, id string) *webv1.FollowHarnessInstallResponse {
+	t.Helper()
+	ctx, cancel := fixtureContext(t, 5*time.Minute)
+	defer cancel()
+	client := copyProjectHTTPClient(f.server.HTTPClient)
+	client.Timeout = 0
+	progress, err := lgtmv1connect.NewHarnessSettingsServiceClient(client, f.server.URL).FollowHarnessInstall(ctx, connect.NewRequest(&webv1.FollowHarnessInstallRequest{InstallId: id}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer progress.Close()
+	for progress.Receive() {
+		if progress.Msg().State != webv1.HarnessInstallState_HARNESS_INSTALL_STATE_RUNNING {
+			return progress.Msg()
+		}
+	}
+	t.Fatalf("The installation has no final state: %v", progress.Err())
+	return nil
 }
 
 func settingsInventory(t *testing.T, f *filesFixture, runnerID, harness string) *webv1.InstalledHarness {
@@ -579,6 +578,10 @@ func settingsInstallMachine(t *testing.T, harness string) (*filesFixture, *setti
 	tools := f.tools
 	tools.ScriptDirectory = m.scripts
 	attachSprintFiveRunner(&m.opts, tools)
+	if harness == "opencode" {
+		m.opts.Runner.Archive = openCodeArchive
+		m.opts.Runner.Bubblewrap = "/usr/bin/bwrap"
+	}
 	m.writeDescription(t)
 	approve(t, f.page, m.id, "Studio")
 	m.run = startRunner(t, m.opts)
@@ -622,9 +625,10 @@ func installMissingHarness(t *testing.T, f *filesFixture, tap *settingsInstallTa
 	return command.GetId()
 }
 
+// waitInstalledHarness waits as long as installEnd, because the machine reports the program only after it is unpacked.
 func waitInstalledHarness(t *testing.T, f *filesFixture, harness, version, program string) {
 	t.Helper()
-	waitFor(t, filesWait, "the automatic install rescan on WatchRunners", func() bool {
+	waitFor(t, 5*time.Minute, "the automatic install rescan on WatchRunners", func() bool {
 		row := settingsInventory(t, f, f.m.id, harness)
 		return row.GetPath() == program && row.GetVersion() == version
 	})

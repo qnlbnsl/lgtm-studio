@@ -2,7 +2,6 @@ import { create, type DescMessage, type MessageInitShape } from '@bufbuild/proto
 import { Code, ConnectError, createClient, createRouterTransport } from '@connectrpc/connect';
 import { AgentService, WatchAgentsResponseSchema, WatchHarnessChoicesResponseSchema } from '@lgtm/api/agents';
 import { RunnerService } from '@lgtm/api/runners';
-import { MapService } from '@lgtm/api/map';
 import { PreviewService } from '@lgtm/api/preview';
 import { ProjectService, RepositorySchema, WatchProjectsResponseSchema } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
@@ -67,7 +66,6 @@ function standalone(repository: MessageInitShape<typeof RepositorySchema>) {
       projects: { ...createClient(ProjectService, unused), watchProjects: projects.watch },
       clients: createClient(RunnerService, unused),
       session: createClient(SessionService, unused),
-      maps: createClient(MapService, unused),
       previews: createClient(PreviewService, unused),
     },
   };

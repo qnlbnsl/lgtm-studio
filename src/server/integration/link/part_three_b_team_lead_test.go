@@ -98,9 +98,10 @@ func TestPartThreeBTeamLead(t *testing.T) {
 			builderWhere.Head, builderWhere.Branch, teamCommit)
 	}
 
-	// LB4. The team lead's start_worker with the role team lead is refused.
+	// LB4. The team lead's start_worker with the role team lead is refused, because the workflow names no
+	// such start for its place.
 	f.writeArguments(t, teamStart, "nested-arguments", map[string]any{"role": "team_lead", "sprint_id": sprintID, "work_area": "backend"})
-	f.refusedWith(t, teamStart, teamLead, "nested", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD,
+	f.refusedWith(t, teamStart, teamLead, "nested", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED,
 		func(request *linkv1.CallToolRequest) bool {
 			return request.GetStartWorker().GetRole() == linkv1.WorkerRole_WORKER_ROLE_TEAM_LEAD
 		})

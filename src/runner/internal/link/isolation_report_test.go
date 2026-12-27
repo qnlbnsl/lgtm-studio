@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"testing"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -16,6 +17,18 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sandbox"
 )
 
+// writeProgram writes a program that the test runs next. No other test starts a process meanwhile: such a
+// process would hold the file open for writing until its own program begins, and the system refuses to
+// run a file that is open for writing.
+func writeProgram(t *testing.T, path, text string) {
+	t.Helper()
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	if err := os.WriteFile(path, []byte(text), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestScanReportsRestoredIsolationBeforeHarnesses(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" {
@@ -23,9 +36,7 @@ func TestScanReportsRestoredIsolationBeforeHarnesses(t *testing.T) {
 	}
 	home := t.TempDir()
 	program := filepath.Join(home, "bwrap")
-	if err := os.WriteFile(program, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeProgram(t, program, "#!/bin/sh\nexit 1\n")
 	isolation := agents.NewIsolation(t.Context(), agents.IsolationOptions{
 		StateFolder: filepath.Join(home, "state"), Home: home, Bubblewrap: program,
 		Pasta: filepath.Join(home, "missing-pasta"),
@@ -68,9 +79,7 @@ else
   echo 'sandbox-probe ok'
 fi
 `
-	if err := os.WriteFile(program, []byte(restoredProgram), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeProgram(t, program, restoredProgram)
 	if committed, err := r.scanHarnesses(t.Context(), true); err != nil || !committed {
 		t.Fatalf("requested scan committed = %t, error = %v", committed, err)
 	}

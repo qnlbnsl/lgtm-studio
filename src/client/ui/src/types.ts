@@ -22,7 +22,7 @@ export interface FailedMachineRequest {
 export interface Machine {
   id: Id; name: string; role: 'master' | 'worker' | string; status: 'online' | 'offline' | 'pairing' | string;
   failedRequests?: FailedMachineRequest[];
-  here?: boolean; slots: { used: number; limit: number }; address: string; workspace: string; os?: string;
+  slots: { used: number; limit: number }; address: string; workspace: string; os?: string;
   /** A missing timestamp in repository mode is represented by NaN. */
   lastSeen: Ms;
   connectedFor?: number; cpu?: number; mem?: number; cores?: number; ram?: number; version?: string;
@@ -78,8 +78,8 @@ export interface Repo {
 export interface RepoGoal { id: Id; title: string; state: 'done' | 'project' | 'open'; project?: Id; note?: string }
 export type Stage = 'Define' | 'Design' | 'Plan' | 'Build' | 'Review' | 'Hand over' | string;
 export interface Project {
-  /** The choice for each cell of the Extras step. */
-  importExtras?: { cells: Pick<ImportExtraChoice, 'component' | 'part' | 'timing'>[]; suites: string[] };
+  /** The choice for each cell of the Extras step, and how many agents of the import work side by side. */
+  importExtras?: { cells: Pick<ImportExtraChoice, 'component' | 'part' | 'timing'>[]; suites: string[]; agents?: number };
   /** Whether the project is ordinary work, the repository's own project or its import project. */
   kind?: 'import' | string;
   importRequestId?: string;
@@ -87,13 +87,18 @@ export interface Project {
   localImportBase?: string;
   importGithubRepository?: string;
   importStatus?: ImportStatus;
+  importEndRequested?: boolean;
   importScopeReady?: boolean;
   importChoices?: { kind: string; answered: boolean; productLabels: string[] }[];
-  importDiscovery?: { part: string; state: string; workerId: string; detail: string; jobId: string; singleProduct?: boolean }[];
+  importDiscovery?: { part: string; state: string; workerId: string; detail: string; jobId: string; singleProduct?: boolean; waived?: boolean }[];
+  /** Each part of the discovery has its result, or the owner goes on without it. */
+  importDiscoverySettled?: boolean;
   id: Id; repo: Id; name: string; prefix: string; goal: string; stage: Stage; phase: string; branch: string; folder: string;
   machine: Id; lead: Id; shell?: string; createdAt: Ms; hasMocks?: boolean; tests?: string; agentReview?: string;
   archived?: boolean; archiving?: boolean; naming?: boolean; base?: string; fresh?: boolean; merged?: boolean;
-  removedRepositoryName?: string;
+  removedRepositoryName?: string; withoutRepository?: boolean;
+  /** True when the project's workflow has steps and no phases. `stage` is then its step, or how its run ended. */
+  byStep?: boolean; runWord?: { word: string; tone: 'ok' | 'warn' | null };
   /** Project settings: the lead's permissions and the credit setting. */
   permissions?: Record<string, { setting?: string; granted?: boolean }>; removeCredits?: boolean;
   [more: string]: unknown;
@@ -118,6 +123,8 @@ export interface Agent {
   configuration?: { status: string; reason?: string }; models?: (string | { id: string; label?: string })[]; efforts?: (string | { id: string; label?: string })[];
   /** The dialog at which the program of an interactive agent waits in its terminal, and since when (issue 1931). */
   dialog?: string; dialogSince?: Ms;
+  /** The agent is stopped only until the machine has checked the new secret of its sign-in. */
+  renewingSignIn?: boolean;
   [more: string]: unknown;
 }
 
@@ -201,7 +208,7 @@ export interface Post {
   /** What a blocked post holds up, and the request that would clear it. */
   blocks?: string; request?: Id;
   /** Live only: how a closed post ended, and its place in the board's order. */
-  outcome?: string; sequence?: number; wakeRefused?: boolean;
+  outcome?: string; sequence?: number; wakeRefusal?: string;
   [more: string]: unknown;
 }
 
@@ -209,7 +216,7 @@ export interface Post {
 export interface Prefs {
   theme: string; density: string; sidebarFolded: boolean; sidebarWidth: number; panelWidth: number; panelOpen: boolean;
   interfaceFont: 'inter' | 'system'; terminalFontName: string; termFont: number; terminalLigatures: boolean;
-  onlyNeedingYou: boolean; talkWidth: number | null; listWidth: number | null; listOpen: boolean; termOpen: boolean; peek: boolean; pinned: Id[];
+  onlyNeedingYou: boolean; talkWidth: number | null; listWidth: number | null; listOpen: boolean; termOpen: boolean; pinned: Id[];
   // The add-on placements saved by the project grid also apply to its repository.
   projectCenter: { widget: string; size: string; columns?: number; height?: number }[] | null;
   repoCenterHidden: string[];
@@ -251,6 +258,8 @@ export interface JoiningRunner {
   id: Id; host: string; address: string; os: string; cores: number; ram: number; tokenId: string;
   /** True when the server marked it as the machine that runs the server, from the token of its own command. */
   hostsServer?: boolean;
+  /** Its first start after the approval, with the name that the owner gave it and the time of the approval. */
+  start?: { name: string; since: Ms };
 }
 export interface Session { status: 'checking' | 'in' | 'out' | 'rejected' | 'expired' | 'unavailable' | string; firstRun: boolean; [more: string]: unknown }
 export interface Connection {
@@ -307,8 +316,8 @@ export interface State {
   prefs: Prefs; drafts: Record<string, string>; expanded: Record<string, boolean>;
   inspecting: Record<Id, string>; toasts: Toast[]; dialog: DialogState | null;
   settings: Settings; ui: UiState; harnessCatalog: Record<string, Harness>;
-  // Only the numbers needed for navigation. The end result owns the wording and decisions.
-  pendingProposals?: Map<Id, number[]>;
+  // Only the numbers needed for navigation, with the phase of their project. The end result owns the wording and decisions.
+  pendingProposals?: Map<Id, { phaseId: string; numbers: number[] }>;
   // The records.
   session: Session; conn: Connection;
   server: ServerState; joining: JoiningRunner[];
@@ -322,7 +331,6 @@ export interface State {
   gitUi: GitUi;
   notifications: Notification[];
   usage: UsageState;
-  boardRevision?: number;
  
 }
 

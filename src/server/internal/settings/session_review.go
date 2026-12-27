@@ -75,7 +75,7 @@ SELECT EXISTS (SELECT 1 FROM session_reports WHERE success_session = $1),
 
 func preventionFor(reason string) (string, string) {
 	switch reason {
-	case "signed_out", "account_changed", "account_blocked":
+	case "signed_out", "account_changed", "account_unreadable", "account_blocked":
 		return "The harness could not use the selected account.", "Verify the selected account on the target machine before starting work."
 	case "quota_exhausted":
 		return "The provider usage limit interrupted work.", "Check remaining account capacity before launching a batch and queue work until capacity returns."

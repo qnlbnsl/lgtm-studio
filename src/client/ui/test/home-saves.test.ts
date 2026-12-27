@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, test } from 'vitest';
 import { SaveQueue, sameIntent, type Intent } from '../src/screens/home/saves.ts';
 

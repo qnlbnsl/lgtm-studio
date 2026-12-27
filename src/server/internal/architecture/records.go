@@ -573,17 +573,17 @@ func nextGraphSeq(ctx context.Context, tx *store.Tx, repositoryID string) (int64
 func insertGraph(ctx context.Context, tx *store.Tx, g graphRow, plan, scan []byte) error {
 	_, err := tx.Exec(ctx, `
 INSERT INTO architecture_graphs (id, repository_id, seq, job_id, revision, fingerprint, created_at, agent_reviewed,
-    folder_id, machine_id, machine_name, checkout_path, info, plan, scan, analysis, incomplete_sentence, incomplete_cause)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
+    folder_id, machine_id, machine_name, checkout_path, info, plan, scan, analysis, incomplete_sentence, incomplete_cause, rules)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
 		g.id, g.repositoryID, g.seq, g.jobID, g.revision, g.fingerprint, g.createdAt, g.agentReviewed, g.folderID,
-		g.machineID, g.machineName, g.checkoutPath, g.info, blobArg(plan), blobArg(scan), int32(g.analysis), g.incompleteSentence, g.cause)
+		g.machineID, g.machineName, g.checkoutPath, g.info, blobArg(plan), blobArg(scan), int32(g.analysis), g.incompleteSentence, g.cause, judgeRules)
 	return err
 }
 
 // updateGraphAnalysis stores how far the agent got with a graph, and its new description.
 func updateGraphAnalysis(ctx context.Context, tx *store.Tx, g graphRow) error {
-	_, err := tx.Exec(ctx, `UPDATE architecture_graphs SET analysis = $2, incomplete_sentence = $3, info = $4, incomplete_cause = $5 WHERE id = $1`,
-		g.id, int32(g.analysis), g.incompleteSentence, g.info, g.cause)
+	_, err := tx.Exec(ctx, `UPDATE architecture_graphs SET analysis = $2, incomplete_sentence = $3, info = $4, incomplete_cause = $5, rules = $6 WHERE id = $1`,
+		g.id, int32(g.analysis), g.incompleteSentence, g.info, g.cause, judgeRules)
 	return err
 }
 
@@ -591,7 +591,7 @@ func updateGraphAnalysis(ctx context.Context, tx *store.Tx, g graphRow) error {
 // each item first.
 func listDescriptions(ctx context.Context, q querier, repositoryID string) ([]graph.Description, error) {
 	rows, err := q.Query(ctx, `
-SELECT item, fingerprint, signature, label, summary, technical, review FROM architecture_descriptions WHERE repository_id = $1
+SELECT item, fingerprint, signature, label, summary, technical, review, refused FROM architecture_descriptions WHERE repository_id = $1
 ORDER BY item, seq DESC`, repositoryID)
 	if err != nil {
 		return nil, err
@@ -600,7 +600,7 @@ ORDER BY item, seq DESC`, repositoryID)
 	var out []graph.Description
 	for rows.Next() {
 		var d graph.Description
-		if err := rows.Scan(&d.Item, &d.Fingerprint, &d.Signature, &d.Label, &d.Summary, &d.Technical, &d.Review); err != nil {
+		if err := rows.Scan(&d.Item, &d.Fingerprint, &d.Signature, &d.Label, &d.Summary, &d.Technical, &d.Review, &d.Refused); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
@@ -616,13 +616,13 @@ const keptDescriptions = 4
 // description of the agent clears the mark of one that followed a renamed item.
 func saveDescription(ctx context.Context, tx *store.Tx, repositoryID, jobID string, d graph.Description, at time.Time) error {
 	_, err := tx.Exec(ctx, `
-INSERT INTO architecture_descriptions (repository_id, item, fingerprint, signature, label, summary, technical, review, job_id, updated_at, seq)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+INSERT INTO architecture_descriptions (repository_id, item, fingerprint, signature, label, summary, technical, review, job_id, updated_at, refused, seq)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
     (SELECT COALESCE(max(seq), 0) + 1 FROM architecture_descriptions WHERE repository_id = $1))
 ON CONFLICT (repository_id, item, fingerprint) DO UPDATE SET signature = EXCLUDED.signature,
-    label = EXCLUDED.label, summary = EXCLUDED.summary, technical = EXCLUDED.technical, review = EXCLUDED.review, job_id = EXCLUDED.job_id,
+    label = EXCLUDED.label, summary = EXCLUDED.summary, technical = EXCLUDED.technical, review = EXCLUDED.review, job_id = EXCLUDED.job_id, refused = EXCLUDED.refused,
     updated_at = EXCLUDED.updated_at, seq = EXCLUDED.seq`,
-		repositoryID, d.Item, d.Fingerprint, d.Signature, d.Label, d.Summary, d.Technical, d.Review, jobID, at)
+		repositoryID, d.Item, d.Fingerprint, d.Signature, d.Label, d.Summary, d.Technical, d.Review, jobID, at, d.Refused)
 	if err != nil {
 		return err
 	}
@@ -633,12 +633,41 @@ DELETE FROM architecture_descriptions WHERE repository_id = $1 AND item = $2 AND
 	return err
 }
 
+// dropLeftOut forgets which items the agents left without a description, and lets the graphs be
+// drawn again.
+func dropLeftOut(ctx context.Context, tx *store.Tx, repositoryID string) error {
+	tag, err := tx.Exec(ctx, `DELETE FROM architecture_descriptions WHERE repository_id = $1 AND label = '' AND summary = ''`, repositoryID)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return bumpCorrections(ctx, tx, repositoryID)
+}
+
 // savePlanDescriptions saves the plan's descriptions that a graph counted, with the fingerprints
 // of their items, so that a later refresh asks again for a file whose interface changed.
 func savePlanDescriptions(ctx context.Context, tx *store.Tx, repositoryID, jobID string, reader graph.Reader, at time.Time) error {
 	for _, d := range reader.PlanDescriptions() {
 		if err := saveDescription(ctx, tx, repositoryID, jobID, d, at); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// saveRefusals saves why the texts that a graph refused for the first time do not count. A refused
+// text of the plan is saved with its reason, because the plan itself keeps no mark.
+func saveRefusals(ctx context.Context, tx *store.Tx, repositoryID, jobID string, reader graph.Reader, at time.Time) error {
+	for _, d := range reader.Refused() {
+		tag, err := tx.Exec(ctx, `
+UPDATE architecture_descriptions SET refused = $4 WHERE repository_id = $1 AND item = $2 AND fingerprint = $3`,
+			repositoryID, d.Item, d.Fingerprint, d.Refused)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			if err := saveDescription(ctx, tx, repositoryID, jobID, d, at); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -700,13 +729,16 @@ UPDATE architecture_graphs SET scan = (SELECT scan FROM architecture_graphs WHER
 	return err
 }
 
-// A discovery assignment keeps its board for the full history window.
-// A redraw moves the scan to the newer graph with the same job identifier.
+// A graph that an import refers to stays with its scan, because a refresh compares with that scan.
+// A redraw moves the scan to the newer graph with the same job identifier. A job that only describes
+// the parts of an earlier graph names that graph instead.
 func (s *Service) pruneGraphs(ctx context.Context, tx *store.Tx, repositoryID string) error {
 	keepImports := ""
 	if s.importModels != nil {
-		keepImports = ` AND NOT EXISTS (SELECT 1 FROM import_discovery d
-           WHERE d.part='architecture' AND d.job_id<>'' AND d.job_id=architecture_graphs.job_id)`
+		keepImports = ` AND NOT (scan IS NOT NULL AND (EXISTS (SELECT 1 FROM import_discovery d
+           WHERE d.part='architecture' AND d.job_id<>'' AND d.job_id=architecture_graphs.job_id)
+        OR EXISTS (SELECT 1 FROM import_discovery d JOIN architecture_jobs j ON j.id=d.job_id
+           WHERE d.part='architecture' AND architecture_graphs.id IN (j.graph_id, j.scan_graph_id))))`
 	}
 	if _, err := tx.Exec(ctx, `
 UPDATE architecture_graphs SET scan = NULL WHERE repository_id = $1 AND scan IS NOT NULL AND seq NOT IN (
@@ -716,7 +748,7 @@ UPDATE architecture_graphs SET scan = NULL WHERE repository_id = $1 AND scan IS 
 	}
 	if _, err := tx.Exec(ctx, `
 DELETE FROM architecture_graphs WHERE repository_id = $1 AND seq NOT IN (
-    SELECT seq FROM architecture_graphs WHERE repository_id = $1 ORDER BY seq DESC LIMIT $2)`,
+    SELECT seq FROM architecture_graphs WHERE repository_id = $1 ORDER BY seq DESC LIMIT $2)`+keepImports,
 		repositoryID, int64(keptHistory+1)); err != nil {
 		return err
 	}

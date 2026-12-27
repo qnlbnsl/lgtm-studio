@@ -11,6 +11,7 @@
 // - A clone goes ahead without a signed-in agent, and Done says that its agent starts later.
 // - Agents shows what the server reports: each harness with its version or adapter and whether it is ready,
 //   the agents that the server cannot run yet as "Coming soon", and no approval card for the computer that hosts it.
+import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentService, HarnessDescriptionFailure } from '@lgtm/api/agents';
@@ -471,6 +472,41 @@ firstRun('Skip setup and Open Home leave the first run for Home', async ({ page,
   await expect(page).toHaveURL(/#\/home/);
 });
 
+const startingHost = (approvedAt: number) => ({ id: 'studio', name: 'Workstation', state: RunnerState.JOINING, hostsServer: true, agentLimit: 4,
+  start: { hostName: 'workstation', approvedAt: timestampFromMs(approvedAt) } });
+
+firstRun('Agents names a worker, not this computer, while the hosting computer starts', async ({ page, studio }) => {
+  const { watchRunners } = RunnerService.method;
+  const [host] = studio.server.list(watchRunners);
+  studio.server.set(watchRunners, [startingHost(Date.now()), { ...host, id: 'laptop', name: 'Laptop', hostsServer: false }]);
+  await agents(page, studio);
+  await expect(page.getByText('Starting Workstation…', exact)).toBeVisible();
+  await expect(page.getByText('On Laptop · 0 ready · 2 need a sign-in', exact)).toBeVisible();
+  await expect(page.getByText(/On this computer/)).toHaveCount(0);
+  await page.locator('[data-installed]').filter({ hasText: 'Codex' }).getByRole('button', { name: /^Sign in/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('On Laptop', exact)).toBeVisible();
+  await expect(dialog.getByText('On this computer', exact)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  studio.server.save(watchRunners, host!);
+  await expect(page.getByText('On this computer · 0 ready · 2 need a sign-in', exact)).toBeVisible();
+});
+
+firstRun('Agents stops looking when the only machine has not connected, and does not offer to remove the host', async ({ page, studio }) => {
+  const { watchRunners } = RunnerService.method;
+  studio.server.set(watchRunners, [startingHost(Date.now())]);
+  await agents(page, studio);
+  await expect(page.getByText('Looking for agents…', exact)).toBeVisible();
+  // The change to the late state happens on the open page.
+  studio.server.save(watchRunners, startingHost(Date.now() - 56_000));
+  await expect(page.getByText('Workstation has not connected', exact)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText('Looking for agents…', exact)).toHaveCount(0);
+  await expect(page.locator('.gs-step .auth-spin')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Remove/ })).toHaveCount(0);
+  studio.server.save(watchRunners, startingHost(Date.now()));
+  await expect(page.getByText('Looking for agents…', exact)).toBeVisible();
+});
+
 firstRun('Agents combines installed and available agents in a searchable directory', async ({ page, studio }, info) => {
   await agents(page, studio);
   if (info.project.name === 'desktop') await expect(page.getByText('Personal · step 1 of 5', exact)).toBeVisible();
@@ -662,7 +698,8 @@ guidedTest('Agents shows the reported agents, approves the hosting computer and 
     clients.register(router);
     router.rpc(RunnerService.method.approveRunner, (body) => {
       approvals.push(body);
-      const client = body.id === host.id ? { ...host, name: body.name }
+      const client = body.id === host.id ? { ...pendingHost, name: body.name, state: RunnerState.JOINING,
+        start: { hostName: pendingHost.name, approvedAt: timestampFromMs(Date.now()) } }
         : { id: body.id, name: body.name, state: RunnerState.OFFLINE, agentLimit: 4 };
       clients.attempts.at(-1)!.send({ change: { case: 'saved', value: client } });
       return { client };
@@ -721,7 +758,12 @@ guidedTest('Agents shows the reported agents, approves the hosting computer and 
     // The computer that hosts the server is approved without a card, under the name that the card offers. The laptop,
     // which joined with a token from the Machines page, still waits for the owner.
     await expect.poll(() => approvals.map(({ id, name }) => ({ id, name }))).toEqual([{ id: 'host', name: 'Buildserver' }]);
+    // It is no machine with agents before it is ready for the first time.
     const waiting = page.getByRole('region', { name: 'Waiting for approval', ...exact });
+    await expect(waiting.getByRole('listitem')).toHaveCount(2);
+    await expect(waiting.getByRole('status')).toHaveText('Starting Buildserver…');
+    await expect(page.locator('[data-installed]')).toHaveCount(0);
+    clients.attempts.at(-1)!.send({ change: { case: 'saved', value: host } });
     await expect(waiting.getByRole('listitem')).toHaveCount(1);
     await expect(waiting).toContainText('laptop');
     await expect(waiting).not.toContainText('buildserver');
@@ -746,12 +788,12 @@ guidedTest('Agents shows the reported agents, approves the hosting computer and 
     await expect(cursor).toContainText('Ready');
     await expect(cursor.getByRole('button')).toHaveText(['Add account']);
 
-    // The server installs Antigravity CLI. The other agents of the registry and a custom ACP agent are coming soon.
+    // The server installs Antigravity CLI and OpenCode. The other agents of the registry and a custom ACP agent are coming soon.
     const more = page.getByRole('list', { name: 'Agents', ...exact }).locator('[data-available]');
     await expect(more.locator('b')).toHaveText(['Amp', 'Antigravity CLI', 'GitHub Copilot', 'Grok Build', 'Kiro CLI', 'OpenCode', 'Pi']);
     await expect(page.getByRole('button', { name: 'Add Antigravity CLI', ...exact })).toBeEnabled();
     await expect(more.filter({ hasText: 'Antigravity CLI' })).not.toContainText('Coming soon');
-    for (const name of ['OpenCode', 'GitHub Copilot', 'Pi', 'Kiro CLI', 'Grok Build', 'Amp']) {
+    for (const name of ['GitHub Copilot', 'Pi', 'Kiro CLI', 'Grok Build', 'Amp']) {
       const card = more.filter({ has: page.getByText(name, exact) });
       await expect(card.getByRole('button', { name: `Add ${name}, coming soon`, ...exact })).toBeDisabled();
       await expect(card).toContainText('Coming soon');
@@ -773,6 +815,15 @@ guidedTest('Agents shows the reported agents, approves the hosting computer and 
     await page.mouse.wheel(0, -2000);
     await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeInViewport();
     await page.setViewportSize(viewport);
+
+    await page.getByRole('button', { name: 'Add OpenCode', ...exact }).click();
+    const local = page.getByRole('dialog', { name: 'Install OpenCode', ...exact });
+    await expect(local).toContainText('1.19.6');
+    const configure = local.getByRole('button', { name: 'Configure and test', ...exact });
+    await expect(configure).toBeDisabled();
+    await local.getByLabel('Local model base URL', { exact: false }).fill(server.origin + '/v1');
+    await expect(configure).toBeEnabled();
+    await local.getByRole('button', { name: 'Cancel', ...exact }).click();
 
     // A later scan without Cursor offers its verified install on this machine.
     clients.attempts.at(-1)!.send({ change: { case: 'saved', value: {

@@ -27,7 +27,7 @@ var wantArchitectureTools = []string{
 // other set, and no repository chat, lists one of them.
 func TestArchitectureToolSet(t *testing.T) {
 	t.Parallel()
-	scope := toolScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE}
+	scope := testScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE}.scope()
 	if !slices.Equal(scope.names(), wantArchitectureTools) {
 		t.Fatalf("the Architecture set names %q, want %q", scope.names(), wantArchitectureTools)
 	}
@@ -52,7 +52,7 @@ func TestArchitectureToolSet(t *testing.T) {
 		if set == linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE {
 			continue
 		}
-		for _, other := range []toolScope{{toolSet: set}, {toolSet: set, repositoryChat: true}} {
+		for _, other := range []testScope{{toolSet: set}, {toolSet: set, repositoryChat: true}} {
 			for _, name := range other.names() {
 				if strings.HasPrefix(name, "architecture_") {
 					t.Errorf("the set %s (repository chat %t) lists %s", set, other.repositoryChat, name)

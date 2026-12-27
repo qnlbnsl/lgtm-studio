@@ -55,7 +55,7 @@ func TestStartReviewerThroughTools(t *testing.T) {
 	f := newBoardToolsFixture(t, workers.fakeWorkers)
 	// The Teams part over this stand-in, with a Board over the fixture's store.
 	f.part = teams.NewWithWorkers(workers)
-	f.part.SetBoard(board.New(f.db, nil, workflow.NewService(f.db, workflow.New("", nil))))
+	f.part.SetBoard(board.New(f.db, nil, workflow.NewService(f.db)))
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, "ALTER TABLE agents ADD COLUMN branch text")
 		return err

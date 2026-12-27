@@ -3,7 +3,6 @@ package agents
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -18,6 +17,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // architectureChatFixture is the Agents part on SQLite in the process, with one approved machine
@@ -30,14 +31,7 @@ type architectureChatFixture struct {
 func newArchitectureChatFixture(t *testing.T) *architectureChatFixture {
 	t.Helper()
 	ctx := t.Context()
-	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "agents.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx, machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), chats.Migrations()); err != nil {
-		t.Fatalf("The schema could not migrate on SQLite: %v", err)
-	}
+	db := migrated.OpenSQLite(t, machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), workflow.Migrations(), chats.Migrations())
 	f := &leadRecordsFixture{db: db, registry: machines.NewRegistry()}
 	machine := f.machine(t)
 	commands := resumeCommandFixture{&actionCommandsDouble{
@@ -162,7 +156,7 @@ func TestSQLiteArchitectureChatStart(t *testing.T) {
 	var agentID string
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		agentID, err = f.service.StartArchitectureChat(ctx, tx, chatID, f.request(opening))
+		agentID, err = f.service.StartArchitectureChat(ctx, tx, chatID, "repository", f.request(opening))
 		return err
 	}); err != nil {
 		t.Fatalf("The Architecture agent did not start without a web session: %v", err)
@@ -264,7 +258,7 @@ func TestSQLiteArchitectureChatSendAndStop(t *testing.T) {
 	var agentID string
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		agentID, err = f.service.StartArchitectureChat(ctx, tx, chatID, f.request("Read the scan."))
+		agentID, err = f.service.StartArchitectureChat(ctx, tx, chatID, "repository", f.request("Read the scan."))
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -507,7 +501,7 @@ func TestSQLiteArchitectureChatThroughLink(t *testing.T) {
 		t.Fatalf("An ordinary global chat did not reach the start gate, so the fixture is wrong: %v", err)
 	}
 	err = f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		_, err := f.service.StartArchitectureChat(ctx, tx, recordsID(t), f.request("Read the scan."))
+		_, err := f.service.StartArchitectureChat(ctx, tx, recordsID(t), "repository", f.request("Read the scan."))
 		return err
 	})
 	if errors.Is(err, link.ErrInvalidMessage) {
@@ -515,6 +509,32 @@ func TestSQLiteArchitectureChatThroughLink(t *testing.T) {
 	}
 	if !errors.Is(err, errResumeNotReady) {
 		t.Fatalf("The start of the Architecture agent did not reach the start gate: %v", err)
+	}
+}
+
+// TestSQLiteArchitectureChatNamesARefusedAccount lets the Architecture part tell an account that is
+// signed out or out of usage from a refusal that passes, and keeps the sentence for the person.
+func TestSQLiteArchitectureChatNamesARefusedAccount(t *testing.T) {
+	t.Parallel()
+	f := newArchitectureChatFixture(t)
+	hooks := f.service.signIns
+	hooks.StartStanding = func(context.Context, machines.Querier, string, string, string) (StartStanding, error) {
+		return StartStanding{Refused: "The account is signed out."}, nil
+	}
+	f.service.SetSignIns(hooks)
+	err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := f.service.StartArchitectureChat(ctx, tx, recordsID(t), "repository", f.request("Read the scan."))
+		if !errors.Is(err, machines.ErrAccountRefused) {
+			t.Errorf("The refusal does not name the account: %v", err)
+		}
+		var public *connect.Error
+		if !errors.As(err, &public) || public.Message() != "The account is signed out." {
+			t.Errorf("The sentence for the person is lost: %v", err)
+		}
+		return err
+	})
+	if err == nil {
+		t.Fatal("The start was not refused.")
 	}
 }
 
@@ -526,7 +546,7 @@ func TestSQLiteArchitectureChatWakesIdleAgent(t *testing.T) {
 	var agentID string
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		agentID, err = f.service.StartArchitectureChat(ctx, tx, recordsID(t), f.request("Read the scan."))
+		agentID, err = f.service.StartArchitectureChat(ctx, tx, recordsID(t), "repository", f.request("Read the scan."))
 		return err
 	}); err != nil {
 		t.Fatal(err)

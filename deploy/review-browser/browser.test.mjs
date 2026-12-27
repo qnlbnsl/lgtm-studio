@@ -454,6 +454,35 @@ test('a playing stream provides progression evidence separately from a pause con
   assert.deepEqual(view.changes, [false, true])
 })
 
+test('a blocked frame survives a second click that closes it or opens another page', async t => {
+  const { inspect } = await fixture(t, (req, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    res.setHeader('Content-Security-Policy', "frame-src blob: data:")
+    if (req.url.endsWith('/next')) return res.end('<p>Next page</p>')
+    res.end(`<button onclick="toggle()">Preview</button><a href="next">Next</a>
+      <script>
+        function toggle() {
+          const frame = document.querySelector('iframe')
+          if (frame) return frame.remove()
+          const preview = document.createElement('iframe')
+          preview.src = 'https://external.invalid/frame?private'
+          document.body.append(preview)
+        }
+      </script>`)
+  })
+  for (const second of ['button', 'a']) {
+    const report = await inspect('demo', ['button', second])
+    assert.deepEqual(report.changes, [true, true])
+    assert.equal(report.before.frames, undefined)
+    assert.equal(report.after.frames, undefined)
+    assert.equal(report.after.text, second === 'button' ? report.before.text : 'Next page')
+    assert.deepEqual(report.frames.blocked, [1])
+    assert.equal(report.runtimeFailure, undefined)
+    assert.deepEqual(report.errors, [])
+    assert.doesNotMatch(JSON.stringify(report), /external\.invalid|private/)
+  }
+})
+
 test('managed and saved previews inspect local frames without trusting a rendered toolbar', async t => {
   const requests = []
   const { inspect } = await fixture(t, (req, res) => {
@@ -470,6 +499,7 @@ test('managed and saved previews inspect local frames without trusting a rendere
       <iframe id="plan"></iframe><iframe src="data:text/html,%3Cp%3ERequests%3C/p%3E"></iframe>
       <script>
         const plan = document.getElementById('plan')
+        if (location.pathname.includes('empty')) console.error('Framing a page violates the following Content Security Policy directive')
         plan.src = ${req.url.includes('blocked') ? "'https://external.invalid/frame?private'" :
           req.url.includes('empty') ? "'data:text/html,%3Cp%3E%3C/p%3E'" :
             "URL.createObjectURL(new Blob(['<h1>Sidebar</h1>'], { type: 'text/html' }))"}
@@ -484,9 +514,12 @@ test('managed and saved previews inspect local frames without trusting a rendere
     const empty = await inspect(entry + '-empty', [], options)
     assert.equal(empty.before.text, 'Plan toolbar')
     assert.equal(empty.before.frames.populated, 1)
+    assert.equal(empty.before.frames.blocked, undefined)
     assert.equal(empty.runtimeFailure, true)
     const blocked = await inspect(entry + '-blocked', [], options)
-    assert.equal(blocked.runtimeFailure, true)
+    assert.deepEqual(blocked.before.frames.blocked, [2])
+    assert.equal(blocked.runtimeFailure, undefined)
+    assert.deepEqual(blocked.errors, [])
     assert.doesNotMatch(JSON.stringify(blocked), /external\.invalid|private/)
   }
   const nested = await inspect('nested', ['button'], first)

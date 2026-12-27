@@ -13,7 +13,7 @@ The owner also decided on 2026-12-20 that this work is separate from the microph
 The desktop today selects what it starts from a setting named `profile`.
 A person sets it in a configuration file or an environment variable and restarts the app.
 No screen offers it.
-See [the profile table](../../src/desktop/README.md#choose-what-runs-on-this-computer) and [its code](../../src/desktop/settings.mjs).
+See [the profile table](../../src/client/electron/README.md#choose-what-runs-on-this-computer) and [its code](../../src/client/electron/settings.mjs).
 
 The owner did not ask for profiles.
 The owner's intent is one choice on the first screen, which the app then remembers.
@@ -82,7 +82,7 @@ The app stays in the tray, and its services keep running, so agents continue.
 **Stop and Quit ends the services that the app started.**
 The app stops them and exits.
 A separately started server keeps running.
-This matches [the present close and quit behavior](../../src/desktop/README.md#close-the-window-or-quit-studio).
+This matches [the present close and quit behavior](../../src/client/electron/README.md#close-the-window-or-quit-studio).
 
 ## What happens to the profiles
 
@@ -121,7 +121,7 @@ The app can ask for confirmation first, as Quit does today, or it can stop them 
 
 **How enrollment gets its invitation.**
 Today a person creates an invitation in Machines and gives the client a file that holds it.
-See `enroll` in [the native launcher](../../src/desktop/native.mjs).
+See `enroll` in [the native launcher](../../src/client/electron/native.mjs).
 Enrolling without that step means the desktop requests an invitation itself after sign-in.
 That needs a call the server does not offer to the website today.
 

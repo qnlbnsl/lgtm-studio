@@ -66,6 +66,9 @@ message ServeReady {}
 
 // MachineCall is one call of the server to the machine.
 message MachineCall {
+  // Field 34 read the codebase map, which the Architecture page replaced.
+  reserved 34;
+  reserved "stat_map";
   // The identifier of the call, a lowercase UUID.
   string call_id = 1;
   // True when the call changes the checkout or the machine.
@@ -122,8 +125,6 @@ message MachineCall {
     GitDiffStat git_diff_stat = 32;
     // Pass one request to a running preview. Sprint G.
     HttpExchange http_exchange = 33;
-    // Read the facts of the codebase map. Sprint G.
-    StatMap stat_map = 34;
     // Resolve paths at a commit to their objects. Sprint H.
     ResolveObjects resolve_objects = 35;
     // Read the facts of one file. Sprint H.
@@ -160,6 +161,9 @@ message MachineCall {
 
 // CallReply heads the result of a call. A reply arm has the number of its call's arm.
 message CallReply {
+  // Field 34 read the codebase map, which the Architecture page replaced.
+  reserved 34;
+  reserved "stat_map";
   // The identifier of the call.
   string call_id = 1;
   // The result. Exactly one is present.
@@ -214,8 +218,6 @@ message CallReply {
     GitDiffStatReply git_diff_stat = 32;
     // The head of the preview's response, which precedes its body.
     HttpResponseHead http_exchange = 33;
-    // The facts of the codebase map.
-    MapStat stat_map = 34;
     // The objects of the paths.
     ResolvedObjects resolve_objects = 35;
     // The facts of the file.
@@ -253,6 +255,9 @@ message CallError {
   CallErrorKind kind = 1;
   // A fixed sentence of at most 256 bytes.
   string detail = 2;
+  // The name of a file that the runner left beside the target of a refused write. It holds an edit that
+  // another program saved during the write. Empty otherwise.
+  string kept_file = 200;
 }
 
 // CallErrorKind is the fixed kind of a failed call.
@@ -328,6 +333,8 @@ message CallCredit {
 message ListFolder {
   // The folder relative to the checkout's root. Empty for the root.
   string path = 1;
+  // A full hexadecimal object name, to list the folder at a commit. Absent for the working tree.
+  optional string commit = 100;
 }
 
 // ListFolderReply holds the entries of a folder.
@@ -1058,7 +1065,7 @@ message GitDiffStatReply {
 }
 
 // HttpExchange passes one request to a running preview. The request body follows as CallBytes.
-// Sprint G.
+// WebSocket calls exchange bytes in both directions after the upgrade.
 message HttpExchange {
   // The identifier of the preview.
   string preview_id = 1;
@@ -1074,6 +1081,8 @@ message HttpExchange {
   UiPageScript capture = 6;
   // Compare paired renders in the request body without navigating.
   bool compare_ui = 7;
+  // A preview GET upgrade. A 101 reply starts a bidirectional CallBytes stream until CallEnd.
+  bool websocket = 120;
 }
 
 // The runner checks that the listening process and accepted connection both
@@ -1099,35 +1108,6 @@ message HttpHeader {
   string name = 1;
   // The header's value.
   string value = 2;
-}
-
-// StatMap reads the facts of the codebase map. Sprint G.
-message StatMap {}
-
-// MapStat holds the facts of the codebase map. Sprint G.
-message MapStat {
-  // True when the map's page exists.
-  bool exists = 1;
-  // The size of the page in bytes.
-  uint64 size = 2;
-  // The time the page last changed.
-  google.protobuf.Timestamp modified_at = 3;
-  // The counts that the map records. Absent when it records none.
-  optional MapCounts counts = 4;
-}
-
-// MapCounts holds the counts that the codebase map records. Sprint G.
-message MapCounts {
-  // The time the map was made.
-  google.protobuf.Timestamp generated_at = 1;
-  // The files of the map.
-  optional uint32 files = 2;
-  // The lines of the map.
-  optional uint32 lines = 3;
-  // The parts of the map.
-  optional uint32 parts = 4;
-  // The links of the map.
-  optional uint32 links = 5;
 }
 
 // ResolveObjects resolves paths at a commit to their objects. Sprint H.
@@ -1301,14 +1281,23 @@ message AddonFolderReply {
 
 // RepositoryScan reads the current checkout without running repository scripts.
 message RepositoryScan {
+  // Inspect the committed branch independently of the current checkout.
+  string trigger_branch = 130;
+  // Probe for an exact event commit without fetching it.
+  string trigger_commit = 131;
   // Omit source discovery and test definitions for the entry check.
   bool setup_only = 1;
   // Scan the committed tree of the import source, independently of the index and working files.
   bool import_snapshot = 2;
+  // Refuse the scan as changed when the checkout's branch does not contain this commit.
+  string contains_commit = 283;
 }
 
 // CommitSetup is limited to the versioned Studio document.
 message CommitSetup {
+  repeated lgtm.v1.StudioActionTrigger action_triggers = 130;
+  // A trigger-only edit requires this clean main branch and preserves the rest of the setup.
+  string trigger_branch = 131;
   string head = 1;
   string summary = 2;
   GitIdentity identity = 3;
@@ -1332,6 +1321,9 @@ message CommitSetup {
   bytes asset_index = 14;
   // Require a committed repository guide before completing a direct import.
   bool require_guide = 15;
+  // The size of the bytes that follow the call. They hold a CommitSetup with the screens, the asset
+  // paths and the asset index, which are then empty here. Zero when the call alone carries them.
+  uint64 assets_size = 280;
 }
 
 // The owner shell holds a clipboard image transferred through CallBytes.

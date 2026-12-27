@@ -9,7 +9,7 @@ import { createContext, type ComponentChildren } from 'preact';
 import { useState, useContext, useEffect } from 'preact/hooks';
 import { Icon, cx, href, ago, useNow, update, store, DAY } from '../lib';
 import {
-  KIND_LABEL, byId, repoOf, agentOf, agentLabel, ownerDecisions, pendingProposals, importRetries, proposalRoute, machineOf,
+  KIND_LABEL, byId, repoOf, agentOf, agentLabel, ownerDecisions, pendingProposals, importRetries, proposalRoute, resultRoute, machineOf,
   roleLabel, requestLabel, routeForAgent, routeForRequest, leadOf, agentWaitWord,
 } from '../data';
 import * as act from '../actions';
@@ -334,9 +334,9 @@ function ProgressBody({ p, now }: { p: Project; now: number }) {
     <dl class="cc-pairs">
       <dt>{t('center.phase.sprints')}</dt><dd>{sprints.length ? t('board.status.sprints_done', { done, count: sprints.length }) : <span class="muted">{t('center.phase.none')}</span>}</dd>
       <dt>{t('center.phase.end_result')}</dt><dd>
-        {count > 0 && <a class="link" href={href(`/p/${p.id}/end-result`)}>{t('board.status.statements_hold', { holds, count })}</a>}
+        {count > 0 && <a class="link" href={href(resultRoute(p.id))}>{t('board.status.statements_hold', { holds, count })}</a>}
         {!count && !pending && <span class="muted">{t('center.phase.not_written')}</span>}
-        {pending > 0 && <div><a class="link" href={href(`/p/${p.id}/end-result`)}>{t('board.end_result.pending', { count: pending })}</a></div>}
+        {pending > 0 && <div><a class="link" href={href(resultRoute(p.id))}>{t('board.end_result.pending', { count: pending })}</a></div>}
       </dd>
     </dl>
   </>;
@@ -646,9 +646,9 @@ function RealProjects({ s, r, now, project }: { s: State; r: Repo; now: number; 
         return <li class="cc-project" key={p.id}>
           <div class="cc-row">
             {/* The link opens the End result itself, also on a phone where a project first shows its conversation. */}
-            <a class="what truncate" href={href(`/p/${p.id}/end-result`)} onClick={showView} title={p.name}>{p.name}</a>
+            <a class="what truncate" href={href(resultRoute(p.id))} onClick={showView} title={p.name}>{p.name}</a>
             {p.branch && <span class="kind mono truncate" title={p.branch}>{p.branch}</span>}
-            {(retry || proposal !== undefined) && <a class="tag warn-text" href={href(proposal === undefined ? `/p/${p.id}/end-result` : proposalRoute(p.id, proposal))} onClick={showView}>{t('chats.waiting')}</a>}
+            {(retry || proposal !== undefined) && <a class="tag warn-text" href={href(proposal === undefined ? resultRoute(p.id) : proposalRoute(p.id, proposal))} onClick={showView}>{t('chats.waiting')}</a>}
             {lead && ((!activity && proposal === undefined && !retry) || wait || lead.state === 'failed') && <span class={cx('tag', lead.state === 'failed' && 'error-text', wait && 'warn-text')}>{wait ?? workerStateWord(lead)}</span>}
             {word && <span class={cx('tag', merge?.state === ProjectMergeState.WAITING_FOR_OWNER && 'warn-text')}>{word}</span>}
           </div>
@@ -735,7 +735,7 @@ function RealNeeds({ s, r, now, project }: { s: State; r: Repo; now: number; pro
     {n === 0 ? <NoRepoRequests r={r} project={project} /> : <ul class="cc-rows">
       {merges.map(({ p, merge }) => <WaitingMerge key={p.id} p={p} merge={merge} now={now} />)}
       {projects.filter((p) => statementCounts.has(p.id)).map((p) => <li key={'result:' + p.id}>
-        <a class="cc-row" href={href(`/p/${p.id}/end-result`)}>
+        <a class="cc-row" href={href(resultRoute(p.id))}>
           <Avatar agent={leadOf(s, p)} s={s} size="sm" status={false} />
           <span class="who truncate">{p.name}</span>
           <span class="what truncate">{t('center.repo_needs.count_questions_about_the_end_result', { count: statementCounts.get(p.id)! })}</span>

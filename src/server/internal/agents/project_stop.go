@@ -19,7 +19,7 @@ import (
 // with it (issue 1537).
 func (s *Service) StopProjectAgents(ctx context.Context, tx *store.Tx, projectID string) error {
 	rows, err := tx.Query(ctx, `
-SELECT DISTINCT machine_id FROM agents WHERE project_id = $1 AND state NOT IN ('failed', 'stopped')`, projectID)
+SELECT machine_id FROM agents WHERE project_id = $1 AND state NOT IN ('failed', 'stopped') UNION SELECT machine_id FROM projects WHERE id = $1`, projectID)
 	if err != nil {
 		return err
 	}
@@ -28,6 +28,17 @@ SELECT DISTINCT machine_id FROM agents WHERE project_id = $1 AND state NOT IN ('
 		return err
 	}
 	slices.Sort(machineIDs)
+	for _, machineID := range machineIDs {
+		if _, err := s.registry.Lock(ctx, tx, machineID); err != nil && !errors.Is(err, machines.ErrNoMachine) {
+			return err
+		}
+	}
+	// No waiting start follows the stop. The project's lead whose first start waits ends here too.
+	if s.Workflows != nil {
+		if err := s.Workflows.CancelWaiting(ctx, tx, projectID); err != nil {
+			return err
+		}
+	}
 	for _, machineID := range machineIDs {
 		machine, err := s.registry.Lock(ctx, tx, machineID)
 		if errors.Is(err, machines.ErrNoMachine) {
@@ -53,10 +64,13 @@ ORDER BY id`, projectID, machineID)
 			return err
 		}
 		for _, lead := range living {
-			if err := s.stopAgent(ctx, tx, machine, lead); err != nil {
+			if err := s.stopByOwner(ctx, tx, machine, lead); err != nil {
 				return err
 			}
 		}
+	}
+	if s.CancelImportMap != nil {
+		return s.CancelImportMap(ctx, tx, projectID)
 	}
 	return nil
 }

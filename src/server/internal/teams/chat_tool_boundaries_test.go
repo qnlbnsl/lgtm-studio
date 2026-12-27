@@ -31,8 +31,8 @@ func TestChatToolBoundaries(t *testing.T) {
 	}
 	// Enabling repository tools also checks for an archived Import lead before dispatch.
 	exec(`
-ALTER TABLE projects ADD COLUMN kind text, ADD COLUMN archived boolean NOT NULL DEFAULT false,
-    ADD COLUMN import_status smallint NOT NULL DEFAULT 1;
+ALTER TABLE projects ADD COLUMN archived boolean NOT NULL DEFAULT false,
+    ADD COLUMN import_status smallint NOT NULL DEFAULT 1, ADD COLUMN import_end_requested boolean DEFAULT false;
 ALTER TABLE agents ADD COLUMN chat_id text, ADD COLUMN chat_retired boolean NOT NULL DEFAULT false,
     ADD COLUMN permission_level integer NOT NULL DEFAULT 2, ADD COLUMN requested_level integer,
     ADD COLUMN architecture_chat boolean NOT NULL DEFAULT false, ADD COLUMN session_id text;
@@ -104,7 +104,7 @@ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id,
 		req := toolCall(testStart, "worker", &linkv1.StartWorkerRequest{})
 		req.AgentId = agent
 		reply := call(req, false)
-		if reply.GetRefusal().Kind != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_LEAD {
+		if reply.GetRefusal().Kind != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_ASSIGNED {
 			t.Fatalf("A chat reached worker management: %v", reply)
 		}
 	}

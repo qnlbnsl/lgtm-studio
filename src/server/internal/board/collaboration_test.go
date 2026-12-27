@@ -22,7 +22,8 @@ func TestReadOnlyWorkerTakesNoEdit(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	level := webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
-	f.board.SetEffectiveLevel(func(context.Context, machines.Querier, string) (webv1.PermissionLevel, error) { return level, nil })
+	read := func(context.Context, machines.Querier, string) (webv1.PermissionLevel, error) { return level, nil }
+	f.board.SetLevels(read, read)
 	inspect := build("Inspect", nil)
 	inspect.Kind = linkv1.TaskKind_TASK_KIND_OTHER
 	tasks := f.add(f.plan(lead, "Reports").GetSprintId(), build("Index", []string{"index.go", "search.go"}), inspect)
@@ -48,6 +49,72 @@ func TestReadOnlyWorkerTakesNoEdit(t *testing.T) {
 	level = webv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE
 	if err := assign(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Only a worker whose session can have no higher level than read only holds a task that only reads. An
+// assignment, a claim and a change of a held task are refused with the way on, and the next ready task of a
+// worker that may edit is one that edits.
+func TestOnlyAReadOnlyWorkerHoldsAReadOnlyTask(t *testing.T) {
+	t.Parallel()
+	for name, fixture := range map[string]func(*testing.T) *fixture{"SQLite": personalWorkflow, "PostgreSQL": newFixture} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			const only, edit = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY, webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
+			f := fixture(t)
+			// The raise of the worker waits: its requests are judged at read only, and it is about to edit.
+			highest := edit
+			f.board.SetLevels(func(context.Context, machines.Querier, string) (webv1.PermissionLevel, error) { return only, nil },
+				func(context.Context, machines.Querier, string) (webv1.PermissionLevel, error) { return highest, nil })
+			inspect := build("Inspect", nil)
+			inspect.ReadOnlyBoundary = true
+			inspect.RequiredCapabilities = []webv1.ModelCapability{webv1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING}
+			other := build("Think", nil)
+			other.Kind = linkv1.TaskKind_TASK_KIND_OTHER
+			tasks := f.add(f.plan(lead, "Reports").GetSprintId(), inspect, other)
+			reads := tasks[0].GetTaskId()
+			assign := func() error {
+				_, err := call(f, func(ctx context.Context, tx *store.Tx) (Assigned, error) {
+					return f.board.AssignTask(ctx, tx, lead, &linkv1.AssignTaskRequest{TaskId: reads, WorkerId: builder1})
+				})
+				return err
+			}
+			refused := func(what string, err error) {
+				t.Helper()
+				if !isRefusal(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST) || !strings.Contains(err.Error(), "Task 1.1 only reads") || !strings.Contains(err.Error(), "start_worker") {
+					t.Errorf("The %s returned %v.", what, err)
+				}
+			}
+			_, claimed := f.claim(builder1, &reads)
+			refused("claim", claimed)
+			refused("assignment", assign())
+			next, err := f.claim(builder1, nil)
+			if err != nil || next.GetTask().GetTask().GetTaskId() != tasks[1].GetTaskId() {
+				t.Fatalf("The worker that may edit claimed %v: %v", next, err)
+			}
+			f.finish(builder1, &linkv1.FinishTaskRequest{TaskId: tasks[1].GetTaskId(), Outcome: linkv1.TaskOutcome_TASK_OUTCOME_HANDOFF, Summary: "Thought."})
+			highest = only
+			if err := assign(); err != nil {
+				t.Fatal(err)
+			}
+			// The lead cannot make a task read-only under a worker that may edit.
+			f.write("open the task for changes", func(ctx context.Context, tx *store.Tx) error {
+				_, err := tx.Exec(ctx, "UPDATE tasks SET read_only_boundary = false WHERE id = $1", reads)
+				return err
+			})
+			update := func() error {
+				_, err := call(f, func(ctx context.Context, tx *store.Tx) (*linkv1.UpdateTaskResult, error) {
+					return f.board.UpdateTask(ctx, tx, lead, &linkv1.UpdateTaskRequest{TaskId: reads, ReadOnlyBoundary: proto.Bool(true)})
+				})
+				return err
+			}
+			highest = edit
+			refused("change of the held task", update())
+			highest = only
+			if err := update(); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 

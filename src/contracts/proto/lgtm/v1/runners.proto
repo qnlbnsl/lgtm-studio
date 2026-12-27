@@ -77,8 +77,8 @@ service RunnerService {
   // SetRunnerAgentLimit sets the limit of agents of a runner, 1 to 8,192, or clears it with 0. It
   // requires Lgtm-Request-Key. Stage 2, part 9.
   rpc SetRunnerAgentLimit(SetRunnerAgentLimitRequest) returns (SetRunnerAgentLimitResponse);
-  // SetRunnerRoles sets whether a runner runs agents, tests or both, and its test slots. Neither
-  // role on gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
+  // SetRunnerRoles sets the runner roles and test slots. An empty selection
+  // gets `invalid_argument`. It requires Lgtm-Request-Key. Stage 2, part 11.
   rpc SetRunnerRoles(SetRunnerRolesRequest) returns (SetRunnerRolesResponse);
 }
 
@@ -135,6 +135,8 @@ message Runner {
   bool runs_agents = 22;
   // True when the runner runs tests. Stage 2, part 11.
   bool runs_tests = 23;
+  // Allows sharing registered websites. Launching commands also requires Agents.
+  bool runs_previews = 120;
   // The number of test jobs at a time. 0 means the number of processors. Stage 2, part 11.
   uint32 test_slots = 24;
   // The processor architecture, such as amd64 or arm64. Absent when unknown. Stage 2, part 11.
@@ -147,6 +149,21 @@ message Runner {
   // The result of the probe of the runner's sandbox. Absent until the runner reported a probe.
   // Stage 2, part 12.
   optional RunnerIsolation isolation = 28;
+  // The first start of the runner. Set from its approval until it is ready for work for the first
+  // time, and absent from then on. A runner with it is never online.
+  RunnerStart start = 29;
+}
+
+// RunnerStart is the first start of an approved runner.
+//
+// It ends when the server has the facts and the harnesses of the runner from a connection of the
+// program that the server hands out. A runner with another program first replaces it and restarts,
+// and its earlier connections do not end the first start.
+message RunnerStart {
+  // The host name of the runner, which it had as its name while it waited for approval.
+  string host_name = 1;
+  // When the owner approved it.
+  google.protobuf.Timestamp approved_at = 2;
 }
 
 // RunnerIsolation is the result of the probe of a runner's sandbox. Stage 2, part 12.
@@ -310,6 +327,8 @@ message ApproveRunnerInvitationRequest {
   // At least one role is on.
   bool runs_agents = 3;
   bool runs_tests = 4;
+  // Allows sharing registered websites. Launching commands also requires Agents.
+  bool runs_previews = 120;
 }
 
 message ApproveRunnerInvitationResponse {
@@ -385,6 +404,8 @@ message RevokeRunnerTokenRequest {
 
 message RevokeRunnerTokenResponse {}
 
+// If all role switches are false or omitted, approval keeps the stored roles.
+// A newly joined runner defaults to Agents only.
 message ApproveRunnerRequest {
   string id = 1;
   // The name the owner gives the runner. Two runners cannot have the same name.
@@ -393,6 +414,8 @@ message ApproveRunnerRequest {
   bool runs_agents = 3;
   // True when the runner runs tests. Stage 2, part 11.
   bool runs_tests = 4;
+  // Allows sharing registered websites. Launching commands also requires Agents.
+  bool runs_previews = 120;
 }
 
 message ApproveRunnerResponse {
@@ -451,6 +474,8 @@ message SetRunnerRolesRequest {
   bool runs_agents = 2;
   // True when the runner runs tests.
   bool runs_tests = 3;
+  // Allows sharing registered websites. Launching commands also requires Agents.
+  bool runs_previews = 120;
   // The number of test jobs at a time. 0 means the number of processors.
   uint32 test_slots = 4;
 }

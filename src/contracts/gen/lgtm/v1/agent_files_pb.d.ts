@@ -1001,7 +1001,7 @@ export declare type GetAgentSetupResponse = Message<"lgtm.v1.GetAgentSetupRespon
   startId: string;
 
   /**
-   * The composed instructions.
+   * The composed instructions, with the guide to its tools that the runner added.
    *
    * @generated from field: string instructions = 2;
    */

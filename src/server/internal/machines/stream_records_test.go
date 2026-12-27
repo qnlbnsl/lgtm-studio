@@ -116,7 +116,7 @@ func TestRevokeClearsOnlyWaitingLinkRows(t *testing.T) {
 				if calls.Load() != 0 || !f.hub.Holds(id, a.ID) {
 					t.Fatal("Revoking an approved machine's token touched its live stream.")
 				}
-				if f.presence.Heartbeat(t.Context(), id, a.ID, &linkv1.Heartbeat{}) != nil {
+				if _, err := f.presence.Heartbeat(t.Context(), id, a.ID, &linkv1.Heartbeat{}); err != nil {
 					t.Fatal("Revocation fenced an approved machine's durable stream.")
 				}
 			} else {

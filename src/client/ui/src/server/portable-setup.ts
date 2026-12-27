@@ -1,5 +1,6 @@
 // The file has a deliberately smaller surface than the settings watch. Build
 // the same plain object on both paths, even if the contract later gains fields.
+import { t } from '../texts';
 import type { PortableSetup } from '@lgtm/api/settings';
 
 export interface SetupFile {
@@ -11,8 +12,8 @@ export interface SetupFile {
   };
 }
 
-const builtins = new Set(['claude', 'codex', 'cursor', 'antigravity']);
-const invalid = () => new Error('Invalid portable setup');
+const builtins = new Set(['claude', 'codex', 'cursor', 'antigravity', 'opencode']);
+const invalid = () => new Error(t('setup.invalid_file'));
 
 function project(setup: SetupFile | PortableSetup): SetupFile {
   const { version, siteCheckIntervalSeconds, checklist } = setup;

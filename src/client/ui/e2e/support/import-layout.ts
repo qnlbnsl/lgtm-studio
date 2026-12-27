@@ -1,7 +1,7 @@
 import { expect, type Page, type TestInfo } from '@playwright/test';
 
 const regions = {
-  discover: ['.dc-map', '.dc-panel', '.dc-head', '.dc-found', '.dc-product:first-of-type .dc-tag', '.dc-log'],
+  discover: ['.dc-map', '.dc-panel', '.dc-head', '.dc-found', '.dc-product:first-of-type .dc-tag', '.dc-parts', '.dc-next button'],
   products: ['.icp-left', '.icp-map', '.topbar .badge.success', '.icp-cards', '.icp-foot', '.icp-foot .primary'],
   extras: ['.ex-main', '.ex-side', '.ex-done', '.ex-table thead', '.ex-options', '.ex-foot', '.ex-actions .primary'],
   import: ['.mc-talk .mc-box', '.ic-body', '.mc-cols', '.mc-talk .mc-thread', '.mc-dock', '.ip-overall', '[data-group="needs"] .ip-head', '[data-group="running"] .ip-head'],
@@ -38,9 +38,7 @@ export async function checkImportLayout(page: Page, info: TestInfo, step: keyof 
       expect(foot!.y + foot!.height).toBeGreaterThanOrEqual(height - 2);
     }
     if (step === 'extras') {
-      const grid = await page.locator('.ex-table').boundingBox();
-      const summary = await page.locator('.ex-sum').boundingBox();
-      expect(summary!.y).toBeGreaterThanOrEqual(grid!.y + grid!.height);
+      expect((await page.locator('.ex-side-body').boundingBox())!.height).toBeGreaterThanOrEqual(200);
       await expect(page.locator('.ex-table').getByRole('radio').first()).toBeInViewport();
     }
     const file = 'ic-' + step + (width === 1280 ? '' : '-1440') + '.png';

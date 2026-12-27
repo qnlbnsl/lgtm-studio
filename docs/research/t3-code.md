@@ -422,7 +422,7 @@ every link, and a guest token cannot reach any other page
 
 **How to borrow.** A link in a phone alert that can only answer that one
 question needs no login system. Check this against rules 3 and 4 of
-[SECURITY.md](../../SECURITY.md) before adopting it; it is a narrow credential
+SECURITY.md before adopting it; it is a narrow credential
 for one action, not a device credential.
 
 **Effort:** S.

@@ -323,11 +323,11 @@ func TestSteerOutcomes(t *testing.T) {
 			settleAgentDouble(t, f.leadReportsFixture, link.Settlement{
 				MachineID: lead.machine, Command: prompt, Outcome: test.outcome,
 			})
-			f.requireMessage(t, lead, 3, 3, "owner", "not_delivered")
-			f.requireNote(t, lead, 4, 3, 6, notDelivered)
-			f.requireWaiting(t, lead)
 			f.requireLastTurn(t, lead, 3)
 			if test.outcome == link.OutcomeExpired {
+				f.requireMessage(t, lead, 3, 3, "owner", "not_delivered")
+				f.requireNote(t, lead, 4, 3, 6, notDelivered)
+				f.requireWaiting(t, lead)
 				f.requireAgent(t, lead, "idle", 0)
 				requireSettlementIntent(t, f.leadReportsFixture, lead, false)
 				return
@@ -337,7 +337,10 @@ SELECT state = 'failed' AND active_turn IS NULL AND failure_reason = 'machine_di
 FROM agents WHERE id = $1`, lead.agent) {
 				t.Error("The timed-out Prompt must fail the lead with machine did not answer and clear its active turn.")
 			}
-			f.requireNote(t, lead, 5, 3, 7, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED)
+			// The machine may have the message, so it waits for the next Resume, which sends it as a possible repeat.
+			f.requireMessage(t, lead, 3, 3, "owner", "sent")
+			f.requireWaiting(t, lead, 3)
+			f.requireNote(t, lead, 4, 3, 5, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED)
 			requireSettlementIntent(t, f.leadReportsFixture, lead, true)
 		})
 	}
@@ -526,7 +529,7 @@ func TestUndeliveredMessageDoesNotWakeSender(t *testing.T) {
 			return err
 		}
 		for range 2 {
-			if err := withholdWaitingMessages(ctx, tx, recipient.agent); err != nil {
+			if err := withholdWaitingMessages(ctx, tx, recipient.agent, true); err != nil {
 				return err
 			}
 		}

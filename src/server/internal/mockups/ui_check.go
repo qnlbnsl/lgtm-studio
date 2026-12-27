@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"image/draw"
 	"image/png"
+	"math"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -23,6 +25,8 @@ type uiRegion struct {
 	Element         string
 	Scores          *pb.UiScores
 	Browser, Design []byte
+	// A picture supplies the element, so the comparators have nothing to measure. The lead decides.
+	Picture bool
 }
 type uiCheck struct {
 	Missing                bool
@@ -30,6 +34,16 @@ type uiCheck struct {
 	Placement, Interaction bool
 	Renders                [][]byte
 	Regions                []uiRegion
+	// The layer that breaks the placement, and the layers that are pictures instead of drawings.
+	Problem, Pictures string
+	blocked           string
+}
+
+func frameLimitation(numbers []int) string {
+	if len(numbers) == 0 {
+		return ""
+	}
+	return "Studio blocked frame " + strings.ReplaceAll(frameNumbers(numbers), ",", ", frame ") + "."
 }
 
 func (s *Service) compareUI(ctx context.Context, j *uiJob, raw []byte) (uiCheck, error) {
@@ -40,6 +54,7 @@ func (s *Service) compareUI(ctx context.Context, j *uiJob, raw []byte) (uiCheck,
 	if check.Missing {
 		return uiCheck{Missing: true}, nil
 	}
+	check.Problem, check.Pictures = uiSentence(check.Problem), uiSentence(check.Pictures)
 	if len(check.Renders) == 0 || len(check.Renders) > 2 || check.Placement && j.Kind == "component" && len(check.Renders) != 2 {
 		return check, errMachineReply
 	}
@@ -69,7 +84,21 @@ func (s *Service) compareUI(ctx context.Context, j *uiJob, raw []byte) (uiCheck,
 	return check, nil
 }
 
-// Keep full-size crops for identity and shrink only the copy sent to the agent.
+// A sentence of the editor can name layers of the page.
+func uiSentence(text string) string {
+	text = strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), "")
+	if len(text) > 1024 {
+		text = strings.ToValidUTF8(text[:1024], "")
+	}
+	return text
+}
+
+// Two copies of this size fit into one answer to the agent.
+const uiCropBytes = 16 << 10
+
+// Keep full-size crops for identity and shrink only the copy sent to the agent, by no more than its
+// size needs. Every pixel of the copy is the average of those that it stands for, so that a line of
+// text or a thin border stays visible in it.
 func uiCrop(data []byte, w, h int) ([]byte, error) {
 	if !uiPNG(data) {
 		return nil, errMachineReply
@@ -78,18 +107,46 @@ func uiCrop(data []byte, w, h int) ([]byte, error) {
 	if err != nil || src.Bounds().Dx() != w || src.Bounds().Dy() != h {
 		return nil, errMachineReply
 	}
-	if len(data) <= 16<<10 {
+	if len(data) <= uiCropBytes {
 		return data, nil
 	}
-	dst := image.NewNRGBA(image.Rect(0, 0, min(w, 60), min(h, 60)))
-	for y := 0; y < dst.Rect.Dy(); y++ {
-		for x := 0; x < dst.Rect.Dx(); x++ {
-			dst.Set(x, y, src.At(x*w/dst.Rect.Dx(), y*h/dst.Rect.Dy()))
+	scale := min(0.95, 1.5*math.Sqrt(uiCropBytes/float64(len(data))))
+	for {
+		dst := shrink(src, max(1, int(float64(w)*scale)), max(1, int(float64(h)*scale)))
+		var b bytes.Buffer
+		if err = png.Encode(&b, dst); err != nil || b.Len() <= uiCropBytes {
+			return b.Bytes(), err
+		}
+		scale *= 0.9
+	}
+}
+
+func shrink(src image.Image, w, h int) image.Image {
+	from := src.Bounds()
+	all, ok := src.(*image.NRGBA)
+	if !ok {
+		all = image.NewNRGBA(from)
+		draw.Draw(all, from, src, from.Min, draw.Src)
+	}
+	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		top, bottom := y*from.Dy()/h, max((y+1)*from.Dy()/h, y*from.Dy()/h+1)
+		for x := range w {
+			left, right := x*from.Dx()/w, max((x+1)*from.Dx()/w, x*from.Dx()/w+1)
+			var sum [4]int
+			for v := top; v < bottom; v++ {
+				for u := left; u < right; u++ {
+					for c := range sum {
+						sum[c] += int(all.Pix[v*all.Stride+u*4+c])
+					}
+				}
+			}
+			for c, value := range sum {
+				dst.Pix[y*dst.Stride+x*4+c] = byte(value / ((bottom - top) * (right - left)))
+			}
 		}
 	}
-	var b bytes.Buffer
-	err = png.Encode(&b, dst)
-	return b.Bytes(), err
+	return dst
 }
 
 func (r uiRegion) evidence() (string, string, string, error) {
@@ -105,7 +162,7 @@ func (r uiRegion) evidence() (string, string, string, error) {
 			count++
 		}
 	}
-	if count == 0 {
+	if count == 0 && !r.Picture {
 		return "", "", "", errMachineReply
 	}
 	verdict := "review"
@@ -219,7 +276,7 @@ func saveUICheck(ctx context.Context, tx *store.Tx, repo, key string, check uiCh
 			return e
 		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest)
+	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5,placement_problem=$6,picture_layers=$7,blocked_frames=$8 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest, check.Problem, check.Pictures, check.blocked)
 	if err != nil {
 		return err
 	}
@@ -242,15 +299,22 @@ var uiVerdicts = map[string]pb.UiVerdict{"review": pb.UiVerdict_UI_VERDICT_REVIE
 
 func uiPage(ctx context.Context, tx *store.Tx, repo, key string, offset uint32) (*pb.CallToolResponse, error) {
 	result := &pb.CheckUiItemResult{}
-	err := tx.QueryRow(ctx, "SELECT placement_ok,interaction_ok,visual_ok FROM ui_items WHERE repository_id=$1 AND item_key=$2 AND checked", repo, key).Scan(&result.PlacementOk, &result.InteractionOk, &result.VisualOk)
+	var problem, pictures, blocked, name, state string
+	err := tx.QueryRow(ctx, "SELECT placement_ok,interaction_ok,visual_ok,placement_problem,picture_layers,blocked_frames,component_name||route,state FROM ui_items WHERE repository_id=$1 AND item_key=$2 AND checked", repo, key).Scan(&result.PlacementOk, &result.InteractionOk, &result.VisualOk, &problem, &pictures, &blocked, &name, &state)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return toolRefusal(errInvalid)
 	}
 	if err != nil {
 		return nil, err
 	}
+	if blocked != "" {
+		result.Problems = append(result.Problems, name+" · "+state+" — "+blocked+" This is a known limitation. Check the rest of the state.")
+	}
 	if !result.PlacementOk {
-		result.Problems = append(result.Problems, "The frame, dimensions or component placements differ from the capture.")
+		result.Problems = append(result.Problems, strings.TrimSpace("The frame, dimensions or component placements differ from the capture. "+problem))
+	}
+	if pictures != "" {
+		result.Problems = append(result.Problems, pictures)
 	}
 	if !result.InteractionOk {
 		result.Problems = append(result.Problems, "The preview state, click destination or prototype links differ from the recording.")
@@ -378,12 +442,14 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 			return toolRefusal(errMachineReply)
 		}
 		comparison.Capture.Browser = live.Browser
+		comparison.Capture.BlockedFrames = live.BlockedFrames
 	}
 	check, err := s.compareUI(ctx, &comparison, raw)
 	if err != nil {
 		return pencilRefusal(err)
 	}
 	check.digest = base
+	check.blocked = frameLimitation(comparison.Capture.BlockedFrames)
 	if check.Interaction {
 		check.Interaction, err = s.uiInteractions(ctx, j, live)
 		if err != nil {
@@ -391,7 +457,10 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 		}
 	}
 	_, current, err := s.uiDocument(ctx, j)
-	if err != nil || !bytes.Equal(base, current) {
+	if err != nil {
+		return pencilRefusal(err)
+	}
+	if !bytes.Equal(base, current) {
 		return pencilRefusal(errPencilChanged)
 	}
 	var reply *pb.CallToolResponse

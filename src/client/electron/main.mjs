@@ -5,7 +5,6 @@ import { app, BrowserWindow, WebContentsView, clipboard, dialog, Menu, MenuItem,
 import { attachBrowser, studioDestination } from './browser.mjs';
 import { createBrowserAccess } from './browser-access.mjs';
 import { chromeTabs, watchChrome, runChrome, runGuest } from './browser-agent.mjs';
-import { debugPanel } from './debug-panel.mjs';
 import { enrolledMachine, privateFile, readComputer, startNative } from './native.mjs';
 import { installedCopy, openAddons } from './addons.mjs';
 import { createDesktop } from './desktop.mjs';
@@ -13,16 +12,19 @@ import { PERSONAL, matches, savedChoice } from './sites.mjs';
 import { watchUpdates } from './updates.mjs';
 import { guardStudioNavigation } from './navigation.mjs';
 import { limitLocalCookie } from './local-sessions.mjs';
-import { packagedInterface, serveChoice } from './hosting.mjs';
+import { interfacePresent, packagedInterface, serveChoice } from './hosting.mjs';
 import { fingerprint, needsLoopback, openLoopback } from './loopback.mjs';
 import { WorkerCancelled } from './windows-worker.mjs';
 import { readSettings } from './settings.mjs';
 import { PRODUCT, WEB_CONTRACT } from './contract.mjs';
 import { startSingleNode } from './single-node.mjs';
+import { personalLogs } from './service-logs.mjs';
 import { installTray } from './tray.mjs';
 import { describeWork, finishLocalWork, stopLocalWork } from './work.mjs';
+import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getServer, signIn as signInCall } from './calls.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const launchFolder = join(here, 'launch');
@@ -31,9 +33,10 @@ const icon = join(launchFolder, 'icon.png');
 const debugLabel = process.env.LGTM_DESKTOP_DEBUG === 'true';
 const macMedia = process.platform === 'darwin' ? systemPreferences : undefined;
 const stopping = new AbortController();
+const logs = personalLogs(BrowserWindow);
 const access = createBrowserAccess({ dataDirectory: () => app.getPath('userData'), dialog, chromeTabs, watchChrome, runChrome, runGuest });
 // `site` is what the window shows. `desktop` exists when the person chooses the installation in the app.
-let addons, debug, settings, tray, primary, loading, service, site, desktop, updates, root, ready = false;
+let addons, settings, tray, primary, loading, service, site, desktop, updates, root, ready = false;
 let startup, animated = Promise.resolve();
 
 /** True for an address of the interface that the window shows. */
@@ -70,18 +73,17 @@ async function signIn(contents) {
   let password;
   try { password = (await privateFile(settings.passwordFile, 4096, settings.resources)).toString('utf8').trim(); } catch { return 'the password file could not be read'; }
   if (!password) return 'the password file is empty';
-  debug.registerSecret(password);
   const code = `(async () => {
-    const call = (method, body) => fetch('/lgtm.v1.SessionService/' + method, {
+    const call = (path, body) => fetch(path, {
       method: 'POST', credentials: 'include',
       headers: { 'content-type': 'application/json', 'connect-protocol-version': '1' },
       body: JSON.stringify(body),
     }).then((r) => r.json());
-    const server = await call('GetServer', {});
+    const server = await call('${getServer}', {});
     if (server.product !== '${PRODUCT}') return 'the address does not answer as an LGTM Studio server, so the password was not sent';
     if (server.contract !== ${WEB_CONTRACT}) return 'the server speaks another contract revision, so the password was not sent';
     if (server.signedIn) return 'already signed in';
-    const reply = await call('SignIn', { password: ${JSON.stringify(password)} });
+    const reply = await call('${signInCall}', { password: ${JSON.stringify(password)} });
     return reply.result === 'SIGN_IN_RESULT_SIGNED_IN' ? 'signed in' : 'the server refused the password';
   })()`;
   try {
@@ -91,19 +93,27 @@ async function signIn(contents) {
   }
 }
 
-/** Resolves true once the website has mounted and painted its first screen, or false if a navigation interrupted it. */
+/**
+ * Resolves 'painted' once the website has mounted and painted its first screen, 'missing' if one of its scripts did
+ * not load, 'empty' if it has mounted nothing after two minutes, or '' if a navigation interrupted it.
+ */
 async function painted(contents) {
   try {
     return await contents.executeJavaScriptInIsolatedWorld(SIGN_IN_WORLD, [{ code: `
       new Promise(resolve => {
+        const end = performance.now() + 120000;
+        const failed = file => file.name.startsWith(location.origin + '/') && /\\.m?js$/.test(new URL(file.name).pathname) &&
+          (!file.responseStatus || file.responseStatus >= 400);
         function check() {
-          if (!document.querySelector('#app > *')) requestAnimationFrame(check);
-          else requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+          if (document.querySelector('#app > *')) requestAnimationFrame(() => requestAnimationFrame(() => resolve('painted')));
+          else if (performance.getEntriesByType('resource').some(failed)) resolve('missing');
+          else if (performance.now() > end) resolve('empty');
+          else setTimeout(check, 50);
         }
         check();
       })` }]);
   } catch {
-    return false;
+    return '';
   }
 }
 
@@ -140,16 +150,14 @@ function createWindow(show, launch, previous) {
   });
   // The owner may type a password here, so the title names the server and no page can change it.
   if (current.server && desktop) win.on('page-title-updated', event => event.preventDefault());
-  debug.attach(win);
   attachBrowser(win, browser, current.owns, blocked);
   primary = win;
   current.attachMicrophone?.(win.webContents);
   tray.track(win);
   const contents = win.webContents;
   guardStudioNavigation(contents, {
-    ownAddress: current.owns, shell, retry: () => loadStudio(win, current), release: child => debug.release(child),
+    ownAddress: current.owns, shell, retry: () => loadStudio(win, current), restart: () => { void explain(win); restartStudio(); },
     attachPopup(child) {
-      debug.attach(child);
       loopback?.frames(child.webContents);
       attachBrowser(child, browser, current.owns, blocked);
     },
@@ -157,7 +165,7 @@ function createWindow(show, launch, previous) {
   // The hand-off happens once. A slow website is shown as it is after 30 seconds.
   let handingOff = !launch, handedOff = !launch;
   const shown = Promise.withResolvers();
-  if (handedOff) shown.resolve();
+  if (handedOff) shown.resolve(undefined);
   const watchdog = launch && setTimeout(handOff, 30000);
   function handOff() {
     if (handingOff) return;
@@ -165,7 +173,7 @@ function createWindow(show, launch, previous) {
     clearTimeout(watchdog);
     void animated.then(() => {
       handedOff = true;
-      shown.resolve();
+      shown.resolve(undefined);
       if (win.isDestroyed() || launch.isDestroyed()) return;
       if (launch.isVisible()) win.show();
       launch.destroy();
@@ -176,7 +184,21 @@ function createWindow(show, launch, previous) {
   // Every load checks the session, because a restart of the server ends it. A load that signs in reloads once, so
   // the website starts with its session; a second sign-in in a row is not attempted, so a refused password cannot loop.
   let justSignedIn = false;
+  // An answer without a website, such as 404, is a finished load with an empty white page.
+  let empty = false;
+  contents.on('did-navigate', (_event, address, status) => {
+    if (current.owns(address)) explained.delete(win);
+    empty = current.owns(address) && (status === 404 || status >= 500);
+    if (empty) void explain(win);
+    // Reload on the page that explains a failure tries the website again.
+    else if (address.startsWith('data:') && !explained.delete(win)) loadStudio(win, current);
+  });
+  // Every way to load the website ends here when it fails, also Reload. Another load that takes over is no failure.
+  contents.on('did-fail-load', (_event, code, _text, address, main) => {
+    if (main && code !== -3 && current.owns(address)) void explain(win);
+  });
   contents.on('did-finish-load', async () => {
+    if (empty) return;
     if (!personal && !desktop) {
       if (justSignedIn) justSignedIn = false;
       else {
@@ -186,12 +208,17 @@ function createWindow(show, launch, previous) {
         if (outcome === 'signed in') { justSignedIn = true; contents.reload(); return; }
       }
     }
-    if (handingOff || win.isDestroyed()) return;
+    if (win.isDestroyed()) return;
     // The offline page hands off at once, so its retry button is reachable.
     if (ownAddress(contents.getURL())) {
-      progress('Opening workspace');
-      if (!await painted(contents) || handingOff) return;
+      if (!handingOff) progress('Opening workspace');
+      const result = await painted(contents);
+      if (win.isDestroyed()) return;
+      // The page itself arrived, but the window would stay empty.
+      if (result === 'missing' || result === 'empty') void explain(win, result === 'missing');
+      if (result !== 'painted') return;
     }
+    if (handingOff) return;
     progress('Ready', 'ready');
     handOff();
   });
@@ -201,13 +228,35 @@ function createWindow(show, launch, previous) {
 }
 
 function loadStudio(win, current) {
-  void win.loadURL(current.url.href).catch(() => {
-    if (win.isDestroyed() || stopping.signal.aborted) return;
-    const offline = '<title>LGTM Studio</title><main style="font:16px system-ui;padding:24px">' +
-      '<h2>Studio could not reach the website</h2><p>Check the server and your connection.</p>' +
-      '<button onclick="location.href=\'about:blank#retry\'">Try again</button></main>';
-    void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(offline)).catch(() => {});
-  });
+  explained.delete(win);
+  // did-fail-load explains a failure.
+  void win.loadURL(current.url.href).catch(() => {});
+}
+
+/** The windows whose explanation is on its way. */
+const explained = new WeakSet();
+
+/** Says in the window why it has no website, with the one action that can help. */
+async function explain(win, incomplete = false) {
+  if (explained.has(win)) return;
+  explained.add(win);
+  const gone = Boolean(root) && (incomplete || !await interfacePresent(root));
+  // A load that started meanwhile replaces the explanation.
+  if (win.isDestroyed() || stopping.signal.aborted || !explained.has(win)) return;
+  const [title, text, action, label] = !gone
+    ? ['Studio could not reach the website', 'Check the server and your connection.', 'retry', 'Try again']
+    : existsSync(process.execPath)
+      ? ['The files of LGTM Studio were replaced', 'The interface that this window used is gone. A restart opens the installed version.', 'restart', 'Restart Studio']
+      : ['LGTM Studio was moved or removed', 'The interface that this window used is gone. LGTM Studio opens again from its new location.', 'restart', 'Quit Studio'];
+  const page = '<meta name="color-scheme" content="light dark"><title>LGTM Studio</title>' +
+    `<main style="font:16px system-ui;padding:24px"><h2>${title}</h2><p>${text}</p>` +
+    `<button onclick="location.href='about:blank#${action}'">${label}</button></main>`;
+  void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(page)).catch(() => {});
+}
+
+/** Ends the app after the usual question about running work, and starts the installed version if there is one. */
+function restartStudio() {
+  tray.quit(() => { if (existsSync(process.execPath)) app.relaunch(); });
 }
 
 /** Ends every window of an installation that the person left, with its microphone, previews and streams. */
@@ -263,7 +312,7 @@ async function openLaunch() {
   win.once('ready-to-show', () => win.show());
   // A damaged launch asset must not keep a working website hidden.
   animated = new Promise(resolve => {
-    win.webContents.ipc.once('launch-complete', resolve);
+    win.webContents.ipc.once('launch-complete', () => resolve());
     setTimeout(resolve, 6000);
   });
   await win.loadFile(join(launchFolder, 'index.html')).catch(() => {});
@@ -304,6 +353,7 @@ async function stop() {
 async function start() {
   const ses = session.defaultSession;
   tray = installTray({ app, Tray, Menu, MenuItem, nativeImage, dialog, role: desktop ? 'studio' : settings.role, profile: settings.profile,
+    showLogs: () => void logs.show().catch(() => dialog.showErrorBox('LGTM Studio', 'Personal logs unavailable')),
     signIn: signInLocal, installations: () => desktop?.installations().map(({ key, name, running }) => ({ name, running,
       start: () => void desktop.start(key).catch(error => dialog.showErrorBox('LGTM Studio', error.message)),
       open: () => void desktop.open(key).then(open, error => dialog.showErrorBox('LGTM Studio', error.message)),
@@ -342,7 +392,7 @@ async function start() {
     } else {
       // Enrollment reads the server's revision through the window's own certificate rule.
       trustOwnCertificate(ses);
-      service = await startNative({ website: (address, options) => ses.fetch(address.href, options), connectivity: { online: () => net.isOnline(), power: powerMonitor }, diagnostic: debug.service, registerSecret: debug.registerSecret, settings, safeStorage, cookies: ses.cookies, progress, signal: stopping.signal,
+      service = await startNative({ logs, website: (address, options) => ses.fetch(address.href, options), connectivity: { online: () => net.isOnline(), power: powerMonitor }, settings, safeStorage, cookies: ses.cookies, progress, signal: stopping.signal,
         promptWorker: options => dialog.showMessageBox(options), onExit, setRole: tray.setRole });
     }
   }
@@ -386,8 +436,8 @@ function prepareDesktop() {
     },
     computer: () => readComputer({ resources: settings.resources, signal: stopping.signal }),
     enrolled: folder => enrolledMachine(folder, settings.resources),
-    startNative: (chosen, onExit, website = fetch) => startNative({ website, settings: chosen, safeStorage, cookies: session.defaultSession.cookies,
-      connectivity: { online: () => net.isOnline(), power: powerMonitor }, diagnostic: debug.service, registerSecret: debug.registerSecret,
+    startNative: (chosen, onExit, website = fetch) => startNative({ logs, website, settings: chosen, safeStorage, cookies: session.defaultSession.cookies,
+      connectivity: { online: () => net.isOnline(), power: powerMonitor },
       progress, signal: stopping.signal, promptWorker: options => dialog.showMessageBox(options), onExit }),
     async show(next, previous) {
       const old = primary;
@@ -424,7 +474,6 @@ async function launch() {
     if (['client', 'dedicated'].includes(settings.profile)) {
       await openInterface(certificate => Boolean(settings.certificate) && fingerprint(certificate) === settings.certificate);
     } else if (settings.profile === 'local') root = await packagedInterface(settings.resources, app.isPackaged || settings.choose);
-    debug = debugPanel({ app, BrowserWindow, session, settings, dialog, ownAddress });
     addons = await openAddons({ file: join(app.getPath('userData'), 'addons.json'), resources: settings.resources, signal: stopping.signal,
       installed: await installedCopy({ version: app.getVersion(), appPath: app.getAppPath() }) });
     await app.whenReady();
@@ -437,7 +486,15 @@ async function launch() {
     stopping.abort();
     await (desktop ? desktop.stopAll(() => {}) : service?.stop())?.catch(() => {});
     if (error instanceof WorkerCancelled) return app.exit(0);
-    dialog.showErrorBox('LGTM Studio', error.message);
+    if (settings?.profile === 'local' && app.isReady()) {
+      loading?.destroy();
+      const { response } = await dialog.showMessageBox({ type: 'error', title: 'LGTM Studio',
+        message: error.message, buttons: ['Quit', 'Show Personal logs'], cancelId: 0 });
+      if (response === 1) {
+        const viewer = await logs.show().catch(() => undefined);
+        if (viewer && !viewer.isDestroyed()) await new Promise(resolve => viewer.once('closed', resolve));
+      }
+    } else dialog.showErrorBox('LGTM Studio', error.message);
     app.exit(1);
   }
 }

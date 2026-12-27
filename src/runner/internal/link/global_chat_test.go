@@ -19,6 +19,11 @@ func TestGlobalChatCommandScope(t *testing.T) {
 		if kind, err := runnerCommandKind(cmd); err != nil || kind != runnerStart {
 			t.Fatalf("valid global chat rejected: %v", err)
 		}
+		prompted := proto.CloneOf(cmd)
+		prompted.GetStartAgent().InstructionsSha256 = make([]byte, 32)
+		if kind, err := runnerCommandKind(prompted); err != nil || kind != runnerStart {
+			t.Fatalf("A global chat with its prompt was rejected: %v", err)
+		}
 		for name, change := range map[string]func(*linkv1.StartAgent){
 			"session path":    func(s *linkv1.StartAgent) { s.ResumeSessionId = proto.String("../session") },
 			"missing scope":   func(s *linkv1.StartAgent) { s.GlobalChat = false },
@@ -36,7 +41,7 @@ func TestGlobalChatCommandScope(t *testing.T) {
 			"terminal":        func(s *linkv1.StartAgent) { s.TerminalId = proto.String(sprint5ID(30)) },
 			"repository file": func(s *linkv1.StartAgent) { s.ApprovedRepositoryFiles = [][]byte{make([]byte, 32)} },
 			"other folder":    func(s *linkv1.StartAgent) { s.ReadOnlyFolders = []string{"/fixture"} },
-			"instructions":    func(s *linkv1.StartAgent) { s.InstructionsSha256 = make([]byte, 32) },
+			"instructions":    func(s *linkv1.StartAgent) { s.InstructionsSha256 = make([]byte, 31) },
 			"agent files":     func(s *linkv1.StartAgent) { s.FilesSha256 = make([]byte, 32) },
 			"identity":        func(s *linkv1.StartAgent) { s.GitIdentity = &linkv1.GitIdentity{} },
 			"restore":         func(s *linkv1.StartAgent) { s.RestoreSessionBackup = true },

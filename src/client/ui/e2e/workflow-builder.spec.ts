@@ -16,17 +16,16 @@ test('the sample uses the shipped screen gates and sizing instructions', () => {
   for (const size of ['Low', 'Medium', 'High']) expect(steps).toContain('  ' + size + ': ');
 });
 
-test('The list explains precedence and opens the shipped workflow as read only', async ({ page, site }, info) => {
+test('The list names what ships and opens the shipped workflow as read only', async ({ page, site }, info) => {
   await page.goto(`${site.origin}/#/workflows`);
-  await expect(page.getByText("A project uses its repository's workflow, then this server's, then LGTM Studio's.")).toBeVisible();
   const list = page.getByRole('table', { name: 'Workflows', exact: true });
   await expect(list).toContainText('LGTM Studio');
-  await expect(list).toContainText('Read only');
-  await expect(list.getByRole('button', { name: 'Workflow actions', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Agents', exact: true })).toContainText('Reviewer');
+  await expect(list.getByRole('button', { name: 'Actions', exact: true }).first()).toBeVisible();
   await list.getByRole('link', { name: 'Build loop', exact: true }).click();
-  await expect(page).toHaveURL(/workflows\/default\/diagram/);
-  await expect(page.getByText("LGTM Studio's workflow is read only")).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Make a copy for this server', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/workflows\/flow\/shipped\/build-loop/);
+  await expect(page.getByText('Read only')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy to…', exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Phase', exact: true })).toHaveCount(0);
   if (info.project.name === 'phone') await page.getByRole('button', { name: 'Workflow details', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Workflow details', exact: true })).toBeVisible();
@@ -34,7 +33,7 @@ test('The list explains precedence and opens the shipped workflow as read only',
 
 test('The skip link reaches the workflow content and a closed drawer keeps focus outside', async ({ page, site }, info) => {
   await page.goto(`${site.origin}/#/workflows`);
-  await expect(page.locator('.wfb-table')).toBeVisible();
+  await expect(page.locator('.wfb-table').first()).toBeVisible();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Skip to content', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
@@ -91,7 +90,7 @@ test('The editor explains the workflow and edits its phases, transitions and rul
   await expect(save).toBeEnabled();
   await save.click();
   await expect(page.locator('.wfb-state').filter({ visible: true })).toHaveText('Saved as version 2');
-  const saved = site.server.callsOf('saveWorkflow').at(-1)!.body.workflow as { phases: {id:string;steps:string}[]; moves: unknown[] };
+  const saved = site.server.callsOf('saveDefinition').at(-1)!.body.workflow as { phases: {id:string;steps:string}[]; moves: unknown[] };
   expect(saved.phases.find((p) => p.id === 'build')!.steps).toBe('Build the agreed plan.');
   expect(saved.moves.at(-1)).toMatchObject({ fromPhaseId: 'build', toPhaseId: 'done', label: 'Ready to ship', by: 2, gate: 'tasks_done' });
 });
@@ -100,7 +99,7 @@ for (const stress of [false, true]) test(`The ${stress ? 'stress' : 'demo'} diag
   test.skip(info.project.name === 'phone', 'Phones use the Text view.');
   const workflow = [...workflowSample(stress).places.values()][0]!.at(-1)!.workflow;
   site.server.state.overrides.set('service', [{ workflow, version: 1, savedAt: Date.now() }]);
-  await page.goto(`${site.origin}/#/workflows/server/diagram`);
+  await page.goto(`${site.origin}/#/workflows/flow/global/build-loop/diagram`);
   const nodes = page.locator('.wfb-map-node');
   await expect(nodes).toHaveCount(workflow.phases.length);
   await expect.poll(async () => parseInt(await page.getByLabel('Diagram zoom', { exact: true }).innerText())).toBeGreaterThanOrEqual(stress ? 70 : 85);
@@ -188,7 +187,7 @@ for (const stress of [false, true]) test(`The ${stress ? 'stress' : 'demo'} diag
 test('A check problem marks its transition and can be fixed from its panel', async ({ page, site }, info) => {
   const workflow = workflowSample().places.get('billing-api')!.at(-1)!.workflow;
   site.server.state.overrides.set('service', [{ workflow, version: 1, savedAt: Date.now() }]);
-  await page.goto(`${site.origin}/#/workflows/server/diagram`);
+  await page.goto(`${site.origin}/#/workflows/flow/global/build-loop/diagram`);
   await page.getByRole('button', { name: '1 problem', exact: true }).click();
   const problems = page.getByRole('region', { name: 'Workflow problems', exact: true });
   await expect(problems).toContainText('Choose a sprint check or none.');
@@ -233,10 +232,10 @@ test('Dragging a connection handle creates the same transition as the popover', 
 
 test('The phase message opens as steps and editing preserves its exact text', async ({ page, site }, info) => {
   const workflow = [...workflowSample().places.values()][0]!.at(-1)!.workflow;
-  const original = 'Plans agreed -> Tests on?\r\nTests on? -> All teams merged: no: build without tests\r\nKeep the exact text.';
+  const original = 'Plans agreed -> Tests on?\nTests on? -> All teams merged: no: build without tests\nKeep the exact text.';
   workflow.phases.find((p) => p.id === 'build')!.steps = original;
   site.server.state.overrides.set('service', [{ workflow, version: 1, savedAt: Date.now() }]);
-  await page.goto(`${site.origin}/#/workflows/server/${info.project.name === 'phone' ? 'text' : 'diagram'}?phase=build`);
+  await page.goto(`${site.origin}/#/workflows/flow/global/build-loop/${info.project.name === 'phone' ? 'text' : 'diagram'}?phase=build`);
   const rows = page.locator('.wfb-step-list > li');
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toContainText('Plans agreed → Tests on?');
@@ -251,11 +250,11 @@ test('The phase message opens as steps and editing preserves its exact text', as
   await expect(rows).toHaveCount(3);
   await expect(page.locator('.cm-editor')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Save as version 2', exact: true, includeHidden: true }).first()).toBeDisabled();
-  expect(site.server.callsOf('saveWorkflow')).toHaveLength(0);
+  expect(site.server.callsOf('saveDefinition')).toHaveLength(0);
   await page.getByRole('textbox', { name: 'Phase', exact: true }).fill('Build carefully');
   await page.getByRole('button', { name: 'Save as version 2', exact: true }).filter({ visible: true }).click();
   await expect(page.locator('.wfb-state').filter({ visible: true })).toHaveText('Saved as version 2');
-  const saved = site.server.callsOf('saveWorkflow').at(-1)!.body.workflow as { phases: { id: string; steps: string }[] };
+  const saved = site.server.callsOf('saveDefinition').at(-1)!.body.workflow as { phases: { id: string; steps: string }[] };
   expect(saved.phases.find((p) => p.id === 'build')!.steps).toBe(original);
 });
 
@@ -265,7 +264,7 @@ test('A transition between columns stays horizontal at its source height', async
   const workflow = [...workflowSample().places.values()][0]!.at(-1)!.workflow;
   workflow.moves.push({ ...workflow.moves[0]!, fromPhaseId: 'define', toPhaseId: 'plan', gate: '', label: 'Begin sprint' });
   site.server.state.overrides.set('service', [{ workflow, version: 1, savedAt: Date.now() }]);
-  await page.goto(`${site.origin}/#/workflows/server/diagram`);
+  await page.goto(`${site.origin}/#/workflows/flow/global/build-loop/diagram`);
   for (const width of [1440, 1000]) {
     await page.setViewportSize({ width, height: 900 });
     await page.getByRole('button', { name: 'Fit', exact: true }).click();
@@ -299,7 +298,7 @@ function nextDraft(server: import('./support/workflow-server').Fixture) {
 
 test('The next-step picker adds a template and its move, and Undo restores the draft', async ({ page, site }, info) => {
   nextDraft(site.server);
-  await page.goto(`${site.origin}/#/workflows/server/diagram`);
+  await page.goto(`${site.origin}/#/workflows/flow/global/build-loop/diagram`);
   const phone = info.project.name === 'phone';
   if (phone) await page.locator('.wfb-after-phase[data-after="build"]').click();
   else {
@@ -323,8 +322,8 @@ test('The next-step picker adds a template and its move, and Undo restores the d
   await page.keyboard.press('Enter');
   await expect(page.getByRole('textbox', { name: 'Phase', exact: true })).toHaveValue('Verify');
   await expect(page.locator('.wfb-added')).toContainText('Added Verify after Build');
-  expect(site.server.callsOf('saveWorkflow')).toHaveLength(0);
-  const changed = site.server.callsOf('validateWorkflow').at(-1)!.body.workflow as import('@lgtm/api/work').Workflow;
+  expect(site.server.callsOf('saveDefinition')).toHaveLength(0);
+  const changed = site.server.callsOf('checkDefinition').at(-1)!.body.workflow as import('@lgtm/api/work').Workflow;
   const verify = changed.phases.find((p) => p.name === 'Verify')!;
   expect(verify.steps.length).toBeGreaterThan(100);
   expect(changed.phases.map((p) => p.name)).toEqual(['Define', 'Plan', 'Build', 'Verify', 'Done']);
@@ -336,21 +335,21 @@ test('The next-step picker adds a template and its move, and Undo restores the d
 
 test('The picker adds a worker and focuses its empty steps', async ({ page, site }, info) => {
   nextDraft(site.server);
-  await page.goto(`${site.origin}/#/workflows/server/diagram`);
+  await page.goto(`${site.origin}/#/workflows/flow/global/build-loop/diagram`);
   if (info.project.name === 'phone') await page.locator('.wfb-after-phase[data-after="build"]').click();
   else await page.locator('.wfb-connect-handle[data-after="build"]').click({ force: true });
   await page.getByRole('combobox', { name: 'Search phases and workers', exact: true }).fill('writes tests');
-  await page.getByRole('option', { name: /Test writer/ }).click();
-  await expect(page.getByRole('combobox', { name: 'Role', exact: true })).toHaveValue('3');
+  await page.getByRole('option', { name: /test-writer/ }).click();
+  await expect(page.getByRole('combobox', { name: 'Done by', exact: true })).toHaveValue('test-writer');
   await expect(page.getByRole('textbox', { name: 'Contents of steps.md', exact: true })).toBeFocused();
   await expect(page.getByRole('textbox', { name: 'Contents of steps.md', exact: true })).toHaveText('');
-  await expect(page.locator('.wfb-added')).toContainText('Test writer');
+  await expect(page.locator('.wfb-added')).toContainText('test-writer');
 });
 
 test('Empty-canvas drops stay provisional, and target drops open the move rules', async ({ page, site }, info) => {
   test.skip(info.project.name === 'phone', 'The sheet is the phone path.');
   nextDraft(site.server);
-  await page.goto(`${site.origin}/#/workflows/server/diagram`);
+  await page.goto(`${site.origin}/#/workflows/flow/global/build-loop/diagram`);
   const handle = page.locator('.wfb-connect-handle[data-after="build"]');
   await handle.focus();
   let a = (await handle.boundingBox())!;
@@ -390,14 +389,14 @@ test('Empty-canvas drops stay provisional, and target drops open the move rules'
 test('A connector plus inserts one phase and rewires only that transition', async ({ page, site }, info) => {
   test.skip(info.project.name === 'phone', 'Phones use the Text view.');
   nextDraft(site.server);
-  await page.goto(`${site.origin}/#/workflows/server/diagram`);
+  await page.goto(`${site.origin}/#/workflows/flow/global/build-loop/diagram`);
   await page.locator('.wfb-insert-handle[data-insert="2"]').click();
   const picker = page.getByRole('dialog', { name: 'What comes next', exact: true });
   await expect(picker.getByRole('group', { name: 'Add a worker to this phase', exact: true })).toHaveCount(0);
   await picker.getByRole('option', { name: /^Verify/ }).click();
   await expect(page.locator('.wfb-map-node')).toHaveCount(5);
   await expect(page.locator('.wfb-map-route')).toHaveCount(4);
-  const changed = site.server.callsOf('validateWorkflow').at(-1)!.body.workflow as import('@lgtm/api/work').Workflow;
+  const changed = site.server.callsOf('checkDefinition').at(-1)!.body.workflow as import('@lgtm/api/work').Workflow;
   const id = changed.phases.find((p) => p.name === 'Verify')!.id;
   expect(changed.moves.some((m) => m.fromPhaseId === 'build' && m.toPhaseId === 'done')).toBe(false);
   expect(changed.moves.slice(-2)).toMatchObject([
@@ -413,7 +412,7 @@ test('Adding a phase preserves the side-by-side demo and keeps insertion buttons
   test.skip(info.project.name === 'phone', 'Phones use the Text view.');
   const workflow = [...workflowSample().places.values()][0]!.at(-1)!.workflow;
   site.server.state.overrides.set('service', [{ workflow, version: 1, savedAt: Date.now() }]);
-  await page.goto(`${site.origin}/#/workflows/server/diagram`);
+  await page.goto(`${site.origin}/#/workflows/flow/global/build-loop/diagram`);
   await expect(page.locator('.wfb-map-chart')).toHaveAttribute('data-stacked', 'false');
   const checkButtons = async () => {
     const collisions = await page.locator('.wfb-map').evaluate((map) => {
@@ -445,7 +444,7 @@ test('Adding a phase preserves the side-by-side demo and keeps insertion buttons
   await checkButtons();
   await expect(page.locator('.wfb-added')).toContainText('Added New phase after Build');
   await expect(page.locator('.wfb-added')).toContainText('when Build done');
-  const changed = site.server.callsOf('validateWorkflow').at(-1)!.body.workflow as import('@lgtm/api/work').Workflow;
+  const changed = site.server.callsOf('checkDefinition').at(-1)!.body.workflow as import('@lgtm/api/work').Workflow;
   expect(changed.moves.at(-1)!.label).toBe('Build done');
   expect(changed.phases.find((p) => p.id === 'build')!.name).toBe('4 Build');
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
@@ -462,7 +461,7 @@ test('Node, transition and ghost pickers fit inside the canvas beside their anch
   test.skip(info.project.name === 'phone', 'Phones use the sheet.');
   const workflow = [...workflowSample().places.values()][0]!.at(-1)!.workflow;
   site.server.state.overrides.set('service', [{ workflow, version: 1, savedAt: Date.now() }]);
-  await page.goto(`${site.origin}/#/workflows/server/diagram`);
+  await page.goto(`${site.origin}/#/workflows/flow/global/build-loop/diagram`);
   for (const width of [1440, 1000]) {
     await page.setViewportSize({ width, height: 900 });
     for (const selector of ['.wfb-connect-handle[data-after="build"]', '.wfb-insert-handle']) {
@@ -505,7 +504,7 @@ test('An added worst-case phase is revealed after the narrow header resizes', as
   workflow.phases.find((p) => p.id === 'review')!.name = ''; // Keep a problem badge visible, as in the worst-case sample.
   site.server.state.overrides.set('service', [{ workflow, version: 1, savedAt: Date.now() }]);
   await page.setViewportSize({ width: 1000, height: 900 });
-  await page.goto(`${site.origin}/#/workflows/server/diagram`);
+  await page.goto(`${site.origin}/#/workflows/flow/global/build-loop/diagram`);
   await page.locator('.wfb-connect-handle[data-after="build"]').focus(); await page.keyboard.press('Enter');
   await page.getByRole('option', { name: /^Blank phase/ }).click();
   await expect.poll(async () => {

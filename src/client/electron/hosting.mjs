@@ -5,6 +5,7 @@ import { createServer, request } from 'node:http';
 import { connect } from 'node:net';
 import { extname, join, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { voiceCall } from './calls.mjs';
 
 const loopback = '127.0.0.1';
 const types = {
@@ -50,6 +51,9 @@ export async function packagedInterface(resources, required) {
   if (!required && !await asset(await realpath(join(resources, 'web')).catch(() => '/nonexistent'), '/')) return;
   return bundle(resources, 'web');
 }
+
+/** False when the packaged interface is gone, because the app was moved or replaced while it runs. */
+export const interfacePresent = async root => !!await asset(root, '/');
 
 /** Answers a path of the interface with a file of the bundle, or 404. */
 export async function serveInterface(root, path, req, res) {
@@ -109,6 +113,8 @@ function verifiedConnection(port, verify, signal) {
     socket.once('connect', () => {
       Promise.resolve().then(verify).then(() => finish(true), fail);
     });
+    // The socket is supplied only through done after verification.
+    return undefined;
   };
 }
 
@@ -168,7 +174,7 @@ async function website(root, backend, authorize, path, req, res) {
 async function voice(backend, authorize, url, req, browser, head) {
   const { host, origin } = url;
   const key = req.headers['sec-websocket-key'];
-  if (req.method !== 'GET' || req.url !== '/lgtm.v1.Voice/Call' ||
+  if (req.method !== 'GET' || req.url !== voiceCall ||
       req.headersDistinct.host?.length !== 1 || req.headers.host !== host ||
       req.headers.origin !== origin || req.headers.upgrade?.toLowerCase() !== 'websocket' ||
       req.headers['sec-websocket-version'] !== '13' || !/^[a-z0-9+/]{22}==$/i.test(key) ||
@@ -241,17 +247,17 @@ async function listen(port, serverPort, handle, upgrade) {
   });
   server.listen(port, loopback);
   await once(server, 'listening');
-  const url = new URL(`http://${loopback}:${server.address().port}`);
+  const url = new URL(`http://${loopback}:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`);
   const host = url.host;
   function close() {
     return new Promise(resolve => {
-      server.close(() => resolve());
+      server.close(() => resolve(undefined));
       server.closeAllConnections();
       for (const socket of sockets) socket.destroy();
     });
   }
   // Go may still be starting. Hold its port while the OS chooses a different ephemeral port.
-  if (server.address().port === serverPort) {
+  if (/** @type {import('node:net').AddressInfo} */ (server.address()).port === serverPort) {
     try { return await listen(0, serverPort, handle, upgrade); }
     finally { await close(); }
   }

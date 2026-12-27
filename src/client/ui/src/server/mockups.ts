@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
-import { MockupService, type DesignFile, type DesignFlow, type MockupState } from '@lgtm/api/mockups';
-import type { MapFrame } from '@lgtm/api/map';
+import { MockupService, type DesignFile, type DesignFlow, type MockupFrame, type MockupState } from '@lgtm/api/mockups';
 import { t } from '../texts';
 import { actionOptions, actionReplayWindow, requestKey } from './agent-actions';
 import { offers } from './api';
@@ -172,8 +171,8 @@ export function useMockAction() {
 
 export type MockPage = { screenId: string; rev?: number; state?: string } | { componentId: string };
 
-async function openFrame(scope: SessionScope, call: (options: CallOptions) => Promise<{ frame?: MapFrame }>) {
-  let frame: MapFrame | undefined;
+async function openFrame(scope: SessionScope, call: (options: CallOptions) => Promise<{ frame?: MockupFrame }>) {
+  let frame: MockupFrame | undefined;
   const release = async () => {
     if (!frame?.id || scope.signal.aborted) return;
     try { await scope.clients.mockups.releaseMockFrame({ id: frame.id }, { signal: scope.signal, timeoutMs: 6000 }); }

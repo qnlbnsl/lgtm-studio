@@ -201,17 +201,20 @@ const (
 	// the plan and answers. The start is a read-only chat without a folder. The numbers 5 to 7 stay
 	// free for other work.
 	AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE AgentToolSet = 8
+	// Only propose a file list in a creation conversation.
+	AgentToolSet_AGENT_TOOL_SET_STARTER AgentToolSet = 170
 )
 
 // Enum value maps for AgentToolSet.
 var (
 	AgentToolSet_name = map[int32]string{
-		0: "AGENT_TOOL_SET_UNSPECIFIED",
-		1: "AGENT_TOOL_SET_LEAD",
-		2: "AGENT_TOOL_SET_WORKER",
-		3: "AGENT_TOOL_SET_REPOSITORY",
-		4: "AGENT_TOOL_SET_PROJECT_CHAT",
-		8: "AGENT_TOOL_SET_ARCHITECTURE",
+		0:   "AGENT_TOOL_SET_UNSPECIFIED",
+		1:   "AGENT_TOOL_SET_LEAD",
+		2:   "AGENT_TOOL_SET_WORKER",
+		3:   "AGENT_TOOL_SET_REPOSITORY",
+		4:   "AGENT_TOOL_SET_PROJECT_CHAT",
+		8:   "AGENT_TOOL_SET_ARCHITECTURE",
+		170: "AGENT_TOOL_SET_STARTER",
 	}
 	AgentToolSet_value = map[string]int32{
 		"AGENT_TOOL_SET_UNSPECIFIED":  0,
@@ -220,6 +223,7 @@ var (
 		"AGENT_TOOL_SET_REPOSITORY":   3,
 		"AGENT_TOOL_SET_PROJECT_CHAT": 4,
 		"AGENT_TOOL_SET_ARCHITECTURE": 8,
+		"AGENT_TOOL_SET_STARTER":      170,
 	}
 )
 
@@ -788,7 +792,7 @@ const (
 	// another version of the keeper protocol.
 	AgentReportReason_AGENT_REPORT_REASON_RUNNER_UPDATED AgentReportReason = 16
 	// The account that the harness is signed in with differs from the start's account_id, or could
-	// not be verified.
+	// not be verified, or the start's sign-in changed after the server selected it.
 	AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED AgentReportReason = 17
 	// The machine's sandbox did not pass its probe, or a harness's own sandbox does not start inside
 	// it at the start's level. Stage 2, part 12.
@@ -1340,7 +1344,8 @@ type StartAgent struct {
 	// The stable conversation identifier on a chat's initial start and every resume.
 	ChatId string `protobuf:"bytes,82,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
 	// A global chat uses an isolated, runner-created scratch directory. There is no
-	// resolved path, folder target, shared claim, repository setup or Studio tool.
+	// resolved path, folder target, shared claim or repository setup. Only
+	// Architecture and starter conversations have dedicated tool sets.
 	GlobalChat bool `protobuf:"varint,83,opt,name=global_chat,json=globalChat,proto3" json:"global_chat,omitempty"`
 	// The repository chat whose edits the runner staged for this new project's lead.
 	PromotionSourceAgentId string `protobuf:"bytes,91,opt,name=promotion_source_agent_id,json=promotionSourceAgentId,proto3" json:"promotion_source_agent_id,omitempty"`
@@ -1359,8 +1364,12 @@ type StartAgent struct {
 	RecoverImportBranch bool `protobuf:"varint,97,opt,name=recover_import_branch,json=recoverImportBranch,proto3" json:"recover_import_branch,omitempty"`
 	// Only the resumed Import lead may advance its worktree to this watched commit.
 	ImportRefreshCommit string `protobuf:"bytes,98,opt,name=import_refresh_commit,json=importRefreshCommit,proto3" json:"import_refresh_commit,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// The names of the Studio tools of the start, from the profile that the server pinned to the
+	// agent and what its assignment allows. The runner offers these tools and no other one. tool_set
+	// names only the kind of the conversation.
+	Tools         []string `protobuf:"bytes,100,rep,name=tools,proto3" json:"tools,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StartAgent) Reset() {
@@ -1673,6 +1682,13 @@ func (x *StartAgent) GetImportRefreshCommit() string {
 	return ""
 }
 
+func (x *StartAgent) GetTools() []string {
+	if x != nil {
+		return x.Tools
+	}
+	return nil
+}
+
 // AgentTerminalReport says what an agent's interactive keeper holds. The keeper sends one when the
 // program is ready, and one at each change of state. Each start sends its reports in order. The
 // interactive run mode slice.
@@ -1807,8 +1823,11 @@ type Prompt struct {
 	// The thread revision when the server selected this waiting message for a turn.
 	// A later selection may name an older message item. A zero value uses turn-number order.
 	DispatchOrder uint64 `protobuf:"varint,6,opt,name=dispatch_order,json=dispatchOrder,proto3" json:"dispatch_order,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The request for a closing report that this prompt asks. It is empty for every other prompt. The
+	// runner returns it with the report that the agent files in this turn.
+	ClosingRequestId string `protobuf:"bytes,140,opt,name=closing_request_id,json=closingRequestId,proto3" json:"closing_request_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Prompt) Reset() {
@@ -1881,6 +1900,13 @@ func (x *Prompt) GetDispatchOrder() uint64 {
 		return x.DispatchOrder
 	}
 	return 0
+}
+
+func (x *Prompt) GetClosingRequestId() string {
+	if x != nil {
+		return x.ClosingRequestId
+	}
+	return ""
 }
 
 // MessageAttachment is a file that the owner attached to a message. The runner fetches its bytes
@@ -2508,10 +2534,17 @@ type StopAgent struct {
 	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	// The start to refuse and clean up.
 	StartId string `protobuf:"bytes,2,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
-	// True for a stop that belongs to a change of run mode. The release then keeps the checkout as
-	// it is, a clean linked worktree with ignored files included, and AgentEnded reports no removed
-	// worktree. The interactive parity design, rule 5.
-	KeepCheckout  bool `protobuf:"varint,3,opt,name=keep_checkout,json=keepCheckout,proto3" json:"keep_checkout,omitempty"`
+	// True for a stop that belongs to a change of run mode, for the stop of an agent under a revoked
+	// version, and for the stop of a finished agent while its run goes on. The release then keeps the
+	// checkout as it is, a clean linked worktree with ignored files included, and AgentEnded reports
+	// no removed worktree. A later stop of the same start without this field releases the checkout as
+	// an ordinary stop does, and AgentEnded is reported again.
+	KeepCheckout bool `protobuf:"varint,3,opt,name=keep_checkout,json=keepCheckout,proto3" json:"keep_checkout,omitempty"`
+	// True for a stop that nobody asked for: the work of the agent is over and its place can be used. The
+	// runner refuses it while an interactive start has a turn, unsent text or an open dialog in its
+	// terminal. It then changes nothing, reports AgentIdleClose with IDLE_CLOSE_OUTCOME_NOT_IDLE and the
+	// cause, and answers failed. Without this field a stop is never refused for what the terminal holds.
+	MayRefuse     bool `protobuf:"varint,200,opt,name=may_refuse,json=mayRefuse,proto3" json:"may_refuse,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2563,6 +2596,13 @@ func (x *StopAgent) GetStartId() string {
 func (x *StopAgent) GetKeepCheckout() bool {
 	if x != nil {
 		return x.KeepCheckout
+	}
+	return false
+}
+
+func (x *StopAgent) GetMayRefuse() bool {
+	if x != nil {
+		return x.MayRefuse
 	}
 	return false
 }
@@ -2630,7 +2670,8 @@ func (x *CloseWhenIdle) GetStartId() string {
 }
 
 // AgentIdleClose is the keeper's answer to CloseWhenIdle. It is ordered before the start's
-// AgentEnded. The interactive parity design, rule 4.
+// AgentEnded. The interactive parity design, rule 4. With NOT_IDLE and a cause it is also the keeper's
+// refusal of a StopAgent with may_refuse, whose command then ends as failed.
 type AgentIdleClose struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the agent.
@@ -2743,8 +2784,10 @@ type DescribeHarness struct {
 	RegistryId string `protobuf:"bytes,4,opt,name=registry_id,json=registryId,proto3" json:"registry_id,omitempty"`
 	// The verified revision for which the server needs a runtime description.
 	AccountRevision uint64 `protobuf:"varint,5,opt,name=account_revision,json=accountRevision,proto3" json:"account_revision,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Only an explicit OpenCode installation can change the runner's local model server.
+	LocalModelUrl string `protobuf:"bytes,160,opt,name=local_model_url,json=localModelUrl,proto3" json:"local_model_url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DescribeHarness) Reset() {
@@ -2810,6 +2853,13 @@ func (x *DescribeHarness) GetAccountRevision() uint64 {
 		return x.AccountRevision
 	}
 	return 0
+}
+
+func (x *DescribeHarness) GetLocalModelUrl() string {
+	if x != nil {
+		return x.LocalModelUrl
+	}
+	return ""
 }
 
 // HarnessDescribed carries the description or a fixed failure for the named command.
@@ -2964,6 +3014,8 @@ func (*HarnessDescribed_RegistryAccount) isHarnessDescribed_Result() {}
 // whose identifier sets fast=true.
 type HarnessDescription struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// The reason that the local model server cannot be used, without its address or its answer.
+	LocalModelFailure v1.LocalModelFailure `protobuf:"varint,160,opt,name=local_model_failure,json=localModelFailure,proto3,enum=lgtm.v1.LocalModelFailure" json:"local_model_failure,omitempty"`
 	// The masked adapter version, at most 128 bytes.
 	AdapterVersion string `protobuf:"bytes,1,opt,name=adapter_version,json=adapterVersion,proto3" json:"adapter_version,omitempty"`
 	// Whether the adapter reports an active sign-in.
@@ -3023,6 +3075,13 @@ func (x *HarnessDescription) ProtoReflect() protoreflect.Message {
 // Deprecated: Use HarnessDescription.ProtoReflect.Descriptor instead.
 func (*HarnessDescription) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *HarnessDescription) GetLocalModelFailure() v1.LocalModelFailure {
+	if x != nil {
+		return x.LocalModelFailure
+	}
+	return v1.LocalModelFailure(0)
 }
 
 func (x *HarnessDescription) GetAdapterVersion() string {
@@ -3303,8 +3362,12 @@ type AgentStarted struct {
 	// The 32-byte StartAgent.files_sha256 verified and installed in this start's private
 	// profile, before the runner adds its own launch settings. Empty without a receipt.
 	AppliedFilesSha256 []byte `protobuf:"bytes,14,opt,name=applied_files_sha256,json=appliedFilesSha256,proto3" json:"applied_files_sha256,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The guide to the tools of the start, at most 32,768 bytes. The runner made it from the tools that
+	// it offers to the agent and gave it to the session after the server's instructions. Empty for a
+	// start without tools, and when the report has no room for it.
+	ToolGuide     string `protobuf:"bytes,140,opt,name=tool_guide,json=toolGuide,proto3" json:"tool_guide,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AgentStarted) Reset() {
@@ -3433,6 +3496,13 @@ func (x *AgentStarted) GetAppliedFilesSha256() []byte {
 		return x.AppliedFilesSha256
 	}
 	return nil
+}
+
+func (x *AgentStarted) GetToolGuide() string {
+	if x != nil {
+		return x.ToolGuide
+	}
+	return ""
 }
 
 // RepositoryFile describes the instruction file of a repository and whether the agent got it.
@@ -4601,7 +4671,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12#\n" +
 	"\rprocess_alive\x18\x04 \x01(\bR\fprocessAlive\x12\x12\n" +
 	"\x04kept\x18\x05 \x01(\bR\x04kept\x12#\n" +
-	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xdc\x0f\n" +
+	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xf2\x0f\n" +
 	"\n" +
 	"StartAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x18\n" +
@@ -4649,7 +4719,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\rimport_worker\x18_ \x01(\bR\fimportWorker\x12K\n" +
 	"\x11checkout_recovery\x18` \x01(\v2\x1e.lgtm.link.v1.CheckoutRecoveryR\x10checkoutRecovery\x122\n" +
 	"\x15recover_import_branch\x18a \x01(\bR\x13recoverImportBranch\x122\n" +
-	"\x15import_refresh_commit\x18b \x01(\tR\x13importRefreshCommitB\x0f\n" +
+	"\x15import_refresh_commit\x18b \x01(\tR\x13importRefreshCommit\x12\x14\n" +
+	"\x05tools\x18d \x03(\tR\x05toolsB\x0f\n" +
 	"\r_first_commitB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
@@ -4673,14 +4744,15 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x05state\x18\x06 \x01(\x0e2 .lgtm.link.v1.AgentTerminalStateR\x05state\x12\x1f\n" +
 	"\vdialog_text\x18\a \x01(\tR\n" +
 	"dialogText\x12N\n" +
-	"\x12observed_selection\x18\b \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\"\xd0\x01\n" +
+	"\x12observed_selection\x18\b \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\"\xff\x01\n" +
 	"\x06Prompt\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x12\n" +
 	"\x04turn\x18\x03 \x01(\x04R\x04turn\x12\x12\n" +
 	"\x04text\x18\x04 \x01(\tR\x04text\x12A\n" +
 	"\vattachments\x18\x05 \x03(\v2\x1f.lgtm.link.v1.MessageAttachmentR\vattachments\x12%\n" +
-	"\x0edispatch_order\x18\x06 \x01(\x04R\rdispatchOrder\"\xc9\x01\n" +
+	"\x0edispatch_order\x18\x06 \x01(\x04R\rdispatchOrder\x12-\n" +
+	"\x12closing_request_id\x18\x8c\x01 \x01(\tR\x10closingRequestId\"\xc9\x01\n" +
 	"\x11MessageAttachment\x12#\n" +
 	"\rattachment_id\x18\x01 \x01(\tR\fattachmentId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -4727,11 +4799,13 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"CancelTurn\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x12\n" +
-	"\x04turn\x18\x03 \x01(\x04R\x04turn\"f\n" +
+	"\x04turn\x18\x03 \x01(\x04R\x04turn\"\x86\x01\n" +
 	"\tStopAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12#\n" +
-	"\rkeep_checkout\x18\x03 \x01(\bR\fkeepCheckout\"E\n" +
+	"\rkeep_checkout\x18\x03 \x01(\bR\fkeepCheckout\x12\x1e\n" +
+	"\n" +
+	"may_refuse\x18\xc8\x01 \x01(\bR\tmayRefuse\"E\n" +
 	"\rCloseWhenIdle\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\"\xd0\x01\n" +
@@ -4741,7 +4815,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12!\n" +
 	"\fwriter_fence\x18\x04 \x01(\x04R\vwriterFence\x128\n" +
 	"\aoutcome\x18\x05 \x01(\x0e2\x1e.lgtm.link.v1.IdleCloseOutcomeR\aoutcome\x12\x14\n" +
-	"\x05cause\x18\x06 \x01(\tR\x05cause\"\xc3\x01\n" +
+	"\x05cause\x18\x06 \x01(\tR\x05cause\"\xec\x01\n" +
 	"\x0fDescribeHarness\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12!\n" +
 	"\n" +
@@ -4749,7 +4823,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\ainstall\x18\x03 \x01(\bR\ainstall\x12\x1f\n" +
 	"\vregistry_id\x18\x04 \x01(\tR\n" +
 	"registryId\x12)\n" +
-	"\x10account_revision\x18\x05 \x01(\x04R\x0faccountRevisionB\r\n" +
+	"\x10account_revision\x18\x05 \x01(\x04R\x0faccountRevision\x12'\n" +
+	"\x0flocal_model_url\x18\xa0\x01 \x01(\tR\rlocalModelUrlB\r\n" +
 	"\v_sign_in_id\"\xda\x02\n" +
 	"\x10HarnessDescribed\x12\x1d\n" +
 	"\n" +
@@ -4759,8 +4834,9 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\afailure\x18\x04 \x01(\x0e2'.lgtm.link.v1.HarnessDescriptionFailureH\x00R\afailure\x12O\n" +
 	"\x10registry_account\x18\x06 \x01(\v2\".lgtm.link.v1.RegistryAccountCheckH\x00R\x0fregistryAccount\x12'\n" +
 	"\x0fadapter_refusal\x18\x05 \x01(\tR\x0eadapterRefusalB\b\n" +
-	"\x06result\"\x82\x04\n" +
-	"\x12HarnessDescription\x12'\n" +
+	"\x06result\"\xcf\x04\n" +
+	"\x12HarnessDescription\x12K\n" +
+	"\x13local_model_failure\x18\xa0\x01 \x01(\x0e2\x1a.lgtm.v1.LocalModelFailureR\x11localModelFailure\x12'\n" +
 	"\x0fadapter_version\x18\x01 \x01(\tR\x0eadapterVersion\x12\x1b\n" +
 	"\tsigned_in\x18\x02 \x01(\bR\bsignedIn\x121\n" +
 	"\x05modes\x18\x03 \x03(\v2\x1b.lgtm.link.v1.HarnessOptionR\x05modes\x12O\n" +
@@ -4789,7 +4865,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\flaunch_tiers\x18\a \x03(\x0e2\x18.lgtm.v1.ModelLaunchTierR\vlaunchTiers\x12J\n" +
 	"\x16fixed_effort_semantics\x18\b \x01(\x0e2\x14.lgtm.v1.ModelEffortR\x14fixedEffortSemanticsB\x12\n" +
 	"\x10_canonical_modelB\x11\n" +
-	"\x0f_model_provider\"\xc7\x05\n" +
+	"\x0f_model_provider\"\xe7\x05\n" +
 	"\fAgentStarted\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -4806,7 +4882,9 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x19skipped_read_only_folders\x18\v \x03(\tR\x16skippedReadOnlyFolders\x12!\n" +
 	"\froot_commits\x18\f \x03(\tR\vrootCommits\x12N\n" +
 	"\x12observed_selection\x18\r \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\x120\n" +
-	"\x14applied_files_sha256\x18\x0e \x01(\fR\x12appliedFilesSha256B\x15\n" +
+	"\x14applied_files_sha256\x18\x0e \x01(\fR\x12appliedFilesSha256\x12\x1e\n" +
+	"\n" +
+	"tool_guide\x18\x8c\x01 \x01(\tR\ttoolGuideB\x15\n" +
 	"\x13_checked_out_branchB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
@@ -4925,14 +5003,15 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x1cAGENT_TERMINAL_STATE_WORKING\x10\x02\x12\x1d\n" +
 	"\x19AGENT_TERMINAL_STATE_IDLE\x10\x03\x12\x1f\n" +
 	"\x1bAGENT_TERMINAL_STATE_EXITED\x10\x04\x12 \n" +
-	"\x1cAGENT_TERMINAL_STATE_WAITING\x10\x05*\xc3\x01\n" +
+	"\x1cAGENT_TERMINAL_STATE_WAITING\x10\x05*\xe0\x01\n" +
 	"\fAgentToolSet\x12\x1e\n" +
 	"\x1aAGENT_TOOL_SET_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13AGENT_TOOL_SET_LEAD\x10\x01\x12\x19\n" +
 	"\x15AGENT_TOOL_SET_WORKER\x10\x02\x12\x1d\n" +
 	"\x19AGENT_TOOL_SET_REPOSITORY\x10\x03\x12\x1f\n" +
 	"\x1bAGENT_TOOL_SET_PROJECT_CHAT\x10\x04\x12\x1f\n" +
-	"\x1bAGENT_TOOL_SET_ARCHITECTURE\x10\b*f\n" +
+	"\x1bAGENT_TOOL_SET_ARCHITECTURE\x10\b\x12\x1b\n" +
+	"\x16AGENT_TOOL_SET_STARTER\x10\xaa\x01*f\n" +
 	"\x0eAttachmentKind\x12\x1f\n" +
 	"\x1bATTACHMENT_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15ATTACHMENT_KIND_IMAGE\x10\x01\x12\x18\n" +
@@ -5087,11 +5166,12 @@ var file_lgtm_link_v1_agents_proto_goTypes = []any{
 	(*FolderTarget)(nil),              // 47: lgtm.link.v1.FolderTarget
 	(*v1.ModelLaunchPolicy)(nil),      // 48: lgtm.v1.ModelLaunchPolicy
 	(*v1.ModelObservedSelection)(nil), // 49: lgtm.v1.ModelObservedSelection
-	(*AccountUsageObserved)(nil),      // 50: lgtm.link.v1.AccountUsageObserved
-	(v1.ModelEffort)(0),               // 51: lgtm.v1.ModelEffort
-	(v1.ModelLaunchTier)(0),           // 52: lgtm.v1.ModelLaunchTier
-	(*TurnModelUsage)(nil),            // 53: lgtm.link.v1.TurnModelUsage
-	(v1.RegistryCheckFailure)(0),      // 54: lgtm.v1.RegistryCheckFailure
+	(v1.LocalModelFailure)(0),         // 50: lgtm.v1.LocalModelFailure
+	(*AccountUsageObserved)(nil),      // 51: lgtm.link.v1.AccountUsageObserved
+	(v1.ModelEffort)(0),               // 52: lgtm.v1.ModelEffort
+	(v1.ModelLaunchTier)(0),           // 53: lgtm.v1.ModelLaunchTier
+	(*TurnModelUsage)(nil),            // 54: lgtm.link.v1.TurnModelUsage
+	(v1.RegistryCheckFailure)(0),      // 55: lgtm.v1.RegistryCheckFailure
 }
 var file_lgtm_link_v1_agents_proto_depIdxs = []int32{
 	15, // 0: lgtm.link.v1.AgentStarts.starts:type_name -> lgtm.link.v1.HeldAgentStart
@@ -5112,40 +5192,41 @@ var file_lgtm_link_v1_agents_proto_depIdxs = []int32{
 	31, // 15: lgtm.link.v1.HarnessDescribed.description:type_name -> lgtm.link.v1.HarnessDescription
 	6,  // 16: lgtm.link.v1.HarnessDescribed.failure:type_name -> lgtm.link.v1.HarnessDescriptionFailure
 	44, // 17: lgtm.link.v1.HarnessDescribed.registry_account:type_name -> lgtm.link.v1.RegistryAccountCheck
-	32, // 18: lgtm.link.v1.HarnessDescription.modes:type_name -> lgtm.link.v1.HarnessOption
-	32, // 19: lgtm.link.v1.HarnessDescription.default_model_efforts:type_name -> lgtm.link.v1.HarnessOption
-	33, // 20: lgtm.link.v1.HarnessDescription.models:type_name -> lgtm.link.v1.HarnessModel
-	50, // 21: lgtm.link.v1.HarnessDescription.account_usage:type_name -> lgtm.link.v1.AccountUsageObserved
-	12, // 22: lgtm.link.v1.HarnessDescription.levels:type_name -> lgtm.link.v1.PermissionLevel
-	32, // 23: lgtm.link.v1.HarnessModel.efforts:type_name -> lgtm.link.v1.HarnessOption
-	51, // 24: lgtm.link.v1.HarnessModel.normalized_effort:type_name -> lgtm.v1.ModelEffort
-	52, // 25: lgtm.link.v1.HarnessModel.launch_tiers:type_name -> lgtm.v1.ModelLaunchTier
-	51, // 26: lgtm.link.v1.HarnessModel.fixed_effort_semantics:type_name -> lgtm.v1.ModelEffort
-	35, // 27: lgtm.link.v1.AgentStarted.repository_file:type_name -> lgtm.link.v1.RepositoryFile
-	49, // 28: lgtm.link.v1.AgentStarted.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	11, // 29: lgtm.link.v1.AgentStartFailed.reason:type_name -> lgtm.link.v1.AgentReportReason
-	49, // 30: lgtm.link.v1.AgentStartFailed.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	8,  // 31: lgtm.link.v1.ThreadOutput.kind:type_name -> lgtm.link.v1.ThreadOutputKind
-	38, // 32: lgtm.link.v1.ThreadOutput.text:type_name -> lgtm.link.v1.OutputText
-	39, // 33: lgtm.link.v1.ThreadOutput.tool:type_name -> lgtm.link.v1.OutputTool
-	41, // 34: lgtm.link.v1.ThreadOutput.note:type_name -> lgtm.link.v1.OutputNote
-	40, // 35: lgtm.link.v1.ThreadOutput.tool_output:type_name -> lgtm.link.v1.OutputToolOutput
-	49, // 36: lgtm.link.v1.ThreadOutput.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	13, // 37: lgtm.link.v1.OutputTool.status:type_name -> lgtm.link.v1.ToolStatus
-	7,  // 38: lgtm.link.v1.OutputTool.kind:type_name -> lgtm.link.v1.ToolKind
-	9,  // 39: lgtm.link.v1.OutputNote.kind:type_name -> lgtm.link.v1.OutputNoteKind
-	10, // 40: lgtm.link.v1.TurnEnded.outcome:type_name -> lgtm.link.v1.TurnOutcome
-	53, // 41: lgtm.link.v1.TurnEnded.usage:type_name -> lgtm.link.v1.TurnModelUsage
-	49, // 42: lgtm.link.v1.TurnEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	11, // 43: lgtm.link.v1.AgentEnded.reason:type_name -> lgtm.link.v1.AgentReportReason
-	49, // 44: lgtm.link.v1.AgentEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	54, // 45: lgtm.link.v1.RegistryAccountCheck.failure:type_name -> lgtm.v1.RegistryCheckFailure
-	47, // 46: lgtm.link.v1.CheckoutRecovery.repository_target:type_name -> lgtm.link.v1.FolderTarget
-	47, // [47:47] is the sub-list for method output_type
-	47, // [47:47] is the sub-list for method input_type
-	47, // [47:47] is the sub-list for extension type_name
-	47, // [47:47] is the sub-list for extension extendee
-	0,  // [0:47] is the sub-list for field type_name
+	50, // 18: lgtm.link.v1.HarnessDescription.local_model_failure:type_name -> lgtm.v1.LocalModelFailure
+	32, // 19: lgtm.link.v1.HarnessDescription.modes:type_name -> lgtm.link.v1.HarnessOption
+	32, // 20: lgtm.link.v1.HarnessDescription.default_model_efforts:type_name -> lgtm.link.v1.HarnessOption
+	33, // 21: lgtm.link.v1.HarnessDescription.models:type_name -> lgtm.link.v1.HarnessModel
+	51, // 22: lgtm.link.v1.HarnessDescription.account_usage:type_name -> lgtm.link.v1.AccountUsageObserved
+	12, // 23: lgtm.link.v1.HarnessDescription.levels:type_name -> lgtm.link.v1.PermissionLevel
+	32, // 24: lgtm.link.v1.HarnessModel.efforts:type_name -> lgtm.link.v1.HarnessOption
+	52, // 25: lgtm.link.v1.HarnessModel.normalized_effort:type_name -> lgtm.v1.ModelEffort
+	53, // 26: lgtm.link.v1.HarnessModel.launch_tiers:type_name -> lgtm.v1.ModelLaunchTier
+	52, // 27: lgtm.link.v1.HarnessModel.fixed_effort_semantics:type_name -> lgtm.v1.ModelEffort
+	35, // 28: lgtm.link.v1.AgentStarted.repository_file:type_name -> lgtm.link.v1.RepositoryFile
+	49, // 29: lgtm.link.v1.AgentStarted.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	11, // 30: lgtm.link.v1.AgentStartFailed.reason:type_name -> lgtm.link.v1.AgentReportReason
+	49, // 31: lgtm.link.v1.AgentStartFailed.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	8,  // 32: lgtm.link.v1.ThreadOutput.kind:type_name -> lgtm.link.v1.ThreadOutputKind
+	38, // 33: lgtm.link.v1.ThreadOutput.text:type_name -> lgtm.link.v1.OutputText
+	39, // 34: lgtm.link.v1.ThreadOutput.tool:type_name -> lgtm.link.v1.OutputTool
+	41, // 35: lgtm.link.v1.ThreadOutput.note:type_name -> lgtm.link.v1.OutputNote
+	40, // 36: lgtm.link.v1.ThreadOutput.tool_output:type_name -> lgtm.link.v1.OutputToolOutput
+	49, // 37: lgtm.link.v1.ThreadOutput.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	13, // 38: lgtm.link.v1.OutputTool.status:type_name -> lgtm.link.v1.ToolStatus
+	7,  // 39: lgtm.link.v1.OutputTool.kind:type_name -> lgtm.link.v1.ToolKind
+	9,  // 40: lgtm.link.v1.OutputNote.kind:type_name -> lgtm.link.v1.OutputNoteKind
+	10, // 41: lgtm.link.v1.TurnEnded.outcome:type_name -> lgtm.link.v1.TurnOutcome
+	54, // 42: lgtm.link.v1.TurnEnded.usage:type_name -> lgtm.link.v1.TurnModelUsage
+	49, // 43: lgtm.link.v1.TurnEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	11, // 44: lgtm.link.v1.AgentEnded.reason:type_name -> lgtm.link.v1.AgentReportReason
+	49, // 45: lgtm.link.v1.AgentEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	55, // 46: lgtm.link.v1.RegistryAccountCheck.failure:type_name -> lgtm.v1.RegistryCheckFailure
+	47, // 47: lgtm.link.v1.CheckoutRecovery.repository_target:type_name -> lgtm.link.v1.FolderTarget
+	48, // [48:48] is the sub-list for method output_type
+	48, // [48:48] is the sub-list for method input_type
+	48, // [48:48] is the sub-list for extension type_name
+	48, // [48:48] is the sub-list for extension extendee
+	0,  // [0:48] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_agents_proto_init() }

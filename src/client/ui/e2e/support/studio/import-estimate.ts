@@ -11,7 +11,7 @@ const entry = (part: ImportPart, component: string, count: number, low: number, 
   return { part, component, count, minutesLow: low, minutesHigh: high, complexity: scoreOf(high) };
 };
 
-export interface EstimateComponent { name: string; tests?: number; screens?: number; countsPartial?: boolean }
+export interface EstimateComponent { name: string; tests?: number; screens?: number; testsPartial?: boolean; screensPartial?: boolean }
 
 /** The estimate of every part of an import from the counts of a scan. */
 export function estimateImport(files: number, components: EstimateComponent[]) {
@@ -22,18 +22,18 @@ export function estimateImport(files: number, components: EstimateComponent[]) {
   ];
   for (const c of components) {
     const n = c.tests ?? 0;
-    if (n > 0 && !c.countsPartial) out.push(entry(ImportPart.TESTS, c.name, n, Math.max(1, Math.ceil(2.0 * n / 100)), Math.max(1, Math.ceil(5.0 * n / 100))));
+    if (n > 0 && !c.testsPartial) out.push(entry(ImportPart.TESTS, c.name, n, Math.max(1, Math.ceil(2.0 * n / 100)), Math.max(1, Math.ceil(5.0 * n / 100))));
   }
   for (const c of components) {
     const n = c.screens ?? 0;
-    if (n > 0 && !c.countsPartial) out.push(entry(ImportPart.INTERFACE, c.name, n, n * 3, n * 8));
+    if (n > 0 && !c.screensPartial) out.push(entry(ImportPart.INTERFACE, c.name, n, n * 3, n * 8));
   }
   return out;
 }
 
 /** The agent step of the architecture analysis, in minutes. */
 export function agentMinutes(files: number) {
-  return { low: Math.min(5 + Math.floor(files / 1000), 30), high: Math.min(15 + Math.floor(files / 200), 120) };
+  return { low: Math.min(5 + Math.floor(files / 1000), 15), high: Math.min(15 + Math.floor(files / 200), 60) };
 }
 
 /** Sample counts, components and estimates for a checkout of the given number of files. */

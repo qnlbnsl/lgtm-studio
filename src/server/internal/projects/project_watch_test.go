@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 const watchedProjectTopic = "projects"
@@ -362,7 +363,7 @@ func TestWatchProjectsSession(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			t.Parallel()
 			start := time.Date(2026, time.November, 28, 12, 0, 0, 0, time.UTC)
-			db, _, setClock := authtest.ClockStore(t, start, auth.Migrations(), machines.Migrations(), projects.Migrations())
+			db, _, setClock := authtest.ClockStore(t, start, auth.Migrations(), machines.Migrations(), projects.Migrations(), workflow.Migrations())
 			sessions := auth.NewSessions(db, auth.Password{})
 			base, verifier := watchSessionContext(t, sessions)
 			head := projectWatchHead(t, db)

@@ -104,6 +104,16 @@ const textOverride = "    setInstanceOverride(instance.instanceOverrides, instan
 replace('packages/core/src/editor/text.ts', textOverride,
   `    ctx.graph.willChangeNode(instance)\n${textOverride}`)
 
+// Skia rounds the height of a line of text to a whole pixel. The archive kept the rounded height,
+// and the reader takes a first line below the text's line height for the real one, so each save
+// and read moved the lines of a text with a height such as 14.3 closer together. The archive
+// keeps the text's own line height instead.
+const shape = 'packages/core/src/canvas/text/shape.ts'
+insertAfter(shape, "import type { SceneNode } from '@open-pencil/scene-graph'",
+  "import { lineStepPixels } from '@open-pencil/scene-graph/text'")
+replace(shape, '        lineHeight: line.height,',
+  '        lineHeight: Math.max(line.height, lineStepPixels(node.lineHeight, node.fontSize) ?? 0),')
+
 // Prototype links: a layer's click opens a frame, kept in the .fig file in Figma's own form
 // (`prototypeInteractions`, with the flow start in `prototypeStartingPoint`), which the editor
 // already carries unread. The model lives in the scene graph package, where the copy of a layer

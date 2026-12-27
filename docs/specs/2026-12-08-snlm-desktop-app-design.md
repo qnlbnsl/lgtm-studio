@@ -11,7 +11,7 @@ The [current desktop and server design](2026-12-12-desktop-and-server.md) supers
 The desktop target uses SQLite and protected local secrets, including when this computer accepts additional clients.
 Keep PostgreSQL and OpenBao in the dedicated Compose package.
 The native database and vault inventory, startup sequence and acceptance tests below record the earlier proposal.
-The [current development launcher](../../src/desktop/README.md) still uses Compose.
+The [current development launcher](../../src/client/electron/README.md) still uses Compose.
 
 ## Decisions recorded on 2026-12-08
 
@@ -1180,8 +1180,8 @@ External references were checked on 2026-12-08.
 Electron's available documentation describes the current release rather than a complete archive for the desktop's pinned 45.4.1 version.
 The signed release tests must therefore verify the chosen runtime's exact behavior.
 
-1. [The desktop README and its future work](../../src/desktop/README.md#L1).
-2. [The development Electron main process](../../src/desktop/main.mjs#L70).
+1. [The desktop README and its future work](../../src/client/electron/README.md).
+2. [The development Electron main process](../../src/client/electron/main.mjs).
 3. [The server configuration](../../src/server/internal/config/config.go#L77).
 4. [The store's connection and transaction policies](../../src/server/internal/store/pool.go#L159).
 5. [The migrations and PostgreSQL lock](../../src/server/internal/store/migrate.go#L66).
@@ -1191,17 +1191,17 @@ The signed release tests must therefore verify the chosen runtime's exact behavi
 9. [The signing identity and its public pin](../../src/server/internal/vault/identity.go#L44).
 10. [The deployed vault storage](../../deploy/openbao.hcl#L1) and [bootstrap](../../deploy/openbao-init.sh#L156).
 11. [The deployed services and dependency pins](../../deploy/compose.yaml#L1).
-12. [The sandbox homes](../../src/client/internal/sandbox/sandbox.go#L175) and [Seatbelt policy](../../src/client/internal/sandbox/seatbelt_darwin.go#L38).
-13. [Persistent harness homes](../../src/client/internal/runner/harness_home.go#L149).
-14. [The sign-in pseudo-terminal](../../src/client/internal/runner/signin_terminal.go#L321) and [token scanner](../../src/client/internal/runner/signin_terminal.go#L608).
-15. [The verified adapter cache](../../src/client/internal/runner/adapter.go#L69).
-16. [The pinned Codex runtime and companions](../../src/client/internal/runner/adapter_pins_codex.go#L10).
-17. [Issue 2112 and issue 2118](../issues.md#L2151).
-18. [The shared folder picker](../../src/frontend/src/folder-picker.tsx#L12).
-19. [The unsupported-platform sandbox](../../src/client/internal/sandbox/sandbox_other.go#L7).
+12. [The sandbox homes](../../src/runner/internal/sandbox/sandbox.go) and [Seatbelt policy](../../src/runner/internal/sandbox/seatbelt_darwin.go).
+13. [Persistent harness homes](../../src/runner/internal/agents/harness_home.go).
+14. [The sign-in pseudo-terminal](../../src/runner/internal/agents/signin_terminal.go) and [token scanner](../../src/runner/internal/agents/signin_terminal.go).
+15. [The verified adapter cache](../../src/runner/internal/agents/adapter.go).
+16. [The pinned Codex runtime and companions](../../src/runner/internal/agents/adapter_pins_codex.go).
+17. [Issue 2112 and issue 2118](../issues.md).
+18. [The shared folder picker](../../src/client/ui/src/folder-picker.tsx).
+19. [The unsupported-platform sandbox](../../src/runner/internal/sandbox/sandbox_other.go).
 20. [The editor build and native runtime inputs](../../deploy/editor.Dockerfile#L1).
-21. [The private client state and lock](../../src/client/internal/state/folder.go#L76).
-22. [The client's repository default and state override](../../src/client/internal/config/config.go#L114).
+21. [The private client state and lock](../../src/runner/internal/state/folder.go).
+22. [The client's repository default and state override](../../src/runner/internal/config/config.go).
 23. [The server startup, budgets, and shutdown](../../src/server/internal/app/start.go#L258).
 24. [The server origin policy](../../src/server/internal/auth/origin.go#L20) and [session cookie](../../src/server/internal/auth/cookie.go#L49).
 25. [The website session contract](../../src/contracts/proto/lgtm/v1/session.proto#L8).
@@ -1210,8 +1210,8 @@ The signed release tests must therefore verify the chosen runtime's exact behavi
 28. [OpenBao static-seal configuration](https://openbao.org/docs/configuration/seal/static/).
 29. [PostgreSQL file-system backup requirements](https://www.postgresql.org/docs/16/backup-file.html).
 30. [PostgreSQL major-version upgrade methods](https://www.postgresql.org/docs/16/upgrading.html).
-31. [The shared secret spelling matchers](../../src/client/internal/runner/secret_match.go#L1).
-32. [The keeper's secret frames and streaming filter](../../src/client/internal/runner/keeper_filter.go#L14).
+31. [The shared secret spelling matchers](../../src/runner/internal/agents/secret_match.go).
+32. [The keeper's secret frames and streaming filter](../../src/runner/internal/agents/keeper_filter.go).
 33. [Electron code signing and notarization](https://www.electronjs.org/docs/latest/tutorial/code-signing).
 34. [Electron updater platform requirements](https://www.electronjs.org/docs/latest/api/auto-updater).
 35. [The display gateway's cookie boundaries](../../src/server/internal/display/cookies.go#L15).

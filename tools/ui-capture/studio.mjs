@@ -6,6 +6,10 @@ import { createInterface } from 'node:readline';
 import { boxesOf } from './lib/regions.mjs';
 import { decode, encode } from './lib/png.mjs';
 
+// The runner ends a capture that takes too long. Playwright kills its browser and removes the
+// profile when this process exits.
+process.on('SIGTERM', () => process.exit(1));
+
 const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 const read = async () => JSON.parse((await lines.next()).value);
 const send = value => process.stdout.write(JSON.stringify(value) + '\n');
@@ -54,20 +58,119 @@ async function launch() {
   send(problem);
 }
 
+// The picture of one element: its box, with the room that its own shadow and outline need. A second
+// picture without the element is what shows through and around it, so the comparison can put
+// the drawing on the same background instead of guessing a colour.
+async function element(page, root) {
+  await root.scrollIntoViewIfNeeded();
+  const area = await root.evaluate(el => {
+    // The capture is of the document, so the window may have scrolled by a fraction.
+    const r = el.getBoundingClientRect(), ink = window.uiCapture.ink(el);
+    const box = { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height };
+    const near = Math.max(0, Math.floor(ink.left + scrollX + 0.001)), top = Math.max(0, Math.floor(ink.top + scrollY + 0.001));
+    const far = Math.min(Math.max(innerWidth, document.documentElement.scrollWidth), Math.ceil(ink.right + scrollX - 0.001));
+    const end = Math.min(Math.max(innerHeight, document.documentElement.scrollHeight), Math.ceil(ink.bottom + scrollY - 0.001));
+    return { x: near, y: top, w: Math.max(1, far - near), h: Math.max(1, end - top), box };
+  });
+  if (tooLarge(area.w, area.h)) return null;
+  const clip = { x: area.x, y: area.y, width: area.w, height: area.h };
+  // What stands beside the element can lie under its shadow, or over it.
+  const beside = await root.evaluateHandle(el => {
+    const undo = [];
+    for (let n = el; n.parentElement; n = n.parentElement) {
+      for (const other of n.parentElement.children) if (other !== n && other.style) {
+        const prior = other.getAttribute('style');
+        undo.push(() => prior === null ? other.removeAttribute('style') : other.setAttribute('style', prior));
+        other.style.setProperty('opacity', '0', 'important');
+      }
+    }
+    return () => undo.forEach(back => back());
+  });
+  let shot, backdrop, own;
+  try {
+    shot = await page.screenshot({ clip, fullPage: true });
+    own = await alone(page, root, '', () => page.screenshot({ clip, fullPage: true, omitBackground: true }));
+    const hide = await root.evaluateHandle(el => {
+      const prior = el.getAttribute('style');
+      el.style.setProperty('opacity', '0', 'important');
+      return () => prior === null ? el.removeAttribute('style') : el.setAttribute('style', prior);
+    });
+    try { backdrop = await page.screenshot({ clip, fullPage: true }); } finally { await hide.evaluate(show => show()); }
+  } finally { await beside.evaluate(show => show()); }
+  // The page behind an opaque part of the element was never shown, and may hold what nobody should see.
+  // Its pixels become the opposite of the element's own, so that a missing part shows.
+  const seen = decode(shot), cover = decode(own), under = decode(backdrop);
+  for (let o = 0; o < under.data.length; o += 4) if (cover.data[o + 3] === 255) {
+    under.data.fill(seen.data[o] + seen.data[o + 1] + seen.data[o + 2] < 384 ? 255 : 0, o, o + 3);
+  }
+  const round = n => Math.round(n * 10000) / 10000;
+  return { shot, picture: { x: round(area.box.x - area.x), y: round(area.box.y - area.y), w: area.w, h: area.h, backdrop: base64(encode(under)) } };
+}
+
+// The server refuses a larger picture.
+const tooLarge = (w, h) => w > 4096 || h > 16384 || w * h > 4096 * 2048;
+
+// Runs `work` while only one element is visible, on nothing. `css` is for the element itself.
+async function alone(page, element, css, work) {
+  await element.evaluate(el => el.setAttribute('data-uic-alone', ''));
+  const me = '[data-uic-alone]', rest = `*:not(${me}, ${me} *)`;
+  const style = await page.addStyleTag({ content:
+    `${rest},${rest}::before,${rest}::after,*::backdrop{visibility:hidden!important}` +
+    `html:not(${me}),body:not(${me}),*::backdrop{background:transparent!important}${me}{visibility:visible!important}${css.replaceAll('&', me)}` });
+  try { return await work(); } finally {
+    await style.evaluate(s => s.remove());
+    await element.evaluate(el => el.removeAttribute('data-uic-alone'));
+  }
+}
+
+// The part of what the element shows that only a picture supplies. A layer over a picture counts as drawn.
+function pictures(spec, { x = 0, y = 0, w, h }) {
+  const seen = new Int32Array(w * h), names = [];
+  const fill = (l, t, r, b, value, image) => {
+    const left = Math.round(l), top = Math.round(t);
+    for (let v = Math.max(0, top); v < Math.min(h, Math.round(b)); v++) for (let u = Math.max(0, left); u < Math.min(w, Math.round(r)); u++) {
+      if (!image || image.data[(Math.min(image.h - 1, v - top) * image.w + Math.min(image.w - 1, u - left)) * 4 + 3]) seen[v * w + u] = value;
+    }
+  };
+  (function visit(n, x, y) {
+    x += n.x; y += n.y;
+    const right = x + n.w, bottom = y + n.h;
+    if (n.substitute) { names.push(n.name); fill(x, y, right, bottom, names.length + 1, decode(Buffer.from(n.image, 'base64'))); }
+    else if (n.t !== 'frame' || n.bg || n.image) fill(x, y, right, bottom, 1);
+    else if (n.border) {
+      const { t, r, b, l } = n.border.w;
+      fill(x, y, right, y + t, 1); fill(x, bottom - b, right, bottom, 1); fill(x, y, x + l, bottom, 1); fill(right - r, y, right, bottom, 1);
+    }
+    for (const child of n.children || []) visit(child, x, y);
+  })({ ...spec, x, y }, 0, 0);
+  const counts = new Array(names.length + 2).fill(0);
+  for (const v of seen) counts[v]++;
+  const all = seen.length - counts[0];
+  return names.map((name, i) => ({ name: name.slice(0, 60), share: all ? Math.round(1000 * counts[i + 2] / all) / 1000 : 0 }));
+}
+
 async function capture(script) {
   const browser = await launch();
   if (!browser) return;
+  let page;
   try {
     const context = await browser.newContext({
       viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1,
       serviceWorkers: 'block', acceptDownloads: false, timezoneId: 'UTC', locale: 'en-US',
     });
     const fonts = new Map();
+    const denied = new WeakMap();
     let pending = Promise.resolve();
     await context.routeWebSocket(/.*/, ws => ws.close());
     await context.route('**/*', async (route, req) => {
       const url = new URL(req.url());
-      if (url.origin !== origin || !['GET', 'HEAD'].includes(req.method())) return route.abort();
+      if (url.origin !== origin || !['GET', 'HEAD'].includes(req.method())) {
+        if (url.origin !== origin && req.resourceType() === 'document') {
+          // A navigation can be denied before Chromium has attached a frame.
+          try { denied.set(req.frame(), url.origin); } catch {}
+        }
+        return route.abort();
+      }
       // Serialize the pipe, but let the browser schedule its own requests.
       const exchange = pending.then(async () => {
         send({ method: req.method(), target: url.pathname + url.search, headers: req.headers() });
@@ -80,7 +183,15 @@ async function capture(script) {
       if (req.resourceType() === 'font' && response.status === 200) fonts.set(url.href, response.body);
       await route.fulfill({ ...response, body });
     });
-    const page = await context.newPage();
+    page = await context.newPage();
+    // A preview's own policy may stop the navigation before routing. Only
+    // accept Chromium's diagnostic for that origin, never a page console call.
+    const policyBlocks = new Set();
+    page.on('console', msg => {
+      if (msg.type() !== 'error' || msg.args().length) return;
+      const match = /^Framing '(https?:\/\/[^/']+)\/?' violates the following Content Security Policy directive/.exec(msg.text());
+      if (match) policyBlocks.add(match[1]);
+    });
     page.setDefaultTimeout(5000);
     await page.clock.setFixedTime(new Date('2026-12-01T09:00:00Z'));
     await context.addInitScript(() => {
@@ -93,16 +204,13 @@ async function capture(script) {
     for (const selector of script.clicks || []) await page.locator(selector).click();
     if (script.hover) await page.locator(script.hover).hover();
     if (script.focus) await page.locator(script.focus).focus();
-    // Exclude the browser's incidental focus outline after scripted clicks.
-    // Explicit Focused variants retain their focus styling.
-    if (!script.focus) await page.addStyleTag({content: ':focus:not(:focus-visible){outline:none!important}'});
     const root = page.locator(script.selector || 'body');
     await root.waitFor({ state: 'visible' });
-    await page.evaluate(async () => {
-      window.uiCapture.freeze();
+    await page.evaluate(async focus => {
+      window.uiCapture.freeze(focus);
       await Promise.all([...document.images].map(img => img.decode().catch(() => {})));
       await document.fonts.ready;
-    });
+    }, !!script.focus);
     for (const item of script.instances || []) {
       const matches = page.locator(item.selector);
       await matches.first().waitFor({ state: 'visible' });
@@ -121,33 +229,66 @@ async function capture(script) {
       ]);
     });
     const screen = !script.selector;
+    const blockedFrames = [];
+    for (const child of page.mainFrame().childFrames()) {
+      if (!child.url().startsWith('chrome-error:')) continue;
+      const frame = await child.frameElement();
+      const source = await frame.evaluate(el => !el.hasAttribute('srcdoc') && /^https?:/.test(el.src) ? new URL(el.src).origin : '');
+      if (!source || (source !== denied.get(child) && !policyBlocks.has(source))) {
+        await frame.dispose();
+        continue;
+      }
+      const number = await root.evaluate((root, el) => {
+        if (!root.contains(el) || !el.clientWidth || !el.clientHeight ||
+            !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return 0;
+        const index = [...document.querySelectorAll('iframe,frame')].indexOf(el);
+        // Leave the layout in place but keep Chromium's error page out of
+        // the pixels and the drawing. The rest goes through normal comparison.
+        if (index >= 0) el.style.setProperty('visibility', 'hidden', 'important');
+        return index + 1;
+      }, frame);
+      await frame.dispose();
+      if (number) blockedFrames.push(number);
+    }
     // A click may have scrolled the window. Coordinates in the node tree
     // and in the full document screenshot must have the same origin.
-    if (screen && await page.evaluate(() => {
+    if (screen && tooLarge(...await page.evaluate(() => {
       window.scrollTo(0, 0);
-      const w = Math.max(innerWidth, document.documentElement.scrollWidth);
-      const h = Math.max(innerHeight, document.documentElement.scrollHeight);
-      return w > 4096 || h > 16384 || w * h > 4096 * 2048;
-    })) return { tooLarge:true };
-    const shot = screen ? await page.screenshot({ fullPage: true }) : await root.screenshot();
+      return [Math.max(innerWidth, document.documentElement.scrollWidth), Math.max(innerHeight, document.documentElement.scrollHeight)];
+    }))) return { tooLarge:true };
+    const taken = screen ? { shot: await page.screenshot({ fullPage: true }) } : await element(page, root);
+    if (!taken) return { tooLarge:true };
+    const { shot, picture } = taken;
     const spec = await root.evaluate((el, script) => {
       const lib = window.uiCapture;
       if (!script.selector) return lib.node(el, { viewport: true });
       const props = Object.fromEntries((script.defaults || []).map((t, i) => [t.property, i]));
       return lib.component(el, 'master', {}, props).spec;
     }, script);
+    // A whole screen has nothing around it, and only the white of an empty window behind it.
+    const whole = { x: 0, y: 0, w: shot.readUInt32BE(16), h: shot.readUInt32BE(20) };
+    spec.picture = { ...picture ?? whole, fonts: await page.evaluate(() => window.uiCapture.ascents) };
     async function raster(n) {
       if (n.raster) {
         if (!/^uic\d+$/.test(n.raster)) throw Error('raster');
         const el = page.locator('[data-uic="' + n.raster + '"]');
-        const style = await page.addStyleTag({ content:
-          '[data-uic="' + n.raster + '"] > * { visibility:hidden!important } ' +
-          '[data-uic="' + n.raster + '"]:not([data-uic-icon]) { color:transparent!important }' });
-        try { n.image = base64(await el.screenshot()); } finally { await style.evaluate(s => s.remove()); }
+        // Only the layer itself: what stands in it or over it is drawn, and a missing one must be missed. The
+        // drawing has the border, the corners, the shadow and the opacity of a box of its own.
+        const css = await el.getAttribute('data-uic-icon') !== null ? '' :
+          '& *,&::before,&::after{visibility:hidden!important}' +
+          '&{opacity:1!important;outline:none!important;-webkit-text-fill-color:transparent!important;text-decoration-color:transparent!important;text-shadow:none!important' +
+          (n.border ? ';border-color:transparent!important' : '') + (n.radius ? ';border-radius:0!important' : '') + (n.shadow ? ';box-shadow:none!important' : '') + '}';
+        // The browser paints the box on whole pixels, so the picture has exactly those.
+        const clip = await el.evaluate(el => {
+          const r = el.getBoundingClientRect(), x = Math.round(r.left + scrollX), y = Math.round(r.top + scrollY);
+          return { x, y, width: Math.max(1, Math.round(r.right + scrollX) - x), height: Math.max(1, Math.round(r.bottom + scrollY) - y) };
+        });
+        n.image = base64(await alone(page, el, css, () => page.screenshot({ clip, fullPage: true, omitBackground: true })));
       }
       for (const child of n.children || []) await raster(child);
     }
     await raster(spec);
+    spec.picture.pictures = pictures(spec, spec.picture);
     const faces = await page.evaluate(() => {
       const found = [];
       function collect(sheet) {
@@ -170,8 +311,14 @@ async function capture(script) {
     const loaded = faces.filter(face => fonts.has(face.url)).map(({ url, ...face }) => ({ ...face, data: fonts.get(url) }));
     const final = new URL(page.url());
     if (final.origin !== origin) throw Error('navigation');
-    return { spec, state, browser: base64(shot), fonts: loaded, script, landed: final.href.slice(origin.length) };
-  } finally { await browser.close(); }
+    return { spec, state, browser: base64(shot), fonts: loaded, script, blockedFrames, landed: final.href.slice(origin.length) };
+  } finally {
+    // A page that does not answer must not keep the browser open, or hide why the capture failed.
+    let timer;
+    try {
+      if (page) await Promise.race([page.evaluate(() => window.uiCapture?.restore()), new Promise(done => { timer = setTimeout(done, 1000); })]);
+    } catch {} finally { clearTimeout(timer); await browser.close(); }
+  }
 }
 
 // Scoring and hashing use full resolution. The server reduces large crops
@@ -188,15 +335,46 @@ function crop(image, r, step) {
   return { w, h, data };
 }
 
+// Put the drawing on what the browser shows behind the element.
+function place(design, backdrop) {
+  const data = Buffer.from(design.data);
+  for (let y = 0; y < design.h; y++) for (let x = 0; x < design.w; x++) {
+    const o = (y * design.w + x) * 4, alpha = data[o + 3] / 255;
+    if (alpha === 1) continue;
+    const under = backdrop(x, y);
+    for (let c = 0; c < 3; c++) data[o + c] = Math.round(data[o + c] * alpha + under[c] * (1 - alpha));
+    data[o + 3] = 255;
+  }
+  return { ...design, data };
+}
+
 async function compare({ browser, design, spec, kind }) {
   const { clusterRegions, compareAll } = await import('./lib/compare-all.mjs');
-  const a = decode(Buffer.from(browser, 'base64')), b = decode(Buffer.from(design, 'base64'));
+  const a = decode(Buffer.from(browser, 'base64')), drawn = decode(Buffer.from(design, 'base64'));
+  // A whole screen has only the white of an empty window behind it.
+  let under = () => [255, 255, 255];
+  if (spec.picture?.backdrop) {
+    const image = decode(Buffer.from(spec.picture.backdrop, 'base64'));
+    under = (x, y) => { const o = (Math.min(y, image.h - 1) * image.w + Math.min(x, image.w - 1)) * 4; return image.data.subarray(o, o + 3); };
+  } else if (kind === 'component') throw Error('backdrop');
+  const b = place(drawn, under);
   // Fractional bounds round to adjacent integers. A larger size change
   // remains visible in the padded image and the separate placement check.
   const extent = (x, y) => Math.abs(x - y) <= 1 ? Math.min(x, y) : Math.max(x, y);
   const bounds = { x: 0, y: 0, w: extent(a.w, b.w), h: extent(a.h, b.h) };
   const A = crop(a, bounds, 1), B = crop(b, bounds, 1);
-  const regions = clusterRegions(compareAll(A, B, { kind }), boxesOf(spec));
+  // The browser and the design tool mix a soft shadow with the page in another order and round it to
+  // whole steps of colour, so half of its pixels are one step of 255 apart. No screen shows that, but
+  // a comparator that looks at the structure of a flat area marks it. One step counts as the same.
+  for (let o = 0; o < B.data.length; o += 4) {
+    if ([0, 1, 2].every(c => Math.abs(A.data[o + c] - B.data[o + c]) <= 1)) A.data.copy(B.data, o, o, o + 3);
+  }
+  const { x = 0, y = 0 } = spec.picture || {};
+  const regions = clusterRegions(compareAll(A, B, { kind }), boxesOf({ ...spec, x, y }));
+  // A picture is equal to itself, so nothing was compared where it supplies the element. A person decides.
+  const copied = spec.picture?.pictures ?? [], share = copied.reduce((sum, p) => sum + p.share, 0);
+  if (share >= 0.9) regions.push({ x: 0, y: 0, w: A.w, h: A.h, picture: true, flags: [], scores: { tolerant: 0, pixelmatch: 0, ssim: 0, local: 0 },
+    element: `A picture supplies ${Math.floor(share * 100)}% of this: ${copied.map(p => p.name).join(', ')}`.slice(0, 200) });
   return regions.map(r => {
     const pair = [A, B].map(img => encode(crop(img, r, 1)));
     return { ...r, browser: base64(pair[0]), design: base64(pair[1]) };

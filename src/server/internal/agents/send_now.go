@@ -72,7 +72,7 @@ ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startI
 			return false, err
 		}
 		if !ok {
-			if _, _, err := settleWaitingMessage(ctx, tx, agentID, startID, item, "not_delivered", false); err != nil {
+			if _, _, err := giveUpMessage(ctx, tx, agentID, startID, item, false, undeliveredReplaced); err != nil {
 				return false, err
 			}
 			return s.releaseWaiting(ctx, tx, agentID, startID, ended, usageDecided)
@@ -84,10 +84,16 @@ ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startI
 			_, err = s.modelPolicy.ValidateContinuation(ctx, tx, binding)
 		}
 		if errors.Is(err, modelpolicy.ErrAssignment) {
-			if err = s.refuseQueuedWake(ctx, tx, agentID, item); err != nil {
-				return false, err
+			if post != nil {
+				out, err := s.modelPolicy.ValidateWake(ctx, tx, *post, agentID)
+				if err != nil {
+					return false, err
+				}
+				if out.Refusal == 0 && out.Validation == nil && binding != nil && binding.AssignmentId == out.Binding.GetAssignmentId() && binding.ActiveLaunchId == startID {
+					return false, nil
+				}
 			}
-			if _, _, err = settleWaitingMessage(ctx, tx, agentID, startID, item, "not_delivered", false); err != nil {
+			if _, _, err = giveUpMessage(ctx, tx, agentID, startID, item, false, undeliveredReplaced); err != nil {
 				return false, err
 			}
 			return s.releaseWaiting(ctx, tx, agentID, startID, ended, usageDecided)
@@ -115,10 +121,15 @@ ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startI
 	if err := tx.QueryRow(ctx, "SELECT state_thread_revision FROM agents WHERE id = $1", agentID).Scan(&dispatchOrder); err != nil {
 		return false, err
 	}
+	// A program that did not take the request for a closing report receives the same request again.
+	closing, _, err := s.closingTurn(ctx, tx, agentID, item)
+	if err != nil {
+		return false, err
+	}
 	if _, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
 		Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{
 			AgentId: agentID, StartId: startID, Turn: uint64(item), Text: text, Attachments: files,
-			DispatchOrder: dispatchOrder,
+			DispatchOrder: dispatchOrder, ClosingRequestId: closing.ID,
 		}},
 	}, s.messageCommandTTL(files)); err != nil {
 		return false, err

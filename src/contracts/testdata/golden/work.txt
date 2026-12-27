@@ -12,6 +12,7 @@ rpc lgtm.v1.WorkService.RankSprint lgtm.v1.RankSprintRequest lgtm.v1.RankSprintR
 rpc lgtm.v1.WorkService.AddTask lgtm.v1.AddTaskRequest lgtm.v1.AddTaskResponse
 rpc lgtm.v1.WorkService.GetWorkflow lgtm.v1.GetWorkflowRequest lgtm.v1.GetWorkflowResponse
 rpc lgtm.v1.WorkService.GetImportProgress lgtm.v1.GetImportProgressRequest lgtm.v1.GetImportProgressResponse
+rpc lgtm.v1.WorkService.EndImport lgtm.v1.EndImportRequest lgtm.v1.EndImportResponse
 rpc lgtm.v1.WorkService.WatchTeams lgtm.v1.WatchTeamsRequest stream lgtm.v1.WatchTeamsResponse
 rpc lgtm.v1.WorkService.SetTeamNeedToKnow lgtm.v1.SetTeamNeedToKnowRequest lgtm.v1.SetTeamNeedToKnowResponse
 rpc lgtm.v1.WorkService.DeleteTeam lgtm.v1.DeleteTeamRequest lgtm.v1.DeleteTeamResponse
@@ -306,6 +307,12 @@ message lgtm.v1.ImportProgressPart
   17 shared_components string repeated
   18 suite_components string repeated
   19 inventory_pending bool
+  20 screens_built lgtm.v1.ImportMeasure
+  21 components_built lgtm.v1.ImportMeasure
+message lgtm.v1.ImportBuildWork
+  1 sprint_id string
+  2 component string
+  3 tasks lgtm.v1.ImportMeasure
 message lgtm.v1.GetImportProgressResponse
   1 screens_recorded lgtm.v1.ImportMeasure
   2 screens_verified lgtm.v1.ImportMeasure
@@ -316,6 +323,17 @@ message lgtm.v1.GetImportProgressResponse
   7 components_recorded lgtm.v1.ImportMeasure
   8 components_verified lgtm.v1.ImportMeasure
   9 empty_screen_sprint_ids string repeated
+  10 build_work lgtm.v1.ImportBuildWork repeated
+message lgtm.v1.EndImportRequest
+  270 project_id string
+  271 confirmation string
+message lgtm.v1.EndImportResponse
+  270 confirmation string
+  271 architecture bool
+  272 delivery bool
+  273 interfaces string repeated
+  274 tests string repeated
+  275 assignments string repeated
 message lgtm.v1.GetWorkflowRequest
   1 project_id string
 message lgtm.v1.GetWorkflowResponse
@@ -334,6 +352,13 @@ message lgtm.v1.Workflow
   3 phases lgtm.v1.WorkflowPhase repeated
   4 moves lgtm.v1.WorkflowMove repeated
   5 settings lgtm.v1.WorkflowSettings
+  100 id string
+  101 agents lgtm.v1.WorkflowAgent repeated
+  102 steps lgtm.v1.WorkflowStep repeated
+  103 agent_limit uint32
+  200 test_limit uint32
+  201 action_limit uint32
+  202 runner_request_limit uint32
 message lgtm.v1.WorkflowPhase
   1 id string
   2 name string
@@ -342,11 +367,16 @@ message lgtm.v1.WorkflowPhase
   5 steps string
   6 first bool
   7 blocks lgtm.v1.WorkflowBlock repeated
+  100 agent string
+  101 requires lgtm.v1.WorkflowRequirement repeated
 message lgtm.v1.WorkflowBlock
   1 id string
   2 name string
-  3 role lgtm.v1.AgentRole
   4 steps string
+  100 agent string
+  101 requires lgtm.v1.WorkflowRequirement repeated
+  reserved 3-3
+  reserved role
 message lgtm.v1.WorkflowMove
   1 from_phase_id string
   2 to_phase_id string
@@ -419,6 +449,8 @@ message lgtm.v1.EndResult
   5 agreed_at google.protobuf.Timestamp optional
   6 statements lgtm.v1.Statement repeated
   7 next_steps string
+  8 agreed_by_extras bool
+  9 approval_reasons string repeated
 message lgtm.v1.Statement
   1 number uint32
   2 text string
@@ -431,6 +463,7 @@ message lgtm.v1.Statement
   9 can_defer bool optional
   10 pending bool
   11 dropped_by_owner bool
+  12 outside_extras bool
 message lgtm.v1.EarlierWording
   1 revision uint32
   2 text string
@@ -648,3 +681,39 @@ message lgtm.v1.AcceptanceCheck
   5 verifier_agent_id string
   6 candidate string
   7 expected_result string
+message lgtm.v1.WorkflowAgent
+  1 id string
+  2 profile string
+  3 starts string repeated
+  4 delegates_to string repeated
+  5 results_from string repeated
+  6 approves string repeated
+  7 limit uint32
+  8 folder lgtm.v1.AgentFolder
+  9 work lgtm.v1.AgentWork
+  10 work_area lgtm.v1.ModelWorkArea
+message lgtm.v1.WorkflowRequirement
+  1 action string
+  2 target string
+message lgtm.v1.WorkflowStep
+  1 id string
+  2 name string
+  3 agent string
+  4 instructions string
+  5 requires lgtm.v1.WorkflowRequirement repeated
+  6 after string repeated
+  7 decision bool
+  8 max_attempts uint32
+  200 workflow string
+enum lgtm.v1.AgentFolder
+  0 AGENT_FOLDER_UNSPECIFIED
+  1 AGENT_FOLDER_OWN
+  2 AGENT_FOLDER_LEAD_READ_ONLY
+  3 AGENT_FOLDER_LEAD
+  4 AGENT_FOLDER_NONE
+enum lgtm.v1.AgentWork
+  0 AGENT_WORK_UNSPECIFIED
+  1 AGENT_WORK_BUILD
+  2 AGENT_WORK_TESTS
+  3 AGENT_WORK_REVIEW
+  4 AGENT_WORK_EXPLORE

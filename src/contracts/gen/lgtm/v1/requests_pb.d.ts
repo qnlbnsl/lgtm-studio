@@ -277,6 +277,14 @@ export declare type Request = Message<"lgtm.v1.Request"> & {
    * @generated from field: lgtm.v1.LeadGrantKind grant = 22;
    */
   grant: LeadGrantKind;
+
+  /**
+   * The reviewer of the author's vendor that a lead asks for. "Accept" lets this reviewer start once
+   * within an hour, while the work and the reviewer stay the same. Absent for every other request.
+   *
+   * @generated from field: lgtm.v1.SameVendorReviewer same_vendor_reviewer = 150;
+   */
+  sameVendorReviewer?: SameVendorReviewer | undefined;
 };
 
 /**
@@ -284,6 +292,48 @@ export declare type Request = Message<"lgtm.v1.Request"> & {
  * Use `create(RequestSchema)` to create a new message.
  */
 export declare const RequestSchema: GenMessage<Request>;
+
+/**
+ * SameVendorReviewer is the reviewer that the model policy chooses when the owner allows the vendor
+ * of the author.
+ *
+ * @generated from message lgtm.v1.SameVendorReviewer
+ */
+export declare type SameVendorReviewer = Message<"lgtm.v1.SameVendorReviewer"> & {
+  /**
+   * The harness that runs the reviewer, such as "claude" or "codex".
+   *
+   * @generated from field: string harness = 1;
+   */
+  harness: string;
+
+  /**
+   * The harness's own identifier of the model.
+   *
+   * @generated from field: string model_id = 2;
+   */
+  modelId: string;
+
+  /**
+   * The harness's own identifier of the effort. Empty for a model with one fixed effort.
+   *
+   * @generated from field: string effort_id = 3;
+   */
+  effortId: string;
+
+  /**
+   * The harness sign-in that the reviewer uses.
+   *
+   * @generated from field: string sign_in_id = 4;
+   */
+  signInId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.SameVendorReviewer.
+ * Use `create(SameVendorReviewerSchema)` to create a new message.
+ */
+export declare const SameVendorReviewerSchema: GenMessage<SameVendorReviewer>;
 
 /**
  * RequestAnswer is what answered a request, and who.
@@ -1258,6 +1308,14 @@ export declare type QuestionAnswer = Message<"lgtm.v1.QuestionAnswer"> & {
    * @generated from field: optional string text = 2;
    */
   text?: string | undefined;
+
+  /**
+   * Only for the products checklist of an import: the owner selects none of the products. The
+   * checklist takes selected options or this, and a text alone is no answer to it.
+   *
+   * @generated from field: bool none = 260;
+   */
+  none: boolean;
 };
 
 /**
@@ -1265,6 +1323,46 @@ export declare type QuestionAnswer = Message<"lgtm.v1.QuestionAnswer"> & {
  * Use `create(QuestionAnswerSchema)` to create a new message.
  */
 export declare const QuestionAnswerSchema: GenMessage<QuestionAnswer>;
+
+/**
+ * The import whose products checklist closed without an answer.
+ *
+ * @generated from message lgtm.v1.ReopenImportChoiceRequest
+ */
+export declare type ReopenImportChoiceRequest = Message<"lgtm.v1.ReopenImportChoiceRequest"> & {
+  /**
+   * The import project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ReopenImportChoiceRequest.
+ * Use `create(ReopenImportChoiceRequestSchema)` to create a new message.
+ */
+export declare const ReopenImportChoiceRequestSchema: GenMessage<ReopenImportChoiceRequest>;
+
+/**
+ * The checklist as it is now.
+ *
+ * @generated from message lgtm.v1.ReopenImportChoiceResponse
+ */
+export declare type ReopenImportChoiceResponse = Message<"lgtm.v1.ReopenImportChoiceResponse"> & {
+  /**
+   * The open checklist.
+   *
+   * @generated from field: lgtm.v1.Request request = 1;
+   */
+  request?: Request | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.ReopenImportChoiceResponse.
+ * Use `create(ReopenImportChoiceResponseSchema)` to create a new message.
+ */
+export declare const ReopenImportChoiceResponseSchema: GenMessage<ReopenImportChoiceResponse>;
 
 /**
  * The owner's choices for the complete set of offered cells.
@@ -1285,6 +1383,23 @@ export declare type FinishImportExtrasRequest = Message<"lgtm.v1.FinishImportExt
    * @generated from field: lgtm.v1.ImportExtras extras = 2;
    */
   extras?: ImportExtras | undefined;
+
+  /**
+   * The GetImportExtrasInventoryResponse.test_definition_sha256 that the owner saw. A tests cell
+   * set to Now is refused when the staged definition has another digest.
+   *
+   * @generated from field: string test_definition_sha256 = 260;
+   */
+  testDefinitionSha256: string;
+
+  /**
+   * Replaces the timing of interface cells in the saved choices after the owner refused previews.
+   * The test cells and the suites must be the saved ones. Accepted only while Now remains on an
+   * interface cell and the refusal stands.
+   *
+   * @generated from field: bool reconsider_previews = 280;
+   */
+  reconsiderPreviews: boolean;
 };
 
 /**
@@ -1374,6 +1489,20 @@ export declare type GetImportExtrasInventoryResponse = Message<"lgtm.v1.GetImpor
    * @generated from field: repeated lgtm.v1.ImportPart allowed_parts = 5;
    */
   allowedParts: ImportPart[];
+
+  /**
+   * Every suite of the staged test definition, in its order. Empty without a definition.
+   *
+   * @generated from field: repeated lgtm.v1.ImportTestSuite test_suites = 260;
+   */
+  testSuites: ImportTestSuite[];
+
+  /**
+   * The SHA-256 of the staged definition in hexadecimal. Empty without a definition.
+   *
+   * @generated from field: string test_definition_sha256 = 261;
+   */
+  testDefinitionSha256: string;
 };
 
 /**
@@ -1381,6 +1510,84 @@ export declare type GetImportExtrasInventoryResponse = Message<"lgtm.v1.GetImpor
  * Use `create(GetImportExtrasInventoryResponseSchema)` to create a new message.
  */
 export declare const GetImportExtrasInventoryResponseSchema: GenMessage<GetImportExtrasInventoryResponse>;
+
+/**
+ * One suite of the definition that an import would run, as the owner confirms it in Extras.
+ *
+ * @generated from message lgtm.v1.ImportTestSuite
+ */
+export declare type ImportTestSuite = Message<"lgtm.v1.ImportTestSuite"> & {
+  /**
+   * The key of the suite in the definition.
+   *
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * The suite runs in this import when the tests cell of each of these components is Now. Empty
+   * when Studio cannot limit the suite to components, and the suite then never runs in the import.
+   *
+   * @generated from field: repeated string components = 2;
+   */
+  components: string[];
+
+  /**
+   * The shell commands that run first, in order.
+   *
+   * @generated from field: repeated string prepare = 3;
+   */
+  prepare: string[];
+
+  /**
+   * The test commands. {item} stands for one listed test.
+   *
+   * @generated from field: repeated string commands = 4;
+   */
+  commands: string[];
+
+  /**
+   * The tools with their lowest version, and the PostgreSQL service with its variable.
+   *
+   * @generated from field: repeated string needs = 5;
+   */
+  needs: string[];
+
+  /**
+   * The environment variables of the suite as NAME=value, sorted by name.
+   *
+   * @generated from field: repeated string environment = 6;
+   */
+  environment: string[];
+
+  /**
+   * True when the commands reach only the machine itself. False allows the network. The prepare
+   * commands always have the network.
+   *
+   * @generated from field: bool loopback = 7;
+   */
+  loopback: boolean;
+
+  /**
+   * linux, macos, or both.
+   *
+   * @generated from field: repeated string platforms = 8;
+   */
+  platforms: string[];
+
+  /**
+   * The complete entry of the suite in the definition.
+   *
+   * @generated from field: string settings = 9;
+   */
+  settings: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportTestSuite.
+ * Use `create(ImportTestSuiteSchema)` to create a new message.
+ */
+export declare const ImportTestSuiteSchema: GenMessage<ImportTestSuite>;
 
 /**
  * LeadGrantKind names one grant of a project's lead. Stage 2, part 9, sprint I.
@@ -1765,6 +1972,17 @@ export declare const RequestService: GenService<{
     methodKind: "unary";
     input: typeof FinishImportExtrasRequestSchema;
     output: typeof FinishImportExtrasResponseSchema;
+  },
+  /**
+   * ReopenImportChoice opens the products checklist of an import again that closed without an answer,
+   * for example because the import lead ended.
+   *
+   * @generated from rpc lgtm.v1.RequestService.ReopenImportChoice
+   */
+  reopenImportChoice: {
+    methodKind: "unary";
+    input: typeof ReopenImportChoiceRequestSchema;
+    output: typeof ReopenImportChoiceResponseSchema;
   },
   /**
    * WatchPermissionSettings sends the permission settings, then each change.

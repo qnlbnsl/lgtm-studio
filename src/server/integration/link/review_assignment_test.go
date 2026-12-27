@@ -13,10 +13,10 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 )
 
-// The worker starts without a task while two sprints have different builder instructions.
-// Whichever path gives it a task must respect the sprint whose task it takes.
+// The worker starts without a task, and the owner edits its role text between two sprints. The run
+// keeps the text with which it began, so the worker takes a task of either sprint in the same start.
 func TestReviewAssignmentAcrossSprints(t *testing.T) {
-	for _, mode := range []string{"assign", "claim", "same"} {
+	for _, mode := range []string{"assign", "claim"} {
 		t.Run(mode, func(t *testing.T) { testReviewWorker(t, mode) })
 	}
 }
@@ -79,9 +79,7 @@ func testReviewWorker(t *testing.T, mode string) {
 	}
 	m.release(t, leadStart, "agreed")
 	m.requireCall(t, leadStart, "first")
-	if mode != "same" {
-		save(builder, "Builder text two.")
-	}
+	save(builder, "Builder text two.")
 	save(lead, "Lead text two.")
 	sprint := func(name string) string {
 		return scalar[string](t, db, "SELECT id FROM sprints WHERE project_id = $1 AND name = $2", project, name)
@@ -124,24 +122,10 @@ func testReviewWorker(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	held := scalar[bool](t, db, "SELECT coalesce(holder_agent_id,'')=$2 FROM tasks WHERE id=$1", target, free)
-	if mode == "same" {
-		if active, _ := m.latestStart(t, free, 0); !held || active != firstStart {
-			t.Fatalf("A worker with matching instructions did not keep its start and take the task: %.240s", data)
-		}
-		return
+	if active, _ := m.latestStart(t, free, 0); !held || active != firstStart {
+		t.Fatalf("The worker did not keep its start and take the task: %.240s", data)
 	}
-	if !held {
-		if !strings.Contains(string(data), "Sprint 2 keeps other instructions for this role") {
-			t.Fatalf("The task was not given for another reason: %.240s", data)
-		}
-		return
-	}
-	active, _ := m.latestStart(t, free, 0)
-	prompt := m.opening(t, active).SystemPrompt
-	if strings.Contains(prompt, "Builder text one.") && !strings.Contains(prompt, "Builder text two.") {
-		t.Fatalf("The worker holds the second sprint's task under the first sprint's role text. Same start: %v", firstStart == active)
-	}
-	if !strings.Contains(prompt, "Builder text two.") {
-		t.Fatal("No second sprint role text.")
+	if prompt := m.opening(t, firstStart).SystemPrompt; !strings.Contains(prompt, "Builder text one.") {
+		t.Fatal("The worker does not have the role text with which its run began.")
 	}
 }

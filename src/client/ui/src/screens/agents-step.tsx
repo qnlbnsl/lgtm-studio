@@ -5,12 +5,12 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { HarnessDescriptionFailure, type HarnessChoice } from '@lgtm/api/agents';
 import { RunnerIsolationState } from '@lgtm/api/runners';
-import { Icon, cx, useStore } from '../lib';
+import { Icon, cx, useNow, useStore } from '../lib';
 import { HARNESS_ORDER, HARNESSES } from '../data';
 import * as act from '../actions';
 import { GITHUB_MARK } from '../brands';
 import { currentChoices, currentMachine, harnessMissing } from '../server/agent-records';
-import { choiceSignedIn, machineOnlySignIn } from '../server/harness-signin';
+import { choiceSignedIn, localModelProblem, machineOnlySignIn } from '../server/harness-signin';
 import { harnessSettingsOffered } from '../server/harness-settings';
 import { approveRunner, captureSession, reason, type SessionScope } from '../server/sync';
 import { canInstall } from '../harnesses';
@@ -18,8 +18,9 @@ import { accountStateWord, useSignIns, workingAnywhere } from '../signins';
 import { harnessId, useRegistry } from '../server/registry';
 import { SignInAttemptState, SignInMachineState, type RegistryAgent } from '@lgtm/api/signins';
 import { attemptOpen, registryIssue, registryProblemOn, type SignIn } from '../server/signins';
-import { BOTH_ROLES } from './tests';
-import { WaitingMachines, offeredName } from './service';
+import { DEFAULT_ROLES } from './tests';
+import { nameTaken } from './add-runner';
+import { WaitingMachines, offeredName, startsLate } from './service';
 import { SUPPORTED, type Supported } from './harness-catalog';
 import type { JoiningRunner, Machine, State } from '../types';
 import { t } from '../texts';
@@ -32,7 +33,7 @@ export interface AgentRowView {
   state: 'ready' | 'signin' | 'waiting' | 'installing' | 'checking' | 'preparing' | 'error';
   /** The word of an error, such as "Adapter missing". */
   stateText?: string;
-  onSignIn?: () => void; onCancel?: () => void;
+  onConfigure?: () => void; onSignIn?: () => void; onCancel?: () => void;
   /** Adds another account of a ready agent, such as a second subscription. */
   onAddAccount?: () => void;
   /** What shows under the row while a sign-in waits, such as a one-time code. */
@@ -62,7 +63,7 @@ export const installLine = (x: Supported): Pick<RegistryCardView, 'line' | 'deta
 
 /** The machines that the agent group names: this computer on the Personal path, one machine, or a count. */
 export function agentsWhere(machines: readonly Machine[]): string {
-  if (welcomePath() === 'personal') return t('setup.agents.on_this_computer');
+  if (welcomePath() === 'personal' && machines.some((m) => m.role === 'master')) return t('setup.agents.on_this_computer');
   if (machines.length === 1) return t('setup.agents.on_machine', { machine: machines[0]!.name });
   if (machines.length > 1) return t('setup.agents.on_machines', { count: machines.length });
   return t('setup.agents.on_this_computer');
@@ -123,23 +124,23 @@ export function AgentsStep({ where, rows, registry, onCustom, customSoon, busy, 
     {above}
     <p class="gs-sect">{summary.filter(Boolean).join(' · ')}</p>
     <div class="agent-filters">
-      <input type="search" class="input" placeholder="Search agents" aria-label="Search agents" value={search} onInput={e => filter(e.currentTarget.value)} />
-      <select class="select" aria-label="Sort agents" value={sort} onChange={e => order(e.currentTarget.value)}>
-        <option value="name">Name</option>
-        <option value="recommended">Recommended</option>
-        <option value="popular">Popular here</option>
-        <option value="trending">Trending here</option>
+      <input type="search" class="input" placeholder={t('agents_step.agents_step.search_agents')} aria-label={t('agents_step.agents_step.search_agents')} value={search} onInput={e => filter(e.currentTarget.value)} />
+      <select class="select" aria-label={t('agents_step.agents_step.sort_agents')} value={sort} onChange={e => order(e.currentTarget.value)}>
+        <option value="name">{t('agents_step.agents_step.name')}</option>
+        <option value="recommended">{t('agents_step.agents_step.recommended')}</option>
+        <option value="popular">{t('agents_step.agents_step.popular_here')}</option>
+        <option value="trending">{t('agents_step.agents_step.trending_here')}</option>
       </select>
     </div>
-    {sort !== 'name' && <p class="gs-hint">{sort === 'recommended' ? 'Ready agents first, then agents available for sign-in or installation.'
-      : sort === 'popular' ? 'Ranked by agent sessions in this Studio workspace. Ties sort by name.'
-      : 'Change in session starts over the last seven days compared with the previous seven. Ties sort by name.'}</p>}
+    {sort !== 'name' && <p class="gs-hint">{sort === 'recommended' ? t('agents_step.agents_step.ready_agents_first_then_agents_available')
+      : sort === 'popular' ? t('agents_step.agents_step.ranked_by_agent_sessions_in_this')
+      : t('agents_step.agents_step.change_in_session_starts_over_the')}</p>}
     {!rows.length && empty && <div class="gs-hint">{empty}</div>}
-    <ul class="gs-rows" aria-label="Agents">
+    <ul class="gs-rows" aria-label={t('agents_step.agents_step.agents')}>
       {results.map(r => 'state' in r ? <li key={r.id} class="gs-row" data-installed>
         <span class="gs-tile"><AgentMark id={r.id} /></span>
         <span><b>{r.name}</b>{r.line && <small class={cx(r.mono && 'mono')}>{r.line}</small>}</span>
-        <span class="gs-end"><RowEnd r={r} /></span>
+        <span class="gs-end"><RowEnd r={r} />{r.onConfigure && <button type="button" class="btn sm" onClick={r.onConfigure}>{t('harnesses.local.configure')}</button>}</span>
         {r.body && <div class="gs-row-body">{r.body}</div>}
       </li> : <li key={r.id} class="gs-row" data-available>
         <span class="gs-tile"><AgentMark id={r.id} /></span>
@@ -150,7 +151,7 @@ export function AgentsStep({ where, rows, registry, onCustom, customSoon, busy, 
         </button>
       </li>)}
     </ul>
-    {!results.length && needle && <p role="status">No matching agents. <button type="button" class="link" onClick={() => filter('')}>Clear search</button></p>}
+    {!results.length && needle && <p role="status">{t('agents_step.agents_step.no_matching_agents') + ' '}<button type="button" class="link" onClick={() => filter('')}>{t('agents_step.agents_step.clear_search')}</button></p>}
     <div class="gs-agents-foot">
       <button type="button" class="btn ghost sm" disabled={!onCustom || busy || customSoon} onClick={onCustom}>
         <Icon name="plus" size={14} /><span>{t('harness_catalog.custom.title')}</span>
@@ -188,6 +189,13 @@ function hasHarness(m: Machine, harness: string, choices: readonly HarnessChoice
 function harnessState(harness: string, machines: Machine[], choices: readonly HarnessChoice[], signIns: readonly SignIn[], works: boolean):
   Pick<AgentRowView, 'state' | 'stateText'> & { signIn: boolean } {
   const results = machines.map((m) => choiceOf(choices, m.id, harness)?.result);
+  if (harness === 'opencode') {
+    if (machines.some(m => m.status === 'online' && choiceSignedIn(choiceOf(choices, m.id, harness)))) return { state: 'ready', signIn: false };
+    const failed = results.find((result, i) => machines[i]?.status === 'online' &&
+      result?.case === 'description' && result.value.localModelFailure);
+    const failure = failed?.case === 'description' ? failed.value.localModelFailure : undefined;
+    return { state: 'error', stateText: localModelProblem(failure), signIn: false };
+  }
   if (works) return { state: 'ready', signIn: false };
   if (signIns.some((account) => account.enabled && account.harness === harness &&
     machines.some((m) => registryIssue(account, m.id) === 'preparing'))) {
@@ -246,8 +254,9 @@ export function serverAgents(s: State, scope: SessionScope | null, signIns: read
     const line = adapter && adapterVersion ? t('setup.agents.through_adapter', { adapter, version: adapterVersion })
       : version ? t('auth.first_run.version', { version }) : adapterVersion ? t('auth.first_run.version', { version: adapterVersion }) : undefined;
     const { signIn, ...state } = harnessState(harness, on, choices, signIns, workingAnywhere(s, signIns, harness));
-    const signer = (on.find((m) => m.status === 'online' && m.role === 'master') ?? on.find((m) => m.status === 'online') ?? first).id;
-    const thisComputer = welcomePath() === 'personal';
+    const signsIn = on.find((m) => m.status === 'online' && m.role === 'master') ?? on.find((m) => m.status === 'online') ?? first;
+    const signer = signsIn.id;
+    const thisComputer = welcomePath() === 'personal' && signsIn.role === 'master';
     rows.push({
       id: harness, name, ...state,
       // A machine without its sandbox runs no agent, so the row names the sandbox instead of a sign-in.
@@ -255,7 +264,9 @@ export function serverAgents(s: State, scope: SessionScope | null, signIns: read
       line: on.length > 1 && line ? line + ' · ' + t('setup.agents.on_machines', { count: on.length }) : line,
       // The step signs the agent in on the machine that it names: this computer on the Personal path.
       onSignIn: signIn ? () => act.openDialog({ type: 'agent-sign-in', harness, thisComputer, machine: signer }) : undefined,
-      onAddAccount: signIn ? undefined : () => act.openDialog({ type: 'agent-sign-in', harness, thisComputer, machine: signer, another: true }),
+      onConfigure: harness === 'opencode' && harnessSettingsOffered() && on.some(m => m.status === 'online')
+        ? () => act.openDialog({ type: 'real-harness-install', harness, machine: signer, update: true }) : undefined,
+      onAddAccount: signIn || harness === 'opencode' ? undefined : () => act.openDialog({ type: 'agent-sign-in', harness, thisComputer, machine: signer, another: true }),
       body: signIn && on.some((m) => machineOnlySignIn(choiceOf(choices, m.id, harness))) ? <p>{t('signins.machine_only')}</p> : undefined,
     });
   }
@@ -306,20 +317,21 @@ function useHostApproval(s: State, personal: boolean): { host: JoiningRunner | u
   const tried = useRef(new Set<string>());
   const [errors, setErrors] = useState<Record<string, string>>({});
   useEffect(() => {
-    if (!host || tried.current.has(host.id)) return;
+    if (!host || host.start || tried.current.has(host.id)) return;
     const scope = captureSession();
     if (!scope?.isCurrent()) return;
     tried.current.add(host.id);
     const name = offeredName(host.host);
-    if (!name || s.machines.some((m) => m.name.toLowerCase() === name.toLowerCase())) {
+    if (!name || nameTaken(s, name)) {
       setErrors((e) => ({ ...e, [host.id]: t('service.pair_machine.a_machine_already_has_that_name') }));
       return;
     }
-    approveRunner(scope, host.id, name, BOTH_ROLES).catch((e: unknown) => {
+    approveRunner(scope, host.id, name, DEFAULT_ROLES).catch((e: unknown) => {
       if (scope.isCurrent()) setErrors((all) => ({ ...all, [host.id]: reason(e) }));
     });
   }, [host?.id]);
-  return { host, error: host ? errors[host.id] ?? '' : '' };
+  // Once approved, the list of waiting machines shows its first start.
+  return host && !host.start ? { host, error: errors[host.id] ?? '' } : { host: undefined, error: '' };
 }
 
 /** The agent step on a server: the agents that the server reports, and the approval of a machine that waits. */
@@ -331,20 +343,23 @@ export function ServerAgents({ s }: { s: State }) {
   const { host, error } = useHostApproval(s, welcomePath() === 'personal');
   const approving = host && !error;
   const others = approving ? s.joining.filter((j) => j.id !== host.id) : s.joining;
+  const now = useNow(1000);
   const scanning = s.machines.some((m) => m.status === 'online' && m.harnesses == null);
   const noSandbox = s.machines.filter((m) => m.status === 'online' && sandboxMissing(scope, m));
   const above = <>
     {catalogue.loading && <p role="status">{t('signins.loading_registry')}</p>}
     {catalogue.error && <p role="alert">{catalogue.error} <button type="button" class="btn sm" onClick={catalogue.retry}>{t('signins.retry')}</button></p>}
-    {noSandbox.length > 0 && <p class="gs-hint err" role="alert">{welcomePath() === 'personal'
+    {noSandbox.length > 0 && <p class="gs-hint err" role="alert">{welcomePath() === 'personal' && noSandbox.some((m) => m.role === 'master')
       ? t('setup.agents.no_sandbox_here') : t('setup.agents.no_sandbox_on', { machine: noSandbox.map((m) => m.name).join(', ') })}</p>}
     {approving && <p class="gs-hint" role="status"><Spinner />{t('setup.agents.approving', { host: host.host })}</p>}
     {host && error && <p class="gs-hint err" role="alert">{t('setup.agents.approve_failed', { host: host.host, reason: error })}</p>}
     {others.length > 0 && <WaitingMachines s={s} joining={others} />}
     <ComputerRequests s={s} openOnly />
   </>;
-  const empty = scanning || approving ? <span class="gs-state off"><Spinner />{t('setup.agents.looking')}</span>
-    : s.joining.length ? t('setup.agents.after_approval') : t('auth.first_run.no_harness_detected');
+  const empty = scanning || approving || s.joining.some((j) => j.start && !startsLate(j.start.since, now)) ? <span class="gs-state off"><Spinner />{t('setup.agents.looking')}</span>
+    : s.joining.some((j) => !j.start) ? t('setup.agents.after_approval')
+    // The list above says that the only machine has not connected.
+    : s.joining.length && !s.machines.length ? undefined : t('auth.first_run.no_harness_detected');
   if (catalogue.loading || catalogue.error) return above;
   return <AgentsStep where={agentsWhere(s.machines)} rows={rows} registry={registry} customSoon empty={empty} above={above} />;
 }

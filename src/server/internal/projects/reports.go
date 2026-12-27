@@ -137,6 +137,8 @@ func folderReportFailure(refusal linkv1.FolderRefusal) string {
 		return "not_a_folder"
 	case linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY:
 		return "not_a_git_repository"
+	case linkv1.FolderRefusal_FOLDER_REFUSAL_BUSY:
+		return "repository_busy"
 	case linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_READABLE:
 		return "not_readable"
 	case linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE:

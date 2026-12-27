@@ -179,3 +179,13 @@ func importReviewPause(ctx context.Context, q querier, id string, w *webv1.Workf
 	}
 	return rounds >= limit, nil
 }
+
+// ReviewOnHold checks the same pause markers as ContinueImport. A sweep
+// cannot override a decision that requires a person to resume review.
+func ReviewOnHold(ctx context.Context, q querier, sprint string) (bool, error) {
+	var held bool
+	err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sprint_outputs o WHERE o.sprint_id=$1 AND o.phase_id='verify'
+ AND o.number=(SELECT max(x.number) FROM sprint_outputs x WHERE x.sprint_id=$1)
+ AND (o.text LIKE $2 OR o.text LIKE $3))`, sprint, importPaused+"%", verificationHold+"%").Scan(&held)
+	return held, err
+}

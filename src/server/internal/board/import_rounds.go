@@ -41,11 +41,7 @@ func ImportReviewVendor(ctx context.Context, tx *store.Tx, sprint, subject strin
 	if err != nil {
 		return ReviewStart{}, err
 	}
-	registry, err := selection.ForProject(ctx, tx, agent.ProjectID)
-	if err != nil {
-		return ReviewStart{}, err
-	}
-	return ReviewStart{Rule: settings.GetReviewVendor(), SubjectVendor: registry.Vendor(agent.Harness, agent.ModelID)}, nil
+	return ReviewStart{Rule: settings.GetReviewVendor(), SubjectVendor: selection.ShippedVendor(agent.Harness, agent.ModelID)}, nil
 }
 
 // Record the actual independent assignment at completion. A queued task would

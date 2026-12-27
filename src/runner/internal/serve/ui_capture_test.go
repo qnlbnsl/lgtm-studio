@@ -102,12 +102,17 @@ func TestUIRuntimeDiagnostics(t *testing.T) {
 			t.Fatal(tc, err)
 		}
 	}
+	// A browser that does not answer in time says nothing about the installation.
+	write("index.js", `exports.chromium = {executablePath:()=>process.execPath,launch:()=>new Promise(()=>setTimeout(()=>{},60000))};`)
+	if err := CheckUIRuntime(t.Context()); err != ErrUIBusy {
+		t.Fatalf("a check that ran out of time returned %v", err)
+	}
 	// Exercise the document size check without opening a real browser.
 	write("index.js", `
 		global.innerWidth=1280;global.innerHeight=800;
 		global.window={scrollTo(){},uiCapture:{freeze(){}}};
 		global.document={images:[],fonts:{ready:true},documentElement:{scrollWidth:1280,scrollHeight:7000}};
-		const page={setDefaultTimeout(){},clock:{setFixedTime(){}},goto:()=>({ok:()=>true}),
+		const page={on(){},mainFrame:()=>({childFrames:()=>[]}),setDefaultTimeout(){},clock:{setFixedTime(){}},goto:()=>({ok:()=>true}),
 			addStyleTag(){},locator:()=>({waitFor(){},evaluate:()=>[]}),evaluate:fn=>fn()};
 		const context={routeWebSocket(){},route(){},addInitScript(){},newPage:()=>page};
 		exports.chromium={executablePath:()=>process.execPath,launch:()=>({close(){},newContext:()=>context})};`)

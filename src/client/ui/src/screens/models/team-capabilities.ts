@@ -1,12 +1,13 @@
 import { ModelCapability as C } from '@lgtm/api/model_defaults';
+import { t } from '../../texts';
 
 export const capabilities = [
-  [C.WRITES_CODE, 'code', 'Write code'],
-  [C.WRITES_TESTS, 'tests', 'Write tests'],
-  [C.WRITES_MESSAGES, 'messages', 'Write commit messages'],
-  [C.READ_ONLY_SCOUTING, 'scout', 'Explore code read-only'],
-  [C.COORDINATES, 'lead', 'Lead a team'],
-  [C.REVIEWS, 'review', 'Review changes'],
+  [C.WRITES_CODE, 'code', t('models.team_capabilities.capabilities.write_code')],
+  [C.WRITES_TESTS, 'tests', t('models.team_capabilities.capabilities.write_tests')],
+  [C.WRITES_MESSAGES, 'messages', t('models.team_capabilities.capabilities.write_commit_messages')],
+  [C.READ_ONLY_SCOUTING, 'scout', t('models.team_capabilities.capabilities.explore_code_read_only')],
+  [C.COORDINATES, 'lead', t('models.team_capabilities.capabilities.lead_a_team')],
+  [C.REVIEWS, 'review', t('models.team_capabilities.capabilities.review_changes')],
 ] as const;
 
 // Treat replies as a proposed checklist. No model, account, vendor or approval

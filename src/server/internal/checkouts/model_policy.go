@@ -89,6 +89,9 @@ func (s *Service) generateText(ctx context.Context, machine string, call *linkv1
 			return nil, nil, generationPolicyError(err)
 		}
 		if next == nil {
+			if failure.GetKind() == linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND {
+				return nil, nil, refuse(connect.CodeFailedPrecondition, sentenceModelUnavailable)
+			}
 			return nil, nil, callError(failure, overrides{})
 		}
 		call, resolution = next, nextResolution

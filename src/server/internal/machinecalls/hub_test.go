@@ -9,8 +9,11 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 )
 
 // fakeStream is the machine's end of one service stream, held in memory.
@@ -303,5 +306,89 @@ func TestChatPromotionWaitsPastOrdinaryReplyLimit(t *testing.T) {
 	}}})
 	if got := waitCall(t, out); got.err != nil || got.result.Reply.GetStageChatPromotion() == nil {
 		t.Fatalf("The promotion did not get its longer reply budget: %v", got.err)
+	}
+}
+
+// A busy machine can need up to 40 seconds to capture or compare an interface.
+func TestCaptureWaitsPastOrdinaryReplyLimit(t *testing.T) {
+	t.Parallel()
+	for name, exchange := range map[string]*linkv1.HttpExchange{
+		"capture": {PreviewId: "p", Capture: &linkv1.UiPageScript{}},
+		"compare": {CompareUi: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			hub := NewHub(Limits{Reply: 10 * time.Millisecond})
+			stream, _, _ := serveStream(t, hub, "m1")
+			out := startCall(hub, t.Context(), "m1", Request{Call: &linkv1.MachineCall{
+				Kind: &linkv1.MachineCall_HttpExchange{HttpExchange: exchange},
+			}})
+			id := stream.next(t).GetCall().GetCallId()
+			read := startCall(hub, t.Context(), "m1", Request{Call: readCall("file")})
+			stream.next(t)
+			wantCode(t, waitCall(t, read).err, connect.CodeDeadlineExceeded, sentenceNoAnswer)
+			stream.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: &linkv1.CallReply{
+				CallId: id, Result: &linkv1.CallReply_Error{Error: &linkv1.CallError{Detail: "The capture ran out of time."}},
+			}}})
+			if got := waitCall(t, out); got.err != nil || got.result.Reply.GetError() == nil {
+				t.Fatalf("The runner's own answer did not arrive: %v", got.err)
+			}
+		})
+	}
+}
+
+// A long record travels as bytes in both directions, and a short one in its message.
+func TestImportAssetsTravelAsBytes(t *testing.T) {
+	t.Parallel()
+	hub := NewHub(Limits{})
+	stream, _, _ := serveStream(t, hub, "m1")
+	short, err := SetupRequest(&linkv1.CommitSetup{Head: "h", Screens: []string{"home.html"}})
+	if err != nil || short.Upload != nil || len(short.Call.GetCommitSetup().Screens) != 1 {
+		t.Fatal(short, err)
+	}
+	index := bytes.Repeat([]byte("i"), importlimits.InlineBytes+1)
+	setup := &linkv1.CommitSetup{Head: "h", Screens: []string{"home.html"}, AssetPaths: []string{"home.html", "error.html"}, AssetIndex: index}
+	long, err := SetupRequest(setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := startCall(hub, t.Context(), "m1", long)
+	call := stream.next(t).GetCall()
+	sent := call.GetCommitSetup()
+	if sent.GetHead() != "h" || len(sent.Screens)+len(sent.AssetPaths)+len(sent.AssetIndex) != 0 {
+		t.Fatal(sent)
+	}
+	var data []byte
+	for uint64(len(data)) < sent.AssetsSize {
+		data = append(data, stream.next(t).GetBytes().GetData()...)
+	}
+	assets := new(linkv1.CommitSetup)
+	if err := proto.Unmarshal(data, assets); err != nil || stream.next(t).GetEnd() == nil || !proto.Equal(assets, &linkv1.CommitSetup{Screens: setup.Screens, AssetPaths: setup.AssetPaths, AssetIndex: index}) {
+		t.Fatal("lost a part of the setup", err)
+	}
+	stream.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: &linkv1.CallReply{CallId: call.CallId, Result: &linkv1.CallReply_CommitSetup{CommitSetup: &linkv1.GitCommitReply{}}}}})
+	if got := waitCall(t, out); got.err != nil {
+		t.Fatal(got.err)
+	}
+
+	for _, size := range []int{len(index), len(index) + 1} {
+		out = startCall(hub, t.Context(), "m1", Request{Call: &linkv1.MachineCall{Kind: &linkv1.MachineCall_RepositoryScan{RepositoryScan: &linkv1.RepositoryScan{}}}})
+		id := stream.next(t).GetCall().GetCallId()
+		stream.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_RepositoryScan{
+			RepositoryScan: &webv1.RepositoryInventory{Head: "h", AssetIndexSize: uint64(size)}}}}})
+		for offset := 0; offset < len(index); offset += ChunkBytes {
+			stream.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Bytes{Bytes: &linkv1.CallBytes{CallId: id, Offset: uint64(offset), Data: index[offset:min(offset+ChunkBytes, len(index))]}}})
+		}
+		stream.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_End{End: &linkv1.CallEnd{CallId: id}}})
+		got := waitCall(t, out)
+		if size > len(index) {
+			if got.err == nil {
+				t.Fatal("accepted an incomplete index")
+			}
+			continue
+		}
+		if scan := got.result.Reply.GetRepositoryScan(); got.err != nil || !bytes.Equal(scan.GetAssetIndex(), index) || scan.AssetIndexSize != 0 || got.result.Data != nil {
+			t.Fatal(got.err)
+		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"regexp"
@@ -30,6 +31,7 @@ type Store struct {
 	pool     *pgxpool.Pool
 	pagePool *pgxpool.Pool
 	writers  chan struct{}
+	gate     writeGate
 }
 
 // ConnectionPolicy controls the explicit exception for the private Compose service.
@@ -50,6 +52,8 @@ type Error struct {
 	SQLState   string
 	Constraint string
 	outcome    Outcome
+	// connection is true when the connection broke, which PostgreSQL gives no code for.
+	connection bool
 }
 
 func (e *Error) Error() string {
@@ -73,12 +77,28 @@ func (e *Error) Retryable() bool {
 	}
 }
 
+// Retryable reports whether the database asks to do the whole write again because of an error.
+func Retryable(err error) bool {
+	safe, ok := sanitizeError(context.Background(), err).(*Error)
+	return ok && safe.Retryable()
+}
+
 type domainError struct{ message string }
 
 func (e *domainError) Error() string { return e.message }
 
 // NewDomainError declares a sentinel with a fixed public message.
 func NewDomainError(message string) error { return &domainError{message: message} }
+
+// DomainSentence returns the fixed public message of a declared sentinel in an error's chain, and
+// nothing for every other error.
+func DomainSentence(err error) string {
+	var known *domainError
+	if errors.As(err, &known) {
+		return known.message
+	}
+	return ""
+}
 
 var (
 	errConnection = NewDomainError("The database connection could not be opened.")
@@ -108,6 +128,10 @@ func sanitizeError(ctx context.Context, err error) error {
 	}
 	if safe, ok := err.(*domainError); ok && safe != nil {
 		return safe
+	}
+	// A refusal that carries more than its sentence crosses as the sentinel that it stands for.
+	if detailed, ok := err.(interface{ Sentinel() error }); ok {
+		return sanitizeError(ctx, detailed.Sentinel())
 	}
 	var migration *MigrationError
 	if errors.As(err, &migration) && migration != nil {
@@ -139,9 +163,21 @@ func sanitizeError(ctx context.Context, err error) error {
 		if safe.outcome == OutcomeUnknown {
 			outcome = OutcomeUnknown
 		}
-		return databaseError(safe.SQLState, safe.Constraint, outcome)
+		again := databaseError(safe.SQLState, safe.Constraint, outcome)
+		again.connection = safe.connection
+		return again
 	}
-	return databaseError("", "", OutcomeRolledBack)
+	unknown := databaseError("", "", OutcomeRolledBack)
+	unknown.connection = brokenConnection(err)
+	return unknown
+}
+
+// brokenConnection reports an error of the connection itself, for which PostgreSQL gives no code.
+func brokenConnection(err error) bool {
+	var opening *pgconn.ConnectError
+	var network net.Error
+	return errors.As(err, &opening) || errors.As(err, &network) || errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || pgconn.SafeToRetry(err)
 }
 
 func sanitizeCommitError(err error) error {
@@ -332,7 +368,7 @@ func (s *Store) Read(ctx context.Context, read func(context.Context, *ReadTx) er
 	if s.sqlite != nil {
 		return readSQLite(ctx, s.sqlite.readers, read)
 	}
-	return withTransaction(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly},
+	return withTransaction(ctx, s.pool, nil, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly},
 		func(ctx context.Context, tx pgx.Tx) error { return read(ctx, &ReadTx{tx: tx}) })
 }
 
@@ -349,7 +385,7 @@ func (s *Store) withWrite(ctx context.Context, write func(context.Context, trans
 		return ctx.Err()
 	}
 
-	return withTransaction(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadWrite},
+	return withTransaction(ctx, s.pool, &s.gate, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadWrite},
 		func(ctx context.Context, tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '15s'; SET LOCAL lock_timeout = '10s'"); err != nil {
 				return err
@@ -358,7 +394,13 @@ func (s *Store) withWrite(ctx context.Context, write func(context.Context, trans
 		})
 }
 
-func withTransaction(ctx context.Context, pool *pgxpool.Pool, options pgx.TxOptions, run func(context.Context, pgx.Tx) error) error {
+// withTransaction runs one transaction. A write passes the gate of the instance lock before it starts
+// and again before it commits. A commit that is on its way when the gate shuts is canceled, and its
+// outcome is unknown. A read has no gate.
+func withTransaction(ctx context.Context, pool *pgxpool.Pool, gate *writeGate, options pgx.TxOptions, run func(context.Context, pgx.Tx) error) error {
+	if _, err := gate.pass(ctx); err != nil {
+		return err
+	}
 	tx, err := pool.BeginTx(ctx, options)
 	if err != nil {
 		return sanitizeError(ctx, err)
@@ -373,7 +415,19 @@ func withTransaction(ctx context.Context, pool *pgxpool.Pool, options pgx.TxOpti
 	if err := run(ctx, tx); err != nil {
 		return sanitizeError(ctx, err)
 	}
+	open, err := gate.pass(ctx)
+	if err != nil {
+		return err
+	}
 	if err := ctx.Err(); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(open, cancel)()
+	// AfterFunc schedules cancellation asynchronously even if the gate
+	// already shut while this writer was paused. Check it synchronously too.
+	if err := gate.recheck(open); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {

@@ -20,7 +20,7 @@ func setMachineRoles(t *testing.T, f *presenceFixture, machine string, agents, t
 		if _, err := f.r.Lock(ctx, tx, machine); err != nil {
 			return err
 		}
-		_, err := f.r.SetRoles(ctx, tx, machine, agents, tests, 0)
+		_, err := f.r.SetRoles(ctx, tx, machine, agents, tests, false, 0)
 		return err
 	}); err != nil {
 		t.Fatal(err)

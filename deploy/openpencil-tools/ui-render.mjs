@@ -1,0 +1,304 @@
+// Draws one layer the way a browser paints an element, for the comparison with its screenshot.
+// The export tool trims the picture to its ink and draws it at twice its size, so the content moves
+// and the letters blur. Here the picture is the browser's: the same pixels around the same box.
+import { headlessRenderer, initCanvasKit } from '@open-pencil/core/io/formats/raster';
+import { hasItalic } from './ui-fonts.mjs';
+import { vectorStrokePaths } from '../core/dist/canvas/strokes/dispatch.js';
+import { shapeText } from '../core/dist/canvas/text/shape.js';
+
+// The row of pixels under each line of text.
+const baselines = new Map();
+const boxes = new Set(['FRAME', 'COMPONENT', 'INSTANCE', 'RECTANGLE']);
+
+// A browser moves the edges of every box to whole pixels before it paints, and keeps the letters'
+// baseline on one. A design tool keeps fractions and blurs the edges instead. The layers get the
+// browser's positions here, in the copy that is drawn; the document and its placement check keep
+// the fractions. No edge moves by more than half a pixel.
+function snap(graph, renderer, node, at, painted, fonts) {
+  const x = at.x + node.x, y = at.y + node.y;
+  if (node.type === 'TEXT') {
+    // Every line gets its own pixel row, so the lines of a paragraph are placed one by one.
+    const lines = node.styleRuns.length ? [node.text] : node.text.split('\n');
+    const height = node.lineHeight?.unit === 'PIXELS' ? node.lineHeight.value : node.lineHeight ?? node.height / lines.length;
+    const { id, ...like } = node;
+    // The design tool puts half of the letter spacing before the first letter, and the browser none.
+    // A browser counts places in steps of 1/64 pixel. A saved number is a little off such a step, and
+    // the letter would then go to another quarter of a pixel.
+    const start = Math.round(x * 64) / 64 - painted.x - (node.letterSpacing?.value ?? node.letterSpacing ?? 0) / 2;
+    lines.forEach((text, i) => {
+      const layer = i ? graph.createNode('TEXT', node.parentId, { ...like, childIds: [] }) : node;
+      const { top, baseline } = row(renderer, node, y + i * height, height, fonts);
+      baselines.set(layer.id, baseline);
+      graph.updateNode(layer.id, { text, x: start, y: top - painted.y, height });
+    });
+  } else if (boxes.has(node.type) && !node.rotation) {
+    const left = Math.round(x), top = Math.round(y);
+    const width = Math.round(x + node.width) - left, height = Math.round(y + node.height) - top;
+    const children = graph.getChildren(node.id), kept = children.map(n => ({ x: n.x, y: n.y }));
+    graph.updateNode(node.id, { x: left - painted.x, y: top - painted.y, width: Math.max(width, node.width ? 1 : 0), height: Math.max(height, node.height ? 1 : 0) });
+    children.forEach((child, i) => { child.x = kept[i].x; child.y = kept[i].y; snap(graph, renderer, child, { x, y }, { x: left, y: top }, fonts); });
+  }
+}
+
+const fontKey = node => [node.fontFamily, node.fontWeight, node.italic ? 'italic' : 'normal', Math.round(node.fontSize * 100) / 100].join('|');
+
+// The whole pixel at which a line of text starts, so that its baseline is on the browser's row. A
+// browser takes whole numbers for the ascent and the descent of the font before it centres them in
+// the line, and the capture records them. The design tool rounds the baseline inside the box.
+function row(renderer, node, top, height, fonts) {
+  const line = renderer.buildParagraph({ ...node, text: 'x', styleRuns: [], lineHeight: null, textAutoResize: 'WIDTH_AND_HEIGHT' });
+  try {
+    line.layout(1e6);
+    const metrics = line.getLineMetrics()[0], up = Math.abs(metrics.ascent), down = Math.abs(metrics.descent);
+    const [a, d] = fonts?.[fontKey(node)] ?? [Math.round(up), Math.round(down)];
+    // The letters start on a step of 1/64 pixel. A saved number is a little off it, which matters at half a pixel.
+    const baseline = Math.round(Math.round((top + (height - a - d) / 2) * 64) / 64 + a);
+    return { baseline, top: baseline - Math.round((height - up - down) / 2 + up) };
+  } finally { line.delete(); }
+}
+
+// Skia makes the edge pixels of letters lighter or darker for the colour of the text. How much is
+// fixed when it is built: CanvasKit has the values 0.5 and sRGB, and Chromium on Linux has 0.2 and 1.2.
+// The same letters therefore look bolder in one of them. These tables turn one into the other.
+const drawn = { contrast: 0.5, to: v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4, from: v => v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055 };
+const shown = { contrast: 0.2, to: v => v ** 1.2, from: v => v ** (1 / 1.2) };
+const tables = new Map();
+
+// The brightness of a colour in the eight steps that Skia uses.
+const step = (r, g, b) => (r * 54 + g * 183 + b * 19) >> 13;
+
+// Skia's own rule (SkMaskGamma): the coverage that gives a blend in linear light on a background of the opposite brightness.
+function coverage({ contrast, to, from }, luminance) {
+  const src = (luminance << 5 | luminance << 2 | luminance >> 1) / 255, dst = 1 - src, light = to(src), dark = to(dst);
+  return a => {
+    const c = a + (1 - a) * contrast * dark * a;
+    return Math.abs(dst - src) < 1 / 256 ? c : (from(light * c + dark * (1 - c)) - dst) / (src - dst);
+  };
+}
+
+// From a drawn value, or from the part of a pixel that a letter covers, to the browser's value.
+function table(name, r, g, b) {
+  const luminance = step(r, g, b), key = name + luminance;
+  let values = tables.get(key);
+  if (!values) {
+    const before = name === 'drawn' ? coverage(drawn, luminance) : a => a, after = coverage(shown, luminance);
+    values = new Uint8Array(256);
+    let a = 0;
+    for (let i = 0; i < 256; i++) {
+      while (a < 1 && before(a) * 255 < i) a += 1 / 4096;
+      values[i] = Math.round(Math.min(1, Math.max(0, after(Math.min(1, a)))) * 255);
+    }
+    tables.set(key, values);
+  }
+  return values;
+}
+
+// A picture of its own for the letters, whose edges then get the browser's weight.
+function layer(ck, canvas, { left, top, width, height }, draw, value) {
+  const info = { width, height, alphaType: ck.AlphaType.Unpremul, colorType: ck.ColorType.RGBA_8888, colorSpace: ck.ColorSpace.SRGB };
+  const surface = ck.MakeSurface(width, height), own = surface.getCanvas();
+  own.clear(ck.TRANSPARENT);
+  own.translate(-left, -top);
+  draw(own);
+  const data = own.readPixels(0, 0, info);
+  for (let o = 0; o < data.length; o += 4) if (data[o + 3]) data[o + 3] = value(data, o);
+  const image = ck.MakeImage(info, data, width * 4);
+  canvas.save();
+  canvas.concat(ck.Matrix.invert(canvas.getTotalMatrix()));
+  canvas.drawImage(image, left, top);
+  canvas.restore();
+  image.delete();
+  surface.delete();
+}
+
+// Text of an older capture, and text without outlines such as an emoji, is drawn by the paragraph.
+function paragraphs(ck, canvas) {
+  canvas.drawParagraph = (paragraph, x, y) => {
+    const m = canvas.getTotalMatrix(), pad = 8;
+    const right = x + paragraph.getMaxIntrinsicWidth(), bottom = y + paragraph.getHeight();
+    const at = [[x, y], [right, y], [x, bottom], [right, bottom]].map(([u, v]) => [m[0] * u + m[1] * v + m[2], m[3] * u + m[4] * v + m[5]]);
+    const left = Math.floor(Math.min(...at.map(p => p[0]))) - pad, top = Math.floor(Math.min(...at.map(p => p[1]))) - pad;
+    const width = Math.min(8192, Math.ceil(Math.max(...at.map(p => p[0]))) + pad - left), height = Math.min(8192, Math.ceil(Math.max(...at.map(p => p[1]))) + pad - top);
+    layer(ck, canvas, { left, top, width, height }, own => {
+      own.concat(m);
+      Object.getPrototypeOf(canvas).drawParagraph.call(own, paragraph, x, y);
+    }, (data, o) => table('drawn', data[o], data[o + 1], data[o + 2])[data[o + 3]]);
+  };
+}
+
+// The capture asks the browser for letters with their own shapes, not fitted to the pixels. Chromium
+// then paints the outline of each letter, at a quarter of a pixel and on a whole row. The
+// paragraph always fits its letters, so the outlines are painted here in the same way.
+function outlines(ck, canvas, renderer, fonts) {
+  const own = renderer.renderText;
+  renderer.renderText = function (target, node, fill) {
+    const m = target.getTotalMatrix(), solid = !fill || fill.type === 'SOLID';
+    const text = target === canvas && solid && m[0] === 1 && m[4] === 1 && !m[1] && !m[3] && !node.styleRuns.length
+      ? shapeText(ck, renderer.fontProvider, node) : null;
+    if (!text?.glyphs.length || text.glyphs.some(g => !g.commands || g.emojiCodePoints)) return own.call(this, target, node, fill);
+    const paint = renderer.fillPaint.copy(), [r, g, b, alpha] = paint.getColor();
+    paint.setColor(ck.Color4f(r, g, b, 1));
+    paint.setAntiAlias(true);
+    // A browser leans the upright letters of a font that has no italic ones.
+    const slant = node.italic && !hasItalic(node.fontFamily) ? 0.25 : 0;
+    const unit = v => Math.round(v * 64) / 64;
+    // The browser makes the width of a line a whole number of steps before it aligns the line to the
+    // right or to the centre, so the line starts on a step as well.
+    const first = text.glyphs[0].x + m[2], aside = node.textAlignHorizontal === 'LEFT' ? 0 : Math.floor(first * 64 + 0.01) / 64 - first;
+    const placed = text.glyphs.map(glyph => ({ ...glyph, x: Math.floor((glyph.x + m[2] + aside) * 4 + 0.5) / 4, y: (baselines.get(node.id) ?? Math.round(text.glyphs[0].y + m[5])) + Math.round(glyph.y - text.glyphs[0].y) }));
+    const size = Math.max(...placed.map(p => p.fontSize)), xs = placed.map(p => p.x), ys = placed.map(p => p.y);
+    const left = Math.floor(Math.min(...xs) - size), top = Math.floor(Math.min(...ys) - 2 * size);
+    const width = Math.min(8192, Math.ceil(Math.max(...xs) + 2 * size) - left), height = Math.min(8192, Math.ceil(Math.max(...ys) + size) - top);
+    const values = table('covered', Math.round(r * 255), Math.round(g * 255), Math.round(b * 255));
+    layer(ck, target, { left, top, width, height }, sheet => {
+      const none = new ck.Path();
+      for (const { x, y, commands } of placed) {
+        const path = new ck.PathBuilder();
+        const at = (px, py) => [x + unit(px) - slant * unit(py), y + unit(py)];
+        for (const c of commands) {
+          if (c.type === 'M') path.moveTo(...at(c.x, c.y));
+          else if (c.type === 'L') path.lineTo(...at(c.x, c.y));
+          else if (c.type === 'Q') path.quadTo(...at(c.x1, c.y1), ...at(c.x, c.y));
+          else if (c.type === 'C') path.cubicTo(...at(c.x1, c.y1), ...at(c.x2, c.y2), ...at(c.x, c.y));
+          else path.close();
+        }
+        // The parts of a letter overlap in a variable font, and the browser joins them first.
+        const parts = path.detachAndDelete(), shape = ck.Path.MakeFromOp(parts, none, ck.PathOp.Union) ?? parts.copy();
+        sheet.drawPath(shape, paint);
+        shape.delete();
+        parts.delete();
+      }
+      none.delete();
+    }, (data, o) => Math.round(values[data[o + 3]] * alpha));
+    paint.delete();
+    if (node.textDecoration && node.textDecoration !== 'NONE') {
+      // Everything of the text but its letters. The browser draws the line on whole rows.
+      const { drawParagraph, drawRect } = canvas, down = m[5];
+      canvas.drawParagraph = () => {};
+      canvas.drawRect = ([l, t, r, b], paint) => {
+        const height = Math.max(1, Math.round(b - t));
+        let top = Math.round(t + down);
+        if (node.textDecoration === 'STRIKETHROUGH') {
+          // The browser puts this line a third of the ascent above the baseline. The design has no value
+          // for its place, so it moves by a pixel at most.
+          const up = placed[0].y - Math.round((fonts?.[fontKey(node)]?.[0] ?? node.fontSize) / 3 + height / 2);
+          if (Math.abs(up - top) <= 1) top = up;
+        }
+        drawRect.call(canvas, ck.LTRBRect(l, top - down, r, top - down + height), paint);
+      };
+      try { own.call(this, target, node, fill); } finally { Object.assign(canvas, { drawParagraph, drawRect }); }
+    }
+  };
+  return () => { renderer.renderText = own; };
+}
+
+// The design tool turns the lines of an icon into areas and fills them. A browser draws them as
+// lines, and a line thinner than a pixel then gets other edges.
+function lines(ck, renderer) {
+  const own = renderer.renderShapeUncached;
+  renderer.renderShapeUncached = function (canvas, node, graph) {
+    const plain = node.type === 'VECTOR' && node.cornerRadius === 0 && node.strokes.every(s =>
+      s.align === 'CENTER' && !s.dashPattern?.length && (!s.type || s.type === 'SOLID') && ['NONE', 'ROUND', 'SQUARE'].includes(s.cap ?? node.strokeCap));
+    const paths = plain && node.strokes.length ? vectorStrokePaths(this, node) : null;
+    if (!paths) return own.call(this, canvas, node, graph);
+    own.call(this, canvas, { ...node, strokes: [], strokeGeometry: [] }, graph);
+    const paint = new ck.Paint();
+    paint.setAntiAlias(true);
+    paint.setStyle(ck.PaintStyle.Stroke);
+    for (const s of node.strokes) if (s.visible) {
+      paint.setColor(ck.Color4f(s.color.r, s.color.g, s.color.b, s.opacity));
+      paint.setStrokeWidth(s.weight);
+      paint.setStrokeMiter(node.strokeMiterLimit);
+      paint.setStrokeCap(ck.StrokeCap[{ ROUND: 'Round', SQUARE: 'Square' }[s.cap ?? node.strokeCap] ?? 'Butt']);
+      paint.setStrokeJoin(ck.StrokeJoin[{ ROUND: 'Round', BEVEL: 'Bevel' }[s.join ?? node.strokeJoin] ?? 'Miter']);
+      for (const path of paths) canvas.drawPath(path, paint);
+    }
+    paint.delete();
+  };
+  return () => { renderer.renderShapeUncached = own; };
+}
+
+// The design tool fills a rounded box to its edge and draws the border over it as a line of twice its
+// width, cut at the box, so the fill shows through at the outer edge of the corners. A browser
+// (Chromium's BoxPainterBase and GraphicsContext::FillDRRect) lets the fill end in the middle of an
+// opaque border and draws the border as a line of its own width. Below a border that lets the fill
+// through it paints both square and cuts the corners from them once.
+function corners(ck, renderer) {
+  const own = renderer.renderShapeUncached;
+  renderer.renderShapeUncached = function (canvas, node, graph) {
+    const [s, more] = node.strokes.filter(v => v.visible), radii = ['topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius'];
+    const round = node.independentCorners ? radii.some(k => node[k]) : node.cornerRadius > 0, fills = node.fills.filter(v => v.visible);
+    if (!boxes.has(node.type) || !round || !s || more || s.align !== 'INSIDE' || s.dashPattern?.length || node.independentStrokeWeights ||
+        (s.type && s.type !== 'SOLID') || fills.some(v => v.type !== 'SOLID')) return own.call(this, canvas, node, graph);
+    // The box without its border, whose edge lies `inset` pixels further in.
+    const box = inset => ({ ...node, strokes: [], strokeGeometry: [], width: Math.max(0, node.width - 2 * inset), height: Math.max(0, node.height - 2 * inset),
+      ...Object.fromEntries(['cornerRadius', ...radii].map(k => [k, Math.max(0, node[k] - inset)])) });
+    const paint = new ck.Paint(), alpha = s.opacity;
+    paint.setAntiAlias(true);
+    paint.setColor(ck.Color4f(s.color.r, s.color.g, s.color.b, alpha));
+    canvas.save();
+    if (alpha === 1 || !fills.length) {
+      canvas.translate(s.weight / 2, s.weight / 2);
+      own.call(this, canvas, box(s.weight / 2), graph);
+      canvas.translate(-s.weight / 2, -s.weight / 2);
+      paint.setStyle(ck.PaintStyle.Stroke);
+      paint.setStrokeWidth(s.weight);
+      canvas.drawRRect(this.makeRRectWithSpread(node, -s.weight / 2), paint);
+    } else {
+      const ring = new ck.PathBuilder();
+      ring.addRect(ck.LTRBRect(-1, -1, node.width + 1, node.height + 1));
+      ring.addRRect(this.makeRRectWithSpread(node, -s.weight));
+      ring.setFillType(ck.FillType.EvenOdd);
+      const path = ring.detachAndDelete();
+      canvas.clipRRect(this.makeRRect(node), ck.ClipOp.Intersect, true);
+      canvas.saveLayer();
+      own.call(this, canvas, { ...box(0), independentCorners: false, cornerRadius: 0 }, graph);
+      canvas.drawPath(path, paint);
+      canvas.restore();
+      path.delete();
+    }
+    canvas.restore();
+    paint.delete();
+  };
+  return () => { renderer.renderShapeUncached = own; };
+}
+
+/**
+ * A PNG of `root`. `picture` says where the box of the captured element starts in the browser's
+ * screenshot, how large the screenshot is, and what the page shows behind the element. Without it
+ * the box fills the picture, on a transparent ground.
+ */
+export async function renderLayer(graph, root, picture) {
+  const ck = await initCanvasKit(), renderer = await headlessRenderer();
+  renderer.nodePaths.clear();
+  baselines.clear();
+  renderer.invalidateAllPictures();
+  const page = root.parentId;
+  await renderer.prepareForExport(graph, page, [root.id]);
+  const { x = 0, y = 0 } = picture ?? {};
+  const width = picture?.w ?? Math.max(1, Math.ceil(root.width - 0.001)), height = picture?.h ?? Math.max(1, Math.ceil(root.height - 0.001));
+  graph.updateNode(page, { childIds: [root.id] });
+  graph.updateNode(root.id, { x, y });
+  snap(graph, renderer, root, { x: 0, y: 0 }, { x: 0, y: 0 }, picture?.fonts);
+  const pixels = ck.Malloc(Uint8Array, width * height * 4);
+  const surface = ck.MakeRasterDirectSurface({ width, height, alphaType: ck.AlphaType.Premul,
+    colorType: ck.ColorType.RGBA_8888, colorSpace: ck.ColorSpace.SRGB }, pixels, width * 4);
+  try {
+    const canvas = surface.getCanvas();
+    canvas.clear(ck.TRANSPARENT);
+    // Shadows are mixed with what lies under them in whole steps of colour, so they are drawn on
+    // the same ground as in the browser: its picture of the page without the element.
+    const ground = picture?.backdrop && ck.MakeImageFromEncoded(Buffer.from(picture.backdrop, 'base64'));
+    if (ground) { canvas.drawImage(ground, 0, 0); ground.delete(); }
+    paragraphs(ck, canvas);
+    const restore = picture ? outlines(ck, canvas, renderer, picture.fonts) : () => {};
+    const plain = lines(ck, renderer), back = corners(ck, renderer);
+    try { renderer.renderSceneToCanvas(canvas, graph, page); } finally { back(); plain(); restore(); }
+    surface.flush();
+    const image = surface.makeImageSnapshot();
+    try { return Buffer.from(image.encodeToBytes()).toString('base64'); } finally { image.delete(); }
+  } finally {
+    surface.delete();
+    ck.Free(pixels);
+  }
+}

@@ -83,6 +83,11 @@ const grant = request({
   body: { case: 'question', value: { message: '', questions: [{ text: 'May I plan the next sprint?', options: [] }] } },
   grant: LeadGrantKind.PLAN,
 });
+const sameVendor = request({
+  id: 'mi-req-vendor', agentId: lead.id,
+  body: { case: 'question', value: { message: '', questions: [{ header: 'Review', text: 'May the same vendor review task 1.1?', options: [] }] } },
+  taskId: task.id, sprintId: sprint.id, sameVendorReviewer: { harness: 'claude', modelId: 'claude-opus-5-5', effortId: 'high', signInId: 'account' },
+});
 
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
   if (signal.aborted) done();
@@ -125,7 +130,7 @@ function fixture() {
       runnerId: machine.id, branch: 'lgtm/mock-lines', kind: ProjectKind.WORK, archived: false, settings: { autoMergeFix: true, nightlyFullRun: true } as Record<string, unknown>,
     },
     teams: new Map([[leadTeam.id!, leadTeam], [apiTeam.id!, apiTeam]]),
-    requests: new Map([[recommended.id!, recommended], [grant.id!, grant]]),
+    requests: new Map([[recommended.id!, recommended], [grant.id!, grant], [sameVendor.id!, sameVendor]]),
   };
   const settingsFeed = feed<object>();
   const projectsFeed = feed<object>();
@@ -332,6 +337,13 @@ linesTest('a request card offers explicit answers beside the recommendation and 
   await asked.getByRole('radio', { name: 'Grant: the leads of this project may plan', ...exact }).check();
   await asked.getByRole('button', { name: 'Send answer', ...exact }).click();
   await expect.poll(() => site.server.callsOf('answerRequest').map((c) => c.body).at(-1)).toEqual({ requestId: grant.id, answer: 'accept', value: true });
+
+  // A lead that found no reviewer of another vendor asks for one review by the author's vendor.
+  await page.getByRole('button', { name: 'Show Review', ...exact }).click();
+  const vendor = page.getByRole('region', { name: 'Question: Review', ...exact });
+  await vendor.getByRole('radio', { name: 'Allow one review by Opus 5.5, high effort, from the author\'s vendor', ...exact }).check();
+  await vendor.getByRole('button', { name: 'Send answer', ...exact }).click();
+  await expect.poll(() => site.server.callsOf('answerRequest').map((c) => c.body).at(-1)).toEqual({ requestId: sameVendor.id, answer: 'accept', value: true });
 });
 
 linesTest('the Message board marks a need-to-know team and the private messages of its agents', async ({ page, site }) => {

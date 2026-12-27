@@ -42,10 +42,6 @@ type Config struct {
 	AllowPrivateStack     bool
 	OpenBaoAddr           string
 	OpenBaoCredentialFile string
-	// WorkflowsFolder names the folder of workflow files whose build-loop.json replaces the shipped
-	// workflow for the whole server, and whose repositories/<repository identifier>.json replaces it
-	// for the projects of one repository. Empty means that every project uses the shipped workflow.
-	WorkflowsFolder string
 	// ReleaseURL names the address that answers the newest release of LGTM Studio for the update
 	// check, an https address or a loopback http address. Empty means that the check has no source.
 	// Stage 2, part 9, sprint B.
@@ -100,7 +96,6 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		Password:              value("LGTM_WEB_PASSWORD"),
 		OpenBaoAddr:           value("LGTM_OPENBAO_ADDR"),
 		OpenBaoCredentialFile: value("LGTM_OPENBAO_CREDENTIAL_FILE"),
-		WorkflowsFolder:       value("LGTM_WORKFLOWS_FOLDER"),
 		ReleaseURL:            value("LGTM_RELEASE_URL"),
 		DataFolder:            value("LGTM_DATA_FOLDER"),
 		RunnerDownloads:       value("LGTM_RUNNER_DOWNLOADS"),
@@ -155,9 +150,6 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	}
 	if cfg.RunnerDownloads != "" && (!filepath.IsAbs(cfg.RunnerDownloads) || strings.ContainsRune(cfg.RunnerDownloads, 0)) {
 		return cfg, errors.New("LGTM_RUNNER_DOWNLOADS must be an absolute path")
-	}
-	if cfg.WorkflowsFolder != "" && (!filepath.IsAbs(cfg.WorkflowsFolder) || strings.ContainsRune(cfg.WorkflowsFolder, 0)) {
-		return cfg, errors.New("LGTM_WORKFLOWS_FOLDER must be an absolute path")
 	}
 	if cfg.GitHubAppClientID != "" && !gitHubClientID.MatchString(cfg.GitHubAppClientID) {
 		return cfg, errors.New("LGTM_GITHUB_APP_CLIENT_ID must be the client identifier of a GitHub App")

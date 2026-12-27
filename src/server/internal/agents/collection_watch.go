@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -42,8 +43,6 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness,
              AND NOT stop.unknown_start AND stop.owner_requested_by IS NOT NULL
        ),
        a.session_id IS NULL OR a.failure_reason IS NOT DISTINCT FROM 'session_missing',
-       (SELECT c.result FROM harness_choices AS c
-        WHERE c.machine_id = a.machine_id AND c.harness = a.harness AND c.present),
        -- An agent with a branch, a worker or the lead of a work project, runs in its own worktree,
        -- and a worker without a branch shares the worktree of a lead that has one. Any other agent
        -- shares the folder only with its group: a lead with its own workers, a worker with its lead
@@ -89,8 +88,10 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness,
            SELECT FROM agent_waiting_messages w
            WHERE w.agent_id = a.id AND w.start_id = a.start_id AND w.usage_held AND NOT w.dispatched
        ), a.model_selection, coalesce(a.chat_id,''),
+       EXISTS (SELECT FROM workflow_assignments w WHERE w.agent_id = a.id AND w.read_only),
        -- The last requested handoff and its state.
-       coalesce(h.request_id, ''), ` + handoffState + `
+       coalesce(h.request_id, ''), ` + handoffState + `,
+       coalesce(a.state = 'stopped' AND a.sign_in_renewal = 'stopping', false)
 FROM (SELECT a.* FROM agents a WHERE NOT a.chat_retired AND NOT EXISTS (
     SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted
 )) AS a
@@ -152,6 +153,7 @@ func agentCollectionSource[T any](topic, snapshot, load string, scan func(pgx.Ro
 			}
 			// Finish the rows before reading dependent records on the same transaction.
 			if enrich != nil {
+				ctx := withStandings(ctx)
 				for _, record := range records {
 					if err := enrich(ctx, tx, record); err != nil {
 						return nil, err
@@ -173,12 +175,20 @@ func agentCollectionSource[T any](topic, snapshot, load string, scan func(pgx.Ro
 	}
 }
 
-// loadAgentContinuation reads current assignment authority in the watch's snapshot. Stored
-// projections can predate this field, and their assignment can have ended since the last report.
+// loadAgentContinuation reads current assignment authority in the watch's snapshot, and whether the sign-in
+// of a resume can work. Stored projections can predate this field, and their assignment can have ended since
+// the last report.
 func (s *Service) loadAgentContinuation(ctx context.Context, tx *store.ReadTx, agent *webv1.Agent) error {
+	if err := s.loadCanResume(ctx, tx, agent); err != nil {
+		if err := s.skipRecord(ctx, tx, agent.Id, err); err != nil {
+			return err
+		}
+	}
 	if s.LoadContextTarget != nil {
 		if err := s.LoadContextTarget(ctx, tx, agent); err != nil {
-			return err
+			if err := s.skipRecord(ctx, tx, agent.Id, err); err != nil {
+				return err
+			}
 		}
 	}
 	if s.modelPolicy == nil || agent.ModelSelection == nil {
@@ -186,10 +196,33 @@ func (s *Service) loadAgentContinuation(ctx context.Context, tx *store.ReadTx, a
 	}
 	binding, err := s.modelPolicy.Binding(ctx, tx, agent.Id)
 	if err != nil && !errors.Is(err, modelpolicy.ErrAssignment) {
-		return err
+		return s.skipRecord(ctx, tx, agent.Id, err)
 	}
 	agent.ModelSelection.ContinuationBinding = binding
 	return nil
+}
+
+// skipRecord keeps the watch open when the saved record of one agent cannot be read, and logs that once for the
+// agent. A database that no longer answers in this snapshot still ends the watch.
+func (s *Service) skipRecord(ctx context.Context, q machines.Querier, agentID string, err error) error {
+	var answers int
+	if q.QueryRow(ctx, "SELECT 1").Scan(&answers) != nil {
+		return err
+	}
+	if _, logged := s.unreadable.LoadOrStore(agentID, true); !logged {
+		slog.ErrorContext(ctx, "The saved record of an agent cannot be read.", "agent", agentID, "error", err)
+	}
+	return nil
+}
+
+// loadCanResume completes can_resume with the sign-in that a resume would use.
+func (s *Service) loadCanResume(ctx context.Context, q machines.Querier, agent *webv1.Agent) error {
+	if !agent.CanResume {
+		return nil
+	}
+	refusal, err := s.resumeStanding(ctx, q, agent.Id)
+	agent.CanResume = err == nil && refusal == nil
+	return err
 }
 
 func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
@@ -199,23 +232,27 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	var beforeStart bool
 	var started, lastOutput, lost *time.Time
 	var opensNewSession, folderFree, repositoryProject, archived bool
-	var choice, modelSelection []byte
+	var modelSelection []byte
 	var machine machines.Machine
 	var contextUsed, contextWindow *int64
 	var contextAt *time.Time
 	var writerFence int64
 	var dialogSince *time.Time
+	var readOnly bool
 	handoff := new(webv1.AgentHandoff)
 	err := row.Scan(&agent.Id, &agent.ProjectId, &agent.RunnerId, &agent.Name, &agent.Harness, &agent.ModelId,
 		&agent.EffortId, &agent.PermissionLevel, &state, &agent.ActiveTurn, &failure, &beforeStart,
 		&agent.ThreadRevision, &started, &lastOutput, &agent.HoldsFolder, &agent.Stopping,
-		&opensNewSession, &choice, &folderFree,
+		&opensNewSession, &folderFree,
 		&role, &agent.StartedByAgentId, &agent.Task, &agent.AssignmentLabel, &agent.AssignmentSprintId, &agent.Branch, &agent.WorktreePath, &lost,
 		&repositoryProject, &archived, &agent.RequestedLevel, &agent.TeamId,
 		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt, &agent.SignInId, &machine.Isolation, &agent.RunMode, &agent.RunModeChange, &agent.RunModeChangeCause, &writerFence, &machine.Harnesses,
-		&agent.TerminalDialog, &dialogSince, &agent.HasUsageHeldMessages, &modelSelection, &agent.ChatId, &handoff.RequestId, &handoff.State)
+		&agent.TerminalDialog, &dialogSince, &agent.HasUsageHeldMessages, &modelSelection, &agent.ChatId, &readOnly, &handoff.RequestId, &handoff.State, &agent.RenewingSignIn)
 	if err != nil {
 		return nil, err
+	}
+	if readOnly {
+		agent.HighestLevel = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 	}
 	if handoff.RequestId != "" {
 		agent.Handoff = handoff
@@ -223,7 +260,8 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	if len(modelSelection) > 0 {
 		agent.ModelSelection = &webv1.AgentModelSelection{}
 		if err := proto.Unmarshal(modelSelection, agent.ModelSelection); err != nil {
-			return nil, err
+			// loadCanResume reads this again for an agent that could resume, and reports it.
+			agent.ModelSelection = nil
 		}
 	}
 	// The protocol's zero values represent an ACP agent that never had a writer fence: it never
@@ -246,11 +284,11 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		agent.Role = webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT
 	}
 	if state == "stopped" || state == "failed" {
-		// The same conditions as ResumeAgent, apart from the machine's connection. While a connection
-		// exists, its start gate counts: the runner's inventory has arrived and no unknown start waits.
+		// The same conditions as ResumeAgent, apart from the machine's connection and the sign-in, which
+		// loadAgentContinuation adds. While a connection exists, its start gate counts: the runner's
+		// inventory has arrived and no unknown start waits.
 		agent.ResumeOpensNewSession = opensNewSession
 		agent.CanResume = !agent.HoldsFolder && folderFree && !archived &&
-			(reportedIsolationUnavailable(machine) && (agent.Harness != "claude" || choiceHasStudioSignIn(choice)) || choiceSignedInFor(agent.Harness, choice)) &&
 			(agent.RunMode != modeInteractive || harnesssettings.Support(agent.Harness, machine.Harnesses) == webv1.InteractiveSupport_INTERACTIVE_SUPPORT_AVAILABLE)
 	}
 	agent.State = webv1.AgentState(webv1.AgentState_value["AGENT_STATE_"+strings.ToUpper(state)])
@@ -295,11 +333,12 @@ func choiceSignedInFor(harness string, data []byte) bool {
 	return proto.Unmarshal(data, &c) == nil && usableHarnessLogin(harness, &c)
 }
 
-// recordResumableLeads saves every final lead of one machine and harness on the agents watch,
-// because a new description can change whether each can be resumed.
+// recordResumableLeads saves on the agents watch every ended agent of one machine that a new description of a
+// harness can let resume or keep from it: those of the harness, and each lead, which the model order can give
+// another harness.
 func recordResumableLeads(ctx context.Context, tx *store.Tx, machineID, harness string) error {
 	return recordFinalLeads(ctx, tx, `
-SELECT a.id FROM agents a WHERE a.machine_id = $1 AND a.harness = $2 AND a.state IN ('stopped', 'failed')
+SELECT a.id FROM agents a WHERE a.machine_id = $1 AND (a.role = 'lead' OR a.harness = $2) AND a.state IN ('stopped', 'failed')
 AND NOT EXISTS (SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted) ORDER BY a.id`,
 		machineID, harness)
 }

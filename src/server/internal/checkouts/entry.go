@@ -113,7 +113,11 @@ func (s *fileService) directSetup(ctx context.Context, repo, source, request str
 			err = s.stageImport(ctx, tx, out.ActiveImportProjectId, definition, inv.TestMarkers, m.ImportParts, source)
 		}
 		if err == nil {
-			snapshot := &web.RepositoryInventory{Head: point, Components: inv.Components, Estimates: inv.Estimates, Partial: inv.Partial}
+			triggers := m.ActionTriggers
+			if targeted {
+				triggers = inv.ActionTriggers
+			}
+			snapshot := &web.RepositoryInventory{ActionTriggers: triggers, Head: point, Components: inv.Components, Estimates: inv.Estimates, Partial: inv.Partial}
 			data, err := protojson.Marshal(snapshot)
 			if err != nil {
 				return err

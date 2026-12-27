@@ -149,6 +149,7 @@ func TestReportInventoryAndLoad(t *testing.T) {
 		versions := map[harness.Name]string{
 			harness.Claude:      "1.2.3",
 			harness.Codex:       "0.98.0",
+			harness.OpenCode:    "1.19.6",
 			harness.Antigravity: "0.21.4",
 			harness.Cursor:      "2026.11.26-a1b2c3",
 		}
@@ -226,8 +227,8 @@ func TestReportInventoryAndLoad(t *testing.T) {
 			t.Error("inventory did not retain its capture time")
 		}
 		defs := harness.Definitions()
-		if len(got) != len(defs) || len(got) != 4 {
-			t.Fatalf("inventory length = %d, want all four scan entries", len(got))
+		if len(got) != len(defs) || len(got) != 5 {
+			t.Fatalf("inventory length = %d, want all five scan entries", len(got))
 		}
 		for i, row := range got {
 			// The program's path leaves the machine since stage 2, part 10, rule 50.

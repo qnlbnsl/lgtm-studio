@@ -8,6 +8,9 @@
 .ts-fact { white-space: nowrap; }
 .ts-slots { width: 5.5em; }
 .ts-machine { margin-top: var(--space-4); }
+.ts-machine-roles summary { cursor: pointer; font-weight: var(--weight-strong); }
+.ts-machine-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding-block: var(--space-2); border-bottom: 1px solid var(--color-line); }
+.ts-machine-row strong { overflow-wrap: anywhere; }
 
 /* ---- a run ------------------------------------------------------------------------------ */
 .ts-runs { min-height: 360px; }
@@ -26,6 +29,8 @@
 .ts-result .wf-log.ts-output { grid-column: 1 / -1; margin: 4px 0 0; }
 .ts-item { min-width: 0; overflow-wrap: anywhere; }
 .wf-log.ts-output, .wf-log.ts-definition { margin-left: 0; padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ts-all { min-width: 0; }
+.ts-all > :not(summary) { margin-top: var(--space-3); }
 .ts-none { padding: var(--space-2) 0; }
 
 /* ---- the Tests view of a repository ------------------------------------------------------- */

@@ -1,10 +1,11 @@
 package projects
 
 import (
+	"testing"
+
 	"connectrpc.com/connect"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"testing"
 )
 
 func TestPickerMissingPathMapping(t *testing.T) {

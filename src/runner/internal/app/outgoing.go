@@ -228,6 +228,20 @@ func (s filteredSignIns) PutSignIn(ctx context.Context, request *linkv1.PutSignI
 	return s.puts.PutSignIn(ctx, request)
 }
 
+func (s filteredSignIns) LocalModelKey(ctx context.Context, base string) (string, error) {
+	keys, ok := s.calls.(interface {
+		LocalModelKey(context.Context, string) (string, error)
+	})
+	if !ok {
+		return "", link.ErrCallRefused
+	}
+	key, err := keys.LocalModelKey(ctx, base)
+	if key != "" {
+		s.filter.AddSecrets(secretForms(key)...)
+	}
+	return key, err
+}
+
 func (s filteredSignIns) GetSignIn(ctx context.Context, signInID string) (*linkv1.GetSignInResponse, error) {
 	response, err := s.calls.GetSignIn(ctx, signInID)
 	if err != nil {
@@ -293,8 +307,12 @@ type logScope struct {
 	attrs []slog.Attr
 }
 
-func newOutgoingLogger(output io.Writer, filter *link.OutgoingFilter) *slog.Logger {
-	return slog.New(&outgoingHandler{handler: slog.NewJSONHandler(output, nil), filter: filter, dropped: new(atomic.Uint64)})
+func newOutgoingLogger(output io.Writer, filter *link.OutgoingFilter, observers ...slog.Handler) *slog.Logger {
+	var handler slog.Handler = slog.NewJSONHandler(output, nil)
+	if len(observers) > 0 {
+		handler = slog.NewMultiHandler(append([]slog.Handler{handler}, observers...)...)
+	}
+	return slog.New(&outgoingHandler{handler: handler, filter: filter, dropped: new(atomic.Uint64)})
 }
 
 func (h *outgoingHandler) Enabled(ctx context.Context, level slog.Level) bool {

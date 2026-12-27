@@ -377,7 +377,9 @@ func sprintSevenInstructions(t *testing.T, opening sprintSixFrame, digest []byte
 	walk = func(value any) {
 		switch value := value.(type) {
 		case string:
-			if sum := sha256.Sum256([]byte(value)); len(digest) == sha256.Size && bytes.Equal(sum[:], digest) {
+			// The runner adds the guide to the start's tools behind the server's instructions.
+			text, _, guided := strings.Cut(value, "\n\n# Your LGTM Studio tools\n")
+			if sum := sha256.Sum256([]byte(text)); guided && len(digest) == sha256.Size && bytes.Equal(sum[:], digest) {
 				found = value
 			}
 		case []any:

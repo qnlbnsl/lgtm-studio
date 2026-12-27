@@ -28,15 +28,6 @@ func TestRepositoryRole(t *testing.T) {
 		!strings.HasPrefix(got.Text, "LGTM Studio calls you Repository agent.\n\n# Repository agent\n") {
 		t.Fatal("The repository agent must compose its own file, not the lead's.")
 	}
-	for _, tool := range []string{
-		"start_project", "list_projects", "read_project", "stop_project", "merge_project",
-		"archive_project", "restore_project", "delete_project", "post", "set_read_up", "list_plan", "set_plan_goal", "remove_plan_goal",
-		"start_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
-	} {
-		if !strings.Contains(got.Text, "| `"+tool+"` |") {
-			t.Errorf("The repository agent's instructions do not list the tool %s in their table.", tool)
-		}
-	}
 	for _, rule := range []string{
 		"Start a project only for work that the owner asked for.",
 		"Keep the main checkout on the base branch",
@@ -89,15 +80,18 @@ func TestRepositoryChatInstructions(t *testing.T) {
 		if !bytes.Equal(start.InstructionsSha256, sum[:]) {
 			t.Fatal("Role hash does not match instructions")
 		}
-		for _, tool := range []string{"list_projects", "include_archived", "restore_project", "delete_project", "to_project_id"} {
+		for _, tool := range []string{"list_projects", "include_archived", "to_project_id"} {
 			if !strings.Contains(got.Text, "`"+tool+"`") {
 				t.Errorf("Missing %s", tool)
 			}
 		}
 		for _, tool := range []string{"start_worker", "read_worker", "stop_worker", "list_workers", "answer_worker", "to_agent_ids", "to_team"} {
-			if strings.Contains(got.Text, "`"+tool+"`") != (chat == "") {
-				t.Errorf("Wrong worker instruction for chat %q: %s", chat, tool)
+			if chat != "" && strings.Contains(got.Text, "`"+tool+"`") {
+				t.Errorf("The chat's instructions name a worker tool: %s", tool)
 			}
+		}
+		if chat == "" && !strings.Contains(got.Text, "`to_agent_ids`") {
+			t.Error("The repository agent's instructions do not say how it reaches its workers.")
 		}
 	}
 }

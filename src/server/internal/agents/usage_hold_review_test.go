@@ -22,6 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // The checks of the first review round of issue 134. Each binds an agent's start to the machine's
@@ -32,7 +33,7 @@ import (
 func holdAccount(t *testing.T, f *actionsFixture, agent reportLead) string {
 	t.Helper()
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), Migrations(), board.Migrations(), usage.Migrations(), attachments.Migrations()), "The Usage schema could not be added.")
+		projects.Migrations(), Migrations(), workflow.Migrations(), board.Migrations(), usage.Migrations(), attachments.Migrations()), "The Usage schema could not be added.")
 	f.service.SetUsageHold(usage.StartUsageHold)
 	account := strings.Repeat("b", 64)
 	slot := usage.SlotID(agent.machine, "claude")
@@ -351,7 +352,7 @@ func TestUsageHoldHonoursWindowlessDenial(t *testing.T) {
 	f := newActionsFixture(t)
 	lead := f.idleLead(t, f.connected)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), Migrations(), usage.Migrations()), "The Usage schema could not be added.")
+		projects.Migrations(), Migrations(), workflow.Migrations(), usage.Migrations()), "The Usage schema could not be added.")
 	f.service.SetUsageHold(usage.StartUsageHold)
 	row := usage.SignInSlotID("01950000-0000-7000-8000-0000000000aa")
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
@@ -389,7 +390,7 @@ func TestWindowedSignInDenialHoldsNoHour(t *testing.T) {
 	f := newActionsFixture(t)
 	lead := f.idleLead(t, f.connected)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), Migrations(), usage.Migrations()), "The Usage schema could not be added.")
+		projects.Migrations(), Migrations(), workflow.Migrations(), usage.Migrations()), "The Usage schema could not be added.")
 	f.service.SetUsageHold(usage.StartUsageHold)
 	signIn := "01950000-0000-7000-8000-0000000000bb"
 	row, account := usage.SignInSlotID(signIn), strings.Repeat("d", 64)
@@ -455,7 +456,7 @@ func TestRenewalKeepsWaitingMessages(t *testing.T) {
 	t.Parallel()
 	f := newActionsFixture(t)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), Migrations(), roles.Migrations(), agentfiles.Migrations()),
+		projects.Migrations(), Migrations(), workflow.Migrations(), roles.Migrations(), agentfiles.Migrations()),
 		"The fixture could not migrate the role texts and agent files.")
 	f.service.commands = resumeCommandFixture{f.commands}
 	library := &roles.Library{}

@@ -20,6 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // TestSendMessageWithAttachments covers a message with files. An idle agent's Prompt carries the
@@ -30,7 +31,7 @@ func TestSendMessageWithAttachments(t *testing.T) {
 	t.Parallel()
 	f := newActionsFixture(t)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
-		Migrations(), attachments.Migrations()), "The fixture could not add the Attachments schema.")
+		Migrations(), workflow.Migrations(), attachments.Migrations()), "The fixture could not add the Attachments schema.")
 	lead := f.idleLead(t, f.connected)
 	origins, err := auth.NewOriginPolicy("http://127.0.0.1", nil)
 	if err != nil {
