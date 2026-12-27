@@ -14,7 +14,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -351,9 +353,39 @@ func TestWholeImportWithItsInterface(t *testing.T) {
 			}
 		}
 		site.lose(nil)
-		for n := 1; n < siteScreens-1; n++ {
-			capture(n)
+		runList := func(tool, id string, first, end int) {
+			t.Helper()
+			list := agentactions.UIList{ID: id, Preview: preview}
+			for n := first; n < end; n++ {
+				state := agentactions.UIState{Key: declared[siteRoute(n)]}
+				if tool == "capture_ui_page" {
+					state.Script = &linkv1.UiPageScript{Route: siteRoute(n)}
+				}
+				list.States = append(list.States, state)
+			}
+			data, err := json.Marshal(list)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_Openpencil{Openpencil: &linkv1.OpenPencilRequest{Operation: "call", Tool: tool, ArgumentsJson: string(data)}}}
+			i.call(request)
+			deadline := time.Now().Add(90 * time.Second)
+			for {
+				var status string
+				i.read("SELECT status FROM ui_lists WHERE project_id=$1 AND list_id=$2", []any{i.project, id}, &status)
+				if status == "finished" {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal(id, status)
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			if result := i.call(request).GetOpenpencil().GetResultJson(); !strings.Contains(result, fmt.Sprintf(`"passed_count":%d`, end-first)) {
+				t.Fatal(result)
+			}
 		}
+		runList("capture_ui_page", "site", 1, siteScreens-1)
 		i.refused()
 		capture(siteScreens - 1)
 		drawing := site.saved()
@@ -362,12 +394,7 @@ func TestWholeImportWithItsInterface(t *testing.T) {
 				t.Fatalf("The drawing holds page %d %d times.", n, count)
 			}
 		}
-		for n := range siteScreens {
-			result := i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_CheckUiItem{CheckUiItem: &linkv1.CheckUiItemRequest{Key: declared[siteRoute(n)]}}}).GetCheckUiItem()
-			if !result.GetPlacementOk() || !result.GetVisualOk() || !result.GetInteractionOk() {
-				t.Fatalf("The check of page %d says %v.", n, result)
-			}
-		}
+		runList("check_ui_item", "final", 0, siteScreens)
 		i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_RecordDesign{RecordDesign: &linkv1.RecordDesignRequest{File: "design/import-interface.fig", Commit: strings.Repeat("b", 40)}}})
 		for at := 0; at < siteScreens; at += 40 {
 			i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_RecordMocks{RecordMocks: &linkv1.RecordMocksRequest{
@@ -427,7 +454,7 @@ func (i *wholeImport) site(start *linkv1.Command, port uint32) string {
 }
 
 // Three interface teams draw into one shared drawing, and the mockup record names the states of their
-// screens. Each capture takes back the checks of every team. No review may ask a team for the states of
+// screens. Only checks of the registered file count for delivery. No review may ask a team for the states of
 // another one, the Import lead hears once which states it has to check at the end, and its checks open no
 // review again. The teams finish one after the other, or all captures come first and the reviews follow
 // in the opposite order. In the second division of the work the first team draws the components that the

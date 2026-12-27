@@ -14,8 +14,22 @@ They may request captures of those states.
 Since 2026-12-27, a builder that holds a task of such a team may request the captures of its screens too.
 A builder captures no component, and it cannot replace a capture that belongs to another open task.
 The next holder of a released task can capture the screens of that task again.
-The browser captures of several builders run at the same time, and their changes of the drawing follow one after the other.
-The checks and the links stay with the team lead, because each capture takes back every check of the drawing.
+The checks and the links stay with the team lead.
+
+## How Studio processes lists from 2026-12-27
+
+In both deployment modes, the server saves each list before it acknowledges the call.
+A lead sends up to 128 declared states to `capture_ui_page` with a preview identifier and a script for each key.
+The server takes one state per team in turn and checks each capture before moving on.
+A builder can submit only the captures of the pages of its task.
+The lead submits keys to `check_ui_item` for those pages, changed links and final checks.
+Both tools accept a caller-chosen `list_id` that identifies the same attempt across retries.
+A call with that identifier alone reads the progress or the result.
+The agent gets one notice when the list ends.
+A call with `detail_key` reads placements or the current evidence without starting work.
+A stopped start loses permission to continue and the stored results remain available.
+The server preserves checks across a save only when the file it read and the layer and master snapshots prove continuity.
+The Import lead still checks the finished file.
 The tools `capture_ui_page`, `add_ui_flow` and `check_ui_item` all use that same file.
 A capture uses the Import lead's preview or an authorized team preview that is still running.
 After integration, the Import lead can start a new preview and pass its identifier to the checks.

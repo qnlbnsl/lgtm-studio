@@ -357,8 +357,7 @@ func lastInterfaceGap(ctx context.Context, q querier, project, sprint string, ch
 // states and the agreed screens and states of its inventory without a capture, and the paths that nobody
 // declared. A path belongs to the sprints whose requirement covers it, and without one to every sprint that
 // draws. What another team or the Import lead declared is no finding against this team, and neither is a
-// captured state that lost its check, because every later capture into the shared drawing takes all checks
-// back. The Import lead checks the final drawing.
+// captured state that lost its check after a change to the drawing. The Import lead checks the final drawing.
 //
 // The delivery reopens a review only for such a gap, and the same function decides the review. So a
 // reopened review never passes unchanged.
@@ -466,7 +465,7 @@ func uncheckedByTeam(ctx context.Context, q querier, project, sprint string) (st
 			return !holds.own[master.team] && !(master.checked && master.passedOnce)
 		})
 	}
-	gap := stateList("Run check_ui_item until each of these captured states passes: ", items, func(i interfaceItem) bool { return open[i.key] })
+	gap := stateList("Run check_ui_item with a list_id and states with key only until each of these captured states passes: ", items, func(i interfaceItem) bool { return open[i.key] })
 	if gap == "" {
 		return "", nil
 	}

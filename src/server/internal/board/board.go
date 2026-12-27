@@ -88,6 +88,7 @@ type LeadMessageFunc func(ctx context.Context, tx *store.Tx, machineID, leadID, 
 
 // Board is the Board part.
 type Board struct {
+	UIListPending   func(context.Context, *store.Tx, string) (bool, error)
 	ImportHistory   func(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
 	StopImport      func(context.Context, *store.Tx, string) error
 	CancelImportMap func(context.Context, *store.Tx, string) error

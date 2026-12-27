@@ -28433,3 +28433,35 @@ The declarations are in the new table `import_empty_cells`, which PostgreSQL and
 Every deployment mode behaves in the same way.
 The checks include `TestImportWithAnEmptyInterfaceCell`, `TestEmptyCellContradictsTheRecords`, `TestInterfaceInventoryAcrossCommits`, `TestSQLiteInterfaceInventoryAcrossCommits`, `TestImportWithThreeInterfaceTeams` and `TestReviewSkipsTheRecordsOfOtherTeams`.
 Where: `src/server/internal/board/import_empty_cells.go`, `src/server/internal/board/import_agreed_screens.go`, `src/server/internal/board/ui_progress.go` and `src/server/internal/mockups/ui_inventory.go`.
+
+## 2752. An agent asks for each capture and each check of an interface one at a time
+
+Measured on 2026-12-27 during an import. State: closed. Priority: P1.
+A capture of one state takes 1.3 seconds, and its check takes 0.6 seconds.
+One team lead made 147 captures and 76 checks in 33 minutes, and the tools worked for about 4 of these minutes.
+The rest of the time passed between the calls, and the lead answered its team in that time.
+The import has 936 states, and only a team lead captures shared components, so the other teams wait for one agent.
+Each later capture into the same drawing also takes back the finished checks, so they run again.
+What must hold: an agent hands Studio a list of declared states, and Studio captures and checks them one after another without the agent.
+The agent gets one answer with the states that passed and the states that need a decision.
+A finished check stays valid when a later capture leaves its state unchanged.
+Every deployment mode behaves in the same way.
+Where: `capture_ui_page` and `check_ui_item`, with `ui_drawing.go` and `ui_check.go` in `src/server/internal/mockups/`.
+
+On 2026-12-27, the server began saving lists of up to 128 states in both deployment modes.
+The agent gives each attempt a name and can read it by that name after a lost answer.
+The server takes one state per team in turn.
+It checks each capture for a lead and leaves the checks of a builder's pages to the team lead.
+A failed state leaves the next state its turn.
+The saved position and the receipt of each capture let the server continue after a restart or a lost connection.
+A stop ends the authority of that start and leaves the results available.
+The agent gets one notice with the counts, the keys that passed and the reasons and evidence hashes for the failures.
+
+The old check described the bytes of the whole drawing.
+A later save changed those bytes even when it changed an unrelated layer.
+The editor now compares the layer and its component masters before and after a save.
+The server keeps a check only when it can trace the input file and prove that the state and its dependencies stayed the same.
+The original file digest still governs the Import lead's final checks on the registered drawing.
+
+The checks include `TestUILists`, `TestUICheckValidity`, `TestWholeImportWithItsInterface` and `TestImportWithThreeInterfaceTeams`.
+Where: `src/server/internal/mockups/ui_list.go`, `src/server/internal/mockups/ui_drawing.go`, `src/server/internal/mockups/ui_check.go` and `deploy/openpencil-tools/ui-spec.mjs`.

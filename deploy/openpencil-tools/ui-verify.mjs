@@ -72,11 +72,15 @@ export async function verifyImport(request) {
       {...frame,t:'svg',name:'Icon',x:30,w:16,h:16,markup:'<svg width="16" height="16"><path d="M0 0 L16 0 L8 16 Z" fill="#123456"/></svg>'},
     ]}} };
   const target = await run(next);
+  assert.ok(target.unchanged.includes(button.node));
+  assert.ok(target.unchanged.includes(source.node));
   // Change inherited content, reopen, then update the dependent screen.
   // Its explicit empty override and its placement must remain independent.
   master.Capture.spec.children.push({...text,prop:undefined,name:'Hint',text:'New',y:22});
   const changed = await run(master);
   assert.ok(!changed.preserved && changed.node===button.node);
+  assert.ok(!changed.unchanged.includes(source.node));
+  assert.ok(changed.unchanged.includes(target.node));
   // Check the saved assignment before recapture can recreate it from the script.
   const updated = await readFigFile(file,{populate:'all'});
   const property = updated.getNode(button.node).componentPropertyDefinitions.find(p=>p.name==='Label');

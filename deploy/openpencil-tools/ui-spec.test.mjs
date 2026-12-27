@@ -245,3 +245,23 @@ test('A lost reply adopts only a unique top-level layer with the right key and k
   nodes.set('copy',{...frame});
   assert.throws(()=>importedRoot(graph,job));
 });
+
+test('A page keeps its check only while its node and every master stay unchanged', async () => {
+  const { checkedRoots } = await import('./ui-spec.mjs');
+  const nodes = new Map([
+    ['canvas',{type:'CANVAS'}],
+    ['m',{id:'m',parentId:'canvas',type:'COMPONENT',name:'Button'}],
+    ['p',{id:'p',parentId:'canvas',type:'FRAME',childIds:['i']}],
+    ['i',{id:'i',parentId:'p',type:'INSTANCE',componentId:'m'}],
+    ['q',{id:'q',parentId:'canvas',type:'FRAME'}],
+  ]);
+  const graph = {nodes,getNode:id=>nodes.get(id),getChildren:id=>(nodes.get(id).childIds||[]).map(c=>nodes.get(c))};
+  const before=checkedRoots(graph);
+  nodes.get('m').name='Other';
+  const after=checkedRoots(graph);
+  assert.notEqual(before.get('m'),after.get('m'));
+  assert.notEqual(before.get('p'),after.get('p'));
+  assert.equal(before.get('q'),after.get('q'));
+  nodes.delete('m');
+  assert.equal(checkedRoots(graph).has('p'),false);
+});

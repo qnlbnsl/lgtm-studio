@@ -22,7 +22,7 @@ Import reusable interface components for Now paths src/client, src/runner, src/s
 - [design-edit:design/import-interface.fig] Create and register the shared drawing with captured component masters and applicable states from running sample-data previews. Preserve design/lgtm.fig and editor changes.
 - Exercise each demo's applicable selection, open/close, submission and disabled behavior using disposable fixtures.
 - Record source paths for server and runner views and tools capture behavior without inventing backend screens or library components.
-- Check masters and fresh instances against the final drawing before screens; repeat checks after changes.
+- Use capture_ui_page with a list_id, preview_id and states with a key and script. Check masters and fresh instances before screens.
 - Use the running product with sample data. A different strategy requires a separate owner decision. Missing prerequisites pause affected work and are reported.
 === statement
 Import website screens from Now paths src/client, src/runner, src/server and tools as interactive pages composed from source components, using safe fixtures and Prepare when needed previews.
@@ -32,7 +32,7 @@ Import website screens from Now paths src/client, src/runner, src/server and too
 - Each screen has source and demo paths, fields, controls and states; verify populated content and applicable empty, loading, error and disabled feedback.
 - Exercise navigation, Back, tabs, filters, menus, dialogs, validation and fixture submissions. Verify actual file, Git, Actions, terminal and browser content where applicable.
 - Keep unavailable agreed screens and states unresolved, with prerequisites recorded; error pages cannot replace them.
-- Capture components first, check masters and instances before pages, follow destinations and recheck states after changes.
+- Capture components before pages and follow destinations. The Import lead uses check_ui_item with a new list_id and states with keys only on the final drawing.
 - Verify saved interactive pages separately from live previews. Screenshots or rendered-page copies alone do not satisfy implementation.
 === statement
 Import native desktop surfaces under the Now src/client cell from actual sources, using safe fixtures and Prepare when needed previews. The full Now interface selection remains src/client, src/runner, src/server and tools.

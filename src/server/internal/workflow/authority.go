@@ -26,6 +26,9 @@ var lookupTools = map[linkv1.ArchitectureLookupKind][]string{
 // ToolNames returns the tools that send a request. The architecture tools share one request, whose
 // action names the tool. A request without a known action has none.
 func ToolNames(req *linkv1.CallToolRequest) []string {
+	if name := agentactions.UIListTool(req.GetOpenpencil()); name != "" {
+		return []string{name}
+	}
 	if architecture := req.GetArchitecture(); architecture != nil {
 		if lookup := architecture.GetLookup(); lookup != nil {
 			return lookupTools[lookup.GetKind()]

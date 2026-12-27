@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
 )
@@ -276,7 +277,7 @@ func saveUICheck(ctx context.Context, tx *store.Tx, repo, key string, check uiCh
 			return e
 		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5,placement_problem=$6,picture_layers=$7,blocked_frames=$8 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest, check.Problem, check.Pictures, check.blocked)
+	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5,valid_digest=$5,placement_problem=$6,picture_layers=$7,blocked_frames=$8 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest, check.Problem, check.Pictures, check.blocked)
 	if err != nil {
 		return err
 	}
@@ -436,7 +437,7 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 	var live uiCapture
 	if req.GetCheckUiItem().GetPreviewId() != "" {
 		if err := s.uiExchange(ctx, j.machine, &pb.HttpExchange{PreviewId: j.Capture.Preview, Capture: j.Capture.Script}, []byte{}, &live); err != nil {
-			return pencilRefusal(err)
+			return uiWorkRefusal(err)
 		}
 		if !uiPNG(live.Browser) || !proto.Equal(live.Script, j.Capture.Script) || len(live.Spec) == 0 {
 			return toolRefusal(errMachineReply)
@@ -446,19 +447,19 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 	}
 	check, err := s.compareUI(ctx, &comparison, raw)
 	if err != nil {
-		return pencilRefusal(err)
+		return uiWorkRefusal(err)
 	}
 	check.digest = base
 	check.blocked = frameLimitation(comparison.Capture.BlockedFrames)
 	if check.Interaction {
 		check.Interaction, err = s.uiInteractions(ctx, j, live)
 		if err != nil {
-			return pencilRefusal(err)
+			return uiWorkRefusal(err)
 		}
 	}
 	_, current, err := s.uiDocument(ctx, j)
 	if err != nil {
-		return pencilRefusal(err)
+		return uiWorkRefusal(err)
 	}
 	if !bytes.Equal(base, current) {
 		return pencilRefusal(errPencilChanged)
@@ -468,6 +469,11 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 		fresh, e := toolCaller(ctx, tx, c.machine, c.agent)
 		if e != nil || fresh != c {
 			return errUIScope
+		}
+		if stopping, e := agents.Stopping(ctx, tx, c.machine, c.agent, req.StartId); e != nil {
+			return e
+		} else if stopping {
+			return errUIStopping
 		}
 		again, e := uiPlan(ctx, tx, c, role, req)
 		if e == errUIMaster {
@@ -497,7 +503,7 @@ func (s *Service) invalidateUI(ctx context.Context, c caller, role string, req *
 			return errUIScope
 		}
 		_, e = tx.Exec(ctx, `UPDATE ui_items SET checked=false WHERE repository_id=$1 AND design_path=$2 AND checked
-   AND ($3::bytea IS NULL OR checked_digest IS NULL OR checked_digest<>$3)`, c.repositoryID, j.Path, digest)
+   AND ($3::bytea IS NULL OR valid_digest IS NULL OR valid_digest<>$3)`, c.repositoryID, j.Path, digest)
 		return e
 	})
 }

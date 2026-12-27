@@ -7333,20 +7333,6 @@ What must hold: the limits that a person sets are the limits that apply, and eac
 Every deployment mode behaves in the same way.
 Where: `importFull` in `src/server/internal/agents/workers.go`, `src/server/internal/importscope/extras.go`, and `src/server/internal/workflow/limits.go`.
 
-## 2752. An agent asks for each capture and each check of an interface one at a time
-
-Measured on 2026-12-27 during an import. State: open. Priority: P1.
-A capture of one state takes 1.3 seconds, and its check takes 0.6 seconds.
-One team lead made 147 captures and 76 checks in 33 minutes, and the tools worked for about 4 of these minutes.
-The rest of the time passed between the calls, and the lead answered its team in that time.
-The import has 936 states, and only a team lead captures shared components, so the other teams wait for one agent.
-Each later capture into the same drawing also takes back the finished checks, so they run again.
-What must hold: an agent hands Studio a list of declared states, and Studio captures and checks them one after another without the agent.
-The agent gets one answer with the states that passed and the states that need a decision.
-A finished check stays valid when a later capture leaves its state unchanged.
-Every deployment mode behaves in the same way.
-Where: `capture_ui_page` and `check_ui_item`, with `ui_drawing.go` and `ui_check.go` in `src/server/internal/mockups/`.
-
 ## 2753. The capture tool measures list numbers and text with a space at its end wrongly
 
 Found on 2026-12-27 during an import. State: open. Priority: P1.

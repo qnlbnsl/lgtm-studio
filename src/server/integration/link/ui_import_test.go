@@ -3,6 +3,7 @@ package linktest
 import (
 	"bytes"
 	"crypto/sha256"
+	"fmt"
 	"image/jpeg"
 	"image/png"
 	"os"
@@ -58,6 +59,17 @@ func (a *uiActor) inventory(team *uiActor) *orderDrawing {
 	return &orderDrawing{master: master, home: screens[0], receipt: screens[1]}
 }
 
+// Exercise the same list submission and saved detail reads as the harness.
+// Wait on the fixture database so the agent sends no calls between states.
+func (a *uiActor) runUIList(tool, preview string, state uiArgs) {
+	a.t.Helper()
+	id := fmt.Sprintf("%s-%d", a.start, a.seq)
+	a.call(tool, uiArgs{"list_id": id, "preview_id": preview, "states": []uiArgs{state}})
+	waitFor(a.t, 95*time.Second, "the interface list", func() bool {
+		return scalar[bool](a.t, a.db, "SELECT status='finished' FROM ui_lists WHERE project_id=$1 AND list_id=$2", a.project, id)
+	})
+}
+
 func (d *orderDrawing) capture(a *uiActor, item *pb.UiItem, preview, label string, edited bool) {
 	t := a.t
 	t.Helper()
@@ -68,7 +80,8 @@ func (d *orderDrawing) capture(a *uiActor, item *pb.UiItem, preview, label strin
 	case d.home:
 		script["instances"] = []uiArgs{{"key": d.master.Key, "selector": "button", "overrides": []uiArgs{{"property": "Label", "value": ""}}}}
 	}
-	got := a.call("capture_ui_page", uiArgs{"preview_id": preview, "key": item.Key, "script": script}).GetCaptureUiPage()
+	a.runUIList("capture_ui_page", preview, uiArgs{"key": item.Key, "script": script})
+	got := a.call("capture_ui_page", uiArgs{"detail_key": item.Key}).GetCaptureUiPage()
 	if got.GetNodeId() == "" || got.DesignPath != drawing || got.PreservedEdit != edited || got.Recreated || item.NodeId != "" && item.NodeId != got.NodeId {
 		t.Fatalf("capture of %v: %v", item, got)
 	}
@@ -196,8 +209,10 @@ func (d *orderDrawing) progress(a *uiActor, documented bool, passed ...*pb.UiIte
 func (a *uiActor) check(item *pb.UiItem, preview string, interaction bool) {
 	t := a.t
 	t.Helper()
-	args := uiArgs{"key": item.Key, "preview_id": preview}
-	check := func() *pb.CheckUiItemResult { return a.call("check_ui_item", args).GetCheckUiItem() }
+	check := func() *pb.CheckUiItemResult {
+		a.runUIList("check_ui_item", preview, uiArgs{"key": item.Key})
+		return a.call("check_ui_item", uiArgs{"detail_key": item.Key}).GetCheckUiItem()
+	}
 	got := check()
 	// Only a split vote confined to the tiny glyphs can be font rasterization
 	// noise. Never waive a unanimous defect, a structural error or a bad click.
@@ -217,7 +232,8 @@ func (a *uiActor) check(item *pb.UiItem, preview string, interaction bool) {
 
 func (a *uiActor) reviewColor(receipt *pb.UiItem, red string) {
 	t := a.t
-	got := a.call("check_ui_item", uiArgs{"key": receipt.Key, "preview_id": red}).GetCheckUiItem()
+	a.runUIList("check_ui_item", red, uiArgs{"key": receipt.Key})
+	got := a.call("check_ui_item", uiArgs{"detail_key": receipt.Key}).GetCheckUiItem()
 	if !got.PlacementOk || !got.InteractionOk || got.VisualOk {
 		t.Fatal("the planted theme difference did not fail only visual comparison")
 	}
@@ -276,7 +292,7 @@ func TestUIImportEndToEnd(t *testing.T) {
 	// A failed launch blocks this team. The lead can still draw a master.
 	failed := team.launch("Paid orders", true)
 	failure := lead.call("read_import_extras", nil).GetReadImportExtras().PreviewFailure
-	blocked := team.refused("capture_ui_page", uiArgs{"key": d.receipt.Key, "preview_id": main, "script": uiArgs{"route": "/receipt"}}, "")
+	blocked := team.refused("capture_ui_page", uiArgs{"list_id": "blocked", "preview_id": main, "states": []uiArgs{{"key": d.receipt.Key, "script": uiArgs{"route": "/receipt"}}}}, "")
 	if failure.GetPreviewId() != failed || !proto.Equal(failure, blocked.PreviewFailure) {
 		t.Fatal("different team and lead blockers", failure, blocked)
 	}
@@ -302,7 +318,7 @@ func TestUIImportEndToEnd(t *testing.T) {
 	}
 	lead.register("Draw order and receipt")
 	d.editor(f, lead.dir, "initial")
-	lead.refused("check_ui_item", uiArgs{"key": d.home.Key}, "fresh instance")
+	lead.refused("check_ui_item", uiArgs{"detail_key": d.home.Key}, "")
 	lead.check(d.master, main, true)
 	team.reviewColor(d.receipt, failed)
 	d.progress(lead, false, d.master)
