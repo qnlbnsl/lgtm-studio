@@ -33,7 +33,7 @@ func TestWorktreeWithSubmoduleRemoval(t *testing.T) {
 	t.Run("a clean submodule on its origin is removed", func(t *testing.T) {
 		// Serial. Each worktree registers a submodule in the same repository.
 		path := withSubmodule(t, "worker-clean", "lgtm/builder-1-aaaaaa")
-		if !removeWorktree(f.workspace, "worker-clean", path) {
+		if !removeWorktree(nil, f.workspace, "worker-clean", path) {
 			t.Fatal("a worktree whose submodule holds no work of its own must be removed")
 		}
 		requireFolder(t, path, false)
@@ -50,7 +50,7 @@ func TestWorktreeWithSubmoduleRemoval(t *testing.T) {
 		if f.run(t, path, "status", "--porcelain", "--ignore-submodules=none") != "" {
 			t.Fatal("the fixture must look clean to Git's status")
 		}
-		if removeWorktree(f.workspace, "worker-commit", path) {
+		if removeWorktree(nil, f.workspace, "worker-commit", path) {
 			t.Fatal("a worktree whose submodule holds a commit on no remote branch must be kept")
 		}
 		requireFolder(t, library, true)
@@ -62,7 +62,7 @@ func TestWorktreeWithSubmoduleRemoval(t *testing.T) {
 		if os.WriteFile(filepath.Join(path, "library", "notes.txt"), []byte("draft"), 0o600) != nil {
 			t.Fatal("write an untracked file")
 		}
-		if removeWorktree(f.workspace, "worker-untracked", path) {
+		if removeWorktree(nil, f.workspace, "worker-untracked", path) {
 			t.Fatal("a worktree whose submodule holds an untracked file must be kept")
 		}
 		requireFolder(t, filepath.Join(path, "library", "notes.txt"), true)
@@ -72,7 +72,7 @@ func TestWorktreeWithSubmoduleRemoval(t *testing.T) {
 		// Serial. Each worktree registers a submodule in the same repository.
 		path := withSubmodule(t, "worker-deinit", "lgtm/builder-4-dddddd")
 		f.run(t, path, "submodule", "deinit", "--quiet", "--force", "library")
-		if removeWorktree(f.workspace, "worker-deinit", path) {
+		if removeWorktree(nil, f.workspace, "worker-deinit", path) {
 			t.Fatal("a worktree whose Git folder keeps an unchecked submodule repository must be kept")
 		}
 		requireFolder(t, path, true)

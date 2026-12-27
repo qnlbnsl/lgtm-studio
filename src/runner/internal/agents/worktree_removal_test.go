@@ -60,7 +60,7 @@ func TestSprint9WorktreeRemoval(t *testing.T) {
 			os.WriteFile(filepath.Join(path, "build", "output"), []byte("x"), 0o600) != nil {
 			t.Fatal("write an ignored file")
 		}
-		if !removeWorktree(f.workspace, "worker-clean", path) {
+		if !removeWorktree(nil, f.workspace, "worker-clean", path) {
 			t.Fatal("a clean worktree with only ignored files must be removed")
 		}
 		requireFolder(t, path, false)
@@ -78,7 +78,7 @@ func TestSprint9WorktreeRemoval(t *testing.T) {
 		if os.WriteFile(filepath.Join(path, "notes.txt"), []byte("draft"), 0o600) != nil {
 			t.Fatal("write an untracked file")
 		}
-		if removeWorktree(f.workspace, "worker-untracked", path) {
+		if removeWorktree(nil, f.workspace, "worker-untracked", path) {
 			t.Fatal("a worktree with an untracked file must be kept")
 		}
 		requireFolder(t, filepath.Join(path, "notes.txt"), true)
@@ -87,10 +87,10 @@ func TestSprint9WorktreeRemoval(t *testing.T) {
 	t.Run("only the agent's own folder", func(t *testing.T) {
 		// Serial. Each case updates the same repository and its worktree list.
 		path := f.worktreeOf(t, "worker-own", "lgtm/builder-3-cccccc")
-		if removeWorktree(f.workspace, "worker-other", path) {
+		if removeWorktree(nil, f.workspace, "worker-other", path) {
 			t.Fatal("the worktree of another agent must not be removed")
 		}
-		if removeWorktree(f.workspace, "worker-own", f.lead) || removeWorktree(f.workspace, "worker-own", "") {
+		if removeWorktree(nil, f.workspace, "worker-own", f.lead) || removeWorktree(nil, f.workspace, "worker-own", "") {
 			t.Fatal("a folder outside the workspace's worktrees must not be removed")
 		}
 		requireFolder(t, path, true)
@@ -102,11 +102,11 @@ func TestSprint9WorktreeRemoval(t *testing.T) {
 			t.Fatal("make the folder of the separate repository")
 		}
 		f.run(t, clone, "init", "--quiet")
-		if removeWorktree(f.workspace, "worker-clone", clone) {
+		if removeWorktree(nil, f.workspace, "worker-clone", clone) {
 			t.Fatal("a repository that is not a worktree must not be removed")
 		}
 		requireFolder(t, clone, true)
-		if removeWorktree(f.workspace, "worker-missing", filepath.Join(filepath.Dir(path), "worker-missing")) {
+		if removeWorktree(nil, f.workspace, "worker-missing", filepath.Join(filepath.Dir(path), "worker-missing")) {
 			t.Fatal("a missing folder was not removed by this start")
 		}
 	})
@@ -127,7 +127,7 @@ func TestSprint9WorktreeRemoval(t *testing.T) {
 		worktreeGit, worktreeRemoveLimit = func() string { return script }, 300*time.Millisecond
 		defer func() { worktreeGit, worktreeRemoveLimit = previousGit, previousLimit }()
 		began := time.Now()
-		if removeWorktree(f.workspace, "worker-slow", path) {
+		if removeWorktree(nil, f.workspace, "worker-slow", path) {
 			t.Fatal("a removal past its limit must count as kept")
 		}
 		if time.Since(began) > 5*time.Second {
@@ -172,7 +172,7 @@ func TestSprint9WorktreeRepositoryOrder(t *testing.T) {
 		t.Fatal("take the repository's turn again")
 	}
 	removed := make(chan bool, 1)
-	go func() { removed <- removeWorktree(f.workspace, "worker-1", path) }()
+	go func() { removed <- removeWorktree(nil, f.workspace, "worker-1", path) }()
 	select {
 	case <-removed:
 		unlock()

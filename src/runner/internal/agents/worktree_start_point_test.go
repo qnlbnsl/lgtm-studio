@@ -94,7 +94,7 @@ func TestStage1WorktreeClaimedByAnotherStart(t *testing.T) {
 		t.Fatal("the lead and a worker in its checkout must claim the lead's worktree")
 	}
 
-	if releaseWorktree(&mu, &claims, f.workspace, "lead", "lead-start", path, runnerStop) {
+	if releaseWorktree(&mu, &claims, nil, f.workspace, "lead", "lead-start", path, runnerStop) {
 		t.Fatal("the end of the lead's start must keep the worktree that its worker still claims")
 	}
 	requireFolder(t, path, true)
@@ -104,7 +104,7 @@ func TestStage1WorktreeClaimedByAnotherStart(t *testing.T) {
 	if _, err := claims.commitRelease("worker-start", func() (uint64, error) { return 1, nil }); err != nil {
 		t.Fatal("number the release of the worker's start")
 	}
-	if !releaseWorktree(&mu, &claims, f.workspace, "lead", "lead-start", path, runnerStop) {
+	if !releaseWorktree(&mu, &claims, nil, f.workspace, "lead", "lead-start", path, runnerStop) {
 		t.Fatal("the lead's clean worktree must go once no other start claims it")
 	}
 	requireFolder(t, path, false)
@@ -278,7 +278,7 @@ func TestImportWorktreeResumesAdvancedBranch(t *testing.T) {
 		initial.Dir.Close()
 		f.run(t, initial.Path, "commit", "--allow-empty", "-m", "Guide")
 		tip := f.run(t, initial.Path, "rev-parse", "HEAD")
-		if !removeWorktree(f.workspace, req.AgentId, initial.Path) {
+		if !removeWorktree(nil, f.workspace, req.AgentId, initial.Path) {
 			t.Fatal("worktree retained")
 		}
 		if checkout, _ := openWorktree(t.Context(), f.workspace, req.AgentId, req); checkout != nil {
@@ -294,7 +294,7 @@ func TestImportWorktreeResumesAdvancedBranch(t *testing.T) {
 		if f.run(t, resumed.Path, "rev-parse", "HEAD") != tip {
 			t.Fatal("lost the guide commit")
 		}
-		if !removeWorktree(f.workspace, req.AgentId, resumed.Path) {
+		if !removeWorktree(nil, f.workspace, req.AgentId, resumed.Path) {
 			t.Fatal("worktree retained")
 		}
 		f.run(t, f.lead, "branch", "-f", branch, f.first)
@@ -382,7 +382,7 @@ func TestImportWorktreeSurvivesRunnerUpdate(t *testing.T) {
 	if claims.claimFor("start", req.AgentId, "", path, openClaimTestDirectory(t, path)) != 0 {
 		t.Fatal("could not claim the lead's checkout")
 	}
-	if releaseWorktree(&mu, &claims, f.workspace, req.AgentId, "start", path, reasonRunnerUpdated) {
+	if releaseWorktree(&mu, &claims, nil, f.workspace, req.AgentId, "start", path, reasonRunnerUpdated) {
 		t.Fatal("runner update removed the advanced import checkout")
 	}
 	if len(claims.removing) != 0 || f.run(t, path, "rev-parse", "HEAD") != tip || tip == f.head {

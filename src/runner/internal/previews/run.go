@@ -7,7 +7,8 @@
 // succeeds within 120 seconds; otherwise, or when its process ends, it has failed, with the last
 // 2 KiB of its output as the error. StopPreviewCommand ends the tree through a Windows
 // job or a Unix process group. A runner restart stops its previews, and the next runner reports each one
-// as stopped.
+// as stopped. A managed preview also ends with its folder: the runner stops it before it removes
+// the folder, and a preview whose folder is gone stops by itself.
 package previews
 
 import (
@@ -48,6 +49,8 @@ const (
 	readyPoll = 100 * time.Millisecond
 	// drainWait bounds the wait for the last output of a process that ended.
 	drainWait = time.Second
+	// folderPoll is how often a running preview checks that its folder still exists.
+	folderPoll = time.Second
 	// stateFile is the file of the state folder that lists the previews that run.
 	stateFile = "previews.json"
 )
@@ -107,6 +110,8 @@ type Runner struct {
 	earlier []*preview
 	// ended remembers a terminal report until the next run of the same preview.
 	ended map[string]endReport
+	// leaving holds the folders that the runner is removing. No preview starts in them.
+	leaving map[string]bool
 	// stateMu orders the writes of the state file.
 	stateMu sync.Mutex
 }
@@ -125,6 +130,8 @@ type record struct {
 	// Start records when the group's leader started. It tells a later runner that the group is
 	// still the preview's when the leader is alive.
 	Start uint64 `json:"start,omitempty"`
+	// Dir is the folder in which the preview runs.
+	Dir string `json:"dir,omitempty"`
 }
 
 // preview is one preview that this runner started.
@@ -132,6 +139,7 @@ type preview struct {
 	external      bool
 	id            string
 	port          uint32
+	dir           string
 	group         int
 	processRecord record
 	stopTree      func(time.Duration)
@@ -163,6 +171,7 @@ func New(opts Options) (*Runner, error) {
 	r := &Runner{
 		opts: opts, logger: logger, ctx: ctx, cancel: cancel,
 		previews: make(map[string]*preview), ended: make(map[string]endReport),
+		leaving: make(map[string]bool),
 	}
 	earlier, err := r.readState()
 	if err != nil {
@@ -176,7 +185,7 @@ func New(opts Options) (*Runner, error) {
 
 // A repeated stop must join recovery, even before Bind can send reports.
 func (r *Runner) recover(line record, cleanup func(context.Context, record, time.Duration)) {
-	p := &preview{id: line.ID, processRecord: line, stopped: make(chan struct{}), exited: make(chan struct{})}
+	p := &preview{id: line.ID, dir: line.Dir, processRecord: line, stopped: make(chan struct{}), exited: make(chan struct{})}
 	p.stopOne.Do(func() { close(p.stopped) })
 	r.previews[p.id] = p
 	r.earlier = append(r.earlier, p)
@@ -251,7 +260,7 @@ func (r *Runner) Admit(request *linkv1.RunPreview, emit Emit, canStart func() bo
 		}
 	}
 	ctx, cancel := context.WithCancel(r.ctx)
-	p := &preview{external: request.GetUseRunningSite(), id: id, port: port, cancelStart: cancel, stopped: make(chan struct{}), exited: make(chan struct{})}
+	p := &preview{external: request.GetUseRunningSite(), id: id, port: port, dir: request.GetCheckoutPath(), cancelStart: cancel, stopped: make(chan struct{}), exited: make(chan struct{})}
 	r.previews[id] = p
 	r.wait.Add(1)
 	return func(link context.Context) (linkv1.CommandOutcome, error) {
@@ -307,6 +316,10 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 			return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT, detailUnknownCheckout)
 		}
 		dir = resolved
+	}
+	folder, err := os.Stat(dir)
+	if err != nil || !r.enter(p, dir) {
+		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT, detailUnknownCheckout)
 	}
 	if source := request.GetSourceCommit(); source != "" && !containsCommit(ctx, dir, source) {
 		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT, "The branch of this worktree does not contain the import's source commit "+source+". Merge that commit, then start the preview again.")
@@ -374,12 +387,14 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 	p.group, p.stopTree, p.output = cmd.Process.Pid, stop, newRing(outputKept)
 	p.cancelStart = nil
 	p.processRecord = p.runningRecord()
+	p.processRecord.Dir = dir
 	previous := r.ended[id].pending
 	delete(r.ended, id)
 	r.mu.Unlock()
 	if err := r.remember(p.processRecord); err != nil {
 		r.logger.Warn("previews_state_unwritable", "preview_id", id, "message", err.Error())
 	}
+	go r.watchFolder(p, dir, folder)
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
@@ -446,6 +461,122 @@ func (r *Runner) follow(p *preview, cmd *exec.Cmd, drained <-chan struct{}, emit
 		text = detail
 	}
 	r.finish(p, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, failure{reason, text})
+}
+
+// enter records the resolved folder of a starting preview. It refuses a folder that is being removed.
+func (r *Runner) enter(p *preview, dir string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p.dir = dir
+	for folder := range r.leaving {
+		if p.in(folder) {
+			return false
+		}
+	}
+	return true
+}
+
+// in reports whether a managed preview runs in a folder. A shared site runs in no folder of Studio.
+func (p *preview) in(folder string) bool {
+	if p.external || p.dir == "" {
+		return false
+	}
+	rel, err := filepath.Rel(folder, p.dir)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+// watchFolder stops a preview whose folder is gone, whoever removed it. It needs no server. A new
+// folder at the same path is not the preview's.
+func (r *Runner) watchFolder(p *preview, dir string, folder os.FileInfo) {
+	timer := time.NewTicker(folderPoll)
+	defer timer.Stop()
+	for {
+		select {
+		case <-p.exited:
+			return
+		case <-p.stopped:
+			return
+		case <-r.ctx.Done():
+			return
+		case <-timer.C:
+		}
+		current, err := os.Stat(dir)
+		if errors.Is(err, os.ErrNotExist) || err == nil && !os.SameFile(folder, current) {
+			r.logger.Info("preview_folder_gone", "preview_id", p.id)
+			r.mu.Lock()
+			p.stop()
+			r.mu.Unlock()
+			return
+		}
+	}
+}
+
+// Runs reports whether a managed preview runs or starts in a folder.
+func (r *Runner) Runs(folder string) bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, p := range r.previews {
+		if p.in(folder) {
+			return true
+		}
+	}
+	return false
+}
+
+// Leave stops the managed previews in a folder that is about to be removed and waits until their
+// processes ended. No preview starts in the folder until the returned function runs.
+func (r *Runner) Leave(ctx context.Context, folder string) (func(), error) {
+	if r == nil {
+		return func() {}, nil
+	}
+	r.mu.Lock()
+	r.leaving[folder] = true
+	var ending []*preview
+	for _, p := range r.previews {
+		if p.in(folder) {
+			p.stop()
+			ending = append(ending, p)
+		}
+	}
+	r.mu.Unlock()
+	done := func() {
+		r.mu.Lock()
+		delete(r.leaving, folder)
+		r.mu.Unlock()
+	}
+	for _, p := range ending {
+		for !r.over(p) {
+			select {
+			case <-ctx.Done():
+				done()
+				return nil, ctx.Err()
+			case <-time.After(readyPoll):
+			}
+		}
+	}
+	return done, nil
+}
+
+// over reports whether the process tree of a stopped preview ended.
+func (r *Runner) over(p *preview) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.previews[p.id] != p {
+		return true
+	}
+	if p.stopTree != nil {
+		return false
+	}
+	// A preview of an earlier runner stays held until its report, but its processes end before.
+	select {
+	case <-p.exited:
+		return true
+	default:
+		return false
+	}
 }
 
 // waitReady selects one protocol for the process lifetime. A port accepting

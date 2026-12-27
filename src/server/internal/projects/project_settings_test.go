@@ -3,6 +3,7 @@ package projects_test
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -224,6 +225,11 @@ func TestProjectSettingsAndArchive(t *testing.T) {
 	f := newCreateProjectFixture(t, base)
 	f.applyLimit(t, f.machine, 4)
 	s := f.projectService(t, f.db, f.commands)
+	var ended []string
+	s.StopPreviews = func(_ context.Context, _ *store.Tx, project string) error {
+		ended = append(ended, project)
+		return nil
+	}
 	// The Agents part owns this table on the server. The fixture keeps only what an archive reads.
 	execProjectMigrationSQL(t, f.observer, "CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, state text NOT NULL)")
 	repo := seedSprintFiveRepository(t, f.observer)
@@ -317,6 +323,9 @@ INSERT INTO project_merges (project_id, state, target, approved, requested_at, r
 		reply, ok := result.reply.(*webv1.ArchiveProjectResponse)
 		if result.err != nil || !ok || !reply.GetProject().GetArchived() || reply.GetProject().GetId() != work.GetProjectId() {
 			t.Fatal("ArchiveProject must archive a work project whose agents are all final.")
+		}
+		if !slices.Equal(ended, []string{work.GetProjectId()}) {
+			t.Errorf("The archive ended the previews of %v, want those of %s.", ended, work.GetProjectId())
 		}
 		if !observeCreateProject[bool](t, f, `
 SELECT p.archived AND EXISTS (SELECT FROM feed WHERE topic = 'projects' AND key = p.id)

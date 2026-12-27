@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -91,6 +92,7 @@ func (s *Service) Register(parts Parts) error {
 		ReportApplied: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
 			link.ReportPreviewObserved: s.applyObserved,
 		},
+		StreamAdmitted: s.streamAdmitted,
 		MachineRemoved: s.StopMachine,
 	})
 }
@@ -333,8 +335,13 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 	_, err := s.write(ctx, req.Header(), lgtmv1connect.PreviewServiceStartPreviewProcedure, req.Msg,
 		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 			// A launch of an agent takes the project before the preview, so this start does too.
-			if _, err := tx.Exec(ctx, "SELECT id FROM projects WHERE id=(SELECT project_id FROM previews WHERE id=$1) FOR UPDATE", req.Msg.GetId()); err != nil {
+			var ended bool
+			err := tx.QueryRow(ctx, "SELECT archived OR deleted FROM projects WHERE id=(SELECT project_id FROM previews WHERE id=$1) FOR UPDATE", req.Msg.GetId()).Scan(&ended)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return nil, err
+			}
+			if ended {
+				return nil, errNoCheckout
 			}
 			r, err := readRecord(ctx, tx, req.Msg.GetId(), true)
 			if err != nil {
@@ -633,6 +640,60 @@ func (s *Service) applyObserved(ctx context.Context, tx *store.Tx, machineID str
 		tx.AfterCommit(func() { s.endFrames(r.id) })
 	}
 	return setState(ctx, tx, r, state, failure, report.FailureReason, false)
+}
+
+// StopProject asks the machines to stop the previews of a project whose import ended, or that was
+// archived or deleted. Each preview is stopped once its machine reports it.
+func (s *Service) StopProject(ctx context.Context, tx *store.Tx, projectID string) error {
+	stopping, err := activePreviews(ctx, tx, "v.project_id = $1", projectID)
+	if err != nil {
+		return err
+	}
+	for _, id := range stopping {
+		// The launch served the session that ended, so its stop blocks no later session.
+		if _, err := tx.Exec(ctx, "UPDATE import_preview_launches SET superseded = true WHERE preview_id = $1", id); err != nil {
+			return err
+		}
+	}
+	return s.stopAll(ctx, tx, stopping)
+}
+
+// streamAdmitted repeats the stops of StopProject that a machine did not take while it was away. Of
+// an ended import only the managed previews count, because the owner can start another one later.
+func (s *Service) streamAdmitted(ctx context.Context, tx *store.Tx, admission link.Admission) error {
+	if !admission.Ready {
+		return nil
+	}
+	left, err := activePreviews(ctx, tx, `v.machine_id = $1 AND EXISTS (SELECT 1 FROM projects p WHERE p.id = v.project_id
+    AND (p.archived OR p.deleted OR p.kind = 'import' AND p.import_status <> 1
+        AND EXISTS (SELECT 1 FROM import_preview_launches b WHERE b.preview_id = v.id)))`, admission.MachineID)
+	if err != nil {
+		return err
+	}
+	return s.stopAll(ctx, tx, left)
+}
+
+// activePreviews reads the previews that may run, in the order in which stopAll locks their machines.
+func activePreviews(ctx context.Context, tx *store.Tx, where string, arg string) ([]string, error) {
+	rows, err := tx.Query(ctx, `
+SELECT v.id FROM previews v WHERE v.state IN ('starting', 'running') AND `+where+` ORDER BY v.machine_id, v.id`, arg)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+func (s *Service) stopAll(ctx context.Context, tx *store.Tx, ids []string) error {
+	for _, id := range ids {
+		r, err := readRecord(ctx, tx, id, false)
+		if err != nil {
+			return err
+		}
+		if err := s.stopOnMachine(ctx, tx, r); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // StopMachine retires the grants of a removed machine or withdrawn Preview role.
