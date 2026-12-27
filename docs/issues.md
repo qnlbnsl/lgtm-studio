@@ -7148,3 +7148,17 @@ Parallel tests of the previews can also pick the same free port, and then one of
 What must hold: a preview ends with its owner in each of these sequences, and only its own folder is removed.
 Every deployment mode behaves in the same way.
 Where: `src/runner/internal/previews/run.go`; `src/runner/internal/agents/worktree.go`; `src/server/internal/previews/service.go`; `src/server/internal/projects/project_settings.go`.
+
+## 2727. Adding a repository makes the person know its machine and its folder
+
+Found on 2026-12-26 in real use. State: open. Priority: P2. The owner wants a redesign of this step later, so no change is made now.
+The step to add a repository works on one chosen machine at a time.
+It lists only repositories in folders that the person names or picks on that machine.
+A person who does not remember the machine or the path cannot find a repository there.
+The step also does not say clearly which branch Studio will treat as the main branch, so a checkout on another branch is a surprise afterwards.
+What must hold: a person finds a repository by its name across all connected machines, and sees its machine, its folder and its main branch before adding it.
+An idea is to search every connected machine at once.
+That idea changes the decision of 2026-12-07 that Studio scans no folder that nobody named, so the redesign has to settle it first.
+The redesign starts with a picture for the owner.
+The deployment modes differ only in the number of machines, and personal mode usually has one.
+Where: `src/client/ui/src/screens/setup.tsx`; `src/client/ui/src/server/folders.ts`; `ScanFolders` and `ListFolders` in `src/contracts/proto/lgtm/v1/projects.proto`.
