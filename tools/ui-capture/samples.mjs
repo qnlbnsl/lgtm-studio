@@ -20,7 +20,7 @@ export const samples = [
   ...['white-card', 'gradient', 'over', 'search', 'long', 'panel', 'translucent', 'spill', 'corner', 'date', 'progress'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/plain' } })),
   { component: 'search', state: 'focused', script: { selector: '#search', route: '/plain', focus: '#search input' } },
   { component: 'body', state: 'default', script: { selector: 'body', route: '/plain#tinted' } },
-  ...['numbers', 'numbers-plain', 'numbers-bold', 'letters', 'roman', 'padded', 'right-to-left', 'digits', 'code-line', 'code-middle', 'code-block', 'code-tabs', 'words-tabs', 'entry', 'editor']
+  ...['numbers', 'numbers-plain', 'numbers-bold', 'letters', 'roman', 'padded', 'right-to-left', 'no-numbers', 'own-numbers', 'words-wide', 'digits', 'code-line', 'code-middle', 'code-block', 'code-tabs', 'words-tabs', 'entry', 'editor']
     .map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/text' } })),
   { component: 'page', state: 'default', script: {} },
 ];

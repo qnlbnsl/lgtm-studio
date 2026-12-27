@@ -74,6 +74,9 @@ const forPerson = {
   date: 'A picture supplies 100% of this: date',
   progress: 'A picture supplies 100% of this: progress',
 };
+// The design tool has no word spacing. The capture spreads it over the letters, so the text keeps its width and
+// its place, and a person decides on letters that are a part of a pixel off.
+const spread = ['words-wide'];
 
 test('faithful drawings pass and faulty drawings do not', async t => {
   const right = await pool(samples, jobs, captureSample);
@@ -98,6 +101,8 @@ test('faithful drawings pass and faulty drawings do not', async t => {
       assert.equal(row.placement, true, row.problem);
       if (forPerson[row.component]) {
         assert.ok(row.regions.length && row.regions.every(r => r.verdict === 'review' && r.element.includes(forPerson[row.component])), JSON.stringify(row.regions.map(r => r.element)));
+      } else if (spread.includes(row.component)) {
+        assert.ok(row.regions.every(r => r.verdict === 'review'), JSON.stringify(row.regions.map(r => [r.verdict, r.element])));
       } else assert.deepEqual(row.regions, [], JSON.stringify(row.regions.map(r => [r.x, r.y, r.w, r.h, r.scores, r.element])));
     });
   }

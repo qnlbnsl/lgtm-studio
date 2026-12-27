@@ -28454,7 +28454,10 @@ The rules are now these:
 - The capture measures a list number in the browser with the style of the number, which includes its digits and its letter spacing.
 - Numbers with a leading zero, letters, Roman numerals and a fixed text are captured as list marks too, as are marks inside the item, reversed lists and lists from right to left.
   They were missing in the drawing before, or they stood on the wrong side.
+- A mark that the page gives a text of its own is captured with that text, and an empty one draws nothing.
 - Text with the style `font-variant-numeric` keeps its digits in the drawing.
+- The capture compares the browser's width with a width that has only the parts of the style that the drawing gets.
+  The rest, such as the word spacing, is spread over the letters as before.
 - The drawing replaces the spaces at the end of a line with spaces that do not break, which the design tool counts.
 - The design tool has no tab stops.
   The capture therefore turns a tab into the spaces that take its room, and in a font with letters of different widths each part beside a tab gets its own place.
@@ -28466,4 +28469,4 @@ An underlined text that starts or ends its line with a preserved space still dif
 The same import also drew characters that the named font lacks as empty boxes, which is issue 2757.
 Every deployment mode behaves in the same way.
 The checks are the samples in `tools/ui-capture/samples/text.html`, which `tools/ui-capture/fidelity.test.mjs` captures, draws and compares.
-Where: `advance`, `features`, `textNodes` and `marker` in `tools/ui-capture/lib/capture.js`, and `keptSpaces` in `deploy/openpencil-tools/jsx.mjs`.
+Where: `advances`, `features`, `textNodes` and `marker` in `tools/ui-capture/lib/capture.js`, and `keptSpaces` in `deploy/openpencil-tools/jsx.mjs`.

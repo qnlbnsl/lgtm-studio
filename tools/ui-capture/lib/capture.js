@@ -74,16 +74,20 @@
     line.remove();
     ascents[key] = [R(base - box.top), R(box.bottom - base)];
   }
-  // How wide the browser draws a text on one line in a style. The longhand font properties are copied, because
-  // the font shorthand reads as an empty string when a font feature is set, and a canvas knows no features.
-  function advance(cs, text) {
-    const probe = document.createElement('span');
+  // How wide each text is on one line in the parts of a style that the drawing gets too. What it does not get, such
+  // as the word spacing, is then in the difference to the browser's width. `more` names such parts to measure
+  // them as well. The longhand properties are copied, because the font shorthand reads as an empty string
+  // when a font feature is set, and a canvas knows no features.
+  function advances(cs, texts, ...more) {
+    const box = document.createElement('div'), probe = document.createElement('span');
+    box.style.cssText = 'all:initial;position:absolute;visibility:hidden';
     probe.style.cssText = 'all:initial;position:absolute;visibility:hidden;white-space:pre;text-rendering:geometricPrecision';
     for (const name of ['font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'font-variation-settings', 'font-feature-settings', 'font-kerning',
-      'font-variant-numeric', 'font-variant-ligatures', 'letter-spacing', 'word-spacing']) probe.style.setProperty(name, cs.getPropertyValue(name));
-    probe.textContent = text;
-    document.body.append(probe);
-    try { return probe.getBoundingClientRect().width; } finally { probe.remove(); }
+      'font-variant-numeric', 'letter-spacing', ...(cs.fontVariantLigatures === 'none' ? ['font-variant-ligatures'] : []), ...more]) probe.style.setProperty(name, cs.getPropertyValue(name));
+    const probes = texts.map((text) => { const one = probe.cloneNode(); one.textContent = text; return one; });
+    box.append(...probes);
+    document.body.append(box);
+    try { return probes.map((one) => one.getBoundingClientRect().width); } finally { box.remove(); }
   }
   const numeric = { 'tabular-nums': 'tnum', 'proportional-nums': 'pnum', 'lining-nums': 'lnum', 'oldstyle-nums': 'onum',
     'diagonal-fractions': 'frac', 'stacked-fractions': 'afrc', ordinal: 'ordn', 'slashed-zero': 'zero' };
@@ -120,10 +124,10 @@
     const shown = raw.split(''), parts = [];
     let loose = false;
     if (keep && raw.includes('\t')) {
-      const space = advance(cs, ' ');
+      const [space] = advances(cs, [' ']);
       for (let i = 0; i < raw.length; i++) if (raw[i] === '\t') {
         range.setStart(at[i][0], at[i][1]); range.setEnd(at[i][0], at[i][1] + 1);
-        const { width } = range.getBoundingClientRect(), count = Math.max(1, Math.round(width / space));
+        const { width } = range.getBoundingClientRect(), count = width && Math.max(1, Math.round(width / space));
         shown[i] = ' '.repeat(count);
         if (Math.abs(width - count * space) > 0.25) loose = true;
       }
@@ -209,7 +213,7 @@
     // letters as letter spacing, so one-line text has the width the browser drew. Only small differences are corrected.
     let lsAdd = 0;
     if (lines.length === 1 && !trunc && text.length > 1) {
-      const geo = advance(cs, text);
+      const [geo] = advances(cs, [text]);
       const diff = (right - left) - geo;
       if (Math.abs(diff) >= 0.5 && Math.abs(diff) <= 0.06 * (right - left)) lsAdd = diff / text.length;
     }
@@ -637,14 +641,23 @@
       border: { w: { t: w, r: w, b: w, l: w }, color: c }, opacity: 1, clip: false, layout: null };
   }
 
+  // The number of every item of a list. One capture reads each list once.
+  let numbers = new WeakMap();
+  function numbersOf(list) {
+    if (numbers.has(list)) return numbers.get(list);
+    const items = [...list.children].filter((n) => getComputedStyle(n).display === 'list-item'), step = list.reversed ? -1 : 1, all = new Map();
+    let n = list.reversed && !list.hasAttribute('start') ? items.length : list.start ?? 1;
+    for (const item of items) { if (item.tagName === 'LI' && item.hasAttribute('value')) n = item.value; all.set(item, n); n += step; }
+    numbers.set(list, all);
+    return all;
+  }
+
   // The text of a list item's mark, with the space after it, or null for a style that has another kind of mark.
   function markerText(el, type) {
     if (/^"/.test(type)) return type.slice(1, -1).replace(/\\(.)/g, '$1');
     const list = el.parentElement;
     if (!/^(OL|UL|MENU)$/.test(list?.tagName)) return null;
-    const items = [...list.children].filter((n) => n.tagName === 'LI' && getComputedStyle(n).display === 'list-item'), step = list.reversed ? -1 : 1;
-    let n = list.reversed && !list.hasAttribute('start') ? items.length : list.start ?? 1;
-    for (const item of items) { if (item.hasAttribute('value')) n = item.value; if (item === el) break; n += step; }
+    const n = numbersOf(list).get(el);
     const letters = (first, count) => { let out = ''; for (let v = n; v > 0; v = Math.floor((v - 1) / count)) out = String.fromCodePoint(first.codePointAt(0) + (v - 1) % count) + out; return out; };
     const roman = () => { let v = n, out = ''; for (const [sign, value] of [['m', 1000], ['cm', 900], ['d', 500], ['cd', 400], ['c', 100], ['xc', 90], ['l', 50], ['xl', 40], ['x', 10], ['ix', 9], ['v', 5], ['iv', 4], ['i', 1]]) for (; v >= value; v -= value) out += sign; return out; };
     const plain = type === 'decimal' || !/^((lower|upper)-(alpha|latin|roman)|decimal-leading-zero)$/.test(type) ? type === 'decimal' && String(n)
@@ -655,9 +668,10 @@
 
   // The mark of a list item has no box that a script can read. Its place follows Chromium's own rule for the font.
   function marker(el, cs, r) {
-    const ms = getComputedStyle(el, '::marker'), type = cs.listStyleType, ink = color(ms.color) || '#000000';
+    const ms = getComputedStyle(el, '::marker'), own = /^"(?:[^"\\]|\\.)*"$/.test(ms.content), type = own ? ms.content : cs.listStyleType, ink = color(ms.color);
     const inside = cs.listStylePosition !== 'outside', rtl = cs.direction === 'rtl';
-    if (type === 'none' || cs.listStyleImage !== 'none' || ms.content === 'none') return [];
+    // The page can give the mark a text of its own, which may be empty.
+    if (!ink || !own && (ms.content !== 'normal' || type === 'none' || cs.listStyleImage !== 'none')) return [];
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let first; while ((first = walker.nextNode()) && !first.data.trim());
     if (!first) return [];
@@ -680,7 +694,7 @@
     const whole = markerText(el, type), mark = whole?.trim();
     if (!mark || inside && rtl) return [];
     // The browser gives the digits of a mark one width, whatever the font of the list says.
-    const all = advance(ms, whole), w = advance(ms, whole.trimEnd()), lh = up + down;
+    const [all, w] = advances(ms, [whole, whole.trimEnd()], 'word-spacing'), lh = up + down;
     // From right to left, the point is on the left of the number.
     const text = rtl && whole !== mark ? mark.replace(/^(.*)\.$/, '.$1') : mark;
     return [{ t: 'text', name: text, text, extra: true, trunc: false, ax: inside ? line.left + scrollX - all : rtl ? right + all - w : left - all, ay: base, w, h: lh, lines: 1, absolute: true,
@@ -795,6 +809,7 @@
     },
     /** Capture an element as one node tree. The root is placed at 0,0. */
     node(el, opts = {}) {
+      numbers = new WeakMap();
       if (opts.viewport) {
         const W = Math.max(innerWidth, document.documentElement.scrollWidth);
         const H = Math.max(innerHeight, document.documentElement.scrollHeight);
