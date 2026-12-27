@@ -69,6 +69,9 @@ func installProgram(program string, words []string) bool {
 	case "cargo":
 		return firstVerb(words, false, "fetch", "add", "install")
 	case "go":
+		if len(words) > 2 && words[0] == "-C" {
+			words = words[2:]
+		}
 		return firstVerb(words, false, "get", "install") || len(words) > 1 && words[0] == "mod" && words[1] == "download"
 	}
 	return false
@@ -80,7 +83,7 @@ func firstVerb(words []string, alone bool, verbs ...string) bool {
 	named := false
 	for _, word := range words {
 		switch word {
-		case "run", "run-script", "exec", "test", "dlx", "x", "build", "vet":
+		case "run", "run-script", "exec", "test", "dlx", "x", "build", "vet", "--version", "-v", "--help", "-h":
 			return false
 		}
 		if slices.Contains(verbs, word) {

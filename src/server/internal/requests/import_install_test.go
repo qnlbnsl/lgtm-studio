@@ -93,6 +93,8 @@ func TestInstallsPackages(t *testing.T) {
 		"cargo fetch --locked":                                                          true,
 		"cargo test":                                                                    false,
 		"GOTOOLCHAIN=local go mod download":                                             true,
+		"go -C backend mod download":                                                    true,
+		"yarn --version":                                                                false,
 		"go test ./...":                                                                 false,
 		"go vet ./internal/install":                                                     false,
 	} {
