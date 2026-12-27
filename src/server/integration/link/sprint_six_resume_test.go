@@ -230,7 +230,7 @@ func testSprintSixResumeSignedOut(t *testing.T) {
 	})
 	_, err = f.resume(t, lead, nil)
 	requireItemSevenRefusal(t, err, connect.CodeFailedPrecondition,
-		"Claude Code is signed out on Sprint six fixture. The provider refused the sign-in Personal.", "The resume of a signed-out harness")
+		"Claude Code is signed out. The provider refused the sign-in Personal.", "The resume of a signed-out harness")
 
 	// Restore the same approved model options when the account signs in again.
 	if err := writeLifecycleFile(description, signedIn); err != nil {
