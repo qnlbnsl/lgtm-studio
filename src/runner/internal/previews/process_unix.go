@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -20,12 +22,53 @@ func (p *preview) runningRecord() record {
 	return record{ID: p.id, Group: p.group, Start: processStart(p.group)}
 }
 
-func startTree(cmd *exec.Cmd) (func(time.Duration), error) {
+func (p *preview) startTree(cmd *exec.Cmd) (func(time.Duration), error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
 	group := cmd.Process.Pid
+	p.memoryBytes = func() uint64 { return treeMemory(group) }
 	return func(grace time.Duration) { stopGroup(group, grace) }, nil
+}
+
+// macOS and Linux without a delegated memory controller need no privileges
+// to read resident sizes. Include reparented group members and descendants
+// that created their own process groups. Count each process only once.
+func treeMemory(group int) uint64 {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/bin/ps", "-A", "-o", "pid=,ppid=,pgid=,rss=")
+	cmd.Env = []string{"LC_ALL=C"}
+	out, err := cmd.Output()
+	if err != nil {
+		return 0
+	}
+	children := make(map[int][]int)
+	resident := make(map[int]uint64)
+	var pending []int
+	for line := range strings.SplitSeq(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 4 {
+			continue
+		}
+		pid, _ := strconv.Atoi(fields[0])
+		parent, _ := strconv.Atoi(fields[1])
+		pgid, _ := strconv.Atoi(fields[2])
+		kib, _ := strconv.ParseUint(fields[3], 10, 64)
+		resident[pid] = kib << 10
+		if pgid == group {
+			pending = append(pending, pid)
+		} else {
+			children[parent] = append(children[parent], pid)
+		}
+	}
+	var total uint64
+	for len(pending) != 0 {
+		pid := pending[0]
+		total += resident[pid]
+		pending = append(pending[1:], children[pid]...)
+	}
+	return total
 }
 
 // stopGroup returns whether the group disappeared during the grace period.

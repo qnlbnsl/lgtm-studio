@@ -103,7 +103,7 @@ CREATE TABLE repositories (id text PRIMARY KEY, main_branch text NOT NULL);
 CREATE TABLE repository_folders (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL,
     resolved_path text NOT NULL, first_commit text, root_commits text[] NOT NULL DEFAULT '{}');
 CREATE TABLE projects (id text PRIMARY KEY, lead_agent_id text NOT NULL, archived boolean DEFAULT false, deleted boolean DEFAULT false,
-    kind text, import_status int DEFAULT 1);
+    kind text, import_status int DEFAULT 1, import_end_requested boolean DEFAULT false);
 CREATE TABLE agents (id text PRIMARY KEY, machine_id text NOT NULL, branch text, worktree_path text);
 INSERT INTO repositories VALUES ('r1', 'main');
 INSERT INTO projects (id,lead_agent_id) VALUES ('p1', '` + lead + `')`,

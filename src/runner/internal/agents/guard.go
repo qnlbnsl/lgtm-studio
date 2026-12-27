@@ -298,7 +298,7 @@ func superviseGuard(handoff guardHandoff, record guardJournal, control, status, 
 	if group.terminate(watch) != nil {
 		return 1
 	}
-	memoryLimit, failedScope := scope.scopeEnd()
+	memoryLimit, failedScope := scope.End()
 	record.MemoryLimit = memoryLimit
 	record.GroupGone = true
 	if !validGuardLease(handoff.JournalPath, lease) || writeGuardJournal(handoff.JournalPath, record) != nil {
@@ -310,7 +310,7 @@ func superviseGuard(handoff guardHandoff, record guardJournal, control, status, 
 	// terminate reaped the leader already, and Wait only releases what is left.
 	_ = cmd.Wait()
 	if failedScope {
-		scope.resetFailed()
+		scope.ResetFailed()
 	}
 	if handoff.CommandFileLimit != 0 && outcome != guardAdapterExited {
 		return guardCommandFailedExit
