@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -42,14 +41,7 @@ func newClosingFixture(t *testing.T, engine string) *closingFixture {
 	ctx := t.Context()
 	var db *store.Store
 	if engine == "SQLite" {
-		var err error
-		if db, err = store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "closings.db")); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(db.Close)
-		if err = db.Migrate(ctx, Migrations(), workflow.Migrations()); err != nil {
-			t.Fatal(err)
-		}
+		db = migrated.OpenSQLite(t, Migrations(), workflow.Migrations())
 	} else {
 		db = migrated.NewStore(t, "closings", Migrations(), workflow.Migrations())
 	}

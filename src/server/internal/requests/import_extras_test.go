@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +15,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
@@ -346,16 +346,9 @@ func TestProductsDirectAndNestedGroups(t *testing.T) {
 
 func TestTargetedExtrasFinish(t *testing.T) {
 	t.Parallel()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "extras.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), machines.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, machines.Migrations())
 	s := &Service{registry: machines.NewRegistry()}
-	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		machine, err := s.registry.CreateWaiting(ctx, tx, machines.NewMachine{PublicKey: make([]byte, 32), HostName: "Laptop", TokenID: newID(t)})
 		if err != nil {
 			return err

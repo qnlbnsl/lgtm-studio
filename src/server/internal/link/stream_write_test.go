@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 func TestStreamWriterWait(t *testing.T) {
@@ -23,14 +23,7 @@ func TestStreamWriterWait(t *testing.T) {
 		testStreamWriterWait(t, newPresenceFixture(t, nil))
 	})
 	t.Run("SQLite", func(t *testing.T) {
-		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "link.sqlite"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(db.Close)
-		if err := db.Migrate(t.Context(), machines.Migrations(), Migrations()); err != nil {
-			t.Fatal(err)
-		}
+		db := migrated.OpenSQLite(t, machines.Migrations(), Migrations())
 		r := machines.NewRegistry()
 		testStreamWriterWait(t, &presenceFixture{s: db, r: r, state: NewState(db, r, NewHub())})
 	})

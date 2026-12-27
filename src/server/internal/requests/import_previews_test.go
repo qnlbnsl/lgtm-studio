@@ -3,7 +3,6 @@ package requests
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -30,15 +29,7 @@ func TestReconsiderPreviews(t *testing.T) {
 	})
 	t.Run("SQLite", func(t *testing.T) {
 		t.Parallel()
-		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "previews.db"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(db.Close)
-		if err := db.Migrate(t.Context(), parts...); err != nil {
-			t.Fatal(err)
-		}
-		checkReconsiderPreviews(t, db)
+		checkReconsiderPreviews(t, migrated.OpenSQLite(t, parts...))
 	})
 }
 

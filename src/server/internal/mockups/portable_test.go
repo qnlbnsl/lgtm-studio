@@ -2,7 +2,6 @@ package mockups
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -47,14 +46,7 @@ func TestPortableComponentRestore(t *testing.T) {
 
 func TestSQLitePortableComponentRestore(t *testing.T) {
 	t.Parallel()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "portable.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations())
 	checkPortableComponentRestore(t, db)
 }
 

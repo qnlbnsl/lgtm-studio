@@ -2,7 +2,6 @@ package teams_test
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -15,7 +14,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -36,26 +35,12 @@ func mapConsentStores(t *testing.T, run func(t *testing.T, db *store.Store)) {
 	}
 	t.Run("SQLite", func(t *testing.T) {
 		t.Parallel()
-		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "consent.sqlite"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(db.Close)
-		if err := db.Migrate(t.Context(), parts()...); err != nil {
-			t.Fatalf("The schema could not migrate on SQLite: %v", err)
-		}
+		db := migrated.OpenSQLite(t, parts()...)
 		run(t, db)
 	})
 	t.Run("PostgreSQL", func(t *testing.T) {
 		t.Parallel()
-		db, err := store.Open(t.Context(), storetest.NewDatabase(t, "teams_map_consent"), store.ConnectionPolicy{})
-		if err != nil {
-			t.Fatal("The fixture store could not open.")
-		}
-		t.Cleanup(db.Close)
-		if err := db.Migrate(t.Context(), parts()...); err != nil {
-			t.Fatalf("The schema could not migrate on PostgreSQL: %v", err)
-		}
+		db := migrated.NewStore(t, "teams_map_consent", parts()...)
 		run(t, db)
 	})
 }

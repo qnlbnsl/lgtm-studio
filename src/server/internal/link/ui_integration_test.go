@@ -12,7 +12,6 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -24,6 +23,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
@@ -183,10 +183,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "ui.sqlite"))
-	must(err)
-	defer db.Close()
-	must(db.Migrate(ctx, machines.Migrations(), projects.Migrations(), mockups.Migrations(), workflow.Migrations()))
+	db := migrated.OpenSQLite(t, machines.Migrations(), projects.Migrations(), mockups.Migrations(), workflow.Migrations())
 	workflowtest.RoleTexts(t, db)
 	exec := func(sql string, args ...any) {
 		t.Helper()

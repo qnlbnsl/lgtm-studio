@@ -3,7 +3,6 @@ package agents
 import (
 	"context"
 	"maps"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -18,7 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
 )
 
@@ -39,18 +38,12 @@ func onBothDatabases(t *testing.T, test func(*sweepFixture)) {
 	for _, engine := range []string{"SQLite", "PostgreSQL"} {
 		t.Run(engine, func(t *testing.T) {
 			t.Parallel()
+			parts := append(workersParts(), settings.Migrations(), chats.Migrations(), board.Migrations(), terminals.Migrations())
 			var db *store.Store
 			if engine == "SQLite" {
-				var err error
-				if db, err = store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "sweep.sqlite")); err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(db.Close)
+				db = migrated.OpenSQLite(t, parts...)
 			} else {
-				db = openRecordsStore(t, storetest.NewDatabase(t, "agents_sweep"))
-			}
-			if err := db.Migrate(t.Context(), append(workersParts(), settings.Migrations(), chats.Migrations(), board.Migrations(), terminals.Migrations())...); err != nil {
-				t.Fatal(err)
+				db = migrated.NewStore(t, "agents_sweep", parts...)
 			}
 			f := &sweepFixture{leadRecordsFixture: &leadRecordsFixture{db: db, registry: machines.NewRegistry()}, t: t, sqlite: engine == "SQLite"}
 			f.commands = &actionCommandsDouble{State: link.NewState(db, f.registry, link.NewHub()), streams: map[string]string{}, held: map[string]bool{}}

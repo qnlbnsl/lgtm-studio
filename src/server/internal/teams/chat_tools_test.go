@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,6 +12,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
@@ -43,14 +43,7 @@ func TestRepositoryChatTools(t *testing.T) {
 
 func TestRepositoryChatToolsSQLite(t *testing.T) {
 	t.Parallel()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "chat.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, teams.Migrations(), workflow.Migrations())
 	workflowtest.RoleTexts(t, db)
 	checkRepositoryChatTools(t, toolsFixture{db: db, part: teams.NewWithWorkers(&fakeWorkers{})})
 }

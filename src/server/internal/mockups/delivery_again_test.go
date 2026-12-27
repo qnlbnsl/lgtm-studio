@@ -2,7 +2,6 @@ package mockups
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -32,14 +31,7 @@ func TestDeliveryAfterSelectingTheInterfaceAgain(t *testing.T) {
 	})
 	t.Run("SQLite", func(t *testing.T) {
 		t.Parallel()
-		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "delivery.db"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(db.Close)
-		if err := db.Migrate(t.Context(), parts...); err != nil {
-			t.Fatal(err)
-		}
+		db := migrated.OpenSQLite(t, parts...)
 		checkDeliveryAgain(t, db)
 	})
 }

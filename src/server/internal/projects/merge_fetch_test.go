@@ -3,7 +3,6 @@ package projects_test
 import (
 	"context"
 	"crypto/ed25519"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -30,14 +29,7 @@ func TestMergedImportIsFetchedForItsNextDelivery(t *testing.T) {
 	})
 	t.Run("SQLite", func(t *testing.T) {
 		t.Parallel()
-		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "fetch.db"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(db.Close)
-		if err := db.Migrate(t.Context(), parts...); err != nil {
-			t.Fatal(err)
-		}
+		db := migrated.OpenSQLite(t, parts...)
 		testMergeFetch(t, db)
 	})
 }

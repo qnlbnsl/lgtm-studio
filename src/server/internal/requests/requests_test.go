@@ -20,6 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -347,16 +348,12 @@ type testAgent struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	config := storetest.NewDatabase(t, "requests")
+	config := migrated.NewDatabase(t, "requests", auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations(), agents.Migrations(), Migrations())
 	db, err := store.Open(t.Context(), config, store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal("The Requests fixture store could not open.")
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
-		workflow.Migrations(), agents.Migrations(), Migrations()); err != nil {
-		t.Fatalf("The Requests fixture could not migrate: %v", err)
-	}
 	observer, err := pgx.ConnectConfig(t.Context(), config.ConnConfig.Copy())
 	if err != nil {
 		t.Fatal("The Requests fixture observer could not connect.")

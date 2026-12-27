@@ -45,7 +45,13 @@ type Template struct {
 // NewDatabase is the package's NewDatabase with the template's contents, in the public schema.
 func (p *Template) NewDatabase(t testing.TB) *pgxpool.Config {
 	t.Helper()
-	return newDatabase(t, "public", p.prepared)
+	return p.NewDatabaseIn(t, "public")
+}
+
+// NewDatabaseIn is NewDatabase with the template's contents in the named schema.
+func (p *Template) NewDatabaseIn(t testing.TB, schema string) *pgxpool.Config {
+	t.Helper()
+	return newDatabase(t, schema, p.prepared)
 }
 
 // prepared returns the template's name, and makes it for the first test.
@@ -160,12 +166,13 @@ func newDatabase(t testing.TB, schema string, template func(context.Context, *pg
 		t.Fatal("The PostgreSQL fixture database is unavailable.")
 	}
 	defer closeConnection(setup)
-	createSchema := "CREATE SCHEMA "
-	if schema == "public" {
-		// The template database already contains the public schema.
-		createSchema += "IF NOT EXISTS "
+	// Every template database contains the public schema, and a prepared one has its contents there. The schema of
+	// the fixture takes them along under its own name, and leaves an empty public schema as a new database has it.
+	createSchema := "CREATE SCHEMA IF NOT EXISTS public"
+	if schema != "public" {
+		createSchema = "ALTER SCHEMA public RENAME TO " + quotedSchema + "; CREATE SCHEMA public"
 	}
-	if _, err := setup.Exec(ctx, createSchema+quotedSchema); err != nil {
+	if _, err := setup.Exec(ctx, createSchema); err != nil {
 		t.Fatal("The PostgreSQL fixture schema could not be created.")
 	}
 	return app

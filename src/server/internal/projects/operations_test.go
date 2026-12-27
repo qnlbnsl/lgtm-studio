@@ -36,6 +36,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -74,11 +75,8 @@ func openOperationStore(t *testing.T, config *pgxpool.Config) *store.Store {
 
 func newOperationFixture(t *testing.T) *operationFixture {
 	t.Helper()
-	config := storetest.NewDatabase(t, "project_operations_test")
+	config := migrated.NewDatabase(t, "project_operations_test", auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations())
 	db := openOperationStore(t, config)
-	if err := db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations()); err != nil {
-		t.Fatal("The operation fixture could not apply the server migrations.")
-	}
 	observer, err := pgx.ConnectConfig(t.Context(), config.ConnConfig.Copy())
 	if err != nil {
 		t.Fatal("The independent operation observer could not connect.")

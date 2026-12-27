@@ -3,7 +3,6 @@ package mockups
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -54,14 +53,7 @@ func TestClaimOfANewScreen(t *testing.T) {
 
 func TestSQLiteClaimOfANewScreen(t *testing.T) {
 	t.Parallel()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "new-screen.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), board.Migrations(), Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, projects.Migrations(), agents.Migrations(), board.Migrations(), Migrations())
 	checkClaimOfANewScreen(t, db)
 }
 

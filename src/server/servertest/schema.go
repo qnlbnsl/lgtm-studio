@@ -25,7 +25,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/signins"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
@@ -47,6 +46,3 @@ var serverSchema = []store.Migrations{
 	labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations(),
 	addons.Migrations(), architecture.Migrations(),
 }
-
-var postgresTemplate = migrated.Template(serverSchema...)
-var sqliteTemplate = migrated.SQLiteTemplate(serverSchema...)

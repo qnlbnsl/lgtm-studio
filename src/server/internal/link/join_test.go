@@ -25,6 +25,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 const refusalKey = "Lgtm-Join-Refusal"
@@ -55,16 +56,13 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	config := storetest.NewDatabase(t, "link_join")
+	config := migrated.NewDatabase(t, "link_join", machines.Migrations())
 	ctx := t.Context()
 	s, err := store.Open(ctx, config, store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatalf("opening the fixture store failed: %v", err)
 	}
 	t.Cleanup(s.Close)
-	if err := s.Migrate(ctx, machines.Migrations()); err != nil {
-		t.Fatalf("applying the machine migrations failed: %v", err)
-	}
 	obs, err := pgx.ConnectConfig(ctx, config.ConnConfig.Copy())
 	if err != nil {
 		t.Fatalf("the fixture connection could not connect: %v", err)
