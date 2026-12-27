@@ -65,7 +65,7 @@ INSERT INTO tasks(id,project_id,kind,complexity,work_area,complexity_reason,subj
 			}
 		}
 		refused("an author whose start is open")
-		if err = s.CancelRefusedStart(ctx, tx, "replacement", "replacement-start"); err != nil {
+		if _, err = s.CancelUnworkedStart(ctx, tx, "replacement", "replacement-start"); err != nil {
 			return err
 		}
 		refused("a start that was cancelled before its attempt ended")
@@ -73,21 +73,21 @@ INSERT INTO tasks(id,project_id,kind,complexity,work_area,complexity_reason,subj
 			return err
 		}
 		refused("an unobserved author whose attempt ended")
-		if err = s.CancelRefusedStart(ctx, tx, "replacement", "another-start"); err != nil {
+		if _, err = s.CancelUnworkedStart(ctx, tx, "replacement", "another-start"); err != nil {
 			return err
 		}
 		refused("another start cancelled")
 		if _, err = tx.Exec(ctx, "UPDATE model_policy_agent_selections SET agent_id='gone' WHERE agent_id='replacement'"); err != nil {
 			return err
 		}
-		if err = s.CancelRefusedStart(ctx, tx, "replacement", "replacement-start"); err != nil {
+		if _, err = s.CancelUnworkedStart(ctx, tx, "replacement", "replacement-start"); err != nil {
 			return err
 		}
 		refused("an author without a stored selection")
 		if _, err = tx.Exec(ctx, "UPDATE model_policy_agent_selections SET agent_id='replacement' WHERE agent_id='gone'"); err != nil {
 			return err
 		}
-		if err = s.CancelRefusedStart(ctx, tx, "replacement", "replacement-start"); err != nil {
+		if _, err = s.CancelUnworkedStart(ctx, tx, "replacement", "replacement-start"); err != nil {
 			return err
 		}
 		got, err := s.TaskRequest(ctx, tx, "review")

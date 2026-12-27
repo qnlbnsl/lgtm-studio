@@ -28433,3 +28433,24 @@ The declarations are in the new table `import_empty_cells`, which PostgreSQL and
 Every deployment mode behaves in the same way.
 The checks include `TestImportWithAnEmptyInterfaceCell`, `TestEmptyCellContradictsTheRecords`, `TestInterfaceInventoryAcrossCommits`, `TestSQLiteInterfaceInventoryAcrossCommits`, `TestImportWithThreeInterfaceTeams` and `TestReviewSkipsTheRecordsOfOtherTeams`.
 Where: `src/server/internal/board/import_empty_cells.go`, `src/server/internal/board/import_agreed_screens.go`, `src/server/internal/board/ui_progress.go` and `src/server/internal/mockups/ui_inventory.go`.
+
+## 2748. A builder that is stopped while it starts blocks the review of its task for good
+
+Found on 2026-12-27 during an import. State: closed.
+A team lead stopped three builders a few seconds after their start, before any of them had reported a model or an output.
+Other builders then finished the three tasks.
+Studio refused to start the reviews of these tasks, because it still counted the stopped builders as authors and did not know their models.
+The assignment of such a builder stayed active, and its attempt stayed uncertain.
+What changed: a confirmed stop releases the assignment when the runner never reported that the agent started.
+The runner sends that report before it reports the end, and a model answers only after that report, so such an agent did no work.
+Assignments of builders and of reviewers are released in the same way, in the write that records the end.
+An agent whose start was reported stays an author.
+An end for any other reason also keeps the assignment, because a restart of the runner can lose the report of an agent that worked.
+
+The regular sweep of the agents repairs the tasks that were already blocked, and it writes each release to the log of the server.
+It acts only when the first attempt of the start failed, the agent is stopped without a process, and no model was observed.
+The server keeps the result of a start for seven days, so an older start is not repaired.
+The refusal of a review now names the agent that causes it.
+Every deployment mode behaves in the same way.
+The checks are `TestStopDuringStartReleasesTheAssignment` and `TestSweepReleasesStoppedStarts`, on PostgreSQL and on SQLite.
+Where: `ApplyAgentEnded` in `src/server/internal/agents/reports.go`, `releaseStoppedStarts` in `src/server/internal/agents/sweep.go`, `CancelUnworkedStart` in `src/server/internal/modelpolicy/attempt.go`, and `UnverifiedAuthor` in `src/server/internal/modelpolicy/review.go`.

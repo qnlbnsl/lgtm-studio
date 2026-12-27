@@ -309,7 +309,7 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 				return err
 			}
 			if ended && (reason == "worktree_refused" || reason == "account_unreadable") && report.ObservedSelection == nil {
-				if err = s.modelPolicy.CancelRefusedStart(ctx, tx, report.AgentId, report.StartId); err != nil {
+				if _, err = s.modelPolicy.CancelUnworkedStart(ctx, tx, report.AgentId, report.StartId); err != nil {
 					return err
 				}
 			}
@@ -490,7 +490,29 @@ func (s *Service) ApplyAgentEnded(ctx context.Context, tx *store.Tx, machineID s
 			return err
 		}
 	}
+	// The runner reports AgentStarted as soon as the harness took the goal, also when a stop has arrived
+	// meanwhile, and it writes no goal after a stop. So a stop that ends a start without that report ends
+	// it before any work. An end for another reason, such as a restart of the runner, can lose the report
+	// of an agent that worked.
+	if s.modelPolicy != nil && lead != nil && lead.runID == nil && lead.holdsFolder && report.Reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED {
+		if _, err := s.releaseUnworkedStart(ctx, tx, report.AgentId, report.StartId); err != nil {
+			return err
+		}
+	}
 	return s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, false, "")
+}
+
+// releaseUnworkedStart ends the attempt of a start that is proved to have ended before any work, and
+// releases its assignment. It reports whether it released one.
+func (s *Service) releaseUnworkedStart(ctx context.Context, tx *store.Tx, agentID, startID string) (bool, error) {
+	selection, err := s.modelPolicy.Selection(ctx, tx, agentID, startID)
+	if err != nil || selection == nil {
+		return false, err
+	}
+	if ended, err := s.modelPolicy.EndAttempt(ctx, tx, selection.Requested.GetId()); err != nil || !ended {
+		return false, err
+	}
+	return s.modelPolicy.CancelUnworkedStart(ctx, tx, agentID, startID)
 }
 
 // clearRemovedWorktree forgets the worktree path of an agent whose current start reported that

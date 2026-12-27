@@ -186,23 +186,25 @@ func (s *Service) CancelUndispatchedStart(ctx context.Context, tx *store.Tx, age
 	return err
 }
 
-// CancelRefusedStart releases the assignment of a start that failed its account read or worktree setup.
-// The runner reports these failures only before it launches a process, so the agent wrote nothing and is
-// no author of its task (issue 2567). Any other failure can follow a write and keeps the assignment.
-func (s *Service) CancelRefusedStart(ctx context.Context, tx *store.Tx, agent, start string) error {
+// CancelUnworkedStart releases the assignment of a start that ended before its agent could do any work, so
+// the agent is no author of its task. It reports whether it released one. The caller proves the end and
+// ends the attempt first. A runner reports a refused account read or worktree only before it launches a
+// process (issue 2567). A stop without a start report comes before the first answer of the model (issue
+// 2748). Any other failure can follow a write and keeps the assignment, and so does an observed model.
+func (s *Service) CancelUnworkedStart(ctx context.Context, tx *store.Tx, agent, start string) (bool, error) {
 	if err := Lock(ctx, tx); err != nil {
-		return err
+		return false, err
 	}
 	selection, err := s.Selection(ctx, tx, agent, start)
-	if err != nil {
-		return err
+	if err != nil || selection == nil || len(selection.Observations) > 0 {
+		return false, err
 	}
-	if selection == nil || len(selection.Observations) > 0 {
-		return nil
-	}
-	_, err = tx.Exec(ctx, `UPDATE model_policy_assignments SET state='cancelled'
+	tag, err := tx.Exec(ctx, `UPDATE model_policy_assignments SET state='cancelled'
     WHERE resolution_id=$1 AND agent_id=$2 AND start_id=$3 AND task_id<>'' AND state='active'
       AND EXISTS (SELECT FROM model_policy_attempts WHERE resolution_id=$1 AND state='ended')`,
 		selection.Requested.GetId(), agent, start)
-	return err
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
 }

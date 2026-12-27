@@ -73,6 +73,7 @@ func (s *Service) sweep(ctx context.Context, now *time.Time) error {
 		{"confirmed dialogs", func() error { _, err := s.confirmDialogs(ctx, "", now); return err }},
 		{"closing reports", func() error { return s.EndClosings(ctx, at) }},
 		{"places on machines", func() error { return s.checkPlaces(ctx) }},
+		{"stopped starts", func() error { return s.releaseStoppedStarts(ctx) }},
 	} {
 		if err := part.do(); err != nil {
 			sweepFailed(ctx, part.name, "", err)
@@ -151,6 +152,59 @@ ORDER BY machine_id`, now)
 		}
 	}
 	return result
+}
+
+// releaseStoppedStarts releases the assignments that stopped starts left behind, so that the reviews of
+// their tasks can start (issue 2748). The end of a start releases its own since then. The stored agent
+// does not keep the reason of its end, so the result of its start decides: a failed first attempt was
+// answered by the runner process that took it, and no report of that start can be lost.
+func (s *Service) releaseStoppedStarts(ctx context.Context) error {
+	if s.modelPolicy == nil {
+		return nil
+	}
+	const stuck = `
+SELECT a.id, a.start_id, p.task_id FROM agents a
+JOIN model_policy_assignments p ON p.agent_id = a.id AND p.start_id = a.start_id
+JOIN model_policy_attempts o ON o.resolution_id = p.resolution_id
+JOIN link_commands c ON c.id = a.start_id
+WHERE a.state = 'stopped' AND a.run_id IS NULL AND NOT a.holds_folder
+    AND p.task_id <> '' AND p.state = 'active' AND o.state = 'uncertain'
+    AND c.outcome = 'failed' AND c.attempt = 1`
+	type start struct{ AgentID, StartID, TaskID string }
+	var starts []start
+	if err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		rows, err := tx.Query(ctx, stuck+" ORDER BY a.id")
+		if err != nil {
+			return err
+		}
+		starts, err = pgx.CollectRows(rows, pgx.RowToStructByPos[start])
+		return err
+	}); err != nil {
+		return err
+	}
+	for _, start := range starts {
+		released := false
+		if err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			// The lock keeps a resume from binding a new start between the check and the release.
+			if err := modelpolicy.Lock(ctx, tx); err != nil {
+				return err
+			}
+			var still bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS ("+stuck+" AND a.id = $1 AND a.start_id = $2)", start.AgentID, start.StartID).Scan(&still); err != nil || !still {
+				return err
+			}
+			var err error
+			released, err = s.releaseUnworkedStart(ctx, tx, start.AgentID, start.StartID)
+			return err
+		}); err != nil {
+			return err
+		}
+		if released {
+			slog.InfoContext(ctx, "The assignment of an agent that stopped before it did any work was released.",
+				"agent", start.AgentID, "start", start.StartID, "task", start.TaskID)
+		}
+	}
+	return nil
 }
 
 type stopTarget struct {
