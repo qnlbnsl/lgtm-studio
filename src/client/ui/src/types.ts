@@ -78,8 +78,8 @@ export interface Repo {
 export interface RepoGoal { id: Id; title: string; state: 'done' | 'project' | 'open'; project?: Id; note?: string }
 export type Stage = 'Define' | 'Design' | 'Plan' | 'Build' | 'Review' | 'Hand over' | string;
 export interface Project {
-  /** The choice for each cell of the Extras step. */
-  importExtras?: { cells: Pick<ImportExtraChoice, 'component' | 'part' | 'timing'>[]; suites: string[] };
+  /** The choice for each cell of the Extras step, and how many agents of the import work side by side. */
+  importExtras?: { cells: Pick<ImportExtraChoice, 'component' | 'part' | 'timing'>[]; suites: string[]; agents?: number };
   /** Whether the project is ordinary work, the repository's own project or its import project. */
   kind?: 'import' | string;
   importRequestId?: string;

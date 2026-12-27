@@ -47,7 +47,7 @@ func checkReconsiderPreviews(t *testing.T, db *store.Store) {
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_request_id,import_start_commit,import_scope_ready,import_extras)
  VALUES ('p','repo','folder',$1,'lead','Import','Goal','import','import','main','request','head',true,
- '{"cells":[{"component":"web","part":"IMPORT_PART_TESTS","timing":1},{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1}],"suites":["unit"]}')`, machine.ID); err != nil {
+ '{"cells":[{"component":"web","part":"IMPORT_PART_TESTS","timing":1},{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1}],"suites":["unit"],"agents":7}')`, machine.ID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO import_options(project_id,testing,setup_policy) VALUES('p','baseline','skip');
@@ -114,7 +114,7 @@ func checkReconsiderPreviews(t *testing.T, db *store.Store) {
 		if err := tx.QueryRow(ctx, "SELECT import_extras,import_scope_ready FROM projects WHERE id='p'").Scan(&raw, &ready); err != nil {
 			return err
 		}
-		if saved, err := importscope.DecodeExtras(raw); err != nil || ready || len(saved.Suites) != 1 || saved.Cells[0].Timing != now || saved.Cells[1].Timing != later {
+		if saved, err := importscope.DecodeExtras(raw); err != nil || ready || len(saved.Suites) != 1 || saved.Cells[0].Timing != now || saved.Cells[1].Timing != later || saved.Agents != 7 {
 			t.Fatal(saved, ready, err)
 		}
 		return nil

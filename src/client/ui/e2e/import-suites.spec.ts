@@ -139,6 +139,8 @@ for (const width of [1440, 900]) wizard(`the save stands beside every command th
   await expect(suite(page, 'api').getByText('-test.timeout=90m').first()).toBeInViewport();
   await readToSave(page);
   await more(page).waitFor({ state: 'detached' });
+  // The summary and the commands leave room for the details of the extra.
+  if (width === 1440) expect((await page.locator('.ex-side-body').boundingBox())!.height).toBeGreaterThanOrEqual(200);
   if (shots) await page.screenshot({ path: `${shots}/extras-beside-save-${width}.png`, animations: 'disabled' });
   await save(page).click();
   await expect.poll(() => confirmed).toEqual(['10m', '90m']);

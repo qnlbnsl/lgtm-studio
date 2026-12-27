@@ -4244,18 +4244,10 @@
   "import_center.review.waiting": "Deliverables not ready.",
   "import_center.extras.progress": "Import progress",
   "import_center.extras.absent_partial": "Counted only in part",
-  "import_center.extras.estimate": {
-    "one": "Estimate for {count} extra",
-    "other": "Estimate for {count} extras"
-  },
-  "import_center.extras.complexity": "Complexity",
-  "import_center.extras.time": "Elapsed time",
-  "import_center.extras.agents": {
-    "one": "{count} agent",
-    "other": "{count} agents side by side"
-  },
-  "import_center.extras.drives": "What drives it",
-  "import_center.extras.empty": "Nothing is imported up front.",
+  "import_center.extras.summary": "Import summary",
+  "import_center.extras.screens": "Screens",
+  "import_center.extras.time": "Estimated time",
+  "import_center.extras.agents": "Agents side by side",
   "import_center.extras.scanning": "The starting inventory is loading.",
   "import_center.extras.scan_failed": "Studio could not load the starting inventory. Extras are still undecided.",
   "import_center.extras.products_pending": "The product selection is still pending.",
@@ -4305,9 +4297,7 @@
   "import_center.extras.ui_gain": "Agents see the screens they change, and the owner sees a preview of each change.",
   "import_center.extras.ui_upkeep": "A screen is re-recorded when its code changes.",
   "import_center.extras.ui_later": "Agents change screens without seeing them, and previews are missing until the screens are imported.",
-  "import_center.extras.skipped": "Extras skipped",
   "import_center.extras.failed": "Studio could not confirm the saved selection. This step is still open.",
-  "import_center.extras.nothing_up_front": "Nothing up front",
   "import_center.extras.go_tests_when": "Studio proposes matching test suites for approval when work first reaches this component.",
   "import_center.extras.go_ui_when": "Studio saves the original preview before a task changes a known screen.",
   "import_center.extras.go_tests_cost": "2–6 min per suite on first use",
