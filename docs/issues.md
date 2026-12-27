@@ -7288,20 +7288,6 @@ The new design needs a picture that the owner approves before it is built.
 Every deployment mode behaves in the same way.
 Where: `ProgressStep` and `OverallCard` in `src/client/ui/src/screens/import-center/progress.tsx`, `summary` in `progress-model.ts` beside it, and `src/client/ui/src/css/import-progress.css`.
 
-## 2748. A builder that is stopped while it starts blocks the review of its task for good
-
-Found on 2026-12-27 during an import. State: open. Priority: P1.
-A team lead stopped three builders a few seconds after their start, before any of them had reported a model or an output.
-Other builders then finished the three tasks.
-Studio refuses to start the reviews of these tasks, because it still counts the stopped builders as authors and does not know their models.
-The assignment of such a builder stays active, and its attempt stays uncertain.
-No tool of an agent and no control of the website can release it, so the deliverable cannot be finished.
-What must hold: a builder that ended before it did any work is not an author of its task, and the review of the task can start.
-A builder that can have written something stays an author.
-The refusal names the agent that causes it.
-Every deployment mode behaves in the same way.
-Where: `ReviewContext` in `src/server/internal/modelpolicy/review.go`, and `CancelRefusedStart` in `src/server/internal/modelpolicy/attempt.go`, which covers only a start that the runner refuses.
-
 ## 2749. A team lead that finished its deliverable is shown as "stopped"
 
 Found on 2026-12-27 during an import. State: open. Priority: P3.

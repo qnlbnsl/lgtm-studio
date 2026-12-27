@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentreports"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/config"
 )
 
@@ -70,7 +71,7 @@ const (
 	// This exit code reports command failure after the guard has proved the group is gone.
 	guardCommandFailedExit = 2
 
-	guardStartupLimit = 120 * time.Second
+	guardStartupLimit = agentreports.StartLimit
 	guardTermGrace    = 250 * time.Millisecond
 	guardKillLimit    = 5 * time.Second
 	// The handoff can carry environment values that expand when encoded. It travels by pipe.

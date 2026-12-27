@@ -28433,3 +28433,27 @@ The declarations are in the new table `import_empty_cells`, which PostgreSQL and
 Every deployment mode behaves in the same way.
 The checks include `TestImportWithAnEmptyInterfaceCell`, `TestEmptyCellContradictsTheRecords`, `TestInterfaceInventoryAcrossCommits`, `TestSQLiteInterfaceInventoryAcrossCommits`, `TestImportWithThreeInterfaceTeams` and `TestReviewSkipsTheRecordsOfOtherTeams`.
 Where: `src/server/internal/board/import_empty_cells.go`, `src/server/internal/board/import_agreed_screens.go`, `src/server/internal/board/ui_progress.go` and `src/server/internal/mockups/ui_inventory.go`.
+
+## 2748. A builder that is stopped while it starts blocks the review of its task for good
+
+Found on 2026-12-27 during an import. State: closed.
+A team lead stopped three builders a few seconds after their start, before any of them had reported a model or an output.
+Other builders then finished the three tasks.
+Studio refused to start the reviews of these tasks, because it still counted the stopped builders as authors and did not know their models.
+The assignment of such a builder stayed active, and its attempt stayed uncertain.
+What changed: a confirmed stop releases the assignment when the runner never reported that the agent started.
+The runner sends that report before it reports the end, and a model answers only after that report, so such an agent did no work.
+Assignments of builders and of reviewers are released in the same way, in the write that records the end.
+An agent whose start was reported stays an author.
+An end for any other reason also keeps the assignment, because a restart of the runner can lose the report of an agent that worked.
+A start has 120 seconds on its machine, and one that reaches this limit may have written its goal.
+The server therefore releases a start only when it ended within 100 seconds of its command.
+When the keeper of an agent dies while a stop waits, the runner reports that the process ended and answers the start as interrupted.
+A runner that shuts down while a stop waits also reports that the process ended, unless the keeper named the end or the start was reported.
+The agent is still shown as stopped, and it stays an author.
+
+Assignments that an earlier server left behind are not repaired, because their rows do not prove that the agent did no work.
+The refusal of a review now names the agent that causes it.
+Every deployment mode behaves in the same way.
+The checks are `TestStopDuringStartReleasesTheAssignment` on PostgreSQL and on SQLite, and `TestStopOfAStartWhoseKeeperDies` and `TestShutdownBeforeAStoppedStartIsNumbered` in the runner.
+Where: `ApplyAgentEnded` in `src/server/internal/agents/reports.go`, `CancelUnworkedStart` in `src/server/internal/modelpolicy/attempt.go`, `UnverifiedAuthor` in `src/server/internal/modelpolicy/review.go`, and `startLost` in `src/runner/internal/agents/runner.go`.
