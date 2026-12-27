@@ -464,8 +464,6 @@ function WaitingMachine({ s, j }: ScreenProps & { j: JoiningRunner }) {
       act.toast(tx('service.machines.name_is_approved', { name }));
     }, (e) => { if (scope.isCurrent()) { setBusy(false); said(e); } });
   };
-  // The master runs the service, so it cannot be removed here either.
-  const removable = !j.hostsServer;
   const remove = () => {
     const scope = server.captureSession();
     const name = j.start?.name ?? j.host;
@@ -479,13 +477,14 @@ function WaitingMachine({ s, j }: ScreenProps & { j: JoiningRunner }) {
       {facts && <div class="mono muted" style="font-size:var(--text-sm)">{facts}</div>}
       {taken && !j.start && <div class="warn-text" style="font-size:var(--text-sm)">{tx('service.pair_machine.a_machine_already_has_that_name')}</div>}
     </div>
-    {j.start ? <FirstStart name={j.start.name} since={j.start.since} remove={removable ? remove : undefined} /> : <form class="row" style="gap:6px;flex-wrap:wrap" onSubmit={(e) => { e.preventDefault(); approve(); }}>
+    {/* The approved master runs the service, so it cannot be removed. A join that failed before its approval can, and the installer asks for it. */}
+    {j.start ? <FirstStart name={j.start.name} since={j.start.since} remove={j.hostsServer ? undefined : remove} /> : <form class="row" style="gap:6px;flex-wrap:wrap" onSubmit={(e) => { e.preventDefault(); approve(); }}>
       <input class="input" style="width:12em;max-width:100%" aria-label={tx('service.machines.name_for_host', { host: j.host })} value={typed ?? offeredName(j.host)} onInput={(e) => setTyped(e.currentTarget.value)} />
       <ApprovalRoles value={roles} onChange={setRoles} />
       <button type="submit" class="btn primary" disabled={!name || taken || busy || !rolesChosen(roles)}>
         {name ? tx('service.machines.approve_as_name', { name }) : tx('service.machines.approve_machine')}
       </button>
-      {removable && <button type="button" class="btn" aria-label={tx('service.machines.remove_name_button', { name: j.host })} onClick={remove}>{tx('service.machines.remove')}</button>}
+      <button type="button" class="btn" aria-label={tx('service.machines.remove_name_button', { name: j.host })} onClick={remove}>{tx('service.machines.remove')}</button>
     </form>}
   </li>;
 }

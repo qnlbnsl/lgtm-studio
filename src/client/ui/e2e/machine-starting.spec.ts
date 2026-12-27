@@ -85,12 +85,13 @@ studio('a machine that is not ready within a minute says so and can be removed',
   expect(server.callsOf(method.removeRunner).map((call) => call.request)).toMatchObject([{ id: 'tower' }]);
 });
 
-studio('the machine that hosts the server cannot be removed from the waiting list', async ({ page, studio: site }) => {
+studio('the machine that hosts the server can be removed only before its approval', async ({ page, studio: site }) => {
   const { server } = site;
   server.set(method.watchRunners, [{ ...waiting, hostsServer: true }]);
   await openStudio(page, site, '/machines');
   await expect(list(page).getByRole('button', { name: 'Approve as Tower', ...exact })).toBeVisible();
-  await expect(list(page).getByRole('button', { name: /^Remove/ })).toHaveCount(0);
+  // The installer asks for this after a join that failed on the machine itself.
+  await expect(list(page).getByRole('button', { name: 'Remove tower.example', ...exact })).toBeVisible();
   server.save(method.watchRunners, { ...starting(Date.now() - 120_000), hostsServer: true });
   await expect(list(page).getByRole('status')).toHaveText('Tower has not connected');
   await expect(list(page).getByRole('button')).toHaveCount(0);
