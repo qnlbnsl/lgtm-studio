@@ -754,13 +754,13 @@ message ImportMeasure {
   bool total_known = 3;
 }
 
-// ImportLeftOut is a piece of the repository that the owner's answers left out of the import.
+// ImportLeftOut names work the owner left out or a frame the browser blocked.
 message ImportLeftOut {
-  // What was left out: product, tests or interface.
+  // The kind is product, tests, interface or frame.
   string kind = 1;
-  // The product, or the part, that was left out.
+  // The product, part or state.
   string label = 2;
-  // The answer that left it out, as the owner saw it.
+  // The owner's answer or the browser finding for a frame.
   string answer = 3;
 }
 
@@ -852,7 +852,7 @@ message GetImportProgressResponse {
   ImportMeasure tests_mapped = 3;
   // Distinct suite and test pairs attempted on at least one platform of the authorized baseline.
   ImportMeasure tests_run = 4;
-  // What the answered import choices left out. Read from the durable request records.
+  // The saved exclusions and the frames that the browser could not show.
   repeated ImportLeftOut left_out = 5;
   // Counts for the selected work rows.
   repeated ImportProgressPart parts = 6;

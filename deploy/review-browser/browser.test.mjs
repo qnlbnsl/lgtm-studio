@@ -470,6 +470,7 @@ test('managed and saved previews inspect local frames without trusting a rendere
       <iframe id="plan"></iframe><iframe src="data:text/html,%3Cp%3ERequests%3C/p%3E"></iframe>
       <script>
         const plan = document.getElementById('plan')
+        if (location.pathname.includes('empty')) console.error('Framing a page violates the following Content Security Policy directive')
         plan.src = ${req.url.includes('blocked') ? "'https://external.invalid/frame?private'" :
           req.url.includes('empty') ? "'data:text/html,%3Cp%3E%3C/p%3E'" :
             "URL.createObjectURL(new Blob(['<h1>Sidebar</h1>'], { type: 'text/html' }))"}
@@ -484,9 +485,12 @@ test('managed and saved previews inspect local frames without trusting a rendere
     const empty = await inspect(entry + '-empty', [], options)
     assert.equal(empty.before.text, 'Plan toolbar')
     assert.equal(empty.before.frames.populated, 1)
+    assert.equal(empty.before.frames.blocked, undefined)
     assert.equal(empty.runtimeFailure, true)
     const blocked = await inspect(entry + '-blocked', [], options)
-    assert.equal(blocked.runtimeFailure, true)
+    assert.deepEqual(blocked.before.frames.blocked, [2])
+    assert.equal(blocked.runtimeFailure, undefined)
+    assert.deepEqual(blocked.errors, [])
     assert.doesNotMatch(JSON.stringify(blocked), /external\.invalid|private/)
   }
   const nested = await inspect('nested', ['button'], first)

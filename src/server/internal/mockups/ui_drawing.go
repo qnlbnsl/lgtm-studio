@@ -41,14 +41,15 @@ var errUIReleased = store.NewDomainError("The source of this item changed since 
 var errUIPreview = store.NewDomainError("This preview does not run the code of the import's source commit. Update its worktree to that commit, then start the preview again with start_import_preview.")
 
 type uiCapture struct {
-	Preview   string               `json:"preview"`
-	State     json.RawMessage      `json:"state"`
-	Instances []*pb.UiInstanceNode `json:"placements,omitempty"`
-	Spec      json.RawMessage      `json:"spec"`
-	Browser   []byte               `json:"browser"`
-	Fonts     json.RawMessage      `json:"fonts"`
-	Script    *pb.UiPageScript     `json:"script"`
-	Landed    string               `json:"landed"`
+	Preview       string               `json:"preview"`
+	State         json.RawMessage      `json:"state"`
+	Instances     []*pb.UiInstanceNode `json:"placements,omitempty"`
+	Spec          json.RawMessage      `json:"spec"`
+	Browser       []byte               `json:"browser"`
+	Fonts         json.RawMessage      `json:"fonts"`
+	Script        *pb.UiPageScript     `json:"script"`
+	Landed        string               `json:"landed"`
+	BlockedFrames []int                `json:"blockedFrames,omitempty"`
 }
 type uiJob struct {
 	Action, Key, Node, Snapshot, Name, Kind, Path string

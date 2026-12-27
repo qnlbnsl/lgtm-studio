@@ -83,10 +83,11 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 // Each result records which assigned screens and component demos have all
 // the browser observations required by this review.
 type browserResult struct {
-	gap        string
-	repair     bool
-	screens    map[string]bool
-	components map[string]bool
+	gap         string
+	repair      bool
+	screens     map[string]bool
+	components  map[string]bool
+	limitations []string
 }
 
 // browserCheck is the server's own check of what a reviewer saw. The progress of an import counts a
@@ -195,6 +196,7 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 	needsImage := map[previewKey]bool{}
 	interactive := map[previewKey]bool{}
 	changed := map[previewKey]bool{}
+	blocked := map[previewKey][]string{}
 	for rows.Next() {
 		var k previewKey
 		var outcome string
@@ -209,6 +211,11 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 			continue
 		}
 		outcome = strings.TrimPrefix(outcome, "diagnostic:")
+		if rest, ok := strings.CutPrefix(outcome, "blocked:"); ok {
+			numbers, action, _ := strings.Cut(rest, ":")
+			blocked[k] = append(blocked[k], strings.Split(numbers, ",")...)
+			outcome = action
+		}
 		switch outcome {
 		case "runtime-failure":
 			return browserResult{gap: "An exception, blocked request or missing frame content prevented verification of " + k.target + " (" + k.viewport + "). Inspect the running preview.", repair: true}, nil
@@ -232,6 +239,7 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 		return none, err
 	}
 	var gaps []string
+	var limitations []string
 	check := func(k previewKey, action bool) {
 		label := k.target + " (" + k.viewport + ")"
 		if k.state != "" {
@@ -245,6 +253,9 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 			gaps = append(gaps, "open "+label)
 		} else if (action || interactive[k]) && !changed[k] {
 			gaps = append(gaps, "show a working interaction on "+label)
+		} else if numbers := blocked[k]; len(numbers) > 0 {
+			slices.Sort(numbers)
+			limitations = append(limitations, "Studio blocked frame "+strings.Join(slices.Compact(numbers), ", frame ")+" on "+label+".")
 		}
 	}
 	checked := map[string]bool{}
@@ -273,7 +284,7 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 		}
 	}
 	if len(gaps) == 0 {
-		return browserResult{screens: checked, components: components}, nil
+		return browserResult{screens: checked, components: components, limitations: limitations}, nil
 	}
 	return browserResult{screens: checked, components: components, gap: fmt.Sprintf("Missing browser observations for revision %d (%d remaining). Use read_design_record kind preview to %s.", rev, len(gaps), strings.Join(gaps[:min(5, len(gaps))], ", "))}, nil
 }

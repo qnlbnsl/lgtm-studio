@@ -28158,6 +28158,21 @@ A reviewer that gives a verdict or findings with the outcome `blocked` is told h
 The fix applies in all four deployment modes.
 The checks include `TestTaskReviewWithFindingsAndExplanation`, `TestTaskPassNeedsTheIdentifierOfItsCheck`, `TestPassRefusalKeepsEveryKindOfProblem`, `TestProductPassRefusesPlaceholders`, `TestFindingsOfATaskReview` and `TestChecklist`.
 
+## 2717. The preview browser cannot show a page that frames another approved preview
+
+Found on 2026-12-26 in a real import. State: closed.
+Two agreed states of the design pages showed a recorded screen in a frame from another address.
+The preview browser blocked those frames, and the team stopped to ask the owner how to proceed.
+
+The browser still blocks foreign frames.
+The check now names the state and identifies each blocked frame by its position in the document.
+Studio compares the rest of the state and lists the blocked frame in the import results.
+The independent review records the limitation in Reviews.
+An empty frame without evidence of a block still fails the review.
+The lead can finish the import without an owner decision when the remaining checks pass.
+Every deployment mode behaves in the same way.
+The checks include `TestObservedOutcome`, `TestBlockedFrameReview` and `TestImportComparesAgreedScreens`.
+
 ## 2718. The progress of an import hides the work that is finished
 
 Found on 2026-12-26 in a real import. State: closed.

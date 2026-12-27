@@ -84,7 +84,7 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 		}
 		finish := func(want web.ImportStatus) *link.ImportRemainder {
 			t.Helper()
-			if _, err := tx.Exec(ctx, "UPDATE projects SET import_status=1,import_end_requested=true WHERE id='p1'"); err != nil {
+			if _, err := tx.Exec(ctx, "UPDATE projects SET import_status=1,import_end_requested=$1 WHERE id='p1'", want == web.ImportStatus_IMPORT_STATUS_PARTIAL); err != nil {
 				t.Fatal(err)
 			}
 			_, got, err := FinishImport(ctx, tx, "m1", &link.CallToolRequest{AgentId: lead, StartId: "start", RunId: "run", Tool: &link.CallToolRequest_FinishImport{FinishImport: &link.FinishImportRequest{SessionReport: "The screens are imported."}}})
@@ -178,9 +178,15 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 		addState("empty", "", true)
 		lacks("one of two states", "page-0/Loaded list")
 		addState("Busy", `["page-0/Loaded list"]`, false)
+		exec("UPDATE ui_items SET blocked_frames='Studio blocked frame 2.' WHERE item_key='page-0-Busy'")
 		lacks("a state that nobody checked", "page-0/Loaded list")
 		exec("UPDATE ui_items SET checked=true WHERE item_key='page-0-Busy'")
 		lacks("every agreed state")
+		var finished web.GetImportProgressResponse
+		if err := importProgress(ctx, tx, "p1", &finished); err != nil || len(finished.LeftOut) != 1 ||
+			finished.LeftOut[0].Label != "web · /page-0 · Busy" || finished.LeftOut[0].Answer != "Studio blocked frame 2." {
+			t.Fatal("the completed import lost its frame limitation", finished.LeftOut, err)
+		}
 		// One captured state shows one agreed state of a screen, by its own name or by a mapping.
 		remock := func(record *link.RecordMocksRequest) {
 			t.Helper()

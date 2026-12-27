@@ -2020,27 +2020,27 @@ export declare type ImportMeasure = Message<"lgtm.v1.ImportMeasure"> & {
 export declare const ImportMeasureSchema: GenMessage<ImportMeasure>;
 
 /**
- * ImportLeftOut is a piece of the repository that the owner's answers left out of the import.
+ * ImportLeftOut names work the owner left out or a frame the browser blocked.
  *
  * @generated from message lgtm.v1.ImportLeftOut
  */
 export declare type ImportLeftOut = Message<"lgtm.v1.ImportLeftOut"> & {
   /**
-   * What was left out: product, tests or interface.
+   * The kind is product, tests, interface or frame.
    *
    * @generated from field: string kind = 1;
    */
   kind: string;
 
   /**
-   * The product, or the part, that was left out.
+   * The product, part or state.
    *
    * @generated from field: string label = 2;
    */
   label: string;
 
   /**
-   * The answer that left it out, as the owner saw it.
+   * The owner's answer or the browser finding for a frame.
    *
    * @generated from field: string answer = 3;
    */
@@ -2342,7 +2342,7 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
   testsRun?: ImportMeasure | undefined;
 
   /**
-   * What the answered import choices left out. Read from the durable request records.
+   * The saved exclusions and the frames that the browser could not show.
    *
    * @generated from field: repeated lgtm.v1.ImportLeftOut left_out = 5;
    */

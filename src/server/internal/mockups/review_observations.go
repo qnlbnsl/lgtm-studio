@@ -5,11 +5,25 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"slices"
+	"strconv"
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
+
+// Frame numbers are one-based positions in the document. Keep addresses and
+// page-supplied labels out of the observation ledger and the import results.
+func frameNumbers(numbers []int) string {
+	numbers = slices.Clone(numbers)
+	slices.Sort(numbers)
+	var parts []string
+	for _, n := range slices.Compact(numbers) {
+		parts = append(parts, strconv.Itoa(n))
+	}
+	return strings.Join(parts, ",")
+}
 
 // Only the isolated browser supplies this report. Keep digests instead of
 // page text, credentials, user-entered values or the frame capability.
@@ -46,36 +60,52 @@ func previewOutcome(report []byte, clicks int, goal string, screenshot bool) str
 		Frames *struct {
 			Visible, Populated int
 			Incomplete         bool
+			Blocked            []int
 		}
 		Elements int
 		Text     string
 		Controls []string
 	}
+	var blocked []int
 	visible := func(view snapshot) bool {
 		frames := view.Frames
-		if frames != nil && (frames.Incomplete || frames.Visible != frames.Populated) {
-			return false
+		if frames != nil {
+			if frames.Incomplete || frames.Populated < 0 || frames.Visible != frames.Populated+len(frames.Blocked) {
+				return false
+			}
+			for i, n := range frames.Blocked {
+				if n <= 0 || slices.Contains(frames.Blocked[:i], n) {
+					return false
+				}
+			}
+			blocked = append(blocked, frames.Blocked...)
 		}
-		return view.Elements > 0 && (frames != nil && frames.Populated > 0 || strings.TrimSpace(view.Text) != "" || len(view.Controls) > 0 ||
+		return view.Elements > 0 && (frames != nil && frames.Visible > 0 || strings.TrimSpace(view.Text) != "" || len(view.Controls) > 0 ||
 			screenshot && (view.Media.Kind == "canvas" || view.Media.Kind == "video") && len(view.Media.Pixels) == 16)
+	}
+	result := func(outcome string) string {
+		if len(blocked) > 0 {
+			return prefix + "blocked:" + frameNumbers(blocked) + ":" + outcome
+		}
+		return prefix + outcome
 	}
 	var view snapshot
 	if json.Unmarshal(v.Before, &view) != nil {
 		return "failed"
 	}
-	if !screenshot && !visible(view) && view.Media.Pixels != "" {
-		return "needs-image"
-	}
 	if !visible(view) {
+		if !screenshot && view.Media.Pixels != "" {
+			return "needs-image"
+		}
 		return "failed"
 	}
 	if clicks == 0 {
 		for _, control := range view.Controls {
 			if !strings.HasSuffix(control, " disabled") && (strings.HasPrefix(control, "button ") || strings.HasPrefix(control, "summary ") || strings.HasPrefix(control, "a ")) {
-				return prefix + "interactive"
+				return result("interactive")
 			}
 		}
-		return prefix + "viewed"
+		return result("viewed")
 	}
 	var after snapshot
 	if json.Unmarshal(v.After, &after) != nil || !visible(after) {
@@ -87,13 +117,13 @@ func previewOutcome(report []byte, clicks int, goal string, screenshot bool) str
 		}
 		for _, changed := range v.Changes {
 			if !changed {
-				return prefix + "unchanged"
+				return result("unchanged")
 			}
 		}
 	} else if clicks != 1 || bytes.Equal(v.Before, v.After) {
-		return prefix + "unchanged"
+		return result("unchanged")
 	}
-	return prefix + "changed"
+	return result("changed")
 }
 
 // The browser runs outside the original transaction. Recheck the assignment,

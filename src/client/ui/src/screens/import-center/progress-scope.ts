@@ -83,7 +83,7 @@ const namedPart = (s: SprintInput): Capability | undefined => {
 export function scopeWork(sprints: SprintInput[], scope: Scope) {
   const { cells, estimates, parts, decision } = scope;
   const saved = !!decision || cells.length > 0;
-  const leftOut = scope.leftOut.filter(x => !saved || x.kind === 'product');
+  const leftOut = scope.leftOut.filter(x => !saved || x.kind === 'product' || x.kind === 'frame');
   const deferred = new Map(scope.leftOut.filter(x => x.kind === 'interface').map(x => [x.label, x.answer]));
   const work = new Map<string, Work>();
   const accounted = new Set<string>();

@@ -7062,17 +7062,6 @@ What must hold: a check that a repository asks of its agents runs in the rights 
 Every deployment mode behaves in the same way.
 Where: `scripts/check-private.mjs`; the permission levels in `src/runner/internal/agents`.
 
-## 2717. The preview browser cannot show a page that frames another approved preview
-
-Found on 2026-12-26 in a real import. State: open. Priority: P3.
-The design pages of Studio show a recorded screen in a frame from another address.
-The preview browser allows only frames that a page contains itself, and a saved page has the same rule.
-Two agreed states of the design pages therefore stay empty in an import of Studio.
-The rule protects the browser from foreign pages, so an exception needs its own design and a decision of the owner.
-What must hold: an import says early that such a state cannot be shown, and it can end with that state recorded as a limitation.
-Every deployment mode behaves in the same way.
-Where: `deploy/review-browser/browser.mjs`; `src/server/internal/display/frames.go`.
-
 ## 2720. The comparison of imported states knows only the letters of Chromium on Linux
 
 Found on 2026-12-26 while issue 2713 was fixed. State: open. Priority: P2.
