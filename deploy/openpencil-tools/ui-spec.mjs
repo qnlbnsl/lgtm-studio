@@ -28,7 +28,7 @@ export function markForeignText(job) {
 export function renderSpec(job, masterNames) {
   const { script, spec } = job.Capture;
   const defaults = new Map((script.defaults || []).map(v => [v.property, v.value ?? '']));
-  const images = [];
+  const images = [], gradients = [];
   const placements = [];
   let count = 0;
   function visit(n, depth) {
@@ -39,6 +39,13 @@ export function renderSpec(job, masterNames) {
     }
     valid(typeof n.name === 'string' && n.w >= 0 && n.h >= 0);
     if (n.t === 'svg') vector(n.markup);
+    if (n.gradients) {
+      for (const g of n.gradients) valid(typeof g.color === 'string' || g.stops.length && g.points.length === 3 && g.stops.every(s => typeof s.color === 'string') &&
+        [g.opacity,...g.points.flat(),...g.stops.flatMap(s => [s.at,s.opacity])].every(v => Number.isFinite(v) && Math.abs(v) <= 1e6));
+      const marker = 'import-gradient-' + job.Key + '-' + count;
+      gradients.push({ marker, name: n.name, paints: n.gradients });
+      n.name = marker;
+    }
     if (n.t === 'text') {
       for (const [k,v] of Object.entries(n.features || {})) valid(/^\w{4}$/.test(k) && typeof v === 'boolean');
       valid(typeof n.text === 'string');
@@ -80,7 +87,7 @@ export function renderSpec(job, masterNames) {
   Object.assign(root,{ name: job.Name + ' [' + job.Key.slice(0,12) + ']', x:0, y:0 });
   let jsx = toJsx(root);
   if (job.Kind === 'component') jsx = jsx.replace(/^<Frame /,'<Component ').replace(/<\/Frame>$/,'</Component>');
-  return { jsx, images, placements };
+  return { jsx, images, gradients, placements };
 }
 
 // What the page showed around the element decides whether a missing part can be seen.

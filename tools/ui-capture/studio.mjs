@@ -218,9 +218,9 @@ function pictures(spec, { x = 0, y = 0, w, h }) {
     x += n.x; y += n.y;
     const right = x + n.w, bottom = y + n.h;
     if (n.substitute) { names.push(n.name); fill(x, y, right, bottom, names.length + 1, decode(Buffer.from(n.image, 'base64'))); }
-    else if (n.t !== 'frame' || n.bg || n.image) fill(x, y, right, bottom, 1);
-    else if (n.border) {
-      const { t, r, b, l } = n.border.w;
+    else if (n.t !== 'frame' && !n.edges || n.bg || n.image) fill(x, y, right, bottom, 1);
+    else if (n.edges || n.border) {
+      const { t, r, b, l } = n.edges ?? n.border.w;
       fill(x, y, right, y + t, 1); fill(x, bottom - b, right, bottom, 1); fill(x, y, x + l, bottom, 1); fill(right - r, y, right, bottom, 1);
     }
     for (const child of n.children || []) visit(child, x, y);
@@ -393,24 +393,34 @@ async function capture(script) {
         // Over an instance, the picture also covers the letters of its component.
         n.image = base64(!seen ? encode({ w: 1, h: 1, data: Buffer.alloc(4) }) : over ? await shoot(false) : await alone(page, page.locator('[data-uic-text="' + n.raster + '"]'),
           (mark ? `&{color:transparent!important}&::marker{color:${mark}!important}` : '') + '& *,&::before,&::after{visibility:hidden!important}&{background:none!important;border-color:transparent!important;box-shadow:none!important;outline:none!important;opacity:1!important;text-decoration-color:transparent!important}', () => shoot(true)));
-      } else if (n.raster) {
-        if (!/^uic\d+$/.test(n.raster)) throw Error('raster');
-        const el = page.locator('[data-uic="' + n.raster + '"]');
+      } else if (n.raster || n.native) {
+        const id = n.raster ?? n.native;
+        if (!/^uic\d+$/.test(id)) throw Error('raster');
+        const el = page.locator('[data-uic="' + id + '"]');
         // Only the layer itself: what stands in it or over it is drawn, and a missing one must be missed. The
         // drawing has the border, the corners, the shadow and the opacity of a box of its own.
         const css = await el.getAttribute('data-uic-icon') !== null ? '' :
           '& *,&::before,&::after{visibility:hidden!important}' +
           '&{opacity:1!important;outline:none!important;-webkit-text-fill-color:transparent!important;text-decoration-color:transparent!important;text-shadow:none!important' +
-          (n.border ? ';border-color:transparent!important' : '') + (n.radius ? ';border-radius:0!important' : '') + (n.shadow ? ';box-shadow:none!important' : '') + '}';
+          (n.border && n.raster ? ';border-color:transparent!important' : '') + (n.radius ? ';border-radius:0!important' : '') + (n.shadow ? ';box-shadow:none!important' : '') + '}';
         // The browser paints the box on whole pixels, so the picture has exactly those.
         const clip = await el.evaluate(el => {
           const r = el.getBoundingClientRect(), x = Math.round(r.left + scrollX), y = Math.round(r.top + scrollY);
           return { x, y, width: Math.max(1, Math.round(r.right + scrollX) - x), height: Math.max(1, Math.round(r.bottom + scrollY) - y) };
         });
         const shot = await alone(page, el, css, () => page.screenshot({ clip, fullPage: true, omitBackground: true }));
-        n.image = base64(shot);
-        // A browser paints no shadow under the box itself, which a clear picture would show.
-        if (n.shadow && !n.bg && decode(shot).data.some((v, i) => i % 4 === 3 && v < 255)) n.clear = true;
+        if (n.raster) {
+          n.image = base64(shot);
+          // A browser paints no shadow under the box itself, which a clear picture would show.
+          if (n.shadow && !n.bg && decode(shot).data.some((v, i) => i % 4 === 3 && v < 255)) n.clear = true;
+        } else {
+          // The left edge of the button, half way down: its border, and then twice what fills it. A page that gives
+          // the button another background makes the browser paint the border of the style, and that stays.
+          const { w, h, data } = decode(shot), [edge, inner, next] = [0, 1, 2].map(x => '#' + data.subarray(o(x), o(x) + 4).toString('hex'));
+          function o(x) { return ((h >> 1) * w + x) * 4; }
+          if (w > 4 && inner === next) Object.assign(n, { bg: inner, border: { w: { t: 1, r: 1, b: 1, l: 1 }, color: edge }, radius: [2.5, 2.5, 2.5, 2.5] });
+          delete n.native;
+        }
       }
       for (const child of n.children || []) await raster(child);
     }
