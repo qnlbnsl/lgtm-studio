@@ -28229,7 +28229,7 @@ One preview held more than 9 gigabytes after three hours.
 The runner isolated the preview and could stop its process group, but the preview ran outside the agents' memory controls.
 The runner limited the output it kept and never measured the processes that produced it.
 
-On 2026-12-27, Studio set a limit of 4 gibibytes for the entire process tree of each preview the runner starts.
+On 2026-12-27, Studio set a limit of 6 gibibytes for the entire process tree of each preview the runner starts.
 Loading this website through Vite used about 1.4 gibibytes in a local check.
 The limit leaves room for rebuilds and more pages.
 On Linux, the runner uses a separate systemd scope after checking that the kernel enforces the limit.

@@ -53,8 +53,9 @@ const (
 	// drainWait bounds the wait for the last output of a process that ended.
 	drainWait = time.Second
 	// A cold load of this website used about 1.4 GiB across Vite and its helpers.
+	// Node lets its own heap grow to about 4 GiB, so the limit of the whole tree stays above that.
 	// Leave room for rebuilds and additional routes.
-	previewMemoryLimit = 4 << 30
+	previewMemoryLimit = 6 << 30
 	// Check the folder and memory during startup as well as after readiness.
 	previewPoll = time.Second
 	// stateFile is the file of the state folder that lists the previews that run.
