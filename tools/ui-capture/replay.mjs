@@ -30,6 +30,7 @@ export function studio(job, answer) {
     child.on('close', () => result?.result ? resolve(result.result) : reject(Error(`The capture program answered ${JSON.stringify(result)}.`)));
     child.stdin.on('error', () => {});
     child.stdin.write(JSON.stringify(job) + '\n');
+    if (job.compare) child.stdin.end();
   });
 }
 

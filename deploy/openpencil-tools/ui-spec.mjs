@@ -105,7 +105,14 @@ export function importedRoot(graph, job) {
 }
 
 export function snapshot(graph, root) {
+  return layerHash(graph,root,false);
+}
+
+// The persistent edit guard must keep its original encoding. Only the
+// short-lived proof hashes binary fields directly, framed by type and size.
+function layerHash(graph,root,proof) {
   const hash = createHash('sha256');
+  let fields = 0;
   function visit(node) {
     // Ignore serialization bookkeeping, but keep source prototype actions.
     const { source, ...props } = node;
@@ -129,6 +136,10 @@ export function snapshot(graph, root) {
       }
     }
     hash.update(JSON.stringify([props, source?.fig?.rawNodeFields?.prototypeInteractions], (_, value) => {
+      if (proof && ArrayBuffer.isView(value)) {
+        const bytes = new Uint8Array(value.buffer,value.byteOffset,value.byteLength);
+        return {binaryField:++fields,type:value.constructor.name,digest:createHash('sha256').update(bytes).digest('hex')};
+      }
       if (value instanceof Map) return [...value].sort(([a],[b])=>String(a).localeCompare(String(b)));
       if (!value || typeof value !== 'object' || Array.isArray(value) || ArrayBuffer.isView(value)) return value;
       return Object.fromEntries(Object.keys(value).sort().map(key => [key,value[key]]));
@@ -136,6 +147,7 @@ export function snapshot(graph, root) {
     if (node.type !== 'INSTANCE') graph.getChildren(node.id).forEach(visit);
   }
   visit(root);
+  if (proof) hash.update(String(fields));
   return hash.digest('hex');
 }
 
@@ -311,7 +323,7 @@ export function checkedRoots(graph) {
   for (const node of graph.nodes.values()) {
     if (graph.getNode(node.parentId)?.type !== 'CANVAS') continue;
     if (node.type === 'COMPONENT' && !instances(graph,node,{}).length) {
-      const digest = snapshot(graph,node);
+      const digest = layerHash(graph,node,true);
       masters.set(node.id,digest);
       roots.set(node.id,digest);
     }
@@ -319,7 +331,7 @@ export function checkedRoots(graph) {
   for (const node of graph.nodes.values()) {
     if (node.type !== 'FRAME' || graph.getNode(node.parentId)?.type !== 'CANVAS') continue;
     const dependencies = instances(graph,node,{}).map(i => masters.get(graph.getNode(i.node_id)?.componentId));
-    if (dependencies.every(Boolean)) roots.set(node.id,[snapshot(graph,node),...dependencies].join('/'));
+    if (dependencies.every(Boolean)) roots.set(node.id,[layerHash(graph,node,true),...dependencies].join('/'));
   }
   return roots;
 }

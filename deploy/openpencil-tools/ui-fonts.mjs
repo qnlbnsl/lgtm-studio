@@ -3,7 +3,8 @@
 import { fontManager, sfntFont } from '@open-pencil/core/text';
 import { parseFontStyle } from '@open-pencil/scene-graph/font-style';
 
-const { Capture } = await Bun.file('arguments.json').json();
+const input = await Bun.file('arguments.json').json();
+const { Capture } = input.Jobs?.[0] ?? input;
 const fonts = Capture?.fonts || [];
 const decoded = new Map();
 

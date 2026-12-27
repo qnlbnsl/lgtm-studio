@@ -69,29 +69,40 @@ func TestUILists(t *testing.T) {
 			if peer.writes != 0 {
 				t.Fatal("list ran inside the call")
 			}
-			// One lost reply and a new service between turns. No state may be saved twice.
-			peer.loseReply = true
+			// Split the bad group. The next team gets one whole turn.
+			peer.rejectKey = a[1]
 			step()
-			peer.loseReply = false
 			svc = restart()
-			for i := 0; i < 2 && peer.writes < 2; i++ {
-				step()
-			}
-			if peer.writes != 2 || !strings.Contains(submit(uiTeam, "second"), b[0]) || !strings.Contains(submit(uiLead, "first"), a[0]) {
-				t.Fatal("teams did not alternate", peer.writes, notices)
-			}
-			peer.refusal = "Cannot reach this selector."
 			step()
-			peer.refusal = ""
-			svc = restart()
+			if !strings.Contains(submit(uiTeam, "second"), b[1]) || peer.writes != 1 || len(peer.groups) != 2 || peer.groups[0] != 3 || peer.groups[1] != 2 {
+				t.Fatal("teams did not alternate after the split", peer.groups, peer.writes, notices)
+			}
 			exec("UPDATE agents SET state='idle'")
 			for range 4 {
 				step()
 			}
 			exec("UPDATE agents SET state='working'")
 			result := submit(uiLead, "first", a...)
-			if len(notices) != 2 || peer.writes != 4 || !strings.Contains(result, "Cannot reach this selector.") || !strings.Contains(result, a[1]) || !strings.Contains(result, a[2]) || !strings.Contains(result, `"passed_count":2`) {
+			if len(notices) != 2 || peer.writes != 3 || !strings.Contains(result, "Cannot reach this selector.") || !strings.Contains(result, a[1]) || !strings.Contains(result, a[2]) || !strings.Contains(result, `"passed_count":2`) {
 				t.Fatal(result, notices, peer.writes)
+			}
+			peer.rejectKey = ""
+			// One installed file, lost acknowledgement and disconnect before comparisons.
+			peer.doc = []byte("owner edit between groups")
+			submit(uiTeam, "lost", b...)
+			peer.loseReply, peer.disconnectOnCheck = true, true
+			step()
+			if peer.writes != 4 || !strings.Contains(submit(uiTeam, "lost"), "queued") {
+				t.Fatal("group did not wait", peer.writes)
+			}
+			svc = restart()
+			peer.loseReply, peer.disconnectOnCheck, peer.offline, peer.fastReconnect = false, false, false, false
+			exec("UPDATE ui_lists SET ready_at=clock_timestamp()")
+			for range 3 {
+				step()
+			}
+			if got := submit(uiTeam, "lost"); peer.writes != 4 || !strings.Contains(got, `"passed_count":2`) {
+				t.Fatal("repeated group", got, peer.writes)
 			}
 			submit(uiLead, "unknown", strings.Repeat("a", 64), a[0])
 			step()
@@ -100,7 +111,10 @@ func TestUILists(t *testing.T) {
 				t.Fatal(result, peer.writes)
 			}
 			submit(uiTeam, "stop", b...)
-			exec("INSERT INTO agent_stop_intents VALUES ($1,$2,$3,'owner',clock_timestamp(),false,NULL,false)", uiMachineID, uiTeam, uiStart)
+			peer.during = func() {
+				peer.during = nil
+				exec("INSERT INTO agent_stop_intents VALUES ($1,$2,$3,'owner',clock_timestamp(),false,NULL,false)", uiMachineID, uiTeam, uiStart)
+			}
 			step()
 			exec("DELETE FROM agent_stop_intents")
 			svc = restart()
@@ -146,16 +160,156 @@ func TestUILists(t *testing.T) {
 			if got := call(uiLead, 912, decide); got.GetDecideUiRegion() == nil {
 				t.Fatal("could not decide", got)
 			}
+			inv := &pb.RecordUiInventoryRequest{Cell: "web", Screens: []*pb.UiScreen{{SourcePath: "web/routes.ts", Route: "/", States: []string{"Home"}}}}
+			page := call(uiLead, 913, &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordUiInventory{RecordUiInventory: inv}}).GetRecordUiInventory().GetItems()[0].Key
+			args := `{"list_id":"mixed","preview_id":"preview","states":[{"key":"` + a[0] + `","script":{"route":"/","selector":"button"}},{"key":"` + page + `","script":{"route":"/","instances":[{"key":"` + a[0] + `","selector":"button"}]}}]}`
+			peer.discrepancy = false
+			call(uiLead, 914, &pb.CallToolRequest{Tool: &pb.CallToolRequest_Openpencil{Openpencil: &pb.OpenPencilRequest{Operation: "call", Tool: "capture_ui_page", ArgumentsJson: args}}})
+			step()
+			if got := submit(uiLead, "mixed"); peer.writes != 7 || !strings.Contains(got, `"passed_count":1`) {
+				t.Fatal("master must finish first", got)
+			}
+			step()
+			if got := submit(uiLead, "mixed"); peer.writes != 8 || !strings.Contains(got, `"passed_count":2`) {
+				t.Fatal("page did not follow master", got)
+			}
+			// Model a crash at the checkpoint, after the check and its
+			// evidence committed. The next worker must only fold the results.
+			peer.comparator = strings.Repeat("a", 64)
+			submit(uiTeam, "checkpoint", b...)
+			reads := peer.reads
+			var before []byte
+			if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+				return tx.QueryRow(ctx, "SELECT progress FROM ui_lists WHERE list_id='checkpoint'").Scan(&before)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			step()
+			if peer.reads != reads+1 {
+				t.Fatal("expected a single download for the group and its checks", peer.reads-reads)
+			}
+			compared := peer.compares
+			exec("UPDATE ui_lists SET status='queued',progress=$1,call_id=id WHERE list_id='checkpoint'", before)
+			svc = restart()
+			step()
+			if got := submit(uiTeam, "checkpoint"); peer.compares != compared || peer.writes != 9 || !strings.Contains(got, `"passed_count":2`) {
+				t.Fatal("lost finished results", got, peer.writes, peer.compares, compared)
+			}
+			// The final check must still render the entire group and replay
+			// the preview. The four identical comparisons need no runner call.
+			replays, groups := peer.captures, len(peer.groups)
+			final := `{"list_id":"final","preview_id":"preview","states":[{"key":"` + b[0] + `"},{"key":"` + b[1] + `"}]}`
+			call(uiLead, 915, &pb.CallToolRequest{Tool: &pb.CallToolRequest_Openpencil{Openpencil: &pb.OpenPencilRequest{Operation: "call", Tool: "check_ui_item", ArgumentsJson: final}}})
+			step()
+			if peer.captures != replays+2 || len(peer.groups) != groups+1 || peer.groups[groups] != 2 || peer.compares != compared || !strings.Contains(notices[len(notices)-1], `"passed_count":2`) {
+				t.Fatal("final group must render and replay every state", peer.groups, peer.captures-replays, peer.compares-compared)
+			}
+			peer.comparator = ""
+			// Lose the entire connection after the file replacement, so the
+			// original worker cannot even read the digest to confirm it.
+			submit(uiTeam, "installed", b...)
+			peer.dropAfterSave = true
+			step()
+			peer.dropAfterSave, peer.offline = false, false
+			svc = restart()
+			exec("UPDATE ui_lists SET ready_at=clock_timestamp()")
+			step()
+			var staged int
+			if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+				return tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE pending_save IS NOT NULL").Scan(&staged)
+			}); err != nil || staged != 0 {
+				t.Fatal("did not recover both installed states", staged, err)
+			}
+			for range 2 {
+				step()
+			}
+			if got := submit(uiTeam, "installed"); peer.writes != 10 || !strings.Contains(got, `"passed_count":2`) {
+				t.Fatal("redrew after disconnect", got, peer.writes)
+			}
 			submit(uiTeam, "foreign", a[0])
 			step()
-			if result := submit(uiTeam, "foreign"); peer.writes != 6 || !strings.Contains(result, `"failed_count":1`) {
+			if result := submit(uiTeam, "foreign"); peer.writes != 10 || !strings.Contains(result, `"failed_count":1`) {
 				t.Fatal("cross-team capture", result)
 			}
 			exec("UPDATE import_preview_launches SET source_commit='wrong' WHERE preview_id='preview'")
 			submit(uiLead, "stale", a[1])
 			step()
-			if result := submit(uiLead, "stale"); peer.writes != 6 || !strings.Contains(result, "source commit") {
+			if result := submit(uiLead, "stale"); peer.writes != 10 || !strings.Contains(result, "source commit") {
 				t.Fatal("wrong preview revision", result)
+			}
+		})
+	}
+}
+
+func TestUIComparisonReuse(t *testing.T) {
+	for _, backend := range []string{"SQLite", "PostgreSQL"} {
+		t.Run(backend, func(t *testing.T) {
+			db, peer, call, exec := uiFixture(t, backend == "PostgreSQL")
+			svc := mockups.New(mockups.Options{Store: db, Machines: peer, EditorToolsURL: "http://editor", EditorTransport: peer})
+			inventory := &pb.RecordUiInventoryRequest{Cell: "web", Components: []*pb.UiComponent{{Name: "Button", SourcePath: "web/button.ts", States: []string{"Normal"}}}}
+			key := call(uiLead, 1, &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordUiInventory{RecordUiInventory: inventory}}).GetRecordUiInventory().GetItems()[0].Key
+			peer.comparator = strings.Repeat("a", 64)
+			peer.discrepancy = true
+			capture := &pb.CallToolRequest{Tool: &pb.CallToolRequest_CaptureUiPage{CaptureUiPage: &pb.CaptureUiPageRequest{Key: key, PreviewId: "preview", Script: &pb.UiPageScript{Route: "/", Selector: "button"}}}}
+			if r := call(uiLead, 2, capture); r.GetRefusal() != nil {
+				t.Fatal(r)
+			}
+			check := &pb.CallToolRequest{Tool: &pb.CallToolRequest_CheckUiItem{CheckUiItem: &pb.CheckUiItemRequest{Key: key, PreviewId: "preview"}}}
+			got := call(uiLead, 3, check).GetCheckUiItem()
+			if len(got.GetEntries()) != 1 || peer.compares != 2 {
+				t.Fatal(got, peer.compares)
+			}
+			hash := got.Entries[0].EvidenceHash
+			decide := &pb.CallToolRequest{Tool: &pb.CallToolRequest_DecideUiRegion{DecideUiRegion: &pb.DecideUiRegionRequest{EvidenceHash: hash, Reason: "The label is shifted.", Verdict: pb.UiVerdict_UI_VERDICT_DEFECT}}}
+			if r := call(uiLead, 4, decide); r.GetRefusal() != nil {
+				t.Fatal(r)
+			}
+			got = call(uiLead, 5, check).GetCheckUiItem()
+			if peer.compares != 2 || got.GetVisualOk() || len(got.GetEntries()) != 1 || got.Entries[0].EvidenceHash != hash || got.Entries[0].Verdict != pb.UiVerdict_UI_VERDICT_DEFECT {
+				t.Fatal("did not reuse rejection", got, peer.compares)
+			}
+			peer.render = append(append([]byte{}, peer.picture...), 1)
+			call(uiLead, 6, check)
+			if peer.compares != 3 {
+				t.Fatal("changed render", peer.compares)
+			}
+			peer.render[len(peer.render)-1]++
+			call(uiLead, 7, check)
+			if peer.compares != 4 {
+				t.Fatal("changed byte", peer.compares)
+			}
+			peer.comparator = strings.Repeat("b", 64)
+			call(uiLead, 8, check)
+			if peer.compares != 6 {
+				t.Fatal("changed comparator", peer.compares)
+			}
+			peer.comparator = ""
+			call(uiLead, 11, check)
+			call(uiLead, 12, check)
+			if peer.compares != 10 {
+				t.Fatal("reused an unversioned comparison", peer.compares)
+			}
+			req := func(args string) *pb.CallToolRequest {
+				return &pb.CallToolRequest{Tool: &pb.CallToolRequest_Openpencil{Openpencil: &pb.OpenPencilRequest{Operation: "call", Tool: "check_ui_item", ArgumentsJson: args}}}
+			}
+			call(uiLead, 9, req(`{"list_id":"retry","states":[{"key":"`+key+`"}]}`))
+			peer.dropOnStat = true
+			if busy, e := svc.StepUILists(t.Context()); e != nil || !busy {
+				t.Fatal("interrupted file read", e)
+			}
+			exec("UPDATE ui_lists SET ready_at=clock_timestamp()")
+			peer.unavailable = true
+			for i := range 3 {
+				if busy, e := svc.StepUILists(t.Context()); e != nil || !busy {
+					t.Fatal(i, e)
+				}
+				if busy, e := svc.StepUILists(t.Context()); e != nil || busy {
+					t.Fatal("did not yield", i, e)
+				}
+				exec("UPDATE ui_lists SET ready_at=clock_timestamp()")
+			}
+			if answer := call(uiLead, 10, req(`{"list_id":"retry"}`)).GetOpenpencil().GetResultJson(); !strings.Contains(answer, "three attempts") {
+				t.Fatal(answer)
 			}
 		})
 	}

@@ -24,7 +24,7 @@ function replaceText(graph, layer, text) {
 }
 
 // Exercise the production adapter in the image, including its private directory,
-// CLI, restricted font loader, fig exporter and a separate reopen for every call.
+// in-process tools, restricted font loader, fig exporter and a separate reopen for every call.
 export async function verifyImport(request) {
   let file;
   const assets = new URL('../core/assets/',import.meta.url);
@@ -50,6 +50,14 @@ export async function verifyImport(request) {
     }
     return result;
   }
+  const jobs = ['first','second'].map(Key=>({...master,Key}));
+  const group = await request({operation:'ui_import',arguments:{Action:'capture',Jobs:jobs,Check:true},canSave:true});
+  const {drawings,checks} = JSON.parse(group.get('result'));
+  assert.equal(drawings.length,2);
+  assert.notEqual(drawings[0].node,drawings[1].node);
+  assert.ok(checks.length===2 && checks.every(c=>c.placement && c.interaction && c.renders.length===2));
+  const rechecked = await request({operation:'ui_import',arguments:{Action:'check',Jobs:jobs.map((j,i)=>({...j,Action:'check',Node:drawings[i].node}))},canSave:false},group.get('document'));
+  assert.deepEqual(JSON.parse(rechecked.get('result')).checks,checks);
   const button = await run(master);
   const adopted = await run({...master,Node:'',Snapshot:'',PendingSnapshot:button.snapshot});
   assert.equal(adopted.node,button.node);
@@ -135,6 +143,11 @@ export async function verifyImport(request) {
   assert.equal(reopened.getNode(instance).instanceOverrides.descendants.get(hint.id).get('text'),'Owner label');
   assert.equal(reopened.getChildren(button.node).find(n=>n.name==='Hint').text,'New');
   assert.equal((await run(home)).preserved,true,'Recapture must preserve instance overrides.');
+  const mixed = await request({operation:'ui_import',arguments:{Action:'capture',Check:true,Jobs:[home,{...next,Key:'another',Node:'',Snapshot:''}]},canSave:true},file);
+  const batch = JSON.parse(mixed.get('result'));
+  assert.ok(batch.drawings[0].preserved && !batch.drawings[1].preserved);
+  const kept = await readFigFile(mixed.get('document'),{populate:'all'});
+  assert.equal(kept.getChildren(instance).find(n=>n.name==='Hint').text,'Owner label');
   file = original;
   graph.updateNode(instance,{x:17});
   const {data}=await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',graph,{renderThumbnail:false});

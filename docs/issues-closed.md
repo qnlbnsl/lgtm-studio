@@ -28449,19 +28449,38 @@ Every deployment mode behaves in the same way.
 Where: `capture_ui_page` and `check_ui_item`, with `ui_drawing.go` and `ui_check.go` in `src/server/internal/mockups/`.
 
 On 2026-12-27, the server began saving lists of up to 128 states in both deployment modes.
-The agent gives each attempt a name and can read it by that name after a lost answer.
-The server takes one state per team in turn.
-It checks each capture for a lead and leaves the checks of a builder's pages to the team lead.
-A failed state leaves the next state its turn.
-The saved position and the receipt of each capture let the server continue after a restart or a lost connection.
-A stop ends the authority of that start and leaves the results available.
+The agent gives each attempt a name.
+After a lost answer, the agent can read the result by that name.
+The server takes one group of up to 16 states per team in turn.
+A group ends before a page that needs a component from the group.
+The editor draws the group in memory.
+It saves the drawing once per group.
+It reopens that file to check the layers and render the pictures.
+The editor reads the glyph bytes directly when it compares the layers before and after the save.
+The stored snapshots that protect a person's edits keep their original encoding.
+The server splits a failed group to isolate the bad state.
+An unexpected server error gives the other teams a turn while the affected list waits.
+After three attempts, the server records the failure for that state.
+The list continues with the next state.
+The server checks every state that a lead captures.
+The team lead checks the pages that a builder captures.
+The server saves the intended changes of a group together before it asks the runner to replace the file.
+A receipt for each capture identifies the states already drawn after a restart or a lost connection.
+The server saves each check and its answer together.
+Stopping the agent ends its permission to continue the list.
+The saved results remain available.
 The agent gets one notice with the counts, the keys that passed and the reasons and evidence hashes for the failures.
 
 The old check described the bytes of the whole drawing.
 A later save changed those bytes even when it changed an unrelated layer.
 The editor now compares the layer and its component masters before and after a save.
 The server keeps a check only when it can trace the input file and prove that the state and its dependencies stayed the same.
-The original file digest still governs the Import lead's final checks on the registered drawing.
+The runner uses up to two comparison processes for the pictures of the group.
+Studio reuses a comparison only when the browser picture, the rendered picture, the specification, the kind and the comparison code all match.
+The decisions for the same evidence still apply.
+The Import lead's final checks still render every state from the registered file.
+Each state still needs its placement and its interactions checked.
+The original file digest still governs delivery.
 
-The checks include `TestUILists`, `TestUICheckValidity`, `TestWholeImportWithItsInterface` and `TestImportWithThreeInterfaceTeams`.
-Where: `src/server/internal/mockups/ui_list.go`, `src/server/internal/mockups/ui_drawing.go`, `src/server/internal/mockups/ui_check.go` and `deploy/openpencil-tools/ui-spec.mjs`.
+The checks include `TestUILists`, `TestUIComparisonReuse`, `TestUIComparisonBatch`, `TestUICheckValidity`, `TestWholeImportWithItsInterface` and `TestImportWithThreeInterfaceTeams`.
+Where: `src/server/internal/mockups/ui_list.go`, `src/server/internal/mockups/ui_group.go`, `src/server/internal/mockups/ui_drawing.go`, `src/server/internal/mockups/ui_check.go`, `src/runner/internal/serve/ui_capture.go` and `deploy/openpencil-tools/ui-import.mjs`.

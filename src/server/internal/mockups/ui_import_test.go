@@ -363,6 +363,22 @@ func TestUICheckValidity(t *testing.T) {
 				if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE checked").Scan(&n); err != nil || n != 0 {
 					t.Fatalf("retained %d checks without proof %v", n, err)
 				}
+				// Invalidate screens that use any master in this turn.
+				for key, master := range map[string]string{"changed": "first", "stale": "last", "unchanged": "other"} {
+					capture := []byte(`{"script":{"instances":[{"key":"` + master + `"}]}}`)
+					if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked=true,capture=$2 WHERE item_key=$1", key, capture); err != nil {
+						return err
+					}
+				}
+				if err := invalidateDependents(ctx, tx, "r", "first", "last"); err != nil {
+					return err
+				}
+				if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE checked AND item_key<>'unchanged'").Scan(&n); err != nil || n != 0 {
+					t.Fatalf("retained %d dependent screens %v", n, err)
+				}
+				if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE checked").Scan(&n); err != nil || n != 1 {
+					t.Fatalf("lost independent screen %v", err)
+				}
 				return nil
 			}); err != nil {
 				t.Fatal(err)

@@ -265,3 +265,21 @@ test('A page keeps its check only while its node and every master stay unchanged
   nodes.delete('m');
   assert.equal(checkedRoots(graph).has('p'),false);
 });
+
+test('The proof sees raw glyph bytes and their type without changing the stored snapshot',async()=>{
+  const {checkedRoots}=await import('./ui-spec.mjs');
+  const glyph=new Uint8Array([1,2,3,4]);
+  const node={id:'r',type:'FRAME',parentId:'c',derivedTextGlyphs:[glyph]};
+  const graph={nodes:new Map([['r',node]]),getNode:()=>({type:'CANVAS'}),getChildren:()=>[]};
+  const original=snapshot(graph,node);
+  // Persisted by the original snapshot code before grouped drawings.
+  assert.equal(original,'a0461ce6f47d4ca3a06214d77bc99ca2e2075920c3ed840331a2263e7d75d8ed');
+  const proof=()=>checkedRoots(graph).get('r');
+  const before=proof();
+  glyph[2]++;
+  assert.notEqual(proof(),before);
+  glyph[2]--;
+  node.derivedTextGlyphs=[new Int8Array(glyph)];
+  assert.equal(snapshot(graph,node),original);
+  assert.notEqual(proof(),before);
+});
