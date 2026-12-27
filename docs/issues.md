@@ -7347,6 +7347,32 @@ Paused work is shown as paused, and it causes no notice.
 Finished work is shown as finished, and it causes no notice.
 Work that waits for a place, for another team or for a decision is shown as waiting, and it names what it waits for (issue 2741).
 The pause of an import is a state of Studio, which a person sets and ends, and it stops new starts.
+A team that waits because of a pause stays open.
+Today Studio closes each team that was quiet for 60 minutes, so a longer pause ends the teams one after another.
+A list of drawings that an agent has handed over waits during a pause too, and today only a stop of the agent holds it.
 The new wording and the control need the approval of the owner before they are built.
 Every deployment mode behaves in the same way.
 Where: `src/server/internal/agents/stall_watch.go`, `src/server/internal/teams/stall.go`, and the state of an import in `src/server/internal/board/`.
+
+## 2758. A wrapped label is refused when one of its lines is only a picture character
+
+Found in a review on 2026-12-27. State: open. Priority: P3.
+A label can wrap onto two lines, and one of these lines can hold only a character that is drawn as a picture, such as an emoji.
+The capture then gives the text property of the label to the next text of the component.
+The import refuses to draw this component and names the property, so no work is lost and nothing passes wrongly.
+An instance that sets a wrapped label with such a character also loses its line breaks.
+What must hold: the property belongs to the whole label, whatever its lines hold.
+Every deployment mode behaves in the same way.
+Where: the text part of `tools/ui-capture/lib/capture.js`, and `renderSpec` in `deploy/openpencil-tools/ui-spec.mjs`.
+
+## 2759. The finished drawing of a large import has about 175,000 layers in one file
+
+Measured on 2026-12-27 with copies of real pages. State: open. Priority: P2.
+An imported page has about 430 layers, and an import can have several hundred pages.
+At 175,000 layers, one group of 32 pages needs about 132 seconds and 9.2 gigabytes of memory in the design tool's service.
+Most of this time goes into opening the file, which no setting of the design tool makes shorter.
+Nobody has measured how long a person waits for such a drawing in the design view.
+What must hold: a person can open and edit the finished drawing on an ordinary computer.
+A possible way is one design page per area, of which only the needed ones are opened.
+Every deployment mode behaves in the same way, and personal mode has less memory.
+Where: `deploy/openpencil-tools/ui-import.mjs` and `src/server/internal/mockups/ui_drawing.go`.
