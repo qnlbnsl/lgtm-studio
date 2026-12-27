@@ -26,6 +26,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 type stateQueueFixture struct {
@@ -84,7 +85,7 @@ type stateCommandsFixture struct {
 
 func newStateCommandsFixture(t *testing.T, tracer pgx.QueryTracer) *stateCommandsFixture {
 	t.Helper()
-	cfg := storetest.NewDatabase(t, "public")
+	cfg := migrated.NewDatabase(t, "public", machines.Migrations(), auth.Migrations(), link.Migrations())
 	obs, err := pgx.ConnectConfig(t.Context(), cfg.ConnConfig.Copy())
 	if err != nil {
 		t.Fatal("The independent notice observer could not connect.")
@@ -96,9 +97,6 @@ func newStateCommandsFixture(t *testing.T, tracer pgx.QueryTracer) *stateCommand
 		t.Fatal("The notice fixture store could not open.")
 	}
 	t.Cleanup(s.Close)
-	if s.Migrate(t.Context(), machines.Migrations(), auth.Migrations(), link.Migrations()) != nil {
-		t.Fatal("The notice fixture could not migrate.")
-	}
 	reg := machines.NewRegistry()
 	public := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public().(ed25519.PublicKey)
 	tokens := machines.NewTokens(s, reg, machines.Issuer{PublicURL: recordsIssuerURL, ServerKey: public})

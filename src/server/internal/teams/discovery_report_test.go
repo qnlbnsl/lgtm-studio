@@ -2,7 +2,6 @@ package teams_test
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -30,14 +29,7 @@ func TestDiscoveryReport(t *testing.T) {
 	})
 	t.Run("SQLite", func(t *testing.T) {
 		t.Parallel()
-		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "report.sqlite"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(db.Close)
-		if err := db.Migrate(t.Context(), parts...); err != nil {
-			t.Fatal(err)
-		}
+		db := migrated.OpenSQLite(t, parts...)
 		checkDiscoveryReport(t, db)
 	})
 }

@@ -65,7 +65,6 @@ func startPairedServer(t *testing.T, options servertest.Options) *servertest.Ser
 	if err := pairedStacks.acquire(t, ctx); err != nil {
 		t.Fatalf("Waiting for a paired server slot: %v", err)
 	}
-	options.PreparedSchema = true
 	return servertest.Start(t, options)
 }
 

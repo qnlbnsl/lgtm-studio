@@ -83,12 +83,10 @@ func TestSQLitePropertyRecoveryGuidance(t *testing.T) {
 	}
 }
 
-var sqliteSchema = migratedstore.SQLiteTemplate(migrations()...)
-
 func sqliteServicePath(t *testing.T, name string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
-	sqliteSchema(t, path)
+	migratedstore.SQLiteFile(t, path, migrations()...)
 	return path
 }
 

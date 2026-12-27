@@ -9,6 +9,7 @@ import (
 	"testing/fstest"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -119,15 +120,8 @@ INSERT INTO test_task_runs(task_id,run_id,test_ms,wall_ms) VALUES ('review','mis
 func TestSQLitePropertyDeletion(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "properties.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	err = db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+	db := migrated.OpenSQLite(t)
+	err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
 CREATE TABLE test_statement_properties (project_id text, sprint_id text, statement_number int, source_path text, source_sha256 text, admitted_at text, run_id text);
 CREATE TABLE end_result_statements (project_id text, number int, removed int, exclusion int);

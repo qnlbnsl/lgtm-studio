@@ -38,11 +38,17 @@ export GO_TEST_POOL_LONG=$(( pool * 3 / 5 > 0 ? pool * 3 / 5 : 1 ))
 # A test that interrupts a program in a terminal needs the normal reaction.
 export GO_TEST_POOL_SIGNALS=
 ! env --default-signal=INT,QUIT true 2>/dev/null || GO_TEST_POOL_SIGNALS="env --default-signal=INT,QUIT"
+# A program with the race detector waits a second before it exits, so that goroutines that are still running can
+# reach a race. A report that has begun is always finished. Here every test, and every program that a test starts,
+# is a process of its own and would wait. The goroutines that end just after a test need only a moment.
+export GORACE=${GORACE:-atexit_sleep_ms=20}
 known=${GO_TEST_POOL_TIMES:-${XDG_CACHE_HOME:-$HOME/.cache}/lgtm-studio/go-test-times}
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-mkdir -- "$work/bin" "$work/out"
+mkdir -- "$work/bin" "$work/out" "$work/schemas"
+# The processes of this run share each empty SQLite database with its tables, see storetest/migrated.
+export LGTM_TEST_SQLITE_SCHEMAS=$work/schemas
 : > "$work/done"
 : > "$work/known"
 [[ ! -r $known ]] || cp -- "$known" "$work/known"

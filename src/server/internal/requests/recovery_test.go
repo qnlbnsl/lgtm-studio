@@ -21,8 +21,11 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// Each scenario takes a database of its own, so that they run side by side.
 func TestRecovery(t *testing.T) {
-	filingBackends(t, func(t *testing.T, db *store.Store) {
+	// More databases at once would keep other tests waiting for a place at the PostgreSQL server.
+	slots := make(chan struct{}, 8)
+	for _, backend := range filingDatabases {
 		for _, scenario := range []string{
 			"blank", "repeated", "laterBlocked", "busyRefusal", "paused", "writer", "cancelled", "waiting", "usage", "unclaimed",
 			"stopped", "output", "reminder", "ownerStop", "ownerStopFree", "lead", "standalone", "teamDown", "pausedIdle",
@@ -33,7 +36,11 @@ func TestRecovery(t *testing.T) {
 			"answered", "withdrawn", "planned", "busyProject", "leadQuestion", "startQuestion", "mergeApproval",
 			"reviewApproval", "reviewStuck", "pendingRun", "blockedFinish", "handoffFinish", "startProgress",
 		} {
-			t.Run(scenario, func(t *testing.T) {
+			t.Run(backend+"/"+scenario, func(t *testing.T) {
+				t.Parallel()
+				slots <- struct{}{}
+				t.Cleanup(func() { <-slots })
+				db := filingStore(t, backend)
 				f := fixtureOnStore(t, db, nil)
 				lead := f.agent(t, "", levelAsk)
 				team := f.agent(t, lead.id, levelAsk)
@@ -646,7 +653,7 @@ func TestRecovery(t *testing.T) {
 				}
 			})
 		}
-	})
+	}
 }
 
 // The author used a different vendor. The reviewer has a bound registry

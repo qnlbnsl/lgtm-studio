@@ -373,9 +373,7 @@ func wholeServers(t *testing.T, test func(*testing.T, wholeServer)) {
 	t.Run("SQLite", func(t *testing.T) {
 		t.Parallel()
 		cfg, keys := localConfig(t), new(testUserKeys)
-		sqliteCheck(t, makeWorkspace(cfg.DataFolder))
 		path := filepath.Join(cfg.DataFolder, "studio.sqlite")
-		sqliteSchema(t, path)
 		startLocal(t, cfg, keys)
 		owner := appClient(t)
 		signIn(t, owner, cfg)

@@ -86,11 +86,7 @@ func TestResultPagesUseDispatchBudget(t *testing.T) {
 	t.Parallel()
 	t.Run("SQLite", func(t *testing.T) {
 		t.Parallel()
-		s, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		checkResultPagesUseDispatchBudget(t, newFixtureFromStore(t, s))
+		checkResultPagesUseDispatchBudget(t, newSQLiteFixture(t))
 	})
 	t.Run("Postgres", func(t *testing.T) {
 		t.Parallel()

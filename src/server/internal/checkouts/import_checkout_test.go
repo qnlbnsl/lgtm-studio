@@ -3,7 +3,6 @@ package checkouts
 import (
 	"context"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,20 +11,14 @@ import (
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"google.golang.org/protobuf/proto"
 )
 
 func TestImportReplacementBranch(t *testing.T) {
 	t.Parallel()
 	for _, tip := range []string{strings.Repeat("a", 40), strings.Repeat("b", 40)} {
-		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "replacement.sqlite"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(db.Close)
-		if err := db.Migrate(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+		db := migrated.OpenSQLite(t)
 		f := &fixture{t: t, db: db, files: &fileService{Service: New(db, nil, nil, nil)}}
 		f.exec(`CREATE TABLE projects (id text, repository_id text,kind text,archived boolean,deleted boolean DEFAULT false,import_status integer DEFAULT 1,branch text,folder_id text,import_start_commit text,import_extras_inventory text);
 CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '')`)
@@ -190,14 +183,7 @@ func (r *restartCalls) ResumeImportLead(_ context.Context, _ *store.Tx, repo, fo
 
 func TestSQLiteRestartImportFromRepository(t *testing.T) {
 	ctx := t.Context()
-	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "restart.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.Migrate(ctx, actions.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	db := migrated.OpenSQLite(t, actions.Migrations())
 	calls := &restartCalls{fakeMachines: &fakeMachines{}}
 	f := &fixture{t: t, db: db, files: &fileService{Service: New(db, calls, calls, calls)}}
 	f.exec(`CREATE TABLE repositories(id text,name text,main_branch text,remote text,scratch boolean DEFAULT false);
