@@ -7401,3 +7401,16 @@ Older page captures still open and need a fresh capture to supply the measuremen
 The shared components remain in place.
 Every deployment mode behaves in the same way.
 Where: `tools/ui-capture/lib/capture.js`, `deploy/openpencil-tools/ui-import.mjs` and `deploy/openpencil-tools/ui-spec.mjs`.
+
+## 2762. The screens call the first setup of a repository importing, and it should be initializing
+
+Decided on 2026-12-27. State: open. Priority: P3.
+The action that brings an existing repository into Studio is called an import today.
+The word to use on the screens is initialize: initializing, initialization, and the matching form in each button and heading.
+This is a change of the wording only, and the behaviour stays the same.
+Most of the texts are in the groups `start_import`, `import_center`, `repository_import` and `mission`.
+The titles of the Import project, the Import lead and the Import center, and the messages that the server writes, need the same decision, so that one word is used everywhere.
+Three other meanings of the word stay as they are: the import of skills, settings and design files, the imports between modules on the architecture map, and the names in the code.
+What must hold: no screen uses both words for the same action, and the new texts are shown to the owner before they go live.
+Every deployment mode behaves in the same way.
+Where: `src/client/ui/src/texts/en.json`, and the import texts below `src/server/internal`.
