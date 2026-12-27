@@ -74,8 +74,22 @@
     line.remove();
     ascents[key] = [R(base - box.top), R(box.bottom - base)];
   }
+  // How wide the browser draws a text on one line in a style. The longhand font properties are copied, because
+  // the font shorthand reads as an empty string when a font feature is set, and a canvas knows no features.
+  function advance(cs, text) {
+    const probe = document.createElement('span');
+    probe.style.cssText = 'all:initial;position:absolute;visibility:hidden;white-space:pre;text-rendering:geometricPrecision';
+    for (const name of ['font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'font-variation-settings', 'font-feature-settings', 'font-kerning',
+      'font-variant-numeric', 'font-variant-ligatures', 'letter-spacing', 'word-spacing']) probe.style.setProperty(name, cs.getPropertyValue(name));
+    probe.textContent = text;
+    document.body.append(probe);
+    try { return probe.getBoundingClientRect().width; } finally { probe.remove(); }
+  }
+  const numeric = { 'tabular-nums': 'tnum', 'proportional-nums': 'pnum', 'lining-nums': 'lnum', 'oldstyle-nums': 'onum',
+    'diagonal-fractions': 'frac', 'stacked-fractions': 'afrc', ordinal: 'ordn', 'slashed-zero': 'zero' };
   function features(cs) {
     const f = {};
+    for (const name of cs.fontVariantNumeric.split(' ')) if (numeric[name]) f[numeric[name]] = true;
     const raw = cs.fontFeatureSettings;
     if (raw && raw !== 'normal') for (const m of raw.matchAll(/"([^"]{4})"\s*(\d+|on|off)?/g)) f[m[1]] = !(m[2] === '0' || m[2] === 'off');
     if (cs.fontVariantLigatures === 'none') { f.liga = false; f.calt = false; }
@@ -101,7 +115,20 @@
     // Find the visual lines: group characters by their top edge.
     const range = document.createRange();
     const lines = [];
-    let cur = null;
+    // The design tool has no tab stops, so a tab becomes the spaces that take its room. In a font whose letters
+    // have different widths no number of spaces does, so each part beside a tab gets its own place.
+    const shown = raw.split(''), parts = [];
+    let loose = false;
+    if (keep && raw.includes('\t')) {
+      const space = advance(cs, ' ');
+      for (let i = 0; i < raw.length; i++) if (raw[i] === '\t') {
+        range.setStart(at[i][0], at[i][1]); range.setEnd(at[i][0], at[i][1] + 1);
+        const { width } = range.getBoundingClientRect(), count = Math.max(1, Math.round(width / space));
+        shown[i] = ' '.repeat(count);
+        if (Math.abs(width - count * space) > 0.25) loose = true;
+      }
+    }
+    let cur = null, part = null;
     for (let i = 0; i < raw.length; i++) {
       range.setStart(at[i][0], at[i][1]); range.setEnd(at[i][0], at[i][1] + 1);
       const rs = range.getClientRects();
@@ -118,6 +145,10 @@
         cur.end = i; cur.left = Math.min(cur.left, rc.left); cur.right = Math.max(cur.right, rc.right);
         cur.top = Math.min(cur.top, rc.top); cur.bottom = Math.max(cur.bottom, rc.bottom);
       }
+      if (!loose) continue;
+      if (raw[i] === '\t') part = null;
+      else if (part?.line === cur) { part.end = i; part.right = rc.right; part.top = Math.min(part.top, rc.top); part.bottom = Math.max(part.bottom, rc.bottom); }
+      else parts.push(part = { line: cur, start: i, end: i, left: rc.left, right: rc.right, top: rc.top, bottom: rc.bottom });
     }
     if (!lines.length) return [];
     const tt = cs.textTransform;
@@ -127,17 +158,18 @@
       return s;
     };
     // Words beside a link or a code box can start in the middle of a line, so each line gets its own place.
-    const apart = lines.length > 1 && !(keep && lines.every((l) => l.left === lines[0].left)) &&
+    const pieces = parts.filter((p) => raw.slice(p.start, p.end + 1).trim());
+    const apart = loose || lines.length > 1 && !(keep && lines.every((l) => l.left === lines[0].left)) &&
       (cs.display === 'inline' || [...el.children].some((n) => getComputedStyle(n).display.startsWith('inline') && n.getClientRects().length));
     const extra = el.closest('[data-uic-extra]') && { extra: true };
     if (apart) {
       // A component property needs the text in one piece, so the first line remembers it.
-      const [whole] = textLines(raw, lines.slice(), el, cs, fix);
-      return lines.map((l, i) => ({ ...textLines(raw, [l], el, cs, fix)[0], ...(i ? { extra: true } : { whole }), ...extra }));
+      const [whole] = textLines(shown, lines.slice(), el, cs, fix);
+      return (loose ? pieces : lines).map((l, i) => ({ ...textLines(shown, [l], el, cs, fix)[0], ...(i ? { extra: true } : { whole }), ...extra }));
     }
-    return textLines(raw, lines, el, cs, fix).map((n) => ({ ...n, ...extra }));
+    return textLines(shown, lines, el, cs, fix).map((n) => ({ ...n, ...extra }));
   }
-  function textLines(raw, lines, el, cs, fix) {
+  function textLines(shown, lines, el, cs, fix) {
     const drawn = face(cs.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''), cs.fontWeight);
     ascent(cs, drawn.font, drawn.weight, parseFloat(cs.fontSize));
     const pitch = parseFloat(cs.lineHeight);
@@ -146,7 +178,7 @@
       const empty = Math.round((lines[i].top - lines[i - 1].top) / pitch) - 1;
       for (let k = 0; k < empty; k++) lines.splice(i, 0, { ...lines[i], start: 0, end: -1 });
     }
-    const text = lines.map((l) => fix(raw.slice(l.start, l.end + 1))).join('\n');
+    const text = lines.map((l) => fix(shown.slice(l.start, l.end + 1).join(''))).join('\n');
     const left = Math.min(...lines.map((l) => l.left));
     const right = Math.max(...lines.map((l) => l.right));
     const top = lines[0].top, bottom = lines[lines.length - 1].bottom;
@@ -155,8 +187,8 @@
     // The browser counts in steps of 1/64 pixel and drops the rest, so its lines are a little closer than
     // the style says. Over many lines that is a whole pixel, so the distance is measured.
     const styled = cs.lineHeight === 'normal' ? contentH : Math.floor(parseFloat(cs.lineHeight) * 64) / 64;
-    const advance = lines.length > 1 && lines.at(-1).end >= 0 ? (lines.at(-1).top - lines[0].top) / (lines.length - 1) : styled;
-    const lh = Math.abs(advance - styled) < 0.5 ? advance : styled;
+    const pace = lines.length > 1 && lines.at(-1).end >= 0 ? (lines.at(-1).top - lines[0].top) / (lines.length - 1) : styled;
+    const lh = Math.abs(pace - styled) < 0.5 ? pace : styled;
     // The line box is centred on the glyph box of the first line.
     const lineTop = lines[0].top + (lines[0].bottom - lines[0].top - lh) / 2;
     const families = cs.fontFamily.split(',').map((f) => f.trim().replace(/^["']|["']$/g, ''));
@@ -174,13 +206,10 @@
       }
     }
     // The browser rounds glyph advances to whole pixels on Linux; the design tool uses fractional ones. The difference is spread over the
-    // letters as letter spacing (the probe copies the longhand font properties, because the font shorthand reads as an empty string when a font feature is set), so one-line text has the width the browser drew. Only small differences are corrected.
+    // letters as letter spacing, so one-line text has the width the browser drew. Only small differences are corrected.
     let lsAdd = 0;
     if (lines.length === 1 && !trunc && text.length > 1) {
-      const probe = document.createElement('span');
-      probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;text-rendering:geometricPrecision;font-family:' + cs.fontFamily + ';font-size:' + cs.fontSize + ';font-weight:' + cs.fontWeight + ';font-style:' + cs.fontStyle + ';font-stretch:' + cs.fontStretch + ';font-variation-settings:' + cs.fontVariationSettings + ';letter-spacing:' + cs.letterSpacing + ';font-feature-settings:' + cs.fontFeatureSettings + ';font-kerning:' + cs.fontKerning;
-      probe.textContent = text; document.body.append(probe);
-      const geo = probe.getBoundingClientRect().width; probe.remove();
+      const geo = advance(cs, text);
       const diff = (right - left) - geo;
       if (Math.abs(diff) >= 0.5 && Math.abs(diff) <= 0.06 * (right - left)) lsAdd = diff / text.length;
     }
@@ -236,12 +265,12 @@
       const at = box.getBoundingClientRect();
       box.style.left = left - at.left + 'px';
       box.style.top = (tag === 'TEXTAREA' ? top - el.scrollTop : top + (height - at.height) / 2) - at.top + 'px';
-      const [n] = textNodes([box.firstChild], box, getComputedStyle(box), {});
+      const [n, ...more] = textNodes([box.firstChild], box, getComputedStyle(box), {});
       if (!n) return [];
       // An input with a height of its own ignores its line height: the browser centres the letters themselves.
       if (tag === 'INPUT' && String(el.computedStyleMap().get('height')) !== 'auto') n.ay = top + (height - n.h) / 2 + scrollY;
       if (!text) Object.assign(n, { name: 'value', text: '', w: 0 });
-      return [{ ...n, prop: 'Value' }];
+      return [{ ...n, prop: 'Value' }, ...more];
     } finally { box.remove(); }
   }
 
@@ -608,33 +637,55 @@
       border: { w: { t: w, r: w, b: w, l: w }, color: c }, opacity: 1, clip: false, layout: null };
   }
 
+  // The text of a list item's mark, with the space after it, or null for a style that has another kind of mark.
+  function markerText(el, type) {
+    if (/^"/.test(type)) return type.slice(1, -1).replace(/\\(.)/g, '$1');
+    const list = el.parentElement;
+    if (!/^(OL|UL|MENU)$/.test(list?.tagName)) return null;
+    const items = [...list.children].filter((n) => n.tagName === 'LI' && getComputedStyle(n).display === 'list-item'), step = list.reversed ? -1 : 1;
+    let n = list.reversed && !list.hasAttribute('start') ? items.length : list.start ?? 1;
+    for (const item of items) { if (item.hasAttribute('value')) n = item.value; if (item === el) break; n += step; }
+    const letters = (first, count) => { let out = ''; for (let v = n; v > 0; v = Math.floor((v - 1) / count)) out = String.fromCodePoint(first.codePointAt(0) + (v - 1) % count) + out; return out; };
+    const roman = () => { let v = n, out = ''; for (const [sign, value] of [['m', 1000], ['cm', 900], ['d', 500], ['cd', 400], ['c', 100], ['xc', 90], ['l', 50], ['xl', 40], ['x', 10], ['ix', 9], ['v', 5], ['iv', 4], ['i', 1]]) for (; v >= value; v -= value) out += sign; return out; };
+    const plain = type === 'decimal' || !/^((lower|upper)-(alpha|latin|roman)|decimal-leading-zero)$/.test(type) ? type === 'decimal' && String(n)
+      : type === 'decimal-leading-zero' ? (n < 0 ? '-' : '') + String(Math.abs(n)).padStart(2, '0')
+      : n < 1 || /roman/.test(type) && n > 3999 ? String(n) : /roman/.test(type) ? roman() : letters('a', 26);
+    return plain ? (/^upper/.test(type) ? plain.toUpperCase() : plain) + '. ' : null;
+  }
+
   // The mark of a list item has no box that a script can read. Its place follows Chromium's own rule for the font.
   function marker(el, cs, r) {
     const ms = getComputedStyle(el, '::marker'), type = cs.listStyleType, ink = color(ms.color) || '#000000';
-    if (type === 'none' || cs.listStyleImage !== 'none' || cs.listStylePosition !== 'outside' || ms.content === 'none') return [];
+    const inside = cs.listStylePosition !== 'outside', rtl = cs.direction === 'rtl';
+    if (type === 'none' || cs.listStyleImage !== 'none' || ms.content === 'none') return [];
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let first; while ((first = walker.nextNode()) && !first.data.trim());
     if (!first) return [];
     const range = document.createRange(), at = first.data.search(/\S/);
     range.setStart(first, at); range.setEnd(first, at + 1);
-    const line = range.getBoundingClientRect(), size = parseFloat(ms.fontSize), font = face(cs.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''), ms.fontWeight);
+    const line = range.getBoundingClientRect(), size = parseFloat(ms.fontSize), font = face(ms.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''), ms.fontWeight);
     ascent(ms, font.font, font.weight, size);
     const [up, down] = ascents[[font.font, font.weight, ms.fontStyle === 'italic' ? 'italic' : 'normal', R(size)].join('|')];
-    const left = r.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth) + scrollX, base = line.top + (line.height - up - down) / 2 + scrollY;
+    const left = r.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth) + scrollX, right = r.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth) + scrollX;
+    const base = line.top + (line.height - up - down) / 2 + scrollY;
     const third = Math.floor(up * 2 / 3), dot = Math.floor((third + 1) / 2);
     if (['disc', 'circle', 'square'].includes(type)) {
-      return [{ t: 'frame', name: 'marker', ax: left - third - 7, ay: base + Math.floor(3 * (up - third) / 2), w: dot, h: dot, children: [], absolute: true,
+      if (inside) return [];
+      return [{ t: 'frame', name: 'marker', ax: rtl ? right + third + 7 - dot : left - third - 7, ay: base + Math.floor(3 * (up - third) / 2), w: dot, h: dot, children: [], absolute: true,
         bg: type === 'circle' ? null : ink, border: type === 'circle' ? { w: { t: 1, r: 1, b: 1, l: 1 }, color: ink } : null,
         radius: type === 'square' ? null : [dot / 2, dot / 2, dot / 2, dot / 2], shadow: null, raster: null, opacity: 1, clip: false, layout: null }];
     }
-    if (type !== 'decimal' || !/^(OL|UL)$/.test(el.parentElement?.tagName)) return [];
-    let n = el.parentElement.start ?? 1;
-    for (const item of el.parentElement.children) { if (item.tagName !== 'LI') continue; if (item.hasAttribute('value')) n = item.value; if (item === el) break; n++; }
-    const c = document.createElement('canvas').getContext('2d');
-    c.font = `${ms.fontStyle} ${ms.fontWeight} ${ms.fontSize} ${ms.fontFamily}`;
-    const text = n + '.', lh = up + down;
-    return [{ t: 'text', name: text, text, extra: true, trunc: false, ax: left - c.measureText(text + ' ').width, ay: base, w: c.measureText(text).width, h: lh, lines: 1, absolute: true,
-      ...font, families: cs.fontFamily.split(',').map((x) => x.trim().replace(/^["']|["']$/g, '')), size, italic: ms.fontStyle === 'italic', lh, ls: 0, color: ink, align: 'left', deco: null, features: features(ms) }];
+    // Inside the item the mark stands before the first word, unless a block of its own holds that word.
+    for (let a = first.parentElement; inside && a !== el; a = a.parentElement) if (getComputedStyle(a).display !== 'inline') return [];
+    const whole = markerText(el, type), mark = whole?.trim();
+    if (!mark || inside && rtl) return [];
+    // The browser gives the digits of a mark one width, whatever the font of the list says.
+    const all = advance(ms, whole), w = advance(ms, whole.trimEnd()), lh = up + down;
+    // From right to left, the point is on the left of the number.
+    const text = rtl && whole !== mark ? mark.replace(/^(.*)\.$/, '.$1') : mark;
+    return [{ t: 'text', name: text, text, extra: true, trunc: false, ax: inside ? line.left + scrollX - all : rtl ? right + all - w : left - all, ay: base, w, h: lh, lines: 1, absolute: true,
+      ...font, families: ms.fontFamily.split(',').map((x) => x.trim().replace(/^["']|["']$/g, '')), size, italic: ms.fontStyle === 'italic', lh, ls: ms.letterSpacing === 'normal' ? 0 : parseFloat(ms.letterSpacing),
+      color: ink, align: 'left', deco: null, features: features(ms) }];
   }
 
   // Turn ::before and ::after boxes into elements, so that they are measured like any other box. A box stays

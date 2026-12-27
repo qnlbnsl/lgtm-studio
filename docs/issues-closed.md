@@ -28433,3 +28433,37 @@ The declarations are in the new table `import_empty_cells`, which PostgreSQL and
 Every deployment mode behaves in the same way.
 The checks include `TestImportWithAnEmptyInterfaceCell`, `TestEmptyCellContradictsTheRecords`, `TestInterfaceInventoryAcrossCommits`, `TestSQLiteInterfaceInventoryAcrossCommits`, `TestImportWithThreeInterfaceTeams` and `TestReviewSkipsTheRecordsOfOtherTeams`.
 Where: `src/server/internal/board/import_empty_cells.go`, `src/server/internal/board/import_agreed_screens.go`, `src/server/internal/board/ui_progress.go` and `src/server/internal/mockups/ui_inventory.go`.
+
+## 2753. The capture tool measures list numbers and text with a space at its end wrongly
+
+Found on 2026-12-27 during an import. State: closed.
+The number "1." of a list was drawn 13 pixels wide instead of 9.7, and a piece of code that ends with a space was drawn 65 pixels wide instead of 72.
+The check of the placement allows a difference of 1 pixel, and nobody can accept a failed placement.
+An import that shows numbered lists or code could therefore not be finished completely.
+
+The two faults had different causes:
+
+- Chromium's own style sheet gives every list number tabular digits, which all have the same width.
+  It does this also when the page does not ask for them, so the drawn 13 pixels were right.
+  The capture measured the number on a canvas, which knows no font features, so its width and its place were wrong.
+- The browser counts the spaces at the end of preserved text in the width, and it aligns the text with them.
+  The design tool leaves these spaces out of the width of a line.
+
+The rules are now these:
+
+- The capture measures a list number in the browser with the style of the number, which includes its digits and its letter spacing.
+- Numbers with a leading zero, letters, Roman numerals and a fixed text are captured as list marks too, as are marks inside the item, reversed lists and lists from right to left.
+  They were missing in the drawing before, or they stood on the wrong side.
+- Text with the style `font-variant-numeric` keeps its digits in the drawing.
+- The drawing replaces the spaces at the end of a line with spaces that do not break, which the design tool counts.
+- The design tool has no tab stops.
+  The capture therefore turns a tab into the spaces that take its room, and in a font with letters of different widths each part beside a tab gets its own place.
+
+The tolerance of the check did not change.
+A state with a list mark other than a dot, with a tab or with `font-variant-numeric` needs a new capture.
+A state with a space at the end of a line of preserved text needs a new capture too, because only a capture draws it again.
+An underlined text that starts or ends its line with a preserved space still differs, because Chromium does not underline that space.
+The same import also drew characters that the named font lacks as empty boxes, which is issue 2757.
+Every deployment mode behaves in the same way.
+The checks are the samples in `tools/ui-capture/samples/text.html`, which `tools/ui-capture/fidelity.test.mjs` captures, draws and compares.
+Where: `advance`, `features`, `textNodes` and `marker` in `tools/ui-capture/lib/capture.js`, and `keptSpaces` in `deploy/openpencil-tools/jsx.mjs`.
