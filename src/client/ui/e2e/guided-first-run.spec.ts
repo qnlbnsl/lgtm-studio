@@ -11,6 +11,7 @@
 // - A clone goes ahead without a signed-in agent, and Done says that its agent starts later.
 // - Agents shows what the server reports: each harness with its version or adapter and whether it is ready,
 //   the agents that the server cannot run yet as "Coming soon", and no approval card for the computer that hosts it.
+import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentService, HarnessDescriptionFailure } from '@lgtm/api/agents';
@@ -662,7 +663,8 @@ guidedTest('Agents shows the reported agents, approves the hosting computer and 
     clients.register(router);
     router.rpc(RunnerService.method.approveRunner, (body) => {
       approvals.push(body);
-      const client = body.id === host.id ? { ...host, name: body.name }
+      const client = body.id === host.id ? { ...pendingHost, name: body.name, state: RunnerState.JOINING,
+        start: { hostName: pendingHost.name, approvedAt: timestampFromMs(Date.now()) } }
         : { id: body.id, name: body.name, state: RunnerState.OFFLINE, agentLimit: 4 };
       clients.attempts.at(-1)!.send({ change: { case: 'saved', value: client } });
       return { client };
@@ -721,7 +723,12 @@ guidedTest('Agents shows the reported agents, approves the hosting computer and 
     // The computer that hosts the server is approved without a card, under the name that the card offers. The laptop,
     // which joined with a token from the Machines page, still waits for the owner.
     await expect.poll(() => approvals.map(({ id, name }) => ({ id, name }))).toEqual([{ id: 'host', name: 'Buildserver' }]);
+    // It is no machine with agents before it is ready for the first time.
     const waiting = page.getByRole('region', { name: 'Waiting for approval', ...exact });
+    await expect(waiting.getByRole('listitem')).toHaveCount(2);
+    await expect(waiting.getByRole('status')).toHaveText('Starting Buildserver…');
+    await expect(page.locator('[data-installed]')).toHaveCount(0);
+    clients.attempts.at(-1)!.send({ change: { case: 'saved', value: host } });
     await expect(waiting.getByRole('listitem')).toHaveCount(1);
     await expect(waiting).toContainText('laptop');
     await expect(waiting).not.toContainText('buildserver');

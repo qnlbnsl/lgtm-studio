@@ -3,6 +3,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { ChatScope, type Chat } from '@lgtm/api/chats';
 import { CreateRepositoryResponseSchema, type CreateRepositoryResponse } from '@lgtm/api/projects';
 import { closeDialog } from '../actions';
+import { isThisComputer } from '../data';
 import { FolderPickerDialog } from '../folder-picker';
 import { go, href } from '../lib';
 import { createRepository, repositoryIntent, requestKey } from '../server/agent-actions';
@@ -65,8 +66,9 @@ function CreateRepository({ s }: { s: State }) {
   const [scope] = useState(captureSession);
   const storage = 'repository-creation:' + scope?.url;
   const runners = s.machines.filter(runsAgents);
+  const preferred = runners.find(m => m.status === 'online' && isThisComputer(s, m)) ?? runners.find(m => m.role === 'master');
   const fresh = (): Draft => ({
-    runnerId: defaultFolderMachine(runners, runners.find(m => m.here)?.id) || runners[0]?.id || '',
+    runnerId: defaultFolderMachine(runners, preferred?.id) || runners[0]?.id || '',
     name: '', parentFolder: '', starter: false, goal: '', template: 'web',
     host: '', account: '', owner: '', public: false, createRemote: false, publish: false,
   });

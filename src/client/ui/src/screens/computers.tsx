@@ -8,7 +8,7 @@ import * as server from '../server/sync';
 import { t } from '../texts';
 import type { ComputerRequest, DialogState, State } from '../types';
 import { Dialog, registerDialog } from '../ui';
-import { offeredName } from './add-runner';
+import { nameTaken, offeredName } from './add-runner';
 import { ApprovalRoles, DEFAULT_ROLES, rolesChosen } from './tests';
 
 type Props = { s: State };
@@ -35,7 +35,7 @@ function useApproval(s: State, request: ComputerRequest | undefined, done?: () =
   const { busy, failed, run } = useAction();
   const text = typed ?? offeredName(request?.host ?? '');
   const name = text.trim();
-  const taken = s.machines.some((m) => m.name.toLowerCase() === name.toLowerCase());
+  const taken = nameTaken(s, name);
   const ready = !!request && !!name && !taken && !busy && rolesChosen(roles);
   return { text, name, taken, ready, busy, failed, roles, setTyped, setRoles,
     approve: () => { if (ready) void run((scope) => approveComputer(scope, request.id, name, roles), () => { act.toast(t('service.computers.added', { name })); done?.(); }); },

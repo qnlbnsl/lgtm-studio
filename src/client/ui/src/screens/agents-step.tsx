@@ -19,6 +19,7 @@ import { harnessId, useRegistry } from '../server/registry';
 import { SignInAttemptState, SignInMachineState, type RegistryAgent } from '@lgtm/api/signins';
 import { attemptOpen, registryIssue, registryProblemOn, type SignIn } from '../server/signins';
 import { DEFAULT_ROLES } from './tests';
+import { nameTaken } from './add-runner';
 import { WaitingMachines, offeredName } from './service';
 import { SUPPORTED, type Supported } from './harness-catalog';
 import type { JoiningRunner, Machine, State } from '../types';
@@ -315,12 +316,12 @@ function useHostApproval(s: State, personal: boolean): { host: JoiningRunner | u
   const tried = useRef(new Set<string>());
   const [errors, setErrors] = useState<Record<string, string>>({});
   useEffect(() => {
-    if (!host || tried.current.has(host.id)) return;
+    if (!host || host.start || tried.current.has(host.id)) return;
     const scope = captureSession();
     if (!scope?.isCurrent()) return;
     tried.current.add(host.id);
     const name = offeredName(host.host);
-    if (!name || s.machines.some((m) => m.name.toLowerCase() === name.toLowerCase())) {
+    if (!name || nameTaken(s, name)) {
       setErrors((e) => ({ ...e, [host.id]: t('service.pair_machine.a_machine_already_has_that_name') }));
       return;
     }
@@ -328,7 +329,8 @@ function useHostApproval(s: State, personal: boolean): { host: JoiningRunner | u
       if (scope.isCurrent()) setErrors((all) => ({ ...all, [host.id]: reason(e) }));
     });
   }, [host?.id]);
-  return { host, error: host ? errors[host.id] ?? '' : '' };
+  // Once approved, the list of waiting machines shows its first start.
+  return host && !host.start ? { host, error: errors[host.id] ?? '' } : { host: undefined, error: '' };
 }
 
 /** The agent step on a server: the agents that the server reports, and the approval of a machine that waits. */
@@ -352,7 +354,7 @@ export function ServerAgents({ s }: { s: State }) {
     {others.length > 0 && <WaitingMachines s={s} joining={others} />}
     <ComputerRequests s={s} openOnly />
   </>;
-  const empty = scanning || approving ? <span class="gs-state off"><Spinner />{t('setup.agents.looking')}</span>
+  const empty = scanning || approving || s.joining.some((j) => j.start) ? <span class="gs-state off"><Spinner />{t('setup.agents.looking')}</span>
     : s.joining.length ? t('setup.agents.after_approval') : t('auth.first_run.no_harness_detected');
   if (catalogue.loading || catalogue.error) return above;
   return <AgentsStep where={agentsWhere(s.machines)} rows={rows} registry={registry} customSoon empty={empty} above={above} />;
