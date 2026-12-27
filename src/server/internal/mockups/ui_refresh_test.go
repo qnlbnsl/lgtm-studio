@@ -103,7 +103,30 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 			return commit
 		}
 		all := &link.RecordUiInventoryRequest{Components: []*link.UiComponent{component("Button", "Default"), component("Legacy", "Default")}, Screens: []*link.UiScreen{screen("/", "Ready"), screen("/old", "Ready")}}
+		// A path with nothing to draw is finished by its reason, until its interface is declared.
+		empty := func() (rows int) {
+			t.Helper()
+			if err := tx.QueryRow(ctx, "SELECT count(*) FROM import_empty_cells WHERE project_id='import' AND cell='web' AND sprint_id='sprint' AND source_commit=$1", started).Scan(&rows); err != nil {
+				t.Fatal(err)
+			}
+			return rows
+		}
+		nothing := &link.RecordUiInventoryRequest{NothingToDraw: "It holds helpers only."}
+		for range 2 {
+			if got, why := declare("first", nothing); got == nil || len(got.Items) != 0 || empty() != 1 {
+				t.Fatal("the empty path was not saved", got, why)
+			}
+		}
+		if got, _ := declare("first", &link.RecordUiInventoryRequest{NothingToDraw: "It holds helpers only.", Components: all.Components}); got != nil {
+			t.Fatal("accepted components for an empty path")
+		}
 		first, why := declare("first", all)
+		if empty() != 0 {
+			t.Fatal("the path still counts as empty after its interface was declared")
+		}
+		if got, why := declare("first", nothing); got != nil || !strings.Contains(why, "the declared component Button") || !strings.Contains(why, "the declared route /old") || empty() != 0 {
+			t.Fatal("a path with a declared interface was called empty", why)
+		}
 		if len(first.GetItems()) != 4 || first.Total != 4 || first.NextOffset != 0 {
 			t.Fatal(first, why)
 		}

@@ -514,3 +514,9 @@ Field 4, `owner_decides`, names what the saved Extras do not approve, and the im
 Fields 8 and 9 of `EndResult` give the website the same two facts, `agreed_by_extras` and `approval_reasons`.
 Field 12 of `Statement`, `outside_extras`, marks a statement that declares a cell which the saved Extras do not import now.
 The rules are the same in every deployment mode.
+
+On 2026-12-27, an amendment to link revision 9 added field 288 of `RecordUiInventoryRequest`, `nothing_to_draw`.
+It holds the reason why a selected interface path has nothing to draw.
+A request with this field names only its cell, and its result holds no item.
+The server refuses the field when its records hold a screen or an interface component of the path, and it names them.
+The rules are the same in every deployment mode.

@@ -63,7 +63,7 @@ func builtInterface(ctx context.Context, q querier, project string, extras *web.
 	}
 	owners := map[string][]string{}
 	for _, part := range out.Parts {
-		if part.Capability != web.ImportPart_IMPORT_PART_INTERFACE || part.InventoryPending {
+		if part.Capability != web.ImportPart_IMPORT_PART_INTERFACE || part.InventoryPending || isEmptyPart(part) {
 			continue
 		}
 		if part.ComponentId != "" {

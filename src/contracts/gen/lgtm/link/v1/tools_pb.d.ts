@@ -7114,6 +7114,14 @@ export declare type RecordUiInventoryRequest = Message<"lgtm.link.v1.RecordUiInv
    * @generated from field: uint32 offset = 280;
    */
   offset: number;
+
+  /**
+   * Why the whole cell has nothing to draw, on one line of at most 300 bytes. It excludes components,
+   * screens and an offset. The server refuses it when it knows a screen or a component of the cell.
+   *
+   * @generated from field: string nothing_to_draw = 288;
+   */
+  nothingToDraw: string;
 };
 
 /**

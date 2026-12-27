@@ -27,7 +27,7 @@ func partImported(p *web.ImportProgressPart) bool {
 	}
 	switch p.Capability {
 	case web.ImportPart_IMPORT_PART_INTERFACE:
-		return (p.ScreensVerified != nil || p.ComponentsVerified != nil) &&
+		return isEmptyPart(p) || (p.ScreensVerified != nil || p.ComponentsVerified != nil) &&
 			(p.ScreensVerified == nil || verifiedMeasure(p.ScreensVerified)) &&
 			(p.ComponentsVerified == nil || verifiedMeasure(p.ComponentsVerified))
 	case web.ImportPart_IMPORT_PART_TESTS:

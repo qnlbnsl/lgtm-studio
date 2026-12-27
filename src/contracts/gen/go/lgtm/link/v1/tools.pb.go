@@ -14722,7 +14722,10 @@ type RecordUiInventoryRequest struct {
 	// Screens discovered from product routes.
 	Screens []*UiScreen `protobuf:"bytes,3,rep,name=screens,proto3" json:"screens,omitempty"`
 	// Read the items of the same saved declaration from here, as next_offset gave it. Nothing changes.
-	Offset        uint32 `protobuf:"varint,280,opt,name=offset,proto3" json:"offset,omitempty"`
+	Offset uint32 `protobuf:"varint,280,opt,name=offset,proto3" json:"offset,omitempty"`
+	// Why the whole cell has nothing to draw, on one line of at most 300 bytes. It excludes components,
+	// screens and an offset. The server refuses it when it knows a screen or a component of the cell.
+	NothingToDraw string `protobuf:"bytes,288,opt,name=nothing_to_draw,json=nothingToDraw,proto3" json:"nothing_to_draw,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -14783,6 +14786,13 @@ func (x *RecordUiInventoryRequest) GetOffset() uint32 {
 		return x.Offset
 	}
 	return 0
+}
+
+func (x *RecordUiInventoryRequest) GetNothingToDraw() string {
+	if x != nil {
+		return x.NothingToDraw
+	}
+	return ""
 }
 
 // One source component and its variants.
@@ -17962,14 +17972,15 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\tinventory\x18\x04 \x01(\v2\x1c.lgtm.v1.RepositoryInventoryR\tinventory\x12+\n" +
 	"\x11testing_candidate\x18\x05 \x01(\bR\x10testingCandidate\x12F\n" +
 	"\x0fpreview_failure\x18\x06 \x01(\v2\x1d.lgtm.v1.ImportPreviewFailureR\x0epreviewFailure\x12;\n" +
-	"\tremaining\x18\a \x01(\v2\x1d.lgtm.link.v1.ImportRemainderR\tremaining\"\xb4\x01\n" +
+	"\tremaining\x18\a \x01(\v2\x1d.lgtm.link.v1.ImportRemainderR\tremaining\"\xdd\x01\n" +
 	"\x18RecordUiInventoryRequest\x12\x12\n" +
 	"\x04cell\x18\x01 \x01(\tR\x04cell\x129\n" +
 	"\n" +
 	"components\x18\x02 \x03(\v2\x19.lgtm.link.v1.UiComponentR\n" +
 	"components\x120\n" +
 	"\ascreens\x18\x03 \x03(\v2\x16.lgtm.link.v1.UiScreenR\ascreens\x12\x17\n" +
-	"\x06offset\x18\x98\x02 \x01(\rR\x06offset\"Z\n" +
+	"\x06offset\x18\x98\x02 \x01(\rR\x06offset\x12'\n" +
+	"\x0fnothing_to_draw\x18\xa0\x02 \x01(\tR\rnothingToDraw\"Z\n" +
 	"\vUiComponent\x12\x1f\n" +
 	"\vsource_path\x18\x01 \x01(\tR\n" +
 	"sourcePath\x12\x12\n" +

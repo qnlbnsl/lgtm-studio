@@ -290,6 +290,19 @@ func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller,
 	if err != nil {
 		return nil, err
 	}
+	if req.NothingToDraw != "" {
+		if extras == nil || len(req.Components)+len(req.Screens) > 0 || req.Offset > 0 {
+			return toolRefusal(errInvalid)
+		}
+		refusal, err := board.DeclareEmptyCell(ctx, tx, c.projectID, declaringTeam(c, role), extras, req.Cell, req.NothingToDraw)
+		if err != nil {
+			return nil, err
+		}
+		if refusal != "" {
+			return previewUnavailable(refusal), nil
+		}
+		return &link.CallToolResponse{Result: &link.CallToolResponse_RecordUiInventory{RecordUiInventory: &link.RecordUiInventoryResult{}}}, nil
+	}
 	declared := uiInventory(extras, req)
 	if declared.problem != "" {
 		return previewUnavailable(declared.problem), nil
@@ -379,15 +392,16 @@ func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller,
 			}
 		}
 	}
-	team := ""
-	if role == "team_lead" {
-		team = c.agent
-	}
-	if err := saveUIItems(ctx, tx, c.repositoryID, c.projectID, req.Cell, team, commit, items, declared.gone); err != nil {
+	if err := saveUIItems(ctx, tx, c.repositoryID, c.projectID, req.Cell, declaringTeam(c, role), commit, items, declared.gone); err != nil {
 		if conflict, ok := err.(uiOwnershipConflict); ok {
 			return previewUnavailable(conflict.Error()), nil
 		}
 		return nil, err
+	}
+	if len(items) > 0 {
+		if err := board.RemoveEmptyCell(ctx, tx, c.projectID, req.Cell); err != nil {
+			return nil, err
+		}
 	}
 	for route, screens := range declared.screens {
 		if _, err := tx.Exec(ctx, "UPDATE ui_items SET screen_ids=$5 WHERE repository_id=$1 AND inventory_project=$2 AND cell=$3 AND route=$4",
@@ -412,6 +426,14 @@ func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller,
 		}
 	}
 	return reply, nil
+}
+
+// declaringTeam is the team that owns a declaration. It is empty for the Import lead.
+func declaringTeam(c caller, role string) string {
+	if role == "team_lead" {
+		return c.agent
+	}
+	return ""
 }
 
 // storedUISources returns the files at which the import recorded a component or route. A declaration

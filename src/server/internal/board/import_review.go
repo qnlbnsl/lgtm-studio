@@ -156,13 +156,19 @@ Score each distinct issue once by observed impact. Use findings like {"id":"assi
 			return r, err
 		}
 	}
-	if found {
-		text := interfaceText(states)
-		r.Brief += interfaceSummary(states, text)
+	empty, err := emptyCells(ctx, tx, project, r.Sprint)
+	if err != nil {
+		return r, err
+	}
+	if found || len(empty) > 0 {
+		text := interfaceText(states) + emptyText(empty)
+		if found {
+			r.Brief += interfaceSummary(states, text)
+		}
 		if len(r.Brief)+len(text)+len(direction)+len(history)+2 <= reviewBriefBytes {
 			r.Brief += "\n" + text
 		} else {
-			r.Brief += " It is longer than this brief. Read all of it with read_design_record kind interface and follow every next_cursor before the verdict."
+			r.Brief += " The declaration is longer than this brief. Read all of it with read_design_record kind interface and follow every next_cursor before the verdict."
 		}
 	}
 	if history != "" {

@@ -152,6 +152,14 @@ func snapshotWithEvidence(ctx context.Context, q querier, project, sprint string
 			scope.WriteString("\x00" + inventory)
 		}
 	}
+	// A declared empty path needs the review of its sprint, even of one without a drawing.
+	empty, err := emptyCells(ctx, q, project, sprint)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	if len(empty) > 0 && sprint != "" {
+		scope.WriteString("\x00" + emptyText(empty))
+	}
 	return sha256.Sum256(scope.Bytes()), nil
 }
 
@@ -319,7 +327,11 @@ func ReviewedInterface(ctx context.Context, q querier, project, worker string) (
 		return "", err
 	}
 	states, _, _, err := interfaceStates(ctx, q, project, sprint)
-	return interfaceText(states), err
+	if err != nil {
+		return "", err
+	}
+	empty, err := emptyCells(ctx, q, project, sprint)
+	return interfaceText(states) + emptyText(empty), err
 }
 
 // Check the entire agreed inventory again, including work with no board tasks.

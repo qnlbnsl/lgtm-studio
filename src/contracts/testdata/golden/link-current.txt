@@ -464,6 +464,7 @@ message lgtm.link.v1.RecordUiInventoryRequest
   2 components lgtm.link.v1.UiComponent repeated
   3 screens lgtm.link.v1.UiScreen repeated
   280 offset uint32
+  288 nothing_to_draw string
 message lgtm.link.v1.UiComponent
   1 source_path string
   2 name string

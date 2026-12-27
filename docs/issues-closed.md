@@ -28247,3 +28247,37 @@ After the end of an import, the owner can start a preview of their own again.
 Every deployment mode behaves in the same way.
 The missing limit on the memory of a preview is issue 2725.
 The checks include `TestPreviewsEndWithTheirProject`, `TestPreviewEndsWithItsFolder`, `TestLeaveStopsThePreviewsOfOneFolder`, `TestRemovedWorktreeStopsItsPreview` and `TestPreviewEndsWithItsOwner`.
+
+## 2735. An import cannot end when a selected interface path has nothing to draw
+
+Found on 2026-12-27 in a check of the Extras step. State: closed.
+The Extras step offers the interface of a component also when the first scan did not read every file that can hold a screen.
+Everything is selected by default, so such a path is on Now even when it holds no screen and no component.
+`record_ui_inventory` refused an empty declaration, so no agent could finish the path.
+The delivery then named the path as one without a drawing inventory, and the import could only end as partial.
+The import also repeated its last review without an end.
+The review of the drawing passed, the delivery refused, and the next idle turn of the Import lead asked for the same review again.
+
+A path can now be declared with nothing to draw:
+
+- `record_ui_inventory` takes the field `nothing_to_draw`, which holds the reason for the whole path.
+  Studio saves the reason with the import's source commit.
+- The delivery check, the progress, the remainder of the import and the automatic continuation treat the path as finished.
+  The Import step shows it under the finished work, without a new text.
+- Studio refuses the declaration when it knows an interface in the path, and it names what it knows.
+  It compares the declared components and routes, the agreed screens, the components of the mockup record, the screens of the Architecture map and the counts of the first scan.
+- A file that no scan read cannot contradict the declaration.
+  The independent review of the sprint therefore receives the path, the commit and the reason, and it must read the source itself.
+  A new declaration makes an accepted review of that sprint invalid.
+- A later declaration of a component or a route in the path removes the empty declaration.
+  A refresh that changes a file in the path removes it too, and it opens the sprint again.
+
+The review of the last sprint that draws the interface now names everything that the delivery still lacks.
+The sprint returns to its team with this finding, so the import does not repeat a review that cannot help.
+
+The first scan describes only the commit at which the import started.
+After a refresh, Studio compares the declaration with the other records alone.
+The declarations are in the new table `import_empty_cells`, which PostgreSQL and SQLite both have.
+Every deployment mode behaves in the same way.
+The checks include `TestImportWithAnEmptyInterfaceCell`, `TestEmptyCellContradictsTheRecords`, `TestInterfaceInventoryAcrossCommits` and `TestSQLiteInterfaceInventoryAcrossCommits`.
+Where: `src/server/internal/board/import_empty_cells.go`, `src/server/internal/board/ui_progress.go` and `src/server/internal/mockups/ui_inventory.go`.

@@ -2608,6 +2608,9 @@ message RecordUiInventoryRequest {
   repeated UiScreen screens = 3;
   // Read the items of the same saved declaration from here, as next_offset gave it. Nothing changes.
   uint32 offset = 280;
+  // Why the whole cell has nothing to draw, on one line of at most 300 bytes. It excludes components,
+  // screens and an offset. The server refuses it when it knows a screen or a component of the cell.
+  string nothing_to_draw = 288;
 }
 // One source component and its variants.
 message UiComponent {

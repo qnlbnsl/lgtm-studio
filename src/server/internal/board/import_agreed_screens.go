@@ -316,8 +316,8 @@ func (r interfaceRemainder) addTo(left *link.ImportRemainder) {
 	}
 }
 
-// lastInterfaceGap names the missing screens and states when the reviewed sprint is the last one that can
-// still capture them. Without this finding, a delivery would ask for the same review again and again.
+// lastInterfaceGap names what the delivery still lacks of the interface when the reviewed sprint is the
+// last one that can supply it. Without this finding, a delivery would ask for the same review again and again.
 func lastInterfaceGap(ctx context.Context, q querier, project, sprint string, checks []*acceptance.Check) (string, error) {
 	if !drawsInterface(checks) {
 		return "", nil
@@ -333,8 +333,7 @@ func lastInterfaceGap(ctx context.Context, q querier, project, sprint string, ch
 	if err != nil || len(nowInterface(extras)) == 0 {
 		return "", err
 	}
-	missing, err := missingInterface(ctx, q, project, extras)
-	return missing.gap(extras), err
+	return uiDeliveryGap(ctx, q, project)
 }
 
 func drawsInterface(checks []*acceptance.Check) bool {

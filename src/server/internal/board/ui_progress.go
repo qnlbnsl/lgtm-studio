@@ -77,6 +77,15 @@ func uiMeasures(ctx context.Context, q querier, project string, extras *web.Impo
 		return err
 	}
 	rows.Close()
+	empty, err := emptyCells(ctx, q, project, "")
+	if err != nil {
+		return err
+	}
+	for _, e := range empty {
+		if owners[e.Cell] {
+			out.Parts = append(out.Parts, emptyPart(e.Cell))
+		}
+	}
 	missing, err := missingInterface(ctx, q, project, extras)
 	if err != nil {
 		return err
@@ -157,6 +166,16 @@ func uiDeliveryGap(ctx context.Context, q querier, project string) (string, erro
 	if gap := uncaptured.gap(extras); gap != "" {
 		return gap, nil
 	}
+	empty, err := emptyCells(ctx, q, project, "")
+	if err != nil {
+		return "", err
+	}
+	for _, e := range empty {
+		delete(missing, e.Cell)
+	}
+	if len(missing) == 0 {
+		return "", nil
+	}
 	file, digest, err := registeredUIDrawing(ctx, q, project)
 	if err != nil {
 		return "", err
@@ -169,6 +188,9 @@ func uiDeliveryGap(ctx context.Context, q querier, project string) (string, erro
 		return "", err
 	}
 	for _, part := range out.Parts {
+		if isEmptyPart(part) {
+			continue
+		}
 		if part.ScreensVerified.GetCount()+part.ComponentsVerified.GetCount() != 1 {
 			return "The interface in " + part.Component + " still has undrawn states or checks from a different drawing.", nil
 		}
@@ -176,7 +198,7 @@ func uiDeliveryGap(ctx context.Context, q querier, project string) (string, erro
 	}
 	for _, cell := range extras.Cells {
 		if missing[cell.Component] {
-			return "The selected interface in " + cell.Component + " has no drawing inventory.", nil
+			return "The selected interface in " + cell.Component + " has no drawing inventory. Declare its components and routes with record_ui_inventory, or give nothing_to_draw the reason why it has none.", nil
 		}
 	}
 	return "", nil

@@ -19,7 +19,7 @@ func changedCells(left *link.ImportRemainder) []*web.ImportExtraChoice {
 	})
 }
 
-// releaseInterface drops the captures and checks of the changed interface cells, and returns the
+// releaseInterface drops the captures, checks and empty declarations of the changed interface cells, and returns the
 // accepted sprints that own them. The drawings stay in the repository, so a new capture keeps the
 // changes that the owner made there. An item is usable again after its next declaration, which
 // reads its source at the new commit.
@@ -36,7 +36,7 @@ func releaseInterface(ctx context.Context, tx *store.Tx, project string, changed
 	rows, err := tx.Query(ctx, `SELECT s.id,s.goal,
  coalesce((SELECT text FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='inventory' AND NOT by_owner ORDER BY number DESC LIMIT 1),''),
  EXISTS(SELECT 1 FROM ui_items i JOIN teams t ON t.id=i.inventory_team AND t.project_id=s.project_id
- WHERE i.inventory_project=s.project_id AND s.id=ANY(t.sprint_ids) AND i.cell=ANY($2))
+ WHERE i.inventory_project=s.project_id AND s.id=ANY(t.sprint_ids) AND i.cell=ANY($2)) OR EXISTS(SELECT 1 FROM import_empty_cells e WHERE e.project_id=s.project_id AND e.sprint_id=s.id AND e.cell=ANY($2))
  FROM sprints s WHERE s.project_id=$1 AND s.phase_id='done' ORDER BY s.number`, project, cells)
 	if err != nil {
 		return nil, err
@@ -54,6 +54,10 @@ func releaseInterface(ctx context.Context, tx *store.Tx, project string, changed
 		if sprint.Owns || len(registrationTargets(sprint.Goal)) > 0 && showsCells(sprint.Inventory, cells) {
 			reopened = append(reopened, sprint.ID)
 		}
+	}
+	// The changed source can hold a first screen.
+	if _, err = tx.Exec(ctx, "DELETE FROM import_empty_cells WHERE project_id=$1 AND cell=ANY($2)", project, cells); err != nil {
+		return nil, err
 	}
 	_, err = tx.Exec(ctx, `UPDATE ui_items SET source_commit='',capture=NULL,checked=false
  WHERE inventory_project=$1 AND cell=ANY($2)`, project, cells)

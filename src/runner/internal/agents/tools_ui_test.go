@@ -39,6 +39,10 @@ func TestUIImportToolScope(t *testing.T) {
 	if why != "" || req.GetRecordUiInventory().GetScreens()[0].SourcePath != "web/router.ts" {
 		t.Fatal(why)
 	}
+	req, why = toolRequest("record_ui_inventory", []byte(`{"cell":"lib","nothing_to_draw":"It only exports date helpers."}`))
+	if why != "" || req.GetRecordUiInventory().GetNothingToDraw() != "It only exports date helpers." {
+		t.Fatal(why)
+	}
 	req, why = toolRequest("decide_ui_region", []byte(`{"evidence_hash":"h","verdict":"false_positive","reason":"clock"}`))
 	if why != "" || req.GetDecideUiRegion().Verdict != link.UiVerdict_UI_VERDICT_FALSE_POSITIVE {
 		t.Fatal(why)

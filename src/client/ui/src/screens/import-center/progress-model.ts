@@ -135,7 +135,8 @@ function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
     }
     // A repository drawing can span several assignments. Its state follows
     // the recorded checks when there is no single sprint to attach to it.
-    if (!row.sprintIds && row.kind === 'interface' && !blocked && item.total) {
+    // A known total of zero is a path that was declared with nothing to draw.
+    if (!row.sprintIds && row.kind === 'interface' && !blocked && item.total !== undefined) {
       item.state = item.done === item.total ? 'done' : 'run';
     }
     if (!row.sprintIds && row.kind === 'tests') {

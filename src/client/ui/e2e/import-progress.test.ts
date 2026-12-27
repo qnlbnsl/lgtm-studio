@@ -669,3 +669,22 @@ test('the progress never falls while an import runs in its normal order, and onl
   screens.push({ id: 'page-7', sprint: 'website' });
   expect(now().overall!.pct).toBeLessThan(100);
 });
+
+test('a path with nothing to draw is done and leaves the percentage to the other paths', () => {
+  const cell = (component: string) => ({ kind: 'interface' as const, component, timing: Timing.NOW });
+  const known = (count: number, total: number) => ({ count, total, totalKnown: true });
+  const page = { kind: 'interface' as const, component: 'web', sprintId: '', directory: 'web', suite: '', screenId: 'home',
+    screensBuilt: known(1, 1), screensRecorded: known(1, 1), screensVerified: known(0, 1) };
+  const nothing = { kind: 'interface' as const, component: 'lib', sprintId: '', directory: 'lib', suite: '',
+    componentsRecorded: known(0, 0), componentsVerified: known(0, 0) };
+  const at = (parts: ProgressInput['parts']) => buildProgress({ ...empty, cells: [cell('web'), cell('lib')], parts });
+  const names = (m: ReturnType<typeof at>, id: string) => m.groups.find(g => g.id === id)?.items.map(x => x.title) ?? [];
+  expect(names(at([page]), 'done')).toEqual([]);
+  const open = at([page, nothing]);
+  expect(names(open, 'done')).toEqual(['Lib']);
+  expect(names(open, 'running')).toEqual(['Web']);
+  expect(open.overall!.pct).toBe(67);
+  const finished = at([{ ...page, screensVerified: known(1, 1) }, nothing]);
+  expect(names(finished, 'done')).toEqual(['Web', 'Lib']);
+  expect(finished.overall).toMatchObject({ pct: 100, deliverables: 2, deliverablesDone: 2 });
+});
