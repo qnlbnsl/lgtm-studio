@@ -201,6 +201,19 @@ func (f *stoppedStartFixture) reviewRefused(t *testing.T, worker StartedWorker) 
 	}
 }
 
+// agedStart is the creation of a start whose limit on the machine is near.
+const agedStart = "transaction_timestamp() - interval '101 seconds'"
+
+// leaveStuck makes the rows of a stopped worker as a server before the repair left them.
+func (f *stoppedStartFixture) leaveStuck(t *testing.T, worker StartedWorker, outcome string) {
+	t.Helper()
+	f.stop(t, f.report(t, worker), linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED)
+	f.exec(t, "UPDATE model_policy_assignments SET state='active' WHERE agent_id=$1", worker.ID)
+	f.exec(t, "UPDATE model_policy_attempts SET state='uncertain' WHERE resolution_id=$1", worker.Resolution.Id)
+	f.exec(t, `UPDATE link_commands SET outcome=$2,finished_at=transaction_timestamp(),payload=NULL,dispatched=true,sent_stream_id='stream'
+    WHERE id=$1`, worker.StartID, outcome)
+}
+
 // A stop that ends a start before its agent could work leaves no author behind (issue 2748).
 func TestStopDuringStartReleasesTheAssignment(t *testing.T) {
 	t.Parallel()
@@ -236,6 +249,17 @@ func TestStopDuringStartReleasesTheAssignment(t *testing.T) {
 			f.expect(t, first, "active", "started")
 		})
 	})
+	t.Run("end near the limit of a start proves nothing", func(t *testing.T) {
+		t.Parallel()
+		eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
+			first := f.builder(t)
+			f.exec(t, "UPDATE link_commands SET created_at="+agedStart+" WHERE id=$1", first.StartID)
+			f.stop(t, f.report(t, first), stopped)
+			f.expect(t, first, "active", "uncertain")
+			f.finishBuild(t)
+			f.reviewRefused(t, first)
+		})
+	})
 	t.Run("restart of the runner proves nothing", func(t *testing.T) {
 		t.Parallel()
 		eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
@@ -259,6 +283,7 @@ func TestSweepReleasesStoppedStarts(t *testing.T) {
 		{"failed start", "failed", "", true},
 		{"start interrupted by the end of its runner", "interrupted", "", false},
 		{"start sent twice", "failed", "UPDATE link_commands SET attempt=2 WHERE id=$1", false},
+		{"start that ended near its limit", "failed", "UPDATE link_commands SET created_at=" + agedStart + " WHERE id=$1", false},
 		{"agent with a process", "failed", "UPDATE agents SET run_id='run' WHERE start_id=$1", false},
 		{"agent that still holds its folder", "failed", "UPDATE agents SET holds_folder=true WHERE start_id=$1", false},
 	} {
@@ -266,12 +291,7 @@ func TestSweepReleasesStoppedStarts(t *testing.T) {
 			t.Parallel()
 			eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
 				first := f.builder(t)
-				f.stop(t, f.report(t, first), linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED)
-				// The rows as a server before the repair left them.
-				f.exec(t, "UPDATE model_policy_assignments SET state='active' WHERE agent_id=$1", first.ID)
-				f.exec(t, "UPDATE model_policy_attempts SET state='uncertain' WHERE resolution_id=$1", first.Resolution.Id)
-				f.exec(t, `UPDATE link_commands SET outcome=$2,finished_at=transaction_timestamp(),payload=NULL,dispatched=true,sent_stream_id='stream'
-    WHERE id=$1`, first.StartID, tc.outcome)
+				f.leaveStuck(t, first, tc.outcome)
 				if tc.change != "" {
 					f.exec(t, tc.change, first.StartID)
 				}
@@ -290,4 +310,21 @@ func TestSweepReleasesStoppedStarts(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A release that errors does not hold back the releases after it.
+func TestSweepReleasesOtherStoppedStartsAfterAnError(t *testing.T) {
+	t.Parallel()
+	eachStoppedStart(t, func(t *testing.T, f *stoppedStartFixture) {
+		broken := f.builder(t)
+		f.leaveStuck(t, broken, "failed")
+		next := f.builder(t)
+		f.leaveStuck(t, next, "failed")
+		f.exec(t, "UPDATE model_policy_agent_selections SET selection=$2 WHERE agent_id=$1", broken.ID, []byte{0xff})
+		if err := f.service.Sweep(t.Context(), time.Now()); err == nil {
+			t.Fatal("The sweep hid the error of a release.")
+		}
+		f.expect(t, broken, "active", "uncertain")
+		f.expect(t, next, "cancelled", "ended")
+	})
 }

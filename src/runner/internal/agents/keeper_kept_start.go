@@ -32,7 +32,10 @@ func (r *Runner) keptStartAction(l *lead) action {
 		if err != nil {
 			return actionFailed, err
 		}
-		return actionFailed, waitRelease(ctx, job)
+		r.mu.Lock()
+		outcome := l.unstartedOutcomeLocked()
+		r.mu.Unlock()
+		return outcome, waitRelease(ctx, job)
 	})
 }
 

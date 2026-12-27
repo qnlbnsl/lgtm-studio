@@ -157,7 +157,8 @@ ORDER BY machine_id`, now)
 // releaseStoppedStarts releases the assignments that stopped starts left behind, so that the reviews of
 // their tasks can start (issue 2748). The end of a start releases its own since then. The stored agent
 // does not keep the reason of its end, so the result of its start decides: a failed first attempt was
-// answered by the runner process that took it, and no report of that start can be lost.
+// answered by the runner process that took it, and no report of that start can be lost. The start must
+// also have ended clearly before its limit, as at its end.
 func (s *Service) releaseStoppedStarts(ctx context.Context) error {
 	if s.modelPolicy == nil {
 		return nil
@@ -169,11 +170,12 @@ JOIN model_policy_attempts o ON o.resolution_id = p.resolution_id
 JOIN link_commands c ON c.id = a.start_id
 WHERE a.state = 'stopped' AND a.run_id IS NULL AND NOT a.holds_folder
     AND p.task_id <> '' AND p.state = 'active' AND o.state = 'uncertain'
-    AND c.outcome = 'failed' AND c.attempt = 1`
+    AND c.outcome = 'failed' AND c.attempt = 1
+    AND c.finished_at < c.created_at + $1::bigint * interval '1 microsecond'`
 	type start struct{ AgentID, StartID, TaskID string }
 	var starts []start
 	if err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		rows, err := tx.Query(ctx, stuck+" ORDER BY a.id")
+		rows, err := tx.Query(ctx, stuck+" ORDER BY a.id", unworkedStartLimit.Microseconds())
 		if err != nil {
 			return err
 		}
@@ -182,6 +184,7 @@ WHERE a.state = 'stopped' AND a.run_id IS NULL AND NOT a.holds_folder
 	}); err != nil {
 		return err
 	}
+	var result error
 	for _, start := range starts {
 		released := false
 		if err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
@@ -190,21 +193,28 @@ WHERE a.state = 'stopped' AND a.run_id IS NULL AND NOT a.holds_folder
 				return err
 			}
 			var still bool
-			if err := tx.QueryRow(ctx, "SELECT EXISTS ("+stuck+" AND a.id = $1 AND a.start_id = $2)", start.AgentID, start.StartID).Scan(&still); err != nil || !still {
+			if err := tx.QueryRow(ctx, "SELECT EXISTS ("+stuck+" AND a.id = $2 AND a.start_id = $3)",
+				unworkedStartLimit.Microseconds(), start.AgentID, start.StartID).Scan(&still); err != nil || !still {
 				return err
 			}
 			var err error
 			released, err = s.releaseUnworkedStart(ctx, tx, start.AgentID, start.StartID)
 			return err
 		}); err != nil {
-			return err
+			if ctx.Err() != nil {
+				return err
+			}
+			// The other starts do not wait for this one.
+			sweepFailed(ctx, "stopped start", start.AgentID, err)
+			result = errAgentSweep
+			continue
 		}
 		if released {
 			slog.InfoContext(ctx, "The assignment of an agent that stopped before it did any work was released.",
 				"agent", start.AgentID, "start", start.StartID, "task", start.TaskID)
 		}
 	}
-	return nil
+	return result
 }
 
 type stopTarget struct {

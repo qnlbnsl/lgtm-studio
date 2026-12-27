@@ -28446,11 +28446,16 @@ The runner sends that report before it reports the end, and a model answers only
 Assignments of builders and of reviewers are released in the same way, in the write that records the end.
 An agent whose start was reported stays an author.
 An end for any other reason also keeps the assignment, because a restart of the runner can lose the report of an agent that worked.
+A start has 120 seconds on its machine, and one that reaches this limit may have written its goal.
+The server therefore releases a start only when it ended within 100 seconds of its command.
+When the keeper of an agent dies while a stop waits, the runner reports that the process ended and answers the start as interrupted.
+The agent is still shown as stopped, and it stays an author.
 
 The regular sweep of the agents repairs the tasks that were already blocked, and it writes each release to the log of the server.
-It acts only when the first attempt of the start failed, the agent is stopped without a process, and no model was observed.
+It acts only when the first attempt of the start failed within the same 100 seconds, the agent is stopped without a process, and no model was observed.
+An error at one of these tasks does not hold back the others.
 The server keeps the result of a start for seven days, so an older start is not repaired.
 The refusal of a review now names the agent that causes it.
 Every deployment mode behaves in the same way.
-The checks are `TestStopDuringStartReleasesTheAssignment` and `TestSweepReleasesStoppedStarts`, on PostgreSQL and on SQLite.
-Where: `ApplyAgentEnded` in `src/server/internal/agents/reports.go`, `releaseStoppedStarts` in `src/server/internal/agents/sweep.go`, `CancelUnworkedStart` in `src/server/internal/modelpolicy/attempt.go`, and `UnverifiedAuthor` in `src/server/internal/modelpolicy/review.go`.
+The checks are `TestStopDuringStartReleasesTheAssignment`, `TestSweepReleasesStoppedStarts` and `TestSweepReleasesOtherStoppedStartsAfterAnError`, on PostgreSQL and on SQLite, and `TestStopOfAStartWhoseKeeperDies` in the runner.
+Where: `ApplyAgentEnded` in `src/server/internal/agents/reports.go`, `releaseStoppedStarts` in `src/server/internal/agents/sweep.go`, `CancelUnworkedStart` in `src/server/internal/modelpolicy/attempt.go`, `UnverifiedAuthor` in `src/server/internal/modelpolicy/review.go`, and `startLost` in `src/runner/internal/agents/runner.go`.

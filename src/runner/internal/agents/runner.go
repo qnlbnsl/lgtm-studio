@@ -252,10 +252,13 @@ type lead struct {
 	// report carries (issue 2033). A keeper's reopened checkout does not know them.
 	roots []string
 
-	preparing      bool
-	startDone      chan struct{}
-	startNumber    chan struct{}
-	startAbort     chan struct{}
+	preparing   bool
+	startDone   chan struct{}
+	startNumber chan struct{}
+	startAbort  chan struct{}
+	// startLost says that the agent may have worked although its AgentStarted is never numbered: its
+	// keeper died without naming an end, or the report was refused. Runner.mu guards it.
+	startLost      bool
 	spawnAttempted bool
 	spawnCancel    context.CancelFunc
 	process        *guardProcess
@@ -1258,8 +1261,27 @@ func (r *Runner) finishStartupReport(ctx context.Context, l *lead, reason linkv1
 	job := r.startReleaseLocked(l, releaseEvidence{
 		Reason: l.endReason, BeforeStart: beforeStart, ErrorMessage: message, AdapterRefusal: adapterRefusal,
 	})
+	outcome := l.unstartedOutcomeLocked()
 	r.mu.Unlock()
-	return actionFailed, waitRelease(ctx, job)
+	return outcome, waitRelease(ctx, job)
+}
+
+// loseStartLocked notes that no AgentStarted of the start is numbered any more. Runner.mu is held.
+func (l *lead) loseStartLocked() {
+	select {
+	case <-l.startNumber:
+	default:
+		l.startLost = true
+	}
+}
+
+// unstartedOutcomeLocked answers the command of a start that ended without a numbered AgentStarted.
+// Runner.mu is held.
+func (l *lead) unstartedOutcomeLocked() linkv1.CommandOutcome {
+	if l.startLost {
+		return actionInterrupted
+	}
+	return actionFailed
 }
 
 func (r *Runner) safeKey(value string, limit int) bool {
@@ -1438,6 +1460,10 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 		evidence.BeforeStart = false
 	}
 	r.mu.Lock()
+	if l.startLost && evidence.Reason == reasonStopped {
+		// The server takes a stop without an AgentStarted as the proof that the agent did no work.
+		evidence.Reason = reasonExited
+	}
 	process, session, latch, native := l.process, l.session, l.stopLatch, l.native
 	kept := l.keeper != nil || l.record.kept()
 	r.mu.Unlock()
