@@ -7204,3 +7204,49 @@ The case therefore needs a limit that the owner set to four or less, or other ag
 What must hold: an import moves on by itself on each machine that can hold its leads and one more agent, or Studio says that the machine is too small before the import starts.
 Every deployment mode behaves in the same way.
 Where: `src/server/internal/agents/workers.go`, in the function `importBuilds`.
+
+## 2741. A team that waits on purpose is reported to the owner as stalled, in the form of a question
+
+Found on 2026-12-27 while Studio imported its own repository. State: open. Priority: P1. The owner plans to correct this inside Studio after the import.
+Three screen teams waited for one shared page of another team, and the Import lead held one review back on purpose.
+The leads had agreed on these waits in messages only, so the stall check could not know about them.
+Studio woke the team leads and the Import lead several times, and then opened four requests to the owner.
+Each request looked like a question of the Import lead with a field for an answer, although it asked nothing.
+An answer only reaches the Import lead, and the same request returns after a minute or two while the wait continues.
+The requests closed by themselves when the work went on.
+What must hold, part 1: a lead can record that a sprint or a review waits for a named task or sprint, and Studio wakes nobody and reports nothing while that task or sprint moves.
+A wait whose cause is itself stalled is reported once, at the cause.
+What must hold, part 2: a real stall reaches the owner as a notice without a field for an answer, only when a person can do something, and it says what that is.
+The new notice needs a picture that the owner approves before it is built.
+Every deployment mode behaves in the same way.
+Where: `recoveryWork`, `recoveryWait` and `recoverWork` in `src/server/internal/agents/recovery.go`, which reports through `AskOwner` in `src/server/internal/requests/ask_owner.go`.
+
+## 2742. One shared preview page holds back every screen team of an import
+
+Found on 2026-12-27 while Studio imported its own repository. State: open. Priority: P2.
+The three screen teams had 28 tasks ready, and none could start before the shared preview page passed its review.
+The page took 41 minutes, with one builder or one reviewer at work at a time, although the owner had allowed ten agents.
+Its first task held the whole page: the build, the sample records, the frames, the desktop stand-in and the missing-data report.
+What must hold: the shared part that other teams need is the smallest first task, and the rest of it follows while the teams already build.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/teams/roles/shipped/import-lead.md` and the briefs of the import's teams in `src/server/internal/board/`.
+
+## 2743. The installation of packages stops without progress in a builder's own worktree
+
+Found on 2026-12-27 while Studio imported its own repository. State: open. Priority: P2. The cause is not known.
+A builder ran `pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile` for the website in its own worktree.
+The command stayed at "Verifying lockfile against supply-chain policies (206 entries)" for about ten minutes, and the builder ended it.
+The team then worked in the shared checkout of its lead, so builders of one team shared one folder.
+To check first: whether the sandbox of a builder lets this step reach the package registry.
+What must hold: the installation finishes in a builder's own worktree, or it fails within a short time with its reason.
+Every deployment mode behaves in the same way.
+Where: the sandbox of an agent in `src/runner/internal/sandbox/`.
+
+## 2744. An import puts its previews into a fixed folder that the repository may not have
+
+Found on 2026-12-27 while Studio imported its own repository. State: open. Priority: P3.
+Every import may write its preview pages only to `src/frontend/mockups/`, `design/` and `docs/`.
+The website of this repository lives in `src/client/ui/`, so the import creates a new folder `src/frontend/` for its previews.
+What must hold: the folder of the previews follows the layout of the imported repository, and the teams, the checks and the pages read it from one place.
+Every deployment mode behaves in the same way.
+Where: `deliveryFolders` in `src/contracts/importpaths/delivery.go`.
