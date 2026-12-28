@@ -8,7 +8,7 @@ No entry is ever deleted.
 ## How this file is kept
 
 A new entry takes the next number after the highest number in this file and in `issues-closed.md` together.
-The highest number in use on 2026-12-28 was 2789.
+The highest number in use on 2026-12-28 was 2790.
 The entries are in number order.
 An entry stays in this file while it is open, while it waits for the owner, or while its fix is not verified.
 An entry is moved to `issues-closed.md` in a cleanup pass, after its text says where it was fixed.
@@ -83,7 +83,7 @@ There is no such entry.
 - Website: 1902, 1923, 2526, 2592.
 - Workflows: 1956, 1957, 1966.
 
-### P3: 216 entries
+### P3: 217 entries
 
 - Agents: 942, 1899, 1929, 1938, 1939, 1940, 1941, 1942, 1953, 1970, 1971, 1972, 1973, 1985, 1986, 1987, 1989, 1996, 1997, 1998, 2008, 2011, 2012, 2013, 2014, 2024, 2025, 2029, 2051, 2057, 2059, 2060, 2061, 2064, 2584, 2616, 2645, 2689, 2691, 2728.
 - Architecture: 2306, 2307, 2308, 2309, 2311, 2411, 2415, 2425, 2427, 2435, 2611, 2764.
@@ -93,7 +93,7 @@ There is no such entry.
 - Desktop: 2281, 2282, 2544, 2595.
 - Documents: 1632, 2093.
 - Git: 1173, 1685, 1976, 1981.
-- Import: 2722, 2736, 2737, 2738, 2740, 2744, 2746, 2750.
+- Import: 2722, 2736, 2737, 2738, 2740, 2744, 2746, 2750, 2790.
 - Installation: 320, 1653, 1925, 1926, 1927, 1946, 1947, 2039, 2040, 2042, 2063, 2086, 2087, 2106, 2110, 2587, 2739.
 - Models: 516, 2107, 2142, 2229, 2545, 2589.
 - Previews: 1978, 2303, 2585.
@@ -4346,3 +4346,15 @@ A stop during the save of a drawing is answered with "could not confirm", also w
 What must hold: a read waits for its turn, and an answer says what happened.
 Every deployment mode behaves in the same way.
 Where: `src/server/internal/mockups/openpencil.go` and `deploy/openpencil-tools/adapter.mjs`.
+
+## 2790. One page without a page name turns off the rule for prepared pages
+
+Priority: P3. Area: import.
+Found on 2026-12-28 by the review of the repair of issue 2787. State: open.
+The check of a link treats a parameter such as `?page=` as the choice of a prepared page only when every screen of the import has it.
+One screen without it, or a name without letters such as `?page=404`, turns the rule off, and every link that relies on it fails its check.
+An import with fewer than ten screens allows no name twice.
+An application that is routed only by such a parameter counts as prepared pages, so a control that only opens a menu passes and is listed as checked by its address only.
+What must hold: one unusual page does not change the check of the others.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/mockups/ui_links.go`.
