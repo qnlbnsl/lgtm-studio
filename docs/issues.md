@@ -7205,21 +7205,82 @@ What must hold: an import moves on by itself on each machine that can hold its l
 Every deployment mode behaves in the same way.
 Where: `src/server/internal/agents/workers.go`, in the function `importBuilds`.
 
-## 2741. A team that waits on purpose is reported to the owner as stalled, in the form of a question
+## 2741. A stall is shown to the owner as a question, again and again
 
-Found on 2026-12-27 while Studio imported its own repository. State: open. Priority: P1. The owner plans to correct this inside Studio after the import.
-Three screen teams waited for one shared page of another team, and the Import lead held one review back on purpose.
-The leads had agreed on these waits in messages only, so the stall check could not know about them.
-Studio woke the team leads and the Import lead several times, and then opened four requests to the owner.
-Each request looked like a question of the Import lead with a field for an answer, although it asked nothing.
-An answer only reaches the Import lead, and the same request returns after a minute or two while the wait continues.
-The requests closed by themselves when the work went on.
-What must hold, part 1: a lead can record that a sprint or a review waits for a named task or sprint, and Studio wakes nobody and reports nothing while that task or sprint moves.
-A wait whose cause is itself stalled is reported once, at the cause.
-What must hold, part 2: a real stall reaches the owner as a notice without a field for an answer, only when a person can do something, and it says what that is.
-The new notice needs a picture that the owner approves before it is built.
+Found on 2026-12-27 while Studio imported its own repository. State: open. Priority: P1. The owner corrects this inside Studio after the import.
+The owner decided on 2026-12-28 that a stall is not a question, and that several stalls never appear as several questions in a chat.
+
+### What happened
+
+The import had 36 questions up to 2026-12-28, and 31 of them were stall notices.
+Each one appeared in the chat of the Import lead as a question with a field for an answer, although it asked nothing.
+Up to five were open at the same time.
+Nobody had to answer any of them. Twenty-five closed by themselves.
+
+| Cause in the notice | Notices | Pieces of work |
+|---|---|---|
+| The agent did not file a result. | 12 | 2 |
+| The lead is idle and the sprint is unfinished. | 11 | 1 |
+| The review has no reviewer. | 7 | 7 |
+| The agent stopped before filing a result. | 1 | 1 |
+
+### Causes
+
+1. **A stall is sent as a question.** `recoverWork` in `src/server/internal/agents/recovery.go` calls `AskOwner` in its last step, in the name of the project lead. The website cannot tell this request from a real question.
+2. **The same stall comes back as a new question.** `superviseWork` ends a recovery as soon as its work is not stalled for one sweep, for example while the lead reads a message. This closes the question. The budget in `work_recovery_budgets` remembers that the stall was reported, so the next recovery goes directly to the step `askOwner`, and a new question appears about a minute later. A restart of Studio has the same effect.
+3. **Studio does not know about waits on purpose.** A lead that waits for another team, or holds a review back, says so only in messages. `recoveryWait` knows requests, usage limits, running tests and handed-over lists, and it does not know such a wait.
+4. **Studio does not know about a pause.** Issue 2756 describes the pause as a state of Studio.
+5. **Each piece of work reports for itself.** One cause, such as a pause, stalls several tasks and sprints, and each one asks separately.
+6. **It is early.** The steps follow each other after one minute and then two minutes, so the owner is asked about five minutes after the first sweep.
+
+### What must hold
+
+1. A stall never creates a request of the kind question, and it has no field for an answer.
+2. A project shows at most one stall notice. The notice lists every stalled piece of work and changes in place when one is added or moves again.
+3. The notice stands outside the conversation. It does not push the messages away and it does not cover the message field.
+4. The same stall of the same piece of work is announced once. A short movement or a restart of Studio does not announce it again. A new announcement needs real progress in between, as `progress` in `recovery.go` measures it.
+5. A lead can record that a sprint, a task or a review waits, with the reason and the task or sprint that it waits for. Studio wakes nobody and announces nothing while that work moves.
+6. When the awaited work stalls too, only the awaited work is announced.
+7. A pause announces nothing, and neither does finished work (issue 2756).
+8. The notice appears only when a person can do something, and it says what that is. Otherwise Studio keeps trying and writes the stall to its records.
+9. A real question of a lead stays visible while stalls are open.
+
+### Standard actions of the notice
+
+A stall has known causes, so the notice offers fixed actions and no free text.
+This list is a proposal, and the owner decides about it with the picture.
+
+| Cause | Action |
+|---|---|
+| A review has no reviewer | Start a reviewer |
+| An agent stopped or did not file a result | Start a new agent for the task |
+| A lead is idle and its sprint is unfinished | Wake the lead |
+| Any cause | Let it wait, until the work moves or until the person ends the wait |
+
+### Steps
+
+1. Draw the notice for one stall and for five stalls, in both themes, and show it to the owner. The wording and the buttons need approval before they are built.
+2. Give a stall a record of its own in place of the request. `work_recoveries` in `src/server/internal/agents/migrations/0058_work_recovery.sql` holds a `request_id` today. The contract change starts in `src/contracts/proto/lgtm/v1/`.
+3. Replace the step `askOwner` in `recoverWork` with that record, and keep it while the work moves only for a short time.
+4. Add the recorded wait to `recoveryWait`, and a tool with which a lead records and ends a wait. State the tool in the instructions of the leads.
+5. Show one notice for each project on the website, and one entry on the bell. The questions are drawn by `src/client/ui/src/screens/questions.tsx` and `src/client/ui/src/thread.tsx`.
+6. Remove `CloseRecovery` in `src/server/internal/requests/close.go` when nothing uses it. Nothing has shipped, so no old notice has to be converted.
+
+### Tests
+
+`src/server/internal/requests/recovery_test.go` and `src/server/internal/agents/stall_watch_test.go` cover the detector today.
+Each new test runs on PostgreSQL and on SQLite.
+
+1. Five stalled pieces of work give one notice with five entries and no request.
+2. A lead that works for one sweep and becomes idle again gives no second announcement.
+3. A restart of the server gives no second announcement.
+4. A sprint with a recorded wait gives no notice while the awaited sprint moves, and one notice at the awaited sprint when that one stalls.
+5. A paused import gives no notice.
+6. A stall that no agent can solve reaches the owner once, with its action, and the action works.
+7. A real question stays visible above the message field while the notice is open.
+
 Every deployment mode behaves in the same way.
-Where: `recoveryWork`, `recoveryWait` and `recoverWork` in `src/server/internal/agents/recovery.go`, which reports through `AskOwner` in `src/server/internal/requests/ask_owner.go`.
+Related issues: 2756 for the pause, 2749 for a finished team, and the feature for work that heals by itself in [the feature list](features.md).
 
 ## 2742. One shared preview page holds back every screen team of an import
 
@@ -7348,6 +7409,7 @@ What must hold: work counts as stalled only when it should move and does not.
 Paused work is shown as paused, and it causes no notice.
 Finished work is shown as finished, and it causes no notice.
 Work that waits for a place, for another team or for a decision is shown as waiting, and it names what it waits for (issue 2741).
+On 2026-12-28 a second pause of about 15 minutes gave the owner five such notices, and issue 2741 describes how a notice is to look.
 The pause of an import is a state of Studio, which a person sets and ends, and it stops new starts.
 A team that waits because of a pause stays open.
 Today Studio closes each team that was quiet for 60 minutes, so a longer pause ends the teams one after another.
