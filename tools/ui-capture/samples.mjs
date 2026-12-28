@@ -89,7 +89,7 @@ export const samples = [
     script: { route: '/layers#page', instances: [{ key: 'button', selector: '.btn.first', overrides: [{ property: 'Label', value: 'Open' }] }, { key: 'dialog', selector: '.veil .box' },
       { key: 'inner', selector: '.box .btn', overrides: [{ property: 'Label', value: 'Delete' }] }, { key: 'button', selector: '.far .btn', overrides: [{ property: 'Label', value: 'Load more' }] }] } },
   // Words with a ground on several lines, and cards whose parts touch the round corners.
-  ...['words-two', 'words-three', 'words-padded', 'words-cut', 'words-cloned', 'card-shut', 'card-thick', 'card-faint', 'card-faint-thick', 'card-open', 'card-open-thick', 'card-fit']
+  ...['words-two', 'words-three', 'words-padded', 'words-cut', 'words-cloned', 'card-shut', 'card-thick', 'card-faint', 'card-faint-thick', 'card-open', 'card-open-thick', 'card-fit', 'card-accent', 'card-low-accent', 'card-low-raised', 'card-low-nested']
     .map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/edges' } })),
   ...['tips-placed', 'tips-single'].map(id => ({ component: id, state: 'default', masters: { tip: { selector: '#tip-one section', route: '/edges' } },
     script: { selector: '#' + id, route: '/edges', instances: [{ key: 'tip', selector: `#${id} section` }] } })),

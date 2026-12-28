@@ -483,13 +483,19 @@ export function instanceBoxes(graph, instance, boxes, measure, placing = false) 
   const bound = node => node.componentPropertyReferences?.some(ref=>ref.field==='TEXT');
   function pair(parent, expected) {
     const children = graph.getChildren(parent.id);
-    let index = 0;
+    let index = 0, grounds = children.filter(n => n.name==='line ground').length;
+    expected = expected.filter(b => !b.ground || grounds-->0);
     next: for (let i=0;i<children.length;i++) {
       const child = children[i];
-      // A line of the component that the page does not have is hidden. The ground of one that only the page has is missing.
-      if (child.name!=='line ground') while (expected[index]?.ground) index++;
       let box = expected[index];
-      if (child.name==='line ground' && child.type==='FRAME' && !box?.ground || child.type==='TEXT' && child.visible===false && !bound(child)) {
+      // A line of the component that the page does not have is hidden. The ground of one that only the page has is missing.
+      const ground = child.name==='line ground' && child.type==='FRAME', at = ground && expected.findIndex((b,j) => j>=index && b.ground);
+      if (ground && at>=0 && expected.slice(index,at).every(b => b.picture)) {
+        matched.set(child,expected[at]);
+        index = at+1;
+        continue;
+      }
+      if (ground || child.type==='TEXT' && child.visible===false && !bound(child)) {
         matched.set(child,{ x:child.x,y:child.y,w:child.width,h:child.height,hidden:true });
         continue;
       }

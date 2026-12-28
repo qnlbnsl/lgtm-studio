@@ -7503,7 +7503,7 @@ The previous drawing remains in the history of the repository.
 Studio could name such a page before it draws the component again.
 Every deployment mode behaves in the same way.
 
-## 2780. Three small differences remain at words with a ground and at round borders
+## 2780. Four small differences remain at words with a ground and at round borders
 
 Found during a repair on 2026-12-28. State: open.
 The drawing now has one ground for each line of a code text, and a part of a card follows the round corner of its border.
@@ -7511,8 +7511,10 @@ These differences remain:
 
 - A placed component can break a code text into more lines than the component has.
   The additional lines then have no ground, because a placed component cannot get a layer that its component does not have.
+  The check does not see the missing ground when it has the colour of the panel around it.
 - The border of a card becomes a layer above the content when a part reaches over it.
   This layer is cut together with the card, so its outer edge is a little too light at the round corners.
+- A part with a border, a shadow or a cut of its own at a round corner of a card still covers the border there.
 - Words on several lines keep one ground around all lines when their border has several colours.
 
 What must hold: each of them looks as it does in the browser, or the check of the picture reports it.

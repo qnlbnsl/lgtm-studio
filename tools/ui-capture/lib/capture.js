@@ -1221,7 +1221,7 @@
       const boxes = instanceBoxes(el, inst);
       // The page can give the box round corners or a shadow of its own. The drawing compares them with those of the component.
       // The look is as the page shows it. The editor scales the whole component, including its own corners and shadows.
-      const p = paintOf(el, cs, r), scale = scaleOf(el), look = { radius: p.radius, shadow: p.shadow, ground: !p.rasterBg && /^#[0-9a-f]{6}$/i.test(p.bg || '') ? p.bg : null };
+      const p = paintOf(el, cs, r), scale = scaleOf(el), look = { radius: p.radius, shadow: p.shadow, ground: !p.rasterBg && /^#[0-9a-f]{6}$/i.test(p.bg || '') ? p.bg : null, edge: p.border?.w, clip: /hidden|auto|scroll|clip/.test(cs.overflowX + cs.overflowY) };
       return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, boxes, look,
         ...(scale !== 1 && { scale }), ...(!natural(el) && { scaled: [0, 0, ...transformed(el)] }), ...shown, ...abs(r), absolute: abspos }, ...pictures];
     }
@@ -1449,29 +1449,24 @@
     // border. So the border is a layer above the content when some of that reaches it. A placed component does not
     // need the layer in its measures.
     if (clips && f.border && !list && !embedded && !native) {
-      const { w } = f.border, beyond = (x, y, n) => x < f.ax + w.l - 0.01 || y < f.ay + w.t - 0.01 || x + n.w > f.ax + f.w - w.r + 0.01 || y + n.h > f.ay + f.h - w.b + 0.01;
-      // The corner of a part can lie outside of the round inner edge too. One that starts at that edge gets the same round
-      // corner, which is what the browser leaves of it. Any other one reaches the border.
-      const paints = (n) => n.bg || n.gradients || n.border || n.raster || n.shadow || n.filled || /^(image|svg|instance)$/.test(n.t), corner = (n, i) => (n.radius ?? n.look?.radius)?.[i] ?? 0;
-      const turns = (f.radius ?? []).map((q, i) => ({ i, q, h: i === 1 || i === 2 ? 'r' : 'l', v: i > 1 ? 'b' : 't' })).filter((c) => c.q > w[c.h] && c.q > w[c.v]);
-      const from = (c, x, y, n) => [c.h === 'r' ? f.ax + f.w - x - n.w : x - f.ax, c.v === 'b' ? f.ay + f.h - y - n.h : y - f.ay];
-      const fit = (n) => {
-        for (const c of turns) {
-          const [x, y] = from(c, n.ax, n.ay, n), q = R(c.q - w[c.h]);
-          if (Math.abs(x - w[c.h]) > 0.01 || Math.abs(y - w[c.v]) > 0.01 || w[c.h] !== w[c.v] || corner(n, c.i) >= q || !paints(n) && !n.clip) continue;
-          if (n.shadow || n.border?.w[c.h] && n.border.w[c.v] || !(/^(frame|image)$/.test(n.t) || n.t === 'instance' && n.look?.ground)) continue;
-          const own = n.t === 'instance' ? n.look : n;
-          own.radius = [0, 1, 2, 3].map((i) => i === c.i ? q : corner(n, i));
-        }
-        if (!n.clip) n.children?.forEach(fit);
+      const { w } = f.border, over = (x, y, n) => x < f.ax + w.l - 0.01 || y < f.ay + w.t - 0.01 || x + n.w > f.ax + f.w - w.r + 0.01 || y + n.h > f.ay + f.h - w.b + 0.01;
+      // A part that starts in a round corner between two borders gets the round corner of their inner edge, which is what the
+      // browser leaves of it. One with a border, a shadow or a cut of its own there keeps its shape, since these would bend too.
+      const turns = [['l', 't'], ['r', 't'], ['r', 'b'], ['l', 'b']].map(([h, v], i) => ({ i, h, v, q: R((f.radius?.[i] ?? 0) - w[h]) })).filter(({ h, v, q }) => w[h] && w[h] === w[v] && q > 0);
+      const fit = (n, turns) => {
+        const look = n.t === 'instance' ? n.look : n, side = look.edge ?? n.border?.w ?? {}, solid = n.bg || n.gradients || n.raster || n.border || n.shadow || /^(image|svg|instance)$/.test(n.t);
+        // Its border and its shadow can be layers in it too.
+        const parted = n.native || n.children?.some((c) => /^(border|shadow|ring)$/.test(c.name));
+        const rest = turns.filter(({ i, h, v, q }) => {
+          if (Math.abs(h === 'l' ? n.ax - f.ax - w.l : f.ax + f.w - w.r - n.ax - n.w) > 0.01 || Math.abs(v === 't' ? n.ay - f.ay - w.t : f.ay + f.h - w.b - n.ay - n.h) > 0.01) return false;
+          if (!solid) return true;
+          if (parted || look.shadow || look.clip || side[h] || side[v] || !(/^(frame|image)$/.test(n.t) || look.ground)) return false;
+          if (!(look.radius?.[i] >= q)) look.radius = [0, 1, 2, 3].map((k) => k === i ? q : look.radius?.[k] ?? 0);
+          return true;
+        });
+        if (rest.length) n.children?.forEach((c) => fit(c, rest));
       };
-      if (!ctx.measuring) kids.forEach(fit);
-      const round = (x, y, n) => turns.some((c) => [0, 1, 2, 3, 4].some((step) => {
-        const [dx, dy] = from(c, x, y, n), own = corner(n, c.i), turn = step * Math.PI / 8;
-        const u = c.q - dx - own * (1 - Math.cos(turn)), v = c.q - dy - own * (1 - Math.sin(turn));
-        return u > 0 && v > 0 && Math.hypot(u / (c.q - w[c.h]), v / (c.q - w[c.v])) > 1.01;
-      }));
-      const over = (x, y, n) => beyond(x, y, n) || turns.length && paints(n) && round(x, y, n);
+      if (!ctx.measuring && turns.length) kids.forEach((n) => fit(n, turns));
       // The parts of a placed component have their places in it.
       const inside = (x, y, n) => over(x + n.x, y + n.y, n) || (n.children || []).some((c) => inside(x + n.x, y + n.y, c));
       const reaches = (n) => over(n.ax, n.ay, n) || !n.clip && (n.children || []).some(reaches) || (n.boxes || []).some((b) => inside(n.ax, n.ay, b));
