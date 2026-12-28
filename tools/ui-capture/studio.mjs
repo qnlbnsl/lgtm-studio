@@ -370,7 +370,7 @@ async function capture(script) {
         const el = await child.frameElement();
         // Nobody misses the content of a frame that is not shown. A lazy one that has not started is far outside the visible part.
         const shown = await el.evaluate((el, idle) => el.clientWidth > 0 && el.clientHeight > 0 && !(idle && el.loading === 'lazy') &&
-          el.checkVisibility({ opacityProperty: true, visibilityProperty: true }), child.url() === 'about:blank');
+          el.checkVisibility({ opacityProperty: true, visibilityProperty: true }), !child.url() || child.url() === 'about:blank');
         await el.dispose();
         return !shown || arrived(child, false);
       }))).every(Boolean);
