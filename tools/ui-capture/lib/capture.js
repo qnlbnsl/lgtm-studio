@@ -683,6 +683,8 @@
       else shape.setAttribute('stroke', 'none');
     }
     for (const path of clone.querySelectorAll('path[d]')) if (/a/i.test(path.getAttribute('d'))) path.setAttribute('d', curves(path.getAttribute('d')));
+    // Titles and descriptions do not paint. Keep the shapes editable when these are the only extra parts.
+    clone.querySelectorAll('title, desc').forEach(n => n.remove());
     // The design tool forgets the size of an icon at a group whose transform is empty.
     clone.querySelectorAll('[transform=""]').forEach((n) => n.removeAttribute('transform'));
     if (gradients.length) clone.querySelectorAll('linearGradient, radialGradient').forEach((g) => g.remove());
@@ -1022,10 +1024,15 @@
     const r = el.getBoundingClientRect();
     if (cs.display !== 'contents' && (r.width === 0 && r.height === 0) && !el.firstElementChild) return [];
     if (cs.display !== 'contents' && !intersects(r, ctx.clip)) return [];
-    if (tag === 'svg' || tag === 'SVG') {
-      // One that only holds definitions draws nothing, and the design tool refuses it.
+    const svg = tag === 'svg' || tag === 'SVG';
+    if (svg) {
       const icon = svgSpec(el, cs);
-      return /<(path|circle|ellipse|line|polygon|polyline|rect|text|image|use|foreignObject)[\s>]/.test(icon.markup.replace(/<defs[^]*?<\/defs>/g, '')) ? [icon] : [];
+      // Keep text and other parts the editor cannot draw in a picture of this icon alone.
+      const extra = icon.markup.replace(/<\/?(?:svg|path|g|circle|ellipse|line|polygon|polyline|rect|defs|clipPath|mask|linearGradient|radialGradient|stop)(?:\s+[\w-]+="[^"<>]*")*\s*\/?>/g, '');
+      if (!extra.trim() && !/[{}]|\s(on\w+|href)=|url\((?!#)/i.test(icon.markup)) {
+        // One that only holds definitions draws nothing, and the design tool refuses it.
+        return /<(path|circle|ellipse|line|polygon|polyline|rect)[\s>]/.test(icon.markup.replace(/<defs[^]*?<\/defs>/g, '')) ? [icon] : [];
+      }
     }
     const abspos = cs.position === 'absolute' || cs.position === 'fixed';
     // A screen-reader label clipped to an empty rectangle paints no letters.
@@ -1042,8 +1049,8 @@
       return [{ t: 'image', name: el.alt || 'image', ...abs(r), src, fit: cs.objectFit }];
     }
     // The browser paints these controls itself, so no style says how they look. A picture is the true shape.
-    if (tag === 'INPUT' && ['checkbox', 'radio', 'range', 'color', 'file', 'date', 'time', 'month', 'week', 'datetime-local'].includes(el.type) && cs.appearance !== 'none' || tag === 'PROGRESS' || tag === 'METER') {
-      const f = { t: 'frame', name: nameOf(el), ...abs(r), children: [], absolute: abspos, bg: null, raster: 'uic' + (++counter), substitute: true, shadow: null, radius: null, border: null, opacity: 1, clip: false, layout: null };
+    if (svg || tag === 'INPUT' && ['checkbox', 'radio', 'range', 'color', 'file', 'date', 'time', 'month', 'week', 'datetime-local'].includes(el.type) && cs.appearance !== 'none' || tag === 'PROGRESS' || tag === 'METER') {
+      const f = { t: 'frame', name: svg ? el.getAttribute('aria-label') || 'icon' : nameOf(el), ...abs(r), children: [], absolute: abspos, bg: null, raster: 'uic' + (++counter), substitute: true, shadow: null, radius: null, border: null, opacity: 1, clip: false, layout: null };
       mark(el, 'data-uic', f.raster);
       mark(el, 'data-uic-icon', '1');
       return [f, ...outline(el, cs, r)];
