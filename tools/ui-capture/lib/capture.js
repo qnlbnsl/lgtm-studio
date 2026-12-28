@@ -1308,10 +1308,11 @@
         frame.contentDocument.documentElement.append(still);
         undo.push(() => still.remove());
       }
-      // A program that puts a text together from parts leaves a node for each part, and the browser starts
-      // each part on a step of its own. The drawing holds one text, so the picture shows one as well.
-      document.body.normalize();
+      this.join();
     },
+    /** A program that puts a text together from parts leaves a node for each part, and the browser starts each part on a
+     *  step of its own. The drawing holds one text, so the picture shows one as well. */
+    join() { document.body.normalize(); },
     /** Say that an element is an instance of a component; screens captured later place the instance. */
     markInstance(el, of, variant, text, locator) { instances.set(el, { of, variant, text, locator }); mark(el, 'data-uic-instance', of); },
     clearInstances() { instances.clear(); },

@@ -12,6 +12,7 @@
   .dashes > * { height: 44px; border: 1px dashed #5b6475; }
   #dash-table td { padding: 6px 10px; border-bottom: 1px dashed #5b6475; }
   #after-bold p { margin: 0 0 4px; font-size: 12.7px; } #after-bold code { font: 12px Mono; }
+  #late-text { font: 500 12px Inter; font-feature-settings: 'tnum'; color: #15231b; } #late-text p { margin: 0 0 4px; }
   .chip { display: inline-block; padding: 3px 10px; border: 1px dashed #5b6475; border-radius: 99px; }
 </style>
 <div id="dashes" class="dashes"><p></p><p style="border-width:2px"></p><p style="border-width:4px"></p><p style="border-width:3px;width:78px"></p>
@@ -36,6 +37,20 @@
   <p><b>Wide Plan Notes</b> · load larger results</p>
   <p>Open <i>a new</i> file, <b>then</b>
   call it off <code>title</code> if it is ill</p></div>
+<div id="late-text"></div>
 <div id="chip-one" style="padding:4px"><span class="chip">Draft</span></div>
 <div id="dash-placed" style="width:170px"><span class="chip">Waiting</span> <span class="chip">Off</span></div>
+<script>
+  // A program that puts its texts on the page, each from parts, just after the capture has stopped the page.
+  new MutationObserver((changes, watch) => {
+    watch.disconnect();
+    setTimeout(() => {
+      for (const parts of [['Screens', ' / ', 'No flows'], ['Files', ' · ', 'No', ' of ', '12', ' limits'], ['Fill', ' ', 'the', ' ', 'whole', ' ', 'list']]) {
+        const p = document.createElement('p');
+        p.append(...parts);
+        document.getElementById('late-text').append(p);
+      }
+    });
+  }).observe(document.head, { childList: true });
+</script>
 </html>
