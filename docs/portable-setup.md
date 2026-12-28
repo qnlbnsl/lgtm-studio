@@ -8,7 +8,7 @@ You need to sign in to each server separately.
 
 The file stores the browser check interval in seconds.
 It lists the built-in harnesses detected on a machine or represented by a Studio account.
-Version 1 supports Claude Code, Codex, Cursor and Antigravity.
+Version 1 supports Claude Code, Codex, Cursor, Antigravity and, since 2026-12-24, OpenCode.
 Each active repository contributes its code on the source server and a flag indicating whether you tracked it by link.
 
 The file omits repository names, branches, addresses, local paths, account details, credentials, permissions and custom text.

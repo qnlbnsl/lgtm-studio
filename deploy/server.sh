@@ -12,7 +12,7 @@ Usage: ./server.sh init | start [--lan] --confirm | stop --confirm
        ./server.sh backup --confirm | restore BACKUP_DIRECTORY --confirm
 
 init creates private settings in ../lgtm-data. It installs nothing.
-start loads five images into Docker and creates or updates a dedicated Compose
+start loads six images into Docker and creates or updates a dedicated Compose
 project with persistent storage. Its containers restart with Docker. The website
 and display ports listen on loopback. --lan exposes the website and plain
 display ports on every interface, including unencrypted traffic.

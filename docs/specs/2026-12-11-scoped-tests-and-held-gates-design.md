@@ -23,7 +23,7 @@ A full run on every change needs machines that stand ready, and a user cannot be
 
 Commit `5a2ec884` implements the first repairs for issues 2126, 2127 and 2128.
 This update comes from reading the code and regression cases.
-The [issue tracker](../issues.md#2126-a-sprint-could-skip-a-required-product-review) lists checks to run before closing them.
+The [issue tracker](../issues-closed.md#2126-a-sprint-could-skip-a-required-product-review) lists checks to run before closing them.
 
 - The [sprint review gate](../../src/server/internal/workflow/gates.go#L98) checks for a missing required product review.
 - The [task review rule](../../src/server/internal/board/reviews.go#L63) covers every completed task except reviews when agent review is enabled.
