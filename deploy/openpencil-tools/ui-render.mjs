@@ -10,13 +10,15 @@ import { shapeText } from '../core/dist/canvas/text/shape.js';
 
 // The row of pixels under each line of text.
 const baselines = new Map();
+// How large the page shows a text of a scaled part. A size that is no step of 1/64 pixel has other distances between its letters.
+const scales = new Map();
 const boxes = new Set(['FRAME', 'COMPONENT', 'INSTANCE', 'RECTANGLE']);
 
 // A browser moves the edges of every box to whole pixels before it paints, and keeps the letters'
 // baseline on one. A design tool keeps fractions and blurs the edges instead. The layers get the
 // browser's positions here, in the copy that is drawn; the document and its placement check keep
 // the fractions. No edge moves by more than half a pixel.
-function snap(graph, renderer, node, at, painted, { fonts, scaled } = {}) {
+function snap(graph, renderer, node, at, painted, { fonts, scaled, part } = {}) {
   const x = at.x + node.x, y = at.y + node.y;
   if (node.type === 'TEXT') {
     // Every line gets its own pixel row, so the lines of a paragraph are placed one by one.
@@ -27,24 +29,27 @@ function snap(graph, renderer, node, at, painted, { fonts, scaled } = {}) {
     const leading = node.textAlignHorizontal === 'RIGHT' ? 0 : (node.letterSpacing?.value ?? node.letterSpacing ?? 0) / 2;
     // A browser counts places in steps of 1/64 pixel. A saved number is a little off such a step, and
     // the letter would then go to another quarter of a pixel.
-    const start = Math.round(x * 64) / 64 - painted.x - leading;
+    const [ox, , scale] = part?.slice(4) ?? [];
+    const start = (scale ? ox + Math.round((x - ox) / scale * 64) / 64 * scale : Math.round(x * 64) / 64) - painted.x - leading;
     lines.forEach((text, i) => {
       const layer = i ? graph.createNode('TEXT', node.parentId, { ...like, childIds: [] }) : node;
-      const { top, baseline } = row(renderer, node, y + i * height, height, fonts);
+      const { top, baseline } = row(renderer, node, y + i * height, height, fonts, part);
       baselines.set(layer.id, baseline);
+      if (part?.[6]) scales.set(layer.id, part[6]);
       graph.updateNode(layer.id, { text, x: start, y: top - painted.y, height });
     });
   } else if (boxes.has(node.type) && !node.rotation) {
     // A saved edge is a little off its step of 1/64 pixel, which matters at half a pixel. No other edge moves to a
-    // step, so a box in a wrong place stays wrong. A box that the page
-    // shows larger or smaller keeps its edges between two pixels, as in the browser.
-    const free = scaled?.some(box => [x, y, node.width, node.height].every((v, i) => Math.abs(v - box[i]) < 0.01));
+    // step, so a box in a wrong place stays wrong. In a part that the page
+    // shows larger or smaller, the edges are on whole pixels before the scaling and may lie between two after it.
+    const free = scaled?.find(box => [x, y, node.width, node.height].every((v, i) => Math.abs(v - box[i]) < 0.01));
     const step = v => Math.abs(v - Math.round(v * 64) / 64) < 0.002 ? Math.round(v * 64) / 64 : v;
-    const whole = v => free ? v : Math.round(step(v)), left = whole(x), top = whole(y);
-    const width = whole(x + node.width) - left, height = whole(y + node.height) - top;
+    const [ox, oy, scale] = free?.slice(4) ?? [];
+    const whole = (v, from) => !free ? Math.round(step(v)) : scale ? from + Math.round(Math.round((v - from) / scale * 64) / 64) * scale : v, left = whole(x, ox), top = whole(y, oy);
+    const width = whole(x + node.width, ox) - left, height = whole(y + node.height, oy) - top;
     const children = graph.getChildren(node.id), kept = children.map(n => ({ x: n.x, y: n.y }));
     graph.updateNode(node.id, { x: left - painted.x, y: top - painted.y, width: Math.max(width, node.width ? 1 : 0), height: Math.max(height, node.height ? 1 : 0) });
-    children.forEach((child, i) => { child.x = kept[i].x; child.y = kept[i].y; snap(graph, renderer, child, { x, y }, { x: left, y: top }, { fonts, scaled }); });
+    children.forEach((child, i) => { child.x = kept[i].x; child.y = kept[i].y; snap(graph, renderer, child, { x, y }, { x: left, y: top }, { fonts, scaled, part: free ?? part }); });
   }
 }
 
@@ -53,14 +58,16 @@ const fontKey = node => [node.fontFamily, node.fontWeight, node.italic ? 'italic
 // The whole pixel at which a line of text starts, so that its baseline is on the browser's row. A
 // browser takes whole numbers for the ascent and the descent of the font before it centres them in
 // the line, and the capture records them. The design tool rounds the baseline inside the box.
-function row(renderer, node, top, height, fonts) {
+// In a part that the page shows larger or smaller, the row is a whole one before the scaling and after it.
+function row(renderer, node, top, height, fonts, part) {
   const line = renderer.buildParagraph({ ...node, text: 'x', styleRuns: [], lineHeight: null, textAutoResize: 'WIDTH_AND_HEIGHT' });
   try {
     line.layout(1e6);
     const metrics = line.getLineMetrics()[0], up = Math.abs(metrics.ascent), down = Math.abs(metrics.descent);
     const [a, d] = fonts?.[fontKey(node)] ?? [Math.round(up), Math.round(down)];
     // The letters start on a step of 1/64 pixel. A saved number is a little off it, which matters at half a pixel.
-    const baseline = Math.round(Math.round((top + (height - a - d) / 2) * 64) / 64 + a);
+    const [start, scale] = part?.slice(5) ?? [], from = top + (height - a - d) / 2;
+    const baseline = Math.round(scale ? start + Math.round(Math.round((from + a - start) / scale * 64) / 64) * scale : Math.round(from * 64) / 64 + a);
     return { baseline, top: baseline - Math.round((height - up - down) / 2 + up) };
   } finally { line.delete(); }
 }
@@ -134,6 +141,17 @@ function paragraphs(ck, canvas) {
   };
 }
 
+// The letters of a scaled text have the places of the natural size, as in the browser.
+function letters(ck, renderer, node) {
+  const scale = scales.get(node.id), natural = v => Math.round(v / scale * 1e4) / 1e4;
+  if (!scale) return shapeText(ck, renderer.fontProvider, node);
+  const spacing = node.letterSpacing?.value != null ? { ...node.letterSpacing, value: natural(node.letterSpacing.value) } : node.letterSpacing && natural(node.letterSpacing);
+  const line = node.lineHeight?.value != null ? { ...node.lineHeight, value: natural(node.lineHeight.value) } : node.lineHeight && natural(node.lineHeight);
+  const text = shapeText(ck, renderer.fontProvider, { ...node, fontSize: natural(node.fontSize), width: node.width / scale, height: node.height / scale, letterSpacing: spacing, lineHeight: line });
+  const shown = c => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, typeof v === 'number' ? v * scale : v]));
+  return text && { ...text, glyphs: text.glyphs.map(g => ({ ...g, x: g.x * scale, y: g.y * scale, fontSize: g.fontSize * scale, commands: g.commands?.map(shown) })) };
+}
+
 // The capture asks the browser for letters with their own shapes, not fitted to the pixels. Chromium
 // then paints the outline of each letter, at a quarter of a pixel and on a whole row. The
 // paragraph always fits its letters, so the outlines are painted here in the same way.
@@ -142,7 +160,7 @@ function outlines(ck, canvas, renderer, fonts) {
   renderer.renderText = function (target, node, fill) {
     const m = target.getTotalMatrix(), solid = !fill || fill.type === 'SOLID';
     const text = target === canvas && solid && m[0] === 1 && m[4] === 1 && !m[1] && !m[3] && !node.styleRuns.length
-      ? shapeText(ck, renderer.fontProvider, node) : null;
+      ? letters(ck, renderer, node) : null;
     if (!text?.glyphs.length || text.glyphs.some(g => !g.commands || g.emojiCodePoints)) return own.call(this, target, node, fill);
     const paint = renderer.fillPaint.copy(), [r, g, b, alpha] = paint.getColor();
     paint.setColor(ck.Color4f(r, g, b, 1));
@@ -293,7 +311,7 @@ function corners(ck, renderer) {
 export async function renderLayer(graph, root, picture) {
   const ck = await initCanvasKit(), renderer = await headlessRenderer();
   renderer.nodePaths.clear();
-  baselines.clear();
+  baselines.clear(); scales.clear();
   renderer.invalidateAllPictures();
   const page = root.parentId;
   await renderer.prepareForExport(graph, page, [root.id]);

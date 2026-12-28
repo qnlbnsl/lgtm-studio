@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Parts that lie above, below or outside of each other</title>
+<style>
+  @font-face { font-family: Inter; src: url(/fonts/inter.woff2) format("woff2"); font-weight: 100 900; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.45 Inter; color: #1d2433; background: #fff; }
+  p { margin: 0; }
+  .btn { position: relative; display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border: 1px solid #778673; border-radius: 5px; background: #fff; font-weight: 500; }
+  .btn::after { content: ''; display: none; position: absolute; width: 4px; height: 12px; background: #b3261e; }
+  .app { display: flex; height: 460px; }
+  .side { position: relative; width: 180px; padding: 16px; background: #edf1e9; border-right: 1px solid #b9c1cf; }
+  .main { flex: 1; }
+  .scroll { height: 300px; overflow: auto; padding: 16px; }
+  .far { margin-top: 600px; }
+  .veil { position: fixed; inset: 0; z-index: 76; display: grid; place-items: center; background: rgba(20, 40, 28, 0.35); }
+  .box { width: 320px; padding: 16px; border-radius: 10px; background: #fff; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); }
+  .box .btn { margin-top: 12px; }
+  .stage { position: relative; display: flex; width: 420px; height: 240px; background: #e8ede4; }
+  .bar { position: absolute; left: 10px; top: 10px; z-index: 8; padding: 4px 10px; border: 1px solid #b9c1cf; border-radius: 6px; background: #fff; }
+  .view { position: relative; flex: 1; overflow: hidden; background: #f1f4ee; }
+  .world { position: absolute; left: 0; top: 0; width: 700px; height: 340px; transform: translate(14px, 20px) scale(0.7); transform-origin: 0 0; }
+  .frame { position: absolute; inset: 0; border: 1px solid #778673; border-radius: 12px; background: rgba(247, 249, 245, 0.72); }
+  .card { position: absolute; width: 230px; padding: 10px; border: 1px solid #778673; border-radius: 8px; background: #fff; }
+  .card b { display: block; font-size: 16.4px; letter-spacing: 0.2px; }
+  #lines { width: max-content; padding: 12px; background: #f7f9f5; }
+</style>
+<div id="lines"><svg width="220" height="100" viewBox="0 0 220 100" fill="none" stroke="#778673"><defs>
+    <marker id="tip" markerUnits="userSpaceOnUse" viewBox="0 0 9 8" markerWidth="13.5" markerHeight="12" refX="8.5" refY="4" orient="auto"><path d="M0 0L9 4L0 8z" fill="context-stroke" stroke="none"/></marker>
+    <marker id="both" viewBox="0 0 10 10" markerWidth="5" markerHeight="5" refX="5" refY="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b3261e" stroke="none"/></marker></defs>
+    <path d="M10 20C80 20 80 60 150 60" stroke-width="2" marker-end="url(#tip)"/><path d="M20 80H190" stroke-width="2" marker-start="url(#both)" marker-end="url(#both)"/></svg>
+  <svg width="80" height="40" viewBox="0 0 80 40"><defs><marker id="none"><path d="M0 0h1v1z"/></marker></defs></svg></div>
+<div id="map" class="stage"><div class="bar">Tools above the map</div><div class="view"><div class="world"><div>
+  <div class="card" style="left:20px;top:60px"><b>Website</b><p>The pages that a visitor opens in the browser.</p></div>
+  <div class="card" style="left:290px;top:120px"><b>Storage</b><p>The files that every page reads and writes.</p></div></div>
+  <div><div class="frame" style="z-index:-1"></div></div></div></div></div>
+<div id="one"><span class="btn">Save</span></div>
+<div id="dialog-one"><div class="box"><p>Delete this file?</p><span class="btn">Delete</span></div></div>
+<template><div class="app"><div class="side">Files</div><div class="main"><div class="scroll"><p>A long page</p><span class="btn first">Open</span><div class="far"><span class="btn">Load more</span></div>
+  <div class="veil"><div class="box"><p>Delete this file?</p><span class="btn">Delete</span></div></div></div></div></div></template>
+<script>if (location.hash === '#page') document.body.replaceChildren(document.querySelector('template').content);</script>
+</html>
