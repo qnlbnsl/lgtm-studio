@@ -70,6 +70,8 @@ const faults = [
   ['a page inside the page is empty', 'frames', 'default', s => { delete layer(s, 'The new design').image; }],
   ['the border around a page inside the page is missing', 'frames', 'default', s => { for (const n of all(s)) if (n.edges) n.markup = n.markup.replace(/fill="[^"]+"/g, 'fill="none"'); }, true],
   ['a small copy of a page has the corners of the large one', 'zoomed', 'default', s => { layer(s, 'div.small').radius = [40, 40, 40, 40]; }],
+  ['a transparent time is black', 'times', 'default', s => { text(s, '08:55').color = '#000000'; }, true],
+  ['a cut table has no border', 'cut', 'default', s => drop(s, layer(s, 'border')), true],
   ['a canvas is empty', 'canvas', 'default', s => { delete layer(s, 'Usage').image; }],
   ['a button has the thick black border of its style', 'buttons', 'default', s => { Object.assign(layer(s, 'button'), { border: { w: { t: 2, r: 2, b: 2, l: 2 }, color: '#000000' }, radius: null }); }],
   ['a raised border has one colour', 'raised', 'default', s => { for (const n of all(s)) if (n.edges) n.markup = n.markup.replace(/fill="[^"]+"/g, 'fill="#5b6475"'); }, true],
