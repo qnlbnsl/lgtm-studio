@@ -23,6 +23,9 @@
   #small-label p { width: 152px; margin: 0; overflow: hidden; font: 600 18.35px/22px Inter; white-space: nowrap; text-overflow: ellipsis; transform: scale(0.6); transform-origin: 0 0; }
   .shade { position: relative; width: 180px; height: 44px; margin: 10px; padding: 12px; border-radius: 8px; background: #fff; box-shadow: 0 2px 6px rgba(20, 45, 25, 0.25); }
   .shade i { position: absolute; top: 8px; right: 8px; width: 12px; height: 12px; border-radius: 50%; background: #d3483f; }
+  .cards { display: flex; width: 300px; height: 40px; } .cards.grid { display: grid; grid-template-columns: 150px 150px; }
+  .cards section { width: 150px; height: 40px; background: #fff; } .cards section + section { margin-left: -18px; background: #d3483f; }
+  .cards h4 { position: relative; margin: 0; padding: 10px; background: #2457d6; color: #fff; } .cards h4.plain { position: static; background: none; }
   #shade-out i, #shade-none i { right: -4px; } #shade-none .shade { box-shadow: none; }
 </style>
 <div id="hanging-list"><div class="bar"><div class="list"></div></div></div>
@@ -36,6 +39,8 @@
 <div class="row"><span class="who" style="position: relative"><i class="face"></i><b>Ada</b></span><span>4f9a77c1d02be6538a90cc17e4</span></div>
 <div><div class="group"><i class="face" style="display: block"></i></div><div class="under">Meeting notes</div></div>
 <div><div class="group"><i class="face" style="display: block"></i></div><div class="under" style="height: 24px"><i class="face pale" style="display: block; left: 18px"></i></div></div>
+<div class="cards"><section><h4>Alpha</h4></section><section style="z-index: 1"><h4 class="plain">Beta</h4></section></div>
+<div class="cards grid"><section><h4>Alpha</h4></section><section style="z-index: 1"><h4 class="plain">Beta</h4></section></div>
 <div id="shade-in"><section class="shade">Alerts<i></i></section></div>
 <div id="shade-out"><section class="shade">Alerts<i></i></section></div>
 <div id="shade-none"><section class="shade">Alerts<i></i></section></div>

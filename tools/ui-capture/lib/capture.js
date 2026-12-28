@@ -1179,7 +1179,8 @@
     return nodes;
   }
   // Paint order: a positioned box paints above the boxes of its non-positioned siblings, and z-index orders the rest.
-  const level = (cs) => { const z = parseInt(cs.zIndex, 10); return cs.position === 'static' ? 0 : Number.isFinite(z) && z !== 0 ? z : 0.5; };
+  // A flex or grid part has an order of its own without a position.
+  const level = (cs, own) => cs.position === 'static' && !own ? 0 : parseInt(cs.zIndex, 10) || 0.5;
   // Whether the parts of an element are painted together, so that none of them can lie above a box beside it.
   const layered = (cs) => cs.position === 'fixed' || cs.position === 'sticky' || cs.position !== 'static' && cs.zIndex !== 'auto' || +cs.opacity < 1 ||
     [cs.transform, cs.scale, cs.rotate, cs.translate, cs.filter, cs.backdropFilter, cs.perspective, cs.clipPath, cs.maskImage].some((v) => v && v !== 'none') ||
@@ -1461,15 +1462,15 @@
         if (n.nodeType === 3) { if (!mute(el, cs)) run.push(n); }
         else if (n.nodeType === 1) {
           flush();
-          const ns = getComputedStyle(n), key = level(ns);
+          const ns = getComputedStyle(n), own = ordered(n, ns), key = level(ns, own);
           // A box that is fixed to the window with an order of its own paints above everything around the boxes that hold
           // it, and none of those cuts it. So a dialog lies on the whole page and not only on its own part.
           const lift = !ctx.measuring && ns.position === 'fixed' && key > 0.5 && kids !== ctx.top.kids;
           for (const item of walk(n, { ...ctx, clip: lift ? ctx.top.clip : childClip })) {
             // The parts of a box that leaves no layer of its own keep their order, unless the browser paints them together.
-            item.paint = layered(ns) ? key : item.paint || key;
+            item.paint = layered(ns) || own ? key : item.paint || key;
             if (layered(ns)) sealed.add(item);
-            else if (ordered(n, ns)) { sealed.add(item); pinned.add(item); }
+            else if (own) { sealed.add(item); pinned.add(item); }
             if (lift) { item.absolute = true; ctx.top.kids.push(item); } else kids.push(item);
           }
         }
