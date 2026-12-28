@@ -83,13 +83,13 @@ There is no such entry.
 - Website: 1902, 1923, 2526, 2592.
 - Workflows: 1956, 1957, 1966.
 
-### P3: 213 entries
+### P3: 214 entries
 
 - Agents: 942, 1899, 1929, 1938, 1939, 1940, 1941, 1942, 1953, 1970, 1971, 1972, 1973, 1985, 1986, 1987, 1989, 1996, 1997, 1998, 2008, 2011, 2012, 2013, 2014, 2024, 2025, 2029, 2051, 2057, 2059, 2060, 2061, 2064, 2584, 2616, 2645, 2689, 2691, 2728.
 - Architecture: 2306, 2307, 2308, 2309, 2311, 2411, 2415, 2425, 2427, 2435, 2611, 2764.
 - Chat: 1916, 1962, 2015, 2035, 2036, 2588.
 - Contract: 2003, 2073, 2079, 2080.
-- Design: 614, 1626, 2393, 2660, 2666, 2685, 2720, 2721, 2723, 2758, 2765, 2776, 2777, 2778.
+- Design: 614, 1626, 2393, 2660, 2666, 2685, 2720, 2721, 2723, 2758, 2765, 2776, 2777, 2778, 2780.
 - Desktop: 2281, 2282, 2544, 2595.
 - Documents: 1632, 2093.
 - Git: 1173, 1685, 1976, 1981.
@@ -4289,3 +4289,24 @@ Since 2026-12-24, it also holds OpenCode.
 What must hold: the text names every program that the download supports, and the owner sees the new text first.
 Every deployment mode behaves in the same way.
 Where: `backup.scope` in `src/client/ui/src/texts/en.json`.
+
+## 2780. Five small differences remain at words with a ground, round borders and shadows
+
+Priority: P3. Area: design.
+Found on 2026-12-28 during a repair. State: open.
+The drawing now has one ground for each line of a code text, and a part of a card follows the round corner of its border.
+These differences remain:
+
+- A placed component can break a code text into more lines than the component has.
+  The additional lines then have no ground, because a placed component cannot get a layer that its component does not have.
+  The check does not see the missing ground when it has the colour of the panel around it.
+- The border of a card becomes a layer above the content when a part reaches over it.
+  This layer is cut together with the card, so its outer edge is a little too light at the round corners.
+- A part with a border, a shadow or a cut of its own at a round corner of a card still covers the border there.
+- Words on several lines keep one ground around all lines when their border has several colours.
+- A component gives its shadow also to a part that hangs out of it, such as a list under a field.
+  A page draws this shadow in a layer of its own, but the placed copies of a component need the same layers as the component.
+
+What must hold: each of them looks as it does in the browser, or the check of the picture reports it.
+Every deployment mode behaves in the same way.
+Where: `tools/ui-capture/lib/capture.js` and `deploy/openpencil-tools/ui-spec.mjs`.

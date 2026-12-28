@@ -144,6 +144,30 @@ test('the corners of a box with a picture and a border have the pixels of the br
   }
 });
 
+test('the parts of a card leave its round border as the browser shows it', async () => {
+  // A heading with round corners of its own is cut twice by the browser, which leaves its corner a little lighter.
+  const items = await pool(samples.filter(s => /^cards?-/.test(s.component) && !/fit|accent|low/.test(s.component)), jobs, captureSample), drawn = await draw(items, { jobs });
+  for (const [i, { component, capture }] of items.entries()) {
+    const browser = decode(Buffer.from(capture.browser, 'base64')), design = decode(Buffer.from(drawn[i].renders[0], 'base64'));
+    const [card] = capture.spec.children, { picture } = capture.spec;
+    for (const x of [card.x, card.x + card.w - 10]) for (const y of [card.y, card.y + card.h - 10]) for (let v = 0; v < 10; v++) for (let u = 0; u < 10; u++) {
+      const at = ((Math.round(y + picture.y) + v) * browser.w + Math.round(x + picture.x) + u) * 4, off = Math.max(...[0, 1, 2].map(c => Math.abs(browser.data[at + c] - design.data[at + c])));
+      assert.ok(off <= 12, `The pixel ${u},${v} of ${component} is ${off} steps of colour off.`);
+    }
+  }
+});
+
+test('the straight accent of a heading stays straight in a card with round corners', async () => {
+  const item = await captureSample(samples.find(s => s.component === 'card-accent')), [{ renders }] = await draw([item], { jobs: 1 });
+  const browser = decode(Buffer.from(item.capture.browser, 'base64')), design = decode(Buffer.from(renders[0], 'base64'));
+  const { picture, children: [card] } = item.capture.spec, x = Math.round(card.x + picture.x), y = Math.round(card.y + picture.y);
+  // Beside the accent, below the arc of the border.
+  for (let v = 2; v < 12; v++) for (let u = 6; u < 14; u++) {
+    const at = ((y + v) * browser.w + x + u) * 4, off = Math.max(...[0, 1, 2].map(c => Math.abs(browser.data[at + c] - design.data[at + c])));
+    assert.ok(off <= 12, `The pixel ${u},${v} is ${off} steps of colour off.`);
+  }
+});
+
 test('a linked control follows its longer, shorter, empty and wrapped labels', async () => {
   const tabs = ['first', 'count1', 'second', 'count2'];
   const props = (names, values) => names.map((property, i) => ({ property, value: values[i] }));
