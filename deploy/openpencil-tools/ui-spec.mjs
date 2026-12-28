@@ -355,7 +355,7 @@ export function instanceBoxes(graph, instance, boxes) {
       if (bound(child)) {
         index += parts-1;
         box = box.whole ?? box;
-      } else if (box.text!=null && (child.text!==box.text || parts>1)) {
+      } else if (box.text!=null && (wrappedText(child.text,box)!==box.text || parts>1)) {
         const run = expected.slice(index,index+parts);
         if (run.every((b,j)=>children[i+j]?.text===b.text && !bound(children[i+j]))) {
           run.forEach((b,j)=>matched.set(children[i+j],b));
@@ -370,7 +370,7 @@ export function instanceBoxes(graph, instance, boxes) {
         while (wanted.startsWith(drawn+' ') && children[i+1]?.type==='TEXT' && !bound(children[i+1])) {
           drawn += ' '+children[++i].text;
         }
-        if (drawn!==wanted) return `The layer "${child.name}" in "${parent.name}" does not match the browser text ${JSON.stringify(wanted)}.`;
+        if (drawn.replaceAll('\n',' ')!==wanted.replaceAll('\n',' ')) return `The layer "${child.name}" in "${parent.name}" does not match the browser text ${JSON.stringify(wanted)}.`;
         index += parts;
         continue;
       }

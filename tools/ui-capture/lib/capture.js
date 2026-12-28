@@ -832,7 +832,7 @@
           box.trunc = n.trunc;
           if (n.text.includes('\n')) box.wrapped = n.text;
         }
-        if (n.letters) box.picture = true;
+        if (n.letters || n.unseen) box.picture = true;
         if (n.children?.length) box.children = boxes(n.children, n.ax, n.ay);
         return box;
       });
@@ -860,7 +860,7 @@
     if (tag === 'svg' || tag === 'SVG') return [svgSpec(el, cs)];
     const abspos = cs.position === 'absolute' || cs.position === 'fixed';
     // A screen-reader label clipped to an empty rectangle paints no letters.
-    if (ctx.measuring && (abspos && cs.clip === 'rect(0px, 0px, 0px, 0px)' || cs.clipPath === 'inset(50%)')) return [];
+    if (ctx.measuring && !ctx.unseen && (abspos && cs.clip === 'rect(0px, 0px, 0px, 0px)' || cs.clipPath === 'inset(50%)')) return walk(el, { ...ctx, unseen: true }).map((n) => ({ ...n, unseen: true }));
     const inst = !ctx.measuring && instances.get(el);
     if (inst) {
       const [shown, pictures] = instanceTexts(el, inst, ctx);

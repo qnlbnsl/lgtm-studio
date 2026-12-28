@@ -102,6 +102,14 @@ test('an instance keeps the separate lines beside a link and inline code', async
   assert.deepEqual(result.regions.map(r => r.element), []);
 });
 
+test('a placed component may hold a label that only a screen reader says, and wrap at another width', async () => {
+  const item = await captureSample({ component: 'spoken-story', state: 'default',
+    masters: { message: { route: '/instances', selector: '#spoken-message' } },
+    script: { route: '/instances', selector: '#spoken-story', instances: [{ key: 'message', selector: '#spoken-story section' }] } });
+  const [result] = await replay([item], { jobs: 1 });
+  assert.equal(result.placement, true, result.problem ?? result.error);
+});
+
 test('a linked control follows its longer, shorter, empty and wrapped labels', async () => {
   const tabs = ['first', 'count1', 'second', 'count2'];
   const props = (names, values) => names.map((property, i) => ({ property, value: values[i] }));
