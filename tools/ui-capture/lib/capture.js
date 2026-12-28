@@ -941,11 +941,11 @@
       const at = n.raster && !n.letters && !n.scaled && inPage(n) && [el, ...el.querySelectorAll('[data-uic]')].find((e) => e.getAttribute('data-uic') === n.raster);
       if (!at) return {};
       pictured.push([at, n.raster, at.hasAttribute('data-uic-icon')]);
-      return { own: { raster: n.raster, border: !!n.border, edged: !!n.edged, radius: !!n.radius, shadow: !!n.shadow } };
+      return { ...(n.substitute && { copied: n.name }), own: { raster: n.raster, border: !!n.border, edged: !!n.edged, radius: !!n.radius, shadow: !!n.shadow } };
     }
     function boxes(nodes, left, top) {
       return nodes.filter(n => !n.blank || values.has(plain(n.value))).map(n => {
-        const box = { t: n.t, x: P(n.ax - left), y: P(n.ay - top), w: n.w, h: n.h, ...pictureOf(n) };
+        const box = { t: n.t, x: P(n.ax - left), y: P(n.ay - top), w: n.w, h: n.h, ...(n.bg && { filled: true }), ...pictureOf(n) };
         if (n.t === 'text') {
           box.text = n.text;
           // Only a property combines the pieces. The stored layer knows if it is bound.
