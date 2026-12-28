@@ -218,6 +218,15 @@ func (r uiRegion) evidence() (string, string, string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), string(scores), verdict, nil
 }
 
+func (check *uiCheck) cacheData() (comparisons, links []byte, err error) {
+	comparisons, err = json.Marshal(check.comparisons)
+	if err != nil {
+		return nil, nil, err
+	}
+	links, err = json.Marshal(check.links)
+	return comparisons, links, err
+}
+
 func saveUICheck(ctx context.Context, tx *store.Tx, repo, key string, check uiCheck) error {
 	// Keep the prior locations until the next comparison. A rerun is a fix
 	// attempt only when an explained defect has different evidence.
@@ -314,11 +323,7 @@ func saveUICheck(ctx context.Context, tx *store.Tx, repo, key string, check uiCh
 			return e
 		}
 	}
-	saved, err := json.Marshal(check.comparisons)
-	if err != nil {
-		return err
-	}
-	links, err := json.Marshal(check.links)
+	saved, links, err := check.cacheData()
 	if err != nil {
 		return err
 	}
@@ -513,6 +518,7 @@ func (s *Service) replayUI(ctx context.Context, j *uiJob) uiReplay {
 }
 
 type checkOrigin struct {
+	locked bool
 	list   string
 	index  int
 	replay *uiReplay
@@ -575,18 +581,21 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 			return uiWorkRefusal(err)
 		}
 	}
-	// Browser work runs without the drawing lock. Recheck the file and
-	// authorization under the same lock as a save before publishing results.
-	unlock, err := s.lockUI(ctx, j)
-	if err != nil {
-		return nil, err
+	// Publish only after rechecking the drawing under the save lock.
+	// A list that has yielded twice already holds it for the entire turn.
+	if !origin.locked {
+		unlock, err := s.lockUI(ctx, j)
+		if err != nil {
+			return nil, err
+		}
+		defer unlock()
 	}
-	defer unlock()
 	current, err := s.uiFileDigest(ctx, j)
 	if err != nil {
 		return uiWorkRefusal(err)
 	}
-	if !bytes.Equal(base, current) {
+	changed := !bytes.Equal(base, current)
+	if changed && (origin.list == "" || origin.locked) {
 		return pencilRefusal(errPencilChanged)
 	}
 	var reply *pb.CallToolResponse
@@ -599,6 +608,18 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 			return e
 		} else if stopping {
 			return errUIStopping
+		}
+		if changed {
+			// Store only reusable inputs and results, never a verdict or a
+			// list receipt for a stale drawing. Their hashes are checked again
+			// against the next render, live capture, launch and destinations.
+			comparisons, links, e := check.cacheData()
+			if e != nil {
+				return e
+			}
+			_, e = tx.Exec(ctx, `UPDATE ui_items SET comparisons=$3,link_checks=$4
+                WHERE repository_id=$1 AND item_key=$2 AND inventory_project=$5 AND NOT checked`, c.repositoryID, j.Key, comparisons, links, c.projectID)
+			return e
 		}
 		again, e := uiPlan(ctx, tx, c, role, req)
 		if e == errUIMaster {
@@ -617,6 +638,12 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 		}
 		return e
 	})
+	if changed {
+		if err != nil {
+			return nil, err
+		}
+		return nil, errUIRecheck
+	}
 	if err != nil {
 		return uiRefusal(err)
 	}

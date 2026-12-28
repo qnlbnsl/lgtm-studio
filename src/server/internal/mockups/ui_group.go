@@ -223,6 +223,8 @@ func (s *Service) planGroup(ctx context.Context, l *uiList) ([]uiPart, error) {
 	return parts, nil
 }
 
+var errUIRecheck = errors.New("The drawing changed during a list check.")
+
 func (s *Service) groupTurn(ctx context.Context, l *uiList) error {
 	if l.staged > 0 {
 		return s.recoverGroup(ctx, l)
@@ -306,12 +308,22 @@ func (s *Service) groupTurn(ctx context.Context, l *uiList) error {
 			base = sum[:]
 		}
 	}
-	unlock()
-	replays.Wait()
 	if l.role != "builder" {
 		parts = parts[:len(result.Checks)]
+		if capture && len(parts) > 0 {
+			if err := s.prepareCapturedChecks(ctx, l, parts); err != nil {
+				return err
+			}
+		}
 	}
-	if err := s.checkGroup(ctx, l, parts, base, result.Checks, live, capture); err != nil {
+	// After two interrupted rounds serialize the remaining checks with
+	// saves, even if the list yields or the worker restarts.
+	locked := l.progress.DrawingChanges >= 2
+	if !locked {
+		unlock()
+	}
+	replays.Wait()
+	if err := s.checkGroup(ctx, l, parts, base, result.Checks, live, locked); err != nil {
 		return err
 	}
 	if result.NextError != "" && len(parts) == len(result.Drawings) {
@@ -336,38 +348,37 @@ func (s *Service) beginGroupCheck(ctx context.Context, l *uiList, parts []uiPart
 	})
 }
 
-func (s *Service) checkGroup(ctx context.Context, l *uiList, parts []uiPart, base []byte, checks []json.RawMessage, live []uiReplay, capture bool) error {
+func (s *Service) prepareCapturedChecks(ctx context.Context, l *uiList, parts []uiPart) error {
+	for i := range parts {
+		p := &parts[i]
+		if p.reply != nil {
+			continue
+		}
+		var fresh uiPart
+		reply, e := s.listOperation(ctx, l, p.index, true, &fresh)
+		if e != nil {
+			return e
+		}
+		if reply != nil {
+			p.reply = reply
+			continue
+		}
+		if fresh.job.Node != p.drawing.Node || fresh.job.Path != p.job.Path || fresh.job.owner != p.job.owner || fresh.job.launch != p.job.launch ||
+			!maps.Equal(fresh.job.Masters, p.job.Masters) || !maps.Equal(fresh.job.Links, p.job.Links) {
+			return errUIScope
+		}
+		*p = fresh
+	}
+	return s.beginGroupCheck(ctx, l, parts)
+}
+
+func (s *Service) checkGroup(ctx context.Context, l *uiList, parts []uiPart, base []byte, checks []json.RawMessage, live []uiReplay, locked bool) error {
 	start := l.done()
 	if l.role == "builder" {
 		for _, p := range parts {
 			l.record(p.job.Key, p.reply)
 		}
 		return nil
-	}
-	if capture {
-		for i := range parts {
-			p := &parts[i]
-			if p.reply != nil {
-				continue
-			}
-			var fresh uiPart
-			reply, e := s.listOperation(ctx, l, p.index, true, &fresh)
-			if e != nil {
-				return e
-			}
-			if reply != nil {
-				p.reply = reply
-				continue
-			}
-			if fresh.job.Node != p.drawing.Node || fresh.job.Path != p.job.Path || fresh.job.owner != p.job.owner || fresh.job.launch != p.job.launch ||
-				!maps.Equal(fresh.job.Masters, p.job.Masters) || !maps.Equal(fresh.job.Links, p.job.Links) {
-				return errUIScope
-			}
-			*p = fresh
-		}
-		if err := s.beginGroupCheck(ctx, l, parts); err != nil {
-			return err
-		}
 	}
 	limits := make(chan struct{}, 4)
 	for at := 0; at < len(parts); at += 4 {
@@ -378,7 +389,7 @@ func (s *Service) checkGroup(ctx context.Context, l *uiList, parts []uiPart, bas
 				if live != nil {
 					replay = &live[p.index-start]
 				}
-				p.reply, p.err = s.finishUICheck(ctx, p.c, l.role, p.req, p.plan, base, checks[p.index-start], checkOrigin{l.id, p.index, replay, limits})
+				p.reply, p.err = s.finishUICheck(ctx, p.c, l.role, p.req, p.plan, base, checks[p.index-start], checkOrigin{list: l.id, index: p.index, replay: replay, slots: limits, locked: locked})
 			}
 		})
 		for _, p := range wave {

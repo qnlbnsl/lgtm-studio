@@ -120,10 +120,13 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 			m.clicks++
 			if !m.wrongDestination {
 				landed = "/next"
+				if ex.Capture.Route == "/?page=home#start" {
+					landed = "/?page=home#next"
+				}
 			}
 		}
 		spec := map[string]any{"t": "frame"}
-		if ex.Capture.Route == "/" && ex.Capture.Selector == "" {
+		if (ex.Capture.Route == "/" || ex.Capture.Route == "/?page=home#start") && ex.Capture.Selector == "" {
 			spec["children"] = []any{map[string]any{"t": "frame", "name": "menu", "click": "#menu",
 				"children": []any{map[string]any{"t": "text", "name": "Next"}}}}
 		}
@@ -256,7 +259,7 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 		var layers map[string][]string
 		if meta.Arguments.Kind == "screen" {
 			node = "1:3"
-			if meta.Arguments.Capture.Script.Route == "/next" {
+			if meta.Arguments.Capture.Script.Route == "/next" || meta.Arguments.Capture.Script.Route == "/?page=receipt#next" {
 				node = "1:4"
 			} else if len(meta.Arguments.Capture.Script.Instances) > 0 {
 				placements = []*pb.UiInstanceNode{{Key: meta.Arguments.Capture.Script.Instances[0].Key, NodeId: "1:5"}}

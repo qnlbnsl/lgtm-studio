@@ -158,6 +158,22 @@ function pageLayers(graph,root) {
   return names;
 }
 
+// A numbered control can keep its node and position while its row changes.
+// Read this before replaceTree mutates the original graph.
+function layerContext(graph,root,id) {
+  function labels(node) {
+    if (node.type==='TEXT') return [node.text];
+    return graph.getChildren(node.id).flatMap(labels);
+  }
+  const layer = graph.getNode(id);
+  const own = labels(layer);
+  for (let parent=graph.getNode(layer.parentId); parent && parent.id!==root.id; parent=graph.getNode(parent.parentId)) {
+    const text = labels(parent);
+    if (parent.name || text.length>own.length) return JSON.stringify([own,parent.name,text]);
+  }
+  return JSON.stringify([own]);
+}
+
 function flowEdits(graph,root,job) {
   const layers = pageLayers(graph,root);
   const counts = new Map();
@@ -312,7 +328,8 @@ async function edit(graph,job,begin) {
           ids.forEach((node,index) => {
             onPage.add(node);
             if (Object.hasOwn(retained,node)) {
-              linked.push({name,node,index,count:ids.length});
+              const context = ids.length>1 ? layerContext(graph,old,node) : null;
+              linked.push({name,node,index,count:ids.length,context});
               delete retained[node];
             }
           });
@@ -326,9 +343,10 @@ async function edit(graph,job,begin) {
       // transfer its click. Refuse the save while the old link can be removed.
       if (linked.length) {
         const current = pageLayers(graph,old);
-        const lost = linked.filter(({name,node,index,count}) => {
+        const lost = linked.filter(({name,node,index,count,context}) => {
           const ids = current.get(name);
-          return ids?.length!==count || ids[index]!==node;
+          return ids?.length!==count || ids[index]!==node ||
+            (context!==null && layerContext(graph,old,node)!==context);
         }).map(({name,index,count}) => count===1 ? name : name+' #'+(index+1));
         if (lost.length) {
           let message = 'Remove the links with add_ui_flow before redrawing. These layers changed or disappeared: ';

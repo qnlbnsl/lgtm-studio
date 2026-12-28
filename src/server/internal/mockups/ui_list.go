@@ -38,12 +38,13 @@ type uiList struct {
 }
 
 type uiProgress struct {
-	Limit       int                 `json:"limit,omitempty"`
-	Calls       []string            `json:"calls"`
-	Retries     int                 `json:"retries,omitempty"`
-	AddressOnly map[string][]string `json:"address_only,omitempty"`
-	Passed      []string            `json:"passed"`
-	Failed      []uiFailure         `json:"failed"`
+	DrawingChanges int                 `json:"drawing_changes,omitempty"`
+	Limit          int                 `json:"limit,omitempty"`
+	Calls          []string            `json:"calls"`
+	Retries        int                 `json:"retries,omitempty"`
+	AddressOnly    map[string][]string `json:"address_only,omitempty"`
+	Passed         []string            `json:"passed"`
+	Failed         []uiFailure         `json:"failed"`
 }
 
 type uiFailure struct {
@@ -286,6 +287,10 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 	switch {
 	case errors.Is(err, errListStopped), errors.Is(err, errUIStopping):
 		l.status = "stopped"
+	case errors.Is(err, errUIRecheck):
+		// Leave the first unfinished state at the cursor. Yield this turn
+		// without spending a retry or delaying the next one.
+		l.progress.DrawingChanges++
 	case errors.Is(err, errUIOffline), errors.Is(err, errUIUnconfirmed):
 		delay = 3 * time.Second
 	case err != nil:

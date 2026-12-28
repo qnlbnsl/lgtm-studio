@@ -234,6 +234,27 @@ export async function verifyImport(request) {
   pair.Capture.spec.children.pop();
   await assert.rejects(run(pair), /add_ui_flow.*Picture.*2/);
   file = prior;
+  // A numbered button can stay at the same position while the row
+  // it belongs to changes. Both the button and row labels matter.
+  const rows = structuredClone(next);
+  rows.Capture.fonts=fonts;
+  rows.Capture.spec.children=['Alpha','Beta'].map((label,i)=>({...frame,name:'row',y:36*i,h:36,children:[
+    {...text,prop:undefined,text:label},
+    {...frame,name:'open',x:50,h:20,w:60,children:[{...text,prop:undefined,text:'Open'}]},
+  ]}));
+  const table = await run(rows);
+  rows.Snapshot=(await run({...rows,Action:'flow',Targets:{home:source.node},
+    Flow:{links:[{layer_name:'open',layer_number:2,destination_key:'home'}]}})).snapshot;
+  rows.Links = {[table.layers.open[1]]:source.node};
+  await run(rows);
+  for (const parent of [true,false]) {
+    const changed=structuredClone(rows);
+    const [a,b]=changed.Capture.spec.children;
+    if (parent) [a.children[0].text,b.children[0].text]=['Beta','Alpha'];
+    else b.children[1].children[0].text='Close';
+    await assert.rejects(run(changed), /add_ui_flow.*open #2/);
+  }
+  file=prior;
   // Change inherited content, reopen, then update the dependent screen.
   // Its explicit empty override and its placement must remain independent.
   master.Capture.spec.children.push({...text,prop:undefined,name:'Hint',text:'New',y:22});

@@ -367,3 +367,70 @@ func TestUIComparisonReuse(t *testing.T) {
 		})
 	}
 }
+
+func TestUIListDrawingChanges(t *testing.T) {
+	for _, backend := range []string{"SQLite", "PostgreSQL"} {
+		t.Run(backend, func(t *testing.T) {
+			db, peer, call, _ := uiFixture(t, backend == "PostgreSQL")
+			inv := &pb.RecordUiInventoryRequest{Cell: "web", Screens: []*pb.UiScreen{
+				{SourcePath: "web/routes.ts", Route: "/?page=home#start", States: []string{"Home"}},
+				{SourcePath: "web/routes.ts", Route: "/?page=receipt#next", States: []string{"Next"}},
+			}}
+			pages := call(uiLead, 1, &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordUiInventory{RecordUiInventory: inv}}).GetRecordUiInventory().GetItems()
+			for i, p := range pages {
+				capture := &pb.CaptureUiPageRequest{Key: p.Key, PreviewId: "preview", Script: &pb.UiPageScript{Route: p.Route}}
+				if r := call(uiLead, 2+i, &pb.CallToolRequest{Tool: &pb.CallToolRequest_CaptureUiPage{CaptureUiPage: capture}}); r.GetCaptureUiPage() == nil {
+					t.Fatal(r)
+				}
+			}
+			edit := &pb.AddUiFlowRequest{ScreenKey: pages[0].Key, Links: []*pb.UiFlow{{LayerName: "menu", DestinationKey: pages[1].Key}}}
+			if r := call(uiLead, 4, &pb.CallToolRequest{Tool: &pb.CallToolRequest_AddUiFlow{AddUiFlow: edit}}); r.GetAddUiFlow() == nil {
+				t.Fatal(r)
+			}
+			list := func(n int, args string) string {
+				r := call(uiLead, n, &pb.CallToolRequest{Tool: &pb.CallToolRequest_Openpencil{Openpencil: &pb.OpenPencilRequest{Operation: "call", Tool: "check_ui_item", ArgumentsJson: args}}})
+				if r.GetRefusal() != nil {
+					t.Fatal(r)
+				}
+				return r.GetOpenpencil().GetResultJson()
+			}
+			list(5, fmt.Sprintf(`{"list_id":"saving","states":[{"key":%q},{"key":%q}]}`, pages[0].Key, pages[1].Key))
+			peer.comparator = strings.Repeat("a", 64)
+			for round := range 3 {
+				// A different save lands during the first two browser waves. Restart
+				// the worker to require a durable cursor and cache.
+				svc := mockups.New(mockups.Options{Store: db, Machines: peer, EditorToolsURL: "http://editor", EditorTransport: peer})
+				peer.during = func() {
+					if round < 2 {
+						peer.doc = []byte(fmt.Sprintf("new revision %d", round))
+					}
+				}
+				if busy, err := svc.StepUILists(t.Context()); !busy || err != nil {
+					t.Fatal(round, busy, err)
+				}
+				result := list(6+round, `{"list_id":"saving"}`)
+				if !strings.Contains(result, `"failed_count":0`) || round < 2 && !strings.Contains(result, `"queued"`) || round == 2 && !strings.Contains(result, `"passed_count":2`) {
+					t.Fatal(round, result)
+				}
+				if round == 2 && !strings.Contains(result, `"address_only"`) {
+					t.Fatal("lost the prepared-page result", result)
+				}
+				if peer.clicks != 1 || peer.compares != 2 {
+					t.Fatal(round, peer.clicks, peer.compares)
+				}
+			}
+			// A newly declared ordinary route invalidates the earlier
+			// address-only success, even if the clicked page is unchanged.
+			inv.Screens = append(inv.Screens, &pb.UiScreen{SourcePath: "web/routes.ts", Route: "/next", States: []string{"Other"}})
+			if r := call(uiLead, 9, &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordUiInventory{RecordUiInventory: inv}}); r.GetRefusal() != nil {
+				t.Fatal(r)
+			}
+			check := &pb.CheckUiItemRequest{Key: pages[0].Key}
+			r := call(uiLead, 10, &pb.CallToolRequest{Tool: &pb.CallToolRequest_CheckUiItem{CheckUiItem: check}})
+			if r.GetCheckUiItem() == nil || r.GetCheckUiItem().InteractionOk || peer.clicks != 2 {
+				t.Fatal("reused a disallowed address-only match", r, peer.clicks)
+			}
+
+		})
+	}
+}

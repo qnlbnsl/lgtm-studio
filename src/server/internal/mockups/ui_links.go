@@ -10,7 +10,9 @@ import (
 	"maps"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
+	"unicode"
 
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -63,46 +65,110 @@ type uiLinkCheck struct {
 	AddressOnly string `json:"address_only,omitempty"`
 }
 
-func linkDestination(source, actual uiCapture, want uiDestination) (ok, addressOnly bool) {
-	if len(actual.State) == 0 || len(want.state) == 0 || actual.Landed == source.Landed && bytes.Equal(actual.State, source.State) {
+// A prepared preview serves named samples at one path. A selector must
+// identify a distinct page throughout this import, even on unlinked screens.
+// Numeric pagination and record numbers are not page names.
+func preparedParameters(routes []string) []string {
+	if len(routes) < 2 {
+		return nil
+	}
+	candidates := map[string]map[string]bool{}
+	var path string
+	for i, route := range routes {
+		u, q := linkAddress(route)
+		if u == nil {
+			return nil
+		}
+		if i == 0 {
+			path = u.EscapedPath()
+			for name := range q {
+				if name != "" {
+					candidates[name] = map[string]bool{}
+				}
+			}
+		}
+		if u.EscapedPath() != path {
+			return nil
+		}
+		for name, seen := range candidates {
+			value := q.Get(name)
+			if len(q[name]) != 1 || seen[value] || strings.IndexFunc(value, unicode.IsLetter) < 0 {
+				delete(candidates, name)
+				continue
+			}
+			seen[value] = true
+		}
+		if len(candidates) == 0 {
+			return nil
+		}
+	}
+	return slices.Sorted(maps.Keys(candidates))
+}
+
+func linkAddress(route string) (*url.URL, url.Values) {
+	u, err := url.Parse(route)
+	if err != nil || u.IsAbs() || u.Host != "" || u.Path == "" {
+		return nil, nil
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return nil, nil
+	}
+	return u, q
+}
+
+// The last of the nine fields recorded per control by studio.mjs is
+// focus-visible. Clicking a dead button can change that field alone.
+func sameWithoutFocus(a, b json.RawMessage) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	var left, right [][]json.RawMessage
+	if json.Unmarshal(a, &left) != nil || json.Unmarshal(b, &right) != nil || len(left) != len(right) {
+		return false
+	}
+	for i, row := range left {
+		if len(row) != 9 || len(right[i]) != 9 || !slices.EqualFunc(row[:8], right[i][:8], func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
+			return false
+		}
+	}
+	return true
+}
+
+func linkDestination(source, actual uiCapture, want uiDestination, prepared []string) (ok, addressOnly bool) {
+	if len(actual.State) == 0 || len(want.state) == 0 {
+		return false, false
+	}
+	same := actual.Landed == source.Landed
+	if same && sameWithoutFocus(actual.State, source.State) {
 		return false, false
 	}
 	if actual.Landed == want.route {
+		if same {
+			return sameWithoutFocus(actual.State, want.state), false
+		}
 		return bytes.Equal(actual.State, want.state), false
 	}
-	// Ignore only parameters present on both samples, different between
-	// them and still set to the source value after clicking.
-	parse := func(route string) (*url.URL, url.Values) {
-		u, err := url.Parse(route)
-		if err != nil || u.IsAbs() || u.Host != "" || u.Path == "" {
-			return nil, nil
-		}
-		q, err := url.ParseQuery(u.RawQuery)
-		if err != nil {
-			return nil, nil
-		}
-		return u, q
+	if len(prepared) == 0 {
+		return false, false
 	}
-	from, a := parse(source.Landed)
-	to, b := parse(want.route)
-	got, c := parse(actual.Landed)
+	from, a := linkAddress(source.Landed)
+	to, b := linkAddress(want.route)
+	got, c := linkAddress(actual.Landed)
 	if from == nil || to == nil || got == nil {
 		return false, false
 	}
-	prepared := false
-	for name, v := range a {
-		if b.Has(name) && !slices.Equal(v, b[name]) && slices.Equal(v, c[name]) {
-			prepared = true
+	ignored := false
+	for _, name := range prepared {
+		if a.Has(name) && b.Has(name) && !slices.Equal(a[name], b[name]) && slices.Equal(a[name], c[name]) {
+			ignored = true
 			delete(a, name)
 			delete(b, name)
 			delete(c, name)
 		}
 	}
-	if !prepared {
-		return false, false
-	}
 	from.RawQuery, to.RawQuery, got.RawQuery = a.Encode(), b.Encode(), c.Encode()
-	if got.String() != to.String() || from.String() == to.String() && bytes.Equal(source.State, actual.State) {
+	if !ignored || got.String() != to.String() || from.String() == to.String() && sameWithoutFocus(source.State, actual.State) {
 		return false, false
 	}
 	return true, true
@@ -176,7 +242,7 @@ func (s *Service) uiInteractions(ctx context.Context, j *uiJob, live uiCapture, 
 	}
 	// Bind each success to the selected launch, saved and live page, source
 	// and destination. A new link on this screen need not replay its siblings.
-	page, _ := json.Marshal([]any{j.launch, j.Capture.Preview, j.captureHash, sha256.Sum256(live.Spec), sha256.Sum256(live.Browser)})
+	page, _ := json.Marshal([]any{j.launch, j.prepared, j.Capture.Preview, j.captureHash, sha256.Sum256(live.Spec), sha256.Sum256(live.Browser)})
 	ids := slices.Sorted(maps.Keys(j.destinations))
 	checks := make([]uiLinkCheck, len(ids))
 	if slots == nil {
@@ -221,7 +287,7 @@ func (s *Service) uiInteractions(ctx context.Context, j *uiJob, live uiCapture, 
 				})
 				return
 			}
-			ok, limited := linkDestination(live, actual, dest)
+			ok, limited := linkDestination(live, actual, dest, j.prepared)
 			if !ok {
 				checks[i].Problem = uiSentence(fmt.Sprintf("Link %q landed on %q. Expected %q and its recorded state. A click must change the address or state.", click.name, actual.Landed, dest.route))
 				return

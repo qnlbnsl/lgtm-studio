@@ -30,6 +30,8 @@ func TestUILinkDestination(t *testing.T) {
 		{source, target, target, "saved", true, false},
 		{source, "/?page=dialog&lang=en#/inbox", source, "live", true, true},
 		{source, "/?page=dialog&lang=en#/inbox", source, "initial", false, false},
+		{"/orders?page=1", "/orders?page=2", "/orders?page=1", "menu", false, false},
+		{"/orders?id=1", "/detail?id=2", "/detail?id=1", "live", false, false},
 		{"/", "/next", "/next", "live", false, false},
 		{"/", "/next", "/next", "saved", true, false},
 		{"/", "/", "/", "initial", false, false},
@@ -37,7 +39,7 @@ func TestUILinkDestination(t *testing.T) {
 		start := uiCapture{Landed: tt.from, State: []byte("initial")}
 		actual := uiCapture{Landed: tt.landed, State: []byte(tt.state)}
 		want := uiDestination{route: tt.want, state: []byte("saved")}
-		if ok, limited := linkDestination(start, actual, want); ok != tt.ok || limited != tt.limited {
+		if ok, limited := linkDestination(start, actual, want, preparedParameters([]string{tt.from, tt.want})); ok != tt.ok || limited != tt.limited {
 			t.Errorf("%+v got %v %v", tt, ok, limited)
 		}
 	}
@@ -85,7 +87,7 @@ func TestUILinkConcurrency(t *testing.T) {
 		m := &clickMachine{calls: map[string]int{}}
 		s := New(Options{Machines: m})
 		var root clickLayer
-		j := &uiJob{destinations: map[string]uiDestination{}, Capture: uiCapture{Landed: "/?page=a#source", State: []byte(`["initial"]`), Script: &pb.UiPageScript{Hover: "#ready", Focus: "input", Clicks: []string{"#open"}}}}
+		j := &uiJob{prepared: []string{"page"}, destinations: map[string]uiDestination{}, Capture: uiCapture{Landed: "/?page=a#source", State: []byte(`["initial"]`), Script: &pb.UiPageScript{Hover: "#ready", Focus: "input", Clicks: []string{"#open"}}}}
 		var ids []string
 		for i := range 9 {
 			id := fmt.Sprintf("id%d", i)
@@ -123,4 +125,34 @@ func TestUILinkConcurrency(t *testing.T) {
 			t.Fatal("reused a different source", m.calls)
 		}
 	})
+}
+
+func TestUILinkFocusOnly(t *testing.T) {
+	start := uiCapture{Landed: "/?page=first", State: []byte(`[["BUTTON","open",null,null,null,null,null,false,false]]`)}
+	actual := uiCapture{Landed: start.Landed, State: []byte(`[["BUTTON","open",null,null,null,null,null,false,true]]`)}
+	for _, route := range []string{start.Landed, "/?page=second"} {
+		if ok, _ := linkDestination(start, actual, uiDestination{route: route, state: actual.State}, []string{"page"}); ok {
+			t.Error("focus counted as navigation", route)
+		}
+	}
+}
+
+func TestUIPreparedInventory(t *testing.T) {
+	const first = "/?sample=alpha&lang=en#list"
+	const second = "/?sample=beta&lang=en#next"
+	for _, tc := range []struct {
+		third  string
+		accept bool
+	}{
+		{"/?sample=gamma&lang=en#next", true},
+		{"/?lang=en#other", false},
+		{"/?sample=beta&lang=en#other", false},
+		{"/?sample=gamma&sample=delta#other", false},
+		{"/different?sample=gamma#other", false},
+	} {
+		names := preparedParameters([]string{first, second, tc.third})
+		if tc.accept && (len(names) != 1 || names[0] != "sample") || !tc.accept && len(names) > 0 {
+			t.Errorf("%s: %v", tc.third, names)
+		}
+	}
 }

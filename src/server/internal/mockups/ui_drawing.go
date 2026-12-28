@@ -80,6 +80,7 @@ type uiJob struct {
 	Flow                                          *pb.AddUiFlowRequest
 	Capture                                       uiCapture
 	destinations                                  map[string]uiDestination
+	prepared                                      []string
 	pending                                       []byte
 	blocked                                       *web.ImportPreviewFailure
 	owner                                         place
@@ -497,6 +498,17 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 		}
 		if err := rows.Err(); err != nil {
 			return nil, err
+		}
+		if len(job.destinations) > 0 && strings.Contains(item.Route, "?") {
+			inventory, err := tx.Query(ctx, `SELECT DISTINCT route FROM ui_items WHERE repository_id=$1 AND inventory_project=$2 AND route<>''`, c.repositoryID, c.projectID)
+			if err != nil {
+				return nil, err
+			}
+			routes, err := pgx.CollectRows(inventory, pgx.RowTo[string])
+			if err != nil {
+				return nil, err
+			}
+			job.prepared = preparedParameters(routes)
 		}
 	}
 	return job, nil
