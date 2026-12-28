@@ -127,6 +127,29 @@ export async function verifyImport(request) {
   const stale = await run({...page('left'),Node:first.node,Action:'check'});
   assert.equal(stale.placement,false);
   assert.match(stale.problem,/Line 0.*label.*left 0.*Replaced/);
+  // A component that is already placed can lose a layer, also one that the page gives its own text and size.
+  await run({...master,Key:'panel',Name:'Panel',Node:stored.node,Snapshot:stored.snapshot,Capture:{fonts,script:{defaults:defaults.slice(0,-1)},
+    spec:{...panel,children:[{...panel,children:labels.slice(0,-1)}],picture:{...master.Capture.spec.picture,h:panel.h}}}});
+  const shorter = await readFigFile(file,{populate:'all'});
+  for (const [i,draw] of saved.drawings.entries()) {
+    const [body] = shorter.getChildren(draw.instances[0].node_id), left = shorter.getChildren(body.id);
+    assert.deepEqual(left.map(n=>n.text),names.slice(0,-1).map((_,j)=>i || j ? pages[i].Key+' '+j : 'Replaced'));
+    assert.equal(left.at(-1).width,100);
+  }
+
+  // A new outline of the same size replaces the saved one, also where nothing else of the layer changed.
+  file = undefined;
+  const drawing = d => ({...master,Key:'shape',Name:'Shape',Capture:{fonts,script:{defaults:[]},spec:{...frame,picture:master.Capture.spec.picture,
+    children:[{t:'svg',name:'shape',x:0,y:0,w:24,h:24,markup:`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="${d}" fill="#111111"/></svg>`}]}}});
+  const outline = async job => {
+    const { node } = await run(job), graph = await readFigFile(file,{populate:'all'}), shapes = n => n.type==='VECTOR' ? [n] : graph.getChildren(n.id).flatMap(shapes);
+    return shapes(graph.getNode(node)).map(n => n.vectorNetwork.vertices.map(({x,y}) => [x,y]));
+  };
+  const shape = drawing('M0 0H24V24H0Z'), other = drawing('M0 0H24V24H12V12H0Z');
+  const square = await outline(shape), corner = await outline({...other,Node:shape.Node,Snapshot:shape.Snapshot});
+  file = undefined;
+  assert.notDeepEqual(corner,square);
+  assert.deepEqual(corner,await outline(drawing('M0 0H24V24H12V12H0Z')));
   file = undefined;
 
   const button = await run(master);

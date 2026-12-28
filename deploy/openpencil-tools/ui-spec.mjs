@@ -344,6 +344,16 @@ export function replaceTree(graph, old, fresh, links) {
   transfer(fresh,old.parentId);
   const page = graph.getNode(fresh.parentId);
   graph.updateNode(page.id,{ childIds:page.childIds.filter(id => id !== fresh.id) });
+  // A placed component still holds a copy of each layer that its component lost, and the file
+  // cannot be saved with a copy of nothing.
+  const lost = new Set([...discard].filter(id => !pairs.has(id)));
+  const copies = lost.size ? [...graph.nodes.values()].filter(n => lost.has(n.componentId) && !discard.has(n.id)) : [];
+  for (const n of copies) lost.add(n.id);
+  for (const n of copies) graph.deleteNode(n.id);
+  if (copies.length) for (const n of graph.nodes.values()) {
+    const kept = n.type==='INSTANCE' && !discard.has(n.id) && [...n.instanceOverrides.descendants].filter(([id]) => !lost.has(id));
+    if (kept && kept.length<n.instanceOverrides.descendants.size) graph.updateNode(n.id,{ instanceOverrides:{...n.instanceOverrides,descendants:new Map(kept)} });
+  }
   // Only detached nodes remain. Never recursively delete a subtree that
   // now includes live children moved to the retained parent.
   for (const id of discard) graph.updateNode(id,{ childIds:[] });
