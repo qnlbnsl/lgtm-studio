@@ -89,6 +89,19 @@ const forPerson = {
 // and a person decides on letters that are a part of a pixel off.
 const spread = ['words-wide', 'signs-label', 'signs-placed'];
 
+test('an instance keeps the separate lines beside a link and inline code', async () => {
+  const item = await captureSample({ component: 'story', state: 'default',
+    masters: { message: { route: '/instances', selector: '#message' } },
+    script: { route: '/instances', selector: '#story', instances: [{ key: 'message', selector: '#story section' }] } });
+  const boxes = item.capture.spec.children[0].boxes;
+  const lines = boxes.slice(2, 5);
+  assert.deepEqual(lines.map(b => b.text), ['for a detailed', 'example of how to run the', 'command in']);
+  assert.ok(lines[0].x > lines[1].x && lines[1].y < lines[2].y);
+  const [result] = await replay([item], { jobs: 1 });
+  assert.equal(result.placement, true, result.problem ?? result.error);
+  assert.deepEqual(result.regions.map(r => r.element), []);
+});
+
 test('a linked control follows its longer, shorter, empty and wrapped labels', async () => {
   const tabs = ['first', 'count1', 'second', 'count2'];
   const props = (names, values) => names.map((property, i) => ({ property, value: values[i] }));
