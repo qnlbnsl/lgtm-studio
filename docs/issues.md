@@ -7405,7 +7405,6 @@ Where: the constant `focus` in `src/client/ui/src/app.tsx`.
 ## 2765. Small gaps that remain in the capture and the drawing of an interface
 
 Found on 2026-12-27 in the reviews of the capture tool. State: open. Priority: P3.
-None of them occurred in the pages of this repository.
 
 - A visible frame that loads late and still shows `about:blank` can pass as loaded, so the drawing can miss its content.
 - A canvas that is animated can change between the picture of the page and the picture of the canvas, so the comparison marks it.
