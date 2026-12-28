@@ -368,9 +368,9 @@ async function capture(script) {
       if (waits && !/^(https?|chrome-error|blob|data):/.test(frame.url())) return false;
       return (await Promise.all(frame.childFrames().map(async child => {
         const el = await child.frameElement();
-        // Nobody misses the content of a frame that is not shown.
-        const shown = await el.evaluate(el => el.clientWidth > 0 && el.clientHeight > 0 &&
-          el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+        // Nobody misses the content of a frame that is not shown. A lazy one that has not started is far outside the visible part.
+        const shown = await el.evaluate((el, idle) => el.clientWidth > 0 && el.clientHeight > 0 && !(idle && el.loading === 'lazy') &&
+          el.checkVisibility({ opacityProperty: true, visibilityProperty: true }), child.url() === 'about:blank');
         await el.dispose();
         return !shown || arrived(child, false);
       }))).every(Boolean);

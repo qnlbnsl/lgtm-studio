@@ -258,7 +258,8 @@ test('a blocked frame leaves the rest of the screen in the capture', async () =>
 
 test('a frame far down the page is loaded, and a broken frame that nobody sees does not matter', async () => {
   const pages = { '/': '<iframe title="Late" loading="lazy" src="/late" style="display:block;margin-top:4500px"></iframe><iframe title="Whole" src="/whole"></iframe>',
-    '/late': 'Content', '/whole': 'Content<iframe src="/broken" style="display:none"></iframe><iframe src="/broken" style="visibility:hidden"></iframe>' };
+    '/late': 'Content', '/whole': 'Content<iframe src="/broken" style="display:none"></iframe><iframe src="/broken" style="visibility:hidden"></iframe>' +
+      '<iframe loading="lazy" src="/broken" style="display:block;margin-top:9000px"></iframe>' };
   const capture = await studio({ capture: { route: '/' } }, ({ target }) =>
     ({ status: pages[target] ? 200 : 500, headers: { 'content-type': 'text/html' }, body: Buffer.from(pages[target] ?? 'Error').toString('base64') }));
   for (const name of ['Late', 'Whole']) assert.ok(layer(capture.spec, name).image && !layer(capture.spec, name).unloaded, name);
