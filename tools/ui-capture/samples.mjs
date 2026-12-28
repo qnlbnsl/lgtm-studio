@@ -9,6 +9,7 @@ const files = new Map([
   ['/text', ['samples/text.html', 'text/html; charset=utf-8']],
   ['/native', ['samples/native.html', 'text/html; charset=utf-8']],
   ['/parts', ['samples/parts.html', 'text/html; charset=utf-8']],
+  ['/floating', ['samples/floating.html', 'text/html; charset=utf-8']],
   ['/framed', ['samples/framed.html', 'text/html; charset=utf-8']],
   ['/instances', ['samples/instances.html', 'text/html; charset=utf-8']],
   ['/fonts/inter.woff2', ['../../third_party/inter/InterVariable-latin.woff2', 'font/woff2']],
@@ -45,6 +46,7 @@ export const samples = [
     script: { selector: '#ring-placed', route: '/parts', instances: [{ key: 'count', selector: '#ring-placed span', overrides: [{ property: 'Label', value: '120' }] }] } },
   { component: 'buttons', state: 'hovered', script: { selector: '#buttons', route: '/native', hover: '#buttons :first-child' } },
   { component: 'native-page', state: 'default', script: { route: '/native' } },
+  { component: 'floating-page', state: 'default', script: { route: '/floating' } },
   { component: 'page', state: 'default', script: {} },
 ];
 

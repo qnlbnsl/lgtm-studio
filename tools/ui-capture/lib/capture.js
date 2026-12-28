@@ -895,9 +895,23 @@
     (function move(list) { for (const n of list) { n.ax += dx; n.ay += dy; if (n.scaled) n.scaled = [dx, dy]; if (n.whole) { n.whole.ax += dx; n.whole.ay += dy; } move(n.children || []); } })(nodes);
     return nodes;
   }
+  // A dialog or a menu that is fixed to the window stands above the page, also when the part of the page that opened
+  // it is scrolled away or cuts off what lies outside of it. Such an element is drawn on the page itself.
+  function floating() {
+    const cut = (cs) => [cs.overflowX, cs.overflowY].some((v) => v !== 'visible');
+    return new Set([...document.body.querySelectorAll('*')].filter((el) => {
+      if (!el.matches(':modal, :popover-open') && (getComputedStyle(el).position !== 'fixed' || el.offsetParent)) return false;
+      const r = el.getBoundingClientRect();
+      for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+        const cs = getComputedStyle(a), b = a.getBoundingClientRect();
+        if (cs.display !== 'contents' && cut(cs) && (r.left < b.left || r.right > b.right || r.top < b.top || r.bottom > b.bottom)) return true;
+      }
+      return false;
+    }));
+  }
   function walkOne(el, ctx) {
     // Returns an array of specs: a flattened element returns its children's specs.
-    if (el.nodeType !== 1) return [];
+    if (el.nodeType !== 1 || ctx.floating?.has(el) && ctx.lifted !== el) return [];
     const tag = el.tagName;
     if (['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'HEAD'].includes(tag)) return [];
     const cs = getComputedStyle(el);
@@ -930,6 +944,8 @@
     const p = paintOf(el, cs, r);
     const opacity = +cs.opacity;
     const clips = ['hidden', 'auto', 'scroll', 'clip'].includes(cs.overflowX) || ['hidden', 'auto', 'scroll', 'clip'].includes(cs.overflowY);
+    // The window takes the scrolling of the body, so the body itself cuts nothing off.
+    const open = ctx.floating && el === document.body && getComputedStyle(document.documentElement).overflow === 'visible';
     const isFlex = cs.display === 'flex' || cs.display === 'inline-flex';
     // What a script painted and what another document shows are no elements of this page, so they are pictures. The
     // frame of a page that could not be opened is hidden, and has none. One that is not known to have loaded stays
@@ -937,7 +953,7 @@
     const unloaded = tag === 'IFRAME' && el.hasAttribute('data-uic-unloaded');
     const embedded = tag === 'CANVAS' || tag === 'IFRAME' && !unloaded && cs.visibility !== 'hidden';
     const visual = embedded || unloaded || p.bg || p.rasterBg || p.shadow || p.border || opacity < 1;
-    const childClip = clips ? { left: Math.max(r.left, ctx.clip ? ctx.clip.left : -1e9), right: Math.min(r.right, ctx.clip ? ctx.clip.right : 1e9), top: Math.max(r.top, ctx.clip ? ctx.clip.top : -1e9), bottom: Math.min(r.bottom, ctx.clip ? ctx.clip.bottom : 1e9) } : ctx.clip;
+    const childClip = clips && !open ? { left: Math.max(r.left, ctx.clip ? ctx.clip.left : -1e9), right: Math.min(r.right, ctx.clip ? ctx.clip.right : 1e9), top: Math.max(r.top, ctx.clip ? ctx.clip.top : -1e9), bottom: Math.min(r.bottom, ctx.clip ? ctx.clip.bottom : 1e9) } : ctx.clip;
     // An icon font glyph or an emoji (private-use or pictographic characters only) cannot be drawn by the design tool: keep it as a picture of the element.
     // One that a property holds is a text all the same.
     const iconic = !el.children.length && /^[\uE000-\uF8FF\p{Extended_Pictographic}\uFE0F\u200D\s]+$/u.test(el.textContent) && el.textContent.trim(), icon = iconic && values.has(plain(iconic));
@@ -962,6 +978,10 @@
         }
       }
       flush();
+      if (el === document.body) for (const n of ctx.floating ?? []) {
+        const z = n.matches(':modal, :popover-open') ? 1e9 : parseInt(getComputedStyle(n).zIndex, 10) || 0.5;
+        for (const item of walk(n, { ...ctx, lifted: n })) kids.push({ ...item, paint: z, absolute: true });
+      }
       if (el.shadowRoot) { /* not used by the site */ }
     }
     // Absolutely positioned ::before and ::after boxes with a fill (switch knobs, dots) become frames.
@@ -1022,7 +1042,7 @@
     }
     const f = {
       t: 'frame', name: nameOf(el), ...abs(r), children: kids, absolute: abspos,
-      bg: p.bg, raster: null, shadow: p.shadow, radius: p.radius, border: p.border, opacity: opacity < 1 ? R(opacity) : 1, clip: clips,
+      bg: p.bg, raster: null, shadow: p.shadow, radius: p.radius, border: p.border, opacity: opacity < 1 ? R(opacity) : 1, clip: clips && !open,
       layout: null,
     };
     // The arrow of a list that the browser paints itself has no style either, and its picture holds the box too.
@@ -1324,7 +1344,7 @@
       if (opts.viewport) {
         const W = Math.max(innerWidth, document.documentElement.scrollWidth);
         const H = Math.max(innerHeight, document.documentElement.scrollHeight);
-        const ctx = { root: el, clip: { left: 0, right: W, top: 0, bottom: H } };
+        const ctx = { root: el, clip: { left: 0, right: W, top: 0, bottom: H }, floating: floating() };
         realise(el);
         const kids = walk(el, ctx);
         const bgc = color(getComputedStyle(el).backgroundColor) || color(getComputedStyle(document.documentElement).backgroundColor) || '#ffffff';
