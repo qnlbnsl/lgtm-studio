@@ -7266,14 +7266,16 @@ Where: `count` and `AcceptanceLink` in `src/client/ui/src/screens/acceptance.tsx
 
 ## 2746. The message "Review deliverables" stays in the chat of the Import lead for the whole import
 
-Found by the owner on 2026-12-27 during an import. State: open. Priority: P2. It needs a redesign.
+Found by the owner on 2026-12-27 during an import. State: open. Priority: P3. It needs a redesign.
 When the deliverables are ready, a green box with the button Review deliverables appears under the conversation.
 It stays there until the import ends, although it is news only for a short time.
+On 2026-12-27 the owner decided to hide the box, and it no longer appears in the chat.
+The tab Deliverables and the pages of the Import center lead to the deliverables meanwhile.
 What must hold: the box goes away after a short time, and the deliverables stay easy to reach from the chat.
 How the button is shown is to be designed again, together with issue 2747.
 The new design needs a picture that the owner approves before it is built.
 Every deployment mode behaves in the same way.
-Where: the section `chat-ready` in `src/client/ui/src/screens/chat.tsx`, and `ReviewDeliverables` in `src/client/ui/src/screens/import-center/review-deliverables.tsx`.
+Where: `src/client/ui/src/screens/chat.tsx`, and `ReviewDeliverables` in `src/client/ui/src/screens/import-center/review-deliverables.tsx`.
 
 ## 2747. The Import step of the Import center needs a redesign of its progress bar and its button
 
@@ -7414,3 +7416,15 @@ Three other meanings of the word stay as they are: the import of skills, setting
 What must hold: no screen uses both words for the same action, and the new texts are shown to the owner before they go live.
 Every deployment mode behaves in the same way.
 Where: `src/client/ui/src/texts/en.json`, and the import texts below `src/server/internal`.
+
+## 2763. A placed paragraph can fail when a line wraps beside a link
+
+Found during an import on 2026-12-27. The fix applies to new page captures.
+The runner joined lines that the shared component kept as separate text layers.
+The placement check then refused a drawing that matched the browser.
+The runner now measures each piece.
+The editor uses the whole box for a text property.
+When the same words wrap differently, the stored pieces keep their positions for the picture comparison.
+The placement check still reports a missing, extra or reordered piece.
+Every deployment mode behaves in the same way.
+The change is in `tools/ui-capture/lib/capture.js` and `deploy/openpencil-tools/ui-spec.mjs`.

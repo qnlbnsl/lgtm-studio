@@ -351,7 +351,7 @@
       // Nothing but pictures: the text shows only spaces, and it stays when a property needs it.
       const blank = held.size && !pieces.length;
       if (blank) Object.assign(whole, { blank: true, trunc: false, align: 'left', ls: cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing), w: Math.max(...advances(cs, whole.text.split('\n'))) });
-      return [...(blank ? [{ ...whole, ...extra }] : []), ...(loose ? pieces : lines).map((l, i) => ({ ...textLines(shown, [l], el, cs, fix)[0], ...(i ? { extra: true } : { whole }), ...extra })),
+      return [...(blank ? [{ ...whole, ...extra }] : []), ...(loose ? pieces : lines).map((l, i, all) => ({ ...textLines(shown, [l], el, cs, fix)[0], ...(i ? { extra: true } : { whole, parts: all.length }), ...extra })),
         ...pictures.filter((p) => p.right > p.left).map((p) => pictureOf(ctx.owner ?? el, p))];
     }
     return textLines(shown, lines, el, cs, fix).map((n) => ({ ...n, ...extra }));
@@ -819,21 +819,23 @@
     const saved = values, before = undo.length;
     values = new Set(Object.values(inst.text || {}).map(plain));
     function boxes(nodes, left, top) {
-      const result = [];
-      for (let i = 0; i < nodes.length; i++) {
-        const n = nodes[i].whole ?? nodes[i];
-        if (nodes[i].whole) while (nodes[i + 1]?.extra) i++;
+      return nodes.filter(n => !n.blank || values.has(plain(n.value))).map(n => {
         const box = { t: n.t, x: P(n.ax - left), y: P(n.ay - top), w: n.w, h: n.h };
         if (n.t === 'text') {
+          box.text = n.text;
+          // Only a property combines the pieces. The stored layer knows if it is bound.
+          if (n.whole) {
+            box.whole = boxes([n.whole], left, top)[0];
+            box.parts = n.parts;
+          }
           box.align = n.align;
           box.trunc = n.trunc;
           if (n.text.includes('\n')) box.wrapped = n.text;
         }
-        if (n.letters) box.picture = true;
+        if (n.letters || n.unseen) box.picture = true;
         if (n.children?.length) box.children = boxes(n.children, n.ax, n.ay);
-        result.push(box);
-      }
-      return result;
+        return box;
+      });
     }
     try {
       const nodes = walk(el, { root: el, measuring: true, clip: null });
@@ -863,6 +865,8 @@
     if (cs.display !== 'contents' && !intersects(r, ctx.clip)) return [];
     if (tag === 'svg' || tag === 'SVG') return [svgSpec(el, cs)];
     const abspos = cs.position === 'absolute' || cs.position === 'fixed';
+    // A screen-reader label clipped to an empty rectangle paints no letters.
+    if (ctx.measuring && !ctx.unseen && (abspos && cs.clip === 'rect(0px, 0px, 0px, 0px)' || cs.clipPath === 'inset(50%)')) return walk(el, { ...ctx, unseen: true }).map((n) => ({ ...n, unseen: true }));
     const inst = !ctx.measuring && instances.get(el);
     if (inst) {
       const [shown, pictures] = instanceTexts(el, inst, ctx);
@@ -1250,7 +1254,7 @@
         const root = { t: 'frame', name: opts.name || 'page', ax: 0, ay: 0, w: W, h: H, children: kids, bg: bgc, clip: true, opacity: 1, layout: null, absolute: false };
         for (const k of kids) k.absolute = true;
         relativize(root, 0, 0); root.x = 0; root.y = 0;
-        (function clean(n) { delete n.extra; delete n.whole; n.children = n.children?.filter((c) => !c.blank); (n.children || []).forEach(clean); })(root);
+        (function clean(n) { delete n.extra; delete n.whole; delete n.parts; n.children = n.children?.filter((c) => !c.blank); (n.children || []).forEach(clean); })(root);
         return root;
       }
       const r = el.getBoundingClientRect();
@@ -1290,7 +1294,7 @@
         }
         n.prop = prop;
       }
-      for (const n of flat) { delete n.extra; delete n.whole; delete n.icon; n.children = n.children?.filter((c) => !c.blank || c.prop); }
+      for (const n of flat) { delete n.extra; delete n.whole; delete n.parts; delete n.icon; n.children = n.children?.filter((c) => !c.blank || c.prop); }
       return { t: 'component', component: name, variant, spec, nodes: count(spec) };
     },
     count,

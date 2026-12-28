@@ -89,6 +89,27 @@ const forPerson = {
 // and a person decides on letters that are a part of a pixel off.
 const spread = ['words-wide', 'signs-label', 'signs-placed'];
 
+test('an instance keeps the separate lines beside a link and inline code', async () => {
+  const item = await captureSample({ component: 'story', state: 'default',
+    masters: { message: { route: '/instances', selector: '#message' } },
+    script: { route: '/instances', selector: '#story', instances: [{ key: 'message', selector: '#story section' }] } });
+  const boxes = item.capture.spec.children[0].boxes;
+  const lines = boxes.slice(2, 5);
+  assert.deepEqual(lines.map(b => b.text), ['for a detailed', 'example of how to run the', 'command in']);
+  assert.ok(lines[0].x > lines[1].x && lines[1].y < lines[2].y);
+  const [result] = await replay([item], { jobs: 1 });
+  assert.equal(result.placement, true, result.problem ?? result.error);
+  assert.deepEqual(result.regions.map(r => r.element), []);
+});
+
+test('a placed component may hold a label that only a screen reader says, and wrap at another width', async () => {
+  const item = await captureSample({ component: 'spoken-story', state: 'default',
+    masters: { message: { route: '/instances', selector: '#spoken-message' } },
+    script: { route: '/instances', selector: '#spoken-story', instances: [{ key: 'message', selector: '#spoken-story section' }] } });
+  const [result] = await replay([item], { jobs: 1 });
+  assert.equal(result.placement, true, result.problem ?? result.error);
+});
+
 test('a linked control follows its longer, shorter, empty and wrapped labels', async () => {
   const tabs = ['first', 'count1', 'second', 'count2'];
   const props = (names, values) => names.map((property, i) => ({ property, value: values[i] }));
@@ -258,7 +279,8 @@ test('a blocked frame leaves the rest of the screen in the capture', async () =>
 
 test('a frame far down the page is loaded, and a broken frame that nobody sees does not matter', async () => {
   const pages = { '/': '<iframe title="Late" loading="lazy" src="/late" style="display:block;margin-top:4500px"></iframe><iframe title="Whole" src="/whole"></iframe>',
-    '/late': 'Content', '/whole': 'Content<iframe src="/broken" style="display:none"></iframe><iframe src="/broken" style="visibility:hidden"></iframe>' };
+    '/late': 'Content', '/whole': 'Content<iframe src="/broken" style="display:none"></iframe><iframe src="/broken" style="visibility:hidden"></iframe>' +
+      '<iframe loading="lazy" src="/broken" style="display:block;margin-top:9000px"></iframe>' };
   const capture = await studio({ capture: { route: '/' } }, ({ target }) =>
     ({ status: pages[target] ? 200 : 500, headers: { 'content-type': 'text/html' }, body: Buffer.from(pages[target] ?? 'Error').toString('base64') }));
   for (const name of ['Late', 'Whole']) assert.ok(layer(capture.spec, name).image && !layer(capture.spec, name).unloaded, name);
