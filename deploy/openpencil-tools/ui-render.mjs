@@ -237,7 +237,7 @@ function corners(ck, renderer) {
     const [s, more] = node.strokes.filter(v => v.visible), radii = ['topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius'];
     const round = node.independentCorners ? radii.some(k => node[k]) : node.cornerRadius > 0, fills = node.fills.filter(v => v.visible);
     if (!boxes.has(node.type) || !round || !s || more || s.align !== 'INSIDE' || s.dashPattern?.length || node.independentStrokeWeights ||
-        (s.type && s.type !== 'SOLID') || fills.some(v => v.type !== 'SOLID')) return own.call(this, canvas, node, graph);
+        (s.type && s.type !== 'SOLID') || fills.some(v => !/^(SOLID|IMAGE)$/.test(v.type))) return own.call(this, canvas, node, graph);
     // The box without its border, whose edge lies `inset` pixels further in.
     const box = inset => ({ ...node, strokes: [], strokeGeometry: [], width: Math.max(0, node.width - 2 * inset), height: Math.max(0, node.height - 2 * inset),
       ...Object.fromEntries(['cornerRadius', ...radii].map(k => [k, Math.max(0, node[k] - inset)])) });
@@ -246,9 +246,17 @@ function corners(ck, renderer) {
     paint.setColor(ck.Color4f(s.color.r, s.color.g, s.color.b, alpha));
     canvas.save();
     if (alpha === 1 || !fills.length) {
-      canvas.translate(s.weight / 2, s.weight / 2);
-      own.call(this, canvas, box(s.weight / 2), graph);
-      canvas.translate(-s.weight / 2, -s.weight / 2);
+      if (fills.some(v => v.type === 'IMAGE')) {
+        // A picture keeps its size, so it is cut there instead.
+        canvas.save();
+        canvas.clipRRect(this.makeRRectWithSpread(node, -s.weight / 2), ck.ClipOp.Intersect, true);
+        own.call(this, canvas, { ...box(0), independentCorners: false, cornerRadius: 0 }, graph);
+        canvas.restore();
+      } else {
+        canvas.translate(s.weight / 2, s.weight / 2);
+        own.call(this, canvas, box(s.weight / 2), graph);
+        canvas.translate(-s.weight / 2, -s.weight / 2);
+      }
       paint.setStyle(ck.PaintStyle.Stroke);
       paint.setStrokeWidth(s.weight);
       canvas.drawRRect(this.makeRRectWithSpread(node, -s.weight / 2), paint);

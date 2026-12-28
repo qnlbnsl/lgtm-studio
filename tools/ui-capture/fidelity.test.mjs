@@ -111,6 +111,19 @@ test('a placed component may hold a label that only a screen reader says, and wr
   assert.equal(result.placement, true, result.problem ?? result.error);
 });
 
+test('the corners of a box with a picture and a border have the pixels of the browser', async () => {
+  const item = await captureSample(samples.find(s => s.component === 'arrows')), [{ renders }] = await draw([item], { jobs: 1 });
+  const browser = decode(Buffer.from(item.capture.browser, 'base64')), design = decode(Buffer.from(renders[0], 'base64'));
+  const { picture, children } = item.capture.spec;
+  for (const box of children.filter(n => n.image)) {
+    const [left, right] = [box.x, box.x + box.w].map(v => Math.round(v + picture.x)), [top, bottom] = [box.y, box.y + box.h].map(v => Math.round(v + picture.y));
+    for (const x of [left, right - 6]) for (const y of [top, bottom - 6]) for (let v = y; v < y + 6; v++) for (let u = x; u < x + 6; u++) {
+      const at = (v * browser.w + u) * 4, off = Math.max(...[0, 1, 2].map(c => Math.abs(browser.data[at + c] - design.data[at + c])));
+      assert.ok(off <= 12, `The pixel ${u},${v} is ${off} steps of colour off.`);
+    }
+  }
+});
+
 test('a linked control follows its longer, shorter, empty and wrapped labels', async () => {
   const tabs = ['first', 'count1', 'second', 'count2'];
   const props = (names, values) => names.map((property, i) => ({ property, value: values[i] }));
