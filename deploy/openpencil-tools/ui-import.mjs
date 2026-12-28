@@ -150,13 +150,14 @@ async function edit(graph,job,begin) {
     if (!fresh || before.has(fresh.id) || graph.getNode(fresh.parentId)?.type!=='CANVAS' ||
         fresh.name!==job.Name + ' [' + job.Key.slice(0,12) + ']') throw Error('Missing new frame.');
     const labels = [], copies = [], markers = new Map();
-    function collect(n) {
-      if (n.type==='INSTANCE') copies.push(n);
+    function collect(n,placed) {
+      // A component inside a placed one has no measurements of its own.
+      if (n.type==='INSTANCE' && !placed) copies.push(n);
       if (n.type==='TEXT') labels.push(n.id);
       if (images.length || gradients.length) markers.set(n.name,n.id);
-      graph.getChildren(n.id).forEach(collect);
+      for (const child of graph.getChildren(n.id)) collect(child,placed || n.type==='INSTANCE');
     }
-    collect(fresh);
+    collect(fresh,false);
     for (const item of images) {
       const layer = figma.getNodeById(markers.get(item.marker));
       if (!layer) throw Error('Missing image.');

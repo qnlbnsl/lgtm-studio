@@ -302,6 +302,16 @@ async function capture(script) {
     if (script.focus) await page.locator(script.focus).focus();
     const root = page.locator(script.selector || 'body');
     await root.waitFor({ state: 'visible' });
+    // The picture shows the whole page, so a frame that waits until somebody scrolls to it has to load now.
+    await page.evaluate(() => Promise.all([...document.querySelectorAll('iframe[loading=lazy]')].map(el => new Promise(done => {
+      let waits = /^https?:/.test(el.src);
+      // Reading the address of another origin throws, and then the frame has already started.
+      try { waits &&= el.contentWindow.location.href === 'about:blank'; } catch { waits = false; }
+      if (!waits) return done();
+      el.addEventListener('load', done, { once: true });
+      setTimeout(done, 2000);
+      el.loading = 'eager';
+    }))));
     // A program can open a frame after the page itself has loaded.
     const settled = frame => frame.waitForLoadState('load', { timeout: 2000 }).then(() => true, () => false);
     await Promise.all(page.mainFrame().childFrames().map(settled));
@@ -356,7 +366,14 @@ async function capture(script) {
       const waits = await el.evaluate(el => !el.hasAttribute('srcdoc') && /^https?:/.test(el.src));
       await el.dispose();
       if (waits && !/^(https?|chrome-error|blob|data):/.test(frame.url())) return false;
-      return (await Promise.all(frame.childFrames().map(child => arrived(child, false)))).every(Boolean);
+      return (await Promise.all(frame.childFrames().map(async child => {
+        const el = await child.frameElement();
+        // Nobody misses the content of a frame that is not shown.
+        const shown = await el.evaluate(el => el.clientWidth > 0 && el.clientHeight > 0 &&
+          el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+        await el.dispose();
+        return !shown || arrived(child, false);
+      }))).every(Boolean);
     };
     await Promise.all(page.mainFrame().childFrames().map(async frame => {
       const el = await frame.frameElement();

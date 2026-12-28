@@ -256,6 +256,14 @@ test('a blocked frame leaves the rest of the screen in the capture', async () =>
   assert.doesNotMatch(JSON.stringify(capture), /external\.invalid|private/);
 });
 
+test('a frame far down the page is loaded, and a broken frame that nobody sees does not matter', async () => {
+  const pages = { '/': '<iframe title="Late" loading="lazy" src="/late" style="display:block;margin-top:4500px"></iframe><iframe title="Whole" src="/whole"></iframe>',
+    '/late': 'Content', '/whole': 'Content<iframe src="/broken" style="display:none"></iframe><iframe src="/broken" style="visibility:hidden"></iframe>' };
+  const capture = await studio({ capture: { route: '/' } }, ({ target }) =>
+    ({ status: pages[target] ? 200 : 500, headers: { 'content-type': 'text/html' }, body: Buffer.from(pages[target] ?? 'Error').toString('base64') }));
+  for (const name of ['Late', 'Whole']) assert.ok(layer(capture.spec, name).image && !layer(capture.spec, name).unloaded, name);
+});
+
 test('a frame that did not load is empty in the drawing, and the check names it', async () => {
   const pages = { '/': '<iframe title="Good" src="/good"></iframe><iframe title="Broken" src="/broken"></iframe><iframe title="Refused" src="/refused"></iframe>' +
     '<iframe title="Around" src="/around"></iframe>', '/good': 'Content', '/around': '<iframe src="/broken"></iframe>' };
