@@ -1416,9 +1416,11 @@
     // The two lines in the corner of a text area that a person can pull larger.
     if (tag === 'TEXTAREA' && cs.resize !== 'none') {
       const right = Math.round(r.right - parseFloat(cs.borderRightWidth)) + scrollX, bottom = Math.round(r.bottom - parseFloat(cs.borderBottomWidth)) + scrollY;
-      const dots = [...Array(7).keys()].map((i) => [6 + i, 12 - i]).concat([[10, 12], [11, 11], [12, 10]]).map(([x, y]) => `M${x} ${y}h1v1h-1z`).join('');
+      const dots = [...Array(7).keys()].map((i) => [6 + i, 12 - i]).concat([[10, 12], [11, 11], [12, 10]]), at = (l) => l.map(([x, y]) => `M${x} ${y}h1v1h-1z`).join('');
+      // Each black point has a white one beside it, which shows on a dark ground.
+      const beside = dots.filter(([x]) => x < 12).map(([x, y]) => [x + 1, y]);
       kids.push({ t: 'svg', name: 'resizer', ax: right - 15, ay: bottom - 15, w: 15, h: 15, absolute: true,
-        markup: `<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 15 15"><path d="${dots}" fill="#666666"/></svg>` });
+        markup: `<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 15 15"><path d="${at(dots)}" fill="#000000" fill-opacity="0.6"/><path d="${at(beside)}" fill="#ffffff" fill-opacity="0.6"/></svg>` });
     }
     if (isFlex) {
       // A flex child that is not itself positioned absolutely is a layout child.
