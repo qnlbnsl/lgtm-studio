@@ -15,7 +15,7 @@ const boxes = new Set(['FRAME', 'COMPONENT', 'INSTANCE', 'RECTANGLE']);
 // baseline on one. A design tool keeps fractions and blurs the edges instead. The layers get the
 // browser's positions here, in the copy that is drawn; the document and its placement check keep
 // the fractions. No edge moves by more than half a pixel.
-function snap(graph, renderer, node, at, painted, fonts) {
+function snap(graph, renderer, node, at, painted, { fonts, scaled } = {}) {
   const x = at.x + node.x, y = at.y + node.y;
   if (node.type === 'TEXT') {
     // Every line gets its own pixel row, so the lines of a paragraph are placed one by one.
@@ -33,12 +33,14 @@ function snap(graph, renderer, node, at, painted, fonts) {
       graph.updateNode(layer.id, { text, x: start, y: top - painted.y, height });
     });
   } else if (boxes.has(node.type) && !node.rotation) {
-    // A saved edge is a little off its step of 1/64 pixel, which matters at half a pixel.
-    const whole = v => Math.round(Math.round(v * 64) / 64), left = whole(x), top = whole(y);
+    // A saved edge is a little off its step of 1/64 pixel, which matters at half a pixel. A box that the page
+    // shows larger or smaller keeps its edges between two pixels, as in the browser.
+    const free = scaled?.some(box => [x, y, node.width, node.height].every((v, i) => Math.abs(v - box[i]) < 0.01));
+    const whole = v => free ? v : Math.round(Math.round(v * 64) / 64), left = whole(x), top = whole(y);
     const width = whole(x + node.width) - left, height = whole(y + node.height) - top;
     const children = graph.getChildren(node.id), kept = children.map(n => ({ x: n.x, y: n.y }));
     graph.updateNode(node.id, { x: left - painted.x, y: top - painted.y, width: Math.max(width, node.width ? 1 : 0), height: Math.max(height, node.height ? 1 : 0) });
-    children.forEach((child, i) => { child.x = kept[i].x; child.y = kept[i].y; snap(graph, renderer, child, { x, y }, { x: left, y: top }, fonts); });
+    children.forEach((child, i) => { child.x = kept[i].x; child.y = kept[i].y; snap(graph, renderer, child, { x, y }, { x: left, y: top }, { fonts, scaled }); });
   }
 }
 
@@ -318,7 +320,7 @@ export async function renderLayer(graph, root, picture) {
   const width = picture?.w ?? Math.max(1, Math.ceil(root.width - 0.001)), height = picture?.h ?? Math.max(1, Math.ceil(root.height - 0.001));
   graph.updateNode(page, { childIds: [root.id] });
   graph.updateNode(root.id, { x, y });
-  snap(graph, renderer, root, { x: 0, y: 0 }, { x: 0, y: 0 }, picture?.fonts);
+  snap(graph, renderer, root, { x: 0, y: 0 }, { x: 0, y: 0 }, picture);
   const pixels = ck.Malloc(Uint8Array, width * height * 4);
   const surface = ck.MakeRasterDirectSurface({ width, height, alphaType: ck.AlphaType.Premul,
     colorType: ck.ColorType.RGBA_8888, colorSpace: ck.ColorSpace.SRGB }, pixels, width * 4);

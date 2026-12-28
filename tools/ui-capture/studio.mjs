@@ -215,6 +215,18 @@ async function machineFonts(browser, wanted) {
   } catch { return []; } finally { await context?.close().catch(() => {}); }
 }
 
+// The boxes that the page shows larger or smaller. Their edges stay between two pixels, and the renderer needs to know it.
+function scaledBoxes(spec, { x = 0, y = 0 }) {
+  const all = [];
+  (function visit(n, x, y) {
+    x += n.x; y += n.y;
+    if (n.scaled) all.push([x, y, n.w, n.h].map(v => Math.round(v * 1000) / 1000));
+    delete n.scaled;
+    for (const child of n.children || []) visit(child, x, y);
+  })(spec, x, y);
+  return all;
+}
+
 // The part of what the element shows that only a picture supplies. A layer over a picture counts as drawn.
 function pictures(spec, { x = 0, y = 0, w, h }) {
   const seen = new Int32Array(w * h), names = [];
@@ -451,10 +463,17 @@ async function capture(script) {
           '&{opacity:1!important;outline:none!important;-webkit-text-fill-color:transparent!important;text-decoration-color:transparent!important;text-shadow:none!important' +
           ((n.border || n.edged) && n.raster ? ';border-color:transparent!important' : '') + (n.radius ? ';border-radius:0!important' : '') + (n.shadow ? ';box-shadow:none!important' : '') + '}';
         // The browser paints the box on whole pixels, so the picture has exactly those.
-        const clip = await el.evaluate(el => {
-          const r = el.getBoundingClientRect(), x = Math.round(r.left + scrollX), y = Math.round(r.top + scrollY);
-          return { x, y, width: Math.max(1, Math.round(r.right + scrollX) - x), height: Math.max(1, Math.round(r.bottom + scrollY) - y) };
-        });
+        const clip = await el.evaluate((el, scaled) => {
+          const r = el.getBoundingClientRect(), [near, far] = scaled ? [v => Math.floor(v + 0.001), v => Math.ceil(v - 0.001)] : [Math.round, Math.round], [dx, dy] = scaled ?? [0, 0], left = r.left + scrollX + dx, top = r.top + scrollY + dy, x = near(left), y = near(top);
+          return { x, y, width: Math.max(1, far(r.right + scrollX + dx) - x), height: Math.max(1, far(r.bottom + scrollY + dy) - y), left, top };
+        }, n.scaled);
+        // The edges of a scaled box lie between two pixels, and its picture has all the pixels that they touch.
+        if (n.scaled) {
+          const dx = clip.x - clip.left, dy = clip.y - clip.top;
+          for (const child of n.children || []) { child.x -= dx; child.y -= dy; }
+          Object.assign(n, { x: n.x + dx, y: n.y + dy, w: clip.width, h: clip.height });
+          delete n.scaled;
+        }
         const shot = await alone(page, el, css, () => page.screenshot({ clip, fullPage: true, omitBackground: true }));
         if (n.raster) {
           n.image = base64(shot);
@@ -473,6 +492,8 @@ async function capture(script) {
     }
     await raster(spec);
     spec.picture.pictures = pictures(spec, spec.picture);
+    const scaled = scaledBoxes(spec, spec.picture);
+    if (scaled.length) spec.picture.scaled = scaled;
     const final = new URL(page.url());
     if (final.origin !== origin) throw Error('navigation');
     return { spec, state, browser: base64(shot), fonts: [...loaded, ...entries], script, blockedFrames, landed: final.href.slice(origin.length) };
