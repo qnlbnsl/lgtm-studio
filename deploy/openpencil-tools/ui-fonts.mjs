@@ -1,6 +1,7 @@
 // Text is measured and drawn in the font files that the managed preview loaded, before any font that
 // the editor bundles or a provider would serve. Nothing here reaches the network.
-import { fontManager, sfntFont } from '@open-pencil/core/text';
+import { collectGraphFontKeys, fontManager, prepareGraphFonts, sfntFont, textFontFace } from '@open-pencil/core/text';
+import { BundledFonts } from '../core/dist/text/font/bundled.js';
 import { parseFontStyle } from '@open-pencil/scene-graph/font-style';
 
 const input = await Bun.file('arguments.json').json();
@@ -51,3 +52,35 @@ export const hasItalic = family => {
   const faces = fonts.filter(face => face.family.toLowerCase() === family.toLowerCase());
   return !faces.length || faces.some(face => /^(italic|oblique)/.test(face.style));
 };
+
+// The editor opens the file without the preview's fonts. Its own copy of the same
+// family can be wider. Register that copy separately so the picture still uses the page's font.
+const bundled = new BundledFonts(), files = new Map();
+const editorFamily = family => 'OpenPencil layout ' + family;
+
+export async function prepareTextMetrics(graph, ids, renderer) {
+  await prepareGraphFonts(graph, ids);
+  for (const [family, style] of collectGraphFontKeys(graph, ids)) {
+    const path = bundled.file(family, style);
+    if (!path || fontManager.isStyleLoaded(editorFamily(family), style)) continue;
+    if (!files.has(path)) files.set(path, await bundled.fetch(path));
+    fontManager.registerAndCache(editorFamily(family), style, files.get(path), 'bundled');
+  }
+
+  function measure(node) {
+    const paragraph = renderer.buildParagraph(node, undefined, { halfLeading: true });
+    try {
+      const lines = paragraph.getLineMetrics().length;
+      // Measure the longest explicit line without any extra breaks at the box edge.
+      paragraph.layout(1e6);
+      return { lines, width: Math.ceil(paragraph.getLongestLine()) };
+    } finally { paragraph.delete(); }
+  }
+
+  return node => {
+    const page = measure(node);
+    const { family, style } = textFontFace(node);
+    const editor = bundled.file(family, style) ? measure({ ...node, fontFamily: editorFamily(family) }) : page;
+    return { width: Math.max(editor.width, page.width), lines: editor.lines, pageLines: page.lines };
+  };
+}

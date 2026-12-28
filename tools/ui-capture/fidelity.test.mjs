@@ -383,3 +383,17 @@ test('small icons keep a long arc, a rounded rectangle and a circle', async () =
   assert.equal(item.capture.spec.children[0].markup.match(/C/g).length, 3);
   await matchesBrowser(item);
 });
+
+test('the editor keeps the browser lines in a placed label and an ordinary heading', async () => {
+  const item = await detail('menu-lines', '.menu-label', '#menu-label');
+  const [label, heading] = item.capture.spec.children;
+  const names = [label.boxes[0].text, heading.text];
+  const [saved, ...broken] = await draw([{ ...item, inspectText: names }, ...names.map(narrowText => ({ ...item, narrowText }))], { jobs: 3 });
+  assert.equal(saved.placement, true, saved.problem ?? saved.error);
+  assert.deepEqual(saved.lines, [1, 1]);
+  for (const [i, narrow] of broken.entries()) {
+    assert.equal(narrow.placement, false, narrow.error);
+    assert.ok(narrow.problem.includes(names[i]), narrow.problem);
+    assert.match(narrow.problem, /2 lines.*1/);
+  }
+});
