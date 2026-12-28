@@ -156,3 +156,20 @@ func TestUIPreparedInventory(t *testing.T) {
 		}
 	}
 }
+
+// One page of an import can have two addresses. That must not end the rule for all others.
+func TestUIPreparedPageWithTwoAddresses(t *testing.T) {
+	routes := []string{"/?page=signed-out#/home", "/?page=signed-out#/login"}
+	for i := range 20 {
+		routes = append(routes, "/?page=screen-"+string(rune('a'+i))+"&theme=dark#/home")
+	}
+	if names := preparedParameters(routes); len(names) != 1 || names[0] != "page" {
+		t.Errorf("a repeated page gave %v", names)
+	}
+	for i := range routes {
+		routes[i] = "/?lang=" + []string{"en", "de"}[i%2] + "#/" + string(rune('a'+i))
+	}
+	if names := preparedParameters(routes); len(names) != 0 {
+		t.Errorf("a shared option gave %v", names)
+	}
+}

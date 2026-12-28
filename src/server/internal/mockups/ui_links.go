@@ -66,7 +66,7 @@ type uiLinkCheck struct {
 }
 
 // A prepared preview serves named samples at one path. A selector must
-// identify a distinct page throughout this import, even on unlinked screens.
+// name its own page on nearly every screen of this import, linked or not.
 // Numeric pagination and record numbers are not page names.
 func preparedParameters(routes []string) []string {
 	if len(routes) < 2 {
@@ -92,7 +92,7 @@ func preparedParameters(routes []string) []string {
 		}
 		for name, seen := range candidates {
 			value := q.Get(name)
-			if len(q[name]) != 1 || seen[value] || strings.IndexFunc(value, unicode.IsLetter) < 0 {
+			if len(q[name]) != 1 || strings.IndexFunc(value, unicode.IsLetter) < 0 {
 				delete(candidates, name)
 				continue
 			}
@@ -102,6 +102,9 @@ func preparedParameters(routes []string) []string {
 			return nil
 		}
 	}
+	// One prepared page can serve a few screens, such as an old address of
+	// the same page. A value that many screens share is an ordinary option.
+	maps.DeleteFunc(candidates, func(_ string, seen map[string]bool) bool { return len(seen)*10 < len(routes)*9 })
 	return slices.Sorted(maps.Keys(candidates))
 }
 
