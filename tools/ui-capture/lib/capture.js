@@ -1051,7 +1051,7 @@
       const f = { t: 'frame', name: nameOf(el), ...abs(r), children: [], absolute: abspos, bg: null, raster: 'uic' + (++counter), substitute: true, shadow: null, radius: null, border: null, opacity: 1, clip: false, layout: null };
       mark(el, 'data-uic', f.raster);
       mark(el, 'data-uic-icon', '1');
-      return [f, ...outline(el, cs, r)];
+      return [f, ...outline(el, cs, r).map(faded(+cs.opacity))];
     }
     const p = paintOf(el, cs, r);
     const opacity = +cs.opacity * (ctx.lifted === el ? ctx.floating.get(el).fade : 1);
@@ -1253,15 +1253,17 @@
       }
     }
     // The box keeps its rings, so a component stays one layer. One that cuts its content cannot.
-    if (f.clip) return [f, ...ring];
+    if (f.clip) return [f, ...ring.map(faded(opacity))];
     kids.push(...ring);
     return [f];
   }
 
+  // A ring that is no part of its box does not have the opacity of the box, so it gets the same one.
+  const faded = (opacity) => (n) => opacity < 1 ? { ...n, opacity: R(opacity) } : n;
   // The outline of a focused element: a ring around the box that takes no room in the layout.
   function outline(el, cs, r) {
     const k = scaleOf(el), w = R(parseFloat(cs.outlineWidth) * k), c = cs.outlineStyle !== 'none' && color(cs.outlineColor);
-    if (cs.outlineStyle === 'none' || !(w > 0) || !c) return [];
+    if (cs.outlineStyle === 'none' || cs.visibility !== 'visible' || !(w > 0) || !c) return [];
     const off = Math.max(-Math.min(r.width, r.height) / 2, (parseFloat(cs.outlineOffset) || 0) * k);
     const p = paintOf(el, cs, r);
     // The browser's own ring around a button that it paints itself lies on the border and is two pixels wide, with a
