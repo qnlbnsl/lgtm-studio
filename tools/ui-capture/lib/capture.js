@@ -1026,11 +1026,26 @@
     }
     return found;
   }
-  // The lines of a table without what two cells both have. The wider line stays, and of two equal ones the first.
-  // A line that ends at another one goes to its far edge, so the corners of the table are closed.
+  // The borders of a part of a table, and the places of its edges.
+  const ranks = ['table-cell', 'table-row', 'table-group', 'table'];
+  function edges(cs, p, r) {
+    const all = (value) => Object.fromEntries([['t', 'Top'], ['r', 'Right'], ['b', 'Bottom'], ['l', 'Left']].map(([k, side]) => [k, value(k, side)]));
+    return { cs, at: { t: r.top, r: r.right, b: r.bottom, l: r.left }, w: all((k) => p.border?.w[k] ?? 0), style: all((k, side) => cs['border' + side + 'Style']),
+      color: all((k, side) => color(cs['border' + side + 'Color'])), rank: ranks.indexOf(cs.display.replace(/^inline-|(row|header|footer)-(?=group)/, '')) };
+  }
+  // The place of the rows. Half of the border of a table lies outside of them.
+  function grid(el, r) {
+    const all = [...el.children].filter((n) => /^table-(row|(row|header|footer)-group)$/.test(getComputedStyle(n).display)).map((n) => n.getBoundingClientRect()).filter((b) => b.height);
+    return all.length ? { top: Math.min(...all.map((b) => b.top)), right: Math.max(...all.map((b) => b.right)), bottom: Math.max(...all.map((b) => b.bottom)), left: Math.min(...all.map((b) => b.left)) } : r;
+  }
+  // The lines of a table without what two of its parts both have. The rule is the one of the browser: a hidden border
+  // removes the line, then the wider one stays, then the stronger style, then the smaller part, and then the first.
+  // A line that ends at another one goes to its far edge, so the corners of the table are closed, and only to the near
+  // edge of a wider one. The stronger of two lines lies on top.
   function shared(lines, cells) {
     const flat = (n) => / (top|bottom)$/.test(n.name), kept = [];
-    const order = lines.map((n, i) => ({ n, i, wide: flat(n) ? n.h : n.w })).sort((a, b) => b.wide - a.wide || flat(b.n) - flat(a.n) || a.i - b.i);
+    const strength = (style) => ['double', 'solid', 'dashed', 'dotted', 'ridge', 'outset', 'groove', 'inset'].indexOf(style);
+    const order = lines.map((line, i) => ({ ...line, i })).sort((a, b) => (a.wide === b.wide ? 0 : b.wide - a.wide) || strength(a.style) - strength(b.style) || a.rank - b.rank || a.i - b.i);
     for (const { n } of order) {
       const [at, long, across, wide] = flat(n) ? ['ax', 'w', 'ay', 'h'] : ['ay', 'h', 'ax', 'w'], middle = n[across] + n[wide] / 2;
       n.paint = Math.max(0, ...cells.filter((c) => Math.min(c[at] + c[long], n[at] + n[long]) - Math.max(c[at], n[at]) > 0.3 && [c[across], c[across] + c[wide]].some((edge) => Math.abs(edge - middle) < 0.3)).map((c) => c.level));
@@ -1047,11 +1062,11 @@
     }
     const ends = kept.map((n) => {
       const [at, long, across, wide] = flat(n) ? ['ax', 'w', 'ay', 'h'] : ['ay', 'h', 'ax', 'w'];
-      const reach = (end) => Math.max(0, ...kept.filter((k) => flat(k) !== flat(n) && Math.abs(k[at] + k[long] / 2 - end) < 0.3 && k[across] < n[across] + n[wide] && k[across] + k[wide] > n[across]).map((k) => k[long] / 2));
+      const reach = (end) => kept.filter((k) => flat(k) !== flat(n) && Math.abs(k[at] + k[long] / 2 - end) < 0.3 && k[across] < n[across] + n[wide] && k[across] + k[wide] > n[across]).map((k) => k[long] > n[wide] + 0.01 ? -k[long] / 2 : k[long] / 2).sort((a, b) => Math.abs(b) - Math.abs(a))[0] ?? 0;
       return [n, at, long, reach(n[at]), reach(n[at] + n[long])];
     });
     for (const [n, at, long, before, after] of ends) { n[at] -= before; n[long] += before + after; }
-    return kept;
+    return kept.reverse().filter((n) => n.bg || n.border);
   }
   function walkOne(el, ctx) {
     // Returns an array of specs: a flattened element returns its children's specs.
@@ -1118,8 +1133,9 @@
     const kids = [];
     if (!ctx.top || layered(cs)) ctx = { ...ctx, top: { kids, clip: ctx.top?.clip ?? ctx.clip } };
     const table = /^(inline-)?table$/.test(cs.display);
-    if (table) ctx = { ...ctx, lines: [], cells: [], level: 0, together: false };
+    if (table) ctx = { ...ctx, lines: [], cells: [], parts: cs.borderCollapse === 'collapse' ? [edges(cs, p, grid(el, r))] : [], level: 0, together: false };
     else if (ctx.lines && cs.display.startsWith('table-')) {
+      if (/^table-(row|(row|header|footer)-group)$/.test(cs.display)) ctx = { ...ctx, parts: [...ctx.parts, edges(cs, p, r)] };
       if (!ctx.together) ctx = { ...ctx, level: level(cs) || ctx.level, together: layered(cs) };
       if (cs.display === 'table-cell' && ctx.level > 0) ctx.cells.push({ ax: r.left + scrollX, ay: r.top + scrollY, w: r.width, h: r.height, level: ctx.level });
     }
@@ -1172,13 +1188,23 @@
     // Two cells share a collapsed border. The browser draws it across the edge between them, half in each,
     // and above the colour of both. So the lines are layers of the table, after its cells. The colour of a cell
     // stops at its lines, so the lines of a positioned cell lie on it, and those of the other cells go under it.
-    if (cs.display === 'table-cell' && cs.borderCollapse === 'collapse' && p.border) {
-      const { w } = p.border, ax = r.left + scrollX, ay = r.top + scrollY;
-      for (const [side, k, box] of [['Top', 't', [ax, ay - w.t / 2, r.width, w.t]], ['Bottom', 'b', [ax, ay + r.height - w.b / 2, r.width, w.b]],
-        ['Left', 'l', [ax - w.l / 2, ay, w.l, r.height]], ['Right', 'r', [ax + r.width - w.r / 2, ay, w.r, r.height]]]) {
-        if (w[k]) (ctx.lines ?? kids).push({ t: 'frame', name: 'border ' + side.toLowerCase(), ax: box[0], ay: box[1], w: box[2], h: box[3], children: [], absolute: true,
-          bg: p.broken[k] ? null : color(cs['border' + side + 'Color']), raster: null, shadow: null, radius: null, opacity: 1, clip: false, layout: null,
-          border: p.broken[k] ? { w: { t: 0, r: 0, b: 0, l: 0, [k]: w[k] }, color: color(cs['border' + side + 'Color']), dash: p.broken[k] } : null });
+    // The row, its group and the table can have a border too, which each cell at their edge brings along.
+    if (cs.borderCollapse === 'collapse' && (table || cs.display.startsWith('table-'))) {
+      if (cs.display === 'table-cell') {
+        const at = { t: r.top, r: r.right, b: r.bottom, l: r.left }, ax = r.left + scrollX, ay = r.top + scrollY;
+        // A cell of several rows ends with the last of them.
+        const last = el.rowSpan > 1 && [...el.closest('table')?.rows ?? []].find((n) => !n.contains(el) && Math.abs(n.getBoundingClientRect().bottom - r.bottom) < 0.3);
+        const end = last && ((ls, lr) => edges(ls, paintOf(last, ls, lr), lr))(getComputedStyle(last), last.getBoundingClientRect());
+        for (const part of [...(ctx.parts ?? []), ...(end ? [end] : []), edges(cs, p, r)]) for (const [k, side] of Object.entries({ t: 'Top', b: 'Bottom', l: 'Left', r: 'Right' })) {
+          const w = part.w[k], style = part.style[k], hidden = style === 'hidden', ink = part.color[k], dash = p.border && part.cs === cs ? p.broken[k] : /^(dashed|dotted)$/.exec(style)?.[0];
+          if (!w && !hidden || Math.abs(at[k] - part.at[k]) > 0.3) continue;
+          const box = { t: [ax, ay - w / 2, r.width, w], b: [ax, ay + r.height - w / 2, r.width, w], l: [ax - w / 2, ay, w, r.height], r: [ax + r.width - w / 2, ay, w, r.height] }[k];
+          const line = { t: 'frame', name: 'border ' + side.toLowerCase(), ax: box[0], ay: box[1], w: box[2], h: box[3], children: [], absolute: true,
+            bg: dash ? null : ink, raster: null, shadow: null, radius: null, opacity: 1, clip: false, layout: null,
+            border: dash && ink ? { w: { t: 0, r: 0, b: 0, l: 0, [k]: w }, color: ink, dash } : null };
+          if (ctx.lines) ctx.lines.push({ n: line, wide: hidden ? Infinity : w, style, rank: part.rank });
+          else if (!hidden && ink) kids.push(line);
+        }
       }
       p.border = null;
     }
