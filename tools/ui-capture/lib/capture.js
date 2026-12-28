@@ -1055,6 +1055,20 @@
       const layout = fitLayout(f, kids, cs);
       if (layout) f.layout = layout; else paintOrder();
     }
+    // The browser cuts what a box holds at the inner edge of its border, and the design tool at the outer edge, over the
+    // border. So the border is a layer above the content when some of that reaches it. A placed component does not
+    // need the layer in its measures.
+    if (clips && f.border && !list && !embedded && !native) {
+      const { w } = f.border, over = (x, y, n) => x < f.ax + w.l - 0.01 || y < f.ay + w.t - 0.01 || x + n.w > f.ax + f.w - w.r + 0.01 || y + n.h > f.ay + f.h - w.b + 0.01;
+      // The parts of a placed component have their places in it.
+      const inside = (x, y, n) => over(x + n.x, y + n.y, n) || (n.children || []).some((c) => inside(x + n.x, y + n.y, c));
+      const reaches = (n) => over(n.ax, n.ay, n) || !n.clip && (n.children || []).some(reaches) || (n.boxes || []).some((b) => inside(n.ax, n.ay, b));
+      if (ctx.measuring || kids.some(reaches)) {
+        kids.push({ t: 'frame', name: 'border', ...abs(r), children: [], absolute: true, bg: null, raster: null, shadow: null, radius: f.radius, border: f.border, opacity: 1, clip: false, layout: null, ...(ctx.measuring && { unseen: true }) });
+        f.border = null;
+        f.edged = true;
+      }
+    }
     // Absolutely positioned children of the browser stay absolute in the design too.
     for (const k of kids) if (!k.absolute) k.absolute = !f.layout;
     // The design tool makes a shadow wider or narrower only when the box cuts what it holds.
