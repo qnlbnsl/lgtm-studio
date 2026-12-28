@@ -285,6 +285,105 @@ function corners(ck, renderer) {
   return () => { renderer.renderShapeUncached = own; };
 }
 
+// Small dots on a straight side stay on whole pixels, so the first and the last space or dot take what is left over:
+// for each width and each rest of the length, how much the first and the last space and dot grow.
+const leftOver = { 1: [[0, 0, 1, 0], [0, 0, 0, 0]], 2: [[-1, -1, 0, 0], [-1, 0, 0, 0], [0, 0, 0, 0], [1, 0, 0, 0]],
+  3: [[0, 1, 1, 1], [-1, -1, 0, 0], [-1, 0, 0, 0], [0, 0, 0, 0], [1, 0, 0, 0], [1, 1, 0, 0]] };
+function smallDots(length, wide) {
+  const [first, last, start, end] = leftOver[wide][length % (2 * wide)], count = Math.round((length - first - last - start - end + wide) / (2 * wide));
+  if (count < 2) return [[0, length]];
+  return [[0, wide + start], ...Array.from({ length: count - 2 }, (_, i) => start + first + 2 * wide * (i + 1)).map(at => [at, at + wide]), [length - wide - end, length]];
+}
+
+// The design tool gives every side and every corner a whole number of dashes. A browser (Chromium's BoxBorderPainter and
+// StyledStrokeData) draws a straight side as a line of its own, which begins and ends with a whole dash. At round
+// corners it draws one line around the whole box, from the end of the first corner, and cuts it to the border.
+function dashes(ck, renderer) {
+  const own = renderer.renderShapeUncached;
+  renderer.renderShapeUncached = function (canvas, node, graph) {
+    const [s, more] = node.strokes.filter(v => v.visible);
+    if (!boxes.has(node.type) || !s?.dashPattern?.length || more || s.align !== 'INSIDE' || s.type && s.type !== 'SOLID') return own.call(this, canvas, node, graph);
+    own.call(this, canvas, { ...node, strokes: [], strokeGeometry: [] }, graph);
+    const w = node.independentStrokeWeights ? [node.borderTopWeight, node.borderRightWeight, node.borderBottomWeight, node.borderLeftWeight] : Array(4).fill(s.weight);
+    const { width: W, height: H } = node, box = this.makeRRect(node), q = [4, 6, 8, 10].map(i => box[i]), dots = s.dashPattern[0] === s.dashPattern[1], discs = !s.dashPattern[0];
+    const paint = new ck.Paint();
+    paint.setAntiAlias(true);
+    paint.setStyle(ck.PaintStyle.Stroke);
+    paint.setColor(ck.Color4f(s.color.r, s.color.g, s.color.b, 1));
+    // The dashes of a line of this length, with the space between them that is nearest to the wanted one.
+    const cut = (length, wide, closed) => {
+      let dash = dots || discs ? wide : wide >= 3 ? 2 * wide : 3 * wide, space = dots || discs || wide >= 3 ? wide : 2 * wide;
+      if (length <= 2 * dash) return discs ? [0, 2 * wide] : null;
+      if (!discs && length <= 2 * dash + space) { const k = length / (2 * dash + space); return [dash * k, space * k]; }
+      if (!dots) {
+        const few = Math.floor((closed ? length : length + space) / (dash + space)), [a, b] = [few, few + 1].map(n => (length - n * dash) / (closed ? n : n - 1));
+        space = b <= 0 || Math.abs(a - space) < Math.abs(b - space) ? a : b;
+      }
+      return discs ? [0, space + wide - 0.01] : [dash, space];
+    };
+    const draw = (line, length, wide, closed) => {
+      const parts = cut(length, wide, closed), effect = parts && ck.PathEffect.MakeDash(parts, 0);
+      paint.setStrokeCap(discs ? ck.StrokeCap.Round : ck.StrokeCap.Butt);
+      paint.setPathEffect(effect);
+      line();
+      paint.setPathEffect(null);
+      effect?.delete();
+    };
+    canvas.save();
+    if (s.opacity < 1) { const layer = new ck.Paint(); layer.setAlphaf(s.opacity); canvas.saveLayer(layer); layer.delete(); }
+    const inner = Float32Array.from([w[3], w[0], W - w[1], H - w[2], ...q.flatMap((r, i) => [Math.max(0, r - w[i % 3 ? 1 : 3]), Math.max(0, r - w[i < 2 ? 0 : 2])])]);
+    const curved = [0, 1, 2, 3].map(i => [i, (i + 1) % 4].some(c => inner[4 + 2 * c] > 0 && inner[5 + 2 * c] > 0)), even = w.every(v => v === w[0]);
+    if (q.some(r => r)) { canvas.clipRRect(box, ck.ClipOp.Intersect, true); canvas.clipRRect(inner, ck.ClipOp.Difference, true); }
+    let around = false;
+    for (const i of [0, 2, 3, 1]) if (w[i]) {
+      const wide = w[i], flat = i % 2 === 0, length = Math.round(flat ? W : H);
+      if (!curved[i]) {
+        // How far in the line lies, and where it is on this side.
+        const deep = [0, W, H, 0][i] + (i % 3 ? -wide / 2 : wide / 2), rect = (from, to) => flat ? ck.LTRBRect(from, deep - wide / 2, to, deep + wide / 2) : ck.LTRBRect(deep - wide / 2, from, deep + wide / 2, to);
+        paint.setStrokeWidth(wide);
+        if (dots && leftOver[wide]) {
+          paint.setStyle(ck.PaintStyle.Fill);
+          for (const [from, to] of smallDots(length, wide)) canvas.drawRect(rect(from, to), paint);
+          paint.setStyle(ck.PaintStyle.Stroke);
+        } else {
+          const end = discs ? wide / 2 : 0;
+          draw(() => flat ? canvas.drawLine(end, deep, W - end, deep, paint) : canvas.drawLine(deep, end, deep, H - end, paint), length, wide, false);
+        }
+        continue;
+      }
+      if (even && around) continue;
+      around = true;
+      const [t, r, b, l] = w.map(v => Math.floor(v / 2)), x = [q[0], W - q[1], W - q[2], q[3]], y = [q[0], q[1], H - q[2], H - q[3]], line = new ck.PathBuilder();
+      line.moveTo(x[0], t);
+      line.lineTo(x[1], t); line.conicTo(W - r, t, W - r, y[1], Math.SQRT1_2);
+      line.lineTo(W - r, y[2]); line.conicTo(W - r, H - b, x[2], H - b, Math.SQRT1_2);
+      line.lineTo(x[3], H - b); line.conicTo(l, H - b, l, y[3], Math.SQRT1_2);
+      line.lineTo(l, y[0]); line.conicTo(l, t, x[0], t, Math.SQRT1_2);
+      line.close();
+      const path = line.detachAndDelete(), measure = new ck.ContourMeasureIter(path, true, 1), contour = measure.next(), all = Math.floor(contour.length());
+      contour.delete();
+      measure.delete();
+      canvas.save();
+      if (!even) {
+        // Each side gets its own part of the box. Two sides meet on the line from the outer corner to the inner one.
+        const far = Math.min(W / (w[1] && w[3] ? w[1] + w[3] : 2 * Math.max(w[1], w[3])), H / (w[0] && w[2] ? w[0] + w[2] : 2 * Math.max(w[0], w[2]))), part = new ck.PathBuilder(), corner = [[0, 0], [W, 0], [W, H], [0, H]], deep = [[w[3], w[0]], [-w[1], w[0]], [-w[1], -w[2]], [w[3], -w[2]]], n = (i + 1) % 4;
+        part.addPolygon([...corner[i], ...corner[n], corner[n][0] + far * deep[n][0], corner[n][1] + far * deep[n][1], corner[i][0] + far * deep[i][0], corner[i][1] + far * deep[i][1]], true);
+        const shape = part.detachAndDelete();
+        canvas.clipPath(shape, ck.ClipOp.Intersect, true);
+        shape.delete();
+      }
+      paint.setStrokeWidth(discs ? wide : 2.2 * Math.max(...w));
+      draw(() => canvas.drawPath(path, paint), all, wide, true);
+      canvas.restore();
+      path.delete();
+    }
+    if (s.opacity < 1) canvas.restore();
+    canvas.restore();
+    paint.delete();
+  };
+  return () => { renderer.renderShapeUncached = own; };
+}
+
 /**
  * A PNG of `root`. `picture` says where the box of the captured element starts in the browser's
  * screenshot, how large the screenshot is, and what the page shows behind the element. Without it
@@ -314,8 +413,8 @@ export async function renderLayer(graph, root, picture) {
     if (ground) { canvas.drawImage(ground, 0, 0); ground.delete(); }
     paragraphs(ck, canvas);
     const restore = picture ? outlines(ck, canvas, renderer, picture.fonts) : () => {};
-    const plain = lines(ck, renderer), back = corners(ck, renderer);
-    try { renderer.renderSceneToCanvas(canvas, graph, page); } finally { back(); plain(); restore(); }
+    const plain = lines(ck, renderer), back = corners(ck, renderer), even = dashes(ck, renderer);
+    try { renderer.renderSceneToCanvas(canvas, graph, page); } finally { even(); back(); plain(); restore(); }
     surface.flush();
     const image = surface.makeImageSnapshot();
     try { return Buffer.from(image.encodeToBytes()).toString('base64'); } finally { image.delete(); }
