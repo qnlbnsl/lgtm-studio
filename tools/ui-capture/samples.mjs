@@ -57,6 +57,10 @@ export const samples = [
   // The page gives placed badges a ring and other corners than the component has.
   { component: 'own-look', state: 'default', masters: { badge: { selector: '#own-look-one b', route: '/lines', defaults: [{ property: 'Label', value: '3' }] } },
     script: { selector: '#own-look', route: '/lines', instances: [['7', 'p b'], ['12', '> b:nth-child(2)'], ['8', '> b:nth-child(3)']].map(([value, at]) => ({ key: 'badge', selector: '#own-look ' + at, overrides: [{ property: 'Label', value }] })) } },
+  // The arrow of a list is a part of its background, and the placed lists are narrower than the component.
+  { component: 'fields-placed', state: 'default', masters: { pick: { selector: '#field-one label', route: '/lines', defaults: [{ property: 'Label', value: 'Size' }, { property: 'Value', value: 'Small' }] },
+    alone: { selector: '#pick-one select', route: '/lines', defaults: [{ property: 'Value', value: 'Flat' }] } },
+    script: { selector: '#fields-placed', route: '/lines', instances: [{ key: 'alone', selector: '#fields-placed .alone', overrides: [{ property: 'Value', value: 'Round' }] }, ...[['Colour', 'Green'], ['Paper', 'Thick']].map(([label, value], i) => ({ key: 'pick', selector: `#fields-placed label:nth-child(${i + 1})`, overrides: [{ property: 'Label', value: label }, { property: 'Value', value }] }))] } },
   // The line of a placed tab lies half on the border of the row that cuts it.
   { component: 'cut-placed', state: 'default', masters: { tab: { selector: '#tab-one a', route: '/parts', defaults: [{ property: 'Label', value: 'Design' }] } },
     script: { selector: '#cut-placed', route: '/parts', instances: [{ key: 'tab', selector: '#cut-placed a', overrides: [{ property: 'Label', value: 'Files' }] }] } },

@@ -907,11 +907,19 @@
   // Use the component walk so that flattened wrappers, form values and pseudo-elements
   // have the same places in the tree as in the master. Keep only local measurements.
   function instanceBoxes(el, inst) {
-    const saved = values, before = undo.length;
+    const saved = values, before = undo.length, pictured = [];
     values = new Set(Object.values(inst.text || {}).map(plain));
+    // The picture of a box in the component does not fit a box of another size, so the page's own box has one too.
+    const page = document.documentElement, inPage = (n) => n.ax >= 0 && n.ay >= 0 && n.w >= 1 && n.h >= 1 && n.ax + n.w <= Math.max(page.scrollWidth, innerWidth) && n.ay + n.h <= Math.max(page.scrollHeight, innerHeight);
+    function pictureOf(n) {
+      const at = n.raster && !n.letters && !n.scaled && inPage(n) && [el, ...el.querySelectorAll('[data-uic]')].find((e) => e.getAttribute('data-uic') === n.raster);
+      if (!at) return {};
+      pictured.push([at, n.raster, at.hasAttribute('data-uic-icon')]);
+      return { own: { raster: n.raster, border: !!n.border, edged: !!n.edged, radius: !!n.radius, shadow: !!n.shadow } };
+    }
     function boxes(nodes, left, top) {
       return nodes.filter(n => !n.blank || values.has(plain(n.value))).map(n => {
-        const box = { t: n.t, x: P(n.ax - left), y: P(n.ay - top), w: n.w, h: n.h };
+        const box = { t: n.t, x: P(n.ax - left), y: P(n.ay - top), w: n.w, h: n.h, ...pictureOf(n) };
         if (n.t === 'text') {
           box.text = n.text;
           // Only a property combines the pieces. The stored layer knows if it is bound.
@@ -933,10 +941,12 @@
     try {
       const nodes = walk(el, { root: el, measuring: true, clip: null });
       const root = nodes.length === 1 ? nodes[0] : { ...abs(el.getBoundingClientRect()), children: nodes };
-      return boxes(root.children || [], root.ax, root.ay);
+      // A component that is a picture itself is a frame that holds the picture.
+      return boxes(root.raster || nodes.length === 1 && root.t !== 'frame' ? [root] : root.children || [], root.ax, root.ay);
     } finally {
       values = saved;
       window.uiCapture.restore(before);
+      for (const [at, id, icon] of pictured) { mark(at, 'data-uic', id); if (icon) mark(at, 'data-uic-icon', '1'); }
     }
   }
 

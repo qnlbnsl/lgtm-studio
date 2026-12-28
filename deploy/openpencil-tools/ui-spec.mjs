@@ -73,6 +73,7 @@ export function renderSpec(job, masters) {
   const images = [], gradients = [];
   const placements = [], measurements = [];
   let count = 0;
+  const png = data => valid(/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(data), 'has a picture that is no PNG');
   function validateBoxes(boxes,depth) {
     valid(Array.isArray(boxes) && depth < 96, 'has measures that are nested too deep');
     for (const [i,b] of boxes.entries()) {
@@ -85,6 +86,7 @@ export function renderSpec(job, masters) {
         for (let j=1;j<b.parts;j++) valid(boxes[i+j].t==='text' && !boxes[i+j].whole, 'has a text without all of its lines');
         validateBoxes([b.whole],depth+1);
       }
+      if (b.own != null) png(b.own);
       if (b.wrapped != null) valid(b.t==='text' && typeof b.wrapped==='string', 'has a text that is no text');
       if (b.children) validateBoxes(b.children,depth+1);
     }
@@ -153,7 +155,7 @@ export function renderSpec(job, masters) {
     }
     const image = n.image || n.src?.replace(/^data:image\/png;base64,/, '');
     if (image) {
-      valid(/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(image), 'has a picture that is no PNG');
+      png(image);
       const marker = 'import-image-' + job.Key + '-' + count;
       images.push({ marker, name: n.name, data: image, clear: n.clear === true });
       n.name = marker;
