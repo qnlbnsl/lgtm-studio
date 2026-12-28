@@ -255,7 +255,15 @@ function pictures(spec, { x = 0, y = 0, w, h }) {
       fill(x, y, right, y + t, 1); fill(x, bottom - b, right, bottom, 1); fill(x, y, x + l, bottom, 1); fill(right - r, y, right, bottom, 1);
     }
     for (const child of n.children || []) visit(child, x, y);
+    // The parts of a placed component have only measures, and a picture of the page where the component has one.
+    for (const box of n.boxes || []) part(box, x, y);
   })({ ...spec, x, y }, 0, 0);
+  function part(box, x, y) {
+    x += box.x; y += box.y;
+    if (box.copied) { names.push(box.copied); fill(x, y, x + box.w, y + box.h, names.length + 1, decode(Buffer.from(box.own, 'base64'))); }
+    else if (box.t !== 'frame' || box.filled) fill(x, y, x + box.w, y + box.h, 1);
+    for (const child of box.children || []) part(child, x, y);
+  }
   const counts = new Array(names.length + 2).fill(0);
   for (const v of seen) counts[v]++;
   const all = seen.length - counts[0];

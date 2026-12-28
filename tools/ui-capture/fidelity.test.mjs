@@ -380,6 +380,22 @@ test('a count that changes after its text was joined shows the new number', asyn
   assert.match(JSON.stringify(capture.spec), /Open · 7 of 12/);
 });
 
+test('a text that grows after it was joined does not have its other part twice', async () => {
+  const { capture } = await captureSample({ script: { selector: '#late-word', route: '/lines' } });
+  const texts = [];
+  (function visit(n) { if (n.t === 'text') texts.push(n.text); n.children?.forEach(visit); })(capture.spec);
+  assert.deepEqual(texts, ['Loading… results']);
+});
+
+test('the picture that a placed component gets from the page counts as a picture', async () => {
+  const script = { selector: '#chart-placed', route: '/lines' };
+  const count = async instances => (await captureSample({ script: { ...script, instances } })).capture.spec.picture.pictures;
+  const alone = await count();
+  assert.equal(alone[0].name, 'Growth');
+  assert.ok(alone[0].share > 0.3);
+  assert.deepEqual(await count([{ key: 'chart', selector: '#chart-placed section' }]), alone);
+});
+
 test('a row keeps the overlap of its children', async () => {
   const item = await detail('pair');
   assert.equal(item.capture.spec.children[1].x, 13);
