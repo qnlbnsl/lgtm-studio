@@ -25,6 +25,7 @@
   #late-text { font: 500 12px Inter; font-feature-settings: 'tnum'; color: #15231b; } #late-text p { margin: 0 0 4px; }
   .pick { display: grid; gap: 4px; margin-bottom: 8px; font: 500 12px Inter; } .pick i { height: 6px; background: linear-gradient(90deg, #2457d6, #fbe7bd); }
   .alone { width: 100%; } .pick select, .alone { appearance: none; height: 28px; padding: 0 26px 0 10px; border: 1px solid #778673; border-radius: 5px; font: 13px Inter; color: #15231b; background: linear-gradient(45deg, transparent 50%, #55645a 50%) calc(100% - 13px) 50% / 4px 4px no-repeat, linear-gradient(135deg, #55645a 50%, transparent 50%) calc(100% - 9px) 50% / 4px 4px no-repeat, #fff; }
+  .ask { display: grid; gap: 4px; margin-bottom: 8px; font: 500 12px Inter; } .ask input, .ask select { appearance: none; box-sizing: border-box; width: 100%; height: 28px; padding: 0 20px 0 10px; border: 1px solid #778673; border-radius: 5px; background: #fff; font: 13px Inter; color: #15231b; }
   .chip { display: inline-block; padding: 3px 10px; border: 1px dashed #5b6475; border-radius: 99px; }
 </style>
 <div id="dashes" class="dashes"><p></p><p style="border-width:2px"></p><p style="border-width:4px"></p><p style="border-width:3px;width:78px"></p>
@@ -83,6 +84,10 @@
 <div id="field-one" style="width:300px"><label class="pick">Size<select><option>Small</option></select><i></i></label></div>
 <div id="fields-placed" style="width:150px"><label class="pick">Colour<select><option>Green</option></select><i></i></label><label class="pick" style="width:210px">Paper<select><option>Thick</option></select><i></i></label><select class="alone"><option>Round</option></select></div>
 <div id="pick-one" style="width:240px"><select class="alone"><option>Flat</option></select></div>
+<div id="long-hint" style="width:230px"><label class="ask">Search<input placeholder="Find a list by its name or by its day"></label><label class="ask">Name<input value="Settled plans of the last week of july"></label>
+  <label class="ask">Kind<select><option>Settled plans of the last week of july</option></select></label></div>
+<div id="hint-one" style="width:230px"><label class="ask">Search<input placeholder="Find a list by its name or by its day"></label></div>
+<div id="hints-placed" style="width:230px"><label class="ask">Path<input placeholder="Find a file"></label><label class="ask">Room<input placeholder="Find a room by its number or its floor"></label></div>
 <div id="late-text"></div>
 <div id="late-count" style="font:500 12px Inter"></div>
 <div id="chip-one" style="padding:4px"><span class="chip">Draft</span></div>

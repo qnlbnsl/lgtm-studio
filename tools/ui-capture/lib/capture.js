@@ -462,7 +462,7 @@
       ...(line && line !== color(cs.webkitTextFillColor) && { decoColor: line }) };
   }
 
-  function formText(el, cs) {
+  function formText(el, cs, measuring) {
     // The text of an input, textarea or select is not a text node: read its value, or its placeholder.
     const tag = el.tagName;
     let text = '', col = cs.webkitTextFillColor;
@@ -500,7 +500,14 @@
         if (part.whole) part.whole.ay += down;
       }
       if (!text) Object.assign(n, { name: 'value', text: '', w: 0 });
-      return [n.t === 'text' ? { ...n, prop: 'Value' } : n, ...more];
+      const all = [n.t === 'text' ? { ...n, prop: 'Value' } : n, ...more];
+      // The browser cuts the text of a field of one line at the padding, and the field itself cuts it at the border. So
+      // a text that is too long lies in a frame. The measures of a placed field say where that frame would be.
+      const cut = { ax: left + scrollX, ay: r.top + parseFloat(cs.borderTopWidth) + scrollY, w: Math.max(0, width), h: r.height - parseFloat(cs.borderTopWidth) - parseFloat(cs.borderBottomWidth) };
+      if (tag === 'TEXTAREA' || n.t !== 'text') return all;
+      if (measuring) return [{ ...all[0], cut }, ...more];
+      if (n.ax >= cut.ax - 0.5 && n.ax + n.w <= cut.ax + cut.w + 0.5) return all;
+      return [{ t: 'frame', name: 'cut', ...cut, children: all.map((k) => ({ ...k, absolute: true })), absolute: false, bg: null, raster: null, shadow: null, radius: null, border: null, opacity: 1, clip: true, layout: null }];
     } finally { box.remove(); }
   }
 
@@ -927,6 +934,7 @@
             box.whole = boxes([n.whole], left, top)[0];
             box.parts = n.parts;
           }
+          if (n.cut) box.cut = { x: P(n.cut.ax - left), y: P(n.cut.ay - top), w: n.cut.w, h: n.cut.h };
           box.align = n.align;
           box.trunc = n.trunc;
           if (n.text.includes('\n')) box.wrapped = n.text;
@@ -1097,7 +1105,7 @@
     if (!ctx.top || layered(cs)) ctx = { ...ctx, top: { kids, clip: ctx.top?.clip ?? ctx.clip } };
     const table = /^(inline-)?table$/.test(cs.display);
     if (table) ctx = { ...ctx, lines: [] };
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') kids.push(...formText(el, cs));
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') kids.push(...formText(el, cs, ctx.measuring));
     else {
       let run = [];
       const flush = () => { if (run.length) kids.push(...textNodes(run, el, cs, ctx).map((n) => icon && n.t === 'text' ? { ...n, icon } : n)); run = []; };

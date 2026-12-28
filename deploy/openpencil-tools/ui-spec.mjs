@@ -87,6 +87,7 @@ export function renderSpec(job, masters) {
         validateBoxes([b.whole],depth+1);
       }
       if (b.own != null) png(b.own);
+      if (b.cut) valid(['x','y','w','h'].every(k => Number.isFinite(b.cut[k]) && Math.abs(b.cut[k])<=1e6), 'has a text that is cut at an impossible place');
       if (b.wrapped != null) valid(b.t==='text' && typeof b.wrapped==='string', 'has a text that is no text');
       if (b.children) validateBoxes(b.children,depth+1);
     }
@@ -436,6 +437,11 @@ export function instanceBoxes(graph, instance, boxes, measure) {
       if (child.name==='marker' && child.type==='FRAME' && !box?.mark && (!box || box.t==='text' || expected.length-index < left)) {
         matched.set(child,{ x:child.x,y:child.y,w:child.width,h:child.height,hidden:true });
         continue;
+      }
+      // The component can hold the text of a field in a frame that cuts it.
+      if (child.name==='cut' && child.type==='FRAME' && box?.cut) {
+        const { cut } = box, inside = ({ cut:_,...b }) => ({ ...b,x:b.x-cut.x,y:b.y-cut.y,...(b.whole && { whole:inside(b.whole) }) });
+        box = { ...cut,t:'frame',children:[inside(box)] };
       }
       if (!box || (box.t==='text' ? 'TEXT' : 'FRAME')!==child.type) {
         return `The layer "${child.name}" in "${parent.name}" has no matching browser box.`;
