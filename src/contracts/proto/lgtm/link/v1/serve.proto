@@ -1081,6 +1081,8 @@ message HttpExchange {
   UiPageScript capture = 6;
   // Compare paired renders in the request body without navigating.
   bool compare_ui = 7;
+  // On a capture, click this locator after the source script settles and return the landing state.
+  string link_click = 8;
   // A preview GET upgrade. A 101 reply starts a bidirectional CallBytes stream until CallEnd.
   bool websocket = 120;
 }

@@ -3199,6 +3199,13 @@ export declare type HttpExchange = Message<"lgtm.link.v1.HttpExchange"> & {
   compareUi: boolean;
 
   /**
+   * On a capture, click this locator after the source script settles and return the landing state.
+   *
+   * @generated from field: string link_click = 8;
+   */
+  linkClick: string;
+
+  /**
    * A preview GET upgrade. A 101 reply starts a bidirectional CallBytes stream until CallEnd.
    *
    * @generated from field: bool websocket = 120;

@@ -15451,7 +15451,9 @@ type CheckUiItemResult struct {
 	// Present only when more evidence is available.
 	NextOffset *uint32 `protobuf:"varint,5,opt,name=next_offset,json=nextOffset,proto3,oneof" json:"next_offset,omitempty"`
 	// The failed structural or interaction checks.
-	Problems      []string `protobuf:"bytes,6,rep,name=problems,proto3" json:"problems,omitempty"`
+	Problems []string `protobuf:"bytes,6,rep,name=problems,proto3" json:"problems,omitempty"`
+	// Link sources checked by address without matching the destination sample's state.
+	AddressOnly   []string `protobuf:"bytes,7,rep,name=address_only,json=addressOnly,proto3" json:"address_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -15524,6 +15526,13 @@ func (x *CheckUiItemResult) GetNextOffset() uint32 {
 func (x *CheckUiItemResult) GetProblems() []string {
 	if x != nil {
 		return x.Problems
+	}
+	return nil
+}
+
+func (x *CheckUiItemResult) GetAddressOnly() []string {
+	if x != nil {
+		return x.AddressOnly
 	}
 	return nil
 }
@@ -15925,12 +15934,14 @@ type UiFlow struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// A placed component on this screen.
 	InstanceId string `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
-	// The exact, unique layer name from the page capture.
+	// The exact layer name on the captured page.
 	LayerName string `protobuf:"bytes,2,opt,name=layer_name,json=layerName,proto3" json:"layer_name,omitempty"`
 	// The destination screen inventory key. Omit when removing the link.
 	DestinationKey string `protobuf:"bytes,3,opt,name=destination_key,json=destinationKey,proto3" json:"destination_key,omitempty"`
 	// Remove the recorded click from this source.
-	Remove        bool `protobuf:"varint,4,opt,name=remove,proto3" json:"remove,omitempty"`
+	Remove bool `protobuf:"varint,4,opt,name=remove,proto3" json:"remove,omitempty"`
+	// One-based position in drawing order among layers of this name. Required for repeated names.
+	LayerNumber   uint32 `protobuf:"varint,5,opt,name=layer_number,json=layerNumber,proto3" json:"layer_number,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -15991,6 +16002,13 @@ func (x *UiFlow) GetRemove() bool {
 		return x.Remove
 	}
 	return false
+}
+
+func (x *UiFlow) GetLayerNumber() uint32 {
+	if x != nil {
+		return x.LayerNumber
+	}
+	return 0
 }
 
 // The saved prototype links in request order.
@@ -18132,7 +18150,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\rR\x06offset\x12\x1d\n" +
 	"\n" +
-	"preview_id\x18\x03 \x01(\tR\tpreviewId\"\x83\x02\n" +
+	"preview_id\x18\x03 \x01(\tR\tpreviewId\"\xa6\x02\n" +
 	"\x11CheckUiItemResult\x12!\n" +
 	"\fplacement_ok\x18\x01 \x01(\bR\vplacementOk\x12%\n" +
 	"\x0einteraction_ok\x18\x02 \x01(\bR\rinteractionOk\x12\x1b\n" +
@@ -18140,7 +18158,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\aentries\x18\x04 \x03(\v2\x1b.lgtm.link.v1.UiReviewEntryR\aentries\x12$\n" +
 	"\vnext_offset\x18\x05 \x01(\rH\x00R\n" +
 	"nextOffset\x88\x01\x01\x12\x1a\n" +
-	"\bproblems\x18\x06 \x03(\tR\bproblemsB\x0e\n" +
+	"\bproblems\x18\x06 \x03(\tR\bproblems\x12!\n" +
+	"\faddress_only\x18\a \x03(\tR\vaddressOnlyB\x0e\n" +
 	"\f_next_offset\"\xeb\x02\n" +
 	"\rUiReviewEntry\x12#\n" +
 	"\revidence_hash\x18\x01 \x01(\tR\fevidenceHash\x12\x18\n" +
@@ -18175,14 +18194,15 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x10AddUiFlowRequest\x12\x1d\n" +
 	"\n" +
 	"screen_key\x18\x01 \x01(\tR\tscreenKey\x12*\n" +
-	"\x05links\x18\x02 \x03(\v2\x14.lgtm.link.v1.UiFlowR\x05links\"\x89\x01\n" +
+	"\x05links\x18\x02 \x03(\v2\x14.lgtm.link.v1.UiFlowR\x05links\"\xac\x01\n" +
 	"\x06UiFlow\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x12\x1d\n" +
 	"\n" +
 	"layer_name\x18\x02 \x01(\tR\tlayerName\x12'\n" +
 	"\x0fdestination_key\x18\x03 \x01(\tR\x0edestinationKey\x12\x16\n" +
-	"\x06remove\x18\x04 \x01(\bR\x06remove\"A\n" +
+	"\x06remove\x18\x04 \x01(\bR\x06remove\x12!\n" +
+	"\flayer_number\x18\x05 \x01(\rR\vlayerNumber\"A\n" +
 	"\x0fAddUiFlowResult\x12.\n" +
 	"\x05links\x18\x01 \x03(\v2\x18.lgtm.link.v1.UiFlowNodeR\x05links\"b\n" +
 	"\n" +

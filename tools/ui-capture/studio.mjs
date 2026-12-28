@@ -295,7 +295,7 @@ function pictures(spec, { x = 0, y = 0, w, h }) {
   return names.map((name, i) => ({ name: name.slice(0, 60), share: all ? Math.round(1000 * counts[i + 2] / all) / 1000 : 0 }));
 }
 
-async function capture(script) {
+async function capture(script, linkClick) {
   const browser = await launch();
   if (!browser) return;
   let page;
@@ -356,6 +356,13 @@ async function capture(script) {
     if (script.focus) await page.locator(script.focus).focus();
     const root = page.locator(script.selector || 'body');
     await root.waitFor({ state: 'visible' });
+    if (linkClick) {
+      // The locator can be positional. Wait for the source page's placements
+      // before using it, even when the destination has no such placements.
+      for (const item of script.instances || []) await page.locator(item.selector).first().waitFor({ state: 'visible' });
+      await page.locator(linkClick).click();
+      await root.waitFor({ state: 'visible' });
+    }
     // The picture shows the whole page, so a frame that waits until somebody scrolls to it has to load now.
     await page.evaluate(() => Promise.all([...document.querySelectorAll('iframe[loading=lazy]')].map(el => new Promise(done => {
       let waits = /^https?:/.test(el.src);
@@ -374,7 +381,7 @@ async function capture(script) {
       await Promise.all([...document.images].map(img => img.decode().catch(() => {})));
       await document.fonts.ready;
     }, !!script.focus);
-    for (const item of script.instances || []) {
+    if (!linkClick) for (const item of script.instances || []) {
       const matches = page.locator(item.selector);
       await matches.first().waitFor({ state: 'visible' });
       await matches.evaluateAll((els, item) => {
@@ -391,6 +398,11 @@ async function capture(script) {
         n.getAttribute('aria-checked'),n.checked,n.disabled,n===document.activeElement && !!n.matches(':focus-visible'),
       ]);
     });
+    if (linkClick) {
+      const final = new URL(page.url());
+      if (final.origin !== origin) throw Error('navigation');
+      return { state, landed: final.href.slice(origin.length) };
+    }
     const screen = !script.selector;
     const blockedFrames = [];
     for (const child of page.mainFrame().childFrames()) {
@@ -684,7 +696,7 @@ try {
       if (!job.compare) throw Error('Expected a comparison.');
     }
   } else {
-    const result = await capture(job.capture);
+    const result = await capture(job.capture, job.linkClick);
     if (result?.tooLarge) send({ tooLarge:true });
     else if (result) send({ result, comparator:comparisonVersion() });
   }

@@ -113,8 +113,8 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 		}
 		m.captures++
 		landed := ex.Capture.Route
-		if len(ex.Capture.Clicks) > 0 {
-			if ex.Capture.Clicks[0] != "button >> nth=0" && ex.Capture.Clicks[0] != "#menu" {
+		if ex.LinkClick != "" {
+			if ex.LinkClick != "button >> nth=0" && ex.LinkClick != "#menu" {
 				m.t.Fatal("wrong placement")
 			}
 			m.clicks++
@@ -253,15 +253,16 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 	} else {
 		node := "1:2"
 		var placements []*pb.UiInstanceNode
-		var layers map[string]string
+		var layers map[string][]string
 		if meta.Arguments.Kind == "screen" {
 			node = "1:3"
 			if meta.Arguments.Capture.Script.Route == "/next" {
 				node = "1:4"
 			} else if len(meta.Arguments.Capture.Script.Instances) > 0 {
 				placements = []*pb.UiInstanceNode{{Key: meta.Arguments.Capture.Script.Instances[0].Key, NodeId: "1:5"}}
-			} else {
-				layers = map[string]string{"menu": "1:6", "Next": "1:7"}
+			} else if meta.Arguments.Action == "flow" {
+				// Simulate a saved page captured before the layer index existed.
+				layers = map[string][]string{"menu": {"1:6"}, "Next": {"1:7"}}
 			}
 		}
 		if m.missing {
@@ -521,8 +522,8 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	if reply := call(uiLead, 110, flow); reply.GetAddUiFlow() == nil {
 		t.Fatal("delete", reply)
 	}
-	if reply := call(uiLead, 111, flow); reply.GetRefusal() == nil {
-		t.Fatal("deleted unknown placement", reply)
+	if reply := call(uiLead, 111, flow); reply.GetAddUiFlow() == nil {
+		t.Fatal("repeated removal failed", reply)
 	}
 	register := &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordDesign{RecordDesign: &pb.RecordDesignRequest{File: "design/import-interface.fig", Commit: strings.Repeat("a", 40)}}}
 	exec("UPDATE sprints SET phase_id='build'")
@@ -585,7 +586,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 func TestUIPageFlows(t *testing.T) {
 	for _, backend := range []string{"SQLite", "PostgreSQL"} {
 		t.Run(backend, func(t *testing.T) {
-			db, peer, call, _ := uiFixture(t, backend == "PostgreSQL")
+			db, peer, call, exec := uiFixture(t, backend == "PostgreSQL")
 			inv := &pb.RecordUiInventoryRequest{Cell: "web", Screens: []*pb.UiScreen{
 				{SourcePath: "web/routes.ts", Route: "/", States: []string{"Home"}},
 				{SourcePath: "web/routes.ts", Route: "/next", States: []string{"Next"}},
@@ -605,6 +606,9 @@ func TestUIPageFlows(t *testing.T) {
 					ScreenKey: pages[0].Key, Links: entries,
 				}}})
 			}
+			if r := edit(8, &pb.UiFlow{LayerName: "men", DestinationKey: pages[1].Key}); !strings.Contains(r.GetRefusal().GetSentence(), "menu") || strings.Contains(r.GetRefusal().GetSentence(), "recapture") {
+				t.Error("no close name", r)
+			}
 			menu := &pb.UiFlow{LayerName: "menu", DestinationKey: pages[1].Key}
 			next := &pb.UiFlow{LayerName: "Next", DestinationKey: pages[1].Key}
 			for i, invalid := range []*pb.UiFlow{menu, {LayerName: "Next", InstanceId: "1:5", DestinationKey: pages[1].Key}, {LayerName: "missing", DestinationKey: pages[1].Key}, {LayerName: "Next", DestinationKey: "unknown"}} {
@@ -619,14 +623,20 @@ func TestUIPageFlows(t *testing.T) {
 			if r := call(uiLead, 21, check); !r.GetCheckUiItem().GetInteractionOk() || peer.clicks != 2 {
 				t.Fatal("each link must reach its own destination", r, peer.clicks)
 			}
+			if r := call(uiLead, 30, check); !r.GetCheckUiItem().GetInteractionOk() || peer.clicks != 2 {
+				t.Error("unchanged links replayed", r, peer.clicks)
+			}
 			peer.wrongDestination = true
+			exec("UPDATE import_preview_launches SET launch_id='restarted' WHERE preview_id='preview'")
 			if r := call(uiLead, 22, check); r.GetCheckUiItem() == nil || r.GetCheckUiItem().GetInteractionOk() {
 				t.Fatal("accepted wrong page", r)
+			} else if detail := strings.Join(r.GetCheckUiItem().Problems, " "); !strings.Contains(detail, "menu") || !strings.Contains(detail, "/next") || !strings.Contains(detail, "landed") {
+				t.Error("missing click detail", detail)
 			}
 			if r := edit(23, &pb.UiFlow{LayerName: "menu", Remove: true}, &pb.UiFlow{LayerName: "Next", Remove: true}); len(r.GetAddUiFlow().GetLinks()) != 2 {
 				t.Fatal("remove", r)
 			}
-			if r := call(uiLead, 24, check); !r.GetCheckUiItem().GetInteractionOk() || peer.clicks != 3 {
+			if r := call(uiLead, 24, check); !r.GetCheckUiItem().GetInteractionOk() || peer.clicks != 4 {
 				t.Fatal("removed clicks still replay", r, peer.clicks)
 			}
 			if r := edit(25, menu, next); r.GetAddUiFlow() == nil {

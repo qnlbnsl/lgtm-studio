@@ -322,6 +322,11 @@ func TestUIImportEndToEnd(t *testing.T) {
 	if !bytes.Equal(originalDrawing, uiRead(t, lead.dir, drawing)) {
 		t.Fatal("a refused batch changed the drawing")
 	}
+	second := uiArgs{"layer_name": "duplicate", "layer_number": 2, "destination_key": d.receipt.Key}
+	lead.call("add_ui_flow", links(second))
+	removeSecond := links(uiArgs{"layer_name": "duplicate", "layer_number": 2, "remove": true})
+	lead.call("add_ui_flow", removeSecond)
+	lead.call("add_ui_flow", removeSecond)
 	flow := lead.call("add_ui_flow", links(placed, orders)).GetAddUiFlow()
 	if len(flow.GetLinks()) != 2 || flow.Links[0].SourceNodeId != d.instance || flow.Links[1].SourceNodeId == "" ||
 		flow.Links[0].DestinationNodeId != d.receipt.NodeId || flow.Links[1].DestinationNodeId != d.receipt.NodeId {

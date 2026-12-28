@@ -33,8 +33,8 @@ func TestUIImportToolScope(t *testing.T) {
 	if _, why := toolRequest("check_ui_item", []byte(`{"key":"k"}`)); why == "" {
 		t.Fatal("old single-state input accepted")
 	}
-	req, why = toolRequest("add_ui_flow", []byte(`{"screen_key":"s","links":[{"instance_id":"1:5","remove":true},{"layer_name":"orders","destination_key":"paid"}]}`))
-	if flow := req.GetAddUiFlow(); why != "" || len(flow.GetLinks()) != 2 || !flow.Links[0].Remove || flow.Links[1].LayerName != "orders" {
+	req, why = toolRequest("add_ui_flow", []byte(`{"screen_key":"s","links":[{"instance_id":"1:5","remove":true},{"layer_name":"orders","layer_number":2,"destination_key":"paid"}]}`))
+	if flow := req.GetAddUiFlow(); why != "" || len(flow.GetLinks()) != 2 || !flow.Links[0].Remove || flow.Links[1].LayerName != "orders" || flow.Links[1].LayerNumber != 2 {
 		t.Fatal(why)
 	}
 	req, why = toolRequest("record_ui_inventory", []byte(`{"cell":"web","screens":[{"route":"/","source_path":"web/router.ts","states":["Home"]}]}`))

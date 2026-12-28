@@ -30,6 +30,7 @@ type uiRegion struct {
 	Picture bool
 }
 type uiCheck struct {
+	links                  []uiLinkCheck
 	comparisons            []uiComparison
 	Missing                bool
 	digest                 []byte
@@ -317,7 +318,11 @@ func saveUICheck(ctx context.Context, tx *store.Tx, repo, key string, check uiCh
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5,valid_digest=$5,placement_problem=$6,picture_layers=$7,blocked_frames=$8,comparisons=$9 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest, check.Problem, check.Pictures, check.blocked, saved)
+	links, err := json.Marshal(check.links)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5,valid_digest=$5,placement_problem=$6,picture_layers=$7,blocked_frames=$8,comparisons=$9,link_checks=$10 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest, check.Problem, check.Pictures, check.blocked, saved, links)
 	if err != nil {
 		return err
 	}
@@ -341,7 +346,8 @@ var uiVerdicts = map[string]pb.UiVerdict{"review": pb.UiVerdict_UI_VERDICT_REVIE
 func uiPage(ctx context.Context, tx *store.Tx, repo, key string, offset uint32) (*pb.CallToolResponse, error) {
 	result := &pb.CheckUiItemResult{}
 	var problem, pictures, blocked, name, state string
-	err := tx.QueryRow(ctx, "SELECT placement_ok,interaction_ok,visual_ok,placement_problem,picture_layers,blocked_frames,component_name||route,state FROM ui_items WHERE repository_id=$1 AND item_key=$2 AND checked", repo, key).Scan(&result.PlacementOk, &result.InteractionOk, &result.VisualOk, &problem, &pictures, &blocked, &name, &state)
+	var data []byte
+	err := tx.QueryRow(ctx, "SELECT placement_ok,interaction_ok,visual_ok,placement_problem,picture_layers,blocked_frames,component_name||route,state,link_checks FROM ui_items WHERE repository_id=$1 AND item_key=$2 AND checked", repo, key).Scan(&result.PlacementOk, &result.InteractionOk, &result.VisualOk, &problem, &pictures, &blocked, &name, &state, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return toolRefusal(errInvalid)
 	}
@@ -357,8 +363,34 @@ func uiPage(ctx context.Context, tx *store.Tx, repo, key string, offset uint32) 
 	if pictures != "" {
 		result.Problems = append(result.Problems, pictures)
 	}
-	if !result.InteractionOk {
+	var links []uiLinkCheck
+	if len(data) > 0 && json.Unmarshal(data, &links) != nil {
+		return nil, errUIScope
+	}
+	if !result.InteractionOk && len(links) == 0 {
 		result.Problems = append(result.Problems, "The preview state, click destination or prototype links differ from the recording.")
+	}
+	// Report failures first so even a long list of passing links cannot
+	// displace the reason from the first page. Continue with paired crops.
+	var pos uint32
+	for _, failures := range []bool{true, false} {
+		for _, link := range links {
+			text, field := link.AddressOnly, &result.AddressOnly
+			if failures {
+				text, field = link.Problem, &result.Problems
+			}
+			if text == "" {
+				continue
+			}
+			if pos >= offset {
+				if proto.Size(result)+len(text) > 40<<10 {
+					result.NextOffset = proto.Uint32(pos)
+					return &pb.CallToolResponse{Result: &pb.CallToolResponse_CheckUiItem{CheckUiItem: result}}, nil
+				}
+				*field = append(*field, text)
+			}
+			pos++
+		}
 	}
 	rows, err := tx.Query(ctx, `SELECT r.evidence_hash,r.element,r.x,r.y,r.width,r.height,r.rounds,e.browser_crop,e.design_crop,e.scores,e.verdict,e.reason
  FROM ui_regions r JOIN ui_evidence e ON e.repository_id=r.repository_id AND e.evidence_hash=r.evidence_hash
@@ -368,7 +400,6 @@ func uiPage(ctx context.Context, tx *store.Tx, repo, key string, offset uint32) 
 	}
 	defer rows.Close()
 	var last string
-	var pos uint32
 	for rows.Next() {
 		row := &pb.UiReviewEntry{Scores: &pb.UiScores{}}
 		var scores, verdict string
@@ -485,6 +516,7 @@ type checkOrigin struct {
 	list   string
 	index  int
 	replay *uiReplay
+	slots  chan struct{}
 }
 
 func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req *pb.CallToolRequest, j *uiJob, base, raw []byte, origin checkOrigin) (*pb.CallToolResponse, error) {
@@ -507,7 +539,13 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 	// Without a version, both renders are always compared.
 	if replacement || rendered.Interaction {
 		if origin.replay == nil {
+			if origin.slots != nil {
+				origin.slots <- struct{}{}
+			}
 			r := s.replayUI(ctx, j)
+			if origin.slots != nil {
+				<-origin.slots
+			}
 			origin.replay = &r
 		}
 		if origin.replay.err != nil {
@@ -532,11 +570,18 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 	check.digest = base
 	check.blocked = frameLimitation(comparison.Capture.BlockedFrames)
 	if check.Interaction {
-		check.Interaction, err = s.uiInteractions(ctx, j, live)
+		check.Interaction, check.links, err = s.uiInteractions(ctx, j, live, origin.slots)
 		if err != nil {
 			return uiWorkRefusal(err)
 		}
 	}
+	// Browser work runs without the drawing lock. Recheck the file and
+	// authorization under the same lock as a save before publishing results.
+	unlock, err := s.lockUI(ctx, j)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	current, err := s.uiFileDigest(ctx, j)
 	if err != nil {
 		return uiWorkRefusal(err)
@@ -590,105 +635,4 @@ func (s *Service) invalidateUI(ctx context.Context, c caller, role string, req *
    AND ($3::bytea IS NULL OR valid_digest IS NULL OR valid_digest<>$3)`, c.repositoryID, j.Path, digest)
 		return e
 	})
-}
-
-type uiDestination struct {
-	route string
-	state json.RawMessage
-}
-
-type clickLayer struct {
-	T, Name, Locator, Of, Click string
-	Children                    []clickLayer
-}
-
-// A text layer inside a frame inherits the click target of its nearest
-// element. Never choose between two layers with the same name.
-func pageClicks(spec json.RawMessage) map[string]string {
-	var page clickLayer
-	if json.Unmarshal(spec, &page) != nil {
-		return nil
-	}
-	clicks := make(map[string]string)
-	var collect func([]clickLayer, string)
-	collect = func(children []clickLayer, parent string) {
-		for _, n := range children {
-			if n.T == "instance" {
-				continue
-			}
-			click := n.Click
-			if click == "" {
-				click = parent
-			}
-			if _, duplicate := clicks[n.Name]; duplicate {
-				clicks[n.Name] = ""
-			} else {
-				clicks[n.Name] = click
-			}
-			collect(n.Children, click)
-		}
-	}
-	collect(page.Children, "")
-	return clicks
-}
-
-func (s *Service) uiInteractions(ctx context.Context, j *uiJob, live uiCapture) (bool, error) {
-	var err error
-	replay := func(script *pb.UiPageScript, want uiDestination) bool {
-		var actual uiCapture
-		err = s.uiExchange(ctx, j.machine, &pb.HttpExchange{PreviewId: j.Capture.Preview, Capture: script}, []byte{}, &actual)
-		return err == nil && actual.Landed == want.route && len(want.state) > 0 && bytes.Equal(actual.State, want.state)
-	}
-	if live.Landed != j.Capture.Landed || len(j.Capture.State) == 0 || !bytes.Equal(live.State, j.Capture.State) {
-		return false, nil
-	}
-	if len(j.destinations) == 0 {
-		return true, nil
-	}
-	locators := make(map[string]string)
-	var root clickLayer
-	if json.Unmarshal(j.Capture.Spec, &root) != nil {
-		return false, nil
-	}
-	placed := 0
-	var visit func(clickLayer) bool
-	visit = func(n clickLayer) bool {
-		if n.T == "instance" {
-			if placed >= len(j.Capture.Instances) || j.Capture.Instances[placed].Key != n.Of || n.Locator == "" {
-				return false
-			}
-			locators[j.Capture.Instances[placed].NodeId] = n.Locator
-			placed++
-		}
-		for _, child := range n.Children {
-			if !visit(child) {
-				return false
-			}
-		}
-		return true
-	}
-	if !visit(root) || placed != len(j.Capture.Instances) {
-		return false, nil
-	}
-	if len(j.Capture.Layers) > 0 {
-		// Look up the same name again so a reordered page never clicks the
-		// element that moved into the old position.
-		current := pageClicks(live.Spec)
-		for name, id := range j.Capture.Layers {
-			locators[id] = current[name]
-		}
-	}
-	for id, dest := range j.destinations {
-		if locators[id] == "" {
-			return false, nil
-		}
-		script := proto.Clone(j.Capture.Script).(*pb.UiPageScript)
-		script.Clicks = append(script.Clicks, locators[id])
-		script.Instances = nil
-		script.Hover, script.Focus = "", ""
-		if !replay(script, dest) {
-			return false, err
-		}
-	}
-	return true, nil
 }

@@ -2726,6 +2726,8 @@ message CheckUiItemResult {
   optional uint32 next_offset = 5;
   // The failed structural or interaction checks.
   repeated string problems = 6;
+  // Link sources checked by address without matching the destination sample's state.
+  repeated string address_only = 7;
 }
 // Paired crops with the location of a representative occurrence.
 message UiReviewEntry {
@@ -2805,12 +2807,14 @@ message AddUiFlowRequest {
 message UiFlow {
   // A placed component on this screen.
   string instance_id = 1;
-  // The exact, unique layer name from the page capture.
+  // The exact layer name on the captured page.
   string layer_name = 2;
   // The destination screen inventory key. Omit when removing the link.
   string destination_key = 3;
   // Remove the recorded click from this source.
   bool remove = 4;
+  // One-based position in drawing order among layers of this name. Required for repeated names.
+  uint32 layer_number = 5;
 }
 // The saved prototype links in request order.
 message AddUiFlowResult {

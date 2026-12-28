@@ -720,6 +720,7 @@ message lgtm.link.v1.HttpExchange
   5 development_site lgtm.link.v1.BrowserDevelopmentSite
   6 capture lgtm.link.v1.UiPageScript
   7 compare_ui bool
+  8 link_click string
   120 websocket bool
 message lgtm.link.v1.BrowserDevelopmentSite
   1 agent_id string

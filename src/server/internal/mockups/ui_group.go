@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -305,6 +306,7 @@ func (s *Service) groupTurn(ctx context.Context, l *uiList) error {
 			base = sum[:]
 		}
 	}
+	unlock()
 	replays.Wait()
 	if l.role != "builder" {
 		parts = parts[:len(result.Checks)]
@@ -367,6 +369,7 @@ func (s *Service) checkGroup(ctx context.Context, l *uiList, parts []uiPart, bas
 			return err
 		}
 	}
+	limits := make(chan struct{}, 4)
 	for at := 0; at < len(parts); at += 4 {
 		wave := parts[at:min(at+4, len(parts))]
 		parallelUI(wave, func(p *uiPart) {
@@ -375,7 +378,7 @@ func (s *Service) checkGroup(ctx context.Context, l *uiList, parts []uiPart, bas
 				if live != nil {
 					replay = &live[p.index-start]
 				}
-				p.reply, p.err = s.finishUICheck(ctx, p.c, l.role, p.req, p.plan, base, checks[p.index-start], checkOrigin{l.id, p.index, replay})
+				p.reply, p.err = s.finishUICheck(ctx, p.c, l.role, p.req, p.plan, base, checks[p.index-start], checkOrigin{l.id, p.index, replay, limits})
 			}
 		})
 		for _, p := range wave {
@@ -460,18 +463,15 @@ func recreatedScreenNotice(ctx context.Context, tx *store.Tx, repo string, j *ui
 	if e := tx.QueryRow(ctx, "SELECT capture FROM ui_items WHERE repository_id=$1 AND item_key=$2", repo, j.Key).Scan(&data); e != nil {
 		return nil, e
 	}
-	var previous struct{ Layers map[string]string }
+	var previous uiCapture
 	if json.Unmarshal(data, &previous) != nil {
 		return nil, errUIScope
 	}
-	names := make(map[string]string)
-	for name, id := range previous.Layers {
-		names[id] = name
-	}
+	names := previous.clickTargets(nil)
 	var lost []string
 	for _, links := range []map[string]string{j.Links, j.Deferred} {
 		for id := range links {
-			if name := names[id]; name != "" {
+			if name := names[id].name; name != "" {
 				lost = append(lost, name)
 			} else {
 				lost = append(lost, id)
@@ -479,7 +479,23 @@ func recreatedScreenNotice(ctx context.Context, tx *store.Tx, repo string, j *ui
 		}
 	}
 	slices.Sort(lost)
-	return previewUnavailable(uiSentence("Studio recreated the missing screen. Use add_ui_flow to restore clicks from " + strings.Join(lost, ", ") + ".")), nil
+	return previewUnavailable(lostLinkNotice(lost)), nil
+}
+
+func lostLinkNotice(lost []string) string {
+	const prefix = "Studio recreated the missing screen. Use add_ui_flow to restore clicks from "
+	n := len(prefix)
+	for i, name := range lost {
+		n += len(name) + 2
+		if n > 1000 {
+			suffix := fmt.Sprintf("%d more.", len(lost)-i)
+			if i == 0 {
+				return prefix + suffix
+			}
+			return prefix + strings.Join(lost[:i], ", ") + " and " + suffix
+		}
+	}
+	return prefix + strings.Join(lost, ", ") + "."
 }
 
 // Each item has an intent and receipt. All receipts, item records and the

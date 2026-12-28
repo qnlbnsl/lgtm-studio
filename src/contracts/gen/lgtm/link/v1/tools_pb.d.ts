@@ -7535,6 +7535,13 @@ export declare type CheckUiItemResult = Message<"lgtm.link.v1.CheckUiItemResult"
    * @generated from field: repeated string problems = 6;
    */
   problems: string[];
+
+  /**
+   * Link sources checked by address without matching the destination sample's state.
+   *
+   * @generated from field: repeated string address_only = 7;
+   */
+  addressOnly: string[];
 };
 
 /**
@@ -7783,7 +7790,7 @@ export declare type UiFlow = Message<"lgtm.link.v1.UiFlow"> & {
   instanceId: string;
 
   /**
-   * The exact, unique layer name from the page capture.
+   * The exact layer name on the captured page.
    *
    * @generated from field: string layer_name = 2;
    */
@@ -7802,6 +7809,13 @@ export declare type UiFlow = Message<"lgtm.link.v1.UiFlow"> & {
    * @generated from field: bool remove = 4;
    */
   remove: boolean;
+
+  /**
+   * One-based position in drawing order among layers of this name. Required for repeated names.
+   *
+   * @generated from field: uint32 layer_number = 5;
+   */
+  layerNumber: number;
 };
 
 /**
