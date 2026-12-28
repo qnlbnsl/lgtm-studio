@@ -94,10 +94,11 @@
     'diagonal-fractions': 'frac', 'stacked-fractions': 'afrc', ordinal: 'ordn', 'slashed-zero': 'zero' };
   function features(cs) {
     const f = {};
+    // Letters with room between them do not join, and none changes its form for its neighbour. A feature that is set wins.
+    if (cs.fontVariantLigatures === 'none' || parseFloat(cs.letterSpacing)) { f.liga = false; f.calt = false; }
     for (const name of cs.fontVariantNumeric.split(' ')) if (numeric[name]) f[numeric[name]] = true;
     const raw = cs.fontFeatureSettings;
     if (raw && raw !== 'normal') for (const m of raw.matchAll(/"([^"]{4})"\s*(\d+|on|off)?/g)) f[m[1]] = !(m[2] === '0' || m[2] === 'off');
-    if (cs.fontVariantLigatures === 'none') { f.liga = false; f.calt = false; }
     return Object.keys(f).length ? f : null;
   }
   // The characters that every style shows, so that the capture can ask the browser for their fonts, and the ones
