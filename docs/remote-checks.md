@@ -93,5 +93,5 @@ and the Herdr Synapse state stay on this computer.
 The test setup already removes the harnesses' credential variables before any
 test runs.
 
-The live checks (`pnpm live-check` and `pnpm live-check:web`) are not offered.
-They use the owner's harness accounts on this computer.
+The commands `pnpm live-check` and `pnpm live-check:web` no longer exist.
+Studio retired them with the TypeScript engine on 2026-12-21.

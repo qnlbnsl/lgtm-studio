@@ -163,7 +163,7 @@ func TestImportChoicesWaitForTheDiscovery(t *testing.T) {
 		}
 		set(tc.result, false)
 	}
-	if _, err := f.askOwner(t, lead, &linkv1.AskOwnerRequest{ImportChoice: "environment", Question: "May the site run?"}); err == nil || !strings.Contains(err.Error(), "Finish in Extras") {
+	if _, err := f.askOwner(t, lead, &linkv1.AskOwnerRequest{ImportChoice: "environment", Question: "May the site run?"}); err == nil || !strings.Contains(err.Error(), "until the owner saves Extras") {
 		t.Fatalf("The preview permission came before Extras: %v", err)
 	}
 }

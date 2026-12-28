@@ -45,7 +45,7 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	if req.ImportChoice == "environment" {
 		// The permission covers the interface paths of the saved selection and nothing else.
 		if extras == "" {
-			return askInvalid("Wait for Finish in Extras. Its interface paths decide whether this question is needed.")
+			return askInvalid("Wait until the owner saves Extras. Its interface paths decide whether this question is needed.")
 		}
 		permission, err := importscope.ReadPermission(ctx, tx, project)
 		if err != nil {
@@ -279,7 +279,7 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 			{Label: "Skip previews", Description: "The app stays off. Studio installs no packages and continues independent work."},
 		}
 	case "testing", "coverage", "design_source", "previews":
-		return askInvalid("The owner decides about tests, coverage, design and previews in Extras. Ask no question about them. Record the findings and wait for Finish.")
+		return askInvalid("The owner decides about tests, coverage, design and previews in Extras. Ask no question about them. Record the findings and wait until the owner saves Extras.")
 	default:
 		return askInvalid("Choose products or environment for import_choice.")
 	}

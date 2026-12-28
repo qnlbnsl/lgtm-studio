@@ -1,7 +1,7 @@
 # Set up the dedicated server on Linux
 
 Use the Linux amd64 server archive from the same release as this guide.
-It includes the server, its web server, the editor, PostgreSQL and OpenBao.
+It includes the server, its web server, the editor, the review browser, PostgreSQL and OpenBao.
 The server image also contains the installer and runner downloads.
 The host needs neither a source checkout nor a compiler.
 Startup uses local images and does not pull from a registry.
@@ -63,7 +63,7 @@ The launcher ignores exported Studio and Compose settings.
 For a replacement password, use a long, random string of letters, digits, dots, underscores, tildes and hyphens.
 
 Run `./server.sh` to review the changes.
-Starting loads five versioned images, creates the project networks and a persistent database volume, and starts the services.
+Starting loads six versioned images, creates the project networks and a persistent database volume, and starts the services.
 The containers restart with Docker unless you stop them.
 An upgrade may also change the database schema.
 Confirm the start with the following command.

@@ -5,7 +5,7 @@
 Run the browser checks after the private scripted stack smoke passes for the
 candidate. Run `git rev-parse HEAD` from the deployed candidate's checkout to
 record its commit. Record the machine platform and the installed adapter package.
-Use the deployed website and an enrolled machine with a Claude Code sign-in for
+Use the interface and an enrolled machine with a Claude Code sign-in for
 the account that runs the installed runner service.
 
 If the stack or runner service needs installation, follow the [stack startup
@@ -46,7 +46,7 @@ release evidence.
 
 ## Adapter preflight
 
-Follow the [adapter preflight procedure](../../.plans/plans/go-s5-client-runner/plan.md)
+Follow the [adapter preflight procedure](../../.plans/plans/go-s5-client-runner/plan.md#L147)
 for the temporary service, directory check, digest control, and teardown on
 Linux and macOS. Keep the platform results in the
 [adapter preflight record](../../.plans/plans/go-s5-client-runner/preflight.md).
@@ -63,7 +63,7 @@ Linux and macOS. Keep the platform results in the
 
 ## Run the deployed repository check R14
 
-1. Sign in to the deployed website. Approve the machine if it is waiting for
+1. Open the interface and sign in to the deployed server. Approve the machine if it is waiting for
    approval. Wait for it to appear online on the Machines page.
 2. Open the repository form from the sidebar. Select the enrolled machine and
    enter the path of an existing Git checkout that the service account can
@@ -73,23 +73,24 @@ Linux and macOS. Keep the platform results in the
 3. Close the form. Open it from that machine's row on the Machines page.
    Confirm the machine is already selected. Enter the same checkout path and
    compare all three fields again.
-4. Add the repository and reload the website. Confirm the repository tree
+4. Add the repository and reload the interface. Confirm the repository tree
    shows the saved folder on the chosen machine. Record the observations for
    the two entry points and the saved folder.
 
 ## A22. First real lead
 
-1. Open the Hypertext Transfer Protocol Secure (HTTPS) address printed by
-   the launcher. The default is `https://127.0.0.1:8788/`. See the [local
+1. Open the interface and connect it to the Hypertext Transfer Protocol
+   Secure (HTTPS) address printed by the launcher. The default is
+   `https://127.0.0.1:8788/`. See the [local
    root certificate instructions](../README.md#trust-the-local-root-certificate-once)
-   if the browser shows a certificate warning. Sign in at this address.
+   if a certificate warning appears. Sign in to this server.
    Open the project creation form. Choose the repository added in R14,
    the enrolled machine, and its signed-in Claude Code option. Enter a
    goal that invites a visible answer, such as asking for a read-only summary
    of the checkout with a shell command shown as an example. If the runner
    already has other leads, take the process listing from step 7 before you
    submit the form. Submit the form. Wait for the actual project and its
-   lead to open. Keep that project address in the browser for the reload.
+   lead to open. Keep that project address for the reload.
 2. **First answer**. Confirm the project shows the saved goal and the lead's
    thread starts with that goal. Watch the first answer grow in the lead's
    column. Wait for the complete answer and for the lead to become idle.

@@ -1,6 +1,6 @@
 # Website feature checklist
 
-This file lists everything a person can do on the website, so that no feature is forgotten during the Go rewrite.
+This file tracks the website features listed for the Go rewrite.
 The owner asked for it on 2026-11-27.
 A line is ticked when the feature works against the Go server, or when it needs no server at all.
 
@@ -17,11 +17,12 @@ A line is ticked when the feature works against the Go server, or when it needs 
 - When a sprint passes its checks, its lines are ticked in the commit that closes the sprint.
 - When a feature is added to the website, a line is added here.
 
-## Counts on 2026-12-24
+## Counts on 2026-12-28
 
-The lines were counted again on 2026-12-24, after the interface moved into the client.
+The lines were counted again on 2026-12-28.
+The previous count followed the move of the interface into the client on 2026-12-24.
 Seven lines were removed, because sample mode, its controls and the switch for the folded sidebar are gone.
-Two more lines were removed, because only the page Models sets the models of new agents.
+Two more lines were removed when the defaults for new agents moved to Models.
 The older counts and their history are in Git.
 
 | Section | Ticked | Open |
@@ -33,11 +34,11 @@ The older counts and their history are in Git.
 | Repositories | 11 | 0 |
 | Projects and the Define stage | 14 | 0 |
 | Conversation with an agent | 22 | 0 |
-| Questions and requests | 12 | 0 |
+| Questions and requests | 15 | 0 |
 | Teams and other agents | 9 | 0 |
 | Tasks and the board | 12 | 0 |
 | End result and statements | 6 | 0 |
-| Status, Actions, and workflows | 21 | 0 |
+| Status, Actions, and workflows | 34 | 0 |
 | Design, mockups, and previews | 19 | 0 |
 | Files | 13 | 0 |
 | Git | 15 | 0 |
@@ -45,10 +46,10 @@ The older counts and their history are in Git.
 | Messages and posts | 9 | 0 |
 | Architecture | 3 | 15 |
 | Memories | 1 | 0 |
-| Project and service settings | 48 | 0 |
+| Project and service settings | 46 | 0 |
 | Notifications | 7 | 0 |
 | First-run setup | 4 | 0 |
-| Total | 302 | 15 |
+| Total | 316 | 15 |
 
 ## Signing in and connecting to the server
 
@@ -64,7 +65,7 @@ The older counts and their history are in Git.
       Where: Navigation. When: real today.
 - [x] See the connected server and the connection state as the machine watch runs or retries.
       Where: Navigation, Connection. When: real today.
-- [x] Receive live machine updates on a signed-in page opened over plain HTTP at the stack’s local-network address.
+- [x] Receive live machine updates on a signed-in page opened over plain Hypertext Transfer Protocol (HTTP) at the stack’s local-network address.
       Where: Navigation, Connection, and Settings → Machines. When: real since 2026-12-06. The shared stream preserves the host of the request that started each watch. The paired check in `src/server/integration/link/lan_http_test.go` covers the initial machine list and its online and offline updates at that address.
 - [x] Mark the connection as restored from the connection menu.
       Where: Connection. When: Real since 2026-12-04. Reconnect now restores the connection after fresh authenticated snapshots arrive.
@@ -141,7 +142,7 @@ The older counts and their history are in Git.
 
 - [x] See supported harnesses, installation status, version, executable path, and available models.
       Where: Settings → Harnesses → Program. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B.
-- [x] Choose Gemini or Cursor as a harness for a lead and see them in the harness list, in machine details, and in search.
+- [x] Choose Antigravity or Cursor as a harness for a lead and see them in the harness list, in machine details, and in search.
       Where: New project, Settings → Harnesses, Settings → Machines, Search. When: Stage 2, part 7, [Cursor and Gemini as harnesses](specs/2026-12-02-cursor-gemini-harnesses-design.md).
 - [x] Check the harness inventory again or add a supported harness with its installation instructions.
       Where: Settings → Harnesses, Add harness. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B. The recipe is shown before the install. The output grows while it runs.
@@ -159,7 +160,7 @@ The older counts and their history are in Git.
       Where: Settings → Harnesses → Codex → Sign in. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
 - [x] Add a sign-in with a vendor key or choose a cloud platform and provide its credentials.
       Where: Settings → Harnesses → Add account. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md). The methods offered depend on the harness.
-- [x] Start the Gemini or Cursor sign-in flow on a chosen machine or provide a sign-in that the harness already accepts.
+- [x] Start the Antigravity or Cursor sign-in flow on a chosen machine or provide a sign-in that the harness already accepts.
       Where: Settings → Harnesses → Add account. When: Stage 2, part 7, [Cursor and Gemini as harnesses](specs/2026-12-02-cursor-gemini-harnesses-design.md).
 - [x] Sign an account in or out, or check whether it is still signed in.
       Where: Settings → Harnesses → Accounts, Sign in. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
@@ -202,8 +203,8 @@ The older counts and their history are in Git.
       Where: Add a repository. When: After the move: repositories in full. Real since 2026-12-02 (item s1-repo-W3).
 - [x] Add a repository folder on an online machine after seeing what the machine found in it.
       Where: Add repository, Add to a machine. When: sprint 4, real since 2026-11-28.
-- [x] Set up a tracked repository on a machine and get a repository agent.
-      Where: Repository setup. When: After the move: repositories in full. Placed by the order of 2026-12-01. Real since 2026-12-02 (item s1-repo-W3).
+- [x] Set up a tracked repository on a machine and open its repository conversation.
+      Where: Repository setup. When: After the move, repositories in full. The order of 2026-12-01 placed this work in item s1-repo-W3, implemented on 2026-12-02. Since 2026-12-20, the repository agent waits for the first message. A direct import starts a separate project lead. The import of the interface is undergoing its first real trial.
 - [x] Stop tracking a repository that has yet to be set up.
       Where: Repository setup. When: After the move: repositories in full. Real since 2026-12-02 (item s1-repo-W3).
 - [x] Remove a tracked or local repository after a confirmation that states what happens, and see the server's refusal.
@@ -231,11 +232,11 @@ The older counts and their history are in Git.
       Where: New project → Project lead. When: sprint 8, real since 2026-12-01 (commits 0a85fca9 and 9cba192e).
 - [x] Choose a new lead’s run mode, starting with the chosen harness’s saved mode.
       Where: New project → Run mode, and Start repository agent → Run mode. When: [The interactive parity design](specs/2026-12-04-interactive-parity-design.md), item X5. The browser spec checks the default, an explicit choice, and whether the selected machine offers Interactive.
-- [x] Choose the lead’s permission level, with Automatic review as the default.
+- [x] Choose the lead’s permission level, starting with the saved default or Automatic review if none is available.
       Where: New project → Permission. When: sprint 10, real since 2026-12-01 (commit e7a05624).
 - [x] Choose the lead’s account, model, and effort before starting the project.
       Where: New project → Project lead. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md). Sprint 5 supplied the model and effort. New project now offers the eligible sign-ins and selects the preferred one.
-- [x] See the project get a name, branch, worktree, and initial reply.
+- [x] See a project with a repository get a name, branch, worktree, and initial reply.
       Where: End result, Project lead. When: sprint 5 for the name and the first reply, real since 2026-11-29, and after the move: repositories in full, for a branch and a worktree of the project's own, real since 2026-12-01 (commit 690f8925, item s1-repo-W1).
 - [x] Discuss the goal and see the lead turn replies into a draft with questions, statements, and next steps.
       Where: End result, Project lead. When: After the move: teams, tasks and the build loop. Real since 2026-12-01 (commit 690f8925, item s1-loop-B-W1): the lead writes a draft with numbered statements, exclusions and next steps. The lead's questions reach the owner as requests of part 2, not inside the draft.
@@ -435,7 +436,7 @@ The older counts and their history are in Git.
       Where: Workflows → Settings. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
 - [x] Save a workflow version, discard edits, or restore a past version.
       Where: Workflows → History. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
-- [x] Retire a workflow or an agent profile, so that new runs use the version before it.
+- [x] Retire one or all versions of a workflow or an agent profile. New runs use an earlier version or the shipped definition.
       Where: Workflows. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
 - [x] Add and edit an agent profile: its purpose, prompt, tools and permissions.
       Where: Workflows → Agents. Since 2026-12-24.
@@ -491,15 +492,15 @@ The older counts and their history are in Git.
 - [x] Browse component variants and compare design values with the website’s palette, type, space, shape, motion, and icons.
       Where: Design → Design file → Components, Palette. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
 - [x] Choose a preview and see its state, command, branch, machine, port, or error.
-      Where: Design → Browser. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint G.
+      Where: Design → Previews. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint G.
 - [x] Start or stop a product preview.
-      Where: Design → Browser. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint G.
+      Where: Design → Previews. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint G.
 - [x] View a running preview in a frame, reload it, or open it in a new tab when available.
-      Where: Design → Browser. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint G.
+      Where: Design → Previews. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint G.
 - [x] Switch the preview between Phone, Tablet, and Full sizes.
-      Where: Design → Browser. When: works in the browser, needs no server.
+      Where: Design → Previews. When: works in the browser, needs no server.
 - [x] Toggle the element picker.
-      Where: Design → Browser → Pick an element. When: works in the browser, needs no server.
+      Where: Desktop app → Design → Browser → Pick an element. When: The desktop browser provides the picker. The website’s Previews tab has no picker.
 - [x] Refresh or open a recorded design and its editor.
       Where: Design → Refresh the design, Edit design. When: The real-server browser check on 2026-12-04 read a newer recorded revision after refresh. The packaged OpenPencil check opened the editor, saved changes, and displayed the refusal of a stale save.
 
@@ -614,13 +615,14 @@ The older counts and their history are in Git.
 The owner decided on 2026-12-15 that Architecture is built into Studio and opens on demand.
 The lines of this section replace the three lines of the older map, which drew a list of components from one scan.
 The design is [Architecture opens on demand](specs/2026-12-15-architecture-agent.md).
-The browser specifications `src/client/ui/e2e/architecture-start.spec.ts` and `src/client/ui/e2e/architecture-graph.spec.ts` walk these lines against a stand-in server with saved records, on desktop and at the width of a phone.
+The browser specifications `src/client/ui/e2e/architecture-start.spec.ts` and `src/client/ui/e2e/architecture-graph.spec.ts` use a stand-in server with saved records.
+The desktop project runs by default. Set `LGTM_TEST_PHONE=1` to include the phone project in `pnpm test:browser`.
 A line is ticked when a walk passes against the Go server and a runner.
-On 2026-12-24, `src/client/ui/e2e/real-server/architecture-personal.spec.ts` passed. It draws a checkout from the scan alone and asks one question.
+On 2026-12-24, `src/client/ui/e2e/real-server/architecture-personal.spec.ts` passed. It draws a checkout from the scan alone. A stand-in agent answers one question through the Go server and runner.
 The open lines wait for such a walk. The Go tests in `deploy/test/architecture` cover the analysis without a browser.
 
 - [x] Open Architecture and see, before anything starts, which checkout the analysis reads, how many files it holds and what it costs with and without the agent.
-      Where: Project or repository → Design → Architecture. When: Architecture, 2026-12-15. No other page asks the server about Architecture, and opening the page only follows the saved state.
+      Where: Project or repository → Design → Architecture. When: Architecture, 2026-12-15. Opening the page follows the saved state. An import can start its own Architecture job during discovery.
 - [ ] Start an analysis with the agent or as a scan only, and follow its stages and the files read.
       Where: Design → Architecture → Start. When: Architecture, 2026-12-15. A reload returns to the same job, and a second Start is answered with the running job.
 - [ ] Cancel a running analysis, read why an analysis failed, and try again.
@@ -638,7 +640,7 @@ The open lines wait for such a walk. The Go tests in `deploy/test/architecture` 
 - [ ] Take the guided tour, and play a flow step by step, with the steps that cross a process boundary named.
       Where: Design → Architecture → Start here or Flows. When: Architecture, 2026-12-15.
 - [ ] Search the map, filter the kinds of link and the statuses, and trace a path between two items.
-      Where: Design → Architecture → Search, Filters or Flows. When: Architecture, 2026-12-15. The specifications walk the search. The filters and the traced path have no browser walk.
+      Where: Design → Architecture → Search, Filters or Flows. When: Architecture, 2026-12-15. The stand-in browser checks cover search and tracing a path.
 - [ ] Open the lists of screens, entry points, recent changes, health findings, coverage, history and corrections.
       Where: Design → Architecture → Lists. When: Architecture, 2026-12-15. The specifications walk the recent changes and the health findings.
 - [x] Ask the Architecture agent a question in the dedicated conversation beside the board, and see its answer marked on the board.
@@ -650,9 +652,9 @@ The open lines wait for such a walk. The Go tests in `deploy/test/architecture` 
 - [ ] Read a large area in pages of cards, with the users of a much-used item counted and not all drawn.
       Where: Design → Architecture → Card. When: Architecture, 2026-12-15.
 - [ ] Rename, describe, move or annotate an item, and keep the correction through a refresh.
-      Where: Design → Architecture → Details → Correct. When: Architecture, 2026-12-15. Not walked in a browser specification yet.
+      Where: Design → Architecture → Details → Correct. When: Architecture, 2026-12-15. The stand-in browser checks cover saving and removing corrections.
 - [ ] Export the graph as a file.
-      Where: Design → Architecture → Export. When: Architecture, 2026-12-15. Not walked in a browser specification yet.
+      Where: Design → Architecture → Export. When: Architecture, 2026-12-15. The stand-in browser checks cover exporting and opening an offline page.
 - [x] Focus on the board and leave focus mode with Escape.
       Where: Design → Architecture. When: works in the browser, needs no server.
 
@@ -691,8 +693,8 @@ The open lines wait for such a walk. The Go tests in `deploy/test/architecture` 
       Where: Settings → Connections, Add a repository. When: After the move: repositories in full. Real since 2026-12-02 (item s1-repo-W3). Since 2026-12-06, the GitHub App callback uses the incoming request’s host to accept a continuation from the same plain HTTP website address.
 - [x] Choose whose identity appears on pushes and pull requests, with a project override.
       Where: Settings → Connections, Project Settings → General. When: Stage 2, part 9, [The bot identity](specs/2026-12-03-bot-identity-design.md), sprint B. Real since commit e3178820 and a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
-- [x] Choose the model for Git messages and see examples and title constraints.
-      Where: Settings → Git messages. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B. Real since commit a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
+- [x] Choose the model for commit and pull request messages.
+      Where: Settings → Git messages links to Settings → Models. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B. The original checks ran on 2026-12-03 at commit a93b0603. The real-server browser check `src/client/ui/e2e/real-server/models.spec.ts` covers the Git writer.
 - [x] See service version, status, data folder, number of machines, and licence.
       Where: Settings → About. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
 - [x] Check for an update or request a service restart.
@@ -704,9 +706,9 @@ The open lines wait for such a walk. The Go tests in `deploy/test/architecture` 
 - [x] Set the lead’s subscription, model, and effort.
       Where: Project Settings → Agents. When: Stage 2, part 8, [Extras of a conversation](specs/2026-12-02-conversation-extras-design.md). Real since commit a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
 - [x] Change or approve the proposed harness, model, and effort for each kind of work.
-      Where: Project Settings → Agents → Models. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B.
+      Where: Project Settings → Models. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint B. The Models page lets the owner compare and accept suggested changes.
 - [x] Choose models in one matrix in the guided first run and in service, project and repository Settings.
-      Where: Models. When: real today. On 2026-12-24, the real-server browser specification `models.spec.ts` passed at 1440 and at 390 pixels, through the first run and all three kinds of Settings.
+      Where: Models. When: real today. On 2026-12-24, the real-server browser specification `src/client/ui/e2e/real-server/models.spec.ts` passed at 1440 and at 390 pixels, through the first run and all three kinds of Settings.
 - [x] Edit guardrails, harness documents, and skills at the global, repository, or project level and see the settings supplied by LGTM Studio.
       Where: Settings, Repository settings, Project Settings → Agent files. When: Stage 2, part 10, [Guardrail files and harness settings](specs/2026-12-02-guardrail-files-design.md), sprint A.
 - [x] Edit a role’s instructions and set or remove the secrets used by tool servers.
@@ -728,7 +730,7 @@ The open lines wait for such a walk. The Go tests in `deploy/test/architecture` 
 - [x] Set when the lead may plan or start work, and see or withdraw an existing grant.
       Where: Project Settings → Agents → Permissions. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint I. Planning and starting work have separate grant settings.
 - [x] Delete a team after its agents stop and its tasks move away.
-      Where: Project Settings → Agents → Teams. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 690f8925). On a server, the button is on the team's own page under Team.
+      Where: Project Settings → Agents → Teams. When: After the move: teams, tasks and the build loop, real since 2026-12-02 (commit 690f8925). The team list offers Delete team for a team with a branch.
 - [x] Set team-specific need-to-know message visibility.
       Where: Project Settings → Agents → Teams. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint I.
 - [x] Archive a project or restore it to the active list.
@@ -749,7 +751,7 @@ The open lines wait for such a walk. The Go tests in `deploy/test/architecture` 
       Where: Project Settings → Workflow → Review. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
 - [x] Set whether eligible fix sprints merge automatically and whether merges remove agent credits.
       Where: Project Settings → Workflow → Merging. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
-- [x] See configured previews and open one in Browser.
+- [x] See configured previews and open one in Previews.
       Where: Project Settings → Previews. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint G.
 - [x] Add or edit a preview’s name, command, port, and machine.
       Where: Project Settings → Previews. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint G.
@@ -761,7 +763,7 @@ The open lines wait for such a walk. The Go tests in `deploy/test/architecture` 
 - [x] Set up or enable phone notifications through ntfy, manage its token, and send a test.
       Where: Settings → Notifications → ntfy. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint E.
 - [x] Set up or enable email notifications, manage mail credentials, and send a test.
-      Where: Settings → Notifications → Email. When: Real since 2026-12-04. OpenBao holds the mail credentials. The configured Simple Mail Transfer Protocol server receives the test email.
+      Where: Settings → Notifications → Email. When: Real since 2026-12-04. A local server protects the mail credentials in local storage. A dedicated server uses OpenBao. The configured Simple Mail Transfer Protocol server receives the test email.
 - [x] Choose the events that trigger notifications.
       Where: Settings → Notifications → Events. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint E.
 - [x] Set quiet hours and choose whether urgent alerts bypass them.
@@ -775,11 +777,11 @@ The open lines wait for such a walk. The Go tests in `deploy/test/architecture` 
 
 ## First-run setup
 
-- [x] See detected harnesses and sign in to an account or skip this setup step.
-      Where: First run → Harnesses. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
-- [x] Choose or enter the first repository folder and see its branch and remote.
-      Where: First run → Repository. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint E.
-- [x] Enter the first project goal and choose a model for Git messages.
-      Where: First run → First project. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint E.
+- [x] See detected harnesses and sign in to an account or skip this setup step when offered.
+      Where: First run → Agents. When: The [guided first run](specs/2026-12-07-guided-onboarding-design.md) replaced the Harnesses step from [stage 2, part 6](specs/2026-12-02-server-holds-every-sign-in-design.md).
+- [x] Choose repository folders and see the branch and working tree status of a scanned checkout.
+      Where: First run → Repositories. When: The guided first run updated the Repository step from [stage 2, part 9](specs/2026-12-02-rest-of-the-website-design.md), sprint E.
+- [x] Choose a model for Git messages during setup and enter the first project goal in New project.
+      Where: First run → Models, then New project after setup. When: The guided first run replaced the First project step from [stage 2, part 9](specs/2026-12-02-rest-of-the-website-design.md), sprint E.
 - [x] Skip setup and continue to Home.
-      Where: First run → Skip setup. When: works in the browser, needs no server.
+      Where: First run → Skip setup. When: The server saves the completion of setup before the website opens Home.

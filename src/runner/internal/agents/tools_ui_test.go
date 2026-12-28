@@ -10,6 +10,9 @@ var wantUIImportTools = []string{"record_ui_inventory", "capture_ui_page", "chec
 
 func TestUIImportToolScope(t *testing.T) {
 	t.Parallel()
+	if text := requireToolDefinition(t, "record_ui_inventory")["description"].(string); !strings.Contains(text, "never drawn") || !strings.Contains(text, "same source file") {
+		t.Error("The inventory tool omits how to correct a route that was never drawn.")
+	}
 	if text := requireToolDefinition(t, "capture_ui_page")["description"].(string); !strings.Contains(text, "design/import-interface.fig") {
 		t.Error("The capture tool omits the default drawing.")
 	}

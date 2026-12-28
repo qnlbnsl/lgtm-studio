@@ -60,6 +60,12 @@ The server waits for GitHub to confirm the merge and leaves the original working
 | `connections.proto` | `ConnectionService` | Connected GitHub accounts, the person's GitHub sign-in through the device flow, and a search of their repositories |
 | `streams.proto` | `StreamService` | One shared stream that carries several watches of a page, so that a page on HTTP/1.1 keeps connections free for its other calls |
 | `signins.proto` | `SignInService` | The sign-ins of each harness that the server holds, their attempts on a machine, and the methods each harness offers |
+| `agents.proto` | `AgentService` | The agents and their threads, the choices of each harness on a machine, and the actions of the owner on an agent |
+| `addons.proto` | `AddonService`, `HomeService` | The add-ons of a server, the callers of their tools, and the command centers of Home |
+| `browser_forward.proto` | `BrowserForwardService` | A page of a development server that the desktop browser reads through the runner of an agent |
+| `diagnostics.proto` | `DiagnosticsService` | The private diagnostics that a signed-in session records |
+| `model_defaults.proto` | | The records of the shared model policy, which `SettingsService` reads and saves |
+| `voice_call.proto` | | The frames of a voice call between a signed-in page and the server |
 | `attachments.proto` | `AttachmentService` | The pictures and files that the owner attaches to a message |
 | `checkouts.proto` | `FileService`, `GitService` | The files and the Git state of the checkouts of a project or a repository, and the labels of files |
 | `settings.proto` | `SettingsService` | The settings and the status of the service |
@@ -84,7 +90,7 @@ unknown entries. Revision 3 ended the sample server and its `sample` field.
 
 | File | Service | What it covers |
 |---|---|---|
-| `link.proto` | `LinkService` | Joining and opening the stream, including the proof of both ends, and the two calls beside the stream |
+| `link.proto` | `LinkService` | Joining and opening the stream, including the proof of both ends, and the calls beside the stream for start instructions, tools, sign-ins, attachments, push tokens, start files, start secrets, test sources and session backups |
 | `commands.proto` | | Commands the server sends, machine standing, and the results the runner sends back |
 | `events.proto` | | Ordered reports from the runner, their acknowledgements, and heartbeats |
 | `folders.proto` | | Folder inspection and scanning, child folder listing, empty repository creation, cloning, merging, pushing and the machine's signing key, with facts or fixed refusals |
@@ -115,10 +121,10 @@ and the frame `EndNow` keep their numbers in every version.
 - A change that breaks an older website raises the `contract` number that `GetServer` returns. The interface and the server each name the revision they speak.
 - On 2026-12-09, `CreatePostRequest` gained the repeated `continuations` field at number 9 for the recipient bindings shown by the agent watch. The website contract stayed at revision 1. An older website may omit the field and still store a post. A governed recipient requires its exact binding before the post can wake it. A missing binding retains the post and records the refused wake. The link source did not change, so its frozen revision and hashes stay the same. These rules apply in every deployment mode.
 - Calls in `lgtm.v1` need a website session, except `SessionService.GetServer` and `SessionService.SignIn`. The session travels in a cookie that the server sets. No message carries it.
-- The shared `Watch` shape in `common.proto` starts with `all`, then sends a `saved` record or a `removed_id` for each change. The first `position` is the highest position the records include, or zero when no change is visible. Each later `position` is higher. `WatchPreviews` follows this shape. `WatchMap` will adopt it when its service is built.
+- The shared `Watch` shape in `common.proto` starts with `all`, then sends a `saved` record or a `removed_id` for each change. The first `position` is the highest position the records include, or zero when no change is visible. Each later `position` is higher. `WatchPreviews` follows this shape. The contract has no call `WatchMap`. `ArchitectureService` offers `WatchArchitecture`.
 - `LinkService.Join` needs a join token, and `LinkService.Open` needs the machine's key. Both operate outside the website session.
 - The link `lgtm.link.v1` is frozen at revision 9. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
-- The contract between the server and the runner defines link revision 9. Both peers require an exact match. The calls beside the stream, `GetStartInstructions` and `CallTool`, present the current stream's connection token in the `Lgtm-Link-Token` header.
+- The contract between the server and the runner defines link revision 9. Both peers require an exact match. The calls beside the stream, such as `GetStartInstructions` and `CallTool`, present the current stream's connection token in the `Lgtm-Link-Token` header.
 - On 2026-12-21, link revision 5 retired the lead tool for proposing a model assignment. Both message directions reserve field 45. The owner sets work assignments through Models. Website revision 2 removes the model row editor and requires the selected workflow digest for manual action runs. Personal and self-hosted installations use the same contracts.
 - The frozen link source hashes include comments. Keep every previous revision line byte for byte at its original line number. The comma belongs on the new revision's line, before the object. Set `LGTM_LINK_BASE` to the previous reviewed commit during review. Advance the baseline to the newly landed revision after review.
 - On 2026-11-28, the owner approved a one-time exception to amend revision 2 in place. Review the three changed source hashes against the previous reviewed commit and require the revision 1 line to keep its bytes and position. Run the gate with `LGTM_LINK_BASE` set to the exact reviewed amendment commit. Update the shared base in `link-base.txt` when the amendment lands.
@@ -213,11 +219,11 @@ Reports and source requests for the interrupted assignment cannot affect its rep
 - Answer a website on another origin only when that origin is allowed, and allow credentials for it.
 - For a call in `lgtm.v1` that requires a session, return `unauthenticated` when the session is absent.
 - Serve the page of a mockup as untrusted content. The page is an agent's output.
-- Serve a running product as untrusted content too. Its pages are code that agents wrote. A frame's address is its own key and carries no session. The website shows it in a frame with a sandbox and no origin, so a product that needs its own storage or its own sign-in does not work there yet. A real server gives each preview a hostname of its own before the frame may have an origin. It also passes on every path, every asset and every WebSocket of the product.
+- Serve a running product as untrusted content too. Its pages are code that agents wrote. A frame's address is its own key and carries no session. The server gives each frame a port of its own. The website shows it in a frame with a sandbox, and the frame keeps an origin only when its address has another origin than the website. The server also passes on every path, every asset and every WebSocket of the product.
 
 ## Not here yet
 
-Most of the website's records are not in the contract yet. Issue 1613 lists them.
+On 2026-11-25, most of the website's records were not in the contract yet. Issue 1613 listed them and is closed. The tables above list the services that exist now.
 
 ## The staged Models contract
 
@@ -239,13 +245,14 @@ A legacy text-only reply cannot satisfy a governed generation request.
 Each encoded launch policy is limited to 2,048 bytes.
 The full existing command and machine-call limits still apply.
 
-The scoped settings and grant procedures are declarations for later stages.
-They remain unimplemented in this stage.
+In stage 1, the scoped settings and grant procedures were declarations for later stages.
+`SettingsService` now implements `WatchModelDefaults` and `SetModelDefaults`.
 Older settings writes must preserve absent model defaults after storage is implemented.
 Legacy model-row writes must translate into the new scope store after migration.
 They must not continue writing an independent preference.
 A matching request-key replay returns its original result after current disclosure-access checks.
-Atomic grant consumption, attention history, continuation validation and discrepancy recovery require later storage and enforcement work.
+In stage 1, atomic grant consumption, attention history, continuation validation and discrepancy recovery still required storage and enforcement work.
+[The model settings guide](../server/internal/modelpolicy/README.md) describes what the server does now.
 
 On 2026-12-12, revision 4 gained proposal details on `write_end_result` and paged statement decisions on `read_task`.
 The website sends each pending decision with the revision the owner read.

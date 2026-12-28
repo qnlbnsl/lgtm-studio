@@ -274,7 +274,7 @@ function pictures(spec, { x = 0, y = 0, w, h }) {
     x += n.x; y += n.y;
     const right = x + n.w, bottom = y + n.h;
     if (n.substitute) { names.push(n.name); fill(x, y, right, bottom, names.length + 1, decode(Buffer.from(n.image, 'base64'))); }
-    else if (n.t !== 'frame' && !n.edges || n.bg || n.image) fill(x, y, right, bottom, 1);
+    else if (n.t !== 'frame' && !n.edges || n.bg || n.filled || n.image) fill(x, y, right, bottom, 1);
     else if (n.edges || n.border) {
       const { t, r, b, l } = n.edges ?? n.border.w;
       fill(x, y, right, y + t, 1); fill(x, bottom - b, right, bottom, 1); fill(x, y, x + l, bottom, 1); fill(right - r, y, right, bottom, 1);

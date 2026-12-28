@@ -77,6 +77,9 @@ func TestImportLeadInstructions(t *testing.T) {
 			}
 			if importing && role == webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD {
 				for _, text := range []string{got.Text, DiscoveryPrompt("head", nil), DiscoveryPrompt("head", []string{"tests"})} {
+					if !strings.Contains(text, "Save and start import") || strings.Contains(text, "Finish in Extras") || strings.Contains(text, "After Finish") {
+						t.Error("The Import lead must use the label on the Extras button.")
+					}
 					if !strings.Contains(text, "finish_import") || !strings.Contains(text, "session_report") {
 						t.Error("The lead needs the final report tool.")
 					}

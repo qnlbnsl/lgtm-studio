@@ -60,6 +60,7 @@ const faults = [
   ['a border is missing', 'card', 'default', s => { s.border = null; }],
   ['the corners are square', 'card', 'default', s => { s.radius = null; }],
   // Faults that a picture of the drawing could hide.
+  ['a radial tint is missing from a gradient', 'glow', 'default', s => { s.gradients.pop(); }, true],
   ['a red box on a gradient has no fill', 'gradient', 'default', s => { layer(s, 'i').bg = null; }, true],
   ['the upper edge of a focus ring outside the component is missing', 'search', 'focused', s => { layer(s, 'outline').border.w.t = 0; }],
   ['a label that hangs out of the component is missing', 'spill', 'default', s => drop(s, layer(s, 'b')), true],
@@ -249,6 +250,36 @@ test('faithful drawings pass and faulty drawings do not', async t => {
         assert.deepEqual(together.renders, single.renders, item.component);
       }
     }
+  });
+  await t.test('a background has two editable paints while hard stops and opaque mixed colours stay pictures', () => {
+    const spec = right.find(i => i.component === 'glow').capture.spec;
+    assert.deepEqual(spec.gradients.map(g => g.linear), [true, false]);
+    assert.deepEqual(spec.gradients[1].points, [[240, -24], [580, -24], [240, 136]]);
+    assert.deepEqual(spec.picture.pictures, []);
+    assert.ok(!spec.image);
+    assert.ok(right.find(i => i.component === 'bar').capture.spec.image);
+    assert.ok(right.find(i => i.component === 'mixed').capture.spec.children[0].image);
+  });
+  await t.test('a wider copy has its own gradient axes, including on a nested frame', () => {
+    for (const name of ['diagonal-copy', 'circular-copy', 'nested-copy']) {
+      const { capture, masters } = right.find(i => i.component === name);
+      const copy = capture.spec.children[0], master = masters[copy.of].spec;
+      const a = master.gradients ?? master.children[0].gradients, b = copy.gradients ?? copy.boxes[0].gradients;
+      assert.notDeepEqual(b[0].points, a[0].points);
+    }
+  });
+  await t.test('the clamp keeps the original value and draws a separate mark on the second line', () => {
+    const spec = right.find(i => i.component === 'clamped').capture.spec;
+    const words = text(spec, 'Paper'), mark = text(spec, '…');
+    assert.equal(words.value, 'Paper lanterns outdoors');
+    assert.equal(words.text, 'Paper\nlanterns');
+    assert.ok(Math.abs(mark.y - words.y - words.lh) < 0.001);
+  });
+  await t.test('a block keeps the third line and a clamped blank line starts with the mark', () => {
+    const block = right.find(i => i.component === 'unclamped').capture.spec;
+    assert.match(text(block, 'A quiet').text, /\nsandy beach$/);
+    const empty = right.find(i => i.component === 'empty-line').capture.spec;
+    assert.equal(text(empty, '…').x, text(empty, 'First').x);
   });
   await t.test('the capture keeps nothing of the page that the element covers', () => {
     const { spec: { picture } } = right.find(i => i.component === 'panel').capture, { w, h, data } = decode(Buffer.from(picture.backdrop, 'base64'));
@@ -491,9 +522,14 @@ test('a frame below the viewport keeps its visible corner at the original size',
 
 test('a very tall background in a scrolled box does not stop the page', async () => {
   const html = '<style>body{margin:0}main{height:300px;width:200px;overflow:auto}div{height:20000px;background:linear-gradient(90deg,#274,#8bd)}</style><main><div></div></main>';
-  const capture = await studio({ capture: { route: '/' } }, () => ({
-    status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.from(html).toString('base64'),
+  const take = source => studio({ capture: { route: '/' } }, () => ({
+    status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.from(source).toString('base64'),
   }));
+  const painted = await take(html);
+  assert.ok(all(painted.spec).some(n => n.gradients));
+  await matchesBrowser({ component: 'tall-paint', state: 'default', capture: painted });
+  // A tiled gradient still needs a picture.
+  const capture = await take(html.replace('linear-gradient', 'repeating-linear-gradient'));
   // Such a picture cannot be filled in. The page is still captured, and the check names the part.
   const [row] = await replay([{ component: 'tall-background', state: 'default', capture }], { jobs: 1 });
   assert.equal(row.placement, true, row.problem ?? row.error);
