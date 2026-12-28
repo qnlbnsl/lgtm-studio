@@ -43,18 +43,24 @@ function snap(graph, renderer, node, at, painted, { fonts, scaled, part } = {}) 
     // A saved edge is a little off its step of 1/64 pixel, which matters at half a pixel. No other edge moves to a
     // step, so a box in a wrong place stays wrong. In a part that the page
     // shows larger or smaller, the edges are on whole pixels before the scaling and may lie between two after it.
-    const free = scaled?.find(box => [x, y, node.width, node.height].every((v, i) => Math.abs(v - box[i]) < 0.01));
+    // So are the edges of a layer that the capture does not name, such as the inner frame of an icon.
+    const free = scaled?.find(box => [x, y, node.width, node.height].every((v, i) => Math.abs(v - box[i]) < 0.01)) ?? part;
     const step = v => Math.abs(v - Math.round(v * 64) / 64) < 0.002 ? Math.round(v * 64) / 64 : v;
     const [ox, oy, across, down] = free?.slice(4) ?? [];
     const whole = (v, from, scale) => !free ? Math.round(step(v)) : scale ? from + Math.round(Math.round((v - from) / scale * 64) / 64) * scale : v, left = whole(x, ox, across), top = whole(y, oy, down);
     const width = whole(x + node.width, ox, across) - left, height = whole(y + node.height, oy, down) - top;
     const children = graph.getChildren(node.id), kept = children.map(n => ({ x: n.x, y: n.y }));
     graph.updateNode(node.id, { x: left - painted.x, y: top - painted.y, width: Math.max(width, node.width ? 1 : 0), height: Math.max(height, node.height ? 1 : 0) });
-    children.forEach((child, i) => { child.x = kept[i].x; child.y = kept[i].y; snap(graph, renderer, child, { x, y }, { x: left, y: top }, { fonts, scaled, part: free ?? part }); });
+    children.forEach((child, i) => { child.x = kept[i].x; child.y = kept[i].y; snap(graph, renderer, child, { x, y }, { x: left, y: top }, { fonts, scaled, part: free }); });
   }
 }
 
 const fontKey = node => [node.fontFamily, node.fontWeight, node.italic ? 'italic' : 'normal', Math.round(node.fontSize * 100) / 100].join('|');
+// The numbers of the font that the capture took. A text of a scaled part has its own.
+function measured(fonts, node, part) {
+  const key = fontKey(node), [across, down] = part?.slice(6) ?? [];
+  return across && fonts?.[key + '|' + Math.round(Math.sqrt(across * down) * 100) / 100] || fonts?.[key] || fonts?.[Object.keys(fonts).find(k => k.startsWith(key + '|'))];
+}
 
 // The whole pixel at which a line of text starts, so that its baseline is on the browser's row. A
 // browser takes whole numbers for the ascent and the descent of the font before it centres them in
@@ -65,7 +71,7 @@ function row(renderer, node, top, height, fonts, part) {
   try {
     line.layout(1e6);
     const metrics = line.getLineMetrics()[0], up = Math.abs(metrics.ascent), down = Math.abs(metrics.descent);
-    const [a, d] = fonts?.[fontKey(node)] ?? [Math.round(up), Math.round(down)];
+    const [a, d] = measured(fonts, node, part) ?? [Math.round(up), Math.round(down)];
     // The letters start on a step of 1/64 pixel. A saved number is a little off it, which matters at half a pixel.
     const [start, , scale] = part?.slice(5) ?? [], from = top + (height - a - d) / 2;
     const baseline = Math.round(scale ? start + Math.round(Math.round((from + a - start) / scale * 64) / 64) * scale : Math.round(from * 64) / 64 + a);
@@ -208,7 +214,7 @@ function outlines(ck, canvas, renderer, fonts) {
         if (node.textDecoration === 'STRIKETHROUGH') {
           // The browser puts this line a third of the ascent above the baseline. The design has no value
           // for its place, so it moves by a pixel at most.
-          const up = placed[0].y - Math.round((fonts?.[fontKey(node)]?.[0] ?? node.fontSize) / 3 + height / 2);
+          const up = placed[0].y - Math.round((measured(fonts, node, scales.has(node.id) ? [...Array(6), scales.get(node.id), scales.get(node.id)] : null)?.[0] ?? node.fontSize) / 3 + height / 2);
           if (Math.abs(up - top) <= 1) top = up;
         }
         drawRect.call(canvas, ck.LTRBRect(l, top - down, r, top - down + height), paint);

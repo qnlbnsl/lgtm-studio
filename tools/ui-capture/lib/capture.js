@@ -64,12 +64,12 @@
   };
   // The whole-number ascent and descent that the browser gives the letters of a font at one size.
   const ascents = {};
-  // The browser takes the whole numbers before it scales a box.
+  // The browser takes the whole numbers before it scales a box, so a scaled text of the same size has other ones.
   function ascent(cs, font, weight, size, scale = 1) {
-    const key = [font, weight, cs.fontStyle === 'italic' ? 'italic' : 'normal', R(size * scale)].join('|');
+    const key = [font, weight, cs.fontStyle === 'italic' ? 'italic' : 'normal', R(size * scale), ...(Math.abs(scale - 1) > 1e-6 ? [R(scale)] : [])].join('|');
     if (ascents[key]) return;
     const line = document.createElement('div'), run = document.createElement('span'), mark = document.createElement('i');
-    line.style.cssText = 'all:initial;position:absolute;visibility:hidden;white-space:pre;text-rendering:geometricPrecision;font-family:' + cs.fontFamily + ';font-size:' + cs.fontSize + ';font-weight:' + cs.fontWeight + ';font-style:' + cs.fontStyle;
+    line.style.cssText = 'all:initial;position:absolute;visibility:hidden;white-space:pre;text-rendering:geometricPrecision;font-family:' + cs.fontFamily + ';font-size:' + size + 'px;font-weight:' + cs.fontWeight + ';font-style:' + cs.fontStyle;
     mark.style.cssText = 'display:inline-block;width:0;height:0';
     run.append('x', mark); line.append(run); document.body.append(line);
     const box = run.getBoundingClientRect(), base = mark.getBoundingClientRect().bottom;
@@ -393,7 +393,8 @@
   }
   function textLines(shown, lines, el, cs, fix) {
     const drawn = face(cs.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''), cs.fontWeight);
-    ascent(cs, drawn.font, drawn.weight, parseFloat(cs.fontSize), scaleOf(el));
+    const zoom = el.currentCSSZoom ?? 1;
+    ascent(cs, drawn.font, drawn.weight, parseFloat(cs.fontSize) * zoom, scaleOf(el) / zoom);
     const pitch = parseFloat(cs.lineHeight);
     // An empty line has no letters to measure, only the distance between its neighbours.
     if (/^(pre|break)/.test(cs.whiteSpace) && pitch) for (let i = lines.length - 1; i > 0; i--) {
@@ -657,7 +658,8 @@
       }
       const lines = dashes(src, s);
       if (lines !== null) cut.push([dst, lines]);
-      if (src.tagName !== 'marker') for (const head of arrows(src, s)) {
+      // The parts of a mark take its style over, but the browser draws no marks on them.
+      if (!src.closest('marker')) for (const head of arrows(src, s)) {
         head.parts.forEach((part) => resolve(part.src, part.dst, { fill: own(src, s, 'fill'), stroke: own(src, s, 'stroke') }));
         heads.push([dst, head]);
       }
@@ -699,7 +701,7 @@
       const t = getComputedStyle(e).transform;
       if (t && t !== 'none') { const m = new DOMMatrixReadOnly(t); rot += Math.round(Math.atan2(m.b, m.a) * 180 / Math.PI); }
     }
-    return { t: 'svg', name: el.getAttribute('aria-label') || 'icon', ...abs(r), markup: clone.outerHTML, opacity: +cs.opacity, rotate: rot, ...(gradients.length && { gradients }) };
+    return { t: 'svg', name: el.getAttribute('aria-label') || 'icon', ...abs(r), ...(!natural(el) && { scaled: [0, 0, ...transformed(el)] }), markup: clone.outerHTML, opacity: +cs.opacity, rotate: rot, ...(gradients.length && { gradients }) };
   }
 
   // ---- layout fitting ------------------------------------------------------------------
@@ -1012,6 +1014,32 @@
     }
     return found;
   }
+  // The lines of a table without what two cells both have. The wider line stays, and of two equal ones the first.
+  // A line that ends at another one goes to its far edge, so the corners of the table are closed.
+  function shared(lines) {
+    const flat = (n) => / (top|bottom)$/.test(n.name), kept = [];
+    const order = lines.map((n, i) => ({ n, i, wide: flat(n) ? n.h : n.w })).sort((a, b) => b.wide - a.wide || flat(b.n) - flat(a.n) || a.i - b.i);
+    for (const { n } of order) {
+      const [at, long, across, wide] = flat(n) ? ['ax', 'w', 'ay', 'h'] : ['ay', 'h', 'ax', 'w'];
+      let parts = [[n[at], n[at] + n[long]]];
+      const free = (from, to) => { parts = parts.flatMap(([a, b]) => [[a, Math.min(b, from)], [Math.max(a, to), b]]).filter(([a, b]) => b - a > 0.02); };
+      for (const k of kept) {
+        if (flat(k) === flat(n) && Math.abs(k[across] + k[wide] / 2 - n[across] - n[wide] / 2) < 0.3) free(k[at], k[at] + k[long]);
+      }
+      for (const [a, b] of parts) {
+        const next = !n.border && kept.find((k) => flat(k) === flat(n) && k.bg === n.bg && k[wide] === n[wide] && Math.abs(k[across] - n[across]) < 0.02 && (Math.abs(k[at] + k[long] - a) < 0.02 || Math.abs(k[at] - b) < 0.02));
+        if (next) Object.assign(next, { [at]: Math.min(next[at], a), [long]: next[long] + b - a });
+        else kept.push({ ...n, [at]: a, [long]: b - a });
+      }
+    }
+    const ends = kept.map((n) => {
+      const [at, long, across, wide] = flat(n) ? ['ax', 'w', 'ay', 'h'] : ['ay', 'h', 'ax', 'w'];
+      const reach = (end) => Math.max(0, ...kept.filter((k) => flat(k) !== flat(n) && Math.abs(k[at] + k[long] / 2 - end) < 0.3 && k[across] < n[across] + n[wide] && k[across] + k[wide] > n[across]).map((k) => k[long] / 2));
+      return [n, at, long, reach(n[at]), reach(n[at] + n[long])];
+    });
+    for (const [n, at, long, before, after] of ends) { n[at] -= before; n[long] += before + after; }
+    return kept;
+  }
   function walkOne(el, ctx) {
     // Returns an array of specs: a flattened element returns its children's specs.
     if (el.nodeType !== 1 || ctx.floating?.has(el) && ctx.lifted !== el) return [];
@@ -1074,6 +1102,7 @@
     if (!ctx.top || layered(cs)) ctx = { ...ctx, top: { kids, clip: ctx.top?.clip ?? ctx.clip } };
     const table = /^(inline-)?table$/.test(cs.display);
     if (table) ctx = { ...ctx, lines: [] };
+    else if (ctx.lines && cs.position !== 'static' && cs.display.startsWith('table-')) ctx.lines.above = true;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') kids.push(...formText(el, cs));
     else {
       let run = [];
@@ -1122,7 +1151,7 @@
         bg: pp.bg, shadow: pp.shadow, radius: pp.radius, border: pp.border, opacity: +ps.opacity, clip: false, layout: null, raster: null });
     }
     // Two cells share a collapsed border. The browser draws it across the edge between them, half in each,
-    // and above the colour of both. So the lines are layers of the table, after its cells.
+    // and above the colour of both, also when they are positioned. So the lines are layers of the table, after its cells.
     if (cs.display === 'table-cell' && cs.borderCollapse === 'collapse' && p.border) {
       const { w } = p.border, ax = r.left + scrollX, ay = r.top + scrollY;
       for (const [side, k, box] of [['Top', 't', [ax, ay - w.t / 2, r.width, w.t]], ['Bottom', 'b', [ax, ay + r.height - w.b / 2, r.width, w.b]],
@@ -1133,7 +1162,7 @@
       }
       p.border = null;
     }
-    if (table) kids.push(...ctx.lines);
+    if (table) kids.push(...shared(ctx.lines).map((n) => ctx.lines.above ? { ...n, paint: 0.5 } : n));
     const native = p.border && !p.rasterBg && nativeButton(el, cs);
     // The browser starts the box of a group of fields at the middle of its title, and leaves the border out behind it.
     const legend = tag === 'FIELDSET' && [...el.children].find((n) => { const s = n.tagName === 'LEGEND' && getComputedStyle(n); return s && s.display !== 'none' && s.float === 'none' && !/^(absolute|fixed)$/.test(s.position); });
@@ -1234,8 +1263,8 @@
       if (f.clip || !ctx.measuring && kids.every(inner)) { f.shadow = whole; f.clip = true; ring = []; }
       else {
         // Something reaches over the edge, and it lies above the ring. So the shadow gets a layer of its own at the bottom.
-        kids.unshift({ ...f, name: 'shadow', children: [], shadow: whole, absolute: true, border: null, layout: null, opacity: 1, clip: true, ...(ctx.measuring && { unseen: true }) });
-        f.shadow = null; ring = [];
+        kids.unshift({ ...f, name: 'shadow', children: [], shadow: whole, absolute: true, layout: null, opacity: 1, clip: true, ...(ctx.measuring && { unseen: true }) });
+        f.shadow = f.border = null; ring = [];
       }
     }
     // The design tool makes a shadow wider or narrower only when the box cuts what it holds.
@@ -1243,8 +1272,8 @@
       const inside = (n) => within(n) && placed(n, within) && (n.children || []).every(inside), within = (n) => n.ax >= f.ax - 0.01 && n.ay >= f.ay - 0.01 && n.ax + n.w <= f.ax + f.w + 0.01 && n.ay + n.h <= f.ay + f.h + 0.01 && !(n.shadow && !/inset/.test(n.shadow));
       if (!ring.length && kids.every(inside)) f.clip = true;
       else if (/^#[0-9a-f]{6}$/i.test(f.bg || '')) {
-        kids.unshift({ ...f, name: 'shadow', children: [], absolute: true, border: null, layout: null, opacity: 1, clip: true });
-        f.shadow = null;
+        kids.unshift({ ...f, name: 'shadow', children: [], absolute: true, layout: null, opacity: 1, clip: true });
+        f.shadow = f.border = null;
       }
     }
     // The box keeps its rings, so a component stays one layer. One that cuts its content cannot.
