@@ -376,6 +376,13 @@ test('a count that changes after its text was joined shows the new number', asyn
   assert.match(JSON.stringify(capture.spec), /Open · 7 of 12/);
 });
 
+test('a text that grows after it was joined does not have its other part twice', async () => {
+  const { capture } = await captureSample({ script: { selector: '#late-word', route: '/lines' } });
+  const texts = [];
+  (function visit(n) { if (n.t === 'text') texts.push(n.text); n.children?.forEach(visit); })(capture.spec);
+  assert.deepEqual(texts, ['Loading… results']);
+});
+
 test('a row keeps the overlap of its children', async () => {
   const item = await detail('pair');
   assert.equal(item.capture.spec.children[1].x, 13);

@@ -917,7 +917,8 @@
   const parts = [];
   function split() {
     for (const { first, own, rest, whole } of parts.splice(0)) {
-      if (first.data === whole) first.data = own;
+      // The program can have added to the joined text, and the rest comes back on its own.
+      if (first.data.includes(whole)) first.data = first.data.replace(whole, () => own);
       first.after(...rest);
     }
   }

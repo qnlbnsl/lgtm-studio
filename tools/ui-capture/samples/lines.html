@@ -97,6 +97,7 @@
 <div id="press-placed" style="width:320px;padding:8px"><button class="press" style="box-shadow:inset 0 0 0 2px #1c7a46">Inner</button> <button class="press" style="box-shadow:inset 0 0 0 2px #1c7a46,0 0 0 3px #fbe7bd">Both</button>
   <button class="press" style="box-shadow:0 2px 4px #5b6475">Outer</button> <button class="press" style="box-shadow:inset 0 2px 3px #5b6475">Soft</button></div>
 <div id="late-text"></div>
+<div id="late-word" style="font:500 12px Inter"></div>
 <div id="late-count" style="font:500 12px Inter"></div>
 <div id="chip-one" style="padding:4px"><span class="chip">Draft</span></div>
 <div id="dash-placed" style="width:170px"><span class="chip">Waiting</span> <span class="chip">Off</span></div>
@@ -107,10 +108,15 @@
   count.append('Open', ' · ', '4', ' of ', '12');
   document.getElementById('late-count').append(count);
   const [, , left] = count.childNodes;
+  // This one is one text when the program adds to its first part.
+  const word = document.getElementById('late-word');
+  word.append('Loading', ' results');
+  const [loading] = word.childNodes;
   new MutationObserver((changes, watch) => {
     watch.disconnect();
     setTimeout(() => {
       left.data = '7';
+      loading.data += '…';
       for (const parts of [['Screens', ' / ', 'No flows'], ['Files', ' · ', 'No', ' of ', '12', ' limits'], ['Fill', ' ', 'the', ' ', 'whole', ' ', 'list']]) {
         const p = document.createElement('p');
         p.append(...parts);
