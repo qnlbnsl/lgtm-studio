@@ -26,8 +26,8 @@ function snap(graph, renderer, node, at, painted, { fonts, scaled } = {}) {
     // Right alignment already takes the leading half of the letter spacing out of the line.
     const leading = node.textAlignHorizontal === 'RIGHT' ? 0 : (node.letterSpacing?.value ?? node.letterSpacing ?? 0) / 2;
     // A browser counts places in steps of 1/64 pixel. A saved number is a little off such a step, and
-    // the letter would then go to another quarter of a pixel.
-    const start = Math.round(x * 64) / 64 - painted.x - leading;
+    // the letter would then go to another quarter of a pixel. A place between two steps is that of a text after a space.
+    const near = Math.round(x * 64) / 64, start = (node.textAlignHorizontal === 'LEFT' && Math.abs(x - near) > 0.001 ? x : near) - painted.x - leading;
     lines.forEach((text, i) => {
       const layer = i ? graph.createNode('TEXT', node.parentId, { ...like, childIds: [] }) : node;
       const { top, baseline } = row(renderer, node, y + i * height, height, fonts);
