@@ -462,6 +462,22 @@
       ...(line && line !== color(cs.webkitTextFillColor) && { decoColor: line }) };
   }
 
+  // Some fields keep room at their end for a small button of the browser, which can be invisible. No style says how
+  // much, so a long number is wider in a copy of the field than in a plain field.
+  function buttonRoom(el, cs) {
+    if (el.tagName !== 'INPUT' || !['search', 'number'].includes(el.type) && !el.list) return 0;
+    const copy = el.cloneNode();
+    for (const name of ['id', 'name', 'autofocus', 'placeholder']) copy.removeAttribute(name);
+    for (const [name, value] of [['position', 'absolute'], ['visibility', 'hidden'], ['width', '50px'], ['padding', '0'], ['font', cs.font]]) copy.style.setProperty(name, value, 'important');
+    el.after(copy);
+    try {
+      copy.value = '1'.repeat(99);
+      const wide = copy.scrollWidth;
+      copy.removeAttribute('list');
+      copy.type = 'text';
+      return Math.max(0, wide - copy.scrollWidth);
+    } finally { copy.remove(); }
+  }
   function formText(el, cs, measuring) {
     // The text of an input, textarea or select is not a text node: read its value, or its placeholder.
     const tag = el.tagName;
@@ -475,7 +491,7 @@
     const r = el.getBoundingClientRect(), size = parseFloat(cs.fontSize), side = (name) => parseFloat(cs['padding' + name]) + parseFloat(cs['border' + name + 'Width']);
     // The browser keeps its own room around the text of a list that it draws itself.
     const room = tag === 'SELECT' && cs.appearance !== 'none' ? 4 : 0;
-    const left = r.left + side('Left') + room, top = r.top + side('Top'), width = r.width - side('Left') - side('Right'), height = r.height - side('Top') - side('Bottom');
+    const button = buttonRoom(el, cs), left = r.left + side('Left') + room + (cs.direction === 'rtl' ? button : 0), top = r.top + side('Top'), width = r.width - side('Left') - side('Right') - button, height = r.height - side('Top') - side('Bottom');
     // A script cannot see the letters inside a control. The same text in a box of the same style can be measured.
     const box = document.createElement('div');
     box.style.cssText = 'all:initial;position:absolute;left:0;top:0;text-rendering:geometricPrecision';
