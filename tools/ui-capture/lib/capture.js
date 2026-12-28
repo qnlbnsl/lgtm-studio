@@ -782,14 +782,14 @@
     };
   }
   // A border whose sides have several colours, as one shape for each run of sides of the same colour. The browser
-  // cuts two sides apart on the line from the outer corner to the inner one.
-  function sides(r, { border: { w }, radius, colors: [outer, inner] }) {
+  // cuts two sides apart on the line from the outer corner to the inner one. `gap` is a part of the upper side without a border.
+  function sides(r, { border: { w }, radius, colors: [outer, inner] }, gap = null) {
     const left = Math.round(r.left + scrollX), top = Math.round(r.top + scrollY), W = Math.round(r.right + scrollX) - left, H = Math.round(r.bottom + scrollY) - top;
-    if (['t', 'r', 'b', 'l'].every((k) => !w[k] || outer[k] === inner[k])) return [ring(left, top, W, H, w, radius, outer)];
+    if (['t', 'r', 'b', 'l'].every((k) => !w[k] || outer[k] === inner[k])) return [ring(left, top, W, H, w, radius, outer, gap)];
     const half = { t: Math.min(w.t, Math.ceil(w.t / 2)), r: Math.floor(w.r / 2), b: Math.floor(w.b / 2), l: Math.min(w.l, Math.ceil(w.l / 2)) }, rest = Object.fromEntries(Object.keys(w).map((k) => [k, w[k] - half[k]]));
-    return [ring(left, top, W, H, half, radius, outer), ring(left + half.l, top + half.t, W - half.l - half.r, H - half.t - half.b, rest, radius?.map((v) => Math.max(0, v - half.t)), inner)];
+    return [ring(left, top, W, H, half, radius, outer, gap), ring(left + half.l, top + half.t, W - half.l - half.r, H - half.t - half.b, rest, radius?.map((v) => Math.max(0, v - half.t)), inner, gap)];
   }
-  function ring(left, top, W, H, w, radius, colors) {
+  function ring(left, top, W, H, w, radius, colors, gap) {
     const corners = [[0, 0, 1, 1, w.l, w.t], [W, 0, -1, 1, w.r, w.t], [W, H, -1, -1, w.r, w.b], [0, H, 1, -1, w.l, w.b]].map(([x, y, sx, sy, wx, wy], i) => {
       const q = radius?.[i] ?? 0, round = q > wx && q > wy, at = (a, b) => [P(x + sx * a), P(y + sy * b)];
       // Where the line of the cut meets a corner that starts `a` and `b` further in.
@@ -812,10 +812,15 @@
       // Along the outer edge from corner to corner, and back along the inner one. The sides 0 and 2 lie flat.
       const corner = (n, edge) => corners[n % 4][edge], touch = (n, side, edge) => corner(n, edge)[side % 2 ? 'up' : 'flat'];
       const arc = (n, edge, turn, to) => `A${corner(n, edge).arc.join(' ')} 0 0 ${turn} ${to.join(' ')}`;
-      let d = `M${corner(i, 'outer').cut.join(' ')}`, back = `L${corner(end, 'inner').cut.join(' ')}`;
-      for (let k = i; k < end; k++) d += arc(k, 'outer', 1, touch(k, k, 'outer')) + `L${touch(k + 1, k, 'outer').join(' ')}`;
-      for (let k = end - 1; k >= i; k--) back += arc(k + 1, 'inner', 0, touch(k + 1, k, 'inner')) + `L${touch(k, k, 'inner').join(' ')}`;
-      d += arc(end, 'outer', 1, corner(end, 'outer').cut) + back + arc(i, 'inner', 0, corner(i, 'inner').cut) + 'Z';
+      // The sides from `i` to `end` as one shape. It can start where a gap in its first side ends, and end where one begins.
+      const run = (i, end, after, before) => {
+        let d = `M${(after ? [after, 0] : corner(i, 'outer').cut).join(' ')}`, back = before ? `L${before} 0L${before} ${w.t}` : arc(end, 'outer', 1, corner(end, 'outer').cut) + `L${corner(end, 'inner').cut.join(' ')}`;
+        for (let k = i; k < end; k++) d += (k === i && after ? '' : arc(k, 'outer', 1, touch(k, k, 'outer'))) + (k === end - 1 && before ? '' : `L${touch(k + 1, k, 'outer').join(' ')}`);
+        for (let k = end - 1; k >= i; k--) back += (k === end - 1 && before ? '' : arc(k + 1, 'inner', 0, touch(k + 1, k, 'inner'))) + `L${(k === i && after ? [after, w.t] : touch(k, k, 'inner')).join(' ')}`;
+        return d + back + (after ? '' : arc(i, 'inner', 0, corner(i, 'inner').cut)) + 'Z';
+      };
+      const upper = gap && [i, i + 1, i + 2, i + 3].find((k) => k % 4 === 0 && k < end), [from, to] = gap ? [Math.max(gap[0] - left, corners[0].outer.flat[0]), Math.min(gap[1] - left, corners[1].outer.flat[0])] : [];
+      const d = !(upper >= 0 && to > from) ? run(i, end) : end - i === 4 ? run(upper, upper + 5, to, from) : run(i, upper + 1, 0, from) + run(upper, end, to, 0);
       if (paint[i % 4] && clear) paints.push({ color: paint[i % 4] });
       if (paint[i % 4]) shapes += `<path d="${curves(d)}" fill="${clear ? '#' + paints.length.toString(16).padStart(6, '0') : paint[i % 4]}"/>`;
       i = end;
@@ -991,8 +996,16 @@
       p.border = null;
     }
     const native = p.border && !p.rasterBg && nativeButton(el, cs);
-    const edged = p.border && p.colors && !native;
-    if (edged) { kids.unshift(...sides(r, p)); p.border = null; }
+    // The browser starts the box of a group of fields at the middle of its title, and leaves the border out behind it.
+    const legend = tag === 'FIELDSET' && [...el.children].find((n) => { const s = n.tagName === 'LEGEND' && getComputedStyle(n); return s && s.display !== 'none' && s.float === 'none' && !/^(absolute|fixed)$/.test(s.position); });
+    const edged = p.border && (p.colors || legend) && !native;
+    if (legend && (p.bg || p.border || p.shadow)) {
+      const l = legend.getBoundingClientRect(), down = Math.max(0, (l.height - (p.border?.w.t ?? 0)) / 2), one = p.border && { t: p.border.color, r: p.border.color, b: p.border.color, l: p.border.color };
+      const box = { left: r.left, right: r.right, top: r.top + down, bottom: r.bottom, width: r.width, height: r.height - down };
+      if (p.border) kids.unshift(...sides(box, { ...p, colors: p.colors ?? [one, one] }, [Math.round(l.left + scrollX), Math.round(l.right + scrollX)]));
+      if (p.bg || p.shadow) kids.unshift({ t: 'frame', name: 'ground', ...abs(box), children: [], absolute: true, bg: p.bg, raster: null, shadow: p.shadow, radius: p.radius, border: null, opacity: 1, clip: false, layout: null });
+      p.bg = p.shadow = p.border = p.radius = null;
+    } else if (edged) { kids.unshift(...sides(r, p)); p.border = null; }
     if (cs.display === 'list-item') kids.push(...marker(el, cs, r));
     const keep = visual || clips || isFlex && kids.length > 1 || tag === 'BUTTON' || tag === 'INPUT' || el === ctx.root || el.hasAttribute('data-name');
     const paintOrder = () => { if (kids.some((k) => k.paint)) { const order = new Map(kids.map((k, i) => [k, i])); kids.sort((a, b) => ((a.paint || 0) - (b.paint || 0)) || order.get(a) - order.get(b)); } };
