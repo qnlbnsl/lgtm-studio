@@ -7412,6 +7412,15 @@ Found on 2026-12-27 in the reviews of the capture tool. State: open. Priority: P
 - A redraw of a component that removes one of its layers can stop while instances of the component exist.
 - Two imports that draw at the same time use the memory of the editor twice.
   The editor could take one drawing job at a time.
+- In a table with shared lines, a cell over two rows takes the colour of the first row's border for its whole height.
+- In such a table, a transparent border of a cell does not win over a visible border of its row, although the browser lets it win.
+- The time for such a table grows with the square of its rows: 48 rows with six columns took 0.2 seconds, and 96 rows took 0.7 seconds.
+- Two lines that cross inside a half transparent group of an icon are darker where they cross.
+- A text in a scaled part can sit one pixel higher or lower than in the browser.
+- A thick dotted underline has square dots, and the browser draws round ones.
+- A dashed border around a group of fields with a heading is drawn as a solid line.
+- An icon that refers to a shape elsewhere on the page is drawn empty.
+- A picture of more than about eight million pixels that leaves the page is stretched.
 
 What must hold: each of them ends in a right drawing or in a message that names the cause.
 Every deployment mode behaves in the same way.
