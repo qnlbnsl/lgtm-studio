@@ -1,6 +1,6 @@
 import { headlessRenderer } from '@open-pencil/core/io/formats/raster';
 import { installTextMeasurer, sizeAutoResizingText } from '@open-pencil/core/layout';
-import { installTextInkMeasurer, prepareGraphFonts } from '@open-pencil/core/text';
+import { installTextInkMeasurer } from '@open-pencil/core/text';
 import { ALL_TOOLS } from '@open-pencil/core/tools';
 import { FigmaAPI, flushPendingLayout } from '@open-pencil/core/figma-api';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
@@ -9,9 +9,9 @@ import { parseColor } from '@open-pencil/scene-graph/color';
 import { ellipticalGradientTransform, linearGradientTransformFromAxes } from '@open-pencil/scene-graph/gradient';
 import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@open-pencil/scene-graph';
 import { setInstanceOverride } from '@open-pencil/scene-graph/instances/overrides';
-import { checkedRoots, backdropProblem, flowSource, importedRoot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, renderSpec, replaceTree, snapshot, wrappedText } from './ui-spec.mjs';
+import { checkedRoots, backdropProblem, fitTextBox, flowSource, importedRoot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, renderSpec, replaceTree, snapshot, wrappedText } from './ui-spec.mjs';
 import { renderLayer } from './ui-render.mjs';
-import './ui-fonts.mjs';
+import { prepareTextMetrics } from './ui-fonts.mjs';
 import { maxImport } from './adapter.mjs';
 
 const input = await Bun.file('arguments.json').json();
@@ -35,14 +35,15 @@ function withGradient(paint,paints,{x,y,width,height}) {
     gradientTransform:found.linear ? linearGradientTransformFromAxes(start,end,{ x:side.x-start.x,y:side.y-start.y }) : ellipticalGradientTransform(start,end,side) };
 }
 
-function prepareCheck(graph,job) {
+async function prepareCheck(graph,job) {
   const root = importedRoot(graph,job);
   if (!root || Object.values(job.Masters).some(id=>graph.getNode(id)?.type!=='COMPONENT')) {
     return { missing:true, placement:false, interaction:false, renders:[] };
   }
   const error = backdropProblem(job);
   if (error) return { error };
-  const problem = placementProblem(graph,root,job);
+  const measure = await prepareTextMetrics(graph,[root.id],await headlessRenderer());
+  const problem = placementProblem(graph,root,job,measure);
   const ignored = {...job.Deferred,...job.Retired};
   const links = listPrototypeLinks(graph,root.id).filter(l => l.trigger==='ON_CLICK' && l.navigation==='NAVIGATE' &&
     !(Object.hasOwn(ignored,l.nodeId) && (!l.destinationId || ignored[l.nodeId]===l.destinationId)));
@@ -62,7 +63,7 @@ function prepareCheck(graph,job) {
 
 // Apply the measured bounds after automatic layout. The file stores the
 // positions as instance geometry and the sizes as explicit overrides.
-function placeBoxes(graph, instance, boxes) {
+function placeBoxes(graph, instance, boxes, measure) {
   const { matched, problem } = instanceBoxes(graph,instance,boxes);
   if (problem) return; // The placement check reports the incompatible layer.
   const assignments = {...instance.componentPropertyAssignments};
@@ -72,12 +73,7 @@ function placeBoxes(graph, instance, boxes) {
     if (graph.getNode(node.parentId).layoutMode!=='NONE') fields.layoutPositioning = 'ABSOLUTE';
     if (node.layoutMode!=='NONE') fields.primaryAxisSizing = fields.counterAxisSizing = 'FIXED';
     if (node.type==='TEXT') {
-      // Skia fits a line to a whole pixel width. Keep the alignment point
-      // still when rounding the box out so the last letter stays on its line.
-      const extra = box.trunc ? 0 : Math.ceil(box.w) - box.w;
-      fields.width += extra;
       const right = box.align==='end' || box.align==='right';
-      x -= extra * (box.align==='center' ? 0.5 : right ? 1 : 0);
       fields.textAutoResize = 'NONE';
       fields.textAlignHorizontal = box.align==='center' ? 'CENTER' : right ? 'RIGHT' : 'LEFT';
       const text = wrappedText(node.text,box);
@@ -89,6 +85,12 @@ function placeBoxes(graph, instance, boxes) {
       }
       fields.textTruncation = box.trunc ? 'ENDING' : 'DISABLED';
       fields.maxLines = box.trunc ? 1 : null;
+      if (!box.trunc && text) {
+        const { width } = measure({ ...node, ...fields });
+        const fit = fitTextBox(box,box.align,Math.max(Math.ceil(box.w),width));
+        x = fit.x;
+        fields.width = fit.w;
+      }
     }
     graph.updateNode(node.id,{x,y:box.y,...fields});
     for (const [field,value] of Object.entries(fields)) {
@@ -173,13 +175,18 @@ async function edit(graph,job,begin) {
       const shapes = n => n.type==='VECTOR' ? [n] : graph.getChildren(n.id).flatMap(shapes);
       for (const n of shapes(icon)) graph.updateNode(n.id,{ fills:n.fills.map(p=>withGradient(p,paints,n)),strokes:n.strokes.map(p=>withGradient(p,paints,n)) });
     }
-    if (labels.length) {
-      await prepareGraphFonts(graph,labels);
-      for (const label of labels) sizeAutoResizingText(graph,label);
+    const measure = await prepareTextMetrics(graph,labels,renderer);
+    for (const label of labels) {
+      const node = graph.getNode(label);
+      if (node.text && node.textAutoResize==='HEIGHT' && node.textTruncation!=='ENDING') {
+        const fit = fitTextBox({x:node.x,w:node.width},node.textAlignHorizontal.toLowerCase(),measure(node).width);
+        if (fit.w>node.width) graph.updateNode(label,{x:fit.x,width:fit.w});
+      }
+      sizeAutoResizingText(graph,label);
     }
     flushPendingLayout(graph);
     for (const [i,boxes] of measurements.entries()) {
-      if (boxes) placeBoxes(graph,copies[i],boxes);
+      if (boxes) placeBoxes(graph,copies[i],boxes,measure);
     }
     const old = graph.getNode(id);
     const siblings = graph.getChildren(fresh.parentId).filter(n => n.id!==fresh.id);
@@ -262,10 +269,13 @@ async function main() {
     if (!input.Jobs) return {...result.drawings[0],unchanged:result.unchanged};
   }
   if (input.Action==='check' || input.Check) {
-    const checks = jobs.map(job=>{
-      try { if (input.Action==='check') markForeignText(job); return prepareCheck(graph,{...job,Action:'check'}); }
-      catch { return {error:'The saved layer could not be inspected.'}; }
-    });
+    const checks = [];
+    for (const job of jobs) {
+      try {
+        if (input.Action==='check') markForeignText(job);
+        checks.push(await prepareCheck(graph,{...job,Action:'check'}));
+      } catch { checks.push({error:'The saved layer could not be inspected.'}); }
+    }
     let bytes = Buffer.byteLength(JSON.stringify(result))+32;
     result.checks = [];
     for (const check of checks) {

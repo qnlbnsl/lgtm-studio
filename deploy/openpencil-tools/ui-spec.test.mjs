@@ -116,6 +116,10 @@ test('Only a bound property joins the text pieces beside a link',async()=>{
   last.text='the guide';
   assert.equal(pair().problem,undefined);
   assert.deepEqual([...pair().matched.keys()],[code]);
+  last.y = 20;
+  const inspect = lines => instanceBoxes(graph,copy,boxes,node=>({lines:node===first ? lines : 1,pageLines:1}));
+  assert.equal(inspect(1).problem,undefined);
+  assert.match(inspect(2).problem,/3 lines.*2/);
   copy.childIds=['a','c'];
   first.text='Read the guide';
   first.componentPropertyReferences=[{field:'TEXT',propertyId:'1:2'}];

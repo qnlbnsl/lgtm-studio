@@ -359,9 +359,17 @@ export function pictureNote(job) {
   return 'These layers are pictures and not drawn, with their share of the visible area: ' + list + (all.length>8 ? ' and ' + (all.length-8) + ' more.' : '.');
 }
 
+function lineProblem(box, text, { lines, pageLines }) {
+  const expected = box.lines ?? (box.text ?? box.wrapped ?? text).split('\n').length;
+  const actual = lines!==expected ? lines : pageLines;
+  if (actual===expected) return '';
+  const where = lines!==expected ? 'in OpenPencil' : 'with the page font';
+  return `The text "${text.slice(0,60)}" has ${actual} lines ${where} instead of ${expected} in the browser.`;
+}
+
 // Match the measured layers before changing any geometry. A missing empty
 // text run takes no width. Picture characters may be separate overlays.
-export function instanceBoxes(graph, instance, boxes) {
+export function instanceBoxes(graph, instance, boxes, measure) {
   const matched = new Map();
   const bound = node => node.componentPropertyReferences?.some(ref=>ref.field==='TEXT');
   function pair(parent, expected) {
@@ -394,11 +402,22 @@ export function instanceBoxes(graph, instance, boxes) {
         // Different line breaks can leave a stored run with a different number of
         // layers. Keep their positions only if the words still match in order.
         const wanted = run.map(b=>b.text).join(' ');
+        const start = i;
         let drawn = child.text;
         while (wanted.startsWith(drawn+' ') && children[i+1]?.type==='TEXT' && !bound(children[i+1])) {
           drawn += ' '+children[++i].text;
         }
         if (drawn.replaceAll('\n',' ')!==wanted.replaceAll('\n',' ')) return `The layer "${child.name}" in "${parent.name}" does not match the browser text ${JSON.stringify(wanted)}.`;
+        if (measure) {
+          // Several pieces can share a line. Count their rows and any extra
+          // lines OpenPencil breaks inside a piece.
+          const pieces = children.slice(start,i+1);
+          const rows = new Set(pieces.map(n=>n.y)).size;
+          const sizes = pieces.map(measure);
+          const count = key => sizes.reduce((total,m)=>total+m[key]-1,rows);
+          const problem = lineProblem(box.whole ?? box,drawn,{ lines:count('lines'), pageLines:count('pageLines') });
+          if (problem) return problem;
+        }
         index += parts;
         continue;
       }
@@ -463,18 +482,34 @@ function instanceTextProblem(graph, instance, spec, matched) {
   return '';
 }
 
-export function placementProblem(graph,root,job) {
+// Keep the alignment point fixed when either font needs a wider box.
+export function fitTextBox(box, align, width) {
+  if (width <= box.w) return box;
+  const side = align==='center' ? 0.5 : align==='end' || align==='right' ? 1 : 0;
+  return { ...box, x:box.x-(width-box.w)*side, w:width };
+}
+
+export function placementProblem(graph,root,job,measure) {
   const expected = job.Kind==='component' ? 'COMPONENT' : 'FRAME';
   const spec = job.Capture.spec;
   const tree = spec.t==='frame' && !spec.image ? spec : {t:'frame',w:spec.w,h:spec.h,children:[spec]};
   const near = (x,y) => Math.abs(x-y)<=1;
   const round = n => Math.round(n*10)/10;
+  function checkedText(node,s,box,placed) {
+    if (!measure || !node.text) return box;
+    const metrics = measure(node);
+    const problem = lineProblem(s,node.text,metrics);
+    if (problem) return problem;
+    if (s.trunc || node.textAutoResize==='WIDTH_AND_HEIGHT') return box;
+    return fitTextBox(box,s.align,placed ? Math.max(Math.ceil(box.w),metrics.width) : metrics.width);
+  }
   function check(n,s,top=false,inLayout=false) {
     const name = top ? 'The component' : 'The layer "' + (s.name || s.t).slice(0,60) + '"';
     if (!n) return name + ' is missing.';
     const kind = top ? expected : ({text:'TEXT',instance:'INSTANCE'})[s.t] || 'FRAME';
     if (n.type!==kind) return name + ' is ' + n.type + ' instead of ' + kind + '.';
-    const box = s.t==='text' ? textBox(s,inLayout) : s;
+    const box = s.t==='text' ? checkedText(n,s,textBox(s,inLayout),false) : s;
+    if (typeof box==='string') return box;
     if (!top && (!near(n.x,box.x)||!near(n.y,s.y))) {
       return name + ' is at ' + round(n.x) + ',' + round(n.y) + ' instead of ' + round(box.x) + ',' + round(s.y) + '.';
     }
@@ -485,11 +520,13 @@ export function placementProblem(graph,root,job) {
     if (fill) return name + fill;
     if (s.t==='instance') {
       if (n.componentId!==job.Masters[s.of]) return name + ' is an instance of another component.';
-      const { matched, problem } = instanceBoxes(graph,n,s.boxes);
+      const { matched, problem } = instanceBoxes(graph,n,s.boxes,measure);
       if (problem) return problem;
       const text = instanceTextProblem(graph,n,s,matched);
       if (text) return text;
-      for (const [layer,b] of matched) {
+      for (const [layer,bounds] of matched) {
+        const b = layer.type==='TEXT' ? checkedText(layer,bounds,bounds,true) : bounds;
+        if (typeof b==='string') return b;
         if (!near(layer.x,b.x) || !near(layer.y,b.y) || !near(layer.width,b.w) || !near(layer.height,b.h)) {
           const rect = (...values) => values.map(round).join(', ');
           return `The layer "${layer.name}" in "${n.name}" has box ${rect(layer.x,layer.y,layer.width,layer.height)} instead of ${rect(b.x,b.y,b.w,b.h)}.`;
