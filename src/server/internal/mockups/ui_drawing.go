@@ -512,7 +512,10 @@ func (s *Service) uiDocument(ctx context.Context, j *uiJob) ([]byte, []byte, err
 	return doc, sum[:], nil
 }
 
-type uiFile struct{ machine, checkout, path string }
+type uiFile struct {
+	machine, checkout, path string
+	upload                  bool
+}
 type uiQueue struct {
 	busy  chan struct{}
 	users int
@@ -521,7 +524,16 @@ type uiQueue struct {
 // Wait outside the link transaction. The changes, flow edits and checks of one
 // drawing share a queue. Owner saves still use the final digest comparison.
 func (s *Service) lockUI(ctx context.Context, job *uiJob) (func(), error) {
-	key := uiFile{job.owner.machine, job.owner.checkout, job.Path}
+	return s.lockFile(ctx, uiFile{machine: job.owner.machine, checkout: job.owner.checkout, path: job.Path})
+}
+
+// The frame and agents serialize only the final upload. The owner can
+// still save while an agent renders a drawing from an earlier digest.
+func (s *Service) lockUpload(ctx context.Context, p place, name string) (func(), error) {
+	return s.lockFile(ctx, uiFile{machine: p.machine, checkout: p.checkout, path: name, upload: true})
+}
+
+func (s *Service) lockFile(ctx context.Context, key uiFile) (func(), error) {
 	s.uiMu.Lock()
 	if s.uiQueues == nil {
 		s.uiQueues = make(map[uiFile]*uiQueue)
@@ -565,6 +577,18 @@ func (s *Service) captureUI(ctx context.Context, job *uiJob, r *pb.CaptureUiPage
 
 type uiWork = func(context.Context) (*pb.CallToolResponse, error)
 type deferUI func(context.Context, uiWork) (*pb.CallToolResponse, error)
+
+// A list reschedules a wait without charging an attempt. A single call
+// has no worker to reschedule it, so explain the wait to the agent.
+func singleUIJob(ctx context.Context, work uiWork) (*pb.CallToolResponse, error) {
+	return link.PreparePreview(ctx, func(ctx context.Context) (*pb.CallToolResponse, error) {
+		reply, err := work(ctx)
+		if errors.Is(err, errEditorWait) {
+			return pencilRefusal(err)
+		}
+		return reply, err
+	})
+}
 
 func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.CallToolRequest, schedule deferUI) (*pb.CallToolResponse, error) {
 	job, err := uiPlan(ctx, tx, c, role, req)
@@ -640,6 +664,9 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 			var raw []byte
 			raw, updated, err = s.runOpenPencil(ctx, openPencilInput{Operation: "ui_import", Arguments: args, CanSave: job.Action != "check"}, ext, doc)
 			if err != nil {
+				if errors.Is(context.Cause(ctx), errUIStopping) {
+					return pencilRefusal(errUIStopping)
+				}
 				return uiWorkRefusal(err)
 			}
 			if job.Action == "check" {
@@ -762,7 +789,7 @@ func (j *uiJob) saveRefusal(err error) (*pb.CallToolResponse, error) {
 // A lost connection must survive a fast reconnect between the machine
 // call and the worker checking which machines are online.
 func uiWorkRefusal(err error) (*pb.CallToolResponse, error) {
-	if err == errUIOffline {
+	if err == errUIOffline || err == errEditorWait {
 		return nil, err
 	}
 	return pencilRefusal(err)

@@ -17,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
@@ -621,7 +622,13 @@ func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *st
 				t.Fatal(err)
 			}
 		}
-		reply, err := svc.CallTool(ctx, tx, machine, req)
+		asking, questions := link.WithQuestions(ctx)
+		reply, err := svc.CallTool(asking, tx, machine, req)
+		if err == nil && questions.Open() {
+			questions.Answer(ctx)
+			reply, err = svc.CallTool(asking, tx, machine, req)
+		}
+		questions.Close()
 		if err != nil {
 			t.Fatal(err)
 		}

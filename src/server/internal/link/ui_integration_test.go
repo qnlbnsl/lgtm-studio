@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -40,7 +41,12 @@ const (
 )
 
 type uiPeer struct {
+	service       *mockups.Service
+	afterSave     func()
+	sendTool      func(context.Context, string, int, *pb.CallToolRequest) (*pb.CallToolResponse, error)
+	transfer      func()
 	blockEditor   func(context.Context)
+	pencil        func(context.Context)
 	captures      int
 	dropAfterSave bool
 	dropOnStat    bool
@@ -70,6 +76,9 @@ func (m *uiPeer) Online(string) bool { m.mu.Lock(); defer m.mu.Unlock(); return 
 func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request) (machinecalls.Result, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.transfer != nil && (r.Call.GetReadFile() != nil || r.Call.GetWriteFile() != nil || r.Call.GetResolveObjects() != nil) {
+		m.transfer()
+	}
 	if machine != uiMachineID {
 		m.t.Fatal("wrong machine")
 	}
@@ -143,6 +152,11 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 			ans.Result = &pb.CallReply_StatFile{StatFile: info}
 		}
 	case r.Call.GetReadFile() != nil:
+		if read := r.Call.GetReadFile(); read.GetPath() == "design/example.fig" && read.GetCommit() == strings.Repeat("a", 40) && r.Call.CheckoutPath == "/main" {
+			ans.Result = &pb.CallReply_ReadFile{ReadFile: info}
+			result.Data = m.doc
+			break
+		}
 		if read := r.Call.GetReadFile(); read.GetCommit() != "" {
 			if read.GetCommit() != strings.Repeat("c", 40) {
 				m.t.Fatal("source read outside import commit")
@@ -163,6 +177,9 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 		}
 		m.doc = r.Upload
 		m.writes++
+		if m.afterSave != nil {
+			m.afterSave()
+		}
 		if m.dropAfterSave {
 			m.offline = true
 			return result, machinecalls.NotConnected()
@@ -182,6 +199,17 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 	if m.blockEditor != nil {
 		m.blockEditor(req.Context())
 		return nil, io.ErrUnexpectedEOF
+	}
+	if m.pencil != nil && !strings.Contains(req.FormValue("request"), `"operation":"ui_import"`) {
+		m.pencil(req.Context())
+		var b bytes.Buffer
+		w := multipart.NewWriter(&b)
+		w.WriteField("result", `{"pages":[]}`)
+		if strings.Contains(req.FormValue("request"), `"canSave":true`) {
+			w.WriteField("document", "updated")
+		}
+		w.Close()
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {w.FormDataContentType()}}, Body: io.NopCloser(&b)}, nil
 	}
 	if m.unavailable {
 		return nil, io.ErrUnexpectedEOF
@@ -332,12 +360,12 @@ func uiFixture(t *testing.T, postgres bool) (*store.Store, *uiPeer, uiCall, func
 	must(png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 1, 1))))
 	peer := &uiPeer{t: t, picture: b.Bytes()}
 	svc := mockups.New(mockups.Options{Store: db, Machines: peer, EditorToolsURL: "http://editor", EditorTransport: peer})
+	peer.service = svc
 	part := teams.NewWithWorkers(nil)
 	part.SetMockups(svc.CallTool)
 	must(state.RegisterPart(link.PartHooks{CallTool: part.CallTool}))
 	server := link.NewStreamingService(ctx, db, nil, reg, state, hub, make(ed25519.PrivateKey, 64), link.Options{})
-	call := func(agent string, n int, msg *pb.CallToolRequest) *pb.CallToolResponse {
-		t.Helper()
+	peer.sendTool = func(ctx context.Context, agent string, n int, msg *pb.CallToolRequest) (*pb.CallToolResponse, error) {
 		msg.AgentId = agent
 		msg.StartId = uiStart
 		msg.RunId = uiRun
@@ -346,9 +374,17 @@ func uiFixture(t *testing.T, postgres bool) (*store.Store, *uiPeer, uiCall, func
 		req.Header().Set("Lgtm-Link-Token", token)
 		reply, err := server.CallTool(ctx, req)
 		if err != nil {
+			return nil, err
+		}
+		return reply.Msg, nil
+	}
+	call := func(agent string, n int, msg *pb.CallToolRequest) *pb.CallToolResponse {
+		t.Helper()
+		reply, err := peer.sendTool(ctx, agent, n, msg)
+		if err != nil {
 			t.Fatalf("call %d: %v", n, err)
 		}
-		return reply.Msg
+		return reply
 	}
 	workflowtest.Caller(t, db, uiLead)
 	workflowtest.Caller(t, db, uiTeam)
@@ -569,5 +605,184 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	recreated := call(uiLead, 105, capture).GetCaptureUiPage()
 	if !recreated.GetRecreated() || recreated.NodeId != "2:7" {
 		t.Fatal("missing drawing", recreated)
+	}
+}
+
+func TestOpenPencilReleasesMachine(t *testing.T) {
+	for _, backend := range []string{"SQLite", "PostgreSQL"} {
+		t.Run(backend, func(t *testing.T) {
+			db, peer, call, exec := uiFixture(t, backend == "PostgreSQL")
+			peer.doc = []byte("original")
+			register := &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordDesign{RecordDesign: &pb.RecordDesignRequest{File: "design/example.fig", Commit: strings.Repeat("a", 40)}}}
+			if r := call(uiLead, 1, register); r.GetRecordDesign() == nil {
+				t.Fatal(r)
+			}
+			exec(`CREATE TABLE link_commands(machine_id text, seq bigint, action text, outcome text, staged_outcome text, expires_at timestamptz, finished_at timestamptz)`)
+			exec("INSERT INTO link_commands(machine_id,seq,outcome,finished_at) VALUES($1,1,'done',$2)", uiMachineID, time.Now().Add(-2*link.CommandRetention))
+			state := link.NewState(db, machines.NewRegistry(), link.NewHub())
+			waiting, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			peer.pencil = func(ctx context.Context) {
+				close(waiting)
+				select {
+				case <-release:
+				case <-ctx.Done():
+				}
+			}
+			go func() {
+				defer close(done)
+				r, err := peer.sendTool(t.Context(), uiLead, 2, &pb.CallToolRequest{Tool: &pb.CallToolRequest_Openpencil{Openpencil: &pb.OpenPencilRequest{Operation: "call", Tool: "list_pages"}}})
+				if err != nil || r.GetOpenpencil() == nil {
+					t.Error(r, err)
+				}
+			}()
+			select {
+			case <-waiting:
+			case <-done:
+				t.Fatal("the editor was never called")
+			}
+			other := make(chan struct{})
+			go func() {
+				defer close(other)
+				if r, err := peer.sendTool(t.Context(), uiLead, 3, &pb.CallToolRequest{Tool: &pb.CallToolRequest_ReadDesignRecord{ReadDesignRecord: &pb.ReadDesignRecordRequest{Kind: "design"}}}); err != nil || r.GetReadDesignRecord() == nil {
+					t.Error(r, err)
+				}
+				if err := state.SweepCommands(t.Context()); err != nil {
+					t.Error(err)
+				}
+				var n int
+				if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+					return tx.QueryRow(ctx, "SELECT count(*) FROM link_commands").Scan(&n)
+				}); err != nil || n != 0 {
+					t.Errorf("sweep left %d commands, %v", n, err)
+				}
+			}()
+			select {
+			case <-other:
+			case <-time.After(2 * time.Second):
+				t.Error("the editor blocked another tool or the machine sweep")
+			}
+			close(release)
+			<-done
+			<-other
+		})
+	}
+}
+
+func TestOpenPencilRechecksBeforeSave(t *testing.T) {
+	for _, backend := range []string{"SQLite", "PostgreSQL"} {
+		t.Run(backend, func(t *testing.T) {
+			db, peer, call, exec := uiFixture(t, backend == "PostgreSQL")
+			peer.transfer = func() {
+				ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+				defer cancel()
+				if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+					_, err := machines.NewRegistry().Lock(ctx, tx, uiMachineID)
+					return err
+				}); err != nil {
+					t.Errorf("file transfer held the machine: %v", err)
+				}
+			}
+			peer.doc = []byte("original")
+			register := &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordDesign{RecordDesign: &pb.RecordDesignRequest{File: "design/example.fig", Commit: strings.Repeat("a", 40)}}}
+			if r := call(uiLead, 1, register); r.GetRecordDesign() == nil {
+				t.Fatal(r)
+			}
+			peer.pencil = func(context.Context) {}
+			verify := &pb.CallToolRequest{Tool: &pb.CallToolRequest_ReadDesignRecord{ReadDesignRecord: &pb.ReadDesignRecordRequest{Kind: "verify_design"}}}
+			if r := call(uiLead, 8, verify); !strings.Contains(r.GetReadDesignRecord().GetFragment(), "listed pages") {
+				t.Fatal(r)
+			}
+			edit := &pb.CallToolRequest{Tool: &pb.CallToolRequest_Openpencil{Openpencil: &pb.OpenPencilRequest{Operation: "call", Tool: "create_page", BaseSha256: fmt.Sprintf("%x", sha256.Sum256(peer.doc))}}}
+			refused := func(n int, during func(context.Context)) {
+				t.Helper()
+				called := false
+				peer.pencil = func(ctx context.Context) { called = true; during(ctx) }
+				if r := call(uiLead, n, edit); !called || r.GetRefusal() == nil || peer.writes != 0 {
+					t.Fatalf("edit %d: %v, editor called %v, writes %d", n, r, called, peer.writes)
+				}
+			}
+			refused(2, func(context.Context) { exec("UPDATE agents SET requested_level=2") })
+			exec("UPDATE agents SET requested_level=NULL")
+			refused(3, func(context.Context) { exec("UPDATE agents SET worktree_path='/elsewhere'") })
+			exec("UPDATE agents SET worktree_path='/work' WHERE id=$1", uiLead)
+			// A new registration of the very same path still supersedes the old revision.
+			refused(4, func(context.Context) {
+				if r := call(uiLead, 5, register); r.GetRecordDesign() == nil {
+					t.Fatal(r)
+				}
+			})
+			refused(6, func(ctx context.Context) {
+				exec("INSERT INTO agent_stop_intents VALUES ($1,$2,$3,'owner',clock_timestamp(),false,NULL,false)", uiMachineID, uiLead, uiStart)
+				select {
+				case <-ctx.Done():
+				case <-time.After(4 * time.Second):
+					t.Error("the stop did not cancel the editor")
+				}
+			})
+			exec("DELETE FROM agent_stop_intents")
+			ctx, cancel := context.WithCancel(t.Context())
+			peer.pencil = func(editor context.Context) {
+				cancel()
+				select {
+				case <-editor.Done():
+				case <-time.After(time.Second):
+					t.Error("the cancelled call left the editor running")
+				}
+			}
+			if _, err := peer.sendTool(ctx, uiLead, 7, edit); err == nil || peer.writes != 0 {
+				t.Fatal("cancelled edit", err, peer.writes)
+			}
+			// A cancelled attempt must not leave a receipt or a held file lock.
+			calls := 0
+			peer.pencil = func(context.Context) { calls++ }
+			result := call(uiLead, 7, edit)
+			if !result.GetOpenpencil().GetSaved() || !proto.Equal(result, call(uiLead, 7, edit)) || peer.writes != 1 || calls != 1 {
+				t.Fatalf("replayed edit: %v, %d calls and %d writes", result, calls, peer.writes)
+			}
+		})
+	}
+}
+
+func TestOpenPencilConfirmedSave(t *testing.T) {
+	for _, backend := range []string{"SQLite", "PostgreSQL"} {
+		t.Run(backend, func(t *testing.T) {
+			db, peer, call, exec := uiFixture(t, backend == "PostgreSQL")
+			notices := func() int {
+				t.Helper()
+				var n int
+				if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+					return tx.QueryRow(ctx, "SELECT count(*) FROM feed WHERE topic='design_files' AND scope='repository:r' AND change='saved'").Scan(&n)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return n
+			}
+			peer.pencil = func(context.Context) {}
+			register := &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordDesign{RecordDesign: &pb.RecordDesignRequest{File: "design/example.fig", Commit: strings.Repeat("a", 40)}}}
+			if r := call(uiLead, 1, register); r.GetRecordDesign() == nil {
+				t.Fatal(r)
+			}
+			for i, change := range []func(){
+				func() { exec("UPDATE agents SET requested_level=2") },
+				func() {
+					exec("INSERT INTO agent_stop_intents VALUES ($1,$2,$3,'owner',clock_timestamp(),false,NULL,false)", uiMachineID, uiLead, uiStart)
+				},
+				func() { exec("UPDATE design_file_revisions SET revision=3 WHERE revision=2") },
+			} {
+				peer.doc = []byte("original")
+				peer.afterSave = change
+				before := notices()
+				edit := &pb.CallToolRequest{Tool: &pb.CallToolRequest_Openpencil{Openpencil: &pb.OpenPencilRequest{Operation: "call", Tool: "create_page", BaseSha256: fmt.Sprintf("%x", sha256.Sum256(peer.doc))}}}
+				reply := call(uiLead, 2+i, edit)
+				if !reply.GetOpenpencil().GetSaved() || reply.GetOpenpencil().GetSha256() != fmt.Sprintf("%x", sha256.Sum256(peer.doc)) || !proto.Equal(reply, call(uiLead, 2+i, edit)) || peer.writes != i+1 {
+					t.Errorf("save %d returned %v after %d writes", i, reply, peer.writes)
+				}
+				if got := notices() - before; got != 1 {
+					t.Errorf("save %d published %d notices", i, got)
+				}
+				exec("UPDATE agents SET requested_level=NULL")
+				exec("DELETE FROM agent_stop_intents")
+			}
+		})
 	}
 }

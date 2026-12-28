@@ -71,7 +71,9 @@ INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,go
 		c := caller{target: target{projectID: project, repositoryID: "repo"}, place: place{machine: "machine", agent: "lead", checkout: "/import"}}
 		send := func(req *link.RecordMocksRequest) (*link.RecordMocksResult, string) {
 			t.Helper()
-			reply, err := s.recordMocks(ctx, tx, c, req)
+			reply, err := fixtureSteps(ctx, tx, func(ctx context.Context) (*link.CallToolResponse, error) {
+				return s.recordMocks(ctx, tx, designWork{c: c}, req)
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -210,7 +212,9 @@ INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,go
 				req.Screens = append(req.Screens, screen)
 			}
 			c := caller{target: target{projectID: project, repositoryID: "repo"}, place: place{machine: "machine", agent: "lead", checkout: "/import"}}
-			reply, err := s.recordMocks(ctx, tx, c, req)
+			reply, err := fixtureSteps(ctx, tx, func(ctx context.Context) (*link.CallToolResponse, error) {
+				return s.recordMocks(ctx, tx, designWork{c: c}, req)
+			})
 			if err != nil {
 				t.Fatal(err)
 			}

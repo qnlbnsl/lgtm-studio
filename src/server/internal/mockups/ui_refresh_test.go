@@ -75,7 +75,7 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 		declare := func(agent string, req *link.RecordUiInventoryRequest) (*link.RecordUiInventoryResult, string) {
 			t.Helper()
 			req.Cell = "web"
-			reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_RecordUiInventory{RecordUiInventory: req}})
+			reply, err := fixtureTool(ctx, tx, s, &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_RecordUiInventory{RecordUiInventory: req}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -152,7 +152,7 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 			return err
 		}
 		plan := &link.CallToolRequest{AgentId: "lead", StartId: "start", RunId: "run", Tool: &link.CallToolRequest_CheckUiItem{CheckUiItem: &link.CheckUiItemRequest{Key: button}}}
-		if reply, err := s.CallTool(ctx, tx, "machine", plan); err != nil || reply.GetRefusal().GetSentence() != errUIReleased.Error() {
+		if reply, err := fixtureTool(ctx, tx, s, plan); err != nil || reply.GetRefusal().GetSentence() != errUIReleased.Error() {
 			t.Fatal("old evidence stayed usable", reply, err)
 		}
 		if _, why := declare("second", all); !strings.Contains(why, "not found in its source") {
@@ -282,7 +282,7 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 			if cursor != "" {
 				req.Cursor = &cursor
 			}
-			reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_ReadDesignRecord{ReadDesignRecord: req}})
+			reply, err := fixtureTool(ctx, tx, s, &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_ReadDesignRecord{ReadDesignRecord: req}})
 			if err != nil {
 				t.Fatal(err)
 			}

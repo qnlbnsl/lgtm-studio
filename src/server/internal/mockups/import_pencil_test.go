@@ -15,6 +15,7 @@ import (
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	serverlink "github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
@@ -118,7 +119,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 		}
 		register := func(agent string) {
 			t.Helper()
-			reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_RecordDesign{RecordDesign: &link.RecordDesignRequest{Commit: strings.Repeat("a", 40), File: "design/archive.fig"}}})
+			reply, err := fixtureTool(ctx, tx, s, &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_RecordDesign{RecordDesign: &link.RecordDesignRequest{Commit: strings.Repeat("a", 40), File: "design/archive.fig"}}})
 			if err != nil || reply.GetRecordDesign() == nil {
 				t.Fatal(reply, err)
 			}
@@ -129,13 +130,13 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 			if base != "" {
 				tool = "create_page"
 			}
-			reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: agent, CallId: "call", Tool: &link.CallToolRequest_Openpencil{Openpencil: &link.OpenPencilRequest{Operation: "call", Tool: tool, BaseSha256: base}}})
+			reply, err := fixtureTool(ctx, tx, s, &link.CallToolRequest{AgentId: agent, CallId: "call", Tool: &link.CallToolRequest_Openpencil{Openpencil: &link.OpenPencilRequest{Operation: "call", Tool: tool, BaseSha256: base}}})
 			if err != nil {
 				t.Fatal(err)
 			}
 			return reply
 		}
-		reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: "team", Tool: &link.CallToolRequest_RecordDesign{RecordDesign: &link.RecordDesignRequest{Commit: strings.Repeat("a", 40), File: "design/archive.fig"}}})
+		reply, err := fixtureTool(ctx, tx, s, &link.CallToolRequest{AgentId: "team", Tool: &link.CallToolRequest_RecordDesign{RecordDesign: &link.RecordDesignRequest{Commit: strings.Repeat("a", 40), File: "design/archive.fig"}}})
 		if err != nil || reply.GetRefusal() == nil {
 			t.Errorf("Design registered before approval: %v %v", reply, err)
 		}
@@ -156,7 +157,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 			{Tool: &link.CallToolRequest_AddUiFlow{AddUiFlow: &link.AddUiFlowRequest{}}},
 		} {
 			req.AgentId, req.StartId, req.RunId = "lead", "start", "run"
-			reply, err := s.CallTool(ctx, tx, "machine", req)
+			reply, err := fixtureTool(ctx, tx, s, req)
 			if err != nil || !strings.Contains(reply.GetRefusal().GetSentence(), "save") || !strings.Contains(reply.GetRefusal().GetSentence(), "owner") {
 				t.Fatalf("%T: %v, %v", req.Tool, reply, err)
 			}
@@ -165,7 +166,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 			{Cell: "web", Components: []*link.UiComponent{{SourcePath: "outside/button.ts"}}},
 			{Cell: "web", Screens: []*link.UiScreen{{SourcePath: "outside/home.ts"}}},
 		} {
-			reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: "lead", Tool: &link.CallToolRequest_RecordUiInventory{RecordUiInventory: inventory}})
+			reply, err := fixtureTool(ctx, tx, s, &link.CallToolRequest{AgentId: "lead", Tool: &link.CallToolRequest_RecordUiInventory{RecordUiInventory: inventory}})
 			if err != nil || !strings.Contains(reply.GetRefusal().GetSentence(), "unmapped") {
 				t.Fatal("missing inventory diagnostic", reply, err)
 			}
@@ -177,7 +178,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 		if path, fallback, err := sharedUIPath(ctx, tx, c); err != nil || fallback || path != "design/import-interface.fig" {
 			t.Errorf("The default drawing is %q, fallback %v, %v", path, fallback, err)
 		}
-		root, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: "lead", Tool: &link.CallToolRequest_RecordDesign{RecordDesign: &link.RecordDesignRequest{File: "original.fig", Commit: strings.Repeat("a", 40)}}})
+		root, err := fixtureTool(ctx, tx, s, &link.CallToolRequest{AgentId: "lead", Tool: &link.CallToolRequest_RecordDesign{RecordDesign: &link.RecordDesignRequest{File: "original.fig", Commit: strings.Repeat("a", 40)}}})
 		if err != nil || root.GetRecordDesign() == nil {
 			t.Fatal(root, err)
 		}
@@ -190,7 +191,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 					return err
 				}
 			}
-			reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: "team", Tool: &link.CallToolRequest_RecordDesign{RecordDesign: &link.RecordDesignRequest{File: "design/import-interface.fig", Commit: strings.Repeat("a", 40)}}})
+			reply, err := fixtureTool(ctx, tx, s, &link.CallToolRequest{AgentId: "team", Tool: &link.CallToolRequest_RecordDesign{RecordDesign: &link.RecordDesignRequest{File: "design/import-interface.fig", Commit: strings.Repeat("a", 40)}}})
 			if err != nil || !strings.Contains(reply.GetRefusal().GetSentence(), "Import lead") {
 				t.Error(reply, err)
 			}
@@ -291,7 +292,7 @@ func checkBlockedInterfaceTools(t *testing.T, ctx context.Context, tx *store.Tx,
 	}
 	for _, req := range calls {
 		req.AgentId = "team"
-		reply, err := s.CallTool(ctx, tx, "machine", req)
+		reply, err := fixtureTool(ctx, tx, s, req)
 		failure := reply.GetRefusal().GetPreviewFailure()
 		if err != nil || failure.GetReason() != broken || failure.Sentence != reply.GetRefusal().Sentence {
 			t.Fatalf("%T: %v, %v", req.Tool, reply, err)
@@ -329,7 +330,7 @@ func checkDrawingMove(t *testing.T, ctx context.Context, tx *store.Tx, s *Servic
 	}
 	register := func(agent, path string) *link.CallToolResponse {
 		t.Helper()
-		reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_RecordDesign{RecordDesign: &link.RecordDesignRequest{Commit: strings.Repeat("a", 40), File: path}}})
+		reply, err := fixtureTool(ctx, tx, s, &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_RecordDesign{RecordDesign: &link.RecordDesignRequest{Commit: strings.Repeat("a", 40), File: path}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -382,7 +383,7 @@ func checkDrawingMove(t *testing.T, ctx context.Context, tx *store.Tx, s *Servic
 		return err
 	}
 	for _, key := range []string{"k", "new"} {
-		reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: "lead", StartId: "start", RunId: "run",
+		reply, err := fixtureTool(ctx, tx, s, &link.CallToolRequest{AgentId: "lead", StartId: "start", RunId: "run",
 			Tool: &link.CallToolRequest_CaptureUiPage{CaptureUiPage: &link.CaptureUiPageRequest{Key: key, Script: &link.UiPageScript{Route: "/"}}}})
 		got := reply.GetRefusal().GetSentence()
 		if err != nil || !strings.Contains(got, "Import lead") || !strings.Contains(got, "unchanged copy") || !strings.Contains(got, "design/") {
@@ -399,4 +400,25 @@ func checkDrawingMove(t *testing.T, ctx context.Context, tx *store.Tx, s *Servic
 	}
 	check("design/archive.fig")
 	return nil
+}
+
+// These unit fixtures keep uncommitted setup in one transaction. Only their
+// in-memory machine runs here. Link integration tests exercise real rollback.
+func fixtureTool(ctx context.Context, tx *store.Tx, s *Service, req *link.CallToolRequest) (*link.CallToolResponse, error) {
+	return fixtureSteps(ctx, tx, func(ctx context.Context) (*link.CallToolResponse, error) { return s.CallTool(ctx, tx, "machine", req) })
+}
+
+func fixtureSteps(ctx context.Context, tx *store.Tx, attempt func(context.Context) (*link.CallToolResponse, error)) (*link.CallToolResponse, error) {
+	asking, q := serverlink.WithQuestions(ctx)
+	defer q.Close()
+	for {
+		reply, err := attempt(asking)
+		if err != nil || !q.Open() {
+			return reply, err
+		}
+		q.Answer(ctx)
+		if q.Finish != nil {
+			return q.Finish(tx)
+		}
+	}
 }

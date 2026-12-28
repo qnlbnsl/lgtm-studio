@@ -419,12 +419,22 @@ func (s *Service) saveEditorFile(ctx context.Context, header http.Header, t targ
 	return digest, http.StatusNoContent
 }
 
-// writeDesignBytes is the guarded write used by the editor frame and by agents' OpenPencil tools.
+// The frame and drawing jobs acquire the upload slot at the write.
+// OpenPencil acquires it before its final permission check.
 func (s *Service) writeDesignBytes(ctx context.Context, p place, id, name string, base, content []byte) ([]byte, int) {
-	key := sha256.Sum256([]byte(p.machine + "\x00" + p.checkout + "\x00" + name))
-	lock := &s.designSaveLocks[int(key[0])%len(s.designSaveLocks)]
-	lock.Lock()
-	defer lock.Unlock()
+	unlock, err := s.lockUpload(ctx, p, name)
+	if err != nil {
+		return nil, http.StatusBadGateway
+	}
+	defer unlock()
+	return s.uploadDesign(ctx, p, id, name, base, content)
+}
+
+// The caller owns the upload slot and has checked the current permission.
+func (s *Service) uploadDesign(ctx context.Context, p place, id, name string, base, content []byte) ([]byte, int) {
+	if ctx.Err() != nil {
+		return nil, http.StatusBadGateway
+	}
 	result, err := s.call(ctx, p, machinecalls.Request{
 		Call: &linkv1.MachineCall{CallId: id, Changes: true, Kind: &linkv1.MachineCall_WriteFile{WriteFile: &linkv1.WriteFile{
 			Path: name, BaseSha256: base, Size: uint64(len(content)), DesignFile: true,

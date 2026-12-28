@@ -132,7 +132,8 @@ WHERE agent_id = $1 AND start_id = $2 AND call_id = $3`,
 	if err != nil {
 		return nil, err
 	}
-	if reply.GetResult() == nil && (req.GetCaptureUiPage() != nil || req.GetAddUiFlow() != nil) {
+	// Deferred work has no final answer to record yet.
+	if reply.GetResult() == nil {
 		return reply, nil
 	}
 	return reply, link.SaveToolReceipt(ctx, tx, req, hash, reply)
