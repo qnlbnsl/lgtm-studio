@@ -54,6 +54,12 @@
   .titled caption { padding: 2px; border: 3px solid #b3261e; }
   .titled td { padding: 6px 12px; border-bottom: 1px solid #c9d3c5; }
   .titled .edge { border: 2px solid #2457d6; }
+  .nodes { position: relative; height: 0; width: 280px; transform-origin: 0 0; }
+  .nodes b { position: absolute; top: 3px; box-sizing: border-box; width: 80px; height: 57px; border: 1px solid #778673; border-top: 4px solid #1f7446; border-radius: 5px; background: #fff; }
+  .square b { border-radius: 0; }
+  .columns { border-collapse: collapse; }
+  .columns td { padding: 6px 12px; }
+  .columns col { border-right: 2px solid #2457d6; }
   .spanned { border-collapse: collapse; border: 4px solid #1d6843; }
   .spanned td { height: 20px; padding: 4px 12px; }
   .editor { position: relative; width: 120px; height: 60px; margin-bottom: 8px; background: #fff; outline: 2px solid #1d6843; outline-offset: -2px; }
@@ -71,6 +77,8 @@
   .pad { width: max-content; padding: 14px; background: #edf1e9; }
   #lines { width: max-content; padding: 12px; background: #f7f9f5; }
 </style>
+<div id="nodes" class="pad" style="width:300px"><div style="height:57px"><div class="nodes " style="transform:scale(0.733333)"><b style="left:0"></b><b style="left:97px"></b><b style="left:194px"></b></div></div><div style="height:58px"><div class="nodes " style="transform:scale(0.75)"><b style="left:0"></b><b style="left:97px"></b><b style="left:194px"></b></div></div><div style="height:41px"><div class="nodes " style="transform:scale(0.5)"><b style="left:0"></b><b style="left:97px"></b><b style="left:194px"></b></div></div></div>
+<div id="nodes-large" class="pad" style="width:380px"><div style="height:93px"><div class="nodes " style="transform:scale(1.25)"><b style="left:0"></b><b style="left:97px"></b><b style="left:194px"></b></div></div><div style="height:55px"><div class="nodes square" style="transform:scale(0.7)"><b style="left:0"></b><b style="left:97px"></b><b style="left:194px"></b></div></div></div>
 <div id="lines"><svg width="220" height="100" viewBox="0 0 220 100" fill="none" stroke="#778673"><defs>
     <marker id="tip" markerUnits="userSpaceOnUse" viewBox="0 0 9 8" markerWidth="13.5" markerHeight="12" refX="8.5" refY="4" orient="auto"><path d="M0 0L9 4L0 8z" fill="context-stroke" stroke="none"/></marker>
     <marker id="both" viewBox="0 0 10 10" markerWidth="5" markerHeight="5" refX="5" refY="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b3261e" stroke="none"/></marker></defs>
@@ -95,8 +103,14 @@
 <div id="scrolled" class="pad"><div id="scroller" style="height:84px;overflow:auto;scrollbar-width:none"><table class="listed free"><thead><tr><th>Name</th><th>Runs</th></tr></thead><tbody><tr><td>First</td><td>12</td></tr><tr><td>Second</td><td>3</td></tr><tr><td>Third</td><td>8</td></tr><tr><td>Fourth</td><td>1</td></tr></tbody></table></div></div>
 <script>addEventListener('load', () => { document.getElementById('scroller').scrollTop = 14; });</script>
 <div id="faded" class="pad"><svg width="120" height="44" viewBox="0 0 120 44" fill="none" stroke="#1d2433" stroke-width="2"><g opacity="0.2"><path d="M4 8H116"/><g opacity="0.5"><path d="M4 20H116"/></g></g><g style="opacity:0.4"><path d="M4 32H116" opacity="0.5"/></g><path d="M4 40H116"/></svg></div>
+<div id="aimed" class="pad"><svg width="120" height="60" viewBox="0 0 120 60" fill="none" stroke="#5b6475" stroke-width="1.5"><defs><marker id="aim" viewBox="0 0 10 10" refX="0" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10z" fill="#1d2433" stroke="none"/></marker><marker id="own" viewBox="0 0 10 10" refX="0" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10z" stroke="none"/></marker></defs><path d="M4 8H104" marker-end="url(#aim)"/><g opacity="0.3"><path d="M4 22H104" marker-end="url(#aim)"/><path d="M4 36H104" opacity="0.5" marker-end="url(#aim)"/></g><g style="opacity:0.3;fill:#1d2433"><path d="M4 50H104" marker-end="url(#own)"/></g></svg></div>
+<div id="searched" class="pad"><input type="search" value="Needle" style="width:180px;height:28px;padding:0 10px;border:1px solid #778673;border-radius:5px;font-size:13px;outline:none"></div>
+<div id="unmarked" class="pad"><style>#unmarked input::-webkit-search-cancel-button { display: none; }</style><input type="search" value="Needle" style="width:180px;height:28px;border:1px solid #778673;outline:none"></div>
+<div id="unsearched" class="pad"><input type="search" value="Needle" style="width:180px;height:28px;padding:0 10px;border:1px solid #778673;border-radius:5px;font-size:13px"><br><input type="search" placeholder="Search" style="width:180px;height:28px;margin-top:8px;padding:0 10px;border:1px solid #778673;border-radius:5px;font-size:13px"></div>
 <div id="dotted" class="pad"><p style="margin:0;font-size:14px"><span style="text-decoration:underline dotted;text-underline-offset:3px">Dotted line</span> <span style="text-decoration:underline dotted 2px #b3261e;text-underline-offset:3px">wide</span></p></div>
 <div id="titled" class="pad"><table class="titled"><caption>Title</caption><colgroup><col><col class="edge"></colgroup><tbody><tr><td>First</td><td>12</td><td>4</td></tr><tr><td colspan="2">Second</td><td>5</td></tr></tbody></table></div>
+<div id="beside" class="pad"><table class="grid lifted"><tr><td rowspan="2">Both</td><td>1</td></tr><tr><td>2</td></tr></table></div>
+<div id="columns" class="pad"><table class="columns"><colgroup><col span="3"></colgroup><tr><td>1</td><td>2</td><td>3</td></tr><tr><td colspan="2">Both</td><td>4</td></tr></table></div>
 <div id="spanned" class="pad"><div class="view" style="height:60px"><table class="spanned"><tbody><tr><td rowspan="4">All</td><td>1</td></tr><tr><td>2</td></tr><tr><td>3</td></tr><tr><td>4</td></tr></tbody></table></div></div>
 <div id="stuck" class="pad"><div class="view" data-top="14" style="height:84px"><table class="listed"><thead><tr><th>Name</th><th>Runs</th></tr></thead><tbody><tr><td>First</td><td>12</td></tr><tr><td>Second</td><td>3</td></tr><tr><td>Third</td><td>8</td></tr><tr><td>Fourth</td><td>1</td></tr></tbody></table></div><div class="view" style="height:84px"><table class="listed"><thead><tr><th>Name</th><th>Runs</th></tr></thead><tbody><tr><td>First</td><td>12</td></tr><tr><td>Second</td><td>3</td></tr><tr><td>Third</td><td>8</td></tr><tr><td>Fourth</td><td>1</td></tr></tbody></table></div></div>
 <div id="focused" class="pad"><div class="editor"><div class="lines"><b>1</b><p>Line</p></div></div><div class="editor cut"><i>x</i><p>Line</p></div></div>

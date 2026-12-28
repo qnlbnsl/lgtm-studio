@@ -463,6 +463,13 @@
       ...(line && line !== color(cs.webkitTextFillColor) && { decoColor: line }) };
   }
 
+  // The browser itself draws the mark that empties a search field, over a field with text that has the focus or the pointer.
+  // A script can read neither its place nor whether the page hides it, so the picture is cut to what it shows.
+  function clearMark(el, r) {
+    if (el.tagName !== 'INPUT' || el.type !== 'search' || !el.value || !el.matches(':enabled:read-write:is(:focus, :hover)')) return [];
+    const picture = pictureOf(el, { text: 'clear', left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+    return [{ ...picture, absolute: true, letters: { ...picture.letters, sign: true } }];
+  }
   function formText(el, cs) {
     // The text of an input, textarea or select is not a text node: read its value, or its placeholder.
     const tag = el.tagName;
@@ -653,8 +660,8 @@
           gradients.push({ ...gradient, opacity: P(faint * +s[a + 'Opacity']) });
           dst.setAttribute(a, '#' + gradients.length.toString(16).padStart(6, '0'));
         }
-        // It does not read the strength of a line either, so a weak line gets its colour in the same way.
-        const plain = a === 'stroke' && src.getTotalLength && /^#[0-9a-f]{6,8}$/i.exec(gradient ? '' : dst.getAttribute(a) || '')?.[0], strength = faint * +s.strokeOpacity;
+        // It does not read the strength of a line or of a mark at its end either, so a weak one gets its colour in the same way.
+        const plain = (a === 'stroke' || line) && src.getTotalLength && /^#[0-9a-f]{6,8}$/i.exec(gradient ? '' : dst.getAttribute(a) || '')?.[0], strength = faint * +s[a + 'Opacity'];
         if (plain && strength < 1) {
           const alpha = Math.round(strength * (plain.length > 7 ? parseInt(plain.slice(7), 16) : 255));
           gradients.push({ color: plain.slice(0, 7) + alpha.toString(16).padStart(2, '0') });
@@ -847,24 +854,40 @@
   }
   // A border whose sides have several colours, as one shape for each run of sides of the same colour. The browser
   // cuts two sides apart on the line from the outer corner to the inner one. `gap` is a part of the upper side without a border.
-  function sides(r, { border: { w }, radius, broken, colors: [outer, inner] }, gap = null) {
+  function sides(r, { border: { w }, radius, broken, colors: [outer, inner] }, gap = null, part = null) {
     const groups = new Map(), names = ['t', 'r', 'b', 'l'], dashed = names.filter((k) => !gap && w[k] && broken?.[k]);
     if (dashed.length) {
       // Each kind of dashes is a box with only these sides, and the solid sides are a shape.
       for (const k of dashed) { const key = broken[k] + outer[k]; groups.set(key, [...groups.get(key) ?? [], k]); }
       const rest = [outer, inner].map((list) => ({ ...list, ...Object.fromEntries(dashed.map((k) => [k, null])) }));
-      return [...(names.some((k) => w[k] && rest[0][k]) ? sides(r, { border: { w }, radius, colors: rest }) : []),
+      return [...(names.some((k) => w[k] && rest[0][k]) ? sides(r, { border: { w }, radius, colors: rest }, null, part) : []),
         ...[...groups.values()].map((own) => ({ t: 'frame', name: 'border', ...abs(r), children: [], absolute: true, bg: null, raster: null, shadow: null, radius, opacity: 1, clip: false, layout: null,
           border: { w: Object.fromEntries(names.map((k) => [k, own.includes(k) ? w[k] : 0])), color: outer[own[0]], dash: broken[own[0]] } }))];
     }
-    const left = Math.round(r.left + scrollX), top = Math.round(r.top + scrollY), W = Math.round(r.right + scrollX) - left, H = Math.round(r.bottom + scrollY) - top;
-    if (['t', 'r', 'b', 'l'].every((k) => !w[k] || outer[k] === inner[k])) return [ring(left, top, W, H, w, radius, outer, gap)];
-    const half = { t: Math.min(w.t, Math.ceil(w.t / 2)), r: Math.floor(w.r / 2), b: Math.floor(w.b / 2), l: Math.min(w.l, Math.ceil(w.l / 2)) }, rest = Object.fromEntries(Object.keys(w).map((k) => [k, w[k] - half[k]]));
-    return [ring(left, top, W, H, half, radius, outer, gap), ring(left + half.l, top + half.t, W - half.l - half.r, H - half.t - half.b, rest, radius?.map((v) => Math.max(0, v - half.t)), inner, gap)];
+    // The browser rounds the edges and the widths before it scales a part of the page, and not again after it.
+    const { x, y, by: [dx, dy], scale: [across, down] } = part ?? { x: 0, y: 0, by: [0, 0], scale: [1, 1] }, whole = (v, from, k) => from + Math.round(P((v - from) / k)) * k;
+    const left = whole(r.left + scrollX, x, across), top = whole(r.top + scrollY, y, down), right = whole(r.right + scrollX, x, across), bottom = whole(r.bottom + scrollY, y, down);
+    let cut;
+    if (part && radius && new Set(names.filter((k) => w[k]).map((k) => outer[k])).size > 1) {
+      // Sides of several colours on a round box are cut out along the outer edge more than once. A pixel that the edge
+      // covers in part gets the product, and rows count in quarters. All but the upper side need the middle of the pixel.
+      const row = (c) => Math.round(c * 4) / 4, seen = { t: (c) => row(c) ** 2 * c, b: (c) => c >= 0.5 ? row(c) * c : 0, l: (c) => c > 0.5 ? c ** 3 : 0, r: (c) => c >= 0.5 ? c ** 3 : 0 };
+      const less = (k, edge) => { const c = P(k === 't' || k === 'l' ? Math.ceil(P(edge)) - edge : edge - Math.floor(P(edge))); return c > 0 && w[k] ? Math.max(0, Math.min(c, w[k]) - seen[k](c) * Math.min(1, 1 - c + w[k])) : 0; };
+      cut = { t: less('t', top + dy), r: less('r', right + dx), b: less('b', bottom + dy), l: less('l', left + dx) };
+    }
+    const W = P(right - left), H = P(bottom - top);
+    const put = (node) => part ? { ...node, scaled: [0, 0] } : node;
+    if (['t', 'r', 'b', 'l'].every((k) => !w[k] || outer[k] === inner[k])) return [put(ring(left, top, W, H, w, radius, outer, gap, cut))];
+    const up = (v, k) => Math.ceil(P(v / k / 2)) * k, low = (v, k) => Math.floor(P(v / k / 2)) * k;
+    const half = { t: Math.min(w.t, up(w.t, down)), r: low(w.r, across), b: low(w.b, down), l: Math.min(w.l, up(w.l, across)) }, rest = Object.fromEntries(Object.keys(w).map((k) => [k, w[k] - half[k]]));
+    return [put(ring(left, top, W, H, half, radius, outer, gap)), put(ring(left + half.l, top + half.t, W - half.l - half.r, H - half.t - half.b, rest, radius?.map((v) => Math.max(0, v - half.t)), inner, gap))];
   }
-  function ring(left, top, W, H, w, radius, colors, gap) {
-    const corners = [[0, 0, 1, 1, w.l, w.t], [W, 0, -1, 1, w.r, w.t], [W, H, -1, -1, w.r, w.b], [0, H, 1, -1, w.l, w.b]].map(([x, y, sx, sy, wx, wy], i) => {
+  function ring(left, top, W, H, w, radius, colors, gap, less = { t: 0, r: 0, b: 0, l: 0 }) {
+    // `less` is how far the outer edge of each side lies inside. The arc of a corner keeps its place and ends at these edges.
+    const corners = [['l', 't'], ['r', 't'], ['r', 'b'], ['l', 'b']].map(([h, v], i) => {
+      const [x, y, sx, sy, wx, wy] = [h === 'r' ? W : 0, v === 'b' ? H : 0, h === 'r' ? -1 : 1, v === 'b' ? -1 : 1, w[h], w[v]];
       const q = radius?.[i] ?? 0, round = q > wx && q > wy, at = (a, b) => [P(x + sx * a), P(y + sy * b)];
+      const meet = (e) => q - Math.sqrt(Math.max(0, e * (2 * q - e)));
       // Where the line of the cut meets a corner that starts `a` and `b` further in.
       const cut = (a, b) => {
         if (!wx && !wy) return at(a, b);
@@ -872,7 +895,7 @@
         const t = (B - Math.sqrt(Math.max(0, B * B - A * C))) / A;
         return at(t * wx, t * wy);
       };
-      return { outer: { cut: q ? cut(0, 0) : at(0, 0), flat: at(q, 0), up: at(0, q), arc: [q, q] },
+      return { outer: { cut: q ? cut(0, 0) : at(0, 0), flat: at(meet(less[v]), less[v]), up: at(less[h], meet(less[h])), arc: [q, q] },
         inner: { cut: round ? cut(wx, wy) : at(wx, wy), flat: at(round ? q : wx, wy), up: at(wx, round ? q : wy), arc: round ? [q - wx, q - wy] : [0, 0] } };
     });
     const names = ['t', 'r', 'b', 'l'], paint = names.map((k) => w[k] ? colors[k] : null), start = Math.max(0, paint.findIndex((c, i) => c !== paint[(i + 3) % 4]));
@@ -960,13 +983,26 @@
   }
 
   // The browser puts the box of a scaled element on a whole pixel before it scales it, and its measures do not say so.
+  function movedBy(el, r) {
+    const cs = getComputedStyle(el), [m, x, y] = transformOf(cs);
+    if (m.b || m.c || cs.rotate !== 'none' || cs.translate !== 'none') return null;
+    const [ox, oy] = cs.transformOrigin.split(' ').map(parseFloat), off = (v) => P(Math.round(v) - v);
+    return [off(r.left + scrollX - m.e * x - ox * (1 - m.a * x)), off(r.top + scrollY - m.f * y - oy * (1 - m.d * y))];
+  }
+  // Where the scaled part of the page around an element starts, how far the browser moves it, and its scale.
+  function partOf(el) {
+    if (natural(el)) return null;
+    let root = el;
+    while (root.parentElement && !natural(root.parentElement)) root = root.parentElement;
+    const r = root.getBoundingClientRect(), by = movedBy(root, r);
+    return by && { x: r.left + scrollX, y: r.top + scrollY, by, scale: transformed(el) };
+  }
   function walk(el, ctx) {
     const nodes = walkOne(el, ctx);
     if (el.nodeType !== 1 || natural(el) || !natural(el.parentElement)) return nodes;
-    const cs = getComputedStyle(el), r = el.getBoundingClientRect(), [m, x, y] = transformOf(cs);
-    if (m.b || m.c || cs.rotate !== 'none' || cs.translate !== 'none') return nodes;
-    const [ox, oy] = cs.transformOrigin.split(' ').map(parseFloat), off = (v) => P(Math.round(v) - v), scale = transformed(el);
-    const dx = off(r.left + scrollX - m.e * x - ox * (1 - m.a * x)), dy = off(r.top + scrollY - m.f * y - oy * (1 - m.d * y));
+    const r = el.getBoundingClientRect(), by = movedBy(el, r), scale = transformed(el);
+    if (!by) return nodes;
+    const [dx, dy] = by;
     (function move(list) { for (const n of list) { n.ax += dx; n.ay += dy; if (n.scaled) n.scaled = [dx, dy, ...(n.scaled[2] === scale[0] && n.scaled[3] === scale[1] ? [n.ax - r.left - scrollX - dx, n.ay - r.top - scrollY - dy, ...scale] : [])]; if (n.whole) { n.whole.ax += dx; n.whole.ay += dy; } move(n.children || []); } })(nodes);
     return nodes;
   }
@@ -1043,13 +1079,18 @@
     return all.length ? { top: Math.min(...all.map((b) => b.top)), right: Math.max(...all.map((b) => b.right)), bottom: Math.max(...all.map((b) => b.bottom)), left: Math.min(...all.map((b) => b.left)) } : r;
   }
   function columns(el) {
-    return [...el.querySelectorAll(':scope > colgroup, :scope > col, :scope > colgroup > col')].map((n) => { const cs = getComputedStyle(n), r = n.getBoundingClientRect(); return edges(cs, paintOf(n, cs, r), r); });
+    return [...el.querySelectorAll(':scope > colgroup, :scope > col, :scope > colgroup > col')].map((n) => { const cs = getComputedStyle(n), r = n.getBoundingClientRect(); return { ...edges(cs, paintOf(n, cs, r), r), several: n.tagName === 'COL' && n.span > 1 }; });
   }
   // How far a positioned part of a table is away from its own place in it.
   function away(el, cs, r) {
-    if (cs.position === 'static') return [0, 0];
+    if (cs.position === 'relative') return transformed(el).map((k, i) => (parseFloat(i ? cs.top : cs.left) || 0) * k);
+    if (cs.position !== 'sticky') return [0, 0];
     const box = (n) => n && getComputedStyle(n).position === 'static' && n.getBoundingClientRect(), outer = el.parentElement.getBoundingClientRect(), before = el.previousElementSibling, next = box(el.nextElementSibling);
-    if (cs.display === 'table-cell') return [before || cs.direction === 'rtl' ? 0 : r.left - outer.left, r.top - outer.top];
+    if (cs.display === 'table-cell') {
+      // A cell that reaches down from a row above takes the first place in this one.
+      const first = !before && cs.direction !== 'rtl' && ![...el.closest('table')?.querySelectorAll('[rowspan]') ?? []].some((n) => { const b = n.getBoundingClientRect(); return !el.parentElement.contains(n) && b.top < outer.top - 0.3 && b.bottom > outer.top + 0.3 && b.left < r.left; });
+      return [first ? r.left - outer.left : 0, r.top - outer.top];
+    }
     if (cs.display === 'table-row' && !before) return [0, r.top - outer.top];
     return [0, next ? r.bottom - next.top : box(before) ? r.top - box(before).bottom : 0];
   }
@@ -1159,7 +1200,7 @@
       if (!ctx.together) ctx = { ...ctx, level: level(cs) || ctx.level, together: layered(cs) };
       if (cs.display === 'table-cell' && ctx.level > 0 && !moved.some((v) => Math.abs(v) > 0.3)) ctx.cells.push({ ax: r.left + scrollX, ay: r.top + scrollY, w: r.width, h: r.height, level: ctx.level });
     }
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') kids.push(...formText(el, cs));
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') kids.push(...formText(el, cs), ...clearMark(el, r));
     else {
       let run = [];
       const flush = () => { if (run.length) kids.push(...textNodes(run, el, cs, ctx).map((n) => icon && n.t === 'text' ? { ...n, icon } : n)); run = []; };
@@ -1218,7 +1259,7 @@
         const end = last && ((ls, lr) => edges(ls, paintOf(last, ls, lr), lr))(getComputedStyle(last), last.getBoundingClientRect());
         for (const part of [...(ctx.parts ?? []), ...(end ? [end] : []), edges(cs, p, { top: at.t, right: at.r, bottom: at.b, left: at.l })]) for (const [k, side] of Object.entries({ t: 'Top', b: 'Bottom', l: 'Left', r: 'Right' })) {
           const w = part.w[k], style = part.style[k], hidden = style === 'hidden', ink = part.color[k], dash = p.border && part.cs === cs ? p.broken[k] : /^(dashed|dotted)$/.exec(style)?.[0];
-          if (!w && !hidden || Math.abs(at[k] - part.at[k]) > 0.3) continue;
+          if (!w && !hidden || Math.abs(at[k] - part.at[k]) > 0.3 && !(part.several && /[lr]/.test(k) && at[k] > part.at.l && at[k] < part.at.r)) continue;
           // A cell of several columns has the border of each of them along its part of the edge.
           const from = part.column ? Math.max(at.l, part.at.l) : at.l, long = part.column ? Math.min(at.r, part.at.r) - from : r.width;
           if (long < 1) continue;
@@ -1247,8 +1288,10 @@
       p.border = null;
     } else if (edged) {
       // A box that cuts what it holds cuts it at the inner edge of the border, so the border lies above it.
-      if (clips) kids.push(...sides(r, p).map((n) => ({ ...n, paint: 1e9 })));
-      else kids.unshift(...sides(r, p));
+      if (clips) kids.push(...sides(r, p, null, partOf(el)).map((n) => ({ ...n, paint: 1e9 })));
+      else kids.unshift(...sides(r, p, null, partOf(el)));
+      // Under a border that hides its edge, the browser draws the colour of a round box only to the middle of the border.
+      if (p.radius && p.bg && ['t', 'r', 'b', 'l'].every((k) => p.border.w[k] && !p.broken?.[k] && p.colors[0][k]?.length === 7)) p.under = ['t', 'r', 'b', 'l'].map((k) => p.border.w[k] / 2);
       p.border = null;
     }
     if (cs.display === 'list-item') kids.push(...marker(el, cs, r));
@@ -1280,7 +1323,7 @@
     // A picture of the box must not hold the border that its own layers draw.
     if (edged) f.edged = true;
     // The browser does not move the edges of a scaled box to whole pixels.
-    if (!natural(el)) f.scaled = [0, 0, ...transformed(el)];
+    if (!natural(el)) { f.scaled = [0, 0, ...transformed(el)]; if (p.under) f.under = p.under; }
     if (unloaded) f.unloaded = true;
     if (embedded || unloaded) f.name = el.getAttribute('aria-label') || el.title || f.name;
     if (p.rasterBg || list || embedded) {

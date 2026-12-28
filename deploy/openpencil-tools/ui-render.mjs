@@ -13,6 +13,8 @@ import { shapeText } from '../core/dist/canvas/text/shape.js';
 const baselines = new Map();
 // How large the page shows a text of a scaled part. A size that is no step of 1/64 pixel has other distances between its letters.
 const scales = new Map();
+// How far inside each side the colour of a scaled box starts, under a border that is a layer of its own.
+const unders = new Map();
 const boxes = new Set(['FRAME', 'COMPONENT', 'INSTANCE', 'RECTANGLE']);
 
 // A browser moves the edges of every box to whole pixels before it paints, and keeps the letters'
@@ -48,6 +50,7 @@ function snap(graph, renderer, node, at, painted, { fonts, scaled, part } = {}) 
     // shows larger or smaller, the edges are on whole pixels before the scaling and may lie between two after it.
     // So are the edges of a layer that the capture does not name, such as the inner frame of an icon.
     const free = scaled?.find(box => [x, y, node.width, node.height].every((v, i) => Math.abs(v - box[i]) < 0.01)) ?? part;
+    if (free !== part && free?.length > 8) unders.set(node.id, free.slice(8));
     const step = v => Math.abs(v - Math.round(v * 64) / 64) < 0.002 ? Math.round(v * 64) / 64 : v;
     const [ox, oy, across, down] = free?.slice(4) ?? [];
     const whole = (v, from, scale) => !free ? Math.round(step(v)) : scale ? from + Math.round(Math.round((v - from) / scale * 64) / 64) * scale : v, left = whole(x, ox, across), top = whole(y, oy, down);
@@ -278,6 +281,16 @@ function corners(ck, renderer) {
   renderer.renderShapeUncached = function (canvas, node, graph) {
     const [s, more] = node.strokes.filter(v => v.visible), radii = ['topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius'];
     const round = node.independentCorners ? radii.some(k => node[k]) : node.cornerRadius > 0, fills = node.fills.filter(v => v.visible);
+    const [t, r, b, l] = unders.get(node.id) ?? [];
+    if (r && round && !s && fills.length && fills.every(v => v.type === 'SOLID')) {
+      const corner = (k, by) => Math.max(0, (node.independentCorners ? node[k] : node.cornerRadius) - by);
+      canvas.save();
+      canvas.translate(l, t);
+      own.call(this, canvas, { ...node, width: Math.max(0, node.width - l - r), height: Math.max(0, node.height - t - b), independentCorners: true,
+        topLeftRadius: corner('topLeftRadius', Math.min(t, l)), topRightRadius: corner('topRightRadius', Math.min(t, r)), bottomRightRadius: corner('bottomRightRadius', Math.min(b, r)), bottomLeftRadius: corner('bottomLeftRadius', Math.min(b, l)) }, graph);
+      canvas.restore();
+      return;
+    }
     if (!boxes.has(node.type) || !round || !s || more || s.align !== 'INSIDE' || s.dashPattern?.length || node.independentStrokeWeights ||
         (s.type && s.type !== 'SOLID') || fills.some(v => !/^(SOLID|IMAGE)$/.test(v.type))) return own.call(this, canvas, node, graph);
     // The box without its border, whose edge lies `inset` pixels further in.
@@ -433,7 +446,7 @@ function dashes(ck, renderer) {
 export async function renderLayer(graph, root, picture) {
   const ck = await initCanvasKit(), renderer = await headlessRenderer();
   renderer.nodePaths.clear();
-  baselines.clear(); scales.clear();
+  baselines.clear(); scales.clear(); unders.clear();
   renderer.invalidateAllPictures();
   const page = root.parentId;
   await renderer.prepareForExport(graph, page, [root.id]);
