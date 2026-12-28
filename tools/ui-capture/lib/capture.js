@@ -956,6 +956,8 @@
     (function move(list) { for (const n of list) { n.ax += dx; n.ay += dy; if (n.scaled) n.scaled = [dx, dy, ...(n.scaled[2] === scale[0] && n.scaled[3] === scale[1] ? [n.ax - r.left - scrollX - dx, n.ay - r.top - scrollY - dy, ...scale] : [])]; if (n.whole) { n.whole.ax += dx; n.whole.ay += dy; } move(n.children || []); } })(nodes);
     return nodes;
   }
+  // Paint order: a positioned box paints above the boxes of its non-positioned siblings, and z-index orders the rest.
+  const level = (cs) => { const z = parseInt(cs.zIndex, 10); return cs.position === 'static' ? 0 : Number.isFinite(z) && z !== 0 ? z : 0.5; };
   // Whether the parts of an element are painted together, so that none of them can lie above a box beside it.
   const layered = (cs) => cs.position === 'fixed' || cs.position === 'sticky' || cs.position !== 'static' && cs.zIndex !== 'auto' || +cs.opacity < 1 ||
     [cs.transform, cs.scale, cs.rotate, cs.translate, cs.filter, cs.backdropFilter, cs.perspective, cs.clipPath, cs.maskImage].some((v) => v && v !== 'none') ||
@@ -1016,18 +1018,19 @@
   }
   // The lines of a table without what two cells both have. The wider line stays, and of two equal ones the first.
   // A line that ends at another one goes to its far edge, so the corners of the table are closed.
-  function shared(lines) {
+  function shared(lines, cells) {
     const flat = (n) => / (top|bottom)$/.test(n.name), kept = [];
     const order = lines.map((n, i) => ({ n, i, wide: flat(n) ? n.h : n.w })).sort((a, b) => b.wide - a.wide || flat(b.n) - flat(a.n) || a.i - b.i);
     for (const { n } of order) {
-      const [at, long, across, wide] = flat(n) ? ['ax', 'w', 'ay', 'h'] : ['ay', 'h', 'ax', 'w'];
+      const [at, long, across, wide] = flat(n) ? ['ax', 'w', 'ay', 'h'] : ['ay', 'h', 'ax', 'w'], middle = n[across] + n[wide] / 2;
+      n.paint = Math.max(0, ...cells.filter((c) => Math.min(c[at] + c[long], n[at] + n[long]) - Math.max(c[at], n[at]) > 0.3 && [c[across], c[across] + c[wide]].some((edge) => Math.abs(edge - middle) < 0.3)).map((c) => c.level));
       let parts = [[n[at], n[at] + n[long]]];
       const free = (from, to) => { parts = parts.flatMap(([a, b]) => [[a, Math.min(b, from)], [Math.max(a, to), b]]).filter(([a, b]) => b - a > 0.02); };
       for (const k of kept) {
-        if (flat(k) === flat(n) && Math.abs(k[across] + k[wide] / 2 - n[across] - n[wide] / 2) < 0.3) free(k[at], k[at] + k[long]);
+        if (flat(k) === flat(n) && Math.abs(k[across] + k[wide] / 2 - middle) < 0.3) free(k[at], k[at] + k[long]);
       }
       for (const [a, b] of parts) {
-        const next = !n.border && kept.find((k) => flat(k) === flat(n) && k.bg === n.bg && k[wide] === n[wide] && Math.abs(k[across] - n[across]) < 0.02 && (Math.abs(k[at] + k[long] - a) < 0.02 || Math.abs(k[at] - b) < 0.02));
+        const next = !n.border && kept.find((k) => flat(k) === flat(n) && k.bg === n.bg && k.paint === n.paint && k[wide] === n[wide] && Math.abs(k[across] - n[across]) < 0.02 && (Math.abs(k[at] + k[long] - a) < 0.02 || Math.abs(k[at] - b) < 0.02));
         if (next) Object.assign(next, { [at]: Math.min(next[at], a), [long]: next[long] + b - a });
         else kept.push({ ...n, [at]: a, [long]: b - a });
       }
@@ -1101,8 +1104,11 @@
     const kids = [];
     if (!ctx.top || layered(cs)) ctx = { ...ctx, top: { kids, clip: ctx.top?.clip ?? ctx.clip } };
     const table = /^(inline-)?table$/.test(cs.display);
-    if (table) ctx = { ...ctx, lines: [] };
-    else if (ctx.lines && cs.position !== 'static' && cs.display.startsWith('table-')) ctx.lines.above = true;
+    if (table) ctx = { ...ctx, lines: [], cells: [], level: 0, together: false };
+    else if (ctx.lines && cs.display.startsWith('table-')) {
+      if (!ctx.together) ctx = { ...ctx, level: level(cs) || ctx.level, together: layered(cs) };
+      if (cs.display === 'table-cell' && ctx.level > 0) ctx.cells.push({ ax: r.left + scrollX, ay: r.top + scrollY, w: r.width, h: r.height, level: ctx.level });
+    }
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') kids.push(...formText(el, cs));
     else {
       let run = [];
@@ -1111,8 +1117,7 @@
         if (n.nodeType === 3) { if (!mute(el, cs)) run.push(n); }
         else if (n.nodeType === 1) {
           flush();
-          // Paint order: a positioned box paints above the boxes of its non-positioned siblings, and z-index orders the rest.
-          const ns = getComputedStyle(n), z = parseInt(ns.zIndex, 10), key = ns.position === 'static' ? 0 : (Number.isFinite(z) ? (z === 0 ? 0.5 : z) : 0.5);
+          const ns = getComputedStyle(n), key = level(ns);
           // A box that is fixed to the window with an order of its own paints above everything around the boxes that hold
           // it, and none of those cuts it. So a dialog lies on the whole page and not only on its own part.
           const lift = !ctx.measuring && ns.position === 'fixed' && key > 0.5 && kids !== ctx.top.kids;
@@ -1151,7 +1156,8 @@
         bg: pp.bg, shadow: pp.shadow, radius: pp.radius, border: pp.border, opacity: +ps.opacity, clip: false, layout: null, raster: null });
     }
     // Two cells share a collapsed border. The browser draws it across the edge between them, half in each,
-    // and above the colour of both, also when they are positioned. So the lines are layers of the table, after its cells.
+    // and above the colour of both. So the lines are layers of the table, after its cells. The colour of a cell
+    // stops at its lines, so the lines of a positioned cell lie on it, and those of the other cells go under it.
     if (cs.display === 'table-cell' && cs.borderCollapse === 'collapse' && p.border) {
       const { w } = p.border, ax = r.left + scrollX, ay = r.top + scrollY;
       for (const [side, k, box] of [['Top', 't', [ax, ay - w.t / 2, r.width, w.t]], ['Bottom', 'b', [ax, ay + r.height - w.b / 2, r.width, w.b]],
@@ -1162,7 +1168,7 @@
       }
       p.border = null;
     }
-    if (table) kids.push(...shared(ctx.lines).map((n) => ctx.lines.above ? { ...n, paint: 0.5 } : n));
+    if (table) kids.push(...shared(ctx.lines, ctx.cells));
     const native = p.border && !p.rasterBg && nativeButton(el, cs);
     // The browser starts the box of a group of fields at the middle of its title, and leaves the border out behind it.
     const legend = tag === 'FIELDSET' && [...el.children].find((n) => { const s = n.tagName === 'LEGEND' && getComputedStyle(n); return s && s.display !== 'none' && s.float === 'none' && !/^(absolute|fixed)$/.test(s.position); });

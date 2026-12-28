@@ -50,7 +50,7 @@ export const samples = [
     script: { selector: '#cut-placed', route: '/parts', instances: [{ key: 'tab', selector: '#cut-placed a', overrides: [{ property: 'Label', value: 'Files' }] }] } },
   { component: 'ring-placed', state: 'default', masters: { count: { selector: '#count-one span', route: '/parts', defaults: [{ property: 'Label', value: '3' }] } },
     script: { selector: '#ring-placed', route: '/parts', instances: [{ key: 'count', selector: '#ring-placed span', overrides: [{ property: 'Label', value: '120' }] }] } },
-  ...['lines', 'map', 'squeezed', 'tinted', 'rows', 'grid', 'lifted', 'headed', 'bordered', 'sizes'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/layers' } })),
+  ...['lines', 'map', 'squeezed', 'tinted', 'rows', 'grid', 'lifted', 'sticky', 'scrolled', 'headed', 'bordered', 'sizes'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/layers' } })),
   ...[['ringed', 'Save', 'Open file'], ['avatar', 'A', 'M']].map(([id, one, other]) => ({ component: id + '-placed', state: 'default',
     masters: { [id]: { selector: `#${id}-one .${id}`, route: '/layers', defaults: [{ property: 'Label', value: one }] } },
     script: { selector: `#${id}-placed`, route: '/layers', instances: [{ key: id, selector: `#${id}-placed .${id}`, overrides: [{ property: 'Label', value: other }] }] } })),

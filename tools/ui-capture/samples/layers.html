@@ -38,6 +38,12 @@
   .grid td { padding: 6px 12px; border: 1px solid rgba(0, 0, 0, 0.5); }
   .lifted td { position: relative; padding: 6px 12px; background: #fff; }
   .lifted tr + tr td { border-top: 2px solid #2457d6; }
+  .listed { border-collapse: collapse; width: 100%; }
+  .listed th { position: sticky; top: 0; z-index: 1; padding: 6px 8px; background: #f0f4ee; border-bottom: 1px solid #9fb09a; text-align: left; }
+  .listed td { padding: 6px 8px; border-bottom: 1px solid #c9b3b1; }
+  .free th { position: static; }
+  .listed table { border-collapse: collapse; }
+  .listed table td { border: 1px solid #2457d6; }
   .bordered { border: 3px solid #b3261e; }
   .half { width: 200px; height: 44px; font-size: 26px; transform: scale(0.5); transform-origin: 0 0; }
   .half b { display: block; width: 200px; background: #fff; font-weight: 400; }
@@ -64,6 +70,9 @@
 <div id="rows" class="pad"><table class="rows"><tr><td>First</td><td>12</td></tr><tr class="open"><td colspan="2">Details of the first</td></tr><tr><td>Second</td><td>3</td></tr></table></div>
 <div id="grid" class="pad"><table class="grid"><tr><td>First</td><td>12</td></tr><tr><td colspan="2">Both</td></tr><tr><td>Second</td><td>3</td></tr></table></div>
 <div id="lifted" class="pad"><table class="grid lifted" style="border-collapse:collapse"><tr><td style="border:0">First</td></tr><tr><td style="border-width:2px 0 0">Second</td></tr></table></div>
+<div id="sticky" class="pad"><table class="listed"><thead><tr><th>Name</th><th>Runs</th></tr></thead><tbody><tr><td>First</td><td>12</td></tr><tr><td>Second</td><td><table><tr><td>3</td><td>4</td></tr></table></td></tr></tbody></table></div>
+<div id="scrolled" class="pad"><div id="scroller" style="height:84px;overflow:auto;scrollbar-width:none"><table class="listed free"><thead><tr><th>Name</th><th>Runs</th></tr></thead><tbody><tr><td>First</td><td>12</td></tr><tr><td>Second</td><td>3</td></tr><tr><td>Third</td><td>8</td></tr><tr><td>Fourth</td><td>1</td></tr></tbody></table></div></div>
+<script>addEventListener('load', () => { document.getElementById('scroller').scrollTop = 14; });</script>
 <div id="headed" class="pad"><svg width="120" height="30" viewBox="0 0 120 30" fill="none" stroke="#778673" stroke-width="2" marker-end="url(#outer)"><defs><marker id="outer" markerUnits="userSpaceOnUse" viewBox="0 0 9 8" markerWidth="13.5" markerHeight="12" refX="8.5" refY="4" orient="auto"><path d="M0 0L9 4L0 8z" fill="#1d2433" stroke="none"/></marker></defs><path d="M10 15H100"/></svg></div>
 <div id="bordered" class="pad"><div class="holder bordered"><span class="avatar">M<i></i></span></div></div>
 <div id="sizes" class="pad"><div class="half"><b>Half as large <svg width="33" height="33" viewBox="0 0 24 24" fill="none" stroke="#1d6843" stroke-width="2"><path d="M4 5H20V16H4zM12 16V20M8 20H16"/></svg></b></div><p>Of the same size</p></div>
