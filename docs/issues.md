@@ -7421,6 +7421,9 @@ Found on 2026-12-27 in the reviews of the capture tool. State: open. Priority: P
 - A dashed border around a group of fields with a heading is drawn as a solid line.
 - An icon that refers to a shape elsewhere on the page is drawn empty.
 - A picture of more than about eight million pixels that leaves the page is stretched.
+- A text that is cut after a number of lines loses its three dots.
+- A page that adds to the first of two neighbouring texts during the capture shows the addition behind the second one.
+- A placed search field that has the focus only on the page lacks the mark that empties it.
 
 What must hold: each of them ends in a right drawing or in a message that names the cause.
 Every deployment mode behaves in the same way.

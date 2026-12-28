@@ -964,8 +964,12 @@
   const parts = [];
   function split() {
     for (const { first, own, rest, whole } of parts.splice(0)) {
-      // The program can have added to the joined text, and the rest comes back on its own.
-      if (first.data.includes(whole)) first.data = first.data.replace(whole, () => own);
+      // The program can have added to the joined text. What it wrote at the end belongs to the last part.
+      const at = first.data.indexOf(whole);
+      if (at >= 0) {
+        rest.at(-1).data += first.data.slice(at + whole.length);
+        first.data = first.data.slice(0, at) + own;
+      }
       first.after(...rest);
     }
   }

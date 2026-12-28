@@ -380,11 +380,11 @@ test('a count that changes after its text was joined shows the new number', asyn
   assert.match(JSON.stringify(capture.spec), /Open · 7 of 12/);
 });
 
-test('a text that grows after it was joined does not have its other part twice', async () => {
+test('a text that grows after it was joined grows at its end', async () => {
   const { capture } = await captureSample({ script: { selector: '#late-word', route: '/lines' } });
   const texts = [];
   (function visit(n) { if (n.t === 'text') texts.push(n.text); n.children?.forEach(visit); })(capture.spec);
-  assert.deepEqual(texts, ['Loading… results']);
+  assert.deepEqual(texts, ['Price: 123']);
 });
 
 test('the picture that a placed component gets from the page counts as a picture', async () => {

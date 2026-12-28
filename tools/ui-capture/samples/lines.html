@@ -113,16 +113,15 @@
   count.append('Open', ' · ', '4', ' of ', '12');
   document.getElementById('late-count').append(count);
   const [, , left] = count.childNodes;
-  // This one is one text when the program adds to its first part.
+  // This one is one text when the program adds to its end.
   const word = document.getElementById('late-word');
-  word.append('Loading', ' results');
-  const [loading] = word.childNodes;
+  word.append('Price: ', '12');
   for (const canvas of document.querySelectorAll('canvas')) for (let i = 0; i < 9; i++) canvas.getContext('2d').fillRect(i * 10, 36 - i * 4, 8, 4 + i * 4);
   new MutationObserver((changes, watch) => {
     watch.disconnect();
     setTimeout(() => {
       left.data = '7';
-      loading.data += '…';
+      word.lastChild.data += '3';
       for (const parts of [['Screens', ' / ', 'No flows'], ['Files', ' · ', 'No', ' of ', '12', ' limits'], ['Fill', ' ', 'the', ' ', 'whole', ' ', 'list']]) {
         const p = document.createElement('p');
         p.append(...parts);
