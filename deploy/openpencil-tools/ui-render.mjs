@@ -35,7 +35,7 @@ function snap(graph, renderer, node, at, painted, { fonts, scaled, part } = {}) 
       const layer = i ? graph.createNode('TEXT', node.parentId, { ...like, childIds: [] }) : node;
       const { top, baseline } = row(renderer, node, y + i * height, height, fonts, part);
       baselines.set(layer.id, baseline);
-      if (part?.[6]) scales.set(layer.id, part[6]);
+      if (part?.[6] && part[6] === part[7]) scales.set(layer.id, part[6]);
       graph.updateNode(layer.id, { text, x: start, y: top - painted.y, height });
     });
   } else if (boxes.has(node.type) && !node.rotation) {
@@ -44,9 +44,9 @@ function snap(graph, renderer, node, at, painted, { fonts, scaled, part } = {}) 
     // shows larger or smaller, the edges are on whole pixels before the scaling and may lie between two after it.
     const free = scaled?.find(box => [x, y, node.width, node.height].every((v, i) => Math.abs(v - box[i]) < 0.01));
     const step = v => Math.abs(v - Math.round(v * 64) / 64) < 0.002 ? Math.round(v * 64) / 64 : v;
-    const [ox, oy, scale] = free?.slice(4) ?? [];
-    const whole = (v, from) => !free ? Math.round(step(v)) : scale ? from + Math.round(Math.round((v - from) / scale * 64) / 64) * scale : v, left = whole(x, ox), top = whole(y, oy);
-    const width = whole(x + node.width, ox) - left, height = whole(y + node.height, oy) - top;
+    const [ox, oy, across, down] = free?.slice(4) ?? [];
+    const whole = (v, from, scale) => !free ? Math.round(step(v)) : scale ? from + Math.round(Math.round((v - from) / scale * 64) / 64) * scale : v, left = whole(x, ox, across), top = whole(y, oy, down);
+    const width = whole(x + node.width, ox, across) - left, height = whole(y + node.height, oy, down) - top;
     const children = graph.getChildren(node.id), kept = children.map(n => ({ x: n.x, y: n.y }));
     graph.updateNode(node.id, { x: left - painted.x, y: top - painted.y, width: Math.max(width, node.width ? 1 : 0), height: Math.max(height, node.height ? 1 : 0) });
     children.forEach((child, i) => { child.x = kept[i].x; child.y = kept[i].y; snap(graph, renderer, child, { x, y }, { x: left, y: top }, { fonts, scaled, part: free ?? part }); });
@@ -66,7 +66,7 @@ function row(renderer, node, top, height, fonts, part) {
     const metrics = line.getLineMetrics()[0], up = Math.abs(metrics.ascent), down = Math.abs(metrics.descent);
     const [a, d] = fonts?.[fontKey(node)] ?? [Math.round(up), Math.round(down)];
     // The letters start on a step of 1/64 pixel. A saved number is a little off it, which matters at half a pixel.
-    const [start, scale] = part?.slice(5) ?? [], from = top + (height - a - d) / 2;
+    const [start, , scale] = part?.slice(5) ?? [], from = top + (height - a - d) / 2;
     const baseline = Math.round(scale ? start + Math.round(Math.round((from + a - start) / scale * 64) / 64) * scale : Math.round(from * 64) / 64 + a);
     return { baseline, top: baseline - Math.round((height - up - down) / 2 + up) };
   } finally { line.delete(); }

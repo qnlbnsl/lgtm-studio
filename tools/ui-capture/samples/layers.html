@@ -24,6 +24,14 @@
   .frame { position: absolute; inset: 0; border: 1px solid #778673; border-radius: 12px; background: rgba(247, 249, 245, 0.72); }
   .card { position: absolute; width: 230px; padding: 10px; border: 1px solid #778673; border-radius: 8px; background: #fff; }
   .card b { display: block; font-size: 16.4px; letter-spacing: 0.2px; }
+  .ringed { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 8px; background: #fff; overflow: hidden; box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.5); font-weight: 500; }
+  .avatar { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: #2457d6; color: #fff; font-weight: 600; }
+  .avatar i { position: absolute; right: -8px; top: -8px; width: 14px; height: 14px; border-radius: 50%; background: #b3261e; }
+  .holder { width: max-content; padding: 3px; border-radius: 10px; background: #fff; box-shadow: 0 0 0 2px #1d6843; }
+  .squeezed { width: 200px; height: 24px; border-bottom: 4px solid #b3261e; background: #dbe3d8; transform: scaleX(0.25); transform-origin: 0 0; }
+  fieldset { width: 260px; margin: 0; border: 0; background: linear-gradient(90deg, #dbe3d8, #b9c1cf) #fff; }
+  .filled { color: transparent; -webkit-text-fill-color: #1d2433; }
+  .pad { width: max-content; padding: 14px; background: #edf1e9; }
   #lines { width: max-content; padding: 12px; background: #f7f9f5; }
 </style>
 <div id="lines"><svg width="220" height="100" viewBox="0 0 220 100" fill="none" stroke="#778673"><defs>
@@ -37,6 +45,12 @@
   <div><div class="frame" style="z-index:-1"></div></div></div></div></div>
 <div id="one"><span class="btn">Save</span></div>
 <div id="dialog-one"><div class="box"><p>Delete this file?</p><span class="btn">Delete</span></div></div>
+<div id="ringed-one" class="pad"><span class="ringed">Save</span></div>
+<div id="ringed-placed" class="pad"><span class="ringed">Open file</span></div>
+<div id="avatar-one" class="pad"><span class="avatar">A<i></i></span></div>
+<div id="avatar-placed" class="pad"><div class="holder"><span class="avatar">M<i></i></span></div></div>
+<div id="squeezed" class="pad"><div class="squeezed"></div></div>
+<div id="tinted" class="pad"><fieldset><legend>Rules</legend><span class="filled">Words with a fill of their own</span></fieldset></div>
 <template><div class="app"><div class="side">Files</div><div class="main"><div class="scroll"><p>A long page</p><span class="btn first">Open</span><div class="far"><span class="btn">Load more</span></div>
   <div class="veil"><div class="box"><p>Delete this file?</p><span class="btn">Delete</span></div></div></div></div></div></template>
 <script>if (location.hash === '#page') document.body.replaceChildren(document.querySelector('template').content);</script>

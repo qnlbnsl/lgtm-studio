@@ -33,7 +33,7 @@
   }
 
   // `k` is how much larger or smaller than the style the browser shows the element.
-  function shadows(css, k = 1) {
+  function shadows(css, k = 1, across = k, down = k) {
     if (!css || css === 'none') return null;
     const parts = []; let depth = 0, cur = '';
     for (const ch of css) {
@@ -48,7 +48,7 @@
       const c = color(col && col[0]);
       if (!c) return null;
       const [x, y, blur = 0, spread = 0] = nums;
-      return `${inset ? 'inset ' : ''}${[x, y, blur, spread].map((v) => R(v * k)).join(' ')} ${c}`;
+      return `${inset ? 'inset ' : ''}${[x * across, y * down, blur * k, spread * k].map(R).join(' ')} ${c}`;
     }).filter(Boolean);
     return out.length ? out.join(', ') : null;
   }
@@ -438,7 +438,7 @@
       ax: left + scrollX, ay: lineTop + scrollY, w: trunc ? tw : right - left, h: lh * lines.length, lines: lines.length,
       ...face(families[0], cs.fontWeight), families, size, italic: cs.fontStyle === 'italic',
       lh: P(lh), ls: R((cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing) * scale) + lsAdd),
-      color: color(cs.color) || '#00000000', align: cs.textAlign === 'start' ? 'left' : cs.textAlign,
+      color: color(cs.webkitTextFillColor) || '#00000000', align: cs.textAlign === 'start' ? 'left' : cs.textAlign,
       ...decoration(el, cs, size, scale), features: features(cs),
     }];
   }
@@ -453,18 +453,18 @@
     const wide = px(from.textDecorationThickness, size / 10), thick = Math.max(1, Math.floor(wide));
     const line = color(from.textDecorationColor);
     return { deco, decoWidth: thick, decoOffset: px(from.textUnderlineOffset, Math.max(1, Math.ceil(wide / 2))),
-      ...(line && line !== color(cs.color) && { decoColor: line }) };
+      ...(line && line !== color(cs.webkitTextFillColor) && { decoColor: line }) };
   }
 
   function formText(el, cs) {
     // The text of an input, textarea or select is not a text node: read its value, or its placeholder.
     const tag = el.tagName;
-    let text = '', col = cs.color;
+    let text = '', col = cs.webkitTextFillColor;
     if (tag === 'SELECT') text = el.selectedOptions[0]?.textContent || '';
     else if (tag === 'INPUT' && ['checkbox', 'radio', 'range', 'file', 'hidden', 'button', 'submit'].includes(el.type)) return [];
     else {
       text = el.type === 'password' && el.value ? '•'.repeat(el.value.length) : el.value;
-      if (!text && el.placeholder) { text = el.placeholder; col = getComputedStyle(el, '::placeholder').color; }
+      if (!text && el.placeholder) { text = el.placeholder; col = getComputedStyle(el, '::placeholder').webkitTextFillColor; }
     }
     const r = el.getBoundingClientRect(), size = parseFloat(cs.fontSize), side = (name) => parseFloat(cs['padding' + name]) + parseFloat(cs['border' + name + 'Width']);
     // The browser keeps its own room around the text of a list that it draws itself.
@@ -766,14 +766,17 @@
     return [new DOMMatrixReadOnly(cs.transform === 'none' ? '' : cs.transform), x, y];
   }
   function transformed(el) {
-    if (!el) return 1;
+    if (!el) return [1, 1];
     if (scales.has(el)) return scales.get(el);
-    const [m, x, y] = transformOf(getComputedStyle(el));
-    const k = Math.sqrt(Math.abs((m.a * m.d - m.b * m.c) * x * y)) * transformed(el.parentElement);
+    const [m, x, y] = transformOf(getComputedStyle(el)), [across, down] = transformed(el.parentElement);
+    const k = [Math.hypot(m.a, m.b) * Math.abs(x) * across, Math.hypot(m.c, m.d) * Math.abs(y) * down];
     scales.set(el, k);
     return k;
   }
-  const scaleOf = (el) => transformed(el) * (el.currentCSSZoom ?? 1);
+  const natural = (el) => transformed(el).every((k) => Math.abs(k - 1) < 1e-6);
+  // The scale along each axis, and one number for what has no direction of its own, such as the size of letters.
+  const scalesOf = (el) => transformed(el).map((k) => k * (el.currentCSSZoom ?? 1));
+  const scaleOf = (el) => { const [x, y] = scalesOf(el); return x === y ? x : Math.sqrt(x * y); };
   function paintOf(el, cs, r) {
     const bg = color(cs.backgroundColor);
     const bi = cs.backgroundImage !== 'none';
@@ -801,11 +804,11 @@
     }
     const hasB = bw.t || bw.r || bw.b || bw.l;
     const bcol = bc.t || bc.r || bc.b || bc.l, shown = ['t', 'r', 'b', 'l'].filter((k) => bw[k]).map((k) => bc[k]);
-    const k = scaleOf(el), short = Math.min(r.width, r.height);
-    const radius = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map((c) => cs['border' + c + 'Radius']).map((v) => Math.min((parseFloat(v) || 0) * (/^[\d.]+%/.test(v) ? short / 100 : k), short / 2));
-    if (k !== 1) for (const side in bw) bw[side] = R(bw[side] * k);
+    const k = scaleOf(el), [across, down] = scalesOf(el), short = Math.min(r.width, r.height);
+    const radius = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map((c) => cs['border' + c + 'Radius']).map((v) => Math.min((parseFloat(v) || 0) * (/^[\d.]+%/.test(v) ? short / 100 : Math.min(across, down)), short / 2));
+    if (across !== 1 || down !== 1) for (const side in bw) bw[side] = R(bw[side] * (/[lr]/.test(side) ? across : down));
     return {
-      bg, rasterBg: bi, shadow: shadows(cs.boxShadow, k), radius: radius.some((v) => v) ? radius.map(R) : plain ? [1, 1, 1, 1] : null,
+      bg, rasterBg: bi, shadow: shadows(cs.boxShadow, k, across, down), radius: radius.some((v) => v) ? radius.map(R) : plain ? [1, 1, 1, 1] : null,
       border: hasB ? { w: bw, color: (bw.t && bc.t) || (bw.r && bc.r) || (bw.b && bc.b) || (bw.l && bc.l) || bcol } : null,
       colors: !plain && ['t', 'r', 'b', 'l'].some((k) => bw[k] && (bc[k] !== shown[0] || inner[k] !== shown[0])) ? [bc, inner] : null,
     };
@@ -916,12 +919,12 @@
   // The browser puts the box of a scaled element on a whole pixel before it scales it, and its measures do not say so.
   function walk(el, ctx) {
     const nodes = walkOne(el, ctx);
-    if (el.nodeType !== 1 || Math.abs(transformed(el) - 1) < 1e-6 || transformed(el.parentElement) !== 1) return nodes;
+    if (el.nodeType !== 1 || natural(el) || !natural(el.parentElement)) return nodes;
     const cs = getComputedStyle(el), r = el.getBoundingClientRect(), [m, x, y] = transformOf(cs);
     if (m.b || m.c || cs.rotate !== 'none' || cs.translate !== 'none') return nodes;
     const [ox, oy] = cs.transformOrigin.split(' ').map(parseFloat), off = (v) => P(Math.round(v) - v), scale = transformed(el);
     const dx = off(r.left + scrollX - m.e * x - ox * (1 - m.a * x)), dy = off(r.top + scrollY - m.f * y - oy * (1 - m.d * y));
-    (function move(list) { for (const n of list) { n.ax += dx; n.ay += dy; if (n.scaled) n.scaled = [dx, dy, ...(n.scaled[2] === scale ? [n.ax - r.left - scrollX - dx, n.ay - r.top - scrollY - dy, scale] : [])]; if (n.whole) { n.whole.ax += dx; n.whole.ay += dy; } move(n.children || []); } })(nodes);
+    (function move(list) { for (const n of list) { n.ax += dx; n.ay += dy; if (n.scaled) n.scaled = [dx, dy, ...(n.scaled[2] === scale[0] && n.scaled[3] === scale[1] ? [n.ax - r.left - scrollX - dx, n.ay - r.top - scrollY - dy, ...scale] : [])]; if (n.whole) { n.whole.ax += dx; n.whole.ay += dy; } move(n.children || []); } })(nodes);
     return nodes;
   }
   // Whether the parts of an element are painted together, so that none of them can lie above a box beside it.
@@ -1048,8 +1051,10 @@
       const l = legend.getBoundingClientRect(), down = Math.max(0, (l.height - (p.border?.w.t ?? 0)) / 2), one = p.border && { t: p.border.color, r: p.border.color, b: p.border.color, l: p.border.color };
       const box = { left: r.left, right: r.right, top: r.top + down, bottom: r.bottom, width: r.width, height: r.height - down };
       if (p.border) kids.unshift(...sides(box, { ...p, colors: p.colors ?? [one, one] }, [Math.round(l.left + scrollX), Math.round(l.right + scrollX)]));
-      if (p.bg || p.shadow) kids.unshift({ t: 'frame', name: 'ground', ...abs(box), children: [], absolute: true, bg: p.bg, raster: null, shadow: p.shadow, radius: p.radius, border: null, opacity: 1, clip: false, layout: null });
-      p.bg = p.shadow = p.border = p.radius = null;
+      if ((p.bg || p.shadow) && !p.rasterBg) kids.unshift({ t: 'frame', name: 'ground', ...abs(box), children: [], absolute: true, bg: p.bg, raster: null, shadow: p.shadow, radius: p.radius, border: null, opacity: 1, clip: false, layout: null });
+      // The picture of a gradient holds the colour under it.
+      if (!p.rasterBg) p.bg = p.shadow = p.radius = null;
+      p.border = null;
     } else if (edged) { kids.unshift(...sides(r, p)); p.border = null; }
     if (cs.display === 'list-item') kids.push(...marker(el, cs, r));
     const keep = visual || clips || isFlex && kids.length > 1 || tag === 'BUTTON' || tag === 'INPUT' || el === ctx.root || el.hasAttribute('data-name');
@@ -1080,7 +1085,7 @@
     // A picture of the box must not hold the border that its own layers draw.
     if (edged) f.edged = true;
     // The browser does not move the edges of a scaled box to whole pixels.
-    if (Math.abs(transformed(el) - 1) > 1e-6) f.scaled = [0, 0, transformed(el)];
+    if (!natural(el)) f.scaled = [0, 0, ...transformed(el)];
     if (unloaded) f.unloaded = true;
     if (embedded || unloaded) f.name = el.getAttribute('aria-label') || el.title || f.name;
     if (p.rasterBg || list || embedded) {
@@ -1121,18 +1126,25 @@
     }
     // Absolutely positioned children of the browser stay absolute in the design too.
     for (const k of kids) if (!k.absolute) k.absolute = !f.layout;
+    // The boxes that lie in a placed component, each with its place on the page.
+    const placed = (n, test) => (function all(boxes, x, y) { return (boxes || []).every((b) => test({ ...b, ax: x + b.x, ay: y + b.y }) && all(b.children, x + b.x, y + b.y)); })(n.boxes, n.ax, n.ay);
     // Between an opaque box and a line around it, the page would show at the round corners. The browser paints such a
-    // ring below the box, and so does the design tool with a shadow of a box that cuts what it holds. A box that holds
-    // something at its corners keeps the line. A placed component can have either, so its measures need no line.
+    // ring below the box, and so does the design tool with a shadow of a box that cuts what it holds. A placed
+    // component may have such a layer or not, so its measures do not need it.
     if (rings.length && !focus.length && !p.rasterBg && !f.raster && !f.native && /^#[0-9a-f]{6}$/i.test(f.bg || '')) {
-      const room = Math.max(0, ...(f.radius || [])) * 0.3, inner = (n) => (n.children || []).every(inner) && !n.shadow &&
+      const room = Math.max(0, ...(f.radius || [])) * 0.3, inner = (n) => (n.children || []).every(inner) && placed(n, roomy) && roomy(n), roomy = (n) => !n.shadow &&
         [n.ax - f.ax, n.ay - f.ay, f.ax + f.w - n.ax - n.w, f.ay + f.h - n.ay - n.h].every((v) => v >= (n.t === 'text' ? -0.01 : room - 0.01));
-      if (ctx.measuring) ring = ring.map((n) => ({ ...n, unseen: true }));
-      else if (f.clip || kids.every(inner)) { f.shadow = whole; f.clip = true; ring = []; }
+      // A box that cuts its content has the shadow whatever it holds, also when a placed component is measured.
+      if (f.clip || !ctx.measuring && kids.every(inner)) { f.shadow = whole; f.clip = true; ring = []; }
+      else {
+        // Something reaches over the edge, and it lies above the ring. So the shadow gets a layer of its own at the bottom.
+        kids.unshift({ ...f, name: 'shadow', children: [], shadow: whole, absolute: true, border: null, layout: null, opacity: 1, clip: true, ...(ctx.measuring && { unseen: true }) });
+        f.shadow = null; ring = [];
+      }
     }
     // The design tool makes a shadow wider or narrower only when the box cuts what it holds.
     if (!f.clip && /(^|, )(inset )?\S+ \S+ \S+ (?!0 )\S+ [#r]/.test(f.shadow || '')) {
-      const inside = (n) => n.ax >= f.ax - 0.01 && n.ay >= f.ay - 0.01 && n.ax + n.w <= f.ax + f.w + 0.01 && n.ay + n.h <= f.ay + f.h + 0.01 && !(n.shadow && !/inset/.test(n.shadow)) && (n.children || []).every(inside);
+      const inside = (n) => within(n) && placed(n, within) && (n.children || []).every(inside), within = (n) => n.ax >= f.ax - 0.01 && n.ay >= f.ay - 0.01 && n.ax + n.w <= f.ax + f.w + 0.01 && n.ay + n.h <= f.ay + f.h + 0.01 && !(n.shadow && !/inset/.test(n.shadow));
       if (!ring.length && kids.every(inside)) f.clip = true;
       else if (/^#[0-9a-f]{6}$/i.test(f.bg || '')) {
         kids.unshift({ ...f, name: 'shadow', children: [], absolute: true, border: null, layout: null, opacity: 1, clip: true });
