@@ -675,6 +675,17 @@
         heads.push([dst, head]);
       }
       [...src.children].forEach((c, i) => dst.children[i] && resolve(c, dst.children[i], line));
+      // A nested icon has its own viewport. Keep its transform local so the editor
+      // cannot take its view box for the view box of the whole drawing.
+      if (src !== el && src instanceof SVGSVGElement) {
+        const parent = src.parentElement.getScreenCTM?.(), child = src.getScreenCTM();
+        if (!parent || !child || parent.a * parent.d === parent.b * parent.c) return;
+        const m = parent.inverse().multiply(child);
+        const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        group.setAttribute('transform', `matrix(${m.a} ${m.b} ${m.c} ${m.d} ${m.e} ${m.f})`);
+        group.append(...dst.childNodes);
+        dst.replaceWith(group);
+      }
     };
     resolve(el, clone);
     // The design tool does not know the marks at the ends of a line, so they become shapes of the icon.
@@ -1494,9 +1505,16 @@
     const base = line.top + (line.height - up - down) / 2 + scrollY;
     const third = Math.floor(up * 2 / 3), dot = Math.floor((third + 1) / 2);
     if (['disc', 'circle', 'square'].includes(type)) {
-      if (inside) return [];
-      return [{ t: 'frame', name: 'marker', ax: rtl ? right + third + 7 - dot : left - third - 7, ay: base + Math.floor(3 * (up - third) / 2), w: dot, h: dot, children: [], absolute: true,
-        bg: type === 'circle' ? null : ink, border: type === 'circle' ? { w: { t: 1, r: 1, b: 1, l: 1 }, color: ink } : null,
+      const gap = inside ? 0 : third + 7;
+      const ax = rtl ? right + gap - dot : left - gap, ay = base + Math.floor(3 * (up - third) / 2);
+      // The hollow circle has a stroke centred on its edge.
+      if (type === 'circle') {
+        const side = dot + 2;
+        return [{ t: 'svg', name: 'marker', ax: ax - 1, ay: ay - 1, w: side, h: side, absolute: true,
+          markup: `<svg width="${side}" height="${side}"><circle cx="${side / 2}" cy="${side / 2}" r="${dot / 2}" fill="none" stroke="${ink}"/></svg>` }];
+      }
+      return [{ t: 'frame', name: 'marker', ax, ay, w: dot, h: dot, children: [], absolute: true,
+        bg: ink, border: null,
         radius: type === 'square' ? null : [dot / 2, dot / 2, dot / 2, dot / 2], shadow: null, raster: null, opacity: 1, clip: false, layout: null }];
     }
     // Inside the item the mark stands before the first word, unless a block of its own holds that word.
@@ -1535,14 +1553,23 @@
       for (const at of ['before', 'after']) {
         const ps = getComputedStyle(el, '::' + at);
         if (ps.content === 'none' || ps.content === 'normal' || ps.display === 'none') continue;
-        const parts = ps.content.match(/^(?:"((?:[^"\\]|\\.)*)"\s*)+$/), text = parts ? [...ps.content.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1].replace(/\\(.)/g, '$1')).join('') : null;
+        const parts = ps.content.match(/^(?:"((?:[^"\\]|\\.)*)"\s*)+$/);
+        const runs = parts ? null : window.uiCapture.counters.get(el)?.[at];
+        const text = parts ? [...ps.content.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1].replace(/\\(.)/g, '$1')).join('') : runs?.join('') ?? null;
         const p = paintOf(el, ps, { width: 1e6, height: 1e6 });
         if (text === null || !text && !p.bg && !p.rasterBg && !p.border && !p.shadow) continue;
         const box = document.createElement('uic-pseudo'), was = look(el);
         for (const name of ps) if (name !== 'content') box.style.setProperty(name, ps.getPropertyValue(name));
         box.setAttribute('data-name', 'pseudo::' + at);
         box.setAttribute('data-uic-extra', '');
-        box.textContent = text;
+        // Chromium shapes the counter and the words around it separately.
+        if (runs?.length > 1) {
+          for (const run of runs) {
+            const part = document.createElement('uic-part');
+            part.textContent = run;
+            box.append(part);
+          }
+        } else box.textContent = text;
         el.setAttribute('data-uic-' + at, '');
         if (at === 'before') el.prepend(box); else el.append(box);
         const back = () => { box.remove(); el.removeAttribute('data-uic-' + at); };
@@ -1584,6 +1611,14 @@
     /** A program that puts a text together from parts leaves a node for each part, and the browser starts each part on a
      *  step of its own. The drawing holds one text, so the picture shows one as well. */
     join() { document.body.normalize(); },
+    counters: new WeakMap(),
+    markCounters(root) {
+      const before = undo.length;
+      const found = [root, ...root.querySelectorAll('*')].filter(el =>
+        ['::before', '::after'].some(at => /\bcounters?\(/.test(getComputedStyle(el, at).content)));
+      found.forEach((el, i) => mark(el, 'data-uic-counter', String(i)));
+      return found.length ? before : null;
+    },
     /** Say that an element is an instance of a component; screens captured later place the instance. */
     markInstance(el, of, variant, text, locator) { instances.set(el, { of, variant, text, locator }); mark(el, 'data-uic-instance', of); },
     clearInstances() { instances.clear(); },
