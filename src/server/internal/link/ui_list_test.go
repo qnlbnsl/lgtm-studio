@@ -2,6 +2,7 @@ package link_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -503,6 +504,89 @@ func TestUIListDrawingChanges(t *testing.T) {
 				t.Fatal("reused a disallowed address-only match", r, peer.clicks)
 			}
 
+		})
+	}
+}
+
+func TestUIListDuringFlowSave(t *testing.T) {
+	for _, backend := range []string{"SQLite", "PostgreSQL"} {
+		t.Run(backend, func(t *testing.T) {
+			db, peer, call, _ := uiFixture(t, backend == "PostgreSQL")
+			inv := &pb.RecordUiInventoryRequest{Cell: "web", Screens: []*pb.UiScreen{
+				{SourcePath: "web/routes.ts", Route: "/", States: []string{"Home"}},
+				{SourcePath: "web/routes.ts", Route: "/next", States: []string{"Next"}},
+			}}
+			pages := call(uiLead, 1, &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordUiInventory{RecordUiInventory: inv}}).GetRecordUiInventory().GetItems()
+			for i, p := range pages {
+				capture := &pb.CaptureUiPageRequest{Key: p.Key, PreviewId: "preview", Script: &pb.UiPageScript{Route: p.Route}}
+				if r := call(uiLead, 2+i, &pb.CallToolRequest{Tool: &pb.CallToolRequest_CaptureUiPage{CaptureUiPage: capture}}); r.GetCaptureUiPage() == nil {
+					t.Fatal(r)
+				}
+			}
+			list := func(n int, args string) string {
+				r := call(uiLead, n, &pb.CallToolRequest{Tool: &pb.CallToolRequest_Openpencil{Openpencil: &pb.OpenPencilRequest{Operation: "call", Tool: "check_ui_item", ArgumentsJson: args}}})
+				return r.GetOpenpencil().GetResultJson()
+			}
+			step := func() {
+				t.Helper()
+				if busy, err := peer.service.StepUILists(t.Context()); !busy || err != nil {
+					t.Fatal(busy, err)
+				}
+			}
+			save := func(n int, edit *pb.UiFlow) {
+				flow := &pb.AddUiFlowRequest{ScreenKey: pages[0].Key, Links: []*pb.UiFlow{edit}}
+				r, err := peer.sendTool(t.Context(), uiLead, n, &pb.CallToolRequest{Tool: &pb.CallToolRequest_AddUiFlow{AddUiFlow: flow}})
+				if err != nil || r.GetAddUiFlow() == nil {
+					t.Error("flow failed", r, err)
+				}
+			}
+			rendered := sha256.Sum256(peer.doc)
+			list(4, fmt.Sprintf(`{"list_id":"other","states":[{"key":%q}]}`, pages[1].Key))
+			peer.onCompare = func() {
+				save(5, &pb.UiFlow{LayerName: "menu", DestinationKey: pages[1].Key})
+			}
+			step()
+			if got := list(6, `{"list_id":"other"}`); !strings.Contains(got, `"passed_count":1`) || peer.compares != 1 || peer.writes != 3 {
+				t.Fatal("unchanged destination did not finish in one turn", got, peer.compares, peer.writes)
+			}
+			current := sha256.Sum256(peer.doc)
+			if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+				var valid bool
+				if err := tx.QueryRow(ctx, "SELECT checked AND checked_digest=$2 AND valid_digest=$3 FROM ui_items WHERE item_key=$1", pages[1].Key, rendered[:], current[:]).Scan(&valid); err != nil {
+					return err
+				}
+				if !valid || current == rendered {
+					t.Error("lost the distinction between the rendered and saved drawing")
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			list(7, fmt.Sprintf(`{"list_id":"source","states":[{"key":%q}]}`, pages[0].Key))
+			peer.onCompare = func() {
+				save(8, &pb.UiFlow{LayerName: "menu", Remove: true})
+			}
+			step()
+			if got := list(9, `{"list_id":"source"}`); !strings.Contains(got, `"queued"`) || peer.compares != 2 || peer.writes != 4 {
+				t.Fatal("changed source kept its verdict", got, peer.compares, peer.writes)
+			}
+			if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+				var checked bool
+				if err := tx.QueryRow(ctx, "SELECT checked FROM ui_items WHERE item_key=$1", pages[0].Key).Scan(&checked); err != nil {
+					return err
+				}
+				if checked {
+					t.Error("stored a stale verdict")
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			peer.onCompare = nil
+			step()
+			if got := list(10, `{"list_id":"source"}`); !strings.Contains(got, `"passed_count":1`) || peer.compares != 3 {
+				t.Fatal("did not recheck the source", got, peer.compares)
+			}
 		})
 	}
 }

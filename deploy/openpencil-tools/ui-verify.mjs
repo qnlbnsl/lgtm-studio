@@ -38,7 +38,23 @@ export async function verifyImport(request) {
     size:12,weight:400,lh:16,color:'#111111',font:'Capture Test',trunc:true };
   const master = { Action:'capture',Kind:'component',Key:'button',Name:'Button',Masters:{},Links:{},
     Capture:{ fonts,script:{defaults:[{property:'Label',value:'Save'}]}, spec:{...frame,children:[text],picture:{x:0,y:0,w:200,h:80,backdrop:pixel}} } };
+  async function flows(Jobs) {
+    const response = await request({operation:'ui_import',arguments:{Action:'flow',Jobs},canSave:true},file);
+    const result = JSON.parse(response.get('result'));
+    assert.equal(result.drawings.length,Jobs.length);
+    if (result.preserved) assert.equal(response.get('document'),null);
+    else {
+      file = response.get('document');
+      assert.ok(file instanceof File && file.size>0);
+    }
+    return result;
+  }
   async function run(job) {
+    if (job.Action==='flow') {
+      const {drawings:[drawing]} = await flows([job]);
+      if (drawing.error) throw Error(drawing.error);
+      return drawing;
+    }
     const response = await request({operation:'ui_import',arguments:job,canSave:job.Action!=='check'},file);
     const result = JSON.parse(response.get('result'));
     if (job.Action==='check' || result.preserved) assert.equal(response.get('document'),null);
@@ -197,6 +213,7 @@ export async function verifyImport(request) {
     Capture:{script:{},spec:{...frame,children:[
       {...frame,t:'image',name:'Picture',w:16,h:16,src:'data:image/png;base64,'+pixel},
       {...frame,t:'svg',name:'Icon',x:30,w:16,h:16,markup:'<svg width="16" height="16"><path d="M0 0 L16 0 L8 16 Z" fill="#123456"/></svg>'},
+      {...frame,name:'Nested',x:60,w:16,h:16},
     ]}} };
   const target = await run(next);
   assert.ok(target.unchanged.includes(button.node));
@@ -208,7 +225,28 @@ export async function verifyImport(request) {
   assert.ok(pictureId);
   const illustrated = {...next, Links:{[pictureId]:source.node}};
   const click = {links:[{layer_name:'Picture',destination_key:'home'}]};
-  illustrated.Snapshot = (await run({...illustrated,Action:'flow',Targets:{home:source.node},Flow:click})).snapshot;
+  const pictureLink = {...illustrated,Action:'flow',Capture:undefined,Targets:{home:source.node},LayerCounts:{Picture:1,Icon:1},Flow:click};
+  const badLink = {...pictureLink,Flow:{links:[{layer_name:'Icon',destination_key:'home'},{layer_name:'Missing',destination_key:'home'}]}};
+  const back = {...home,Action:'flow',Capture:undefined,Targets:{next:target.node},Flow:{links:[{instance_id:instance,destination_key:'next'}]}};
+  const undo = {...pictureLink,Flow:{links:[{layer_name:'Picture',remove:true}]}};
+  const refused = await flows([badLink,{...pictureLink,Snapshot:'stale'}]);
+  assert.ok(refused.preserved);
+  assert.match(refused.drawings[0].error,/layer_number/);
+  assert.match(refused.drawings[1].error,/changed/);
+  // A frame moved inside another frame can no longer be a navigation target.
+  const nested = {...back,Targets:{next:target.layers.Nested[0]}};
+  const linkedPages = await flows([pictureLink,badLink,back,nested,undo]);
+  assert.match(linkedPages.drawings[1].error,/layer_number/);
+  assert.equal(linkedPages.drawings[0].node,target.node);
+  assert.equal(linkedPages.drawings[2].node,source.node);
+  assert.ok(linkedPages.drawings[3].error);
+  assert.equal(linkedPages.drawings[4].snapshot,linkedPages.drawings[0].snapshot);
+  assert.ok(linkedPages.unchanged.includes(button.node));
+  assert.ok(!linkedPages.unchanged.includes(source.node));
+  assert.ok((await run({...next,Action:'check'})).interaction);
+  assert.ok((await run({...home,Action:'check',Links:{[instance]:target.node}})).interaction);
+  file = prior;
+  illustrated.Snapshot = (await run(pictureLink)).snapshot;
   const redrawnPage = await run(illustrated);
   assert.equal(redrawnPage.layers.Picture[0],pictureId);
   assert.ok((await run({...illustrated,Action:'check'})).interaction);
@@ -225,7 +263,7 @@ export async function verifyImport(request) {
   const pair = structuredClone(next);
   pair.Capture.spec.children.push({...pair.Capture.spec.children[0],x:90});
   const two = await run(pair);
-  const linkSecond = {...pair,Action:'flow',Snapshot:two.snapshot,Targets:{home:source.node},
+  const linkSecond = {...pair,Action:'flow',LayerCounts:{Picture:2},Snapshot:two.snapshot,Targets:{home:source.node},
     Flow:{links:[{layer_name:'Picture',layer_number:2,destination_key:'home'}]}};
   await assert.rejects(run({...linkSecond,Flow:click}), /layer_number/);
   pair.Snapshot = (await run(linkSecond)).snapshot;
@@ -243,7 +281,7 @@ export async function verifyImport(request) {
     {...frame,name:'open',x:50,h:20,w:60,children:[{...text,prop:undefined,text:'Open'}]},
   ]}));
   const table = await run(rows);
-  rows.Snapshot=(await run({...rows,Action:'flow',Targets:{home:source.node},
+  rows.Snapshot=(await run({...rows,Action:'flow',LayerCounts:{open:2},Targets:{home:source.node},
     Flow:{links:[{layer_name:'open',layer_number:2,destination_key:'home'}]}})).snapshot;
   rows.Links = {[table.layers.open[1]]:source.node};
   await run(rows);

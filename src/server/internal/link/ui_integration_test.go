@@ -41,6 +41,7 @@ const (
 )
 
 type uiPeer struct {
+	onCompare     func()
 	service       *mockups.Service
 	afterSave     func()
 	sendTool      func(context.Context, string, int, *pb.CallToolRequest) (*pb.CallToolResponse, error)
@@ -74,6 +75,9 @@ type uiPeer struct {
 func (m *uiPeer) Online(string) bool { m.mu.Lock(); defer m.mu.Unlock(); return !m.offline }
 
 func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request) (machinecalls.Result, error) {
+	if r.Call.GetHttpExchange().GetCompareUi() && m.onCompare != nil {
+		m.onCompare()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.transfer != nil && (r.Call.GetReadFile() != nil || r.Call.GetWriteFile() != nil || r.Call.GetResolveObjects() != nil) {
@@ -225,7 +229,7 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 		Operation string
 		Arguments struct {
 			Action, Kind string
-			Jobs         []struct{ Key, Kind string }
+			Jobs         []struct{ Key, Kind, Node string }
 			Capture      struct{ Script *pb.UiPageScript }
 		}
 	}
@@ -234,7 +238,17 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	var b bytes.Buffer
 	w := multipart.NewWriter(&b)
-	if jobs := meta.Arguments.Jobs; len(jobs) > 0 {
+	if jobs := meta.Arguments.Jobs; meta.Arguments.Action == "flow" {
+		var drawings []any
+		for _, job := range jobs {
+			// Simulate a page captured before the layer index existed.
+			layers := map[string][]string{"menu": {"1:6"}, "Next": {"1:7"}}
+			drawings = append(drawings, map[string]any{"node": job.Node, "snapshot": "saved", "layers": layers})
+		}
+		data, _ := json.Marshal(map[string]any{"drawings": drawings, "unchanged": []string{"1:4"}})
+		w.WriteField("result", string(data))
+		w.WriteField("document", fmt.Sprintf("drawing-%d", m.writes))
+	} else if len(jobs) > 0 {
 		m.groups = append(m.groups, len(jobs))
 		var drawings, checks []any
 		var nextError string
@@ -284,22 +298,18 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 	} else {
 		node := "1:2"
 		var placements []*pb.UiInstanceNode
-		var layers map[string][]string
 		if meta.Arguments.Kind == "screen" {
 			node = "1:3"
 			if meta.Arguments.Capture.Script.Route == "/next" || meta.Arguments.Capture.Script.Route == "/?page=receipt#next" {
 				node = "1:4"
 			} else if len(meta.Arguments.Capture.Script.Instances) > 0 {
 				placements = []*pb.UiInstanceNode{{Key: meta.Arguments.Capture.Script.Instances[0].Key, NodeId: "1:5"}}
-			} else if meta.Arguments.Action == "flow" {
-				// Simulate a saved page captured before the layer index existed.
-				layers = map[string][]string{"menu": {"1:6"}, "Next": {"1:7"}}
 			}
 		}
 		if m.missing {
 			node = "2:7"
 		}
-		data, _ := json.Marshal(map[string]any{"recreated": m.missing, "node": node, "snapshot": "saved", "instances": placements, "layers": layers})
+		data, _ := json.Marshal(map[string]any{"recreated": m.missing, "node": node, "snapshot": "saved", "instances": placements})
 		w.WriteField("result", string(data))
 		w.WriteField("document", fmt.Sprintf("drawing-%d", m.writes))
 	}

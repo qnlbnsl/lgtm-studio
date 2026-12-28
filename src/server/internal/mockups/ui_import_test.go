@@ -364,16 +364,46 @@ func TestUICheckValidity(t *testing.T) {
 				if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE checked").Scan(&n); err != nil || n != 1 {
 					t.Fatalf("retained %d checks %v", n, err)
 				}
+				// An unfinished check must have proof at every step. A later
+				// unchanged save cannot repair an earlier gap in that proof.
+				if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked=false,checked_digest=$1,valid_digest=$1", []byte("before")); err != nil {
+					return err
+				}
+				// The saved screen was unrelated, but the editor could not
+				// prove that the destination of "click" survived that save.
+				if err := carryUIChecks(ctx, tx, "r", &uiJob{Path: "d.fig", Key: "stale"}, []byte("before"), []byte("middle"), []string{"unchanged", "click"}); err != nil {
+					return err
+				}
+				if err := carryUIChecks(ctx, tx, "r", &uiJob{Path: "d.fig", Key: "stale"}, []byte("middle"), []byte("after"), []string{"unchanged", "changed", "click", "target"}); err != nil {
+					return err
+				}
+				if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE valid_digest IS NOT NULL OR checked").Scan(&n); err != nil || n != 1 {
+					t.Fatalf("retained %d unfinished checks %v", n, err)
+				}
+				if err := tx.QueryRow(ctx, "SELECT item_key FROM ui_items WHERE NOT checked AND valid_digest=$1 AND checked_digest=$2", []byte("after"), []byte("before")).Scan(&key); err != nil || key != "unchanged" {
+					t.Fatalf("lost the rendered digest of a running check %q %v", key, err)
+				}
 				// A new capture can change a destination's recorded state while
 				// the editor writes byte-for-byte identical content.
 				if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked=true,valid_digest=$1", []byte("same")); err != nil {
 					return err
 				}
-				if err := carryUIChecks(ctx, tx, "r", &uiJob{Path: "d.fig", Key: "target"}, []byte("same"), []byte("same"), []string{"click", "target"}); err != nil {
+				if err := carryUIChecks(ctx, tx, "r", &uiJob{Path: "d.fig", Key: "stale"}, []byte("same"), []byte("same"), []string{"click", "target"}, "target"); err != nil {
 					return err
 				}
 				if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE checked").Scan(&n); err != nil || n != 0 {
 					t.Fatalf("retained %d checks without proof %v", n, err)
+				}
+				// A preserved drawing still gets a fresh browser capture.
+				if err := clearUIChecks(ctx, tx, "r", []string{"click"}, false, []byte("same")); err != nil {
+					return err
+				}
+				target := &uiJob{Path: "d.fig", Key: "target", Kind: "screen", Capture: uiCapture{State: []byte(`["changed"]`)}}
+				if _, err := saveUIDrawing(ctx, tx, "r", target, uiDrawing{Node: "target", Preserved: true}); err != nil {
+					return err
+				}
+				if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE item_key='click' AND valid_digest IS NOT NULL").Scan(&n); err != nil || n != 0 {
+					t.Errorf("retained an unfinished check after a destination recapture %v", err)
 				}
 				// Invalidate screens that use any master in this turn.
 				for key, master := range map[string]string{"changed": "first", "stale": "last", "unchanged": "other"} {
@@ -382,10 +412,13 @@ func TestUICheckValidity(t *testing.T) {
 						return err
 					}
 				}
+				if err := clearUIChecks(ctx, tx, "r", []string{"stale"}, false, []byte("same")); err != nil {
+					return err
+				}
 				if err := invalidateDependents(ctx, tx, "r", "first", "last"); err != nil {
 					return err
 				}
-				if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE checked AND item_key<>'unchanged'").Scan(&n); err != nil || n != 0 {
+				if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE (checked OR valid_digest IS NOT NULL) AND item_key IN ('stale','changed')").Scan(&n); err != nil || n != 0 {
 					t.Fatalf("retained %d dependent screens %v", n, err)
 				}
 				if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE checked").Scan(&n); err != nil || n != 1 {

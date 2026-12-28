@@ -68,6 +68,8 @@ type uiCapture struct {
 	Task string `json:"task,omitempty"`
 }
 type uiJob struct {
+	repo                                          string
+	LayerCounts                                   map[string]int `json:",omitempty"`
 	Action, Key, Node, Snapshot, Name, Kind, Path string
 	PendingSnapshot                               string
 	fallback                                      bool
@@ -88,6 +90,7 @@ type uiJob struct {
 	launch                                        previews.Launch
 }
 type uiDrawing struct {
+	Error     string
 	Unchanged []string
 	// The accepted snapshots of each other drawing that this one changed,
 	// and its new snapshot at the end.
@@ -263,6 +266,7 @@ func (j *uiJob) planFlows(ctx context.Context, tx *store.Tx, c caller, extras *w
 	// resolves each name on the saved frame and verifies the same count.
 	clicks := pageClicks(j.Capture.Spec)
 	j.Targets = make(map[string]string)
+	j.LayerCounts = make(map[string]int)
 	for i, edit := range flow.Links {
 		instance := edit.GetInstanceId()
 		layer := edit.GetLayerName()
@@ -272,6 +276,7 @@ func (j *uiJob) planFlows(ctx context.Context, tx *store.Tx, c caller, extras *w
 		key := source{edit.LayerName, edit.InstanceId, edit.LayerNumber}
 		if edit.LayerName != "" {
 			n := len(clicks[edit.LayerName])
+			j.LayerCounts[edit.LayerName] = n
 			if n == 1 && key.number == 0 {
 				key.number = 1
 			}
@@ -322,7 +327,7 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 	if err != nil {
 		return nil, err
 	}
-	job := &uiJob{Action: "check", Key: check.GetKey(), Flow: flow, Masters: map[string]string{}, Links: map[string]string{}, machine: c.machine}
+	job := &uiJob{repo: c.repositoryID, Action: "check", Key: check.GetKey(), Flow: flow, Masters: map[string]string{}, Links: map[string]string{}, machine: c.machine}
 	// A team supplies its preview and script. All drawing I/O goes to the
 	// project's lead, including rechecks after the team's sprint closes.
 	if err := tx.QueryRow(ctx, `SELECT a.machine_id, a.worktree_path, a.id
@@ -602,7 +607,7 @@ func (s *Service) uiFileDigest(ctx context.Context, j *uiJob) ([]byte, error) {
 	return info.Sha256, nil
 }
 
-func (s *Service) uiDocument(ctx context.Context, j *uiJob) ([]byte, []byte, error) {
+func (s *Service) uiDocument(ctx context.Context, j *uiJob, calls ...*uiFlowCall) ([]byte, []byte, error) {
 	if digest, err := s.uiFileDigest(ctx, j); err != nil || digest == nil {
 		return nil, nil, err
 	}
@@ -620,6 +625,9 @@ func (s *Service) uiDocument(ctx context.Context, j *uiJob) ([]byte, []byte, err
 		return nil, nil, errDesignUnread
 	}
 	sum := sha256.Sum256(doc)
+	if err := s.recoverFlows(ctx, j, sum[:], calls); err != nil {
+		return nil, nil, err
+	}
 	return doc, sum[:], nil
 }
 
@@ -628,8 +636,9 @@ type uiFile struct {
 	upload                  bool
 }
 type uiQueue struct {
-	busy  chan struct{}
-	users int
+	waiting []chan struct{}
+	flows   []*uiFlowCall
+	users   int
 }
 
 // Wait outside the link transaction. The changes, flow edits and checks of one
@@ -644,31 +653,62 @@ func (s *Service) lockUpload(ctx context.Context, p place, name string) (func(),
 	return s.lockFile(ctx, uiFile{machine: p.machine, checkout: p.checkout, path: name, upload: true})
 }
 
-func (s *Service) lockFile(ctx context.Context, key uiFile) (func(), error) {
-	s.uiMu.Lock()
+// All changes of the queue, including the handoff, hold uiMu. Only one
+// bounded round can run ahead of a waiter of the other kind.
+func (s *Service) joinUI(key uiFile) *uiQueue {
 	if s.uiQueues == nil {
 		s.uiQueues = make(map[uiFile]*uiQueue)
 	}
 	q := s.uiQueues[key]
 	if q == nil {
-		q = &uiQueue{busy: make(chan struct{}, 1)}
+		q = &uiQueue{}
 		s.uiQueues[key] = q
 	}
 	q.users++
-	s.uiMu.Unlock()
-	leave := func() {
-		s.uiMu.Lock()
-		defer s.uiMu.Unlock()
-		q.users--
-		if q.users == 0 {
-			delete(s.uiQueues, key)
-		}
+	return q
+}
+
+func (s *Service) releaseUI(key uiFile, count int, wasFlow bool) {
+	s.uiMu.Lock()
+	defer s.uiMu.Unlock()
+	q := s.uiQueues[key]
+	q.users -= count
+	switch {
+	case q.users == 0:
+		delete(s.uiQueues, key)
+	case len(q.waiting) > 0 && (wasFlow || len(q.flows) == 0):
+		close(q.waiting[0])
+		q.waiting = q.waiting[1:]
+	default:
+		s.startFlows(key, q)
 	}
+}
+
+func (s *Service) lockFile(ctx context.Context, key uiFile) (func(), error) {
+	s.uiMu.Lock()
+	q := s.joinUI(key)
+	unlock := sync.OnceFunc(func() { s.releaseUI(key, 1, false) })
+	if q.users == 1 {
+		s.uiMu.Unlock()
+		return unlock, nil
+	}
+	ready := make(chan struct{})
+	q.waiting = append(q.waiting, ready)
+	s.uiMu.Unlock()
 	select {
-	case q.busy <- struct{}{}:
-		return sync.OnceFunc(func() { <-q.busy; leave() }), nil
+	case <-ready:
+		return unlock, nil
 	case <-ctx.Done():
-		leave()
+		s.uiMu.Lock()
+		if i := slices.Index(q.waiting, ready); i >= 0 {
+			q.waiting = slices.Delete(q.waiting, i, i+1)
+			q.users--
+			s.uiMu.Unlock()
+		} else {
+			// The handoff raced cancellation.
+			s.uiMu.Unlock()
+			unlock()
+		}
 		return nil, ctx.Err()
 	}
 }
@@ -711,6 +751,13 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 	}
 	if check := req.GetCheckUiItem(); check.GetOffset() > 0 {
 		return uiPage(ctx, tx, c.repositoryID, job.Key, check.Offset)
+	}
+	if job.Flow != nil {
+		return schedule(ctx, func(ctx context.Context) (*pb.CallToolResponse, error) {
+			ctx, cancel := s.watchUIStop(ctx, c.machine, c.agent, req.StartId)
+			defer cancel()
+			return s.queueFlow(ctx, &uiFlowCall{uiPart: uiPart{req: req, c: c, plan: job}, role: role})
+		})
 	}
 	// An unfinished save can already hold the capture of this call.
 	var unfinished bool
@@ -866,29 +913,40 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 // The store sanitizes arbitrary callback errors. Keep the typed refusal
 // outside the rollback and let only the domain sentinel cross that boundary.
 func revalidateUISave(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.CallToolRequest, job *uiJob) error {
+	now, err := authorizedUIPlan(ctx, tx, c, role, req, job)
+	if err != nil {
+		return err
+	}
+	if !sameUIPlan(now, job) {
+		return errUIScope
+	}
+	return nil
+}
+
+func authorizedUIPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.CallToolRequest, job *uiJob) (*uiJob, error) {
 	// The agent can work until its machine reports the end of a stop. The save waits for a machine, so this
 	// check holds no lock of it. A stop that this check does not see came after the save began.
 	if stopping, err := agents.Stopping(ctx, tx, c.machine, c.agent, req.GetStartId()); err != nil {
-		return err
+		return nil, err
 	} else if stopping {
-		return errUIStopping
+		return nil, errUIStopping
 	}
 	// The owner can end the import while the browser works.
 	if job.Action != "check" {
 		if allowed, err := projects.ImportWorkApproved(ctx, tx, c.projectID, false); err != nil {
-			return err
+			return nil, err
 		} else if !allowed {
-			return errUIUnapproved
+			return nil, errUIUnapproved
 		}
 	}
 	now, err := uiPlan(ctx, tx, c, role, req)
 	if failed, ok := err.(*uiPreviewFailure); ok {
 		job.blocked = failed.failure
 	}
-	if err != nil || !sameUIPlan(now, job) {
-		return errUIScope
+	if err != nil {
+		return nil, errUIScope
 	}
-	return nil
+	return now, nil
 }
 
 func (j *uiJob) saveRefusal(err error) (*pb.CallToolResponse, error) {
@@ -979,7 +1037,7 @@ func saveUIDrawing(ctx context.Context, tx *store.Tx, repo string, j *uiJob, d u
 		if err != nil {
 			return nil, err
 		}
-		_, err = tx.Exec(ctx, `UPDATE ui_items SET snapshot=$3,interaction_ok=false,checked=false,capture=$4 WHERE repository_id=$1 AND item_key=$2`, repo, j.Key, d.Snapshot, data)
+		_, err = tx.Exec(ctx, `UPDATE ui_items SET snapshot=$3,interaction_ok=false,checked=false,valid_digest=NULL,capture=$4 WHERE repository_id=$1 AND item_key=$2`, repo, j.Key, d.Snapshot, data)
 		return &pb.CallToolResponse{Result: &pb.CallToolResponse_AddUiFlow{AddUiFlow: result}}, err
 	}
 	result := &pb.CaptureUiPageResult{NodeId: d.Node, DesignPath: j.Path, UsedFallback: j.fallback, PreservedEdit: d.Preserved, Recreated: d.Recreated, Instances: d.Instances}
@@ -1019,7 +1077,7 @@ func saveUIDrawing(ctx context.Context, tx *store.Tx, repo string, j *uiJob, d u
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.Exec(ctx, `UPDATE ui_items SET node_id=$3,design_path=$4,snapshot=$5,capture=$6,checked=false,placement_ok=false,interaction_ok=false,visual_ok=false WHERE repository_id=$1 AND item_key=$2`, repo, j.Key, d.Node, j.Path, d.Snapshot, data)
+	_, err = tx.Exec(ctx, `UPDATE ui_items SET node_id=$3,design_path=$4,snapshot=$5,capture=$6,checked=false,valid_digest=NULL,placement_ok=false,interaction_ok=false,visual_ok=false WHERE repository_id=$1 AND item_key=$2`, repo, j.Key, d.Node, j.Path, d.Snapshot, data)
 	if err != nil {
 		return nil, err
 	}
@@ -1030,6 +1088,14 @@ func saveUIDrawing(ctx context.Context, tx *store.Tx, repo string, j *uiJob, d u
 		}
 		last := len(snaps) - 1
 		if _, err := tx.Exec(ctx, "UPDATE ui_items SET snapshot=$5 WHERE repository_id=$1 AND design_path=$2 AND node_id=$3 AND snapshot=ANY($4::text[])", repo, j.Path, node, snaps[:last], snaps[last]); err != nil {
+			return nil, err
+		}
+	}
+	// The recorded destination can change even if the editor kept the
+	// drawing byte for byte. This also applies to a single recapture.
+	if j.Kind == "screen" {
+		if _, err := tx.Exec(ctx, `UPDATE ui_items SET checked=false,valid_digest=NULL WHERE repository_id=$1 AND (checked OR valid_digest IS NOT NULL)
+ AND item_key IN (SELECT screen_key FROM ui_flows WHERE repository_id=$1 AND destination_key=$2)`, repo, j.Key); err != nil {
 			return nil, err
 		}
 	}
@@ -1045,6 +1111,7 @@ func saveUIDrawing(ctx context.Context, tx *store.Tx, repo string, j *uiJob, d u
 // commits. Keep one intent per item until the receipt and the item commit.
 // The checkout digest proves which side of the write a retry is observing.
 type uiSaveIntent struct {
+	Flows              []uiSavedFlow `json:",omitempty"`
 	Request, Digest    []byte
 	Checkout, Snapshot string
 	Launch             previews.Launch
@@ -1140,7 +1207,7 @@ func sameUIPlan(a, b *uiJob) bool {
 
 func invalidateDependents(ctx context.Context, tx *store.Tx, repo string, masters ...string) error {
 	// Only dependent screens lose their checks.
-	rows, e := tx.Query(ctx, `SELECT item_key,capture FROM ui_items WHERE repository_id=$1 AND route<>'' AND checked`, repo)
+	rows, e := tx.Query(ctx, `SELECT item_key,capture FROM ui_items WHERE repository_id=$1 AND route<>'' AND (checked OR valid_digest IS NOT NULL)`, repo)
 	if e != nil {
 		return e
 	}
@@ -1168,26 +1235,31 @@ func invalidateDependents(ctx context.Context, tx *store.Tx, repo string, master
 		return e
 	}
 	for _, key := range stale {
-		if _, e = tx.Exec(ctx, "UPDATE ui_items SET checked=false WHERE repository_id=$1 AND item_key=$2", repo, key); e != nil {
+		if _, e = tx.Exec(ctx, "UPDATE ui_items SET checked=false,valid_digest=NULL WHERE repository_id=$1 AND item_key=$2", repo, key); e != nil {
 			return e
 		}
 	}
 	return nil
 }
 
-// A saved check can follow an editor round trip only from the exact input
-// file and only with proof about the layer and all of its masters. A new
-// capture of a click target changes its recorded state outside the file.
-// checked_digest remains the file actually checked for final delivery.
-func carryUIChecks(ctx context.Context, tx *store.Tx, repo string, j *uiJob, base, next []byte, unchanged []string) error {
+// Both running and completed checks need an unbroken chain of proofs from
+// the rendered file (checked_digest). Lose the chain if the editor cannot
+// vouch for the page and its masters, or the save touched a click target.
+func carryUIChecks(ctx context.Context, tx *store.Tx, repo string, j *uiJob, base, next []byte, unchanged []string, otherKeys ...string) error {
 	if len(base) == 0 || len(unchanged) == 0 {
-		_, err := tx.Exec(ctx, "UPDATE ui_items SET checked=false WHERE repository_id=$1 AND design_path=$2 AND checked", repo, j.Path)
+		_, err := tx.Exec(ctx, "UPDATE ui_items SET checked=false,valid_digest=NULL WHERE repository_id=$1 AND design_path=$2 AND (checked OR valid_digest IS NOT NULL)", repo, j.Path)
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE ui_items SET valid_digest=$4,
- checked=coalesce(valid_digest=$3 AND node_id=ANY($5::text[]) AND item_key<>$6
- AND item_key NOT IN (SELECT screen_key FROM ui_flows WHERE repository_id=$1 AND destination_key=$6),false)
- WHERE repository_id=$1 AND design_path=$2 AND checked`, repo, j.Path, base, next, unchanged, j.Key)
+	changed := append([]string{j.Key}, otherKeys...)
+	if _, err := tx.Exec(ctx, `UPDATE ui_items SET checked=false,valid_digest=NULL
+ WHERE repository_id=$1 AND design_path=$2 AND (checked OR valid_digest IS NOT NULL)
+ AND (valid_digest IS DISTINCT FROM $3 OR NOT (node_id=ANY($4::text[])) OR item_key=ANY($5::text[])
+ OR item_key IN (SELECT f.screen_key FROM ui_flows f
+ LEFT JOIN ui_items d ON d.repository_id=f.repository_id AND d.item_key=f.destination_key AND d.design_path=$2
+ WHERE f.repository_id=$1 AND (f.destination_key=ANY($5::text[]) OR d.node_id IS NULL OR NOT (d.node_id=ANY($4::text[])))))`, repo, j.Path, base, unchanged, changed); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, "UPDATE ui_items SET valid_digest=$4 WHERE repository_id=$1 AND design_path=$2 AND valid_digest=$3", repo, j.Path, base, next)
 	return err
 }
 
@@ -1196,10 +1268,10 @@ func beginUICheck(ctx context.Context, tx *store.Tx, c caller, req *pb.CallToolR
 	if check == nil || check.Offset != 0 || err != nil && err != errUIMaster {
 		return nil
 	}
-	return clearUIChecks(ctx, tx, c.repositoryID, []string{check.Key}, job != nil && job.Kind == "component")
+	return clearUIChecks(ctx, tx, c.repositoryID, []string{check.Key}, job != nil && job.Kind == "component", nil)
 }
 
-func clearUIChecks(ctx context.Context, tx *store.Tx, repo string, keys []string, components bool) error {
+func clearUIChecks(ctx context.Context, tx *store.Tx, repo string, keys []string, components bool, base []byte) error {
 	if len(keys) == 0 {
 		return nil
 	}
@@ -1209,7 +1281,8 @@ func clearUIChecks(ctx context.Context, tx *store.Tx, repo string, keys []string
 		}
 	}
 	// A refusal or lost browser after this point cannot leave an earlier pass.
-	_, e := tx.Exec(ctx, "UPDATE ui_items SET checked=false WHERE repository_id=$1 AND item_key=ANY($2::text[])", repo, keys)
+	// A list supplies its rendering digest before it releases the file.
+	_, e := tx.Exec(ctx, "UPDATE ui_items SET checked=false,checked_digest=$3,valid_digest=$3 WHERE repository_id=$1 AND item_key=ANY($2::text[])", repo, keys, base)
 	return e
 }
 

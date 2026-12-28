@@ -182,15 +182,6 @@ function layerContext(graph,root,id) {
 
 function flowEdits(graph,root,job) {
   const layers = pageLayers(graph,root);
-  const counts = new Map();
-  function count(parent) {
-    for (const child of parent.children || []) {
-      if (child.t==='instance') continue;
-      counts.set(child.name,(counts.get(child.name) || 0)+1);
-      count(child);
-    }
-  }
-  count(job.Capture.spec);
   const seen = new Set();
   return job.Flow.links.map(flow => {
     let source = flow.instance_id;
@@ -198,7 +189,7 @@ function flowEdits(graph,root,job) {
       const ids = layers.get(flow.layer_name) || [];
       const number = flow.layer_number || (ids.length===1 ? 1 : 0);
       source = ids[number-1];
-      if (!source || ids.length!==counts.get(flow.layer_name)) {
+      if (!source || ids.length!==job.LayerCounts?.[flow.layer_name]) {
         throw new TreeProblem('Use an exact layer_name and its layer_number in drawing order. The drawing and capture must agree.');
       }
     } else if (!flowSource(graph,root,{Masters:job.Masters,Flow:flow})) {
@@ -206,8 +197,9 @@ function flowEdits(graph,root,job) {
     }
     if (seen.has(source)) throw new TreeProblem('Name each click source only once.');
     seen.add(source);
-    const destination = job.Targets?.[flow.destination_key];
-    if (!flow.remove && graph.getNode(destination)?.type!=='FRAME') {
+    // NAVIGATE requires a top-level frame. Refuse it before changing any links.
+    const destination = job.Targets?.[flow.destination_key], target = graph.getNode(destination);
+    if (!flow.remove && (target?.type!=='FRAME' || graph.getNode(target.parentId)?.type!=='CANVAS')) {
       throw new TreeProblem('Name a destination_key for a captured screen in this drawing.');
     }
     return {source,destination,remove:flow.remove};
@@ -230,12 +222,8 @@ async function edit(graph,job,begin) {
   let id = root?.id;
   const missingDestinations = [];
   if (job.Action === 'flow') {
-    const edits = flowEdits(graph,root,job);
-    begin();
-    for (const {source,destination,remove} of edits) {
-      if (remove) removePrototypeLinks(graph,source,{trigger:'ON_CLICK'});
-      else setPrototypeLink(graph,source,{ destinationId:destination,trigger:'ON_CLICK',navigation:'NAVIGATE' });
-    }
+    // All calls on this screen must validate against the same original snapshot.
+    return { id,clicks:flowEdits(graph,root,job) };
   } else {
     // Check the original document before rendering can reuse a deleted ID.
     const retained = {...job.Deferred,...job.Links};
@@ -373,14 +361,32 @@ async function edit(graph,job,begin) {
   return { id,recreated,missingDestinations };
 }
 
-function describe(graph,job,{id,...changes}) {
+// A later call may replace or remove an earlier click. Apply every accepted
+// call in order, then verify the last change to each source after reopening.
+function applyFlows(graph,edits) {
+  const last = new Map();
+  for (const edit of edits) {
+    for (const click of edit.clicks ?? []) {
+      const {source,destination,remove} = click;
+      if (remove) removePrototypeLinks(graph,source,{trigger:'ON_CLICK'});
+      else setPrototypeLink(graph,source,{ destinationId:destination,trigger:'ON_CLICK',navigation:'NAVIGATE' });
+      last.set(source,click);
+    }
+  }
+  return last;
+}
+
+function describe(graph,job,{id,clicks,...changes},last) {
+  if (changes.error) return changes;
   const info = node => ({ node:node.id, snapshot:snapshot(graph,node), instances:instances(graph,node,job.Masters) });
   const saved = graph.getNode(id);
   if (!saved) throw Error('The saved layer changed identity.');
-  if (job.Flow) {
-    const clicks = listPrototypeLinks(graph,id).filter(l=>l.trigger==='ON_CLICK');
-    for (const {source,destination,remove} of flowEdits(graph,saved,job)) {
-      const matches = clicks.filter(l=>l.nodeId===source);
+  if (clicks) {
+    const links = listPrototypeLinks(graph,id).filter(l=>l.trigger==='ON_CLICK');
+    for (const [i,{source,destination,remove}] of flowEdits(graph,saved,job).entries()) {
+      if (source!==clicks[i].source) throw Error('The saved layer changed identity.');
+      if (last.get(source)!==clicks[i]) continue;
+      const matches = links.filter(l=>l.nodeId===source);
       if (remove ? matches.length : matches.length!==1 || matches[0].destinationId!==destination) {
         throw Error('The prototype change was not saved.');
       }
@@ -394,12 +400,15 @@ function describe(graph,job,{id,...changes}) {
 
 async function main() {
   const start = performance.now();
-  let jobs = input.Jobs ?? [input];
+  const flow = input.Action==='flow';
+  let jobs = flow ? input.Jobs : input.Jobs ?? [input];
   if (!jobs.length || jobs.length>(input.Action==='check'?64:32) || jobs.some(j=>j.Action!==input.Action)) throw Error('Incompatible drawing jobs.');
-  const fonts = jobs[0].Capture.fonts;
-  for (const job of jobs.slice(1)) {
-    if (job.Capture.fonts && JSON.stringify(job.Capture.fonts)!==JSON.stringify(fonts)) throw Error('Incompatible fonts.');
-    job.Capture.fonts = fonts;
+  if (!flow) {
+    const fonts = jobs[0].Capture.fonts;
+    for (const job of jobs.slice(1)) {
+      if (job.Capture.fonts && JSON.stringify(job.Capture.fonts)!==JSON.stringify(fonts)) throw Error('Incompatible fonts.');
+      job.Capture.fonts = fonts;
+    }
   }
   let graph = await Bun.file(file).exists() ? await load() : new SceneGraph();
   const result = {};
@@ -410,24 +419,27 @@ async function main() {
     // Reserve the writer and reopen time before the five-minute limit.
     const editUntil = performance.now()+60_000;
     for (const job of jobs) {
-      if (edits.length && performance.now()>editUntil) break;
+      if (!flow && edits.length && performance.now()>editUntil) break;
       let writing = false;
       try {
-        markForeignText(job);
+        if (!flow) markForeignText(job);
         const change = await edit(graph,job,()=>{ writing=true; });
-        if (change.error) { result.nextError=change.error; break; }
+        if (!flow && change.error) { result.nextError=change.error; break; }
         edits.push(change);
       } catch (error) {
         // Never save a partial mutation. The server can retry the exact
         // clean prefix in one turn instead of searching by bisection.
         if (writing && edits.length) return {preserved:true,retryPrefix:edits.length};
-        result.nextError=error instanceof TreeProblem ? error.message.slice(0,400) : 'The captured interface tree could not be drawn.';
+        const problem=error instanceof TreeProblem ? error.message.slice(0,400) : 'The captured interface tree could not be drawn.';
+        if (flow) { edits.push({error:problem}); continue; }
+        result.nextError=problem;
         break;
       }
     }
     if (!input.Jobs && result.nextError) return {error:result.nextError};
     jobs = jobs.slice(0,edits.length);
-    if (edits.every(e=>e.preserved)) result.preserved=true;
+    const last = flow && applyFlows(graph,edits);
+    if (edits.every(e=>e.preserved || e.error)) result.preserved=true;
     else {
       await save(graph);
       graph = null; // Release the working graph before materializing the proof.
@@ -441,7 +453,8 @@ async function main() {
       });
       if (moved.length) result.moved = Object.fromEntries(moved);
     }
-    result.drawings = edits.map((edit,i)=>describe(graph,jobs[i],edit));
+    result.drawings = edits.map((edit,i)=>describe(graph,jobs[i],edit,last));
+    if (flow) return result;
     for (const [i,d] of result.drawings.entries()) {
       if (d.error) return d;
       jobs[i].Node=d.node;

@@ -20,10 +20,11 @@ func SaveToolReceipt(ctx context.Context, tx *store.Tx, req *linkv1.CallToolRequ
 		req.GetAgentId(), req.GetStartId()); err != nil {
 		return err
 	}
-	return insertToolReceipt(ctx, tx, req, hash, reply)
+	return InsertToolReceipt(ctx, tx, req, hash, reply)
 }
 
-func insertToolReceipt(ctx context.Context, tx *store.Tx, req *linkv1.CallToolRequest, hash []byte, reply *linkv1.CallToolResponse) error {
+// InsertToolReceipt records an already installed write without pruning receipts of a newer start.
+func InsertToolReceipt(ctx context.Context, tx *store.Tx, req *linkv1.CallToolRequest, hash []byte, reply *linkv1.CallToolResponse) error {
 	encoded, err := proto.MarshalOptions{Deterministic: true}.Marshal(reply)
 	if err != nil {
 		return err
@@ -64,7 +65,7 @@ func (s *Service) finishTool(ctx context.Context, req *linkv1.CallToolRequest, f
 		if err != nil {
 			return err
 		}
-		return insertToolReceipt(ctx, tx, req, hash, reply)
+		return InsertToolReceipt(ctx, tx, req, hash, reply)
 	})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnavailable, errDatabaseUnavailable)

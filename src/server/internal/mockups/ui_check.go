@@ -33,7 +33,7 @@ type uiCheck struct {
 	links                  []uiLinkCheck
 	comparisons            []uiComparison
 	Missing                bool
-	digest                 []byte
+	digest, validDigest    []byte
 	Placement, Interaction bool
 	Renders                [][]byte
 	Regions                []uiRegion
@@ -327,7 +327,7 @@ func saveUICheck(ctx context.Context, tx *store.Tx, repo, key string, check uiCh
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5,valid_digest=$5,placement_problem=$6,picture_layers=$7,blocked_frames=$8,comparisons=$9,link_checks=$10 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest, check.Problem, check.Pictures, check.blocked, saved, links)
+	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5,valid_digest=$11,placement_problem=$6,picture_layers=$7,blocked_frames=$8,comparisons=$9,link_checks=$10 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest, check.Problem, check.Pictures, check.blocked, saved, links, check.validDigest)
 	if err != nil {
 		return err
 	}
@@ -609,6 +609,16 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 		} else if stopping {
 			return errUIStopping
 		}
+		if origin.list != "" && !origin.locked {
+			// While this check ran, only saves that proved the page unchanged
+			// could move valid_digest from the rendered file to the current one.
+			var valid bool
+			if e := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM ui_items
+ WHERE repository_id=$1 AND item_key=$2 AND NOT checked AND checked_digest=$3 AND valid_digest=$4)`, c.repositoryID, j.Key, base, current).Scan(&valid); e != nil {
+				return e
+			}
+			changed = !valid
+		}
 		if changed {
 			// Store only reusable inputs and results, never a verdict or a
 			// list receipt for a stale drawing. Their hashes are checked again
@@ -628,6 +638,7 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 		if e != nil || !sameUIPlan(j, again) {
 			return errUIScope
 		}
+		check.validDigest = current
 		if e = saveUICheck(ctx, tx, c.repositoryID, j.Key, check); e != nil {
 			return e
 		}
