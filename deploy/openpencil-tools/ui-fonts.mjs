@@ -73,7 +73,7 @@ export async function prepareTextMetrics(graph, ids, renderer) {
       const lines = paragraph.getLineMetrics().length;
       // Measure the longest explicit line without any extra breaks at the box edge.
       paragraph.layout(1e6);
-      return { lines, width: Math.ceil(paragraph.getLongestLine()) };
+      return { lines, width: paragraph.getLongestLine() };
     } finally { paragraph.delete(); }
   }
 
@@ -81,6 +81,6 @@ export async function prepareTextMetrics(graph, ids, renderer) {
     const page = measure(node);
     const { family, style } = textFontFace(node);
     const editor = bundled.file(family, style) ? measure({ ...node, fontFamily: editorFamily(family) }) : page;
-    return { width: Math.max(editor.width, page.width), lines: editor.lines, pageLines: page.lines };
+    return { width: Math.ceil(Math.max(editor.width, page.width)), pageWidth: page.width, lines: editor.lines, pageLines: page.lines };
   };
 }

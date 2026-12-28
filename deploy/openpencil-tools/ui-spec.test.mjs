@@ -159,6 +159,12 @@ test('Placement checks nested text and neighbours only when the browser supplied
     assert.match(problem(),/Caption.*instead of/);
     label[field]-=2;
   }
+  // A measured caption still has to match when the instance uses its default.
+  instance.text={};
+  instance.boxes[0].children[0].text='Read more';
+  assert.match(problem(),/Caption.*Read more/);
+  instance.text={Label:'Read'};
+  instance.boxes[0].children[0].text='Read';
   icon.x=45;
   assert.match(problem(),/Close/);
   delete instance.boxes;

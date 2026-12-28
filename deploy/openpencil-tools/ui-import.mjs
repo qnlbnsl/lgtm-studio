@@ -76,7 +76,8 @@ function placeBoxes(graph, instance, boxes, measure) {
       const right = box.align==='end' || box.align==='right';
       fields.textAutoResize = 'NONE';
       fields.textAlignHorizontal = box.align==='center' ? 'CENTER' : right ? 'RIGHT' : 'LEFT';
-      const text = wrappedText(node.text,box);
+      // A listed property can be stale. The matched box holds the words the browser painted.
+      const text = box.text ?? wrappedText(node.text,box);
       if (text!==node.text) {
         fields.text = text;
         for (const ref of node.componentPropertyReferences) {
@@ -189,6 +190,11 @@ async function edit(graph,job,begin) {
         if (fit.w>node.width) graph.updateNode(label,{x:fit.x,width:fit.w});
       }
       sizeAutoResizingText(graph,label);
+      // Rounding the longest line up can add a whole pixel to a scaled caption.
+      // A free text box can keep its measured width without moving a neighbour.
+      if (node.textAutoResize==='WIDTH_AND_HEIGHT' && node.text.includes('\n') && graph.getNode(node.parentId).layoutMode==='NONE') {
+        graph.updateNode(label,{width:measure(node).pageWidth});
+      }
     }
     flushPendingLayout(graph);
     for (const [i,boxes] of measurements.entries()) {
