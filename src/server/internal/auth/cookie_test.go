@@ -149,6 +149,7 @@ func TestReadsOneCanonicalCookie(t *testing.T) {
 		{"single secure name", []string{"__Host-lgtm_session=" + cookieToken}, secureMode, cookieToken, true},
 		{"single cross-site name", []string{"__Host-lgtm_cross_site_session=" + cookieToken}, crossSiteMode, cookieToken, true},
 
+		{"quoted", []string{CookieName + `="` + cookieToken + `"`}, plainMode, "", false},
 		{"absent", nil, plainMode, "", false},
 		{"only other cookies", []string{"a=1; b=2"}, plainMode, "", false},
 		{"empty value", []string{"lgtm_session="}, plainMode, "", false},

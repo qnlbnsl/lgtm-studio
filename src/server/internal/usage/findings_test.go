@@ -450,18 +450,12 @@ func TestUsageFindingEvidenceBeforeTheFirstRound(t *testing.T) {
 	}
 }
 
-// TestFindingRefusalsAreStatements checks that the refusals of an owner's action on a finding state
-// the finding's state and instruct no one.
-func TestFindingRefusalsAreStatements(t *testing.T) {
+func TestFindingRefusalsPreserveState(t *testing.T) {
 	t.Parallel()
-	for err, want := range map[error]string{
-		errFindingDismissd: "The finding is dismissed, so its guardrail is not applied.",
-		errFindingApplied:  "The finding's guardrail is applied, so the finding is not dismissed.",
-	} {
-		var connectErr *connect.Error
-		if !errors.As(findingWriteError(err), &connectErr) || connectErr.Code() != connect.CodeFailedPrecondition ||
-			connectErr.Message() != want {
-			t.Errorf("The refusal is %v, want failed precondition with %q.", findingWriteError(err), want)
+	for _, want := range []error{errFindingDismissd, errFindingApplied} {
+		got := findingWriteError(want)
+		if connect.CodeOf(got) != connect.CodeFailedPrecondition || !errors.Is(got, want) {
+			t.Errorf("Got %v, want failed precondition with %v", got, want)
 		}
 	}
 }

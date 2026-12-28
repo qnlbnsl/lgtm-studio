@@ -12,11 +12,11 @@ import (
 func TestPublicFileListsDispatchInputs(t *testing.T) {
 	t.Parallel()
 	inputs := []*linkv1.DispatchInput{
-		{Name: "channel", Type: "choice", Required: true, Options: []string{"preview", "stable"}},
+		{Name: "channel", Description: "The release channel.", Type: "choice", Required: true, Options: []string{"preview", "stable"}},
 		{Name: "dry_run", Type: "boolean", DefaultValue: structpb.NewBoolValue(false)},
 	}
 	want := &lgtmv1.ActionFile{DispatchInputs: []*lgtmv1.DispatchInput{
-		{Name: "channel", Type: "choice", Required: true, Options: []string{"preview", "stable"}},
+		{Name: "channel", Description: "The release channel.", Type: "choice", Required: true, Options: []string{"preview", "stable"}},
 		{Name: "dry_run", Type: "boolean", DefaultValue: structpb.NewBoolValue(false)},
 	}}
 	if got := publicFile(&linkv1.ActionFile{DispatchInputs: inputs}); !proto.Equal(got, want) {

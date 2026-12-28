@@ -56,17 +56,16 @@ func TestMain(m *testing.M) {
 	if len(os.Args) >= 2 && os.Args[1] == sandbox.ProbeRole {
 		main()
 	}
+	if mode := os.Getenv("LGTM_TEST_LINK_COMMAND_PROCESS"); mode != "" {
+		runCommandProcess(mode)
+	}
+	if path := os.Getenv(sprint5ClientConfig); path != "" {
+		runGuardClient(path)
+	}
 	os.Exit(m.Run())
 }
 
-// TestLinkCommandProcess enters main in a subprocess so exit status, signals
-// and standard input cross the same boundary as they do in the installer.
-func TestLinkCommandProcess(t *testing.T) {
-	// Serial. This case replaces the process arguments.
-	mode := os.Getenv("LGTM_TEST_LINK_COMMAND_PROCESS")
-	if mode == "" {
-		t.Skip("subprocess entry")
-	}
+func runCommandProcess(mode string) {
 	for i, arg := range os.Args {
 		if arg != "--" {
 			continue
@@ -87,7 +86,7 @@ func TestLinkCommandProcess(t *testing.T) {
 		}
 		main()
 	}
-	t.Fatal("the subprocess did not receive the command arguments")
+	os.Exit(98)
 }
 
 type processLog struct {
@@ -158,7 +157,7 @@ func startLinkCommand(t *testing.T, dir, mode string, in io.Reader, args ...stri
 		cancel()
 		t.Fatal("could not find the command fixture program")
 	}
-	cmd := exec.CommandContext(ctx, executable, append([]string{"-test.run=^TestLinkCommandProcess$", "--"}, args...)...)
+	cmd := exec.CommandContext(ctx, executable, append([]string{"--"}, args...)...)
 	cmd.Args[0] = "lgtm-runner"
 	cmd.Env = append(os.Environ(), "LGTM_TEST_LINK_COMMAND_PROCESS="+mode,
 		"LGTM_RUNNER_STATE_DIR="+dir, "HOME="+filepath.Dir(dir), "PATH=", "GORACE=atexit_sleep_ms=0")

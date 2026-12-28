@@ -102,7 +102,7 @@ func TestLinkCommandAttemptsAcrossReconnect(t *testing.T) {
 			testCompletedScanReplay(t, tc.age)
 		})
 	}
-	t.Run("revision one receipt", parallel(testLegacyScanReplay))
+
 }
 
 func testCompletedScanReplay(t *testing.T, age time.Duration) {

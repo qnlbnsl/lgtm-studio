@@ -387,7 +387,7 @@ func TestProjectWatchSessionExpiry(t *testing.T) {
 		db := newProjectWatchStore(t, nil)
 		sessions := auth.NewSessions(db, auth.Password{})
 		client, _ := serveProjectWatch(t, db, sessions, t.Context())
-		requireProjectWatchEnd(t, openProjectWatch(t, client), "opening without a verified session", "")
+		requireProjectWatchEnd(t, openProjectWatch(t, client), "opening without a verified session", "Sign in to continue.")
 	})
 
 	for _, reason := range []string{"expiry", "revocation"} {
@@ -418,7 +418,7 @@ func TestProjectWatchSessionExpiry(t *testing.T) {
 				return insertWatchRepository(ctx, tx, repo)
 			})
 			requireProjectWatchEnd(t, stream, reason, "Sign in again to reopen this watch.")
-			requireProjectWatchEnd(t, openProjectWatch(t, client), "reopening with a stale verifier", "")
+			requireProjectWatchEnd(t, openProjectWatch(t, client), "reopening with a stale verifier", "Sign in to continue.")
 		})
 	}
 }

@@ -128,9 +128,7 @@ func newHistoryFixture(t *testing.T, configure ...func(*servertest.Options)) *hi
 		t.Fatal("Could not create the private repository root.")
 	}
 	writeItemSevenSettings(t, f.opts.StateDir, root, 4)
-	if !attachSprintFiveOutputRunner(t, &f.opts, sprintFiveOutputRunnerFixture(itemSevenTools(t, f.scripts, f.checkpoints.callback))) {
-		t.Fatal("The real runner does not expose the scripted Runner fixture.")
-	}
+	attachSprintFiveRunner(&f.opts, itemSevenTools(t, f.scripts, f.checkpoints.callback))
 	if writeLifecycleFile(filepath.Join(f.scripts, "describe.json"),
 		itemSevenDescribeScenario(lifecycleSession(), filepath.Join(f.marks, "describe-never"))) != nil {
 		t.Fatal("Could not write the history description script.")

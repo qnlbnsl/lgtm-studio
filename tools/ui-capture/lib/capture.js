@@ -33,7 +33,7 @@
   }
 
   // `k` is how much larger or smaller than the style the browser shows the element.
-  function shadows(css, k = 1) {
+  function shadows(css, k = 1, across = k, down = k) {
     if (!css || css === 'none') return null;
     const parts = []; let depth = 0, cur = '';
     for (const ch of css) {
@@ -48,7 +48,7 @@
       const c = color(col && col[0]);
       if (!c) return null;
       const [x, y, blur = 0, spread = 0] = nums;
-      return `${inset ? 'inset ' : ''}${[x, y, blur, spread].map((v) => R(v * k)).join(' ')} ${c}`;
+      return `${inset ? 'inset ' : ''}${[x * across, y * down, blur * k, spread * k].map(R).join(' ')} ${c}`;
     }).filter(Boolean);
     return out.length ? out.join(', ') : null;
   }
@@ -64,8 +64,9 @@
   };
   // The whole-number ascent and descent that the browser gives the letters of a font at one size.
   const ascents = {};
-  function ascent(cs, font, weight, size) {
-    const key = [font, weight, cs.fontStyle === 'italic' ? 'italic' : 'normal', R(size)].join('|');
+  // The browser takes the whole numbers before it scales a box.
+  function ascent(cs, font, weight, size, scale = 1) {
+    const key = [font, weight, cs.fontStyle === 'italic' ? 'italic' : 'normal', R(size * scale)].join('|');
     if (ascents[key]) return;
     const line = document.createElement('div'), run = document.createElement('span'), mark = document.createElement('i');
     line.style.cssText = 'all:initial;position:absolute;visibility:hidden;white-space:pre;text-rendering:geometricPrecision;font-family:' + cs.fontFamily + ';font-size:' + cs.fontSize + ';font-weight:' + cs.fontWeight + ';font-style:' + cs.fontStyle;
@@ -73,7 +74,7 @@
     run.append('x', mark); line.append(run); document.body.append(line);
     const box = run.getBoundingClientRect(), base = mark.getBoundingClientRect().bottom;
     line.remove();
-    ascents[key] = [R(base - box.top), R(box.bottom - base)];
+    ascents[key] = [R((base - box.top) * scale), R((box.bottom - base) * scale)];
   }
   // How wide each text is on one line in the parts of a style that the drawing gets too. What it does not get, such
   // as the word spacing, is then in the difference to the browser's width. `more` names such parts to measure
@@ -393,7 +394,7 @@
   }
   function textLines(shown, lines, el, cs, fix) {
     const drawn = face(cs.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''), cs.fontWeight);
-    ascent(cs, drawn.font, drawn.weight, parseFloat(cs.fontSize));
+    ascent(cs, drawn.font, drawn.weight, parseFloat(cs.fontSize), scaleOf(el));
     const pitch = parseFloat(cs.lineHeight);
     // An empty line has no letters to measure, only the distance between its neighbours.
     if (/^(pre|break)/.test(cs.whiteSpace) && pitch) for (let i = lines.length - 1; i > 0; i--) {
@@ -405,11 +406,12 @@
     const left = Math.min(...lines.map((l) => l.left));
     const right = Math.max(...lines.map((l) => l.right));
     const top = lines[0].top, bottom = lines[lines.length - 1].bottom;
-    const size = parseFloat(cs.fontSize);
+    // The letters of a scaled box are as large as the browser draws them.
+    const scale = scaleOf(el), size = parseFloat(cs.fontSize) * scale;
     const contentH = (bottom - top) / lines.length;
     // The browser counts in steps of 1/64 pixel and drops the rest, so its lines are a little closer than
     // the style says. Over many lines that is a whole pixel, so the distance is measured.
-    const styled = cs.lineHeight === 'normal' ? contentH : Math.floor(parseFloat(cs.lineHeight) * 64) / 64;
+    const styled = cs.lineHeight === 'normal' ? contentH : Math.floor(parseFloat(cs.lineHeight) * 64) / 64 * scale;
     const pace = lines.length > 1 && lines.at(-1).end >= 0 ? (lines.at(-1).top - lines[0].top) / (lines.length - 1) : styled;
     const lh = Math.abs(pace - styled) < 0.5 ? pace : styled;
     // The line box is centred on the glyph box of the first line.
@@ -433,7 +435,7 @@
     let lsAdd = 0;
     if (lines.length === 1 && !trunc && text.length > 1) {
       const [geo] = advances(cs, [text]);
-      const diff = (right - left) - geo;
+      const diff = (right - left) - geo * scale;
       if (Math.abs(diff) >= 0.5 && Math.abs(diff) <= 0.06 * (right - left)) lsAdd = diff / text.length;
     }
     return [{
@@ -441,34 +443,34 @@
       t: 'text', name: text.length > 24 ? text.slice(0, 24) + '…' : text, text,
       ax: left + scrollX, ay: lineTop + scrollY, w: trunc ? tw : right - left, h: lh * lines.length, lines: lines.length,
       ...face(families[0], cs.fontWeight), families, size, italic: cs.fontStyle === 'italic',
-      lh: P(lh), ls: R((cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing)) + lsAdd),
-      color: color(cs.color) || '#00000000', align: cs.textAlign === 'start' ? 'left' : cs.textAlign,
-      ...decoration(el, cs, size), features: features(cs),
+      lh: P(lh), ls: R((cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing) * scale) + lsAdd),
+      color: color(cs.webkitTextFillColor) || '#00000000', align: cs.textAlign === 'start' ? 'left' : cs.textAlign,
+      ...decoration(el, cs, size, scale), features: features(cs),
     }];
   }
   // A link's line belongs to the link, also under a word that has its own element inside it.
-  function decoration(el, cs, size) {
+  function decoration(el, cs, size, scale = 1) {
     let from = cs;
     for (let a = el; from.textDecorationLine === 'none' && getComputedStyle(a).display === 'inline' && a.parentElement; from = getComputedStyle(a)) a = a.parentElement;
     const deco = from.textDecorationLine;
     if (!deco || deco === 'none') return { deco: null };
     // Chromium's own rule: the whole pixels in a tenth of the letters' size, and half of that tenth below the baseline.
-    const px = (value, otherwise) => Number.isFinite(parseFloat(value)) ? parseFloat(value) : otherwise;
+    const px = (value, otherwise) => Number.isFinite(parseFloat(value)) ? parseFloat(value) * scale : otherwise;
     const wide = px(from.textDecorationThickness, size / 10), thick = Math.max(1, Math.floor(wide));
     const line = color(from.textDecorationColor);
     return { deco, decoWidth: thick, decoOffset: px(from.textUnderlineOffset, Math.max(1, Math.ceil(wide / 2))),
-      ...(line && line !== color(cs.color) && { decoColor: line }) };
+      ...(line && line !== color(cs.webkitTextFillColor) && { decoColor: line }) };
   }
 
   function formText(el, cs) {
     // The text of an input, textarea or select is not a text node: read its value, or its placeholder.
     const tag = el.tagName;
-    let text = '', col = cs.color;
+    let text = '', col = cs.webkitTextFillColor;
     if (tag === 'SELECT') text = el.selectedOptions[0]?.textContent || '';
     else if (tag === 'INPUT' && ['checkbox', 'radio', 'range', 'file', 'hidden', 'button', 'submit'].includes(el.type)) return [];
     else {
       text = el.type === 'password' && el.value ? '•'.repeat(el.value.length) : el.value;
-      if (!text && el.placeholder) { text = el.placeholder; col = getComputedStyle(el, '::placeholder').color; }
+      if (!text && el.placeholder) { text = el.placeholder; col = getComputedStyle(el, '::placeholder').webkitTextFillColor; }
     }
     const r = el.getBoundingClientRect(), size = parseFloat(cs.fontSize), side = (name) => parseFloat(cs['padding' + name]) + parseFloat(cs['border' + name + 'Width']);
     // The browser keeps its own room around the text of a list that it draws itself.
@@ -608,14 +610,38 @@
     const points = [[x, y], [x + u, y + v], [x - v, y + u]].map(([a, b]) => { const p = m.transformPoint({ x: a, y: b }); return [P(p.x), P(p.y)]; });
     return { linear, points, stops: stops.map((s) => { const c = getComputedStyle(s); return { at: P(s.offset.baseVal), color: color(c.stopColor) ?? '#00000000', opacity: +c.stopOpacity }; }) };
   }
+  // The colour that a mark takes from its line. When the line has the colour of its text, the browser gives the mark the
+  // colour of the text around the mark instead, and this is then empty.
+  function own(shape, s, name) {
+    const paint = s[name], style = shape.getAttribute('style');
+    if (paint !== s.color) return paint;
+    try {
+      shape.style.setProperty('color', paint === 'rgb(1, 2, 3)' ? '#000' : 'rgb(1, 2, 3)', 'important');
+      return s[name] === paint ? paint : undefined;
+    } finally { style === null ? shape.removeAttribute('style') : shape.setAttribute('style', style); }
+  }
+  // The marks at the start and at the end of a line, such as an arrow: the shapes of each, and the matrix that puts them there.
+  function arrows(shape, s) {
+    const all = shape.getTotalLength?.();
+    if (!(all > 0)) return [];
+    return [['markerStart', 0], ['markerEnd', all]].flatMap(([name, at]) => {
+      const mark = document.getElementById(/^url\("?#(.+?)"?\)/.exec(s[name])?.[1]);
+      if (mark?.tagName !== 'marker') return [];
+      const step = Math.min(0.1, all / 100), end = shape.getPointAtLength(at), from = shape.getPointAtLength(at ? at - step : 0), to = shape.getPointAtLength(at || step);
+      const turned = mark.orientType.baseVal === 2 ? mark.orientAngle.baseVal.value : Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI + (!at && mark.getAttribute('orient') === 'auto-start-reverse' ? 180 : 0);
+      const view = mark.viewBox.baseVal, [w, h] = [mark.markerWidth.baseVal.value, mark.markerHeight.baseVal.value], unit = mark.markerUnits.baseVal === 2 ? parseFloat(s.strokeWidth) : 1;
+      const m = new DOMMatrix().translate(end.x, end.y).rotate(turned).scale(unit * (view?.width && view.height ? Math.min(w / view.width, h / view.height) : 1)).translate(-mark.refX.baseVal.value, -mark.refY.baseVal.value);
+      return [{ matrix: `matrix(${[m.a, m.b, m.c, m.d, m.e, m.f].map(P).join(' ')})`, parts: [...mark.children].map((src) => ({ src, dst: src.cloneNode(true) })) }];
+    });
+  }
   function svgSpec(el, cs) {
     const r = el.getBoundingClientRect(), gradients = [], scale = el.viewBox.baseVal?.width ? r.width / el.viewBox.baseVal.width : 1;
-    const clone = el.cloneNode(true), cut = [];
-    const resolve = (src, dst) => {
+    const clone = el.cloneNode(true), cut = [], heads = [];
+    const resolve = (src, dst, line) => {
       const s = getComputedStyle(src);
       for (const a of ['stroke', 'fill']) {
         // The painted colour may come from the style sheet, and an attribute may name the text colour.
-        const paint = s[a];
+        const paint = /^context-/.test(s[a]) && line ? line[s[a] === 'context-fill' ? 'fill' : 'stroke'] ?? s.color : s[a];
         if (paint && !paint.startsWith('url')) dst.setAttribute(a, paint === 'none' ? 'none' : color(paint) || 'none');
         // The design tool reads one colour here. It is the number of a gradient, which then takes its place.
         const gradient = src.getTotalLength && paint?.startsWith('url') && gradientOf(src, paint, el, scale);
@@ -632,9 +658,22 @@
       }
       const lines = dashes(src, s);
       if (lines !== null) cut.push([dst, lines]);
-      [...src.children].forEach((c, i) => dst.children[i] && resolve(c, dst.children[i]));
+      if (src.tagName !== 'marker') for (const head of arrows(src, s)) {
+        head.parts.forEach((part) => resolve(part.src, part.dst, { fill: own(src, s, 'fill'), stroke: own(src, s, 'stroke') }));
+        heads.push([dst, head]);
+      }
+      [...src.children].forEach((c, i) => dst.children[i] && resolve(c, dst.children[i], line));
     };
     resolve(el, clone);
+    // The design tool does not know the marks at the ends of a line, so they become shapes of the icon.
+    for (const [shape, { matrix, parts }] of heads) {
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.setAttribute('transform', [shape.getAttribute('transform'), matrix].filter(Boolean).join(' '));
+      if (shape.hasAttribute('opacity')) g.setAttribute('opacity', shape.getAttribute('opacity'));
+      g.append(...parts.map((part) => part.dst));
+      shape.after(g);
+    }
+    clone.querySelectorAll('marker').forEach((n) => n.remove());
     for (const [shape, d] of cut) {
       const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       for (const { name, value } of shape.attributes) if (/^(stroke(-width|-linecap|-linejoin|-opacity)?|opacity|transform)$/.test(name)) line.setAttribute(name, value);
@@ -743,14 +782,17 @@
     return [new DOMMatrixReadOnly(cs.transform === 'none' ? '' : cs.transform), x, y];
   }
   function transformed(el) {
-    if (!el) return 1;
+    if (!el) return [1, 1];
     if (scales.has(el)) return scales.get(el);
-    const [m, x, y] = transformOf(getComputedStyle(el));
-    const k = Math.sqrt(Math.abs((m.a * m.d - m.b * m.c) * x * y)) * transformed(el.parentElement);
+    const [m, x, y] = transformOf(getComputedStyle(el)), [across, down] = transformed(el.parentElement);
+    const k = [Math.hypot(m.a, m.b) * Math.abs(x) * across, Math.hypot(m.c, m.d) * Math.abs(y) * down];
     scales.set(el, k);
     return k;
   }
-  const scaleOf = (el) => transformed(el) * (el.currentCSSZoom ?? 1);
+  const natural = (el) => transformed(el).every((k) => Math.abs(k - 1) < 1e-6);
+  // The scale along each axis, and one number for what has no direction of its own, such as the size of letters.
+  const scalesOf = (el) => transformed(el).map((k) => k * (el.currentCSSZoom ?? 1));
+  const scaleOf = (el) => { const [x, y] = scalesOf(el); return x === y ? x : Math.sqrt(x * y); };
   function paintOf(el, cs, r) {
     const bg = color(cs.backgroundColor);
     const bi = cs.backgroundImage !== 'none';
@@ -778,14 +820,14 @@
     }
     const hasB = bw.t || bw.r || bw.b || bw.l;
     const bcol = bc.t || bc.r || bc.b || bc.l, shown = ['t', 'r', 'b', 'l'].filter((k) => bw[k]).map((k) => bc[k]);
-    const k = scaleOf(el), short = Math.min(r.width, r.height);
-    const radius = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map((c) => cs['border' + c + 'Radius']).map((v) => Math.min((parseFloat(v) || 0) * (/^[\d.]+%/.test(v) ? short / 100 : k), short / 2));
-    if (k !== 1) for (const side in bw) bw[side] = R(bw[side] * k);
+    const k = scaleOf(el), [across, down] = scalesOf(el), short = Math.min(r.width, r.height);
+    const radius = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map((c) => cs['border' + c + 'Radius']).map((v) => Math.min((parseFloat(v) || 0) * (/^[\d.]+%/.test(v) ? short / 100 : Math.min(across, down)), short / 2));
+    if (across !== 1 || down !== 1) for (const side in bw) bw[side] = R(bw[side] * (/[lr]/.test(side) ? across : down));
     // Dashes and dots. The design tool has one kind of line and one colour for all sides of a box.
     const broken = Object.fromEntries(Object.keys(bw).map((k) => [k, !plain && bw[k] ? /^(dashed|dotted)$/.exec(cs['border' + halves[k] + 'Style'])?.[0] ?? null : null]));
     const kinds = new Set(Object.keys(bw).filter((k) => bw[k]).map((k) => broken[k])), mixed = kinds.size > 1, [dash] = kinds;
     return {
-      bg, rasterBg: bi, shadow: shadows(cs.boxShadow, k), radius: radius.some((v) => v) ? radius.map(R) : plain ? [1, 1, 1, 1] : null,
+      bg, rasterBg: bi, shadow: shadows(cs.boxShadow, k, across, down), radius: radius.some((v) => v) ? radius.map(R) : plain ? [1, 1, 1, 1] : null,
       border: hasB ? { w: bw, color: (bw.t && bc.t) || (bw.r && bc.r) || (bw.b && bc.b) || (bw.l && bc.l) || bcol, ...(dash && !mixed && { dash }) } : null, broken,
       colors: !plain && (mixed || ['t', 'r', 'b', 'l'].some((k) => bw[k] && (bc[k] !== shown[0] || inner[k] !== shown[0]))) ? [bc, inner] : null,
     };
@@ -905,27 +947,64 @@
   // The browser puts the box of a scaled element on a whole pixel before it scales it, and its measures do not say so.
   function walk(el, ctx) {
     const nodes = walkOne(el, ctx);
-    if (el.nodeType !== 1 || Math.abs(transformed(el) - 1) < 1e-6 || transformed(el.parentElement) !== 1) return nodes;
+    if (el.nodeType !== 1 || natural(el) || !natural(el.parentElement)) return nodes;
     const cs = getComputedStyle(el), r = el.getBoundingClientRect(), [m, x, y] = transformOf(cs);
     if (m.b || m.c || cs.rotate !== 'none' || cs.translate !== 'none') return nodes;
-    const [ox, oy] = cs.transformOrigin.split(' ').map(parseFloat), off = (v) => P(Math.round(v) - v);
+    const [ox, oy] = cs.transformOrigin.split(' ').map(parseFloat), off = (v) => P(Math.round(v) - v), scale = transformed(el);
     const dx = off(r.left + scrollX - m.e * x - ox * (1 - m.a * x)), dy = off(r.top + scrollY - m.f * y - oy * (1 - m.d * y));
-    (function move(list) { for (const n of list) { n.ax += dx; n.ay += dy; if (n.scaled) n.scaled = [dx, dy]; if (n.whole) { n.whole.ax += dx; n.whole.ay += dy; } move(n.children || []); } })(nodes);
+    (function move(list) { for (const n of list) { n.ax += dx; n.ay += dy; if (n.scaled) n.scaled = [dx, dy, ...(n.scaled[2] === scale[0] && n.scaled[3] === scale[1] ? [n.ax - r.left - scrollX - dx, n.ay - r.top - scrollY - dy, ...scale] : [])]; if (n.whole) { n.whole.ax += dx; n.whole.ay += dy; } move(n.children || []); } })(nodes);
     return nodes;
   }
-  // A dialog or a menu that is fixed to the window stands above the page, also when the part of the page that opened
-  // it is scrolled away or cuts off what lies outside of it. Such an element is drawn on the page itself.
+  // Whether the parts of an element are painted together, so that none of them can lie above a box beside it.
+  const layered = (cs) => cs.position === 'fixed' || cs.position === 'sticky' || cs.position !== 'static' && cs.zIndex !== 'auto' || +cs.opacity < 1 ||
+    [cs.transform, cs.scale, cs.rotate, cs.translate, cs.filter, cs.backdropFilter, cs.perspective, cs.clipPath, cs.maskImage].some((v) => v && v !== 'none') ||
+    cs.isolation === 'isolate' || cs.mixBlendMode !== 'normal' || /paint|layout|strict|content/.test(cs.contain) || /transform|opacity|filter|perspective/.test(cs.willChange);
+  // A dialog or a menu that is fixed to the window can be opened inside a part of the page that is scrolled away or
+  // that cuts off what lies outside of it. The browser does not cut such an element, so it is drawn on the part that
+  // sets the order of what lies on top of each other. The other fixed elements move with it, so that one of them
+  // which stands above still does.
   function floating() {
-    const cut = (cs) => [cs.overflowX, cs.overflowY].some((v) => v !== 'visible');
-    return new Set([...document.body.querySelectorAll('*')].filter((el) => {
-      if (!el.matches(':modal, :popover-open') && (getComputedStyle(el).position !== 'fixed' || el.offsetParent)) return false;
-      const r = el.getBoundingClientRect();
+    const found = new Map(), fixed = [], top = [], all = [...document.body.querySelectorAll('*')], at = new Map(all.map((el, i) => [el, i]));
+    const onTop = (el) => Element.prototype.matches.call(el, ':modal, :popover-open');
+    const order = (cs) => cs.position !== 'static' && parseInt(cs.zIndex, 10) || 0.5;
+    // A placed component holds what is inside of it already.
+    const placed = (el) => { for (let a = el.parentElement; a; a = a.parentElement) if (instances.get(a)) return true; return false; };
+    for (const el of all) {
+      if (onTop(el)) { if (!placed(el)) top.push(el); continue; }
+      const own = getComputedStyle(el);
+      if (own.position !== 'fixed' || el.offsetParent || skipped(el, own) || placed(el)) continue;
+      // The orders of the parts around the element, from the outside to the inside, decide between two of them.
+      const r = el.getBoundingClientRect(), inside = [], path = [[order(own), at.get(el)]];
+      let place = null, shown = 1;
       for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
-        const cs = getComputedStyle(a), b = a.getBoundingClientRect();
-        if (cs.display !== 'contents' && cut(cs) && (r.left < b.left || r.right > b.right || r.top < b.top || r.bottom > b.bottom)) return true;
+        const cs = getComputedStyle(a), b = a.getBoundingClientRect(), last = onTop(a);
+        // The nearest part with an order of its own holds the element, unless something further out cuts it off.
+        if (last || layered(cs)) { place ??= { key: path[0][0], fade: 1, cut: false }; place.host ??= a; path.unshift([order(cs), at.get(a)]); }
+        shown *= +cs.opacity;
+        if (cs.display !== 'contents') {
+          const cuts = cs.overflowX !== 'visible' || cs.overflowY !== 'visible';
+          if (cuts && (r.left < b.left || r.right > b.right || r.top < b.top || r.bottom > b.bottom || inside.some((box) => !intersects(box, b)))) place = { key: path[0][0], fade: shown, cut: true, over: last && a };
+          inside.push(b);
+        }
+        if (last) break;
       }
-      return false;
-    }));
+      place ??= { key: path[0][0], fade: 1, cut: false };
+      place.host ??= document.body;
+      fixed.push([el, place, path.flat()]);
+    }
+    // These stand above everything else, the one that was opened last on top. The page can only be asked which one it hits.
+    const over = (a, b) => {
+      const r = a.getBoundingClientRect(), q = b.getBoundingClientRect();
+      const hit = document.elementsFromPoint((Math.max(r.left, q.left) + Math.min(r.right, q.right)) / 2, (Math.max(r.top, q.top) + Math.min(r.bottom, q.bottom)) / 2);
+      const [i, k] = [a, b].map((el) => { const n = hit.findIndex((h) => el.contains(h)); return n < 0 ? Infinity : n; });
+      return i === k ? 0 : i < k ? 1 : -1;
+    };
+    top.sort(over).forEach((el, i) => found.set(el, { host: document.body, key: 1e9 + i, fade: 1 }));
+    if (fixed.some(([, place]) => place.cut)) {
+      fixed.sort(([, , a], [, , b]) => { const i = a.findIndex((v, k) => v !== b[k]); return i < 0 ? a.length - b.length : i >= b.length ? 1 : a[i] - b[i]; });
+      for (const [el, place] of fixed) found.set(el, place.over ? { ...place, key: (found.get(place.over)?.key ?? 1e9) + 0.5 } : place);
+    }
+    return found;
   }
   function walkOne(el, ctx) {
     // Returns an array of specs: a flattened element returns its children's specs.
@@ -937,7 +1016,11 @@
     const r = el.getBoundingClientRect();
     if (cs.display !== 'contents' && (r.width === 0 && r.height === 0) && !el.firstElementChild) return [];
     if (cs.display !== 'contents' && !intersects(r, ctx.clip)) return [];
-    if (tag === 'svg' || tag === 'SVG') return [svgSpec(el, cs)];
+    if (tag === 'svg' || tag === 'SVG') {
+      // One that only holds definitions draws nothing, and the design tool refuses it.
+      const icon = svgSpec(el, cs);
+      return /<(path|circle|ellipse|line|polygon|polyline|rect|text|image|use|foreignObject)[\s>]/.test(icon.markup.replace(/<defs[^]*?<\/defs>/g, '')) ? [icon] : [];
+    }
     const abspos = cs.position === 'absolute' || cs.position === 'fixed';
     // A screen-reader label clipped to an empty rectangle paints no letters.
     if (ctx.measuring && !ctx.unseen && (abspos && cs.clip === 'rect(0px, 0px, 0px, 0px)' || cs.clipPath === 'inset(50%)')) return walk(el, { ...ctx, unseen: true }).map((n) => ({ ...n, unseen: true }));
@@ -960,7 +1043,7 @@
       return [f, ...outline(el, cs, r)];
     }
     const p = paintOf(el, cs, r);
-    const opacity = +cs.opacity;
+    const opacity = +cs.opacity * (ctx.lifted === el ? ctx.floating.get(el).fade : 1);
     const clips = ['hidden', 'auto', 'scroll', 'clip'].includes(cs.overflowX) || ['hidden', 'auto', 'scroll', 'clip'].includes(cs.overflowY);
     // The window takes the scrolling of the body, so the body itself cuts nothing off.
     const open = ctx.floating && el === document.body && getComputedStyle(document.documentElement).overflow === 'visible';
@@ -982,6 +1065,9 @@
     }
     // Children.
     const kids = [];
+    if (!ctx.top || layered(cs)) ctx = { ...ctx, top: { kids, clip: ctx.top?.clip ?? ctx.clip } };
+    const table = /^(inline-)?table$/.test(cs.display);
+    if (table) ctx = { ...ctx, lines: [] };
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') kids.push(...formText(el, cs));
     else {
       let run = [];
@@ -992,20 +1078,26 @@
           flush();
           // Paint order: a positioned box paints above the boxes of its non-positioned siblings, and z-index orders the rest.
           const ns = getComputedStyle(n), z = parseInt(ns.zIndex, 10), key = ns.position === 'static' ? 0 : (Number.isFinite(z) ? (z === 0 ? 0.5 : z) : 0.5);
-          for (const item of walk(n, { ...ctx, clip: childClip })) { item.paint = key; kids.push(item); }
+          // A box that is fixed to the window with an order of its own paints above everything around the boxes that hold
+          // it, and none of those cuts it. So a dialog lies on the whole page and not only on its own part.
+          const lift = !ctx.measuring && ns.position === 'fixed' && key > 0.5 && kids !== ctx.top.kids;
+          for (const item of walk(n, { ...ctx, clip: lift ? ctx.top.clip : childClip })) {
+            // The parts of a box that leaves no layer of its own keep their order, unless the browser paints them together.
+            item.paint = layered(ns) ? key : item.paint || key;
+            if (lift) { item.absolute = true; ctx.top.kids.push(item); } else kids.push(item);
+          }
         }
       }
       flush();
-      if (el === document.body) for (const n of ctx.floating ?? []) {
-        const z = n.matches(':modal, :popover-open') ? 1e9 : parseInt(getComputedStyle(n).zIndex, 10) || 0.5;
-        for (const item of walk(n, { ...ctx, lifted: n })) kids.push({ ...item, paint: z, absolute: true });
+      for (const [n, { host, key }] of ctx.floating ?? []) {
+        if (host === el) for (const item of walk(n, { ...ctx, clip: childClip, lifted: n })) { item.paint = key; item.absolute = true; kids.push(item); }
       }
       if (el.shadowRoot) { /* not used by the site */ }
     }
     // Absolutely positioned ::before and ::after boxes with a fill (switch knobs, dots) become frames.
     for (const pe of ['::before', '::after']) {
       const ps = getComputedStyle(el, pe);
-      if (ps.content === 'none' || ps.content === 'normal' || ps.position !== 'absolute') continue;
+      if (ps.content === 'none' || ps.content === 'normal' || ps.display === 'none' || ps.position !== 'absolute') continue;
       let pw = parseFloat(ps.width), ph = parseFloat(ps.height);
       if (!(pw > 0 && ph > 0)) continue;
       if (ps.boxSizing === 'content-box') {
@@ -1023,17 +1115,19 @@
       kids.push({ t: 'frame', name: 'pseudo' + pe, ax: r.left + scrollX + bl + left + tx, ay: r.top + scrollY + bt + top + ty, w: pw, h: ph, children: [], absolute: true,
         bg: pp.bg, shadow: pp.shadow, radius: pp.radius, border: pp.border, opacity: +ps.opacity, clip: false, layout: null, raster: null });
     }
-    // Two cells share a collapsed border. The browser draws it across the edge between them, half in each.
+    // Two cells share a collapsed border. The browser draws it across the edge between them, half in each,
+    // and above the colour of both. So the lines are layers of the table, after its cells.
     if (cs.display === 'table-cell' && cs.borderCollapse === 'collapse' && p.border) {
       const { w } = p.border, ax = r.left + scrollX, ay = r.top + scrollY;
       for (const [side, k, box] of [['Top', 't', [ax, ay - w.t / 2, r.width, w.t]], ['Bottom', 'b', [ax, ay + r.height - w.b / 2, r.width, w.b]],
         ['Left', 'l', [ax - w.l / 2, ay, w.l, r.height]], ['Right', 'r', [ax + r.width - w.r / 2, ay, w.r, r.height]]]) {
-        if (w[k]) kids.push({ t: 'frame', name: 'border ' + side.toLowerCase(), ax: box[0], ay: box[1], w: box[2], h: box[3], children: [], absolute: true,
+        if (w[k]) (ctx.lines ?? kids).push({ t: 'frame', name: 'border ' + side.toLowerCase(), ax: box[0], ay: box[1], w: box[2], h: box[3], children: [], absolute: true,
           bg: p.broken[k] ? null : color(cs['border' + side + 'Color']), raster: null, shadow: null, radius: null, opacity: 1, clip: false, layout: null,
           border: p.broken[k] ? { w: { t: 0, r: 0, b: 0, l: 0, [k]: w[k] }, color: color(cs['border' + side + 'Color']), dash: p.broken[k] } : null });
       }
       p.border = null;
     }
+    if (table) kids.push(...ctx.lines);
     const native = p.border && !p.rasterBg && nativeButton(el, cs);
     // The browser starts the box of a group of fields at the middle of its title, and leaves the border out behind it.
     const legend = tag === 'FIELDSET' && [...el.children].find((n) => { const s = n.tagName === 'LEGEND' && getComputedStyle(n); return s && s.display !== 'none' && s.float === 'none' && !/^(absolute|fixed)$/.test(s.position); });
@@ -1042,8 +1136,10 @@
       const l = legend.getBoundingClientRect(), down = Math.max(0, (l.height - (p.border?.w.t ?? 0)) / 2), one = p.border && { t: p.border.color, r: p.border.color, b: p.border.color, l: p.border.color };
       const box = { left: r.left, right: r.right, top: r.top + down, bottom: r.bottom, width: r.width, height: r.height - down };
       if (p.border) kids.unshift(...sides(box, { ...p, colors: p.colors ?? [one, one] }, [Math.round(l.left + scrollX), Math.round(l.right + scrollX)]));
-      if (p.bg || p.shadow) kids.unshift({ t: 'frame', name: 'ground', ...abs(box), children: [], absolute: true, bg: p.bg, raster: null, shadow: p.shadow, radius: p.radius, border: null, opacity: 1, clip: false, layout: null });
-      p.bg = p.shadow = p.border = p.radius = null;
+      if ((p.bg || p.shadow) && !p.rasterBg) kids.unshift({ t: 'frame', name: 'ground', ...abs(box), children: [], absolute: true, bg: p.bg, raster: null, shadow: p.shadow, radius: p.radius, border: null, opacity: 1, clip: false, layout: null });
+      // The picture of a gradient holds the colour under it.
+      if (!p.rasterBg) p.bg = p.shadow = p.radius = null;
+      p.border = null;
     } else if (edged) {
       // A box that cuts what it holds cuts it at the inner edge of the border, so the border lies above it.
       if (clips) kids.push(...sides(r, p).map((n) => ({ ...n, paint: 1e9 })));
@@ -1079,7 +1175,7 @@
     // A picture of the box must not hold the border that its own layers draw.
     if (edged) f.edged = true;
     // The browser does not move the edges of a scaled box to whole pixels.
-    if (Math.abs(transformed(el) - 1) > 1e-6) f.scaled = [0, 0];
+    if (!natural(el)) f.scaled = [0, 0, ...transformed(el)];
     if (unloaded) f.unloaded = true;
     if (embedded || unloaded) f.name = el.getAttribute('aria-label') || el.title || f.name;
     if (p.rasterBg || list || embedded) {
@@ -1098,7 +1194,11 @@
     if (isFlex) {
       // A flex child that is not itself positioned absolutely is a layout child.
       const layout = fitLayout(f, kids, cs);
-      if (layout) f.layout = layout; else paintOrder();
+      const flow = layout && kids.filter((k) => !k.absolute);
+      if (layout) f.layout = layout;
+      paintOrder();
+      // The boxes of the row keep their own order. The ones above or below the row do not take part in it.
+      if (flow) kids.forEach((k, i) => { if (!k.absolute) kids[i] = flow.shift(); });
     }
     // The browser cuts what a box holds at the inner edge of its border, and the design tool at the outer edge, over the
     // border. So the border is a layer above the content when some of that reaches it. A placed component does not
@@ -1116,18 +1216,25 @@
     }
     // Absolutely positioned children of the browser stay absolute in the design too.
     for (const k of kids) if (!k.absolute) k.absolute = !f.layout;
+    // The boxes that lie in a placed component, each with its place on the page.
+    const placed = (n, test) => (function all(boxes, x, y) { return (boxes || []).every((b) => test({ ...b, ax: x + b.x, ay: y + b.y }) && all(b.children, x + b.x, y + b.y)); })(n.boxes, n.ax, n.ay);
     // Between an opaque box and a line around it, the page would show at the round corners. The browser paints such a
-    // ring below the box, and so does the design tool with a shadow of a box that cuts what it holds. A box that holds
-    // something at its corners keeps the line. A placed component can have either, so its measures need no line.
+    // ring below the box, and so does the design tool with a shadow of a box that cuts what it holds. A placed
+    // component may have such a layer or not, so its measures do not need it.
     if (rings.length && !focus.length && !p.rasterBg && !f.raster && !f.native && /^#[0-9a-f]{6}$/i.test(f.bg || '')) {
-      const room = Math.max(0, ...(f.radius || [])) * 0.3, inner = (n) => (n.children || []).every(inner) && !n.shadow &&
+      const room = Math.max(0, ...(f.radius || [])) * 0.3, inner = (n) => (n.children || []).every(inner) && placed(n, roomy) && roomy(n), roomy = (n) => !n.shadow &&
         [n.ax - f.ax, n.ay - f.ay, f.ax + f.w - n.ax - n.w, f.ay + f.h - n.ay - n.h].every((v) => v >= (n.t === 'text' ? -0.01 : room - 0.01));
-      if (ctx.measuring) ring = ring.map((n) => ({ ...n, unseen: true }));
-      else if (f.clip || kids.every(inner)) { f.shadow = whole; f.clip = true; ring = []; }
+      // A box that cuts its content has the shadow whatever it holds, also when a placed component is measured.
+      if (f.clip || !ctx.measuring && kids.every(inner)) { f.shadow = whole; f.clip = true; ring = []; }
+      else {
+        // Something reaches over the edge, and it lies above the ring. So the shadow gets a layer of its own at the bottom.
+        kids.unshift({ ...f, name: 'shadow', children: [], shadow: whole, absolute: true, border: null, layout: null, opacity: 1, clip: true, ...(ctx.measuring && { unseen: true }) });
+        f.shadow = null; ring = [];
+      }
     }
     // The design tool makes a shadow wider or narrower only when the box cuts what it holds.
     if (!f.clip && /(^|, )(inset )?\S+ \S+ \S+ (?!0 )\S+ [#r]/.test(f.shadow || '')) {
-      const inside = (n) => n.ax >= f.ax - 0.01 && n.ay >= f.ay - 0.01 && n.ax + n.w <= f.ax + f.w + 0.01 && n.ay + n.h <= f.ay + f.h + 0.01 && !(n.shadow && !/inset/.test(n.shadow)) && (n.children || []).every(inside);
+      const inside = (n) => within(n) && placed(n, within) && (n.children || []).every(inside), within = (n) => n.ax >= f.ax - 0.01 && n.ay >= f.ay - 0.01 && n.ax + n.w <= f.ax + f.w + 0.01 && n.ay + n.h <= f.ay + f.h + 0.01 && !(n.shadow && !/inset/.test(n.shadow));
       if (!ring.length && kids.every(inside)) f.clip = true;
       else if (/^#[0-9a-f]{6}$/i.test(f.bg || '')) {
         kids.unshift({ ...f, name: 'shadow', children: [], absolute: true, border: null, layout: null, opacity: 1, clip: true });
@@ -1420,6 +1527,26 @@
       return { t: 'component', component: name, variant, spec, nodes: count(spec) };
     },
     count,
+    /** The places of components that a screen does not draw as such, because another placed component holds them or because
+     *  the page has them outside of the part that it shows. Any other place without a drawing is a fault. */
+    apart(spec) {
+      const drawn = new Set(), out = new Set();
+      (function visit(n) { if (n.locator) drawn.add(n.locator); (n.children || []).forEach(visit); })(spec);
+      const W = Math.max(innerWidth, document.documentElement.scrollWidth), H = Math.max(innerHeight, document.documentElement.scrollHeight);
+      for (const [el, { locator }] of instances) {
+        if (drawn.has(locator)) continue;
+        let clip = { left: 0, right: W, top: 0, bottom: H }, away = false, inside = false;
+        for (let a = el.parentElement, fixed = getComputedStyle(el).position === 'fixed'; a; a = a.parentElement) {
+          if (instances.has(a)) inside = true;
+          const s = getComputedStyle(a), b = a.getBoundingClientRect(), free = fixed;
+          fixed ||= s.position === 'fixed';
+          if (!free && /hidden|auto|scroll|clip/.test(s.overflowX + s.overflowY)) clip = { left: Math.max(clip.left, b.left), right: Math.min(clip.right, b.right), top: Math.max(clip.top, b.top), bottom: Math.min(clip.bottom, b.bottom) };
+        }
+        away = !intersects(el.getBoundingClientRect(), clip);
+        if (inside || away) out.add(locator.slice(0, locator.lastIndexOf(' >> nth=')));
+      }
+      return [...out];
+    },
     /** The styles of the text of the last captures, each with the characters that it shows. */
     letters: () => [...letters.values()].map((look) => ({ ...look, text: [...look.text] })),
     /** Characters that become pictures from now on: [the key of the style, the characters]. */

@@ -20,14 +20,14 @@ import (
 // runChild runs the test binary again as a helper process in the given mode and returns its output.
 func runChild(t *testing.T, mode string, env ...string) ([]byte, error) {
 	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperStoreProcess$")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestOpenStoreCrashDuringCreation$")
 	cmd.Env = append(os.Environ(), append([]string{"LGTM_TEST_HELPER=" + mode}, env...)...)
 	return cmd.CombinedOutput()
 }
 
 func startChild(t *testing.T, mode string, env ...string) (*exec.Cmd, *bufio.Scanner) {
 	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperStoreProcess$")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestOpenStoreCrashDuringCreation$")
 	cmd.Env = append(os.Environ(), append([]string{"LGTM_TEST_HELPER=" + mode}, env...)...)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -39,13 +39,9 @@ func startChild(t *testing.T, mode string, env ...string) (*exec.Cmd, *bufio.Sca
 	return cmd, bufio.NewScanner(out)
 }
 
-// TestHelperStoreProcess is the body of the child process. It does nothing in a normal run.
-func TestHelperStoreProcess(t *testing.T) {
+func runCrashProcess(t *testing.T, mode string) {
 	// Serial. This case changes the shared createHook setting.
-	mode := os.Getenv("LGTM_TEST_HELPER")
-	if mode == "" {
-		return
-	}
+
 	dir := os.Getenv("LGTM_TEST_DIR")
 	f, err := statetest.Folder(t, dir)
 	if err != nil {
@@ -144,6 +140,10 @@ func TestHelperStoreProcess(t *testing.T) {
 }
 
 func TestOpenStoreCrashDuringCreation(t *testing.T) {
+	if mode := os.Getenv("LGTM_TEST_HELPER"); mode != "" {
+		runCrashProcess(t, mode)
+		return
+	}
 	t.Parallel()
 	steps := []string{"temp-created", "temp-initialized", "placed", "dir-synced"}
 	for _, step := range steps {

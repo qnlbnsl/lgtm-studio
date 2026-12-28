@@ -116,6 +116,10 @@ test('Only a bound property joins the text pieces beside a link',async()=>{
   last.text='the guide';
   assert.equal(pair().problem,undefined);
   assert.deepEqual([...pair().matched.keys()],[code]);
+  last.y = 20;
+  const inspect = lines => instanceBoxes(graph,copy,boxes,node=>({lines:node===first ? lines : 1,pageLines:1}));
+  assert.equal(inspect(1).problem,undefined);
+  assert.match(inspect(2).problem,/3 lines.*2/);
   copy.childIds=['a','c'];
   first.text='Read the guide';
   first.componentPropertyReferences=[{field:'TEXT',propertyId:'1:2'}];
@@ -277,8 +281,8 @@ test('The gradients of an icon stay beside its markup and hold numbers and colou
   const drawn=run([gradient]);
   assert.deepEqual([drawn.gradients[0].name,drawn.gradients[0].paints],['wave',[gradient]]);
   assert.ok(drawn.jsx.includes(drawn.gradients[0].marker));
-  assert.throws(()=>run([{...gradient,points:[[0,NaN],[1,0],[0,1]]}]),/invalid/);
-  assert.throws(()=>run([{...gradient,stops:[]}]),/invalid/);
+  assert.throws(()=>run([{...gradient,points:[[0,NaN],[1,0],[0,1]]}]),/has a gradient that cannot be drawn/);
+  assert.throws(()=>run([{...gradient,stops:[]}]),/has a gradient that cannot be drawn/);
 });
 
 test('Removing a flow after recreating its master still requires the original screen',()=>{
@@ -427,4 +431,15 @@ test('The save proof catches moved and deleted layers without serializing every 
   assert.notEqual(proof(),initial);
   nodes.delete('page');
   assert.equal(proof(),undefined);
+});
+
+test('A tree that cannot be drawn names the layer and the reason, and a component out of sight is no reason',()=>{
+  const screen = (child,script={},more={}) => ({ ...job,Kind:'screen',Capture:{ script,spec:{ ...frame,...more,children:[{...frame,name:'Send',...child}] } } });
+  const svg = body => ({ t:'svg',markup:`<svg xmlns="x">${body}</svg>` });
+  assert.throws(()=>renderSpec(screen(svg('<filter id="f"></filter>')),new Map()),{ message:'The layer "Send" has an icon with a part that cannot be drawn: filter.' });
+  assert.throws(()=>renderSpec(screen({ h:NaN }),new Map()),{ message:'The layer "Send" has the impossible measure NaN.' });
+  assert.throws(()=>renderSpec(screen({ t:'instance',of:'k',text:{} }),new Map()),{ message:'The layer "Send" is a placed component that is not drawn yet.' });
+  const listed = { instances:[{ key:'k',selector:'.far .btn' }] };
+  assert.throws(()=>renderSpec(screen({},listed),button),{ message:'The component at ".far .btn" is in the list of the page, but the page does not show it.' });
+  assert.ok(renderSpec(screen({},listed,{ apart:['.far .btn'] }),button).jsx);
 });

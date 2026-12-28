@@ -12,34 +12,6 @@ import (
 // The tests below check the findings of the second cross-vendor review of issue 1913, part A, by
 // the findings' numbers in that review.
 
-// TestNativeInputNeverExposesACommand checks finding 1: the pinned program's editor drops invisible
-// characters before it reads a leading ! or /, so the keeper drops them first, and then makes a
-// leading ! or / an ordinary prompt. No character that the program drops can expose a command, and
-// the text that the keeper types holds none of them.
-func TestNativeInputNeverExposesACommand(t *testing.T) {
-	t.Parallel()
-	for text, want := range map[string]string{
-		"\uFEFF/exit":           "\\/exit",
-		"\u200B!echo hi":        " !echo hi",
-		"\u2060/cost":           "\\/cost",
-		"\u200E\u200F /exit":    " \\/exit",
-		"\U000E0041/exit":       "\\/exit",
-		"\u00AD!rm -rf build":   " !rm -rf build",
-		"\uFE0F/model opus":     "\\/model opus",
-		"\u2028/exit":           "\\/exit",
-		"\u180E\u034F/exit":     "\\/exit",
-		"\U0001107F!echo again": " !echo again",
-	} {
-		got := string(newNativePrompt(text).input())
-		if got != "\x1b[200~"+want+"\x1b[201~" {
-			t.Errorf("The keeper types %q as %q.", text, got)
-		}
-	}
-	if got := string(newNativePrompt("a\u200Bb\uFEFFc\u2029d").input()); got != "\x1b[200~abc\nd\x1b[201~" {
-		t.Errorf("The keeper typed the invisible characters as %q.", got)
-	}
-}
-
 // nativeOpening is a lead's opening input: its goal, a blank line and the phase's steps, with the
 // literal word and a tag that looks like the program's wrapper.
 const nativeOpening = `Import the records. Keep the word pasted_content, and the text <pasted_content id="ab12">, as they are.

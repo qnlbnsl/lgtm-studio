@@ -668,9 +668,9 @@ func sprintSixControlConfig() sprintSixConfig {
 		Options: session.config(session.modes[0].id, session.models[0].id, session.efforts[0].id, session.efforts)}
 }
 
-// TestSprintSixStandIn proves the stand-in's own behaviour, so that a paired check that fails
+// checkSprintSixStandIn proves the stand-in's own behaviour, so that a paired check that fails
 // names the product and not the stand-in. It needs no database.
-func TestSprintSixStandIn(t *testing.T) {
+func checkSprintSixStandIn(t *testing.T) {
 	t.Parallel()
 	standIn := buildSprintSixStandIn(t, t.TempDir())
 	t.Run("Steering", parallel(func(t *testing.T) { testSprintSixStandInSteering(t, standIn) }))

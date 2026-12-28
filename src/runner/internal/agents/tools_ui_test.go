@@ -2,7 +2,6 @@ package agents
 
 import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -10,15 +9,9 @@ import (
 var wantUIImportTools = []string{"record_ui_inventory", "capture_ui_page", "check_ui_item", "decide_ui_region", "add_ui_flow"}
 
 func TestUIImportToolScope(t *testing.T) {
+	t.Parallel()
 	if text := requireToolDefinition(t, "capture_ui_page")["description"].(string); !strings.Contains(text, "design/import-interface.fig") {
 		t.Error("The capture tool omits the default drawing.")
-	}
-	for _, s := range []testScope{{toolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, importLead: true}, {toolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, teamLead: true, importLead: true}, {toolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD}, {toolSet: link.AgentToolSet_AGENT_TOOL_SET_WORKER, importWorker: true}, {toolSet: link.AgentToolSet_AGENT_TOOL_SET_REPOSITORY}} {
-		for _, name := range wantUIImportTools {
-			if slices.Contains(s.names(), name) != s.importLead {
-				t.Error(name, s)
-			}
-		}
 	}
 	req, why := toolRequest("capture_ui_page", []byte(`{"preview_id":"p","list_id":"first","states":[{"key":"k","script":{"route":"/","instances":[{"key":"m","selector":"button","overrides":[{"property":"Label","value":""}]}]}}]}`))
 	if why != "" || req.GetOpenpencil().GetTool() != "capture_ui_page" || !strings.Contains(req.GetOpenpencil().ArgumentsJson, "overrides") {

@@ -56,6 +56,9 @@ func TestPartThreeAFinish(t *testing.T) {
 				sevenCall(sprintSevenCall{Tool: "read_task", Result: "read", ArgumentsFile: "read-arguments"}),
 				sevenCall(sprintSevenCall{Tool: "finish_task", Result: "finished", ArgumentsFile: "finish"}),
 				sevenText("the second builder finished the parser"),
+			}, {
+				sevenCall(sprintSevenCall{Tool: "finish_task", Result: "unobserved", ArgumentsFile: "bad-commit"}),
+				sevenText("The printer still needs work."),
 			}}
 		}
 		return config
@@ -70,7 +73,7 @@ func TestPartThreeAFinish(t *testing.T) {
 	f.writeArguments(t, leadStart, "tasks", map[string]any{"sprint_id": sprintID, "tasks": []any{
 		partThreeATask("Lexer", "other", []string{"lexer.go"}),
 		partThreeATask("Parser", "other", []string{"parser.go"}),
-		partThreeATask("Printer", "other", []string{"printer.go"}),
+		partThreeATask("Printer", "build", []string{"printer.go"}),
 	}})
 	ids := partThreeATaskIDs(t, f.succeeded(t, leadStart, "added"))
 	f.writeArguments(t, leadStart, "start-a", partThreeAStartOnTask(ids["1.1"]))
@@ -169,5 +172,13 @@ func TestPartThreeAFinish(t *testing.T) {
 	}
 	if strings.Contains(printer.GetHandoffNote(), handoffNote) {
 		t.Fatal("Task 1.3 carries the note of another task's handoff.")
+	}
+
+	// A build cannot finish against a commit absent from the checkout.
+	f.writeArguments(t, secondStart, "bad-commit", map[string]any{"task_id": ids["1.3"], "outcome": "complete", "summary": "The printer emits code.", "commit": strings.Repeat("a", 40), "files_changed": []string{"printer.go"}})
+	record := f.called(t, secondStart, "unobserved")
+	task := partThreeALabel(f.tasks(t, project), "1.3")
+	if !record.refused() || !strings.Contains(record.text(), "head of a clean checkout") || task.GetState() != webv1.TaskState_TASK_STATE_CLAIMED || task.GetHolderAgentId() != second || task.GetCommit() != "" {
+		t.Fatalf("Unobserved commit returned %q and left task %v", record.text(), task)
 	}
 }

@@ -84,14 +84,14 @@ VALUES ($1, $2, 'start_agent', $3, $4, $4::timestamptz + interval '5 minutes')
 		}
 	})
 
-	// RealTick waits for one pass of the production ticker of 30 seconds on purpose: it proves that the real periodic
-	// pass runs after the first one. Alone with the race detector it took 30.5 seconds on 2026-11-29. The agents
-	// service has no setting for its interval, so a shorter pass is proven through app.Limits.AgentSweep in
-	// servertest.TestLimitsAgentStopAndSweep instead.
 	t.Run("RealTick", func(t *testing.T) {
 		t.Parallel()
 		f := newSettlementFixture(t)
 		machine := f.machine(t)
+		if got := f.service.limits.Sweep; got != 30*time.Second {
+			t.Fatalf("Default sweep interval = %v", got)
+		}
+		f.service.limits.Sweep = 50 * time.Millisecond
 		startup, target := f.lead(t, machine, "starting", true), f.lead(t, machine, "starting", true)
 		dbNow := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
 		setAgentCreationTime(t, f, startup, dbNow.Add(-9*time.Minute))
@@ -122,7 +122,7 @@ VALUES ($1, $2, 'start_agent', $3, $4, $4::timestamptz + interval '5 minutes')
 		// The worker is running. Age only the target, then observe the real periodic pass.
 		dbNow = storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
 		setAgentCreationTime(t, f, target, dbNow.Add(-8*time.Minute-time.Second))
-		awaitDeadlineFailure(t, f, target, diagnostics, 40*time.Second)
+		awaitDeadlineFailure(t, f, target, diagnostics, 5*time.Second)
 		requireStartDeadlineFailure(t, f, target)
 		if slots := f.count(t, machine); slots != 2 {
 			t.Errorf("The real sweep left %d occupied slots, want two.", slots)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,28 +49,45 @@ func TestRevisionTwoReceiptRejectsDuplicateWatermark(t *testing.T) {
 
 func TestRevisionTwoReceiptRunValidatesBeforeTransport(t *testing.T) {
 	// Serial. This case changes the shared newRunLinkClient setting.
-	f := newRunPeerFixture(t, protocols[0])
-	f.seed(t)
-	path := f.file()
-	putReceipts(t, path, map[string]string{uid(1): "{"})
-	before := readBytes(t, path)
+	for name, watermark := range map[string]string{"Malformed": "{", "MissingWatermark": "", "InvalidWatermark": `,"last_event_number":-1`} {
+		t.Run(name, func(t *testing.T) {
+			receipt := watermark
+			if name != "Malformed" {
+				receipt = fmt.Sprintf(`{"version":2,"expires_at":%q,"state":"finished","standing":false,"result":"AQ=="%s}`, time.Now().UTC().Add(time.Hour).Format(time.RFC3339Nano), watermark)
+			}
+			f := newRunPeerFixture(t, protocols[0])
+			f.seed(t)
+			path := f.file()
+			putReceipts(t, path, map[string]string{uid(1): receipt})
+			before := readBytes(t, path)
 
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	var initializations int
-	newRunLinkClient = func(enroll.Server) (linkv1connect.LinkServiceClient, func(), error) {
-		initializations++
-		cancel()
-		return nil, nil, errors.New("fixture transport unavailable")
-	}
-	if outcome, err := Run(ctx, f.opts); outcome != RunRecoveryStop || err != nil {
-		t.Error("Run did not return RunRecoveryStop without an error for the malformed receipt")
-	}
-	if initializations != 0 {
-		t.Errorf("Run initialized transport %d times before reporting a damaged receipt, want zero", initializations)
-	}
-	if !bytes.Equal(readBytes(t, path), before) {
-		t.Error("Run changed the store with a malformed receipt")
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var initializations int
+			newRunLinkClient = func(enroll.Server) (linkv1connect.LinkServiceClient, func(), error) {
+				initializations++
+				cancel()
+				return nil, nil, errors.New("fixture transport unavailable")
+			}
+			if outcome, err := Run(ctx, f.opts); outcome != RunRecoveryStop || err != nil {
+				t.Error("Run did not return RunRecoveryStop without an error for the malformed receipt")
+			}
+			if initializations != 0 {
+				t.Errorf("Run initialized transport %d times before reporting a damaged receipt, want zero", initializations)
+			}
+			if !bytes.Equal(readBytes(t, path), before) {
+				t.Error("Run changed the store with a malformed receipt")
+			}
+			var remedies int
+			for _, line := range f.diagnostics(t) {
+				if line.Msg == "link_stopped" && line.Code == "store_failed" && strings.Contains(line.Message, "Restore the original runner.db history") {
+					remedies++
+				}
+			}
+			if remedies != 1 {
+				t.Errorf("Got %d history remedies, want one", remedies)
+			}
+		})
 	}
 }
 

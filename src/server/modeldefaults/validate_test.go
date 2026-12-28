@@ -53,9 +53,28 @@ func TestListValidationRejectsAmbiguityAndUnsafeCandidates(t *testing.T) {
 			}
 		})
 	}
-	for _, raw := range []string{`{"schema_version":2,"schema_version":2}`, `{"schema_version":2} {}`, `{"schema_version":2,"unknown":1}`} {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(shippedDocument(t), &fields); err != nil {
+		t.Fatal(err)
+	}
+	schema := fields["schema_version"]
+	delete(fields, "schema_version")
+	rest, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := `{"schema_version":` + string(schema) + "," + string(rest[1:])
+	if _, err := Load([]byte(doc)); err != nil {
+		t.Fatal(err)
+	}
+	for name, raw := range map[string]string{
+		"duplicate": `{"schema_version":` + string(schema) + "," + doc[1:],
+		"trailing":  doc + " {}",
+		"unknown":   `{"unknown":1,` + doc[1:],
+		"schema":    `{"schema_version":99,` + string(rest[1:]),
+	} {
 		if _, err := Load([]byte(raw)); err == nil {
-			t.Fatal("ambiguous or unknown JSON accepted")
+			t.Errorf("Accepted %s", name)
 		}
 	}
 }

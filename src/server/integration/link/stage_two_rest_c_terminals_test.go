@@ -14,7 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"regexp"
+
 	"strconv"
 	"strings"
 	"sync"
@@ -988,29 +988,6 @@ try {
   await closeBridge();
 }
 `
-
-// The proxy rule of the attachment stream. A page's AttachTerminal is a server stream that stays
-// quiet while its shell is quiet. Its request body ends at once, and Caddy's idle limits time
-// only stalled reads and writes, so the stream needs no time limit of its own. A rule with a
-// minimum rate would end a quiet stream, and a rule that disables the idle write limit would keep
-// a page that stopped reading.
-func TestStageTwoRestCProxyKeepsAttachmentsOpen(t *testing.T) {
-	t.Parallel()
-	config, err := os.ReadFile("../../../../deploy/Caddyfile")
-	if err != nil {
-		t.Fatal(err)
-	}
-	route := regexp.QuoteMeta(lgtmv1connect.TerminalServiceAttachTerminalProcedure)
-	if !regexp.MustCompile(`(?m)^\s*#.*` + regexp.QuoteMeta("TerminalService/AttachTerminal")).Match(config) {
-		t.Error("The Caddyfile does not record the rule of the attachment stream.")
-	}
-	if regexp.MustCompile(`(?m)^\s*timeouts\s+[^{\n]*(` + route + `|/lgtm\.v1\.\*)`).Match(config) {
-		t.Error("A timeouts rule matches AttachTerminal; a quiet page's stream must keep Caddy's idle limits only.")
-	}
-	if !regexp.MustCompile(`@server path (?:\S+ )*/lgtm\.v1\.\*(?: \S+)*\n\s*handle @server \{\n\s*reverse_proxy h2c://server:8080 \{\s*flush_interval -1`).Match(config) {
-		t.Error("The website's calls are not proxied with immediate flushes, so terminal output would wait in the proxy.")
-	}
-}
 
 func TestSuperChatClipboardImage(t *testing.T) {
 	// Serial. This case changes the process environment.

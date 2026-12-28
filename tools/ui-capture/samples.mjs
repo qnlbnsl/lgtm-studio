@@ -11,6 +11,8 @@ const files = new Map([
   ['/parts', ['samples/parts.html', 'text/html; charset=utf-8']],
   ['/lines', ['samples/lines.html', 'text/html; charset=utf-8']],
   ['/floating', ['samples/floating.html', 'text/html; charset=utf-8']],
+  ['/dialogs', ['samples/dialogs.html', 'text/html; charset=utf-8']],
+  ['/layers', ['samples/layers.html', 'text/html; charset=utf-8']],
   ['/framed', ['samples/framed.html', 'text/html; charset=utf-8']],
   ['/instances', ['samples/instances.html', 'text/html; charset=utf-8']],
   ['/fonts/inter.woff2', ['../../third_party/inter/InterVariable-latin.woff2', 'font/woff2']],
@@ -48,9 +50,18 @@ export const samples = [
     script: { selector: '#cut-placed', route: '/parts', instances: [{ key: 'tab', selector: '#cut-placed a', overrides: [{ property: 'Label', value: 'Files' }] }] } },
   { component: 'ring-placed', state: 'default', masters: { count: { selector: '#count-one span', route: '/parts', defaults: [{ property: 'Label', value: '3' }] } },
     script: { selector: '#ring-placed', route: '/parts', instances: [{ key: 'count', selector: '#ring-placed span', overrides: [{ property: 'Label', value: '120' }] }] } },
+  ...['lines', 'map', 'squeezed', 'tinted', 'rows'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/layers' } })),
+  ...[['ringed', 'Save', 'Open file'], ['avatar', 'A', 'M']].map(([id, one, other]) => ({ component: id + '-placed', state: 'default',
+    masters: { [id]: { selector: `#${id}-one .${id}`, route: '/layers', defaults: [{ property: 'Label', value: one }] } },
+    script: { selector: `#${id}-placed`, route: '/layers', instances: [{ key: id, selector: `#${id}-placed .${id}`, overrides: [{ property: 'Label', value: other }] }] } })),
+  // The veil of a dialog lies on the whole page. One listed button is inside of the placed dialog, and one is far down.
+  { component: 'veiled', state: 'default', masters: { button: { selector: '#one .btn', route: '/layers', defaults: [{ property: 'Label', value: 'Save' }] }, dialog: { selector: '#dialog-one .box', route: '/layers' } },
+    script: { route: '/layers#page', instances: [{ key: 'button', selector: '.btn.first', overrides: [{ property: 'Label', value: 'Open' }] }, { key: 'dialog', selector: '.veil .box' },
+      { key: 'inner', selector: '.box .btn', overrides: [{ property: 'Label', value: 'Delete' }] }, { key: 'button', selector: '.far .btn', overrides: [{ property: 'Label', value: 'Load more' }] }] } },
   { component: 'buttons', state: 'hovered', script: { selector: '#buttons', route: '/native', hover: '#buttons :first-child' } },
   { component: 'native-page', state: 'default', script: { route: '/native' } },
   { component: 'floating-page', state: 'default', script: { route: '/floating' } },
+  { component: 'dialogs-page', state: 'default', script: { route: '/dialogs' } },
   { component: 'page', state: 'default', script: {} },
 ];
 

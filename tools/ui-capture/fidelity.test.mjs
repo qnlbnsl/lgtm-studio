@@ -110,6 +110,15 @@ test('an instance keeps the separate lines beside a link and inline code', async
   assert.deepEqual(result.regions.map(r => r.element), []);
 });
 
+test('a dialog inside a placed component is not drawn a second time on the page', async () => {
+  const names = async instances => {
+    const { capture } = await captureSample({ component: 'dialogs', state: 'default', masters: { list: { route: '/dialogs', selector: '.list' } }, script: { route: '/dialogs', instances } });
+    return JSON.stringify(capture.spec).match(/"name":"(first|second|div\.menu)"/g) ?? [];
+  };
+  assert.equal((await names([])).length, 3);
+  assert.deepEqual(await names([{ key: 'list', selector: '.list' }]), []);
+});
+
 test('a placed component may hold a label that only a screen reader says, and wrap at another width', async () => {
   const item = await captureSample({ component: 'spoken-story', state: 'default',
     masters: { message: { route: '/instances', selector: '#spoken-message' } },
@@ -385,4 +394,18 @@ test('small icons keep a long arc, a rounded rectangle and a circle', async () =
   // The arc is just over two thirds of a turn, so the browser uses three curves.
   assert.equal(item.capture.spec.children[0].markup.match(/C/g).length, 3);
   await matchesBrowser(item);
+});
+
+test('the editor keeps the browser lines in a placed label and an ordinary heading', async () => {
+  const item = await detail('menu-lines', '.menu-label', '#menu-label');
+  const [label, heading] = item.capture.spec.children;
+  const names = [label.boxes[0].text, heading.text];
+  const [saved, ...broken] = await draw([{ ...item, inspectText: names }, ...names.map(narrowText => ({ ...item, narrowText }))], { jobs: 3 });
+  assert.equal(saved.placement, true, saved.problem ?? saved.error);
+  assert.deepEqual(saved.lines, [1, 1]);
+  for (const [i, narrow] of broken.entries()) {
+    assert.equal(narrow.placement, false, narrow.error);
+    assert.ok(narrow.problem.includes(names[i]), narrow.problem);
+    assert.match(narrow.problem, /2 lines.*1/);
+  }
 });

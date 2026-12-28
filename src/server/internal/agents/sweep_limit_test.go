@@ -89,10 +89,12 @@ func (f *sweepFixture) sweep() {
 	}
 }
 
-func (f *sweepFixture) agents(count int, machine, state string) (ids []string) {
+func (f *sweepFixture) agents(count int, machine, state string) []string {
 	f.t.Helper()
-	for range count {
-		ids = append(ids, f.seedCountLead(f.t, machine, state, true))
+	// Bound each write even when several SQLite fixtures are running under the race detector.
+	ids := make([]string, 0, count)
+	for len(ids) < count {
+		ids = append(ids, f.seedCountLeads(f.t, machine, state, true, min(16, count-len(ids)))...)
 	}
 	return ids
 }
@@ -361,11 +363,10 @@ func TestSweepOfManyAgents(t *testing.T) {
 func TestRemovalOfManyTerminals(t *testing.T) {
 	t.Parallel()
 	onBothDatabases(t, func(f *sweepFixture) {
-		for _, agent := range f.agents(manyAgents, f.machine, "working") {
-			f.exec("UPDATE agents SET terminal_id=$2 WHERE id=$1", agent, "terminal-"+agent)
-			f.exec(`INSERT INTO terminals(id,name,place_kind,place_id,checkout_kind,checkout_id,machine_id,folder_label,state,opened_at,agent_id,owner_revision)
-SELECT terminal_id,'Builder','project',project_id,'agent',id,machine_id,name,'open',clock_timestamp(),id,1 FROM agents WHERE id=$1`, agent)
-		}
+		f.agents(manyAgents, f.machine, "working")
+		f.exec("UPDATE agents SET terminal_id='terminal-' || id WHERE machine_id=$1", f.machine)
+		f.exec(`INSERT INTO terminals(id,name,place_kind,place_id,checkout_kind,checkout_id,machine_id,folder_label,state,opened_at,agent_id,owner_revision)
+SELECT terminal_id,'Builder','project',project_id,'agent',id,machine_id,name,'open',clock_timestamp(),id,1 FROM agents WHERE machine_id=$1`, f.machine)
 		f.apply(func(ctx context.Context, tx *store.Tx) error {
 			if err := f.registry.Delete(ctx, tx, f.machine); err != nil {
 				return err

@@ -439,13 +439,18 @@ func TestSQLiteImportKindUpgrade(t *testing.T) {
 	if _, err := db.sqlite.writer.ExecContext(ctx, "UPDATE projects SET kind='import' WHERE id='p1'"); err == nil {
 		t.Fatal("the import kind existed before its migration")
 	}
-	if err := db.Migrate(ctx, Migrations{Part: "projects", Files: os.DirFS("../projects/migrations")}); err != nil {
+	projects := Migrations{Part: "projects", Files: os.DirFS("../projects/migrations")}
+	manifest, err := loadMigrations([]Migrations{projects})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx, projects); err != nil {
 		t.Fatal(err)
 	}
 	// A new connection reads the stored table text, not what this one cached.
 	db.Close()
 	db = openLocalDB(t, path)
-	sqliteSchemaCheck(t, db, "47", "SELECT version FROM schema_migrations WHERE part='projects'")
+	sqliteSchemaCheck(t, db, fmt.Sprint(len(manifest["projects"])), "SELECT version FROM schema_migrations WHERE part='projects'")
 	sqliteSchemaCheck(t, db, "8", "SELECT count(*) FROM pragma_table_info('folder_operations') WHERE name LIKE 'creation_%'")
 	sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM pragma_table_info('projects') WHERE name='import_source_agent_id'")
 	sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM pragma_table_info('repository_imports') WHERE name='proposal_id'")

@@ -32,6 +32,9 @@ func TestWorkerWorktreeChoice(t *testing.T) {
 		t.Fatalf("The agents watch showed the branch %q, want %q.", got, want)
 	}
 	start := f.lastStart(t)
+	if start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER {
+		t.Fatalf("The builder got the tool set %s, want the worker set.", start.GetToolSet())
+	}
 	if start.GetAgentId() != builder.ID || start.GetWorktreeBranch() != want || start.SharedClaimAgentId != nil {
 		t.Fatal("The builder's StartAgent did not carry the server's branch without a shared claim.")
 	}

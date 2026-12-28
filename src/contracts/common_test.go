@@ -6,14 +6,9 @@ import (
 	_ "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// TestCommonMatchesItsDescription holds common.proto to its description (item 3).
-func TestCommonMatchesItsDescription(t *testing.T) {
+func TestContractDescriptions(t *testing.T) {
 	t.Parallel()
-	matchDescription(t, "testdata/golden/common.txt")
-}
-
-// TestTokenReplyMatchesItsDescription holds the reply that makes a join token to its description (item 3).
-func TestTokenReplyMatchesItsDescription(t *testing.T) {
-	t.Parallel()
-	matchDescription(t, "testdata/golden/token-reply.txt")
+	for _, name := range []string{"common", "token-reply", "events", "commands", "folders", "join", "open", "link-stage-2", "link-architecture"} {
+		t.Run(name, func(t *testing.T) { matchDescription(t, "testdata/golden/"+name+".txt") })
+	}
 }

@@ -47,13 +47,7 @@ type sprint5ClientSetup struct {
 	Holds    []string `json:"holds"`
 }
 
-// TestSprint5GuardClientProcess is the subprocess entry of the fixture runner.
-func TestSprint5GuardClientProcess(t *testing.T) {
-	t.Parallel()
-	path := os.Getenv(sprint5ClientConfig)
-	if path == "" {
-		t.Skip("subprocess entry")
-	}
+func runGuardClient(path string) {
 	var setup sprint5ClientSetup
 	data, err := os.ReadFile(path)
 	if err != nil || json.Unmarshal(data, &setup) != nil {
@@ -291,7 +285,7 @@ func (e *sprint5Env) client(t *testing.T, holds ...string) *sprint5Client {
 	if err != nil {
 		t.Fatal("could not find the fixture program")
 	}
-	cmd := exec.Command(executable, "-test.run=^TestSprint5GuardClientProcess$")
+	cmd := exec.Command(executable)
 	cmd.Env = append(os.Environ(), sprint5ClientConfig+"="+config, "GORACE=atexit_sleep_ms=0")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c := &sprint5Client{cmd: cmd, done: make(chan struct{}), log: &processLog{change: make(chan struct{}, 1)}}

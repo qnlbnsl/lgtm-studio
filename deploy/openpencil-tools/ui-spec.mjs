@@ -2,15 +2,22 @@ import { createHash } from 'node:crypto';
 import { exactLayout, textBox, toJsx } from './jsx.mjs';
 
 const property = name => typeof name === 'string' && name.trim() && /^[^\p{Cc}]{1,48}$/u.test(name);
-function valid(condition) {
-  if (!condition) throw Error('The captured interface tree is invalid.');
+
+// Why a captured tree cannot be drawn, in words that name the layer. The import passes them on.
+export class TreeProblem extends Error {}
+function valid(condition, why) {
+  if (!condition) throw new TreeProblem(why);
 }
+const layerName = n => 'The layer "' + String(n.name || n.text || n.t).slice(0,60) + '"';
 
 // The page supplies data only. Raw SVG must not contain handlers, URLs or expressions.
 function vector(markup) {
-  valid(typeof markup === 'string' && /^<svg\s/.test(markup) && !/[{}]/.test(markup));
+  valid(typeof markup === 'string' && /^<svg\s/.test(markup), 'has a picture that is no icon');
+  valid(!/[{}]/.test(markup), 'has an icon with a brace in it');
   const tags = markup.replace(/<\/?(?:svg|path|g|circle|ellipse|line|polygon|polyline|rect|defs|clipPath|mask|linearGradient|radialGradient|stop)(?:\s+[\w-]+="[^"<>]*")*\s*\/?>/g, '');
-  valid(!tags.trim() && !/\son\w+=|\shref=|url\((?!#)/i.test(markup));
+  valid(!tags.trim(), 'has an icon with a part that cannot be drawn: ' + (tags.match(/<\/?([\w-]+)/)?.[0].replace(/^<\/?/,'') ?? tags.trim().slice(0,20)));
+  const outside = markup.match(/\s(on\w+|href)=|url\((?!#)/i);
+  valid(!outside, 'has an icon with a handler or an address in it: ' + (outside?.[1] ?? 'url'));
 }
 
 // A text in a font of the machine, which the page did not load, is drawn in another font here. Its
@@ -44,41 +51,53 @@ export function renderSpec(job, masters) {
   const placements = [], measurements = [];
   let count = 0;
   function validateBoxes(boxes,depth) {
-    valid(Array.isArray(boxes) && depth < 96);
+    valid(Array.isArray(boxes) && depth < 96, 'has measures that are nested too deep');
     for (const [i,b] of boxes.entries()) {
-      valid(++count<=12000 && ['frame','image','svg','text'].includes(b.t));
-      valid([b.x,b.y,b.w,b.h].every(v=>Number.isFinite(v) && Math.abs(v)<=1e6) && b.w>=0 && b.h>=0);
-      if (b.text != null) valid(b.t==='text' && typeof b.text==='string');
+      valid(++count<=12000, 'comes after the 12000 layers that one drawing can have');
+      valid(['frame','image','svg','text'].includes(b.t), 'has a part of the unknown kind ' + b.t);
+      valid([b.x,b.y,b.w,b.h].every(v=>Number.isFinite(v) && Math.abs(v)<=1e6) && b.w>=0 && b.h>=0, `has a part ${b.text ? JSON.stringify(b.text.slice(0,40)) : b.t} with the impossible box ${[b.x,b.y,b.w,b.h].join(', ')}`);
+      if (b.text != null) valid(b.t==='text' && typeof b.text==='string', 'has a text that is no text');
       if (b.whole) {
-        valid(b.t==='text' && b.whole.t==='text' && Number.isInteger(b.parts) && b.parts>0 && i+b.parts<=boxes.length);
-        for (let j=1;j<b.parts;j++) valid(boxes[i+j].t==='text' && !boxes[i+j].whole);
+        valid(b.t==='text' && b.whole.t==='text' && Number.isInteger(b.parts) && b.parts>0 && i+b.parts<=boxes.length, 'has a text without all of its lines');
+        for (let j=1;j<b.parts;j++) valid(boxes[i+j].t==='text' && !boxes[i+j].whole, 'has a text without all of its lines');
         validateBoxes([b.whole],depth+1);
       }
-      if (b.wrapped != null) valid(b.t==='text' && typeof b.wrapped==='string');
+      if (b.wrapped != null) valid(b.t==='text' && typeof b.wrapped==='string', 'has a text that is no text');
       if (b.children) validateBoxes(b.children,depth+1);
     }
   }
   function visit(n, depth) {
-    valid(depth < 96 && ++count <= 12000 && ['frame','text','svg','image','instance'].includes(n.t));
+    const name = layerName(n);
+    try { check(n,depth); } catch (err) {
+      // The innermost layer has the reason. A sentence is already complete.
+      if (err instanceof TreeProblem && !err.message.endsWith('.')) throw new TreeProblem(name + ' ' + err.message + '.');
+      throw err;
+    }
+    for (const child of n.children || []) visit(child,depth+1);
+  }
+  function check(n, depth) {
+    valid(depth < 96, 'is nested too deep');
+    valid(++count <= 12000, 'comes after the 12000 layers that one drawing can have');
+    valid(['frame','text','svg','image','instance'].includes(n.t), 'is of the unknown kind ' + n.t);
     for (const v of [n.w,n.h,n.x,n.y,n.size,n.weight,n.lh,n.ls,n.opacity,n.rotate,n.layout?.gap,n.decoWidth,n.decoOffset,
       ...Object.values(n.border?.w || {}), ...(n.radius || [])]) {
-      if (v != null) valid(Number.isFinite(v) && Math.abs(v) <= 1e6);
+      if (v != null) valid(Number.isFinite(v) && Math.abs(v) <= 1e6, 'has the impossible measure ' + v);
     }
-    valid(typeof n.name === 'string' && n.w >= 0 && n.h >= 0);
-    if (n.border?.dash) valid(['dashed','dotted'].includes(n.border.dash));
+    valid(typeof n.name === 'string' && n.w >= 0 && n.h >= 0, `has the impossible size ${n.w} by ${n.h}`);
+    if (n.border?.dash) valid(['dashed','dotted'].includes(n.border.dash), 'has the unknown border ' + n.border.dash);
     if (n.t === 'svg') vector(n.markup);
     if (n.gradients) {
       for (const g of n.gradients) valid(typeof g.color === 'string' || g.stops.length && g.points.length === 3 && g.stops.every(s => typeof s.color === 'string') &&
-        [g.opacity,...g.points.flat(),...g.stops.flatMap(s => [s.at,s.opacity])].every(v => Number.isFinite(v) && Math.abs(v) <= 1e6));
+        [g.opacity,...g.points.flat(),...g.stops.flatMap(s => [s.at,s.opacity])].every(v => Number.isFinite(v) && Math.abs(v) <= 1e6), 'has a gradient that cannot be drawn');
       const marker = 'import-gradient-' + job.Key + '-' + count;
       gradients.push({ marker, name: n.name, paints: n.gradients });
       n.name = marker;
     }
     if (n.t === 'text') {
-      for (const [k,v] of Object.entries(n.features || {})) valid(/^\w{4}$/.test(k) && typeof v === 'boolean');
-      valid(typeof n.text === 'string');
+      for (const [k,v] of Object.entries(n.features || {})) valid(/^\w{4}$/.test(k) && typeof v === 'boolean', 'has an unknown font feature');
+      valid(typeof n.text === 'string', 'has no text');
       if (n.prop && defaults.has(n.prop)) {
-        valid(property(n.prop));
+        valid(property(n.prop), 'belongs to a text property without a usable name');
         // The captured text has the browser's line breaks, which the plain value does not know.
         // A text with pictures has spaces in their place, and its value has the characters and the page's own case.
         const value = defaults.get(n.prop), plain = t => t.replace(/\s+/g,' ').trim(), low = t => plain(t).toLowerCase();
@@ -88,12 +107,12 @@ export function renderSpec(job, masters) {
     }
     if (n.t === 'instance') {
       const master = masters.get(n.of);
-      valid(master);
+      valid(master, 'is a placed component that is not drawn yet');
       const values = Object.entries(n.text || {});
-      valid(values.every(([k,v]) => property(k) && typeof v === 'string'));
+      valid(values.every(([k,v]) => property(k) && typeof v === 'string'), 'has a text property without a usable name or value');
       valid(script.instances.some(i => i.key === n.of && (i.overrides || []).length === values.length &&
-        (i.overrides || []).every(t => n.text[t.property] === (t.value ?? ''))));
-      for (const [k,v] of Object.entries(n.shown || {})) valid(Object.hasOwn(n.text,k) && typeof v === 'string');
+        (i.overrides || []).every(t => n.text[t.property] === (t.value ?? ''))), 'has other texts than the list of the page gives it');
+      for (const [k,v] of Object.entries(n.shown || {})) valid(Object.hasOwn(n.text,k) && typeof v === 'string', 'shows a text that the list of the page does not have');
       placements.push(n.of);
       if (n.boxes) validateBoxes(n.boxes,depth+1);
       measurements.push(n.boxes);
@@ -101,7 +120,7 @@ export function renderSpec(job, masters) {
       // object validator would discard (for example, constructor).
       n.text = Object.fromEntries(values.map(([name,value]) => {
         const def = textProperty(master,name);
-        valid(def);
+        valid(def, 'has the text property "' + name + '", which its component does not have');
         return [def.id,shownText(n,name,value)];
       }));
       n.of = master.name;
@@ -110,16 +129,18 @@ export function renderSpec(job, masters) {
     }
     const image = n.image || n.src?.replace(/^data:image\/png;base64,/, '');
     if (image) {
-      valid(/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(image));
+      valid(/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(image), 'has a picture that is no PNG');
       const marker = 'import-image-' + job.Key + '-' + count;
       images.push({ marker, name: n.name, data: image, clear: n.clear === true });
       n.name = marker;
     }
-    for (const child of n.children || []) visit(child,depth+1);
   }
   let root = structuredClone(spec);
   visit(root,0);
-  valid(!defaults.size && (script.instances || []).every(i => placements.includes(i.key)));
+  // The capture names the places that the page has out of sight or inside another placed component.
+  const lost = (script.instances || []).find(i => !placements.includes(i.key) && !spec.apart?.includes(i.selector));
+  valid(!defaults.size, 'The text property "' + defaults.keys().next().value + '" has no text on the page.');
+  valid(!lost, 'The component at "' + lost?.selector + '" is in the list of the page, but the page does not show it.');
   if (root.t !== 'frame' || root.image) root = { t:'frame', w:root.w, h:root.h, children:[root] };
   Object.assign(root,{ name: job.Name + ' [' + job.Key.slice(0,12) + ']', x:0, y:0 });
   let jsx = toJsx(root);
@@ -360,9 +381,17 @@ export function pictureNote(job) {
   return 'These layers are pictures and not drawn, with their share of the visible area: ' + list + (all.length>8 ? ' and ' + (all.length-8) + ' more.' : '.');
 }
 
+function lineProblem(box, text, { lines, pageLines }) {
+  const expected = box.lines ?? (box.text ?? box.wrapped ?? text).split('\n').length;
+  const actual = lines!==expected ? lines : pageLines;
+  if (actual===expected) return '';
+  const where = lines!==expected ? 'in OpenPencil' : 'with the page font';
+  return `The text "${text.slice(0,60)}" has ${actual} lines ${where} instead of ${expected} in the browser.`;
+}
+
 // Match the measured layers before changing any geometry. A missing empty
 // text run takes no width. Picture characters may be separate overlays.
-export function instanceBoxes(graph, instance, boxes) {
+export function instanceBoxes(graph, instance, boxes, measure) {
   const matched = new Map();
   const bound = node => node.componentPropertyReferences?.some(ref=>ref.field==='TEXT');
   function pair(parent, expected) {
@@ -395,11 +424,22 @@ export function instanceBoxes(graph, instance, boxes) {
         // Different line breaks can leave a stored run with a different number of
         // layers. Keep their positions only if the words still match in order.
         const wanted = run.map(b=>b.text).join(' ');
+        const start = i;
         let drawn = child.text;
         while (wanted.startsWith(drawn+' ') && children[i+1]?.type==='TEXT' && !bound(children[i+1])) {
           drawn += ' '+children[++i].text;
         }
         if (drawn.replaceAll('\n',' ')!==wanted.replaceAll('\n',' ')) return `The layer "${child.name}" in "${parent.name}" does not match the browser text ${JSON.stringify(wanted)}.`;
+        if (measure) {
+          // Several pieces can share a line. Count their rows and any extra
+          // lines OpenPencil breaks inside a piece.
+          const pieces = children.slice(start,i+1);
+          const rows = new Set(pieces.map(n=>n.y)).size;
+          const sizes = pieces.map(measure);
+          const count = key => sizes.reduce((total,m)=>total+m[key]-1,rows);
+          const problem = lineProblem(box.whole ?? box,drawn,{ lines:count('lines'), pageLines:count('pageLines') });
+          if (problem) return problem;
+        }
         index += parts;
         continue;
       }
@@ -464,18 +504,34 @@ function instanceTextProblem(graph, instance, spec, matched) {
   return '';
 }
 
-export function placementProblem(graph,root,job) {
+// Keep the alignment point fixed when either font needs a wider box.
+export function fitTextBox(box, align, width) {
+  if (width <= box.w) return box;
+  const side = align==='center' ? 0.5 : align==='end' || align==='right' ? 1 : 0;
+  return { ...box, x:box.x-(width-box.w)*side, w:width };
+}
+
+export function placementProblem(graph,root,job,measure) {
   const expected = job.Kind==='component' ? 'COMPONENT' : 'FRAME';
   const spec = job.Capture.spec;
   const tree = spec.t==='frame' && !spec.image ? spec : {t:'frame',w:spec.w,h:spec.h,children:[spec]};
   const near = (x,y) => Math.abs(x-y)<=1;
   const round = n => Math.round(n*10)/10;
+  function checkedText(node,s,box,placed) {
+    if (!measure || !node.text) return box;
+    const metrics = measure(node);
+    const problem = lineProblem(s,node.text,metrics);
+    if (problem) return problem;
+    if (s.trunc || node.textAutoResize==='WIDTH_AND_HEIGHT') return box;
+    return fitTextBox(box,s.align,placed ? Math.max(Math.ceil(box.w),metrics.width) : metrics.width);
+  }
   function check(n,s,top=false,inLayout=false) {
     const name = top ? 'The component' : 'The layer "' + (s.name || s.t).slice(0,60) + '"';
     if (!n) return name + ' is missing.';
     const kind = top ? expected : ({text:'TEXT',instance:'INSTANCE'})[s.t] || 'FRAME';
     if (n.type!==kind) return name + ' is ' + n.type + ' instead of ' + kind + '.';
-    const box = s.t==='text' ? textBox(s,inLayout) : s;
+    const box = s.t==='text' ? checkedText(n,s,textBox(s,inLayout),false) : s;
+    if (typeof box==='string') return box;
     if (!top && (!near(n.x,box.x)||!near(n.y,s.y))) {
       return name + ' is at ' + round(n.x) + ',' + round(n.y) + ' instead of ' + round(box.x) + ',' + round(s.y) + '.';
     }
@@ -486,11 +542,13 @@ export function placementProblem(graph,root,job) {
     if (fill) return name + fill;
     if (s.t==='instance') {
       if (n.componentId!==job.Masters[s.of]) return name + ' is an instance of another component.';
-      const { matched, problem } = instanceBoxes(graph,n,s.boxes);
+      const { matched, problem } = instanceBoxes(graph,n,s.boxes,measure);
       if (problem) return problem;
       const text = instanceTextProblem(graph,n,s,matched);
       if (text) return text;
-      for (const [layer,b] of matched) {
+      for (const [layer,bounds] of matched) {
+        const b = layer.type==='TEXT' ? checkedText(layer,bounds,bounds,true) : bounds;
+        if (typeof b==='string') return b;
         if (!near(layer.x,b.x) || !near(layer.y,b.y) || !near(layer.width,b.w) || !near(layer.height,b.h)) {
           const rect = (...values) => values.map(round).join(', ');
           return `The layer "${layer.name}" in "${n.name}" has box ${rect(layer.x,layer.y,layer.width,layer.height)} instead of ${rect(b.x,b.y,b.w,b.h)}.`;
