@@ -32,15 +32,20 @@
     return '#' + hex2(r) + hex2(g) + hex2(b) + (a < 0.999 ? hex2(a * 255) : '');
   }
 
-  // `k` is how much larger or smaller than the style the browser shows the element.
-  function shadows(css, k = 1, across = k, down = k) {
-    if (!css || css === 'none') return null;
+  function commaList(css) {
     const parts = []; let depth = 0, cur = '';
     for (const ch of css) {
       if (ch === '(') depth++; if (ch === ')') depth--;
       if (ch === ',' && depth === 0) { parts.push(cur); cur = ''; } else cur += ch;
     }
     parts.push(cur);
+    return parts.map(p => p.trim());
+  }
+
+  // `k` is how much larger or smaller than the style the browser shows the element.
+  function shadows(css, k = 1, across = k, down = k) {
+    if (!css || css === 'none') return null;
+    const parts = commaList(css);
     const out = parts.map((p) => {
       const inset = /\binset\b/.test(p);
       const col = p.match(/(rgba?\([^)]*\)|color\([^)]*\))/);
@@ -321,8 +326,14 @@
       const rc = rs[0];
       if (rc.width === 0 && rc.height === 0) continue;
       if (/\s/.test(raw[i]) && rc.width < 0.5 && cur) continue;
+      // When an ellipsis displaces letters, Chromium returns the original
+      // rectangle and a second one for each character it keeps, including spaces.
+      const visible = rs.length === 2 && rs[1].top === rc.top && rs[1].left === rc.left && { end: i, right: rs[1].right };
       // The spaces around a run are not in its text, so they are not in its box either.
-      if (!keep && /\s/.test(raw[i])) { space = rc; space.node = at[i][0]; continue; }
+      if (!keep && /\s/.test(raw[i])) {
+        if (visible && cur) cur.visible = visible;
+        space = rc; space.node = at[i][0]; continue;
+      }
       // The browser says where a letter starts in whole steps of 1/64 pixel and drops the rest. The room of a space before
       // the first letter is known more exactly, and the rest decides on which quarter of a pixel a letter is drawn.
       const before = space?.node === at[i][0] && Math.abs(space.top - rc.top) < 0.5 && space.width > 0 && space;
@@ -335,6 +346,7 @@
         cur.end = i; cur.left = Math.min(cur.left, rc.left); cur.right = Math.max(cur.right, rc.right);
         cur.top = Math.min(cur.top, rc.top); cur.bottom = Math.max(cur.bottom, rc.bottom);
       }
+      if (visible) cur.visible = visible;
       if (!loose) continue;
       if (raw[i] === '\t' || held.has(i)) part = null;
       else if (part?.line === cur) { part.end = i; part.right = rc.right; part.top = Math.min(part.top, rc.top); part.bottom = Math.max(part.bottom, rc.bottom); }
@@ -400,7 +412,19 @@
     // An empty line has no letters to measure, only the distance between its neighbours.
     if (/^(pre|break)/.test(cs.whiteSpace) && pitch) for (let i = lines.length - 1; i > 0; i--) {
       const empty = Math.round((lines[i].top - lines[i - 1].top) / pitch) - 1;
-      for (let k = 0; k < empty; k++) lines.splice(i, 0, { ...lines[i], start: 0, end: -1 });
+      for (let k = 0; k < empty; k++) lines.splice(i, 0, { ...lines[i], start: 0, end: -1, right: lines[i].left, visible: false });
+    }
+    // A range also sees the lines hidden by a clamp. Chromium shapes the ellipsis
+    // separately, so that the last letter cannot kern against it.
+    const clamp = parseInt(cs.webkitLineClamp, 10), scale = scaleOf(el);
+    let value, mark;
+    if (clamp > 0 && clamp < lines.length && cs.webkitBoxOrient === 'vertical' && ['flow-root', 'inline-block'].includes(cs.display)) {
+      value = fix(shown.join(''));
+      lines.length = clamp;
+      const last = lines.at(-1);
+      if (last.visible) lines[clamp - 1] = { ...last, ...last.visible };
+      mark = { ax: lines.at(-1).right + scrollX, w: advances(cs, ['…'])[0] * scale };
+      record(cs, el, '…');
     }
     const text = lines.map((l) => fix(shown.slice(l.start, l.end + 1).join(''))).join('\n').replaceAll(HOLE, '\u00a0');
     record(cs, el, text);
@@ -408,7 +432,7 @@
     const right = Math.max(...lines.map((l) => l.right));
     const top = lines[0].top, bottom = lines[lines.length - 1].bottom;
     // The letters of a scaled box are as large as the browser draws them.
-    const scale = scaleOf(el), size = parseFloat(cs.fontSize) * scale;
+    const size = parseFloat(cs.fontSize) * scale;
     const contentH = (bottom - top) / lines.length;
     // The browser counts in steps of 1/64 pixel and drops the rest, so its lines are a little closer than
     // the style says. Over many lines that is a whole pixel, so the distance is measured.
@@ -421,12 +445,19 @@
     // Text the browser cut with an ellipsis (text-overflow on the element or an ancestor that clips) is cut the same way in the design:
     // the full text keeps its width up to the clip edge, and the design tool draws the ellipsis.
     let trunc = false, tw = right - left;
-    if (lines.length === 1) {
+    if (lines.length === 1 && !mark) {
       for (let a = el, k = 0; a && k < 4; a = a.parentElement, k++) {
         const ac = getComputedStyle(a);
         if (ac.textOverflow === 'ellipsis' && ac.overflowX !== 'visible' && a.scrollWidth > a.clientWidth + 0.5) {
           const ar = a.getBoundingClientRect(), edge = ar.right - parseFloat(ac.paddingRight) - parseFloat(ac.borderRightWidth || 0);
-          if (left < edge && right > edge + 1.5) { trunc = true; tw = edge - left; }
+          if (left < edge && right > edge + 1.5) {
+            trunc = true;
+            tw = edge - left;
+            // The editor fits a whole number of pixels. Round down if the visible
+            // prefix and the mark fit, or the next letter could slip in.
+            const end = lines[0].visible?.right;
+            if (end != null && !Number.isInteger(tw) && end - left + advances(cs, ['…'])[0] * scale <= Math.floor(tw)) tw = Math.floor(tw);
+          }
           break;
         }
       }
@@ -439,15 +470,18 @@
       const diff = (right - left) - geo * scale;
       if (Math.abs(diff) >= 0.5 && Math.abs(diff) <= 0.06 * (right - left)) lsAdd = diff / text.length;
     }
-    return [{
+    const layer = {
       trunc,
       t: 'text', name: text.length > 24 ? text.slice(0, 24) + '…' : text, text,
-      ax: left + scrollX, ay: lineTop + scrollY, w: trunc ? tw : right - left, h: lh * lines.length, lines: lines.length,
+      ax: left + scrollX, ay: lineTop + scrollY, w: tw, h: lh * lines.length, lines: lines.length,
       ...face(families[0], cs.fontWeight), families, size, ...(scale !== 1 && { scale }), italic: cs.fontStyle === 'italic',
       lh: P(lh), ls: P((cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing) * scale) + lsAdd),
       color: color(cs.webkitTextFillColor) || '#00000000', align: cs.textAlign === 'start' ? 'left' : cs.textAlign,
       ...decoration(el, cs, size, scale), features: features(cs),
-    }];
+    };
+    if (!mark) return [layer];
+    return [{ ...layer, value }, { ...layer, ...mark, text: '…', name: 'ellipsis', extra: true, absolute: true,
+      ay: layer.ay + (lines.length - 1) * lh, lines: 1, h: lh, align: 'left' }];
   }
   // A link's line belongs to the link, also under a word that has its own element inside it.
   function decoration(el, cs, size, scale = 1) {
@@ -849,6 +883,66 @@
   // The scale along each axis, and one number for what has no direction of its own, such as the size of letters.
   const scalesOf = (el) => transformed(el).map((k) => k * (el.currentCSSZoom ?? 1));
   const scaleOf = (el) => { const [x, y] = scalesOf(el); return x === y ? x : Math.sqrt(x * y); };
+  // CSS paints the first image last. Keep the whole background as a picture if any layer
+  // needs tiling, a different box, or interpolation the editor cannot reproduce.
+  function backgroundPaints(el, cs, r) {
+    const every = (value, expected) => value.split(', ').every(v => v === expected);
+    if (!/^(linear|radial)-gradient\(/.test(cs.backgroundImage) || !natural(el) || el.currentCSSZoom !== 1 || !r.width || !r.height ||
+        !every(cs.backgroundSize, 'auto') || !every(cs.backgroundPosition, '0% 0%') || !every(cs.backgroundAttachment, 'scroll') ||
+        !every(cs.backgroundBlendMode, 'normal') || !every(cs.backgroundClip, 'border-box') ||
+        !every(cs.backgroundOrigin, 'border-box') && ['Top', 'Right', 'Bottom', 'Left'].some(side => parseFloat(cs['border' + side + 'Width'])) ||
+        cs.backgroundOrigin.includes('content-box') || cs.maskImage !== 'none') return null;
+    const paints = commaList(cs.backgroundImage).reverse().map(layer => backgroundGradient(layer, r.width, r.height));
+    return paints.every(Boolean) ? paints : null;
+  }
+
+  function backgroundGradient(layer, w, h) {
+    const match = /^(linear|radial)-gradient\((.*)\)$/.exec(layer);
+    if (!match) return null;
+    const linear = match[1] === 'linear', parts = commaList(match[2]);
+    const head = /^(rgba?|color)\(/.test(parts[0]) ? '' : parts.shift();
+    if (parts.length < 2 || /\bin\b/.test(head)) return null;
+    let points;
+    if (linear) {
+      const angle = { '': 180, 'to bottom': 180, 'to top': 0, 'to right': 90, 'to left': 270 }[head] ??
+        (/^-?[\d.]+deg$/.test(head) ? parseFloat(head) : NaN);
+      if (!Number.isFinite(angle)) return null;
+      const a = angle * Math.PI / 180, dx = Math.sin(a), dy = -Math.cos(a);
+      const length = w * Math.abs(dx) + h * Math.abs(dy), u = dx * length, v = dy * length;
+      const x = (w - u) / 2, y = (h - v) / 2;
+      points = [[x, y], [x + u, y + v], [x - v, y + u]];
+    } else {
+      const [shape, place = '50% 50%'] = head.split(/(?:^| )at /);
+      const length = (s, size) => /^-?[\d.]+%$/.test(s) ? parseFloat(s) * size / 100 : /^-?[\d.]+px$/.test(s) ? parseFloat(s) : NaN;
+      const [left, top] = place.split(' '), x = length(left, w), y = length(top, h);
+      const [wide, high] = shape.replace(/^(circle|ellipse) /, '').split(' ');
+      const farX = Math.max(x, w - x), farY = Math.max(y, h - y);
+      const circle = shape === 'circle', auto = !shape || shape === 'ellipse';
+      const rx = circle ? Math.hypot(farX, farY) : auto ? farX * Math.SQRT2 : length(wide, w);
+      const ry = circle ? rx : auto ? farY * Math.SQRT2 : high ? length(high, h) : rx;
+      if (![x, y, rx, ry].every(Number.isFinite) || rx <= 0 || ry <= 0) return null;
+      points = [[x, y], [x + rx, y], [x, y + ry]];
+    }
+    if (points.flat().some(v => Math.abs(v) > 1e6)) return null;
+    const stops = [];
+    for (const [i, part] of parts.entries()) {
+      const stop = /^(rgba?\([^)]+\)|color\(srgb [^)]+\))(?: ([\d.]+)%)?$/.exec(part);
+      if (!stop) return null;
+      const at = stop[2] ? +stop[2] / 100 : !i ? 0 : i === parts.length - 1 ? 1 : NaN;
+      if (!(at >= 0 && at <= 1) || i && at <= stops[i - 1].at) return null;
+      stops.push({ at, color: color(stop[1]), opacity: 1 });
+      if (stop[1].startsWith('color(') && stops[i].color?.length === 7) return null;
+    }
+    // CSS interpolates premultiplied colours. A fade to transparent keeps the other
+    // stop's RGB throughout, even when the computed transparent colour is black.
+    if (stops.some(s => !s.color)) {
+      const solid = stops.find(s => s.color);
+      if (stops.length !== 2 || !solid) return null;
+      Object.assign(stops.find(s => !s.color), { color: solid.color, opacity: 0 });
+    } else if (stops.some(s => s.color.length !== 7)) return null;
+    return { linear, points: points.map(pair => pair.map(P)), stops, opacity: 1 };
+  }
+
   function paintOf(el, cs, r) {
     const bg = color(cs.backgroundColor);
     const bi = cs.backgroundImage !== 'none';
@@ -996,9 +1090,11 @@
     }
     function boxes(nodes, left, top) {
       return nodes.filter(n => !n.blank || values.has(plain(n.value))).map(n => {
-        const box = { t: n.t, x: P(n.ax - left), y: P(n.ay - top), w: n.w, h: n.h, ...(n.bg && { filled: true }), ...pictureOf(n) };
+        const box = { t: n.t, x: P(n.ax - left), y: P(n.ay - top), w: n.w, h: n.h, ...((n.bg || n.filled) && { filled: true }), ...pictureOf(n) };
+        if (n.t === 'frame' && n.gradients) Object.assign(box, { gradients: n.gradients, bg: n.bg });
         if (n.t === 'text') {
           box.text = n.text;
+          if (n.name === 'ellipsis' && n.text === '…') box.ellipsis = true;
           // Only a property combines the pieces. The stored layer knows if it is bound.
           if (n.whole) {
             box.whole = boxes([n.whole], left, top)[0];
@@ -1020,7 +1116,10 @@
       const nodes = walk(el, { root: el, measuring: true, clip: null });
       const root = nodes.length === 1 ? nodes[0] : { ...abs(el.getBoundingClientRect()), children: nodes };
       // A component that is a picture itself is a frame that holds the picture.
-      return boxes(root.raster || nodes.length === 1 && root.t !== 'frame' ? [root] : root.children || [], root.ax, root.ay);
+      const children = root.raster || nodes.length === 1 && root.t !== 'frame' ? [root] : root.children || [];
+      const measured = boxes(children, root.ax, root.ay);
+      if (root.raster && root.t === 'frame') measured[0].picturedRoot = true;
+      return { boxes: measured, ...(root.t === 'frame' && root.gradients && { gradients: root.gradients, bg: root.bg }) };
     } finally {
       values = saved;
       window.uiCapture.restore(before);
@@ -1217,11 +1316,11 @@
     const inst = !ctx.measuring && instances.get(el);
     if (inst) {
       const [shown, pictures] = instanceTexts(el, inst, ctx);
-      const boxes = instanceBoxes(el, inst);
+      const measured = instanceBoxes(el, inst);
       // The page can give the box round corners or a shadow of its own. The drawing compares them with those of the component.
       // The look is as the page shows it. The editor scales the whole component, including its own corners and shadows.
       const p = paintOf(el, cs, r), scale = scaleOf(el), look = { radius: p.radius, shadow: p.shadow, ground: !p.rasterBg && /^#[0-9a-f]{6}$/i.test(p.bg || '') ? p.bg : null };
-      return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, boxes, look,
+      return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, ...measured, look,
         ...(scale !== 1 && { scale }), ...(!natural(el) && { scaled: [0, 0, ...transformed(el)] }), ...shown, ...abs(r), absolute: abspos }, ...pictures];
     }
     if (tag === 'IMG') {
@@ -1407,7 +1506,12 @@
     if (!natural(el)) { f.scaled = [0, 0, ...transformed(el)]; if (p.under) f.under = p.under; }
     if (unloaded) f.unloaded = true;
     if (embedded || unloaded) f.name = el.getAttribute('aria-label') || el.title || f.name;
-    if (p.rasterBg || list || embedded) {
+    const paints = p.rasterBg && !legend && !list && !embedded && backgroundPaints(el, cs, r);
+    if (paints) {
+      f.gradients = paints;
+      // A fade to transparent alone does not cover a picture behind the frame.
+      if (paints.some(g => g.stops.every(s => s.opacity))) f.filled = true;
+    } else if (p.rasterBg || list || embedded) {
       f.raster = 'uic' + (++counter);
       // An image file that the page shows is an image in the drawing too. Anything else is a stand-in for a drawing.
       f.substitute = list || embedded || /gradient\(|paint\(|element\(/.test(cs.backgroundImage);

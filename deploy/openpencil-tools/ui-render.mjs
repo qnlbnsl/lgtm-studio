@@ -39,13 +39,21 @@ function snap(graph, renderer, node, at, painted, { fonts, scaled, part } = {}) 
     const between = !scale && node.textAlignHorizontal === 'LEFT' && Math.abs(node.x - step(node.x)) > 0.001 &&
       (node.layoutPositioning === 'ABSOLUTE' || graph.getNode(node.parentId)?.layoutMode === 'NONE');
     const start = (scale ? ox + step((x - ox) / scale) * scale : between ? step(at.x) + node.x : step(x)) - painted.x - leading;
-    lines.forEach((text, i) => {
+    const siblings = lines.length > 1 && graph.getNode(node.parentId).childIds.slice();
+    const rows = lines.map((text, i) => {
       const layer = i ? graph.createNode('TEXT', node.parentId, { ...like, childIds: [] }) : node;
       const { top, baseline } = row(renderer, node, y + i * height, height, fonts, part);
       baselines.set(layer.id, baseline);
       if (part?.[6] && part[6] === part[7]) scales.set(layer.id, part[6]);
       graph.updateNode(layer.id, { text, x: start, y: top - painted.y, height });
+      return layer.id;
     });
+    // New layers are appended above every sibling, including a border that covers the text.
+    // Keep all rows at the original text's place in the paint order.
+    if (siblings) {
+      siblings.splice(siblings.indexOf(node.id), 1, ...rows);
+      graph.updateNode(node.parentId, { childIds: siblings });
+    }
   } else if (boxes.has(node.type) && !node.rotation) {
     // A saved edge is a little off its step of 1/64 pixel, which matters at half a pixel. No other edge moves to a
     // step, so a box in a wrong place stays wrong. In a part that the page

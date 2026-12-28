@@ -32546,6 +32546,79 @@ It now draws both.
 Every deployment mode behaves in the same way.
 The change is in `tools/ui-capture/lib/capture.js`.
 
+## 2769. A single line can lose the last character before its ellipsis
+
+Found on 2026-12-28 during a replay of the interface capture. State: fixed in the capture and the editor import.
+The drawing rounded the available width down to a whole pixel.
+This could remove a space and move the ellipsis three pixels to the left.
+Always rounding up could show an extra letter.
+The capture now measures the end of the visible text before choosing the width.
+Every deployment mode uses the same calculation.
+The sample named `shortened` in `tools/ui-capture/samples/details.html` checks both cases.
+
+## 2770. Later lines of text can cover a border in a rendered component or copy
+
+Found on 2026-12-28 during a replay of the interface capture. State: fixed in `deploy/openpencil-tools/ui-render.mjs`.
+The renderer creates a layer for each line so it can place the letters on a whole pixel row.
+It appended each extra line above all the other children, including the border.
+It now puts the lines together at the position of the original text in the drawing order.
+Every deployment mode uses the same renderer.
+The samples named `bordered-lines` and `bordered-placed` check the component, a placed copy and a fresh copy.
+
+## 2771. A screen that was recorded with a wrong address can never leave the list of an import
+
+Priority: P1. Area: import.
+Found by an import on 2026-12-28. State: open.
+A team recorded a screen with the address that it expected, and the page always ends at another address.
+The team recorded the right address, and the old entry stayed in the list.
+Studio refuses to remove the old entry, because the source still holds the page.
+A capture of the old entry is impossible, because the page never stays at that address.
+The check at the end of an import names every screen without a drawing, so the import can only end as partial.
+What must hold: a lead can remove an entry that was never drawn when another entry shows the same screen.
+Every deployment mode behaves in the same way.
+Where: `recordUIInventory` and `saveUIItems` in `src/server/internal/mockups/ui_inventory.go`, and `finalDrawingGap` in `src/server/internal/board/ui_progress.go`.
+
+Triage (2026-12-28): closed. A lead can remove an undrawn entry when another route of the same file shows the same agreed screen.
+
+## 2772. The instructions of the Import lead name a button that has another name
+
+Priority: P2. Area: import.
+Found on 2026-12-26 during an import. State: open.
+The instructions tell the Import lead that the owner confirms the choices through "Finish" in Extras.
+The button is called "Save and start import".
+The lead therefore told the owner to select a button that does not exist.
+What must hold: an instruction names a control by the text that the screen shows.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/teams/roles/shipped/import-lead.md`.
+
+Triage (2026-12-28): closed. The instructions, the tool texts and the refusals name the button or the saved Extras.
+
+## 2781. A change in text length can move the footer of a placed component
+
+Found and fixed on 2026-12-28 during a review of the capture tool. State: closed.
+An ellipsis has its own layer only when the text overflows.
+The editor stopped placing the whole copy when that layer appeared or disappeared.
+A shorter copy now hides the unused layer.
+A longer copy draws the ellipsis at the end of its text property when the component has no layer for it.
+The capture keeps the full text, but OpenPencil draws the property value, so the property holds the visible lines.
+The samples named `short-copy` and `long-copy` check both directions in the importer shared by all deployment modes.
+
+## 2782. A wider copy can stretch a diagonal or circular gradient
+
+Found and fixed on 2026-12-28 during a review of the capture tool. State: closed.
+The editor stretched the gradient of the original component to fit the copy.
+It now uses the gradient measured on the copy, including on frames inside it.
+Opaque stops expressed as `color(...)` still need a picture because the editor blends their colours differently.
+The samples named `diagonal-copy`, `circular-copy`, `nested-copy` and `mixed` check the same behaviour in all deployment modes.
+
+## 2783. A paragraph can lose lines after the page switches off clamping
+
+Found and fixed on 2026-12-28 during a review of the capture tool. State: closed.
+Chromium keeps the line limit in the computed style even when `display: block` disables it.
+The capture now checks the computed display before cutting the text.
+An empty last visible line also starts its ellipsis at the beginning of the line.
+The samples named `unclamped` and `empty-line` check the capture shared by all deployment modes.
+
 # Sections of the old file that carried no number
 
 ## How to read the state lines

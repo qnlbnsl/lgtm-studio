@@ -8,7 +8,7 @@ No entry is ever deleted.
 ## How this file is kept
 
 A new entry takes the next number after the highest number in this file and in `issues-closed.md` together.
-The highest number in use on 2026-12-28 was 2779.
+The highest number in use on 2026-12-28 was 2783.
 The entries are in number order.
 An entry stays in this file while it is open, while it waits for the owner, or while its fix is not verified.
 An entry is moved to `issues-closed.md` in a cleanup pass, after its text says where it was fixed.
@@ -45,7 +45,7 @@ A new entry is added to this overview too.
 
 There is no such entry.
 
-### P1: 12 entries
+### P1: 11 entries
 
 - 2286, runner: The server ends a start after eight minutes while the client still installs tools.
 - 2528, import: Pending approvals are hard to match to the lead's messages.
@@ -58,9 +58,8 @@ There is no such entry.
 - 2730, sign in: A harness that dies during the account check is shown as an account problem.
 - 2741, teams and board: A stall is shown to the owner as a question, again and again.
 - 2756, import: A paused import and finished work are reported as stalled or stopped.
-- 2771, import: A screen that was recorded with a wrong address can never leave the list of an import.
 
-### P2: 105 entries
+### P2: 104 entries
 
 - Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699.
 - Architecture: 2615.
@@ -68,7 +67,7 @@ There is no such entry.
 - Design: 2662, 2759, 2768.
 - Desktop: 2541.
 - Git: 2052, 2091.
-- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2772, 2774.
+- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774.
 - Installation: 1646, 2089, 2687, 2688.
 - Models: 2141, 2698.
 - Previews: 2497, 2665, 2705, 2726.
@@ -4188,12 +4187,16 @@ Found on 2026-12-27 in the reviews of the capture tool. State: open.
 - A dashed border around a group of fields with a heading is drawn as a solid line.
 - An icon that refers to a shape elsewhere on the page is drawn empty.
 - A picture of more than about eight million pixels that leaves the page is stretched.
-- A text that is cut after a number of lines loses its three dots.
+- Since 2026-12-28, the capture keeps the visible lines of a single clamped text run and draws its ellipsis.
+  A clamped element that contains a `<span>`, `<b>` or `<br>` can still lose the ellipsis.
+  The ellipsis can also appear on the wrong side of right-to-left text.
+- If redrawing a component adds or removes its ellipsis, pages that already contain a copy fail the placement check until they are captured again.
 - A page that adds to the first of two neighbouring texts during the capture shows the addition behind the second one.
 - A placed search field that has the focus only on the page lacks the mark that empties it.
 - A dotted border of two pixels that is enlarged twice gets round dots, and the browser keeps them square.
 - A dashed box that the page both scales and moves can lose its scale.
 - A component that the page shows at less than one percent of its size is not measured rightly.
+- A placed button whose page replaces the gradient of the component with one plain colour keeps the gradient, and the check reports it.
 
 What must hold: each of them ends in a right drawing or in a message that names the cause.
 Every deployment mode behaves in the same way.
@@ -4211,30 +4214,6 @@ Edits of layers that stay are kept, and the page stays protected.
 The previous drawing remains in the history of the repository.
 Studio could name such a page before it draws the component again.
 Every deployment mode behaves in the same way.
-
-## 2771. A screen that was recorded with a wrong address can never leave the list of an import
-
-Priority: P1. Area: import.
-Found by an import on 2026-12-28. State: open.
-A team recorded a screen with the address that it expected, and the page always ends at another address.
-The team recorded the right address, and the old entry stayed in the list.
-Studio refuses to remove the old entry, because the source still holds the page.
-A capture of the old entry is impossible, because the page never stays at that address.
-The check at the end of an import names every screen without a drawing, so the import can only end as partial.
-What must hold: a lead can remove an entry that was never drawn when another entry shows the same screen.
-Every deployment mode behaves in the same way.
-Where: `recordUIInventory` and `saveUIItems` in `src/server/internal/mockups/ui_inventory.go`, and `finalDrawingGap` in `src/server/internal/board/ui_progress.go`.
-
-## 2772. The instructions of the Import lead name a button that has another name
-
-Priority: P2. Area: import.
-Found on 2026-12-26 during an import. State: open.
-The instructions tell the Import lead that the owner confirms the choices through "Finish" in Extras.
-The button is called "Save and start import".
-The lead therefore told the owner to select a button that does not exist.
-What must hold: an instruction names a control by the text that the screen shows.
-Every deployment mode behaves in the same way.
-Where: `src/server/internal/teams/roles/shipped/import-lead.md`.
 
 ## 2773. A finished task waits while another builder has uncommitted files in the same checkout
 
