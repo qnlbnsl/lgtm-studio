@@ -1186,11 +1186,37 @@
     cs.isolation === 'isolate' || cs.mixBlendMode !== 'normal' || /paint|layout|strict|content/.test(cs.contain) || /transform|opacity|filter|perspective/.test(cs.willChange);
   // The specs of such elements. No part of them can leave them.
   const sealed = new WeakSet();
-  const meets = (a, b) => Math.min(a.ax + a.w, b.ax + b.w) - Math.max(a.ax, b.ax) > 0.01 && Math.min(a.ay + a.h, b.ay + b.h) - Math.max(a.ay, b.ay) > 0.01 ||
-    !a.clip && (a.children || []).some((c) => meets(c, b));
+  // The boxes of a flex or grid part with an order of its own are painted together too, although it has no position.
+  const pinned = new WeakSet();
+  const ordered = (el, cs) => {
+    let box = el.parentElement;
+    while (box && getComputedStyle(box).display === 'contents') box = box.parentElement;
+    return cs.position === 'static' && cs.zIndex !== 'auto' && !!box && /flex|grid/.test(getComputedStyle(box).display);
+  };
+  // What a spec paints, as rectangles inside the boxes that cut it. A box that only holds others paints nothing.
+  const painted = (n, cut, list = []) => {
+    if (n.opacity === 0) return list;
+    const box = { l: Math.max(n.ax, cut?.l ?? -1e9), t: Math.max(n.ay, cut?.t ?? -1e9), r: Math.min(n.ax + n.w, cut?.r ?? 1e9), b: Math.min(n.ay + n.h, cut?.b ?? 1e9) };
+    if ((n.t !== 'frame' || n.bg || n.raster || n.gradients || n.border || n.shadow) && box.r > box.l && box.b > box.t) list.push(box);
+    for (const c of n.children || []) painted(c, n.clip ? box : cut, list);
+    return list;
+  };
+  const meets = (a, b, paint = painted) => { const others = paint(b); return !!others.length && paint(a).some((p) => others.some((q) => Math.min(p.r, q.r) - Math.max(p.l, q.l) > 0.01 && Math.min(p.b, q.b) - Math.max(p.t, q.t) > 0.01)); };
+  // Whether a box leaves all of a part visible: its straight edges inside of the border, and its round corners. A
+  // shadow around the part can reach further.
+  const holds = (box, n) => {
+    const w = (box.border ?? box.children.find((c) => c.name === 'border')?.border)?.w ?? { t: 0, r: 0, b: 0, l: 0 };
+    const l = n.ax - box.ax - w.l, t = n.ay - box.ay - w.t, r = box.ax + box.w - w.r - n.ax - n.w, b = box.ay + box.h - w.b - n.ay - n.h;
+    if (n.shadow?.split(', ').some((v) => !v.startsWith('inset ')) || [l, t, r, b].some((v) => v < -0.01)) return false;
+    const round = [[l, t, w.l, w.t], [r, t, w.r, w.t], [r, b, w.r, w.b], [l, b, w.l, w.b]].every(([x, y, h, v], i) => {
+      const q = box.radius?.[i] ?? 0, dx = q - h - x, dy = q - v - y;
+      return dx <= 0.01 || dy <= 0.01 || (dx / (q - h)) ** 2 + (dy / (q - v)) ** 2 <= 1.001;
+    });
+    return round && (n.clip || (n.children || []).every((c) => holds(box, c)));
+  };
   // A positioned part of a box can lie above a later box beside it, although the box that holds it lies below. The
   // drawing keeps a layer in its frame, so such a part moves out to the frame of both boxes. It stays where it is as
-  // long as nothing covers it.
+  // long as nothing covers it, and also when a box around it cuts it, since nothing would cut it outside of that box.
   function lift(kids) {
     if (kids.length < 2) return;
     // The parts of a box that could move, in their order. `seen` counts the boxes that are known not to cover the part.
@@ -1199,7 +1225,7 @@
       if (n.clip) cuts = [...cuts, n];
       up = [...up, n];
       for (const d of n.children) {
-        if (d.paint > 0 && d.paint < 1e9 && cuts.every((c) => d.ax >= c.ax - 0.01 && d.ay >= c.ay - 0.01 && d.ax + d.w <= c.ax + c.w + 0.01 && d.ay + d.h <= c.ay + c.h + 0.01)) list.push({ d, up, seen: 0 });
+        if (d.paint > 0 && d.paint < 1e9 && !pinned.has(d) && cuts.every((c) => holds(c, d))) list.push({ d, up, seen: 0 });
         parts(d, cuts, up, list);
       }
       return list;
@@ -1209,10 +1235,11 @@
     const at = new Map();
     (function count(list) { for (const n of list) { at.set(n, at.size); if (n.children && !sealed.has(n)) count(n.children); } })(kids);
     const over = (a, b) => (a.paint || 0) - (b.paint || 0) || at.get(a) - at.get(b);
+    const known = new Map(), paint = (n) => { if (!known.has(n)) known.set(n, painted(n)); return known.get(n); };
     const covered = (box, part) => {
       for (; part.seen < kids.length; part.seen++) {
         const k = kids[part.seen];
-        if (k !== box && over(k, box) > 0 && over(part.d, k) > 0 && meets(k, part.d)) return true;
+        if (k !== box && over(k, box) > 0 && over(part.d, k) > 0 && meets(k, part.d, paint)) return true;
       }
       return false;
     };
@@ -1222,6 +1249,7 @@
       if (!part) continue;
       const { d, up } = part, n = up.at(-1);
       n.children.splice(n.children.indexOf(d), 1);
+      for (const b of up) known.delete(b);
       n.layout = null;
       for (const c of n.children) c.absolute = true;
       d.absolute = true;
@@ -1441,6 +1469,7 @@
             // The parts of a box that leaves no layer of its own keep their order, unless the browser paints them together.
             item.paint = layered(ns) ? key : item.paint || key;
             if (layered(ns)) sealed.add(item);
+            else if (ordered(n, ns)) { sealed.add(item); pinned.add(item); }
             if (lift) { item.absolute = true; ctx.top.kids.push(item); } else kids.push(item);
           }
         }
@@ -1667,12 +1696,13 @@
         kids.unshift({ ...f, name: 'shadow', children: [], absolute: true, layout: null, opacity: 1, clip: true, ...(ctx.measuring && { unseen: true }) });
         f.shadow = f.border = null;
       }
-    } else if (!f.clip && !f.raster && !f.native && /(^|, )(?!inset )\S/.test(f.shadow || '') && /^#[0-9a-f]{6}$/i.test(f.bg || '')) {
+    } else if (ctx.floating && !f.clip && !f.raster && !f.native && /(^|, )(?!inset )\S/.test(f.shadow || '') && /^#[0-9a-f]{6}$/i.test(f.bg || '')) {
       // The design tool also gives the shadow to what hangs out of the box, such as a list under a field. The browser
-      // does not, so the shadow gets a layer of its own then.
+      // does not, so the shadow gets a layer of its own then. A component keeps its shadow, since its placed copies need the
+      // same layers whatever hangs out of them.
       const inside = (n) => within(n) && placed(n, within) && (n.clip || (n.children || []).every(inside)), within = (n) => n.ax >= f.ax - 1 && n.ay >= f.ay - 1 && n.ax + n.w <= f.ax + f.w + 1 && n.ay + n.h <= f.ay + f.h + 1;
       if (!kids.every(inside)) {
-        kids.unshift({ ...f, name: 'shadow', children: [], absolute: true, layout: null, opacity: 1, clip: true, ...(ctx.measuring && { unseen: true }) });
+        kids.unshift({ ...f, name: 'shadow', children: [], absolute: true, layout: null, opacity: 1, clip: true });
         f.shadow = f.border = null;
       }
     }

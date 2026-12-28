@@ -1,0 +1,40 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Parts that stay in their box</title>
+<style>
+  @font-face { font-family: Inter; src: url(/fonts/inter.woff2) format("woff2"); font-weight: 100 900; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px; background: #f6f8f4; font: 14px/20px Inter; color: #1d2433; }
+  /* The address names the part that the page shows. */
+  body > div:not(:target) { display: none; }
+  .pair { display: flex; }
+  .face { overflow: hidden; width: 48px; height: 48px; border-radius: 50%; background: #fff; }
+  .face + .face { margin-left: -12px; }
+  .face i { display: block; position: relative; height: 48px; background: #2457d6; }
+  .face + .face i { background: #96b54a; }
+  .sheet { overflow: hidden; width: 180px; height: 60px; border-radius: 14px; background: #fff; }
+  .sheet b { display: block; position: relative; height: 60px; padding: 10px; background: #cfe0ff; }
+  .note { width: 180px; margin-top: -10px; padding: 12px 10px 4px; overflow: hidden; }
+  .first { z-index: 0; width: 140px; height: 64px; background: #fff; }
+  .first b { display: block; position: relative; z-index: 2; height: 36px; background: #2457d6; }
+  .second { z-index: 1; width: 80px; height: 70px; margin-left: -18px; background: #ea534a; }
+  .grid { display: grid; grid-template-columns: 122px 80px; margin-top: 20px; }
+  .grid .second { margin-left: 0; }
+  #side { position: relative; width: 420px; height: 160px; }
+  .menu { position: absolute; left: 0; top: 0; width: 100px; height: 160px; border-right: 1px solid #6f7a8c; background: #e6ece4; }
+  .menu::before { content: ""; position: absolute; z-index: 5; top: 0; right: -14px; width: 20px; height: 160px; background: #d34; opacity: 0; }
+  .tabs { overflow: hidden; height: 40px; margin-left: 100px; border-bottom: 1px solid #6f7a8c; }
+  .tabs b { position: relative; z-index: 1; display: inline-block; margin: 6px; padding: 2px 8px; border-radius: 5px; background: #cfe0ff; box-shadow: -12px 0 0 #f6f8f4, 8px 0 0 #f6f8f4; }
+  #panes .talk { display: flex; gap: 6px; position: relative; flex: none; width: 200px; height: 140px; }
+  #panes .talk::after { content: ""; position: absolute; z-index: 3; top: 0; right: -3px; width: 6px; height: 140px; background: #d34; opacity: 0; }
+  #panes .plan { flex: none; width: 200px; height: 140px; border-left: 1px solid #6f7a8c; }
+  #panes .plan > div { overflow: hidden; height: 140px; }
+  #panes .plan section { position: relative; height: 140px; background: #e6ece4; }
+  #panes .plan section b { position: absolute; left: 6px; top: 30px; width: 120px; height: 60px; border-radius: 8px; background: #fff; box-shadow: 0 4px 24px rgba(20, 45, 25, 0.4); }
+</style>
+<div id="faces"><div class="pair"><div class="face"><i></i></div><div class="face"><i></i></div></div></div>
+<div id="sheets"><div class="sheet"><b>Monday</b></div><div class="note">Rain in the afternoon</div></div>
+<div id="orders"><div class="pair"><div class="first"><b></b></div><div class="second"></div></div><div class="grid"><div class="first"><b></b></div><div class="second"></div></div></div>
+<div id="panes"><div class="pair"><div class="talk"><b>Rooms</b><i>two free</i></div><div class="plan"><div><section><b></b></section></div></div></div></div>
+<div id="side"><div class="tabs"><b>Today</b></div><div class="menu"></div></div>
+</html>

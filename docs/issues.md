@@ -4290,7 +4290,7 @@ What must hold: the text names every program that the download supports, and the
 Every deployment mode behaves in the same way.
 Where: `backup.scope` in `src/client/ui/src/texts/en.json`.
 
-## 2780. Four small differences remain at words with a ground and at round borders
+## 2780. Five small differences remain at words with a ground, round borders and shadows
 
 Priority: P3. Area: design.
 Found on 2026-12-28 during a repair. State: open.
@@ -4304,6 +4304,8 @@ These differences remain:
   This layer is cut together with the card, so its outer edge is a little too light at the round corners.
 - A part with a border, a shadow or a cut of its own at a round corner of a card still covers the border there.
 - Words on several lines keep one ground around all lines when their border has several colours.
+- A component gives its shadow also to a part that hangs out of it, such as a list under a field.
+  A page draws this shadow in a layer of its own, but the placed copies of a component need the same layers as the component.
 
 What must hold: each of them looks as it does in the browser, or the check of the picture reports it.
 Every deployment mode behaves in the same way.

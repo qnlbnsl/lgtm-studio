@@ -17,6 +17,7 @@ const files = new Map([
   ['/framed', ['samples/framed.html', 'text/html; charset=utf-8']],
   ['/edges', ['samples/edges.html', 'text/html; charset=utf-8']],
   ['/stacked', ['samples/stacked.html', 'text/html; charset=utf-8']],
+  ['/kept', ['samples/kept.html', 'text/html; charset=utf-8']],
   ['/instances', ['samples/instances.html', 'text/html; charset=utf-8']],
   ['/fonts/inter.woff2', ['../../third_party/inter/InterVariable-latin.woff2', 'font/woff2']],
   ['/fonts/mono.woff2', ['../../third_party/jetbrains-mono/JetBrainsMono-latin.woff2', 'font/woff2']],
@@ -114,8 +115,13 @@ export const samples = [
   { component: 'native-page', state: 'default', script: { route: '/native' } },
   { component: 'floating-page', state: 'default', script: { route: '/floating' } },
   // Parts that hang out of their box or lie above a later one, icons with room inside, and a label cut in a scaled part.
-  ...['hanging-list', 'padded-icon', 'small-label'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/stacked' } })),
+  ...['padded-icon', 'small-label'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/stacked' } })),
   { component: 'stacked-page', state: 'default', script: { route: '/stacked' } },
+  // Parts that must not leave the box that cuts them or the one that sets their order.
+  ...['faces', 'sheets', 'orders', 'side', 'panes'].map(id => ({ component: 'kept-' + id, state: 'default', script: { route: '/kept#' + id } })),
+  // A mark hangs out of the component or out of the placed one, and one of these has no shadow.
+  ...[['shade-in', 'out'], ['shade-out', 'in'], ['shade-none', 'out']].map(([id, one]) => ({ component: id, state: 'default', masters: { card: { selector: `#shade-${one} section`, route: '/stacked' } },
+    script: { selector: '#' + id, route: '/stacked', instances: [{ key: 'card', selector: `#${id} section` }] } })),
   { component: 'dialogs-page', state: 'default', script: { route: '/dialogs' } },
   { component: 'page', state: 'default', script: {} },
 ];
