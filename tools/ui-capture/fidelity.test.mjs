@@ -69,6 +69,7 @@ const faults = [
   ['a coloured body has no fill', 'body', 'default', s => { s.bg = null; }, true],
   ['a tint has another opacity', 'translucent', 'default', s => { s.bg = 'rgba(36,87,214,0.2)'; }, true],
   ['a dashed border is solid', 'dash-list', 'default', s => { delete layer(s, 'border').border.dash; }],
+  ['the triangle of a closed part is missing', 'triangles', 'default', s => drop(s, layer(s, 'marker')), true],
   ['a dotted border has long dashes', 'dots', 'default', s => { s.children[0].border.dash = [12, 12]; }],
   ['a dashed border has very long dashes', 'dash-list', 'default', s => { layer(s, 'border').border.dash = [20, 1]; }],
   ['the dots of a border are missing', 'dots', 'default', s => { delete s.children[1].border; }],

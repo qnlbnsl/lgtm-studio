@@ -1323,6 +1323,32 @@
     return text;
   }
 
+  // The triangle of a <details>. Its sizes are 0.66 of the letters for its square and 0.4 for the room after it. The square
+  // stands on the line of the first word, or on a line of its own above a block, and that line is a whole row of pixels.
+  function triangle(el, cs, ms, r, first, { inside, rtl, ink, open }) {
+    const step = (v) => Math.floor(v * 64) / 64, font = parseFloat(ms.fontSize), size = step(font * 0.66), room = step(font * 0.4);
+    const own = face(ms.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''), ms.fontWeight);
+    ascent(ms, own.font, own.weight, font);
+    const [up, down] = ascents[[own.font, own.weight, ms.fontStyle === 'italic' ? 'italic' : 'normal', R(font)].join('|')];
+    let line = null;
+    if (first) {
+      const range = document.createRange(), at = first.data.search(/\S/);
+      range.setStart(first, at); range.setEnd(first, at + 1);
+      line = range.getBoundingClientRect();
+      for (let a = first.parentElement; line && a !== el; a = a.parentElement) if (!/^(inline|contents)/.test(getComputedStyle(a).display)) line = null;
+    }
+    const left = r.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft), right = r.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
+    const high = parseFloat(cs.lineHeight) || up + down, middle = line ? line.top + line.height / 2 : r.top + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop) + high / 2;
+    const base = Math.round(middle + (up - down) / 2 + scrollY), third = Math.floor(up * 2 / 3);
+    // A line that is not at the start of its box takes the triangle with it.
+    const moved = line && !['start', 'justify', rtl ? 'right' : 'left'].includes(cs.textAlign);
+    const x = scrollX + (!inside ? (rtl ? right + third : left - third - size) : moved ? (rtl ? line.right + room : line.left - room - size) : rtl ? right - size : left);
+    // The layer has whole pixels, so that the triangle in it keeps its part of a pixel.
+    const ax = Math.floor(x), w = Math.ceil(x + size) - ax, h = Math.ceil(size), points = open ? [[0, 0.07], [1, 0.07], [0.5, 0.93]] : rtl ? [[1, 0], [0.14, 0.5], [1, 1]] : [[0, 0], [0.86, 0.5], [0, 1]];
+    return [{ t: 'svg', name: 'marker', ax, ay: base - h, w, h, absolute: true,
+      markup: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><path d="M${points.map(([u, v]) => P(x - ax + u * size) + ' ' + P(h - size + v * size)).join('L')}Z" fill="${ink}"/></svg>` }];
+  }
+
   // The mark of a list item has no box that a script can read. Its place follows Chromium's own rule for the font.
   function marker(el, cs, r) {
     const ms = getComputedStyle(el, '::marker'), own = ms.content === 'normal' ? null : ownMark(el, ms.content), type = own === null ? cs.listStyleType : '', ink = color(ms.color);
@@ -1331,6 +1357,7 @@
     if (!ink || own === null && (ms.content === 'none' || type === 'none' || cs.listStyleImage !== 'none')) return [];
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let first; while ((first = walker.nextNode()) && !first.data.trim());
+    if (/^disclosure-(open|closed)$/.test(type)) return triangle(el, cs, ms, r, first, { inside, rtl, ink, open: type === 'disclosure-open' });
     if (!first) return [];
     const range = document.createRange(), at = first.data.search(/\S/);
     range.setStart(first, at); range.setEnd(first, at + 1);
