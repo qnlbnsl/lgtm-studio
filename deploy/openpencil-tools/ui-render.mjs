@@ -328,7 +328,9 @@ function dashes(ck, renderer) {
     const wanted = ['dashed', 'dotted'].map(kind => dashOf(kind, Math.max(...w))).find(v => v.every((n, i) => Math.abs(n - s.dashPattern[i]) < 0.01));
     if (!wanted || s.dashPattern.length !== 2 || !wanted[0] && (s.cap ?? node.strokeCap) !== 'ROUND') return own.call(this, canvas, node, graph);
     own.call(this, canvas, { ...node, strokes: [], strokeGeometry: [] }, graph);
-    const { width: W, height: H } = node, box = this.makeRRect(node), q = [4, 6, 8, 10].map(i => box[i]), dots = wanted[0] === wanted[1], discs = !wanted[0];
+    const { width: W, height: H } = node, box = this.makeRRect(node), set = [4, 6, 8, 10].map(i => box[i]),
+      // Two round corners never take more than the side between them, which can have lost half a pixel.
+      fit = Math.min(1, ...[W, H, W, H].map((side, i) => side / (set[i] + set[(i + 1) % 4] || 1))), q = set.map(v => v * fit), dots = wanted[0] === wanted[1], discs = !wanted[0];
     const paint = new ck.Paint();
     paint.setAntiAlias(true);
     paint.setStyle(ck.PaintStyle.Stroke);

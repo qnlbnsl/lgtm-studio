@@ -1035,7 +1035,10 @@
     if (inst) {
       const [shown, pictures] = instanceTexts(el, inst, ctx);
       const boxes = instanceBoxes(el, inst);
-      return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, boxes, ...shown, ...abs(r), absolute: abspos }, ...pictures];
+      // The page can give the box round corners or a shadow of its own. The drawing compares them with those of the component.
+      const p = paintOf(el, cs, r), within = (list, x, y) => (list || []).every((b) => x + b.x >= -0.01 && y + b.y >= -0.01 && x + b.x + b.w <= r.width + 0.01 && y + b.y + b.h <= r.height + 0.01 && within(b.children, x + b.x, y + b.y));
+      const look = { radius: p.radius, shadow: /^#[0-9a-f]{6}$/i.test(p.bg || '') && within(boxes, 0, 0) ? p.shadow : null };
+      return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, boxes, look, ...shown, ...abs(r), absolute: abspos }, ...pictures];
     }
     if (tag === 'IMG') {
       let src = null;

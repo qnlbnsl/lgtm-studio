@@ -44,6 +44,21 @@ function textProperty(master, name) {
   if (matches.length === 1 && matches[0].type === 'TEXT') return matches[0];
 }
 
+// A page can show a component with other round corners, or with a shadow that the component does not have. Only such a
+// difference becomes a value of the placed one, so that every other change of the component still reaches it.
+export function ownLooks(graph, spec, masters) {
+  const { look, radius: _, ...rest } = spec, master = look && masters.get(spec.of);
+  if (master) {
+    const shown = list => list.some(v => v.visible);
+    const corners = master.independentCorners ? [master.topLeftRadius, master.topRightRadius, master.bottomRightRadius, master.bottomLeftRadius] : Array(4).fill(master.cornerRadius);
+    const radius = look.radius ?? [0,0,0,0];
+    if ((shown(master.fills) || shown(master.strokes)) && radius.some((v,i) => Math.abs(v - corners[i]) > 0.1)) Object.assign(rest,{ radius });
+    // The component may have its shadow in a layer of its own.
+    if (look.shadow && !master.effects.length && !graph.getChildren(master.id).some(n => ['shadow','ring'].includes(n.name))) Object.assign(rest,{ shadow:look.shadow, clip:true });
+  }
+  return { ...(master ? rest : spec), ...(spec.children && { children:spec.children.map(n => ownLooks(graph,n,masters)) }) };
+}
+
 export function renderSpec(job, masters) {
   const { script, spec } = job.Capture;
   const defaults = new Map((script.defaults || []).map(v => [v.property, v.value ?? '']));
