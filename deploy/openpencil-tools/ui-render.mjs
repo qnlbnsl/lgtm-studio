@@ -13,6 +13,10 @@ import { shapeText } from '../core/dist/canvas/text/shape.js';
 const baselines = new Map();
 // How large the page shows a text of a scaled part. A size that is no step of 1/64 pixel has other distances between its letters.
 const scales = new Map();
+// How far inside each side the colour of a scaled box starts, under a border that is a layer of its own.
+const unders = new Map();
+// How large the page shows a box of a scaled part, along each axis.
+const sizes = new Map();
 const boxes = new Set(['FRAME', 'COMPONENT', 'INSTANCE', 'RECTANGLE']);
 
 // A browser moves the edges of every box to whole pixels before it paints, and keeps the letters'
@@ -48,6 +52,8 @@ function snap(graph, renderer, node, at, painted, { fonts, scaled, part } = {}) 
     // shows larger or smaller, the edges are on whole pixels before the scaling and may lie between two after it.
     // So are the edges of a layer that the capture does not name, such as the inner frame of an icon.
     const free = scaled?.find(box => [x, y, node.width, node.height].every((v, i) => Math.abs(v - box[i]) < 0.01)) ?? part;
+    if (free?.length > 7) sizes.set(node.id, free.slice(6, 8));
+    if (free !== part && free?.length > 8) unders.set(node.id, free.slice(8));
     const step = v => Math.abs(v - Math.round(v * 64) / 64) < 0.002 ? Math.round(v * 64) / 64 : v;
     const [ox, oy, across, down] = free?.slice(4) ?? [];
     const whole = (v, from, scale) => !free ? Math.round(step(v)) : scale ? from + Math.round(Math.round((v - from) / scale * 64) / 64) * scale : v, left = whole(x, ox, across), top = whole(y, oy, down);
@@ -278,6 +284,16 @@ function corners(ck, renderer) {
   renderer.renderShapeUncached = function (canvas, node, graph) {
     const [s, more] = node.strokes.filter(v => v.visible), radii = ['topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius'];
     const round = node.independentCorners ? radii.some(k => node[k]) : node.cornerRadius > 0, fills = node.fills.filter(v => v.visible);
+    const [t, r, b, l] = unders.get(node.id) ?? [];
+    if (r && round && !s && fills.length && fills.every(v => v.type === 'SOLID')) {
+      const corner = (k, by) => Math.max(0, (node.independentCorners ? node[k] : node.cornerRadius) - by);
+      canvas.save();
+      canvas.translate(l, t);
+      own.call(this, canvas, { ...node, width: Math.max(0, node.width - l - r), height: Math.max(0, node.height - t - b), independentCorners: true,
+        topLeftRadius: corner('topLeftRadius', Math.min(t, l)), topRightRadius: corner('topRightRadius', Math.min(t, r)), bottomRightRadius: corner('bottomRightRadius', Math.min(b, r)), bottomLeftRadius: corner('bottomLeftRadius', Math.min(b, l)) }, graph);
+      canvas.restore();
+      return;
+    }
     if (!boxes.has(node.type) || !round || !s || more || s.align !== 'INSIDE' || s.dashPattern?.length || node.independentStrokeWeights ||
         (s.type && s.type !== 'SOLID') || fills.some(v => !/^(SOLID|IMAGE)$/.test(v.type))) return own.call(this, canvas, node, graph);
     // The box without its border, whose edge lies `inset` pixels further in.
@@ -339,12 +355,15 @@ function dashes(ck, renderer) {
   renderer.renderShapeUncached = function (canvas, node, graph) {
     const [s, more] = node.strokes.filter(v => v.visible);
     if (!boxes.has(node.type) || !s?.dashPattern?.length || more || s.align !== 'INSIDE' || s.type && s.type !== 'SOLID') return own.call(this, canvas, node, graph);
-    const w = node.independentStrokeWeights ? [node.borderTopWeight, node.borderRightWeight, node.borderBottomWeight, node.borderLeftWeight] : Array(4).fill(s.weight);
+    const shown = node.independentStrokeWeights ? [node.borderTopWeight, node.borderRightWeight, node.borderBottomWeight, node.borderLeftWeight] : Array(4).fill(s.weight);
     // Only the dashes of a browser are drawn as it draws them. Any others are wrong, and the picture has to show them.
-    const wanted = ['dashed', 'dotted'].map(kind => dashOf(kind, Math.max(...w))).find(v => v.every((n, i) => Math.abs(n - s.dashPattern[i]) < 0.01));
+    const wanted = ['dashed', 'dotted'].map(kind => dashOf(kind, Math.max(...shown))).find(v => v.every((n, i) => Math.abs(n - s.dashPattern[i]) < 0.01));
     if (!wanted || s.dashPattern.length !== 2 || !wanted[0] && (s.cap ?? node.strokeCap) !== 'ROUND') return own.call(this, canvas, node, graph);
     own.call(this, canvas, { ...node, strokes: [], strokeGeometry: [] }, graph);
-    const { width: W, height: H } = node, box = this.makeRRect(node), set = [4, 6, 8, 10].map(i => box[i]),
+    // The browser lays the dashes out at the page's own size, and makes a part of the page larger or smaller after that.
+    // The width of a border is a whole number of pixels there, and the saved one is a rounded part of it.
+    const [across, down] = sizes.get(node.id) ?? [1, 1], natural = v => Math.round(v * 1e4) / 1e4, w = shown.map((v, i) => sizes.has(node.id) ? Math.round(v / (i % 2 ? across : down)) : v);
+    const W = natural(node.width / across), H = natural(node.height / down), box = this.makeRRect(node).map((v, i) => natural(v / (i % 2 ? down : across))), set = [4, 6, 8, 10].map(i => box[i]),
       // Two round corners never take more than the side between them, which can have lost half a pixel.
       fit = Math.min(1, ...[W, H, W, H].map((side, i) => side / (set[i] + set[(i + 1) % 4] || 1))), q = set.map(v => v * fit), dots = wanted[0] === wanted[1], discs = !wanted[0];
     const paint = new ck.Paint();
@@ -371,10 +390,12 @@ function dashes(ck, renderer) {
       effect?.delete();
     };
     canvas.save();
+    canvas.scale(across, down);
     if (s.opacity < 1) { const layer = new ck.Paint(); layer.setAlphaf(s.opacity); canvas.saveLayer(layer); layer.delete(); }
     const inner = Float32Array.from([w[3], w[0], W - w[1], H - w[2], ...q.flatMap((r, i) => [Math.max(0, r - w[i % 3 ? 1 : 3]), Math.max(0, r - w[i < 2 ? 0 : 2])])]);
     const curved = [0, 1, 2, 3].map(i => [i, (i + 1) % 4].some(c => inner[4 + 2 * c] > 0 && inner[5 + 2 * c] > 0)), even = w.every(v => v === w[0]);
-    if (q.some(r => r)) { canvas.clipRRect(box, ck.ClipOp.Intersect, true); canvas.clipRRect(inner, ck.ClipOp.Difference, true); }
+    // At a round box, a pixel that an edge covers in part only counts when its middle is inside.
+    if (q.some(r => r)) { canvas.clipRect(ck.LTRBRect(0, 0, W, H), ck.ClipOp.Intersect, false); canvas.clipRRect(box, ck.ClipOp.Intersect, true); canvas.clipRRect(inner, ck.ClipOp.Difference, true); }
     let around = false;
     for (const i of [0, 2, 3, 1]) if (w[i]) {
       const wide = w[i], flat = i % 2 === 0, length = Math.round(flat ? W : H);
@@ -433,7 +454,7 @@ function dashes(ck, renderer) {
 export async function renderLayer(graph, root, picture) {
   const ck = await initCanvasKit(), renderer = await headlessRenderer();
   renderer.nodePaths.clear();
-  baselines.clear(); scales.clear();
+  baselines.clear(); scales.clear(); unders.clear(); sizes.clear();
   renderer.invalidateAllPictures();
   const page = root.parentId;
   await renderer.prepareForExport(graph, page, [root.id]);

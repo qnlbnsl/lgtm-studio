@@ -245,15 +245,15 @@ function scaledBoxes(spec, { x = 0, y = 0 }) {
   const all = [];
   (function visit(n, x, y, placed) {
     x += n.x; y += n.y;
-    // The last four numbers say where the scaled part starts and how large it is shown along each axis.
-    const part = n.scaled && (n.scaled.length > 3 ? [x - n.scaled[2], y - n.scaled[3], n.scaled[4], n.scaled[5]] : []);
+    // Then follow where the scaled part starts and how large it is shown along each axis, and how far its colour starts inside each side.
+    const part = n.scaled && (n.scaled.length > 3 ? [x - n.scaled[2], y - n.scaled[3], n.scaled[4], n.scaled[5], ...(n.under ?? [])] : []);
     // The editor scales the entire instance. Keep its exact scale to recover the original font size.
     if (n.t === 'instance') placed = part;
     if (placed || part) {
       const box = [x, y, n.w, n.h, ...(placed || part)];
       all.push(placed ? box : box.map(v => Math.round(v * 1e4) / 1e4));
     }
-    delete n.scaled;
+    delete n.scaled; delete n.under;
     for (const child of n.children || (placed && n.boxes) || []) {
       if (!placed || child.t === 'frame') visit(child, x, y, placed);
     }
@@ -491,7 +491,7 @@ async function capture(script) {
       if (n.letters) {
         // The element shows only its letters, and the picture has the pixels of a few of them.
         // The mark of a list has a colour of its own, and the text of its item is hidden instead.
-        const { mark, over, ...at } = n.letters, [width, height] = await page.evaluate(() => ['Width', 'Height'].map(side => Math.max(...[document.documentElement, document.body].flatMap(e => [e['scroll' + side], e['client' + side]]))));
+        const { mark, over, sign, ...at } = n.letters, [width, height] = await page.evaluate(() => ['Width', 'Height'].map(side => Math.max(...[document.documentElement, document.body].flatMap(e => [e['scroll' + side], e['client' + side]]))));
         delete n.letters;
         // Only what lies on the page has pixels.
         const left = Math.max(0, at.left), top = Math.max(0, at.top), right = Math.min(width, at.right), bottom = Math.min(height, at.bottom), x = Math.round(left), y = Math.round(top);
@@ -500,7 +500,16 @@ async function capture(script) {
         const shoot = omitBackground => page.screenshot({ clip: { x, y, width: Math.max(1, Math.round(right) - x), height: Math.max(1, Math.round(bottom) - y) }, fullPage: true, omitBackground });
         // Over an instance, the picture also covers the letters of its component.
         n.image = base64(!seen ? encode({ w: 1, h: 1, data: Buffer.alloc(4) }) : over ? await shoot(false) : await alone(page, page.locator('[data-uic-text="' + n.raster + '"]'),
+          (sign ? '&{color:transparent!important;-webkit-text-fill-color:transparent!important;caret-color:transparent!important}&::selection{background:transparent!important}' : '') +
           (mark ? `&{color:transparent!important}&::marker{color:${mark}!important}` : '') + '& *,&::before,&::after{visibility:hidden!important}&{background:none!important;border-color:transparent!important;box-shadow:none!important;outline:none!important;opacity:1!important;text-decoration-color:transparent!important}', () => shoot(true)));
+        if (sign) {
+          const { w, h, data } = decode(Buffer.from(n.image, 'base64')), box = [w, h, 0, 0];
+          for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) if (data[(v * w + u) * 4 + 3]) { box[0] = Math.min(box[0], u); box[1] = Math.min(box[1], v); box[2] = Math.max(box[2], u + 1); box[3] = Math.max(box[3], v + 1); }
+          const [l, t, r, b] = box;
+          if (r <= l) n.gone = true;
+          else Object.assign(n, { x: n.x + x - left + l, y: n.y + y - top + t, w: r - l, h: b - t,
+            image: base64(encode({ w: r - l, h: b - t, data: Buffer.concat([...Array(b - t)].map((_, v) => data.subarray(((t + v) * w + l) * 4, ((t + v) * w + r) * 4))) })) });
+        }
       } else if (n.raster || n.native) {
         const id = n.raster ?? n.native;
         if (!/^uic\d+$/.test(id)) throw Error('raster');
@@ -553,6 +562,7 @@ async function capture(script) {
         n.own = n.own.image;
       }
       for (const child of [...n.children || [], ...n.boxes || []]) await raster(child);
+      for (const part of ['children', 'boxes']) if (n[part]?.some(child => child.gone)) n[part] = n[part].filter(child => !child.gone);
     }
     await raster(spec);
     spec.picture.pictures = pictures(spec, spec.picture);

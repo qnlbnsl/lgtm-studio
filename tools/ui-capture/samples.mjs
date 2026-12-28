@@ -27,6 +27,9 @@ export const samples = [
   { component: 'composer', state: 'focused', script: { selector: '#composer', focus: '#composer textarea' } },
   { component: 'native', state: 'default', script: { selector: '#native', route: '/#native' } },
   ...['white-card', 'gradient', 'over', 'search', 'long', 'panel', 'translucent', 'spill', 'corner', 'badges', 'date', 'progress'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/plain' } })),
+  { component: 'searched', state: 'focused', script: { selector: '#searched', route: '/layers', focus: '#searched input' } },
+  { component: 'unmarked', state: 'focused', script: { selector: '#unmarked', route: '/layers', focus: '#unmarked input' } },
+  { component: 'searched', state: 'hovered', script: { selector: '#searched', route: '/layers', hover: '#searched input' } },
   { component: 'search', state: 'focused', script: { selector: '#search', route: '/plain', focus: '#search input' } },
   { component: 'body', state: 'default', script: { selector: 'body', route: '/plain#tinted' } },
   ...['numbers', 'numbers-plain', 'numbers-bold', 'letters', 'roman', 'padded', 'right-to-left', 'no-numbers', 'own-numbers', 'counted', 'counted-roman', 'counted-spoken', 'unmarked-spoken', 'signs-marks', 'words-wide', 'digits', 'code-line', 'code-middle', 'code-block', 'code-tabs', 'words-tabs', 'entry', 'editor']
@@ -76,7 +79,7 @@ export const samples = [
     script: { selector: '#cut-placed', route: '/parts', instances: [{ key: 'tab', selector: '#cut-placed a', overrides: [{ property: 'Label', value: 'Files' }] }] } },
   { component: 'ring-placed', state: 'default', masters: { count: { selector: '#count-one span', route: '/parts', defaults: [{ property: 'Label', value: '3' }] } },
     script: { selector: '#ring-placed', route: '/parts', instances: [{ key: 'count', selector: '#ring-placed span', overrides: [{ property: 'Label', value: '120' }] }] } },
-  ...['lines', 'map', 'squeezed', 'tinted', 'rows', 'grid', 'lifted', 'sticky', 'parts', 'scrolled', 'faded', 'dotted', 'titled', 'spanned', 'stuck', 'focused', 'headed', 'bordered', 'sizes'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/layers' } })),
+  ...['lines', 'map', 'squeezed', 'tinted', 'rows', 'grid', 'lifted', 'sticky', 'parts', 'scrolled', 'faded', 'aimed', 'unsearched', 'dotted', 'titled', 'beside', 'columns', 'nodes', 'nodes-large', 'nodes-dashed', 'spanned', 'stuck', 'focused', 'headed', 'bordered', 'sizes'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/layers' } })),
   ...[['ringed', 'Save', 'Open file'], ['avatar', 'A', 'M']].map(([id, one, other]) => ({ component: id + '-placed', state: 'default',
     masters: { [id]: { selector: `#${id}-one .${id}`, route: '/layers', defaults: [{ property: 'Label', value: one }] } },
     script: { selector: `#${id}-placed`, route: '/layers', instances: [{ key: id, selector: `#${id}-placed .${id}`, overrides: [{ property: 'Label', value: other }] }] } })),
