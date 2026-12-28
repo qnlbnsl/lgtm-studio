@@ -15,6 +15,7 @@
   #spaced p { margin: 0 0 4px; font: 500 11px Inter; letter-spacing: .06em; text-transform: uppercase; }
   .badge { display: inline-block; min-width: 16px; padding: 0 5px; font: 600 10px/16px Inter; border-radius: 99px; background: #fbe7bd; color: #7a4b00; }
   .bell { position: relative; width: 40px; margin: 6px 0; font-weight: 700; } .bell .badge { position: absolute; left: 21px; top: -4px; box-shadow: 0 0 0 2px #f7f9f5; }
+  #in-row header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; } #in-row button { display: flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid #b9c1cf; border-radius: 5px; background: #fff; font: 500 13px Inter; color: #15231b; } #in-row i { width: 7px; height: 7px; background: #5b6475; }
   #late-text { font: 500 12px Inter; font-feature-settings: 'tnum'; color: #15231b; } #late-text p { margin: 0 0 4px; }
   .chip { display: inline-block; padding: 3px 10px; border: 1px dashed #5b6475; border-radius: 99px; }
 </style>
@@ -42,6 +43,11 @@
   call it off <code>title</code> if it is ill</p></div>
 <div id="own-look-one" style="padding:4px"><b class="badge">3</b></div>
 <div id="own-look"><p class="bell">Bell <b class="badge">7</b></p><b class="badge" style="border-radius:3px">12</b> <b class="badge">8</b></div>
+<div id="in-row"><header style="width:313px"><i style="width:37.4px"></i><button><i></i><span>Until late</span></button></header>
+  <header style="width:305px"><i style="width:24.4px"></i><button><i></i><span>Hold it still</span></button></header>
+  <header style="width:304px"><i style="width:28.4px"></i><button><i></i><span>Run action</span></button></header>
+  <header style="width:306px"><i style="width:33.4px"></i><button><i></i><span>Look for it</span></button></header>
+  <header style="width:309px"><i style="width:40.4px"></i><button><i></i><span>Settle all</span></button></header></div>
 <div id="spaced"><p>Sign-in 3x4</p><p>12 left - to-do</p><p style="font-feature-settings:'calt' 1">Read-only 3x4</p><p style="letter-spacing:0">Sign-in 3x4</p></div>
 <div id="late-text"></div>
 <div id="chip-one" style="padding:4px"><span class="chip">Draft</span></div>

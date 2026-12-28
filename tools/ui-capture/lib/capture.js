@@ -322,10 +322,10 @@
       if (rc.width === 0 && rc.height === 0) continue;
       if (/\s/.test(raw[i]) && rc.width < 0.5 && cur) continue;
       // The spaces around a run are not in its text, so they are not in its box either.
-      if (!keep && /\s/.test(raw[i])) { space = rc; continue; }
+      if (!keep && /\s/.test(raw[i])) { space = rc; space.node = at[i][0]; continue; }
       // The browser says where a letter starts in whole steps of 1/64 pixel and drops the rest. The room of a space before
       // the first letter is known more exactly, and the rest decides on which quarter of a pixel a letter is drawn.
-      const before = space && Math.abs(space.top - rc.top) < 0.5 && space.width > 0 && space;
+      const before = space?.node === at[i][0] && Math.abs(space.top - rc.top) < 0.5 && space.width > 0 && space;
       space = null;
       if (!cur || rc.top > cur.top + rc.height * 0.5 || rc.bottom < cur.top + rc.height * 0.2) {
         const exact = before && before.left + (wide ??= advances(cs, [' '.repeat(256)])[0] / 256);
