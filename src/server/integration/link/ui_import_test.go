@@ -297,7 +297,8 @@ func TestUIImportEndToEnd(t *testing.T) {
 		t.Fatal("different team and lead blockers", failure, blocked)
 	}
 	d.capture(lead, d.master, main, "1", false)
-	d.progress(lead, false)
+	// A passed check counts at once, before the drawing is registered.
+	d.progress(lead, false, d.master)
 	old := f.previews.state(t, 10*time.Second, failed, web.PreviewState_PREVIEW_STATE_FAILED)
 	restAWrite(t, team.dir, "ready", []byte("ready"))
 	restAWrite(t, team.dir, "red", []byte("red"))
@@ -309,7 +310,7 @@ func TestUIImportEndToEnd(t *testing.T) {
 	if lead.call("read_import_extras", nil).GetReadImportExtras().PreviewFailure != nil {
 		t.Fatal("failure survived recovery")
 	}
-	d.progress(lead, false)
+	d.progress(lead, false, d.master)
 	d.capture(team, d.home, main, "", false)
 	d.capture(team, d.receipt, main, "", false)
 	placed := uiArgs{"instance_id": d.instance, "destination_key": d.receipt.Key}
@@ -383,7 +384,8 @@ func TestUIImportEndToEnd(t *testing.T) {
 	lead.refused("move_project", move, "Include the recorded design")
 	restAWrite(t, lead.dir, drawing, []byte("replaced"))
 	lead.register("Replace the checked drawing")
-	d.progress(lead, true)
+	// The shown count keeps the checks, and the delivery refuses the drawing that they do not describe.
+	d.progress(lead, true, d.master, d.home, d.receipt)
 	lead.refused("move_project", move, "different drawing")
 	restAWrite(t, lead.dir, drawing, original)
 	lead.register("Restore the approved drawing")

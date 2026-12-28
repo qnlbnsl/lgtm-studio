@@ -49,11 +49,12 @@ func importProgress(ctx context.Context, q querier, project string, out *webv1.G
 	if err != nil {
 		return err
 	}
-	return importProgressFor(ctx, q, project, extras, out)
+	return importProgressFor(ctx, q, project, extras, out, false)
 }
 
-// A finish or resume already holds the project and its saved choices.
-func importProgressFor(ctx context.Context, q querier, project string, extras *webv1.ImportExtras, out *webv1.GetImportProgressResponse) error {
+// A finish or resume already holds the project and its saved choices. It is final: a check counts only for
+// the registered drawing. The progress that a person sees counts every check that is valid now.
+func importProgressFor(ctx context.Context, q querier, project string, extras *webv1.ImportExtras, out *webv1.GetImportProgressResponse, final bool) error {
 	left, err := importLeftOut(ctx, q, project, extras)
 	if err != nil {
 		return err
@@ -70,7 +71,7 @@ func importProgressFor(ctx context.Context, q querier, project string, extras *w
 		if err != nil {
 			return err
 		}
-		if err := uiMeasures(ctx, q, project, extras, out, file, digest); err != nil {
+		if err := uiMeasures(ctx, q, project, extras, out, file, digest, final); err != nil {
 			return err
 		}
 		assigned, err := drawingAssignments(ctx, q, project, out)

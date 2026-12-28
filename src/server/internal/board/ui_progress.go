@@ -34,7 +34,7 @@ func (n uiCounts) measures() (*web.ImportMeasure, *web.ImportMeasure) {
 	return measure(n.drawn, n.total, n.total > 0), measure(n.passed, n.total, n.total > 0)
 }
 
-func uiMeasures(ctx context.Context, q querier, project string, extras *web.ImportExtras, out *web.GetImportProgressResponse, requiredFile string, digest []byte) error {
+func uiMeasures(ctx context.Context, q querier, project string, extras *web.ImportExtras, out *web.GetImportProgressResponse, requiredFile string, digest []byte, final bool) error {
 	const kind = web.ImportPart_IMPORT_PART_INTERFACE
 	owners := map[string]bool{}
 	for _, cell := range extras.GetCells() {
@@ -60,7 +60,9 @@ func uiMeasures(ctx context.Context, q querier, project string, extras *web.Impo
 		if !owners[owner] || source != "" && progressComponent(extras, kind, path.Dir(source)) != owner {
 			continue
 		}
-		passed = passed && requiredFile != "" && bytes.Equal(checked, digest)
+		if final {
+			passed = passed && requiredFile != "" && bytes.Equal(checked, digest)
+		}
 		drawn = drawn && file != "" && (requiredFile == "" || file == requiredFile)
 		part := &web.ImportProgressPart{Component: owner, Capability: kind, Directory: owner}
 		var one uiCounts
