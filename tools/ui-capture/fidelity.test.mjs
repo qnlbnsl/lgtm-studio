@@ -108,13 +108,13 @@ test('an instance keeps the separate lines beside a link and inline code', async
   assert.deepEqual(result.regions.map(r => r.element), []);
 });
 
-test('a dialog inside a placed component is not drawn a second time on the page', async () => {
-  const names = async instances => {
-    const { capture } = await captureSample({ component: 'dialogs', state: 'default', masters: { list: { route: '/dialogs', selector: '.list' } }, script: { route: '/dialogs', instances } });
-    return JSON.stringify(capture.spec).match(/"name":"(first|second|div\.menu)"/g) ?? [];
+test('the page draws a dialog of a placed component when the component cuts it off, and only then', async () => {
+  const names = async (key, selector) => {
+    const { capture } = await captureSample({ component: 'dialogs', state: 'default', masters: { [key]: { route: '/dialogs', selector } }, script: { route: '/dialogs', instances: [{ key, selector }] } });
+    return (JSON.stringify(capture.spec).match(/"name":"(first|second|div\.menu|div\.hint)"/g) ?? []).map(n => n.slice(8, -1)).sort();
   };
-  assert.equal((await names([])).length, 3);
-  assert.deepEqual(await names([{ key: 'list', selector: '.list' }]), []);
+  assert.deepEqual(await names('list', '.list'), ['div.hint', 'div.menu', 'first', 'second']);
+  assert.deepEqual(await names('card', '.card'), ['div.menu', 'first', 'second']);
 });
 
 test('a placed component may hold a label that only a screen reader says, and wrap at another width', async () => {
