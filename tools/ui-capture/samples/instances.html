@@ -81,3 +81,33 @@ second</div>
   <svg width="16" height="16"><title>Small square</title><rect width="16" height="16" fill="#329876"/></svg>
   <svg width="36" height="24" viewBox="0 0 36 24"><rect width="36" height="24" fill="#294562"/><text x="4" y="17" fill="white">42</text></svg>
 </div>
+<style>
+.small-action { display:flex; align-items:center; gap:8px; width:144px; height:32px; padding-left:8px; border:2px solid #237; background:white; border-radius:6px; font:500 16px/20px Inter; }
+.small-action span { width:12px; height:12px; border:2px solid #237; background:#f84; }
+#half-action { width:180px; height:56px; background:#efefff; }
+#half-action > div { transform:scale(.500013); transform-origin:top left; }
+#file-box { width:310px; padding:8px; background:#eee; }
+#file-box input { appearance:none; padding:0; text-align:left; }
+#spot { width:72px; height:32px; padding:8px; background:#edf7fa; }
+#spot i { display:block; width:14px; height:14px; background:#234679; border:1px solid #234679; border-radius:4px; box-shadow:inset 0 0 0 3px #edf7fa; }
+.caption { width:840px; height:32px; }
+.caption div { white-space:nowrap; transform-origin:top left; font:13px/18px Inter; font-feature-settings:"cv11","ss03","tnum"; transform:scale(.406); }
+#short-line div { font-weight:600; font-size:22.333px; line-height:25.68px; transform:scale(.515); }
+#center-labels { position:absolute; left:640px; top:20px; width:260px; padding:8.171875px 10px 10px; background:#eff5fe; }
+#center-labels aside { content-visibility:auto; padding-top:.109375px; }
+#center-labels div { display:flex; gap:10px; align-items:center; }
+#center-labels, .option { font:400 12px/17.4px Inter; }
+.option { height:24px; font-weight:500; }
+</style>
+<button class="small-action" id="full-action"><span></span>Continue</button>
+<div id="half-action"><div><button class="small-action"><span></span>Continue</button></div></div>
+<div id="file-box"><input type="file"></div>
+<div id="spot"><i></i></div>
+<div class="caption" id="short-line">
+  <div>Swimming plan</div>
+</div>
+<div class="caption" id="long-line">
+  <div>Some words written in a single long line. Some words written in a single long line. Some words written in a single long line. Some words written in a single long line. Some words written in a single long line. Some words written in a single long line. Some words written in a single long line. Some words written in a single long line.</div>
+</div>
+<button class="option" id="option">Enable</button>
+<div id="center-labels"><aside><div><span>Disabled</span><button class="option">Enable</button></div></aside></div>

@@ -94,10 +94,11 @@ export function renderSpec(job, masters) {
     valid(depth < 96, 'is nested too deep');
     valid(++count <= 12000, 'comes after the 12000 layers that one drawing can have');
     valid(['frame','text','svg','image','instance'].includes(n.t), 'is of the unknown kind ' + n.t);
-    for (const v of [n.w,n.h,n.x,n.y,n.size,n.weight,n.lh,n.ls,n.opacity,n.rotate,n.layout?.gap,n.decoWidth,n.decoOffset,
+    for (const v of [n.w,n.h,n.x,n.y,n.size,n.scale,n.weight,n.lh,n.ls,n.opacity,n.rotate,n.layout?.gap,n.decoWidth,n.decoOffset,
       ...Object.values(n.border?.w || {}), ...(n.radius || [])]) {
       if (v != null) valid(Number.isFinite(v) && Math.abs(v) <= 1e6, 'has the impossible measure ' + v);
     }
+    if (n.scale != null) valid(n.scale > 0, 'has an invalid scale');
     valid(typeof n.name === 'string' && n.w >= 0 && n.h >= 0, `has the impossible size ${n.w} by ${n.h}`);
     if (n.border?.dash) valid(['dashed','dotted'].includes(n.border.dash) ||
         Array.isArray(n.border.dash) && n.border.dash.length === 2 && n.border.dash.every(v => v >= 0 && v <= 1000), 'has the unknown border ' + n.border.dash);
@@ -131,7 +132,7 @@ export function renderSpec(job, masters) {
       for (const [k,v] of Object.entries(n.shown || {})) valid(Object.hasOwn(n.text,k) && typeof v === 'string', 'shows a text that the list of the page does not have');
       placements.push(n.of);
       if (n.boxes) validateBoxes(n.boxes,depth+1);
-      measurements.push(n.boxes);
+      measurements.push({ boxes:n.boxes, scale:n.scale });
       // Use the current file's IDs, even for properties whose names a JavaScript
       // object validator would discard (for example, constructor).
       n.text = Object.fromEntries(values.map(([name,value]) => {
@@ -161,7 +162,7 @@ export function renderSpec(job, masters) {
   Object.assign(root,{ name: job.Name + ' [' + job.Key.slice(0,12) + ']', x:0, y:0 });
   let jsx = toJsx(root);
   if (job.Kind === 'component') jsx = jsx.replace(/^<Frame /,'<Component ').replace(/<\/Frame>$/,'</Component>');
-  return { jsx, images, gradients, placements, measurements };
+  return { jsx, images, gradients, placements, measurements, root };
 }
 
 // What the page showed around the element decides whether a missing part can be seen.
@@ -523,7 +524,9 @@ function instanceTextProblem(graph, instance, spec, matched) {
 }
 
 // Keep the alignment point fixed when either font needs a wider box.
-export function fitTextBox(box, align, width) {
+export function fitTextBox(box, align, width, scale = 1) {
+  // A reduced label also has to fit when the renderer shapes it at its original size.
+  if (scale < 1) width = Math.max(width, Math.ceil(box.w / scale) * scale);
   if (width <= box.w) return box;
   const side = align==='center' ? 0.5 : align==='end' || align==='right' ? 1 : 0;
   return { ...box, x:box.x-(width-box.w)*side, w:width };
@@ -541,14 +544,14 @@ export function placementProblem(graph,root,job,measure) {
     const problem = lineProblem(s,node.text,metrics);
     if (problem) return problem;
     if (s.trunc || node.textAutoResize==='WIDTH_AND_HEIGHT') return box;
-    return fitTextBox(box,s.align,placed ? Math.max(Math.ceil(box.w),metrics.width) : metrics.width);
+    return fitTextBox(box,s.align,placed ? Math.max(Math.ceil(box.w),metrics.width) : metrics.width,placed?.scale);
   }
   function check(n,s,top=false,inLayout=false) {
     const name = top ? 'The component' : 'The layer "' + (s.name || s.t).slice(0,60) + '"';
     if (!n) return name + ' is missing.';
     const kind = top ? expected : ({text:'TEXT',instance:'INSTANCE'})[s.t] || 'FRAME';
     if (n.type!==kind) return name + ' is ' + n.type + ' instead of ' + kind + '.';
-    const box = s.t==='text' ? checkedText(n,s,textBox(s,inLayout),false) : s;
+    const box = s.t==='text' ? checkedText(n,s,textBox(s,inLayout)) : s;
     if (typeof box==='string') return box;
     if (!top && (!near(n.x,box.x)||!near(n.y,s.y))) {
       return name + ' is at ' + round(n.x) + ',' + round(n.y) + ' instead of ' + round(box.x) + ',' + round(s.y) + '.';
@@ -560,6 +563,7 @@ export function placementProblem(graph,root,job,measure) {
     if (fill) return name + fill;
     if (s.t==='instance') {
       if (n.componentId!==job.Masters[s.of]) return name + ' is an instance of another component.';
+      if (s.scale && Math.abs((n.componentScale ?? 1)-s.scale)>0.00001) return name + ' has the wrong scale.';
       const { matched, problem } = instanceBoxes(graph,n,s.boxes,measure);
       if (problem) return problem;
       const text = instanceTextProblem(graph,n,s,matched);
@@ -569,7 +573,7 @@ export function placementProblem(graph,root,job,measure) {
         if (bounds.text!=null && layer.text!==bounds.text) {
           return `The layer "${layer.name}" was captured as ${JSON.stringify(bounds.text)} but drawn as ${JSON.stringify(layer.text)}.`;
         }
-        const b = layer.type==='TEXT' ? checkedText(layer,bounds,bounds,true) : bounds;
+        const b = layer.type==='TEXT' ? checkedText(layer,bounds,bounds,s) : bounds;
         if (typeof b==='string') return b;
         if (!near(layer.x,b.x) || !near(layer.y,b.y) || !near(layer.width,b.w) || !near(layer.height,b.h)) {
           const rect = (...values) => values.map(round).join(', ');
