@@ -299,6 +299,10 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 			t.Fatal("a removed component or route still counts", left, err)
 		}
 
+		sources[refreshed+":web/pages.ts"] = "routes = ['/wrong', '/right', '/past', '/other']"
+		sources[refreshed+":web/other.ts"] = "routes = ['/other', '/alias']"
+		checkUndrawnRoute(t, ctx, tx, declare)
+
 		// A replacement takes the sprint of its predecessor, and with it the items.
 		if _, err := tx.Exec(ctx, "UPDATE teams SET sprint_ids=$1 WHERE id='second'", []string{}); err != nil {
 			return err
@@ -367,4 +371,89 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) SELEC
 	if err != nil {
 		t.Fatalf("%#v", err)
 	}
+}
+
+func checkUndrawnRoute(t *testing.T, ctx context.Context, tx *store.Tx, declare func(string, *link.RecordUiInventoryRequest) (*link.RecordUiInventoryResult, string)) {
+	t.Helper()
+	route := func(address string, states ...string) *link.UiScreen {
+		return &link.UiScreen{SourcePath: "web/pages.ts", Route: address, States: states, ScreenIds: []string{"orders", "list"}}
+	}
+	record := func(screens ...*link.UiScreen) {
+		t.Helper()
+		if got, why := declare("first", &link.RecordUiInventoryRequest{Screens: screens}); got == nil {
+			t.Fatal("could not record", screens, why)
+		}
+	}
+	refuse := func(agent, reason string, screens ...*link.UiScreen) {
+		t.Helper()
+		got, why := declare(agent, &link.RecordUiInventoryRequest{Screens: screens})
+		if got != nil || !strings.Contains(why, reason) {
+			t.Errorf("expected refusal mentioning %q for %v, got %v %q", reason, screens, got, why)
+		}
+	}
+	wrong := route("/wrong", "Ready", "Empty")
+	wrong.AgreedStates = []*link.UiAgreedState{{ScreenId: "orders", State: "Ready", AgreedState: "Loaded"}}
+	gone := route("/wrong")
+	gone.ScreenIds = nil // A removal cannot choose which recorded screens to protect.
+	other := route("/other", "Ready", "Empty")
+	other.AgreedStates = wrong.AgreedStates
+	other.SourcePath = "web/other.ts"
+	record(wrong, other)
+	refuse("first", "web/pages.ts", gone)
+
+	// Even a matching source path and state list cannot cross import or cell boundaries.
+	if _, err := tx.Exec(ctx, `UPDATE ui_items SET source_path='web/pages.ts',inventory_project='elsewhere' WHERE route='/other'`); err != nil {
+		t.Fatal(err)
+	}
+	refuse("first", "web/pages.ts", gone)
+	if _, err := tx.Exec(ctx, `UPDATE ui_items SET inventory_project='import',cell='other' WHERE route='/other'`); err != nil {
+		t.Fatal(err)
+	}
+	refuse("first", "web/pages.ts", gone)
+	if _, err := tx.Exec(ctx, `UPDATE ui_items SET source_path='web/other.ts',cell='web' WHERE route='/other'`); err != nil {
+		t.Fatal(err)
+	}
+
+	right := route("/right", "Ready", "Empty")
+	right.ScreenIds = []string{"orders", "listing"}
+	right.AgreedStates = wrong.AgreedStates
+	record(right)
+	refuse("first", "screen list", gone)
+	right.ScreenIds = []string{"list", "orders"}
+	right.States = []string{"Ready"}
+	record(right)
+	refuse("first", "Empty", gone)
+	right.States = []string{"Ready", "Empty"}
+	right.AgreedStates = nil
+	record(right)
+	refuse("first", "Loaded", gone)
+	right.AgreedStates = wrong.AgreedStates
+	record(right)
+	refuse("second", "team first", gone)
+	refuse("first", "web/pages.ts", gone, route("/right"))
+	right.States = []string{"Ready"}
+	refuse("first", "Empty", gone, right)
+	record(gone)
+	record(gone)
+	var retired int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE route='/wrong' AND inventory_project='' AND retired_project='import'").Scan(&retired); err != nil || retired != 2 {
+		t.Fatal("did not retire both states", retired, err)
+	}
+	refuse("first", "/right", route("/right"))
+
+	record(route("/past", "Ready", "Empty"), route("/right", "Ready", "Empty"))
+	if _, err := tx.Exec(ctx, "UPDATE ui_items SET node_id='1:2' WHERE route='/past' AND state='Empty'"); err != nil {
+		t.Fatal(err)
+	}
+	refuse("first", "drawn", route("/past"))
+	record(route("/past", "Ready"))
+	refuse("first", "drawn", route("/past"))
+
+	// A shared state name alone does not prove that two routes show the same page.
+	alias := &link.UiScreen{Route: "/alias", SourcePath: "web/other.ts", States: []string{"Default"}}
+	other = &link.UiScreen{Route: "/other", SourcePath: "web/other.ts", States: []string{"Default"}}
+	record(alias, other)
+	alias.States = nil
+	refuse("first", "agreed screen", alias)
+	refuse("first", "agreed screen", alias, other)
 }

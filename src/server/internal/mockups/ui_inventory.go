@@ -64,7 +64,7 @@ const (
 )
 
 // uiDeclaration is a checked declaration: the states to draw and check, and the components and
-// routes that left the source.
+// routes to retire.
 type uiDeclaration struct {
 	items, gone []*link.UiItem
 	// screens holds the agreed screens that each route shows.
@@ -403,7 +403,16 @@ func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller,
 			case item.State != "" && !found:
 				return previewUnavailable("The declared component or route was not found in its source at the import's source commit. Name the defining file."), nil
 			case item.State == "" && found:
-				return previewUnavailable(item.Name + item.Route + " is still in its source at the import's source commit. List its states."), nil
+				if item.Route == "" {
+					return previewUnavailable(item.Name + " is still in its source at the import's source commit, so list its states."), nil
+				}
+				reason, err := declared.routeRemovalGap(ctx, tx, c, req.Cell, item)
+				if err != nil {
+					return nil, err
+				}
+				if reason != "" {
+					return previewUnavailable(reason), nil
+				}
 			}
 		}
 	}
@@ -441,6 +450,121 @@ func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller,
 		}
 	}
 	return reply, nil
+}
+
+// A route must retain the state name and the agreed name it shows for each screen.
+// A state without a screen identifier has no provable replacement.
+type uiRouteState struct {
+	state   string
+	screens map[string]string
+}
+
+func routeState(state, screens string, agreed []string) uiRouteState {
+	s := uiRouteState{state, map[string]string{}}
+	for id := range strings.SplitSeq(screens, ",") {
+		if id != "" {
+			s.screens[id] = state
+		}
+	}
+	for _, mapping := range agreed {
+		id, name, ok := strings.Cut(mapping, "/")
+		if ok && s.screens[id] != "" {
+			s.screens[id] = name
+		}
+	}
+	return s
+}
+
+func (s uiRouteState) missingFrom(other uiRouteState) string {
+	if other.state != s.state {
+		return fmt.Sprintf("state %q", s.state)
+	}
+	// A state name such as "ready" says nothing about the page that shows it.
+	if len(s.screens) == 0 {
+		return "the same agreed screen, which this entry does not name,"
+	}
+	for id, name := range s.screens {
+		if other.screens[id] == "" {
+			return "screen " + id
+		}
+		if other.screens[id] != name {
+			return fmt.Sprintf("agreed state %q of screen %s under state %q", name, id, s.state)
+		}
+	}
+	return ""
+}
+
+func (d uiDeclaration) routeRemovalGap(ctx context.Context, tx *store.Tx, c caller, cell string, item *link.UiItem) (string, error) {
+	// Lock both sides so concurrent removals cannot each rely on the other.
+	// Retired states count as drawing history, never as replacement routes.
+	rows, err := tx.Query(ctx, `SELECT route,state,screen_ids,agreed_states,node_id,inventory_project
+ FROM ui_items WHERE repository_id=$1 AND cell=$2 AND route<>''
+ AND (inventory_project=$3 AND (route=$4 OR source_path=$5)
+ OR inventory_project='' AND retired_project=$3 AND route=$4)
+ ORDER BY route,state FOR UPDATE`, c.repositoryID, cell, c.projectID, item.Route, item.SourcePath)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var required []uiRouteState
+	others := map[string]map[string]uiRouteState{}
+	for rows.Next() {
+		var route, state, screens, mapped, node, project string
+		if err := rows.Scan(&route, &state, &screens, &mapped, &node, &project); err != nil {
+			return "", err
+		}
+		if route == item.Route && node != "" {
+			return fmt.Sprintf("%s is still in its source and state %q was already drawn, so list its states.", route, state), nil
+		}
+		if project == "" {
+			continue
+		}
+		var agreed []string
+		if mapped != "" {
+			if err := json.Unmarshal([]byte(mapped), &agreed); err != nil {
+				return "", err
+			}
+		}
+		s := routeState(state, screens, agreed)
+		if route == item.Route {
+			required = append(required, s)
+			continue
+		}
+		if others[route] == nil {
+			others[route] = map[string]uiRouteState{}
+		}
+		others[route][s.state] = s
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	// One recorded route must cover every state both before and after this batch.
+	next := map[string]map[string]uiRouteState{}
+	for _, it := range d.items {
+		if it.SourcePath == item.SourcePath && others[it.Route] != nil {
+			if next[it.Route] == nil {
+				next[it.Route] = map[string]uiRouteState{}
+			}
+			next[it.Route][it.State] = routeState(it.State, d.screens[it.Route], d.agreed[it.Key])
+		}
+	}
+	for _, want := range required {
+		missing := fmt.Sprintf("state %q", want.state)
+		for route, states := range others {
+			gap := want.missingFrom(states[want.state])
+			if _, changed := d.screens[route]; changed && gap == "" {
+				gap = want.missingFrom(next[route][want.state])
+			}
+			if gap != "" {
+				delete(others, route)
+				missing = gap
+			}
+		}
+		if len(others) == 0 {
+			return fmt.Sprintf("%s is still in its source, so keep another recorded route in %s that also shows %s before removing it.", item.Route, item.SourcePath, missing), nil
+		}
+	}
+	return "", nil
 }
 
 // declaringTeam is the team that owns a declaration. It is empty for the Import lead.
