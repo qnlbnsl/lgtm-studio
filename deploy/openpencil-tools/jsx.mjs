@@ -6,6 +6,16 @@ const num = (n) => Math.round(n * 10000) / 10000;
 // shadow of a style sheet lies on top, and the first effect of a layer lies below the others.
 const blurred = (shadow) => shadow.split(', ').reverse().join(', ').replace(/((?:inset )?\S+ \S+ )(\S+)( \S+ [#r])/g, (_, before, blur, after) => before + num(blur * 0.5 / 0.43) + after);
 
+// The lengths of a dash and of the space after it that a browser starts from. It fits them to the side, and the design
+// tool does so in its own way. A round dot is a dash without a length.
+export const dashOf = (kind, wide) => ({ dashed: wide < 3 ? [3 * wide, 2 * wide] : [2 * wide, wide], dotted: wide > 3 ? [0, 2 * wide] : [wide, wide] })[kind];
+
+function corners({ radius }) {
+  if (!radius) return [];
+  const [tl, tr, br, bl] = radius;
+  return [tl === tr && tr === br && br === bl ? `rounded={${tl}}` : `roundedTL={${tl}} roundedTR={${tr}} roundedBR={${br}} roundedBL={${bl}}`];
+}
+
 function frameProps(n, inLayout, rasterOk) {
   const p = [`name={${q(n.name)}}`];
   if (!inLayout || n.absolute) p.push(`x={${num(n.x)}} y={${num(n.y)}}`);
@@ -17,17 +27,11 @@ function frameProps(n, inLayout, rasterOk) {
     p.push(`stroke=${q(color)} strokeAlign="inside"`);
     if (w.t === w.r && w.r === w.b && w.b === w.l) p.push(`strokeWidth={${w.t}}`);
     else p.push(`strokeWeights={{ top: ${w.t}, right: ${w.r}, bottom: ${w.b}, left: ${w.l} }}`);
-    // The lengths that a browser starts from. It fits them to the side, and the design tool does so in its own way.
-    const wide = Math.max(w.t, w.r, w.b, w.l);
-    const dash = { dashed: wide < 3 ? [3 * wide, 2 * wide] : [2 * wide, wide], dotted: wide > 3 ? [0, 2 * wide] : [wide, wide] }[n.border.dash];
+    const dash = Array.isArray(n.border.dash) ? n.border.dash : dashOf(n.border.dash, Math.max(w.t, w.r, w.b, w.l));
     // The line has the dashes on the screen, and the file keeps those of the layer.
     if (dash) p.push(`strokeDash={[${dash}]} dashPattern={[${dash}]}${dash[0] ? '' : ' strokeCap="round"'}`);
   }
-  if (n.radius) {
-    const [tl, tr, br, bl] = n.radius;
-    if (tl === tr && tr === br && br === bl) p.push(`rounded={${tl}}`);
-    else p.push(`roundedTL={${tl}} roundedTR={${tr}} roundedBR={${br}} roundedBL={${bl}}`);
-  }
+  p.push(...corners(n));
   if (n.shadow) p.push(`shadow=${q(blurred(n.shadow))}`);
   if (n.opacity !== undefined && n.opacity < 1) p.push(`opacity={${n.opacity}}`);
   if (n.clip) p.push('overflow="hidden"');
@@ -138,7 +142,8 @@ export function toJsx(n, inLayout = false) {
       if (n.text && Object.keys(n.text).length) p.push(`properties={${q(n.text)}}`);
       if (!inLayout || n.absolute) p.push(`x={${num(n.x)}} y={${num(n.y)}}`);
       if (inLayout && n.absolute) p.push('position="absolute"');
-      p.push(`w={${num(n.w)}} h={${num(n.h)}}`);
+      p.push(`w={${num(n.w)}} h={${num(n.h)}}`, ...corners(n));
+      if (n.shadow) p.push(`shadow=${q(blurred(n.shadow))} overflow="hidden"`);
       return `<Instance ${p.join(' ')} />`;
     }
     default: {

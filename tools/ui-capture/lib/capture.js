@@ -95,10 +95,11 @@
     'diagonal-fractions': 'frac', 'stacked-fractions': 'afrc', ordinal: 'ordn', 'slashed-zero': 'zero' };
   function features(cs) {
     const f = {};
+    // Letters with room between them do not join, and none changes its form for its neighbour. A feature that is set wins.
+    if (cs.fontVariantLigatures === 'none' || parseFloat(cs.letterSpacing)) { f.liga = false; f.calt = false; }
     for (const name of cs.fontVariantNumeric.split(' ')) if (numeric[name]) f[numeric[name]] = true;
     const raw = cs.fontFeatureSettings;
     if (raw && raw !== 'normal') for (const m of raw.matchAll(/"([^"]{4})"\s*(\d+|on|off)?/g)) f[m[1]] = !(m[2] === '0' || m[2] === 'off');
-    if (cs.fontVariantLigatures === 'none') { f.liga = false; f.calt = false; }
     return Object.keys(f).length ? f : null;
   }
   // The characters that every style shows, so that the capture can ask the browser for their fonts, and the ones
@@ -321,10 +322,10 @@
       if (rc.width === 0 && rc.height === 0) continue;
       if (/\s/.test(raw[i]) && rc.width < 0.5 && cur) continue;
       // The spaces around a run are not in its text, so they are not in its box either.
-      if (!keep && /\s/.test(raw[i])) { space = rc; continue; }
+      if (!keep && /\s/.test(raw[i])) { space = rc; space.node = at[i][0]; continue; }
       // The browser says where a letter starts in whole steps of 1/64 pixel and drops the rest. The room of a space before
       // the first letter is known more exactly, and the rest decides on which quarter of a pixel a letter is drawn.
-      const before = space && Math.abs(space.top - rc.top) < 0.5 && space.width > 0 && space;
+      const before = space?.node === at[i][0] && Math.abs(space.top - rc.top) < 0.5 && space.width > 0 && space;
       space = null;
       if (!cur || rc.top > cur.top + rc.height * 0.5 || rc.bottom < cur.top + rc.height * 0.2) {
         const exact = before && before.left + (wide ??= advances(cs, [' '.repeat(256)])[0] / 256);
@@ -1074,7 +1075,11 @@
     if (inst) {
       const [shown, pictures] = instanceTexts(el, inst, ctx);
       const boxes = instanceBoxes(el, inst);
-      return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, boxes, ...shown, ...abs(r), absolute: abspos }, ...pictures];
+      // The page can give the box round corners or a shadow of its own. The drawing compares them with those of the component.
+      // A box with a shadow cuts what it holds. The line of a text may be a little higher than the box, its letters are not.
+      const p = paintOf(el, cs, r), within = (list, x, y) => (list || []).every((b) => { const more = b.t === 'text' ? 2 : 0.01; return x + b.x >= -0.01 && y + b.y >= -more && x + b.x + b.w <= r.width + 0.01 && y + b.y + b.h <= r.height + more && within(b.children, x + b.x, y + b.y); });
+      const look = { radius: p.radius, shadow: /^#[0-9a-f]{6}$/i.test(p.bg || '') && within(boxes, 0, 0) ? p.shadow : null };
+      return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, boxes, look, ...shown, ...abs(r), absolute: abspos }, ...pictures];
     }
     if (tag === 'IMG') {
       let src = null;
@@ -1363,6 +1368,32 @@
     return text;
   }
 
+  // The triangle of a <details>. Its sizes are 0.66 of the letters for its square and 0.4 for the room after it. The square
+  // stands on the line of the first word, or on a line of its own above a block, and that line is a whole row of pixels.
+  function triangle(el, cs, ms, r, first, { inside, rtl, ink, open }) {
+    const step = (v) => Math.floor(v * 64) / 64, font = parseFloat(ms.fontSize), size = step(font * 0.66), room = step(font * 0.4);
+    const own = face(ms.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''), ms.fontWeight);
+    ascent(ms, own.font, own.weight, font);
+    const [up, down] = ascents[[own.font, own.weight, ms.fontStyle === 'italic' ? 'italic' : 'normal', R(font)].join('|')];
+    let line = null;
+    if (first) {
+      const range = document.createRange(), at = first.data.search(/\S/);
+      range.setStart(first, at); range.setEnd(first, at + 1);
+      line = range.getBoundingClientRect();
+      for (let a = first.parentElement; line && a !== el; a = a.parentElement) if (!/^(inline|contents)/.test(getComputedStyle(a).display)) line = null;
+    }
+    const left = r.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft), right = r.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
+    const high = parseFloat(cs.lineHeight) || up + down, middle = line ? line.top + line.height / 2 : r.top + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop) + high / 2;
+    const base = Math.round(middle + (up - down) / 2 + scrollY), third = Math.floor(up * 2 / 3);
+    // A line that is not at the start of its box takes the triangle with it.
+    const moved = line && !['start', 'justify', rtl ? 'right' : 'left'].includes(cs.textAlign);
+    const x = scrollX + (!inside ? (rtl ? right + third : left - third - size) : moved ? (rtl ? line.right + room : line.left - room - size) : rtl ? right - size : left);
+    // The layer has whole pixels, so that the triangle in it keeps its part of a pixel.
+    const ax = Math.floor(x), w = Math.ceil(x + size) - ax, h = Math.ceil(size), points = open ? [[0, 0.07], [1, 0.07], [0.5, 0.93]] : rtl ? [[1, 0], [0.14, 0.5], [1, 1]] : [[0, 0], [0.86, 0.5], [0, 1]];
+    return [{ t: 'svg', name: 'marker', ax, ay: base - h, w, h, absolute: true,
+      markup: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><path d="M${points.map(([u, v]) => P(x - ax + u * size) + ' ' + P(h - size + v * size)).join('L')}Z" fill="${ink}"/></svg>` }];
+  }
+
   // The mark of a list item has no box that a script can read. Its place follows Chromium's own rule for the font.
   function marker(el, cs, r) {
     const ms = getComputedStyle(el, '::marker'), own = ms.content === 'normal' ? null : ownMark(el, ms.content), type = own === null ? cs.listStyleType : '', ink = color(ms.color);
@@ -1371,6 +1402,7 @@
     if (!ink || own === null && (ms.content === 'none' || type === 'none' || cs.listStyleImage !== 'none')) return [];
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let first; while ((first = walker.nextNode()) && !first.data.trim());
+    if (/^disclosure-(open|closed)$/.test(type)) return triangle(el, cs, ms, r, first, { inside, rtl, ink, open: type === 'disclosure-open' });
     if (!first) return [];
     const range = document.createRange(), at = first.data.search(/\S/);
     range.setStart(first, at); range.setEnd(first, at + 1);
@@ -1466,10 +1498,11 @@
         frame.contentDocument.documentElement.append(still);
         undo.push(() => still.remove());
       }
-      // A program that puts a text together from parts leaves a node for each part, and the browser starts
-      // each part on a step of its own. The drawing holds one text, so the picture shows one as well.
-      document.body.normalize();
+      this.join();
     },
+    /** A program that puts a text together from parts leaves a node for each part, and the browser starts each part on a
+     *  step of its own. The drawing holds one text, so the picture shows one as well. */
+    join() { document.body.normalize(); },
     /** Say that an element is an instance of a component; screens captured later place the instance. */
     markInstance(el, of, variant, text, locator) { instances.set(el, { of, variant, text, locator }); mark(el, 'data-uic-instance', of); },
     clearInstances() { instances.clear(); },

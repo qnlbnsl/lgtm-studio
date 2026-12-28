@@ -44,6 +44,21 @@ function textProperty(master, name) {
   if (matches.length === 1 && matches[0].type === 'TEXT') return matches[0];
 }
 
+// A page can show a component with other round corners, or with a shadow that the component does not have. Only such a
+// difference becomes a value of the placed one, so that every other change of the component still reaches it.
+export function ownLooks(graph, spec, masters) {
+  const { look, radius: _, ...rest } = spec, master = look && masters.get(spec.of);
+  if (master) {
+    const shown = list => list.some(v => v.visible);
+    const corners = master.independentCorners ? [master.topLeftRadius, master.topRightRadius, master.bottomRightRadius, master.bottomLeftRadius] : Array(4).fill(master.cornerRadius);
+    const radius = look.radius ?? [0,0,0,0];
+    if ((shown(master.fills) || shown(master.strokes)) && radius.some((v,i) => Math.abs(v - corners[i]) > 0.1)) Object.assign(rest,{ radius });
+    // The component may have its shadow in a layer of its own.
+    if (look.shadow && !master.effects.length && !graph.getChildren(master.id).some(n => ['shadow','ring'].includes(n.name))) Object.assign(rest,{ shadow:look.shadow, clip:true });
+  }
+  return { ...(master ? rest : spec), ...(spec.children && { children:spec.children.map(n => ownLooks(graph,n,masters)) }) };
+}
+
 export function renderSpec(job, masters) {
   const { script, spec } = job.Capture;
   const defaults = new Map((script.defaults || []).map(v => [v.property, v.value ?? '']));
@@ -84,7 +99,8 @@ export function renderSpec(job, masters) {
       if (v != null) valid(Number.isFinite(v) && Math.abs(v) <= 1e6, 'has the impossible measure ' + v);
     }
     valid(typeof n.name === 'string' && n.w >= 0 && n.h >= 0, `has the impossible size ${n.w} by ${n.h}`);
-    if (n.border?.dash) valid(['dashed','dotted'].includes(n.border.dash), 'has the unknown border ' + n.border.dash);
+    if (n.border?.dash) valid(['dashed','dotted'].includes(n.border.dash) ||
+        Array.isArray(n.border.dash) && n.border.dash.length === 2 && n.border.dash.every(v => v >= 0 && v <= 1000), 'has the unknown border ' + n.border.dash);
     if (n.t === 'svg') vector(n.markup);
     if (n.gradients) {
       for (const g of n.gradients) valid(typeof g.color === 'string' || g.stops.length && g.points.length === 3 && g.stops.every(s => typeof s.color === 'string') &&

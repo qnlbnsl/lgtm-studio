@@ -3,6 +3,7 @@
 // and the letters blur. Here the picture is the browser's: the same pixels around the same box.
 import { headlessRenderer, initCanvasKit } from '@open-pencil/core/io/formats/raster';
 import { hasItalic } from './ui-fonts.mjs';
+import { dashOf } from './jsx.mjs';
 import { roundPrimitive } from './ui-spec.mjs';
 import { applyGradientFill } from '../core/dist/canvas/fills.js';
 import { vectorStrokePaths } from '../core/dist/canvas/strokes/dispatch.js';
@@ -28,10 +29,12 @@ function snap(graph, renderer, node, at, painted, { fonts, scaled, part } = {}) 
     // Right alignment already takes the leading half of the letter spacing out of the line.
     const leading = node.textAlignHorizontal === 'RIGHT' ? 0 : (node.letterSpacing?.value ?? node.letterSpacing ?? 0) / 2;
     // A browser counts places in steps of 1/64 pixel. A saved number is a little off such a step, and
-    // the letter would then go to another quarter of a pixel. A place between two steps is that of a text after a space.
-    const [ox, , scale] = part?.slice(4) ?? [];
-    const near = scale ? ox + Math.round((x - ox) / scale * 64) / 64 * scale : Math.round(x * 64) / 64;
-    const start = (!scale && node.textAlignHorizontal === 'LEFT' && Math.abs(x - near) > 0.001 ? x : near) - painted.x - leading;
+    // the letter would then go to another quarter of a pixel. Only a text after a space starts between two steps. The
+    // capture says so with its place in the box, and the box itself and a text that the design tool puts in a row are on a step.
+    const [ox, , scale] = part?.slice(4) ?? [], step = v => Math.round(v * 64) / 64;
+    const between = !scale && node.textAlignHorizontal === 'LEFT' && Math.abs(node.x - step(node.x)) > 0.001 &&
+      (node.layoutPositioning === 'ABSOLUTE' || graph.getNode(node.parentId)?.layoutMode === 'NONE');
+    const start = (scale ? ox + step((x - ox) / scale) * scale : between ? step(at.x) + node.x : step(x)) - painted.x - leading;
     lines.forEach((text, i) => {
       const layer = i ? graph.createNode('TEXT', node.parentId, { ...like, childIds: [] }) : node;
       const { top, baseline } = row(renderer, node, y + i * height, height, fonts, part);
@@ -336,9 +339,14 @@ function dashes(ck, renderer) {
   renderer.renderShapeUncached = function (canvas, node, graph) {
     const [s, more] = node.strokes.filter(v => v.visible);
     if (!boxes.has(node.type) || !s?.dashPattern?.length || more || s.align !== 'INSIDE' || s.type && s.type !== 'SOLID') return own.call(this, canvas, node, graph);
-    own.call(this, canvas, { ...node, strokes: [], strokeGeometry: [] }, graph);
     const w = node.independentStrokeWeights ? [node.borderTopWeight, node.borderRightWeight, node.borderBottomWeight, node.borderLeftWeight] : Array(4).fill(s.weight);
-    const { width: W, height: H } = node, box = this.makeRRect(node), q = [4, 6, 8, 10].map(i => box[i]), dots = s.dashPattern[0] === s.dashPattern[1], discs = !s.dashPattern[0];
+    // Only the dashes of a browser are drawn as it draws them. Any others are wrong, and the picture has to show them.
+    const wanted = ['dashed', 'dotted'].map(kind => dashOf(kind, Math.max(...w))).find(v => v.every((n, i) => Math.abs(n - s.dashPattern[i]) < 0.01));
+    if (!wanted || s.dashPattern.length !== 2 || !wanted[0] && (s.cap ?? node.strokeCap) !== 'ROUND') return own.call(this, canvas, node, graph);
+    own.call(this, canvas, { ...node, strokes: [], strokeGeometry: [] }, graph);
+    const { width: W, height: H } = node, box = this.makeRRect(node), set = [4, 6, 8, 10].map(i => box[i]),
+      // Two round corners never take more than the side between them, which can have lost half a pixel.
+      fit = Math.min(1, ...[W, H, W, H].map((side, i) => side / (set[i] + set[(i + 1) % 4] || 1))), q = set.map(v => v * fit), dots = wanted[0] === wanted[1], discs = !wanted[0];
     const paint = new ck.Paint();
     paint.setAntiAlias(true);
     paint.setStyle(ck.PaintStyle.Stroke);

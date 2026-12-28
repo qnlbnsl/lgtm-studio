@@ -9,7 +9,7 @@ import { parseColor } from '@open-pencil/scene-graph/color';
 import { ellipticalGradientTransform, linearGradientTransformFromAxes } from '@open-pencil/scene-graph/gradient';
 import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@open-pencil/scene-graph';
 import { setInstanceOverride } from '@open-pencil/scene-graph/instances/overrides';
-import { checkedRoots, backdropProblem, fitTextBox, flowSource, importedRoot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, renderSpec, replaceTree, snapshot, TreeProblem, wrappedText } from './ui-spec.mjs';
+import { checkedRoots, backdropProblem, fitTextBox, flowSource, importedRoot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, ownLooks, renderSpec, replaceTree, snapshot, TreeProblem, wrappedText } from './ui-spec.mjs';
 import { renderLayer } from './ui-render.mjs';
 import { prepareTextMetrics } from './ui-fonts.mjs';
 import { maxImport } from './adapter.mjs';
@@ -83,6 +83,11 @@ function placeBoxes(graph, instance, boxes, measure) {
           if (ref.field==='TEXT' && Object.hasOwn(assignments,ref.propertyId)) assignments[ref.propertyId] = text;
         }
       }
+      // A page can give the one line of a text another height, and the letters stand in its middle.
+      const line = node.lineHeight?.value ?? node.lineHeight;
+      if (line>0 && Math.abs(node.height-line)<1 && !text.includes('\n') && Math.abs(box.h-line)>0.1 && box.h<1.7*line) {
+        fields.lineHeight = typeof node.lineHeight==='number' ? box.h : { ...node.lineHeight,value:box.h };
+      }
       fields.textTruncation = box.trunc ? 'ENDING' : 'DISABLED';
       fields.maxLines = box.trunc ? 1 : null;
       if (!box.trunc && text) {
@@ -131,6 +136,7 @@ async function edit(graph,job,begin) {
         delete retained[source];
       }
     }
+    job.Capture.spec = ownLooks(graph,job.Capture.spec,masters);
     const { jsx,images,gradients,measurements } = renderSpec(job,masters);
     const before = new Set(graph.getPages(true).flatMap(page=>page.childIds));
     const figma = new FigmaAPI(graph);

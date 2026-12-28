@@ -400,6 +400,8 @@ async function capture(script) {
       window.scrollTo(0, 0);
       return [Math.max(innerWidth, document.documentElement.scrollWidth), Math.max(innerHeight, document.documentElement.scrollHeight)];
     }))) return { tooLarge:true };
+    // The program may have put more texts on the page since it was frozen.
+    await page.evaluate(() => window.uiCapture.join());
     const taken = screen ? { shot: await page.screenshot({ fullPage: true }) } : await element(page, root);
     if (!taken) return { tooLarge:true };
     const { shot, picture } = taken;
