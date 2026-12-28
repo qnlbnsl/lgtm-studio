@@ -804,10 +804,11 @@
     const [x = 1, y = x] = cs.scale === 'none' ? [] : cs.scale.split(' ').map(Number);
     return [new DOMMatrixReadOnly(cs.transform === 'none' ? '' : cs.transform), x, y];
   }
+  // What the browser shows above the whole page does not have the size of the part that holds it.
   function transformed(el) {
     if (!el) return [1, 1];
     if (scales.has(el)) return scales.get(el);
-    const [m, x, y] = transformOf(getComputedStyle(el)), [across, down] = transformed(el.parentElement);
+    const [m, x, y] = transformOf(getComputedStyle(el)), [across, down] = transformed(el.matches(':modal,:popover-open') ? null : el.parentElement);
     const k = [Math.hypot(m.a, m.b) * Math.abs(x) * across, Math.hypot(m.c, m.d) * Math.abs(y) * down];
     scales.set(el, k);
     return k;
@@ -1064,6 +1065,8 @@
     if (['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'HEAD'].includes(tag)) return [];
     const cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' && !el.firstElementChild || skipped(el, cs)) return [];
+    // A part that is shown with a size of zero draws nothing.
+    if (el !== ctx.root && transformed(el).some((k) => !(k > 0))) return [];
     const r = el.getBoundingClientRect();
     if (cs.display !== 'contents' && (r.width === 0 && r.height === 0) && !el.firstElementChild) return [];
     if (cs.display !== 'contents' && !intersects(r, ctx.clip)) return [];
@@ -1377,7 +1380,7 @@
     const [kx, ky] = transformed(el), zoom = el.currentCSSZoom ?? 1, px = (v) => parseFloat(v) * zoom, from = natural(el) ? { left: -scrollX, top: -scrollY } : part.getBoundingClientRect();
     const across = (v) => (v - from.left) / kx, down = (v) => (v - from.top) / ky;
     const step = (v) => Math.floor(v * 64) / 64, font = parseFloat(ms.fontSize), size = step(font * zoom * 0.66), room = step(font * zoom * 0.4);
-    if (!(size > 0)) return [];
+    if (!(size > 0 && kx > 0 && ky > 0)) return [];
     const own = face(ms.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''), ms.fontWeight);
     ascent(ms, own.font, own.weight, font, zoom);
     const [up, low] = ascents[[own.font, own.weight, ms.fontStyle === 'italic' ? 'italic' : 'normal', R(font * zoom)].join('|')];

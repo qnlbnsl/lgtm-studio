@@ -42,7 +42,7 @@ export const samples = [
       .map(([key, nth, value]) => ({ key, selector: `#signs-placed > :nth-child(${nth})`, overrides: [{ property: 'Label', value }] })) } },
   ...['frames', 'frame-only', 'buttons', 'raised', 'fields-native', 'canvas', 'spinner', 'waves', 'machine', 'log', 'folded'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/native' } })),
   ...['hidden-parts', 'scaled', 'zoomed', 'legends', 'arrows', 'cut', 'usage', 'times', 'rings'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/parts' } })),
-  ...['dashes', 'dots', 'dash-list', 'dash-focus', 'dash-table', 'accent-list', 'after-bold', 'triangles', 'triangles-small', 'in-row', 'spaced', 'long-spaced', 'faded-ring', 'long-hint', 'button-hint', 'late-text'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/lines' } })),
+  ...['dashes', 'dots', 'dash-list', 'dash-focus', 'dash-table', 'accent-list', 'after-bold', 'triangles', 'triangles-small', 'in-row', 'spaced', 'long-spaced', 'faded-ring', 'shut-panel', 'long-hint', 'button-hint', 'late-text'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/lines' } })),
   { component: 'dash-placed', state: 'default', masters: { chip: { selector: '#chip-one span', route: '/lines', defaults: [{ property: 'Label', value: 'Draft' }] } },
     script: { selector: '#dash-placed', route: '/lines', instances: [['Waiting', 1], ['Off', 2]].map(([value, nth]) => ({ key: 'chip', selector: `#dash-placed span:nth-child(${nth})`, overrides: [{ property: 'Label', value }] })) } },
   // The page hides the triangle of one placed part.
