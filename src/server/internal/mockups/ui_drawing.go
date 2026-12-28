@@ -80,7 +80,10 @@ type uiJob struct {
 	launch                                        previews.Launch
 }
 type uiDrawing struct {
-	Unchanged            []string
+	Unchanged []string
+	// The accepted snapshots of each other drawing that this one changed,
+	// and its new snapshot at the end.
+	Moved                map[string][]string
 	Node, Snapshot       string
 	MissingDestinations  []string
 	Instances            []*pb.UiInstanceNode
@@ -842,6 +845,16 @@ func saveUIDrawing(ctx context.Context, tx *store.Tx, repo string, j *uiJob, d u
 	_, err = tx.Exec(ctx, `UPDATE ui_items SET node_id=$3,design_path=$4,snapshot=$5,capture=$6,checked=false,placement_ok=false,interaction_ok=false,visual_ok=false WHERE repository_id=$1 AND item_key=$2`, repo, j.Key, d.Node, j.Path, d.Snapshot, data)
 	if err != nil {
 		return nil, err
+	}
+	// A person's edit has another snapshot, and stays protected.
+	for node, snaps := range d.Moved {
+		if len(snaps) < 2 {
+			return nil, errMachineReply
+		}
+		last := len(snaps) - 1
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET snapshot=$5 WHERE repository_id=$1 AND design_path=$2 AND node_id=$3 AND snapshot=ANY($4::text[])", repo, j.Path, node, snaps[:last], snaps[last]); err != nil {
+			return nil, err
+		}
 	}
 	if j.Kind == "component" && d.Preserved {
 		if err := invalidateDependents(ctx, tx, repo, j.Key); err != nil {

@@ -214,9 +214,15 @@ export function snapshot(graph, root) {
   return layerHash(graph,root,false);
 }
 
+// Every value that proves that nobody edited the drawing. Screens saved before
+// 2026-12-28 kept the note about the default direction in theirs.
+export function snapshots(graph, root) {
+  return [snapshot(graph,root),layerHash(graph,root,false,true,true)];
+}
+
 // The persistent edit guard must keep its original encoding. Only the
 // short-lived proof hashes binary fields directly, framed by type and size.
-function layerHash(graph,root,proof,deep=true) {
+function layerHash(graph,root,proof,deep=true,noted=false) {
   const hash = createHash('sha256');
   let fields = 0;
   function visit(node) {
@@ -226,6 +232,9 @@ function layerHash(graph,root,proof,deep=true) {
     // properties, overrides and prototype actions belong to this screen.
     if (node.type === 'INSTANCE') {
       delete props.childIds;
+      // OpenPencil notes the default direction of a placed component, and drops
+      // the note when the component is drawn again.
+      if (!proof && !noted) props.pluginData = props.pluginData?.filter(n => n.pluginId!=='open-pencil' || n.key!=='layoutDirection' || n.value!=='AUTO');
       const state = node.instanceOverrides;
       if (state) {
         // The reader links every expanded child to its master layer, even
@@ -281,16 +290,19 @@ export function replaceTree(graph, old, fresh, links) {
   const pairs = new Map();
   const children = n => graph.getChildren(n.id);
   const compatible = (a,b) => a.type === b.type && a.componentId === b.componentId;
+  const bound = (n,root) => (n.componentPropertyReferences ?? []).map(ref =>
+    ref.field+' '+(root.componentPropertyDefinitions ?? []).find(p => p.id===ref.propertyId)?.name).sort().join();
   function match(a,b) {
     if (!compatible(a,b)) throw Error('The imported root changed type.');
     pairs.set(b.id,a);
     const previous = new Set(children(a));
     // Inserting a sibling must not move an existing interaction to it.
+    // Match the layer of the same property first, since two layers can share a name.
     // Match named placements before falling back to a renamed layer.
     const pending = new Set(children(b));
-    for (const exact of [true,false]) {
+    for (const same of [(n,child) => bound(n,old) && bound(n,old)===bound(child,fresh),(n,child) => n.name===child.name,() => true]) {
       for (const child of pending) {
-        const prior = [...previous].find(n => compatible(n,child) && (!exact || n.name === child.name));
+        const prior = [...previous].find(n => compatible(n,child) && same(n,child));
         if (!prior) continue;
         previous.delete(prior);
         pending.delete(child);
@@ -347,10 +359,22 @@ export function replaceTree(graph, old, fresh, links) {
   // A placed component still holds a copy of each layer that its component lost, and the file
   // cannot be saved with a copy of nothing.
   const lost = new Set([...discard].filter(id => !pairs.has(id)));
-  const copies = lost.size ? [...graph.nodes.values()].filter(n => lost.has(n.componentId) && !discard.has(n.id)) : [];
-  for (const n of copies) lost.add(n.id);
+  const copies = new Set();
+  if (lost.size) for (const n of graph.nodes.values()) {
+    if (discard.has(n.id)) continue;
+    if (lost.has(n.componentId)) copies.add(n);
+    // A placement inside a placement names its own component. The outer one records which layer it copies.
+    if (n.type==='INSTANCE') for (const [id,fields] of n.instanceOverrides.descendants) {
+      if (lost.has(fields.get('sourceComponentId')) && graph.getNode(id)) copies.add(graph.getNode(id));
+    }
+  }
+  function drop(n) {
+    lost.add(n.id);
+    children(n).forEach(drop);
+  }
+  copies.forEach(drop);
   for (const n of copies) graph.deleteNode(n.id);
-  if (copies.length) for (const n of graph.nodes.values()) {
+  if (copies.size) for (const n of graph.nodes.values()) {
     const kept = n.type==='INSTANCE' && !discard.has(n.id) && [...n.instanceOverrides.descendants].filter(([id]) => !lost.has(id));
     if (kept && kept.length<n.instanceOverrides.descendants.size) graph.updateNode(n.id,{ instanceOverrides:{...n.instanceOverrides,descendants:new Map(kept)} });
   }
@@ -648,6 +672,19 @@ export function placementProblem(graph,root,job,measure) {
 }
 
 export const placementMatches = (graph,root,job) => !placementProblem(graph,root,job);
+
+// The edit guards of the other drawings that place one of these components. A component that is
+// drawn again can take a layer or a property away from them, which is no edit by a person.
+export function placingRoots(graph, jobs) {
+  const drawn = new Set(jobs.map(j => j.Node)), roots = new Map();
+  for (const node of graph.nodes.values()) {
+    if (node.type!=='INSTANCE' || !drawn.has(node.componentId)) continue;
+    let root = node;
+    while (graph.getNode(root.parentId) && graph.getNode(root.parentId).type!=='CANVAS') root = graph.getNode(root.parentId);
+    if (!drawn.has(root.id) && !roots.has(root.id)) roots.set(root.id,snapshots(graph,root));
+  }
+  return roots;
+}
 
 // This guards Studio's own round trip, not an arbitrary editor change.
 // The server requires the exact input digest, clears the edited items and

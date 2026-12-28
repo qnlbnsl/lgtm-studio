@@ -44,6 +44,7 @@ type uiBatchResult struct {
 	Drawings    []uiDrawing
 	Checks      []json.RawMessage
 	Unchanged   []string
+	Moved       map[string][]string
 }
 
 const (
@@ -294,6 +295,7 @@ func (s *Service) groupTurn(ctx context.Context, l *uiList) error {
 		for i := range parts {
 			parts[i].drawing = result.Drawings[i]
 		}
+		parts[0].drawing.Moved = result.Moved
 		if err = s.saveGroup(ctx, l, parts, base, updated, result.Unchanged, false); err != nil {
 			return err
 		}

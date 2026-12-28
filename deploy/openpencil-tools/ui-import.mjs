@@ -11,7 +11,7 @@ import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks 
 import { parseCSSShadows } from '@open-pencil/scene-graph/css';
 import { rescaleNodeTree } from '@open-pencil/scene-graph/scaling';
 import { setInstanceOverride } from '@open-pencil/scene-graph/instances/overrides';
-import { checkedRoots, backdropProblem, fitTextBox, flowSource, importedRoot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, ownLooks, renderSpec, replaceTree, snapshot, TreeProblem, wrappedText } from './ui-spec.mjs';
+import { checkedRoots, backdropProblem, fitTextBox, flowSource, importedRoot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, ownLooks, placingRoots, renderSpec, replaceTree, snapshot, snapshots, TreeProblem, wrappedText } from './ui-spec.mjs';
 import { renderLayer } from './ui-render.mjs';
 import { prepareTextMetrics } from './ui-fonts.mjs';
 import { maxImport } from './adapter.mjs';
@@ -133,8 +133,7 @@ async function edit(graph,job,begin) {
     if (master?.type !== 'COMPONENT') throw Error('Missing master.');
     return [key,master];
   }));
-  const current = root && snapshot(graph,root);
-  if (root && (job.Node || job.PendingSnapshot) && current !== job.Snapshot && current !== job.PendingSnapshot) {
+  if (root && (job.Node || job.PendingSnapshot) && !snapshots(graph,root).some(s => s===job.Snapshot || s===job.PendingSnapshot)) {
     if (job.Action === 'flow') return {error:'The source screen changed in OpenPencil.'};
     return { id:root.id,preserved:true,recreated };
   }
@@ -272,7 +271,7 @@ async function main() {
   let graph = await Bun.file(file).exists() ? await load() : new SceneGraph();
   const result = {};
   if (input.Action!=='check') {
-    const prior = checkedRoots(graph,jobs);
+    const prior = checkedRoots(graph,jobs), guards = placingRoots(graph,jobs);
     const planned = jobs;
     const edits = [];
     // Reserve the writer and reopen time before the five-minute limit.
@@ -303,13 +302,18 @@ async function main() {
       await Bun.write('edited.fig',Bun.file(file));
       const current = checkedRoots(graph,planned);
       result.unchanged = [...prior.keys()].filter(key=>prior.get(key)===current.get(key));
+      const moved = [...guards].flatMap(([id,before]) => {
+        const root = graph.getNode(id), after = root && snapshot(graph,root);
+        return after && after!==before[0] ? [[id,[...before,after]]] : [];
+      });
+      if (moved.length) result.moved = Object.fromEntries(moved);
     }
     result.drawings = edits.map((edit,i)=>describe(graph,jobs[i],edit));
     for (const [i,d] of result.drawings.entries()) {
       if (d.error) return d;
       jobs[i].Node=d.node;
     }
-    if (!input.Jobs) return {...result.drawings[0],unchanged:result.unchanged};
+    if (!input.Jobs) return {...result.drawings[0],unchanged:result.unchanged,moved:result.moved};
   }
   if (input.Action==='check' || input.Check) {
     const checks = [];

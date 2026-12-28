@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { backdropProblem, flowSource, importedRoot, renderSpec, snapshot, replaceTree } from './ui-spec.mjs';
+import { backdropProblem, flowSource, importedRoot, renderSpec, snapshot, snapshots, replaceTree } from './ui-spec.mjs';
 
 const frame = { t:'frame',name:'button',x:0,y:0,w:100,h:20 };
 const button = new Map([['k',{name:'Button',componentPropertyDefinitions:[{name:'Label',type:'TEXT',id:'0:7'}]}]]);
@@ -359,6 +359,18 @@ test('A new inherited layer adds a source link but only its explicit overrides c
   label.set('text','Owner label');
   assert.notEqual(hash(),edited);
   assert.equal(hint.get('sourceComponentId'),'master-hint');
+});
+
+test('A dropped note about the default direction is no edit, and another direction is one',()=>{
+  const {graph,add}=drawing(), note=value=>[{pluginId:'open-pencil',key:'layoutDirection',value}];
+  const screen=add('home','page','FRAME','Home');
+  const instance=add('copy','home','INSTANCE','Button',{componentId:'button',pluginData:note('AUTO')});
+  const [saved,older]=snapshots(graph,screen);
+  assert.notEqual(older,saved);
+  instance.pluginData=[];
+  assert.equal(snapshot(graph,screen),saved);
+  instance.pluginData=note('RTL');
+  assert.ok(!snapshots(graph,screen).includes(saved));
 });
 
 test('Reopened override maps protect edits independently of generated child IDs',()=>{

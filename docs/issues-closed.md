@@ -28644,9 +28644,12 @@ The picture comparison reported the old outline, so no such state was accepted.
 The build of the editor now compares the shapes by their content, as later versions of OpenPencil do.
 A placed component also kept a copy of each layer that its component had lost, and the save then stopped with an error.
 The import now removes those copies, together with the text and the size that a page gave them.
-The self-check of the editor image covers both faults.
+Two layers of a component can share a name, so the import now matches them by their text property first.
+A page that places the component also changed, and Studio took this for an edit by a person and did not draw the page again.
+Studio now ignores the note about the default direction that OpenPencil drops, and it records the new state of each page that changed.
+The self-check of the editor image covers these faults.
 Every deployment mode behaves in the same way.
-The change is in `deploy/editor/install.mjs` and `deploy/openpencil-tools/ui-spec.mjs`.
+The change is in `deploy/editor/install.mjs`, `deploy/openpencil-tools/` and `src/server/internal/mockups/ui_drawing.go`.
 
 ## 2767. The resize handle of a text area had no light points on a dark ground
 

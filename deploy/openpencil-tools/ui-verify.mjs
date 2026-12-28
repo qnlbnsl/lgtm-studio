@@ -128,7 +128,7 @@ export async function verifyImport(request) {
   assert.equal(stale.placement,false);
   assert.match(stale.problem,/Line 0.*label.*left 0.*Replaced/);
   // A component that is already placed can lose a layer, also one that the page gives its own text and size.
-  await run({...master,Key:'panel',Name:'Panel',Node:stored.node,Snapshot:stored.snapshot,Capture:{fonts,script:{defaults:defaults.slice(0,-1)},
+  const without = await run({...master,Key:'panel',Name:'Panel',Node:stored.node,Snapshot:stored.snapshot,Capture:{fonts,script:{defaults:defaults.slice(0,-1)},
     spec:{...panel,children:[{...panel,children:labels.slice(0,-1)}],picture:{...master.Capture.spec.picture,h:panel.h}}}});
   const shorter = await readFigFile(file,{populate:'all'});
   for (const [i,draw] of saved.drawings.entries()) {
@@ -136,6 +136,27 @@ export async function verifyImport(request) {
     assert.deepEqual(left.map(n=>n.text),names.slice(0,-1).map((_,j)=>i || j ? pages[i].Key+' '+j : 'Replaced'));
     assert.equal(left.at(-1).width,100);
   }
+  // The pages changed with it, but nobody edited them. The result says so, and they can be drawn again.
+  assert.deepEqual(without.moved[first.node][0],redrawn.snapshot);
+  assert.deepEqual(without.moved[saved.drawings[1].node][0],saved.drawings[1].snapshot);
+  again.Capture.script.instances[0].overrides.pop();
+  again.Capture.spec.children[0].boxes[0].children.pop();
+  delete again.Capture.spec.children[0].text.count;
+  assert.equal((await run({...again,Snapshot:redrawn.snapshot})).preserved,true);
+  assert.ok(!(await run({...again,Snapshot:without.moved[first.node].at(-1)})).preserved);
+
+  // Two layers can share a name. The one that stays keeps the size that the page gave it.
+  file = undefined;
+  const sums = ['Subtotal','Total'].map((prop,i) => ({...text,prop,name:'Amount',text:prop,y:i*16}));
+  const pair = list => ({...master,Key:'pair',Name:'Pair',Capture:{fonts,script:{defaults:list.map(t => ({property:t.prop,value:t.text}))},
+    spec:{...frame,children:list,picture:master.Capture.spec.picture}}});
+  const both = await run(pair(sums));
+  const bill = await run({Action:'capture',Kind:'screen',Key:'bill',Name:'Bill',Masters:{pair:both.node},Links:{},
+    Capture:{fonts,script:{instances:[{key:'pair',overrides:[]}]},spec:{...frame,children:[{...frame,t:'instance',of:'pair',text:{},
+      boxes:sums.map((t,i) => ({t:'text',x:0,y:t.y,w:[50,100][i],h:16}))}]}}});
+  await run({...pair(sums.slice(1)),Node:both.node,Snapshot:both.snapshot});
+  const total = await readFigFile(file,{populate:'all'});
+  assert.deepEqual(total.getChildren(bill.instances[0].node_id).map(n => [n.text,n.width]),[['Total',100]]);
 
   // A new outline of the same size replaces the saved one, also where nothing else of the layer changed.
   file = undefined;
