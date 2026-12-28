@@ -214,6 +214,10 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 	r.mu.Unlock()
 	link, err := r.attachKeeperAfter(ctx, record, handoff.Secrets, true)
 	if err != nil {
+		// A ready keeper starts its agent before a runner attaches.
+		r.mu.Lock()
+		l.loseStartLocked()
+		r.mu.Unlock()
 		return fail(fmt.Errorf("attach to the new keeper: %w", err))
 	}
 	started = true

@@ -333,7 +333,18 @@ INSERT INTO teams (id, project_id, number, name, sprint_ids) VALUES ($1, $2, 1, 
 		if f.ownerStopped(t, teamLead.agent) {
 			t.Fatal("The team was closed before its idle time passed.")
 		}
+		hooks := f.service.stallHooks()
+		waiting := true
+		hooks.PendingRuns = []RunPending{func(_ context.Context, _ *store.Tx, agent string) (bool, error) {
+			return waiting && agent == teamLead.agent, nil
+		}}
+		f.service.SetStallHooks(hooks)
 		f.sweepAt(t, now.Add(61*time.Minute))
+		if f.ownerStopped(t, teamLead.agent) {
+			t.Fatal("The team was closed while the lead waited for a result.")
+		}
+		waiting = false
+		f.sweepAt(t, now.Add(62*time.Minute))
 		if !f.ownerStopped(t, teamLead.agent) {
 			t.Fatal("The idle team's lead was not stopped after the idle time.")
 		}

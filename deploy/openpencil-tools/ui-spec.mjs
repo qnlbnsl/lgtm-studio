@@ -1,13 +1,12 @@
 import { createHash } from 'node:crypto';
 import { exactLayout, textBox, toJsx } from './jsx.mjs';
 
-const property = /^[A-Za-z][A-Za-z0-9_]{0,47}$/;
+const property = name => typeof name === 'string' && name.trim() && /^[^\p{Cc}]{1,48}$/u.test(name);
 function valid(condition) {
   if (!condition) throw Error('The captured interface tree is invalid.');
 }
 
-// The page supplies data only. In particular the raw SVG and the property
-// names that enter JSX cannot contain handlers, URLs or expressions.
+// The page supplies data only. Raw SVG must not contain handlers, URLs or expressions.
 function vector(markup) {
   valid(typeof markup === 'string' && /^<svg\s/.test(markup) && !/[{}]/.test(markup));
   const tags = markup.replace(/<\/?(?:svg|path|g|circle|ellipse|line|polygon|polyline|rect|defs|clipPath|mask|linearGradient|radialGradient|stop)(?:\s+[\w-]+="[^"<>]*")*\s*\/?>/g, '');
@@ -16,21 +15,49 @@ function vector(markup) {
 
 // A text in a font of the machine, which the page did not load, is drawn in another font here. Its
 // width then says nothing about its place, so the layers beside it get places of their own and the
-// placement check leaves the width to the comparison of the pictures.
+// placement check leaves the width to the comparison of the pictures. A font of the machine that came with the
+// capture (`base`) is drawn as it is.
 export function markForeignText(job) {
-  const own = job.Capture?.fonts && new Set(job.Capture.fonts.map(f => f.family.toLowerCase()));
+  const own = job.Capture?.fonts && new Set(job.Capture.fonts.filter(f => !f.from).map(f => f.family.toLowerCase()));
+  const base = new Set((job.Capture?.fonts || []).filter(f => f.base).map(f => [f.family.toLowerCase(),f.weight,f.style].join()));
   if (own) (function visit(n) {
-    if (n.t === 'text' && !own.has(n.font.toLowerCase())) n.foreign = true;
+    if (n.t === 'text' && !own.has(n.font.toLowerCase()) &&
+      !base.has([n.font.toLowerCase(),Math.round(n.weight/100)*100,n.italic ? 'italic' : 'normal'].join())) n.foreign = true;
     n.children?.forEach(visit);
   })(job.Capture.spec);
 }
 
-export function renderSpec(job, masterNames) {
+// Characters drawn as pictures leave spaces in the text underneath.
+function shownText(spec, name, value) {
+  return spec.shown && Object.hasOwn(spec.shown,name) ? spec.shown[name] : value;
+}
+
+function textProperty(master, name) {
+  const matches = master.componentPropertyDefinitions.filter(p => p.name === name);
+  if (matches.length === 1 && matches[0].type === 'TEXT') return matches[0];
+}
+
+export function renderSpec(job, masters) {
   const { script, spec } = job.Capture;
   const defaults = new Map((script.defaults || []).map(v => [v.property, v.value ?? '']));
-  const images = [];
-  const placements = [];
+  const images = [], gradients = [];
+  const placements = [], measurements = [];
   let count = 0;
+  function validateBoxes(boxes,depth) {
+    valid(Array.isArray(boxes) && depth < 96);
+    for (const [i,b] of boxes.entries()) {
+      valid(++count<=12000 && ['frame','image','svg','text'].includes(b.t));
+      valid([b.x,b.y,b.w,b.h].every(v=>Number.isFinite(v) && Math.abs(v)<=1e6) && b.w>=0 && b.h>=0);
+      if (b.text != null) valid(b.t==='text' && typeof b.text==='string');
+      if (b.whole) {
+        valid(b.t==='text' && b.whole.t==='text' && Number.isInteger(b.parts) && b.parts>0 && i+b.parts<=boxes.length);
+        for (let j=1;j<b.parts;j++) valid(boxes[i+j].t==='text' && !boxes[i+j].whole);
+        validateBoxes([b.whole],depth+1);
+      }
+      if (b.wrapped != null) valid(b.t==='text' && typeof b.wrapped==='string');
+      if (b.children) validateBoxes(b.children,depth+1);
+    }
+  }
   function visit(n, depth) {
     valid(depth < 96 && ++count <= 12000 && ['frame','text','svg','image','instance'].includes(n.t));
     for (const v of [n.w,n.h,n.x,n.y,n.size,n.weight,n.lh,n.ls,n.opacity,n.rotate,n.layout?.gap,n.decoWidth,n.decoOffset,
@@ -39,25 +66,44 @@ export function renderSpec(job, masterNames) {
     }
     valid(typeof n.name === 'string' && n.w >= 0 && n.h >= 0);
     if (n.t === 'svg') vector(n.markup);
+    if (n.gradients) {
+      for (const g of n.gradients) valid(typeof g.color === 'string' || g.stops.length && g.points.length === 3 && g.stops.every(s => typeof s.color === 'string') &&
+        [g.opacity,...g.points.flat(),...g.stops.flatMap(s => [s.at,s.opacity])].every(v => Number.isFinite(v) && Math.abs(v) <= 1e6));
+      const marker = 'import-gradient-' + job.Key + '-' + count;
+      gradients.push({ marker, name: n.name, paints: n.gradients });
+      n.name = marker;
+    }
     if (n.t === 'text') {
       for (const [k,v] of Object.entries(n.features || {})) valid(/^\w{4}$/.test(k) && typeof v === 'boolean');
       valid(typeof n.text === 'string');
       if (n.prop && defaults.has(n.prop)) {
-        valid(property.test(n.prop));
+        valid(property(n.prop));
         // The captured text has the browser's line breaks, which the plain value does not know.
-        const value = defaults.get(n.prop), plain = t => t.replace(/\s+/g,' ').trim();
-        if (plain(n.text) !== plain(value)) n.text = value;
+        // A text with pictures has spaces in their place, and its value has the characters and the page's own case.
+        const value = defaults.get(n.prop), plain = t => t.replace(/\s+/g,' ').trim(), low = t => plain(t).toLowerCase();
+        if (n.value === undefined ? plain(n.text) !== plain(value) : low(n.value) !== low(value)) n.text = value;
         defaults.delete(n.prop);
       } else delete n.prop;
     }
     if (n.t === 'instance') {
-      valid(masterNames.has(n.of));
+      const master = masters.get(n.of);
+      valid(master);
       const values = Object.entries(n.text || {});
-      valid(values.every(([k,v]) => property.test(k) && typeof v === 'string'));
+      valid(values.every(([k,v]) => property(k) && typeof v === 'string'));
       valid(script.instances.some(i => i.key === n.of && (i.overrides || []).length === values.length &&
         (i.overrides || []).every(t => n.text[t.property] === (t.value ?? ''))));
+      for (const [k,v] of Object.entries(n.shown || {})) valid(Object.hasOwn(n.text,k) && typeof v === 'string');
       placements.push(n.of);
-      n.of = masterNames.get(n.of);
+      if (n.boxes) validateBoxes(n.boxes,depth+1);
+      measurements.push(n.boxes);
+      // Use the current file's IDs, even for properties whose names a JavaScript
+      // object validator would discard (for example, constructor).
+      n.text = Object.fromEntries(values.map(([name,value]) => {
+        const def = textProperty(master,name);
+        valid(def);
+        return [def.id,shownText(n,name,value)];
+      }));
+      n.of = master.name;
       n.name = n.of;
       delete n.variant;
     }
@@ -65,7 +111,7 @@ export function renderSpec(job, masterNames) {
     if (image) {
       valid(/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(image));
       const marker = 'import-image-' + job.Key + '-' + count;
-      images.push({ marker, name: n.name, data: image });
+      images.push({ marker, name: n.name, data: image, clear: n.clear === true });
       n.name = marker;
     }
     for (const child of n.children || []) visit(child,depth+1);
@@ -77,7 +123,7 @@ export function renderSpec(job, masterNames) {
   Object.assign(root,{ name: job.Name + ' [' + job.Key.slice(0,12) + ']', x:0, y:0 });
   let jsx = toJsx(root);
   if (job.Kind === 'component') jsx = jsx.replace(/^<Frame /,'<Component ').replace(/<\/Frame>$/,'</Component>');
-  return { jsx, images, placements };
+  return { jsx, images, gradients, placements, measurements };
 }
 
 // What the page showed around the element decides whether a missing part can be seen.
@@ -105,7 +151,14 @@ export function importedRoot(graph, job) {
 }
 
 export function snapshot(graph, root) {
+  return layerHash(graph,root,false);
+}
+
+// The persistent edit guard must keep its original encoding. Only the
+// short-lived proof hashes binary fields directly, framed by type and size.
+function layerHash(graph,root,proof,deep=true) {
   const hash = createHash('sha256');
+  let fields = 0;
   function visit(node) {
     // Ignore serialization bookkeeping, but keep source prototype actions.
     const { source, ...props } = node;
@@ -129,13 +182,18 @@ export function snapshot(graph, root) {
       }
     }
     hash.update(JSON.stringify([props, source?.fig?.rawNodeFields?.prototypeInteractions], (_, value) => {
+      if (proof && ArrayBuffer.isView(value)) {
+        const bytes = new Uint8Array(value.buffer,value.byteOffset,value.byteLength);
+        return {binaryField:++fields,type:value.constructor.name,digest:createHash('sha256').update(bytes).digest('hex')};
+      }
       if (value instanceof Map) return [...value].sort(([a],[b])=>String(a).localeCompare(String(b)));
       if (!value || typeof value !== 'object' || Array.isArray(value) || ArrayBuffer.isView(value)) return value;
       return Object.fromEntries(Object.keys(value).sort().map(key => [key,value[key]]));
     }));
-    if (node.type !== 'INSTANCE') graph.getChildren(node.id).forEach(visit);
+    if (deep && node.type !== 'INSTANCE') graph.getChildren(node.id).forEach(visit);
   }
   visit(root);
+  if (proof) hash.update(String(fields));
   return hash.digest('hex');
 }
 
@@ -233,9 +291,8 @@ export function replaceTree(graph, old, fresh, links) {
 }
 
 // Compare local coordinates in each parent, independent of image similarity.
-// The generated vector paths and expanded instance children are implementation
-// details. Their containing boxes are the captured elements. The answer names the
-// first layer that is not where the browser had it, or is empty.
+// Generated vector paths and expanded instances use their containing boxes.
+// Check the text of an instance separately, after the file has been reopened.
 // The part of a pixel that the first visible fill covers. The tool keeps the opacity of a colour in both places.
 const cover = n => { const f = n.fills?.find(f => f.visible); return f ? Math.min(f.opacity,f.color?.a ?? 1) : 0; };
 const alpha = colour => {
@@ -256,12 +313,126 @@ function fillProblem(n,s) {
   return cover(n) ? ' has a fill of another opacity.' : ' has no fill.';
 }
 
+// A border whose sides have several colours is one shape for each colour. Every shape must have its paint.
+function borderProblem(graph,n,s) {
+  const rgb = c => c[0]==='#' ? c.slice(1,7).match(/../g).map(h => parseInt(h,16)) : c.match(/[\d.]+/g).slice(0,3).map(Number);
+  const shapes = n => n.type==='VECTOR' ? [n] : graph.getChildren(n.id).flatMap(shapes);
+  const wanted = s.gradients?.map(g => g.color) ?? [...s.markup.matchAll(/ fill="([^"]+)"/g)].map(m => m[1]), drawn = shapes(n);
+  const same = (v,colour) => { const f = v.fills.find(f => f.visible); return v.visible && f?.color && Math.abs(cover(v)-alpha(colour))<=0.02 &&
+    rgb(colour).every((c,i) => Math.abs(c-255*[f.color.r,f.color.g,f.color.b][i])<=1); };
+  return drawn.length===wanted.length && wanted.every((colour,i) => same(drawn[i],colour)) ? '' : ' has a side that is missing or has another colour.';
+}
+
 // Says which parts of the drawing are only pictures, and how much of the visible area they supply.
 export function pictureNote(job) {
   const all = job.Capture.spec.picture?.pictures ?? [];
   if (!all.length) return '';
   const list = all.slice(0,8).map(p => '"' + p.name + '" (' + Math.round(p.share*100) + '%)').join(', ');
   return 'These layers are pictures and not drawn, with their share of the visible area: ' + list + (all.length>8 ? ' and ' + (all.length-8) + ' more.' : '.');
+}
+
+// Match the measured layers before changing any geometry. A missing empty
+// text run takes no width. Picture characters may be separate overlays.
+export function instanceBoxes(graph, instance, boxes) {
+  const matched = new Map();
+  const bound = node => node.componentPropertyReferences?.some(ref=>ref.field==='TEXT');
+  function pair(parent, expected) {
+    const children = graph.getChildren(parent.id);
+    let index = 0;
+    for (let i=0;i<children.length;i++) {
+      const child = children[i];
+      let box = expected[index];
+      const left = children.length-i;
+      while (box?.picture && expected.length-index > left) box = expected[++index];
+      if (child.type==='TEXT' && !child.text && (box?.t!=='text' || box.text || expected.length-index < left)) {
+        matched.set(child,{x:child.x,y:child.y,w:0,h:child.height});
+        continue;
+      }
+      if (!box || (box.t==='text' ? 'TEXT' : 'FRAME')!==child.type) {
+        return `The layer "${child.name}" in "${parent.name}" has no matching browser box.`;
+      }
+      const parts = box.whole ? box.parts : 1;
+      if (bound(child)) {
+        index += parts-1;
+        box = box.whole ?? box;
+      } else if (box.text!=null && (wrappedText(child.text,box)!==box.text || parts>1)) {
+        const run = expected.slice(index,index+parts);
+        if (run.every((b,j)=>children[i+j]?.text===b.text && !bound(children[i+j]))) {
+          run.forEach((b,j)=>matched.set(children[i+j],b));
+          i += parts-1;
+          index += parts;
+          continue;
+        }
+        // Different line breaks can leave a stored run with a different number of
+        // layers. Keep their positions only if the words still match in order.
+        const wanted = run.map(b=>b.text).join(' ');
+        let drawn = child.text;
+        while (wanted.startsWith(drawn+' ') && children[i+1]?.type==='TEXT' && !bound(children[i+1])) {
+          drawn += ' '+children[++i].text;
+        }
+        if (drawn.replaceAll('\n',' ')!==wanted.replaceAll('\n',' ')) return `The layer "${child.name}" in "${parent.name}" does not match the browser text ${JSON.stringify(wanted)}.`;
+        index += parts;
+        continue;
+      }
+      index++;
+      matched.set(child,box);
+      if (box.t==='frame') {
+        const problem = pair(child,box.children || []);
+        if (problem) return problem;
+      }
+    }
+    const missing = expected.slice(index).find(box=>!box.picture);
+    if (missing) return `The layer "${parent.name}" is missing a captured child "${missing.text ?? missing.t}".`;
+  }
+  const problem = boxes && pair(instance,boxes);
+  return { matched, problem };
+}
+
+// The same words may wrap differently in two properties. Use the breaks
+// on this layer only, and never substitute other words for the assignment.
+export function wrappedText(value, box) {
+  if (!box?.wrapped) return value;
+  // A break may replace a space or divide a long word. All other
+  // characters, including spaces inside each line, must match exactly.
+  let offset = 0;
+  for (const [i,line] of box.wrapped.split('\n').entries()) {
+    if (i && (value[offset]===' ' || value[offset]==='\n')) offset++;
+    if (!value.startsWith(line,offset)) return value;
+    offset += line.length;
+  }
+  return offset===value.length ? box.wrapped : value;
+}
+
+// Read the expanded layers, not the assignment record. A property may be
+// bound below several frames, and the layer name need not match its property.
+function instanceTextProblem(graph, instance, spec, matched) {
+  const expected = Object.entries(spec.text || {});
+  if (!expected.length) return '';
+  const master = graph.getNode(instance.componentId);
+  const layers = new Map();
+  function collect(node) {
+    if (node.type === 'TEXT') {
+      for (const ref of node.componentPropertyReferences) {
+        if (ref.field !== 'TEXT') continue;
+        if (!layers.has(ref.propertyId)) layers.set(ref.propertyId, []);
+        layers.get(ref.propertyId).push(node);
+      }
+    } else graph.getChildren(node.id).forEach(collect);
+  }
+  collect(instance);
+  for (const [name,value] of expected) {
+    const def = textProperty(master,name);
+    const targets = def && layers.get(def.id);
+    const captured = JSON.stringify(value);
+    if (!targets) return `The text layer "${name}" was captured as ${captured} but is missing from the drawing.`;
+    const shown = shownText(spec,name,value);
+    for (const layer of targets) {
+      if (layer.text !== wrappedText(shown,matched.get(layer))) {
+        return `The layer "${layer.name}" (property "${name}") was captured as ${captured} but drawn as ${JSON.stringify(layer.text)}.`;
+      }
+    }
+  }
+  return '';
 }
 
 export function placementProblem(graph,root,job) {
@@ -284,9 +455,23 @@ export function placementProblem(graph,root,job) {
     }
     const fill = s.t!=='instance' && fillProblem(n,s);
     if (fill) return name + fill;
-    if (s.t==='instance') return n.componentId===job.Masters[s.of] ? '' : name + ' is an instance of another component.';
+    if (s.t==='instance') {
+      if (n.componentId!==job.Masters[s.of]) return name + ' is an instance of another component.';
+      const { matched, problem } = instanceBoxes(graph,n,s.boxes);
+      if (problem) return problem;
+      const text = instanceTextProblem(graph,n,s,matched);
+      if (text) return text;
+      for (const [layer,b] of matched) {
+        if (!near(layer.x,b.x) || !near(layer.y,b.y) || !near(layer.width,b.w) || !near(layer.height,b.h)) {
+          const rect = (...values) => values.map(round).join(', ');
+          return `The layer "${layer.name}" in "${n.name}" has box ${rect(layer.x,layer.y,layer.width,layer.height)} instead of ${rect(b.x,b.y,b.w,b.h)}.`;
+        }
+      }
+      return '';
+    }
     const children = graph.getChildren(n.id);
-    if (s.t==='svg') return children.length ? '' : name + ' has no drawing.';
+    if (s.t==='svg') return !children.length ? name + ' has no drawing.' : s.edges ? borderProblem(graph,n,s).replace(/^(?=.)/,name) : '';
+    if (s.unloaded) return name + ' holds a page that did not load, so its content is missing.';
     const wanted = s.children || [];
     if (children.length!==wanted.length) return name + ' has ' + children.length + ' layers instead of ' + wanted.length + '.';
     const flow = exactLayout(s);
@@ -300,3 +485,41 @@ export function placementProblem(graph,root,job) {
 }
 
 export const placementMatches = (graph,root,job) => !placementProblem(graph,root,job);
+
+// This guards Studio's own round trip, not an arbitrary editor change.
+// The server requires the exact input digest, clears the edited items and
+// click dependencies, and still requires renders of the registered file
+// for delivery. Keep the expensive full proof for masters used in this edit.
+export function checkedRoots(graph, jobs = []) {
+  const detailed = new Set(jobs.flatMap(j=>[j.Node,...Object.values(j.Masters)]));
+  const roots = new Map(), frames = [];
+  function proof(root) {
+    const hash = createHash('sha256');
+    const full = root.type==='COMPONENT' && detailed.has(root.id);
+    hash.update(layerHash(graph,root,true,full));
+    let known = true;
+    // Include the ordered structure and geometry without serializing the
+    // glyphs, fills and paths of every descendant on unrelated screens.
+    function visit(n) {
+      if (!n) { known=false; return; }
+      if (n!==root) hash.update(JSON.stringify([n.id,n.parentId,n.type,n.name,n.x,n.y,n.width,n.height,n.text,
+        n.componentId,n.source?.fig?.rawNodeFields?.prototypeInteractions,n.prototypeInteractions]));
+      if (n.type==='INSTANCE') {
+        const master = roots.get(n.componentId);
+        if (root.type==='COMPONENT' || !master) known=false;
+        else hash.update(master).update(layerHash(graph,n,true));
+        return;
+      }
+      for (const child of graph.getChildren(n.id)) visit(child);
+    }
+    visit(root);
+    if (known) roots.set(root.id,hash.digest('hex'));
+  }
+  for (const node of graph.nodes.values()) {
+    if (graph.getNode(node.parentId)?.type!=='CANVAS') continue;
+    if (node.type==='COMPONENT') proof(node);
+    if (node.type==='FRAME') frames.push(node);
+  }
+  for (const frame of frames) proof(frame);
+  return roots;
+}

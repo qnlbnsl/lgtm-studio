@@ -7204,3 +7204,227 @@ The case therefore needs a limit that the owner set to four or less, or other ag
 What must hold: an import moves on by itself on each machine that can hold its leads and one more agent, or Studio says that the machine is too small before the import starts.
 Every deployment mode behaves in the same way.
 Where: `src/server/internal/agents/workers.go`, in the function `importBuilds`.
+
+## 2741. A team that waits on purpose is reported to the owner as stalled, in the form of a question
+
+Found on 2026-12-27 while Studio imported its own repository. State: open. Priority: P1. The owner plans to correct this inside Studio after the import.
+Three screen teams waited for one shared page of another team, and the Import lead held one review back on purpose.
+The leads had agreed on these waits in messages only, so the stall check could not know about them.
+Studio woke the team leads and the Import lead several times, and then opened four requests to the owner.
+Each request looked like a question of the Import lead with a field for an answer, although it asked nothing.
+An answer only reaches the Import lead, and the same request returns after a minute or two while the wait continues.
+The requests closed by themselves when the work went on.
+What must hold, part 1: a lead can record that a sprint or a review waits for a named task or sprint, and Studio wakes nobody and reports nothing while that task or sprint moves.
+A wait whose cause is itself stalled is reported once, at the cause.
+What must hold, part 2: a real stall reaches the owner as a notice without a field for an answer, only when a person can do something, and it says what that is.
+The new notice needs a picture that the owner approves before it is built.
+Every deployment mode behaves in the same way.
+Where: `recoveryWork`, `recoveryWait` and `recoverWork` in `src/server/internal/agents/recovery.go`, which reports through `AskOwner` in `src/server/internal/requests/ask_owner.go`.
+
+## 2742. One shared preview page holds back every screen team of an import
+
+Found on 2026-12-27 while Studio imported its own repository. State: open. Priority: P2.
+The three screen teams had 28 tasks ready, and none could start before the shared preview page passed its review.
+The page took 41 minutes, with one builder or one reviewer at work at a time, although the owner had allowed ten agents.
+Its first task held the whole page: the build, the sample records, the frames, the desktop stand-in and the missing-data report.
+What must hold: the shared part that other teams need is the smallest first task, and the rest of it follows while the teams already build.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/teams/roles/shipped/import-lead.md` and the briefs of the import's teams in `src/server/internal/board/`.
+
+## 2743. The installation of packages stops without progress in a builder's own worktree
+
+Found on 2026-12-27 while Studio imported its own repository. State: open. Priority: P2. The cause is not known.
+A builder ran `pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile` for the website in its own worktree.
+The command stayed at "Verifying lockfile against supply-chain policies (206 entries)" for about ten minutes, and the builder ended it.
+The team then worked in the shared checkout of its lead, so builders of one team shared one folder.
+To check first: whether the sandbox of a builder lets this step reach the package registry.
+What must hold: the installation finishes in a builder's own worktree, or it fails within a short time with its reason.
+Every deployment mode behaves in the same way.
+Where: the sandbox of an agent in `src/runner/internal/sandbox/`.
+
+## 2744. An import puts its previews into a fixed folder that the repository may not have
+
+Found on 2026-12-27 while Studio imported its own repository. State: open. Priority: P3.
+Every import may write its preview pages only to `src/frontend/mockups/`, `design/` and `docs/`.
+The website of this repository lives in `src/client/ui/`, so the import creates a new folder `src/frontend/` for its previews.
+What must hold: the folder of the previews follows the layout of the imported repository, and the teams, the checks and the pages read it from one place.
+Every deployment mode behaves in the same way.
+Where: `deliveryFolders` in `src/contracts/importpaths/delivery.go`.
+
+## 2745. A board card says "0 of 7 verified" without saying what is counted
+
+Found on 2026-12-27 while Studio imported its own repository. State: open. Priority: P2.
+A card of the board shows the finished tasks, such as "3/9", and below it "0 of 7 verified".
+The second number counts the requirements of the deliverable, not its tasks.
+In the list of tasks, the same words count the requirements of one task, such as "9 of 9 verified".
+A person who opens the card therefore expects the two numbers to agree, and they never do.
+The number of a deliverable also stays at zero until its final review, so a deliverable with much finished work looks untouched.
+What must hold: each number names what it counts, and a deliverable that is still being built does not look as if its checks had failed.
+The new wording needs a picture that the owner approves before it is built.
+Every deployment mode behaves in the same way.
+Where: `count` and `AcceptanceLink` in `src/client/ui/src/screens/acceptance.tsx`, their use on the card in `src/client/ui/src/screens/project.tsx`, and the text `acceptance.progress`.
+
+## 2746. The message "Review deliverables" stays in the chat of the Import lead for the whole import
+
+Found by the owner on 2026-12-27 during an import. State: open. Priority: P3. It needs a redesign.
+When the deliverables are ready, a green box with the button Review deliverables appears under the conversation.
+It stays there until the import ends, although it is news only for a short time.
+On 2026-12-27 the owner decided to hide the box, and it no longer appears in the chat.
+The tab Deliverables and the pages of the Import center lead to the deliverables meanwhile.
+What must hold: the box goes away after a short time, and the deliverables stay easy to reach from the chat.
+How the button is shown is to be designed again, together with issue 2747.
+The new design needs a picture that the owner approves before it is built.
+Every deployment mode behaves in the same way.
+Where: `src/client/ui/src/screens/chat.tsx`, and `ReviewDeliverables` in `src/client/ui/src/screens/import-center/review-deliverables.tsx`.
+
+## 2747. The Import step of the Import center needs a redesign of its progress bar and its button
+
+Found by the owner on 2026-12-27 during an import. State: open. Priority: P2. It needs a redesign.
+The step begins with a card that holds one long bar over the whole width.
+The button Review deliverables stands alone in a row under this card, without a relation to anything beside it.
+The bar joins interface work, tests that ran and other tasks into one percentage, so a person cannot tell what it measures.
+Its text, "of interface work, tests run and other tasks done", stands beside a second count, such as "0 of 9 extras done", and the two do not agree.
+What must hold: a person sees at one look what is done, what runs now and what comes next, and each number says what it counts.
+The button has a fixed place that belongs to the design of the page.
+The new design needs a picture that the owner approves before it is built.
+Every deployment mode behaves in the same way.
+Where: `ProgressStep` and `OverallCard` in `src/client/ui/src/screens/import-center/progress.tsx`, `summary` in `progress-model.ts` beside it, and `src/client/ui/src/css/import-progress.css`.
+
+## 2749. A team lead that finished its deliverable is shown as "stopped"
+
+Found on 2026-12-27 during an import. State: open. Priority: P3.
+Studio closes a team that was idle for 60 minutes and has no open task.
+Its lead is then shown as stopped, which reads as a fault although the deliverable is done.
+What must hold: a person sees that the team finished its work.
+The new wording needs the approval of the owner before it is built.
+Every deployment mode behaves in the same way.
+Where: `watchIdleTeams` in `src/server/internal/agents/stall_watch.go`, and the state of an agent on the website.
+
+## 2750. An import cannot record a screen of the desktop application as a screen
+
+Found on 2026-12-27 during an import. State: open. Priority: P3.
+Studio counts a screen as captured only through a web address.
+The launch, log and failure pages of the desktop application have no address, so the import had to count them as components.
+The owner had to decide about this change without a clear explanation of its effect.
+What must hold: a screen without an address can be captured, checked and counted as a screen.
+Every deployment mode behaves in the same way.
+Where: the inventory and the captures of an import in `src/server/internal/`.
+
+## 2751. The limit of agents counts the whole import and not each team
+
+Found on 2026-12-27 during an import. State: open. Priority: P2. It needs a decision of the owner.
+The number "Agents side by side" in Extras limits the builders and reviewers of all teams of an import together.
+The five teams of one import shared ten places, so a team stopped its builders to give places to another team.
+The owner expected one limit for each team and one limit for each machine.
+The workflow has a limit for a whole run and for each role in it, and a machine has its own limit, but no team has one.
+What must hold: the limits that a person sets are the limits that apply, and each one says what it counts.
+Every deployment mode behaves in the same way.
+Where: `importFull` in `src/server/internal/agents/workers.go`, `src/server/internal/importscope/extras.go`, and `src/server/internal/workflow/limits.go`.
+
+## 2755. The number of components to draw jumps during an import, and it counts states
+
+Found by the owner on 2026-12-27 during an import. State: open. Priority: P2.
+The page first named about 100 components, and later 553.
+The team lead registers its components in parts, and Studio counts only what is registered.
+The team had listed 538 states about half an hour before Studio knew them all.
+The number also counts every state of a component, so 51 components appear as 553.
+One component alone has 90 states, one for each role, state and size.
+What must hold: the total is known before the drawing starts, or the page says that it is still growing.
+The page tells components from their states.
+A team lists a combination of states only when it looks different in a way that matters.
+The new texts need the approval of the owner before they are built.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/mockups/ui_inventory.go`, `src/client/ui/src/screens/import-center/progress-model.ts`, and the brief in `src/server/internal/board/import_prompts.go`.
+
+## 2756. A paused import and finished work are reported as stalled or stopped
+
+Found by the owner on 2026-12-27 during an import. State: open. Priority: P1.
+The owner asked the Import lead to pause the import for an update of Studio.
+The lead told its teams to save their work and to wait.
+Studio does not know this pause, because it exists only in the messages of the agents.
+It therefore reports the waiting reviews of the paused teams as stalled, and it asks the owner about them.
+A team whose deliverable is finished is shown as stopped (issue 2749).
+What must hold: work counts as stalled only when it should move and does not.
+Paused work is shown as paused, and it causes no notice.
+Finished work is shown as finished, and it causes no notice.
+Work that waits for a place, for another team or for a decision is shown as waiting, and it names what it waits for (issue 2741).
+The pause of an import is a state of Studio, which a person sets and ends, and it stops new starts.
+A team that waits because of a pause stays open.
+Today Studio closes each team that was quiet for 60 minutes, so a longer pause ends the teams one after another.
+A list of drawings that an agent has handed over waits during a pause too, and today only a stop of the agent holds it.
+The new wording and the control need the approval of the owner before they are built.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/agents/stall_watch.go`, `src/server/internal/teams/stall.go`, and the state of an import in `src/server/internal/board/`.
+
+## 2758. A wrapped label is refused when one of its lines is only a picture character
+
+Found in a review on 2026-12-27. State: open. Priority: P3.
+A label can wrap onto two lines, and one of these lines can hold only a character that is drawn as a picture, such as an emoji.
+The capture then gives the text property of the label to the next text of the component.
+The import refuses to draw this component and names the property, so no work is lost and nothing passes wrongly.
+An instance that sets a wrapped label with such a character also loses its line breaks.
+What must hold: the property belongs to the whole label, whatever its lines hold.
+Every deployment mode behaves in the same way.
+Where: the text part of `tools/ui-capture/lib/capture.js`, and `renderSpec` in `deploy/openpencil-tools/ui-spec.mjs`.
+
+## 2759. The finished drawing of a large import has about 175,000 layers in one file
+
+Measured on 2026-12-27 with copies of real pages. State: open. Priority: P2.
+An imported page has about 430 layers, and an import can have several hundred pages.
+At 175,000 layers, one group of 32 pages needs about 132 seconds and 9.2 gigabytes of memory in the design tool's service.
+Most of this time goes into opening the file, which no setting of the design tool makes shorter.
+Nobody has measured how long a person waits for such a drawing in the design view.
+What must hold: a person can open and edit the finished drawing on an ordinary computer.
+A possible way is one design page per area, of which only the needed ones are opened.
+Every deployment mode behaves in the same way, and personal mode has less memory.
+Where: `deploy/openpencil-tools/ui-import.mjs` and `src/server/internal/mockups/ui_drawing.go`.
+
+## 2760. A placed component can show its sample text and pass the placement check
+
+Found during an import on 2026-12-27. State: fixed in the editor and the server in this change.
+The importer gave each text property to the drawing tool as a separate attribute.
+The tool reserves some of those names for the layer itself.
+The placement check stopped at the box and the identity of the component.
+What must hold: the importer assigns each text by the identifier of its property in the saved component.
+The placement check reads the bound text layers after reopening the drawing.
+A fresh check of every state finds earlier false passes.
+Only the affected pages need a new capture.
+Every deployment mode behaves in the same way.
+Where: `deploy/openpencil-tools/jsx.mjs`, `deploy/openpencil-tools/ui-spec.mjs`, and `src/server/internal/mockups/ui_drawing.go`.
+
+## 2761. Changed text can overlap the next control in a placed component
+
+Found during an import on 2026-12-27. State: fixed for new page captures in this change.
+The browser recorded the outer box of each placement and omitted the boxes inside it.
+A changed label could run over the next button while the placement check passed.
+What must hold: the runner measures the inner layers where the browser placed them.
+The editor saves those measurements on the linked instance and checks the reopened drawing within one pixel.
+Older page captures still open and need a fresh capture to supply the measurements.
+The shared components remain in place.
+Every deployment mode behaves in the same way.
+Where: `tools/ui-capture/lib/capture.js`, `deploy/openpencil-tools/ui-import.mjs` and `deploy/openpencil-tools/ui-spec.mjs`.
+
+## 2762. The screens call the first setup of a repository importing, and it should be initializing
+
+Decided on 2026-12-27. State: open. Priority: P3.
+The action that brings an existing repository into Studio is called an import today.
+The word to use on the screens is initialize: initializing, initialization, and the matching form in each button and heading.
+This is a change of the wording only, and the behaviour stays the same.
+Most of the texts are in the groups `start_import`, `import_center`, `repository_import` and `mission`.
+The titles of the Import project, the Import lead and the Import center, and the messages that the server writes, need the same decision, so that one word is used everywhere.
+Three other meanings of the word stay as they are: the import of skills, settings and design files, the imports between modules on the architecture map, and the names in the code.
+What must hold: no screen uses both words for the same action, and the new texts are shown to the owner before they go live.
+Every deployment mode behaves in the same way.
+Where: `src/client/ui/src/texts/en.json`, and the import texts below `src/server/internal`.
+
+## 2763. A placed paragraph can fail when a line wraps beside a link
+
+Found during an import on 2026-12-27. The fix applies to new page captures.
+The runner joined lines that the shared component kept as separate text layers.
+The placement check then refused a drawing that matched the browser.
+The runner now measures each piece.
+The editor uses the whole box for a text property.
+When the same words wrap differently, the stored pieces keep their positions for the picture comparison.
+The placement check still reports a missing, extra or reordered piece.
+Every deployment mode behaves in the same way.
+The change is in `tools/ui-capture/lib/capture.js` and `deploy/openpencil-tools/ui-spec.mjs`.

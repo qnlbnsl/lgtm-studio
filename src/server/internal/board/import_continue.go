@@ -61,6 +61,13 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 	if err != nil {
 		return err
 	}
+	// The list will send its own completion notice. Do not start another
+	// final pass between its submission and its first check.
+	if b.UIListPending != nil {
+		if waiting, e := b.UIListPending(ctx, tx, lead); e != nil || waiting {
+			return e
+		}
+	}
 	p, found, err := readProject(ctx, tx, projectID)
 	if err != nil || !found {
 		return err

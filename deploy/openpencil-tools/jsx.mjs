@@ -67,7 +67,12 @@ export function exactLayout(n) {
   });
 }
 
-function textEl(n, inLayout, ctx) {
+// A browser keeps the room of the spaces at the end of a line of code, and it aligns and underlines the line
+// with them. The design tool drops them from the width of a line. A space without a break is as
+// wide as an ordinary one, and the tool counts it.
+const keptSpaces = (text) => text.replace(/ +$/gm, (s) => '\u00a0'.repeat(s.length));
+
+function textEl(n, inLayout) {
   const p = [`name={${q(n.name)}}`], box = textBox(n, inLayout);
   if (!inLayout || n.absolute) p.push(`x={${num(box.x)}} y={${num(n.y)}}`);
   if (inLayout && n.absolute) p.push('position="absolute"');
@@ -84,14 +89,17 @@ function textEl(n, inLayout, ctx) {
     p.push('textAutoResize="width"');
   }
   p.push(`font=${q(n.font)} size={${n.size}} weight={${n.weight}} lineHeight={${n.lh}} color=${q(n.color)}`);
+  // The tool has names for whole hundreds. A variable font takes any weight.
+  if (n.weight % 100) p.push(`fontVariations={{ wght: ${n.weight} }}`);
   if (n.ls) p.push(`letterSpacing={${n.ls}}`);
   if (n.italic) p.push('italic');
   if (n.deco) p.push(`textDecoration=${q(n.deco.includes('underline') ? 'underline' : 'strikethrough')}`);
   if (n.deco && n.decoWidth) p.push(`textDecorationThickness={${num(n.decoWidth)}} textUnderlineOffset={${num(n.decoOffset)}}`);
   if (n.deco && n.decoColor) p.push(`textDecorationColor=${q(n.decoColor)}`);
   if (n.features) p.push(`fontFeatures={{ ${Object.entries(n.features).map(([k, v]) => `${k}: ${v}`).join(', ')} }}`);
-  if (n.prop) p.push(`text={property(${q(n.prop)}, ${q(n.text)})}`);
-  return `<Text ${p.join(' ')}>{${q(n.text)}}</Text>`;
+  const text = keptSpaces(n.text);
+  if (n.prop) p.push(`text={property(${q(n.prop)}, ${q(text)})}`);
+  return `<Text ${p.join(' ')}>{${q(text)}}</Text>`;
 }
 
 // Inline svg: attribute names become JSX camel case.
@@ -118,7 +126,8 @@ export function toJsx(n, inLayout = false) {
     case 'instance': {
       const p = [`of=${q(n.of)}`, `name={${q(n.name)}}`];
       for (const [k, v] of Object.entries(n.variant || {})) p.push(`${k}=${q(v)}`);
-      for (const [k, v] of Object.entries(n.text || {})) p.push(`${k}={${q(v)}}`);
+      // Component text is data. Top-level props such as label and x belong to the drawing.
+      if (n.text && Object.keys(n.text).length) p.push(`properties={${q(n.text)}}`);
       if (!inLayout || n.absolute) p.push(`x={${num(n.x)}} y={${num(n.y)}}`);
       if (inLayout && n.absolute) p.push('position="absolute"');
       p.push(`w={${num(n.w)}} h={${num(n.h)}}`);

@@ -98,6 +98,33 @@ WHERE t.project_id=$1 AND (t.sprint_id=$2 OR $3) AND t.id<>$4 AND (
 	return s.collectReviewEvidence(ctx, q, req, rows)
 }
 
+// UnverifiedAuthor is an ErrAssignment that names the agent whose assignment refuses a review.
+type UnverifiedAuthor struct {
+	AgentID string
+	Blocked bool
+}
+
+func (e *UnverifiedAuthor) Error() string { return e.Sentence(e.AgentID) }
+func (e *UnverifiedAuthor) Unwrap() error { return ErrAssignment }
+
+// Sentinel lets the store pass the refusal on as ErrAssignment.
+func (e *UnverifiedAuthor) Sentinel() error { return ErrAssignment }
+
+// Sentence states the cause with the caller's name of the agent.
+func (e *UnverifiedAuthor) Sentence(name string) string {
+	if e.Blocked {
+		return "The review cannot start, because the assignment of agent " + name + " to the reviewed work is blocked."
+	}
+	return "The review cannot start, because Studio could not verify the model of agent " + name + ", which has an assignment to the reviewed work."
+}
+
+func unverifiedAuthor(agent string, err error) error {
+	if errors.Is(err, ErrAssignment) {
+		return &UnverifiedAuthor{AgentID: agent}
+	}
+	return err
+}
+
 func (s *Service) collectReviewEvidence(ctx context.Context, q Querier, req *md.Request, rows pgx.Rows) error {
 	type evidence struct {
 		agent, start, state string
@@ -117,17 +144,17 @@ func (s *Service) collectReviewEvidence(ctx context.Context, q Querier, req *md.
 	req.AdditionalReviewerVendors = nil
 	for _, e := range all {
 		if e.state == "blocked" {
-			return ErrAssignment
+			return &UnverifiedAuthor{AgentID: e.agent, Blocked: true}
 		}
 		if err = s.VerifiedProcess(ctx, q, e.agent, e.start); err != nil {
 			if !e.author && errors.Is(err, ErrAssignment) {
 				continue
 			} // An unverified reservation supplies no independent-review evidence.
-			return err
+			return unverifiedAuthor(e.agent, err)
 		}
 		vendor, err := s.observedVendor(ctx, q, e.agent, e.start)
 		if err != nil {
-			return err
+			return unverifiedAuthor(e.agent, err)
 		}
 		target := &req.AuthorVendors
 		if !e.author {

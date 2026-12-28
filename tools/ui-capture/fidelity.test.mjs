@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { decode } from './lib/png.mjs';
-import { pool, replay, studio, table } from './replay.mjs';
+import { draw, pool, replay, studio, table } from './replay.mjs';
 import { captureSample, samples } from './samples.mjs';
 
 const jobs = Number(process.env.LGTM_UI_TEST_JOBS) || 8;
@@ -46,6 +46,9 @@ const faults = [
   ['a heading has the weight of the text', 'card', 'default', s => { text(s, 'Weekly').weight = 400; }],
   ['a label is half a pixel smaller', 'button', 'default', s => { text(s, 'Save').size = 12.5; }],
   ['a number has its other digits', 'table', 'default', s => { text(s, '18').features = null; }],
+  ['a list number has its other digits', 'numbers', 'default', s => { text(s, '111').features = null; }, true],
+  ['a list number is missing', 'letters', 'default', s => drop(s, text(s, 'ab.')), true],
+  ['a line of code lost its spaces', 'code-line', 'default', s => { const n = text(s, ' garden'); n.text = n.text.trim(); }, true],
   ['a link has no line', 'prose', 'default', s => { text(s, 'planning').deco = null; }],
   ['a gauge is full instead of an arc', 'gauge', 'default', s => { s.markup = s.markup.replace(/<circle [^>]*>(<\/circle>)?/, m => m + m.replace('#d5dae3', '#2457d6')).replace(/<path [^>]*>(<\/path>)?/, ''); }],
   ['a gauge is a disc instead of a ring', 'gauge', 'default', s => { s.markup = s.markup.replace(/<circle [^>]*>/, m => m.replace('fill="none"', 'fill="#d5dae3"')); }],
@@ -63,14 +66,79 @@ const faults = [
   ['a white card is half transparent on a white page', 'white-card', 'default', s => { s.bg = '#ffffff80'; }, true],
   ['a coloured body has no fill', 'body', 'default', s => { s.bg = null; }, true],
   ['a tint has another opacity', 'translucent', 'default', s => { s.bg = 'rgba(36,87,214,0.2)'; }, true],
+  // What the browser, a script or another document paints.
+  ['a page inside the page is empty', 'frames', 'default', s => { delete layer(s, 'The new design').image; }],
+  ['the border around a page inside the page is missing', 'frames', 'default', s => { for (const n of all(s)) if (n.edges) n.markup = n.markup.replace(/fill="[^"]+"/g, 'fill="none"'); }, true],
+  ['a canvas is empty', 'canvas', 'default', s => { delete layer(s, 'Usage').image; }],
+  ['a button has the thick black border of its style', 'buttons', 'default', s => { Object.assign(layer(s, 'button'), { border: { w: { t: 2, r: 2, b: 2, l: 2 }, color: '#000000' }, radius: null }); }],
+  ['a raised border has one colour', 'raised', 'default', s => { for (const n of all(s)) if (n.edges) n.markup = n.markup.replace(/fill="[^"]+"/g, 'fill="#5b6475"'); }, true],
+  ['a ring has one colour', 'spinner', 'default', s => { for (const n of all(s)) if (n.edges && n.gradients) n.gradients = n.gradients.map(() => ({ color: '#2457d6' })); }, true],
+  ['the lines of a picture are black instead of a gradient', 'waves', 'default', s => { const n = layer(s, 'icon'); n.markup = n.markup.replace(/#00000\d/g, '#000000'); delete n.gradients; }],
+  ['a heading in a font of the machine has the weight of the text', 'machine', 'default', s => { text(s, 'Studio').weight = 400; }],
+  ['a log line is drawn in the font of the text', 'log', 'default', s => { text(s, '09:00:00.120').font = 'system-ui'; }],
 ];
 // The drawing has no true equal for these, so a person decides on the difference that the check reports.
 const forPerson = {
-  native: 'In a font of the machine',
+  'frame-only': 'A picture supplies 100% of this: Only a frame',
   bar: 'A picture supplies 100% of this: bar',
   date: 'A picture supplies 100% of this: date',
   progress: 'A picture supplies 100% of this: progress',
 };
+// The design tool has no word spacing, and a property of a component is one text, in which spaces keep the room
+// of a picture. The capture spreads the rest over the letters, so the text keeps its width and its place,
+// and a person decides on letters that are a part of a pixel off.
+const spread = ['words-wide', 'signs-label', 'signs-placed'];
+
+test('an instance keeps the separate lines beside a link and inline code', async () => {
+  const item = await captureSample({ component: 'story', state: 'default',
+    masters: { message: { route: '/instances', selector: '#message' } },
+    script: { route: '/instances', selector: '#story', instances: [{ key: 'message', selector: '#story section' }] } });
+  const boxes = item.capture.spec.children[0].boxes;
+  const lines = boxes.slice(2, 5);
+  assert.deepEqual(lines.map(b => b.text), ['for a detailed', 'example of how to run the', 'command in']);
+  assert.ok(lines[0].x > lines[1].x && lines[1].y < lines[2].y);
+  const [result] = await replay([item], { jobs: 1 });
+  assert.equal(result.placement, true, result.problem ?? result.error);
+  assert.deepEqual(result.regions.map(r => r.element), []);
+});
+
+test('a placed component may hold a label that only a screen reader says, and wrap at another width', async () => {
+  const item = await captureSample({ component: 'spoken-story', state: 'default',
+    masters: { message: { route: '/instances', selector: '#spoken-message' } },
+    script: { route: '/instances', selector: '#spoken-story', instances: [{ key: 'message', selector: '#spoken-story section' }] } });
+  const [result] = await replay([item], { jobs: 1 });
+  assert.equal(result.placement, true, result.problem ?? result.error);
+});
+
+test('a linked control follows its longer, shorter, empty and wrapped labels', async () => {
+  const tabs = ['first', 'count1', 'second', 'count2'];
+  const props = (names, values) => names.map((property, i) => ({ property, value: values[i] }));
+  const master = (selector, names, values) => ({ route: '/instances', selector, defaults: props(names, values) });
+  const place = (key, selector, names, values) => ({ key, selector, overrides: props(names, values) });
+  const sample = { component: 'instances', state: 'default', masters: {
+    tabs: master('#tabs', tabs, ['Files', '1', 'Open requests', '123']),
+    row: master('#row', ['title', 'time'], ['Title', '12:34 PM']),
+    field: master('#field', ['value'], ['Sample']),
+  }, script: { route: '/instances', selector: '#placed', instances: [
+    place('tabs', '#placed nav:first-child', tabs, ['Review changes', '105', 'All', '3']),
+    place('tabs', '#placed nav:nth-child(2)', tabs, ['', '4', 'Archive', '24']),
+    place('row', '#placed article', ['title', 'time'], ['New notes for the planning meeting', '9:05']),
+    place('field', '#placed input', ['value'], ['Ready for review']),
+  ] } };
+  const item = await captureSample(sample);
+  const [long, empty, row, input] = item.capture.spec.children;
+  assert.ok(long.boxes[0].w > empty.boxes[0].w);
+  assert.equal(row.boxes[0].wrapped, 'New notes for the\nplanning meeting');
+  assert.equal(input.boxes[0].align, 'right');
+  const spec = structuredClone(item.capture.spec);
+  // Move only the first text, leaving its characters and both containing boxes intact.
+  spec.children[0].boxes[0].children[0].x += 3;
+  const [correct, shifted] = await replay([item, { ...item, spec }], { jobs: 2 });
+  assert.equal(correct.placement, true, correct.problem ?? correct.error);
+  assert.deepEqual(correct.regions.map(r => r.element), []);
+  assert.equal(shifted.placement, false, shifted.error);
+  assert.match(shifted.problem, /Files.*instead of/);
+});
 
 test('faithful drawings pass and faulty drawings do not', async t => {
   const right = await pool(samples, jobs, captureSample);
@@ -85,16 +153,68 @@ test('faithful drawings pass and faulty drawings do not', async t => {
   });
   const items = [...right, ...wrong], rows = await replay(items, { jobs });
   t.diagnostic('\n' + table(rows, items));
+  await t.test('a reserved text name draws the same letters, and placement catches a stale value', async () => {
+    const sample = structuredClone(samples.find(item => item.component === 'signs-placed'));
+    sample.masters.word.defaults[0].property = 'label';
+    for (const instance of sample.script.instances) {
+      if (instance.key === 'word') instance.overrides[0].property = 'label';
+    }
+    const item = await captureSample(sample);
+    const spec = structuredClone(item.capture.spec);
+    const words = all(spec).filter(n => n.t === 'instance' && n.of === 'word');
+    // Give the second placement the first one's text while keeping its box and master.
+    words[1].text = words[0].text;
+    const [correct, stale] = await draw([item, { ...item, spec }], { jobs: 2 });
+    assert.equal(correct.placement, true, correct.problem ?? correct.error);
+    assert.deepEqual(correct.renders, rows[right.findIndex(i => i.component === sample.component)].renders);
+    assert.equal(stale.placement, false, stale.error);
+    assert.match(stale.problem, /label.*Shut.*🚀 up/);
+  });
+  await t.test('a neighbouring font subset never replaces a sign or leaves an empty box', async () => {
+    const signs = right.filter(item => ['signs', 'signs-entry', 'signs-words', 'japanese', 'signs-label', 'native', 'machine', 'log', 'buttons'].includes(item.component));
+    const subsets = signs.flatMap(i => i.capture.fonts).filter(f => f.from && f.data);
+    assert.ok(subsets.some(a => subsets.some(b => a.from === b.from && a.data !== b.data)));
+    const cases = [signs, [...signs].reverse()];
+    const batches = cases.map(items => {
+      const fonts = [...new Map(items.flatMap(i => i.capture.fonts).map(f => [JSON.stringify(f), f])).values()];
+      return { group: items.map((item, i) => ({ ...item, capture: { ...item.capture, fonts: i ? null : fonts } })) };
+    });
+    const answers = await draw(batches, { jobs: 1 });
+    for (const [i, items] of cases.entries()) {
+      assert.equal(answers[i].error, undefined);
+      for (const [n, item] of items.entries()) {
+        const single = rows[right.indexOf(item)], together = answers[i].checks[n];
+        assert.equal(together.placement, true, item.component);
+        assert.deepEqual(together.renders, single.renders, item.component);
+      }
+    }
+  });
   await t.test('the capture keeps nothing of the page that the element covers', () => {
     const { spec: { picture } } = right.find(i => i.component === 'panel').capture, { w, h, data } = decode(Buffer.from(picture.backdrop, 'base64'));
     for (let y = 8; y < h - 8; y++) for (let x = 8; x < w - 8; x++) assert.ok([0, 255].includes(data[(y * w + x) * 4]), `${x},${y}`);
   });
+  await t.test('a label on two lines and the one after it keep their properties', () => {
+    const texts = [];
+    (function visit(n) { if (n.t === 'text') texts.push([n.prop, n.text.replace('\n', ' ')]); n.children?.forEach(visit); })(right.find(i => i.component === 'wrapped').capture.spec);
+    assert.deepEqual(texts, [['Label', 'Alpha Bravo'], ['Action', 'Go']]);
+  });
+  // The fonts of the machine decide which of the two ways a character takes, and it must take one of them.
+  for (const [component, text] of [['signs', '❯✓▲'], ['signs-words', '✓▲'], ['japanese', '東京'], ['emoji', '🚀'], ['signs-entry', '❯🚀'],
+    ['signs-marks', '🚀'], ['sign-only', '🚀'], ['signs-only', '🚀🎉'], ['signs-placed', '🚀🎉']]) {
+    await t.test(`${component} has a font or a named picture for every character that its font lacks`, () => {
+      const { fonts, spec } = right.find(i => i.component === component).capture;
+      const known = fonts.map(f => f.characters ?? '').join('') + spec.picture.pictures.map(p => p.name).join('');
+      for (const c of text) assert.ok(known.includes(c), `"${c}" is in none of ${JSON.stringify(known)}`);
+    });
+  }
   for (const row of rows.slice(0, right.length)) {
     await t.test(`${row.component} ${row.state} is drawn faithfully`, () => {
       assert.equal(row.error, undefined);
       assert.equal(row.placement, true, row.problem);
       if (forPerson[row.component]) {
         assert.ok(row.regions.length && row.regions.every(r => r.verdict === 'review' && r.element.includes(forPerson[row.component])), JSON.stringify(row.regions.map(r => r.element)));
+      } else if (spread.includes(row.component)) {
+        assert.ok(row.regions.every(r => r.verdict === 'review'), JSON.stringify(row.regions.map(r => [r.verdict, r.element])));
       } else assert.deepEqual(row.regions, [], JSON.stringify(row.regions.map(r => [r.x, r.y, r.w, r.h, r.scores, r.element])));
     });
   }
@@ -109,8 +229,42 @@ test('faithful drawings pass and faulty drawings do not', async t => {
   }
 });
 
+test('a font that forbids a copy in a document is not used', async () => {
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext(), origin = 'https://studio.invalid';
+    await context.route('**/*', route => route.fulfill({ status: 200, contentType: 'text/html', body: '' }));
+    await context.grantPermissions(['local-fonts'], { origin });
+    const page = await context.newPage();
+    await page.goto(origin);
+    await page.evaluate(readFileSync(new URL('lib/capture.js', import.meta.url), 'utf8'));
+    const session = await context.newCDPSession(page);
+    const { result } = await session.send('Runtime.evaluate', { userGesture: true, awaitPromise: true, returnByValue: true, expression: `(async () => {
+      for (const font of await queryLocalFonts()) {
+        const file = await (await font.blob()).arrayBuffer(), d = new DataView(file), subset = () => window.uiCapture.subset(file, font.postscriptName, 'Az', false, false)?.length ?? 0;
+        if (d.getUint32(0) !== 0x10000) continue;
+        let at = 0;
+        for (let i = 0; i < d.getUint16(4); i++) if (d.getUint32(12 + i * 16) === 0x4f532f32) at = d.getUint32(20 + i * 16) + 8;
+        if (!at) continue;
+        const sizes = [0, 8, 2, 4, 0x100, 0x200].map(flag => { d.setUint16(at, flag); return subset(); });
+        if (sizes[0]) return { file: file.byteLength, sizes };
+      }
+    })()` });
+    const { file, sizes: [free, editable, ...forbidden] } = result.value;
+    assert.ok(free > 0 && free < file && editable === free, JSON.stringify(result.value));
+    assert.deepEqual(forbidden, [0, 0, 0, 0]);
+  } finally { await browser.close(); }
+});
+
 test('a component that is larger than the server takes is refused before its picture', async () => {
   await assert.rejects(captureSample({ component: 'huge', state: 'default', script: { selector: '#huge', route: '/plain#huge' } }), /"tooLarge":true/);
+});
+
+test('a character that must be a picture can lie outside the page', async () => {
+  const html = '<!doctype html><meta charset="utf-8"><style>body,ul{margin:0;padding:0}li::marker{content:"🚀 "}</style><ul><li>Order</ul>' +
+    '<div style="overflow:hidden;white-space:nowrap;width:200px">Ship <span style="padding-left:3000px">🚀 far</span><b style="position:absolute;left:-5px">🚀 near</b></div>';
+  const { spec } = await studio({ capture: { route: '/' } }, () => ({ status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.from(html).toString('base64') }));
+  assert.deepEqual(spec.picture.pictures.map(p => p.name).sort(), ['🚀', '🚀', '🚀']);
 });
 
 test('a blocked frame leaves the rest of the screen in the capture', async () => {
@@ -121,6 +275,30 @@ test('a blocked frame leaves the rest of the screen in the capture', async () =>
   assert.deepEqual(capture.blockedFrames, [2]);
   assert.equal(text(capture.spec, 'Toolbar').text, 'Toolbar');
   assert.doesNotMatch(JSON.stringify(capture), /external\.invalid|private/);
+});
+
+test('a frame far down the page is loaded, and a broken frame that nobody sees does not matter', async () => {
+  const pages = { '/': '<iframe title="Late" loading="lazy" src="/late" style="display:block;margin-top:4500px"></iframe><iframe title="Whole" src="/whole"></iframe>',
+    '/late': 'Content', '/whole': 'Content<iframe src="/broken" style="display:none"></iframe><iframe src="/broken" style="visibility:hidden"></iframe>' +
+      '<iframe loading="lazy" src="/broken" style="display:block;margin-top:9000px"></iframe>' };
+  const capture = await studio({ capture: { route: '/' } }, ({ target }) =>
+    ({ status: pages[target] ? 200 : 500, headers: { 'content-type': 'text/html' }, body: Buffer.from(pages[target] ?? 'Error').toString('base64') }));
+  for (const name of ['Late', 'Whole']) assert.ok(layer(capture.spec, name).image && !layer(capture.spec, name).unloaded, name);
+});
+
+test('a frame that did not load is empty in the drawing, and the check names it', async () => {
+  const pages = { '/': '<iframe title="Good" src="/good"></iframe><iframe title="Broken" src="/broken"></iframe><iframe title="Refused" src="/refused"></iframe>' +
+    '<iframe title="Around" src="/around"></iframe>', '/good': 'Content', '/around': '<iframe src="/broken"></iframe>' };
+  const capture = await studio({ capture: { route: '/' } }, ({ target }) => target === '/broken' ? { status: 0 }
+    : { status: pages[target] ? 200 : 500, headers: { 'content-type': 'text/html' }, body: Buffer.from(pages[target] ?? 'Error').toString('base64') });
+  const frames = Object.fromEntries(['Good', 'Broken', 'Refused', 'Around'].map(name => [name, layer(capture.spec, name)]));
+  assert.ok(frames.Good.image && !frames.Good.unloaded);
+  for (const name of ['Broken', 'Refused', 'Around']) assert.ok(frames[name].unloaded && !frames[name].image, name);
+  assert.deepEqual(capture.blockedFrames, []);
+  assert.equal(capture.spec.picture.pictures.some(p => /Broken|Refused|Around/.test(p.name)), false);
+  const [row] = await replay([{ component: 'page', state: 'default', capture }], { jobs });
+  assert.equal(row.placement, false);
+  assert.match(row.problem, /"Broken" holds a page that did not load/);
 });
 
 test('the page is as before after a capture', async () => {

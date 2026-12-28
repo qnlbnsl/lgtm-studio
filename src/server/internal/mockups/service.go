@@ -58,6 +58,7 @@ type Machines interface {
 
 type Options struct {
 	Store            *store.Store
+	UINotice         func(context.Context, *store.Tx, string, string, string) error
 	Sessions         *auth.Sessions
 	Follower         *store.Follower
 	Shutdown         context.Context

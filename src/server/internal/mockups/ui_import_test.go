@@ -230,9 +230,21 @@ func TestUIScriptScope(t *testing.T) {
 	if !validUIScript(screen, script) || validUIScript(component, script) {
 		t.Fatal("screen selector")
 	}
-	script.Instances[0].Overrides[0].Property = "of"
+	for _, name := range []string{"of", "x", "name", "constructor", "prototype", "two words", "with-dash"} {
+		script.Instances[0].Overrides[0].Property = name
+		if !validUIScript(screen, script) {
+			t.Fatalf("rejected text property %q", name)
+		}
+	}
+	script.Instances[0].Overrides = append(script.Instances[0].Overrides, &link.UiText{Property: "with-dash"})
 	if validUIScript(screen, script) {
-		t.Fatal("instance may not choose a master by override")
+		t.Fatal("accepted duplicate property")
+	}
+	for _, name := range []string{"", " ", "bad\nname", strings.Repeat("x", 49)} {
+		script.Instances[0].Overrides = []*link.UiText{{Property: name}}
+		if validUIScript(screen, script) {
+			t.Fatalf("accepted invalid property %q", name)
+		}
 	}
 	script.Instances = nil
 	script.Route = "//outside"
@@ -312,4 +324,77 @@ func TestUIFileQueue(t *testing.T) {
 			t.Fatal("idle queue leaked")
 		}
 	})
+}
+
+func TestUICheckValidity(t *testing.T) {
+	for _, backend := range []string{"SQLite", "PostgreSQL"} {
+		t.Run(backend, func(t *testing.T) {
+			parts := []store.Migrations{agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()}
+			var db *store.Store
+			if backend == "SQLite" {
+				db = migrated.OpenSQLite(t, parts...)
+			} else {
+				db = migrated.NewStore(t, "ui_valid", parts...)
+			}
+			if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+				if _, err := tx.Exec(ctx, "INSERT INTO repositories (id,name,main_branch,remote_omitted) VALUES ('r','Repo','main',true)"); err != nil {
+					return err
+				}
+				for _, key := range []string{"unchanged", "changed", "stale", "click", "target"} {
+					digest := "before"
+					if key == "stale" {
+						digest = "other"
+					}
+					if _, err := tx.Exec(ctx, `INSERT INTO ui_items(repository_id,item_key,cell,source_path,route,state,node_id,design_path,checked,checked_digest,valid_digest)
+ VALUES ('r',$1,'web','web/router.ts','/','ready',$1,'d.fig',true,$2,$2)`, key, []byte(digest)); err != nil {
+						return err
+					}
+				}
+				if _, err := tx.Exec(ctx, "INSERT INTO ui_flows VALUES ('r','click','link','target')"); err != nil {
+					return err
+				}
+				if err := carryUIChecks(ctx, tx, "r", &uiJob{Path: "d.fig", Key: "target"}, []byte("before"), []byte("after"), []string{"unchanged", "stale", "click"}); err != nil {
+					return err
+				}
+				var key string
+				if err := tx.QueryRow(ctx, "SELECT item_key FROM ui_items WHERE checked AND valid_digest=$1 AND checked_digest=$2", []byte("after"), []byte("before")).Scan(&key); err != nil || key != "unchanged" {
+					t.Fatalf("lost check or final digest changed %q %v", key, err)
+				}
+				var n int
+				if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE checked").Scan(&n); err != nil || n != 1 {
+					t.Fatalf("retained %d checks %v", n, err)
+				}
+				// A new capture can change a destination's recorded state while
+				// the editor writes byte-for-byte identical content.
+				if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked=true,valid_digest=$1", []byte("same")); err != nil {
+					return err
+				}
+				if err := carryUIChecks(ctx, tx, "r", &uiJob{Path: "d.fig", Key: "target"}, []byte("same"), []byte("same"), []string{"click", "target"}); err != nil {
+					return err
+				}
+				if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE checked").Scan(&n); err != nil || n != 0 {
+					t.Fatalf("retained %d checks without proof %v", n, err)
+				}
+				// Invalidate screens that use any master in this turn.
+				for key, master := range map[string]string{"changed": "first", "stale": "last", "unchanged": "other"} {
+					capture := []byte(`{"script":{"instances":[{"key":"` + master + `"}]}}`)
+					if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked=true,capture=$2 WHERE item_key=$1", key, capture); err != nil {
+						return err
+					}
+				}
+				if err := invalidateDependents(ctx, tx, "r", "first", "last"); err != nil {
+					return err
+				}
+				if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE checked AND item_key<>'unchanged'").Scan(&n); err != nil || n != 0 {
+					t.Fatalf("retained %d dependent screens %v", n, err)
+				}
+				if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_items WHERE checked").Scan(&n); err != nil || n != 1 {
+					t.Fatalf("lost independent screen %v", err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 }

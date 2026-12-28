@@ -14,7 +14,7 @@ export function makePencilHandler(definitions, run, inspectFonts, importUI) {
     .map((tool) => [tool.name, tool]));
   const refused = (error) => Response.json({ error }, { status: 422 });
   let running = 0;
-  return async (request) => {
+  return async (request, server) => {
     if (new URL(request.url).pathname !== '/tool' || request.method !== 'POST') {
       return new Response(null, { status: 404 });
     }
@@ -37,6 +37,9 @@ export function makePencilHandler(definitions, run, inspectFonts, importUI) {
             (file === null ? job.Action !== 'capture' || Object.keys(job.Masters ?? {}).length > 0 : !validDocument || file.name !== 'document.fig')) {
           return refused('The interface drawing request is invalid.');
         }
+        // The child deadline bounds this operation. Leave the normal idle
+        // timeout in place for request bodies and all other tools.
+        server?.timeout(request,0);
         const { result, document } = await importUI(job, file, save, request.signal);
         if (result?.error) return refused(result.error.slice(0, 512));
         return reply(result, save ? document : undefined, maxImport);
@@ -112,10 +115,10 @@ export async function runFontInspection(file, signal) {
 
 export async function runUIImport(args, file, save, signal) {
   const script = fileURLToPath(new URL('./ui-import.mjs', import.meta.url));
-  return runDocument(file, [script], signal, { args, save, limit: maxImport });
+  return runDocument(file, [script], signal, { args, save, limit: maxImport, timeout: 300_000 });
 }
 
-async function runDocument(file, command, signal, { args, save, limit = maxResult } = {}) {
+async function runDocument(file, command, signal, { args, save, limit = maxResult, timeout = 45_000 } = {}) {
   const dir = await mkdtemp('/tmp/openpencil-');
   let child;
   let timer;
@@ -129,7 +132,7 @@ async function runDocument(file, command, signal, { args, save, limit = maxResul
       stdout: 'pipe',
       stderr: 'ignore',
     });
-    timer = setTimeout(stop, 45_000);
+    timer = setTimeout(stop, timeout);
     signal.addEventListener('abort', stop, { once: true });
     if (signal.aborted) stop();
     const [output, status] = await Promise.all([boundedOutput(child.stdout, limit), child.exited]);

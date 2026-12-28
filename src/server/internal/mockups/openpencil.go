@@ -227,7 +227,12 @@ func (s *Service) runOpenPencil(ctx context.Context, input openPencilInput, exte
 		return nil, nil, errPencilUnavailable
 	}
 	req.Header.Set("Content-Type", form.FormDataContentType())
-	client := &http.Client{Transport: s.options.EditorTransport, Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	timeout := time.Minute
+	if input.Operation == "ui_import" {
+		// Leave time for the five-minute editor job and both file transfers.
+		timeout = 330 * time.Second
+	}
+	client := &http.Client{Transport: s.options.EditorTransport, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(req)
 	if err != nil {
 		return nil, nil, errPencilUnavailable

@@ -327,7 +327,7 @@ func testTeamsFinishBeforeTheDrawingIsRegistered(t *testing.T, f *fixture) {
 		if gap := captured(""); !strings.Contains(gap, "until each of these captured states passes: ") || !strings.Contains(gap, "(lib)") {
 			t.Fatal("the review misses a state that its team never checked", gap)
 		}
-		// Any later capture into the shared drawing takes the check back. The team has passed it once.
+		// A later edit of the shared drawing can take the check back. The team has passed it once.
 		exec(`UPDATE ui_items SET design_path='design.fig',node_id='1:3',snapshot='snapshot',capture=$1,placement_ok=true,interaction_ok=true,visual_ok=true WHERE item_key='badge'`, digest)
 		submit(sprints[2])
 		before := len(f.told)
@@ -355,6 +355,11 @@ func testTeamsFinishBeforeTheDrawingIsRegistered(t *testing.T, f *fixture) {
 			}
 			before = len(f.told)
 		}
+		b.UIListPending = func(context.Context, *store.Tx, string) (bool, error) { return true, nil }
+		if err := b.ContinueImport(ctx, tx, lead); err != nil || len(f.told) != before {
+			t.Fatal("lead prompted while its drawing list was running", err)
+		}
+		b.UIListPending = nil
 		tellsLead("needs a registered drawing")
 		register("design.fig", digest)
 		tellsLead("undrawn states or checks from a different drawing")

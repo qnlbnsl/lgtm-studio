@@ -28433,3 +28433,165 @@ The declarations are in the new table `import_empty_cells`, which PostgreSQL and
 Every deployment mode behaves in the same way.
 The checks include `TestImportWithAnEmptyInterfaceCell`, `TestEmptyCellContradictsTheRecords`, `TestInterfaceInventoryAcrossCommits`, `TestSQLiteInterfaceInventoryAcrossCommits`, `TestImportWithThreeInterfaceTeams` and `TestReviewSkipsTheRecordsOfOtherTeams`.
 Where: `src/server/internal/board/import_empty_cells.go`, `src/server/internal/board/import_agreed_screens.go`, `src/server/internal/board/ui_progress.go` and `src/server/internal/mockups/ui_inventory.go`.
+
+## 2748. A builder that is stopped while it starts blocks the review of its task for good
+
+Found on 2026-12-27 during an import. State: closed.
+A team lead stopped three builders a few seconds after their start, before any of them had reported a model or an output.
+Other builders then finished the three tasks.
+Studio refused to start the reviews of these tasks, because it still counted the stopped builders as authors and did not know their models.
+The assignment of such a builder stayed active, and its attempt stayed uncertain.
+What changed: a confirmed stop releases the assignment when the runner never reported that the agent started.
+The runner sends that report before it reports the end, and a model answers only after that report, so such an agent did no work.
+Assignments of builders and of reviewers are released in the same way, in the write that records the end.
+An agent whose start was reported stays an author.
+An end for any other reason also keeps the assignment, because a restart of the runner can lose the report of an agent that worked.
+A start has 120 seconds on its machine, and one that reaches this limit may have written its goal.
+The server therefore releases a start only when it ended within 100 seconds of its command.
+When the keeper of an agent dies while a stop waits, the runner reports that the process ended and answers the start as interrupted.
+A runner that shuts down while a stop waits also reports that the process ended, unless the keeper named the end or the start was reported.
+The agent is still shown as stopped, and it stays an author.
+
+Assignments that an earlier server left behind are not repaired, because their rows do not prove that the agent did no work.
+The refusal of a review now names the agent that causes it.
+Every deployment mode behaves in the same way.
+The checks are `TestStopDuringStartReleasesTheAssignment` on PostgreSQL and on SQLite, and `TestStopOfAStartWhoseKeeperDies` and `TestShutdownBeforeAStoppedStartIsNumbered` in the runner.
+Where: `ApplyAgentEnded` in `src/server/internal/agents/reports.go`, `CancelUnworkedStart` in `src/server/internal/modelpolicy/attempt.go`, `UnverifiedAuthor` in `src/server/internal/modelpolicy/review.go`, and `startLost` in `src/runner/internal/agents/runner.go`.
+
+## 2752. An agent asks for each capture and each check of an interface one at a time
+
+Measured on 2026-12-27 during an import. State: closed. Priority: P1.
+With about 200 states in the drawing, a capture of one state took about 10 seconds, and its check took about 7 seconds.
+The editor opened the whole drawing four or five times for each capture, so every new state made the next one slower.
+A capture into a drawing with all states of the import would have reached the limit of 45 seconds.
+The import has 943 states, and only a team lead captures shared components, so the other teams wait for one agent.
+Each later capture into the same drawing also takes back the finished checks, so they run again.
+What must hold: an agent hands Studio a list of declared states, and Studio captures and checks them one after another without the agent.
+The agent gets one answer with the states that passed and the states that need a decision.
+A finished check stays valid when a later capture leaves its state unchanged.
+Every deployment mode behaves in the same way.
+Where: `capture_ui_page` and `check_ui_item`, with `ui_drawing.go` and `ui_check.go` in `src/server/internal/mockups/`.
+
+On 2026-12-27, the server began saving lists of up to 128 states in both deployment modes.
+The agent gives each attempt a name.
+After a lost answer, the agent can read the result by that name.
+The server gives each team a turn of up to 32 captures or 64 checks.
+The editor can finish a turn early to stay within the time and size limits.
+Only an interface import gets five minutes in the editor.
+A stop cancels a wait for the file or the editor.
+The states in a group share their primary fonts.
+The editor also receives each distinct fallback font subset once.
+A group ends before a page that needs a component from the group.
+The editor draws the group in memory.
+It saves the drawing once per group.
+It reopens that file to check the layers and render the pictures.
+A rejected input leaves the preceding drawings intact.
+A failed render leaves the other checks intact.
+After an interrupted render, the server uses the saved receipts to resume the missing checks.
+If the editor cannot return a safe partial drawing, the server splits the group.
+An unexpected server error gives the other teams a turn while the affected list waits.
+After three attempts, the server records the failure for that state.
+The list continues with the next state.
+The server checks every state that a lead captures.
+The team lead checks the pages that a builder captures.
+The server saves the intended changes of a group together before it asks the runner to replace the file.
+A receipt for each capture identifies the states already drawn after a restart or a lost connection.
+The server saves each check and its answer together.
+Stopping the agent ends its permission to continue the list.
+The saved results remain available.
+The agent gets one notice with the counts, the keys that passed and the reasons and evidence hashes for the failures.
+
+The old check described the bytes of the whole drawing.
+A later save changed those bytes even when it changed an unrelated layer.
+The server carries a check across its own save only from the exact input file.
+It withdraws checks for edited states, dependent pages and sources of clicks to changed targets.
+The editor checks the layer structure, geometry and links across the save.
+It compares all the properties of the component masters involved in the group.
+It skips the glyph data of unrelated pages.
+The stored snapshots that protect a person's edits keep their original encoding.
+The runner uses up to two comparison processes for the pictures of the group.
+Studio reuses a comparison only when the browser picture, the rendered picture, the specification, the kind and the comparison code all match.
+The decisions for the same evidence still apply.
+The Import lead's final checks still render every state from the registered file.
+Each state still needs its placement and its interactions checked.
+Delivery requires a passing check against the digest of the registered file.
+
+On 2026-12-27, a copy grown with real page layers reached 175,168 nodes.
+The editor drew and checked 32 pages in 132.31 seconds.
+It checked 64 saved pages in 46.75 seconds.
+The capture inputs used the geometry and text of the original pages with substitute vector paths and a bundled font.
+These times exclude the live preview and the runner.
+
+The checks include `TestUILists`, `TestUIComparisonReuse`, `TestUIComparisonBatch`, `TestUICheckValidity`, `TestWholeImportWithItsInterface` and `TestImportWithThreeInterfaceTeams`.
+Where: `src/server/internal/mockups/ui_list.go`, `src/server/internal/mockups/ui_group.go`, `src/server/internal/mockups/ui_drawing.go`, `src/server/internal/mockups/ui_check.go`, `src/runner/internal/serve/ui_capture.go` and `deploy/openpencil-tools/ui-import.mjs`.
+
+## 2753. The capture tool measures list numbers and text with a space at its end wrongly
+
+Found on 2026-12-27 during an import. State: closed.
+The number "1." of a list was drawn 13 pixels wide instead of 9.7, and a piece of code that ends with a space was drawn 65 pixels wide instead of 72.
+The check of the placement allows a difference of 1 pixel, and nobody can accept a failed placement.
+An import that shows numbered lists or code could therefore not be finished completely.
+
+The two faults had different causes:
+
+- Chromium's own style sheet gives every list number tabular digits, which all have the same width.
+  It does this also when the page does not ask for them, so the drawn 13 pixels were right.
+  The capture measured the number on a canvas, which knows no font features, so its width and its place were wrong.
+- The browser counts the spaces at the end of preserved text in the width, and it aligns the text with them.
+  The design tool leaves these spaces out of the width of a line.
+
+The rules are now these:
+
+- The capture measures a list number in the browser with the style of the number, which includes its digits and its letter spacing.
+- Numbers with a leading zero, letters, Roman numerals and a fixed text are captured as list marks too, as are marks inside the item, reversed lists and lists from right to left.
+  They were missing in the drawing before, or they stood on the wrong side.
+- A mark that the page gives a text of its own is captured with that text, and an empty one draws nothing.
+- Text with the style `font-variant-numeric` keeps its digits in the drawing.
+- The capture compares the browser's width with a width that has only the parts of the style that the drawing gets.
+  The rest, such as the word spacing, is spread over the letters as before.
+- The drawing replaces the spaces at the end of a line with spaces that do not break, which the design tool counts.
+- The design tool has no tab stops.
+  The capture therefore turns a tab into the spaces that take its room, and in a font with letters of different widths each part beside a tab gets its own place.
+
+The tolerance of the check did not change.
+A state with a list mark other than a dot, with a tab or with `font-variant-numeric` needs a new capture.
+A state with a space at the end of a line of preserved text needs a new capture too, because only a capture draws it again.
+An underlined text that starts or ends its line with a preserved space still differs, because Chromium does not underline that space.
+The same import also drew characters that the named font lacks as empty boxes, which is issue 2757.
+Every deployment mode behaves in the same way.
+The checks are the samples in `tools/ui-capture/samples/text.html`, which `tools/ui-capture/fidelity.test.mjs` captures, draws and compares.
+Where: `advances`, `features`, `textNodes` and `marker` in `tools/ui-capture/lib/capture.js`, and `keptSpaces` in `deploy/openpencil-tools/jsx.mjs`.
+
+## 2757. A character that the named font lacks is drawn as an empty box
+
+Found on 2026-12-27 during an import. State: closed.
+The terminal preview of the Appearance settings page shows the characters ❯ (U+276F) and ✓ (U+2713).
+The code font of the product does not hold them, so the browser takes them from a font of the machine.
+The capture sent only the font files that the page loaded, so the drawing had no font for these characters.
+The drawing then showed an empty box, and the text also got another width, so the placement failed too.
+Every other character that the named font lacks had the same fault, for example ▲ and Japanese letters.
+
+The rules are now these:
+
+- The capture asks Chromium which font it used for every character that the page's named font may lack.
+- When it is another font of the page, the drawing looks there next, and also in the other files of the same family.
+- When it is a font of the machine, the capture reads the file and sends only the outlines of these characters, with the names and the licence text of the font.
+  All such outlines of one capture together may have 2 MiB.
+- The characters become a picture when the font cannot go into a drawing.
+  This is so when its embedding flag (`fsType`) forbids a copy in a document that people edit, when it has colours, axes or outlines that are not TrueType, when the browser only made its letters bold, or when the writing system needs the font's own rules for joined letters.
+  A character that no font of the machine has is a picture too, because the browser itself shows a box.
+  The check names these pictures as it names the others.
+- The `.fig` file holds no font file.
+  It holds the outline of every shown letter, and the editor draws these outlines on a machine that lacks the font.
+
+A state that shows a character which its named font lacks needs a new capture.
+A property of a component is one text, so spaces keep the room of such a picture in it, and the letters beside it can be a part of a pixel off.
+A property whose text is nothing but such pictures keeps a text layer of spaces, so it stays editable.
+An instance that sets such a text gets the pictures over it.
+When the instance sets another text than its component, a picture of the component that the new one does not cover stays visible, and the comparison marks it.
+The mark of a list with such a character is one picture as a whole.
+A picture of a leaning letter can lose the edge that stands out of its own room, and the comparison marks it as well.
+A capture takes about two seconds longer, only when a font of the machine is needed.
+Every deployment mode behaves in the same way.
+The checks are the samples `signs`, `signs-words`, `signs-label`, `signs-entry`, `japanese`, `emoji`, `signs-marks`, `sign-only`, `signs-only` and `signs-placed` in `tools/ui-capture/samples/text.html`, and the test of the embedding flag in `tools/ui-capture/fidelity.test.mjs`.
+Where: `missingFonts` in `tools/ui-capture/studio.mjs`, `subset` and `textNodes` in `tools/ui-capture/lib/capture.js`, and `deploy/openpencil-tools/ui-fonts.mjs`.

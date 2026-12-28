@@ -13,6 +13,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -39,19 +40,41 @@ const (
 )
 
 type uiPeer struct {
-	t                         *testing.T
-	doc, picture              []byte
-	during                    func()
-	writes                    int
-	refusal                   string
-	loseReply                 bool
-	missing, wrongDestination bool
-	clicks                    int
+	blockEditor   func(context.Context)
+	captures      int
+	dropAfterSave bool
+	dropOnStat    bool
+	reads         int
+	mu            sync.Mutex
+	comparator    string
+	render        []byte
+	unavailable   bool
+	rejectKey     string
+	checkLimit    int
+	groups        []int
+	compares      int
+
+	offline, fastReconnect, disconnectOnCheck, discrepancy bool
+	t                                                      *testing.T
+	doc, picture                                           []byte
+	during                                                 func()
+	writes                                                 int
+	refusal                                                string
+	loseReply                                              bool
+	missing, wrongDestination                              bool
+	clicks                                                 int
 }
 
+func (m *uiPeer) Online(string) bool { m.mu.Lock(); defer m.mu.Unlock(); return !m.offline }
+
 func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request) (machinecalls.Result, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if machine != uiMachineID {
 		m.t.Fatal("wrong machine")
+	}
+	if m.dropAfterSave && m.offline {
+		return machinecalls.Result{}, machinecalls.NotConnected()
 	}
 	ans := &pb.CallReply{}
 	result := machinecalls.Result{Reply: ans}
@@ -65,7 +88,20 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 			break
 		}
 		ans.Result = &pb.CallReply_HttpExchange{HttpExchange: &pb.HttpResponseHead{Status: 200}}
+		if m.comparator != "" {
+			ans.GetHttpExchange().Headers = []*pb.HttpHeader{{Name: "X-Studio-Comparator", Value: m.comparator}}
+		}
 		if ex.CompareUi {
+			m.compares++
+			if m.disconnectOnCheck {
+				m.offline = !m.fastReconnect
+				m.fastReconnect = true
+				return result, machinecalls.NotConnected()
+			}
+			if m.discrepancy {
+				result.Data, _ = json.Marshal([]any{map[string]any{"element": "Button", "w": 1, "h": 1, "scores": map[string]any{"ssim": 1}, "browser": m.picture, "design": m.picture}})
+				break
+			}
 			result.Data = []byte("[]")
 			break
 		}
@@ -75,6 +111,7 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 		if m.during != nil {
 			m.during()
 		}
+		m.captures++
 		landed := ex.Capture.Route
 		if len(ex.Capture.Clicks) > 0 {
 			if ex.Capture.Clicks[0] != "button >> nth=0" {
@@ -93,6 +130,10 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 	case r.Call.GetResolveObjects() != nil:
 		ans.Result = &pb.CallReply_ResolveObjects{ResolveObjects: &pb.ResolvedObjects{Objects: []string{strings.Repeat("b", 40)}}}
 	case r.Call.GetStatFile() != nil:
+		if m.dropOnStat {
+			m.dropOnStat = false
+			return result, machinecalls.NotConnected()
+		}
 		if r.Call.CheckoutPath == "/main" && r.Call.GetStatFile().GetCommit() != strings.Repeat("a", 40) {
 			m.t.Fatal("stat did not use the commit")
 		}
@@ -110,6 +151,7 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 			ans.Result = &pb.CallReply_ReadFile{ReadFile: &pb.FileInfo{Size: uint64(len(result.Data))}}
 			break
 		}
+		m.reads++
 		ans.Result = &pb.CallReply_ReadFile{ReadFile: info}
 		result.Data = m.doc
 	case r.Call.GetWriteFile() != nil:
@@ -121,6 +163,10 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 		}
 		m.doc = r.Upload
 		m.writes++
+		if m.dropAfterSave {
+			m.offline = true
+			return result, machinecalls.NotConnected()
+		}
 		if m.loseReply {
 			return result, io.ErrUnexpectedEOF
 		}
@@ -133,10 +179,18 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 }
 
 func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
+	if m.blockEditor != nil {
+		m.blockEditor(req.Context())
+		return nil, io.ErrUnexpectedEOF
+	}
+	if m.unavailable {
+		return nil, io.ErrUnexpectedEOF
+	}
 	var meta struct {
 		Operation string
 		Arguments struct {
 			Action, Kind string
+			Jobs         []struct{ Key, Kind string }
 			Capture      struct{ Script *pb.UiPageScript }
 		}
 	}
@@ -145,8 +199,45 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	var b bytes.Buffer
 	w := multipart.NewWriter(&b)
-	if meta.Arguments.Action == "check" {
+	if jobs := meta.Arguments.Jobs; len(jobs) > 0 {
+		m.groups = append(m.groups, len(jobs))
+		var drawings, checks []any
+		var nextError string
+		for i, job := range jobs {
+			if job.Key == m.rejectKey {
+				nextError = "Cannot reach this selector."
+				break
+			}
+			nodes := []any{}
+			renders := [][]byte{m.picture}
+			if m.render != nil {
+				renders[0] = m.render
+			}
+			node := "1:2"
+			if job.Kind == "component" {
+				renders = append(renders, m.picture)
+			} else {
+				node = "1:3"
+			}
+			if i > 0 {
+				node = fmt.Sprintf("1:%d", 10+i)
+			}
+			drawings = append(drawings, map[string]any{"node": node, "snapshot": "saved", "instances": nodes})
+			checks = append(checks, map[string]any{"placement": true, "interaction": true, "renders": renders})
+		}
+		if m.checkLimit > 0 && len(checks) > m.checkLimit {
+			checks = checks[:m.checkLimit]
+		}
+		data, _ := json.Marshal(map[string]any{"unchanged": []string{"1:2"}, "drawings": drawings, "checks": checks, "nextError": nextError})
+		w.WriteField("result", string(data))
+		if meta.Arguments.Action != "check" && len(drawings) > 0 {
+			w.WriteField("document", fmt.Sprintf("drawing-%d", m.writes))
+		}
+	} else if meta.Arguments.Action == "check" {
 		renders := [][]byte{m.picture}
+		if m.render != nil {
+			renders[0] = m.render
+		}
 		if meta.Arguments.Kind == "component" {
 			renders = append(renders, m.picture)
 		}
@@ -174,16 +265,24 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {w.FormDataContentType()}}, Body: io.NopCloser(&b)}, nil
 }
 
-func TestSQLiteUIDeferredTools(t *testing.T) {
+type uiCall func(string, int, *pb.CallToolRequest) *pb.CallToolResponse
+
+func uiFixture(t *testing.T, postgres bool) (*store.Store, *uiPeer, uiCall, func(string, ...any)) {
 	ctx, cancel := context.WithCancelCause(t.Context())
-	defer cancel(nil)
+	t.Cleanup(func() { cancel(nil) })
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	db := migrated.OpenSQLite(t, machines.Migrations(), projects.Migrations(), mockups.Migrations(), workflow.Migrations())
+	parts := []store.Migrations{machines.Migrations(), projects.Migrations(), mockups.Migrations(), workflow.Migrations()}
+	var db *store.Store
+	if postgres {
+		db = migrated.NewStore(t, "ui_lists", parts...)
+	} else {
+		db = migrated.OpenSQLite(t, parts...)
+	}
 	workflowtest.RoleTexts(t, db)
 	exec := func(sql string, args ...any) {
 		t.Helper()
@@ -194,7 +293,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
  CREATE TABLE link_connections(machine_id text,stream_id text);
  CREATE TABLE agents(id text,project_id text,machine_id text,state text,role text,start_id text,run_id text,worktree_path text,branch text,started_by_agent_id text,permission_level integer,requested_level integer);
  CREATE TABLE project_stages(project_id text,phase_id text,end_result_agreed boolean);
- CREATE TABLE teams(id text,project_id text,deleted boolean,sprint_ids text);
+ CREATE TABLE teams(id text,project_id text,deleted boolean,sprint_ids text[]);
  CREATE TABLE sprints(id text,project_id text,phase_id text);
  CREATE TABLE tasks(id text,holder_agent_id text,sprint_id text,state text,last_event_number integer);
  CREATE TABLE import_reviews(worker_id text,sprint_id text);
@@ -214,7 +313,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	exec("INSERT INTO repository_folders(id,repository_id,machine_id,resolved_path) VALUES('f','r',$1,'/main')", uiMachineID)
 	exec("INSERT INTO import_options(project_id,setup_policy) VALUES ('p','prepare')")
 	exec(`INSERT INTO agents VALUES($1,'p',$2,'working','lead',$3,$4,'/work','work',NULL,3,NULL),($5,'p',$2,'working','team_lead',$3,$4,'/team','team',$1,3,NULL)`, uiLead, uiMachineID, uiStart, uiRun, uiTeam)
-	exec(`INSERT INTO teams VALUES($1,'p',false,'["s"]')`, uiTeam)
+	exec(`INSERT INTO teams VALUES($1,'p',false,$2)`, uiTeam, []string{"s"})
 	exec("INSERT INTO previews VALUES ('preview','running','p',$1,5000)", uiMachineID)
 	exec("INSERT INTO import_preview_launches VALUES('preview',$1,'/work','launch',false,0,NULL,'"+strings.Repeat("c", 40)+"')", uiLead)
 	original, err := proto.Marshal(&pb.RecordDesignRequest{File: "original.pen", Commit: strings.Repeat("c", 40)})
@@ -222,7 +321,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	exec("INSERT INTO design_file_revisions(repository_id,revision,agent_id,machine_id,checkout_path,record) VALUES('r',1,$1,$2,'/work',$3)", uiLead, uiMachineID, original)
 	hub := link.NewHub()
 	handle := hub.Track(uiMachineID, "stream", ctx, cancel)
-	defer hub.Unregister(handle)
+	t.Cleanup(func() { hub.Unregister(handle) })
 	token := strings.Repeat("a", 43)
 	must(hub.Admit(handle, func() (int64, bool, error) { return 1, false, nil }))
 	must(hub.WelcomeForTest(handle, token))
@@ -253,6 +352,18 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	}
 	workflowtest.Caller(t, db, uiLead)
 	workflowtest.Caller(t, db, uiTeam)
+	return db, peer, call, exec
+}
+
+func TestSQLiteUIDeferredTools(t *testing.T) {
+	db, peer, call, exec := uiFixture(t, false)
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	inventory := &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordUiInventory{RecordUiInventory: &pb.RecordUiInventoryRequest{Cell: "web", Components: []*pb.UiComponent{{Name: "Button", SourcePath: "web/button.ts", States: []string{"Default"}}}}}}
 	inventory.GetRecordUiInventory().Components[0].Name = "Missing"
 	if reply := call(uiLead, 112, inventory); reply.GetRefusal() == nil {

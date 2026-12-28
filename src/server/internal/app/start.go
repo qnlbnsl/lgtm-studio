@@ -481,7 +481,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// The stall watch follows the service's settings, tells leads through the notices, and returns
 	// a replaced worker's task to the queue. Stage 2, part 9, sprint D.
 	agentService.SetStallHooks(agents.StallHooks{
-		PendingRuns: []agents.RunPending{testruns.RunPending, actions.RunPending},
+		PendingRuns: []agents.RunPending{testruns.RunPending, actions.RunPending, mockups.UIListPending},
 		Watch: func(ctx context.Context, q machines.Querier) (*lgtmv1.StallWatch, error) {
 			current, err := settings.Read(ctx, q)
 			if err != nil {
@@ -575,6 +575,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return agentService.MapToolsAtStart(ctx, q, projectID)
 	}
 	work := board.New(s, registry, workflows)
+	work.UIListPending = mockups.UIListPending
 	work.ImportHistory = machineCalls.Call
 	notices.SetImportBoard(work)
 	agentService.LeadChanged = notices.LeadChanged
@@ -933,6 +934,12 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// key, and the agent of a worktree hears of each change. Stage 2, part 9.
 	mockupService := mockups.New(mockups.Options{
 		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Display: displays,
+		UINotice: func(ctx context.Context, tx *store.Tx, machine, agent, text string) error {
+			if _, err := registry.Lock(ctx, tx, machine); err != nil {
+				return err
+			}
+			return agentService.SendNotice(ctx, tx, machine, agent, agent, text)
+		},
 		Agents: agentService, Machines: machineCalls, Held: machineHeld, EditorURL: os.Getenv("LGTM_OPENPENCIL_URL"),
 		ReviewBrowserURL: os.Getenv("LGTM_REVIEW_BROWSER_URL"),
 		ImportPage:       previewService.ImportPage,
@@ -940,6 +947,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	st.workers.Go(func() { work.WatchReviewBrowser(st.life, mockupService.ReviewBrowserHealthy) })
 	tools.SetMockups(mockupService.CallTool)
+	st.workers.Go(func() { mockupService.RunUILists(st.life) })
 	tools.WorkerStatus = machineCalls.Call
 	streamService.SetReadAttachment(attachmentService.ReadForMachine)
 	streamService.SetGetPushToken(func(ctx context.Context, tx *store.Tx, machineID string, request *linkv1.GetPushTokenRequest) (*linkv1.GetPushTokenResponse, error) {

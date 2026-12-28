@@ -3,6 +3,7 @@ import test from 'node:test';
 import { backdropProblem, flowSource, importedRoot, renderSpec, snapshot, replaceTree } from './ui-spec.mjs';
 
 const frame = { t:'frame',name:'button',x:0,y:0,w:100,h:20 };
+const button = new Map([['k',{name:'Button',componentPropertyDefinitions:[{name:'Label',type:'TEXT',id:'0:7'}]}]]);
 const job = { Key:'1234',Name:'button',Kind:'component',Capture:{
   script:{defaults:[{property:'Label',value:'Save'}]},
   spec:{ ...frame,children:[{...frame,t:'text',text:'Old',prop:'Label',font:'Inter',size:12,weight:400,lh:14,color:'#fff'}] }
@@ -15,11 +16,22 @@ test('A master default is separate from a deliberately empty instance label',()=
     script:{ instances:[{key:'k',overrides:[{property:'Label'}]}] },
     spec:{ ...frame,children:[{...frame,t:'instance',of:'k',text:{Label:''}}] }
   }};
-  const out = renderSpec(screen,new Map([['k','Button']]));
-  assert.match(out.jsx,/<Instance\b[^>]*\bLabel\s*=\s*\{\s*""\s*\}/);
+  const out = renderSpec(screen,button);
+  assert.ok(out.jsx.includes('properties={{"0:7":""}}'));
   assert.deepEqual(out.placements,['k']);
   assert.throws(()=>renderSpec(screen,new Map()));
   assert.throws(()=>renderSpec({...job,Capture:{script:{},spec:{...frame,t:'svg',markup:'<svg onload="boom"></svg>'}}},new Map()));
+});
+
+test('A text keeps the room of its pictures and its property',()=>{
+  const [label]=job.Capture.spec.children, room='\u00a0\u00a0';
+  const draw=value=>renderSpec({...job,Capture:{...job.Capture,spec:{...frame,children:[{...label,text:room,value}]}}},new Map()).jsx;
+  assert.ok(draw(' SAVE ').includes(`property("Label", "${room}")`));
+  assert.ok(draw('Open').includes('property("Label", "Save")'));
+  const screen=shown=>({...job,Kind:'screen',Capture:{script:{instances:[{key:'k',overrides:[{property:'Label',value:'Save'}]}]},
+    spec:{...frame,children:[{...frame,t:'instance',of:'k',text:{Label:'Save'},shown}]}}});
+  assert.ok(renderSpec(screen({Label:room}),button).jsx.includes(`properties={{"0:7":"${room}"}}`));
+  assert.throws(()=>renderSpec(screen({Other:room}),button));
 });
 
 test('A component captured without the page behind it asks for a new capture', () => {
@@ -57,6 +69,99 @@ function drawing() {
   add('page',null,'CANVAS','Page');
   return {graph,nodes,add};
 }
+
+test('Placement checks the expanded text even when the assignment is right',async()=>{
+  const {placementProblem}=await import('./ui-spec.mjs');
+  const {graph,add}=drawing();
+  const box={x:0,y:0,width:100,height:20,visible:true,opacity:1,fills:[]};
+  const root=add('root','page','FRAME','Screen',box);
+  add('master','page','COMPONENT','Button',button.get('k'));
+  add('i','root','INSTANCE','Button',{...box,componentId:'master',componentPropertyAssignments:{'0:7':''}});
+  add('inner','i','FRAME','Body');
+  const refs=[{propertyId:'0:7',field:'TEXT'}];
+  add('a','inner','TEXT','First',{componentPropertyReferences:refs,text:''});
+  const last=add('b','inner','TEXT','Last',{componentPropertyReferences:refs,text:'Old'});
+  const instance={...frame,t:'instance',of:'k',text:{Label:''}};
+  const problem=()=>placementProblem(graph,root,{Kind:'screen',Masters:{k:'master'},
+    Capture:{spec:{...frame,children:[instance]}}});
+  assert.match(problem(),/Last.*Label.*captured as "".*drawn as "Old"/);
+  last.text='';
+  assert.equal(problem(),'');
+  instance.text={Other:'New'};
+  assert.match(problem(),/Other.*New.*missing/);
+});
+
+test('Only a bound property joins the text pieces beside a link',async()=>{
+  const {instanceBoxes}=await import('./ui-spec.mjs');
+  const {graph,add}=drawing();
+  const copy=add('i','page','INSTANCE','Paragraph');
+  const first=add('a','i','TEXT','First line',{text:'Read the'});
+  const last=add('b','i','TEXT','Last line',{text:'guide'});
+  const code=add('c','i','FRAME','Code');
+  const line=text=>({...frame,t:'text',text});
+  const whole=line('Read the\nguide');
+  const boxes=[{...line('Read the'),whole,parts:2},line('guide'),frame];
+  const pair=()=>instanceBoxes(graph,copy,boxes);
+  assert.deepEqual([...pair().matched.keys()],[first,last,code]);
+  assert.equal(pair().matched.get(last),boxes[1]);
+  copy.childIds=['b','a','c'];
+  assert.match(pair().problem,/Last line/);
+  copy.childIds=['a','c'];
+  assert.match(pair().problem,/guide/);
+  copy.childIds=['a','b','b','c'];
+  assert.match(pair().problem,/Last line/);
+  // A different line break keeps the stored pieces, and the code still gets its box.
+  copy.childIds=['a','b','c'];
+  first.text='Read';
+  last.text='the guide';
+  assert.equal(pair().problem,undefined);
+  assert.deepEqual([...pair().matched.keys()],[code]);
+  copy.childIds=['a','c'];
+  first.text='Read the guide';
+  first.componentPropertyReferences=[{field:'TEXT',propertyId:'1:2'}];
+  assert.equal(pair().matched.get(first),whole);
+  assert.equal(pair().matched.get(code),frame);
+});
+
+test('Only the browser line breaks may change an assigned text',async()=>{
+  const {wrappedText}=await import('./ui-spec.mjs');
+  const box={wrapped:'Something\nelse'};
+  assert.equal(wrappedText('Something else',box),box.wrapped);
+  assert.equal(wrappedText('Somethingelse',box),box.wrapped);
+  assert.equal(wrappedText('Some thing else',box),'Some thing else');
+  assert.equal(wrappedText('Different text',box),'Different text');
+});
+
+test('Placement checks nested text and neighbours only when the browser supplied boxes',async()=>{
+  const {placementProblem}=await import('./ui-spec.mjs');
+  const {graph,add}=drawing();
+  const box={x:0,y:0,width:100,height:20,visible:true,opacity:1,fills:[]};
+  const root=add('root','page','FRAME','Screen',box);
+  add('master','page','COMPONENT','Button',button.get('k'));
+  add('i','root','INSTANCE','Button',{...box,componentId:'master'});
+  add('inner','i','FRAME','Body',box);
+  const label=add('label','inner','TEXT','Caption',{...box,width:50,text:'Read',
+    componentPropertyReferences:[{propertyId:'0:7',field:'TEXT'}]});
+  const icon=add('icon','inner','FRAME','Close',{...box,x:60,width:20});
+  const instance={...frame,t:'instance',of:'k',text:{Label:'Read'}};
+  const problem=()=>placementProblem(graph,root,{Kind:'screen',Masters:{k:'master'},
+    Capture:{spec:{...frame,children:[instance]}}});
+  assert.equal(problem(),'');
+  instance.boxes=[{...frame,children:[{...frame,t:'text',w:50},{...frame,t:'svg',x:60,w:20}]}];
+  for (const field of ['x','y','width','height']) {
+    label[field]++;
+    assert.equal(problem(),'');
+    label[field]++;
+    assert.match(problem(),/Caption.*instead of/);
+    label[field]-=2;
+  }
+  icon.x=45;
+  assert.match(problem(),/Close/);
+  delete instance.boxes;
+  assert.equal(problem(),'');
+  label.text='Wrong';
+  assert.match(problem(),/Caption.*Wrong/);
+});
 
 test('An inserted sibling retains the linked instance and remaps references',()=>{
   const {graph,nodes,add}=drawing();
@@ -160,6 +265,20 @@ test('A text in a font that the page did not load is placed by itself and may ha
   assert.doesNotMatch(renderSpec(other,new Map()).jsx,/flex="row"/);
   child.x=2;
   assert.ok(!placementMatches(graph,root,other));
+  // The font of the machine that came with the capture draws only the weight and the slant it was made for.
+  const sent=face=>{ const j=job([{family:'Inter'},{family:'Arial',weight:'400',style:'normal',from:'Liberation Sans',...face}]); markForeignText(j); return !j.Capture.spec.children[0].foreign; };
+  assert.deepEqual([sent({base:true}),sent({}),sent({base:true,weight:'700'}),sent({base:true,style:'italic'})],[true,false,false,false]);
+});
+
+test('The gradients of an icon stay beside its markup and hold numbers and colours only',()=>{
+  const gradient={linear:true,points:[[0,0],[10,0],[0,10]],stops:[{at:0,color:'#ff0000',opacity:1}],opacity:1};
+  const icon=gradients=>({...frame,t:'svg',name:'wave',markup:'<svg xmlns="x"><path d="M0 0" fill="#000001"/></svg>',gradients});
+  const run=gradients=>renderSpec({Kind:'screen',Key:'0'.repeat(64),Name:'Page',Capture:{script:{},spec:{...frame,children:[icon(gradients)]}}},new Map());
+  const drawn=run([gradient]);
+  assert.deepEqual([drawn.gradients[0].name,drawn.gradients[0].paints],['wave',[gradient]]);
+  assert.ok(drawn.jsx.includes(drawn.gradients[0].marker));
+  assert.throws(()=>run([{...gradient,points:[[0,NaN],[1,0],[0,1]]}]),/invalid/);
+  assert.throws(()=>run([{...gradient,stops:[]}]),/invalid/);
 });
 
 test('Removing a flow after recreating its master still requires the original screen',()=>{
@@ -244,4 +363,68 @@ test('A lost reply adopts only a unique top-level layer with the right key and k
   assert.equal(importedRoot(graph,job),frame);
   nodes.set('copy',{...frame});
   assert.throws(()=>importedRoot(graph,job));
+});
+
+test('A page keeps its check only while its node and every master stay unchanged', async () => {
+  const { checkedRoots } = await import('./ui-spec.mjs');
+  const nodes = new Map([
+    ['canvas',{type:'CANVAS'}],
+    ['m',{id:'m',parentId:'canvas',type:'COMPONENT',name:'Button'}],
+    ['p',{id:'p',parentId:'canvas',type:'FRAME',childIds:['i']}],
+    ['i',{id:'i',parentId:'p',type:'INSTANCE',componentId:'m'}],
+    ['q',{id:'q',parentId:'canvas',type:'FRAME'}],
+  ]);
+  const graph = {nodes,getNode:id=>nodes.get(id),getChildren:id=>(nodes.get(id).childIds||[]).map(c=>nodes.get(c))};
+  const before=checkedRoots(graph);
+  nodes.get('m').name='Other';
+  const after=checkedRoots(graph);
+  assert.notEqual(before.get('m'),after.get('m'));
+  assert.notEqual(before.get('p'),after.get('p'));
+  assert.equal(before.get('q'),after.get('q'));
+  nodes.get('m').childIds=['t'];
+  nodes.set('t',{id:'t',type:'TEXT',parentId:'m',fills:['red']});
+  const detailed=()=>checkedRoots(graph,[{Masters:{button:'m'}}]).get('p');
+  const red=detailed();
+  nodes.get('t').fills=['green'];
+  assert.notEqual(detailed(),red);
+  nodes.delete('m');
+  assert.equal(checkedRoots(graph).has('p'),false);
+});
+
+test('The proof sees raw glyph bytes and their type without changing the stored snapshot',async()=>{
+  const {checkedRoots}=await import('./ui-spec.mjs');
+  const glyph=new Uint8Array([1,2,3,4]);
+  const node={id:'r',type:'FRAME',parentId:'c',derivedTextGlyphs:[glyph]};
+  const graph={nodes:new Map([['r',node]]),getNode:()=>({type:'CANVAS'}),getChildren:()=>[]};
+  const original=snapshot(graph,node);
+  // Persisted by the original snapshot code before grouped drawings.
+  assert.equal(original,'a0461ce6f47d4ca3a06214d77bc99ca2e2075920c3ed840331a2263e7d75d8ed');
+  const proof=()=>checkedRoots(graph).get('r');
+  const before=proof();
+  glyph[2]++;
+  assert.notEqual(proof(),before);
+  glyph[2]--;
+  node.derivedTextGlyphs=[new Int8Array(glyph)];
+  assert.equal(snapshot(graph,node),original);
+  assert.notEqual(proof(),before);
+});
+
+test('The save proof catches moved and deleted layers without serializing every glyph',async()=>{
+  const {checkedRoots}=await import('./ui-spec.mjs');
+  const root={id:'page',parentId:'c',type:'FRAME',childIds:['t']};
+  const text={id:'t',parentId:'page',type:'TEXT',x:0,get derivedTextGlyphs(){ throw Error('Unrelated glyph data read'); }};
+  const nodes=new Map([['c',{type:'CANVAS'}],['page',root],['t',text]]);
+  const graph={nodes,getNode:id=>nodes.get(id),getChildren:id=>(nodes.get(id).childIds||[]).map(c=>nodes.get(c))};
+  const proof=()=>checkedRoots(graph).get('page');
+  const initial=proof();
+  text.x=20;
+  assert.notEqual(proof(),initial);
+  text.x=0;
+  text.source={fig:{rawNodeFields:{prototypeInteractions:[{destinationId:'q'}]}}};
+  assert.notEqual(proof(),initial);
+  root.childIds=[];
+  nodes.delete('t');
+  assert.notEqual(proof(),initial);
+  nodes.delete('page');
+  assert.equal(proof(),undefined);
 });

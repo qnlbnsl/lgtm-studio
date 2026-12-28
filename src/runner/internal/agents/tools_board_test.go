@@ -546,6 +546,22 @@ func TestBoardToolSchemas(t *testing.T) {
 		if schema["type"] != "object" || schema["additionalProperties"] != false {
 			t.Fatalf("the schema of %s is not a closed object", name)
 		}
+		if name == "capture_ui_page" || name == "check_ui_item" {
+			// The named OpenPencil operations share the list schema.
+			fields := schema["properties"].(map[string]any)
+			if len(fields) != 5 || fields["list_id"] == nil || fields["detail_key"] == nil || fields["offset"] == nil || fields["preview_id"] == nil {
+				t.Fatal(name, fields)
+			}
+			states := fields["states"].(map[string]any)
+			item := states["items"].(map[string]any)["properties"].(map[string]any)
+			if states["maxItems"] != 128 || item["key"] == nil || (item["script"] != nil) != (name == "capture_ui_page") {
+				t.Fatal(name, states)
+			}
+			if script, ok := item["script"].(map[string]any); ok {
+				check(name, (&linkv1.UiPageScript{}).ProtoReflect().Descriptor(), script)
+			}
+			continue
+		}
 		check(name, field.Message(), schema)
 	}
 	for name := range want {

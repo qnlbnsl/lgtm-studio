@@ -74,13 +74,199 @@
     line.remove();
     ascents[key] = [R(base - box.top), R(box.bottom - base)];
   }
+  // How wide each text is on one line in the parts of a style that the drawing gets too. What it does not get, such
+  // as the word spacing, is then in the difference to the browser's width. `more` names such parts to measure
+  // them as well. The longhand properties are copied, because the font shorthand reads as an empty string
+  // when a font feature is set, and a canvas knows no features.
+  function advances(cs, texts, ...more) {
+    const box = document.createElement('div'), probe = document.createElement('span');
+    box.style.cssText = 'all:initial;position:absolute;visibility:hidden';
+    probe.style.cssText = 'all:initial;position:absolute;visibility:hidden;white-space:pre;text-rendering:geometricPrecision';
+    for (const name of ['font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'font-variation-settings', 'font-feature-settings', 'font-kerning',
+      'font-variant-numeric', 'letter-spacing', ...(cs.fontVariantLigatures === 'none' ? ['font-variant-ligatures'] : []), ...more]) probe.style.setProperty(name, cs.getPropertyValue(name));
+    const probes = texts.map((text) => { const one = probe.cloneNode(); one.textContent = text; return one; });
+    box.append(...probes);
+    document.body.append(box);
+    try { return probes.map((one) => one.getBoundingClientRect().width); } finally { box.remove(); }
+  }
+  const numeric = { 'tabular-nums': 'tnum', 'proportional-nums': 'pnum', 'lining-nums': 'lnum', 'oldstyle-nums': 'onum',
+    'diagonal-fractions': 'frac', 'stacked-fractions': 'afrc', ordinal: 'ordn', 'slashed-zero': 'zero' };
   function features(cs) {
     const f = {};
+    for (const name of cs.fontVariantNumeric.split(' ')) if (numeric[name]) f[numeric[name]] = true;
     const raw = cs.fontFeatureSettings;
     if (raw && raw !== 'normal') for (const m of raw.matchAll(/"([^"]{4})"\s*(\d+|on|off)?/g)) f[m[1]] = !(m[2] === '0' || m[2] === 'off');
     if (cs.fontVariantLigatures === 'none') { f.liga = false; f.calt = false; }
     return Object.keys(f).length ? f : null;
   }
+  // The characters that every style shows, so that the capture can ask the browser for their fonts, and the ones
+  // that must be pictures because the drawing cannot have their font. `HOLE` keeps the place of such a character.
+  const letters = new Map(), pictured = new Map(), HOLE = '\u0091';
+  // The page can change the case of a text and its spaces, and the value of a property does not know this.
+  const plain = (text) => text.replace(/\s+/g, ' ').trim().toLowerCase();
+  let values = new Set();
+  const looks = ['font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'font-variation-settings', 'font-variant-emoji'];
+  const languageOf = (el) => el.closest('[lang]')?.lang ?? '';
+  const lookOf = (cs, el) => [...looks.map((name) => cs.getPropertyValue(name)), languageOf(el)].join('|');
+  // A letter with its accents, or the parts of one emoji, is one character for a reader.
+  const characters = (text) => [...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(text)].map((s) => [s.segment, s.index]);
+  function record(cs, el, text) {
+    const key = lookOf(cs, el);
+    let look = letters.get(key);
+    if (!look) {
+      const families = cs.fontFamily.split(',').map((f) => f.trim().replace(/^["']|["']$/g, ''));
+      letters.set(key, look = { key, families, ...face(families[0], cs.fontWeight), italic: cs.fontStyle !== 'normal', lang: languageOf(el), css: looks.map((name) => [name, cs.getPropertyValue(name)]), text: new Set() });
+    }
+    // Nothing is drawn for a space or for a sign that only joins others.
+    for (const [c] of characters(text)) if (/[^\s\p{Default_Ignorable_Code_Point}]/u.test(c)) look.text.add(c);
+  }
+  // The characters of ordinary western text.
+  const COMMON = [...Array(95).keys()].map((i) => String.fromCharCode(32 + i)).join('') + [...Array(96).keys()].map((i) => String.fromCharCode(160 + i)).join('') + '\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026';
+  // The outlines of a few characters of a font file, as a small font. It is null when the file forbids a copy in
+  // a document that people edit (the embedding flag fsType), when it has colours, axes or other outlines than
+  // TrueType ones, when the letters are only made bold by the browser or have the other slant, or when it lacks a character.
+  // Whole texts need the distances between letters and the joined letters too. With `whole`, the font keeps the
+  // tables for them, and every glyph keeps its number, because those tables use the numbers.
+  function subset(buffer, name, text, bold, italic, whole = false) {
+    const d = new DataView(buffer), u16 = (o) => d.getUint16(o), u32 = (o) => d.getUint32(o);
+    const tag = (o) => String.fromCharCode(...new Uint8Array(buffer, o, 4));
+    const tablesAt = (o) => new Map(Array.from({ length: u16(o + 4) }, (_, i) => o + 12 + i * 16).map((t) => [tag(t), { at: u32(t + 8), size: u32(t + 12) }]));
+    const named = (tables) => {
+      const at = tables.get('name')?.at;
+      if (at === undefined) return false;
+      for (let i = 0; i < u16(at + 2); i++) {
+        const r = at + 6 + i * 12, from = at + u16(at + 4) + u16(r + 10);
+        if (u16(r + 6) === 6 && String.fromCharCode(...new Uint8Array(buffer, from, u16(r + 8)).filter((v) => v)) === name) return true;
+      }
+      return false;
+    };
+    const starts = tag(0) === 'ttcf' ? Array.from({ length: u32(8) }, (_, i) => u32(12 + i * 4)) : [0];
+    const tables = starts.map(tablesAt).find((t) => starts.length === 1 || named(t)), at = (t) => tables.get(t).at;
+    if (!tables || ['COLR', 'CBDT', 'sbix', 'SVG ', 'fvar'].some((t) => tables.has(t)) || ['head', 'hhea', 'hmtx', 'maxp', 'cmap', 'glyf', 'loca'].some((t) => !tables.has(t))) return null;
+    if (tables.has('OS/2')) {
+      const use = u16(at('OS/2') + 8);
+      if (use & 0x300 || use & 0xf && !(use & 8)) return null;
+    }
+    const style = u16(at('head') + 44);
+    if (bold && !(style & 1) || italic !== !!(style & 2)) return null;
+    // The glyph of a character.
+    const maps = Array.from({ length: u16(at('cmap') + 2) }, (_, i) => at('cmap') + 4 + i * 8).filter((r) => u16(r) === 0 || u16(r) === 3 && [1, 10].includes(u16(r + 2))).map((r) => at('cmap') + u32(r + 4));
+    const glyphOf = (code) => {
+      for (const m of maps) {
+        if (u16(m) === 12) {
+          for (let i = 0; i < u32(m + 12); i++) { const g = m + 16 + i * 12; if (code >= u32(g) && code <= u32(g + 4)) return u32(g + 8) + code - u32(g); }
+        } else if (u16(m) === 4) {
+          const half = u16(m + 6), end = m + 14, start = end + half + 2;
+          for (let i = 0; i < half; i += 2) if (code <= u16(end + i)) {
+            if (code < u16(start + i)) break;
+            const delta = u16(start + half + i), offset = start + 2 * half + i, far = u16(offset);
+            const g = far ? u16(offset + far + 2 * (code - u16(start + i))) : code;
+            if (g) return g + delta & 0xffff;
+            break;
+          }
+        }
+      }
+      return 0;
+    };
+    // Two screens with other words then get the same font, so a group of them draws each like a screen alone.
+    const usual = whole ? [...COMMON].filter((c) => !text.includes(c) && glyphOf(c.codePointAt(0))) : [];
+    const codes = [...new Set([...text, ...usual].map((c) => c.codePointAt(0)))].sort((a, b) => a - b), old = [0], fresh = new Map([[0, 0]]);
+    const take = (g) => { if (!fresh.has(g)) { fresh.set(g, whole ? g : old.length); old.push(g); } return fresh.get(g); };
+    const pairs = codes.map((code) => [code, glyphOf(code)]);
+    if (pairs.some(([, g]) => !g)) return null;
+    for (const pair of pairs) pair[1] = take(pair[1]);
+    if (whole && tables.has('GSUB')) joined(d, at('GSUB'), fresh, take);
+    // Glyphs without the instructions for small screens. A glyph can be made of others, which come along.
+    const long = u16(at('head') + 50), offset = (g) => at('glyf') + (long ? u32(at('loca') + g * 4) : u16(at('loca') + g * 2) * 2), glyphs = [];
+    for (let i = 0; i < old.length; i++) {
+      const from = offset(old[i]), bytes = new Uint8Array(buffer.slice(from, offset(old[i] + 1))), g = new DataView(bytes.buffer);
+      if (!bytes.length) { glyphs.push(bytes); continue; }
+      const contours = g.getInt16(0);
+      if (contours >= 0) {
+        const hints = 10 + contours * 2, size = g.getUint16(hints);
+        g.setUint16(hints, 0);
+        glyphs.push(Uint8Array.from([...bytes.subarray(0, hints + 2), ...bytes.subarray(hints + 2 + size)]));
+        continue;
+      }
+      let o = 10, flags;
+      do {
+        flags = g.getUint16(o);
+        g.setUint16(o, flags & ~0x100);
+        g.setUint16(o + 2, take(g.getUint16(o + 2)));
+        o += 4 + (flags & 1 ? 4 : 2) + (flags & 8 ? 2 : flags & 0x40 ? 4 : flags & 0x80 ? 8 : 0);
+      } while (flags & 0x20);
+      glyphs.push(bytes.slice(0, o));
+    }
+    const copy = (t, size = tables.get(t).size) => new Uint8Array(buffer.slice(at(t), at(t) + size));
+    const make = (size, fill) => { const v = new DataView(new ArrayBuffer(size)); fill(v); return new Uint8Array(v.buffer); };
+    const edit = (bytes, fill) => { fill(new DataView(bytes.buffer)); return bytes; };
+    if (whole) {
+      const kept = new Map(old.map((g, i) => [g, glyphs[i]]));
+      old.splice(0, old.length, ...Array(u16(at('maxp') + 4)).keys());
+      glyphs.splice(0, glyphs.length, ...old.map((g) => kept.get(g) ?? new Uint8Array()));
+    }
+    const padded = glyphs.map((g) => g.length + 3 & ~3), places = padded.reduce((all, size) => { all.push(all.at(-1) + size); return all; }, [0]);
+    const wide = u16(at('hhea') + 34);
+    const out = [
+      ...(whole ? ['GDEF', 'GPOS', 'GSUB'].filter((t) => tables.has(t)).map((t) => [t, copy(t)]) : []),
+      ...(tables.has('OS/2') ? [['OS/2', copy('OS/2')]] : []),
+      ['cmap', make(28 + pairs.length * 12, (v) => {
+        v.setUint16(2, 1); v.setUint16(4, 3); v.setUint16(6, 10); v.setUint32(8, 12); v.setUint16(12, 12); v.setUint32(16, 16 + pairs.length * 12); v.setUint32(24, pairs.length);
+        pairs.forEach(([code, g], i) => { v.setUint32(28 + i * 12, code); v.setUint32(32 + i * 12, code); v.setUint32(36 + i * 12, g); });
+      })],
+      ['glyf', edit(new Uint8Array(places.at(-1)), (v) => glyphs.forEach((g, i) => new Uint8Array(v.buffer).set(g, places[i])))],
+      ['head', edit(copy('head'), (v) => v.setUint16(50, 1))],
+      ['hhea', edit(copy('hhea'), (v) => v.setUint16(34, old.length))],
+      ['hmtx', make(old.length * 4, (v) => old.forEach((g, i) => {
+        v.setUint16(i * 4, u16(at('hmtx') + Math.min(g, wide - 1) * 4));
+        v.setUint16(i * 4 + 2, u16(at('hmtx') + (g < wide ? g * 4 + 2 : wide * 4 + (g - wide) * 2)));
+      }))],
+      ...(whole && tables.has('kern') ? [['kern', copy('kern')]] : []),
+      ['loca', make(places.length * 4, (v) => places.forEach((o, i) => v.setUint32(i * 4, o)))],
+      ['maxp', edit(copy('maxp'), (v) => v.setUint16(4, old.length))],
+      // The names hold the copyright and the licence, so they stay with the outlines.
+      ...(tables.has('name') ? [['name', copy('name')]] : []),
+      ['post', make(32, (v) => v.setUint32(0, 0x00030000))],
+    ];
+    let end = 12 + out.length * 16;
+    const starting = out.map(([, bytes]) => { const o = end; end += bytes.length + 3 & ~3; return o; });
+    return make(end, (v) => {
+      const power = Math.floor(Math.log2(out.length));
+      v.setUint32(0, 0x00010000); v.setUint16(4, out.length); v.setUint16(6, 16 << power); v.setUint16(8, power); v.setUint16(10, (out.length << 4) - (16 << power));
+      out.forEach(([name, bytes], i) => {
+        const r = 12 + i * 16;
+        [...name].forEach((c, k) => v.setUint8(r + k, c.charCodeAt(0)));
+        v.setUint32(r + 8, starting[i]); v.setUint32(r + 12, bytes.length);
+        new Uint8Array(v.buffer).set(bytes, starting[i]);
+      });
+    });
+  }
+
+  // Takes the glyphs that a font puts in the place of the ones in `have`: another form of a letter, the parts
+  // of one, or several letters joined. These are the kinds 1, 2 and 4 of its substitution table.
+  function joined(d, gsub, have, take) {
+    const u16 = (o) => d.getUint16(o), list = (o, base = 0) => Array.from({ length: u16(o) }, (_, i) => base + u16(o + 2 + i * 2));
+    const covered = (o) => u16(o) === 1 ? list(o + 2) : Array.from({ length: u16(o + 2) }, (_, i) => o + 4 + i * 6).flatMap((r) => Array.from({ length: u16(r + 2) - u16(r) + 1 }, (_, i) => u16(r) + i));
+    const lookups = gsub + u16(gsub + 8), rules = [];
+    for (const l of list(lookups, lookups)) for (const at of list(l + 4, l)) {
+      // Kind 7 only points at a table that lies further away.
+      const far = u16(l) === 7, kind = far ? u16(at + 2) : u16(l), t = far ? at + d.getUint32(at + 4) : at;
+      if (![1, 2, 4].includes(kind)) continue;
+      covered(t + u16(t + 2)).forEach((g, i) => {
+        if (kind === 1) rules.push([[g], [u16(t) === 1 ? g + u16(t + 4) & 0xffff : u16(t + 6 + i * 2)]]);
+        else if (kind === 2) rules.push([[g], list(t + u16(t + 6 + i * 2))]);
+        else {
+          const set = t + u16(t + 6 + i * 2);
+          for (const o of list(set, set)) rules.push([[g, ...Array.from({ length: u16(o + 2) - 1 }, (_, k) => u16(o + 4 + k * 2))], [u16(o)]]);
+        }
+      });
+    }
+    for (let size = -1; size !== have.size;) {
+      size = have.size;
+      for (const [from, to] of rules) if (from.every((g) => have.has(g))) to.forEach(take);
+    }
+  }
+
   function nameOf(el) {
     const cls = [...el.classList].slice(0, 2).join('.');
     return el.getAttribute('data-name') || el.id || (el.tagName.toLowerCase() + (cls ? '.' + cls : ''));
@@ -101,7 +287,30 @@
     // Find the visual lines: group characters by their top edge.
     const range = document.createRange();
     const lines = [];
-    let cur = null;
+    // The design tool has no tab stops, so a tab becomes the spaces that take its room. In a font whose letters
+    // have different widths no number of spaces does, so each part beside a tab gets its own place.
+    const shown = raw.split(''), parts = [];
+    let loose = false;
+    if (keep && raw.includes('\t')) {
+      const [space] = advances(cs, [' ']);
+      for (let i = 0; i < raw.length; i++) if (raw[i] === '\t') {
+        range.setStart(at[i][0], at[i][1]); range.setEnd(at[i][0], at[i][1] + 1);
+        const { width } = range.getBoundingClientRect(), count = width && Math.max(1, Math.round(width / space));
+        shown[i] = ' '.repeat(count);
+        if (Math.abs(width - count * space) > 0.25) loose = true;
+      }
+    }
+    // A character whose font the drawing cannot have is a picture, and the words beside it get their own places.
+    const holes = pictured.size && pictured.get(lookOf(cs, el)), pictures = [], held = new Set();
+    if (holes) for (const [c, i] of characters(raw)) if (holes.has(c)) {
+      loose = true;
+      range.setStart(at[i][0], at[i][1]); range.setEnd(at[i + c.length - 1][0], at[i + c.length - 1][1] + 1);
+      const r = range.getBoundingClientRect(), last = pictures.at(-1), [space] = advances(cs, [' ']);
+      for (let k = i; k < i + c.length; k++) { held.add(k); shown[k] = k === i ? HOLE.repeat(Math.max(1, Math.round(r.width / space))) : ''; }
+      if (last && last.to === i && Math.abs(last.top - r.top) < 1 && r.left >= last.left) Object.assign(last, { to: i + c.length, text: last.text + c, right: r.right });
+      else pictures.push({ to: i + c.length, text: c, left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+    }
+    let cur = null, part = null;
     for (let i = 0; i < raw.length; i++) {
       range.setStart(at[i][0], at[i][1]); range.setEnd(at[i][0], at[i][1] + 1);
       const rs = range.getClientRects();
@@ -118,6 +327,10 @@
         cur.end = i; cur.left = Math.min(cur.left, rc.left); cur.right = Math.max(cur.right, rc.right);
         cur.top = Math.min(cur.top, rc.top); cur.bottom = Math.max(cur.bottom, rc.bottom);
       }
+      if (!loose) continue;
+      if (raw[i] === '\t' || held.has(i)) part = null;
+      else if (part?.line === cur) { part.end = i; part.right = rc.right; part.top = Math.min(part.top, rc.top); part.bottom = Math.max(part.bottom, rc.bottom); }
+      else parts.push(part = { line: cur, start: i, end: i, left: rc.left, right: rc.right, top: rc.top, bottom: rc.bottom });
     }
     if (!lines.length) return [];
     const tt = cs.textTransform;
@@ -127,17 +340,51 @@
       return s;
     };
     // Words beside a link or a code box can start in the middle of a line, so each line gets its own place.
-    const apart = lines.length > 1 && !(keep && lines.every((l) => l.left === lines[0].left)) &&
+    const pieces = parts.filter((p) => raw.slice(p.start, p.end + 1).trim());
+    const apart = loose || lines.length > 1 && !(keep && lines.every((l) => l.left === lines[0].left)) &&
       (cs.display === 'inline' || [...el.children].some((n) => getComputedStyle(n).display.startsWith('inline') && n.getClientRects().length));
     const extra = el.closest('[data-uic-extra]') && { extra: true };
     if (apart) {
       // A component property needs the text in one piece, so the first line remembers it.
-      const [whole] = textLines(raw, lines.slice(), el, cs, fix);
-      return lines.map((l, i) => ({ ...textLines(raw, [l], el, cs, fix)[0], ...(i ? { extra: true } : { whole }), ...extra }));
+      const [whole] = textLines(shown, lines.slice(), el, cs, fix);
+      if (held.size) whole.value = raw;
+      // Nothing but pictures: the text shows only spaces, and it stays when a property needs it.
+      const blank = held.size && !pieces.length;
+      if (blank) Object.assign(whole, { blank: true, trunc: false, align: 'left', ls: cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing), w: Math.max(...advances(cs, whole.text.split('\n'))) });
+      return [...(blank ? [{ ...whole, ...extra }] : []), ...(loose ? pieces : lines).map((l, i, all) => ({ ...textLines(shown, [l], el, cs, fix)[0], ...(i ? { extra: true } : { whole, parts: all.length }), ...extra })),
+        ...pictures.filter((p) => p.right > p.left).map((p) => pictureOf(ctx.owner ?? el, p))];
     }
-    return textLines(raw, lines, el, cs, fix).map((n) => ({ ...n, ...extra }));
+    return textLines(shown, lines, el, cs, fix).map((n) => ({ ...n, ...extra }));
   }
-  function textLines(raw, lines, el, cs, fix) {
+  // An instance shows the texts of its properties. A character that must be a picture is a space in such a text,
+  // and its picture lies over the instance.
+  function instanceTexts(el, inst, ctx) {
+    const shown = {}, pictures = [];
+    for (const n of [el, ...el.querySelectorAll('*')]) {
+      if (n.closest('svg') || !n.checkVisibility()) continue;
+      const cs = getComputedStyle(n), control = /^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName), own = [...n.childNodes].filter((c) => c.nodeType === 3);
+      const runs = own.reduce((all, c) => { if (all.at(-1)?.at(-1) === c.previousSibling && c.previousSibling) all.at(-1).push(c); else all.push([c]); return all; }, []);
+      const typed = control && !/^(checkbox|radio|range|file|hidden|button|submit|password)$/.test(n.type) && (n.tagName === 'SELECT' ? n.selectedOptions[0]?.textContent : n.value || n.placeholder);
+      if (typed) record(cs, n, typed);
+      if (!control) for (const run of runs) if (run.some((c) => c.data.trim())) record(cs, n, run.map((c) => c.data).join(''));
+      if (!pictured.size) continue;
+      for (const layers of control ? [formText(n, cs)] : runs.map((run) => textNodes(run, n, cs, ctx))) {
+        const found = layers.filter((l) => l.letters), text = layers.find((l) => l.t === 'text'), whole = text?.whole ?? text;
+        const props = found.length ? Object.keys(inst.text || {}).filter((k) => plain(inst.text[k]) === plain(whole.value)) : [];
+        for (const k of props) shown[k] = whole.text.replaceAll('\n', ' ');
+        if (props.length) pictures.push(...found.map((l) => ({ ...l, absolute: true, letters: { ...l.letters, over: true } })));
+      }
+    }
+    return [{ ...(pictures.length && { shown }) }, pictures];
+  }
+  // The picture of a few characters of an element. `raster` takes it from the page.
+  function pictureOf(el, { text, left, right, top, bottom }) {
+    const id = el.getAttribute('data-uic-text') ?? 'uic' + (++counter);
+    if (!el.hasAttribute('data-uic-text')) mark(el, 'data-uic-text', id);
+    return { t: 'frame', name: text, ...abs({ left, top, width: right - left, height: bottom - top }), children: [], absolute: false, bg: null, raster: id, letters: { left: left + scrollX, top: top + scrollY, right: right + scrollX, bottom: bottom + scrollY }, substitute: true,
+      shadow: null, radius: null, border: null, opacity: 1, clip: false, layout: null };
+  }
+  function textLines(shown, lines, el, cs, fix) {
     const drawn = face(cs.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''), cs.fontWeight);
     ascent(cs, drawn.font, drawn.weight, parseFloat(cs.fontSize));
     const pitch = parseFloat(cs.lineHeight);
@@ -146,7 +393,8 @@
       const empty = Math.round((lines[i].top - lines[i - 1].top) / pitch) - 1;
       for (let k = 0; k < empty; k++) lines.splice(i, 0, { ...lines[i], start: 0, end: -1 });
     }
-    const text = lines.map((l) => fix(raw.slice(l.start, l.end + 1))).join('\n');
+    const text = lines.map((l) => fix(shown.slice(l.start, l.end + 1).join(''))).join('\n').replaceAll(HOLE, '\u00a0');
+    record(cs, el, text);
     const left = Math.min(...lines.map((l) => l.left));
     const right = Math.max(...lines.map((l) => l.right));
     const top = lines[0].top, bottom = lines[lines.length - 1].bottom;
@@ -155,8 +403,8 @@
     // The browser counts in steps of 1/64 pixel and drops the rest, so its lines are a little closer than
     // the style says. Over many lines that is a whole pixel, so the distance is measured.
     const styled = cs.lineHeight === 'normal' ? contentH : Math.floor(parseFloat(cs.lineHeight) * 64) / 64;
-    const advance = lines.length > 1 && lines.at(-1).end >= 0 ? (lines.at(-1).top - lines[0].top) / (lines.length - 1) : styled;
-    const lh = Math.abs(advance - styled) < 0.5 ? advance : styled;
+    const pace = lines.length > 1 && lines.at(-1).end >= 0 ? (lines.at(-1).top - lines[0].top) / (lines.length - 1) : styled;
+    const lh = Math.abs(pace - styled) < 0.5 ? pace : styled;
     // The line box is centred on the glyph box of the first line.
     const lineTop = lines[0].top + (lines[0].bottom - lines[0].top - lh) / 2;
     const families = cs.fontFamily.split(',').map((f) => f.trim().replace(/^["']|["']$/g, ''));
@@ -174,13 +422,10 @@
       }
     }
     // The browser rounds glyph advances to whole pixels on Linux; the design tool uses fractional ones. The difference is spread over the
-    // letters as letter spacing (the probe copies the longhand font properties, because the font shorthand reads as an empty string when a font feature is set), so one-line text has the width the browser drew. Only small differences are corrected.
+    // letters as letter spacing, so one-line text has the width the browser drew. Only small differences are corrected.
     let lsAdd = 0;
     if (lines.length === 1 && !trunc && text.length > 1) {
-      const probe = document.createElement('span');
-      probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;text-rendering:geometricPrecision;font-family:' + cs.fontFamily + ';font-size:' + cs.fontSize + ';font-weight:' + cs.fontWeight + ';font-style:' + cs.fontStyle + ';font-stretch:' + cs.fontStretch + ';font-variation-settings:' + cs.fontVariationSettings + ';letter-spacing:' + cs.letterSpacing + ';font-feature-settings:' + cs.fontFeatureSettings + ';font-kerning:' + cs.fontKerning;
-      probe.textContent = text; document.body.append(probe);
-      const geo = probe.getBoundingClientRect().width; probe.remove();
+      const [geo] = advances(cs, [text]);
       const diff = (right - left) - geo;
       if (Math.abs(diff) >= 0.5 && Math.abs(diff) <= 0.06 * (right - left)) lsAdd = diff / text.length;
     }
@@ -236,12 +481,17 @@
       const at = box.getBoundingClientRect();
       box.style.left = left - at.left + 'px';
       box.style.top = (tag === 'TEXTAREA' ? top - el.scrollTop : top + (height - at.height) / 2) - at.top + 'px';
-      const [n] = textNodes([box.firstChild], box, getComputedStyle(box), {});
+      const [n, ...more] = textNodes([box.firstChild], box, getComputedStyle(box), { owner: el });
       if (!n) return [];
       // An input with a height of its own ignores its line height: the browser centres the letters themselves.
-      if (tag === 'INPUT' && String(el.computedStyleMap().get('height')) !== 'auto') n.ay = top + (height - n.h) / 2 + scrollY;
+      const down = tag === 'INPUT' && String(el.computedStyleMap().get('height')) !== 'auto' ? top + (height - n.h) / 2 + scrollY - n.ay : 0;
+      for (const part of [n, ...more]) {
+        part.ay += down;
+        if (part.letters) { part.letters.top += down; part.letters.bottom += down; }
+        if (part.whole) part.whole.ay += down;
+      }
       if (!text) Object.assign(n, { name: 'value', text: '', w: 0 });
-      return [{ ...n, prop: 'Value' }];
+      return [n.t === 'text' ? { ...n, prop: 'Value' } : n, ...more];
     } finally { box.remove(); }
   }
 
@@ -326,8 +576,33 @@
     }
     return out;
   }
+  // A gradient of an icon as the browser paints it on one shape: its line or circle in the pixels of the icon,
+  // and its stops with their final colours. Null for another kind of paint.
+  function gradientOf(shape, paint, svg, scale) {
+    const own = document.getElementById(/^url\("?#(.+?)"?\)/.exec(paint)?.[1]), chain = [];
+    for (let g = own; g && !chain.includes(g); g = document.getElementById(g.href.baseVal.slice(1))) {
+      if (!/^(linear|radial)Gradient$/.test(g.tagName)) return null;
+      chain.push(g);
+    }
+    const from = (name) => chain.find((g) => g.hasAttribute(name)) ?? own, stops = chain.map((g) => [...g.children].filter((n) => n.tagName === 'stop')).find((list) => list.length);
+    if (!stops || from('spreadMethod').spreadMethod.baseVal > 1) return null;
+    const box = from('gradientUnits').gradientUnits.baseVal === 2 && shape.getBBox();
+    if (box && !(box.width && box.height) || !shape.getScreenCTM()) return null;
+    // A part of the shape's box can be written as a percentage, whose own value would be a part of the window.
+    const at = (name) => { const { baseVal: v } = from(name)[name]; return !box ? v.value : v.unitType === 2 ? v.valueInSpecifiedUnits / 100 : v.valueInSpecifiedUnits; };
+    const view = svg.viewBox.baseVal, m = new DOMMatrix([scale, 0, 0, scale, -(view?.x ?? 0) * scale, -(view?.y ?? 0) * scale])
+      .multiply(svg.getScreenCTM().inverse().multiply(shape.getScreenCTM()));
+    if (box) m.multiplySelf(new DOMMatrix([box.width, 0, 0, box.height, box.x, box.y]));
+    const turned = from('gradientTransform').cloneNode().gradientTransform.baseVal.consolidate();
+    if (turned) m.multiplySelf(turned.matrix);
+    const linear = own.tagName === 'linearGradient', [x, y] = linear ? [at('x1'), at('y1')] : [at('cx'), at('cy')];
+    const [u, v] = linear ? [at('x2') - x, at('y2') - y] : [at('r'), 0];
+    // Where it starts, where it ends, and a step of the same length to its side.
+    const points = [[x, y], [x + u, y + v], [x - v, y + u]].map(([a, b]) => { const p = m.transformPoint({ x: a, y: b }); return [P(p.x), P(p.y)]; });
+    return { linear, points, stops: stops.map((s) => { const c = getComputedStyle(s); return { at: P(s.offset.baseVal), color: color(c.stopColor) ?? '#00000000', opacity: +c.stopOpacity }; }) };
+  }
   function svgSpec(el, cs) {
-    const r = el.getBoundingClientRect();
+    const r = el.getBoundingClientRect(), gradients = [], scale = el.viewBox.baseVal?.width ? r.width / el.viewBox.baseVal.width : 1;
     const clone = el.cloneNode(true), cut = [];
     const resolve = (src, dst) => {
       const s = getComputedStyle(src);
@@ -335,6 +610,14 @@
         // The painted colour may come from the style sheet, and an attribute may name the text colour.
         const paint = s[a];
         if (paint && !paint.startsWith('url')) dst.setAttribute(a, paint === 'none' ? 'none' : color(paint) || 'none');
+        // The design tool reads one colour here. It is the number of a gradient, which then takes its place.
+        const gradient = src.getTotalLength && paint?.startsWith('url') && gradientOf(src, paint, el, scale);
+        if (gradient) {
+          let opacity = +s[a + 'Opacity'];
+          for (let n = src; n !== el; n = n.parentElement) opacity *= +getComputedStyle(n).opacity;
+          gradients.push({ ...gradient, opacity: P(opacity) });
+          dst.setAttribute(a, '#' + gradients.length.toString(16).padStart(6, '0'));
+        }
       }
       for (const a of ['stroke-width', 'stroke-linecap', 'stroke-linejoin', 'opacity', 'fill-opacity', 'stroke-opacity']) {
         const value = s.getPropertyValue(a), initial = { 'stroke-width': '1px', 'stroke-linecap': 'butt', 'stroke-linejoin': 'miter' }[a] ?? '1';
@@ -355,6 +638,9 @@
       else shape.setAttribute('stroke', 'none');
     }
     for (const path of clone.querySelectorAll('path[d]')) if (/a/i.test(path.getAttribute('d'))) path.setAttribute('d', curves(path.getAttribute('d')));
+    // The design tool forgets the size of an icon at a group whose transform is empty.
+    clone.querySelectorAll('[transform=""]').forEach((n) => n.removeAttribute('transform'));
+    if (gradients.length) clone.querySelectorAll('linearGradient, radialGradient').forEach((g) => g.remove());
     for (const a of ['class', 'aria-hidden', 'role', 'style', 'data-uic']) clone.removeAttribute(a);
     for (const a of ['stroke', 'fill']) {
       if (clone.getAttribute(a) === 'currentColor') clone.setAttribute(a, color(cs.color) || 'none');
@@ -368,7 +654,7 @@
       const t = getComputedStyle(e).transform;
       if (t && t !== 'none') { const m = new DOMMatrixReadOnly(t); rot += Math.round(Math.atan2(m.b, m.a) * 180 / Math.PI); }
     }
-    return { t: 'svg', name: el.getAttribute('aria-label') || 'icon', ...abs(r), markup: clone.outerHTML, opacity: +cs.opacity, rotate: rot };
+    return { t: 'svg', name: el.getAttribute('aria-label') || 'icon', ...abs(r), markup: clone.outerHTML, opacity: +cs.opacity, rotate: rot, ...(gradients.length && { gradients }) };
   }
 
   // ---- layout fitting ------------------------------------------------------------------
@@ -422,6 +708,27 @@
   }
 
   // ---- the walker ----------------------------------------------------------------------
+  // The two tones that Chromium gives a raised or sunk border (Color::Dark and Color::Light). A colour that is not
+  // brighter than #202020 has no darker one, so both tones of it are lighter.
+  function shade(css, dark) {
+    const [r, g, b, a = 1] = css[0] === '#' ? css.slice(1).match(/../g).map((h, i) => parseInt(h, 16) / (i < 3 ? 1 : 255)) : css.match(/[\d.]+/g).map(Number);
+    const tone = (rgb, by) => { const v = Math.max(...rgb) / 255; return v ? rgb.map((c) => Math.floor(Math.max(0, Math.min(1, v + by)) / v * c / 255 * 255.99998)) : [84, 84, 84]; };
+    const own = [r, g, b], light = (rgb) => tone(rgb, 0.33);
+    const luminance = (rgb) => rgb.map((c) => c / 255).map((c) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const black = luminance(own) < 0.01446;
+    // The browser leaves a colour that is brighter than #ebebeb as it is.
+    const bright = luminance(own) > 0.8308;
+    const to = !dark && bright ? own : black ? dark ? light(own) : light(light(own)) : !dark ? light(own) : Math.min(...own) === 255 ? [171, 171, 171] : tone(own, -0.33);
+    return color(`rgba(${to.join()},${a})`);
+  }
+  // Whether the browser paints a button itself: it does while the page leaves its border and background alone.
+  function nativeButton(el, cs) {
+    if (!(el.tagName === 'BUTTON' || el.tagName === 'INPUT' && /^(button|submit|reset)$/.test(el.type)) || cs.appearance === 'none') return false;
+    const like = el.cloneNode();
+    like.style.cssText = `all:revert!important;color-scheme:${cs.colorScheme}!important`;
+    document.body.append(like);
+    try { const s = getComputedStyle(like); return ['backgroundColor', 'borderTopColor', 'borderTopStyle', 'borderTopWidth', 'borderTopLeftRadius'].every((name) => s[name] === cs[name]); } finally { like.remove(); }
+  }
   function paintOf(el, cs, r) {
     const bg = color(cs.backgroundColor);
     const bi = cs.backgroundImage !== 'none';
@@ -432,13 +739,70 @@
     // A text field without a style of its own says that it has an inset border of two pixels, and the browser draws one.
     const plain = /^(INPUT|TEXTAREA)$/.test(el.tagName || '') && cs.appearance !== 'none' && cs.borderTopStyle === 'inset' && bw.t === 2;
     if (plain) for (const k of ['t', 'r', 'b', 'l']) bw[k] = 1;
+    // The outer and the inner half of a border that looks raised or sunk. A groove is sunk and then raised.
+    const halves = !plain && { t: 'Top', r: 'Right', b: 'Bottom', l: 'Left' }, inner = { ...bc };
+    // Without a colour of its own, the browser starts from a light grey and not from the colour of the text.
+    const raised = Object.keys(halves).filter((k) => bw[k] && /^(inset|outset|groove|ridge)$/.test(cs['border' + halves[k] + 'Style'])), text = cs.color;
+    if (raised.some((k) => cs['border' + halves[k] + 'Color'] === text)) {
+      const style = el.getAttribute('style');
+      try {
+        el.style.setProperty('color', text === 'rgb(1, 2, 3)' ? '#000' : 'rgb(1, 2, 3)', 'important');
+        for (const k of raised) if (cs['border' + halves[k] + 'Color'] === cs.color) bc[k] = inner[k] = '#eeeeee';
+      } finally { style === null ? el.removeAttribute('style') : el.setAttribute('style', style); }
+    }
+    for (const k of raised) {
+      const style = cs['border' + halves[k] + 'Style'], upper = /[tl]/.test(k), dark = { inset: [upper, upper], outset: [!upper, !upper], groove: [upper, !upper], ridge: [!upper, upper] }[style];
+      if (!(bw[k] < 2 && /^(groove|ridge)$/.test(style))) [bc[k], inner[k]] = dark.map((d) => shade(bc[k], d));
+    }
     const hasB = bw.t || bw.r || bw.b || bw.l;
-    const bcol = bc.t || bc.r || bc.b || bc.l;
+    const bcol = bc.t || bc.r || bc.b || bc.l, shown = ['t', 'r', 'b', 'l'].filter((k) => bw[k]).map((k) => bc[k]);
     const radius = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map((c) => Math.min(parseFloat(cs['border' + c + 'Radius']) || 0, Math.min(r.width, r.height) / 2));
     return {
       bg, rasterBg: bi, shadow: shadows(cs.boxShadow), radius: radius.some((v) => v) ? radius.map(R) : plain ? [1, 1, 1, 1] : null,
       border: hasB ? { w: bw, color: (bw.t && bc.t) || (bw.r && bc.r) || (bw.b && bc.b) || (bw.l && bc.l) || bcol } : null,
+      colors: !plain && ['t', 'r', 'b', 'l'].some((k) => bw[k] && (bc[k] !== shown[0] || inner[k] !== shown[0])) ? [bc, inner] : null,
     };
+  }
+  // A border whose sides have several colours, as one shape for each run of sides of the same colour. The browser
+  // cuts two sides apart on the line from the outer corner to the inner one.
+  function sides(r, { border: { w }, radius, colors: [outer, inner] }) {
+    const left = Math.round(r.left + scrollX), top = Math.round(r.top + scrollY), W = Math.round(r.right + scrollX) - left, H = Math.round(r.bottom + scrollY) - top;
+    if (['t', 'r', 'b', 'l'].every((k) => !w[k] || outer[k] === inner[k])) return [ring(left, top, W, H, w, radius, outer)];
+    const half = { t: Math.ceil(w.t / 2), r: Math.floor(w.r / 2), b: Math.floor(w.b / 2), l: Math.ceil(w.l / 2) }, rest = Object.fromEntries(Object.keys(w).map((k) => [k, w[k] - half[k]]));
+    return [ring(left, top, W, H, half, radius, outer), ring(left + half.l, top + half.t, W - half.l - half.r, H - half.t - half.b, rest, radius?.map((v) => Math.max(0, v - half.t)), inner)];
+  }
+  function ring(left, top, W, H, w, radius, colors) {
+    const corners = [[0, 0, 1, 1, w.l, w.t], [W, 0, -1, 1, w.r, w.t], [W, H, -1, -1, w.r, w.b], [0, H, 1, -1, w.l, w.b]].map(([x, y, sx, sy, wx, wy], i) => {
+      const q = radius?.[i] ?? 0, round = q > wx && q > wy, at = (a, b) => [P(x + sx * a), P(y + sy * b)];
+      // Where the line of the cut meets a corner that starts `a` and `b` further in.
+      const cut = (a, b) => {
+        if (!wx && !wy) return at(a, b);
+        const A = (wx / (q - a)) ** 2 + (wy / (q - b)) ** 2, B = q * wx / (q - a) ** 2 + q * wy / (q - b) ** 2, C = (q / (q - a)) ** 2 + (q / (q - b)) ** 2 - 1;
+        const t = (B - Math.sqrt(Math.max(0, B * B - A * C))) / A;
+        return at(t * wx, t * wy);
+      };
+      return { outer: { cut: q ? cut(0, 0) : at(0, 0), flat: at(q, 0), up: at(0, q), arc: [q, q] },
+        inner: { cut: round ? cut(wx, wy) : at(wx, wy), flat: at(round ? q : wx, wy), up: at(wx, round ? q : wy), arc: round ? [q - wx, q - wy] : [0, 0] } };
+    });
+    const names = ['t', 'r', 'b', 'l'], paint = names.map((k) => w[k] ? colors[k] : null), start = Math.max(0, paint.findIndex((c, i) => c !== paint[(i + 3) % 4]));
+    // The design tool draws a translucent colour of a shape solid, so all colours go beside the shapes then.
+    const paints = [], clear = paint.some((c) => c?.length > 7);
+    let shapes = '';
+    for (let i = start; i < start + 4;) {
+      let end = i + 1;
+      while (end < start + 4 && paint[end % 4] === paint[i % 4]) end++;
+      // Along the outer edge from corner to corner, and back along the inner one. The sides 0 and 2 lie flat.
+      const corner = (n, edge) => corners[n % 4][edge], touch = (n, side, edge) => corner(n, edge)[side % 2 ? 'up' : 'flat'];
+      const arc = (n, edge, turn, to) => `A${corner(n, edge).arc.join(' ')} 0 0 ${turn} ${to.join(' ')}`;
+      let d = `M${corner(i, 'outer').cut.join(' ')}`, back = `L${corner(end, 'inner').cut.join(' ')}`;
+      for (let k = i; k < end; k++) d += arc(k, 'outer', 1, touch(k, k, 'outer')) + `L${touch(k + 1, k, 'outer').join(' ')}`;
+      for (let k = end - 1; k >= i; k--) back += arc(k + 1, 'inner', 0, touch(k + 1, k, 'inner')) + `L${touch(k, k, 'inner').join(' ')}`;
+      d += arc(end, 'outer', 1, corner(end, 'outer').cut) + back + arc(i, 'inner', 0, corner(i, 'inner').cut) + 'Z';
+      if (paint[i % 4] && clear) paints.push({ color: paint[i % 4] });
+      if (paint[i % 4]) shapes += `<path d="${curves(d)}" fill="${clear ? '#' + paints.length.toString(16).padStart(6, '0') : paint[i % 4]}"/>`;
+      i = end;
+    }
+    return { t: 'svg', name: 'border', ax: left, ay: top, w: W, h: H, absolute: true, edges: w, ...(clear && { gradients: paints }), markup: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${shapes}</svg>` };
   }
 
   // Every change to the page, so that restore() can take it back.
@@ -447,6 +811,40 @@
     const was = el.getAttribute(name);
     el.setAttribute(name, value);
     undo.push(() => was === null ? el.removeAttribute(name) : el.setAttribute(name, was));
+  }
+
+  // Use the component walk so that flattened wrappers, form values and pseudo-elements
+  // have the same places in the tree as in the master. Keep only local measurements.
+  function instanceBoxes(el, inst) {
+    const saved = values, before = undo.length;
+    values = new Set(Object.values(inst.text || {}).map(plain));
+    function boxes(nodes, left, top) {
+      return nodes.filter(n => !n.blank || values.has(plain(n.value))).map(n => {
+        const box = { t: n.t, x: P(n.ax - left), y: P(n.ay - top), w: n.w, h: n.h };
+        if (n.t === 'text') {
+          box.text = n.text;
+          // Only a property combines the pieces. The stored layer knows if it is bound.
+          if (n.whole) {
+            box.whole = boxes([n.whole], left, top)[0];
+            box.parts = n.parts;
+          }
+          box.align = n.align;
+          box.trunc = n.trunc;
+          if (n.text.includes('\n')) box.wrapped = n.text;
+        }
+        if (n.letters || n.unseen) box.picture = true;
+        if (n.children?.length) box.children = boxes(n.children, n.ax, n.ay);
+        return box;
+      });
+    }
+    try {
+      const nodes = walk(el, { root: el, measuring: true, clip: null });
+      const root = nodes.length === 1 ? nodes[0] : { ...abs(el.getBoundingClientRect()), children: nodes };
+      return boxes(root.children || [], root.ax, root.ay);
+    } finally {
+      values = saved;
+      window.uiCapture.restore(before);
+    }
   }
 
   function walk(el, ctx) {
@@ -461,9 +859,13 @@
     if (cs.display !== 'contents' && !intersects(r, ctx.clip)) return [];
     if (tag === 'svg' || tag === 'SVG') return [svgSpec(el, cs)];
     const abspos = cs.position === 'absolute' || cs.position === 'fixed';
-    const inst = instances.get(el);
+    // A screen-reader label clipped to an empty rectangle paints no letters.
+    if (ctx.measuring && !ctx.unseen && (abspos && cs.clip === 'rect(0px, 0px, 0px, 0px)' || cs.clipPath === 'inset(50%)')) return walk(el, { ...ctx, unseen: true }).map((n) => ({ ...n, unseen: true }));
+    const inst = !ctx.measuring && instances.get(el);
     if (inst) {
-      return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, ...abs(r), absolute: abspos }];
+      const [shown, pictures] = instanceTexts(el, inst, ctx);
+      const boxes = instanceBoxes(el, inst);
+      return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, boxes, ...shown, ...abs(r), absolute: abspos }, ...pictures];
     }
     if (tag === 'IMG') {
       let src = null;
@@ -481,10 +883,17 @@
     const opacity = +cs.opacity;
     const clips = ['hidden', 'auto', 'scroll', 'clip'].includes(cs.overflowX) || ['hidden', 'auto', 'scroll', 'clip'].includes(cs.overflowY);
     const isFlex = cs.display === 'flex' || cs.display === 'inline-flex';
-    const visual = p.bg || p.rasterBg || p.shadow || p.border || opacity < 1;
+    // What a script painted and what another document shows are no elements of this page, so they are pictures. The
+    // frame of a page that could not be opened is hidden, and has none. One that is not known to have loaded stays
+    // empty, and the placement check names it.
+    const unloaded = tag === 'IFRAME' && el.hasAttribute('data-uic-unloaded');
+    const embedded = tag === 'CANVAS' || tag === 'IFRAME' && !unloaded && cs.visibility !== 'hidden';
+    const visual = embedded || unloaded || p.bg || p.rasterBg || p.shadow || p.border || opacity < 1;
     const childClip = clips ? { left: Math.max(r.left, ctx.clip ? ctx.clip.left : -1e9), right: Math.min(r.right, ctx.clip ? ctx.clip.right : 1e9), top: Math.max(r.top, ctx.clip ? ctx.clip.top : -1e9), bottom: Math.min(r.bottom, ctx.clip ? ctx.clip.bottom : 1e9) } : ctx.clip;
     // An icon font glyph or an emoji (private-use or pictographic characters only) cannot be drawn by the design tool: keep it as a picture of the element.
-    if (!el.children.length && /^[\uE000-\uF8FF\p{Extended_Pictographic}\uFE0F\u200D\s]+$/u.test(el.textContent) && el.textContent.trim()) {
+    // One that a property holds is a text all the same.
+    const iconic = !el.children.length && /^[\uE000-\uF8FF\p{Extended_Pictographic}\uFE0F\u200D\s]+$/u.test(el.textContent) && el.textContent.trim(), icon = iconic && values.has(plain(iconic));
+    if (iconic && !icon) {
       const f = { t: 'frame', name: 'icon', ...abs(r), children: [], absolute: false, bg: null, raster: 'uic' + (++counter), substitute: true, shadow: null, radius: null, border: null, opacity: 1, clip: false, layout: null };
       mark(el, 'data-uic', f.raster); mark(el, 'data-uic-icon', '1');
       return [f];
@@ -494,7 +903,7 @@
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') kids.push(...formText(el, cs));
     else {
       let run = [];
-      const flush = () => { if (run.length) kids.push(...textNodes(run, el, cs, ctx)); run = []; };
+      const flush = () => { if (run.length) kids.push(...textNodes(run, el, cs, ctx).map((n) => icon && n.t === 'text' ? { ...n, icon } : n)); run = []; };
       for (const n of el.childNodes) {
         if (n.nodeType === 3) run.push(n);
         else if (n.nodeType === 1) {
@@ -538,6 +947,9 @@
       }
       p.border = null;
     }
+    const native = p.border && !p.rasterBg && nativeButton(el, cs);
+    const edged = p.border && p.colors && !native;
+    if (edged) { kids.unshift(...sides(r, p)); p.border = null; }
     if (cs.display === 'list-item') kids.push(...marker(el, cs, r));
     const keep = visual || clips || isFlex && kids.length > 1 || tag === 'BUTTON' || tag === 'INPUT' || el === ctx.root || el.hasAttribute('data-name');
     const paintOrder = () => { if (kids.some((k) => k.paint)) { const order = new Map(kids.map((k, i) => [k, i])); kids.sort((a, b) => ((a.paint || 0) - (b.paint || 0)) || order.get(a) - order.get(b)); } };
@@ -559,10 +971,18 @@
     // The arrow of a list that the browser paints itself has no style either, and its picture holds the box too.
     const list = tag === 'SELECT' && cs.appearance !== 'none';
     if (list) f.border = f.radius = f.bg = null;
-    if (p.rasterBg || list) {
+    if (native) {
+      f.native = 'uic' + (++counter);
+      mark(el, 'data-uic', f.native);
+    }
+    // A picture of the box must not hold the border that its own layers draw.
+    if (edged) f.edged = true;
+    if (unloaded) f.unloaded = true;
+    if (embedded || unloaded) f.name = el.getAttribute('aria-label') || el.title || f.name;
+    if (p.rasterBg || list || embedded) {
       f.raster = 'uic' + (++counter);
       // An image file that the page shows is an image in the drawing too. Anything else is a stand-in for a drawing.
-      f.substitute = list || /gradient\(|paint\(|element\(/.test(cs.backgroundImage);
+      f.substitute = list || embedded || /gradient\(|paint\(|element\(/.test(cs.backgroundImage);
       mark(el, 'data-uic', f.raster);
     }
     // The two lines in the corner of a text area that a person can pull larger.
@@ -599,7 +1019,14 @@
     const w = parseFloat(cs.outlineWidth), c = cs.outlineStyle !== 'none' && color(cs.outlineColor);
     if (cs.outlineStyle === 'none' || !(w > 0) || !c) return [];
     const off = Math.max(-Math.min(r.width, r.height) / 2, parseFloat(cs.outlineOffset) || 0);
-    return [around(r, paintOf(el, cs, r), off, w, c, 'outline')];
+    const p = paintOf(el, cs, r);
+    // The browser's own ring around a button that it paints itself lies on the border and is two pixels wide, with a
+    // white line around it on a light page.
+    if (cs.outlineStyle === 'auto' && nativeButton(el, cs)) {
+      const own = { ...p, radius: [2.5, 2.5, 2.5, 2.5] };
+      return [...(cs.colorScheme.includes('dark') ? [] : [around(r, own, off, 1, '#ffffff', 'outline')]), around(r, own, off - 2, 2, c, 'outline')];
+    }
+    return [around(r, p, off, w, c, 'outline')];
   }
   function around(r, p, off, w, c, name) {
     const out = off + w;
@@ -608,33 +1035,92 @@
       border: { w: { t: w, r: w, b: w, l: w }, color: c }, opacity: 1, clip: false, layout: null };
   }
 
+  // The two numbers of every item of a list: the browser's own, and the one of `counter(list-item)`. In Chromium
+  // that counter ignores `value` and the length of a reversed list. One capture reads each list once.
+  let numbers = new WeakMap();
+  function numbersOf(list) {
+    if (numbers.has(list)) return numbers.get(list);
+    const items = [...list.children].filter((n) => getComputedStyle(n).display === 'list-item'), step = list.reversed ? -1 : 1, all = new Map();
+    let n = list.reversed && !list.hasAttribute('start') ? items.length : list.start ?? 1, counter = list.reversed && !list.hasAttribute('start') ? 0 : n;
+    for (const item of items) { if (item.tagName === 'LI' && item.hasAttribute('value')) n = item.value; all.set(item, [n, counter]); n += step; counter += step; }
+    numbers.set(list, all);
+    return all;
+  }
+
+  // The number of a list item in a style, or null for a style that has another kind of mark.
+  function itemNumber(el, type, counter = 0) {
+    const list = el.parentElement;
+    if (!/^(OL|UL|MENU)$/.test(list?.tagName)) return null;
+    const n = numbersOf(list).get(el)?.[counter];
+    const letters = (first, count) => { let out = ''; for (let v = n; v > 0; v = Math.floor((v - 1) / count)) out = String.fromCodePoint(first.codePointAt(0) + (v - 1) % count) + out; return out; };
+    const roman = () => { let v = n, out = ''; for (const [sign, value] of [['m', 1000], ['cm', 900], ['d', 500], ['cd', 400], ['c', 100], ['xc', 90], ['l', 50], ['xl', 40], ['x', 10], ['ix', 9], ['v', 5], ['iv', 4], ['i', 1]]) for (; v >= value; v -= value) out += sign; return out; };
+    const plain = type === 'decimal' || !/^((lower|upper)-(alpha|latin|roman)|decimal-leading-zero)$/.test(type) ? type === 'decimal' && String(n)
+      : type === 'decimal-leading-zero' ? (n < 0 ? '-' : '') + String(Math.abs(n)).padStart(2, '0')
+      : n < 1 || /roman/.test(type) && n > 3999 ? String(n) : /roman/.test(type) ? roman() : letters('a', 26);
+    return plain ? /^upper/.test(type) ? plain.toUpperCase() : plain : null;
+  }
+
+  // The text of the mark of a list style, with the space after it.
+  function listMark(el, type) {
+    if (/^"/.test(type)) return type.slice(1, -1).replace(/\\(.)/g, '$1');
+    const number = itemNumber(el, type);
+    return number && number + '. ';
+  }
+
+  // The text that the page itself gives a mark: quoted parts and the number of the item. Null for any other content.
+  function ownMark(el, content) {
+    let text = '';
+    for (const [part, quoted, style] of content.matchAll(/"((?:[^"\\]|\\.)*)"|counter\(list-item(?:, ([\w-]+))?\)|\S+/g)) {
+      // Only the text for a screen reader comes after a slash.
+      if (part === '/') break;
+      const piece = quoted !== undefined ? quoted.replace(/\\(.)/g, '$1') : part.startsWith('counter(list-item') ? itemNumber(el, style || 'decimal', 1) : null;
+      if (piece === null) return null;
+      text += piece;
+    }
+    return text;
+  }
+
   // The mark of a list item has no box that a script can read. Its place follows Chromium's own rule for the font.
   function marker(el, cs, r) {
-    const ms = getComputedStyle(el, '::marker'), type = cs.listStyleType, ink = color(ms.color) || '#000000';
-    if (type === 'none' || cs.listStyleImage !== 'none' || cs.listStylePosition !== 'outside' || ms.content === 'none') return [];
+    const ms = getComputedStyle(el, '::marker'), own = ms.content === 'normal' ? null : ownMark(el, ms.content), type = own === null ? cs.listStyleType : '', ink = color(ms.color);
+    const inside = cs.listStylePosition !== 'outside', rtl = cs.direction === 'rtl';
+    // The page can give the mark a text of its own, which may be empty. One that cannot be read keeps the number of the list.
+    if (!ink || own === null && (ms.content === 'none' || type === 'none' || cs.listStyleImage !== 'none')) return [];
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let first; while ((first = walker.nextNode()) && !first.data.trim());
     if (!first) return [];
     const range = document.createRange(), at = first.data.search(/\S/);
     range.setStart(first, at); range.setEnd(first, at + 1);
-    const line = range.getBoundingClientRect(), size = parseFloat(ms.fontSize), font = face(cs.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''), ms.fontWeight);
+    const line = range.getBoundingClientRect(), size = parseFloat(ms.fontSize), font = face(ms.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''), ms.fontWeight);
     ascent(ms, font.font, font.weight, size);
     const [up, down] = ascents[[font.font, font.weight, ms.fontStyle === 'italic' ? 'italic' : 'normal', R(size)].join('|')];
-    const left = r.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth) + scrollX, base = line.top + (line.height - up - down) / 2 + scrollY;
+    const left = r.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth) + scrollX, right = r.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth) + scrollX;
+    const base = line.top + (line.height - up - down) / 2 + scrollY;
     const third = Math.floor(up * 2 / 3), dot = Math.floor((third + 1) / 2);
     if (['disc', 'circle', 'square'].includes(type)) {
-      return [{ t: 'frame', name: 'marker', ax: left - third - 7, ay: base + Math.floor(3 * (up - third) / 2), w: dot, h: dot, children: [], absolute: true,
+      if (inside) return [];
+      return [{ t: 'frame', name: 'marker', ax: rtl ? right + third + 7 - dot : left - third - 7, ay: base + Math.floor(3 * (up - third) / 2), w: dot, h: dot, children: [], absolute: true,
         bg: type === 'circle' ? null : ink, border: type === 'circle' ? { w: { t: 1, r: 1, b: 1, l: 1 }, color: ink } : null,
         radius: type === 'square' ? null : [dot / 2, dot / 2, dot / 2, dot / 2], shadow: null, raster: null, opacity: 1, clip: false, layout: null }];
     }
-    if (type !== 'decimal' || !/^(OL|UL)$/.test(el.parentElement?.tagName)) return [];
-    let n = el.parentElement.start ?? 1;
-    for (const item of el.parentElement.children) { if (item.tagName !== 'LI') continue; if (item.hasAttribute('value')) n = item.value; if (item === el) break; n++; }
-    const c = document.createElement('canvas').getContext('2d');
-    c.font = `${ms.fontStyle} ${ms.fontWeight} ${ms.fontSize} ${ms.fontFamily}`;
-    const text = n + '.', lh = up + down;
-    return [{ t: 'text', name: text, text, extra: true, trunc: false, ax: left - c.measureText(text + ' ').width, ay: base, w: c.measureText(text).width, h: lh, lines: 1, absolute: true,
-      ...font, families: cs.fontFamily.split(',').map((x) => x.trim().replace(/^["']|["']$/g, '')), size, italic: ms.fontStyle === 'italic', lh, ls: 0, color: ink, align: 'left', deco: null, features: features(ms) }];
+    // Inside the item the mark stands before the first word, unless a block of its own holds that word.
+    for (let a = first.parentElement; inside && a !== el; a = a.parentElement) if (getComputedStyle(a).display !== 'inline') return [];
+    const whole = own ?? listMark(el, type), mark = whole?.trim();
+    if (!mark || inside && rtl) return [];
+    record(ms, el, mark);
+    // The browser gives the digits of a mark one width, whatever the font of the list says.
+    const [all, w] = advances(ms, [whole, whole.trimEnd()], 'word-spacing'), lh = up + down;
+    // From right to left, the point is on the left of the number.
+    const text = rtl && whole !== mark ? mark.replace(/^(.*)\.$/, '.$1') : mark, ax = inside ? line.left + scrollX - all : rtl ? right + all - w : left - all;
+    // A mark with a character whose font the drawing cannot have is one picture.
+    const holes = pictured.get(lookOf(ms, el));
+    if (holes && characters(mark).some(([c]) => holes.has(c))) {
+      const picture = pictureOf(el, { text, left: ax - scrollX, right: ax + w - scrollX, top: base - scrollY, bottom: base + lh - scrollY });
+      return [{ ...picture, absolute: true, letters: { ...picture.letters, mark: ms.color } }];
+    }
+    return [{ t: 'text', name: text, text, extra: true, trunc: false, ax, ay: base, w, h: lh, lines: 1, absolute: true,
+      ...font, families: ms.fontFamily.split(',').map((x) => x.trim().replace(/^["']|["']$/g, '')), size, italic: ms.fontStyle === 'italic', lh, ls: ms.letterSpacing === 'normal' ? 0 : parseFloat(ms.letterSpacing),
+      color: ink, align: 'left', deco: null, features: features(ms) }];
   }
 
   // Turn ::before and ::after boxes into elements, so that they are measured like any other box. A box stays
@@ -691,6 +1177,12 @@
         (focus ? '' : ':focus:not(:focus-visible){outline:none!important}');
       document.head.appendChild(st);
       undo.push(() => st.remove());
+      // A page of the same origin inside this one stands still as well. The capture has it as a picture.
+      for (const frame of document.querySelectorAll('iframe')) if (frame.contentDocument?.documentElement) {
+        const still = st.cloneNode(true);
+        frame.contentDocument.documentElement.append(still);
+        undo.push(() => still.remove());
+      }
       // A program that puts a text together from parts leaves a node for each part, and the browser starts
       // each part on a step of its own. The drawing holds one text, so the picture shows one as well.
       document.body.normalize();
@@ -700,6 +1192,7 @@
     clearInstances() { instances.clear(); },
     ascents,
     /** Takes back what the capture changed on the page. Text that a program put in parts stays joined. */
+    changes: () => undo.length,
     restore(to = 0) { while (undo.length > to) undo.pop()(); },
     /** What an element and everything visible in it paints, with shadows, outlines and overflow, in the window. */
     ink(root) {
@@ -744,6 +1237,7 @@
     },
     /** Capture an element as one node tree. The root is placed at 0,0. */
     node(el, opts = {}) {
+      numbers = new WeakMap();
       if (opts.viewport) {
         const W = Math.max(innerWidth, document.documentElement.scrollWidth);
         const H = Math.max(innerHeight, document.documentElement.scrollHeight);
@@ -754,7 +1248,7 @@
         const root = { t: 'frame', name: opts.name || 'page', ax: 0, ay: 0, w: W, h: H, children: kids, bg: bgc, clip: true, opacity: 1, layout: null, absolute: false };
         for (const k of kids) k.absolute = true;
         relativize(root, 0, 0); root.x = 0; root.y = 0;
-        (function clean(n) { delete n.extra; delete n.whole; (n.children || []).forEach(clean); })(root);
+        (function clean(n) { delete n.extra; delete n.whole; delete n.parts; n.children = n.children?.filter((c) => !c.blank); (n.children || []).forEach(clean); })(root);
         return root;
       }
       const r = el.getBoundingClientRect();
@@ -770,13 +1264,19 @@
       if (opts.name) root.name = opts.name;
       return root;
     },
-    /** A component definition: the node tree plus the text layers that become component properties. */
-    component(el, name, variant, textProps = {}) {
-      const spec = this.node(el, { name: variantName(variant) });
+    /** A component definition: the node tree plus the text layers that become component properties. An icon
+     *  of letters is a text only when `defaults` has it as the value of a property. */
+    component(el, name, variant, textProps = {}, defaults = {}) {
+      values = new Set(Object.values(defaults).map(plain));
+      let spec;
+      try { spec = this.node(el, { name: variantName(variant) }); } finally { values = new Set(); }
       const flat = []; (function f(n) { flat.push(n); (n.children || []).forEach(f); })(spec);
-      const texts = flat.filter((n) => n.t === 'text' && !n.extra);
+      const texts = flat.filter((n) => n.t === 'text' && !n.extra && !n.icon), icons = flat.filter((n) => n.icon);
+      let before = 0;
       for (const [prop, index] of Object.entries(textProps)) {
-        const n = texts[index];
+        const icon = icons.findIndex((n) => prop in defaults && plain(n.value ?? n.text) === plain(defaults[prop]));
+        if (icon >= 0) before++;
+        const n = icon >= 0 ? icons.splice(icon, 1)[0] : texts[index - before];
         if (!n) continue;
         if (n.whole) {
           // The property holds the whole text, so its other lines are part of it again.
@@ -788,10 +1288,63 @@
         }
         n.prop = prop;
       }
-      for (const n of flat) { delete n.extra; delete n.whole; }
+      for (const n of flat) { delete n.extra; delete n.whole; delete n.parts; delete n.icon; n.children = n.children?.filter((c) => !c.blank || c.prop); }
       return { t: 'component', component: name, variant, spec, nodes: count(spec) };
     },
     count,
+    /** The styles of the text of the last captures, each with the characters that it shows. */
+    letters: () => [...letters.values()].map((look) => ({ ...look, text: [...look.text] })),
+    /** Characters that become pictures from now on: [the key of the style, the characters]. */
+    picture(list) { for (const [key, text] of list) pictured.set(key, new Set([...pictured.get(key) ?? [], ...text])); },
+    /** Puts texts on the page, each in a style and out of sight, for a question about their fonts. */
+    probe(texts) {
+      const box = document.createElement('div');
+      box.style.cssText = 'all:initial;position:absolute;left:0;top:0;visibility:hidden';
+      for (const { css, lang, text, family } of texts) {
+        const one = document.createElement('span');
+        one.setAttribute('data-uic-probe', '');
+        one.lang = lang;
+        for (const [name, value] of css) one.style.setProperty(name, value);
+        if (family) one.style.fontFamily = JSON.stringify(family);
+        one.textContent = text;
+        box.append(one);
+      }
+      document.body.append(box);
+      // The browser answers with nothing for a text that has no place yet.
+      box.getBoundingClientRect();
+      undo.push(() => box.remove());
+    },
+    /** Characters that no font of the machine has: the browser itself shows the box of a missing letter. */
+    unknown() {
+      const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), out = [];
+      c.canvas.width = c.canvas.height = 48;
+      const look = (text) => { c.clearRect(0, 0, 48, 48); c.fillText(text, 8, 32); return new Uint32Array(c.getImageData(0, 0, 48, 48).data.buffer); };
+      for (const { key, families, weight, italic, text } of letters.values()) {
+        c.font = `${italic ? 'italic ' : ''}${weight} 24px ${families.map((f) => /^[\w-]+$/.test(f) ? f : JSON.stringify(f)).join()}`;
+        const box = look('\u{10fffd}'), missing = [...text].filter((t) => [...t].some((one) => one > '\u024f' && /[^\s\p{Default_Ignorable_Code_Point}]/u.test(one) && look(one).every((v, i) => v === box[i])));
+        if (missing.length) out.push([key, missing]);
+      }
+      return out;
+    },
+    subset, COMMON,
+    /** Runs on an empty page: the outlines of characters from the font files of the machine. */
+    async outlines(wanted) {
+      const files = await queryLocalFonts({ postscriptNames: [...new Set(wanted.map((w) => w.font))] }), read = new Map();
+      const base64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(s); };
+      const out = [];
+      for (const { font, text, bold, italic, whole } of wanted) {
+        const file = files.find((f) => f.postscriptName === font);
+        try {
+          if (file && !read.has(font)) {
+            const blob = await file.blob();
+            read.set(font, blob.size <= 32 << 20 ? await blob.arrayBuffer() : null);
+          }
+          const bytes = read.get(font) && subset(read.get(font), font, text, bold, italic, whole);
+          out.push(bytes ? base64(bytes) : null);
+        } catch { out.push(null); }
+      }
+      return out;
+    },
   };
   function variantName(v) { return Object.entries(v).map(([k, x]) => `${k}=${x}`).join(', '); }
 })();

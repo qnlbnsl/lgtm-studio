@@ -3,6 +3,7 @@
 // and the letters blur. Here the picture is the browser's: the same pixels around the same box.
 import { headlessRenderer, initCanvasKit } from '@open-pencil/core/io/formats/raster';
 import { hasItalic } from './ui-fonts.mjs';
+import { applyGradientFill } from '../core/dist/canvas/fills.js';
 import { vectorStrokePaths } from '../core/dist/canvas/strokes/dispatch.js';
 import { shapeText } from '../core/dist/canvas/text/shape.js';
 
@@ -198,7 +199,7 @@ function lines(ck, renderer) {
   const own = renderer.renderShapeUncached;
   renderer.renderShapeUncached = function (canvas, node, graph) {
     const plain = node.type === 'VECTOR' && node.cornerRadius === 0 && node.strokes.every(s =>
-      s.align === 'CENTER' && !s.dashPattern?.length && (!s.type || s.type === 'SOLID') && ['NONE', 'ROUND', 'SQUARE'].includes(s.cap ?? node.strokeCap));
+      s.align === 'CENTER' && !s.dashPattern?.length && (!s.type || /^(SOLID|GRADIENT_(LINEAR|RADIAL))$/.test(s.type)) && ['NONE', 'ROUND', 'SQUARE'].includes(s.cap ?? node.strokeCap));
     const paths = plain && node.strokes.length ? vectorStrokePaths(this, node) : null;
     if (!paths) return own.call(this, canvas, node, graph);
     own.call(this, canvas, { ...node, strokes: [], strokeGeometry: [] }, graph);
@@ -207,6 +208,8 @@ function lines(ck, renderer) {
     paint.setStyle(ck.PaintStyle.Stroke);
     for (const s of node.strokes) if (s.visible) {
       paint.setColor(ck.Color4f(s.color.r, s.color.g, s.color.b, s.opacity));
+      paint.setShader(null);
+      if (s.type?.startsWith('GRADIENT') && !applyGradientFill(this, s, node, graph, paint)) continue;
       paint.setStrokeWidth(s.weight);
       paint.setStrokeMiter(node.strokeMiterLimit);
       paint.setStrokeCap(ck.StrokeCap[{ ROUND: 'Round', SQUARE: 'Square' }[s.cap ?? node.strokeCap] ?? 'Butt']);

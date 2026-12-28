@@ -99,33 +99,27 @@ test('the lead writes the requirements while nothing waits for the owner', async
   await expect(view.getByRole('button', { name: 'Approve requirements and start import' })).toHaveCount(0);
 });
 
-test('the Import lead and the review buttons follow readiness without a new chat message', async ({ page, studio }) => {
+test('the review buttons follow readiness, and the chat of the Import lead shows none', async ({ page, studio }) => {
   saveExtras(studio, false);
   await open(page, studio, '/center/extras');
   await page.getByRole('button', { name: 'Import lead', ...exact }).click();
   const talk = page.locator('.mc-talk');
-  const text = "We're done preparing the import. You can review the deliverables here.";
-  const message = talk.getByText(text, exact);
   const review = (selector: string) => page.locator(selector).getByRole('button', { name: 'Review deliverables', ...exact });
   await expect(talk).toBeVisible();
-  await expect(message).toHaveCount(0);
   await expect(review('.mc-talk')).toHaveCount(0);
   await expect(review('.ex-foot')).toBeDisabled();
   saveExtras(studio, true);
-  await expect(message).toBeVisible();
-  await expect(review('.mc-talk')).toHaveClass(/primary/);
   await expect(review('.ex-foot')).toBeEnabled();
+  await expect(review('.mc-talk')).toHaveCount(0);
   saveExtras(studio, false);
-  await expect(message).toHaveCount(0);
   await expect(review('.mc-talk')).toHaveCount(0);
   await expect(review('.ex-foot')).toBeDisabled();
   saveExtras(studio, true);
-  await review('.mc-talk').click();
+  await review('.ex-foot').click();
   await expect(page).toHaveURL(new RegExp(`#${root}/deliverables$`));
 
   await goTo(page, root + '/conversation/' + id + '-s1');
   await expect(page.getByText('Explorer 1', exact).first()).toBeVisible();
-  await expect(page.getByText(text, exact)).toHaveCount(0);
   await goTo(page, root + '/center/discover');
   await expect(page.locator('.dc-next .primary')).toHaveText('Review deliverables');
   await review('.dc-next').click();
@@ -133,12 +127,12 @@ test('the Import lead and the review buttons follow readiness without a new chat
   stage(studio, 'import', { ...written, agreed: true, agreedRevision: 2 });
   await goTo(page, root + '/center');
   await expect(review('.ip-scope')).toHaveClass(/primary/);
-  await expect(message).toBeVisible();
+  await expect(review('.mc-talk')).toHaveCount(0);
   // Refused previews take the confirmation back during the work. Approved deliverables stay open.
   saveExtras(studio, false);
   await expect(page.getByText('Deliverables not ready.', exact)).toHaveCount(0);
   await expect(review('.ip-scope')).toHaveClass(/primary/);
-  await expect(message).toBeVisible();
+  await expect(review('.mc-talk')).toHaveCount(0);
   await review('.ip-scope').click();
   await expect(page).toHaveURL(new RegExp(`#${root}/deliverables$`));
 });

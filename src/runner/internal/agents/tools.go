@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/browsercommand"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
@@ -589,6 +590,16 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 	if len(bytes.TrimSpace(raw)) == 0 || string(bytes.TrimSpace(raw)) == "null" {
 		raw = json.RawMessage("{}")
 	}
+	if name == "capture_ui_page" || name == "check_ui_item" {
+		op := &linkv1.OpenPencilRequest{Operation: "call", Tool: name, ArgumentsJson: string(raw)}
+		list, ok := agentactions.ParseUIList(op)
+		if !ok {
+			return nil, "Give list_id and up to 128 distinct states, with preview_id and a script per state for capture. To read, give only list_id or detail_key and optionally offset."
+		}
+		compact, _ := json.Marshal(list)
+		op.ArgumentsJson = string(compact)
+		return &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_Openpencil{Openpencil: op}}, ""
+	}
 	if slices.Contains(architectureToolNames, name) {
 		return architectureToolRequest(name, raw)
 	}
@@ -652,6 +663,13 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		request, refusal := boardToolRequest(name, raw)
 		if refusal == "" && !browsercommand.Valid(request.GetBrowserTab()) {
 			return nil, "Use open, read, click, fill, scroll or navigate with the arguments for that action."
+		}
+		return request, refusal
+	}
+	if name == "openpencil" {
+		request, refusal := boardToolRequest(name, raw)
+		if agentactions.UIListTool(request.GetOpenpencil()) != "" {
+			return nil, "Call the named interface tool directly."
 		}
 		return request, refusal
 	}
@@ -1225,6 +1243,19 @@ func mockupToolDefinitions(str func(string) map[string]any,
 		"defaults":  list(64, uiText, "Component defaults in text layer order."),
 		"instances": list(128, record(map[string]any{"selector": str("A selector for matching placements."), "key": uiKey, "overrides": list(64, uiText, "Only explicitly overridden properties.")}, "selector", "key"), "Placements of drawn components on this screen."),
 	}, "route")
+	uiList := func(capture bool) map[string]any {
+		state := record(map[string]any{"key": uiKey}, "key")
+		if capture {
+			state = record(map[string]any{"key": uiKey, "script": uiScript}, "key", "script")
+		}
+		return map[string]any{
+			"list_id":    str("A unique name for this attempt, up to 80 letters, digits, dots, underscores or hyphens. Reuse on retries. Send alone to read progress or results."),
+			"preview_id": str("The running managed preview. Required for capture. Omit to recheck on the original preview."),
+			"states":     list(128, state, "Declared states in order, components before screens. Keep the request below 64 KiB."),
+			"detail_key": str("Send alone to read saved placements with capture_ui_page or evidence with check_ui_item."),
+			"offset":     map[string]any{"type": "integer", "minimum": 0, "description": "A returned next_offset for more results or evidence."},
+		}
+	}
 	uiScript["description"] = "The route, state actions and component placements for this capture."
 	state := record(map[string]any{
 		"name":         str("The name of the state."),
@@ -1299,8 +1330,8 @@ func mockupToolDefinitions(str func(string) map[string]any,
 				"agreed_states": list(512, record(map[string]any{"screen_id": str("One of this route's screen_ids."), "agreed_state": str("The name of the state in the mockup record."), "state": str("The state of this route that shows it.")}, "screen_id", "agreed_state", "state"), "The states that show an agreed state under another name. A state with the agreed name needs no entry. A state shows at most one agreed state of a screen. The import stays open while an agreed state has no captured and checked state.")}, "route", "source_path", "states"), "Screen routes."),
 			"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "A returned next_offset. It reads the next items of the same declaration."},
 			"nothing_to_draw": map[string]any{"type": "string", "minLength": 1, "maxLength": 300, "description": "The reason why the whole cell has nothing to draw, on one line. Omit components, screens and offset."}}, "cell")},
-		{"capture_ui_page", object("The Import lead owns the shared interface drawing in the Import lead's checkout. Team leads can request captures for their own declared states, and builders for the screens of their team lead that their task names, on their team's own preview. Studio refuses a builder a component and an item that another open task captured. Capture one inventoried state in a running sample preview. Draw components before screens. The result gives the drawing path, node, instance identifiers and whether an editor change was preserved or a missing node was recreated. After a master is recreated, remove links on its old instances with add_ui_flow remove=true, recapture the screens and restore their flows. used_fallback means the registered original was kept and Studio used "+importpaths.DefaultDrawing+".", map[string]any{"key": uiKey, "preview_id": str("The running managed preview identifier."), "script": uiScript}, "key", "preview_id", "script")},
-		{"check_ui_item", object("The Import lead owns the shared interface drawing in the Import lead's checkout. Check assigned masters and fresh instances before screens on the same final drawing. Wait for other teams to check their masters. Keep the managed preview running for state and click checks. Any drawing change requires a new pass. Placement, interaction and visual results are independent. Each entry has browser then drawing crops, scores and a verdict. Follow next_offset.", map[string]any{"key": uiKey, "preview_id": str("An authorized running preview for rechecks after integration. Omit to reuse the capture preview."), "offset": map[string]any{"type": "integer", "minimum": 0, "description": "Omit to check again. A returned next_offset reads another page."}}, "key")},
+		{"capture_ui_page", object("Queue one list on the Import lead's shared drawing (default "+importpaths.DefaultDrawing+"). Team leads capture and check their declared components and pages. Builders only capture their task's pages on the team preview. Wait for one completion notice. Use detail_key for instance identifiers, preserved edits and recreated nodes. After a master is recreated remove obsolete links, recapture affected screens and restore flows.", uiList(true))},
+		{"check_ui_item", object("Queue a list of checks on the combined drawing. Keep previews running. Check masters and fresh instances before screens. The Import lead rechecks every state on the finished file. Wait for one completion notice. Use detail_key to inspect paired browser and drawing crops, scores and verdicts. Follow next_offset.", uiList(false))},
 		{"decide_ui_region", object("Resolve one evidence hash across repeated placements. Explain defects before repair. A false positive is available only for disagreement. Override requires three changed fix rounds and a reason.", map[string]any{"evidence_hash": str("The hash from check_ui_item."), "verdict": words("The decision.", "defect", "false_positive", "override"), "reason": str("The difference or reason for accepting it.")}, "evidence_hash", "verdict", "reason")},
 		{"add_ui_flow", object("The Import lead owns the shared interface drawing in the Import lead's checkout. Save an on-click prototype link between captured screens and record the same destination in Studio. Supply either destination_key or remove=true. Removal accepts an old instance on this screen after its master was recreated.", map[string]any{"screen_key": uiKey, "instance_id": str("A placement node identifier on the source screen."), "destination_key": uiKey, "remove": map[string]any{"type": "boolean", "description": "Remove this click from the drawing and inventory."}}, "screen_key", "instance_id")},
 		{"read_design_record", object("Read Studio's saved Design view data or mockup inventory for this checkout. "+

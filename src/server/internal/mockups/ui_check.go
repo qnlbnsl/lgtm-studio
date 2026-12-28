@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
 )
@@ -29,6 +30,7 @@ type uiRegion struct {
 	Picture bool
 }
 type uiCheck struct {
+	comparisons            []uiComparison
 	Missing                bool
 	digest                 []byte
 	Placement, Interaction bool
@@ -46,7 +48,24 @@ func frameLimitation(numbers []int) string {
 	return "Studio blocked frame " + strings.ReplaceAll(frameNumbers(numbers), ",", ", frame ") + "."
 }
 
-func (s *Service) compareUI(ctx context.Context, j *uiJob, raw []byte) (uiCheck, error) {
+type uiComparison struct {
+	Version string
+	Input   [32]byte
+	Regions []uiRegion
+}
+
+// Hash the exact inputs separately so a byte cannot move across a field
+// boundary. The runner fingerprints the actual code on the live replay.
+func comparisonInput(j *uiJob, design []byte) [32]byte {
+	h := sha256.New()
+	for _, data := range [][]byte{j.Capture.Browser, design, j.Capture.Spec, []byte(j.Kind)} {
+		sum := sha256.Sum256(data)
+		h.Write(sum[:])
+	}
+	return [32]byte(h.Sum(nil))
+}
+
+func (s *Service) compareUI(ctx context.Context, repo string, j *uiJob, raw []byte) (uiCheck, error) {
 	var check uiCheck
 	if json.Unmarshal(raw, &check) != nil {
 		return check, errMachineReply
@@ -59,22 +78,40 @@ func (s *Service) compareUI(ctx context.Context, j *uiJob, raw []byte) (uiCheck,
 		return check, errMachineReply
 	}
 	check.Regions = nil
+	var prior []uiComparison
+	if j.Capture.comparator != "" {
+		var saved []byte
+		err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+			return tx.QueryRow(ctx, "SELECT comparisons FROM ui_items WHERE repository_id=$1 AND item_key=$2", repo, j.Key).Scan(&saved)
+		})
+		if err != nil {
+			return check, err
+		}
+		if json.Unmarshal(saved, &prior) != nil {
+			prior = nil
+		}
+	}
 	for index, design := range check.Renders {
 		if !uiPNG(design) {
 			return check, errMachineReply
 		}
-		data, err := json.Marshal(map[string]any{"browser": j.Capture.Browser, "design": design, "spec": j.Capture.Spec, "kind": j.Kind})
-		if err != nil {
-			return check, err
+		pair := uiComparison{Input: comparisonInput(j, design)}
+		if index < len(prior) && prior[index].Version != "" && prior[index].Version == j.Capture.comparator && prior[index].Input == pair.Input {
+			pair = prior[index]
+		} else {
+			data, err := json.Marshal(map[string]any{"browser": j.Capture.Browser, "design": design, "spec": j.Capture.Spec, "kind": j.Kind})
+			if err != nil {
+				return check, err
+			}
+			if err = s.uiExchange(ctx, j.machine, &pb.HttpExchange{CompareUi: true}, data, &pair); err != nil {
+				return check, err
+			}
 		}
-		var regions []uiRegion
-		if err = s.uiExchange(ctx, j.machine, &pb.HttpExchange{CompareUi: true}, data, &regions); err != nil {
-			return check, err
-		}
-		if regions == nil || len(regions) > 512 {
+		if pair.Regions == nil || len(pair.Regions) > 512 {
 			return check, errMachineReply
 		}
-		for _, r := range regions {
+		check.comparisons = append(check.comparisons, pair)
+		for _, r := range pair.Regions {
 			if index == 1 {
 				r.Element = "Instance · " + r.Element
 			}
@@ -276,7 +313,11 @@ func saveUICheck(ctx context.Context, tx *store.Tx, repo, key string, check uiCh
 			return e
 		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5,placement_problem=$6,picture_layers=$7,blocked_frames=$8 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest, check.Problem, check.Pictures, check.blocked)
+	saved, err := json.Marshal(check.comparisons)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5,valid_digest=$5,placement_problem=$6,picture_layers=$7,blocked_frames=$8,comparisons=$9 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest, check.Problem, check.Pictures, check.blocked, saved)
 	if err != nil {
 		return err
 	}
@@ -429,36 +470,76 @@ func decideUI(ctx context.Context, tx *store.Tx, repo, project string, extras *w
 	return &pb.CallToolResponse{Result: &pb.CallToolResponse_DecideUiRegion{DecideUiRegion: &pb.DecideUiRegionResult{Locations: count, Verdict: req.Verdict}}}, nil
 }
 
-func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req *pb.CallToolRequest, j *uiJob, base, raw []byte) (*pb.CallToolResponse, error) {
+type uiReplay struct {
+	capture uiCapture
+	err     error
+}
+
+func (s *Service) replayUI(ctx context.Context, j *uiJob) uiReplay {
+	var r uiReplay
+	r.err = s.uiExchange(ctx, j.machine, &pb.HttpExchange{PreviewId: j.Capture.Preview, Capture: j.Capture.Script}, []byte{}, &r.capture)
+	return r
+}
+
+type checkOrigin struct {
+	list   string
+	index  int
+	replay *uiReplay
+}
+
+func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req *pb.CallToolRequest, j *uiJob, base, raw []byte, origin checkOrigin) (*pb.CallToolResponse, error) {
 	// A replacement preview after integration supplies the comparison pixels
 	// too. Keep the original plan untouched for the final authorization.
 	comparison := *j
 	var live uiCapture
-	if req.GetCheckUiItem().GetPreviewId() != "" {
-		if err := s.uiExchange(ctx, j.machine, &pb.HttpExchange{PreviewId: j.Capture.Preview, Capture: j.Capture.Script}, []byte{}, &live); err != nil {
-			return pencilRefusal(err)
+	var rendered struct {
+		Interaction bool
+		Error       string
+	}
+	if json.Unmarshal(raw, &rendered) != nil {
+		return toolRefusal(errMachineReply)
+	}
+	if rendered.Error != "" {
+		return previewUnavailable(uiSentence(rendered.Error)), nil
+	}
+	replacement := req.GetCheckUiItem().GetPreviewId() != ""
+	// The current preview replay also attests to the comparator version.
+	// Without a version, both renders are always compared.
+	if replacement || rendered.Interaction {
+		if origin.replay == nil {
+			r := s.replayUI(ctx, j)
+			origin.replay = &r
 		}
+		if origin.replay.err != nil {
+			return uiWorkRefusal(origin.replay.err)
+		}
+		live = origin.replay.capture
 		if !uiPNG(live.Browser) || !proto.Equal(live.Script, j.Capture.Script) || len(live.Spec) == 0 {
 			return toolRefusal(errMachineReply)
 		}
+		if bytes.Equal(live.Spec, j.Capture.Spec) && (replacement || bytes.Equal(live.Browser, j.Capture.Browser)) {
+			comparison.Capture.comparator = live.comparator
+		}
+	}
+	if replacement {
 		comparison.Capture.Browser = live.Browser
 		comparison.Capture.BlockedFrames = live.BlockedFrames
 	}
-	check, err := s.compareUI(ctx, &comparison, raw)
+	check, err := s.compareUI(ctx, c.repositoryID, &comparison, raw)
 	if err != nil {
-		return pencilRefusal(err)
+		return uiWorkRefusal(err)
 	}
 	check.digest = base
 	check.blocked = frameLimitation(comparison.Capture.BlockedFrames)
 	if check.Interaction {
 		check.Interaction, err = s.uiInteractions(ctx, j, live)
 		if err != nil {
-			return pencilRefusal(err)
+			return uiWorkRefusal(err)
 		}
 	}
-	_, current, err := s.uiDocument(ctx, j)
+	current, err := s.uiFileDigest(ctx, j)
 	if err != nil {
-		return pencilRefusal(err)
+		return uiWorkRefusal(err)
 	}
 	if !bytes.Equal(base, current) {
 		return pencilRefusal(errPencilChanged)
@@ -468,6 +549,11 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 		fresh, e := toolCaller(ctx, tx, c.machine, c.agent)
 		if e != nil || fresh != c {
 			return errUIScope
+		}
+		if stopping, e := agents.Stopping(ctx, tx, c.machine, c.agent, req.StartId); e != nil {
+			return e
+		} else if stopping {
+			return errUIStopping
 		}
 		again, e := uiPlan(ctx, tx, c, role, req)
 		if e == errUIMaster {
@@ -480,6 +566,10 @@ func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req 
 			return e
 		}
 		reply, e = uiPage(ctx, tx, c.repositoryID, j.Key, 0)
+		if e == nil && origin.list != "" {
+			data, _ := json.Marshal(uiResult(j.Key, reply))
+			_, e = tx.Exec(ctx, "INSERT INTO ui_list_results(list_id,ordinal,answer) VALUES ($1,$2,$3)", origin.list, origin.index, data)
+		}
 		return e
 	})
 	if err != nil {
@@ -497,7 +587,7 @@ func (s *Service) invalidateUI(ctx context.Context, c caller, role string, req *
 			return errUIScope
 		}
 		_, e = tx.Exec(ctx, `UPDATE ui_items SET checked=false WHERE repository_id=$1 AND design_path=$2 AND checked
-   AND ($3::bytea IS NULL OR checked_digest IS NULL OR checked_digest<>$3)`, c.repositoryID, j.Path, digest)
+   AND ($3::bytea IS NULL OR valid_digest IS NULL OR valid_digest<>$3)`, c.repositoryID, j.Path, digest)
 		return e
 	})
 }
@@ -514,12 +604,8 @@ func (s *Service) uiInteractions(ctx context.Context, j *uiJob, live uiCapture) 
 		err = s.uiExchange(ctx, j.machine, &pb.HttpExchange{PreviewId: j.Capture.Preview, Capture: script}, []byte{}, &actual)
 		return err == nil && actual.Landed == want.route && len(want.state) > 0 && bytes.Equal(actual.State, want.state)
 	}
-	if live.Browser != nil {
-		if live.Landed != j.Capture.Landed || len(j.Capture.State) == 0 || !bytes.Equal(live.State, j.Capture.State) {
-			return false, nil
-		}
-	} else if !replay(proto.Clone(j.Capture.Script).(*pb.UiPageScript), uiDestination{j.Capture.Landed, j.Capture.State}) {
-		return false, err
+	if live.Landed != j.Capture.Landed || len(j.Capture.State) == 0 || !bytes.Equal(live.State, j.Capture.State) {
+		return false, nil
 	}
 	if len(j.destinations) == 0 {
 		return true, nil

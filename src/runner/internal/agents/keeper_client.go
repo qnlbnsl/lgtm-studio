@@ -759,7 +759,10 @@ func (r *Runner) runKeeperStart(ctx, setupCtx context.Context, l *lead, request 
 	if err != nil {
 		return actionFailed, err
 	}
-	return actionFailed, waitRelease(ctx, job)
+	r.mu.Lock()
+	outcome := l.unstartedOutcomeLocked()
+	r.mu.Unlock()
+	return outcome, waitRelease(ctx, job)
 }
 
 // resolveLaunch resolves the pinned adapter of a start. The description installs adapters.
@@ -1068,11 +1071,13 @@ func (r *Runner) takeStarted(l *lead, event *linkv1.Event, mark keeperTakenMark)
 		// A start that this process attached in its recovery before its AgentStarted was numbered
 		// answers the earlier process's StartAgent now (keptStartAction).
 		number, err := r.emitTaken(l, event, mark)
+		r.mu.Lock()
 		if number > 0 {
-			r.mu.Lock()
 			closeOnce(l.startNumber)
-			r.mu.Unlock()
+		} else if r.ctx.Err() == nil {
+			l.loseStartLocked()
 		}
+		r.mu.Unlock()
 		return err
 	}
 	err := r.checkpoint(r.ctx, "before-agent-started-buffered", l, 0)
@@ -1093,6 +1098,7 @@ func (r *Runner) takeStarted(l *lead, event *linkv1.Event, mark keeperTakenMark)
 	}
 	l.preparing = false
 	if number == 0 {
+		l.loseStartLocked()
 		close(l.startAbort)
 		r.signalEndLocked(l, reasonOther, true)
 		l.beforeStart = true
@@ -1148,6 +1154,7 @@ func (r *Runner) keeperLost(l *lead, link *keeperLink) {
 	if r.closing || l.keeper != link {
 		return
 	}
+	l.loseStartLocked()
 	if l.endReason == 0 {
 		l.endReason = reasonExited
 		l.beforeStart = l.preparing
