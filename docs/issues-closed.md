@@ -28595,3 +28595,41 @@ A capture takes about two seconds longer, only when a font of the machine is nee
 Every deployment mode behaves in the same way.
 The checks are the samples `signs`, `signs-words`, `signs-label`, `signs-entry`, `japanese`, `emoji`, `signs-marks`, `sign-only`, `signs-only` and `signs-placed` in `tools/ui-capture/samples/text.html`, and the test of the embedding flag in `tools/ui-capture/fidelity.test.mjs`.
 Where: `missingFonts` in `tools/ui-capture/studio.mjs`, `subset` and `textNodes` in `tools/ui-capture/lib/capture.js`, and `deploy/openpencil-tools/ui-fonts.mjs`.
+
+## 2760. A placed component can show its sample text and pass the placement check
+
+Found during an import on 2026-12-27. State: closed.
+The importer gave each text property to the drawing tool as a separate attribute.
+The tool reserves some of those names for the layer itself.
+The placement check stopped at the box and the identity of the component.
+What must hold: the importer assigns each text by the identifier of its property in the saved component.
+The placement check reads the bound text layers after reopening the drawing.
+A fresh check of every state finds earlier false passes.
+Only the affected pages need a new capture.
+Every deployment mode behaves in the same way.
+Where: `deploy/openpencil-tools/jsx.mjs`, `deploy/openpencil-tools/ui-spec.mjs`, and `src/server/internal/mockups/ui_drawing.go`.
+
+## 2761. Changed text can overlap the next control in a placed component
+
+Found during an import on 2026-12-27. State: closed.
+The browser recorded the outer box of each placement and omitted the boxes inside it.
+A changed label could run over the next button while the placement check passed.
+What must hold: the runner measures the inner layers where the browser placed them.
+The editor saves those measurements on the linked instance and checks the reopened drawing within one pixel.
+Older page captures still open and need a fresh capture to supply the measurements.
+The shared components remain in place.
+Every deployment mode behaves in the same way.
+Where: `tools/ui-capture/lib/capture.js`, `deploy/openpencil-tools/ui-import.mjs` and `deploy/openpencil-tools/ui-spec.mjs`.
+
+## 2763. A placed paragraph can fail when a line wraps beside a link
+
+Found during an import on 2026-12-27. State: closed.
+The fix applies to new page captures.
+The runner joined lines that the shared component kept as separate text layers.
+The placement check then refused a drawing that matched the browser.
+The runner now measures each piece.
+The editor uses the whole box for a text property.
+When the same words wrap differently, the stored pieces keep their positions for the picture comparison.
+The placement check still reports a missing, extra or reordered piece.
+Every deployment mode behaves in the same way.
+The change is in `tools/ui-capture/lib/capture.js` and `deploy/openpencil-tools/ui-spec.mjs`.
