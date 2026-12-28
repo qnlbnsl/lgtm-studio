@@ -68,7 +68,9 @@ const faults = [
   ['a white card is half transparent on a white page', 'white-card', 'default', s => { s.bg = '#ffffff80'; }, true],
   ['a coloured body has no fill', 'body', 'default', s => { s.bg = null; }, true],
   ['a tint has another opacity', 'translucent', 'default', s => { s.bg = 'rgba(36,87,214,0.2)'; }, true],
-  ['a dashed border is solid', 'dash-list', 'default', s => { delete s.border?.dash; delete layer(s, 'border').border.dash; }],
+  ['a dashed border is solid', 'dash-list', 'default', s => { delete layer(s, 'border').border.dash; }],
+  ['a dotted border has long dashes', 'dots', 'default', s => { s.children[0].border.dash = [12, 12]; }],
+  ['a dashed border has very long dashes', 'dash-list', 'default', s => { layer(s, 'border').border.dash = [20, 1]; }],
   ['the dots of a border are missing', 'dots', 'default', s => { delete s.children[1].border; }],
   // What the browser, a script or another document paints.
   ['a page inside the page is empty', 'frames', 'default', s => { delete layer(s, 'The new design').image; }],

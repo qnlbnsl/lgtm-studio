@@ -3,6 +3,7 @@
 // and the letters blur. Here the picture is the browser's: the same pixels around the same box.
 import { headlessRenderer, initCanvasKit } from '@open-pencil/core/io/formats/raster';
 import { hasItalic } from './ui-fonts.mjs';
+import { dashOf } from './jsx.mjs';
 import { roundPrimitive } from './ui-spec.mjs';
 import { applyGradientFill } from '../core/dist/canvas/fills.js';
 import { vectorStrokePaths } from '../core/dist/canvas/strokes/dispatch.js';
@@ -322,9 +323,12 @@ function dashes(ck, renderer) {
   renderer.renderShapeUncached = function (canvas, node, graph) {
     const [s, more] = node.strokes.filter(v => v.visible);
     if (!boxes.has(node.type) || !s?.dashPattern?.length || more || s.align !== 'INSIDE' || s.type && s.type !== 'SOLID') return own.call(this, canvas, node, graph);
-    own.call(this, canvas, { ...node, strokes: [], strokeGeometry: [] }, graph);
     const w = node.independentStrokeWeights ? [node.borderTopWeight, node.borderRightWeight, node.borderBottomWeight, node.borderLeftWeight] : Array(4).fill(s.weight);
-    const { width: W, height: H } = node, box = this.makeRRect(node), q = [4, 6, 8, 10].map(i => box[i]), dots = s.dashPattern[0] === s.dashPattern[1], discs = !s.dashPattern[0];
+    // Only the dashes of a browser are drawn as it draws them. Any others are wrong, and the picture has to show them.
+    const wanted = ['dashed', 'dotted'].map(kind => dashOf(kind, Math.max(...w))).find(v => v.every((n, i) => Math.abs(n - s.dashPattern[i]) < 0.01));
+    if (!wanted || s.dashPattern.length !== 2 || !wanted[0] && (s.cap ?? node.strokeCap) !== 'ROUND') return own.call(this, canvas, node, graph);
+    own.call(this, canvas, { ...node, strokes: [], strokeGeometry: [] }, graph);
+    const { width: W, height: H } = node, box = this.makeRRect(node), q = [4, 6, 8, 10].map(i => box[i]), dots = wanted[0] === wanted[1], discs = !wanted[0];
     const paint = new ck.Paint();
     paint.setAntiAlias(true);
     paint.setStyle(ck.PaintStyle.Stroke);
