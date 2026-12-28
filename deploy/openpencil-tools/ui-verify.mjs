@@ -145,18 +145,22 @@ export async function verifyImport(request) {
   assert.equal((await run({...again,Snapshot:redrawn.snapshot})).preserved,true);
   assert.ok(!(await run({...again,Snapshot:without.moved[first.node].at(-1)})).preserved);
 
-  // Two layers can share a name. The one that stays keeps the size that the page gave it.
-  file = undefined;
-  const sums = ['Subtotal','Total'].map((prop,i) => ({...text,prop,name:'Amount',text:prop,y:i*16}));
-  const pair = list => ({...master,Key:'pair',Name:'Pair',Capture:{fonts,script:{defaults:list.map(t => ({property:t.prop,value:t.text}))},
-    spec:{...frame,children:list,picture:master.Capture.spec.picture}}});
-  const both = await run(pair(sums));
-  const bill = await run({Action:'capture',Kind:'screen',Key:'bill',Name:'Bill',Masters:{pair:both.node},Links:{},
-    Capture:{fonts,script:{instances:[{key:'pair',overrides:[]}]},spec:{...frame,children:[{...frame,t:'instance',of:'pair',text:{},
-      boxes:sums.map((t,i) => ({t:'text',x:0,y:t.y,w:[50,100][i],h:16}))}]}}});
-  await run({...pair(sums.slice(1)),Node:both.node,Snapshot:both.snapshot});
-  const total = await readFigFile(file,{populate:'all'});
-  assert.deepEqual(total.getChildren(bill.instances[0].node_id).map(n => [n.text,n.width]),[['Total',100]]);
+  // Two layers can share a name, also when each is in a row of its own. The one that stays keeps the size that the page gave it.
+  for (const rows of [false,true]) {
+    file = undefined;
+    const row = (t,i) => ({...frame,name:'Row',y:i*16,h:16,children:[{...t,y:0}]});
+    const sums = ['Subtotal','Total'].map((prop,i) => ({...text,prop,name:'Amount',text:prop,y:i*16}));
+    const pair = (list,at=0) => ({...master,Key:'pair',Name:'Pair',Capture:{fonts,script:{defaults:list.map(t => ({property:t.prop,value:t.text}))},
+      spec:{...frame,children:rows ? list.map((t,i) => row(t,i+at)) : list,picture:master.Capture.spec.picture}}});
+    const box = (t,i) => ({t:'text',x:0,y:rows ? 0 : t.y,w:[50,100][i],h:16});
+    const both = await run(pair(sums));
+    const bill = await run({Action:'capture',Kind:'screen',Key:'bill',Name:'Bill',Masters:{pair:both.node},Links:{},
+      Capture:{fonts,script:{instances:[{key:'pair',overrides:[]}]},spec:{...frame,children:[{...frame,t:'instance',of:'pair',text:{},
+        boxes:sums.map((t,i) => rows ? {...row(t,i),children:[box(t,i)]} : box(t,i))}]}}});
+    await run({...pair(sums.slice(1),1),Node:both.node,Snapshot:both.snapshot});
+    const total = await readFigFile(file,{populate:'all'}), texts = n => n.type==='TEXT' ? [n] : total.getChildren(n.id).flatMap(texts);
+    assert.deepEqual(texts(total.getNode(bill.instances[0].node_id)).map(n => [n.text,n.width]),[['Total',100]]);
+  }
 
   // A new outline of the same size replaces the saved one, also where nothing else of the layer changed.
   file = undefined;

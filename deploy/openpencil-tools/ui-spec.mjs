@@ -290,17 +290,21 @@ export function replaceTree(graph, old, fresh, links) {
   const pairs = new Map();
   const children = n => graph.getChildren(n.id);
   const compatible = (a,b) => a.type === b.type && a.componentId === b.componentId;
-  const bound = (n,root) => (n.componentPropertyReferences ?? []).map(ref =>
-    ref.field+' '+(root.componentPropertyDefinitions ?? []).find(p => p.id===ref.propertyId)?.name).sort().join();
+  // The properties of a layer and of everything inside it.
+  const bound = (n,root) => [...(n.componentPropertyReferences ?? []).map(ref =>
+    ref.field+' '+(root.componentPropertyDefinitions ?? []).find(p => p.id===ref.propertyId)?.name),
+  ...(n.type==='INSTANCE' ? [] : children(n).flatMap(child => bound(child,root)))].sort();
+  const sameBound = (n,child) => bound(n,old).length>0 && bound(n,old).join('\n')===bound(child,fresh).join('\n');
+  const sharesBound = (n,child) => bound(n,old).some(p => bound(child,fresh).includes(p));
   function match(a,b) {
     if (!compatible(a,b)) throw Error('The imported root changed type.');
     pairs.set(b.id,a);
     const previous = new Set(children(a));
     // Inserting a sibling must not move an existing interaction to it.
-    // Match the layer of the same property first, since two layers can share a name.
+    // Match the layer of the same properties first, since two layers can share a name.
     // Match named placements before falling back to a renamed layer.
     const pending = new Set(children(b));
-    for (const same of [(n,child) => bound(n,old) && bound(n,old)===bound(child,fresh),(n,child) => n.name===child.name,() => true]) {
+    for (const same of [sameBound,sharesBound,(n,child) => n.name===child.name,() => true]) {
       for (const child of pending) {
         const prior = [...previous].find(n => compatible(n,child) && same(n,child));
         if (!prior) continue;

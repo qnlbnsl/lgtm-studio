@@ -7428,3 +7428,15 @@ Found on 2026-12-27 in the reviews of the capture tool. State: open. Priority: P
 What must hold: each of them ends in a right drawing or in a message that names the cause.
 Every deployment mode behaves in the same way.
 Where: `tools/ui-capture/studio.mjs`, `tools/ui-capture/lib/capture.js` and `deploy/openpencil-tools/ui-import.mjs`.
+
+## 2768. A person's edit of a placed layer goes when the website removes that layer
+
+Found by a review on 2026-12-28. State: open.
+A person can change a layer of a placed component in OpenPencil, for example its text.
+The website can later remove that layer from the component.
+The next import of the component then removes the layer from each page, together with the change of the person.
+OpenPencil does the same when a person deletes a layer of a component.
+Edits of layers that stay are kept, and the page stays protected.
+The previous drawing remains in the history of the repository.
+Studio could name such a page before it draws the component again.
+Every deployment mode behaves in the same way.

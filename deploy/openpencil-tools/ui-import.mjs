@@ -304,7 +304,7 @@ async function main() {
       result.unchanged = [...prior.keys()].filter(key=>prior.get(key)===current.get(key));
       const moved = [...guards].flatMap(([id,before]) => {
         const root = graph.getNode(id), after = root && snapshot(graph,root);
-        return after && after!==before[0] ? [[id,[...before,after]]] : [];
+        return after && before.some(b => b!==after) ? [[id,[...before,after]]] : [];
       });
       if (moved.length) result.moved = Object.fromEntries(moved);
     }
