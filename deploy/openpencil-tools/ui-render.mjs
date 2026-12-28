@@ -19,7 +19,7 @@ const boxes = new Set(['FRAME', 'COMPONENT', 'INSTANCE', 'RECTANGLE']);
 // baseline on one. A design tool keeps fractions and blurs the edges instead. The layers get the
 // browser's positions here, in the copy that is drawn; the document and its placement check keep
 // the fractions. No edge moves by more than half a pixel.
-function snap(graph, renderer, node, at, painted, { fonts, scaled, part } = {}) {
+function snap(graph, renderer, node, at, painted, { fonts, scaled, part, held } = {}) {
   const x = at.x + node.x, y = at.y + node.y;
   if (node.type === 'TEXT') {
     // Every line gets its own pixel row, so the lines of a paragraph are placed one by one.
@@ -49,11 +49,13 @@ function snap(graph, renderer, node, at, painted, { fonts, scaled, part } = {}) 
     const free = scaled?.find(box => [x, y, node.width, node.height].every((v, i) => Math.abs(v - box[i]) < 0.01));
     const step = v => Math.abs(v - Math.round(v * 64) / 64) < 0.002 ? Math.round(v * 64) / 64 : v;
     const [ox, oy, across, down] = free?.slice(4) ?? [];
-    const whole = (v, from, scale) => !free ? Math.round(step(v)) : scale ? from + Math.round(Math.round((v - from) / scale * 64) / 64) * scale : v, left = whole(x, ox, across), top = whole(y, oy, down);
+    // The design tool puts the shapes of an icon in a frame that paints nothing. It stays where the icon is.
+    const still = held && node.x === 0 && node.y === 0 && ![...node.fills, ...node.strokes].some(v => v.visible);
+    const whole = (v, from, scale) => still ? v : !free ? Math.round(step(v)) : scale ? from + Math.round(Math.round((v - from) / scale * 64) / 64) * scale : v, left = whole(x, ox, across), top = whole(y, oy, down);
     const width = whole(x + node.width, ox, across) - left, height = whole(y + node.height, oy, down) - top;
     const children = graph.getChildren(node.id), kept = children.map(n => ({ x: n.x, y: n.y }));
     graph.updateNode(node.id, { x: left - painted.x, y: top - painted.y, width: Math.max(width, node.width ? 1 : 0), height: Math.max(height, node.height ? 1 : 0) });
-    children.forEach((child, i) => { child.x = kept[i].x; child.y = kept[i].y; snap(graph, renderer, child, { x, y }, { x: left, y: top }, { fonts, scaled, part: free ?? part }); });
+    children.forEach((child, i) => { child.x = kept[i].x; child.y = kept[i].y; snap(graph, renderer, child, { x, y }, { x: left, y: top }, { fonts, scaled, part: free ?? part, held: Boolean(free) }); });
   }
 }
 
