@@ -30,6 +30,10 @@ function withGradient(paint,paints,{x,y,width,height}) {
   const { r,g,b } = paint.color, found = paints[(Math.round(r*255)<<16 | Math.round(g*255)<<8 | Math.round(b*255)) - 1];
   if (!found) return paint;
   if (found.color) { const c = parseColor(found.color); return { ...paint,color:{...c,a:1},opacity:c.a }; }
+  return gradientPaint(paint,found,{x,y,width,height});
+}
+
+function gradientPaint(paint,found,{x=0,y=0,width,height}) {
   const [start,end,side] = found.points.map(([u,v]) => ({ x:(u-x)/width,y:(v-y)/height }));
   const gradientStops = found.stops.map(({at,color,opacity}) => { const c = parseColor(color); return { position:at,color:{...c,a:c.a*opacity} }; });
   return { ...paint,opacity:found.opacity,color:gradientStops[0].color,gradientStops,
@@ -109,6 +113,7 @@ function placeBoxes(graph, figma, instance, boxes, measure) {
       if (line>0 && Math.abs(high-line)>0.1) fields.lineHeight = typeof node.lineHeight==='number' ? high : { ...node.lineHeight,value:high };
       fields.textTruncation = box.trunc ? 'ENDING' : 'DISABLED';
       fields.maxLines = box.trunc ? 1 : null;
+      if (box.trunc) fields.width = Math.ceil(box.w);
       if (!box.trunc && text) {
         const { width } = measure({ ...node, ...fields });
         const fit = fitTextBox(box,box.align,Math.max(Math.ceil(box.w),width),instance.componentScale);
@@ -182,6 +187,10 @@ async function edit(graph,job,begin) {
       if (n.type==='TEXT') {
         labels.push(n.id);
         if (s?.t==='text' && s.scale) scaledWidths.set(n.id,s.w);
+      }
+      if (s?.t==='frame' && s.gradients) {
+        const paints = s.gradients.map(g=>gradientPaint({visible:true,blendMode:'NORMAL'},g,{width:s.w,height:s.h}));
+        graph.updateNode(n.id,{fills:[...n.fills,...paints]});
       }
       if (images.length || gradients.length) markers.set(n.name,n.id);
       for (const [i,child] of graph.getChildren(n.id).entries()) collect(child,placed || n.type==='INSTANCE',s?.children?.[i]);

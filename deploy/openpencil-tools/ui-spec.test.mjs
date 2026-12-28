@@ -480,3 +480,16 @@ test('A tree that cannot be drawn names the layer and the reason, and a componen
   assert.throws(()=>renderSpec(screen({},listed),button),{ message:'The component at ".far .btn" is in the list of the page, but the page does not show it.' });
   assert.ok(renderSpec(screen({},listed,{ apart:['.far .btn'] }),button).jsx);
 });
+
+test('A gradient on the component itself keeps its name and requires a complete paint',()=>{
+  const paint = { linear:false,opacity:1,points:[[50,0],[90,0],[50,12]],
+    stops:[{at:0,color:'#2255bb',opacity:1},{at:0.7,color:'#2255bb',opacity:0}] };
+  const draw = gradient => renderSpec({...job,Capture:{script:{},spec:{...frame,gradients:[gradient]}}},new Map());
+  const {root,jsx} = draw(paint);
+  assert.deepEqual(root.gradients,[paint]);
+  assert.equal(root.name,'button [1234]');
+  assert.match(jsx,/^<Component /);
+  assert.throws(()=>draw({color:'#2255bb'}),/background gradient/);
+  assert.throws(()=>draw({...paint,points:[[0,0],[1],[2,3]]}),/gradient that cannot be drawn/);
+  assert.throws(()=>draw({...paint,stops:paint.stops.toReversed()}),/background gradient/);
+});

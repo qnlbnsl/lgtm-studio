@@ -125,11 +125,20 @@ export function renderSpec(job, masters) {
         Array.isArray(n.border.dash) && n.border.dash.length === 2 && n.border.dash.every(v => v >= 0 && v <= 1000), 'has the unknown border ' + n.border.dash);
     if (n.t === 'svg') vector(n.markup);
     if (n.gradients) {
-      for (const g of n.gradients) valid(typeof g.color === 'string' || g.stops.length && g.points.length === 3 && g.stops.every(s => typeof s.color === 'string') &&
+      valid(Array.isArray(n.gradients) && n.gradients.length > 0, 'has no gradient paints');
+      for (const g of n.gradients) valid(typeof g.color === 'string' ||
+        Array.isArray(g.stops) && g.stops.length && Array.isArray(g.points) && g.points.length === 3 &&
+        g.points.every(p => Array.isArray(p) && p.length === 2) && g.stops.every(s => typeof s.color === 'string') &&
         [g.opacity,...g.points.flat(),...g.stops.flatMap(s => [s.at,s.opacity])].every(v => Number.isFinite(v) && Math.abs(v) <= 1e6), 'has a gradient that cannot be drawn');
-      const marker = 'import-gradient-' + job.Key + '-' + count;
-      gradients.push({ marker, name: n.name, paints: n.gradients });
-      n.name = marker;
+      if (n.t === 'frame') {
+        valid(!n.image && n.w > 0 && n.h > 0 && n.gradients.every(g => g.color == null && typeof g.linear === 'boolean' &&
+          g.stops.length >= 2 && g.stops.every((s,i) => s.at >= 0 && s.at <= 1 && (!i || s.at > g.stops[i-1].at))),
+          'has a background gradient that cannot be drawn');
+      } else {
+        const marker = 'import-gradient-' + job.Key + '-' + count;
+        gradients.push({ marker, name: n.name, paints: n.gradients });
+        n.name = marker;
+      }
     }
     if (n.t === 'text') {
       for (const [k,v] of Object.entries(n.features || {})) valid(/^\w{4}$/.test(k) && typeof v === 'boolean', 'has an unknown font feature');
@@ -406,6 +415,16 @@ function fillProblem(n,s) {
   if (!near(n.opacity,s.opacity ?? 1)) return ' has another opacity.';
   const image = s.image || s.t==='image' && s.src;
   if (image) return n.fills.some(f => f.visible && f.type==='IMAGE' && near(f.opacity,1)) ? '' : ' has no image.';
+  if (s.t==='frame' && s.gradients) {
+    const fills = n.fills.filter(f => f.visible);
+    if (s.bg && fills.shift()?.type !== 'SOLID') return ' has no colour under its gradients.';
+    if (fills.length !== s.gradients.length || s.gradients.some((g,i) => {
+      const f = fills[i];
+      return f.type !== (g.linear ? 'GRADIENT_LINEAR' : 'GRADIENT_RADIAL') || !near(f.opacity,g.opacity) ||
+        f.gradientStops?.length !== g.stops.length || g.stops.some((stop,j) =>
+          !near(f.gradientStops[j].position,stop.at) || !near(f.gradientStops[j].color.a,alpha(stop.color)*stop.opacity));
+    })) return ' has a missing or changed background gradient.';
+  }
   const colour = s.t==='text' ? s.text && s.color : s.t==='frame' && s.bg;
   if (!colour || near(cover(n),alpha(colour))) return '';
   return cover(n) ? ' has a fill of another opacity.' : ' has no fill.';

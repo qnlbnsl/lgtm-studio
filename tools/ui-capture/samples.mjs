@@ -7,6 +7,7 @@ const files = new Map([
   ['/', ['samples/index.html', 'text/html; charset=utf-8']],
   ['/plain', ['samples/plain.html', 'text/html; charset=utf-8']],
   ['/text', ['samples/text.html', 'text/html; charset=utf-8']],
+  ['/details', ['samples/details.html', 'text/html; charset=utf-8']],
   ['/native', ['samples/native.html', 'text/html; charset=utf-8']],
   ['/parts', ['samples/parts.html', 'text/html; charset=utf-8']],
   ['/lines', ['samples/lines.html', 'text/html; charset=utf-8']],
@@ -21,6 +22,9 @@ const files = new Map([
 
 const label = (id, value) => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/text', defaults: [{ property: 'Label', value }] } });
 export const samples = [
+  ...['glow', 'clamped', 'shortened', 'bordered-lines'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/details' } })),
+  { component: 'bordered-placed', state: 'default', masters: { list: { selector: '#bordered-lines', route: '/details' } },
+    script: { selector: '#bordered-placed', route: '/details', instances: [{ key: 'list', selector: '#bordered-lines' }] } },
   ...['button', 'button-main', 'button-off', 'badge', 'face', 'icon', 'tab', 'meter', 'gauge', 'route', 'switch', 'card', 'toast', 'menu', 'dialog',
     'code', 'prose', 'form', 'composer', 'table', 'steps', 'quote', 'bar', 'fields', 'note', 'price', 'glass', 'notice', 'at', 'greeting'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id } })),
   { component: 'button', state: 'focused', script: { selector: '#button', focus: '#button' } },

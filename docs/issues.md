@@ -7049,7 +7049,9 @@ The drawing takes the nearest shape for them, their placement still passes, and 
 - A strikethrough has the thickness that the font names, so from about 20 pixels of letter size on it is thinner than in the browser.
 - A soft shadow with a spread on a box without an opaque background loses its spread.
 - A text that is a component property and runs over several lines beside other elements is drawn as one block.
-- The controls and gradients that the browser paints itself are pictures in the drawing, so they cannot be edited as shapes.
+- The controls that the browser paints itself and backgrounds that need a picture cannot be edited as shapes.
+  Since 2026-12-28, the capture draws supported linear and radial gradients as editable fills on the frame.
+  A background with a repeated pattern or a hard colour stop still needs a picture.
   The answer of the check names each of them with its share of the visible area.
   A state that is a picture for 90 percent or more goes to the lead.
 - A box of `::before` or `::after` that changes its neighbours when it becomes an element is left out of the drawing.
@@ -7483,7 +7485,8 @@ Found on 2026-12-27 in the reviews of the capture tool. State: open. Priority: P
 - A dashed border around a group of fields with a heading is drawn as a solid line.
 - An icon that refers to a shape elsewhere on the page is drawn empty.
 - A picture of more than about eight million pixels that leaves the page is stretched.
-- A text that is cut after a number of lines loses its three dots.
+- A text that is cut after a number of lines used to lose its three dots.
+  On 2026-12-28 the capture started keeping the visible lines of a clamped text run and drawing the ellipsis separately.
 - A page that adds to the first of two neighbouring texts during the capture shows the addition behind the second one.
 - A placed search field that has the focus only on the page lacks the mark that empties it.
 
@@ -7502,3 +7505,22 @@ Edits of layers that stay are kept, and the page stays protected.
 The previous drawing remains in the history of the repository.
 Studio could name such a page before it draws the component again.
 Every deployment mode behaves in the same way.
+
+## 2769. A single line can lose the last character before its ellipsis
+
+Found on 2026-12-28 during a replay of the interface capture. State: fixed in the capture and the editor import.
+The drawing rounded the available width down to a whole pixel.
+This could remove a space and move the ellipsis three pixels to the left.
+Always rounding up could show an extra letter.
+The capture now measures the end of the visible text before choosing the width.
+Every deployment mode uses the same calculation.
+The sample named `shortened` in `tools/ui-capture/samples/details.html` checks both cases.
+
+## 2770. Later lines of text can cover a border in a rendered component or copy
+
+Found on 2026-12-28 during a replay of the interface capture. State: fixed in `deploy/openpencil-tools/ui-render.mjs`.
+The renderer creates a layer for each line so it can place the letters on a whole pixel row.
+It appended each extra line above all the other children, including the border.
+It now puts the lines together at the position of the original text in the drawing order.
+Every deployment mode uses the same renderer.
+The samples named `bordered-lines` and `bordered-placed` check the component, a placed copy and a fresh copy.
