@@ -63,7 +63,7 @@ const (
 var (
 	errBrowserLost           = errors.New("The browser action was not confirmed. Check the tab before trying again.")
 	errToolsUnreachable      = errors.New("The LGTM Studio runner could not be reached, so the call did not run.")
-	errToolsNoAnswer         = errors.New("LGTM Studio's server did not answer the call within 10 minutes.")
+	errToolsNoAnswer         = errors.New("LGTM Studio's server did not answer the call. Check the current state before repeating an action.")
 	errToolsRefused          = errors.New("Studio could not confirm the tool result. Check the current state before repeating an action.")
 	errToolScope             = errors.New("This tool is not available to this agent. Check the session's tool list and send any missing capability to the lead.")
 	ErrToolFilterBlocked     = errors.New("The runner blocked the request before sending it. Check for sensitive text or an unsupported field. Do not retry the same arguments.")

@@ -74,13 +74,12 @@ type Options struct {
 }
 
 type Service struct {
-	previewLoads    previewFailures
-	options         Options
-	importGit       settings.GitReader
-	designSaveLocks [32]sync.Mutex
-	uiMu            sync.Mutex
-	uiQueues        map[uiFile]*uiQueue
-	browserSlots    chan struct{}
+	previewLoads previewFailures
+	options      Options
+	importGit    settings.GitReader
+	uiMu         sync.Mutex
+	uiQueues     map[uiFile]*uiQueue
+	browserSlots chan struct{}
 }
 
 // SetImportGit supplies the same commit identity as other Studio Git operations.

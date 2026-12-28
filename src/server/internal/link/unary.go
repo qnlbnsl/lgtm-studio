@@ -205,6 +205,7 @@ func (s *Service) CallTool(ctx context.Context, req *connect.Request[linkv1.Call
 	msg := req.Msg
 	var preview inspectPreview
 	asking, questions := WithQuestions(ctx)
+	defer questions.Close()
 	run := func(ctx context.Context, tx *store.Tx, state *State, machineID, admittedRun string) (*linkv1.CallToolResponse, error) {
 		agentState, run, err := readUnaryStart(ctx, tx, machineID, msg.GetAgentId(), msg.GetStartId())
 		if err != nil {
@@ -271,7 +272,7 @@ SELECT agent_starts_received FROM link_connections WHERE machine_id = $1`, machi
 			}
 		}
 		if err == nil && questions.Open() {
-			return nil, errQuestions
+			return nil, connect.NewError(connect.CodeUnavailable, errQuestions)
 		}
 		if err == nil && preview == nil && reply.GetResult() == nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.New("The tool returned no result or refusal."))
@@ -282,7 +283,9 @@ SELECT agent_starts_received FROM link_connections WHERE machine_id = $1`, machi
 		return serveUnaryLink(asking, s, req.Header().Values(linkTokenHeader), validCallTool(msg), run)
 	}
 	response, err := serve()
-	if err != nil && questions.Open() && ctx.Err() == nil {
+	// Only an intentional rollback can authorize outside work. A save
+	// needs a second round after the editor returns the new document.
+	for step := 0; step < 2 && errors.Is(err, errQuestions) && ctx.Err() == nil; step++ {
 		questions.Answer(ctx)
 		response, err = serve()
 	}

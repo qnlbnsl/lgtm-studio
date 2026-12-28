@@ -512,7 +512,10 @@ func (s *Service) uiDocument(ctx context.Context, j *uiJob) ([]byte, []byte, err
 	return doc, sum[:], nil
 }
 
-type uiFile struct{ machine, checkout, path string }
+type uiFile struct {
+	machine, checkout, path string
+	upload                  bool
+}
 type uiQueue struct {
 	busy  chan struct{}
 	users int
@@ -521,7 +524,16 @@ type uiQueue struct {
 // Wait outside the link transaction. The changes, flow edits and checks of one
 // drawing share a queue. Owner saves still use the final digest comparison.
 func (s *Service) lockUI(ctx context.Context, job *uiJob) (func(), error) {
-	key := uiFile{job.owner.machine, job.owner.checkout, job.Path}
+	return s.lockFile(ctx, uiFile{machine: job.owner.machine, checkout: job.owner.checkout, path: job.Path})
+}
+
+// The frame and agents serialize only the final upload. The owner can
+// still save while an agent renders a drawing from an earlier digest.
+func (s *Service) lockUpload(ctx context.Context, p place, name string) (func(), error) {
+	return s.lockFile(ctx, uiFile{machine: p.machine, checkout: p.checkout, path: name, upload: true})
+}
+
+func (s *Service) lockFile(ctx context.Context, key uiFile) (func(), error) {
 	s.uiMu.Lock()
 	if s.uiQueues == nil {
 		s.uiQueues = make(map[uiFile]*uiQueue)

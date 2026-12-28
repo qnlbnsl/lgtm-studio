@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode"
 
+	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -79,35 +80,39 @@ func pencilRefusal(err error) (*linkv1.CallToolResponse, error) {
 	}}}, nil
 }
 
-func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, c caller, id string, req *linkv1.OpenPencilRequest) (*linkv1.CallToolResponse, error) {
+type pencilDesign struct {
+	name     string
+	revision uint64
+	mock     bool
+}
+
+type pencilOutput struct {
+	answer  *linkv1.OpenPencilResult
+	base    [sha256.Size]byte
+	updated []byte
+}
+
+func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designWork, id string, req *linkv1.OpenPencilRequest) (*linkv1.CallToolResponse, error) {
 	in, err := pencilInput(req)
 	if err != nil {
 		return pencilRefusal(err)
 	}
-	var name, extension string
-	var document []byte
-	var digest [sha256.Size]byte
+	c := work.c
+	var design pencilDesign
+	var extension, lockFile string
 	if in.Operation == "call" {
-		name, err = pencilDesignPath(ctx, tx, c)
+		design, err = pencilDesignPath(ctx, tx, c)
 		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, errNoDesign) {
 			return pencilRefusal(errors.New("There is no design file recorded in this checkout."))
 		}
 		if err != nil {
 			return nil, err
 		}
-		extension = strings.ToLower(path.Ext(name))
-		if !validPath(name) || (extension != ".fig" && extension != ".pen") {
+		extension = strings.ToLower(path.Ext(design.name))
+		if !validPath(design.name) || (extension != ".fig" && extension != ".pen") {
 			return pencilRefusal(errors.New("OpenPencil can read a recorded .fig or .pen file."))
 		}
-		document, err = s.readDesignBytes(ctx, c.place, nil, name)
-		if err != nil {
-			return nil, err
-		}
-		digest = sha256.Sum256(document)
-		if base := req.GetBaseSha256(); base != "" {
-			if base != hex.EncodeToString(digest[:]) {
-				return pencilRefusal(errPencilChanged)
-			}
+		if req.GetBaseSha256() != "" {
 			level, err := agents.EffectiveLevel(ctx, tx, c.agent)
 			if err != nil {
 				return nil, err
@@ -116,69 +121,107 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, c caller, id
 				return pencilRefusal(errors.New("OpenPencil cannot save at the current permission level. Pause drawing edits until the owner allows edits without a prompt."))
 			}
 			in.CanSave = true
+			lockFile = design.name
 		}
 	}
-	result, updated, err := s.runOpenPencil(ctx, in, extension, document)
+	out, err := outsideDesign(ctx, s, work, "editor", design, func(ctx context.Context) (pencilOutput, error) {
+		var output pencilOutput
+		var document []byte
+		answer := new(linkv1.OpenPencilResult)
+		if in.Operation == "call" {
+			data, err := s.readDesignBytes(ctx, c.place, nil, design.name)
+			if err != nil {
+				return output, publicError(err)
+			}
+			document = data
+			output.base = sha256.Sum256(data)
+			answer.Sha256 = hex.EncodeToString(output.base[:])
+			if in.CanSave && answer.Sha256 != req.GetBaseSha256() {
+				return output, errPencilChanged
+			}
+		}
+		result, updated, err := s.runOpenPencil(ctx, in, extension, document)
+		if err != nil {
+			return output, err
+		}
+		if updated != nil && (!in.CanSave || extension != ".fig") {
+			return output, errInvalid
+		}
+		answer.ResultJson = string(result)
+		output.answer, output.updated = answer, updated
+		return output, nil
+	}, lockFile)
 	if err != nil {
+		var rpc *connect.Error
+		if errors.As(err, &rpc) {
+			return nil, err
+		}
 		return pencilRefusal(err)
 	}
-	answer := &linkv1.OpenPencilResult{ResultJson: string(result)}
-	if in.Operation == "call" {
-		answer.Sha256 = hex.EncodeToString(digest[:])
+	if out == nil {
+		return &linkv1.CallToolResponse{}, nil
 	}
-	if updated != nil {
-		if !in.CanSave || extension != ".fig" {
-			return pencilRefusal(errInvalid)
+	// Only the second authorized pass can schedule the conditional upload.
+	// The runner also deduplicates changing calls by the original call ID.
+	if out.updated != nil {
+		written, err := outsideDesign(ctx, s, work, "save", design, func(ctx context.Context) ([]byte, error) {
+			switch digest, status := s.uploadDesign(ctx, c.place, id, design.name, out.base[:], out.updated); status {
+			case http.StatusNoContent:
+				return digest, nil
+			case http.StatusPreconditionFailed:
+				return nil, errPencilChanged
+			case http.StatusForbidden:
+				return nil, errors.New("The design file is read-only.")
+			default:
+				return nil, errors.New("The machine could not confirm the design file save.")
+			}
+		}, "")
+		if err != nil {
+			return pencilRefusal(err)
 		}
-		switch written, status := s.writeDesignBytes(ctx, c.place, id, name, digest[:], updated); status {
-		case http.StatusNoContent:
-			answer.Sha256, answer.Saved = hex.EncodeToString(written), true
-		case http.StatusPreconditionFailed:
-			return pencilRefusal(errPencilChanged)
-		case http.StatusForbidden:
-			return pencilRefusal(errors.New("The design file is read-only."))
-		default:
-			return pencilRefusal(errors.New("The machine could not confirm the design file save."))
+		if written == nil {
+			return &linkv1.CallToolResponse{}, nil
 		}
+		out.answer.Sha256, out.answer.Saved = hex.EncodeToString(*written), true
 		if err := publishDesignSave(tx, c.target); err != nil {
 			return nil, err
 		}
 	}
-	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Openpencil{Openpencil: answer}}, nil
+	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Openpencil{Openpencil: out.answer}}, nil
 }
 
-func pencilDesignPath(ctx context.Context, q querier, c caller) (string, error) {
+func pencilDesignPath(ctx context.Context, q querier, c caller) (pencilDesign, error) {
 	if c.kind == "repository" {
 		record, err := selectDesign(ctx, q, c.repositoryID)
-		return record.record.GetFile(), err
+		return pencilDesign{name: record.record.GetFile(), revision: record.number}, err
 	}
 	if c.kind == "import" {
 		// A repository revision can precede the first sample page. Its durable
 		// checkout is for committed reads only. Edit in the registering worktree.
 		record, err := selectDesign(ctx, q, c.repositoryID)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return "", err
+			return pencilDesign{}, err
 		}
 		if err == nil && record.machine == c.machine {
 			var bound bool
 			if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM import_design_checkouts
 				WHERE project_id=$1 AND revision=$2 AND checkout_path=$3)`,
 				c.projectID, record.number, c.checkout).Scan(&bound); err != nil {
-				return "", err
+				return pencilDesign{}, err
 			}
 			if bound {
-				return record.record.GetFile(), nil
+				return pencilDesign{name: record.record.GetFile(), revision: record.number}, nil
 			}
 		}
 	}
 	record, err := selectMock(ctx, q, c.target.key(), "", 0)
 	if err != nil {
-		return "", err
+		return pencilDesign{}, err
 	}
 	if record.machine != c.machine || record.checkout != c.checkout || record.record.GetDesignFile() == "" {
-		return "", errNoDesign
+		return pencilDesign{}, errNoDesign
 	}
-	return record.record.GetDesignFile(), nil
+	return pencilDesign{name: record.record.GetDesignFile(), revision: uint64(record.number), mock: true}, nil
 }
 
 func (s *Service) inspectFonts(ctx context.Context, file editorFile) []string {
@@ -227,7 +270,8 @@ func (s *Service) runOpenPencil(ctx context.Context, input openPencilInput, exte
 		return nil, nil, errPencilUnavailable
 	}
 	req.Header.Set("Content-Type", form.FormDataContentType())
-	timeout := time.Minute
+	// Allow the two-minute child deadline plus the document transfer.
+	timeout := 150 * time.Second
 	if input.Operation == "ui_import" {
 		// Leave time for the five-minute editor job and both file transfers.
 		timeout = 330 * time.Second

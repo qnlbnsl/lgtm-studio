@@ -60,7 +60,7 @@ test('The bounded import can create a drawing without widening ordinary tool lim
   }
 });
 
-test('Only a validated import gets a longer idle deadline', async () => {
+test('An import gets a longer idle deadline only after validation', async () => {
   const calls=[];
   const server={timeout:(_,seconds)=>calls.push(seconds)};
   const handle=makePencilHandler([],null,null,async()=>({result:{}}));
@@ -69,4 +69,19 @@ test('Only a validated import gets a longer idle deadline', async () => {
   assert.deepEqual(calls,[]);
   await handle(request({operation:'ui_import',arguments:{Action:'capture'},canSave:true}),server);
   assert.deepEqual(calls,[0]);
+});
+
+test('Document calls and font checks use the child deadline after validation', async () => {
+  const calls = [];
+  const server = { timeout: (_, seconds) => calls.push(seconds) };
+  const handle = makePencilHandler([
+    { name: 'list_pages', availability: 'default', effect: 'read', capabilities: ['document:read'] },
+  ], async () => ({ result: {} }), async () => []);
+  const input = { operation: 'call', tool: 'list_pages', arguments: {} };
+  await handle(request(input), server);
+  await handle(request({ operation: 'inspect_fonts' }), server);
+  assert.deepEqual(calls, []);
+  await handle(request(input, 'document.fig'), server);
+  await handle(request({ operation: 'inspect_fonts' }, 'document.fig'), server);
+  assert.deepEqual(calls, [0, 0]);
 });

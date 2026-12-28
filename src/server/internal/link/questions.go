@@ -19,6 +19,11 @@ type questionsKey struct{}
 type Questions struct {
 	open    map[string]func(context.Context) any
 	answers map[string]any
+	// A document tool first reads the file, then may request a conditional
+	// save. Each step runs once, between fully authorized attempts.
+	step    func(context.Context)
+	results map[string]any
+	release func()
 }
 
 // WithQuestions lets the handlers under the context ask.
@@ -46,10 +51,18 @@ func Ask(ctx context.Context, key string, question func(context.Context) any) an
 }
 
 // Open says whether a question waits for its answer.
-func (q *Questions) Open() bool { return len(q.open) > 0 }
+func (q *Questions) Open() bool { return len(q.open) > 0 || q.step != nil }
 
 // Answer asks every open question. The caller holds no transaction.
 func (q *Questions) Answer(ctx context.Context) {
+	if q.step != nil {
+		run := q.step
+		q.step = nil
+		run(ctx)
+	}
+	if len(q.open) == 0 {
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, questionLimit)
 	defer cancel()
 	q.answers = map[string]any{}
@@ -57,4 +70,34 @@ func (q *Questions) Answer(ctx context.Context) {
 		q.answers[key] = question(ctx)
 	}
 	q.open = nil
+}
+
+// ToolStep schedules bounded work after rollback. The result is available
+// when Link reruns the handler. A file lock can outlive the work until the
+// final receipt commits. Neither callback may retain a transaction.
+func ToolStep[T any](ctx context.Context, name string, work func(context.Context) (T, func())) (*T, error) {
+	q, ok := ctx.Value(questionsKey{}).(*Questions)
+	if !ok || q.step != nil {
+		return nil, errors.New("No tool step is available.")
+	}
+	if previous, ok := q.results[name]; ok {
+		return previous.(*T), nil
+	}
+	if q.results == nil {
+		q.results = make(map[string]any)
+	}
+	q.step = func(ctx context.Context) {
+		value, release := work(ctx)
+		q.results[name] = &value
+		if release != nil {
+			q.release = release
+		}
+	}
+	return nil, nil
+}
+
+func (q *Questions) Close() {
+	if q.release != nil {
+		q.release()
+	}
 }

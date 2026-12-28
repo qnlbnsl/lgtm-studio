@@ -78,15 +78,7 @@ var errDrawingCopy = errors.New("Make an unchanged copy of the shared drawing at
 
 // Match the committed copy against the live file, including captures made
 // since the last registration. An old undeliverable path may already be gone.
-func (s *Service) registerDrawing(ctx context.Context, tx *store.Tx, c caller, owner place, req *linkv1.RecordDesignRequest) ([]byte, error) {
-	rows, err := tx.Query(ctx, "SELECT DISTINCT design_path FROM ui_items WHERE repository_id=$1 AND design_path<>''", c.repositoryID)
-	if err != nil {
-		return nil, err
-	}
-	paths, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil || len(paths) == 0 {
-		return nil, err
-	}
+func (s *Service) checkDrawing(ctx context.Context, c caller, owner place, req *linkv1.RecordDesignRequest, paths []string) ([]byte, error) {
 	info, kind := s.statDesignFile(ctx, c.place, req.File, &req.Commit)
 	if info == nil && kind == linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER {
 		return nil, errDesignUnread
@@ -112,28 +104,63 @@ func (s *Service) registerDrawing(ctx context.Context, tx *store.Tx, c caller, o
 			return nil, errDrawingCopy
 		}
 	}
-	_, err = tx.Exec(ctx, "UPDATE ui_items SET design_path=$2 WHERE repository_id=$1 AND design_path<>'' AND design_path<>$2", c.repositoryID, req.File)
-	return info.Sha256, err
+	return info.Sha256, nil
 }
 
-func (s *Service) recordDesign(ctx context.Context, tx *store.Tx, c caller, req *linkv1.RecordDesignRequest, drawing *place) (*linkv1.RecordDesignResult, error) {
-	if err := s.validateDesign(ctx, c.place, req); err != nil {
-		return nil, err
-	}
-	t, err := resolveTarget(ctx, tx, c.target, true)
+func (s *Service) recordDesign(ctx context.Context, tx *store.Tx, work designWork, c caller, req *linkv1.RecordDesignRequest, drawing *place) (*linkv1.RecordDesignResult, error) {
+	checked, err := designPaths(req)
 	if err != nil {
 		return nil, err
 	}
-	data, err := proto.Marshal(req)
-	if err != nil {
+	if _, err := resolveTarget(ctx, tx, c.target, true); err != nil {
 		return nil, err
 	}
-	var digest []byte
+	var revision uint64
+	if err := tx.QueryRow(ctx, "SELECT coalesce(max(revision),0) FROM design_file_revisions WHERE repository_id=$1", c.repositoryID).Scan(&revision); err != nil {
+		return nil, err
+	}
+	var paths []string
 	if drawing != nil && strings.HasSuffix(req.File, ".fig") && importpaths.Deliverable(req.File) {
-		digest, err = s.registerDrawing(ctx, tx, c, *drawing, req)
+		rows, err := tx.Query(ctx, "SELECT DISTINCT design_path FROM ui_items WHERE repository_id=$1 AND design_path<>'' ORDER BY design_path", c.repositoryID)
 		if err != nil {
 			return nil, err
 		}
+		paths, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return nil, err
+		}
+	}
+	key := struct {
+		checkout place
+		revision uint64
+		paths    string
+	}{c.place, revision, strings.Join(paths, "\x00")}
+	digest, err := outsideDesign(ctx, s, work, "register", key, func(ctx context.Context) ([]byte, error) {
+		if _, err := s.resolveObjects(ctx, c.place, req.Commit, checked); err != nil {
+			return nil, err
+		}
+		if len(paths) == 0 {
+			return nil, nil
+		}
+		return s.checkDrawing(ctx, c, *drawing, req, paths)
+	}, "")
+	if err != nil || digest == nil {
+		return nil, err
+	}
+	if len(paths) > 0 {
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET design_path=$2 WHERE repository_id=$1 AND design_path<>'' AND design_path<>$2", c.repositoryID, req.File); err != nil {
+			return nil, err
+		}
+	}
+	return saveDesign(ctx, tx, c, req, *digest)
+}
+
+// The caller has locked the repository and validated the committed paths.
+func saveDesign(ctx context.Context, tx *store.Tx, c caller, req *linkv1.RecordDesignRequest, digest []byte) (*linkv1.RecordDesignResult, error) {
+	t := c.target
+	data, err := proto.Marshal(req)
+	if err != nil {
+		return nil, err
 	}
 	result := new(linkv1.RecordDesignResult)
 	err = tx.QueryRow(ctx, `
@@ -234,7 +261,7 @@ func (s *Service) WatchDesignFile(ctx context.Context, req *connect.Request[webv
 	fileView := func(ctx context.Context, view designSnapshot) *webv1.DesignFile {
 		file := s.withFileStat(ctx, view)
 		if req.Msg.GetInspectFonts() && file.GetExists() {
-			fontCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+			fontCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 			defer cancel()
 			file = proto.CloneOf(file)
 			file.MissingFontFamilies = s.inspectFonts(fontCtx, editorFile{

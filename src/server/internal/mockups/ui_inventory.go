@@ -297,7 +297,8 @@ func uiSourceMatches(item *link.UiItem, data []byte) bool {
 	return false
 }
 
-func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller, role string, req *link.RecordUiInventoryRequest) (*link.CallToolResponse, error) {
+func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, work designWork, req *link.RecordUiInventoryRequest) (*link.CallToolResponse, error) {
+	c, role := work.c, work.role
 	if role == "builder" {
 		return toolRefusal(errInvalid)
 	}
@@ -392,14 +393,35 @@ func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller,
 	for _, item := range slices.Concat(items, declared.gone) {
 		sources[item.SourcePath] = append(sources[item.SourcePath], item)
 	}
-	for file, refs := range sources {
-		data, err := s.readDesignBytes(ctx, c.place, &commit, file)
-		missing := connect.CodeOf(err) == connect.CodeNotFound
-		if err != nil && (!missing || slices.ContainsFunc(refs, func(item *link.UiItem) bool { return item.State != "" })) {
-			return previewUnavailable("Studio could not read the declared interface source at the import's source commit. Check the source path and machine connection."), nil
+	// Removed declarations have no item key. Match each by its original source and name or route.
+	type sourceRef struct{ file, name, route string }
+	ref := func(item *link.UiItem) sourceRef { return sourceRef{item.SourcePath, item.Name, item.Route} }
+	matches, err := outsideDesign(ctx, s, work, "inventory", commit, func(ctx context.Context) (map[sourceRef]bool, error) {
+		found := map[sourceRef]bool{}
+		for file, refs := range sources {
+			data, err := s.readDesignBytes(ctx, c.place, &commit, file)
+			missing := connect.CodeOf(err) == connect.CodeNotFound
+			if err != nil && (!missing || slices.ContainsFunc(refs, func(item *link.UiItem) bool { return item.State != "" })) {
+				return nil, errDesignUnread
+			}
+			for _, item := range refs {
+				found[ref(item)] = !missing && uiSourceMatches(item, data)
+			}
 		}
+		return found, nil
+	}, "")
+	if errors.Is(err, errDesignUnread) {
+		return previewUnavailable("Studio could not read the declared interface source at the import's source commit. Check the source path and machine connection."), nil
+	}
+	if err != nil {
+		return toolRefusal(err)
+	}
+	if matches == nil {
+		return &link.CallToolResponse{}, nil
+	}
+	for _, refs := range sources {
 		for _, item := range refs {
-			switch found := !missing && uiSourceMatches(item, data); {
+			switch found := (*matches)[ref(item)]; {
 			case item.State != "" && !found:
 				return previewUnavailable("The declared component or route was not found in its source at the import's source commit. Name the defining file."), nil
 			case item.State == "" && found:

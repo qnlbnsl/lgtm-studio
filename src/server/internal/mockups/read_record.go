@@ -22,7 +22,8 @@ import (
 
 // The authenticated agent determines both scopes. Never accept a checkout,
 // machine, repository or project from the model.
-func (s *Service) readDesignRecord(ctx context.Context, q querier, c caller, req *linkv1.ReadDesignRecordRequest) (*linkv1.CallToolResponse, error) {
+func (s *Service) readDesignRecord(ctx context.Context, q querier, work designWork, req *linkv1.ReadDesignRecordRequest) (*linkv1.CallToolResponse, error) {
+	c := work.c
 	t := c.target
 	var revision uint64
 	var record proto.Message
@@ -36,7 +37,16 @@ func (s *Service) readDesignRecord(ctx context.Context, q querier, c caller, req
 				if req.GetCursor() != "" {
 					return toolRefusal(errInvalid)
 				}
-				evidence, err := json.Marshal(s.verifyDesign(ctx, saved))
+				proof, err := outsideDesign(ctx, s, work, "verify", saved.number, func(ctx context.Context) (designEvidence, error) {
+					return s.verifyDesign(ctx, saved), nil
+				}, "")
+				if err != nil {
+					return toolRefusal(err)
+				}
+				if proof == nil {
+					return &linkv1.CallToolResponse{}, nil
+				}
+				evidence, err := json.Marshal(proof)
 				if err != nil {
 					return nil, err
 				}
