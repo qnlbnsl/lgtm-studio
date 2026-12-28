@@ -444,7 +444,7 @@
       t: 'text', name: text.length > 24 ? text.slice(0, 24) + '…' : text, text,
       ax: left + scrollX, ay: lineTop + scrollY, w: trunc ? tw : right - left, h: lh * lines.length, lines: lines.length,
       ...face(families[0], cs.fontWeight), families, size, ...(scale !== 1 && { scale }), italic: cs.fontStyle === 'italic',
-      lh: P(lh), ls: R((cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing) * scale) + lsAdd),
+      lh: P(lh), ls: P((cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing) * scale) + lsAdd),
       color: color(cs.webkitTextFillColor) || '#00000000', align: cs.textAlign === 'start' ? 'left' : cs.textAlign,
       ...decoration(el, cs, size, scale), features: features(cs),
     }];
@@ -463,7 +463,23 @@
       ...(line && line !== color(cs.webkitTextFillColor) && { decoColor: line }) };
   }
 
-  function formText(el, cs) {
+  // Some fields keep room at their end for a small button of the browser, which can be invisible. No style says how
+  // much, so a long number is wider in a copy of the field than in a plain field.
+  function buttonRoom(el, cs) {
+    if (el.tagName !== 'INPUT' || !['search', 'number'].includes(el.type) && !el.list) return 0;
+    const copy = el.cloneNode();
+    for (const name of ['id', 'name', 'autofocus', 'placeholder']) copy.removeAttribute(name);
+    for (const [name, value] of [['position', 'absolute'], ['visibility', 'hidden'], ['width', '50px'], ['padding', '0'], ['font', cs.font]]) copy.style.setProperty(name, value, 'important');
+    el.after(copy);
+    try {
+      copy.value = '1'.repeat(99);
+      const wide = copy.scrollWidth;
+      copy.removeAttribute('list');
+      copy.type = 'text';
+      return Math.max(0, wide - copy.scrollWidth);
+    } finally { copy.remove(); }
+  }
+  function formText(el, cs, measuring) {
     // The text of an input, textarea or select is not a text node: read its value, or its placeholder.
     const tag = el.tagName;
     let text = '', col = cs.webkitTextFillColor;
@@ -476,7 +492,7 @@
     const r = el.getBoundingClientRect(), size = parseFloat(cs.fontSize), side = (name) => parseFloat(cs['padding' + name]) + parseFloat(cs['border' + name + 'Width']);
     // The browser keeps its own room around the text of a list that it draws itself.
     const room = tag === 'SELECT' && cs.appearance !== 'none' ? 4 : 0;
-    const left = r.left + side('Left') + room, top = r.top + side('Top'), width = r.width - side('Left') - side('Right'), height = r.height - side('Top') - side('Bottom');
+    const button = buttonRoom(el, cs), left = r.left + side('Left') + room + (cs.direction === 'rtl' ? button : 0), top = r.top + side('Top'), width = r.width - side('Left') - side('Right') - button, height = r.height - side('Top') - side('Bottom');
     // A script cannot see the letters inside a control. The same text in a box of the same style can be measured.
     const box = document.createElement('div');
     box.style.cssText = 'all:initial;position:absolute;left:0;top:0;text-rendering:geometricPrecision';
@@ -501,7 +517,14 @@
         if (part.whole) part.whole.ay += down;
       }
       if (!text) Object.assign(n, { name: 'value', text: '', w: 0 });
-      return [n.t === 'text' ? { ...n, prop: 'Value' } : n, ...more];
+      const all = [n.t === 'text' ? { ...n, prop: 'Value' } : n, ...more];
+      // The browser cuts the text of a field of one line at the padding, and the field itself cuts it at the border. So
+      // a text that is too long lies in a frame. The measures of a placed field say where that frame would be.
+      const cut = { ax: left + scrollX, ay: r.top + parseFloat(cs.borderTopWidth) + scrollY, w: Math.max(0, width), h: r.height - parseFloat(cs.borderTopWidth) - parseFloat(cs.borderBottomWidth) };
+      if (tag === 'TEXTAREA' || n.t !== 'text') return all;
+      if (measuring) return [{ ...all[0], cut }, ...more];
+      if (n.ax >= cut.ax - 0.5 && n.ax + n.w <= cut.ax + cut.w + 0.5) return all;
+      return [{ t: 'frame', name: 'cut', ...cut, children: all.map((k) => ({ ...k, absolute: true })), absolute: false, bg: null, raster: null, shadow: null, radius: null, border: null, opacity: 1, clip: true, layout: null }];
     } finally { box.remove(); }
   }
 
@@ -794,10 +817,12 @@
     const [x = 1, y = x] = cs.scale === 'none' ? [] : cs.scale.split(' ').map(Number);
     return [new DOMMatrixReadOnly(cs.transform === 'none' ? '' : cs.transform), x, y];
   }
+  // What the browser shows above the whole page does not have the size of the part that holds it.
+  // A form can have a field with the name of the method, so the method comes from the class.
   function transformed(el) {
     if (!el) return [1, 1];
     if (scales.has(el)) return scales.get(el);
-    const [m, x, y] = transformOf(getComputedStyle(el)), [across, down] = transformed(el.parentElement);
+    const [m, x, y] = transformOf(getComputedStyle(el)), [across, down] = transformed(Element.prototype.matches.call(el, ':modal,:popover-open') ? null : el.parentElement);
     const k = [Math.hypot(m.a, m.b) * Math.abs(x) * across, Math.hypot(m.c, m.d) * Math.abs(y) * down];
     scales.set(el, k);
     return k;
@@ -901,6 +926,14 @@
     return { t: 'svg', name: 'border', ax: left, ay: top, w: W, h: H, absolute: true, edges: w, ...(clear && { gradients: paints }), markup: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${shapes}</svg>` };
   }
 
+  // The texts that were joined, each with its first part, what that part had, and the other parts.
+  const parts = [];
+  function split() {
+    for (const { first, own, rest, whole } of parts.splice(0)) {
+      if (first.data === whole) first.data = own;
+      first.after(...rest);
+    }
+  }
   // Every change to the page, so that restore() can take it back.
   const undo = [];
   function mark(el, name, value) {
@@ -912,11 +945,19 @@
   // Use the component walk so that flattened wrappers, form values and pseudo-elements
   // have the same places in the tree as in the master. Keep only local measurements.
   function instanceBoxes(el, inst) {
-    const saved = values, before = undo.length;
+    const saved = values, before = undo.length, pictured = [];
     values = new Set(Object.values(inst.text || {}).map(plain));
+    // The picture of a box in the component does not fit a box of another size, so the page's own box has one too.
+    const page = document.documentElement, inPage = (n) => n.ax >= 0 && n.ay >= 0 && n.w >= 1 && n.h >= 1 && n.ax + n.w <= Math.max(page.scrollWidth, innerWidth) && n.ay + n.h <= Math.max(page.scrollHeight, innerHeight);
+    function pictureOf(n) {
+      const at = n.raster && !n.letters && !n.scaled && inPage(n) && [el, ...el.querySelectorAll('[data-uic]')].find((e) => e.getAttribute('data-uic') === n.raster);
+      if (!at) return {};
+      pictured.push([at, n.raster, at.hasAttribute('data-uic-icon')]);
+      return { own: { raster: n.raster, border: !!n.border, edged: !!n.edged, radius: !!n.radius, shadow: !!n.shadow } };
+    }
     function boxes(nodes, left, top) {
       return nodes.filter(n => !n.blank || values.has(plain(n.value))).map(n => {
-        const box = { t: n.t, x: P(n.ax - left), y: P(n.ay - top), w: n.w, h: n.h };
+        const box = { t: n.t, x: P(n.ax - left), y: P(n.ay - top), w: n.w, h: n.h, ...pictureOf(n) };
         if (n.t === 'text') {
           box.text = n.text;
           // Only a property combines the pieces. The stored layer knows if it is bound.
@@ -924,6 +965,7 @@
             box.whole = boxes([n.whole], left, top)[0];
             box.parts = n.parts;
           }
+          if (n.cut) box.cut = { x: P(n.cut.ax - left), y: P(n.cut.ay - top), w: n.cut.w, h: n.cut.h };
           box.align = n.align;
           box.trunc = n.trunc;
           if (n.text.includes('\n')) box.wrapped = n.text;
@@ -938,10 +980,12 @@
     try {
       const nodes = walk(el, { root: el, measuring: true, clip: null });
       const root = nodes.length === 1 ? nodes[0] : { ...abs(el.getBoundingClientRect()), children: nodes };
-      return boxes(root.children || [], root.ax, root.ay);
+      // A component that is a picture itself is a frame that holds the picture.
+      return boxes(root.raster || nodes.length === 1 && root.t !== 'frame' ? [root] : root.children || [], root.ax, root.ay);
     } finally {
       values = saved;
       window.uiCapture.restore(before);
+      for (const [at, id, icon] of pictured) { mark(at, 'data-uic', id); if (icon) mark(at, 'data-uic-icon', '1'); }
     }
   }
 
@@ -1093,6 +1137,8 @@
     if (['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'HEAD'].includes(tag)) return [];
     const cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' && !el.firstElementChild || skipped(el, cs)) return [];
+    // A part that is shown with a size of zero draws nothing.
+    if (el !== ctx.root && transformed(el).some((k) => !(k > 0))) return [];
     const r = el.getBoundingClientRect();
     if (cs.display !== 'contents' && (r.width === 0 && r.height === 0) && !el.firstElementChild) return [];
     // A cell of several rows or one that stays in view can be seen while its row is not.
@@ -1131,7 +1177,7 @@
       const f = { t: 'frame', name: svg ? el.getAttribute('aria-label') || 'icon' : nameOf(el), ...abs(r), children: [], absolute: abspos, bg: null, raster: 'uic' + (++counter), substitute: true, shadow: null, radius: null, border: null, opacity: 1, clip: false, layout: null };
       mark(el, 'data-uic', f.raster);
       mark(el, 'data-uic-icon', '1');
-      return [f, ...outline(el, cs, r)];
+      return [f, ...outline(el, cs, r).map(faded(+cs.opacity))];
     }
     const p = paintOf(el, cs, r);
     const opacity = +cs.opacity * (ctx.lifted === el ? ctx.floating.get(el).fade : 1);
@@ -1165,7 +1211,7 @@
       if (!ctx.together) ctx = { ...ctx, level: level(cs) || ctx.level, together: layered(cs) };
       if (cs.display === 'table-cell' && ctx.level > 0 && !moved.some((v) => Math.abs(v) > 0.3)) ctx.cells.push({ ax: r.left + scrollX, ay: r.top + scrollY, w: r.width, h: r.height, level: ctx.level });
     }
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') kids.push(...formText(el, cs));
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') kids.push(...formText(el, cs, ctx.measuring));
     else {
       let run = [];
       const flush = () => { if (run.length) kids.push(...textNodes(run, el, cs, ctx).map((n) => icon && n.t === 'text' ? { ...n, icon } : n)); run = []; };
@@ -1283,6 +1329,7 @@
       if (width > 0 && Object.values(f.border.w).every(v => v === edge) && 2 * edge < Math.min(f.w, f.h)) {
         const band = around(r, f, -edge - width, width, inset[2], 'inner shadow');
         band.radius = band.radius?.map(v => Math.max(0, v)) ?? null;
+        if (ctx.measuring) band.unseen = true;
         kids.unshift(band);
         f.shadow = null;
       }
@@ -1359,7 +1406,7 @@
       const inside = (n) => within(n) && placed(n, within) && (n.children || []).every(inside), within = (n) => n.ax >= f.ax - 0.01 && n.ay >= f.ay - 0.01 && n.ax + n.w <= f.ax + f.w + 0.01 && n.ay + n.h <= f.ay + f.h + 0.01 && !(n.shadow && !/inset/.test(n.shadow));
       if (!ring.length && kids.every(inside)) f.clip = true;
       else if (/^#[0-9a-f]{6}$/i.test(f.bg || '')) {
-        kids.unshift({ ...f, name: 'shadow', children: [], absolute: true, layout: null, opacity: 1, clip: true });
+        kids.unshift({ ...f, name: 'shadow', children: [], absolute: true, layout: null, opacity: 1, clip: true, ...(ctx.measuring && { unseen: true }) });
         f.shadow = f.border = null;
       }
     }
@@ -1371,15 +1418,17 @@
     const inner = (n) => n.ax >= f.ax + line - 0.01 && n.ay >= f.ay + line - 0.01 && n.ax + n.w <= f.ax + f.w - line + 0.01 && n.ay + n.h <= f.ay + f.h - line + 0.01;
     if (ring.length && above.some((k) => k.paint < 1e9) && (!f.clip && !line || ring.every(inner))) { kids.splice(under, 0, ...ring); return [f]; }
     // The box keeps its rings, so a component stays one layer. One that cuts its content cannot.
-    if (f.clip) return [f, ...ring];
+    if (f.clip) return [f, ...ring.map(faded(opacity))];
     kids.push(...ring);
     return [f];
   }
 
+  // A ring that is no part of its box does not have the opacity of the box, so it gets the same one.
+  const faded = (opacity) => (n) => opacity < 1 ? { ...n, opacity: R(opacity) } : n;
   // The outline of a focused element: a ring around the box that takes no room in the layout.
   function outline(el, cs, r) {
     const k = scaleOf(el), w = R(parseFloat(cs.outlineWidth) * k), c = cs.outlineStyle !== 'none' && color(cs.outlineColor);
-    if (cs.outlineStyle === 'none' || !(w > 0) || !c) return [];
+    if (cs.outlineStyle === 'none' || cs.visibility !== 'visible' || !(w > 0) || !c) return [];
     const off = Math.max(-Math.min(r.width, r.height) / 2, (parseFloat(cs.outlineOffset) || 0) * k);
     const p = paintOf(el, cs, r);
     // The browser's own ring around a button that it paints itself lies on the border and is two pixels wide, with a
@@ -1451,7 +1500,7 @@
     const [kx, ky] = transformed(el), zoom = el.currentCSSZoom ?? 1, px = (v) => parseFloat(v) * zoom, from = natural(el) ? { left: -scrollX, top: -scrollY } : part.getBoundingClientRect();
     const across = (v) => (v - from.left) / kx, down = (v) => (v - from.top) / ky;
     const step = (v) => Math.floor(v * 64) / 64, font = parseFloat(ms.fontSize), size = step(font * zoom * 0.66), room = step(font * zoom * 0.4);
-    if (!(size > 0)) return [];
+    if (!(size > 0 && kx > 0 && ky > 0)) return [];
     const own = face(ms.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''), ms.fontWeight);
     ascent(ms, own.font, own.weight, font, zoom);
     const [up, low] = ascents[[own.font, own.weight, ms.fontStyle === 'italic' ? 'italic' : 'normal', R(font * zoom)].join('|')];
@@ -1582,15 +1631,28 @@
       this.join();
     },
     /** A program that puts a text together from parts leaves a node for each part, and the browser starts each part on a
-     *  step of its own. The drawing holds one text, so the picture shows one as well. */
-    join() { document.body.normalize(); },
+     *  step of its own. The drawing holds one text, so the picture shows one as well. The program can still change a
+     *  part that is off the page then, so the parts come back before they are joined again. */
+    join() {
+      split();
+      const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), groups = [];
+      while (texts.nextNode()) {
+        const n = texts.currentNode;
+        if (n.previousSibling?.nodeType === 3) groups.at(-1).push(n); else groups.push([n]);
+      }
+      for (const [first, ...rest] of groups) if (rest.length) {
+        const own = first.data;
+        for (const n of rest) { first.data += n.data; n.remove(); }
+        parts.push({ first, own, rest, whole: first.data });
+      }
+    },
     /** Say that an element is an instance of a component; screens captured later place the instance. */
     markInstance(el, of, variant, text, locator) { instances.set(el, { of, variant, text, locator }); mark(el, 'data-uic-instance', of); },
     clearInstances() { instances.clear(); },
     ascents,
-    /** Takes back what the capture changed on the page. Text that a program put in parts stays joined. */
+    /** Takes back what the capture changed on the page. */
     changes: () => undo.length,
-    restore(to = 0) { while (undo.length > to) undo.pop()(); },
+    restore(to = 0) { while (undo.length > to) undo.pop()(); if (!to) split(); },
     /** What an element and everything visible in it paints, with shadows, outlines and overflow, in the window. */
     ink(root) {
       // A box of ::before or ::after has no measures of its own, so it is an element while this looks.

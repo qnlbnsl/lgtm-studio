@@ -514,7 +514,11 @@ async function capture(script) {
           delete n.native;
         }
       }
-      for (const child of n.children || []) await raster(child);
+      if (n.own) {
+        await raster(n.own);
+        n.own = n.own.image;
+      }
+      for (const child of [...n.children || [], ...n.boxes || []]) await raster(child);
     }
     await raster(spec);
     spec.picture.pictures = pictures(spec, spec.picture);

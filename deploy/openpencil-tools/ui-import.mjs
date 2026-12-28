@@ -63,9 +63,22 @@ async function prepareCheck(graph,job) {
   };
 }
 
+const pixels = data => Uint8Array.from(atob(data),c=>c.charCodeAt(0));
+
+// The picture of a layer has the size that the layer has in the component. A placed one of another size shows only its
+// middle, without an arrow at the end. So it gets the picture of the page's own box.
+function ownPicture(graph, figma, node, own) {
+  const at = own ? node.fills.findIndex(f=>f.visible && f.type==='IMAGE') : -1, drawn = at>=0 && graph.images.get(node.fills[at].imageHash);
+  if (!drawn) return {};
+  const data = pixels(own), size = png => { const v = new DataView(png.buffer,png.byteOffset); return v.getUint32(16)+'x'+v.getUint32(20); };
+  if (size(data)===size(drawn)) return {};
+  const imageHash = figma.createImage(data).hash;
+  return { fills:node.fills.map((f,i)=>i===at ? {...f,imageHash} : f) };
+}
+
 // Apply the measured bounds after automatic layout. The file stores the
 // positions as instance geometry and the sizes as explicit overrides.
-function placeBoxes(graph, instance, boxes, measure) {
+function placeBoxes(graph, figma, instance, boxes, measure) {
   const { matched, problem } = instanceBoxes(graph,instance,boxes);
   if (problem) return; // The placement check reports the incompatible layer.
   const assignments = {...instance.componentPropertyAssignments};
@@ -76,7 +89,7 @@ function placeBoxes(graph, instance, boxes, measure) {
       setInstanceOverride(instance.instanceOverrides,instance.id,node.id,'visible',false);
       continue;
     }
-    const fields = { width:box.w, height:box.h };
+    const fields = { width:box.w, height:box.h, ...ownPicture(graph,figma,node,box.own) };
     if (graph.getNode(node.parentId).layoutMode!=='NONE') fields.layoutPositioning = 'ABSOLUTE';
     if (node.layoutMode!=='NONE') fields.primaryAxisSizing = fields.counterAxisSizing = 'FIXED';
     if (node.type==='TEXT') {
@@ -178,7 +191,7 @@ async function edit(graph,job,begin) {
     for (const item of images) {
       const layer = figma.getNodeById(markers.get(item.marker));
       if (!layer) throw Error('Missing image.');
-      const image = figma.createImage(Uint8Array.from(atob(item.data),c=>c.charCodeAt(0)));
+      const image = figma.createImage(pixels(item.data));
       layer.fills = [{type:'IMAGE',scaleMode:'FILL',imageHash:image.hash}];
       layer.name = item.name;
       if (item.clear) layer.effects = layer.effects.map(e=>e.type==='DROP_SHADOW' ? {...e,showShadowBehindNode:false} : e);
@@ -206,16 +219,17 @@ async function edit(graph,job,begin) {
       }
     }
     flushPendingLayout(graph);
-    for (const [i,{ boxes,bare,scale }] of measurements.entries()) {
+    for (const [i,{ boxes,bare,inner,scale }] of measurements.entries()) {
       const copy = copies[i];
-      if (bare) graph.updateNode(copy.id,{ effects:copy.effects.map(e => ({ ...e,visible:false })) });
+      if (inner) graph.updateNode(copy.id,{ effects:inner });
+      else if (bare) graph.updateNode(copy.id,{ effects:copy.effects.map(e => ({ ...e,visible:false })) });
       if (scale && scale!==1) {
         // The outer box already has the page size. Scale the contents before placing them.
         const { width,height } = copy;
         rescaleNodeTree(graph,copy.id,scale);
         graph.updateNode(copy.id,{width,height});
       }
-      if (boxes) placeBoxes(graph,copy,boxes,measure);
+      if (boxes) placeBoxes(graph,figma,copy,boxes,measure);
     }
     const old = graph.getNode(id);
     const siblings = graph.getChildren(fresh.parentId).filter(n => n.id!==fresh.id);

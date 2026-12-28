@@ -42,7 +42,7 @@ export const samples = [
       .map(([key, nth, value]) => ({ key, selector: `#signs-placed > :nth-child(${nth})`, overrides: [{ property: 'Label', value }] })) } },
   ...['frames', 'frame-only', 'buttons', 'raised', 'fields-native', 'canvas', 'spinner', 'waves', 'machine', 'log', 'folded'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/native' } })),
   ...['hidden-parts', 'scaled', 'zoomed', 'legends', 'arrows', 'cut', 'usage', 'times', 'rings'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/parts' } })),
-  ...['dashes', 'dots', 'dash-list', 'dash-focus', 'dash-table', 'accent-list', 'after-bold', 'triangles', 'triangles-small', 'in-row', 'spaced', 'late-text'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/lines' } })),
+  ...['dashes', 'dots', 'dash-list', 'dash-focus', 'dash-table', 'accent-list', 'after-bold', 'triangles', 'triangles-small', 'in-row', 'spaced', 'long-spaced', 'faded-ring', 'shut-panel', 'long-hint', 'button-hint', 'late-text'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/lines' } })),
   { component: 'dash-placed', state: 'default', masters: { chip: { selector: '#chip-one span', route: '/lines', defaults: [{ property: 'Label', value: 'Draft' }] } },
     script: { selector: '#dash-placed', route: '/lines', instances: [['Waiting', 1], ['Off', 2]].map(([value, nth]) => ({ key: 'chip', selector: `#dash-placed span:nth-child(${nth})`, overrides: [{ property: 'Label', value }] })) } },
   // The page hides the triangle of one placed part.
@@ -56,7 +56,21 @@ export const samples = [
       { key: 'photo', selector: '#page-looks > .photo' }, { key: 'tall', selector: '#page-looks > button', overrides: [{ property: 'Label', value: 'Save all' }] }] } },
   // The page gives placed badges a ring and other corners than the component has.
   { component: 'own-look', state: 'default', masters: { badge: { selector: '#own-look-one b', route: '/lines', defaults: [{ property: 'Label', value: '3' }] } },
-    script: { selector: '#own-look', route: '/lines', instances: [['7', 'p b'], ['12', '> b:nth-child(2)'], ['8', '> b:nth-child(3)']].map(([value, at]) => ({ key: 'badge', selector: '#own-look ' + at, overrides: [{ property: 'Label', value }] })) } },
+    script: { selector: '#own-look', route: '/lines', instances: [['7', 'p b'], ['12', '> b:nth-child(2)'], ['8', '> b:nth-child(3)'], ['9', '> b:nth-child(4)']].map(([value, at]) => ({ key: 'badge', selector: '#own-look ' + at, overrides: [{ property: 'Label', value }] })) } },
+  // The page gives placed buttons a ring or a shadow inside, outside or in both places.
+  { component: 'press-changed', state: 'default', masters: { press: { selector: '#press-ringed button', route: '/lines', defaults: [{ property: 'Label', value: 'Save' }] } },
+    script: { selector: '#press-changed', route: '/lines', instances: ['Bare', 'Same'].map((value, i) => ({ key: 'press', selector: `#press-changed button:nth-child(${i + 1})`, overrides: [{ property: 'Label', value }] })) } },
+  { component: 'press-large', state: 'default', masters: { press: { selector: '#press-one button', route: '/lines', defaults: [{ property: 'Label', value: 'Save' }] } },
+    script: { selector: '#press-large', route: '/lines', instances: ['Inner', 'Outer', 'Bare'].map((value, i) => ({ key: 'press', selector: `#press-large button:nth-child(${i + 1})`, overrides: [{ property: 'Label', value }] })) } },
+  { component: 'press-placed', state: 'default', masters: { press: { selector: '#press-one button', route: '/lines', defaults: [{ property: 'Label', value: 'Save' }] } },
+    script: { selector: '#press-placed', route: '/lines', instances: ['Inner', 'Both', 'Outer', 'Soft'].map((value, i) => ({ key: 'press', selector: `#press-placed button:nth-child(${i + 1})`, overrides: [{ property: 'Label', value }] })) } },
+  // The hint of the component is longer than its field, and one of the placed ones is not.
+  { component: 'hints-placed', state: 'default', masters: { ask: { selector: '#hint-one label', route: '/lines', defaults: [{ property: 'Label', value: 'Search' }, { property: 'Value', value: 'Find a list by its name or by its day' }] } },
+    script: { selector: '#hints-placed', route: '/lines', instances: [['Path', 'Find a file'], ['Room', 'Find a room by its number or its floor']].map(([label, value], i) => ({ key: 'ask', selector: `#hints-placed label:nth-child(${i + 1})`, overrides: [{ property: 'Label', value: label }, { property: 'Value', value }] })) } },
+  // The arrow of a list is a part of its background, and the placed lists are narrower or wider than the component.
+  { component: 'fields-placed', state: 'default', masters: { pick: { selector: '#field-one label', route: '/lines', defaults: [{ property: 'Label', value: 'Size' }, { property: 'Value', value: 'Small' }] },
+    alone: { selector: '#pick-one select', route: '/lines', defaults: [{ property: 'Value', value: 'Flat' }] } },
+    script: { selector: '#fields-placed', route: '/lines', instances: [{ key: 'alone', selector: '#fields-placed .alone', overrides: [{ property: 'Value', value: 'Round' }] }, ...[['Colour', 'Green'], ['Paper', 'Thick'], ['Cover', 'Plain']].map(([label, value], i) => ({ key: 'pick', selector: `#fields-placed label:nth-child(${i + 1})`, overrides: [{ property: 'Label', value: label }, { property: 'Value', value }] }))] } },
   // The line of a placed tab lies half on the border of the row that cuts it.
   { component: 'cut-placed', state: 'default', masters: { tab: { selector: '#tab-one a', route: '/parts', defaults: [{ property: 'Label', value: 'Design' }] } },
     script: { selector: '#cut-placed', route: '/parts', instances: [{ key: 'tab', selector: '#cut-placed a', overrides: [{ property: 'Label', value: 'Files' }] }] } },

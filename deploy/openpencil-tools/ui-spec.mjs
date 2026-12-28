@@ -46,26 +46,35 @@ function textProperty(master, name) {
 
 // A page can show a component with other round corners or with other shadows. Only such a difference becomes a value of
 // the placed one, so that every other change of the component still reaches it. What the component holds can reach over
-// its edge, so other shadows get a layer of their own below the placed one. `parse` reads a list of shadows.
+// its edge, so other shadows get a layer of their own below the placed one. A shadow inside the box belongs to the
+// placed one itself, and a ring inside it is a line above. `parse` reads a list of shadows.
 export function ownLooks(graph, spec, masters, parse) {
-  const { look, ...rest } = spec, master = look && masters.get(spec.of), layers = [];
+  const { look, ...rest } = spec, master = look && masters.get(spec.of), layers = [], above = [];
   if (master) {
     const shown = list => list.some(v => v.visible), inside = graph.getChildren(master.id);
     const corners = master.independentCorners ? [master.topLeftRadius, master.topRightRadius, master.bottomRightRadius, master.bottomLeftRadius] : Array(4).fill(master.cornerRadius);
     // The page can show the component larger or smaller, and its own values are those of the natural size.
     const scale = spec.scale ?? 1, radius = (look.radius ?? [0,0,0,0]).map(v => v / scale);
     if ((shown(master.fills) || shown(master.strokes) || master.clipsContent) && radius.some((v,i) => Math.abs(v - corners[i]) > 0.1)) rest.radius = radius;
+    const all = (look.shadow ?? '').split(', ').filter(Boolean), outer = all.filter(s => !s.startsWith('inset ')).join(', ');
     // The component can have its shadows in a layer too, or its rings as lines.
     const has = (inside.find(n => n.name==='shadow') ?? master).effects, wanted = parse(look.shadow ? blurred(look.shadow) : ''), near = (a,b) => Math.abs(a - b) < 0.05;
     const same = has.length===wanted.length && has.every((e,i) => { const w = wanted[i]; return e.type===w.type && near(e.radius,w.radius / scale) && near(e.spread,w.spread / scale) &&
       near(e.offset.x,w.offset.x / scale) && near(e.offset.y,w.offset.y / scale) && ['r','g','b','a'].every(k => near(e.color[k],w.color[k])); });
-    if (!same && !inside.some(n => ['shadow','ring','inner shadow'].includes(n.name)) && (look.ground || !look.shadow)) {
+    if (!same && !inside.some(n => ['shadow','ring','inner shadow'].includes(n.name)) && (look.ground || !outer)) {
       rest.bare = has.length > 0;
-      if (look.shadow) layers.push({ t:'frame',name:'shadow',x:spec.x,y:spec.y,w:spec.w,h:spec.h,children:[],absolute:true,bg:look.ground,raster:null,shadow:look.shadow,radius:look.radius,border:null,opacity:1,clip:true,layout:null });
+      // The browser starts an inner shadow inside the border, and the design tool at the outer edge and over the border. It
+      // also needs a box that cuts what it holds for a wider one. So a ring is a line above the placed one.
+      const edge = shown(master.strokes) ? master.strokeWeight ?? 0 : 0, rim = edge * scale, line = s => s.match(/^inset 0 0 0 ([\d.]+) (\S+)$/);
+      const inner = all.filter(s => s.startsWith('inset ') && !line(s)).join(', ');
+      if (inner) rest.inner = parse(blurred(inner)).map(e => ({ ...e,radius:e.radius / scale,offset:{ x:e.offset.x / scale,y:e.offset.y / scale },spread:e.spread / scale + edge }));
+      for (const [,w,color] of all.map(line).filter(Boolean).reverse()) above.push({ t:'frame',name:'inner shadow',x:spec.x + rim,y:spec.y + rim,w:spec.w - 2*rim,h:spec.h - 2*rim,children:[],absolute:true,bg:null,raster:null,shadow:null,
+        radius:look.radius?.map(v => Math.max(0,v - rim)) ?? null,border:{ w:{ t:+w,r:+w,b:+w,l:+w },color },opacity:1,clip:false,layout:null });
+      if (outer) layers.push({ t:'frame',name:'shadow',x:spec.x,y:spec.y,w:spec.w,h:spec.h,children:[],absolute:true,bg:look.ground,raster:null,shadow:outer,radius:look.radius,border:null,opacity:1,clip:true,layout:null });
     }
   }
   const own = { ...(master ? rest : spec), ...(spec.children && { children:spec.children.flatMap(n => ownLooks(graph,n,masters,parse)) }) };
-  return layers.length ? [...layers,own] : own;
+  return layers.length || above.length ? [...layers,own,...above] : own;
 }
 
 export function renderSpec(job, masters) {
@@ -74,6 +83,7 @@ export function renderSpec(job, masters) {
   const images = [], gradients = [];
   const placements = [], measurements = [];
   let count = 0;
+  const png = data => valid(/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(data), 'has a picture that is no PNG');
   function validateBoxes(boxes,depth) {
     valid(Array.isArray(boxes) && depth < 96, 'has measures that are nested too deep');
     for (const [i,b] of boxes.entries()) {
@@ -86,6 +96,8 @@ export function renderSpec(job, masters) {
         for (let j=1;j<b.parts;j++) valid(boxes[i+j].t==='text' && !boxes[i+j].whole, 'has a text without all of its lines');
         validateBoxes([b.whole],depth+1);
       }
+      if (b.own != null) png(b.own);
+      if (b.cut) valid(['x','y','w','h'].every(k => Number.isFinite(b.cut[k]) && Math.abs(b.cut[k])<=1e6), 'has a text that is cut at an impossible place');
       if (b.wrapped != null) valid(b.t==='text' && typeof b.wrapped==='string', 'has a text that is no text');
       if (b.children) validateBoxes(b.children,depth+1);
     }
@@ -141,7 +153,7 @@ export function renderSpec(job, masters) {
       for (const [k,v] of Object.entries(n.shown || {})) valid(Object.hasOwn(n.text,k) && typeof v === 'string', 'shows a text that the list of the page does not have');
       placements.push(n.of);
       if (n.boxes) validateBoxes(n.boxes,depth+1);
-      measurements.push({ boxes:n.boxes, bare:n.bare, scale:n.scale });
+      measurements.push({ boxes:n.boxes, bare:n.bare, inner:n.inner, scale:n.scale });
       // Use the current file's IDs, even for properties whose names a JavaScript
       // object validator would discard (for example, constructor).
       n.text = Object.fromEntries(values.map(([name,value]) => {
@@ -155,7 +167,7 @@ export function renderSpec(job, masters) {
     }
     const image = n.image || n.src?.replace(/^data:image\/png;base64,/, '');
     if (image) {
-      valid(/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(image), 'has a picture that is no PNG');
+      png(image);
       const marker = 'import-image-' + job.Key + '-' + count;
       images.push({ marker, name: n.name, data: image, clear: n.clear === true });
       n.name = marker;
@@ -432,10 +444,15 @@ export function instanceBoxes(graph, instance, boxes, measure) {
         matched.set(child,{x:child.x,y:child.y,w:0,h:child.height});
         continue;
       }
-      // The page hides the triangle that the component has.
-      if (child.name==='marker' && child.type==='FRAME' && !box?.mark && (!box || box.t==='text' || expected.length-index < left)) {
+      // The page hides the triangle or the inner ring that the component has.
+      if ((child.name==='marker' && !box?.mark || child.name==='inner shadow') && child.type==='FRAME' && (!box || box.t==='text' || expected.length-index < left)) {
         matched.set(child,{ x:child.x,y:child.y,w:child.width,h:child.height,hidden:true });
         continue;
+      }
+      // The component can hold the text of a field in a frame that cuts it.
+      if (child.name==='cut' && child.type==='FRAME' && box?.cut) {
+        const { cut } = box, inside = ({ cut:_,...b }) => ({ ...b,x:b.x-cut.x,y:b.y-cut.y,...(b.whole && { whole:inside(b.whole) }) });
+        box = { ...cut,t:'frame',children:[inside(box)] };
       }
       if (!box || (box.t==='text' ? 'TEXT' : 'FRAME')!==child.type) {
         return `The layer "${child.name}" in "${parent.name}" has no matching browser box.`;
@@ -601,10 +618,11 @@ export function placementProblem(graph,root,job,measure) {
     if (s.t==='svg') return !children.length ? name + ' has no drawing.' : s.edges ? borderProblem(graph,n,s).replace(/^(?=.)/,name) : '';
     if (s.unloaded) return name + ' holds a page that did not load, so its content is missing.';
     const wanted = s.children || [];
-    // The capture does not name the layer that holds the shadows which only the page gives a placed component.
+    // The capture does not name the layers that hold the shadows which only the page gives a placed component.
     let at = 0;
     children = children.filter((child,i) => {
-      const own = child.name==='shadow' && wanted[at]?.look?.shadow && children[i+1]?.type==='INSTANCE';
+      const own = child.name==='shadow' && wanted[at]?.look?.shadow && children[i+1]?.type==='INSTANCE' ||
+        child.name==='inner shadow' && wanted[at-1]?.look?.shadow && !['shadow','inner shadow'].includes(wanted[at]?.name);
       if (!own) at++;
       return !own;
     });
