@@ -805,10 +805,11 @@
     return [new DOMMatrixReadOnly(cs.transform === 'none' ? '' : cs.transform), x, y];
   }
   // What the browser shows above the whole page does not have the size of the part that holds it.
+  // A form can have a field with the name of the method, so the method comes from the class.
   function transformed(el) {
     if (!el) return [1, 1];
     if (scales.has(el)) return scales.get(el);
-    const [m, x, y] = transformOf(getComputedStyle(el)), [across, down] = transformed(el.matches(':modal,:popover-open') ? null : el.parentElement);
+    const [m, x, y] = transformOf(getComputedStyle(el)), [across, down] = transformed(Element.prototype.matches.call(el, ':modal,:popover-open') ? null : el.parentElement);
     const k = [Math.hypot(m.a, m.b) * Math.abs(x) * across, Math.hypot(m.c, m.d) * Math.abs(y) * down];
     scales.set(el, k);
     return k;
