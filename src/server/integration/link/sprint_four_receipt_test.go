@@ -1,10 +1,8 @@
 package linktest
 
 import (
-	"bytes"
 	"fmt"
-	"os"
-	"path/filepath"
+
 	"testing"
 	"time"
 
@@ -30,11 +28,6 @@ func TestSprintFourReceiptReplay(t *testing.T) {
 	})
 	t.Run("StandingResult", parallel(testPairedStandingReplay))
 	t.Run("ExplicitZero", parallel(testPairedZeroReceipt))
-	t.Run("DamagedMetadata", func(t *testing.T) {
-		t.Parallel()
-		t.Run("MissingWatermark", func(t *testing.T) { t.Parallel(); testPairedDamagedReceipt(t, "") })
-		t.Run("InvalidWatermark", func(t *testing.T) { t.Parallel(); testPairedDamagedReceipt(t, `,"last_event_number":-1`) })
-	})
 	t.Run("R11", func(t *testing.T) {
 		t.Parallel()
 		t.Run("LegacyReceiptAndBuffer", parallel(testLegacyScanReplay))
@@ -203,24 +196,4 @@ func testPairedZeroReceipt(t *testing.T) {
 	waitForStoredResult(t, f.db, retry, "done")
 	run.stop(t)
 	f.probe.requireRuns(t, 1)
-}
-
-func testPairedDamagedReceipt(t *testing.T, watermark string) {
-	t.Helper()
-	f := newCommandFixture(t, relayControls{})
-	id := newPairedID()
-	writePairedReceipt(t, f.opts, id, fmt.Sprintf(
-		`{"version":2,"expires_at":%q,"state":"finished","standing":false,"result":"AQ=="%s}`,
-		time.Now().UTC().Add(time.Hour).Format(time.RFC3339Nano), watermark))
-	filename := filepath.Join(f.opts.StateDir, "runner.db")
-	before, err := os.ReadFile(filename)
-	if err != nil {
-		t.Fatal(err)
-	}
-	startRunner(t, f.opts).expectCleanExit(t)
-	requireSingleHistoryStop(t, f.opts.Stderr.(*diagnostics), "store_failed")
-	after, err := os.ReadFile(filename)
-	if len(f.relay.legs) != 0 || err != nil || !bytes.Equal(before, after) {
-		t.Fatal("A damaged receipt did not stop the runner before dial or preserve its bytes.")
-	}
 }

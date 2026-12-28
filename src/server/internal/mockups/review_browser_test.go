@@ -62,13 +62,21 @@ func TestPreviewSelection(t *testing.T) {
 	}
 }
 
-// Set LGTM_TEST_REVIEW_BROWSER to exercise a real browser on the same host.
+func reviewBrowserAddress(t *testing.T) string {
+	t.Helper()
+	address, requested := os.LookupEnv("LGTM_TEST_REVIEW_BROWSER")
+	if !requested && os.Getenv("LGTM_UI_TEST_EDITOR") == "" {
+		t.Skip("Run deploy/test/ui-import.sh.")
+	}
+	if address == "" {
+		t.Fatal("The review browser address is missing.")
+	}
+	return address
+}
+
 func TestReviewBrowser(t *testing.T) {
 	t.Parallel()
-	address := os.Getenv("LGTM_TEST_REVIEW_BROWSER")
-	if address == "" {
-		t.Skip("no review browser")
-	}
+	address := reviewBrowserAddress(t)
 	bind := os.Getenv("LGTM_TEST_REVIEW_BIND")
 	if bind == "" {
 		bind = "127.0.0.1"
@@ -173,10 +181,7 @@ func TestLiveBrowserBoundary(t *testing.T) {
 
 func TestReviewBrowserLive(t *testing.T) {
 	t.Parallel()
-	address := os.Getenv("LGTM_TEST_REVIEW_BROWSER")
-	if address == "" {
-		t.Skip("no review browser")
-	}
+	address := reviewBrowserAddress(t)
 	bind := os.Getenv("LGTM_TEST_REVIEW_BIND")
 	if bind == "" {
 		bind = "127.0.0.1"

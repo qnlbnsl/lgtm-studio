@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 
@@ -282,7 +281,7 @@ func TestNestedRunEndsWithTheStepAbove(t *testing.T) {
 					t.Errorf("%d runs of the deleted project are open.", n)
 				}
 				f.waitFoldersBack(t)
-				time.Sleep(twoPasses)
+				f.twoPasses(t)
 				if n := scalar[int](t, f.db, "SELECT count(*) FROM workflow_reservations WHERE released_at IS NULL"); n != 0 {
 					t.Errorf("The deleted project holds %d places.", n)
 				}
@@ -332,7 +331,7 @@ func TestNestedRemoteHelperKeepsItsPlace(t *testing.T) {
 	run := f.waitRun(t, id, "the step below", stepIsAt(stepWorking, "make", "build"))
 	f.newAgentsOn(t, id, second)
 	build, _ := f.startAgentOf(t, stepAt(run, "make", "build").GetAgentId())
-	time.Sleep(twoPasses)
+	f.twoPasses(t)
 	f.release(t, build, "go")
 	const reason = "The run above this run has 1 agent or job on other machines, which is its limit."
 	if waiting := f.succeeded(t, build, "two"); partThreeAText(waiting, "worker_id") != "" || partThreeAText(waiting, "waits_because") != reason {
@@ -553,7 +552,7 @@ func TestNestedArchiveAndRestore(t *testing.T) {
 			restore()
 			f.stopAgent(t, other.GetLeadAgentId())
 			f.waitStopped(t, other.GetLeadAgentId())
-			time.Sleep(twoPasses)
+			f.twoPasses(t)
 			run = f.runOf(t, id)
 			if run.GetState() != webv1.WorkflowRunState_WORKFLOW_RUN_STATE_OPEN || stepAt(run, path...).GetState() != stepBlocked {
 				t.Fatalf("After the restore the run is %v.", run)

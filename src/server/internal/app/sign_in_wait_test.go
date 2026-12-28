@@ -343,7 +343,20 @@ func TestChosenAccountIsNeverSwapped(t *testing.T) {
 		refusal := "Codex is signed out. The provider refused the sign-in Work."
 		pick := func(m *webv1.CreateProjectRequest) { m.SignInId = proto.String(workSignIn) }
 		chosen := w.create(t, "chosen", pick)
-		shown := w.create(t, "shown", func(m *webv1.CreateProjectRequest) { pick(m); m.SignInPreferred = true })
+		// Reusing a request key must preserve whether the owner picked the account.
+		preferred := func(m *webv1.CreateProjectRequest) { m.SignInId, m.SignInPreferred = proto.String(workSignIn), true }
+		shown := w.create(t, "shown", preferred)
+		if again := w.create(t, "shown", preferred); again.LeadAgentId != shown.LeadAgentId {
+			t.Fatalf("The repeated request made another lead: %v", again)
+		}
+		msg := proto.CloneOf(w.request)
+		msg.SignInId = proto.String(workSignIn)
+		_, err := w.web.CreateProject(t.Context(), projectRequest(msg, "shown"))
+		msg.Goal = "Another goal."
+		_, other := w.web.CreateProject(t.Context(), projectRequest(msg, "shown"))
+		if err == nil || other == nil || err.Error() != other.Error() {
+			t.Fatalf("The changed pick: %v. A changed goal: %v", err, other)
+		}
 		w.queued(t, chosen.LeadAgentId, "waiting", checkedText)
 		w.state(spareSignIn, "works", 0, w.models)
 		w.queued(t, shown.LeadAgentId, "started", "")
@@ -498,27 +511,6 @@ func TestUnreadableRecordKeepsTheWatch(t *testing.T) {
 			}
 		}
 		w.resumesWith(t, leads[3], "resume-good", workSignIn)
-	})
-}
-
-// A request key belongs to its choice of the account, also when both choices name the same one.
-func TestRequestKeyHoldsThePickOfTheAccount(t *testing.T) {
-	t.Parallel()
-	signInWaits(t, 8, func(t *testing.T, w *signInWait) {
-		w.account(workSignIn, "Work", 1)
-		shown := func(m *webv1.CreateProjectRequest) { m.SignInId, m.SignInPreferred = proto.String(workSignIn), true }
-		first := w.create(t, "same", shown)
-		if again := w.create(t, "same", shown); again.LeadAgentId != first.LeadAgentId {
-			t.Fatalf("The repeated request made another lead: %v", again)
-		}
-		msg := proto.CloneOf(w.request)
-		msg.SignInId = proto.String(workSignIn)
-		_, err := w.web.CreateProject(t.Context(), projectRequest(msg, "same"))
-		msg.Goal = "Another goal."
-		_, other := w.web.CreateProject(t.Context(), projectRequest(msg, "same"))
-		if err == nil || other == nil || err.Error() != other.Error() {
-			t.Fatalf("The changed pick: %v. A changed goal: %v", err, other)
-		}
 	})
 }
 

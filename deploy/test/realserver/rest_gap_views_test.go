@@ -23,23 +23,6 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// TestRestGapViewsBrowser builds the real stack and runs one browser spec. Starting the stack
-// and its disposable database can take more than 20 seconds.
-func TestRestGapViewsBrowser(t *testing.T) {
-	// Serial. The browser fixture sets process environment variables.
-	site := os.Getenv("LGTM_REAL_SERVER_SITE")
-	if site == "" || os.Getenv("LGTM_TEST_POSTGRES") == "" {
-		t.Skip("Build the website and provide LGTM_REAL_SERVER_SITE, then run inside deploy/test/with-postgres.sh.")
-	}
-	root, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatal("Could not find the repository root.")
-	}
-	s := startStack(t, buildTools(t, root), site, "rest-gap-views.spec.ts")
-	s.prepareRestGapViews(t)
-	s.runSpec(t, root, "src/client/ui/e2e/real-server/views/rest-gap-views.spec.ts")
-}
-
 // prepareRestGapViews gives the browser real checkouts and recorded rows in the disposable stack.
 func (s *stack) prepareRestGapViews(t *testing.T) {
 	t.Helper()

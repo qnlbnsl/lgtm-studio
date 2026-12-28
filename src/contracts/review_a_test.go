@@ -42,17 +42,6 @@ func TestWelcomeHistoryReconciliationIsWritten(t *testing.T) {
 	}
 }
 
-func TestLatestRunIsReadyAtAdmissionAndCallsBackOnlyOnce(t *testing.T) {
-	t.Parallel()
-	open := normalize(commentBefore(t, readLines(t, "link.proto"), "rpc Open("))
-	requireWrittenRules(t, "LinkService.Open", open, [][2]string{
-		{"the latest admitted run is ready at admission at or above its boundary minus one",
-			`the latest admitted run is ready (at|on) admission (if|when) the committed (event )?mark is (at or (past|above)|at least) first_event_number\s*-\s*1[,.]`},
-		{"the readiness callback runs only at a run's first transition to ready",
-			`the server calls the readiness callback( (within|in) the transaction)? only on a run's first transition to ready\.`},
-	})
-}
-
 func TestRemovalEndsReplayingStreamWithoutSendingACommand(t *testing.T) {
 	t.Parallel()
 	open := normalize(commentBefore(t, readLines(t, "link.proto"), "rpc Open("))

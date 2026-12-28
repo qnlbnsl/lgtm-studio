@@ -342,6 +342,7 @@ func TestScanIsTheSameForTheSameCheckout(t *testing.T) {
 func TestScanJoinsCallsWithEndpoints(t *testing.T) {
 	t.Parallel()
 	scan := scanFixture(t, shopFixture(t), Options{})
+	t.Logf("\n%s", summarize(scan, true))
 
 	// A remote call that the contract declares and a Go type handles.
 	place := endpointOf(scan, "rpc /shop.v1.OrderService/PlaceOrder")

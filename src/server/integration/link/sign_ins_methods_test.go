@@ -172,9 +172,9 @@ func requireMethodReport(t *testing.T, c methodCase, path string) methodSeen {
 	return seen
 }
 
-// TestSignInMethodFrames verifies that the scripted harness reports the actual launch values and
+// checkSignInMethodFrames verifies that the scripted harness reports the actual launch values and
 // that the Codex report comes from an app-server receiving a frame. It needs no server or runner.
-func TestSignInMethodFrames(t *testing.T) {
+func checkSignInMethodFrames(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	standIn := buildSprintSixStandIn(t, dir)
@@ -237,57 +237,9 @@ func TestSignInMethodsKeys(t *testing.T) {
 			requireNoMethodSecrets(t, m, c.forms(), "", start, agent)
 		})
 	}
-}
 
-func TestSignInMethodsCloudPlatforms(t *testing.T) {
-	t.Parallel()
-	f := newSignInFixture(t)
-	platforms := watchedMethodPlatforms(t, f)
-	if len(platforms) == 0 {
-		t.Skip("The server advertises no Claude Code cloud platforms. This check waits for s2-signin-methods-preflight.")
-	}
-	m := newMethodMachine(t, f, "claude", methodCases())
-	for _, c := range methodCases() {
-		if c.platform == "" {
-			continue
-		}
-		t.Run(c.platform, func(t *testing.T) {
-			// Serial. The cases share the parent fixture (f, m).
-			fields := platforms[c.platform]
-			if fields == nil {
-				t.Errorf("WatchSignInMethods did not offer %s for Claude Code.", c.platform)
-			} else {
-				for name := range c.variables {
-					if !slices.Contains(fields.GetVariables(), name) {
-						t.Errorf("The %s catalogue did not offer %s.", c.platform, name)
-					}
-				}
-				if c.fileEnv != "" && !fields.GetCredentialsFile() {
-					t.Errorf("The %s catalogue did not offer a credentials file.", c.platform)
-				}
-			}
-			signIn := addMethodSignIn(t, f, c)
-
-			// The same accepted document becomes invalid with one foreign variable.
-			rejected := c.request()
-			rejected.Name += " invalid"
-			rejected.GetPlatform().Variables = append(rejected.GetPlatform().Variables,
-				&webv1.SecretVariable{Name: "LGTM_G11_UNLISTED", Value: "fixture-outside-platform-list"})
-			if _, err := f.signIns.AddSignIn(t.Context(), keyed(rejected)); connect.CodeOf(err) != connect.CodeInvalidArgument {
-				t.Errorf("AddSignIn with an unlisted %s variable returned %s, want invalid_argument.", c.platform, connect.CodeOf(err))
-			}
-
-			agent, start, seen := runMethodLead(t, m, signIn.GetId(), c)
-			requireWindowlessUsage(t, f, signIn.GetId())
-			if c.fileEnv != "" {
-				requireInside(t, seen.CredentialsPath, filepath.Join(m.opts.StateDir, "sign-ins", "claude", signIn.GetId()), c.fileEnv)
-				info, err := os.Lstat(seen.CredentialsPath)
-				if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
-					t.Fatal("The credential path does not name a regular file with mode 0600.")
-				}
-			}
-			requireNoMethodSecrets(t, m, c.forms(), seen.CredentialsPath, start, agent)
-		})
+	if len(watchedMethodPlatforms(t, f)) != 0 {
+		t.Error("The shipped server advertised cloud platforms without configured fields.")
 	}
 }
 

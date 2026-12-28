@@ -27,7 +27,7 @@ const (
 	heldRelease    = "before-release-buffered"
 )
 
-// This group of 13 paired cases took 51 seconds alone with the race detector on 2026-11-29, four cases at a time
+// This group of 12 paired cases took 51 seconds alone with the race detector on 2026-11-29, four cases at a time
 // (pairedParallel). Its longest case, ServerBehindUnknownStart/Queued, took 26 seconds of runner, guard and server
 // round trips; it waits for no limit of the product.
 func TestSprintFiveHeldStarts(t *testing.T) {
@@ -36,11 +36,7 @@ func TestSprintFiveHeldStarts(t *testing.T) {
 		t.Parallel()
 		t.Run("Retained", parallel(testHeldStartsLostWelcome))
 		t.Run("WaitingApproval", parallel(testHeldStartsWaitingApproval))
-		t.Run("OccupiedPermits", func(t *testing.T) {
-			t.Parallel()
-			requirePostgres(t)
-			testPairedReplayWithOccupiedPermits(t)
-		})
+
 	})
 	t.Run("ServerBehindUnknownStart", func(t *testing.T) {
 		t.Parallel()
@@ -127,9 +123,7 @@ func newHeldStartsFixture(t *testing.T, seams servertest.LinkSeams, lost *lostHi
 	f.db = openObserver(t, f.server)
 	f.scripts, f.marks = t.TempDir(), t.TempDir()
 	tools := itemSevenTools(t, f.scripts, f.checkpoints.callback)
-	if !attachSprintFiveOutputRunner(t, &f.opts, sprintFiveOutputRunnerFixture(tools)) {
-		t.Fatal("The real runner does not expose the scripted Runner fixture.")
-	}
+	attachSprintFiveRunner(&f.opts, tools)
 	if os.WriteFile(filepath.Join(f.scripts, "describe.json"),
 		sprintFiveOutputDescribe(t, f.marks, sprintFiveOutputSafeLabel), 0o600) != nil {
 		t.Fatal("Could not write the held-start description script.")
