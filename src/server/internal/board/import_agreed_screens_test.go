@@ -127,6 +127,14 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 		if _, err := tx.Exec(ctx, "UPDATE ui_items SET capture=checked_digest WHERE item_key='page-7'"); err != nil {
 			return err
 		}
+		// The right address already shows page-7. The wrong address blocks the
+		// final check only while it belongs to this import's inventory.
+		exec(`INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,checked,placement_ok,interaction_ok,visual_ok,route,screen_ids)
+ VALUES('r1','web','wrong','web/router.ts','','','',false,false,false,false,'/wrong','page-7')`)
+		if gap, err := uiDeliveryGap(ctx, tx, "p1"); err != nil || !strings.Contains(gap, "/wrong") || !strings.Contains(gap, "without a drawing") {
+			t.Fatal("the final check missed the undrawn route", gap, err)
+		}
+		exec("UPDATE ui_items SET inventory_project='' WHERE item_key='wrong'")
 		if gap, err := uiDeliveryGap(ctx, tx, "p1"); err != nil || gap != "" {
 			t.Fatal("refused all agreed screens", gap, err)
 		}
