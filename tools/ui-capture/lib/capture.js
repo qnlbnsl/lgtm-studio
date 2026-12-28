@@ -900,40 +900,47 @@
   // sets the order of what lies on top of each other. The other fixed elements move with it, so that one of them
   // which stands above still does.
   function floating() {
-    const found = new Map(), fixed = [], is = (el, selector) => Element.prototype.matches.call(el, selector), top = [];
+    const found = new Map(), fixed = [], top = [], all = [...document.body.querySelectorAll('*')], at = new Map(all.map((el, i) => [el, i]));
+    const onTop = (el) => Element.prototype.matches.call(el, ':modal, :popover-open');
     const layer = (cs) => cs.position !== 'static' && cs.zIndex !== 'auto' || /^(fixed|sticky)$/.test(cs.position) || +cs.opacity < 1 || cs.isolation === 'isolate';
     const order = (cs) => cs.position !== 'static' && parseInt(cs.zIndex, 10) || 0.5;
-    for (const el of document.body.querySelectorAll('*')) {
-      if (is(el, ':modal, :popover-open')) { top.push(el); continue; }
+    // A placed component holds what is inside of it already.
+    const placed = (el) => { for (let a = el.parentElement; a; a = a.parentElement) if (instances.get(a)) return true; return false; };
+    for (const el of all) {
+      if (onTop(el)) { if (!placed(el)) top.push(el); continue; }
       const own = getComputedStyle(el);
-      if (own.position !== 'fixed' || el.offsetParent || skipped(el, own)) continue;
-      const r = el.getBoundingClientRect(), inside = [];
-      let place = null, key = order(own), above = key, shown = 1, a = el.parentElement;
-      for (; a && a !== document.body; a = a.parentElement) {
-        const cs = getComputedStyle(a), b = a.getBoundingClientRect(), last = is(a, ':modal, :popover-open');
+      if (own.position !== 'fixed' || el.offsetParent || skipped(el, own) || placed(el)) continue;
+      // The orders of the parts around the element, from the outside to the inside, decide between two of them.
+      const r = el.getBoundingClientRect(), inside = [], path = [[order(own), at.get(el)]];
+      let place = null, shown = 1;
+      for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+        const cs = getComputedStyle(a), b = a.getBoundingClientRect(), last = onTop(a);
         // The nearest part with an order of its own holds the element, unless something further out cuts it off.
-        if (last || layer(cs)) { place ??= { key, fade: 1, cut: false }; place.host ??= a; above = order(cs); }
+        if (last || layer(cs)) { place ??= { key: path[0][0], fade: 1, cut: false }; place.host ??= a; path.unshift([order(cs), at.get(a)]); }
         shown *= +cs.opacity;
         if (cs.display !== 'contents') {
           const cuts = cs.overflowX !== 'visible' || cs.overflowY !== 'visible';
-          if (cuts && (r.left < b.left || r.right > b.right || r.top < b.top || r.bottom > b.bottom || inside.some((box) => !intersects(box, b)))) place = { key: above, fade: shown, cut: true };
+          if (cuts && (r.left < b.left || r.right > b.right || r.top < b.top || r.bottom > b.bottom || inside.some((box) => !intersects(box, b)))) place = { key: path[0][0], fade: shown, cut: true, over: last && a };
           inside.push(b);
         }
         if (last) break;
       }
-      place ??= { key, fade: 1, cut: false };
+      place ??= { key: path[0][0], fade: 1, cut: false };
       place.host ??= document.body;
-      fixed.push([el, place]);
+      fixed.push([el, place, path.flat()]);
     }
-    if (fixed.some(([, place]) => place.cut)) for (const [el, place] of fixed) found.set(el, place);
     // These stand above everything else, the one that was opened last on top. The page can only be asked which one it hits.
     const over = (a, b) => {
       const r = a.getBoundingClientRect(), q = b.getBoundingClientRect();
       const hit = document.elementsFromPoint((Math.max(r.left, q.left) + Math.min(r.right, q.right)) / 2, (Math.max(r.top, q.top) + Math.min(r.bottom, q.bottom)) / 2);
-      const [i, k] = [a, b].map((el) => { const at = hit.findIndex((n) => el.contains(n)); return at < 0 ? Infinity : at; });
+      const [i, k] = [a, b].map((el) => { const n = hit.findIndex((h) => el.contains(h)); return n < 0 ? Infinity : n; });
       return i === k ? 0 : i < k ? 1 : -1;
     };
-    for (const el of top.sort(over)) found.set(el, { host: document.body, key: 1e9, fade: 1 });
+    top.sort(over).forEach((el, i) => found.set(el, { host: document.body, key: 1e9 + i, fade: 1 }));
+    if (fixed.some(([, place]) => place.cut)) {
+      fixed.sort(([, , a], [, , b]) => { const i = a.findIndex((v, k) => v !== b[k]); return i < 0 ? a.length - b.length : i >= b.length ? 1 : a[i] - b[i]; });
+      for (const [el, place] of fixed) found.set(el, place.over ? { ...place, key: (found.get(place.over)?.key ?? 1e9) + 0.5 } : place);
+    }
     return found;
   }
   function walkOne(el, ctx) {

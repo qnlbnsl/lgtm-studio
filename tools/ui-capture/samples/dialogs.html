@@ -7,11 +7,12 @@
   .list { height: 80px; margin: 20px; overflow: auto; border: 1px solid #b9c1cf; background: #fff; }
   dialog { margin: 0; width: 300px; height: 120px; box-sizing: border-box; padding: 16px; border: 0; outline: 0; color: #1d2433; }
   dialog::backdrop { background: none; }
+  .menu { position: fixed; left: 220px; top: 200px; width: 90px; height: 120px; padding: 8px; background: #fff; }
   #first { left: 200px; top: 160px; background: #ffe08a; }
   #second { left: 340px; top: 220px; background: #cfe3ff; }
 </style>
 <div class="list">A row
-  <dialog id="first">Opened last</dialog>
+  <dialog id="first">Opened last<div class="menu">A menu longer than its dialog</div></dialog>
   <dialog id="second">Opened first</dialog>
 </div>
 <script>second.showModal(); first.showModal(); document.activeElement.blur();</script>

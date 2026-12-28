@@ -108,6 +108,15 @@ test('an instance keeps the separate lines beside a link and inline code', async
   assert.deepEqual(result.regions.map(r => r.element), []);
 });
 
+test('a dialog inside a placed component is not drawn a second time on the page', async () => {
+  const names = async instances => {
+    const { capture } = await captureSample({ component: 'dialogs', state: 'default', masters: { list: { route: '/dialogs', selector: '.list' } }, script: { route: '/dialogs', instances } });
+    return JSON.stringify(capture.spec).match(/"name":"(first|second|div\.menu)"/g) ?? [];
+  };
+  assert.equal((await names([])).length, 3);
+  assert.deepEqual(await names([{ key: 'list', selector: '.list' }]), []);
+});
+
 test('a placed component may hold a label that only a screen reader says, and wrap at another width', async () => {
   const item = await captureSample({ component: 'spoken-story', state: 'default',
     masters: { message: { route: '/instances', selector: '#spoken-message' } },
