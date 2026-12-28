@@ -39,6 +39,17 @@ func checkUIRules(t *testing.T, ctx context.Context, tx *store.Tx) error {
 	if err != nil || snap != "first" {
 		t.Fatal(err, snap)
 	}
+	// A component that loses a layer changes the screens that place it, but
+	// a screen that a person edited keeps its guard.
+	part := &uiJob{Key: "part", Path: "design.fig", Kind: "component", Capture: uiCapture{Spec: []byte("{}")}}
+	for _, step := range [][3]string{{"edited", "wrong", "first"}, {"first", "second", "second"}, {"second", "first", "first"}} {
+		if _, err = saveUIDrawing(ctx, tx, "r", part, uiDrawing{Node: "1:9", Snapshot: "part", Moved: map[string][]string{"1:3": {"other", step[0], step[1]}}}); err != nil {
+			return err
+		}
+		if _, _, snap, _, err = uiItem(ctx, tx, "r", "p", "s", extras); err != nil || snap != step[2] {
+			t.Fatal("screen changed by its component", err, snap)
+		}
+	}
 	r := uiRegion{Element: "Save", W: 1, H: 1, Browser: testPNG(0), Design: testPNG(1), Scores: &pb.UiScores{Ssim: 1}}
 	check := func() *pb.CheckUiItemResult {
 		second := r

@@ -27,7 +27,8 @@ A second runner receives its installer from the hosting computer.
 In either remote mode, use the dedicated distribution on the server and connect the desktop to it.
 The package selection is independent of the number of runners.
 
-The Linux builder extracts the website, editor, editor notices and runner downloads from the same images as the dedicated server.
+The Linux builder extracts the editor, editor notices and runner downloads from the same images as the dedicated server.
+It builds the interface with `src/client/packaging/interface.sh`, because the dedicated server serves no website.
 The desktop also receives native server and runner executables.
 The Linux and macOS packages include the pinned `act` program beside the runner.
 The desktop includes the editor's static files only.
@@ -67,7 +68,7 @@ The build leaves versioned image tags in this engine.
 Use Docker Engine 28 or newer, Compose 5.5 or newer, BuildKit, Git, Bash, taskset, setsid, GNU tar and core utilities, Python 3, jq, curl, file, flock and dpkg-deb.
 Install bubblewrap with support for `--bind-fd` and `--ro-bind-fd` and enable unprivileged user namespaces on the isolated builder.
 The build fails if the worker isolation test is skipped.
-Allow enough disk space for the editor build, five server images, the worker image and extracted copies of both bundles.
+Allow enough disk space for the editor build, six server images, the worker image and extracted copies of both bundles.
 The workflow sets up Go and Node.js.
 The native jobs use Ubuntu, macOS with Xcode tools and Windows with the Windows signing tools.
 The Windows job installs the Nullsoft Scriptable Install System.
@@ -92,14 +93,15 @@ The macOS job checks the signed application and disk image after notarization.
 The Windows job verifies Authenticode signatures and runs the installer in a temporary directory.
 The Linux job extracts the Debian package.
 Each job probes the packaged Electron runtime and native programs.
-The server job starts a disposable Compose project outside the checkout and checks the served website and installer.
+The server job starts a disposable Compose project outside the checkout and checks the health address and the installer.
+It also checks that the server serves no website.
 
 Before approving the `release` environment, download the four `download-` artifacts and the `checksums-` artifact for that attempt.
 Extract them together and run `sha256sum --check SHA256SUMS` on Linux.
 Keep the run pending until the platform checks below pass on these files.
 
 1. Install each desktop on a clean machine and launch it from the desktop.
-   Verify that the website and editor load without a checkout or Docker.
+   Verify that the interface and editor load without a checkout or Docker.
 2. Start an isolated agent and a test job on each supported setup.
    On Windows, cancel setup once and confirm that no distribution was imported.
    Then approve setup and verify the isolated worker and its connection to the local server.

@@ -51,8 +51,8 @@ if (process.argv.includes('--verify')) {
 } else {
   const server = Bun.serve({
     port: 8081, idleTimeout: 60, maxRequestBodySize: maxDocument + maxImport + 128 * 1024,
-    fetch: (request) => new URL(request.url).pathname === '/health' && request.method === 'GET'
-      ? new Response(null, { status: 204 }) : fetch(request),
+    fetch: (request, server) => new URL(request.url).pathname === '/health' && request.method === 'GET'
+      ? new Response(null, { status: 204 }) : fetch(request, server),
   });
   const editor = Bun.spawn(['/usr/bin/caddy', 'run', '--config', '/etc/caddy/editor.json'], {
     stdout: 'inherit', stderr: 'inherit',

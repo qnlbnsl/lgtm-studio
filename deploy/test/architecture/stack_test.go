@@ -102,19 +102,21 @@ type stack struct {
 
 func startStack(t *testing.T) *stack {
 	t.Helper()
-	return startStackIn(t, true)
+	return startStackIn(t, true, 0)
 }
 
 // startStackIn starts the server in the local profile, as the desktop does, or else in the
 // dedicated profile with a disposable PostgreSQL and vault, as a separate server of Connect does.
 // The dedicated profile enrolls the runner with a token of the Machines page.
-func startStackIn(t *testing.T, local bool) *stack {
+func startStackIn(t *testing.T, local bool, probeTTL time.Duration) *stack {
 	t.Helper()
 	logs := privateFolder(t)
 	serverLog := openLog(t, filepath.Join(logs, "server.log"))
 	runnerLog := openLog(t, filepath.Join(logs, "runner.log"))
 	s := &stack{logs: []string{serverLog.Name(), runnerLog.Name()}}
-	s.server = servertest.Start(t, servertest.Options{Local: local, Password: password, Log: serverLog})
+	opts := servertest.Options{Local: local, Password: password, Log: serverLog}
+	opts.Limits.ArchitectureProbeTTL = probeTTL
+	s.server = servertest.Start(t, opts)
 	s.page = s.server.Clients(t)
 	signedIn := *s.server.HTTPClient
 	signedIn.Timeout = 0

@@ -551,47 +551,6 @@ func TestReviewedProjectStarts(t *testing.T) {
 	}
 }
 
-func TestReviewedStarterProposal(t *testing.T) {
-	for _, local := range []bool{true, false} {
-		name := "postgres"
-		if local {
-			name = "sqlite"
-		}
-		t.Run(name, func(t *testing.T) {
-			if !local {
-				requirePostgres(t)
-			}
-			program := isolationBubblewrap(t)
-			f := startSignInFixture(t, local)
-			f.bubblewrap = program
-			m := f.addMachine(t, "Desktop", false)
-			m.waitChoice(t, false)
-			f.setAccepted(t, signInTokenA)
-			m.writeDescription(t)
-			id := f.addSignIn(t, "Personal", signInTokenA)
-			f.waitState(t, id, m.id, works)
-			m.waitChoiceWithSignIn(t, true, id)
-			f.server.KeepModelDefaults(t, newPairedID())
-			f.mu.Lock()
-			f.plan = func(_ *signInMachine, _ string, start *linkv1.StartAgent) [][]sprintSevenAction {
-				return [][]sprintSevenAction{{sevenCall(sprintSevenCall{Tool: "propose_starter", Arguments: map[string]any{"files": []map[string]string{{"path": ".gitignore", "text": "bin/"}, {"path": "src/hello.py", "text": "print(1)"}}}}), sevenText("I proposed files for review.")}}
-			}
-			f.mu.Unlock()
-			api := lgtmv1connect.NewChatServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
-			const scope = webv1.ChatScope_CHAT_SCOPE_GLOBAL
-			res, err := api.CreateChat(t.Context(), keyed(&webv1.CreateChatRequest{Scope: scope, Starter: true, RunnerId: m.id, Harness: "claude", SignInId: id, Text: "Propose a Python starter for demo."}))
-			if err != nil {
-				t.Fatal(err)
-			}
-			f.idle(t, res.Msg.Chat.AgentId, "the starter proposal")
-			list, err := api.ListChats(t.Context(), connect.NewRequest(&webv1.ListChatsRequest{Scope: scope}))
-			if err != nil || len(list.Msg.Chats) != 1 || list.Msg.Chats[0].StarterFiles["src/hello.py"] != "print(1)" {
-				t.Fatalf("missing structured proposal: %v", err)
-			}
-		})
-	}
-}
-
 func TestReviewedChatPromotion(t *testing.T) {
 	for _, local := range []bool{true, false} {
 		for _, kind := range []string{"clean", "starter", "uncommitted"} {
@@ -708,4 +667,30 @@ func TestReviewedWorkflowStart(t *testing.T) {
 	if sprintSevenGit(t, made.Msg.Destination, "rev-list", "--count", "main") != "1" {
 		t.Fatal("workflow did not start from a single commit")
 	}
+}
+
+func checkStarterProposal(t *testing.T, f *signInFixture, m *signInMachine, id string, before int) {
+	t.Helper()
+	f.mu.Lock()
+	f.plan = func(_ *signInMachine, _ string, start *linkv1.StartAgent) [][]sprintSevenAction {
+		return [][]sprintSevenAction{{sevenCall(sprintSevenCall{Tool: "propose_starter", Arguments: map[string]any{"files": []map[string]string{{"path": ".gitignore", "text": "bin/"}, {"path": "src/hello.py", "text": "print(1)"}}}}), sevenText("I proposed files for review.")}}
+	}
+	f.mu.Unlock()
+	api := lgtmv1connect.NewChatServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+	const scope = webv1.ChatScope_CHAT_SCOPE_GLOBAL
+	res, err := api.CreateChat(t.Context(), keyed(&webv1.CreateChatRequest{Scope: scope, Starter: true, RunnerId: m.id, Harness: "claude", SignInId: id, Text: "Propose a Python starter for demo."}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.idle(t, res.Msg.Chat.AgentId, "the starter proposal")
+	list, err := api.ListChats(t.Context(), connect.NewRequest(&webv1.ListChatsRequest{Scope: scope}))
+	if err != nil || len(list.Msg.Chats) != before+1 {
+		t.Fatalf("Expected a new starter chat: %v", err)
+	}
+	for _, chat := range list.Msg.Chats {
+		if chat.Id == res.Msg.Chat.Id && chat.StarterFiles["src/hello.py"] == "print(1)" && chat.StarterFiles[".gitignore"] == "bin/" {
+			return
+		}
+	}
+	t.Fatal("The new chat lost the structured proposal.")
 }

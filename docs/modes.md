@@ -24,7 +24,7 @@ On 2026-12-12, the owner chose SQLite for a fresh desktop installation.
 It can stay in use when the owner adds a second runner.
 The laptop remains the only server in that configuration.
 A dedicated server package uses PostgreSQL and OpenBao through Docker Compose.
-See [the proposed installation paths](specs/2026-12-12-desktop-and-server.md) for switching, enrollment and release checks.
+See [the design of the installation paths](specs/2026-12-12-desktop-and-server.md) for switching, enrollment and release checks.
 
 ## Paths present in the repository on 2026-12-24
 

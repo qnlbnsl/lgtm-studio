@@ -340,7 +340,7 @@ func startHelper(t *testing.T, mode, dir, step string) (*exec.Cmd, interface{ Re
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(exe, "-test.run=^TestHelperStateProcess$")
+	cmd := exec.Command(exe, "-test.run=^TestWriteAtomicCrashAtEachStep$")
 	cmd.Env = append(os.Environ(), "LGTM_TEST_HELPER="+mode, "LGTM_TEST_DIR="+dir, "LGTM_TEST_STEP="+step)
 	out, err := cmd.StdoutPipe()
 	if err != nil {

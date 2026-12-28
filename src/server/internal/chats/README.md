@@ -57,12 +57,14 @@ The conversation is an overall chat whose record names the repository in `archit
 The list of the overall chats leaves these conversations out.
 A list of the overall scope that names the repository returns only the conversations of that repository.
 The lists of the repository scope and of the project scope never return them.
+Since 2026-12-26, other agents can describe shares of the map beside the dedicated agent.
+Each of them has a conversation of its own, which no list shows.
 
 The Architecture part starts a conversation through `chats.NewArchitectureConversations`, which needs no web session.
 A start ends every earlier live conversation of the same repository, and the earlier ones stay readable as history.
 The agent is an overall chat agent with the mark `architecture_chat`.
 Its start carries the Architecture tool set, and a resume carries it again.
-The tool route admits only this agent to the Architecture tools, and admits it to no other tool.
+The tool route admits only agents with this mark to the Architecture tools, and admits them to no other tool.
 A message of the Architecture part reaches the agent as a message of the owner does.
 The conversation cannot become a project, because only a repository chat can.
 The conversation has no automatic idle deadline.

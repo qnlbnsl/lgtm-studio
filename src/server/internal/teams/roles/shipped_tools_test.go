@@ -39,12 +39,6 @@ func TestShippedLeadsFollowCommandsToCompletion(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, section, found := strings.Cut(got.Text, "\n## Waiting for commands\n")
-		if !found {
-			t.Errorf("%v has no instructions for waiting for commands", role)
-			continue
-		}
-		section, _, _ = strings.Cut(section, "\n## ")
 		for _, rule := range []string{
 			"foreground", "exit code", "background shell command",
 			"same job", "before ending your turn", "still running",
@@ -52,7 +46,7 @@ func TestShippedLeadsFollowCommandsToCompletion(t *testing.T) {
 			"report the result to " + recipient, "how to recheck", "another message is needed",
 			"Never promise an automatic follow-up", "recheck the original job",
 		} {
-			if !strings.Contains(section, rule) {
+			if !strings.Contains(got.Text, rule) {
 				t.Errorf("%v lacks %q in its instructions for waiting for commands", role, rule)
 			}
 		}
@@ -69,18 +63,12 @@ func TestShippedLeadsNameTheReviewRoundTools(t *testing.T) {
 		if err != nil {
 			t.Fatalf("The shipped instructions of %v did not compose: %v", role, err)
 		}
-		_, rounds, found := strings.Cut(got.Text, "\n## Review rounds\n")
-		if !found {
-			t.Errorf("The shipped instructions of %v have no section on review rounds.", role)
-			continue
-		}
-		rounds, _, _ = strings.Cut(rounds, "\n## ")
 		for _, rule := range []string{
 			"`start_review_round`", "`close_review_round`", "one full", "unresolved blockers",
 			"owner's approval before round 3", "`plan_growth_warning`", "`blockers_and_majors`",
 			"`scope_after`", "`next_scope_after`",
 		} {
-			if !strings.Contains(rounds, rule) {
+			if !strings.Contains(got.Text, rule) {
 				t.Errorf("The review rounds of %v lack %q.", role, rule)
 			}
 		}

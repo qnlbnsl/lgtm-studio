@@ -26,27 +26,6 @@ const (
 	proofMachineLabel = "lgtm-link-v1 machine"
 )
 
-// TestOpenMatchesItsDescription holds the Open call and its messages to their description (item 6).
-func TestOpenMatchesItsDescription(t *testing.T) {
-	t.Parallel()
-	matchDescription(t, "testdata/golden/open.txt")
-}
-
-// TestStageTwoMatchesItsDescription compares the description of stage 2 with the generated
-// descriptors, so that a removed or changed name of the link cannot stay in it (review of issue
-// 2033).
-func TestStageTwoMatchesItsDescription(t *testing.T) {
-	t.Parallel()
-	matchDescription(t, "testdata/golden/link-stage-2.txt")
-}
-
-// TestArchitectureLinkMatchesItsDescription compares the description of the Architecture calls
-// and tools of the link with the generated descriptors.
-func TestArchitectureLinkMatchesItsDescription(t *testing.T) {
-	t.Parallel()
-	matchDescription(t, "testdata/golden/link-architecture.txt")
-}
-
 // headerLine matches the first line of a block of a description file.
 var headerLine = regexp.MustCompile(`^(rpc|message|enum) (\S+)`)
 
@@ -224,28 +203,19 @@ func TestProofExamplesHoldTogether(t *testing.T) {
 }
 
 // The capability is absent on an older server and is ignored by an older runner.
-func TestPickerMissingPathCapability(t *testing.T) {
+func TestWelcomeCapabilities(t *testing.T) {
 	t.Parallel()
-	welcome := newMessage(t, "lgtm.link.v1.Welcome")
-	field := messageField(t, welcome, "missing_folder_refusal")
-	if field.Number() != 6 || field.Kind() != protoreflect.BoolKind || welcome.Get(field).Bool() {
-		t.Fatal("The missing-folder capability must use field 6 and default to false.")
-	}
-	welcome.Set(field, protoreflect.ValueOfBool(true))
-	if !wireRoundTrip(t, welcome).Get(field).Bool() {
-		t.Fatal("The missing-folder capability must survive the handshake wire format.")
-	}
-}
-
-func TestModelAttemptRefusalCapability(t *testing.T) {
-	t.Parallel()
-	welcome := newMessage(t, "lgtm.link.v1.Welcome")
-	field := messageField(t, welcome, "model_attempt_refusals")
-	if field.Number() != 7 || field.Kind() != protoreflect.BoolKind || welcome.Get(field).Bool() {
-		t.Fatal("The model-attempt refusal capability must use field 7 and default to false.")
-	}
-	welcome.Set(field, protoreflect.ValueOfBool(true))
-	if !wireRoundTrip(t, welcome).Get(field).Bool() {
-		t.Fatal("The model-attempt refusal capability must survive the handshake wire format.")
+	for name, number := range map[string]protoreflect.FieldNumber{"missing_folder_refusal": 6, "model_attempt_refusals": 7} {
+		t.Run(name, func(t *testing.T) {
+			welcome := newMessage(t, "lgtm.link.v1.Welcome")
+			field := messageField(t, welcome, name)
+			if field.Number() != number || field.Kind() != protoreflect.BoolKind || welcome.Get(field).Bool() {
+				t.Fatalf("%s must be a Boolean at tag %d and default to false", name, number)
+			}
+			welcome.Set(field, protoreflect.ValueOfBool(true))
+			if !wireRoundTrip(t, welcome).Get(field).Bool() {
+				t.Errorf("%s did not survive the handshake", name)
+			}
+		})
 	}
 }

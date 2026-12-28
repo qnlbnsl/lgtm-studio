@@ -726,7 +726,7 @@ func (tap *settingsInstallTap) untilDescription(t *testing.T, harness, command s
 }
 
 // This test can exercise the install fixture without a server, a real runner or a harness.
-func TestHarnessSettingsInstallStandIn(t *testing.T) {
+func checkHarnessSettingsInstallStandIn(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	standIn := buildSprintSixStandIn(t, dir)

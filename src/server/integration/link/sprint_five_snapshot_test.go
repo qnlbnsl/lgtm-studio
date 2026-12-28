@@ -21,11 +21,28 @@ import (
 )
 
 func TestSprintFiveSnapshotControl(t *testing.T) {
-	t.Parallel()
+	// Serial because the tool probes replace PATH.
 	requirePostgres(t)
 	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	address, key := server.URL, bytes.Clone(server.SigningPublicKey)
 	db := openObserver(t, server)
+	toolDir := t.TempDir()
+	marker := filepath.Join(toolDir, "invoked")
+	t.Setenv("LGTM_SNAPSHOT_TOOL_MARKER", marker)
+	// The stand-ins report success so an invocation reaches the test assertion.
+	const tool = "#!/bin/sh\n: > \"$LGTM_SNAPSHOT_TOOL_MARKER\"\n"
+	for _, name := range []string{"pg_dump", "pg_restore"} {
+		if err := os.WriteFile(filepath.Join(toolDir, name), []byte(tool), 0o700); err != nil {
+			t.Fatal("Could not install a disposable snapshot tool probe.")
+		}
+	}
+	t.Setenv("PATH", toolDir)
+
+	const databaseEndpointQuery = `SELECT current_database() || '@' || coalesce(host(inet_server_addr()), current_setting('unix_socket_directories')) || ':' || current_setting('port')`
+
+	databaseEndpoint := scalar[string](t, db, databaseEndpointQuery)
+	execute(t, db, "CREATE TABLE public.snapshot_fixture_saved (value integer NOT NULL)")
+	execute(t, db, "INSERT INTO public.snapshot_fixture_saved VALUES (17)")
 	machine, original, later := newPairedID(), newPairedID(), newPairedID()
 	execute(t, db, "INSERT INTO link_machines (machine_id, event_mark) VALUES ($1, 17)", machine)
 	execute(t, db, `
@@ -35,9 +52,21 @@ VALUES (decode(repeat('11', 32), 'hex'), 'snapshot-control', 1, decode(repeat('2
 
 	closeSprintFiveObserver(t, db)
 	snapshot := captureSprintFiveSnapshot(t, server)
+	requireSprintFiveSnapshotToolUnused(t, marker, "capture")
+
+	conn, err := net.DialTimeout("tcp", strings.TrimPrefix(address, "http://"), time.Second)
+	if err == nil {
+		_ = conn.Close()
+		t.Fatal("The fixture still accepted connections after snapshot capture.")
+	}
+	if !errors.Is(err, syscall.ECONNREFUSED) {
+		t.Fatal("Could not verify that the fixture listener stopped after snapshot capture.")
+	}
+
 	server.Restart(t)
 
 	db = openObserver(t, server)
+	execute(t, db, "ALTER TABLE public.snapshot_fixture_saved RENAME TO snapshot_fixture_later")
 	execute(t, db, "UPDATE receipts SET reply=decode('02', 'hex') WHERE request_key='snapshot-control'")
 	execute(t, db, "UPDATE link_machines SET event_mark=21 WHERE machine_id=$1", machine)
 	laterSequence := insertSnapshotControlCommand(t, db, machine, later)
@@ -48,6 +77,7 @@ VALUES (decode(repeat('11', 32), 'hex'), 'snapshot-control', 1, decode(repeat('2
 
 	closeSprintFiveObserver(t, db)
 	restoreSprintFiveSnapshot(t, server, snapshot)
+	requireSprintFiveSnapshotToolUnused(t, marker, "restore")
 	db = openObserver(t, server)
 	if server.URL != address || !bytes.Equal(server.SigningPublicKey, key) {
 		t.Fatal("The restored server changed its address or signing identity.")
@@ -69,52 +99,6 @@ FROM link_commands WHERE machine_id=$1`, machine, original, sequence) {
 	if got := insertSnapshotControlCommand(t, db, machine, newPairedID()); got != laterSequence {
 		t.Error("The next command did not receive the sequence number recovered from the image.")
 	}
-}
-
-func TestSprintFiveSnapshotWithoutPostgresTools(t *testing.T) {
-	// Serial. This case changes the process environment.
-	requirePostgres(t)
-	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
-	address := server.URL
-
-	toolDir := t.TempDir()
-	marker := filepath.Join(toolDir, "invoked")
-	t.Setenv("LGTM_SNAPSHOT_TOOL_MARKER", marker)
-	// The stand-ins report success so an invocation reaches the test assertion.
-	const tool = "#!/bin/sh\n: > \"$LGTM_SNAPSHOT_TOOL_MARKER\"\n"
-	for _, name := range []string{"pg_dump", "pg_restore"} {
-		if err := os.WriteFile(filepath.Join(toolDir, name), []byte(tool), 0o700); err != nil {
-			t.Fatal("Could not install a disposable snapshot tool probe.")
-		}
-	}
-	t.Setenv("PATH", toolDir)
-
-	const databaseEndpointQuery = `SELECT current_database() || '@' || coalesce(host(inet_server_addr()), current_setting('unix_socket_directories')) || ':' || current_setting('port')`
-	db := openObserver(t, server)
-	databaseEndpoint := scalar[string](t, db, databaseEndpointQuery)
-	execute(t, db, "CREATE TABLE public.snapshot_fixture_saved (value integer NOT NULL)")
-	execute(t, db, "INSERT INTO public.snapshot_fixture_saved VALUES (17)")
-	closeSprintFiveObserver(t, db)
-	snapshot := captureSprintFiveSnapshot(t, server)
-	requireSprintFiveSnapshotToolUnused(t, marker, "capture")
-
-	conn, err := net.DialTimeout("tcp", strings.TrimPrefix(address, "http://"), time.Second)
-	if err == nil {
-		_ = conn.Close()
-		t.Fatal("The fixture still accepted connections after snapshot capture.")
-	}
-	if !errors.Is(err, syscall.ECONNREFUSED) {
-		t.Fatal("Could not verify that the fixture listener stopped after snapshot capture.")
-	}
-
-	server.Restart(t)
-	db = openObserver(t, server)
-	execute(t, db, "ALTER TABLE public.snapshot_fixture_saved RENAME TO snapshot_fixture_later")
-	closeSprintFiveObserver(t, db)
-	restoreSprintFiveSnapshot(t, server, snapshot)
-	requireSprintFiveSnapshotToolUnused(t, marker, "restore")
-
-	db = openObserver(t, server)
 	if server.URL != address || scalar[string](t, db, databaseEndpointQuery) != databaseEndpoint {
 		t.Fatal("The restore changed the application address or the fixture database endpoint.")
 	}

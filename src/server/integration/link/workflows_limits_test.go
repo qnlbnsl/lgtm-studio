@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 	"golang.org/x/sys/unix"
@@ -361,7 +360,7 @@ func limitHoldsForAFinishedStep(t *testing.T, below bool) {
 		return
 	}
 	f.waitAgent(t, first, webv1.AgentState_AGENT_STATE_IDLE)
-	time.Sleep(7 * time.Second) // The queue looks for finished agents every three seconds.
+	f.twoPasses(t)
 	if state := scalar[string](t, f.db, "SELECT state FROM agents WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM agent_stop_intents i WHERE i.agent_id = agents.id)", first); state != "idle" {
 		t.Errorf("The agent of the finished run is %q.", state)
 	}

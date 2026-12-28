@@ -3,6 +3,7 @@ package agents
 import (
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -143,38 +144,44 @@ func TestNativeTranscriptMatchesAPromptByItsIdentifier(t *testing.T) {
 // the transcript's hold. The first turn keeps its own answer, once, and the queued turn has its own.
 func TestNativeQueuedPromptRecordWaitsForItsTurn(t *testing.T) {
 	t.Parallel()
-	f := newTranscriptReviewFixture(t)
-	s := f.nativeSession
+	// The terminal hold uses a real process. Only the transcript runs on simulated time.
 	keeper := &nativeTurn{t: newRunnerTurn(7), text: "The server's prompt."}
 	keeperReturned(t, keeper)
-	s.turn = keeper
-	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(keeper))
-	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"Queued by the owner."`)
-	if len(s.pending) != 1 {
-		t.Fatalf("The owner's prompt did not wait in the program's queue: %d.", len(s.pending))
-	}
-	queued := s.pending[0]
-	f.append(t, `{"type":"user","uuid":"p1","message":{"content":`+keeperPrompt(keeper)+`}}
+	synctest.Test(t, func(t *testing.T) {
+		f := newTranscriptReviewFixture(t)
+		s := f.nativeSession
+		s.turn = keeper
+		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(keeper))
+		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"Queued by the owner."`)
+		if len(s.pending) != 1 {
+			t.Fatalf("The owner's prompt did not wait in the program's queue: %d.", len(s.pending))
+		}
+		queued := s.pending[0]
+		f.append(t, `{"type":"user","uuid":"p1","message":{"content":`+keeperPrompt(keeper)+`}}
 {"type":"assistant","uuid":"a1","message":{"content":[{"type":"text","text":"First answer."}]}}`)
-	f.pollTranscript()
-	f.hook(t, `"hook_event_name":"Stop","last_assistant_message":"First answer."`)
-	f.append(t, `{"type":"user","uuid":"p2","message":{"content":"Queued by the owner."}}
+		f.pollTranscript()
+		f.hook(t, `"hook_event_name":"Stop","last_assistant_message":"First answer."`)
+		f.append(t, `{"type":"user","uuid":"p2","message":{"content":"Queued by the owner."}}
 {"type":"assistant","uuid":"a2","message":{"content":[{"type":"text","text":"Queued answer."}]}}`)
-	f.pollTranscript()
-	time.Sleep(nativeTranscriptPromptHold + 200*time.Millisecond)
-	f.pollTranscript()
-	f.hook(t, `"hook_event_name":"Stop","last_assistant_message":"Queued answer."`)
-	f.flushTranscriptEnd(true)
-	if got := turnAnswer(f, 7); got != "First answer." {
-		t.Fatalf("The first turn reported %q.", got)
-	}
-	ends, prompts, _ := reviewOutcomes(f)
-	if len(ends) != 2 || len(prompts) != 1 {
-		t.Fatalf("The turns ended as %v with the owner's prompts %q.", ends, prompts)
-	}
-	if got := f.answer(queued.transcript.terminalID); got != "Queued answer." {
-		t.Fatalf("The queued turn reported %q.", got)
-	}
+		f.pollTranscript()
+		if nativeTranscriptPromptHold != 2*time.Second {
+			t.Fatalf("Prompt hold = %v", nativeTranscriptPromptHold)
+		}
+		time.Sleep(nativeTranscriptPromptHold + time.Nanosecond)
+		f.pollTranscript()
+		f.hook(t, `"hook_event_name":"Stop","last_assistant_message":"Queued answer."`)
+		f.flushTranscriptEnd(true)
+		if got := turnAnswer(f, 7); got != "First answer." {
+			t.Fatalf("The first turn reported %q.", got)
+		}
+		ends, prompts, _ := reviewOutcomes(f)
+		if len(ends) != 2 || len(prompts) != 1 {
+			t.Fatalf("The turns ended as %v with the owner's prompts %q.", ends, prompts)
+		}
+		if got := f.answer(queued.transcript.terminalID); got != "Queued answer." {
+			t.Fatalf("The queued turn reported %q.", got)
+		}
+	})
 }
 
 // reviewHookState returns a hook state of a fixture's session, which applies hooks as the gate does.

@@ -545,8 +545,15 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		if request.TaskID != "" {
 			saved, e := s.modelPolicy.TaskRequest(ctx, tx, request.TaskID)
 			if errors.Is(e, modelpolicy.ErrAssignment) && request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER {
-				return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
-					"Studio could not verify the review task or its author assignments. Check the submitted task and its worker history before retrying.")
+				sentence := "Studio could not verify the review task or its author assignments."
+				if author := (*modelpolicy.UnverifiedAuthor)(nil); errors.As(e, &author) {
+					var name string
+					if err := tx.QueryRow(ctx, "SELECT name FROM agents WHERE id = $1", author.AgentID).Scan(&name); err != nil {
+						return StartedWorker{}, err
+					}
+					sentence = author.Sentence(name + " (" + author.AgentID + ")")
+				}
+				return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, sentence)
 			}
 			if errors.Is(e, modelpolicy.ErrAssignment) && request.Role == webv1.AgentRole_AGENT_ROLE_TEST_WRITER {
 				// The model of a test writer is chosen together with that of the builder (issue 2554).

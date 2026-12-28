@@ -59,3 +59,14 @@ test('The bounded import can create a drawing without widening ordinary tool lim
     assert.equal((await handler(request({ ...input, ...patch }))).status, 422);
   }
 });
+
+test('Only a validated import gets a longer idle deadline', async () => {
+  const calls=[];
+  const server={timeout:(_,seconds)=>calls.push(seconds)};
+  const handle=makePencilHandler([],null,null,async()=>({result:{}}));
+  await handle(request({operation:'list'}),server);
+  await handle(request({operation:'ui_import',arguments:{Action:'flow'},canSave:true}),server);
+  assert.deepEqual(calls,[]);
+  await handle(request({operation:'ui_import',arguments:{Action:'capture'},canSave:true}),server);
+  assert.deepEqual(calls,[0]);
+});

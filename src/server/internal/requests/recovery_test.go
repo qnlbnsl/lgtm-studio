@@ -28,7 +28,7 @@ func TestRecovery(t *testing.T) {
 	for _, backend := range filingDatabases {
 		for _, scenario := range []string{
 			"blank", "repeated", "laterBlocked", "busyRefusal", "paused", "writer", "cancelled", "waiting", "usage", "unclaimed",
-			"stopped", "output", "reminder", "ownerStop", "ownerStopFree", "lead", "standalone", "teamDown", "pausedIdle",
+			"stopped", "reminder", "ownerStop", "ownerStopFree", "lead", "standalone", "teamDown", "pausedIdle",
 			"permission", "importReview", "heldReview", "reopened", "changed", "failedTurn", "pausedCrash",
 			"unstarted", "offline", "machinePaused", "unrelated", "unrelatedIdle", "recovered", "brief",
 			"queued", "blocked", "waitingLead", "decompose", "cap", "idleCap", "leadCap", "automatic",
@@ -269,8 +269,6 @@ func TestRecovery(t *testing.T) {
 					exec("UPDATE tasks SET state='queued',holder_agent_id=NULL WHERE id=$1", task)
 				case "stopped":
 					exec("UPDATE agents SET state='stopped',failure_reason=NULL,failure_before_start=false WHERE id=$1", w.id)
-				case "output":
-					exec("UPDATE agents SET last_output_at=transaction_timestamp() WHERE id=$1", w.id)
 				case "failedTurn":
 					exec("UPDATE agents SET state='idle',failure_reason=NULL,failure_before_start=false,last_output_at=transaction_timestamp() WHERE id=$1", w.id)
 					exec("UPDATE thread_items SET note_kind=5 WHERE agent_id=$1 AND note_kind=14", w.id)

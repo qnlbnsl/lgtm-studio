@@ -1,9 +1,8 @@
 package langs
 
 import (
-	"os"
 	"path"
-	"path/filepath"
+
 	"slices"
 	"sort"
 	"testing"
@@ -71,16 +70,6 @@ func analyze(t *testing.T, name, text string) *architecture.FileFacts {
 		t.Fatalf("the analyzer of %s returned nil", name)
 	}
 	return facts
-}
-
-// realFile reads a file of this repository by its path from the root, or skips the test.
-func realFile(t *testing.T, name string) []byte {
-	t.Helper()
-	content, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", filepath.FromSlash(name)))
-	if err != nil {
-		t.Skipf("%s is not in this checkout: %v", name, err)
-	}
-	return content
 }
 
 func importOf(facts *architecture.FileFacts, spec string) *architecture.Import {

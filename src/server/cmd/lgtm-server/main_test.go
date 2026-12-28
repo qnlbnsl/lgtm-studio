@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"io"
-	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -19,9 +17,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/app"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/porttest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
@@ -469,17 +465,14 @@ func TestHealthCommand(t *testing.T) {
 
 	t.Run("wildcard maps to a ready local app", func(t *testing.T) {
 		t.Parallel()
-		env := commandSettings(t, storetest.NewDatabase(t, "public"))
-		cfg, err := config.Load(lookupMap(env))
-		if err != nil {
-			t.Fatal("Could not load the application health fixture settings.")
-		}
-		server, err := app.Start(t.Context(), cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
-		if err != nil || server == nil || server.Addr() == nil {
-			t.Fatal("The app did not start for the command health check.")
-		}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet || r.URL.Path != "/healthz" {
+				t.Error("Expected GET /healthz.")
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}))
 		defer server.Close()
-		_, port, err := net.SplitHostPort(server.Addr().String())
+		_, port, err := net.SplitHostPort(server.Listener.Addr().String())
 		if err != nil {
 			t.Fatal("The health fixture did not bind to a TCP port.")
 		}

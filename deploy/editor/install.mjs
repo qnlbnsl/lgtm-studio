@@ -104,6 +104,67 @@ const textOverride = "    setInstanceOverride(instance.instanceOverrides, instan
 replace('packages/core/src/editor/text.ts', textOverride,
   `    ctx.graph.willChangeNode(instance)\n${textOverride}`)
 
+// The archive writer names a shape by its place in a table of bytes. It compared a layer with its
+// saved state by that place alone, so a new outline in the old one's place was not saved when the
+// layer kept its size. Both sides now name the same bytes by the same place, and other bytes by
+// another. OpenPencil's later versions do the same with one table for both.
+const patchFields = 'packages/core/src/io/formats/fig/export/patch/fields.ts'
+replace(patchFields, 'interface PathEntry {', `/**
+ * Renames the shapes of records by their bytes: \`places\` holds the place of each shape so far. The
+ * first \`archived\` places belong to the archive, which both sides name alike.
+ */
+function nameShapesByBytes(
+  records: Iterable<NodeChange>,
+  blobs: readonly Uint8Array[],
+  archived: number,
+  places: Map<string, number>,
+  unknown: (place: number) => number
+): void {
+  const text = new TextDecoder('latin1')
+  const visit = (value: unknown): void => {
+    if (!value || typeof value !== 'object' || ArrayBuffer.isView(value)) return
+    if (Array.isArray(value)) return value.forEach(visit)
+    for (const [key, child] of Object.entries(value)) {
+      if (typeof child !== 'number') visit(child)
+      else if ((key === 'commandsBlob' || key === 'vectorNetworkBlob') && child >= archived) {
+        const bytes = text.decode(blobs[child])
+        if (!places.has(bytes)) places.set(bytes, unknown(child))
+        Reflect.set(value, key, places.get(bytes))
+      }
+    }
+  }
+  for (const record of records) visit(record)
+}
+
+interface PathEntry {`)
+replace(patchFields, `  write: RecordWriter
+): Promise<Map<string, NodeChange> | null> {`, `  write: RecordWriter,
+  places: Map<string, number>
+): Promise<Map<string, NodeChange> | null> {`)
+replace(patchFields, `  if (!records) return null
+  return new Map(`, `  if (!records) return null
+  nameShapesByBytes(records, setup.blobs, info.blobCount, places, (place) => -1 - place)
+  return new Map(`)
+replace(patchFields, `  written: readonly NodeChange[],
+  write: RecordWriter
+)`, `  written: readonly NodeChange[],
+  write: RecordWriter,
+  blobs: readonly Uint8Array[]
+)`)
+replace(patchFields, `  const baseline =
+    guids.size > 0 ? await baselineRecords(source, runtime, info, recordOwners, guids, write) : null`, `  const places = new Map<string, number>()
+  nameShapesByBytes(written, blobs, info.blobCount, places, (place) => place)
+  const baseline =
+    guids.size > 0
+      ? await baselineRecords(source, runtime, info, recordOwners, guids, write, places)
+      : null`)
+replace('packages/core/src/io/formats/fig/export/patch/index.ts', `    records,
+    baselineWriter(info)
+  )`, `    records,
+    baselineWriter(info),
+    setup.blobs
+  )`)
+
 // Skia rounds the height of a line of text to a whole pixel. The archive kept the rounded height,
 // and the reader takes a first line below the text's line height for the real one, so each save
 // and read moved the lines of a text with a height such as 14.3 closer together. The archive

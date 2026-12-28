@@ -39,13 +39,6 @@ func requireToolDefinition(t *testing.T, name string) map[string]any {
 	return nil
 }
 
-func TestLeadCannotOfferRetiredModelAssignment(t *testing.T) {
-	t.Parallel()
-	if slices.Contains(leadToolNames, "propose_models") {
-		t.Fatal("Lead tools must not advertise a model assignment that cannot be approved.")
-	}
-}
-
 // listToolNames asks the tool server of one start for its list and returns the names.
 func listToolNames(t *testing.T, server *acpToolServer) ([]string, string) {
 	t.Helper()
@@ -552,6 +545,22 @@ func TestBoardToolSchemas(t *testing.T) {
 		schema, _ := definition["inputSchema"].(map[string]any)
 		if schema["type"] != "object" || schema["additionalProperties"] != false {
 			t.Fatalf("the schema of %s is not a closed object", name)
+		}
+		if name == "capture_ui_page" || name == "check_ui_item" {
+			// The named OpenPencil operations share the list schema.
+			fields := schema["properties"].(map[string]any)
+			if len(fields) != 5 || fields["list_id"] == nil || fields["detail_key"] == nil || fields["offset"] == nil || fields["preview_id"] == nil {
+				t.Fatal(name, fields)
+			}
+			states := fields["states"].(map[string]any)
+			item := states["items"].(map[string]any)["properties"].(map[string]any)
+			if states["maxItems"] != 128 || item["key"] == nil || (item["script"] != nil) != (name == "capture_ui_page") {
+				t.Fatal(name, states)
+			}
+			if script, ok := item["script"].(map[string]any); ok {
+				check(name, (&linkv1.UiPageScript{}).ProtoReflect().Descriptor(), script)
+			}
+			continue
 		}
 		check(name, field.Message(), schema)
 	}

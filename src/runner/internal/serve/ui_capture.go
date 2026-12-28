@@ -35,25 +35,36 @@ func (p uiExchange) Exchange(ctx context.Context, req *link.HttpExchange, body [
 		Capture *link.UiPageScript `json:"capture,omitempty"`
 		Compare json.RawMessage    `json:"compare,omitempty"`
 	}{req.Capture, body}
-	data, err := p.execute(ctx, req.PreviewId, job)
+	var packet uiPacket
+	var err error
+	if req.CompareUi {
+		packet, err = comparePicture(ctx, job)
+	} else {
+		packet, err = p.execute(ctx, req.PreviewId, job)
+	}
 	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		err = errUISlow
 	}
 	if err != nil {
 		return refused(err.Error())
 	}
-	return &link.HttpResponseHead{Status: 200}, io.NopCloser(bytes.NewReader(data)), nil
+	head := &link.HttpResponseHead{Status: 200}
+	if len(packet.Comparator) == 64 {
+		head.Headers = []*link.HttpHeader{{Name: "X-Studio-Comparator", Value: packet.Comparator}}
+	}
+	return head, io.NopCloser(bytes.NewReader(packet.Result)), nil
 }
 
 type uiPacket struct {
-	Method   string
-	Target   string
-	Headers  map[string]string
-	Result   json.RawMessage
-	Failure  bool
-	Runtime  string
-	Library  string
-	TooLarge bool
+	Comparator string
+	Method     string
+	Target     string
+	Headers    map[string]string
+	Result     json.RawMessage
+	Failure    bool
+	Runtime    string
+	Library    string
+	TooLarge   bool
 }
 type uiResource struct {
 	Status  uint32            `json:"status"`
@@ -105,9 +116,11 @@ var (
 	errUIComparison = errors.New("The interface renders could not be compared.")
 )
 
+const uiProbeTimeout = 5 * time.Second
+
 // CheckUIRuntime opens the same sandboxed browser as capture without loading a page.
 func CheckUIRuntime(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, uiProbeTimeout)
 	defer cancel()
 	data, err := (uiExchange{}).execute(ctx, "", map[string]bool{"probe": true})
 	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -116,13 +129,85 @@ func CheckUIRuntime(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if string(data) != "true" {
+	if string(data.Result) != "true" {
 		return errUIRuntime
 	}
 	return nil
 }
 
-func (p uiExchange) execute(ctx context.Context, id string, job any) (json.RawMessage, error) {
+type uiProcess struct {
+	writer  *json.Encoder
+	scanner *bufio.Scanner
+	close   func()
+}
+
+func (p uiExchange) execute(ctx context.Context, id string, job any) (uiPacket, error) {
+	process, err := startUIProcess()
+	if err != nil {
+		return uiPacket{}, err
+	}
+	defer process.close()
+	return process.exchange(ctx, p, id, job)
+}
+
+// Only comparison processes can be reused. Each comparison consumes one
+// line and produces one reply. A timeout discards the entire process.
+type comparisonRequest struct {
+	ctx      context.Context
+	job      any
+	done     chan struct{}
+	response uiPacket
+	err      error
+}
+
+var comparisons = make(chan *comparisonRequest)
+var comparisonSlots = make(chan struct{}, 2)
+
+func comparePicture(ctx context.Context, job any) (uiPacket, error) {
+	r := &comparisonRequest{ctx: ctx, job: job, done: make(chan struct{})}
+	select {
+	case comparisons <- r:
+	default:
+		select {
+		case <-ctx.Done():
+			return uiPacket{}, errUISlow
+		case comparisons <- r:
+		case comparisonSlots <- struct{}{}:
+			go serveComparisons(r)
+		}
+	}
+	select {
+	case <-ctx.Done():
+		return uiPacket{}, errUISlow
+	case <-r.done:
+		return r.response, r.err
+	}
+}
+
+func serveComparisons(r *comparisonRequest) {
+	defer func() { <-comparisonSlots }()
+	process, err := startUIProcess()
+	if err != nil {
+		r.err = err
+		close(r.done)
+		return
+	}
+	defer process.close()
+	for n := 1; ; n++ {
+		r.response, r.err = process.exchange(r.ctx, uiExchange{}, "", r.job)
+		close(r.done)
+		if r.err != nil || n >= 32 {
+			return
+		}
+		select {
+		case r = <-comparisons:
+		case <-time.After(time.Second):
+			return
+		}
+	}
+}
+
+func startUIProcess() (*uiProcess, error) {
 	// Never load Node packages from the project being imported.
 	node, browsers := "node", os.Getenv("PLAYWRIGHT_BROWSERS_PATH")
 	dependencies := os.Getenv("LGTM_UI_NODE_MODULES")
@@ -154,7 +239,12 @@ func (p uiExchange) execute(ctx context.Context, id string, job any) (json.RawMe
 	if err != nil {
 		return nil, errUIRuntime
 	}
-	defer os.RemoveAll(dir)
+	started := false
+	defer func() {
+		if !started {
+			os.RemoveAll(dir)
+		}
+	}()
 	if err = os.CopyFS(dir, capture.Files); err != nil {
 		return nil, errUIRuntime
 	}
@@ -185,51 +275,61 @@ func (p uiExchange) execute(ctx context.Context, id string, job any) (json.RawMe
 		output.Close()
 		close(ended)
 	}()
-	end := sync.OnceFunc(func() { endCapture(cmd, ended) })
-	defer context.AfterFunc(ctx, end)()
-	defer func() { in.Close(); out.Close(); end() }()
-	writer := json.NewEncoder(in)
-	if err = writer.Encode(job); err != nil {
-		return nil, errUIRuntime
-	}
+	started = true
 	scanner := bufio.NewScanner(out)
 	scanner.Buffer(nil, maxResponseBody)
+	return &uiProcess{json.NewEncoder(in), scanner, sync.OnceFunc(func() {
+		in.Close()
+		out.Close()
+		endCapture(cmd, ended)
+		os.RemoveAll(dir)
+	})}, nil
+}
+
+func (proc *uiProcess) exchange(ctx context.Context, p uiExchange, id string, job any) (uiPacket, error) {
+	stop := context.AfterFunc(ctx, proc.close)
+	defer stop()
+	writer, scanner := proc.writer, proc.scanner
+	if err := writer.Encode(job); err != nil {
+		return uiPacket{}, errUIRuntime
+	}
+	var err error
 	for i := 0; i < 1024 && scanner.Scan(); i++ {
 		var msg uiPacket
 		if json.Unmarshal(scanner.Bytes(), &msg) != nil {
-			return nil, errUIRuntime
+			return uiPacket{}, errUIRuntime
 		}
 		if msg.TooLarge {
-			return nil, errUISize
+			return uiPacket{}, errUISize
 		}
 		switch msg.Runtime {
 		case "package":
-			return nil, errUIPackage
+			return uiPacket{}, errUIPackage
 		case "browser":
-			return nil, errUIBrowser
+			return uiPacket{}, errUIBrowser
 		case "sandbox":
-			return nil, errUISandbox
+			return uiPacket{}, errUISandbox
 		case "libraries":
 			missing := "system libraries"
 			if msg.Library != "" {
 				missing = msg.Library
 			}
-			return nil, errors.New("Chromium needs " + missing + ". Install the Playwright system dependencies for Chromium and rerun the runner installer.")
+			return uiPacket{}, errors.New("Chromium needs " + missing + ". Install the Playwright system dependencies for Chromium and rerun the runner installer.")
 		case "launch":
-			return nil, errors.New("Chromium is installed but could not launch. Check the browser installation and execution permissions.")
+			return uiPacket{}, errors.New("Chromium is installed but could not launch. Check the browser installation and execution permissions.")
 		}
 		if msg.Failure {
 			if id == "" {
-				return nil, errUIComparison
+				return uiPacket{}, errUIComparison
 			}
-			return nil, errUICapture
+			return uiPacket{}, errUICapture
 		}
 		if msg.Result != nil {
-			return msg.Result, nil
+			return msg, nil
 		}
 		if err = writer.Encode(p.resource(ctx, id, msg)); err != nil {
 			break
 		}
 	}
-	return nil, errUIRuntime
+	return uiPacket{}, errUIRuntime
 }

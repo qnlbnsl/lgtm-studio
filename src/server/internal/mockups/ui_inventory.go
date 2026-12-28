@@ -208,7 +208,7 @@ func uiScope(ctx context.Context, tx *store.Tx, c caller, role string) (*web.Imp
  JOIN project_stages ps ON ps.project_id=p.id
  JOIN agents a ON a.project_id=p.id AND a.id=$2
  WHERE p.id=$1 AND p.import_request_id IS NOT NULL AND NOT p.archived AND NOT p.deleted
- AND ps.phase_id='import' AND a.state='working'
+ AND ps.phase_id='import' AND a.state IN ('working','idle')
  AND o.setup_policy IN ('prepare','manual')
  AND (p.lead_agent_id=a.id OR EXISTS (SELECT 1 FROM teams t JOIN agents l ON l.id=t.id AND l.role='team_lead' AND l.started_by_agent_id=p.lead_agent_id
  JOIN sprints sp ON sp.project_id=p.id AND sp.id=ANY(t.sprint_ids) AND sp.phase_id<>'done'

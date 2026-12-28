@@ -148,6 +148,9 @@ func (b *Board) AskReview(ctx context.Context, tx *store.Tx, agentID, projectID 
 		return nil, err
 	}
 	ask.Permission, err = b.modelPolicy.PermitReview(ctx, tx, *ask, work)
+	if author := (*modelpolicy.UnverifiedAuthor)(nil); errors.As(err, &author) {
+		return nil, invalid(author.Error())
+	}
 	if errors.Is(err, modelpolicy.ErrAssignment) {
 		return nil, invalid("No model of the author's vendor can start this review now. Check the review and the accounts of the machine.")
 	}

@@ -8,12 +8,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
+	"testing/synctest"
 
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/projectfolder"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 )
 
 // TestAProjectWithoutARepositoryGetsAPrivateFolder opens the worktree of an agent of a project
@@ -330,35 +331,39 @@ func TestARecoveryDoesNotMakeAPrivateFolder(t *testing.T) {
 }
 
 func TestConcurrentFirstLeadsShareOneEmptyCommit(t *testing.T) {
-	for delay := 0; delay < 80; delay += 2 {
-		t.Run(fmt.Sprintf("%dms", delay), func(t *testing.T) {
-			f := newWorktreeFixture(t)
-			repo := t.TempDir()
-			f.run(t, repo, "init", "--quiet", "--initial-branch=main")
-			var wg sync.WaitGroup
-			for i := range 2 {
-				wg.Go(func() {
-					time.Sleep(time.Duration(i*delay) * time.Millisecond)
-					agent := fmt.Sprintf("writer-%d", i)
-					req := &linkv1.StartAgent{ResolvedPath: repo, FolderTarget: attachedTarget(nil), WorktreeBranch: proto.String("lgtm/" + agent), WorktreeStartPoint: proto.String("main")}
-					if opened, reason := openWorktree(t.Context(), f.workspace, agent, req); opened == nil {
-						t.Errorf("start refused: %v", reason)
-					} else {
-						opened.Dir.Close()
-					}
-				})
-			}
-			wg.Wait()
-			if t.Failed() {
-				return
-			}
-			head := f.run(t, repo, "rev-parse", "HEAD")
-			if f.run(t, repo, "rev-list", "--count", "--all") != "1" || f.run(t, repo, "ls-tree", "HEAD") != "" {
-				t.Fatal("expected only one empty root")
-			}
-			if firstEmptyCommit(t.Context(), f.git, repo, "refs/heads/main", false) == nil || head != f.run(t, repo, "rev-parse", "HEAD") {
-				t.Fatal("a late start replaced an existing branch")
-			}
-		})
-	}
+	synctest.Test(t, func(t *testing.T) {
+		f := newWorktreeFixture(t)
+		repo := t.TempDir()
+		f.run(t, repo, "init", "--quiet", "--initial-branch=main")
+		unlock, err := folders.LockWorktreeRepository(t.Context(), filepath.Join(repo, ".git"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		for i := range 2 {
+			wg.Go(func() {
+				agent := fmt.Sprintf("writer-%d", i)
+				req := &linkv1.StartAgent{ResolvedPath: repo, FolderTarget: attachedTarget(nil), WorktreeBranch: proto.String("lgtm/" + agent), WorktreeStartPoint: proto.String("main")}
+				if opened, reason := openWorktree(t.Context(), f.workspace, agent, req); opened == nil {
+					t.Errorf("start refused: %v", reason)
+				} else {
+					opened.Dir.Close()
+				}
+			})
+		}
+		// Both writers have reached the held lock. Let them compete for the unborn branch.
+		synctest.Wait()
+		unlock()
+		wg.Wait()
+		if t.Failed() {
+			return
+		}
+		head := f.run(t, repo, "rev-parse", "HEAD")
+		if f.run(t, repo, "rev-list", "--count", "--all") != "1" || f.run(t, repo, "ls-tree", "HEAD") != "" {
+			t.Fatal("expected only one empty root")
+		}
+		if firstEmptyCommit(t.Context(), f.git, repo, "refs/heads/main", false) == nil || head != f.run(t, repo, "rev-parse", "HEAD") {
+			t.Fatal("a late start replaced an existing branch")
+		}
+	})
 }

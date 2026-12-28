@@ -24,7 +24,7 @@ function replaceText(graph, layer, text) {
 }
 
 // Exercise the production adapter in the image, including its private directory,
-// CLI, restricted font loader, fig exporter and a separate reopen for every call.
+// in-process tools, restricted font loader, fig exporter and a separate reopen for every call.
 export async function verifyImport(request) {
   let file;
   const assets = new URL('../core/assets/',import.meta.url);
@@ -50,6 +50,133 @@ export async function verifyImport(request) {
     }
     return result;
   }
+  const jobs = ['first','second'].map(Key=>({...master,Key}));
+  const group = await request({operation:'ui_import',arguments:{Action:'capture',Jobs:jobs,Check:true},canSave:true});
+  const {drawings,checks} = JSON.parse(group.get('result'));
+  assert.equal(drawings.length,2);
+  assert.notEqual(drawings[0].node,drawings[1].node);
+  assert.ok(checks.length===2 && checks.every(c=>c.placement && c.interaction && c.renders.length===2));
+  const rechecked = await request({operation:'ui_import',arguments:{Action:'check',Jobs:jobs.map((j,i)=>({...j,Action:'check',Node:drawings[i].node}))},canSave:false},group.get('document'));
+  assert.deepEqual(JSON.parse(rechecked.get('result')).checks,checks);
+  // A rejected input leaves the prefix saved. The next turn starts
+  // after that rejection and never draws the prefix a second time.
+  const bad = {...jobs[1],Capture:{...jobs[1].Capture,spec:{t:'invalid'}}};
+  const partial = await request({operation:'ui_import',arguments:{Action:'capture',Check:true,Jobs:[jobs[0],bad,jobs[1]]},canSave:true});
+  const prefix = JSON.parse(partial.get('result'));
+  assert.ok(prefix.nextError && prefix.drawings.length===1 && prefix.checks.length===1 && partial.get('document'));
+  // This corrupt image fails after the renderer created a layer. Nothing
+  // from that working copy may escape, including the partially drawn state.
+  const broken = structuredClone(jobs[1]);
+  broken.Capture.spec.children.push({...frame,t:'image',image:'iVBORw0KGgoA='});
+  const dirty=await request({operation:'ui_import',arguments:{Action:'capture',Check:true,Jobs:[jobs[0],broken]},canSave:true});
+  assert.equal(dirty.get('document'),null);
+  assert.equal(JSON.parse(dirty.get('result')).retryPrefix,1);
+  const checkJobs=jobs.map((j,i)=>({...j,Action:'check',Node:drawings[i].node}));
+  const invalid = {...checkJobs[0],Capture:{...checkJobs[0].Capture,spec:frame}};
+  const isolated=await request({operation:'ui_import',arguments:{Action:'check',Jobs:[checkJobs[0],invalid,checkJobs[1]]},canSave:false},group.get('document'));
+  const {checks:individual}=JSON.parse(isolated.get('result'));
+  assert.ok(individual[1].error);
+  assert.deepEqual([individual[0],individual[2]],checks);
+  // A stored component can expose text with the same name as a drawing
+  // attribute. Reopen two placements together, then redraw the first one.
+  const names = ['label','name','text','type','key','ref','id','title','children','value','style','className',
+    'width','x','constructor','prototype','__proto__','toString','with-dash','two words','of','componentId',
+    'position','w','h','y','properties','overrides','disabled','modelValue','count'];
+  const defaults = names.map(property=>({property,value:'Sample'}));
+  const labels = names.map((prop,i)=>({...text,prop,name:'Line '+i,text:'Sample',y:i*16}));
+  const panel = {...frame,h:names.length*16};
+  const stored = await run({...master,Key:'panel',Name:'Panel',Capture:{fonts,script:{defaults},
+    spec:{...panel,children:[{...panel,children:labels}],picture:{...master.Capture.spec.picture,h:panel.h}}}});
+  function page(Key) {
+    const overrides = names.map((property,i)=>({property,value:Key+' '+i}));
+    const values = Object.fromEntries(overrides.map(t=>[t.property,t.value]));
+    const x = Key==='left' ? 8 : 20;
+    const boxes = [{...panel,x,w:160,children:labels.map(l=>({t:'text',x:4,y:l.y,w:100,h:l.h}))}];
+    return {Action:'capture',Kind:'screen',Key,Name:Key,Masters:{panel:stored.node},Links:{},
+      Capture:{fonts,script:{instances:[{key:'panel',overrides}]},
+        spec:{...panel,children:[{...panel,t:'instance',of:'panel',text:values,boxes}]}}};
+  }
+  const pages = [page('left'),page('right')];
+  const grouped = await request({operation:'ui_import',arguments:{Action:'capture',Jobs:pages,Check:true},canSave:true},file);
+  const saved = JSON.parse(grouped.get('result'));
+  assert.equal(saved.drawings.length,2,saved.nextError);
+  file = grouped.get('document');
+  const placed = await readFigFile(file,{populate:'all'});
+  for (const [i,draw] of saved.drawings.entries()) {
+    assert.equal(saved.checks[i].placement,true,saved.checks[i].problem);
+    const copy = placed.getNode(draw.instances[0].node_id);
+    assert.equal(copy.componentId,stored.node);
+    const [body] = placed.getChildren(copy.id);
+    assert.equal(body.x,i ? 20 : 8);
+    assert.equal(body.width,160);
+    const [line] = placed.getChildren(body.id);
+    assert.equal(line.width,100);
+    assert.equal(copy.instanceOverrides.descendants.get(line.id).get('width'),100);
+    assert.deepEqual(placed.getChildren(body.id).map(n=>n.text),names.map((_,j)=>pages[i].Key+' '+j));
+  }
+  const [first] = saved.drawings;
+  const again = {...pages[0],Node:first.node,Snapshot:first.snapshot};
+  const resized = again.Capture.spec.children[0].boxes[0].children[0];
+  resized.x = 14;
+  resized.w = 125;
+  again.Capture.spec.children[0].text.label = 'Replaced';
+  again.Capture.script.instances[0].overrides[0].value = 'Replaced';
+  const redrawn = await run(again);
+  assert.equal(redrawn.instances[0].node_id,first.instances[0].node_id);
+  assert.equal((await run({...again,Action:'check'})).placement,true);
+  const stale = await run({...page('left'),Node:first.node,Action:'check'});
+  assert.equal(stale.placement,false);
+  assert.match(stale.problem,/Line 0.*label.*left 0.*Replaced/);
+  // A component that is already placed can lose a layer, also one that the page gives its own text and size.
+  const without = await run({...master,Key:'panel',Name:'Panel',Node:stored.node,Snapshot:stored.snapshot,Capture:{fonts,script:{defaults:defaults.slice(0,-1)},
+    spec:{...panel,children:[{...panel,children:labels.slice(0,-1)}],picture:{...master.Capture.spec.picture,h:panel.h}}}});
+  const shorter = await readFigFile(file,{populate:'all'});
+  for (const [i,draw] of saved.drawings.entries()) {
+    const [body] = shorter.getChildren(draw.instances[0].node_id), left = shorter.getChildren(body.id);
+    assert.deepEqual(left.map(n=>n.text),names.slice(0,-1).map((_,j)=>i || j ? pages[i].Key+' '+j : 'Replaced'));
+    assert.equal(left.at(-1).width,100);
+  }
+  // The pages changed with it, but nobody edited them. The result says so, and they can be drawn again.
+  assert.deepEqual(without.moved[first.node][0],redrawn.snapshot);
+  assert.deepEqual(without.moved[saved.drawings[1].node][0],saved.drawings[1].snapshot);
+  again.Capture.script.instances[0].overrides.pop();
+  again.Capture.spec.children[0].boxes[0].children.pop();
+  delete again.Capture.spec.children[0].text.count;
+  assert.equal((await run({...again,Snapshot:redrawn.snapshot})).preserved,true);
+  assert.ok(!(await run({...again,Snapshot:without.moved[first.node].at(-1)})).preserved);
+
+  // Two layers can share a name, also when each is in a row of its own. The one that stays keeps the size that the page gave it.
+  for (const rows of [false,true]) {
+    file = undefined;
+    const row = (t,i) => ({...frame,name:'Row',y:i*16,h:16,children:[{...t,y:0}]});
+    const sums = ['Subtotal','Total'].map((prop,i) => ({...text,prop,name:'Amount',text:prop,y:i*16}));
+    const pair = (list,at=0) => ({...master,Key:'pair',Name:'Pair',Capture:{fonts,script:{defaults:list.map(t => ({property:t.prop,value:t.text}))},
+      spec:{...frame,children:rows ? list.map((t,i) => row(t,i+at)) : list,picture:master.Capture.spec.picture}}});
+    const box = (t,i) => ({t:'text',x:0,y:rows ? 0 : t.y,w:[50,100][i],h:16});
+    const both = await run(pair(sums));
+    const bill = await run({Action:'capture',Kind:'screen',Key:'bill',Name:'Bill',Masters:{pair:both.node},Links:{},
+      Capture:{fonts,script:{instances:[{key:'pair',overrides:[]}]},spec:{...frame,children:[{...frame,t:'instance',of:'pair',text:{},
+        boxes:sums.map((t,i) => rows ? {...row(t,i),children:[box(t,i)]} : box(t,i))}]}}});
+    await run({...pair(sums.slice(1),1),Node:both.node,Snapshot:both.snapshot});
+    const total = await readFigFile(file,{populate:'all'}), texts = n => n.type==='TEXT' ? [n] : total.getChildren(n.id).flatMap(texts);
+    assert.deepEqual(texts(total.getNode(bill.instances[0].node_id)).map(n => [n.text,n.width]),[['Total',100]]);
+  }
+
+  // A new outline of the same size replaces the saved one, also where nothing else of the layer changed.
+  file = undefined;
+  const drawing = d => ({...master,Key:'shape',Name:'Shape',Capture:{fonts,script:{defaults:[]},spec:{...frame,picture:master.Capture.spec.picture,
+    children:[{t:'svg',name:'shape',x:0,y:0,w:24,h:24,markup:`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="${d}" fill="#111111"/></svg>`}]}}});
+  const outline = async job => {
+    const { node } = await run(job), graph = await readFigFile(file,{populate:'all'}), shapes = n => n.type==='VECTOR' ? [n] : graph.getChildren(n.id).flatMap(shapes);
+    return shapes(graph.getNode(node)).map(n => n.vectorNetwork.vertices.map(({x,y}) => [x,y]));
+  };
+  const shape = drawing('M0 0H24V24H0Z'), other = drawing('M0 0H24V24H12V12H0Z');
+  const square = await outline(shape), corner = await outline({...other,Node:shape.Node,Snapshot:shape.Snapshot});
+  file = undefined;
+  assert.notDeepEqual(corner,square);
+  assert.deepEqual(corner,await outline(drawing('M0 0H24V24H12V12H0Z')));
+  file = undefined;
+
   const button = await run(master);
   const adopted = await run({...master,Node:'',Snapshot:'',PendingSnapshot:button.snapshot});
   assert.equal(adopted.node,button.node);
@@ -72,11 +199,15 @@ export async function verifyImport(request) {
       {...frame,t:'svg',name:'Icon',x:30,w:16,h:16,markup:'<svg width="16" height="16"><path d="M0 0 L16 0 L8 16 Z" fill="#123456"/></svg>'},
     ]}} };
   const target = await run(next);
+  assert.ok(target.unchanged.includes(button.node));
+  assert.ok(target.unchanged.includes(source.node));
   // Change inherited content, reopen, then update the dependent screen.
   // Its explicit empty override and its placement must remain independent.
   master.Capture.spec.children.push({...text,prop:undefined,name:'Hint',text:'New',y:22});
   const changed = await run(master);
   assert.ok(!changed.preserved && changed.node===button.node);
+  assert.ok(!changed.unchanged.includes(source.node));
+  assert.ok(changed.unchanged.includes(target.node));
   // Check the saved assignment before recapture can recreate it from the script.
   const updated = await readFigFile(file,{populate:'all'});
   const property = updated.getNode(button.node).componentPropertyDefinitions.find(p=>p.name==='Label');
@@ -131,6 +262,11 @@ export async function verifyImport(request) {
   assert.equal(reopened.getNode(instance).instanceOverrides.descendants.get(hint.id).get('text'),'Owner label');
   assert.equal(reopened.getChildren(button.node).find(n=>n.name==='Hint').text,'New');
   assert.equal((await run(home)).preserved,true,'Recapture must preserve instance overrides.');
+  const mixed = await request({operation:'ui_import',arguments:{Action:'capture',Check:true,Jobs:[home,{...next,Key:'another',Node:'',Snapshot:''}]},canSave:true},file);
+  const batch = JSON.parse(mixed.get('result'));
+  assert.ok(batch.drawings[0].preserved && !batch.drawings[1].preserved);
+  const kept = await readFigFile(mixed.get('document'),{populate:'all'});
+  assert.equal(kept.getChildren(instance).find(n=>n.name==='Hint').text,'Owner label');
   file = original;
   graph.updateNode(instance,{x:17});
   const {data}=await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',graph,{renderThumbnail:false});

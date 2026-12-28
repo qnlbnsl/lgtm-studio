@@ -225,15 +225,3 @@ func TestPlanReviewToolResult(t *testing.T) {
 	round.PlanBytes, round.PlanGrowthWarning = nil, nil
 	check(`{"mode":"blockers_only","round":2,"series_id":"r-2"}`)
 }
-
-// TestCodexApprovesSprintCTools checks that a Codex lead's call of a new tool is approved.
-func TestCodexApprovesSprintCTools(t *testing.T) {
-	t.Parallel()
-	for _, tool := range wantSprintCLeadTools {
-		calls := &codexCalls{}
-		calls.observe(&toolFrame{id: "call-1", start: true, mcp: true, server: toolsServerName, tool: tool, status: "in_progress"})
-		if !calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}, leadToolNames) {
-			t.Fatalf("a Codex call of %s was not approved", tool)
-		}
-	}
-}

@@ -15,10 +15,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 )
 
-func TestProjectRouterUnaryRequiresProtocolVersion(t *testing.T) {
-	t.Parallel()
-	fixture := newSessionDatabase(t)
-	token := issueTestSession(t, fixture.sessions)
+func checkProjectRouterUnaryRequiresProtocolVersion(t *testing.T, fixture sessionDatabase, token string) {
+	t.Helper()
 	probe := &projectRouterProbe{}
 	handler := projectRouter(t, fixture, probe)
 	const refusal = `missing required header: set Connect-Protocol-Version to "1"`
@@ -45,10 +43,8 @@ func TestProjectRouterUnaryRequiresProtocolVersion(t *testing.T) {
 	}
 }
 
-func TestProjectRouterWatchWriteDeadlineWithinSendBudget(t *testing.T) {
-	t.Parallel()
-	fixture := newSessionDatabase(t)
-	token := issueTestSession(t, fixture.sessions)
+func checkProjectRouterWatchWriteDeadlineWithinSendBudget(t *testing.T, fixture sessionDatabase, token string) {
+	t.Helper()
 	handler := projectRouter(t, fixture, &projectRouterProbe{})
 	observed := make(chan []time.Duration, 1)
 	server := startHTTP2(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {

@@ -4,7 +4,17 @@ const num = (n) => Math.round(n * 10000) / 10000;
 
 // The browser blurs a shadow with half of its radius, and the design tool with 0.43 of it. The first
 // shadow of a style sheet lies on top, and the first effect of a layer lies below the others.
-const blurred = (shadow) => shadow.split(', ').reverse().join(', ').replace(/((?:inset )?\S+ \S+ )(\S+)( \S+ [#r])/g, (_, before, blur, after) => before + num(blur * 0.5 / 0.43) + after);
+export const blurred = (shadow) => shadow.split(', ').reverse().join(', ').replace(/((?:inset )?\S+ \S+ )(\S+)( \S+ [#r])/g, (_, before, blur, after) => before + num(blur * 0.5 / 0.43) + after);
+
+// The lengths of a dash and of the space after it that a browser starts from. It fits them to the side, and the design
+// tool does so in its own way. A round dot is a dash without a length.
+export const dashOf = (kind, wide) => ({ dashed: wide < 3 ? [3 * wide, 2 * wide] : [2 * wide, wide], dotted: wide > 3 ? [0, 2 * wide] : [wide, wide] })[kind];
+
+function corners({ radius }) {
+  if (!radius) return [];
+  const [tl, tr, br, bl] = radius;
+  return [tl === tr && tr === br && br === bl ? `rounded={${tl}}` : `roundedTL={${tl}} roundedTR={${tr}} roundedBR={${br}} roundedBL={${bl}}`];
+}
 
 function frameProps(n, inLayout, rasterOk) {
   const p = [`name={${q(n.name)}}`];
@@ -17,12 +27,11 @@ function frameProps(n, inLayout, rasterOk) {
     p.push(`stroke=${q(color)} strokeAlign="inside"`);
     if (w.t === w.r && w.r === w.b && w.b === w.l) p.push(`strokeWidth={${w.t}}`);
     else p.push(`strokeWeights={{ top: ${w.t}, right: ${w.r}, bottom: ${w.b}, left: ${w.l} }}`);
+    const dash = Array.isArray(n.border.dash) ? n.border.dash : dashOf(n.border.dash, Math.max(w.t, w.r, w.b, w.l));
+    // The line has the dashes on the screen, and the file keeps those of the layer.
+    if (dash) p.push(`strokeDash={[${dash}]} dashPattern={[${dash}]}${dash[0] ? '' : ' strokeCap="round"'}`);
   }
-  if (n.radius) {
-    const [tl, tr, br, bl] = n.radius;
-    if (tl === tr && tr === br && br === bl) p.push(`rounded={${tl}}`);
-    else p.push(`roundedTL={${tl}} roundedTR={${tr}} roundedBR={${br}} roundedBL={${bl}}`);
-  }
+  p.push(...corners(n));
   if (n.shadow) p.push(`shadow=${q(blurred(n.shadow))}`);
   if (n.opacity !== undefined && n.opacity < 1) p.push(`opacity={${n.opacity}}`);
   if (n.clip) p.push('overflow="hidden"');
@@ -56,6 +65,8 @@ export function exactLayout(n) {
   const [width, height] = row ? [n.w, n.h] : [n.h, n.w];
   const { t, r, b, l: left } = l.pad, [start, end, top, bottom] = row ? [left, r, t, b] : [t, b, left, r];
   const total = kids.reduce((sum, c) => sum + size(c)[0], 0), free = width - start - end - total;
+  // The editor never gives space-between a negative gap. Keep the measured overlap.
+  if (l.justify === 'between' && free < 0 && kids.length > 1) return false;
   const gap = l.justify === 'between' ? kids.length > 1 ? free / (kids.length - 1) : 0 : l.gap;
   let at = start + { center: (free - gap * (kids.length - 1)) / 2, end: free - gap * (kids.length - 1) }[l.justify] || start;
   return kids.every(c => {
@@ -67,7 +78,12 @@ export function exactLayout(n) {
   });
 }
 
-function textEl(n, inLayout, ctx) {
+// A browser keeps the room of the spaces at the end of a line of code, and it aligns and underlines the line
+// with them. The design tool drops them from the width of a line. A space without a break is as
+// wide as an ordinary one, and the tool counts it.
+const keptSpaces = (text) => text.replace(/ +$/gm, (s) => '\u00a0'.repeat(s.length));
+
+function textEl(n, inLayout) {
   const p = [`name={${q(n.name)}}`], box = textBox(n, inLayout);
   if (!inLayout || n.absolute) p.push(`x={${num(box.x)}} y={${num(n.y)}}`);
   if (inLayout && n.absolute) p.push('position="absolute"');
@@ -84,14 +100,18 @@ function textEl(n, inLayout, ctx) {
     p.push('textAutoResize="width"');
   }
   p.push(`font=${q(n.font)} size={${n.size}} weight={${n.weight}} lineHeight={${n.lh}} color=${q(n.color)}`);
+  // The tool has names for whole hundreds. A variable font takes any weight.
+  if (n.weight % 100) p.push(`fontVariations={{ wght: ${n.weight} }}`);
   if (n.ls) p.push(`letterSpacing={${n.ls}}`);
   if (n.italic) p.push('italic');
   if (n.deco) p.push(`textDecoration=${q(n.deco.includes('underline') ? 'underline' : 'strikethrough')}`);
   if (n.deco && n.decoWidth) p.push(`textDecorationThickness={${num(n.decoWidth)}} textUnderlineOffset={${num(n.decoOffset)}}`);
+  if (n.deco && n.decoStyle) p.push(`textDecorationStyle=${q(n.decoStyle)}`);
   if (n.deco && n.decoColor) p.push(`textDecorationColor=${q(n.decoColor)}`);
   if (n.features) p.push(`fontFeatures={{ ${Object.entries(n.features).map(([k, v]) => `${k}: ${v}`).join(', ')} }}`);
-  if (n.prop) p.push(`text={property(${q(n.prop)}, ${q(n.text)})}`);
-  return `<Text ${p.join(' ')}>{${q(n.text)}}</Text>`;
+  const text = keptSpaces(n.text);
+  if (n.prop) p.push(`text={property(${q(n.prop)}, ${q(text)})}`);
+  return `<Text ${p.join(' ')}>{${q(text)}}</Text>`;
 }
 
 // Inline svg: attribute names become JSX camel case.
@@ -118,10 +138,11 @@ export function toJsx(n, inLayout = false) {
     case 'instance': {
       const p = [`of=${q(n.of)}`, `name={${q(n.name)}}`];
       for (const [k, v] of Object.entries(n.variant || {})) p.push(`${k}=${q(v)}`);
-      for (const [k, v] of Object.entries(n.text || {})) p.push(`${k}={${q(v)}}`);
+      // Component text is data. Top-level props such as label and x belong to the drawing.
+      if (n.text && Object.keys(n.text).length) p.push(`properties={${q(n.text)}}`);
       if (!inLayout || n.absolute) p.push(`x={${num(n.x)}} y={${num(n.y)}}`);
       if (inLayout && n.absolute) p.push('position="absolute"');
-      p.push(`w={${num(n.w)}} h={${num(n.h)}}`);
+      p.push(`w={${num(n.w)}} h={${num(n.h)}}`, ...corners(n));
       return `<Instance ${p.join(' ')} />`;
     }
     default: {

@@ -1935,3 +1935,22 @@ func testItemSevenCapacity(t *testing.T) {
 		t.Fatal("The three projects did not get one start each.")
 	}
 }
+
+// Each control runs the same stand-in binary in a private directory.
+func TestStandInControls(t *testing.T) {
+	t.Parallel()
+	t.Run("AccountUsageStandIn", checkAccountUsageStandIn)
+	t.Run("HarnessSettingsInstallStandIn", checkHarnessSettingsInstallStandIn)
+	t.Run("CursorStandInTerminal", checkCursorStandInTerminal)
+	t.Run("CursorStandInRecording", checkCursorStandInRecording)
+	t.Run("IsolationStandIn", checkIsolationStandIn)
+	t.Run("PartThreeAStandIn", checkPartThreeAStandIn)
+	t.Run("SignInMethodFrames", checkSignInMethodFrames)
+	t.Run("SprintSixStandIn", checkSprintSixStandIn)
+	t.Run("SprintSevenStandIn", checkSprintSevenStandIn)
+	t.Run("SprintEightStandIn", checkSprintEightStandIn)
+	t.Run("SprintNineStandIn", checkSprintNineStandIn)
+	t.Run("StageOnePermissionsStandIn", checkStageOnePermissionsStandIn)
+	t.Run("StageTwoAttachmentsStandIn", checkStageTwoAttachmentsStandIn)
+	t.Run("StageTwoExtrasStandIn", checkStageTwoExtrasStandIn)
+}

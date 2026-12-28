@@ -26,6 +26,39 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+func TestRepositoryLeadCannotChooseProjectModel(t *testing.T) {
+	t.Parallel()
+	f := newWorkersFixture(t, 4)
+	parent := f.leadReport
+	storetest.Exec(t, f.observer, "UPDATE projects SET kind='repository' WHERE id=$1", parent.project)
+	storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=1 WHERE machine_id=$1", parent.machine)
+	f.apply(t, parent.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.registry.ApplyIsolation(ctx, tx, parent.machine, &linkv1.Isolation{
+			Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP, State: linkv1.IsolationState_ISOLATION_STATE_WORKS,
+		}, time.Now())
+	})
+	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireRunnerPolicy: true}))
+	service := projects.NewService(f.db, nil, f.registry, repositoryChatCommands{resumeCommandFixture{f.commands}}, nil, t.Context())
+	service.SetAgentLifecycle(f.service)
+	for field, start := range map[string]projects.AgentProjectStart{
+		"harness": {Harness: "claude"},
+		"model":   {ModelID: proto.String("claude-sonnet-5-5")},
+		"effort":  {EffortID: proto.String("medium")},
+	} {
+		start.MachineID, start.RepositoryID, start.StartedBy = parent.machine, parent.repository, parent.agent
+		start.Goal = "Build the backend."
+		start.WorkArea = v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND
+		start.Permission = v1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
+		err := f.write(t, parent.machine, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+			_, err := service.StartAgentProject(ctx, tx, start)
+			return err
+		})
+		if !errors.Is(err, modelpolicy.ErrAssignment) {
+			t.Errorf("A repository lead supplied %s and got %v, want an assignment refusal.", field, err)
+		}
+	}
+}
+
 func TestGovernedWorkerContinuationAndDriftStop(t *testing.T) {
 	t.Parallel()
 	f := newWorkersFixture(t, 16)

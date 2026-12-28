@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -24,12 +26,6 @@ var (
 	joinTokenLine   = regexp.MustCompile(`^lgtm1_[A-Za-z0-9_-]+\n$`)
 	joinTokenUUIDv7 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 )
-
-func TestJoinTokenPrintsOneTokenLine(t *testing.T) {
-	t.Parallel()
-	server := startJoinTokenServer(t)
-	requireJoinTokenLine(t, server.Environment(), nil)
-}
 
 func TestJoinTokenCarriesAddressAndServerKey(t *testing.T) {
 	t.Parallel()
@@ -115,8 +111,6 @@ func TestJoinTokenHostsServerFlag(t *testing.T) {
 
 func TestJoinTokenRefusesUnknownArgument(t *testing.T) {
 	t.Parallel()
-	server := startJoinTokenServer(t)
-	env := server.Environment()
 	const usage = "usage: lgtm-server join-token [--hosts-server]\n"
 
 	for _, tc := range []struct {
@@ -131,7 +125,10 @@ func TestJoinTokenRefusesUnknownArgument(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var stdout, stderr bytes.Buffer
-			if code := joinTokenCommand(t.Context(), tc.args, joinTokenLookup(env), &stdout, &stderr); code != 2 {
+			if code := joinTokenCommand(t.Context(), tc.args, func(key string) (string, bool) {
+				t.Fatalf("Invalid arguments triggered a lookup of %s.", key)
+				return "", false
+			}, &stdout, &stderr); code != 2 {
 				t.Errorf("The command exited with status %d, want 2 for invalid arguments.", code)
 			}
 			if stdout.Len() != 0 {
@@ -146,8 +143,11 @@ func TestJoinTokenRefusesUnknownArgument(t *testing.T) {
 
 func TestJoinTokenFailsWithoutDatabase(t *testing.T) {
 	t.Parallel()
-	server := startJoinTokenServer(t)
-	env := server.Environment()
+	cfg := &pgxpool.Config{ConnConfig: &pgx.ConnConfig{}}
+	cfg.ConnConfig.User = "testuser"
+	cfg.ConnConfig.Database = "testdatabase"
+	cfg.ConnConfig.Password = strings.Repeat("a", 64)
+	env := commandSettings(t, cfg)
 	// The held port never listens, so PostgreSQL is unreachable at it for the whole test.
 	port := porttest.Hold(t).Number()
 	env["LGTM_POSTGRES_HOST"] = "127.0.0.1"
@@ -161,6 +161,9 @@ func TestJoinTokenFailsWithoutDatabase(t *testing.T) {
 		t.Errorf("The command wrote %d bytes to standard output with no database.", stdout.Len())
 	}
 	requireJoinTokenDiagnostic(t, stderr.String())
+	if stderr.String() != "Could not open the PostgreSQL store.\n" {
+		t.Fatal("The command failed before opening the database.")
+	}
 	for name, value := range env {
 		if value != "" && strings.Contains(stderr.String(), value) {
 			t.Errorf("The diagnostic includes the value of %s.", name)
@@ -170,10 +173,9 @@ func TestJoinTokenFailsWithoutDatabase(t *testing.T) {
 
 func TestJoinTokenFailsOnWriteError(t *testing.T) {
 	t.Parallel()
-	server := startJoinTokenServer(t)
 	var stdout failingJoinTokenWriter
 	var stderr bytes.Buffer
-	if code := joinTokenCommand(t.Context(), nil, joinTokenLookup(server.Environment()), &stdout, &stderr); code != 1 {
+	if code := printJoinToken("lgtm1_fixture", &stdout, &stderr); code != 1 {
 		t.Errorf("The command exited with status %d, want 1 after a failed output write.", code)
 	}
 	if !stdout.wrote {

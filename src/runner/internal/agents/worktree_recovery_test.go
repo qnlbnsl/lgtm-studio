@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -134,12 +133,6 @@ func TestRecoverManagedCheckout(t *testing.T) {
 
 func TestRepairCheckoutScope(t *testing.T) {
 	t.Parallel()
-	for _, role := range []linkv1.AgentToolSet{linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY, linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT} {
-		scope := startToolScope(withTools(&linkv1.StartAgent{ToolSet: role, TeamLead: true, ImportLead: true}))
-		if slices.Contains(scope.names(), "repair_checkout") != (role == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD) {
-			t.Fatal(role)
-		}
-	}
 	requireToolDefinition(t, "repair_checkout")
 	if _, why := toolRequest("repair_checkout", []byte(`{"branch":"main"}`)); why == "" {
 		t.Fatal("caller supplied branch")

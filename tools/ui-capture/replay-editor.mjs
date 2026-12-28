@@ -10,13 +10,54 @@ const queue = [];
 let wake = () => {}, closed = false;
 
 // `spec` is a drawing with a fault, for a test of the comparison. The check still knows the true one.
-async function draw({ id, component, state, capture, spec }) {
-  const job = { Kind: capture.script.selector ? 'component' : 'screen', Key: key(component + state), Name: `${component} ${state}`, Masters: {}, Links: {}, Capture: capture };
-  const drawn = await runUIImport({ ...job, Action: 'capture', Capture: { ...capture, spec: spec ?? capture.spec } }, null, true, signal);
+// `masters` holds the captures of the components whose instances the state shows, by their keys.
+async function draw({ id, component, state, capture, spec, masters = {}, group, inspectText, narrowText }) {
+  if (group) {
+    const Jobs = group.map(({ component, state, capture }) => ({
+      Kind:'component', Key:key(component + state), Name:component + ' ' + state, Masters:{}, Links:{}, Action:'capture', Capture:capture,
+    }));
+    const { result } = await runUIImport({ Action:'capture', Check:true, Jobs }, null, true, signal);
+    return { id, ...result };
+  }
+  let start = null;
+  const nodes = {};
+  for (const [of, master] of Object.entries(masters)) {
+    const { result, document } = await runUIImport({ Kind: 'component', Key: key(of), Name: of, Masters: {}, Links: {}, Action: 'capture', Capture: master }, start, true, signal);
+    if (result.error) return { id, error: result.error };
+    start = new File([document], 'document.fig');
+    nodes[of] = result.node;
+  }
+  const job = { Kind: capture.script.selector ? 'component' : 'screen', Key: key(component + state), Name: `${component} ${state}`, Masters: nodes, Links: {}, Capture: capture };
+  const drawn = await runUIImport({ ...job, Action: 'capture', Capture: { ...capture, spec: spec ?? capture.spec } }, start, true, signal);
   if (drawn.result.error) return { id, error: drawn.result.error };
-  const file = new File([drawn.document], 'document.fig');
+  let file = new File([drawn.document], 'document.fig'), lines;
+  // Open the saved file with the editor's own fonts, outside the capture process.
+  if (inspectText || narrowText) {
+    const { readFigFile } = await import('@open-pencil/core/io/formats/fig');
+    const { headlessRenderer } = await import('@open-pencil/core/io/formats/raster');
+    const { prepareGraphFonts } = await import('@open-pencil/core/text');
+    const graph = await readFigFile(file, { populate: 'all' });
+    const root = graph.getNode(drawn.result.node);
+    const texts = n => n.type === 'TEXT' ? [n] : graph.getChildren(n.id).flatMap(texts);
+    const labels = texts(root);
+    const renderer = await headlessRenderer();
+    await prepareGraphFonts(graph, [root.id]);
+    lines = inspectText?.map(text => {
+      const paragraph = renderer.buildParagraph(labels.find(n => n.text === text), undefined, { halfLeading: true });
+      try { return paragraph.getLineMetrics().length; } finally { paragraph.delete(); }
+    });
+    if (narrowText) {
+      const { BUILTIN_IO_FORMATS, IORegistry } = await import('@open-pencil/core/io');
+      const { setInstanceOverride } = await import('@open-pencil/scene-graph/instances/overrides');
+      const label = labels.find(n => n.text === narrowText), parent = graph.getNode(label.parentId);
+      graph.updateNode(label.id, { width: label.width - 1 });
+      if (parent.type === 'INSTANCE') setInstanceOverride(parent.instanceOverrides, parent.id, label.id, 'width', label.width);
+      const { data } = await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig', graph, { renderThumbnail: false });
+      file = new File([data], 'document.fig');
+    }
+  }
   const { result } = await runUIImport({ ...job, Action: 'check', Node: drawn.result.node, Snapshot: drawn.result.snapshot }, file, false, signal);
-  return { id, ...result, document: Buffer.from(await file.arrayBuffer()).toString('base64') };
+  return { id, ...result, lines, document: Buffer.from(await file.arrayBuffer()).toString('base64') };
 }
 
 async function worker() {

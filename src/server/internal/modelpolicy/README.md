@@ -72,7 +72,7 @@ The service reloads the task's project and the project's repository.
 `TaskRequest` derives the classification, boundaries, author providers, and pair relationships from saved board data.
 Ad hoc starts validate and persist the same classification before creating their process.
 `ResolveGranted` validates structured user authority before supplying a grant to the resolver.
-`ResolveProjectGranted` binds a project grant to a saved creation intent, including its repository, goal digest, and work area.
+Since 2026-12-24, a grant only allows one reviewer of the author's vendor to start once for one review task.
 
 The caller must keep the resolution and its command in the same store transaction.
 The launch identifier stays stable across definitive-refusal retries.

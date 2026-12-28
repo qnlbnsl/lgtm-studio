@@ -182,10 +182,8 @@ func TestProjectRouterPreflight(t *testing.T) {
 	}
 }
 
-func TestProjectRouterMalformedJSON(t *testing.T) {
-	t.Parallel()
-	fixture := newSessionDatabase(t)
-	token := issueTestSession(t, fixture.sessions)
+func checkProjectRouterMalformedJSON(t *testing.T, fixture sessionDatabase, token string) {
+	t.Helper()
 	probe := &projectRouterProbe{}
 	handler := projectRouter(t, fixture, probe)
 	server := startHTTP2(t, handler)
@@ -308,10 +306,8 @@ func TestProjectRouterDiscovery(t *testing.T) {
 	}
 }
 
-func TestProjectRouterReadLimit(t *testing.T) {
-	t.Parallel()
-	fixture := newSessionDatabase(t)
-	token := issueTestSession(t, fixture.sessions)
+func checkProjectRouterReadLimit(t *testing.T, fixture sessionDatabase, token string) {
+	t.Helper()
 	probe := &projectRouterProbe{}
 	server := startHTTP2(t, projectRouter(t, fixture, probe))
 	// The tag and length take four bytes at this size. Every request accepts the unknown field.
@@ -502,4 +498,15 @@ func (r projectReply) requireError(t *testing.T, route projectRoute, code connec
 	if reply.Code != code.String() || (message != "" && reply.Message != message) {
 		t.Errorf("The %s reply must use Connect %s and the expected public message. HTTP status was %d.", route.name, code, r.status)
 	}
+}
+
+func TestAuthenticatedProjectRoutes(t *testing.T) {
+	t.Parallel()
+	fixture := newSessionDatabase(t)
+	token := issueTestSession(t, fixture.sessions)
+	t.Run("MalformedJSON", func(t *testing.T) { checkProjectRouterMalformedJSON(t, fixture, token) })
+	t.Run("ReadLimit", func(t *testing.T) { checkProjectRouterReadLimit(t, fixture, token) })
+	t.Run("UnaryRequiresProtocolVersion", func(t *testing.T) { checkProjectRouterUnaryRequiresProtocolVersion(t, fixture, token) })
+	t.Run("WatchWriteDeadlineWithinSendBudget", func(t *testing.T) { checkProjectRouterWatchWriteDeadlineWithinSendBudget(t, fixture, token) })
+	t.Run("RepositoryRoutes", func(t *testing.T) { checkRepositoryRoutes(t, fixture, token) })
 }

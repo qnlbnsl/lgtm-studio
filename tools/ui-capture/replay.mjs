@@ -30,6 +30,7 @@ export function studio(job, answer) {
     child.on('close', () => result?.result ? resolve(result.result) : reject(Error(`The capture program answered ${JSON.stringify(result)}.`)));
     child.stdin.on('error', () => {});
     child.stdin.write(JSON.stringify(job) + '\n');
+    if (job.compare) child.stdin.end();
   });
 }
 
@@ -44,7 +45,7 @@ export async function pool(items, width, work) {
 }
 
 /** Draws every state in its own document and returns placement, renders and the document. */
-function draw(items, { image, jobs }) {
+export function draw(items, { image = process.env.LGTM_UI_EDITOR_IMAGE || 'lgtm-editor:lgtm-stack', jobs }) {
   return new Promise((resolve, reject) => {
     const mount = (from, to) => ['-v', `${from}:/src/packages/mcp/${to}:ro`];
     const child = spawn('docker', ['run', '--rm', '-i', '--pull', 'never', '--name', `lgtm-ui-replay-${process.pid}`,
@@ -65,7 +66,7 @@ function draw(items, { image, jobs }) {
 const verdict = region => region.flags.length === 4 ? 'defect' : 'review';
 
 /** Replays the captures and returns one row per state. */
-export async function replay(items, { image = process.env.LGTM_UI_EDITOR_IMAGE || 'lgtm-editor:lgtm-stack', jobs = 8 } = {}) {
+export async function replay(items, { image, jobs = 8 } = {}) {
   jobs = Math.min(jobs, availableParallelism());
   const drawn = await draw(items, { image, jobs });
   return pool(items, jobs, async ({ component, state, capture }, i) => {

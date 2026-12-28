@@ -2,6 +2,7 @@ package serve
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"image"
 	"image/color"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -103,15 +105,23 @@ func TestUIRuntimeDiagnostics(t *testing.T) {
 		}
 	}
 	// A browser that does not answer in time says nothing about the installation.
-	write("index.js", `exports.chromium = {executablePath:()=>process.execPath,launch:()=>new Promise(()=>setTimeout(()=>{},60000))};`)
-	if err := CheckUIRuntime(t.Context()); err != ErrUIBusy {
+	write("index.js", `exports.chromium = {executablePath:()=>process.execPath,launch:()=>{require("fs").writeFileSync(__dirname+"/launched","");return new Promise(()=>setTimeout(()=>{},60000))}};`)
+	if uiProbeTimeout != 5*time.Second {
+		t.Fatalf("Default browser probe timeout = %v", uiProbeTimeout)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 750*time.Millisecond)
+	defer cancel()
+	if err := CheckUIRuntime(ctx); err != ErrUIBusy {
 		t.Fatalf("a check that ran out of time returned %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "launched")); err != nil {
+		t.Fatal("The simulated browser never launched", err)
 	}
 	// Exercise the document size check without opening a real browser.
 	write("index.js", `
 		global.innerWidth=1280;global.innerHeight=800;
 		global.window={scrollTo(){},uiCapture:{freeze(){}}};
-		global.document={images:[],fonts:{ready:true},documentElement:{scrollWidth:1280,scrollHeight:7000}};
+		global.document={images:[],querySelectorAll:()=>[],fonts:{ready:true},documentElement:{scrollWidth:1280,scrollHeight:7000}};
 		const page={on(){},mainFrame:()=>({childFrames:()=>[]}),setDefaultTimeout(){},clock:{setFixedTime(){}},goto:()=>({ok:()=>true}),
 			addStyleTag(){},locator:()=>({waitFor(){},evaluate:()=>[]}),evaluate:fn=>fn()};
 		const context={routeWebSocket(){},route(){},addInitScript(){},newPage:()=>page};
@@ -202,9 +212,12 @@ func TestUICaptureBrowser(t *testing.T) {
 			script.Instances = []*link.UiInstance{{Key: "save", Selector: "button", Overrides: []*link.UiText{{Property: "Label", Value: ""}}}}
 		}
 		req := &link.HttpExchange{PreviewId: "0190a1b2-c3d4-7e5f-8a9b-000000000001", Capture: script}
-		_, reader, refusal := p.Exchange(t.Context(), req, nil)
+		head, reader, refusal := p.Exchange(t.Context(), req, nil)
 		if refusal != nil {
 			t.Fatal(refusal)
+		}
+		if len(head.Headers) != 1 || head.Headers[0].Name != "X-Studio-Comparator" || len(head.Headers[0].Value) != 64 {
+			t.Fatal("capture did not identify the installed comparator", head)
 		}
 		var out struct {
 			Spec    json.RawMessage
@@ -237,5 +250,37 @@ func TestUICaptureBrowser(t *testing.T) {
 	_, _, failure := p.Exchange(t.Context(), &link.HttpExchange{PreviewId: "0190a1b2-c3d4-7e5f-8a9b-000000000001", Capture: &link.UiPageScript{Route: "/demo"}}, nil)
 	if failure.GetDetail() != errUISize.Error() {
 		t.Fatal("missing page size refusal", failure)
+	}
+}
+
+func TestUIComparisonBatch(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node is unavailable")
+	}
+	deps, err := filepath.Abs("../../../../node_modules")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LGTM_UI_NODE_MODULES", deps)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewGray(image.Rect(0, 0, 64, 64))); err != nil {
+		t.Fatal(err)
+	}
+	job, _ := json.Marshal(map[string]any{"browser": buf.Bytes(), "design": buf.Bytes(), "kind": "screen", "spec": map[string]any{"w": 64, "h": 64}})
+	for i := range 6 {
+		if i == 2 {
+			if _, _, failure := (uiExchange{}).Exchange(t.Context(), &link.HttpExchange{CompareUi: true}, []byte("{}")); failure == nil {
+				t.Fatal("missing comparison failure")
+			}
+		}
+		head, reader, failure := (uiExchange{}).Exchange(t.Context(), &link.HttpExchange{CompareUi: true}, job)
+		if failure != nil {
+			t.Fatal(failure)
+		}
+		data, err := io.ReadAll(reader)
+		reader.Close()
+		if err != nil || string(data) != "[]" || len(head.Headers) != 1 || len(head.Headers[0].Value) != 64 {
+			t.Fatalf("comparison %d: %s %v %v", i, data, err, head)
+		}
 	}
 }

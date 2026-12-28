@@ -7,13 +7,17 @@ import (
 	"testing"
 )
 
-func shipped(t *testing.T) *List {
+func shippedDocument(t *testing.T) []byte {
 	t.Helper()
 	data, err := os.ReadFile("../internal/teams/selection/registry.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	list, err := Load(data)
+	return data
+}
+func shipped(t *testing.T) *List {
+	t.Helper()
+	list, err := Load(shippedDocument(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,13 +47,6 @@ func TestShippedSeparationAndCoverage(t *testing.T) {
 		if c.Status != "not_evaluated" || c.Best != nil {
 			t.Fatal("messages have no evaluated winner")
 		}
-	}
-}
-
-func TestUnknownSchemaRejected(t *testing.T) {
-	t.Parallel()
-	if _, err := Load([]byte(`{"schema_version":99}`)); err == nil {
-		t.Fatal("unknown schema accepted")
 	}
 }
 

@@ -6397,7 +6397,6 @@
   "browser_tool.external_chrome.always_allow_agents_to_read_localhost": "Always allow agents to read localhost, including other local services",
   "browser_tool.external_chrome.forget_browser_permissions_remembered_saved_site": "Forget browser permissions ({remembered} saved sites)",
   "browser_tool.external_chrome.external_chrome_access_is_available_only": "External Chrome access is available only in your personal desktop window.",
-  "chat.real_agent_thread.import_ready": "We're done preparing the import. You can review the deliverables here.",
   "chat.real_agent_thread.import_review_paused": "Import review paused",
   "chat.real_agent_thread.review_paused_name": "Review paused · {name}",
   "chat.real_agent_thread.details": "Details",

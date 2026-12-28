@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -42,19 +43,24 @@ func TestGuardStartupLimitSetting(t *testing.T) {
 		if guardStartupLimit != runnerProductionGuardLimit {
 			t.Fatalf("the production limit is %v, want %v", guardStartupLimit, runnerProductionGuardLimit)
 		}
-		f := newRunnerFixture(t, build, 1)
-		if f.opts.GuardStartupLimit != 0 {
-			t.Fatal("the fixture set a limit")
-		}
+		var deadline time.Time
+		f := newRunnerFixture(t, build, 1, func(o *Options) {
+			o.StartGuard = func(ctx context.Context, spec guardSpec) (*guardProcess, error) {
+				if spec.StartupLimit != 0 {
+					t.Errorf("Guard received an override of %v", spec.StartupLimit)
+				}
+				deadline, _ = ctx.Deadline()
+				return nil, errGuardAdapter
+			}
+		})
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, silent, false)
-		start := f.start(t, runnerAgent, runnerStart, dir, nil)
-		// Eight seconds is four times the short limit above and far below the production limit.
-		select {
-		case <-start.done:
-			t.Fatalf("the silent start ended with %s before the production limit", start.result)
-		case <-time.After(8 * time.Second):
+		// Keep the fixture's shorter caller deadline out of this measurement.
+		f.ctx = t.Context()
+		began := time.Now()
+		f.start(t, runnerAgent, runnerStart, dir, nil).require(t, runnerFail)
+		if deadline.Before(began.Add(runnerProductionGuardLimit)) || deadline.After(time.Now().Add(runnerProductionGuardLimit)) {
+			t.Fatalf("Guard deadline %v did not allow %v from startup", deadline, runnerProductionGuardLimit)
 		}
-		start.pending(t)
 	})
 }

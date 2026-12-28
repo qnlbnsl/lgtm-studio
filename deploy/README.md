@@ -60,8 +60,10 @@ Verify the real archive on a clean host before publication.
 ## Run this repository's checks by hand
 
 Open **Actions** in LGTM Studio, select a workflow and a machine, and start
-the run. Each workflow uses `workflow_dispatch` as its sole trigger on LGTM
-Studio and GitHub. LGTM Studio runs the committed workflow on the selected
+the run. Each workflow in the table uses `workflow_dispatch` as its sole trigger
+on LGTM Studio and GitHub. The workflow
+[Pull request checks](../.github/workflows/pull-request.yml) is the exception,
+because GitHub starts it for each pull request into `dev`. LGTM Studio runs the committed workflow on the selected
 machine, so commit the workflow files before testing them there.
 
 | Workflow | What it checks |
@@ -70,8 +72,8 @@ machine, so commit the workflow files before testing them there.
 | [Runner tests](../.github/workflows/runner-tests.yml) | It runs the Go runner test pool with the race detector. The `packages` input can select one package pattern. |
 | [Server tests](../.github/workflows/server-tests.yml) | It runs the Go server test pool with the race detector and a disposable PostgreSQL instance. |
 | [Protocol contracts](../.github/workflows/contracts.yml) | It lints the Protocol Buffers, regenerates the bindings, runs the contract tests, and checks that generation leaves the bindings clean. |
-| [Interface checks and build](../.github/workflows/website.yml) | It checks the types of the interface, verifies the text catalog, and uploads the built interface. |
-| [Interface browser tests](../.github/workflows/website-browser.yml) | It runs the desktop Playwright project, including the narrow-window tests. Set the repository variable `LGTM_TEST_PHONE` to `1` to include the phone project in the same job. The job uploads one report and any test output. |
+| [Website checks and build](../.github/workflows/website.yml) | It checks the types of the interface, verifies the text catalog, and uploads the built interface. |
+| [Website browser tests](../.github/workflows/website-browser.yml) | It runs the desktop Playwright project, including the narrow-window tests. Set the repository variable `LGTM_TEST_PHONE` to `1` to include the phone project in the same job. The job uploads one report and any test output. |
 | [Paired server and runner checks](../.github/workflows/paired-tests.yml) | It runs the paired Go and browser checks with disposable PostgreSQL. Choose `link` to run just the Actions checks across the runner-server link. |
 | [Deployment script checks](../.github/workflows/deploy-checks.yml) | It checks the installer, runner provisioning, Docker Compose model, startup, test ports and recovery policy with disposable fixtures. The `editor` job builds the editor and review browser images. It tests the review browser and compares website captures with editor drawings. |
 | [Private details check](../.github/workflows/private-details.yml) | It checks tracked files for private details. |

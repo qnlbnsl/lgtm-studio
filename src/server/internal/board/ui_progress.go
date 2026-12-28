@@ -204,7 +204,7 @@ func finalDrawingGap(file string, revision uint32, items []interfaceItem) string
 		fmt.Fprintf(&out, "Revision %d of the registered drawing %s", revision, file)
 		out.WriteString(" has undrawn states or checks from a different drawing. If the shared drawing changed since, commit it and register it again with record_design. ")
 	}
-	out.WriteString("Then start a preview of your own with start_import_preview and run check_ui_item with its preview_id for each state below, in this order. Capture a state without a drawing first. Do not start a team for this. ")
+	out.WriteString("Then start a preview of your own with start_import_preview and run check_ui_item with its preview_id, a new list_id and states with key only, in the order below. Send up to 128 states at once and wait for the completion notice. Capture a state without a drawing first. Do not start a team for this. ")
 	fmt.Fprintf(&out, "%d states:", len(items))
 	for n, item := range items {
 		line := " " + item.key + " " + item.label()

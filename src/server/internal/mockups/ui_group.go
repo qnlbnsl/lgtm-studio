@@ -1,0 +1,597 @@
+package mockups
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"maps"
+	"net/http"
+	"slices"
+	"sync"
+	"time"
+
+	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"google.golang.org/protobuf/proto"
+)
+
+// The plan remains immutable for the last authorization, while job receives
+// browser pixels and the editor's saved placement identifiers.
+type uiPart struct {
+	fonts   json.RawMessage // Union for the editor only, on the first part.
+	index   int
+	req     *pb.CallToolRequest
+	c       caller
+	plan    *uiJob
+	job     uiJob
+	pending bool
+	drawing uiDrawing
+	reply   *pb.CallToolResponse
+	err     error
+}
+
+type uiBatch struct {
+	Action string
+	Check  bool
+	Jobs   []uiJob
+}
+type uiBatchResult struct {
+	RetryPrefix int
+	NextError   string
+	Drawings    []uiDrawing
+	Checks      []json.RawMessage
+	Unchanged   []string
+	Moved       map[string][]string
+}
+
+const (
+	captureLimit = 32
+	checkLimit   = 64
+)
+
+// Keep the primary faces in capture order. A "from" entry is a fallback
+// for a particular family and style. Two subsets from the same face can
+// contain different characters, so deduplicate only complete entries.
+type uiFonts struct {
+	primary []string
+	pieces  map[string]bool
+	faces   []json.RawMessage
+	size    int
+}
+
+func (f *uiFonts) add(data json.RawMessage, room int) bool {
+	var faces []json.RawMessage
+	if len(data) > 0 && json.Unmarshal(data, &faces) != nil {
+		return false
+	}
+	var primary []string
+	var extra []json.RawMessage
+	size := f.size
+	added := map[string]bool{}
+	for _, face := range faces {
+		var meta struct{ From string }
+		if json.Unmarshal(face, &meta) != nil {
+			return false
+		}
+		if meta.From == "" {
+			primary = append(primary, string(face))
+			if f.pieces == nil {
+				size += len(face) + 1
+			}
+		} else if !f.pieces[string(face)] && !added[string(face)] {
+			added[string(face)] = true
+			extra = append(extra, face)
+			size += len(face) + 1
+		}
+	}
+	if size > room || f.pieces != nil && !slices.Equal(primary, f.primary) {
+		return false
+	}
+	if f.pieces == nil {
+		f.pieces = map[string]bool{}
+		f.primary = primary
+		f.faces = make([]json.RawMessage, 0, len(faces))
+		for _, face := range primary {
+			f.faces = append(f.faces, json.RawMessage(face))
+		}
+	}
+	for _, face := range extra {
+		f.pieces[string(face)] = true
+		f.faces = append(f.faces, face)
+	}
+	f.size = size
+	return true
+}
+
+// Four live browser requests leave room for other preview work. The runner
+// additionally limits CPU-bound comparison work to two processes.
+func parallelUI(parts []uiPart, run func(*uiPart)) {
+	var wg sync.WaitGroup
+	for i := range parts {
+		wg.Go(func() { run(&parts[i]) })
+	}
+	wg.Wait()
+}
+
+// Keep a newly drawn master and any of its pages in separate turns. The
+// latter must see the former's actual check result before being eligible.
+func (s *Service) planGroup(ctx context.Context, l *uiList) ([]uiPart, error) {
+	start := l.done()
+	capture := l.input.States[start].Script != nil
+	parts := make([]uiPart, 0, checkLimit)
+	budget := time.Now().Add(45 * time.Second)
+	var fonts uiFonts
+	size := 0
+	limit := checkLimit
+	if capture {
+		limit = captureLimit
+	}
+	if l.progress.Limit > 0 {
+		limit = min(limit, l.progress.Limit)
+	}
+	if l.progress.Retries > 0 {
+		limit = 1
+	}
+	for index := start; index < min(start+limit, len(l.input.States)); index++ {
+		if _, ok := l.completed[index]; ok {
+			break
+		}
+		var p uiPart
+		reply, err := s.listOperation(ctx, l, index, l.input.States[index].Script == nil, &p)
+		if err != nil {
+			return nil, err
+		}
+		if reply.GetCaptureUiPage() != nil && l.role != "builder" {
+			if len(parts) > 0 && capture {
+				break
+			}
+			capture = false
+			reply, err = s.listOperation(ctx, l, index, true, &p)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if !capture && p.req.GetCaptureUiPage() != nil {
+			break
+		}
+		if reply != nil || capture && p.pending {
+			if len(parts) > 0 {
+				break
+			}
+			// An interrupted save has its own staged snapshot. Recover that
+			// receipt before accepting another edit, without drawing it again.
+			return nil, s.resumeItem(ctx, l, index, capture)
+		}
+		if len(parts) > 0 {
+			first := parts[0].plan
+			if p.plan.Path != first.Path || p.plan.owner != first.owner || p.plan.Kind != first.Kind || p.plan.machine != first.machine {
+				break
+			}
+		}
+		parts = append(parts, p)
+	}
+
+	// A wave never crosses a dependency boundary. Drop an oversized
+	// suffix before sending any arguments to the editor.
+	for at := 0; at < len(parts); at += 4 {
+		end := min(at+4, len(parts))
+		if capture {
+			parallelUI(parts[at:end], func(p *uiPart) {
+				saved, e := s.captureUI(ctx, p.plan, p.req.GetCaptureUiPage())
+				if e != nil {
+					p.err = e
+					return
+				}
+				p.job.Capture = *saved
+			})
+		}
+		for i := at; i < end; i++ {
+			p := &parts[i]
+			if i == 0 && p.err != nil {
+				if errors.Is(p.err, errUIOffline) || ctx.Err() != nil {
+					return nil, p.err
+				}
+				l.record(p.job.Key, previewUnavailable(p.err.Error()))
+				return nil, nil
+			}
+			size += len(p.job.Capture.Spec) + len(p.job.Capture.State)
+			if p.err != nil || !fonts.add(p.job.Capture.Fonts, uiBytes-size) {
+				if i == 0 {
+					return nil, errInvalid
+				}
+				parts = parts[:i]
+				break
+			}
+		}
+		if time.Now().After(budget) {
+			parts = parts[:min(end, len(parts))]
+			break
+		}
+	}
+	if len(parts) > 0 {
+		merged, err := json.Marshal(fonts.faces)
+		if err != nil {
+			return nil, err
+		}
+		parts[0].fonts = merged
+	}
+	return parts, nil
+}
+
+func (s *Service) groupTurn(ctx context.Context, l *uiList) error {
+	if l.staged > 0 {
+		return s.recoverGroup(ctx, l)
+	}
+	parts, err := s.planGroup(ctx, l)
+	if err != nil || len(parts) == 0 {
+		return err
+	}
+	start := l.done()
+	capture := parts[0].plan.Action == "capture"
+	unlock, err := s.lockUI(ctx, parts[0].plan)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	doc, base, err := s.uiDocument(ctx, parts[0].plan)
+	if !capture {
+		first := &parts[0]
+		if e := s.invalidateUI(ctx, first.c, l.role, first.req, first.plan, base); e != nil {
+			return e
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if !capture {
+		if err := s.beginGroupCheck(ctx, l, parts); err != nil {
+			return err
+		}
+	}
+	// Final checks always replay the selected preview. Start these reads
+	// beside the independent editor render and join before comparing.
+	var live []uiReplay
+	var replays sync.WaitGroup
+	if !capture && l.input.Preview != "" {
+		live = make([]uiReplay, len(parts))
+		reads := parts
+		readCtx, cancel := context.WithCancel(ctx)
+		defer func() { cancel(); replays.Wait() }()
+		replays.Go(func() {
+			for i := 0; i < len(reads) && readCtx.Err() == nil; i += 4 {
+				parallelUI(reads[i:min(i+4, len(reads))], func(p *uiPart) {
+					live[p.index-start] = s.replayUI(readCtx, p.plan)
+				})
+			}
+		})
+	}
+	// Nothing reached the checkout. Persist a smaller prefix for the
+	// next turn so even a slow failing editor cannot monopolize the file.
+	result, updated, err := s.renderGroup(ctx, parts, doc, capture, l.role != "builder")
+	if err != nil {
+		if ctx.Err() != nil || errors.Is(err, errPencilUnavailable) {
+			return err
+		}
+		if len(parts) > 1 {
+			l.progress.Limit = len(parts) / 2
+		} else {
+			l.record(parts[0].job.Key, previewUnavailable(err.Error()))
+		}
+		return nil
+	}
+	if result.RetryPrefix > 0 {
+		l.progress.Limit = result.RetryPrefix
+		return nil
+	}
+	if capture {
+		parts = parts[:len(result.Drawings)]
+		if len(parts) == 0 {
+			l.record(l.input.States[start].Key, previewUnavailable(result.NextError))
+			return nil
+		}
+		for i := range parts {
+			parts[i].drawing = result.Drawings[i]
+		}
+		parts[0].drawing.Moved = result.Moved
+		if err = s.saveGroup(ctx, l, parts, base, updated, result.Unchanged, false); err != nil {
+			return err
+		}
+		if len(updated) > 0 {
+			sum := sha256.Sum256(updated)
+			base = sum[:]
+		}
+	}
+	replays.Wait()
+	if l.role != "builder" {
+		parts = parts[:len(result.Checks)]
+	}
+	if err := s.checkGroup(ctx, l, parts, base, result.Checks, live, capture); err != nil {
+		return err
+	}
+	if result.NextError != "" && len(parts) == len(result.Drawings) {
+		l.record(l.input.States[l.done()].Key, previewUnavailable(result.NextError))
+	}
+	return nil
+}
+
+func (s *Service) beginGroupCheck(ctx context.Context, l *uiList, parts []uiPart) error {
+	return s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		keys := make([]string, 0, len(parts))
+		for _, p := range parts {
+			if p.reply != nil {
+				continue
+			}
+			if e := revalidateUISave(ctx, tx, p.c, l.role, p.req, p.plan); e != nil {
+				return e
+			}
+			keys = append(keys, p.job.Key)
+		}
+		return clearUIChecks(ctx, tx, parts[0].c.repositoryID, keys, parts[0].job.Kind == "component")
+	})
+}
+
+func (s *Service) checkGroup(ctx context.Context, l *uiList, parts []uiPart, base []byte, checks []json.RawMessage, live []uiReplay, capture bool) error {
+	start := l.done()
+	if l.role == "builder" {
+		for _, p := range parts {
+			l.record(p.job.Key, nil)
+		}
+		return nil
+	}
+	if capture {
+		for i := range parts {
+			p := &parts[i]
+			var fresh uiPart
+			reply, e := s.listOperation(ctx, l, p.index, true, &fresh)
+			if e != nil {
+				return e
+			}
+			if reply != nil {
+				p.reply = reply
+				continue
+			}
+			if fresh.job.Node != p.drawing.Node || fresh.job.Path != p.job.Path || fresh.job.owner != p.job.owner || fresh.job.launch != p.job.launch ||
+				!maps.Equal(fresh.job.Masters, p.job.Masters) || !maps.Equal(fresh.job.Links, p.job.Links) {
+				return errUIScope
+			}
+			*p = fresh
+		}
+		if err := s.beginGroupCheck(ctx, l, parts); err != nil {
+			return err
+		}
+	}
+	for at := 0; at < len(parts); at += 4 {
+		wave := parts[at:min(at+4, len(parts))]
+		parallelUI(wave, func(p *uiPart) {
+			if p.reply == nil {
+				var replay *uiReplay
+				if live != nil {
+					replay = &live[p.index-start]
+				}
+				p.reply, p.err = s.finishUICheck(ctx, p.c, l.role, p.req, p.plan, base, checks[p.index-start], checkOrigin{l.id, p.index, replay})
+			}
+		})
+		for _, p := range wave {
+			if p.err != nil {
+				return p.err
+			}
+			l.record(p.job.Key, p.reply)
+		}
+	}
+	return nil
+}
+
+func (s *Service) resumeItem(ctx context.Context, l *uiList, index int, capture bool) error {
+	reply, err := s.listOperation(ctx, l, index, !capture, nil)
+	if err == nil && capture && reply.GetRefusal() == nil && l.role != "builder" {
+		// Check the recovered receipt through the normal group path. This
+		// keeps the answer in the same transaction as its evidence.
+		return nil
+	}
+	if err == nil {
+		l.record(l.input.States[index].Key, reply)
+	}
+	return err
+}
+
+func (s *Service) renderGroup(ctx context.Context, parts []uiPart, doc []byte, capture, check bool) (uiBatchResult, []byte, error) {
+	batch := uiBatch{Action: parts[0].job.Action, Check: check}
+	for _, part := range parts {
+		job := part.job
+		job.Capture.Fonts = part.fonts
+		job.Capture.Browser = nil
+		batch.Jobs = append(batch.Jobs, job)
+	}
+	var result uiBatchResult
+	args, e := json.Marshal(batch)
+	if e != nil || len(args) > uiBytes {
+		return result, nil, errInvalid
+	}
+	ext := ".fig"
+	if len(doc) == 0 {
+		ext = ""
+	}
+	raw, updated, e := s.runOpenPencil(ctx, openPencilInput{Operation: "ui_import", Arguments: args, CanSave: capture}, ext, doc)
+	if e != nil {
+		return result, nil, e
+	}
+	if json.Unmarshal(raw, &result) != nil || !capture && (updated != nil || result.NextError != "") {
+		return result, nil, errMachineReply
+	}
+	n := len(parts)
+	if result.RetryPrefix != 0 {
+		if !capture || updated != nil || result.RetryPrefix < 1 || result.RetryPrefix >= n || len(result.Drawings)+len(result.Checks) != 0 {
+			return result, nil, errMachineReply
+		}
+		return result, nil, nil
+	}
+	if capture {
+		if len(result.Drawings) > n || result.NextError != "" && len(result.Drawings) >= n {
+			return result, nil, errMachineReply
+		}
+		n = len(result.Drawings)
+	}
+	if n == 0 && (result.NextError == "" || updated != nil) || check && (len(result.Checks) > n || n > 0 && len(result.Checks) == 0) {
+		return result, nil, errMachineReply
+	}
+	if capture {
+		seen := map[string]bool{}
+		for i, d := range result.Drawings {
+			if d.Node == "" || seen[d.Node] || !d.validIdentity(parts[i].plan) || d.Snapshot == "" || len(d.Instances) > 384 || !d.Preserved && len(updated) == 0 {
+				return result, nil, errMachineReply
+			}
+			seen[d.Node] = true
+		}
+	}
+	return result, updated, nil
+}
+
+// Each item has an intent and receipt. All receipts, item records and the
+// single conditional file replacement share the same commit boundary.
+func (s *Service) saveGroup(ctx context.Context, l *uiList, parts []uiPart, base, updated []byte, unchanged []string, recovered bool) error {
+	first := &parts[0]
+	repo := first.c.repositoryID
+	digest := sha256.Sum256(updated)
+	if len(updated) > 0 {
+		for i := range parts {
+			p := &parts[i]
+			intent, e := uiIntent(p.req, p.plan, &p.job, p.drawing, digest[:])
+			if e != nil {
+				return e
+			}
+			p.job.pending = intent
+		}
+		// Install all intents and their extent together. A restart cannot
+		// mistake a partially staged group for an installed document.
+		if err := s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			for i := range parts {
+				p := &parts[i]
+				if e := revalidateUISave(ctx, tx, p.c, l.role, p.req, p.plan); e != nil {
+					return e
+				}
+				if e := swapUIIntent(ctx, tx, repo, p.job.Key, nil, p.job.pending); e != nil {
+					return e
+				}
+			}
+			_, e := tx.Exec(ctx, "UPDATE ui_lists SET staged=$2 WHERE id=$1", l.id, len(parts))
+			return e
+		}); err != nil {
+			return err
+		}
+	}
+	return s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if _, e := resolveTarget(ctx, tx, target{repositoryID: repo}, true); e != nil {
+			return e
+		}
+		fresh, e := toolCaller(ctx, tx, l.machine, l.agent)
+		if e != nil || fresh != first.c {
+			return errUIScope
+		}
+		for i := range parts {
+			p := &parts[i]
+			if e := revalidateUISave(ctx, tx, p.c, l.role, p.req, p.plan); e != nil {
+				return e
+			}
+		}
+		for i := range parts {
+			p := &parts[i]
+			reply, e := saveUIDrawing(ctx, tx, repo, &p.job, p.drawing)
+			if e != nil {
+				return e
+			}
+			if proto.Size(reply) > 60<<10 {
+				return errInvalid
+			}
+			hash, e := link.ToolRequestHash(p.req)
+			if e != nil {
+				return e
+			}
+			if e = link.SaveToolReceipt(ctx, tx, p.req, hash, reply); e != nil {
+				return e
+			}
+			if e = swapUIIntent(ctx, tx, repo, p.job.Key, p.job.pending, nil); e != nil {
+				return e
+			}
+			if _, e = tx.Exec(ctx, `UPDATE ui_items SET checked=false WHERE repository_id=$1 AND checked AND item_key IN (SELECT screen_key FROM ui_flows WHERE repository_id=$1 AND destination_key=$2)`, repo, p.job.Key); e != nil {
+				return e
+			}
+		}
+		if _, e = tx.Exec(ctx, "UPDATE ui_lists SET staged=0 WHERE id=$1", l.id); e != nil {
+			return e
+		}
+		if recovered {
+			if e := carryUIChecks(ctx, tx, repo, first.plan, nil, nil, nil); e != nil {
+				return e
+			}
+			return publishDesignSave(tx, target{repositoryID: repo})
+		}
+		if len(updated) == 0 {
+			return nil
+		}
+		if e := carryUIChecks(ctx, tx, repo, first.plan, base, digest[:], unchanged); e != nil {
+			return e
+		}
+		if e := publishDesignSave(tx, target{repositoryID: repo}); e != nil {
+			return e
+		}
+		switch _, status := s.writeDesignBytes(ctx, first.job.owner, first.req.CallId, first.job.Path, base, updated); status {
+		case http.StatusNoContent:
+			return nil
+		case http.StatusBadGateway:
+			// A fast reconnect may let us confirm the whole group immediately.
+			if actual, e := s.uiFileDigest(ctx, first.plan); e == nil && bytes.Equal(actual, digest[:]) {
+				return nil
+			}
+			return errUIUnconfirmed
+		default:
+			return errPencilChanged
+		}
+	})
+}
+
+// Recover the entire uncertain write before another team changes the file.
+// Without an exact digest match, keep the per-item edit guards for a normal
+// retry. A changed preview or a changed assignment never inherits a receipt.
+func (s *Service) recoverGroup(ctx context.Context, l *uiList) error {
+	parts := make([]uiPart, l.staged)
+	abandon := func() error {
+		return s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			_, e := tx.Exec(ctx, "UPDATE ui_lists SET staged=0 WHERE id=$1", l.id)
+			return e
+		})
+	}
+	for i := range parts {
+		reply, err := s.listOperation(ctx, l, l.done()+i, false, &parts[i])
+		if err != nil {
+			return err
+		}
+		if reply != nil || !parts[i].pending {
+			return abandon()
+		}
+	}
+	first := parts[0].plan
+	unlock, err := s.lockUI(ctx, first)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	base, err := s.uiFileDigest(ctx, first)
+	if err != nil {
+		return err
+	}
+	for i := range parts {
+		p := &parts[i]
+		drawing, ok, e := s.recoverUIDrawing(ctx, p.c, p.req, &p.job, base)
+		if e != nil {
+			return e
+		}
+		if !ok || p.job.Path != first.Path || p.job.owner != first.owner {
+			return abandon()
+		}
+		p.drawing = drawing
+	}
+	return s.saveGroup(ctx, l, parts, base, nil, nil, true)
+}

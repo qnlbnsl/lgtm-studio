@@ -114,17 +114,23 @@ func (p *Part) queueStart(ctx context.Context, tx *store.Tx, machineID string, r
 
 // RunQueue starts the agents that wait for a place, until the context ends. The queue is stored, so
 // a restart of the server continues it.
-func (p *Part) RunQueue(ctx context.Context, db *store.Store, service *agents.Service, report func(error)) {
+func (p *Part) RunQueue(ctx context.Context, db *store.Store, service *agents.Service, report func(error), passes <-chan chan error) {
 	ticker := time.NewTicker(queueInterval)
 	defer ticker.Stop()
+	var reply chan error
 	for {
-		if err := p.TryQueue(ctx, db, service); err != nil && ctx.Err() == nil {
+		err := p.TryQueue(ctx, db, service)
+		if reply != nil {
+			reply <- err
+			reply = nil
+		} else if err != nil && ctx.Err() == nil {
 			report(err)
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		case reply = <-passes:
 		}
 	}
 }

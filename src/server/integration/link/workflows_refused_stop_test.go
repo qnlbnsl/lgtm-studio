@@ -85,7 +85,7 @@ func TestFinishedAgentStaysWhileTheOwnerTypes(t *testing.T) {
 					storetest.Exec(t, f.db, "UPDATE workflow_assignments SET stop_refused_at = stop_refused_at - interval '1 minute' WHERE agent_id = $1", agent)
 				}
 				waitFor(t, sprintSixWait, "the refused stops "+stops, func() bool { return f.stops(t) == stops })
-				time.Sleep(twoPasses)
+				f.twoPasses(t)
 				if state := scalar[string](t, f.db, "SELECT state FROM agents WHERE id = $1", agent); state != "idle" || f.stops(t) != stops || !stays(f.runOf(t, project.GetProjectId())) {
 					t.Fatalf("The agent is %s with the stops %q after %q.", state, f.stops(t), stops)
 				}

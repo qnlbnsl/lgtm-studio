@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -159,15 +160,22 @@ func TestCreationParentBelowAnEmptyGitFolder(t *testing.T) {
 }
 
 func TestInspectionWaitsForWorktree(t *testing.T) {
-	path := t.TempDir()
-	unlock, err := LockWorktreeRepository(t.Context(), filepath.Join(path, ".git"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer unlock()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	if _, refusal := Inspect(ctx, path, ""); refusal != linkv1.FolderRefusal_FOLDER_REFUSAL_BUSY {
-		t.Fatal(refusal)
-	}
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		path := t.TempDir()
+		unlock, err := LockWorktreeRepository(t.Context(), filepath.Join(path, ".git"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unlock()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		began := time.Now()
+		if _, refusal := Inspect(ctx, path, ""); refusal != linkv1.FolderRefusal_FOLDER_REFUSAL_BUSY {
+			t.Fatal(refusal)
+		}
+		if elapsed := time.Since(began); elapsed != 3*time.Second {
+			t.Fatalf("Busy after %v", elapsed)
+		}
+	})
 }

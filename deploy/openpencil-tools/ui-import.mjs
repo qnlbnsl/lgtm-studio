@@ -1,71 +1,148 @@
-import { fileURLToPath } from 'node:url';
+import { headlessRenderer } from '@open-pencil/core/io/formats/raster';
+import { installTextMeasurer, sizeAutoResizingText } from '@open-pencil/core/layout';
+import { installTextInkMeasurer } from '@open-pencil/core/text';
+import { ALL_TOOLS } from '@open-pencil/core/tools';
+import { FigmaAPI, flushPendingLayout } from '@open-pencil/core/figma-api';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
+import { parseColor } from '@open-pencil/scene-graph/color';
+import { ellipticalGradientTransform, linearGradientTransformFromAxes } from '@open-pencil/scene-graph/gradient';
 import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@open-pencil/scene-graph';
-import { backdropProblem, flowSource, importedRoot, instances, markForeignText, pictureNote, placementProblem, renderSpec, replaceTree, snapshot } from './ui-spec.mjs';
+import { parseCSSShadows } from '@open-pencil/scene-graph/css';
+import { rescaleNodeTree } from '@open-pencil/scene-graph/scaling';
+import { setInstanceOverride } from '@open-pencil/scene-graph/instances/overrides';
+import { checkedRoots, backdropProblem, fitTextBox, flowSource, importedRoot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, ownLooks, placingRoots, renderSpec, replaceTree, snapshot, snapshots, TreeProblem, wrappedText } from './ui-spec.mjs';
 import { renderLayer } from './ui-render.mjs';
-import './ui-fonts.mjs';
+import { prepareTextMetrics } from './ui-fonts.mjs';
+import { maxImport } from './adapter.mjs';
 
-const job = await Bun.file('arguments.json').json();
+const input = await Bun.file('arguments.json').json();
 const file = 'document.fig';
 const load = () => readFigFile(Bun.file(file),{ populate:'all' });
 async function save(graph) {
   const { data } = await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',graph,{renderThumbnail:false});
   await Bun.write(file,data);
-  return load();
 }
-async function tool(name,args,write=false) {
-  await Bun.write('tool.json',JSON.stringify(args));
-  const path = name => fileURLToPath(new URL(name,import.meta.url));
-  const run = Bun.spawn([process.execPath,'--preload',path('./ui-fonts.mjs'),path('../cli/dist/index.mjs'),
-    'tool','call',name,file,'--args-file','tool.json','--json',...(write ? ['-w'] : [])],
-    { stdout:'pipe',stderr:'ignore' });
-  const output = await new Response(run.stdout).json();
-  if (await run.exited !== 0 || output.error) throw Error('Unable to render the captured tree.');
-  return output;
+const render = ALL_TOOLS.find(tool=>tool.name==='render');
+
+// The colour of a shape can be the number of a gradient, which the tool's own reader of icons does not know.
+function withGradient(paint,paints,{x,y,width,height}) {
+  const { r,g,b } = paint.color, found = paints[(Math.round(r*255)<<16 | Math.round(g*255)<<8 | Math.round(b*255)) - 1];
+  if (!found) return paint;
+  if (found.color) { const c = parseColor(found.color); return { ...paint,color:{...c,a:1},opacity:c.a }; }
+  const [start,end,side] = found.points.map(([u,v]) => ({ x:(u-x)/width,y:(v-y)/height }));
+  const gradientStops = found.stops.map(({at,color,opacity}) => { const c = parseColor(color); return { position:at,color:{...c,a:c.a*opacity} }; });
+  return { ...paint,opacity:found.opacity,color:gradientStops[0].color,gradientStops,
+    type:found.linear ? 'GRADIENT_LINEAR' : 'GRADIENT_RADIAL',
+    gradientTransform:found.linear ? linearGradientTransformFromAxes(start,end,{ x:side.x-start.x,y:side.y-start.y }) : ellipticalGradientTransform(start,end,side) };
 }
 
-async function main() {
-  markForeignText(job);
-  let graph = await Bun.file(file).exists() ? await load() : await save(new SceneGraph());
+async function prepareCheck(graph,job) {
   const root = importedRoot(graph,job);
-  if (job.Action==='check' && (!root || Object.values(job.Masters).some(id=>graph.getNode(id)?.type!=='COMPONENT'))) {
+  if (!root || Object.values(job.Masters).some(id=>graph.getNode(id)?.type!=='COMPONENT')) {
     return { missing:true, placement:false, interaction:false, renders:[] };
   }
-  const recreated = Boolean(job.Node && root?.id !== job.Node);
-  if (recreated && job.Action !== 'capture') return { error:'Recapture the missing screen before editing its links.' };
-  const info = node => ({ node:node.id, snapshot:snapshot(graph,node), instances:instances(graph,node,job.Masters) });
-  const masters = new Map(Object.entries(job.Masters).map(([key,id]) => {
-    const master = graph.getNode(id);
-    if (master?.type !== 'COMPONENT') throw Error('Missing master.');
-    return [key,master.name];
-  }));
-  if (job.Action === 'check') {
-    const error = backdropProblem(job);
-    if (error) return { error };
-    const problem = placementProblem(graph,root,job);
-    const ignored = {...job.Deferred,...job.Retired};
-    const links = listPrototypeLinks(graph,root.id).filter(l => l.trigger==='ON_CLICK' && l.navigation==='NAVIGATE' &&
-      !(Object.hasOwn(ignored,l.nodeId) && (!l.destinationId || ignored[l.nodeId]===l.destinationId)));
-    const interaction = root.name === job.Name + ' [' + job.Key.slice(0,12) + ']' &&
-      links.length === Object.keys(job.Links).length && links.every(l => !!l.destinationId && job.Links[l.nodeId]===l.destinationId);
-    const copy = job.Kind==='component' && root.type === 'COMPONENT' && graph.createInstance(root.id,root.parentId);
-    if (copy) graph = await save(graph);
+  const error = backdropProblem(job);
+  if (error) return { error };
+  const measure = await prepareTextMetrics(graph,[root.id],await headlessRenderer());
+  const problem = placementProblem(graph,root,job,measure);
+  const ignored = {...job.Deferred,...job.Retired};
+  const links = listPrototypeLinks(graph,root.id).filter(l => l.trigger==='ON_CLICK' && l.navigation==='NAVIGATE' &&
+    !(Object.hasOwn(ignored,l.nodeId) && (!l.destinationId || ignored[l.nodeId]===l.destinationId)));
+  const interaction = root.name === job.Name + ' [' + job.Key.slice(0,12) + ']' &&
+    links.length === Object.keys(job.Links).length && links.every(l => !!l.destinationId && job.Links[l.nodeId]===l.destinationId);
+  const copy = job.Kind==='component' && root.type === 'COMPONENT' && graph.createInstance(root.id,root.parentId);
+
+  // Prepare every placement and fresh instance before rendering snaps
+  // coordinates in the disposable graph.
+  return async () => {
     const renders = [];
     for (const id of [root.id,...(copy ? [copy.id] : [])]) renders.push(await renderLayer(graph,graph.getNode(id),job.Capture.spec.picture));
     const pictures = pictureNote(job);
     return { placement:!problem,...(problem && { problem }),...(pictures && { pictures }),interaction,renders };
+  };
+}
+
+const pixels = data => Uint8Array.from(atob(data),c=>c.charCodeAt(0));
+
+// The picture of a layer has the size that the layer has in the component. A placed one of another size shows only its
+// middle, without an arrow at the end. So it gets the picture of the page's own box.
+function ownPicture(graph, figma, node, own) {
+  const at = own ? node.fills.findIndex(f=>f.visible && f.type==='IMAGE') : -1, drawn = at>=0 && graph.images.get(node.fills[at].imageHash);
+  if (!drawn) return {};
+  const data = pixels(own), size = png => { const v = new DataView(png.buffer,png.byteOffset); return v.getUint32(16)+'x'+v.getUint32(20); };
+  if (size(data)===size(drawn)) return {};
+  const imageHash = figma.createImage(data).hash;
+  return { fills:node.fills.map((f,i)=>i===at ? {...f,imageHash} : f) };
+}
+
+// Apply the measured bounds after automatic layout. The file stores the
+// positions as instance geometry and the sizes as explicit overrides.
+function placeBoxes(graph, figma, instance, boxes, measure) {
+  const { matched, problem } = instanceBoxes(graph,instance,boxes);
+  if (problem) return; // The placement check reports the incompatible layer.
+  const assignments = {...instance.componentPropertyAssignments};
+  for (const [node,box] of matched) {
+    let x = box.x;
+    if (box.hidden) {
+      graph.updateNode(node.id,{ visible:false });
+      setInstanceOverride(instance.instanceOverrides,instance.id,node.id,'visible',false);
+      continue;
+    }
+    const fields = { width:box.w, height:box.h, ...ownPicture(graph,figma,node,box.own) };
+    if (graph.getNode(node.parentId).layoutMode!=='NONE') fields.layoutPositioning = 'ABSOLUTE';
+    if (node.layoutMode!=='NONE') fields.primaryAxisSizing = fields.counterAxisSizing = 'FIXED';
+    if (node.type==='TEXT') {
+      const right = box.align==='end' || box.align==='right';
+      fields.textAutoResize = 'NONE';
+      fields.textAlignHorizontal = box.align==='center' ? 'CENTER' : right ? 'RIGHT' : 'LEFT';
+      // A listed property can be stale. The matched box holds the words the browser painted.
+      const text = box.text ?? wrappedText(node.text,box);
+      if (text!==node.text) {
+        fields.text = text;
+        for (const ref of node.componentPropertyReferences) {
+          if (ref.field==='TEXT' && Object.hasOwn(assignments,ref.propertyId)) assignments[ref.propertyId] = text;
+        }
+      }
+      // A page can give the lines of a text another height, and the letters stand in its middle.
+      const line = node.lineHeight?.value ?? node.lineHeight, high = box.h/(box.wrapped ?? box.text ?? text).split('\n').length;
+      if (line>0 && Math.abs(high-line)>0.1) fields.lineHeight = typeof node.lineHeight==='number' ? high : { ...node.lineHeight,value:high };
+      fields.textTruncation = box.trunc ? 'ENDING' : 'DISABLED';
+      fields.maxLines = box.trunc ? 1 : null;
+      if (!box.trunc && text) {
+        const { width } = measure({ ...node, ...fields });
+        const fit = fitTextBox(box,box.align,Math.max(Math.ceil(box.w),width),instance.componentScale);
+        x = fit.x;
+        fields.width = fit.w;
+      }
+    }
+    graph.updateNode(node.id,{x,y:box.y,...fields});
+    for (const [field,value] of Object.entries(fields)) {
+      setInstanceOverride(instance.instanceOverrides,instance.id,node.id,field,value);
+    }
   }
-  const current = root && snapshot(graph,root);
-  if (root && (job.Node || job.PendingSnapshot) && current !== job.Snapshot && current !== job.PendingSnapshot) {
+  graph.updateNode(instance.id,{instanceOverrides:instance.instanceOverrides,componentPropertyAssignments:assignments});
+}
+
+async function edit(graph,job,begin) {
+  const root = importedRoot(graph,job);
+  const recreated = Boolean(job.Node && root?.id !== job.Node);
+  if (recreated && job.Action !== 'capture') return { error:'Recapture the missing screen before editing its links.' };
+  const masters = new Map(Object.entries(job.Masters).map(([key,id]) => {
+    const master = graph.getNode(id);
+    if (master?.type !== 'COMPONENT') throw Error('Missing master.');
+    return [key,master];
+  }));
+  if (root && (job.Node || job.PendingSnapshot) && !snapshots(graph,root).some(s => s===job.Snapshot || s===job.PendingSnapshot)) {
     if (job.Action === 'flow') return {error:'The source screen changed in OpenPencil.'};
-    return { ...info(root),preserved:true,recreated };
+    return { id:root.id,preserved:true,recreated };
   }
   let id = root?.id;
   const missingDestinations = [];
   if (job.Action === 'flow') {
     const source = job.Flow.instance_id;
     if (!flowSource(graph,root,job)) return {error:'The instance is outside this screen.'};
+    begin();
     if (job.Flow.remove) removePrototypeLinks(graph,source,{trigger:'ON_CLICK'});
     else setPrototypeLink(graph,source,{ destinationId:job.Links[source],trigger:'ON_CLICK',navigation:'NAVIGATE' });
   } else {
@@ -77,24 +154,82 @@ async function main() {
         delete retained[source];
       }
     }
-    const { jsx,images } = renderSpec(job,masters);
-    const before = new Set(graph.nodes.keys());
-    await tool('render',{jsx},true);
-    if (images.length) {
-      // Only this fixed operation has access to the CLI's image constructor.
-      // All arguments are JSON data, never a page program.
-      await tool('eval',{code:`const images=JSON.parse(${JSON.stringify(JSON.stringify(images))});
-        for(const item of images){
-          const n=figma.currentPage.findOne(n=>n.name===item.marker);
-          if(!n)throw Error('missing image');
-          const image=figma.createImage(Uint8Array.from(atob(item.data),c=>c.charCodeAt(0)));
-          n.fills=[{type:'IMAGE',scaleMode:'FILL',imageHash:image.hash}];n.name=item.name;
-        }return true;`},true);
+    job.Capture.spec = ownLooks(graph,job.Capture.spec,masters,parseCSSShadows);
+    const { jsx,images,gradients,measurements,root:tree } = renderSpec(job,masters);
+    const before = new Set(graph.getPages(true).flatMap(page=>page.childIds));
+    const figma = new FigmaAPI(graph);
+    // Measure only newly authored text with the captured fonts. Existing
+    // layers must keep the geometry stored by the person who edited them.
+    const renderer = await headlessRenderer();
+    renderer.nodePaths.clear();
+    renderer.invalidateAllPictures();
+    figma.setRenderer(renderer);
+    installTextMeasurer((node,width)=>renderer.measureTextNode(node,width));
+    installTextInkMeasurer(node=>renderer.measureTextInk(node));
+    await render.loadFonts(figma,{jsx});
+    begin();
+    const result = await render.execute(figma,{jsx});
+    if (result?.error) throw Error('Unable to render the captured tree.');
+    // The tool returns the root it created. Search only that subtree,
+    // even when a person's layer elsewhere has the same image marker.
+    const fresh = graph.getNode(result.id);
+    if (!fresh || before.has(fresh.id) || graph.getNode(fresh.parentId)?.type!=='CANVAS' ||
+        fresh.name!==job.Name + ' [' + job.Key.slice(0,12) + ']') throw Error('Missing new frame.');
+    const labels = [], copies = [], markers = new Map(), scaledWidths = new Map();
+    function collect(n,placed,s) {
+      // A component inside a placed one has no measurements of its own.
+      if (n.type==='INSTANCE' && !placed) copies.push(n);
+      if (n.type==='TEXT') {
+        labels.push(n.id);
+        if (s?.t==='text' && s.scale) scaledWidths.set(n.id,s.w);
+      }
+      if (images.length || gradients.length) markers.set(n.name,n.id);
+      for (const [i,child] of graph.getChildren(n.id).entries()) collect(child,placed || n.type==='INSTANCE',s?.children?.[i]);
     }
-    graph = await load();
-    const fresh = [...graph.nodes.values()].find(n => !before.has(n.id) &&
-      n.name === job.Name + ' [' + job.Key.slice(0,12) + ']' && graph.getNode(n.parentId)?.type==='CANVAS');
-    if (!fresh) throw Error('Missing new frame.');
+    collect(fresh,false,tree);
+    for (const item of images) {
+      const layer = figma.getNodeById(markers.get(item.marker));
+      if (!layer) throw Error('Missing image.');
+      const image = figma.createImage(pixels(item.data));
+      layer.fills = [{type:'IMAGE',scaleMode:'FILL',imageHash:image.hash}];
+      layer.name = item.name;
+      if (item.clear) layer.effects = layer.effects.map(e=>e.type==='DROP_SHADOW' ? {...e,showShadowBehindNode:false} : e);
+    }
+    for (const { marker,name,paints } of gradients) {
+      const icon = graph.getNode(markers.get(marker));
+      if (!icon) throw Error('Missing icon.');
+      graph.updateNode(icon.id,{name});
+      const shapes = n => n.type==='VECTOR' ? [n] : graph.getChildren(n.id).flatMap(shapes);
+      for (const n of shapes(icon)) graph.updateNode(n.id,{ fills:n.fills.map(p=>withGradient(p,paints,n)),strokes:n.strokes.map(p=>withGradient(p,paints,n)) });
+    }
+    const measure = await prepareTextMetrics(graph,labels,renderer);
+    for (const label of labels) {
+      const node = graph.getNode(label);
+      if (node.text && node.textAutoResize==='HEIGHT' && node.textTruncation!=='ENDING') {
+        const fit = fitTextBox({x:node.x,w:node.width},node.textAlignHorizontal.toLowerCase(),measure(node).width);
+        if (fit.w>node.width) graph.updateNode(label,{x:fit.x,width:fit.w});
+      }
+      sizeAutoResizingText(graph,label);
+      // The browser measures at the original font size before scaling. Measuring
+      // at the smaller size loses a fraction of a pixel on every letter.
+      if (node.textAutoResize==='WIDTH_AND_HEIGHT' && graph.getNode(node.parentId).layoutMode==='NONE') {
+        const width = scaledWidths.get(label) ?? (node.text.includes('\n') ? measure(node).pageWidth : null);
+        if (width!=null) graph.updateNode(label,{width});
+      }
+    }
+    flushPendingLayout(graph);
+    for (const [i,{ boxes,bare,inner,scale }] of measurements.entries()) {
+      const copy = copies[i];
+      if (inner) graph.updateNode(copy.id,{ effects:inner });
+      else if (bare) graph.updateNode(copy.id,{ effects:copy.effects.map(e => ({ ...e,visible:false })) });
+      if (scale && scale!==1) {
+        // The outer box already has the page size. Scale the contents before placing them.
+        const { width,height } = copy;
+        rescaleNodeTree(graph,copy.id,scale);
+        graph.updateNode(copy.id,{width,height});
+      }
+      if (boxes) placeBoxes(graph,figma,copy,boxes,measure);
+    }
     const old = graph.getNode(id);
     const siblings = graph.getChildren(fresh.parentId).filter(n => n.id!==fresh.id);
     const right = siblings.reduce((x,n)=>Math.max(x,n.x+n.width+64),0);
@@ -108,7 +243,11 @@ async function main() {
     }
     else id = fresh.id;
   }
-  graph = await save(graph);
+  return { id,recreated,missingDestinations };
+}
+
+function describe(graph,job,{id,...changes}) {
+  const info = node => ({ node:node.id, snapshot:snapshot(graph,node), instances:instances(graph,node,job.Masters) });
   const saved = graph.getNode(id);
   if (!saved) throw Error('The saved layer changed identity.');
   if (job.Flow) {
@@ -117,8 +256,89 @@ async function main() {
       throw Error('The prototype change was not saved.');
     }
   }
-  await Bun.write('edited.fig',Bun.file(file));
-  return { ...info(saved), recreated, missingDestinations };
+  return { ...info(saved),...changes };
+}
+
+async function main() {
+  const start = performance.now();
+  let jobs = input.Jobs ?? [input];
+  if (!jobs.length || jobs.length>(input.Action==='check'?64:32) || jobs.some(j=>j.Action!==input.Action)) throw Error('Incompatible drawing jobs.');
+  const fonts = jobs[0].Capture.fonts;
+  for (const job of jobs.slice(1)) {
+    if (job.Capture.fonts && JSON.stringify(job.Capture.fonts)!==JSON.stringify(fonts)) throw Error('Incompatible fonts.');
+    job.Capture.fonts = fonts;
+  }
+  let graph = await Bun.file(file).exists() ? await load() : new SceneGraph();
+  const result = {};
+  if (input.Action!=='check') {
+    const prior = checkedRoots(graph,jobs), guards = placingRoots(graph,jobs);
+    const planned = jobs;
+    const edits = [];
+    // Reserve the writer and reopen time before the five-minute limit.
+    const editUntil = performance.now()+60_000;
+    for (const job of jobs) {
+      if (edits.length && performance.now()>editUntil) break;
+      let writing = false;
+      try {
+        markForeignText(job);
+        const change = await edit(graph,job,()=>{ writing=true; });
+        if (change.error) { result.nextError=change.error; break; }
+        edits.push(change);
+      } catch (error) {
+        // Never save a partial mutation. The server can retry the exact
+        // clean prefix in one turn instead of searching by bisection.
+        if (writing && edits.length) return {preserved:true,retryPrefix:edits.length};
+        result.nextError=error instanceof TreeProblem ? error.message.slice(0,400) : 'The captured interface tree could not be drawn.';
+        break;
+      }
+    }
+    if (!input.Jobs && result.nextError) return {error:result.nextError};
+    jobs = jobs.slice(0,edits.length);
+    if (edits.every(e=>e.preserved)) result.preserved=true;
+    else {
+      await save(graph);
+      graph = null; // Release the working graph before materializing the proof.
+      graph = await load();
+      await Bun.write('edited.fig',Bun.file(file));
+      const current = checkedRoots(graph,planned);
+      result.unchanged = [...prior.keys()].filter(key=>prior.get(key)===current.get(key));
+      const moved = [...guards].flatMap(([id,before]) => {
+        const root = graph.getNode(id), after = root && snapshot(graph,root);
+        return after && before.some(b => b!==after) ? [[id,[...before,after]]] : [];
+      });
+      if (moved.length) result.moved = Object.fromEntries(moved);
+    }
+    result.drawings = edits.map((edit,i)=>describe(graph,jobs[i],edit));
+    for (const [i,d] of result.drawings.entries()) {
+      if (d.error) return d;
+      jobs[i].Node=d.node;
+    }
+    if (!input.Jobs) return {...result.drawings[0],unchanged:result.unchanged,moved:result.moved};
+  }
+  if (input.Action==='check' || input.Check) {
+    const checks = [];
+    for (const job of jobs) {
+      try {
+        if (input.Action==='check') markForeignText(job);
+        checks.push(await prepareCheck(graph,{...job,Action:'check'}));
+      } catch { checks.push({error:'The saved layer could not be inspected.'}); }
+    }
+    let bytes = Buffer.byteLength(JSON.stringify(result))+32;
+    result.checks = [];
+    for (const check of checks) {
+      // Captures beyond the checked prefix have durable receipts. Only
+      // their checks need a later turn if time or response space runs out.
+      if (result.checks.length && performance.now()-start>220_000) break;
+      let answer;
+      try { answer = typeof check==='function' ? await check() : check; }
+      catch { answer = {error:'The saved layer could not be rendered.'}; }
+      bytes += Buffer.byteLength(JSON.stringify(answer))+1;
+      if (input.Jobs && bytes>maxImport && result.checks.length) break;
+      result.checks.push(answer);
+    }
+    if (!input.Jobs) return result.checks[0];
+  }
+  return result;
 }
 
 console.log(JSON.stringify(await main()));

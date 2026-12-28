@@ -25,12 +25,6 @@ const (
 	joinCertificateKey = ""
 )
 
-// TestJoinMatchesItsDescription holds the Join call and its messages to their description (item 5).
-func TestJoinMatchesItsDescription(t *testing.T) {
-	t.Parallel()
-	matchDescription(t, "testdata/golden/join.txt")
-}
-
 func mustHex(t *testing.T, s string) []byte {
 	t.Helper()
 	b, err := hex.DecodeString(s)

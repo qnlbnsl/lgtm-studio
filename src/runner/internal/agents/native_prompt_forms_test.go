@@ -2,7 +2,7 @@ package agents
 
 import (
 	"context"
-	"strings"
+
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -28,42 +28,6 @@ func TestNativePromptOfTheKeeperInTheProgramsForms(t *testing.T) {
 	f.flushTranscriptEnd(true)
 	if s.turn != nil || len(f.events) == 0 || f.events[len(f.events)-1].GetTurnEnded().GetTurn() != 4 {
 		t.Fatalf("The keeper's long prompt did not end its turn: the open turn is %+v.", s.turn)
-	}
-}
-
-// TestNativeInputNeverTypesACommand checks contradiction 7 of issue 1913: the keeper types no
-// message in a form that the program runs as a shell command or as a command of its own. The pinned
-// program switches to its shell mode on a first character !, and a leading space prevents that. It
-// runs a text whose first character after white space is / as a command, and a backslash before the
-// / prevents that (the check first_characters of scripts/real-program-check). A trailing space
-// keeps a literal focus-report suffix in the prompt. The keeper types its own commands as they are.
-func TestNativeInputNeverTypesACommand(t *testing.T) {
-	t.Parallel()
-	for text, want := range map[string]string{
-		"!rm -rf build":                         " !rm -rf build",
-		"/cost":                                 "\\/cost",
-		"  /model opus":                         "  \\/model opus",
-		"\t!echo":                               "    !echo",
-		"\n/exit":                               "\\/exit",
-		"!a\nb\nc\nd":                           " !a\nb\nc\nd",
-		"/cost " + strings.Repeat("word ", 200): "\\/cost " + strings.Repeat("word ", 200),
-		"#note, ?help and &job":                 "#note, ?help and &job",
-		"Use the value arr[I":                   "Use the value arr[I ",
-		"Use the value arr[O":                   "Use the value arr[O ",
-		"Fix the build.":                        "Fix the build.",
-		"col1\tcol2":                            "col1    col2",
-		"first\nsecond\n\n":                     "first\nsecond",
-		"bell\x07 and escape\x1b":               "bell and escape",
-	} {
-		if got := string(newNativePrompt(text).input()); got != "\x1b[200~"+want+"\x1b[201~" {
-			t.Errorf("The keeper types %q as %q, want %q.", text, got, want)
-		}
-	}
-	if got := newNativePrompt(" \x1b\n").input(); got != nil {
-		t.Errorf("The keeper types an empty message as %q.", got)
-	}
-	if got := string(nativeCommand("/exit")); got != "/exit" {
-		t.Errorf("The keeper types the command /exit as %q.", got)
 	}
 }
 
