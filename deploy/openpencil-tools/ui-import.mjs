@@ -9,7 +9,7 @@ import { parseColor } from '@open-pencil/scene-graph/color';
 import { ellipticalGradientTransform, linearGradientTransformFromAxes } from '@open-pencil/scene-graph/gradient';
 import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@open-pencil/scene-graph';
 import { setInstanceOverride } from '@open-pencil/scene-graph/instances/overrides';
-import { checkedRoots, backdropProblem, fitTextBox, flowSource, importedRoot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, renderSpec, replaceTree, snapshot, wrappedText } from './ui-spec.mjs';
+import { checkedRoots, backdropProblem, fitTextBox, flowSource, importedRoot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, renderSpec, replaceTree, snapshot, TreeProblem, wrappedText } from './ui-spec.mjs';
 import { renderLayer } from './ui-render.mjs';
 import { prepareTextMetrics } from './ui-fonts.mjs';
 import { maxImport } from './adapter.mjs';
@@ -246,7 +246,7 @@ async function main() {
         // Never save a partial mutation. The server can retry the exact
         // clean prefix in one turn instead of searching by bisection.
         if (writing && edits.length) return {preserved:true,retryPrefix:edits.length};
-        result.nextError='The captured interface tree could not be drawn.';
+        result.nextError=error instanceof TreeProblem ? error.message.slice(0,400) : 'The captured interface tree could not be drawn.';
         break;
       }
     }

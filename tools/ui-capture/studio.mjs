@@ -220,7 +220,8 @@ function scaledBoxes(spec, { x = 0, y = 0 }) {
   const all = [];
   (function visit(n, x, y) {
     x += n.x; y += n.y;
-    if (n.scaled) all.push([x, y, n.w, n.h].map(v => Math.round(v * 1000) / 1000));
+    // The last four numbers say where the scaled part starts and how large it is shown along each axis.
+    if (n.scaled) all.push([x, y, n.w, n.h, ...(n.scaled.length > 3 ? [x - n.scaled[2], y - n.scaled[3], n.scaled[4], n.scaled[5]] : [])].map(v => Math.round(v * 1e4) / 1e4));
     delete n.scaled;
     for (const child of n.children || []) visit(child, x, y);
   })(spec, x, y);
@@ -434,6 +435,10 @@ async function capture(script) {
     if (unknown.length) {
       await page.evaluate(([n, list]) => { window.uiCapture.restore(n); window.uiCapture.picture(list); }, [untouched, unknown]);
       spec = await draw();
+    }
+    if (script.instances?.length) {
+      const apart = await page.evaluate(spec => window.uiCapture.apart(spec), spec);
+      if (apart.length) spec.apart = apart;
     }
     // A whole screen has nothing around it, and only the white of an empty window behind it.
     const whole = { x: 0, y: 0, w: shot.readUInt32BE(16), h: shot.readUInt32BE(20) };
