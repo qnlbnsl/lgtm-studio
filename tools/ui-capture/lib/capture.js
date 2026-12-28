@@ -895,19 +895,42 @@
     (function move(list) { for (const n of list) { n.ax += dx; n.ay += dy; if (n.scaled) n.scaled = [dx, dy]; if (n.whole) { n.whole.ax += dx; n.whole.ay += dy; } move(n.children || []); } })(nodes);
     return nodes;
   }
-  // A dialog or a menu that is fixed to the window stands above the page, also when the part of the page that opened
-  // it is scrolled away or cuts off what lies outside of it. Such an element is drawn on the page itself.
+  // A dialog or a menu that is fixed to the window can be opened inside a part of the page that is scrolled away or
+  // that cuts off what lies outside of it. The browser does not cut such an element, so it is drawn beside the
+  // outermost part that would. It keeps the place in the order that the parts around it give it.
   function floating() {
-    const cut = (cs) => [cs.overflowX, cs.overflowY].some((v) => v !== 'visible');
-    return new Set([...document.body.querySelectorAll('*')].filter((el) => {
-      if (!el.matches(':modal, :popover-open') && (getComputedStyle(el).position !== 'fixed' || el.offsetParent)) return false;
-      const r = el.getBoundingClientRect();
+    const found = new Map(), is = (el, selector) => Element.prototype.matches.call(el, selector), top = [];
+    const layer = (cs) => cs.position !== 'static' && cs.zIndex !== 'auto' || /^(fixed|sticky)$/.test(cs.position) || +cs.opacity < 1 || cs.isolation === 'isolate';
+    const order = (cs) => cs.position !== 'static' && parseInt(cs.zIndex, 10) || 0.5;
+    for (const el of document.body.querySelectorAll('*')) {
+      if (is(el, ':modal, :popover-open')) { top.push(el); continue; }
+      const own = getComputedStyle(el);
+      if (own.position !== 'fixed' || el.offsetParent || skipped(el, own)) continue;
+      const r = el.getBoundingClientRect(), inside = [];
+      let host = null, key = 0, fade = 1;
+      let above = order(own), shown = 1;
       for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
         const cs = getComputedStyle(a), b = a.getBoundingClientRect();
-        if (cs.display !== 'contents' && cut(cs) && (r.left < b.left || r.right > b.right || r.top < b.top || r.bottom > b.bottom)) return true;
+        if (layer(cs)) above = order(cs);
+        shown *= +cs.opacity;
+        if (cs.display !== 'contents') {
+          const cuts = cs.overflowX !== 'visible' || cs.overflowY !== 'visible';
+          if (cuts && (r.left < b.left || r.right > b.right || r.top < b.top || r.bottom > b.bottom || inside.some((box) => !intersects(box, b)))) [host, key, fade] = [a.parentElement, above, shown];
+          inside.push(b);
+        }
+        if (is(a, ':modal, :popover-open')) break;
       }
-      return false;
-    }));
+      if (host) found.set(el, { host, key, fade });
+    }
+    // These stand above everything else, the one that was opened last on top. The page can only be asked which one it hits.
+    const over = (a, b) => {
+      const r = a.getBoundingClientRect(), q = b.getBoundingClientRect();
+      const hit = document.elementsFromPoint((Math.max(r.left, q.left) + Math.min(r.right, q.right)) / 2, (Math.max(r.top, q.top) + Math.min(r.bottom, q.bottom)) / 2);
+      const [i, k] = [a, b].map((el) => { const at = hit.findIndex((n) => el.contains(n)); return at < 0 ? Infinity : at; });
+      return i === k ? 0 : i < k ? 1 : -1;
+    };
+    for (const el of top.sort(over)) found.set(el, { host: document.body, key: 1e9, fade: 1 });
+    return found;
   }
   function walkOne(el, ctx) {
     // Returns an array of specs: a flattened element returns its children's specs.
@@ -942,7 +965,7 @@
       return [f, ...outline(el, cs, r)];
     }
     const p = paintOf(el, cs, r);
-    const opacity = +cs.opacity;
+    const opacity = +cs.opacity * (ctx.lifted === el ? ctx.floating.get(el).fade : 1);
     const clips = ['hidden', 'auto', 'scroll', 'clip'].includes(cs.overflowX) || ['hidden', 'auto', 'scroll', 'clip'].includes(cs.overflowY);
     // The window takes the scrolling of the body, so the body itself cuts nothing off.
     const open = ctx.floating && el === document.body && getComputedStyle(document.documentElement).overflow === 'visible';
@@ -978,9 +1001,8 @@
         }
       }
       flush();
-      if (el === document.body) for (const n of ctx.floating ?? []) {
-        const z = n.matches(':modal, :popover-open') ? 1e9 : parseInt(getComputedStyle(n).zIndex, 10) || 0.5;
-        for (const item of walk(n, { ...ctx, lifted: n })) kids.push({ ...item, paint: z, absolute: true });
+      for (const [n, { host, key }] of ctx.floating ?? []) {
+        if (host === el) for (const item of walk(n, { ...ctx, clip: childClip, lifted: n })) { item.paint = key; item.absolute = true; kids.push(item); }
       }
       if (el.shadowRoot) { /* not used by the site */ }
     }

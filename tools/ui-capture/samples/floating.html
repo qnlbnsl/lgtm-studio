@@ -10,9 +10,19 @@
   .window { position: absolute; left: 300px; top: 120px; width: 320px; padding: 16px; border-radius: 10px; background: #fff; }
   .menu { position: fixed; z-index: 30; left: 60px; top: 260px; width: 140px; padding: 8px; border: 1px solid #b9c1cf; background: #fff; }
   .chat { position: fixed; z-index: 10; right: 20px; bottom: 20px; width: 40px; height: 40px; border-radius: 8px; background: #2457d6; }
+  .low { position: relative; z-index: 1; height: 60px; margin: 20px; overflow: auto; border: 1px solid #b9c1cf; background: #fff; }
+  .tip { position: fixed; z-index: 99; left: 700px; top: 330px; width: 160px; padding: 8px; background: #ffe08a; }
+  .toast { position: fixed; z-index: 2; left: 780px; top: 340px; width: 160px; padding: 8px; background: #0b7a4b; color: #fff; }
+  .unseen { opacity: 0; height: 30px; margin: 20px; overflow: auto; }
+  .inner { position: fixed; left: 60px; top: 40px; width: 140px; padding: 8px; border: 1px solid #b9c1cf; background: #e7f0ff; }
 </style>
 <div class="list">First row
   <div class="far"><div class="scrim"><div class="window">A window over the page</div></div></div>
   <div class="menu">Rename</div>
+  <div class="far"><div class="inner">Opened by a row below</div></div>
 </div>
+<div class="low">Second list<div class="tip">Under the message</div></div>
+<div class="toast">A message on top</div>
+<div class="unseen"><div class="tip" style="top: 420px">Closed</div></div>
+<form><input name="matches" hidden></form>
 <div class="chat"></div>
