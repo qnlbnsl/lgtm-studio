@@ -7379,31 +7379,6 @@ A possible way is one design page per area, of which only the needed ones are op
 Every deployment mode behaves in the same way, and personal mode has less memory.
 Where: `deploy/openpencil-tools/ui-import.mjs` and `src/server/internal/mockups/ui_drawing.go`.
 
-## 2760. A placed component can show its sample text and pass the placement check
-
-Found during an import on 2026-12-27. State: fixed in the editor and the server in this change.
-The importer gave each text property to the drawing tool as a separate attribute.
-The tool reserves some of those names for the layer itself.
-The placement check stopped at the box and the identity of the component.
-What must hold: the importer assigns each text by the identifier of its property in the saved component.
-The placement check reads the bound text layers after reopening the drawing.
-A fresh check of every state finds earlier false passes.
-Only the affected pages need a new capture.
-Every deployment mode behaves in the same way.
-Where: `deploy/openpencil-tools/jsx.mjs`, `deploy/openpencil-tools/ui-spec.mjs`, and `src/server/internal/mockups/ui_drawing.go`.
-
-## 2761. Changed text can overlap the next control in a placed component
-
-Found during an import on 2026-12-27. State: fixed for new page captures in this change.
-The browser recorded the outer box of each placement and omitted the boxes inside it.
-A changed label could run over the next button while the placement check passed.
-What must hold: the runner measures the inner layers where the browser placed them.
-The editor saves those measurements on the linked instance and checks the reopened drawing within one pixel.
-Older page captures still open and need a fresh capture to supply the measurements.
-The shared components remain in place.
-Every deployment mode behaves in the same way.
-Where: `tools/ui-capture/lib/capture.js`, `deploy/openpencil-tools/ui-import.mjs` and `deploy/openpencil-tools/ui-spec.mjs`.
-
 ## 2762. The screens call the first setup of a repository importing, and it should be initializing
 
 Decided on 2026-12-27. State: open. Priority: P3.
@@ -7417,14 +7392,36 @@ What must hold: no screen uses both words for the same action, and the new texts
 Every deployment mode behaves in the same way.
 Where: `src/client/ui/src/texts/en.json`, and the import texts below `src/server/internal`.
 
-## 2763. A placed paragraph can fail when a line wraps beside a link
+## 2764. A repository's architecture page keeps the sidebar and the panels when a person focuses the graph
 
-Found during an import on 2026-12-27. The fix applies to new page captures.
-The runner joined lines that the shared component kept as separate text layers.
-The placement check then refused a drawing that matched the browser.
-The runner now measures each piece.
-The editor uses the whole box for a text property.
-When the same words wrap differently, the stored pieces keep their positions for the picture comparison.
-The placement check still reports a missing, extra or reordered piece.
+Found on 2026-12-27 during an import. State: open. Priority: P3.
+The action "Focus on the graph" fills the window on a project's architecture page.
+On a repository's architecture page the sidebar, the tabs and the agent panel stay visible.
+The condition for the focus names a repository's board and leaves its architecture page out.
+What must hold: the action fills the window on both pages.
 Every deployment mode behaves in the same way.
-The change is in `tools/ui-capture/lib/capture.js` and `deploy/openpencil-tools/ui-spec.mjs`.
+Where: the constant `focus` in `src/client/ui/src/app.tsx`.
+
+## 2765. Small gaps that remain in the capture and the drawing of an interface
+
+Found on 2026-12-27 in the reviews of the capture tool. State: open. Priority: P3.
+
+- A visible frame that loads late and still shows `about:blank` can pass as loaded, so the drawing can miss its content.
+- A canvas that is animated can change between the picture of the page and the picture of the canvas, so the comparison marks it.
+- A component whose name the instance does not have is refused, and the message does not say why.
+- A redraw of a component that removes one of its layers can stop while instances of the component exist.
+- Two imports that draw at the same time use the memory of the editor twice.
+  The editor could take one drawing job at a time.
+- In a table with shared lines, a cell over two rows takes the colour of the first row's border for its whole height.
+- In such a table, a transparent border of a cell does not win over a visible border of its row, although the browser lets it win.
+- The time for such a table grows with the square of its rows: 48 rows with six columns took 0.2 seconds, and 96 rows took 0.7 seconds.
+- Two lines that cross inside a half transparent group of an icon are darker where they cross.
+- A text in a scaled part can sit one pixel higher or lower than in the browser.
+- A thick dotted underline has square dots, and the browser draws round ones.
+- A dashed border around a group of fields with a heading is drawn as a solid line.
+- An icon that refers to a shape elsewhere on the page is drawn empty.
+- A picture of more than about eight million pixels that leaves the page is stretched.
+
+What must hold: each of them ends in a right drawing or in a message that names the cause.
+Every deployment mode behaves in the same way.
+Where: `tools/ui-capture/studio.mjs`, `tools/ui-capture/lib/capture.js` and `deploy/openpencil-tools/ui-import.mjs`.
