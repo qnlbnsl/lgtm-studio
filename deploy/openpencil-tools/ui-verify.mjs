@@ -201,6 +201,60 @@ export async function verifyImport(request) {
   const target = await run(next);
   assert.ok(target.unchanged.includes(button.node));
   assert.ok(target.unchanged.includes(source.node));
+  // An image is a page layer too. A replacement of the same type must
+  // never inherit the click just because it occupies the same position.
+  const prior = file;
+  const pictureId = target.layers.Picture[0];
+  assert.ok(pictureId);
+  const illustrated = {...next, Links:{[pictureId]:source.node}};
+  const click = {links:[{layer_name:'Picture',destination_key:'home'}]};
+  illustrated.Snapshot = (await run({...illustrated,Action:'flow',Targets:{home:source.node},Flow:click})).snapshot;
+  const redrawnPage = await run(illustrated);
+  assert.equal(redrawnPage.layers.Picture[0],pictureId);
+  assert.ok((await run({...illustrated,Action:'check'})).interaction);
+  for (const duplicate of [false,true]) {
+    const changed = structuredClone(illustrated);
+    const parts = changed.Capture.spec.children;
+    if (duplicate) parts.push({...parts[0],x:90});
+    else parts[0].name = 'Unrelated';
+    await assert.rejects(run(changed), /add_ui_flow.*Picture/);
+  }
+  const retired = await run({...illustrated,Links:{},Retired:illustrated.Links});
+  assert.ok((await run({...illustrated,Snapshot:retired.snapshot,Action:'check',Links:{}})).interaction);
+  file = prior;
+  const pair = structuredClone(next);
+  pair.Capture.spec.children.push({...pair.Capture.spec.children[0],x:90});
+  const two = await run(pair);
+  const linkSecond = {...pair,Action:'flow',Snapshot:two.snapshot,Targets:{home:source.node},
+    Flow:{links:[{layer_name:'Picture',layer_number:2,destination_key:'home'}]}};
+  await assert.rejects(run({...linkSecond,Flow:click}), /layer_number/);
+  pair.Snapshot = (await run(linkSecond)).snapshot;
+  pair.Links = {[two.layers.Picture[1]]:source.node};
+  assert.ok((await run({...pair,Action:'check'})).interaction);
+  pair.Capture.spec.children.pop();
+  await assert.rejects(run(pair), /add_ui_flow.*Picture.*2/);
+  file = prior;
+  // A numbered button can stay at the same position while the row
+  // it belongs to changes. Both the button and row labels matter.
+  const rows = structuredClone(next);
+  rows.Capture.fonts=fonts;
+  rows.Capture.spec.children=['Alpha','Beta'].map((label,i)=>({...frame,name:'row',y:36*i,h:36,children:[
+    {...text,prop:undefined,text:label},
+    {...frame,name:'open',x:50,h:20,w:60,children:[{...text,prop:undefined,text:'Open'}]},
+  ]}));
+  const table = await run(rows);
+  rows.Snapshot=(await run({...rows,Action:'flow',Targets:{home:source.node},
+    Flow:{links:[{layer_name:'open',layer_number:2,destination_key:'home'}]}})).snapshot;
+  rows.Links = {[table.layers.open[1]]:source.node};
+  await run(rows);
+  for (const parent of [true,false]) {
+    const changed=structuredClone(rows);
+    const [a,b]=changed.Capture.spec.children;
+    if (parent) [a.children[0].text,b.children[0].text]=['Beta','Alpha'];
+    else b.children[1].children[0].text='Close';
+    await assert.rejects(run(changed), /add_ui_flow.*open #2/);
+  }
+  file=prior;
   // Change inherited content, reopen, then update the dependent screen.
   // Its explicit empty override and its placement must remain independent.
   master.Capture.spec.children.push({...text,prop:undefined,name:'Hint',text:'New',y:22});
@@ -219,7 +273,7 @@ export async function verifyImport(request) {
   assert.ok(!recaptured.preserved && recaptured.node===source.node);
   assert.equal(recaptured.instances[0].node_id,instance);
   home.Links[instance]=target.node;
-  const linked=await run({...home,Action:'flow',Flow:{instance_id:instance}});
+  const linked=await run({...home,Action:'flow',Targets:{next:target.node},Flow:{links:[{instance_id:instance,destination_key:'next'}]}});
   home.Snapshot=linked.snapshot;
   const deferred = await run({...home,Links:{},Deferred:home.Links});
   home.Snapshot=deferred.snapshot;
@@ -230,10 +284,10 @@ export async function verifyImport(request) {
   assert.deepEqual(pruned.missingDestinations,[instance]);
   assert.ok((await run({...home,Action:'check',Links:{}})).interaction);
   file=linkedFile;
-  const removed=await run({...home,Action:'flow',Masters:{},Links:{},Flow:{instance_id:instance,remove:true}});
+  const removed=await run({...home,Action:'flow',Masters:{},Links:{},Flow:{links:[{instance_id:instance,remove:true}]}});
   home.Snapshot=removed.snapshot;
   assert.ok((await run({...home,Action:'check',Links:{}})).interaction);
-  home.Snapshot=(await run({...home,Action:'flow',Flow:{instance_id:instance}})).snapshot;
+  home.Snapshot=(await run({...home,Action:'flow',Targets:{next:target.node},Flow:{links:[{instance_id:instance,destination_key:'next'}]}})).snapshot;
   const repeated=await run(home);
   assert.ok(!repeated.preserved && repeated.node===source.node && repeated.instances[0].node_id===instance);
   const graph = await readFigFile(file,{populate:'all'});

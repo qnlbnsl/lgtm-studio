@@ -312,10 +312,30 @@ func TestUIImportEndToEnd(t *testing.T) {
 	d.progress(lead, false)
 	d.capture(team, d.home, main, "", false)
 	d.capture(team, d.receipt, main, "", false)
-	flow := lead.call("add_ui_flow", uiArgs{"screen_key": d.home.Key, "instance_id": d.instance, "destination_key": d.receipt.Key}).GetAddUiFlow()
-	if flow.GetDestinationNodeId() != d.receipt.NodeId || flow.InstanceId != d.instance {
+	placed := uiArgs{"instance_id": d.instance, "destination_key": d.receipt.Key}
+	orders := uiArgs{"layer_name": "orders", "destination_key": d.receipt.Key}
+	links := func(entries ...uiArgs) uiArgs { return uiArgs{"screen_key": d.home.Key, "links": entries} }
+	originalDrawing := uiRead(t, lead.dir, drawing)
+	for _, name := range []string{"missing", "duplicate", "status", "+"} {
+		lead.refused("add_ui_flow", links(placed, uiArgs{"layer_name": name, "destination_key": d.receipt.Key}), "layer_name")
+	}
+	if !bytes.Equal(originalDrawing, uiRead(t, lead.dir, drawing)) {
+		t.Fatal("a refused batch changed the drawing")
+	}
+	second := uiArgs{"layer_name": "duplicate", "layer_number": 2, "destination_key": d.receipt.Key}
+	lead.call("add_ui_flow", links(second))
+	removeSecond := links(uiArgs{"layer_name": "duplicate", "layer_number": 2, "remove": true})
+	lead.call("add_ui_flow", removeSecond)
+	lead.call("add_ui_flow", removeSecond)
+	flow := lead.call("add_ui_flow", links(placed, orders)).GetAddUiFlow()
+	if len(flow.GetLinks()) != 2 || flow.Links[0].SourceNodeId != d.instance || flow.Links[1].SourceNodeId == "" ||
+		flow.Links[0].DestinationNodeId != d.receipt.NodeId || flow.Links[1].DestinationNodeId != d.receipt.NodeId {
 		t.Fatal("prototype", flow)
 	}
+	d.capture(team, d.home, main, "", false)
+	d.editor(f, lead.dir, "initial")
+	lead.call("add_ui_flow", links(uiArgs{"layer_name": "orders", "remove": true}))
+	lead.call("add_ui_flow", links(orders))
 	lead.register("Draw order and receipt")
 	d.editor(f, lead.dir, "initial")
 	lead.refused("check_ui_item", uiArgs{"detail_key": d.home.Key}, "")

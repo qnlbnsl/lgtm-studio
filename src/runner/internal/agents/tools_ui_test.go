@@ -1,9 +1,12 @@
 package agents
 
 import (
-	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
+
+	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
 var wantUIImportTools = []string{"record_ui_inventory", "capture_ui_page", "check_ui_item", "decide_ui_region", "add_ui_flow"}
@@ -30,8 +33,8 @@ func TestUIImportToolScope(t *testing.T) {
 	if _, why := toolRequest("check_ui_item", []byte(`{"key":"k"}`)); why == "" {
 		t.Fatal("old single-state input accepted")
 	}
-	req, why = toolRequest("add_ui_flow", []byte(`{"screen_key":"s","instance_id":"1:5","remove":true}`))
-	if why != "" || !req.GetAddUiFlow().GetRemove() {
+	req, why = toolRequest("add_ui_flow", []byte(`{"screen_key":"s","links":[{"instance_id":"1:5","remove":true},{"layer_name":"orders","layer_number":2,"destination_key":"paid"}]}`))
+	if flow := req.GetAddUiFlow(); why != "" || len(flow.GetLinks()) != 2 || !flow.Links[0].Remove || flow.Links[1].LayerName != "orders" || flow.Links[1].LayerNumber != 2 {
 		t.Fatal(why)
 	}
 	req, why = toolRequest("record_ui_inventory", []byte(`{"cell":"web","screens":[{"route":"/","source_path":"web/router.ts","states":["Home"]}]}`))
@@ -45,5 +48,20 @@ func TestUIImportToolScope(t *testing.T) {
 	req, why = toolRequest("decide_ui_region", []byte(`{"evidence_hash":"h","verdict":"false_positive","reason":"clock"}`))
 	if why != "" || req.GetDecideUiRegion().Verdict != link.UiVerdict_UI_VERDICT_FALSE_POSITIVE {
 		t.Fatal(why)
+	}
+}
+
+func TestUIFlowBatchSize(t *testing.T) {
+	input := &link.AddUiFlowRequest{ScreenKey: strings.Repeat("a", 64)}
+	for i := range 370 {
+		input.Links = append(input.Links, &link.UiFlow{LayerName: fmt.Sprintf("order-%d", i), DestinationKey: strings.Repeat("b", 64)})
+	}
+	raw, err := json.Marshal(input)
+	if err != nil || len(raw) >= 64<<10 {
+		t.Fatal("batch size", len(raw), err)
+	}
+	req, why := toolRequest("add_ui_flow", raw)
+	if why != "" || len(req.GetAddUiFlow().GetLinks()) != 370 || req.GetAddUiFlow().Links[369].LayerName != "order-369" {
+		t.Fatal("incomplete list", why)
 	}
 }

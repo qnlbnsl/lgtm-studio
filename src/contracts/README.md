@@ -527,3 +527,9 @@ It holds the reason why a selected interface path has nothing to draw.
 A request with this field names only its cell, and its result holds no item.
 The server refuses the field when its records hold a screen or an interface component of the path, and it names them.
 The rules are the same in every deployment mode.
+
+On 2026-12-28, an amendment to link revision 9 changed `add_ui_flow` to save a list of clicks on one captured screen.
+Each entry in `links` names one unique `layer_name` on the page or one placed component by `instance_id`.
+The server saves the entire list together and returns the source and destination nodes in request order.
+The website contract stays at revision 4.
+The rules are the same in every deployment mode.

@@ -32,9 +32,10 @@ func (p uiExchange) Exchange(ctx context.Context, req *link.HttpExchange, body [
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	job := struct {
-		Capture *link.UiPageScript `json:"capture,omitempty"`
-		Compare json.RawMessage    `json:"compare,omitempty"`
-	}{req.Capture, body}
+		Capture   *link.UiPageScript `json:"capture,omitempty"`
+		Compare   json.RawMessage    `json:"compare,omitempty"`
+		LinkClick string             `json:"linkClick,omitempty"`
+	}{req.Capture, body, req.LinkClick}
 	var packet uiPacket
 	var err error
 	if req.CompareUi {

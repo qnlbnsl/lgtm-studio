@@ -6,9 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -221,6 +223,8 @@ func (s *Service) planGroup(ctx context.Context, l *uiList) ([]uiPart, error) {
 	return parts, nil
 }
 
+var errUIRecheck = errors.New("The drawing changed during a list check.")
+
 func (s *Service) groupTurn(ctx context.Context, l *uiList) error {
 	if l.staged > 0 {
 		return s.recoverGroup(ctx, l)
@@ -304,11 +308,22 @@ func (s *Service) groupTurn(ctx context.Context, l *uiList) error {
 			base = sum[:]
 		}
 	}
-	replays.Wait()
 	if l.role != "builder" {
 		parts = parts[:len(result.Checks)]
+		if capture && len(parts) > 0 {
+			if err := s.prepareCapturedChecks(ctx, l, parts); err != nil {
+				return err
+			}
+		}
 	}
-	if err := s.checkGroup(ctx, l, parts, base, result.Checks, live, capture); err != nil {
+	// After two interrupted rounds serialize the remaining checks with
+	// saves, even if the list yields or the worker restarts.
+	locked := l.progress.DrawingChanges >= 2
+	if !locked {
+		unlock()
+	}
+	replays.Wait()
+	if err := s.checkGroup(ctx, l, parts, base, result.Checks, live, locked); err != nil {
 		return err
 	}
 	if result.NextError != "" && len(parts) == len(result.Drawings) {
@@ -333,36 +348,39 @@ func (s *Service) beginGroupCheck(ctx context.Context, l *uiList, parts []uiPart
 	})
 }
 
-func (s *Service) checkGroup(ctx context.Context, l *uiList, parts []uiPart, base []byte, checks []json.RawMessage, live []uiReplay, capture bool) error {
+func (s *Service) prepareCapturedChecks(ctx context.Context, l *uiList, parts []uiPart) error {
+	for i := range parts {
+		p := &parts[i]
+		if p.reply != nil {
+			continue
+		}
+		var fresh uiPart
+		reply, e := s.listOperation(ctx, l, p.index, true, &fresh)
+		if e != nil {
+			return e
+		}
+		if reply != nil {
+			p.reply = reply
+			continue
+		}
+		if fresh.job.Node != p.drawing.Node || fresh.job.Path != p.job.Path || fresh.job.owner != p.job.owner || fresh.job.launch != p.job.launch ||
+			!maps.Equal(fresh.job.Masters, p.job.Masters) || !maps.Equal(fresh.job.Links, p.job.Links) {
+			return errUIScope
+		}
+		*p = fresh
+	}
+	return s.beginGroupCheck(ctx, l, parts)
+}
+
+func (s *Service) checkGroup(ctx context.Context, l *uiList, parts []uiPart, base []byte, checks []json.RawMessage, live []uiReplay, locked bool) error {
 	start := l.done()
 	if l.role == "builder" {
 		for _, p := range parts {
-			l.record(p.job.Key, nil)
+			l.record(p.job.Key, p.reply)
 		}
 		return nil
 	}
-	if capture {
-		for i := range parts {
-			p := &parts[i]
-			var fresh uiPart
-			reply, e := s.listOperation(ctx, l, p.index, true, &fresh)
-			if e != nil {
-				return e
-			}
-			if reply != nil {
-				p.reply = reply
-				continue
-			}
-			if fresh.job.Node != p.drawing.Node || fresh.job.Path != p.job.Path || fresh.job.owner != p.job.owner || fresh.job.launch != p.job.launch ||
-				!maps.Equal(fresh.job.Masters, p.job.Masters) || !maps.Equal(fresh.job.Links, p.job.Links) {
-				return errUIScope
-			}
-			*p = fresh
-		}
-		if err := s.beginGroupCheck(ctx, l, parts); err != nil {
-			return err
-		}
-	}
+	limits := make(chan struct{}, 4)
 	for at := 0; at < len(parts); at += 4 {
 		wave := parts[at:min(at+4, len(parts))]
 		parallelUI(wave, func(p *uiPart) {
@@ -371,7 +389,7 @@ func (s *Service) checkGroup(ctx context.Context, l *uiList, parts []uiPart, bas
 				if live != nil {
 					replay = &live[p.index-start]
 				}
-				p.reply, p.err = s.finishUICheck(ctx, p.c, l.role, p.req, p.plan, base, checks[p.index-start], checkOrigin{l.id, p.index, replay})
+				p.reply, p.err = s.finishUICheck(ctx, p.c, l.role, p.req, p.plan, base, checks[p.index-start], checkOrigin{list: l.id, index: p.index, replay: replay, slots: limits, locked: locked})
 			}
 		})
 		for _, p := range wave {
@@ -449,6 +467,48 @@ func (s *Service) renderGroup(ctx context.Context, parts []uiPart, doc []byte, c
 	return result, updated, nil
 }
 
+func recreatedScreenNotice(ctx context.Context, tx *store.Tx, repo string, j *uiJob) (*pb.CallToolResponse, error) {
+	// Recreating a deleted frame drops all its outgoing clicks. Keep
+	// the repair notice in the receipt, even if the sweep restarts.
+	var data []byte
+	if e := tx.QueryRow(ctx, "SELECT capture FROM ui_items WHERE repository_id=$1 AND item_key=$2", repo, j.Key).Scan(&data); e != nil {
+		return nil, e
+	}
+	var previous uiCapture
+	if json.Unmarshal(data, &previous) != nil {
+		return nil, errUIScope
+	}
+	names := previous.clickTargets(nil)
+	var lost []string
+	for _, links := range []map[string]string{j.Links, j.Deferred} {
+		for id := range links {
+			if name := names[id].name; name != "" {
+				lost = append(lost, name)
+			} else {
+				lost = append(lost, id)
+			}
+		}
+	}
+	slices.Sort(lost)
+	return previewUnavailable(lostLinkNotice(lost)), nil
+}
+
+func lostLinkNotice(lost []string) string {
+	const prefix = "Studio recreated the missing screen. Use add_ui_flow to restore clicks from "
+	n := len(prefix)
+	for i, name := range lost {
+		n += len(name) + 2
+		if n > 1000 {
+			suffix := fmt.Sprintf("%d more.", len(lost)-i)
+			if i == 0 {
+				return prefix + suffix
+			}
+			return prefix + strings.Join(lost[:i], ", ") + " and " + suffix
+		}
+	}
+	return prefix + strings.Join(lost, ", ") + "."
+}
+
 // Each item has an intent and receipt. All receipts, item records and the
 // single conditional file replacement share the same commit boundary.
 func (s *Service) saveGroup(ctx context.Context, l *uiList, parts []uiPart, base, updated []byte, unchanged []string, recovered bool) error {
@@ -498,9 +558,18 @@ func (s *Service) saveGroup(ctx context.Context, l *uiList, parts []uiPart, base
 		}
 		for i := range parts {
 			p := &parts[i]
+			if p.drawing.Recreated && len(p.job.Links)+len(p.job.Deferred) > 0 {
+				p.reply, e = recreatedScreenNotice(ctx, tx, repo, &p.job)
+				if e != nil {
+					return e
+				}
+			}
 			reply, e := saveUIDrawing(ctx, tx, repo, &p.job, p.drawing)
 			if e != nil {
 				return e
+			}
+			if p.reply != nil {
+				reply = p.reply
 			}
 			if proto.Size(reply) > 60<<10 {
 				return errInvalid

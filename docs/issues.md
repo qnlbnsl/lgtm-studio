@@ -8,7 +8,7 @@ No entry is ever deleted.
 ## How this file is kept
 
 A new entry takes the next number after the highest number in this file and in `issues-closed.md` together.
-The highest number in use on 2026-12-28 was 2783.
+The highest number in use on 2026-12-28 was 2789.
 The entries are in number order.
 An entry stays in this file while it is open, while it waits for the owner, or while its fix is not verified.
 An entry is moved to `issues-closed.md` in a cleanup pass, after its text says where it was fixed.
@@ -59,9 +59,9 @@ There is no such entry.
 - 2741, teams and board: A stall is shown to the owner as a question, again and again.
 - 2756, import: A paused import and finished work are reported as stalled or stopped.
 
-### P2: 104 entries
+### P2: 105 entries
 
-- Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699.
+- Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699, 2784.
 - Architecture: 2615.
 - Chat: 2016, 2074, 2284.
 - Design: 2662, 2759, 2768.
@@ -83,13 +83,13 @@ There is no such entry.
 - Website: 1902, 1923, 2526, 2592.
 - Workflows: 1956, 1957, 1966.
 
-### P3: 214 entries
+### P3: 216 entries
 
 - Agents: 942, 1899, 1929, 1938, 1939, 1940, 1941, 1942, 1953, 1970, 1971, 1972, 1973, 1985, 1986, 1987, 1989, 1996, 1997, 1998, 2008, 2011, 2012, 2013, 2014, 2024, 2025, 2029, 2051, 2057, 2059, 2060, 2061, 2064, 2584, 2616, 2645, 2689, 2691, 2728.
 - Architecture: 2306, 2307, 2308, 2309, 2311, 2411, 2415, 2425, 2427, 2435, 2611, 2764.
 - Chat: 1916, 1962, 2015, 2035, 2036, 2588.
 - Contract: 2003, 2073, 2079, 2080.
-- Design: 614, 1626, 2393, 2660, 2666, 2685, 2720, 2721, 2723, 2758, 2765, 2776, 2777, 2778, 2780.
+- Design: 614, 1626, 2393, 2660, 2666, 2685, 2720, 2721, 2723, 2758, 2765, 2776, 2777, 2778, 2780, 2785, 2789.
 - Desktop: 2281, 2282, 2544, 2595.
 - Documents: 1632, 2093.
 - Git: 1173, 1685, 1976, 1981.
@@ -4310,3 +4310,39 @@ These differences remain:
 What must hold: each of them looks as it does in the browser, or the check of the picture reports it.
 Every deployment mode behaves in the same way.
 Where: `tools/ui-capture/lib/capture.js` and `deploy/openpencil-tools/ui-spec.mjs`.
+
+## 2784. Two tools hold the lock of a machine while they wait for its runner
+
+Priority: P2. Area: agents.
+Found on 2026-12-28 while the drawing tool was repaired. State: open.
+The tools `read_action_run` and `move_project` wait for an answer of the runner inside their transaction.
+Until the answer arrives, every other operation of this machine waits.
+What must hold: no tool waits for another program while it holds the lock of a machine.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/link/unary.go` and the two tools.
+
+## 2785. Small differences remain on pages with overlapping parts
+
+Priority: P3. Area: design.
+Found on 2026-12-28 during a repair. State: open.
+
+- A component keeps the wrong order of its overlapping parts, because only pages are repaired.
+- A box without an opaque ground still gives its shadow to the parts that hang out of it.
+- On the architecture map with an open search, two titles sit one pixel low, and the round marks beside them differ slightly.
+- A small icon on the pages of questions still differs from the browser.
+
+What must hold: each of them looks as it does in the browser, or the check of the picture reports it.
+Every deployment mode behaves in the same way.
+Where: `tools/ui-capture/lib/capture.js`.
+
+## 2789. Several reads of a large drawing at once can time out in their queue
+
+Priority: P3. Area: design.
+Found on 2026-12-28 by the review of the repair of issue 2786. State: open.
+The wait for a free place and the work itself share one limit of 150 seconds.
+With a drawing that needs 40 seconds to open, the fourth read at once is cut off, and its answer says that the tools are unavailable.
+Each read opens the file again, because the editor starts a new process for each call.
+A stop during the save of a drawing is answered with "could not confirm", also when the file was saved.
+What must hold: a read waits for its turn, and an answer says what happened.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/mockups/openpencil.go` and `deploy/openpencil-tools/adapter.mjs`.

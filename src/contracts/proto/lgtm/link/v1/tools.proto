@@ -191,7 +191,7 @@ message CallToolRequest {
     CheckUiItemRequest check_ui_item = 68;
     // Record a decision for matching evidence.
     DecideUiRegionRequest decide_ui_region = 69;
-    // Link a placed instance to a destination frame.
+    // Edit the prototype links of a captured screen.
     AddUiFlowRequest add_ui_flow = 71;
     // The Import lead closes the session with its report.
     FinishImportRequest finish_import = 80;
@@ -347,7 +347,7 @@ message CallToolResponse {
     CheckUiItemResult check_ui_item = 68;
     // Record a decision for matching evidence.
     DecideUiRegionResult decide_ui_region = 69;
-    // Link a placed instance to a destination frame.
+    // Edit the prototype links of a captured screen.
     AddUiFlowResult add_ui_flow = 71;
     // The Import lead closes the session with its report.
     FinishImportResult finish_import = 80;
@@ -2726,6 +2726,8 @@ message CheckUiItemResult {
   optional uint32 next_offset = 5;
   // The failed structural or interaction checks.
   repeated string problems = 6;
+  // Link sources checked by address without matching the destination sample's state.
+  repeated string address_only = 7;
 }
 // Paired crops with the location of a representative occurrence.
 message UiReviewEntry {
@@ -2794,22 +2796,36 @@ message DecideUiRegionResult {
   // The decision for this evidence.
   UiVerdict verdict = 2;
 }
-// Link an instance in a screen to another screen.
+// Edit up to 384 clicks on one screen in a single drawing save.
 message AddUiFlowRequest {
   // The source screen inventory key.
   string screen_key = 1;
-  // The source instance node in the screen.
-  string instance_id = 2;
+  // Name each source once.
+  repeated UiFlow links = 2;
+}
+// Name exactly one placement or one layer of the screen itself.
+message UiFlow {
+  // A placed component on this screen.
+  string instance_id = 1;
+  // The exact layer name on the captured page.
+  string layer_name = 2;
   // The destination screen inventory key. Omit when removing the link.
   string destination_key = 3;
-  // Remove the recorded click from this placement.
+  // Remove the recorded click from this source.
   bool remove = 4;
+  // One-based position in drawing order among layers of this name. Required for repeated names.
+  uint32 layer_number = 5;
 }
-// The saved prototype link in the design.
+// The saved prototype links in request order.
 message AddUiFlowResult {
-  // The source instance node in the screen.
-  string instance_id = 1;
-  // The linked frame node identifier.
+  // One result for each requested edit.
+  repeated UiFlowNode links = 1;
+}
+// The layer and its destination in the saved drawing.
+message UiFlowNode {
+  // The source node on the screen.
+  string source_node_id = 1;
+  // The linked frame node identifier, empty after removal.
   string destination_node_id = 2;
 }
 

@@ -6842,6 +6842,8 @@ type HttpExchange struct {
 	Capture *UiPageScript `protobuf:"bytes,6,opt,name=capture,proto3" json:"capture,omitempty"`
 	// Compare paired renders in the request body without navigating.
 	CompareUi bool `protobuf:"varint,7,opt,name=compare_ui,json=compareUi,proto3" json:"compare_ui,omitempty"`
+	// On a capture, click this locator after the source script settles and return the landing state.
+	LinkClick string `protobuf:"bytes,8,opt,name=link_click,json=linkClick,proto3" json:"link_click,omitempty"`
 	// A preview GET upgrade. A 101 reply starts a bidirectional CallBytes stream until CallEnd.
 	Websocket     bool `protobuf:"varint,120,opt,name=websocket,proto3" json:"websocket,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -6925,6 +6927,13 @@ func (x *HttpExchange) GetCompareUi() bool {
 		return x.CompareUi
 	}
 	return false
+}
+
+func (x *HttpExchange) GetLinkClick() string {
+	if x != nil {
+		return x.LinkClick
+	}
+	return ""
 }
 
 func (x *HttpExchange) GetWebsocket() bool {
@@ -9058,7 +9067,7 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x10GitDiffStatReply\x12\x14\n" +
 	"\x05files\x18\x01 \x01(\rR\x05files\x12\x14\n" +
 	"\x05added\x18\x02 \x01(\x04R\x05added\x12\x18\n" +
-	"\adeleted\x18\x03 \x01(\x04R\adeleted\"\xd5\x02\n" +
+	"\adeleted\x18\x03 \x01(\x04R\adeleted\"\xf4\x02\n" +
 	"\fHttpExchange\x12\x1d\n" +
 	"\n" +
 	"preview_id\x18\x01 \x01(\tR\tpreviewId\x12\x16\n" +
@@ -9068,7 +9077,9 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x10development_site\x18\x05 \x01(\v2$.lgtm.link.v1.BrowserDevelopmentSiteR\x0fdevelopmentSite\x124\n" +
 	"\acapture\x18\x06 \x01(\v2\x1a.lgtm.link.v1.UiPageScriptR\acapture\x12\x1d\n" +
 	"\n" +
-	"compare_ui\x18\a \x01(\bR\tcompareUi\x12\x1c\n" +
+	"compare_ui\x18\a \x01(\bR\tcompareUi\x12\x1d\n" +
+	"\n" +
+	"link_click\x18\b \x01(\tR\tlinkClick\x12\x1c\n" +
 	"\twebsocket\x18x \x01(\bR\twebsocket\"t\n" +
 	"\x16BrowserDevelopmentSite\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +

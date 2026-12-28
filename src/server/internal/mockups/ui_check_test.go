@@ -110,7 +110,7 @@ func checkUIRules(t *testing.T, ctx context.Context, tx *store.Tx) error {
 	if _, _, _, err := unmeasured.evidence(); err == nil {
 		t.Fatal("a region without a difference was accepted")
 	}
-	found := uiCheck{Interaction: true, Problem: `The layer "card" has no fill.`, Pictures: `These layers are pictures: "date" (100%).`}
+	found := uiCheck{Interaction: true, links: []uiLinkCheck{{Hash: "passed", AddressOnly: "Orders #2"}}, Problem: `The layer "card" has no fill.`, Pictures: `These layers are pictures: "date" (100%).`}
 	if err := saveUICheck(ctx, tx, "r", "s", found); err != nil {
 		return err
 	}
@@ -120,6 +120,9 @@ func checkUIRules(t *testing.T, ctx context.Context, tx *store.Tx) error {
 	}
 	if p := page.GetCheckUiItem().GetProblems(); len(p) != 2 || !strings.HasSuffix(p[0], found.Problem) || p[1] != found.Pictures {
 		t.Fatal("the agent does not learn what the check found", p)
+	}
+	if names := page.GetCheckUiItem().AddressOnly; len(names) != 1 || names[0] != "Orders #2" {
+		t.Fatal("missing address-only source", names)
 	}
 	// An unreachable frame does not excuse another defect or a bad placement.
 	found.blocked = frameLimitation([]int{2})
@@ -132,6 +135,39 @@ func checkUIRules(t *testing.T, ctx context.Context, tx *store.Tx) error {
 	if err != nil || got.GetVisualOk() || got.GetPlacementOk() || len(got.GetEntries()) != 1 ||
 		len(got.GetProblems()) != 3 || !strings.Contains(got.Problems[0], "/ · Home") || !strings.Contains(got.Problems[0], "frame 2") {
 		t.Fatal("the check must name the state, frame and unrelated problems", got, err)
+	}
+	// Link reports and image evidence share one cursor. The failure must
+	// reach the list even when the other links span several pages.
+	noisy := uiCheck{Placement: true, Regions: found.Regions}
+	for range 100 {
+		noisy.links = append(noisy.links, uiLinkCheck{Hash: "ok", AddressOnly: strings.Repeat("x", 600)})
+	}
+	noisy.links = append(noisy.links, uiLinkCheck{Problem: "Missing target"})
+	if err := saveUICheck(ctx, tx, "r", "s", noisy); err != nil {
+		return err
+	}
+	names, crops := 0, 0
+	for offset := uint32(0); ; {
+		page, err := uiPage(ctx, tx, "r", "s", offset)
+		if err != nil {
+			return err
+		}
+		detail := page.GetCheckUiItem()
+		if offset == 0 && !strings.HasPrefix(uiResult("s", page).Reason, "Missing target") {
+			t.Fatal("missing link failure")
+		}
+		names += len(detail.AddressOnly)
+		crops += len(detail.Entries)
+		if detail.NextOffset == nil {
+			break
+		}
+		if *detail.NextOffset <= offset {
+			t.Fatal("cursor did not advance")
+		}
+		offset = *detail.NextOffset
+	}
+	if names != 100 || crops != 1 {
+		t.Fatal(names, crops)
 	}
 	if err := saveUICheck(ctx, tx, "r", "s", uiCheck{Placement: true, Interaction: true}); err != nil {
 		return err

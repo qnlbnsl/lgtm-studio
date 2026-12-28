@@ -515,6 +515,7 @@ message lgtm.link.v1.CheckUiItemResult
   4 entries lgtm.link.v1.UiReviewEntry repeated
   5 next_offset uint32 optional
   6 problems string repeated
+  7 address_only string repeated
 message lgtm.link.v1.UiReviewEntry
   1 evidence_hash string
   2 element string
@@ -548,11 +549,17 @@ message lgtm.link.v1.DecideUiRegionResult
   2 verdict lgtm.link.v1.UiVerdict
 message lgtm.link.v1.AddUiFlowRequest
   1 screen_key string
-  2 instance_id string
+  2 links lgtm.link.v1.UiFlow repeated
+message lgtm.link.v1.UiFlow
+  1 instance_id string
+  2 layer_name string
   3 destination_key string
   4 remove bool
+  5 layer_number uint32
 message lgtm.link.v1.AddUiFlowResult
-  1 instance_id string
+  1 links lgtm.link.v1.UiFlowNode repeated
+message lgtm.link.v1.UiFlowNode
+  1 source_node_id string
   2 destination_node_id string
 message lgtm.link.v1.FinishImportRequest
   1 session_report string

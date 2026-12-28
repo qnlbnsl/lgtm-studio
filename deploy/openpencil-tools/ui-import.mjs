@@ -148,6 +148,72 @@ function placeBoxes(graph, figma, instance, boxes, measure) {
   graph.updateNode(instance.id,{instanceOverrides:instance.instanceOverrides,componentPropertyAssignments:assignments});
 }
 
+// Only the page's own layers can be named. An instance and all its
+// expanded children belong to the placement, even when a name is unique.
+function pageLayers(graph,root) {
+  const names = new Map();
+  function visit(parent) {
+    for (const child of graph.getChildren(parent.id)) {
+      if (child.type==='INSTANCE') continue;
+      if (!names.has(child.name)) names.set(child.name,[]);
+      names.get(child.name).push(child.id);
+      visit(child);
+    }
+  }
+  visit(root);
+  return names;
+}
+
+// A numbered control can keep its node and position while its row changes.
+// Read this before replaceTree mutates the original graph.
+function layerContext(graph,root,id) {
+  function labels(node) {
+    if (node.type==='TEXT') return [node.text];
+    return graph.getChildren(node.id).flatMap(labels);
+  }
+  const layer = graph.getNode(id);
+  const own = labels(layer);
+  for (let parent=graph.getNode(layer.parentId); parent && parent.id!==root.id; parent=graph.getNode(parent.parentId)) {
+    const text = labels(parent);
+    if (parent.name || text.length>own.length) return JSON.stringify([own,parent.name,text]);
+  }
+  return JSON.stringify([own]);
+}
+
+function flowEdits(graph,root,job) {
+  const layers = pageLayers(graph,root);
+  const counts = new Map();
+  function count(parent) {
+    for (const child of parent.children || []) {
+      if (child.t==='instance') continue;
+      counts.set(child.name,(counts.get(child.name) || 0)+1);
+      count(child);
+    }
+  }
+  count(job.Capture.spec);
+  const seen = new Set();
+  return job.Flow.links.map(flow => {
+    let source = flow.instance_id;
+    if (flow.layer_name) {
+      const ids = layers.get(flow.layer_name) || [];
+      const number = flow.layer_number || (ids.length===1 ? 1 : 0);
+      source = ids[number-1];
+      if (!source || ids.length!==counts.get(flow.layer_name)) {
+        throw new TreeProblem('Use an exact layer_name and its layer_number in drawing order. The drawing and capture must agree.');
+      }
+    } else if (!flowSource(graph,root,{Masters:job.Masters,Flow:flow})) {
+      throw new TreeProblem('Name a placed instance_id on this screen.');
+    }
+    if (seen.has(source)) throw new TreeProblem('Name each click source only once.');
+    seen.add(source);
+    const destination = job.Targets?.[flow.destination_key];
+    if (!flow.remove && graph.getNode(destination)?.type!=='FRAME') {
+      throw new TreeProblem('Name a destination_key for a captured screen in this drawing.');
+    }
+    return {source,destination,remove:flow.remove};
+  });
+}
+
 async function edit(graph,job,begin) {
   const root = importedRoot(graph,job);
   const recreated = Boolean(job.Node && root?.id !== job.Node);
@@ -164,11 +230,12 @@ async function edit(graph,job,begin) {
   let id = root?.id;
   const missingDestinations = [];
   if (job.Action === 'flow') {
-    const source = job.Flow.instance_id;
-    if (!flowSource(graph,root,job)) return {error:'The instance is outside this screen.'};
+    const edits = flowEdits(graph,root,job);
     begin();
-    if (job.Flow.remove) removePrototypeLinks(graph,source,{trigger:'ON_CLICK'});
-    else setPrototypeLink(graph,source,{ destinationId:job.Links[source],trigger:'ON_CLICK',navigation:'NAVIGATE' });
+    for (const {source,destination,remove} of edits) {
+      if (remove) removePrototypeLinks(graph,source,{trigger:'ON_CLICK'});
+      else setPrototypeLink(graph,source,{ destinationId:destination,trigger:'ON_CLICK',navigation:'NAVIGATE' });
+    }
   } else {
     // Check the original document before rendering can reuse a deleted ID.
     const retained = {...job.Deferred,...job.Links};
@@ -260,11 +327,46 @@ async function edit(graph,job,begin) {
     const right = siblings.reduce((x,n)=>Math.max(x,n.x+n.width+64),0);
     graph.updateNode(fresh.id,{x:old?.x ?? right,y:old?.y ?? 0});
     if (old) {
-      const placements = instances(graph,old,job.Masters);
+      const onPage = new Set(instances(graph,old,job.Masters).map(p=>p.node_id));
+      const linked = [];
+      if (Object.keys(retained).length || job.Retired || missingDestinations.length) {
+        for (const [name,ids] of pageLayers(graph,old)) {
+          ids.forEach((node,index) => {
+            onPage.add(node);
+            if (Object.hasOwn(retained,node)) {
+              const context = ids.length>1 ? layerContext(graph,old,node) : null;
+              linked.push({name,node,index,count:ids.length,context});
+              delete retained[node];
+            }
+          });
+        }
+      }
       for (const id of [...Object.keys(job.Retired ?? {}),...missingDestinations]) {
-        if (placements.some(p => p.node_id===id)) removePrototypeLinks(graph,id,{trigger:'ON_CLICK'});
+        if (onPage.has(id)) removePrototypeLinks(graph,id,{trigger:'ON_CLICK'});
       }
       replaceTree(graph,old,fresh,retained);
+      // replaceTree may reuse an ID for a renamed sibling. Never silently
+      // transfer its click. Refuse the save while the old link can be removed.
+      if (linked.length) {
+        const current = pageLayers(graph,old);
+        const lost = linked.filter(({name,node,index,count,context}) => {
+          const ids = current.get(name);
+          return ids?.length!==count || ids[index]!==node ||
+            (context!==null && layerContext(graph,old,node)!==context);
+        }).map(({name,index,count}) => count===1 ? name : name+' #'+(index+1));
+        if (lost.length) {
+          let message = 'Remove the links with add_ui_flow before redrawing. These layers changed or disappeared: ';
+          for (const [i,name] of lost.entries()) {
+            const next = message+(i ? ', ' : '')+name;
+            if (Buffer.byteLength(next)>380) {
+              message += (i ? ' and ' : '')+(lost.length-i)+' more';
+              break;
+            }
+            message = next;
+          }
+          throw new TreeProblem(message+'.');
+        }
+      }
     }
     else id = fresh.id;
   }
@@ -276,10 +378,16 @@ function describe(graph,job,{id,...changes}) {
   const saved = graph.getNode(id);
   if (!saved) throw Error('The saved layer changed identity.');
   if (job.Flow) {
-    const clicks = listPrototypeLinks(graph,id).filter(l=>l.trigger==='ON_CLICK' && l.nodeId===job.Flow.instance_id);
-    if (job.Flow.remove ? clicks.length : !clicks.some(l=>l.destinationId===job.Links[l.nodeId])) {
-      throw Error('The prototype change was not saved.');
+    const clicks = listPrototypeLinks(graph,id).filter(l=>l.trigger==='ON_CLICK');
+    for (const {source,destination,remove} of flowEdits(graph,saved,job)) {
+      const matches = clicks.filter(l=>l.nodeId===source);
+      if (remove ? matches.length : matches.length!==1 || matches[0].destinationId!==destination) {
+        throw Error('The prototype change was not saved.');
+      }
     }
+  }
+  if (job.Kind==='screen') {
+    changes.layers = Object.fromEntries(pageLayers(graph,saved));
   }
   return { ...info(saved),...changes };
 }

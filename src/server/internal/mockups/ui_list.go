@@ -38,18 +38,21 @@ type uiList struct {
 }
 
 type uiProgress struct {
-	Limit   int         `json:"limit,omitempty"`
-	Calls   []string    `json:"calls"`
-	Retries int         `json:"retries,omitempty"`
-	Passed  []string    `json:"passed"`
-	Failed  []uiFailure `json:"failed"`
+	DrawingChanges int                 `json:"drawing_changes,omitempty"`
+	Limit          int                 `json:"limit,omitempty"`
+	Calls          []string            `json:"calls"`
+	Retries        int                 `json:"retries,omitempty"`
+	AddressOnly    map[string][]string `json:"address_only,omitempty"`
+	Passed         []string            `json:"passed"`
+	Failed         []uiFailure         `json:"failed"`
 }
 
 type uiFailure struct {
-	Key      string   `json:"key"`
-	Reason   string   `json:"reason"`
-	Evidence []string `json:"evidence_hashes,omitempty"`
-	More     bool     `json:"more_evidence,omitempty"`
+	AddressOnly []string `json:"address_only,omitempty"`
+	Key         string   `json:"key"`
+	Reason      string   `json:"reason"`
+	Evidence    []string `json:"evidence_hashes,omitempty"`
+	More        bool     `json:"more_evidence,omitempty"`
 }
 
 func (l *uiList) done() int { return len(l.progress.Passed) + len(l.progress.Failed) }
@@ -64,6 +67,13 @@ func (l *uiList) account(offset uint32) string {
 	}
 	if offset == 0 {
 		result["passed"] = append([]string{}, p.Passed...)
+		if len(p.AddressOnly) > 0 {
+			result["address_only"] = p.AddressOnly
+			if data, _ := json.Marshal(result); len(data) > 26<<10 {
+				delete(result, "address_only")
+				result["address_only_notice"] = "Use detail_key for the links checked by address only."
+			}
+		}
 	}
 	data, _ := json.Marshal(result)
 	n := len(data)
@@ -277,6 +287,10 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 	switch {
 	case errors.Is(err, errListStopped), errors.Is(err, errUIStopping):
 		l.status = "stopped"
+	case errors.Is(err, errUIRecheck):
+		// Leave the first unfinished state at the cursor. Yield this turn
+		// without spending a retry or delaying the next one.
+		l.progress.DrawingChanges++
 	case errors.Is(err, errUIOffline), errors.Is(err, errUIUnconfirmed), errors.Is(err, errEditorWait):
 		delay = 3 * time.Second
 	case err != nil:
@@ -347,7 +361,11 @@ func (l *uiList) record(key string, reply *pb.CallToolResponse) {
 
 func uiResult(key string, reply *pb.CallToolResponse) uiFailure {
 	f := uiFailure{Key: key, Reason: uiSentence(reply.GetRefusal().GetSentence())}
-	if check := reply.GetCheckUiItem(); check != nil && !(check.PlacementOk && check.InteractionOk && check.VisualOk) {
+	if check := reply.GetCheckUiItem(); check != nil {
+		f.AddressOnly = check.AddressOnly
+		if check.PlacementOk && check.InteractionOk && check.VisualOk {
+			return f
+		}
 		reasons := check.Problems
 		if !check.VisualOk {
 			reasons = append(reasons, "The visual check failed. Read detail_key for paired crops and verdicts.")
@@ -371,6 +389,13 @@ func uiResult(key string, reply *pb.CallToolResponse) uiFailure {
 func (l *uiList) addResult(f uiFailure) {
 	l.progress.Limit = 0
 	l.progress.Retries = 0
+	if len(f.AddressOnly) > 0 {
+		if l.progress.AddressOnly == nil {
+			l.progress.AddressOnly = make(map[string][]string)
+		}
+		l.progress.AddressOnly[f.Key] = f.AddressOnly
+		f.AddressOnly = nil
+	}
 	if f.Reason == "" {
 		l.progress.Passed = append(l.progress.Passed, f.Key)
 	} else {

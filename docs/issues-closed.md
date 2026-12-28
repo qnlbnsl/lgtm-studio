@@ -32621,6 +32621,31 @@ The samples named `unclamped` and `empty-line` check the capture shared by all d
 
 # Sections of the old file that carried no number
 
+## 2786. A call of the drawing tool held the lock of its machine while the drawing opened
+
+Priority: P1. Area: design.
+Found on 2026-12-28 during an import. State: closed, repaired on 2026-12-28.
+A drawing of five megabytes needs more than 30 seconds to open, and the call waited for it inside its transaction.
+Until then every other operation of the machine waited, and the call itself failed after one minute with a false sentence.
+The work now runs outside the transaction, one queue leads to the editor, and the lists of captures always keep a place in it.
+The Design page shows the file first and the missing fonts afterwards.
+
+## 2787. A link could start only at a shared component, and a page with a link could not pass its check
+
+Priority: P1. Area: import.
+Found on 2026-12-28 during an import. State: closed, repaired on 2026-12-28.
+One team could save 7 of its 377 links, and each link rewrote the whole drawing.
+The check of a link demanded the full address of the destination, which a preview with prepared pages never shows.
+A link can now start at any part of a page, one call saves all links of a page, and the check compares the address that the click can change.
+A failed check names the link and the place where the click landed.
+
+## 2788. A page was drawn with a dark shadow, parts in the wrong order and large icons
+
+Priority: P2. Area: design.
+Found on 2026-12-28 during an import. State: closed, repaired on 2026-12-28.
+A list that hangs out of its field got the shadow of the field too, a positioned part stayed below a later box, and an icon ignored its inner space.
+Pages are repaired, and issues 2780 and 2785 hold what remains.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

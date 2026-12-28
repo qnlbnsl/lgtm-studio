@@ -1228,7 +1228,7 @@ func mockupToolDefinitions(str func(string) map[string]any,
 		return map[string]any{"type": "array", "items": items, "maxItems": limit, "description": description}
 	}
 	record := func(properties map[string]any, required ...string) map[string]any {
-		return map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}
+		return object("", properties, required...)["inputSchema"].(map[string]any)
 	}
 	commit := map[string]any{"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
 		"description": "The full Git commit that holds the files."}
@@ -1331,9 +1331,18 @@ func mockupToolDefinitions(str func(string) map[string]any,
 			"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "A returned next_offset. It reads the next items of the same declaration."},
 			"nothing_to_draw": map[string]any{"type": "string", "minLength": 1, "maxLength": 300, "description": "The reason why the whole cell has nothing to draw, on one line. Omit components, screens and offset."}}, "cell")},
 		{"capture_ui_page", object("Queue one list on the Import lead's shared drawing (default "+importpaths.DefaultDrawing+"). Team leads capture and check their declared components and pages. Builders only capture their task's pages on the team preview. Wait for one completion notice. Use detail_key for instance identifiers, preserved edits and recreated nodes. After a master is recreated remove obsolete links, recapture affected screens and restore flows.", uiList(true))},
-		{"check_ui_item", object("Queue a list of checks on the combined drawing. Keep previews running. Check masters and fresh instances before screens. The Import lead rechecks every state on the finished file. Wait for one completion notice. Use detail_key to inspect paired browser and drawing crops, scores and verdicts. Follow next_offset.", uiList(false))},
+		{"check_ui_item", object("Queue a list of checks on the combined drawing. Keep previews running. Check masters and fresh instances before screens. The Import lead rechecks every state on the finished file. Wait for one completion notice. Use detail_key to inspect paired browser and drawing crops, scores and verdicts. The address_only field names links checked without comparing the sample data of the prepared destination. Follow next_offset.", uiList(false))},
 		{"decide_ui_region", object("Resolve one evidence hash across repeated placements. Explain defects before repair. A false positive is available only for disagreement. Override requires three changed fix rounds and a reason.", map[string]any{"evidence_hash": str("The hash from check_ui_item."), "verdict": words("The decision.", "defect", "false_positive", "override"), "reason": str("The difference or reason for accepting it.")}, "evidence_hash", "verdict", "reason")},
-		{"add_ui_flow", object("The Import lead owns the shared interface drawing in the Import lead's checkout. Save an on-click prototype link between captured screens and record the same destination in Studio. Supply either destination_key or remove=true. Removal accepts an old instance on this screen after its master was recreated.", map[string]any{"screen_key": uiKey, "instance_id": str("A placement node identifier on the source screen."), "destination_key": uiKey, "remove": map[string]any{"type": "boolean", "description": "Remove this click from the drawing and inventory."}}, "screen_key", "instance_id")},
+		{"add_ui_flow", object("The Import lead owns the shared interface drawing in the Import lead's checkout. Save one screen's clicks together. For each link give either layer_name or instance_id, and either destination_key or remove=true. One invalid link refuses the list. Keep the request below 64 KiB.", map[string]any{
+			"screen_key": uiKey,
+			"links": list(384, record(map[string]any{
+				"layer_name":      str("One exact layer name on this page, outside placed components. Use data-name, otherwise the element ID without #, otherwise the lower-case tag and its first two classes joined by dots. Text labels are cut at 24 characters."),
+				"layer_number":    map[string]any{"type": "integer", "minimum": 1, "description": "Required for a repeated layer_name. Count layers with that name from 1 in drawing order, outside placed components."},
+				"instance_id":     str("A placement node identifier from capture_ui_page. Removal also accepts an old placement after its master was recreated."),
+				"destination_key": uiKey,
+				"remove":          map[string]any{"type": "boolean", "description": "Remove this click from the drawing and inventory."},
+			}), "One edit per source, in result order."),
+		}, "screen_key", "links")},
 		{"read_design_record", object("Read Studio's saved Design view data or mockup inventory for this checkout. "+
 			"Revision zero means there is no record. Follow every next_cursor and join the JSON fragments. "+
 			"Kind mockups gives the saved revision and commit. When a saved record is missing or stale, check the live worktree and settle the combined save with the import lead, "+
