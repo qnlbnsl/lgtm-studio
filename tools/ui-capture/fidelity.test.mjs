@@ -195,9 +195,13 @@ test('faithful drawings pass and faulty drawings do not', async t => {
     const item = await captureSample(sample);
     const spec = structuredClone(item.capture.spec);
     const words = all(spec).filter(n => n.t === 'instance' && n.of === 'word');
-    // Give the second placement the first one's text while keeping its box and master.
+    // A stale list is repaired from the browser. A stale drawing must still fail.
     words[1].text = words[0].text;
-    const [correct, stale] = await draw([item, { ...item, spec }], { jobs: 2 });
+    const listed = structuredClone(spec);
+    words[1].boxes[0].text = words[0].text.label;
+    const [correct, repaired, stale] = await draw([item, { ...item, spec: listed }, { ...item, spec }], { jobs: 2 });
+    assert.equal(repaired.placement, true, repaired.problem ?? repaired.error);
+    assert.deepEqual(repaired.renders, correct.renders);
     assert.equal(correct.placement, true, correct.problem ?? correct.error);
     assert.deepEqual(correct.renders, rows[right.findIndex(i => i.component === sample.component)].renders);
     assert.equal(stale.placement, false, stale.error);
@@ -411,4 +415,41 @@ test('the editor keeps the browser lines in a placed label and an ordinary headi
     assert.ok(narrow.problem.includes(names[i]), narrow.problem);
     assert.match(narrow.problem, /2 lines.*1/);
   }
+});
+
+test('a placed button keeps words missing from the listed label', async () => {
+  const item = await captureSample({ component: 'long-action', state: 'default',
+    masters: { action: { route: '/instances', selector: '#action', defaults: [{ property: 'Label', value: 'Go' }] } },
+    script: { route: '/instances', selector: '#long-action', instances: [
+      { key: 'action', selector: '#long-action button', overrides: [{ property: 'Label', value: 'Reserve' }] },
+    ] } });
+  const spec = structuredClone(item.capture.spec);
+  spec.children[0].boxes[0].text = 'Reserve';
+  const [correct, short] = await replay([item, { ...item, spec }], { jobs: 2 });
+  assert.equal(short.placement, false, short.error ?? 'The shortened label passed.');
+  assert.match(short.problem, /Reserve a table for two/);
+  assert.equal(correct.placement, true, correct.problem ?? correct.error);
+  assert.deepEqual(correct.regions.map(r => r.element), []);
+});
+
+test('a frame below the viewport keeps its visible corner at the original size', async () => {
+  const html = '<style>body{margin:0;overflow:hidden}iframe{position:absolute;top:720px;width:160px;height:140px;border:0}</style><div style="height:800px;position:relative;overflow:hidden"><iframe src="/inside"></iframe></div>';
+  const inside = '<style>body{margin:0;background:#eef}div{border-left:12px solid #278;background:#463;height:26px}</style><div></div>';
+  const capture = await studio({ capture: { route: '/' } }, ({ target }) => ({
+    status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.from(target === '/' ? html : inside).toString('base64'),
+  }));
+  await matchesBrowser({ component: 'low-frame', state: 'default', capture });
+});
+
+test('a scaled caption keeps the fractional width of its longest line', async () => {
+  const item = await detail('small-caption');
+  const [result] = await draw([item], { jobs: 1 });
+  assert.equal(result.placement, true, result.problem ?? result.error);
+});
+
+test('an icon containing text keeps its letters as a picture', async () => {
+  const item = await detail('letter-icon');
+  assert.ok(item.capture.spec.children.some(n => n.t === 'svg' && !n.markup.includes('<title')));
+  await matchesBrowser(item);
+  assert.ok(item.capture.spec.picture.pictures.some(p => p.name === 'icon' && p.share > 0));
 });

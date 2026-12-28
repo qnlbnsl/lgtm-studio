@@ -483,7 +483,18 @@ async function capture(script) {
         }
         const shot = await alone(page, el, css, () => page.screenshot({ clip, fullPage: true, omitBackground: true }));
         if (n.raster) {
-          n.image = base64(shot);
+          // A screenshot stops at the page edge. Leave the missing pixels clear so
+          // the editor fills the original box without enlarging the visible part.
+          const { width, height } = clip;
+          if (shot.readUInt32BE(16) < width || shot.readUInt32BE(20) < height) {
+            if (tooLarge(width, height)) throw Error('raster');
+            const image = decode(shot), data = Buffer.alloc(width * height * 4);
+            const x = Math.max(0, -clip.x), y = Math.max(0, -clip.y);
+            for (let row = 0; row < image.h; row++) {
+              image.data.copy(data, ((row + y) * width + x) * 4, row * image.w * 4, (row + 1) * image.w * 4);
+            }
+            n.image = base64(encode({ w: width, h: height, data }));
+          } else n.image = base64(shot);
           // A browser paints no shadow under the box itself, which a clear picture would show.
           if (n.shadow && !n.bg && decode(shot).data.some((v, i) => i % 4 === 3 && v < 255)) n.clear = true;
         } else {

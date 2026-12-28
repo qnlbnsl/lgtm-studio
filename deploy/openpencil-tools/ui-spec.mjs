@@ -512,8 +512,10 @@ function instanceTextProblem(graph, instance, spec, matched) {
     if (!targets) return `The text layer "${name}" was captured as ${captured} but is missing from the drawing.`;
     const shown = shownText(spec,name,value);
     for (const layer of targets) {
-      if (layer.text !== wrappedText(shown,matched.get(layer))) {
-        return `The layer "${layer.name}" (property "${name}") was captured as ${captured} but drawn as ${JSON.stringify(layer.text)}.`;
+      const box = matched.get(layer);
+      const wanted = box?.text ?? wrappedText(shown,box);
+      if (layer.text !== wanted) {
+        return `The layer "${layer.name}" (property "${name}") was captured as ${JSON.stringify(wanted)} but drawn as ${JSON.stringify(layer.text)}.`;
       }
     }
   }
@@ -563,6 +565,10 @@ export function placementProblem(graph,root,job,measure) {
       const text = instanceTextProblem(graph,n,s,matched);
       if (text) return text;
       for (const [layer,bounds] of matched) {
+        // A bound layer may use its default without any entry in the list of overrides.
+        if (bounds.text!=null && layer.text!==bounds.text) {
+          return `The layer "${layer.name}" was captured as ${JSON.stringify(bounds.text)} but drawn as ${JSON.stringify(layer.text)}.`;
+        }
         const b = layer.type==='TEXT' ? checkedText(layer,bounds,bounds,true) : bounds;
         if (typeof b==='string') return b;
         if (!near(layer.x,b.x) || !near(layer.y,b.y) || !near(layer.width,b.w) || !near(layer.height,b.h)) {
