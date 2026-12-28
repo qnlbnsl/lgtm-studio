@@ -896,10 +896,11 @@
     return nodes;
   }
   // A dialog or a menu that is fixed to the window can be opened inside a part of the page that is scrolled away or
-  // that cuts off what lies outside of it. The browser does not cut such an element, so it is drawn beside the
-  // outermost part that would. It keeps the place in the order that the parts around it give it.
+  // that cuts off what lies outside of it. The browser does not cut such an element, so it is drawn on the part that
+  // sets the order of what lies on top of each other. The other fixed elements move with it, so that one of them
+  // which stands above still does.
   function floating() {
-    const found = new Map(), is = (el, selector) => Element.prototype.matches.call(el, selector), top = [];
+    const found = new Map(), fixed = [], is = (el, selector) => Element.prototype.matches.call(el, selector), top = [];
     const layer = (cs) => cs.position !== 'static' && cs.zIndex !== 'auto' || /^(fixed|sticky)$/.test(cs.position) || +cs.opacity < 1 || cs.isolation === 'isolate';
     const order = (cs) => cs.position !== 'static' && parseInt(cs.zIndex, 10) || 0.5;
     for (const el of document.body.querySelectorAll('*')) {
@@ -907,21 +908,24 @@
       const own = getComputedStyle(el);
       if (own.position !== 'fixed' || el.offsetParent || skipped(el, own)) continue;
       const r = el.getBoundingClientRect(), inside = [];
-      let host = null, key = 0, fade = 1;
-      let above = order(own), shown = 1;
-      for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
-        const cs = getComputedStyle(a), b = a.getBoundingClientRect();
-        if (layer(cs)) above = order(cs);
+      let place = null, key = order(own), above = key, shown = 1, a = el.parentElement;
+      for (; a && a !== document.body; a = a.parentElement) {
+        const cs = getComputedStyle(a), b = a.getBoundingClientRect(), last = is(a, ':modal, :popover-open');
+        // The nearest part with an order of its own holds the element, unless something further out cuts it off.
+        if (last || layer(cs)) { place ??= { key, fade: 1, cut: false }; place.host ??= a; above = order(cs); }
         shown *= +cs.opacity;
         if (cs.display !== 'contents') {
           const cuts = cs.overflowX !== 'visible' || cs.overflowY !== 'visible';
-          if (cuts && (r.left < b.left || r.right > b.right || r.top < b.top || r.bottom > b.bottom || inside.some((box) => !intersects(box, b)))) [host, key, fade] = [a.parentElement, above, shown];
+          if (cuts && (r.left < b.left || r.right > b.right || r.top < b.top || r.bottom > b.bottom || inside.some((box) => !intersects(box, b)))) place = { key: above, fade: shown, cut: true };
           inside.push(b);
         }
-        if (is(a, ':modal, :popover-open')) break;
+        if (last) break;
       }
-      if (host) found.set(el, { host, key, fade });
+      place ??= { key, fade: 1, cut: false };
+      place.host ??= document.body;
+      fixed.push([el, place]);
     }
+    if (fixed.some(([, place]) => place.cut)) for (const [el, place] of fixed) found.set(el, place);
     // These stand above everything else, the one that was opened last on top. The page can only be asked which one it hits.
     const over = (a, b) => {
       const r = a.getBoundingClientRect(), q = b.getBoundingClientRect();

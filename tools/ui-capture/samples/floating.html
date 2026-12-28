@@ -15,6 +15,9 @@
   .toast { position: fixed; z-index: 2; left: 780px; top: 340px; width: 160px; padding: 8px; background: #0b7a4b; color: #fff; }
   .unseen { opacity: 0; height: 30px; margin: 20px; overflow: auto; }
   .inner { position: fixed; left: 60px; top: 40px; width: 140px; padding: 8px; border: 1px solid #b9c1cf; background: #e7f0ff; }
+  .page { display: grid; height: 100px; overflow: hidden; margin: 0 20px; background: #fff; }
+  .small { height: 30px; margin: 0; }
+  .note { position: fixed; z-index: 1; left: 380px; top: 455px; width: 200px; padding: 8px; background: #cfe3ff; }
 </style>
 <div class="list">First row
   <div class="far"><div class="scrim"><div class="window">A window over the page</div></div></div>
@@ -25,4 +28,5 @@
 <div class="toast">A message on top</div>
 <div class="unseen"><div class="tip" style="top: 420px">Closed</div></div>
 <form><input name="matches" hidden></form>
+<div class="page"><div class="row"><div class="list small">A list in a list<div class="far"><div class="note">Over the next part</div></div></div><p>The next part of the page</p><div class="toast" style="top: 480px; left: 500px">Above the note</div></div></div>
 <div class="chat"></div>
