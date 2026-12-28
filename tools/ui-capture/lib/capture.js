@@ -966,8 +966,16 @@
     const found = new Map(), fixed = [], top = [], all = [...document.body.querySelectorAll('*')], at = new Map(all.map((el, i) => [el, i]));
     const onTop = (el) => Element.prototype.matches.call(el, ':modal, :popover-open');
     const order = (cs) => cs.position !== 'static' && parseInt(cs.zIndex, 10) || 0.5;
-    // A placed component holds what is inside of it already.
-    const placed = (el) => { for (let a = el.parentElement; a; a = a.parentElement) if (instances.get(a)) return true; return false; };
+    const cuts = (cs, r, b) => cs.display !== 'contents' && (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') && (r.left < b.left || r.right > b.right || r.top < b.top || r.bottom > b.bottom);
+    // A placed component holds what is inside of it already, unless a part of the component cuts it off.
+    const placed = (el) => {
+      const r = el.getBoundingClientRect();
+      for (let a = el.parentElement; a; a = a.parentElement) {
+        if (cuts(getComputedStyle(a), r, a.getBoundingClientRect())) return false;
+        if (instances.get(a)) return true;
+      }
+      return false;
+    };
     for (const el of all) {
       if (onTop(el)) { if (!placed(el)) top.push(el); continue; }
       const own = getComputedStyle(el);
@@ -981,8 +989,7 @@
         if (last || layered(cs)) { place ??= { key: path[0][0], fade: 1, cut: false }; place.host ??= a; path.unshift([order(cs), at.get(a)]); }
         shown *= +cs.opacity;
         if (cs.display !== 'contents') {
-          const cuts = cs.overflowX !== 'visible' || cs.overflowY !== 'visible';
-          if (cuts && (r.left < b.left || r.right > b.right || r.top < b.top || r.bottom > b.bottom || inside.some((box) => !intersects(box, b)))) place = { key: path[0][0], fade: shown, cut: true, over: last && a };
+          if (cuts(cs, r, b) || (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') && inside.some((box) => !intersects(box, b))) place = { key: path[0][0], fade: shown, cut: true, over: last && a };
           inside.push(b);
         }
         if (last) break;
