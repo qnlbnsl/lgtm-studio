@@ -8,6 +8,7 @@ const files = new Map([
   ['/plain', ['samples/plain.html', 'text/html; charset=utf-8']],
   ['/text', ['samples/text.html', 'text/html; charset=utf-8']],
   ['/native', ['samples/native.html', 'text/html; charset=utf-8']],
+  ['/parts', ['samples/parts.html', 'text/html; charset=utf-8']],
   ['/framed', ['samples/framed.html', 'text/html; charset=utf-8']],
   ['/instances', ['samples/instances.html', 'text/html; charset=utf-8']],
   ['/fonts/inter.woff2', ['../../third_party/inter/InterVariable-latin.woff2', 'font/woff2']],
@@ -36,6 +37,7 @@ export const samples = [
     script: { selector: '#signs-placed', route: '/text', instances: [['sign', 1, '🚀'], ['sign', 2, '🎉'], ['word', 3, '🚀 up'], ['word', 4, 'Shut']]
       .map(([key, nth, value]) => ({ key, selector: `#signs-placed > :nth-child(${nth})`, overrides: [{ property: 'Label', value }] })) } },
   ...['frames', 'frame-only', 'buttons', 'raised', 'fields-native', 'canvas', 'spinner', 'waves', 'machine', 'log', 'folded'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/native' } })),
+  ...['hidden-parts'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/parts' } })),
   { component: 'buttons', state: 'hovered', script: { selector: '#buttons', route: '/native', hover: '#buttons :first-child' } },
   { component: 'native-page', state: 'default', script: { route: '/native' } },
   { component: 'page', state: 'default', script: {} },

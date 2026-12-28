@@ -361,7 +361,7 @@
   function instanceTexts(el, inst, ctx) {
     const shown = {}, pictures = [];
     for (const n of [el, ...el.querySelectorAll('*')]) {
-      if (n.closest('svg') || !n.checkVisibility()) continue;
+      if (n.closest('svg') || !Element.prototype.checkVisibility.call(n)) continue;
       const cs = getComputedStyle(n), control = /^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName), own = [...n.childNodes].filter((c) => c.nodeType === 3);
       const runs = own.reduce((all, c) => { if (all.at(-1)?.at(-1) === c.previousSibling && c.previousSibling) all.at(-1).push(c); else all.push([c]); return all; }, []);
       const typed = control && !/^(checkbox|radio|range|file|hidden|button|submit|password)$/.test(n.type) && (n.tagName === 'SELECT' ? n.selectedOptions[0]?.textContent : n.value || n.placeholder);
@@ -848,10 +848,18 @@
   }
 
   // What the browser leaves out although it has a box: the content of a closed <details>, and of an element with
-  // `content-visibility: hidden`. An element without a box of its own cannot say it, and its children do. The
-  // text that stands directly in such an element is asked for separately.
-  const skipped = (el, cs) => cs.display !== 'contents' && !el.checkVisibility();
-  const mute = (el, cs) => cs.contentVisibility === 'hidden' || el.tagName === 'DETAILS' && !el.open;
+  // `content-visibility: hidden`. An element without a box of its own cannot say it, and its children do. A form
+  // can have a field with the name of the method, so the method comes from the class.
+  const skipped = (el, cs) => cs.display !== 'contents' && !Element.prototype.checkVisibility.call(el);
+  // Whether the browser leaves out the text that stands directly in an element. The style has no effect on a part
+  // of a line and on most parts of a table. A title without a box of its own stays outside of what is closed.
+  function mute(el, cs) {
+    for (let a = el, from = null, s = cs; a; from = a, a = a.parentElement, s = a && getComputedStyle(a)) {
+      if (a.tagName === 'DETAILS' && !(from && from === a.querySelector(':scope > summary')) && getComputedStyle(a, '::details-content').contentVisibility === 'hidden') return true;
+      if (s.display !== 'contents') return s.contentVisibility === 'hidden' && !/^(inline|(inline-)?table(-(row|header|footer|column).*)?|ruby.*)$/.test(s.display);
+    }
+    return false;
+  }
 
   function walk(el, ctx) {
     // Returns an array of specs: a flattened element returns its children's specs.
