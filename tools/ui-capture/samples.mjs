@@ -15,6 +15,7 @@ const files = new Map([
   ['/dialogs', ['samples/dialogs.html', 'text/html; charset=utf-8']],
   ['/layers', ['samples/layers.html', 'text/html; charset=utf-8']],
   ['/framed', ['samples/framed.html', 'text/html; charset=utf-8']],
+  ['/stacked', ['samples/stacked.html', 'text/html; charset=utf-8']],
   ['/instances', ['samples/instances.html', 'text/html; charset=utf-8']],
   ['/fonts/inter.woff2', ['../../third_party/inter/InterVariable-latin.woff2', 'font/woff2']],
   ['/fonts/mono.woff2', ['../../third_party/jetbrains-mono/JetBrainsMono-latin.woff2', 'font/woff2']],
@@ -104,6 +105,9 @@ export const samples = [
   { component: 'buttons', state: 'hovered', script: { selector: '#buttons', route: '/native', hover: '#buttons :first-child' } },
   { component: 'native-page', state: 'default', script: { route: '/native' } },
   { component: 'floating-page', state: 'default', script: { route: '/floating' } },
+  // Parts that hang out of their box or lie above a later one, icons with room inside, and a label cut in a scaled part.
+  ...['hanging-list', 'padded-icon', 'small-label'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/stacked' } })),
+  { component: 'stacked-page', state: 'default', script: { route: '/stacked' } },
   { component: 'dialogs-page', state: 'default', script: { route: '/dialogs' } },
   { component: 'page', state: 'default', script: {} },
 ];

@@ -455,8 +455,9 @@
             tw = edge - left;
             // The editor fits a whole number of pixels. Round down if the visible
             // prefix and the mark fit, or the next letter could slip in.
-            const end = lines[0].visible?.right;
-            if (end != null && !Number.isInteger(tw) && end - left + advances(cs, ['…'])[0] * scale <= Math.floor(tw)) tw = Math.floor(tw);
+            // It fits a scaled text before the scaling, again in whole pixels.
+            const end = lines[0].visible?.right, [across] = transformed(el);
+            if (end != null && !Number.isInteger(tw) && end - left + advances(cs, ['…'])[0] * scale <= Math.floor(Math.floor(tw) / across) * across) tw = Math.floor(tw);
           }
           break;
         }
@@ -652,7 +653,7 @@
   }
   // A gradient of an icon as the browser paints it on one shape: its line or circle in the pixels of the icon,
   // and its stops with their final colours. Null for another kind of paint.
-  function gradientOf(shape, paint, svg, scale) {
+  function gradientOf(shape, paint, svg, scale, [dx, dy]) {
     const own = document.getElementById(/^url\("?#(.+?)"?\)/.exec(paint)?.[1]), chain = [];
     for (let g = own; g && !chain.includes(g); g = document.getElementById(g.href.baseVal.slice(1))) {
       if (!/^(linear|radial)Gradient$/.test(g.tagName)) return null;
@@ -664,7 +665,7 @@
     if (box && !(box.width && box.height) || !shape.getScreenCTM()) return null;
     // A part of the shape's box can be written as a percentage, whose own value would be a part of the window.
     const at = (name) => { const { baseVal: v } = from(name)[name]; return !box ? v.value : v.unitType === 2 ? v.valueInSpecifiedUnits / 100 : v.valueInSpecifiedUnits; };
-    const view = svg.viewBox.baseVal, m = new DOMMatrix([scale, 0, 0, scale, -(view?.x ?? 0) * scale, -(view?.y ?? 0) * scale])
+    const view = svg.viewBox.baseVal, m = new DOMMatrix([scale, 0, 0, scale, dx - (view?.x ?? 0) * scale, dy - (view?.y ?? 0) * scale])
       .multiply(svg.getScreenCTM().inverse().multiply(shape.getScreenCTM()));
     if (box) m.multiplySelf(new DOMMatrix([box.width, 0, 0, box.height, box.x, box.y]));
     const turned = from('gradientTransform').cloneNode().gradientTransform.baseVal.consolidate();
@@ -700,7 +701,11 @@
     });
   }
   function svgSpec(el, cs) {
-    const r = el.getBoundingClientRect(), gradients = [], scale = el.viewBox.baseVal?.width ? r.width / el.viewBox.baseVal.width : 1;
+    const r = el.getBoundingClientRect(), gradients = [], view = el.viewBox.baseVal;
+    // The browser fits the shapes into the box without its padding. A larger view box leaves the same room around them.
+    const [top, right, bottom, left] = ['Top', 'Right', 'Bottom', 'Left'].map((side) => parseFloat(cs['padding' + side]) || 0), [across, down] = scalesOf(el);
+    const inner = r.width - (left + right) * across, padded = view?.width && (top || right || bottom || left) && inner > 0;
+    const scale = view?.width ? (padded ? inner : r.width) / view.width : 1;
     const clone = el.cloneNode(true), cut = [], heads = [];
     const resolve = (src, dst, line) => {
       const s = getComputedStyle(src);
@@ -712,7 +717,7 @@
         const paint = /^context-/.test(s[a]) && line ? line[s[a] === 'context-fill' ? 'fill' : 'stroke'] ?? s.color : s[a];
         if (paint && !paint.startsWith('url')) dst.setAttribute(a, paint === 'none' ? 'none' : color(paint) || 'none');
         // The design tool reads one colour here. It is the number of a gradient, which then takes its place.
-        const gradient = src.getTotalLength && paint?.startsWith('url') && gradientOf(src, paint, el, scale);
+        const gradient = src.getTotalLength && paint?.startsWith('url') && gradientOf(src, paint, el, scale, padded ? [left * across, top * down] : [0, 0]);
         if (gradient) {
           gradients.push({ ...gradient, opacity: P(faint * +s[a + 'Opacity']) });
           dst.setAttribute(a, '#' + gradients.length.toString(16).padStart(6, '0'));
@@ -780,6 +785,7 @@
       if (clone.getAttribute(a) === 'currentColor') clone.setAttribute(a, color(cs.color) || 'none');
     }
     clone.setAttribute('width', R(r.width)); clone.setAttribute('height', R(r.height));
+    if (padded) clone.setAttribute('viewBox', [view.x - left * across / scale, view.y - top * down / scale, r.width / scale, r.height / scale].map(P).join(' '));
     clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
     // A turned icon (an expanded chevron) is turned by the svg or by a small ancestor.
     let rot = 0;
@@ -1175,6 +1181,37 @@
   const layered = (cs) => cs.position === 'fixed' || cs.position === 'sticky' || cs.position !== 'static' && cs.zIndex !== 'auto' || +cs.opacity < 1 ||
     [cs.transform, cs.scale, cs.rotate, cs.translate, cs.filter, cs.backdropFilter, cs.perspective, cs.clipPath, cs.maskImage].some((v) => v && v !== 'none') ||
     cs.isolation === 'isolate' || cs.mixBlendMode !== 'normal' || /paint|layout|strict|content/.test(cs.contain) || /transform|opacity|filter|perspective/.test(cs.willChange);
+  // The specs of such elements. No part of them can leave them.
+  const sealed = new WeakSet();
+  const meets = (a, b) => Math.min(a.ax + a.w, b.ax + b.w) - Math.max(a.ax, b.ax) > 0.01 && Math.min(a.ay + a.h, b.ay + b.h) - Math.max(a.ay, b.ay) > 0.01 ||
+    !a.clip && (a.children || []).some((c) => meets(c, b));
+  // A positioned part of a box can lie above a later box beside it, although the box that holds it lies below. The
+  // drawing keeps a layer in its frame, so such a part moves out to the frame of both boxes. It stays where it is as
+  // long as nothing covers it.
+  function lift(kids) {
+    const at = new Map();
+    (function count(list) { for (const n of list) { at.set(n, at.size); if (n.children && !sealed.has(n)) count(n.children); } })(kids);
+    const over = (a, b) => (a.paint || 0) - (b.paint || 0) || at.get(a) - at.get(b);
+    const part = (box, n, cuts) => {
+      if (!n.children || sealed.has(n)) return false;
+      if (n.clip) cuts = [...cuts, n];
+      for (const d of n.children) {
+        const shown = d.paint > 0 && d.paint < 1e9 && cuts.every((c) => d.ax >= c.ax - 0.01 && d.ay >= c.ay - 0.01 && d.ax + d.w <= c.ax + c.w + 0.01 && d.ay + d.h <= c.ay + c.h + 0.01);
+        if (shown && kids.some((k) => k !== box && over(k, box) > 0 && over(d, k) > 0 && meets(k, d))) {
+          n.children.splice(n.children.indexOf(d), 1);
+          n.layout = null;
+          for (const c of n.children) c.absolute = true;
+          d.absolute = true;
+          kids.push(d);
+          return true;
+        }
+        if (part(box, d, cuts)) return true;
+      }
+      return false;
+    };
+    while (kids.some((k) => part(k, k, [])));
+    kids.sort((a, b) => at.get(a) - at.get(b));
+  }
   // A dialog or a menu that is fixed to the window can be opened inside a part of the page that is scrolled away or
   // that cuts off what lies outside of it. The browser does not cut such an element, so it is drawn on the part that
   // sets the order of what lies on top of each other. The other fixed elements move with it, so that one of them
@@ -1383,14 +1420,17 @@
           for (const item of walk(n, { ...ctx, clip: lift ? ctx.top.clip : childClip })) {
             // The parts of a box that leaves no layer of its own keep their order, unless the browser paints them together.
             item.paint = layered(ns) ? key : item.paint || key;
+            if (layered(ns)) sealed.add(item);
             if (lift) { item.absolute = true; ctx.top.kids.push(item); } else kids.push(item);
           }
         }
       }
       flush();
       for (const [n, { host, key }] of ctx.floating ?? []) {
-        if (host === el) for (const item of walk(n, { ...ctx, clip: childClip, lifted: n })) { item.paint = key; item.absolute = true; kids.push(item); }
+        if (host === el) for (const item of walk(n, { ...ctx, clip: childClip, lifted: n })) { item.paint = key; item.absolute = true; sealed.add(item); kids.push(item); }
       }
+      // A component and its placed copies keep their layers alike, so only a page moves them.
+      if (ctx.floating) lift(kids);
       if (el.shadowRoot) { /* not used by the site */ }
     }
     // Absolutely positioned ::before and ::after boxes with a fill (switch knobs, dots) become frames.
@@ -1528,12 +1568,14 @@
     }
     if (isFlex) {
       // A flex child that is not itself positioned absolutely is a layout child.
-      const layout = fitLayout(f, kids, cs);
+      let layout = fitLayout(f, kids, cs);
       const flow = layout && kids.filter((k) => !k.absolute);
+      // A row draws its boxes from the first to the last. It cannot hold one that reaches over a later one.
+      if (flow && ctx.floating && flow.some((k, i) => flow.slice(i + 1).some((n) => (k.paint || 0) > (n.paint || 0) && meets(k, n)))) layout = null;
       if (layout) f.layout = layout;
       paintOrder();
       // The boxes of the row keep their own order. The ones above or below the row do not take part in it.
-      if (flow) kids.forEach((k, i) => { if (!k.absolute) kids[i] = flow.shift(); });
+      if (layout) kids.forEach((k, i) => { if (!k.absolute) kids[i] = flow.shift(); });
     }
     // The browser cuts what a box holds at the inner edge of its border, and the design tool at the outer edge, over the
     // border. So the border is a layer above the content when some of that reaches it. A placed component does not
@@ -1572,6 +1614,14 @@
       const inside = (n) => within(n) && placed(n, within) && (n.children || []).every(inside), within = (n) => n.ax >= f.ax - 0.01 && n.ay >= f.ay - 0.01 && n.ax + n.w <= f.ax + f.w + 0.01 && n.ay + n.h <= f.ay + f.h + 0.01 && !(n.shadow && !/inset/.test(n.shadow));
       if (!ring.length && kids.every(inside)) f.clip = true;
       else if (/^#[0-9a-f]{6}$/i.test(f.bg || '')) {
+        kids.unshift({ ...f, name: 'shadow', children: [], absolute: true, layout: null, opacity: 1, clip: true, ...(ctx.measuring && { unseen: true }) });
+        f.shadow = f.border = null;
+      }
+    } else if (!f.clip && !f.raster && !f.native && /(^|, )(?!inset )\S/.test(f.shadow || '') && /^#[0-9a-f]{6}$/i.test(f.bg || '')) {
+      // The design tool also gives the shadow to what hangs out of the box, such as a list under a field. The browser
+      // does not, so the shadow gets a layer of its own then.
+      const inside = (n) => within(n) && placed(n, within) && (n.clip || (n.children || []).every(inside)), within = (n) => n.ax >= f.ax - 1 && n.ay >= f.ay - 1 && n.ax + n.w <= f.ax + f.w + 1 && n.ay + n.h <= f.ay + f.h + 1;
+      if (!kids.every(inside)) {
         kids.unshift({ ...f, name: 'shadow', children: [], absolute: true, layout: null, opacity: 1, clip: true, ...(ctx.measuring && { unseen: true }) });
         f.shadow = f.border = null;
       }
