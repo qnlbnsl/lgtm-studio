@@ -4039,7 +4039,10 @@ The step begins with a card that holds one long bar over the whole width.
 The button Review deliverables stands alone in a row under this card, without a relation to anything beside it.
 The bar joins interface work, tests that ran and other tasks into one percentage, so a person cannot tell what it measures.
 Its text, "of interface work, tests run and other tasks done", stands beside a second count, such as "0 of 9 extras done", and the two do not agree.
+On 2026-12-28 the owner reported that nothing shows why an import takes long.
+Captures, checks and saved links wait in one queue for the drawing, and no page of Studio shows this queue, what runs in it or how much is left.
 What must hold: a person sees at one look what is done, what runs now and what comes next, and each number says what it counts.
+The step also shows what waits for the drawing, for which team, and what finished last.
 The button has a fixed place that belongs to the design of the page.
 The new design needs a picture that the owner approves before it is built.
 Every deployment mode behaves in the same way.
