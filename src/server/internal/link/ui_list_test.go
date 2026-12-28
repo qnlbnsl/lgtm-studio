@@ -367,3 +367,75 @@ func TestUIComparisonReuse(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenPencilReadsLeaveRoomForCaptures(t *testing.T) {
+	for _, backend := range []string{"SQLite", "PostgreSQL"} {
+		t.Run(backend, func(t *testing.T) {
+			_, peer, call, _ := uiFixture(t, backend == "PostgreSQL")
+			peer.doc = []byte("original")
+			register := &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordDesign{RecordDesign: &pb.RecordDesignRequest{File: "design/example.fig", Commit: strings.Repeat("a", 40)}}}
+			if r := call(uiLead, 1, register); r.GetRecordDesign() == nil {
+				t.Fatal(r)
+			}
+			inventory := &pb.RecordUiInventoryRequest{Cell: "web", Components: []*pb.UiComponent{{Name: "Button", SourcePath: "web/Button.ts", States: []string{"A"}}}}
+			items := call(uiLead, 2, &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordUiInventory{RecordUiInventory: inventory}}).GetRecordUiInventory().GetItems()
+			if len(items) != 1 {
+				t.Fatal(items)
+			}
+			list := func(n int, args string) string {
+				t.Helper()
+				request := &pb.OpenPencilRequest{Operation: "call", Tool: "capture_ui_page", ArgumentsJson: args}
+				return call(uiLead, n, &pb.CallToolRequest{Tool: &pb.CallToolRequest_Openpencil{Openpencil: request}}).GetOpenpencil().GetResultJson()
+			}
+			list(3, fmt.Sprintf(`{"list_id":"busy","preview_id":"preview","states":[{"key":"%s","script":{"route":"/","selector":"button"}}]}`, items[0].Key))
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			entered, release := make(chan struct{}, 2), make(chan struct{})
+			peer.pencil = func(ctx context.Context) {
+				entered <- struct{}{}
+				select {
+				case <-release:
+				case <-ctx.Done():
+				}
+			}
+			done := make(chan error, 2)
+			read := func(n int) {
+				request := &pb.OpenPencilRequest{Operation: "call", Tool: "list_pages"}
+				r, err := peer.sendTool(ctx, uiLead, n, &pb.CallToolRequest{Tool: &pb.CallToolRequest_Openpencil{Openpencil: request}})
+				if err == nil && r.GetOpenpencil() == nil {
+					err = fmt.Errorf("read failed: %v", r)
+				}
+				done <- err
+			}
+			go read(4)
+			select {
+			case <-entered:
+			case err := <-done:
+				t.Fatal(err)
+			}
+			second := make(chan struct{})
+			peer.transfer = func() {
+				peer.transfer = nil
+				close(second)
+			}
+			go read(5)
+			select {
+			case <-second:
+			case err := <-done:
+				t.Fatal(err)
+			}
+			if ran, err := peer.service.StepUILists(ctx); !ran || err != nil {
+				t.Fatal("capture could not start", err)
+			}
+			if got := list(6, `{"list_id":"busy"}`); !strings.Contains(got, `"passed_count":1`) || len(entered) != 0 {
+				t.Errorf("capture with %d extra reads in the editor: %s", len(entered), got)
+			}
+			close(release)
+			for range 2 {
+				if err := <-done; err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+}

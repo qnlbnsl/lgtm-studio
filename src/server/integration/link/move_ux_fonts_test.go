@@ -11,7 +11,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -24,6 +26,8 @@ func TestDesignFileReportsTheCheckoutFonts(t *testing.T) {
 	// Serial. This case changes the process environment.
 	initial := restHDesignBytes(1)
 	edited := restHDesignBytes(2)
+	ready := make(chan struct{})
+	var inspections atomic.Int32
 	runtime := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/tool" || r.ParseMultipartForm(1<<20) != nil {
 			http.Error(w, "Expected a document request.", http.StatusBadRequest)
@@ -46,6 +50,15 @@ func TestDesignFileReportsTheCheckoutFonts(t *testing.T) {
 		if err != nil {
 			http.Error(w, "Could not read the document.", http.StatusBadRequest)
 			return
+		}
+		if inspections.Add(1) == 1 {
+			select {
+			case <-ready:
+			case <-r.Context().Done():
+				return
+			case <-time.After(5 * time.Second):
+				t.Error("the first message waited for the font check")
+			}
 		}
 		var names string
 		switch {
@@ -80,13 +93,39 @@ func TestDesignFileReportsTheCheckoutFonts(t *testing.T) {
 
 	readFonts := func() *webv1.DesignFile {
 		t.Helper()
-		view := partThreeASnapshot(t, "the design file font report", func(ctx context.Context) (*connect.ServerStreamForClient[webv1.WatchDesignFileResponse], error) {
-			return f.mockups.WatchDesignFile(ctx, connect.NewRequest(&webv1.WatchDesignFileRequest{RepositoryId: f.repositoryID, InspectFonts: true}))
-		})
-		return view.GetAll().GetFiles()[0]
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+		stream, err := f.mockups.WatchDesignFile(ctx, connect.NewRequest(&webv1.WatchDesignFileRequest{RepositoryId: f.repositoryID, InspectFonts: true}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stream.Close()
+		if !stream.Receive() {
+			t.Fatal(stream.Err())
+		}
+		files := stream.Msg().GetAll().GetFiles()
+		if len(files) != 1 || !files[0].Exists || len(files[0].MissingFontFamilies) != 0 {
+			t.Fatalf("expected file before font report: %v", files)
+		}
+		select {
+		case <-ready:
+		default:
+			close(ready)
+		}
+		if !stream.Receive() {
+			t.Fatal(stream.Err())
+		}
+		saved := stream.Msg().GetSaved()
+		if saved.GetPath() != files[0].Path || saved.GetCommit() != files[0].Commit {
+			t.Fatal("report lost the file")
+		}
+		return saved
 	}
 	if first := readFonts(); !slices.Equal(first.GetMissingFontFamilies(), []string{"Example Display", "Example Sans"}) {
 		t.Fatalf("The Design file view reported %v.", first.GetMissingFontFamilies())
+	}
+	if again := readFonts(); len(again.MissingFontFamilies) != 2 || inspections.Load() != 1 {
+		t.Fatal("repeated font inspection for unchanged file")
 	}
 	if ordinary := f.designFile(t); len(ordinary.GetMissingFontFamilies()) != 0 {
 		t.Fatalf("The ordinary record included font families: %v.", ordinary.GetMissingFontFamilies())

@@ -287,6 +287,9 @@ SELECT agent_starts_received FROM link_connections WHERE machine_id = $1`, machi
 	// needs a second round after the editor returns the new document.
 	for step := 0; step < 2 && errors.Is(err, errQuestions) && ctx.Err() == nil; step++ {
 		questions.Answer(ctx)
+		if questions.Finish != nil {
+			return s.finishTool(ctx, msg, questions.Finish)
+		}
 		response, err = serve()
 	}
 	if err == nil && preview != nil {

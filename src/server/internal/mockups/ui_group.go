@@ -272,7 +272,7 @@ func (s *Service) groupTurn(ctx context.Context, l *uiList) error {
 	// next turn so even a slow failing editor cannot monopolize the file.
 	result, updated, err := s.renderGroup(ctx, parts, doc, capture, l.role != "builder")
 	if err != nil {
-		if ctx.Err() != nil || errors.Is(err, errPencilUnavailable) {
+		if ctx.Err() != nil || errors.Is(err, errPencilUnavailable) || errors.Is(err, errEditorWait) {
 			return err
 		}
 		if len(parts) > 1 {

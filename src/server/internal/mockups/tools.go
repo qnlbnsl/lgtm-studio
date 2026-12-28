@@ -18,7 +18,6 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -273,7 +272,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		}
 		return decideUI(ctx, tx, caller.repositoryID, caller.projectID, extras, tool.DecideUiRegion)
 	case *linkv1.CallToolRequest_CheckUiItem, *linkv1.CallToolRequest_CaptureUiPage, *linkv1.CallToolRequest_AddUiFlow:
-		return s.prepareUI(ctx, tx, caller, role, req, link.PreparePreview)
+		return s.prepareUI(ctx, tx, caller, role, req, singleUIJob)
 	case *linkv1.CallToolRequest_RecordUiInventory:
 		return s.recordUIInventory(ctx, tx, work, tool.RecordUiInventory)
 	case *linkv1.CallToolRequest_ReadDesignRecord:

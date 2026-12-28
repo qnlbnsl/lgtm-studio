@@ -24,6 +24,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -31,6 +32,7 @@ const pencilResultLimit = 48 << 10
 
 var (
 	pencilToolName       = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+	errEditorWait        = errors.New("The call timed out waiting for a free OpenPencil slot. The editor did not run it.")
 	errPencilUnavailable = errors.New("The OpenPencil tools are unavailable.")
 	errPencilChanged     = store.NewDomainError("The design file changed since you read it.")
 )
@@ -161,33 +163,31 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, work designW
 	if out == nil {
 		return &linkv1.CallToolResponse{}, nil
 	}
-	// Only the second authorized pass can schedule the conditional upload.
-	// The runner also deduplicates changing calls by the original call ID.
-	if out.updated != nil {
-		written, err := outsideDesign(ctx, s, work, "save", design, func(ctx context.Context) ([]byte, error) {
-			switch digest, status := s.uploadDesign(ctx, c.place, id, design.name, out.base[:], out.updated); status {
-			case http.StatusNoContent:
-				return digest, nil
-			case http.StatusPreconditionFailed:
-				return nil, errPencilChanged
-			case http.StatusForbidden:
-				return nil, errors.New("The design file is read-only.")
-			default:
-				return nil, errors.New("The machine could not confirm the design file save.")
-			}
-		}, "")
-		if err != nil {
-			return pencilRefusal(err)
-		}
-		if written == nil {
-			return &linkv1.CallToolResponse{}, nil
-		}
-		out.answer.Sha256, out.answer.Saved = hex.EncodeToString(*written), true
-		if err := publishDesignSave(tx, c.target); err != nil {
-			return nil, err
-		}
+	reply := &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Openpencil{Openpencil: out.answer}}
+	if out.updated == nil {
+		return reply, nil
 	}
-	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Openpencil{Openpencil: out.answer}}, nil
+
+	// This pass has rechecked permission, revision and checkout with the
+	// upload slot held. The runner checks the digest and deduplicates by ID.
+	return link.FinalToolStep(ctx, func(ctx context.Context) link.ToolCompletion {
+		ctx, cancel := s.designContext(ctx, work)
+		defer cancel()
+		digest, status := s.uploadDesign(ctx, c.place, id, design.name, out.base[:], out.updated)
+		return func(tx *store.Tx) (*linkv1.CallToolResponse, error) {
+			switch status {
+			case http.StatusNoContent:
+				out.answer.Sha256, out.answer.Saved = hex.EncodeToString(digest), true
+				return reply, publishDesignSave(tx, target{repositoryID: c.repositoryID})
+			case http.StatusPreconditionFailed:
+				return pencilRefusal(errPencilChanged)
+			case http.StatusForbidden:
+				return pencilRefusal(errors.New("The design file is read-only."))
+			default:
+				return pencilRefusal(errors.New("The machine could not confirm the design file save."))
+			}
+		}
+	})
 }
 
 func pencilDesignPath(ctx context.Context, q querier, c caller) (pencilDesign, error) {
@@ -245,12 +245,53 @@ func (s *Service) inspectFonts(ctx context.Context, file editorFile) []string {
 	return slices.Compact(names)
 }
 
+// Keep just the last successful font report, never the document. The
+// single non-drawing slot serializes lookup and fill across viewers.
+type fontReport struct {
+	digest    [sha256.Size]byte
+	extension string
+	result    json.RawMessage
+}
+
 func (s *Service) runOpenPencil(ctx context.Context, input openPencilInput, extension string, document []byte) (json.RawMessage, []byte, error) {
 	u, err := url.Parse(s.options.EditorToolsURL)
 	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return nil, nil, errPencilUnavailable
 	}
 	u.Path, u.RawPath, u.RawQuery, u.Fragment = "/tool", "", "", ""
+	// Allow the two-minute child deadline plus the document transfer.
+	timeout := 150 * time.Second
+	if input.Operation == "ui_import" {
+		// Leave time for the five-minute editor job and both file transfers.
+		timeout = 330 * time.Second
+	}
+	// Queueing and the request share the same deadline.
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var report fontReport
+	if input.Operation != "ui_import" {
+		select {
+		case s.editorOther <- struct{}{}:
+			defer func() { <-s.editorOther }()
+		case <-ctx.Done():
+			return nil, nil, errEditorWait
+		}
+		if input.Operation == "inspect_fonts" {
+			report.digest, report.extension = sha256.Sum256(document), extension
+			if cached := s.lastFonts; cached.result != nil && cached.digest == report.digest && cached.extension == extension {
+				return cached.result, nil, nil
+			}
+		}
+	}
+	select {
+	case s.editorSlots <- struct{}{}:
+		defer func() { <-s.editorSlots }()
+	case <-ctx.Done():
+		return nil, nil, errEditorWait
+	}
+	if ctx.Err() != nil {
+		return nil, nil, errEditorWait
+	}
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	var metadata bytes.Buffer
@@ -270,13 +311,7 @@ func (s *Service) runOpenPencil(ctx context.Context, input openPencilInput, exte
 		return nil, nil, errPencilUnavailable
 	}
 	req.Header.Set("Content-Type", form.FormDataContentType())
-	// Allow the two-minute child deadline plus the document transfer.
-	timeout := 150 * time.Second
-	if input.Operation == "ui_import" {
-		// Leave time for the five-minute editor job and both file transfers.
-		timeout = 330 * time.Second
-	}
-	client := &http.Client{Transport: s.options.EditorTransport, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Transport: s.options.EditorTransport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(req)
 	if err != nil {
 		return nil, nil, errPencilUnavailable
@@ -296,7 +331,15 @@ func (s *Service) runOpenPencil(ctx context.Context, input openPencilInput, exte
 	if input.Operation == "ui_import" {
 		limit = uiBytes
 	}
-	return readOpenPencilResponse(response, limit)
+	result, updated, err := readOpenPencilResponse(response, limit)
+	if input.Operation == "inspect_fonts" && err == nil && updated == nil {
+		var names []string
+		if json.Unmarshal(result, &names) == nil && names != nil {
+			report.result = result
+			s.lastFonts = report
+		}
+	}
+	return result, updated, err
 }
 
 func readOpenPencilResponse(response *http.Response, limit int64) (json.RawMessage, []byte, error) {

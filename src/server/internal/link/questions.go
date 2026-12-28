@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
 // questionLimit bounds the wait for all answers of one tool call together.
@@ -24,6 +27,7 @@ type Questions struct {
 	step    func(context.Context)
 	results map[string]any
 	release func()
+	Finish  ToolCompletion
 }
 
 // WithQuestions lets the handlers under the context ask.
@@ -100,4 +104,19 @@ func (q *Questions) Close() {
 	if q.release != nil {
 		q.release()
 	}
+}
+
+// ToolCompletion records the outcome of an already authorized external
+// write. It must not repeat that write or evaluate a new request.
+type ToolCompletion func(*store.Tx) (*linkv1.CallToolResponse, error)
+
+// FinalToolStep runs the write after rollback. Unlike a lookup, it produces
+// a final answer and a notice, without another authorization pass.
+func FinalToolStep(ctx context.Context, run func(context.Context) ToolCompletion) (*linkv1.CallToolResponse, error) {
+	q, ok := ctx.Value(questionsKey{}).(*Questions)
+	if !ok || q.step != nil || q.Finish != nil {
+		return nil, errors.New("No final tool step is available.")
+	}
+	q.step = func(ctx context.Context) { q.Finish = run(ctx) }
+	return &linkv1.CallToolResponse{}, nil
 }

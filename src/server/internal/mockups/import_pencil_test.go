@@ -405,10 +405,10 @@ func checkDrawingMove(t *testing.T, ctx context.Context, tx *store.Tx, s *Servic
 // These unit fixtures keep uncommitted setup in one transaction. Only their
 // in-memory machine runs here. Link integration tests exercise real rollback.
 func fixtureTool(ctx context.Context, tx *store.Tx, s *Service, req *link.CallToolRequest) (*link.CallToolResponse, error) {
-	return fixtureSteps(ctx, func(ctx context.Context) (*link.CallToolResponse, error) { return s.CallTool(ctx, tx, "machine", req) })
+	return fixtureSteps(ctx, tx, func(ctx context.Context) (*link.CallToolResponse, error) { return s.CallTool(ctx, tx, "machine", req) })
 }
 
-func fixtureSteps(ctx context.Context, attempt func(context.Context) (*link.CallToolResponse, error)) (*link.CallToolResponse, error) {
+func fixtureSteps(ctx context.Context, tx *store.Tx, attempt func(context.Context) (*link.CallToolResponse, error)) (*link.CallToolResponse, error) {
 	asking, q := serverlink.WithQuestions(ctx)
 	defer q.Close()
 	for {
@@ -417,5 +417,8 @@ func fixtureSteps(ctx context.Context, attempt func(context.Context) (*link.Call
 			return reply, err
 		}
 		q.Answer(ctx)
+		if q.Finish != nil {
+			return q.Finish(tx)
+		}
 	}
 }

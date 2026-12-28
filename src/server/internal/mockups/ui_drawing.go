@@ -578,6 +578,18 @@ func (s *Service) captureUI(ctx context.Context, job *uiJob, r *pb.CaptureUiPage
 type uiWork = func(context.Context) (*pb.CallToolResponse, error)
 type deferUI func(context.Context, uiWork) (*pb.CallToolResponse, error)
 
+// A list reschedules a wait without charging an attempt. A single call
+// has no worker to reschedule it, so explain the wait to the agent.
+func singleUIJob(ctx context.Context, work uiWork) (*pb.CallToolResponse, error) {
+	return link.PreparePreview(ctx, func(ctx context.Context) (*pb.CallToolResponse, error) {
+		reply, err := work(ctx)
+		if errors.Is(err, errEditorWait) {
+			return pencilRefusal(err)
+		}
+		return reply, err
+	})
+}
+
 func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.CallToolRequest, schedule deferUI) (*pb.CallToolResponse, error) {
 	job, err := uiPlan(ctx, tx, c, role, req)
 	if e := beginUICheck(ctx, tx, c, req, job, err); e != nil {
@@ -652,6 +664,9 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 			var raw []byte
 			raw, updated, err = s.runOpenPencil(ctx, openPencilInput{Operation: "ui_import", Arguments: args, CanSave: job.Action != "check"}, ext, doc)
 			if err != nil {
+				if errors.Is(context.Cause(ctx), errUIStopping) {
+					return pencilRefusal(errUIStopping)
+				}
 				return uiWorkRefusal(err)
 			}
 			if job.Action == "check" {
@@ -774,7 +789,7 @@ func (j *uiJob) saveRefusal(err error) (*pb.CallToolResponse, error) {
 // A lost connection must survive a fast reconnect between the machine
 // call and the worker checking which machines are online.
 func uiWorkRefusal(err error) (*pb.CallToolResponse, error) {
-	if err == errUIOffline {
+	if err == errUIOffline || err == errEditorWait {
 		return nil, err
 	}
 	return pencilRefusal(err)

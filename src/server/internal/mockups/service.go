@@ -80,13 +80,21 @@ type Service struct {
 	uiMu         sync.Mutex
 	uiQueues     map[uiFile]*uiQueue
 	browserSlots chan struct{}
+	editorSlots  chan struct{}
+	editorOther  chan struct{}
+	lastFonts    fontReport
 }
 
 // SetImportGit supplies the same commit identity as other Studio Git operations.
 func (s *Service) SetImportGit(read settings.GitReader) { s.importGit = read }
 
 func New(options Options) *Service {
-	return &Service{options: options, browserSlots: make(chan struct{}, 12)}
+	return &Service{
+		options: options, browserSlots: make(chan struct{}, 12),
+		// The pinned adapter accepts two requests. Only drawing jobs may
+		// use both, even when reads and font checks arrive together.
+		editorSlots: make(chan struct{}, 2), editorOther: make(chan struct{}, 1),
+	}
 }
 
 func validID(id string) bool {

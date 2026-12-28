@@ -277,7 +277,7 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 	switch {
 	case errors.Is(err, errListStopped), errors.Is(err, errUIStopping):
 		l.status = "stopped"
-	case errors.Is(err, errUIOffline), errors.Is(err, errUIUnconfirmed):
+	case errors.Is(err, errUIOffline), errors.Is(err, errUIUnconfirmed), errors.Is(err, errEditorWait):
 		delay = 3 * time.Second
 	case err != nil:
 		slog.WarnContext(ctx, "Interface state interrupted.", "error", err)

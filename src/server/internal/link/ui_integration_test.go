@@ -41,6 +41,8 @@ const (
 )
 
 type uiPeer struct {
+	service       *mockups.Service
+	afterSave     func()
 	sendTool      func(context.Context, string, int, *pb.CallToolRequest) (*pb.CallToolResponse, error)
 	transfer      func()
 	blockEditor   func(context.Context)
@@ -175,6 +177,9 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 		}
 		m.doc = r.Upload
 		m.writes++
+		if m.afterSave != nil {
+			m.afterSave()
+		}
 		if m.dropAfterSave {
 			m.offline = true
 			return result, machinecalls.NotConnected()
@@ -195,7 +200,7 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 		m.blockEditor(req.Context())
 		return nil, io.ErrUnexpectedEOF
 	}
-	if m.pencil != nil {
+	if m.pencil != nil && !strings.Contains(req.FormValue("request"), `"operation":"ui_import"`) {
 		m.pencil(req.Context())
 		var b bytes.Buffer
 		w := multipart.NewWriter(&b)
@@ -355,6 +360,7 @@ func uiFixture(t *testing.T, postgres bool) (*store.Store, *uiPeer, uiCall, func
 	must(png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 1, 1))))
 	peer := &uiPeer{t: t, picture: b.Bytes()}
 	svc := mockups.New(mockups.Options{Store: db, Machines: peer, EditorToolsURL: "http://editor", EditorTransport: peer})
+	peer.service = svc
 	part := teams.NewWithWorkers(nil)
 	part.SetMockups(svc.CallTool)
 	must(state.RegisterPart(link.PartHooks{CallTool: part.CallTool}))
@@ -732,6 +738,50 @@ func TestOpenPencilRechecksBeforeSave(t *testing.T) {
 			result := call(uiLead, 7, edit)
 			if !result.GetOpenpencil().GetSaved() || !proto.Equal(result, call(uiLead, 7, edit)) || peer.writes != 1 || calls != 1 {
 				t.Fatalf("replayed edit: %v, %d calls and %d writes", result, calls, peer.writes)
+			}
+		})
+	}
+}
+
+func TestOpenPencilConfirmedSave(t *testing.T) {
+	for _, backend := range []string{"SQLite", "PostgreSQL"} {
+		t.Run(backend, func(t *testing.T) {
+			db, peer, call, exec := uiFixture(t, backend == "PostgreSQL")
+			notices := func() int {
+				t.Helper()
+				var n int
+				if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+					return tx.QueryRow(ctx, "SELECT count(*) FROM feed WHERE topic='design_files' AND scope='repository:r' AND change='saved'").Scan(&n)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return n
+			}
+			peer.pencil = func(context.Context) {}
+			register := &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordDesign{RecordDesign: &pb.RecordDesignRequest{File: "design/example.fig", Commit: strings.Repeat("a", 40)}}}
+			if r := call(uiLead, 1, register); r.GetRecordDesign() == nil {
+				t.Fatal(r)
+			}
+			for i, change := range []func(){
+				func() { exec("UPDATE agents SET requested_level=2") },
+				func() {
+					exec("INSERT INTO agent_stop_intents VALUES ($1,$2,$3,'owner',clock_timestamp(),false,NULL,false)", uiMachineID, uiLead, uiStart)
+				},
+				func() { exec("UPDATE design_file_revisions SET revision=3 WHERE revision=2") },
+			} {
+				peer.doc = []byte("original")
+				peer.afterSave = change
+				before := notices()
+				edit := &pb.CallToolRequest{Tool: &pb.CallToolRequest_Openpencil{Openpencil: &pb.OpenPencilRequest{Operation: "call", Tool: "create_page", BaseSha256: fmt.Sprintf("%x", sha256.Sum256(peer.doc))}}}
+				reply := call(uiLead, 2+i, edit)
+				if !reply.GetOpenpencil().GetSaved() || reply.GetOpenpencil().GetSha256() != fmt.Sprintf("%x", sha256.Sum256(peer.doc)) || !proto.Equal(reply, call(uiLead, 2+i, edit)) || peer.writes != i+1 {
+					t.Errorf("save %d returned %v after %d writes", i, reply, peer.writes)
+				}
+				if got := notices() - before; got != 1 {
+					t.Errorf("save %d published %d notices", i, got)
+				}
+				exec("UPDATE agents SET requested_level=NULL")
+				exec("DELETE FROM agent_stop_intents")
 			}
 		})
 	}

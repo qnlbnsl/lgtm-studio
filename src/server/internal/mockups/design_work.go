@@ -2,6 +2,7 @@ package mockups
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
@@ -21,20 +22,27 @@ type designStepResult[K comparable, T any] struct {
 	err   error
 }
 
+func (s *Service) designContext(ctx context.Context, work designWork) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	if work.start == "" {
+		return ctx, cancel
+	}
+	ctx, stop := s.watchUIStop(ctx, work.c.machine, work.c.agent, work.start)
+	return ctx, func() { stop(); cancel() }
+}
+
 func outsideDesign[K comparable, T any](ctx context.Context, s *Service, work designWork, step string, key K, run func(context.Context) (T, error), lockFile string) (*T, error) {
 	answer, err := link.ToolStep(ctx, step, func(ctx context.Context) (designStepResult[K, T], func()) {
-		ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+		ctx, cancel := s.designContext(ctx, work)
 		defer cancel()
-		if work.start != "" {
-			var stop context.CancelFunc
-			ctx, stop = s.watchUIStop(ctx, work.c.machine, work.c.agent, work.start)
-			defer stop()
-		}
 		a := designStepResult[K, T]{scope: work, key: key}
 		var release func()
 		if lockFile != "" {
 			release, a.err = s.lockUI(ctx, &uiJob{owner: work.c.place, Path: lockFile})
 			if a.err != nil {
+				if errors.Is(a.err, context.DeadlineExceeded) {
+					a.err = errors.New("The save timed out while another job was using the drawing. No changes were saved. Try again when that job finishes.")
+				}
 				return a, nil
 			}
 		}
@@ -59,6 +67,9 @@ func outsideDesign[K comparable, T any](ctx context.Context, s *Service, work de
 	}
 	if answer.scope != work || answer.key != key {
 		return nil, errPencilChanged
+	}
+	if lockFile != "" && errors.Is(answer.err, context.DeadlineExceeded) {
+		return nil, errors.New("The edit timed out before Studio could save the drawing. Wait for any running drawing job to finish, then try again.")
 	}
 	return &answer.value, answer.err
 }

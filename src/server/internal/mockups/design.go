@@ -258,32 +258,65 @@ func (s *Service) WatchDesignFile(ctx context.Context, req *connect.Request[webv
 	if err != nil {
 		return publicError(err)
 	}
-	fileView := func(ctx context.Context, view designSnapshot) *webv1.DesignFile {
-		file := s.withFileStat(ctx, view)
-		if req.Msg.GetInspectFonts() && file.GetExists() {
-			fontCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-			defer cancel()
-			file = proto.CloneOf(file)
-			file.MissingFontFamilies = s.inspectFonts(fontCtx, editorFile{
-				name: file.Path, commit: file.Commit, read: view.recorded, writer: view.main,
-			})
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	// Only one sender may touch a stream. Retire the previous inspection
+	// before sending a newer file, so a late report cannot replace it.
+	var retire func()
+	defer func() {
+		if retire != nil {
+			retire()
 		}
-		return file
-	}
+	}()
 	return serveWatch(ctx, s, designTopic, t.key(), func(ctx context.Context, tx *store.ReadTx) (designSnapshot, error) {
 		return readDesign(ctx, tx, t)
 	}, func(ctx context.Context, message watch.Message[designSnapshot]) error {
+		if retire != nil {
+			retire()
+			retire = nil
+		}
 		reply := &webv1.WatchDesignFileResponse{Position: &webv1.FeedPosition{Value: uint64(message.Position)}}
+		var view designSnapshot
 		switch {
 		case message.Snapshot != nil:
-			file := fileView(ctx, message.Snapshot.Records[0])
-			reply.Change = &webv1.WatchDesignFileResponse_All{All: &webv1.DesignFileList{Files: []*webv1.DesignFile{file}}}
+			view = message.Snapshot.Records[0]
 		case message.Saved != nil:
-			reply.Change = &webv1.WatchDesignFileResponse_Saved{Saved: fileView(ctx, *message.Saved)}
+			view = *message.Saved
 		default:
 			reply.Change = &webv1.WatchDesignFileResponse_RemovedId{RemovedId: message.RemovedKey}
+			return transport.Send(ctx, func() error { return stream.Send(reply) })
 		}
-		return transport.Send(ctx, func() error { return stream.Send(reply) })
+		file := s.withFileStat(ctx, view)
+		if message.Snapshot != nil {
+			reply.Change = &webv1.WatchDesignFileResponse_All{All: &webv1.DesignFileList{Files: []*webv1.DesignFile{file}}}
+		} else {
+			reply.Change = &webv1.WatchDesignFileResponse_Saved{Saved: file}
+		}
+		if err := transport.Send(ctx, func() error { return stream.Send(reply) }); err != nil {
+			return err
+		}
+		if !req.Msg.GetInspectFonts() || !file.GetExists() {
+			return nil
+		}
+		fontCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+		done := make(chan struct{})
+		retire = func() { cancel(); <-done }
+		go func() {
+			defer close(done)
+			defer cancel()
+			report := proto.CloneOf(file)
+			report.MissingFontFamilies = s.inspectFonts(fontCtx, editorFile{
+				name: file.Path, commit: file.Commit, read: view.recorded, writer: view.main,
+			})
+			if fontCtx.Err() != nil {
+				return
+			}
+			update := &webv1.WatchDesignFileResponse{Position: reply.Position, Change: &webv1.WatchDesignFileResponse_Saved{Saved: report}}
+			if err := transport.Send(ctx, func() error { return stream.Send(update) }); err != nil {
+				stop(err)
+			}
+		}()
+		return nil
 	})
 }
 
