@@ -28633,3 +28633,26 @@ When the same words wrap differently, the stored pieces keep their positions for
 The placement check still reports a missing, extra or reordered piece.
 Every deployment mode behaves in the same way.
 The change is in `tools/ui-capture/lib/capture.js` and `deploy/openpencil-tools/ui-spec.mjs`.
+
+## 2766. A component that is drawn again can keep an old outline or stop the save
+
+Found during an import on 2026-12-28. State: closed.
+Both faults appeared only when a drawing replaced an older version of itself.
+OpenPencil saved only what had changed, and it compared the shapes of a layer by their place in the file.
+A new outline was therefore not saved when the layer kept its size.
+The picture comparison reported the old outline, so no such state was accepted.
+The build of the editor now compares the shapes by their content, as later versions of OpenPencil do.
+A placed component also kept a copy of each layer that its component had lost, and the save then stopped with an error.
+The import now removes those copies, together with the text and the size that a page gave them.
+The self-check of the editor image covers both faults.
+Every deployment mode behaves in the same way.
+The change is in `deploy/editor/install.mjs` and `deploy/openpencil-tools/ui-spec.mjs`.
+
+## 2767. The resize handle of a text area had no light points on a dark ground
+
+Found during an import on 2026-12-28. State: closed.
+The browser draws a light point beside each dark one, which shows only on a dark ground.
+The capture drew the dark points alone.
+It now draws both.
+Every deployment mode behaves in the same way.
+The change is in `tools/ui-capture/lib/capture.js`.
