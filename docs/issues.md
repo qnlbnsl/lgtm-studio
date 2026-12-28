@@ -8,7 +8,7 @@ No entry is ever deleted.
 ## How this file is kept
 
 A new entry takes the next number after the highest number in this file and in `issues-closed.md` together.
-The highest number in use on 2026-12-28 was 2790.
+The highest number in use on 2026-12-28 was 2791.
 The entries are in number order.
 An entry stays in this file while it is open, while it waits for the owner, or while its fix is not verified.
 An entry is moved to `issues-closed.md` in a cleanup pass, after its text says where it was fixed.
@@ -59,7 +59,7 @@ There is no such entry.
 - 2741, teams and board: A stall is shown to the owner as a question, again and again.
 - 2756, import: A paused import and finished work are reported as stalled or stopped.
 
-### P2: 105 entries
+### P2: 106 entries
 
 - Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699, 2784.
 - Architecture: 2615.
@@ -67,7 +67,7 @@ There is no such entry.
 - Design: 2662, 2759, 2768.
 - Desktop: 2541.
 - Git: 2052, 2091.
-- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774.
+- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774, 2791.
 - Installation: 1646, 2089, 2687, 2688.
 - Models: 2141, 2698.
 - Previews: 2497, 2665, 2705, 2726.
@@ -4328,7 +4328,9 @@ Found on 2026-12-28 during a repair. State: open.
 
 - A component keeps the wrong order of its overlapping parts, because only pages are repaired.
 - A box without an opaque ground still gives its shadow to the parts that hang out of it.
-- On the architecture map with an open search, two titles sit one pixel low, and the round marks beside them differ slightly.
+- Some lines of text sit one pixel low.
+  This was seen on the architecture map with an open search, the Discover page of an import, the setup of agents, the loading end result and the cited paragraph.
+- On the architecture map with an open search, the round marks beside the titles differ slightly.
 - A small icon on the pages of questions still differs from the browser.
 
 What must hold: each of them looks as it does in the browser, or the check of the picture reports it.
@@ -4358,3 +4360,18 @@ An application that is routed only by such a parameter counts as prepared pages,
 What must hold: one unusual page does not change the check of the others.
 Every deployment mode behaves in the same way.
 Where: `src/server/internal/mockups/ui_links.go`.
+
+## 2791. Saving links holds up the capture lists of all teams
+
+Priority: P2. Area: import.
+Found on 2026-12-28 during a real import. State: open.
+Each call that saves links opens the whole drawing, which takes about one minute for a drawing of five megabytes.
+A capture list draws its pages and then compares them with the drawing.
+A link that is saved in between changes the drawing, so the list gives up its turn and compares again later.
+Only after two such interruptions does a list keep the drawing until it is finished.
+With several teams that saved links at the same time, no list finished for more than fifteen minutes, and single calls waited up to seventeen minutes.
+No work is lost.
+What must hold: saving links does not make a list compare a page again that the links do not touch.
+Waiting saves of links for the same drawing go into it together, with one opening of the file.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/mockups/ui_group.go`, `src/server/internal/mockups/ui_check.go` and `src/server/internal/mockups/ui_drawing.go`.
