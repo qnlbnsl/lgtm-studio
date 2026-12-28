@@ -102,6 +102,7 @@ function textEl(n, inLayout) {
   if (n.italic) p.push('italic');
   if (n.deco) p.push(`textDecoration=${q(n.deco.includes('underline') ? 'underline' : 'strikethrough')}`);
   if (n.deco && n.decoWidth) p.push(`textDecorationThickness={${num(n.decoWidth)}} textUnderlineOffset={${num(n.decoOffset)}}`);
+  if (n.deco && n.decoStyle) p.push(`textDecorationStyle=${q(n.decoStyle)}`);
   if (n.deco && n.decoColor) p.push(`textDecorationColor=${q(n.decoColor)}`);
   if (n.features) p.push(`fontFeatures={{ ${Object.entries(n.features).map(([k, v]) => `${k}: ${v}`).join(', ')} }}`);
   const text = keptSpaces(n.text);

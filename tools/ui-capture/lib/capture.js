@@ -456,9 +456,9 @@
     if (!deco || deco === 'none') return { deco: null };
     // Chromium's own rule: the whole pixels in a tenth of the letters' size, and half of that tenth below the baseline.
     const px = (value, otherwise) => Number.isFinite(parseFloat(value)) ? parseFloat(value) * scale : otherwise;
-    const wide = px(from.textDecorationThickness, size / 10), thick = Math.max(1, Math.floor(wide));
+    const wide = px(from.textDecorationThickness, size / 10), dotted = from.textDecorationStyle === 'dotted' && deco.includes('underline'), thick = dotted ? Math.max(1, wide) : Math.max(1, Math.floor(wide));
     const line = color(from.textDecorationColor);
-    return { deco, decoWidth: thick, decoOffset: px(from.textUnderlineOffset, Math.max(1, Math.ceil(wide / 2))),
+    return { deco, decoWidth: thick, decoOffset: px(from.textUnderlineOffset, Math.max(1, Math.ceil(wide / 2))), ...(dotted && { decoStyle: 'dotted' }),
       ...(line && line !== color(cs.webkitTextFillColor) && { decoColor: line }) };
   }
 
@@ -639,6 +639,9 @@
     const clone = el.cloneNode(true), cut = [], heads = [];
     const resolve = (src, dst, line) => {
       const s = getComputedStyle(src);
+      // The design tool does not read how strong a shape or its group is shown. So its line and its fill become weaker.
+      let faint = line?.faint ?? 1;
+      for (let n = src; n && n !== el && n.tagName !== 'marker'; n = n.parentElement) faint *= +getComputedStyle(n).opacity;
       for (const a of ['stroke', 'fill']) {
         // The painted colour may come from the style sheet, and an attribute may name the text colour.
         const paint = /^context-/.test(s[a]) && line ? line[s[a] === 'context-fill' ? 'fill' : 'stroke'] ?? s.color : s[a];
@@ -646,21 +649,28 @@
         // The design tool reads one colour here. It is the number of a gradient, which then takes its place.
         const gradient = src.getTotalLength && paint?.startsWith('url') && gradientOf(src, paint, el, scale);
         if (gradient) {
-          let opacity = +s[a + 'Opacity'];
-          for (let n = src; n !== el; n = n.parentElement) opacity *= +getComputedStyle(n).opacity;
-          gradients.push({ ...gradient, opacity: P(opacity) });
+          gradients.push({ ...gradient, opacity: P(faint * +s[a + 'Opacity']) });
+          dst.setAttribute(a, '#' + gradients.length.toString(16).padStart(6, '0'));
+        }
+        // It does not read the strength of a line either, so a weak line gets its colour in the same way.
+        const plain = a === 'stroke' && src.getTotalLength && /^#[0-9a-f]{6,8}$/i.exec(gradient ? '' : dst.getAttribute(a) || '')?.[0], strength = faint * +s.strokeOpacity;
+        if (plain && strength < 1) {
+          const alpha = Math.round(strength * (plain.length > 7 ? parseInt(plain.slice(7), 16) : 255));
+          gradients.push({ color: plain.slice(0, 7) + alpha.toString(16).padStart(2, '0') });
           dst.setAttribute(a, '#' + gradients.length.toString(16).padStart(6, '0'));
         }
       }
-      for (const a of ['stroke-width', 'stroke-linecap', 'stroke-linejoin', 'opacity', 'fill-opacity', 'stroke-opacity']) {
+      for (const a of ['stroke-width', 'stroke-linecap', 'stroke-linejoin', 'fill-opacity', 'stroke-opacity']) {
         const value = s.getPropertyValue(a), initial = { 'stroke-width': '1px', 'stroke-linecap': 'butt', 'stroke-linejoin': 'miter' }[a] ?? '1';
-        if (value && (value !== initial || dst.hasAttribute(a)) && !(a === 'opacity' && src === el)) dst.setAttribute(a, value.replace(/px$/, ''));
+        if (value && (value !== initial || dst.hasAttribute(a))) dst.setAttribute(a, value.replace(/px$/, ''));
       }
+      if (src !== el) dst.removeAttribute('opacity');
+      if (src.getTotalLength && faint < 1) dst.setAttribute('fill-opacity', P(faint * +s.fillOpacity));
       const lines = dashes(src, s);
       if (lines !== null) cut.push([dst, lines]);
       // The parts of a mark take its style over, but the browser draws no marks on them.
       if (!src.closest('marker')) for (const head of arrows(src, s)) {
-        head.parts.forEach((part) => resolve(part.src, part.dst, { fill: own(src, s, 'fill'), stroke: own(src, s, 'stroke') }));
+        head.parts.forEach((part) => resolve(part.src, part.dst, { fill: own(src, s, 'fill'), stroke: own(src, s, 'stroke'), faint }));
         heads.push([dst, head]);
       }
       [...src.children].forEach((c, i) => dst.children[i] && resolve(c, dst.children[i], line));
@@ -670,7 +680,6 @@
     for (const [shape, { matrix, parts }] of heads) {
       const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
       g.setAttribute('transform', [shape.getAttribute('transform'), matrix].filter(Boolean).join(' '));
-      if (shape.hasAttribute('opacity')) g.setAttribute('opacity', shape.getAttribute('opacity'));
       g.append(...parts.map((part) => part.dst));
       shape.after(g);
     }

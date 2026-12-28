@@ -206,7 +206,7 @@ function outlines(ck, canvas, renderer, fonts) {
     paint.delete();
     if (node.textDecoration && node.textDecoration !== 'NONE') {
       // Everything of the text but its letters. The browser draws the line on whole rows.
-      const { drawParagraph, drawRect } = canvas, down = m[5];
+      const { drawParagraph, drawRect, drawPoints } = canvas, down = m[5];
       canvas.drawParagraph = () => {};
       canvas.drawRect = ([l, t, r, b], paint) => {
         const height = Math.max(1, Math.round(b - t));
@@ -219,7 +219,15 @@ function outlines(ck, canvas, renderer, fonts) {
         }
         drawRect.call(canvas, ck.LTRBRect(l, top - down, r, top - down + height), paint);
       };
-      try { own.call(this, target, node, fill); } finally { Object.assign(canvas, { drawParagraph, drawRect }); }
+      // The dots of a browser are square and start on a whole pixel (Chromium's DecorationLinePainter).
+      canvas.drawPoints = (mode, points, paint) => {
+        const settle = placed[0].y - text.glyphs[0].y - m[5];
+        const height = paint.getStrokeWidth(), dot = Math.max(1, Math.round(height)), left = Math.round(points[0] - height / 2 + m[2]) - m[2];
+        const right = points.at(-2) + height / 2, middle = Math.floor(points[1] - height / 2 + down + settle + Math.max(height / 2, 0.5)) + (Math.floor(height) % 2 ? 0.5 : 0) - down;
+        paint.setStyle(ck.PaintStyle.Fill);
+        for (let x = left; x < right; x += 2 * dot) drawRect.call(canvas, ck.LTRBRect(x, middle - height / 2, x + dot, middle + height / 2), paint);
+      };
+      try { own.call(this, target, node, fill); } finally { Object.assign(canvas, { drawParagraph, drawRect, drawPoints }); }
     }
   };
   return () => { renderer.renderText = own; };
