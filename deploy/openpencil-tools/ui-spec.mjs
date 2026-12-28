@@ -84,6 +84,17 @@ export function renderSpec(job, masters) {
   const placements = [], measurements = [];
   let count = 0;
   const png = data => valid(/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(data), 'has a picture that is no PNG');
+  function validateGradients(n) {
+    valid(Array.isArray(n.gradients) && n.gradients.length > 0, 'has no gradient paints');
+    for (const g of n.gradients) valid(typeof g.color === 'string' ||
+      Array.isArray(g.stops) && g.stops.length && Array.isArray(g.points) && g.points.length === 3 &&
+      g.points.every(p => Array.isArray(p) && p.length === 2) && g.stops.every(s => typeof s.color === 'string') &&
+      [g.opacity,...g.points.flat(),...g.stops.flatMap(s => [s.at,s.opacity])].every(v => Number.isFinite(v) && Math.abs(v) <= 1e6), 'has a gradient that cannot be drawn');
+    if (n.t!=='svg') valid(['frame','instance'].includes(n.t) && !n.image && !n.own && n.w > 0 && n.h > 0 &&
+      n.gradients.every(g => g.color == null && typeof g.linear === 'boolean' &&
+        g.stops.length >= 2 && g.stops.every((s,i) => s.at >= 0 && s.at <= 1 && (!i || s.at > g.stops[i-1].at))),
+      'has a background gradient that cannot be drawn');
+  }
   function validateBoxes(boxes,depth) {
     valid(Array.isArray(boxes) && depth < 96, 'has measures that are nested too deep');
     for (const [i,b] of boxes.entries()) {
@@ -97,6 +108,11 @@ export function renderSpec(job, masters) {
         validateBoxes([b.whole],depth+1);
       }
       if (b.own != null) png(b.own);
+      if (b.gradients) {
+        valid(b.t==='frame','has a background gradient outside a frame');
+        validateGradients(b);
+      }
+      if (b.ellipsis) valid(b.t==='text' && b.text==='…', 'has an invalid ellipsis');
       if (b.cut) valid(['x','y','w','h'].every(k => Number.isFinite(b.cut[k]) && Math.abs(b.cut[k])<=1e6), 'has a text that is cut at an impossible place');
       if (b.wrapped != null) valid(b.t==='text' && typeof b.wrapped==='string', 'has a text that is no text');
       if (b.children) validateBoxes(b.children,depth+1);
@@ -125,16 +141,8 @@ export function renderSpec(job, masters) {
         Array.isArray(n.border.dash) && n.border.dash.length === 2 && n.border.dash.every(v => v >= 0 && v <= 1000), 'has the unknown border ' + n.border.dash);
     if (n.t === 'svg') vector(n.markup);
     if (n.gradients) {
-      valid(Array.isArray(n.gradients) && n.gradients.length > 0, 'has no gradient paints');
-      for (const g of n.gradients) valid(typeof g.color === 'string' ||
-        Array.isArray(g.stops) && g.stops.length && Array.isArray(g.points) && g.points.length === 3 &&
-        g.points.every(p => Array.isArray(p) && p.length === 2) && g.stops.every(s => typeof s.color === 'string') &&
-        [g.opacity,...g.points.flat(),...g.stops.flatMap(s => [s.at,s.opacity])].every(v => Number.isFinite(v) && Math.abs(v) <= 1e6), 'has a gradient that cannot be drawn');
-      if (n.t === 'frame') {
-        valid(!n.image && n.w > 0 && n.h > 0 && n.gradients.every(g => g.color == null && typeof g.linear === 'boolean' &&
-          g.stops.length >= 2 && g.stops.every((s,i) => s.at >= 0 && s.at <= 1 && (!i || s.at > g.stops[i-1].at))),
-          'has a background gradient that cannot be drawn');
-      } else {
+      validateGradients(n);
+      if (n.t==='svg') {
         const marker = 'import-gradient-' + job.Key + '-' + count;
         gradients.push({ marker, name: n.name, paints: n.gradients });
         n.name = marker;
@@ -489,6 +497,7 @@ function lineProblem(box, text, { lines, pageLines }) {
 export function instanceBoxes(graph, instance, boxes, measure) {
   const matched = new Map();
   const bound = node => node.componentPropertyReferences?.some(ref=>ref.field==='TEXT');
+  const ellipsis = node => node?.type==='TEXT' && node.name==='ellipsis' && node.text==='…';
   function pair(parent, expected) {
     const children = graph.getChildren(parent.id);
     let index = 0;
@@ -501,8 +510,9 @@ export function instanceBoxes(graph, instance, boxes, measure) {
         matched.set(child,{x:child.x,y:child.y,w:0,h:child.height});
         continue;
       }
-      // The page hides the triangle or the inner ring that the component has.
-      if ((child.name==='marker' && !box?.mark || child.name==='inner shadow') && child.type==='FRAME' && (!box || box.t==='text' || expected.length-index < left)) {
+      // The page can hide a triangle, an inner ring or the ellipsis of a longer text.
+      const decoration = child.type==='FRAME' && (child.name==='marker' && !box?.mark || child.name==='inner shadow');
+      if (ellipsis(child) && !box?.ellipsis || decoration && (!box || box.t==='text' || expected.length-index < left)) {
         matched.set(child,{ x:child.x,y:child.y,w:child.width,h:child.height,hidden:true });
         continue;
       }
@@ -547,6 +557,13 @@ export function instanceBoxes(graph, instance, boxes, measure) {
         }
         index += parts;
         continue;
+      }
+      // If only the copy overflows, draw its mark in the bound text. For fixed
+      // text the picture comparison still sees the missing mark.
+      const mark = expected[index+1];
+      if (box.t==='text' && mark?.ellipsis && !ellipsis(children[i+1])) {
+        if (bound(child)) box = { ...box,text:box.text+'…',w:Math.max(box.w,mark.x+mark.w-box.x) };
+        index++;
       }
       index++;
       matched.set(child,box);

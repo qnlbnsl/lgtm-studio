@@ -19,6 +19,18 @@
   #bordered-placed { width: 250px; padding: 8px; background: #e0e6f0; }
   #bordered-lines { width: 220px; height: 260px; box-sizing: border-box; padding: 8px 10px; margin: 0;
     overflow: hidden; border: 1px solid #8495b3; background: #eef3ff; font: 12px/1.55 "JetBrains Mono"; }
+  .story { width: 220px; padding: 12px; background: #f4f6fa; font: 14px/1.5 Inter; }
+  .story p { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .story footer { margin-top: 6px; }
+  #unclamped p { display: block; }
+  #empty-line p { white-space: pre-wrap; }
+  .placed { width: 280px; padding: 10px; background: white; }
+  .save { width: 100px; font: 600 14px/40px Inter; text-align: center; color: white; }
+  .placed .save { width: 260px; }
+  .diagonal { background: linear-gradient(135deg, #3344dd, #dd44aa); }
+  .circular { background: radial-gradient(circle at 0% 0%, #3344dd, #dd44aa); }
+  #mixed { width: 300px; padding: 20px; background: white; }
+  #mixed div { height: 80px; background: linear-gradient(90deg, color-mix(in srgb, red 90%, white), blue); }
 </style>
 <div id="glow"></div>
 <div id="clamped"><p>Paper lanterns outdoors</p><p>A warm evening near the dunes</p></div>
@@ -43,4 +55,18 @@ April
 MMMMMMMMMMMMMMMMMMMM
 June</pre>
 </div>
+<div class="placed" id="short-copy"><article class="story"><p>Small village</p><footer>Read more</footer></article></div>
+<div class="placed" id="long-copy"><article class="story"><p>A quiet harbour town with two markets, a museum and a long sandy beach</p><footer>Read more</footer></article></div>
+<article class="story" id="unclamped"><p>A quiet harbour town with two markets, a museum and a long sandy beach</p></article>
+<article class="story" id="empty-line"><p>First
+
+Third
+Fourth</p></article>
+<div class="save diagonal" id="diagonal">Save</div>
+<div class="placed" id="diagonal-copy"><div class="save diagonal">Save</div></div>
+<div class="save circular" id="circular">Save</div>
+<div class="placed" id="circular-copy"><div class="save circular">Save</div></div>
+<div id="nested"><div class="save diagonal">Save</div></div>
+<div class="placed" id="nested-copy"><div><div class="save diagonal">Save</div></div></div>
+<div id="mixed"><div></div></div>
 </html>

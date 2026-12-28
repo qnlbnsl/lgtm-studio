@@ -7485,8 +7485,9 @@ Found on 2026-12-27 in the reviews of the capture tool. State: open. Priority: P
 - A dashed border around a group of fields with a heading is drawn as a solid line.
 - An icon that refers to a shape elsewhere on the page is drawn empty.
 - A picture of more than about eight million pixels that leaves the page is stretched.
-- A text that is cut after a number of lines used to lose its three dots.
-  On 2026-12-28 the capture started keeping the visible lines of a clamped text run and drawing the ellipsis separately.
+- Since 2026-12-28, the capture keeps the visible lines of a single clamped text run and draws its ellipsis.
+  A clamped element that contains a `<span>`, `<b>` or `<br>` can still lose the ellipsis.
+  The ellipsis can also appear on the wrong side of right-to-left text.
 - A page that adds to the first of two neighbouring texts during the capture shows the addition behind the second one.
 - A placed search field that has the focus only on the page lacks the mark that empties it.
 
@@ -7524,3 +7525,29 @@ It appended each extra line above all the other children, including the border.
 It now puts the lines together at the position of the original text in the drawing order.
 Every deployment mode uses the same renderer.
 The samples named `bordered-lines` and `bordered-placed` check the component, a placed copy and a fresh copy.
+
+## 2771. A change in text length can move the footer of a placed component
+
+Found and fixed on 2026-12-28 during a review of the capture tool.
+An ellipsis has its own layer only when the text overflows.
+The editor stopped placing the whole copy when that layer appeared or disappeared.
+A shorter copy now hides the unused layer.
+A longer copy draws the ellipsis at the end of its text property when the component has no layer for it.
+The capture keeps the full text, but OpenPencil draws the property value, so the property holds the visible lines.
+The samples named `short-copy` and `long-copy` check both directions in the importer shared by all deployment modes.
+
+## 2772. A wider copy can stretch a diagonal or circular gradient
+
+Found and fixed on 2026-12-28 during a review of the capture tool.
+The editor stretched the gradient of the original component to fit the copy.
+It now uses the gradient measured on the copy, including on frames inside it.
+Opaque stops expressed as `color(...)` still need a picture because the editor blends their colours differently.
+The samples named `diagonal-copy`, `circular-copy`, `nested-copy` and `mixed` check the same behaviour in all deployment modes.
+
+## 2773. A paragraph can lose lines after the page switches off clamping
+
+Found and fixed on 2026-12-28 during a review of the capture tool.
+Chromium keeps the line limit in the computed style even when `display: block` disables it.
+The capture now checks the computed display before cutting the text.
+An empty last visible line also starts its ellipsis at the beginning of the line.
+The samples named `unclamped` and `empty-line` check the capture shared by all deployment modes.

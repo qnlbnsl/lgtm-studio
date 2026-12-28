@@ -412,13 +412,13 @@
     // An empty line has no letters to measure, only the distance between its neighbours.
     if (/^(pre|break)/.test(cs.whiteSpace) && pitch) for (let i = lines.length - 1; i > 0; i--) {
       const empty = Math.round((lines[i].top - lines[i - 1].top) / pitch) - 1;
-      for (let k = 0; k < empty; k++) lines.splice(i, 0, { ...lines[i], start: 0, end: -1 });
+      for (let k = 0; k < empty; k++) lines.splice(i, 0, { ...lines[i], start: 0, end: -1, right: lines[i].left, visible: false });
     }
     // A range also sees the lines hidden by a clamp. Chromium shapes the ellipsis
     // separately, so that the last letter cannot kern against it.
     const clamp = parseInt(cs.webkitLineClamp, 10), scale = scaleOf(el);
     let value, mark;
-    if (clamp > 0 && clamp < lines.length && cs.webkitBoxOrient === 'vertical') {
+    if (clamp > 0 && clamp < lines.length && cs.webkitBoxOrient === 'vertical' && ['flow-root', 'inline-block'].includes(cs.display)) {
       value = fix(shown.join(''));
       lines.length = clamp;
       const last = lines.at(-1);
@@ -931,6 +931,7 @@
       const at = stop[2] ? +stop[2] / 100 : !i ? 0 : i === parts.length - 1 ? 1 : NaN;
       if (!(at >= 0 && at <= 1) || i && at <= stops[i - 1].at) return null;
       stops.push({ at, color: color(stop[1]), opacity: 1 });
+      if (stop[1].startsWith('color(') && stops[i].color?.length === 7) return null;
     }
     // CSS interpolates premultiplied colours. A fade to transparent keeps the other
     // stop's RGB throughout, even when the computed transparent colour is black.
@@ -1090,8 +1091,10 @@
     function boxes(nodes, left, top) {
       return nodes.filter(n => !n.blank || values.has(plain(n.value))).map(n => {
         const box = { t: n.t, x: P(n.ax - left), y: P(n.ay - top), w: n.w, h: n.h, ...((n.bg || n.filled) && { filled: true }), ...pictureOf(n) };
+        if (n.t === 'frame' && n.gradients) box.gradients = n.gradients;
         if (n.t === 'text') {
           box.text = n.text;
+          if (n.name === 'ellipsis' && n.text === '…') box.ellipsis = true;
           // Only a property combines the pieces. The stored layer knows if it is bound.
           if (n.whole) {
             box.whole = boxes([n.whole], left, top)[0];
@@ -1113,7 +1116,8 @@
       const nodes = walk(el, { root: el, measuring: true, clip: null });
       const root = nodes.length === 1 ? nodes[0] : { ...abs(el.getBoundingClientRect()), children: nodes };
       // A component that is a picture itself is a frame that holds the picture.
-      return boxes(root.raster || nodes.length === 1 && root.t !== 'frame' ? [root] : root.children || [], root.ax, root.ay);
+      const children = root.raster || nodes.length === 1 && root.t !== 'frame' ? [root] : root.children || [];
+      return { boxes: boxes(children, root.ax, root.ay), ...(root.t === 'frame' && root.gradients && { gradients: root.gradients }) };
     } finally {
       values = saved;
       window.uiCapture.restore(before);
@@ -1310,11 +1314,11 @@
     const inst = !ctx.measuring && instances.get(el);
     if (inst) {
       const [shown, pictures] = instanceTexts(el, inst, ctx);
-      const boxes = instanceBoxes(el, inst);
+      const measured = instanceBoxes(el, inst);
       // The page can give the box round corners or a shadow of its own. The drawing compares them with those of the component.
       // The look is as the page shows it. The editor scales the whole component, including its own corners and shadows.
       const p = paintOf(el, cs, r), scale = scaleOf(el), look = { radius: p.radius, shadow: p.shadow, ground: !p.rasterBg && /^#[0-9a-f]{6}$/i.test(p.bg || '') ? p.bg : null };
-      return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, boxes, look,
+      return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, ...measured, look,
         ...(scale !== 1 && { scale }), ...(!natural(el) && { scaled: [0, 0, ...transformed(el)] }), ...shown, ...abs(r), absolute: abspos }, ...pictures];
     }
     if (tag === 'IMG') {

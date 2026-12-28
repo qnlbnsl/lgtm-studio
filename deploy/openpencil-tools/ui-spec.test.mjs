@@ -110,6 +110,26 @@ test('A later check accepts the ring that the page gives a placed component, and
   assert.match(problem(),/2 layers instead of 1/);
 });
 
+test('Only the generated ellipsis may disappear between a label and a footer',async()=>{
+  const {instanceBoxes}=await import('./ui-spec.mjs');
+  const {graph,add}=drawing();
+  const copy=add('i','page','INSTANCE','Card');
+  const label=add('a','i','TEXT','Label',{text:'Title',componentPropertyReferences:[{field:'TEXT'}]});
+  const mark=add('b','i','TEXT','ellipsis',{text:'…'});
+  const footer=add('c','i','TEXT','Footer',{text:'More'});
+  const line=text=>({...frame,t:'text',text});
+  const title=line('Title'), more=line('More'), dots={...line('…'),ellipsis:true,x:100,w:10};
+  const shorter=instanceBoxes(graph,copy,[title,more]);
+  assert.equal(shorter.matched.get(mark).hidden,true);
+  assert.equal(shorter.matched.get(footer),more);
+  assert.equal(instanceBoxes(graph,copy,[title,dots,more]).matched.get(mark),dots);
+  copy.childIds=['a','c'];
+  const longer=instanceBoxes(graph,copy,[title,dots,more]);
+  assert.deepEqual(longer.matched.get(label),{...title,text:'Title…',w:110});
+  assert.equal(longer.matched.get(footer),more);
+  assert.match(instanceBoxes(graph,copy,[title,line('…'),more]).problem,/Footer/);
+});
+
 test('Only a bound property joins the text pieces beside a link',async()=>{
   const {instanceBoxes}=await import('./ui-spec.mjs');
   const {graph,add}=drawing();
@@ -492,4 +512,8 @@ test('A gradient on the component itself keeps its name and requires a complete 
   assert.throws(()=>draw({color:'#2255bb'}),/background gradient/);
   assert.throws(()=>draw({...paint,points:[[0,0],[1],[2,3]]}),/gradient that cannot be drawn/);
   assert.throws(()=>draw({...paint,stops:paint.stops.toReversed()}),/background gradient/);
+  const placed = fields => renderSpec({...job,Capture:{script:{instances:[{key:'k'}]},
+    spec:{...frame,children:[{...frame,t:'instance',of:'k',...fields}]}}},button);
+  assert.throws(()=>placed({gradients:[{...paint,points:[]}]}),/gradient that cannot be drawn/);
+  assert.throws(()=>placed({boxes:[{...frame,gradients:[{...paint,stops:[]}]}]}),/gradient that cannot be drawn/);
 });

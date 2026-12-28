@@ -227,13 +227,22 @@ test('faithful drawings pass and faulty drawings do not', async t => {
       }
     }
   });
-  await t.test('a background has two editable paints and a hard stop stays a picture', () => {
+  await t.test('a background has two editable paints while hard stops and opaque mixed colours stay pictures', () => {
     const spec = right.find(i => i.component === 'glow').capture.spec;
     assert.deepEqual(spec.gradients.map(g => g.linear), [true, false]);
     assert.deepEqual(spec.gradients[1].points, [[240, -24], [580, -24], [240, 136]]);
     assert.deepEqual(spec.picture.pictures, []);
     assert.ok(!spec.image);
     assert.ok(right.find(i => i.component === 'bar').capture.spec.image);
+    assert.ok(right.find(i => i.component === 'mixed').capture.spec.children[0].image);
+  });
+  await t.test('a wider copy has its own gradient axes, including on a nested frame', () => {
+    for (const name of ['diagonal-copy', 'circular-copy', 'nested-copy']) {
+      const { capture, masters } = right.find(i => i.component === name);
+      const copy = capture.spec.children[0], master = masters[copy.of].spec;
+      const a = master.gradients ?? master.children[0].gradients, b = copy.gradients ?? copy.boxes[0].gradients;
+      assert.notDeepEqual(b[0].points, a[0].points);
+    }
   });
   await t.test('the clamp keeps the original value and draws a separate mark on the second line', () => {
     const spec = right.find(i => i.component === 'clamped').capture.spec;
@@ -241,6 +250,12 @@ test('faithful drawings pass and faulty drawings do not', async t => {
     assert.equal(words.value, 'Paper lanterns outdoors');
     assert.equal(words.text, 'Paper\nlanterns');
     assert.ok(Math.abs(mark.y - words.y - words.lh) < 0.001);
+  });
+  await t.test('a block keeps the third line and a clamped blank line starts with the mark', () => {
+    const block = right.find(i => i.component === 'unclamped').capture.spec;
+    assert.match(text(block, 'A quiet').text, /\nsandy beach$/);
+    const empty = right.find(i => i.component === 'empty-line').capture.spec;
+    assert.equal(text(empty, '…').x, text(empty, 'First').x);
   });
   await t.test('the capture keeps nothing of the page that the element covers', () => {
     const { spec: { picture } } = right.find(i => i.component === 'panel').capture, { w, h, data } = decode(Buffer.from(picture.backdrop, 'base64'));

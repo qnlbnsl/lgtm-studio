@@ -21,8 +21,18 @@ const files = new Map([
 ]);
 
 const label = (id, value) => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/text', defaults: [{ property: 'Label', value }] } });
+const stories = { short: 'Small village', long: 'A quiet harbour town with two markets, a museum and a long sandy beach' };
 export const samples = [
-  ...['glow', 'clamped', 'shortened', 'bordered-lines'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/details' } })),
+  ...['glow', 'clamped', 'shortened', 'bordered-lines', 'unclamped', 'empty-line', 'mixed'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/details' } })),
+  { component: 'clamped-property', state: 'default', script: { selector: '#long-copy article', route: '/details', defaults: [{ property: 'Text', value: stories.long }] } },
+  ...[['long', 'short'], ['short', 'long']].map(([master, copy]) => ({ component: copy + '-copy', state: 'default',
+    masters: { story: { selector: '#' + master + '-copy article', route: '/details', defaults: [{ property: 'Text', value: stories[master] }] } },
+    script: { selector: '#' + copy + '-copy', route: '/details', instances: [{ key: 'story', selector: '#' + copy + '-copy article', overrides: [{ property: 'Text', value: stories[copy] }] }] } })),
+  ...['diagonal', 'circular'].map(id => ({ component: id + '-copy', state: 'default',
+    masters: { save: { selector: '#' + id, route: '/details' } },
+    script: { selector: '#' + id + '-copy', route: '/details', instances: [{ key: 'save', selector: '#' + id + '-copy .save' }] } })),
+  { component: 'nested-copy', state: 'default', masters: { panel: { selector: '#nested', route: '/details' } },
+    script: { selector: '#nested-copy', route: '/details', instances: [{ key: 'panel', selector: '#nested-copy > div' }] } },
   { component: 'bordered-placed', state: 'default', masters: { list: { selector: '#bordered-lines', route: '/details' } },
     script: { selector: '#bordered-placed', route: '/details', instances: [{ key: 'list', selector: '#bordered-lines' }] } },
   ...['button', 'button-main', 'button-off', 'badge', 'face', 'icon', 'tab', 'meter', 'gauge', 'route', 'switch', 'card', 'toast', 'menu', 'dialog',
