@@ -37,10 +37,12 @@ export const samples = [
     script: { selector: '#signs-placed', route: '/text', instances: [['sign', 1, '🚀'], ['sign', 2, '🎉'], ['word', 3, '🚀 up'], ['word', 4, 'Shut']]
       .map(([key, nth, value]) => ({ key, selector: `#signs-placed > :nth-child(${nth})`, overrides: [{ property: 'Label', value }] })) } },
   ...['frames', 'frame-only', 'buttons', 'raised', 'fields-native', 'canvas', 'spinner', 'waves', 'machine', 'log', 'folded'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/native' } })),
-  ...['hidden-parts', 'scaled', 'zoomed', 'legends', 'arrows', 'cut', 'usage', 'times'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/parts' } })),
+  ...['hidden-parts', 'scaled', 'zoomed', 'legends', 'arrows', 'cut', 'usage', 'times', 'rings'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/parts' } })),
   // The line of a placed tab lies half on the border of the row that cuts it.
   { component: 'cut-placed', state: 'default', masters: { tab: { selector: '#tab-one a', route: '/parts', defaults: [{ property: 'Label', value: 'Design' }] } },
     script: { selector: '#cut-placed', route: '/parts', instances: [{ key: 'tab', selector: '#cut-placed a', overrides: [{ property: 'Label', value: 'Files' }] }] } },
+  { component: 'ring-placed', state: 'default', masters: { count: { selector: '#count-one span', route: '/parts', defaults: [{ property: 'Label', value: '3' }] } },
+    script: { selector: '#ring-placed', route: '/parts', instances: [{ key: 'count', selector: '#ring-placed span', overrides: [{ property: 'Label', value: '120' }] }] } },
   { component: 'buttons', state: 'hovered', script: { selector: '#buttons', route: '/native', hover: '#buttons :first-child' } },
   { component: 'native-page', state: 'default', script: { route: '/native' } },
   { component: 'page', state: 'default', script: {} },

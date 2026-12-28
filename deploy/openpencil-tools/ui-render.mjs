@@ -279,41 +279,6 @@ function corners(ck, renderer) {
   return () => { renderer.renderShapeUncached = own; };
 }
 
-// The ring around a box, which a page makes with a shadow without blur, is a layer over the box in the
-// drawing. A browser (Chromium's BoxPainterBase) paints it below an opaque box and lets it end one pixel
-// inside, so nothing behind the two shows between them. `drawn` keeps the rings that their box has painted.
-function rings(ck, renderer) {
-  const own = renderer.renderShapeUncached, drawn = new Set();
-  const line = n => n.type === 'FRAME' && n.name === 'ring' && n.visible && n.opacity === 1 && !n.fills.some(f => f.visible) && n.strokes.length === 1 &&
-    n.strokes[0].align === 'INSIDE' && (!n.strokes[0].type || n.strokes[0].type === 'SOLID') && !n.independentStrokeWeights ? n.strokes[0] : null;
-  renderer.renderShapeUncached = function (canvas, node, graph) {
-    if (drawn.has(node.id)) return;
-    const fill = node.fills.filter(f => f.visible).at(-1);
-    if (boxes.has(node.type) && fill?.type === 'SOLID' && fill.opacity === 1 && fill.color.a === 1) {
-      // A box that cuts what it holds has its ring beside it.
-      const beside = graph.getChildren(node.parentId), next = beside.slice(beside.findIndex(n => n.id === node.id) + 1);
-      const all = [...graph.getChildren(node.id).map(n => [n, n.x, n.y]), ...next.slice(0, [...next.map(line), null].indexOf(null)).map(n => [n, n.x - node.x, n.y - node.y])];
-      for (const [ring, x, y] of all) {
-        const s = line(ring), w = s?.weight, near = (a, b) => Math.abs(a - b) < 0.01;
-        if (!s || !near(x, -w) || !near(y, -w) || !near(ring.width, node.width + 2 * w) || !near(ring.height, node.height + 2 * w)) continue;
-        const paint = new ck.Paint();
-        paint.setAntiAlias(true);
-        paint.setColor(ck.Color4f(s.color.r, s.color.g, s.color.b, s.opacity));
-        canvas.save();
-        canvas.translate(x, y);
-        const outer = this.makeRRect(ring), inner = this.makeRRectWithSpread(ring, -w - 1);
-        if (node.width > 2 && node.height > 2) canvas.drawDRRect(outer, inner, paint);
-        else canvas.drawRRect(outer, paint);
-        canvas.restore();
-        paint.delete();
-        drawn.add(ring.id);
-      }
-    }
-    own.call(this, canvas, node, graph);
-  };
-  return () => { renderer.renderShapeUncached = own; };
-}
-
 /**
  * A PNG of `root`. `picture` says where the box of the captured element starts in the browser's
  * screenshot, how large the screenshot is, and what the page shows behind the element. Without it
@@ -343,8 +308,8 @@ export async function renderLayer(graph, root, picture) {
     if (ground) { canvas.drawImage(ground, 0, 0); ground.delete(); }
     paragraphs(ck, canvas);
     const restore = picture ? outlines(ck, canvas, renderer, picture.fonts) : () => {};
-    const plain = lines(ck, renderer), back = corners(ck, renderer), last = rings(ck, renderer);
-    try { renderer.renderSceneToCanvas(canvas, graph, page); } finally { last(); back(); plain(); restore(); }
+    const plain = lines(ck, renderer), back = corners(ck, renderer);
+    try { renderer.renderSceneToCanvas(canvas, graph, page); } finally { back(); plain(); restore(); }
     surface.flush();
     const image = surface.makeImageSnapshot();
     try { return Buffer.from(image.encodeToBytes()).toString('base64'); } finally { image.delete(); }

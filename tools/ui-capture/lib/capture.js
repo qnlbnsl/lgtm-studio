@@ -1012,8 +1012,9 @@
     if (!isFlex) paintOrder();
     // A ring without blur is a line around the box. The first shadow in the list is on top.
     const rings = (p.shadow || '').split(', ').filter((s) => /^0 0 0 [\d.]+ [#r]/.test(s)).reverse().map((s) => around(r, p, 0, +s.split(' ')[3], s.split(' ')[4], 'ring'));
+    const whole = p.shadow, focus = outline(el, cs, r);
     if (rings.length) p.shadow = p.shadow.split(', ').filter((s) => !/^0 0 0 [\d.]+ [#r]/.test(s)).join(', ') || null;
-    const ring = [...rings, ...outline(el, cs, r)];
+    let ring = [...rings, ...focus];
     if (!keep) {
       kids.push(...ring);
       for (const k of kids) if (abspos && !k.absolute && k.t !== 'text') k.absolute = k.absolute; // keep flags as they are
@@ -1071,6 +1072,15 @@
     }
     // Absolutely positioned children of the browser stay absolute in the design too.
     for (const k of kids) if (!k.absolute) k.absolute = !f.layout;
+    // Between an opaque box and a line around it, the page would show at the round corners. The browser paints such a
+    // ring below the box, and so does the design tool with a shadow of a box that cuts what it holds. A box that holds
+    // something at its corners keeps the line. A placed component can have either, so its measures need no line.
+    if (rings.length && !focus.length && !p.rasterBg && !f.raster && !f.native && /^#[0-9a-f]{6}$/i.test(f.bg || '')) {
+      const room = Math.max(0, ...(f.radius || [])) * 0.3, inner = (n) => (n.children || []).every(inner) && !n.shadow &&
+        [n.ax - f.ax, n.ay - f.ay, f.ax + f.w - n.ax - n.w, f.ay + f.h - n.ay - n.h].every((v) => v >= (n.t === 'text' ? -0.01 : room - 0.01));
+      if (ctx.measuring) ring = ring.map((n) => ({ ...n, unseen: true }));
+      else if (f.clip || kids.every(inner)) { f.shadow = whole; f.clip = true; ring = []; }
+    }
     // The design tool makes a shadow wider or narrower only when the box cuts what it holds.
     if (!f.clip && /(^|, )(inset )?\S+ \S+ \S+ (?!0 )\S+ [#r]/.test(f.shadow || '')) {
       const inside = (n) => n.ax >= f.ax - 0.01 && n.ay >= f.ay - 0.01 && n.ax + n.w <= f.ax + f.w + 0.01 && n.ay + n.h <= f.ay + f.h + 0.01 && !(n.shadow && !/inset/.test(n.shadow)) && (n.children || []).every(inside);

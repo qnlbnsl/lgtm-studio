@@ -27,6 +27,11 @@
   .tab { position: relative; display: flex; align-items: center; height: 37px; padding: 0 10px; font-weight: 500; }
   .tab::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; background: #1d2433; }
   .tabrow { display: flex; width: 220px; height: 38px; overflow: hidden; border-bottom: 1px solid #b9c1cf; }
+  .rings { display: flex; gap: 16px; background: #fff; }
+  .rings > *, .cut { width: 32px; height: 32px; border-radius: 9px; background: #2457d6; color: #fff; }
+  .rings .cut { overflow: hidden; box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.5); }
+  .rings .two { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #b3261e; }
+  .count { display: inline-block; padding: 2px 7px; border-radius: 99px; background: #b3261e; color: #fff; box-shadow: 0 0 0 2px #1d2433; }
   #usage { position: absolute; top: 1200.4375px; left: 20px; }
   #usage div { padding-top: 1.015625px; }
   #usage i { display: block; width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(#2457d6 25%, #dbe3d8 0); -webkit-mask: radial-gradient(circle, transparent 4px, #000 4.5px); }
@@ -47,6 +52,9 @@
   <div class="tabs"><b>Design</b><span>Files</span></div></div>
 <div id="tab-one" style="padding:0"><a class="tab">Design</a></div>
 <div id="cut-placed"><nav class="tabrow"><a class="tab">Files</a></nav></div>
+<div id="rings" class="rings"><div style="background:#fff"><div class="cut"></div></div><div class="two"></div></div>
+<div id="count-one" style="padding:4px"><span class="count" style="display:block">3</span></div>
+<div id="ring-placed"><span class="count">120</span></div>
 <div id="usage"><div data-name="a"><div data-name="b"><div data-name="c"><div data-name="d"><i></i></div></div></div></div></div>
 <div id="times" class="times"><time>08:55</time><span>A message whose time shows below the pointer</span></div>
 </html>
