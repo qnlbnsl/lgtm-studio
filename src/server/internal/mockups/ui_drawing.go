@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image/png"
 	"net/http"
 	"reflect"
@@ -54,6 +55,7 @@ type uiCapture struct {
 	Preview                        string               `json:"preview"`
 	State                          json.RawMessage      `json:"state"`
 	Instances                      []*pb.UiInstanceNode `json:"placements,omitempty"`
+	Layers                         map[string]string    `json:"layers,omitempty"`
 	Spec                           json.RawMessage      `json:"spec"`
 	Browser                        []byte               `json:"browser"`
 	Fonts                          json.RawMessage      `json:"fonts"`
@@ -86,6 +88,7 @@ type uiDrawing struct {
 	Moved                map[string][]string
 	Node, Snapshot       string
 	MissingDestinations  []string
+	Layers               map[string]string
 	Instances            []*pb.UiInstanceNode
 	Preserved, Recreated bool
 }
@@ -186,6 +189,65 @@ func sharedUIPath(ctx context.Context, q querier, c caller) (string, bool, error
 		return importpaths.DefaultDrawing, true, nil
 	}
 	return record.File, false, nil
+}
+
+type flowProblem string
+
+func (e flowProblem) Error() string { return string(e) }
+
+// The inventory and editor both use the saved node ID for a click. Only
+// directly drawn layers have entries in the capture's unique name index.
+func (j *uiJob) sourceNode(edit *pb.UiFlow) string {
+	if edit.LayerName != "" {
+		return j.Capture.Layers[edit.LayerName]
+	}
+	return edit.InstanceId
+}
+
+func (j *uiJob) planFlows(ctx context.Context, tx *store.Tx, c caller, extras *web.ImportExtras) error {
+	flow := j.Flow
+	if j.Kind != "screen" || len(flow.Links) < 1 || len(flow.Links) > 384 {
+		return flowProblem("Give a captured screen_key and between 1 and 384 links from that screen.")
+	}
+	seen := make(map[string]bool)
+	destinations := make(map[string]string)
+	for i, edit := range flow.Links {
+		if (edit.GetInstanceId() == "") == (edit.GetLayerName() == "") {
+			return flowProblem(fmt.Sprintf("For link %d, give either a unique layer_name on this page or a placed component's instance_id.", i+1))
+		}
+		source := j.sourceNode(edit)
+		if strings.TrimSpace(source) == "" {
+			return flowProblem(fmt.Sprintf("For link %d, name exactly one page layer with layer_name. %.80q is missing or ambiguous. Use a unique data-name or element ID, then recapture the page.", i+1, edit.LayerName))
+		}
+		if seen[source] || edit.Remove != (edit.DestinationKey == "") {
+			return flowProblem(fmt.Sprintf("For link %d, name each source once and give either destination_key or remove=true.", i+1))
+		}
+		seen[source] = true
+		if edit.Remove {
+			var recorded bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM ui_flows WHERE repository_id=$1 AND screen_key=$2 AND instance_id=$3)", c.repositoryID, j.Key, source).Scan(&recorded); err != nil {
+				return err
+			}
+			if !recorded {
+				return flowProblem(fmt.Sprintf("For link %d, name a source with a recorded click on this screen.", i+1))
+			}
+			continue
+		}
+		if node := destinations[edit.DestinationKey]; node != "" {
+			j.Links[source] = node
+			continue
+		}
+		dest, file, _, _, err := uiItem(ctx, tx, c.repositoryID, c.projectID, edit.DestinationKey, extras)
+		if err == errUIScope || err == nil && (dest.Route == "" || dest.NodeId == "" || file != j.Path) {
+			return flowProblem(fmt.Sprintf("For link %d, give the destination_key of a captured screen in this drawing.", i+1))
+		}
+		if err != nil {
+			return err
+		}
+		destinations[edit.DestinationKey] = dest.NodeId
+		j.Links[source] = dest.NodeId
+	}
+	return nil
 }
 
 func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.CallToolRequest) (*uiJob, error) {
@@ -339,25 +401,9 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 		}
 		job.Masters[inst.Key] = master.NodeId
 	}
-	if flow != nil && (flow.InstanceId == "" || item.Route == "" || flow.Remove != (flow.DestinationKey == "")) {
-		return nil, errInvalid
-	}
-	if flow != nil && !flow.Remove {
-		dest, file, _, _, err := uiItem(ctx, tx, c.repositoryID, c.projectID, flow.DestinationKey, extras)
-		if err != nil {
+	if flow != nil {
+		if err := job.planFlows(ctx, tx, c, extras); err != nil {
 			return nil, err
-		}
-		if dest.Route == "" || dest.NodeId == "" || file != job.Path {
-			return nil, errUIScope
-		}
-		job.Links[flow.InstanceId] = dest.NodeId
-	} else if flow != nil {
-		var recorded bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM ui_flows WHERE repository_id=$1 AND screen_key=$2 AND instance_id=$3)", c.repositoryID, job.Key, flow.InstanceId).Scan(&recorded); err != nil {
-			return nil, err
-		}
-		if !recorded {
-			return nil, errUIScope
 		}
 	} else if item.Route != "" {
 		rows, err := tx.Query(ctx, `SELECT f.instance_id,d.node_id,d.route,d.capture,d.inventory_project,d.cell,d.retired_project FROM ui_flows f JOIN ui_items d ON d.repository_id=f.repository_id AND d.item_key=f.destination_key WHERE f.repository_id=$1 AND f.screen_key=$2`, c.repositoryID, job.Key)
@@ -769,6 +815,9 @@ func uiWorkRefusal(err error) (*pb.CallToolResponse, error) {
 }
 
 func uiRefusal(err error) (*pb.CallToolResponse, error) {
+	if problem, ok := err.(flowProblem); ok {
+		return pencilRefusal(problem)
+	}
 	if failed, ok := err.(*uiPreviewFailure); ok {
 		return previewBlocked(failed.failure), nil
 	}
@@ -793,18 +842,23 @@ func saveUIDrawing(ctx context.Context, tx *store.Tx, repo string, j *uiJob, d u
 		if d.Preserved {
 			return nil, errPencilChanged
 		}
-		var err error
-		if f.Remove {
-			_, err = tx.Exec(ctx, "DELETE FROM ui_flows WHERE repository_id=$1 AND screen_key=$2 AND instance_id=$3", repo, j.Key, f.InstanceId)
-		} else {
-			_, err = tx.Exec(ctx, `INSERT INTO ui_flows(repository_id,screen_key,instance_id,destination_key) VALUES ($1,$2,$3,$4)
- ON CONFLICT(repository_id,screen_key,instance_id) DO UPDATE SET destination_key=excluded.destination_key`, repo, j.Key, f.InstanceId, f.DestinationKey)
+		result := &pb.AddUiFlowResult{}
+		for _, edit := range f.Links {
+			source := j.sourceNode(edit)
+			var err error
+			if edit.Remove {
+				_, err = tx.Exec(ctx, "DELETE FROM ui_flows WHERE repository_id=$1 AND screen_key=$2 AND instance_id=$3", repo, j.Key, source)
+			} else {
+				_, err = tx.Exec(ctx, `INSERT INTO ui_flows(repository_id,screen_key,instance_id,destination_key) VALUES ($1,$2,$3,$4)
+ ON CONFLICT(repository_id,screen_key,instance_id) DO UPDATE SET destination_key=excluded.destination_key`, repo, j.Key, source, edit.DestinationKey)
+			}
+			if err != nil {
+				return nil, err
+			}
+			result.Links = append(result.Links, &pb.UiFlowNode{SourceNodeId: source, DestinationNodeId: j.Links[source]})
 		}
-		if err != nil {
-			return nil, err
-		}
-		_, err = tx.Exec(ctx, `UPDATE ui_items SET snapshot=$3,interaction_ok=false,checked=false WHERE repository_id=$1 AND item_key=$2`, repo, j.Key, d.Snapshot)
-		return &pb.CallToolResponse{Result: &pb.CallToolResponse_AddUiFlow{AddUiFlow: &pb.AddUiFlowResult{InstanceId: f.InstanceId, DestinationNodeId: j.Links[f.InstanceId]}}}, err
+		_, err := tx.Exec(ctx, `UPDATE ui_items SET snapshot=$3,interaction_ok=false,checked=false WHERE repository_id=$1 AND item_key=$2`, repo, j.Key, d.Snapshot)
+		return &pb.CallToolResponse{Result: &pb.CallToolResponse_AddUiFlow{AddUiFlow: result}}, err
 	}
 	result := &pb.CaptureUiPageResult{NodeId: d.Node, DesignPath: j.Path, UsedFallback: j.fallback, PreservedEdit: d.Preserved, Recreated: d.Recreated, Instances: d.Instances}
 	if d.Preserved {
@@ -838,6 +892,17 @@ func saveUIDrawing(ctx context.Context, tx *store.Tx, repo string, j *uiJob, d u
 	}
 	j.Capture.Preserved, j.Capture.Recreated, j.Capture.Fallback = d.Preserved, d.Recreated, j.fallback
 	j.Capture.Instances = d.Instances
+	// Only offer layers with an unambiguous browser target. The editor can
+	// also contain generated paths and shadows absent from the capture.
+	if len(d.Layers) > 0 {
+		clicks := pageClicks(j.Capture.Spec)
+		j.Capture.Layers = make(map[string]string)
+		for name, id := range d.Layers {
+			if clicks[name] != "" {
+				j.Capture.Layers[name] = id
+			}
+		}
+	}
 	data, err := json.Marshal(j.Capture)
 	if err != nil {
 		return nil, err

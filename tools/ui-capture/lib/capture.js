@@ -1160,6 +1160,11 @@
   // The positions it reports still include the fraction.
   function walk(el, ctx) {
     const nodes = walkOne(el, ctx);
+    // Flattened elements yield their children's layers. Keep the innermost
+    // element for a click, including for text that has no box of its own.
+    if (ctx.locators?.has(el)) for (const n of nodes) {
+      if (n.t !== 'instance') n.click ??= ctx.locators.get(el);
+    }
     if (el.nodeType !== 1 || !nodes.length || !natural(el.parentElement)) return nodes;
     const cs = getComputedStyle(el), unscaled = natural(el);
     if (unscaled && cs.contentVisibility !== 'auto' && !/paint|strict|content/.test(cs.contain)) return nodes;
@@ -1891,7 +1896,7 @@
       if (opts.viewport) {
         const W = Math.max(innerWidth, document.documentElement.scrollWidth);
         const H = Math.max(innerHeight, document.documentElement.scrollHeight);
-        const ctx = { root: el, clip: { left: 0, right: W, top: 0, bottom: H }, floating: floating() };
+        const ctx = { root: el, clip: { left: 0, right: W, top: 0, bottom: H }, floating: floating(), locators: opts.locators };
         realise(el);
         const kids = walk(el, ctx);
         const bgc = color(getComputedStyle(el).backgroundColor) || color(getComputedStyle(document.documentElement).backgroundColor) || '#ffffff';

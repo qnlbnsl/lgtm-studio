@@ -548,11 +548,16 @@ message lgtm.link.v1.DecideUiRegionResult
   2 verdict lgtm.link.v1.UiVerdict
 message lgtm.link.v1.AddUiFlowRequest
   1 screen_key string
-  2 instance_id string
+  2 links lgtm.link.v1.UiFlow repeated
+message lgtm.link.v1.UiFlow
+  1 instance_id string
+  2 layer_name string
   3 destination_key string
   4 remove bool
 message lgtm.link.v1.AddUiFlowResult
-  1 instance_id string
+  1 links lgtm.link.v1.UiFlowNode repeated
+message lgtm.link.v1.UiFlowNode
+  1 source_node_id string
   2 destination_node_id string
 message lgtm.link.v1.FinishImportRequest
   1 session_report string

@@ -469,7 +469,19 @@ async function capture(script) {
     const loaded = faces.filter(face => fonts.has(face.url)).map(({ url, ...face }) => ({ ...face, data: fonts.get(url) }));
     const draw = () => root.evaluate((el, script) => {
       const lib = window.uiCapture;
-      if (!script.selector) return lib.node(el, { viewport: true });
+      if (!script.selector) {
+        // Index the page before capture inserts temporary elements for painting.
+        // The browser replays the click against this same unmodified structure.
+        const locators = new WeakMap([[el, 'body']]);
+        for (const parent of [el, ...el.querySelectorAll('*')]) {
+          let i = 0;
+          for (const child of parent.children) {
+            i++;
+            locators.set(child, child.id ? '#' + CSS.escape(child.id) : locators.get(parent) + '>:nth-child(' + i + ')');
+          }
+        }
+        return lib.node(el, { viewport: true, locators });
+      }
       const props = Object.fromEntries((script.defaults || []).map((t, i) => [t.property, i]));
       return lib.component(el, 'master', {}, props, Object.fromEntries((script.defaults || []).map(t => [t.property, t.value ?? '']))).spec;
     }, script);

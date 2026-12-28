@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -337,13 +338,16 @@ func (s *Service) checkGroup(ctx context.Context, l *uiList, parts []uiPart, bas
 	start := l.done()
 	if l.role == "builder" {
 		for _, p := range parts {
-			l.record(p.job.Key, nil)
+			l.record(p.job.Key, p.reply)
 		}
 		return nil
 	}
 	if capture {
 		for i := range parts {
 			p := &parts[i]
+			if p.reply != nil {
+				continue
+			}
 			var fresh uiPart
 			reply, e := s.listOperation(ctx, l, p.index, true, &fresh)
 			if e != nil {
@@ -449,6 +453,35 @@ func (s *Service) renderGroup(ctx context.Context, parts []uiPart, doc []byte, c
 	return result, updated, nil
 }
 
+func recreatedScreenNotice(ctx context.Context, tx *store.Tx, repo string, j *uiJob) (*pb.CallToolResponse, error) {
+	// Recreating a deleted frame drops all its outgoing clicks. Keep
+	// the repair notice in the receipt, even if the sweep restarts.
+	var data []byte
+	if e := tx.QueryRow(ctx, "SELECT capture FROM ui_items WHERE repository_id=$1 AND item_key=$2", repo, j.Key).Scan(&data); e != nil {
+		return nil, e
+	}
+	var previous struct{ Layers map[string]string }
+	if json.Unmarshal(data, &previous) != nil {
+		return nil, errUIScope
+	}
+	names := make(map[string]string)
+	for name, id := range previous.Layers {
+		names[id] = name
+	}
+	var lost []string
+	for _, links := range []map[string]string{j.Links, j.Deferred} {
+		for id := range links {
+			if name := names[id]; name != "" {
+				lost = append(lost, name)
+			} else {
+				lost = append(lost, id)
+			}
+		}
+	}
+	slices.Sort(lost)
+	return previewUnavailable(uiSentence("Studio recreated the missing screen. Use add_ui_flow to restore clicks from " + strings.Join(lost, ", ") + ".")), nil
+}
+
 // Each item has an intent and receipt. All receipts, item records and the
 // single conditional file replacement share the same commit boundary.
 func (s *Service) saveGroup(ctx context.Context, l *uiList, parts []uiPart, base, updated []byte, unchanged []string, recovered bool) error {
@@ -498,9 +531,18 @@ func (s *Service) saveGroup(ctx context.Context, l *uiList, parts []uiPart, base
 		}
 		for i := range parts {
 			p := &parts[i]
+			if p.drawing.Recreated && len(p.job.Links)+len(p.job.Deferred) > 0 {
+				p.reply, e = recreatedScreenNotice(ctx, tx, repo, &p.job)
+				if e != nil {
+					return e
+				}
+			}
 			reply, e := saveUIDrawing(ctx, tx, repo, &p.job, p.drawing)
 			if e != nil {
 				return e
+			}
+			if p.reply != nil {
+				reply = p.reply
 			}
 			if proto.Size(reply) > 60<<10 {
 				return errInvalid

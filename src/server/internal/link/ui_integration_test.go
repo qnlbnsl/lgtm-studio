@@ -114,7 +114,7 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 		m.captures++
 		landed := ex.Capture.Route
 		if len(ex.Capture.Clicks) > 0 {
-			if ex.Capture.Clicks[0] != "button >> nth=0" {
+			if ex.Capture.Clicks[0] != "button >> nth=0" && ex.Capture.Clicks[0] != "#menu" {
 				m.t.Fatal("wrong placement")
 			}
 			m.clicks++
@@ -123,6 +123,10 @@ func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request)
 			}
 		}
 		spec := map[string]any{"t": "frame"}
+		if ex.Capture.Route == "/" && ex.Capture.Selector == "" {
+			spec["children"] = []any{map[string]any{"t": "frame", "name": "menu", "click": "#menu",
+				"children": []any{map[string]any{"t": "text", "name": "Next"}}}}
+		}
 		if len(ex.Capture.Instances) > 0 {
 			spec["children"] = []any{map[string]any{"t": "instance", "of": ex.Capture.Instances[0].Key, "locator": "button >> nth=0"}}
 		}
@@ -222,7 +226,10 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 			if i > 0 {
 				node = fmt.Sprintf("1:%d", 10+i)
 			}
-			drawings = append(drawings, map[string]any{"node": node, "snapshot": "saved", "instances": nodes})
+			if m.missing {
+				node = "2:7"
+			}
+			drawings = append(drawings, map[string]any{"node": node, "snapshot": "saved", "instances": nodes, "recreated": m.missing})
 			checks = append(checks, map[string]any{"placement": true, "interaction": true, "renders": renders})
 		}
 		if m.checkLimit > 0 && len(checks) > m.checkLimit {
@@ -246,18 +253,21 @@ func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
 	} else {
 		node := "1:2"
 		var placements []*pb.UiInstanceNode
+		var layers map[string]string
 		if meta.Arguments.Kind == "screen" {
 			node = "1:3"
 			if meta.Arguments.Capture.Script.Route == "/next" {
 				node = "1:4"
-			} else {
+			} else if len(meta.Arguments.Capture.Script.Instances) > 0 {
 				placements = []*pb.UiInstanceNode{{Key: meta.Arguments.Capture.Script.Instances[0].Key, NodeId: "1:5"}}
+			} else {
+				layers = map[string]string{"menu": "1:6", "Next": "1:7"}
 			}
 		}
 		if m.missing {
 			node = "2:7"
 		}
-		data, _ := json.Marshal(map[string]any{"recreated": m.missing, "node": node, "snapshot": "saved", "instances": placements})
+		data, _ := json.Marshal(map[string]any{"recreated": m.missing, "node": node, "snapshot": "saved", "instances": placements, "layers": layers})
 		w.WriteField("result", string(data))
 		w.WriteField("document", fmt.Sprintf("drawing-%d", m.writes))
 	}
@@ -472,8 +482,8 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 			t.Fatal(reply)
 		}
 	}
-	flow := &pb.CallToolRequest{Tool: &pb.CallToolRequest_AddUiFlow{AddUiFlow: &pb.AddUiFlowRequest{ScreenKey: pages[0].Key, InstanceId: "1:5", DestinationKey: pages[1].Key}}}
-	if reply := call(uiLead, 12, flow); reply.GetAddUiFlow().GetDestinationNodeId() != "1:4" {
+	flow := &pb.CallToolRequest{Tool: &pb.CallToolRequest_AddUiFlow{AddUiFlow: &pb.AddUiFlowRequest{ScreenKey: pages[0].Key, Links: []*pb.UiFlow{{InstanceId: "1:5", DestinationKey: pages[1].Key}}}}}
+	if reply := call(uiLead, 12, flow); len(reply.GetAddUiFlow().GetLinks()) != 1 || reply.GetAddUiFlow().Links[0].DestinationNodeId != "1:4" {
 		t.Fatal(reply)
 	}
 	checkScreen := &pb.CallToolRequest{Tool: &pb.CallToolRequest_CheckUiItem{CheckUiItem: &pb.CheckUiItemRequest{Key: pages[0].Key}}}
@@ -503,11 +513,11 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	if reply := call(uiLead, 118, recapture); reply.GetCaptureUiPage() == nil {
 		t.Fatal(reply)
 	}
-	flow.GetAddUiFlow().Remove = true
+	flow.GetAddUiFlow().Links[0].Remove = true
 	if reply := call(uiLead, 109, flow); reply.GetRefusal() == nil {
 		t.Fatal("ambiguous deletion", reply)
 	}
-	flow.GetAddUiFlow().DestinationKey = ""
+	flow.GetAddUiFlow().Links[0].DestinationKey = ""
 	if reply := call(uiLead, 110, flow); reply.GetAddUiFlow() == nil {
 		t.Fatal("delete", reply)
 	}
@@ -569,5 +579,77 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	recreated := call(uiLead, 105, capture).GetCaptureUiPage()
 	if !recreated.GetRecreated() || recreated.NodeId != "2:7" {
 		t.Fatal("missing drawing", recreated)
+	}
+}
+
+func TestUIPageFlows(t *testing.T) {
+	for _, backend := range []string{"SQLite", "PostgreSQL"} {
+		t.Run(backend, func(t *testing.T) {
+			db, peer, call, _ := uiFixture(t, backend == "PostgreSQL")
+			inv := &pb.RecordUiInventoryRequest{Cell: "web", Screens: []*pb.UiScreen{
+				{SourcePath: "web/routes.ts", Route: "/", States: []string{"Home"}},
+				{SourcePath: "web/routes.ts", Route: "/next", States: []string{"Next"}},
+			}}
+			pages := call(uiLead, 1, &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordUiInventory{RecordUiInventory: inv}}).GetRecordUiInventory().GetItems()
+			if len(pages) != 2 {
+				t.Fatal("screen inventory")
+			}
+			for i, page := range pages {
+				cap := &pb.CaptureUiPageRequest{Key: page.Key, PreviewId: "preview", Script: &pb.UiPageScript{Route: page.Route}}
+				if r := call(uiLead, 2+i, &pb.CallToolRequest{Tool: &pb.CallToolRequest_CaptureUiPage{CaptureUiPage: cap}}); r.GetCaptureUiPage() == nil {
+					t.Fatal(r)
+				}
+			}
+			edit := func(n int, entries ...*pb.UiFlow) *pb.CallToolResponse {
+				return call(uiLead, n, &pb.CallToolRequest{Tool: &pb.CallToolRequest_AddUiFlow{AddUiFlow: &pb.AddUiFlowRequest{
+					ScreenKey: pages[0].Key, Links: entries,
+				}}})
+			}
+			menu := &pb.UiFlow{LayerName: "menu", DestinationKey: pages[1].Key}
+			next := &pb.UiFlow{LayerName: "Next", DestinationKey: pages[1].Key}
+			for i, invalid := range []*pb.UiFlow{menu, {LayerName: "Next", InstanceId: "1:5", DestinationKey: pages[1].Key}, {LayerName: "missing", DestinationKey: pages[1].Key}, {LayerName: "Next", DestinationKey: "unknown"}} {
+				if r := edit(10+i, menu, invalid); !strings.Contains(r.GetRefusal().GetSentence(), "link 2") || peer.writes != 2 {
+					t.Fatal("invalid batch", r, peer.writes)
+				}
+			}
+			if r := edit(20, menu, next).GetAddUiFlow(); len(r.GetLinks()) != 2 || r.Links[0].SourceNodeId != "1:6" || r.Links[1].SourceNodeId != "1:7" || peer.writes != 3 {
+				t.Fatal("batch", r, peer.writes)
+			}
+			check := &pb.CallToolRequest{Tool: &pb.CallToolRequest_CheckUiItem{CheckUiItem: &pb.CheckUiItemRequest{Key: pages[0].Key}}}
+			if r := call(uiLead, 21, check); !r.GetCheckUiItem().GetInteractionOk() || peer.clicks != 2 {
+				t.Fatal("each link must reach its own destination", r, peer.clicks)
+			}
+			peer.wrongDestination = true
+			if r := call(uiLead, 22, check); r.GetCheckUiItem() == nil || r.GetCheckUiItem().GetInteractionOk() {
+				t.Fatal("accepted wrong page", r)
+			}
+			if r := edit(23, &pb.UiFlow{LayerName: "menu", Remove: true}, &pb.UiFlow{LayerName: "Next", Remove: true}); len(r.GetAddUiFlow().GetLinks()) != 2 {
+				t.Fatal("remove", r)
+			}
+			if r := call(uiLead, 24, check); !r.GetCheckUiItem().GetInteractionOk() || peer.clicks != 3 {
+				t.Fatal("removed clicks still replay", r, peer.clicks)
+			}
+			if r := edit(25, menu, next); r.GetAddUiFlow() == nil {
+				t.Fatal(r)
+			}
+			peer.missing = true
+			list := func(n int, args string) string {
+				r := call(uiLead, n, &pb.CallToolRequest{Tool: &pb.CallToolRequest_Openpencil{Openpencil: &pb.OpenPencilRequest{
+					Operation: "call", Tool: "capture_ui_page", ArgumentsJson: args,
+				}}})
+				if r.GetRefusal() != nil {
+					t.Fatal(r)
+				}
+				return r.GetOpenpencil().GetResultJson()
+			}
+			list(26, fmt.Sprintf(`{"list_id":"restore","preview_id":"preview","states":[{"key":%q,"script":{"route":"/"}}]}`, pages[0].Key))
+			svc := mockups.New(mockups.Options{Store: db, Machines: peer, EditorToolsURL: "http://editor", EditorTransport: peer})
+			if _, err := svc.StepUILists(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if r := list(27, `{"list_id":"restore"}`); !strings.Contains(r, "menu") || !strings.Contains(r, "Next") || !strings.Contains(r, "add_ui_flow") {
+				t.Fatal("lost sources were not named", r)
+			}
+		})
 	}
 }

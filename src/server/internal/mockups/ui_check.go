@@ -597,6 +597,41 @@ type uiDestination struct {
 	state json.RawMessage
 }
 
+type clickLayer struct {
+	T, Name, Locator, Of, Click string
+	Children                    []clickLayer
+}
+
+// A text layer inside a frame inherits the click target of its nearest
+// element. Never choose between two layers with the same name.
+func pageClicks(spec json.RawMessage) map[string]string {
+	var page clickLayer
+	if json.Unmarshal(spec, &page) != nil {
+		return nil
+	}
+	clicks := make(map[string]string)
+	var collect func([]clickLayer, string)
+	collect = func(children []clickLayer, parent string) {
+		for _, n := range children {
+			if n.T == "instance" {
+				continue
+			}
+			click := n.Click
+			if click == "" {
+				click = parent
+			}
+			if _, duplicate := clicks[n.Name]; duplicate {
+				clicks[n.Name] = ""
+			} else {
+				clicks[n.Name] = click
+			}
+			collect(n.Children, click)
+		}
+	}
+	collect(page.Children, "")
+	return clicks
+}
+
 func (s *Service) uiInteractions(ctx context.Context, j *uiJob, live uiCapture) (bool, error) {
 	var err error
 	replay := func(script *pb.UiPageScript, want uiDestination) bool {
@@ -610,21 +645,20 @@ func (s *Service) uiInteractions(ctx context.Context, j *uiJob, live uiCapture) 
 	if len(j.destinations) == 0 {
 		return true, nil
 	}
-	var locators []string
-	var visit func(json.RawMessage) bool
-	visit = func(raw json.RawMessage) bool {
-		var n struct {
-			T, Locator, Of string
-			Children       []json.RawMessage
-		}
-		if json.Unmarshal(raw, &n) != nil {
-			return false
-		}
+	locators := make(map[string]string)
+	var root clickLayer
+	if json.Unmarshal(j.Capture.Spec, &root) != nil {
+		return false, nil
+	}
+	placed := 0
+	var visit func(clickLayer) bool
+	visit = func(n clickLayer) bool {
 		if n.T == "instance" {
-			if len(locators) >= len(j.Capture.Instances) || j.Capture.Instances[len(locators)].Key != n.Of || n.Locator == "" {
+			if placed >= len(j.Capture.Instances) || j.Capture.Instances[placed].Key != n.Of || n.Locator == "" {
 				return false
 			}
-			locators = append(locators, n.Locator)
+			locators[j.Capture.Instances[placed].NodeId] = n.Locator
+			placed++
 		}
 		for _, child := range n.Children {
 			if !visit(child) {
@@ -633,23 +667,28 @@ func (s *Service) uiInteractions(ctx context.Context, j *uiJob, live uiCapture) 
 		}
 		return true
 	}
-	if !visit(j.Capture.Spec) || len(locators) != len(j.Capture.Instances) {
+	if !visit(root) || placed != len(j.Capture.Instances) {
 		return false, nil
 	}
-	verified := 0
-	for i, inst := range j.Capture.Instances {
-		dest, ok := j.destinations[inst.NodeId]
-		if !ok {
-			continue
+	if len(j.Capture.Layers) > 0 {
+		// Look up the same name again so a reordered page never clicks the
+		// element that moved into the old position.
+		current := pageClicks(live.Spec)
+		for name, id := range j.Capture.Layers {
+			locators[id] = current[name]
+		}
+	}
+	for id, dest := range j.destinations {
+		if locators[id] == "" {
+			return false, nil
 		}
 		script := proto.Clone(j.Capture.Script).(*pb.UiPageScript)
-		script.Clicks = append(script.Clicks, locators[i])
+		script.Clicks = append(script.Clicks, locators[id])
 		script.Instances = nil
 		script.Hover, script.Focus = "", ""
 		if !replay(script, dest) {
 			return false, err
 		}
-		verified++
 	}
-	return verified == len(j.destinations), nil
+	return true, nil
 }
