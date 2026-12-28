@@ -67,7 +67,8 @@ func TestShippedImportAndCheckoutTools(t *testing.T) {
 		}
 	}
 	for _, id := range []string{"lead", "team-lead", "import-lead", "import-team-lead", "builder", "import-builder", "import-reviewer", "import-test-writer", repositoryAgent, ProfileProjectChat} {
-		check(id, id == "import-lead" || id == "import-team-lead", "record_ui_inventory", "capture_ui_page", "check_ui_item", "decide_ui_region", "add_ui_flow")
+		check(id, id == "import-lead" || id == "import-team-lead", "record_ui_inventory", "check_ui_item", "decide_ui_region", "add_ui_flow")
+		check(id, id == "import-lead" || id == "import-team-lead" || id == "import-builder", "capture_ui_page")
 		check(id, id == "lead" || id == "team-lead" || id == "import-lead" || id == "import-team-lead", "repair_checkout")
 	}
 	for _, id := range []string{"import-lead", "import-team-lead", "import-builder", "import-reviewer", "import-test-writer"} {
