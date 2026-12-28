@@ -486,8 +486,8 @@ async function capture(script) {
           // A screenshot stops at the page edge. Leave the missing pixels clear so
           // the editor fills the original box without enlarging the visible part.
           const { width, height } = clip;
-          if (shot.readUInt32BE(16) < width || shot.readUInt32BE(20) < height) {
-            if (tooLarge(width, height)) throw Error('raster');
+          // One that is too large to fill in stays as it was taken, and the check of the picture decides.
+          if (!tooLarge(width, height) && (shot.readUInt32BE(16) < width || shot.readUInt32BE(20) < height)) {
             const image = decode(shot), data = Buffer.alloc(width * height * 4);
             const x = Math.max(0, -clip.x), y = Math.max(0, -clip.y);
             for (let row = 0; row < image.h; row++) {

@@ -441,6 +441,17 @@ test('a frame below the viewport keeps its visible corner at the original size',
   await matchesBrowser({ component: 'low-frame', state: 'default', capture });
 });
 
+test('a very tall background in a scrolled box does not stop the page', async () => {
+  const html = '<style>body{margin:0}main{height:300px;width:200px;overflow:auto}div{height:20000px;background:linear-gradient(90deg,#274,#8bd)}</style><main><div></div></main>';
+  const capture = await studio({ capture: { route: '/' } }, () => ({
+    status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.from(html).toString('base64'),
+  }));
+  // Such a picture cannot be filled in. The page is still captured, and the check names the part.
+  const [row] = await replay([{ component: 'tall-background', state: 'default', capture }], { jobs: 1 });
+  assert.equal(row.placement, true, row.problem ?? row.error);
+  assert.deepEqual(row.regions.map(r => r.element), ['main']);
+});
+
 test('a scaled caption keeps the fractional width of its longest line', async () => {
   const item = await detail('small-caption');
   const [result] = await draw([item], { jobs: 1 });
