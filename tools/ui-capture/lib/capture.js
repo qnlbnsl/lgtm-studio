@@ -915,6 +915,8 @@
           box.trunc = n.trunc;
           if (n.text.includes('\n')) box.wrapped = n.text;
         }
+        // A page can hide the triangle of a component, or show one that the component does not have.
+        if (n.t === 'svg' && n.name === 'marker') box.picture = box.mark = true;
         if (n.letters || n.unseen) box.picture = true;
         if (n.children?.length) box.children = boxes(n.children, n.ax, n.ay);
         return box;
@@ -1036,9 +1038,7 @@
       const [shown, pictures] = instanceTexts(el, inst, ctx);
       const boxes = instanceBoxes(el, inst);
       // The page can give the box round corners or a shadow of its own. The drawing compares them with those of the component.
-      // A box with a shadow cuts what it holds. The line of a text may be a little higher than the box, its letters are not.
-      const p = paintOf(el, cs, r), within = (list, x, y) => (list || []).every((b) => { const more = b.t === 'text' ? 2 : 0.01; return x + b.x >= -0.01 && y + b.y >= -more && x + b.x + b.w <= r.width + 0.01 && y + b.y + b.h <= r.height + more && within(b.children, x + b.x, y + b.y); });
-      const look = { radius: p.radius, shadow: /^#[0-9a-f]{6}$/i.test(p.bg || '') && within(boxes, 0, 0) ? p.shadow : null };
+      const p = paintOf(el, cs, r), look = { radius: p.radius, shadow: p.shadow, ground: !p.rasterBg && /^#[0-9a-f]{6}$/i.test(p.bg || '') ? p.bg : null };
       return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, boxes, look, ...shown, ...abs(r), absolute: abspos }, ...pictures];
     }
     if (tag === 'IMG') {

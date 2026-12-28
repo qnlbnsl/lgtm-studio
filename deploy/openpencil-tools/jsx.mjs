@@ -4,7 +4,7 @@ const num = (n) => Math.round(n * 10000) / 10000;
 
 // The browser blurs a shadow with half of its radius, and the design tool with 0.43 of it. The first
 // shadow of a style sheet lies on top, and the first effect of a layer lies below the others.
-const blurred = (shadow) => shadow.split(', ').reverse().join(', ').replace(/((?:inset )?\S+ \S+ )(\S+)( \S+ [#r])/g, (_, before, blur, after) => before + num(blur * 0.5 / 0.43) + after);
+export const blurred = (shadow) => shadow.split(', ').reverse().join(', ').replace(/((?:inset )?\S+ \S+ )(\S+)( \S+ [#r])/g, (_, before, blur, after) => before + num(blur * 0.5 / 0.43) + after);
 
 // The lengths of a dash and of the space after it that a browser starts from. It fits them to the side, and the design
 // tool does so in its own way. A round dot is a dash without a length.
@@ -142,7 +142,6 @@ export function toJsx(n, inLayout = false) {
       if (!inLayout || n.absolute) p.push(`x={${num(n.x)}} y={${num(n.y)}}`);
       if (inLayout && n.absolute) p.push('position="absolute"');
       p.push(`w={${num(n.w)}} h={${num(n.h)}}`, ...corners(n));
-      if (n.shadow) p.push(`shadow=${q(blurred(n.shadow))} overflow="hidden"`);
       return `<Instance ${p.join(' ')} />`;
     }
     default: {

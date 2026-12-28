@@ -8,6 +8,7 @@ import { readFigFile } from '@open-pencil/core/io/formats/fig';
 import { parseColor } from '@open-pencil/scene-graph/color';
 import { ellipticalGradientTransform, linearGradientTransformFromAxes } from '@open-pencil/scene-graph/gradient';
 import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@open-pencil/scene-graph';
+import { parseCSSShadows } from '@open-pencil/scene-graph/css';
 import { setInstanceOverride } from '@open-pencil/scene-graph/instances/overrides';
 import { checkedRoots, backdropProblem, fitTextBox, flowSource, importedRoot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, ownLooks, renderSpec, replaceTree, snapshot, TreeProblem, wrappedText } from './ui-spec.mjs';
 import { renderLayer } from './ui-render.mjs';
@@ -69,6 +70,11 @@ function placeBoxes(graph, instance, boxes, measure) {
   const assignments = {...instance.componentPropertyAssignments};
   for (const [node,box] of matched) {
     let x = box.x;
+    if (box.hidden) {
+      graph.updateNode(node.id,{ visible:false });
+      setInstanceOverride(instance.instanceOverrides,instance.id,node.id,'visible',false);
+      continue;
+    }
     const fields = { width:box.w, height:box.h };
     if (graph.getNode(node.parentId).layoutMode!=='NONE') fields.layoutPositioning = 'ABSOLUTE';
     if (node.layoutMode!=='NONE') fields.primaryAxisSizing = fields.counterAxisSizing = 'FIXED';
@@ -83,11 +89,9 @@ function placeBoxes(graph, instance, boxes, measure) {
           if (ref.field==='TEXT' && Object.hasOwn(assignments,ref.propertyId)) assignments[ref.propertyId] = text;
         }
       }
-      // A page can give the one line of a text another height, and the letters stand in its middle.
-      const line = node.lineHeight?.value ?? node.lineHeight;
-      if (line>0 && Math.abs(node.height-line)<1 && !text.includes('\n') && Math.abs(box.h-line)>0.1 && box.h<1.7*line) {
-        fields.lineHeight = typeof node.lineHeight==='number' ? box.h : { ...node.lineHeight,value:box.h };
-      }
+      // A page can give the lines of a text another height, and the letters stand in its middle.
+      const line = node.lineHeight?.value ?? node.lineHeight, high = box.h/(box.wrapped ?? box.text ?? text).split('\n').length;
+      if (line>0 && Math.abs(high-line)>0.1) fields.lineHeight = typeof node.lineHeight==='number' ? high : { ...node.lineHeight,value:high };
       fields.textTruncation = box.trunc ? 'ENDING' : 'DISABLED';
       fields.maxLines = box.trunc ? 1 : null;
       if (!box.trunc && text) {
@@ -136,7 +140,7 @@ async function edit(graph,job,begin) {
         delete retained[source];
       }
     }
-    job.Capture.spec = ownLooks(graph,job.Capture.spec,masters);
+    job.Capture.spec = ownLooks(graph,job.Capture.spec,masters,parseCSSShadows);
     const { jsx,images,gradients,measurements } = renderSpec(job,masters);
     const before = new Set(graph.getPages(true).flatMap(page=>page.childIds));
     const figma = new FigmaAPI(graph);
@@ -191,7 +195,8 @@ async function edit(graph,job,begin) {
       sizeAutoResizingText(graph,label);
     }
     flushPendingLayout(graph);
-    for (const [i,boxes] of measurements.entries()) {
+    for (const [i,{ boxes,bare }] of measurements.entries()) {
+      if (bare) graph.updateNode(copies[i].id,{ effects:copies[i].effects.map(e => ({ ...e,visible:false })) });
       if (boxes) placeBoxes(graph,copies[i],boxes,measure);
     }
     const old = graph.getNode(id);
