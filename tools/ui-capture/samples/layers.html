@@ -49,6 +49,18 @@
   .parts .blue { border-bottom: 1px solid #2457d6; }
   .parts .none { border-bottom-style: hidden; }
   .parts .own { border: 1px solid #1d6843; }
+  .view { overflow: auto; scrollbar-width: none; }
+  .titled { border-collapse: collapse; }
+  .titled caption { padding: 2px; border: 3px solid #b3261e; }
+  .titled td { padding: 6px 12px; border-bottom: 1px solid #c9d3c5; }
+  .titled .edge { border: 2px solid #2457d6; }
+  .spanned { border-collapse: collapse; border: 4px solid #1d6843; }
+  .spanned td { height: 20px; padding: 4px 12px; }
+  .editor { position: relative; width: 120px; height: 60px; margin-bottom: 8px; background: #fff; outline: 2px solid #1d6843; outline-offset: -2px; }
+  .editor p { margin: 0; padding: 20px 0 0 40px; }
+  .editor .lines { position: relative; z-index: 0; height: 60px; }
+  .editor b, .editor i { position: absolute; z-index: 2; left: 0; top: 0; width: 30px; height: 60px; background: #e8ede5; }
+  .cut { overflow: hidden; }
   .free th { position: static; }
   .listed table { border-collapse: collapse; }
   .listed table td { border: 1px solid #2457d6; }
@@ -84,6 +96,11 @@
 <script>addEventListener('load', () => { document.getElementById('scroller').scrollTop = 14; });</script>
 <div id="faded" class="pad"><svg width="120" height="44" viewBox="0 0 120 44" fill="none" stroke="#1d2433" stroke-width="2"><g opacity="0.2"><path d="M4 8H116"/><g opacity="0.5"><path d="M4 20H116"/></g></g><g style="opacity:0.4"><path d="M4 32H116" opacity="0.5"/></g><path d="M4 40H116"/></svg></div>
 <div id="dotted" class="pad"><p style="margin:0;font-size:14px"><span style="text-decoration:underline dotted;text-underline-offset:3px">Dotted line</span> <span style="text-decoration:underline dotted 2px #b3261e;text-underline-offset:3px">wide</span></p></div>
+<div id="titled" class="pad"><table class="titled"><caption>Title</caption><colgroup><col><col class="edge"></colgroup><tbody><tr><td>First</td><td>12</td><td>4</td></tr><tr><td colspan="2">Second</td><td>5</td></tr></tbody></table></div>
+<div id="spanned" class="pad"><div class="view" style="height:60px"><table class="spanned"><tbody><tr><td rowspan="4">All</td><td>1</td></tr><tr><td>2</td></tr><tr><td>3</td></tr><tr><td>4</td></tr></tbody></table></div></div>
+<div id="stuck" class="pad"><div class="view" data-top="14" style="height:84px"><table class="listed"><thead><tr><th>Name</th><th>Runs</th></tr></thead><tbody><tr><td>First</td><td>12</td></tr><tr><td>Second</td><td>3</td></tr><tr><td>Third</td><td>8</td></tr><tr><td>Fourth</td><td>1</td></tr></tbody></table></div><div class="view" style="height:84px"><table class="listed"><thead><tr><th>Name</th><th>Runs</th></tr></thead><tbody><tr><td>First</td><td>12</td></tr><tr><td>Second</td><td>3</td></tr><tr><td>Third</td><td>8</td></tr><tr><td>Fourth</td><td>1</td></tr></tbody></table></div></div>
+<div id="focused" class="pad"><div class="editor"><div class="lines"><b>1</b><p>Line</p></div></div><div class="editor cut"><i>x</i><p>Line</p></div></div>
+<script>addEventListener('load', () => { for (const n of document.querySelectorAll('.view')) n.scrollTop = n.dataset.top ?? 34; });</script>
 <div id="headed" class="pad"><svg width="120" height="30" viewBox="0 0 120 30" fill="none" stroke="#778673" stroke-width="2" marker-end="url(#outer)"><defs><marker id="outer" markerUnits="userSpaceOnUse" viewBox="0 0 9 8" markerWidth="13.5" markerHeight="12" refX="8.5" refY="4" orient="auto"><path d="M0 0L9 4L0 8z" fill="#1d2433" stroke="none"/></marker></defs><path d="M10 15H100"/></svg></div>
 <div id="bordered" class="pad"><div class="holder bordered"><span class="avatar">M<i></i></span></div></div>
 <div id="sizes" class="pad"><div class="half"><b>Half as large <svg width="33" height="33" viewBox="0 0 24 24" fill="none" stroke="#1d6843" stroke-width="2"><path d="M4 5H20V16H4zM12 16V20M8 20H16"/></svg></b></div><p>Of the same size</p></div>
