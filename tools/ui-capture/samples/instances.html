@@ -111,3 +111,22 @@ second</div>
 </div>
 <button class="option" id="option">Enable</button>
 <div id="center-labels"><aside><div><span>Disabled</span><button class="option">Enable</button></div></aside></div>
+<style>
+#tickets { width:200px; padding:0; margin:0; counter-reset:ticket 3; list-style:none; }
+#tickets li { position:relative; padding-left:50px; counter-increment:ticket 2; }
+#tickets li::before { position:absolute; left:5px; content:"#" counter(ticket, upper-roman); }
+#bullets { margin:0; padding-left:28px; width:200px; }
+#bullets li:nth-child(even) { list-style-position:inside; }
+#bullets li:nth-child(3), #bullets li:nth-child(4) { list-style-type:square; }
+#bullets li:nth-child(5), #bullets li:nth-child(6) { list-style-type:circle; }
+</style>
+<ol id="tickets"><li>Spring</li><li hidden>Summer</li><li>Autumn</li></ol>
+<ul id="bullets"><li>River</li><li>Lake</li><li>Hill</li><li>Wood</li><li>Rain</li><li>Snow</li></ul>
+<div id="branch" style="width:80px;height:96px">
+  <svg width="64" height="90" stroke="#235485" fill="none">
+    <path d="M50 12H8V72H48"/>
+    <g transform="translate(12 42)">
+      <svg x="3" width="12" height="12" viewBox="2 4 24 24"><path stroke-width="2" d="M5 8L23 24H5Z"/></svg>
+    </g>
+  </svg>
+</div>

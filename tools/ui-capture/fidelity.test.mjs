@@ -514,3 +514,22 @@ test('a sharp inner shadow leaves the border around a mark', async () => {
 test('a centred label and its placed button keep the same baseline', async () => {
   await matchesBrowser(await detail('center-labels', 'button', '#option'));
 });
+
+test('a counter in generated text follows the visible items', async () => {
+  const item = await detail('tickets');
+  await matchesBrowser(item);
+  const labels = all(item.capture.spec).filter(n => n.name === 'pseudo::before');
+  assert.deepEqual(labels.map(n => all(n).map(c => c.text).join('')), ['#V', '#VII']);
+});
+
+test('inside and outside bullets stand beside the first word', async () => {
+  const item = await detail('bullets');
+  await matchesBrowser(item);
+  assert.equal(all(item.capture.spec).filter(n => n.name === 'marker').length, 6);
+});
+
+test('a nested icon keeps its view box separate from the outer line', async () => {
+  const item = await detail('branch');
+  await matchesBrowser(item);
+  assert.ok(all(item.capture.spec).some(n => n.t === 'svg'));
+});

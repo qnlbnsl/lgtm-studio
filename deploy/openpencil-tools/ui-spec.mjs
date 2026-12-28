@@ -556,8 +556,8 @@ function instanceTextProblem(graph, instance, spec, matched) {
 
 // Keep the alignment point fixed when either font needs a wider box.
 export function fitTextBox(box, align, width, scale = 1) {
-  // A reduced label also has to fit when the renderer shapes it at its original size.
-  if (scale < 1) width = Math.max(width, Math.ceil(box.w / scale) * scale);
+  // A label that the page shows smaller or larger also has to fit when the renderer shapes it at its original size.
+  if (scale !== 1) width = Math.max(width, Math.ceil(box.w / scale) * scale);
   if (width <= box.w) return box;
   const side = align==='center' ? 0.5 : align==='end' || align==='right' ? 1 : 0;
   return { ...box, x:box.x-(width-box.w)*side, w:width };

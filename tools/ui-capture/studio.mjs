@@ -59,6 +59,31 @@ async function launch() {
   send(problem);
 }
 
+// The style gives the counter expression. Chromium's layout holds the text it actually painted.
+async function readCounters(page, root) {
+  const before = await root.evaluate(el => window.uiCapture.markCounters(el));
+  if (before === null) return;
+  const session = await page.context().newCDPSession(page);
+  try {
+    const { documents: [{ nodes, layout }], strings } = await session.send('DOMSnapshot.captureSnapshot', { computedStyles: [] });
+    const key = strings.indexOf('data-uic-counter'), labels = Object.create(null);
+    for (const [i, node] of layout.nodeIndex.entries()) {
+      const name = strings[nodes.nodeName[node]], text = strings[layout.text[i]];
+      if (!text || name !== '::before' && name !== '::after') continue;
+      const attrs = nodes.attributes[nodes.parentIndex[node]], index = attrs.findIndex((v, j) => j % 2 === 0 && v === key);
+      if (index < 0) continue;
+      const label = labels[strings[attrs[index + 1]]] ??= {}, side = name.slice(2);
+      (label[side] ??= []).push(text);
+    }
+    await page.evaluate(labels => {
+      for (const el of document.querySelectorAll('[data-uic-counter]')) window.uiCapture.counters.set(el, labels[el.dataset.uicCounter]);
+    }, labels);
+  } finally {
+    await session.detach();
+    await page.evaluate(n => window.uiCapture.restore(n), before);
+  }
+}
+
 // The picture of one element: its box, with the room that its own shadow and outline need. A second
 // picture without the element is what shows through and around it, so the comparison can put
 // the drawing on the same background instead of guessing a colour.
@@ -418,6 +443,7 @@ async function capture(script) {
     }))) return { tooLarge:true };
     // The program may have put more texts on the page since it was frozen.
     await page.evaluate(() => window.uiCapture.join());
+    await readCounters(page, root);
     const taken = screen ? { shot: await page.screenshot({ fullPage: true }) } : await element(page, root);
     if (!taken) return { tooLarge:true };
     const { shot, picture } = taken;
