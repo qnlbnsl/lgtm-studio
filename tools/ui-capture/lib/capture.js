@@ -312,7 +312,7 @@
       if (last && last.to === i && Math.abs(last.top - r.top) < 1 && r.left >= last.left) Object.assign(last, { to: i + c.length, text: last.text + c, right: r.right });
       else pictures.push({ to: i + c.length, text: c, left: r.left, right: r.right, top: r.top, bottom: r.bottom });
     }
-    let cur = null, part = null;
+    let wide, cur = null, part = null, space = null;
     for (let i = 0; i < raw.length; i++) {
       range.setStart(at[i][0], at[i][1]); range.setEnd(at[i][0], at[i][1] + 1);
       const rs = range.getClientRects();
@@ -321,9 +321,14 @@
       if (rc.width === 0 && rc.height === 0) continue;
       if (/\s/.test(raw[i]) && rc.width < 0.5 && cur) continue;
       // The spaces around a run are not in its text, so they are not in its box either.
-      if (!keep && /\s/.test(raw[i])) continue;
+      if (!keep && /\s/.test(raw[i])) { space = rc; continue; }
+      // The browser says where a letter starts in whole steps of 1/64 pixel and drops the rest. The room of a space before
+      // the first letter is known more exactly, and the rest decides on which quarter of a pixel a letter is drawn.
+      const before = space && Math.abs(space.top - rc.top) < 0.5 && space.width > 0 && space;
+      space = null;
       if (!cur || rc.top > cur.top + rc.height * 0.5 || rc.bottom < cur.top + rc.height * 0.2) {
-        cur = { start: i, end: i, left: rc.left, right: rc.right, top: rc.top, bottom: rc.bottom };
+        const exact = before && before.left + (wide ??= advances(cs, [' '.repeat(256)])[0] / 256);
+        cur = { start: i, end: i, left: exact > rc.left && exact < rc.left + 1 / 64 ? exact : rc.left, right: rc.right, top: rc.top, bottom: rc.bottom };
         lines.push(cur);
       } else {
         cur.end = i; cur.left = Math.min(cur.left, rc.left); cur.right = Math.max(cur.right, rc.right);
@@ -817,15 +822,27 @@
     const k = scaleOf(el), [across, down] = scalesOf(el), short = Math.min(r.width, r.height);
     const radius = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map((c) => cs['border' + c + 'Radius']).map((v) => Math.min((parseFloat(v) || 0) * (/^[\d.]+%/.test(v) ? short / 100 : Math.min(across, down)), short / 2));
     if (across !== 1 || down !== 1) for (const side in bw) bw[side] = R(bw[side] * (/[lr]/.test(side) ? across : down));
+    // Dashes and dots. The design tool has one kind of line and one colour for all sides of a box.
+    const broken = Object.fromEntries(Object.keys(bw).map((k) => [k, !plain && bw[k] ? /^(dashed|dotted)$/.exec(cs['border' + halves[k] + 'Style'])?.[0] ?? null : null]));
+    const kinds = new Set(Object.keys(bw).filter((k) => bw[k]).map((k) => broken[k])), mixed = kinds.size > 1, [dash] = kinds;
     return {
       bg, rasterBg: bi, shadow: shadows(cs.boxShadow, k, across, down), radius: radius.some((v) => v) ? radius.map(R) : plain ? [1, 1, 1, 1] : null,
-      border: hasB ? { w: bw, color: (bw.t && bc.t) || (bw.r && bc.r) || (bw.b && bc.b) || (bw.l && bc.l) || bcol } : null,
-      colors: !plain && ['t', 'r', 'b', 'l'].some((k) => bw[k] && (bc[k] !== shown[0] || inner[k] !== shown[0])) ? [bc, inner] : null,
+      border: hasB ? { w: bw, color: (bw.t && bc.t) || (bw.r && bc.r) || (bw.b && bc.b) || (bw.l && bc.l) || bcol, ...(dash && !mixed && { dash }) } : null, broken,
+      colors: !plain && (mixed || ['t', 'r', 'b', 'l'].some((k) => bw[k] && (bc[k] !== shown[0] || inner[k] !== shown[0]))) ? [bc, inner] : null,
     };
   }
   // A border whose sides have several colours, as one shape for each run of sides of the same colour. The browser
   // cuts two sides apart on the line from the outer corner to the inner one. `gap` is a part of the upper side without a border.
-  function sides(r, { border: { w }, radius, colors: [outer, inner] }, gap = null) {
+  function sides(r, { border: { w }, radius, broken, colors: [outer, inner] }, gap = null) {
+    const groups = new Map(), names = ['t', 'r', 'b', 'l'], dashed = names.filter((k) => !gap && w[k] && broken?.[k]);
+    if (dashed.length) {
+      // Each kind of dashes is a box with only these sides, and the solid sides are a shape.
+      for (const k of dashed) { const key = broken[k] + outer[k]; groups.set(key, [...groups.get(key) ?? [], k]); }
+      const rest = [outer, inner].map((list) => ({ ...list, ...Object.fromEntries(dashed.map((k) => [k, null])) }));
+      return [...(names.some((k) => w[k] && rest[0][k]) ? sides(r, { border: { w }, radius, colors: rest }) : []),
+        ...[...groups.values()].map((own) => ({ t: 'frame', name: 'border', ...abs(r), children: [], absolute: true, bg: null, raster: null, shadow: null, radius, opacity: 1, clip: false, layout: null,
+          border: { w: Object.fromEntries(names.map((k) => [k, own.includes(k) ? w[k] : 0])), color: outer[own[0]], dash: broken[own[0]] } }))];
+    }
     const left = Math.round(r.left + scrollX), top = Math.round(r.top + scrollY), W = Math.round(r.right + scrollX) - left, H = Math.round(r.bottom + scrollY) - top;
     if (['t', 'r', 'b', 'l'].every((k) => !w[k] || outer[k] === inner[k])) return [ring(left, top, W, H, w, radius, outer, gap)];
     const half = { t: Math.min(w.t, Math.ceil(w.t / 2)), r: Math.floor(w.r / 2), b: Math.floor(w.b / 2), l: Math.min(w.l, Math.ceil(w.l / 2)) }, rest = Object.fromEntries(Object.keys(w).map((k) => [k, w[k] - half[k]]));
@@ -1104,7 +1121,8 @@
       for (const [side, k, box] of [['Top', 't', [ax, ay - w.t / 2, r.width, w.t]], ['Bottom', 'b', [ax, ay + r.height - w.b / 2, r.width, w.b]],
         ['Left', 'l', [ax - w.l / 2, ay, w.l, r.height]], ['Right', 'r', [ax + r.width - w.r / 2, ay, w.r, r.height]]]) {
         if (w[k]) (ctx.lines ?? kids).push({ t: 'frame', name: 'border ' + side.toLowerCase(), ax: box[0], ay: box[1], w: box[2], h: box[3], children: [], absolute: true,
-          bg: color(cs['border' + side + 'Color']), raster: null, shadow: null, radius: null, border: null, opacity: 1, clip: false, layout: null });
+          bg: p.broken[k] ? null : color(cs['border' + side + 'Color']), raster: null, shadow: null, radius: null, opacity: 1, clip: false, layout: null,
+          border: p.broken[k] ? { w: { t: 0, r: 0, b: 0, l: 0, [k]: w[k] }, color: color(cs['border' + side + 'Color']), dash: p.broken[k] } : null });
       }
       p.border = null;
     }
@@ -1121,7 +1139,12 @@
       // The picture of a gradient holds the colour under it.
       if (!p.rasterBg) p.bg = p.shadow = p.radius = null;
       p.border = null;
-    } else if (edged) { kids.unshift(...sides(r, p)); p.border = null; }
+    } else if (edged) {
+      // A box that cuts what it holds cuts it at the inner edge of the border, so the border lies above it.
+      if (clips) kids.push(...sides(r, p).map((n) => ({ ...n, paint: 1e9 })));
+      else kids.unshift(...sides(r, p));
+      p.border = null;
+    }
     if (cs.display === 'list-item') kids.push(...marker(el, cs, r));
     const keep = visual || clips || isFlex && kids.length > 1 || tag === 'BUTTON' || tag === 'INPUT' || el === ctx.root || el.hasAttribute('data-name');
     const paintOrder = () => { if (kids.some((k) => k.paint)) { const order = new Map(kids.map((k, i) => [k, i])); kids.sort((a, b) => ((a.paint || 0) - (b.paint || 0)) || order.get(a) - order.get(b)); } };
@@ -1235,13 +1258,13 @@
       const own = { ...p, radius: [2.5, 2.5, 2.5, 2.5] };
       return [...(cs.colorScheme.includes('dark') ? [] : [around(r, own, off, 1, '#ffffff', 'outline')]), around(r, own, off - 2, 2, c, 'outline')];
     }
-    return [around(r, p, off, w, c, 'outline')];
+    return [around(r, p, off, w, c, 'outline', /^(dashed|dotted)$/.exec(cs.outlineStyle)?.[0])];
   }
-  function around(r, p, off, w, c, name) {
+  function around(r, p, off, w, c, name, dash) {
     const out = off + w;
     return { t: 'frame', name, ax: r.left + scrollX - out, ay: r.top + scrollY - out, w: r.width + 2 * out, h: r.height + 2 * out,
       children: [], absolute: true, bg: null, raster: null, shadow: null, radius: p.radius ? p.radius.map((v) => v ? R(v + out) : 0) : null,
-      border: { w: { t: w, r: w, b: w, l: w }, color: c }, opacity: 1, clip: false, layout: null };
+      border: { w: { t: w, r: w, b: w, l: w }, color: c, ...(dash && { dash }) }, opacity: 1, clip: false, layout: null };
   }
 
   // The two numbers of every item of a list: the browser's own, and the one of `counter(list-item)`. In Chromium

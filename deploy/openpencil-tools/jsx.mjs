@@ -17,6 +17,11 @@ function frameProps(n, inLayout, rasterOk) {
     p.push(`stroke=${q(color)} strokeAlign="inside"`);
     if (w.t === w.r && w.r === w.b && w.b === w.l) p.push(`strokeWidth={${w.t}}`);
     else p.push(`strokeWeights={{ top: ${w.t}, right: ${w.r}, bottom: ${w.b}, left: ${w.l} }}`);
+    // The lengths that a browser starts from. It fits them to the side, and the design tool does so in its own way.
+    const wide = Math.max(w.t, w.r, w.b, w.l);
+    const dash = { dashed: wide < 3 ? [3 * wide, 2 * wide] : [2 * wide, wide], dotted: wide > 3 ? [0, 2 * wide] : [wide, wide] }[n.border.dash];
+    // The line has the dashes on the screen, and the file keeps those of the layer.
+    if (dash) p.push(`strokeDash={[${dash}]} dashPattern={[${dash}]}${dash[0] ? '' : ' strokeCap="round"'}`);
   }
   if (n.radius) {
     const [tl, tr, br, bl] = n.radius;

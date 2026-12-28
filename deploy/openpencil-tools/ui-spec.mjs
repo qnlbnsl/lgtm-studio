@@ -84,6 +84,7 @@ export function renderSpec(job, masters) {
       if (v != null) valid(Number.isFinite(v) && Math.abs(v) <= 1e6, 'has the impossible measure ' + v);
     }
     valid(typeof n.name === 'string' && n.w >= 0 && n.h >= 0, `has the impossible size ${n.w} by ${n.h}`);
+    if (n.border?.dash) valid(['dashed','dotted'].includes(n.border.dash), 'has the unknown border ' + n.border.dash);
     if (n.t === 'svg') vector(n.markup);
     if (n.gradients) {
       for (const g of n.gradients) valid(typeof g.color === 'string' || g.stops.length && g.points.length === 3 && g.stops.every(s => typeof s.color === 'string') &&

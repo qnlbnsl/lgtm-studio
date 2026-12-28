@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Lines that are not solid, the browser's own signs, and letters beside other letters</title>
+<style>
+  @font-face { font-family: Inter; src: url(/fonts/inter.woff2) format("woff2"); font-weight: 100 900; }
+  @font-face { font-family: Mono; src: url(/fonts/mono.woff2) format("woff2"); font-weight: 100 800; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px; font: 13px/1.45 Inter; color: #1d2433; background: #fff; }
+  body > div { width: max-content; margin-bottom: 24px; padding: 12px; background: #f7f9f5; }
+  .dashes { display: grid; grid-template-columns: repeat(4, 121px); gap: 10px; }
+  .dashes > * { height: 44px; border: 1px dashed #5b6475; }
+  #dash-table td { padding: 6px 10px; border-bottom: 1px dashed #5b6475; }
+  #after-bold p { margin: 0 0 4px; font-size: 12.7px; } #after-bold code { font: 12px Mono; }
+  .chip { display: inline-block; padding: 3px 10px; border: 1px dashed #5b6475; border-radius: 99px; }
+</style>
+<div id="dashes" class="dashes"><p></p><p style="border-width:2px"></p><p style="border-width:4px"></p><p style="border-width:3px;width:78px"></p>
+  <p style="border-radius:8px"></p><p style="border-width:2px;border-radius:8px;background:#fff"></p><p style="border:2px dashed rgba(36,87,214,0.4);border-radius:10px"></p><p style="border-radius:10px"></p>
+  <p style="border-width:0 0 1px"></p><p style="border-width:0 0 2px;border-radius:8px"></p><p style="border-width:2px 0 0 1px"></p><p style="border-width:1px 3px"></p>
+  <p style="border:1px solid #5b6475;border-bottom-style:dashed"></p><p style="border:1px solid #b3261e;border-top:1px dashed #5b6475"></p><p style="border-width:0 1px 1px;border-radius:9px"></p><p style="border-radius:16px"></p><p style="border-radius:99px;height:26px;width:87px"></p><p style="border-radius:99px;height:33px;width:60px"></p></div>
+<div id="dots" class="dashes"><p style="border-style:dotted"></p><p style="border:2px dotted #5b6475;width:120px"></p><p style="border:3px dotted #5b6475"></p><p style="border:5px dotted #5b6475"></p>
+  <p style="border-style:dotted;border-radius:8px"></p><p style="border:2px dotted #5b6475;border-radius:8px"></p><p style="border:4px dotted #5b6475;border-radius:12px"></p><p style="border:0;border-bottom:2px dotted #5b6475;width:119px"></p></div>
+<div id="dash-table"><table style="border-collapse:collapse;width:300px"><tr><td>First design</td><td>1 hour ago</td></tr><tr><td>Second design</td><td>2 hours ago</td></tr></table></div>
+<div id="dash-focus"><div style="width:120px;height:30px;background:#fff;border-radius:6px;outline:2px dashed #2457d6;outline-offset:3px"></div></div>
+<div id="accent-list" style="width:240px;height:70px;padding:0;overflow:hidden;border:1px solid #b9c1cf;border-left:3px solid #2457d6"><p style="margin:0;height:120px;background:#dbe3d8">A list with one side of another colour</p></div>
+<div id="dash-list" style="width:240px;height:70px;overflow:auto;border:1px dashed #5b6475;border-radius:8px"><p style="margin:0;height:120px;width:215px;background:#dbe3d8">A list that is longer than its box</p></div>
+<div id="after-bold"><p><b>Wide MiB KiB Review</b> · settle it in july</p>
+  <p><b>Question Notes</b> · little illness</p>
+  <p><b>KiB</b> · tall trees</p>
+  <p><b>1200</b> · settle it in july</p>
+  <p><b>Question Notes</b> · little illness</p>
+  <p><b>Files 512 Fields</b> · following lines</p>
+  <p><b>Milestones MiB All</b> · allow all files</p>
+  <p><b>Owner Files 512</b> · change the plan</p>
+  <p><b>Milestones Rows Owner</b> · use the plan</p>
+  <p><b>Wide Plan Notes</b> · load larger results</p>
+  <p>Open <i>a new</i> file, <b>then</b>
+  call it off <code>title</code> if it is ill</p></div>
+<div id="chip-one" style="padding:4px"><span class="chip">Draft</span></div>
+<div id="dash-placed" style="width:170px"><span class="chip">Waiting</span> <span class="chip">Off</span></div>
+</html>

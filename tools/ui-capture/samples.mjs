@@ -9,6 +9,7 @@ const files = new Map([
   ['/text', ['samples/text.html', 'text/html; charset=utf-8']],
   ['/native', ['samples/native.html', 'text/html; charset=utf-8']],
   ['/parts', ['samples/parts.html', 'text/html; charset=utf-8']],
+  ['/lines', ['samples/lines.html', 'text/html; charset=utf-8']],
   ['/floating', ['samples/floating.html', 'text/html; charset=utf-8']],
   ['/dialogs', ['samples/dialogs.html', 'text/html; charset=utf-8']],
   ['/layers', ['samples/layers.html', 'text/html; charset=utf-8']],
@@ -41,6 +42,9 @@ export const samples = [
       .map(([key, nth, value]) => ({ key, selector: `#signs-placed > :nth-child(${nth})`, overrides: [{ property: 'Label', value }] })) } },
   ...['frames', 'frame-only', 'buttons', 'raised', 'fields-native', 'canvas', 'spinner', 'waves', 'machine', 'log', 'folded'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/native' } })),
   ...['hidden-parts', 'scaled', 'zoomed', 'legends', 'arrows', 'cut', 'usage', 'times', 'rings'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/parts' } })),
+  ...['dashes', 'dots', 'dash-list', 'dash-focus', 'dash-table', 'accent-list', 'after-bold'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/lines' } })),
+  { component: 'dash-placed', state: 'default', masters: { chip: { selector: '#chip-one span', route: '/lines', defaults: [{ property: 'Label', value: 'Draft' }] } },
+    script: { selector: '#dash-placed', route: '/lines', instances: [['Waiting', 1], ['Off', 2]].map(([value, nth]) => ({ key: 'chip', selector: `#dash-placed span:nth-child(${nth})`, overrides: [{ property: 'Label', value }] })) } },
   // The line of a placed tab lies half on the border of the row that cuts it.
   { component: 'cut-placed', state: 'default', masters: { tab: { selector: '#tab-one a', route: '/parts', defaults: [{ property: 'Label', value: 'Design' }] } },
     script: { selector: '#cut-placed', route: '/parts', instances: [{ key: 'tab', selector: '#cut-placed a', overrides: [{ property: 'Label', value: 'Files' }] }] } },
