@@ -98,6 +98,7 @@ export function renderSpec(job, masters) {
       }
       if (b.own != null) png(b.own);
       if (b.cut) valid(['x','y','w','h'].every(k => Number.isFinite(b.cut[k]) && Math.abs(b.cut[k])<=1e6), 'has a text that is cut at an impossible place');
+      if (b.ground) valid(b.t==='frame' && [...(b.ground.radius || [NaN]),...Object.values(b.ground.w || {})].every(v => Number.isFinite(v) && v>=0 && v<=1e6), 'has an impossible border around a line');
       if (b.wrapped != null) valid(b.t==='text' && typeof b.wrapped==='string', 'has a text that is no text');
       if (b.children) validateBoxes(b.children,depth+1);
     }
@@ -465,17 +466,33 @@ function lineProblem(box, text, { lines, pageLines }) {
   return `The text "${text.slice(0,60)}" has ${actual} lines ${where} instead of ${expected} in the browser.`;
 }
 
+// The page can break a text at other places than its component, also inside a word, and so into another number of
+// lines. The layers then take these lines in order: some stay empty, or the last one takes all the lines that remain,
+// when these start at one edge. `n` layers hold the text of `run`.
+function otherLines(run, n) {
+  if (run.length<=n) return run;
+  const rest = run.slice(n-1), [first,next] = rest, pitch = next.y-first.y;
+  if (rest.some((b,i) => Math.abs(b.x-first.x)>0.1 || Math.abs(b.y-first.y-i*pitch)>0.5 || !/^(left|start|justify)$/.test(b.align))) return;
+  return [...run.slice(0,n-1),{ ...first,text:rest.map(b => b.text).join('\n'),y:first.y-(pitch-first.h)/2,w:Math.max(...rest.map(b => b.w)),h:pitch*rest.length }];
+}
+
 // Match the measured layers before changing any geometry. A missing empty
 // text run takes no width. Picture characters may be separate overlays.
-export function instanceBoxes(graph, instance, boxes, measure) {
+export function instanceBoxes(graph, instance, boxes, measure, placing = false) {
   const matched = new Map();
   const bound = node => node.componentPropertyReferences?.some(ref=>ref.field==='TEXT');
   function pair(parent, expected) {
     const children = graph.getChildren(parent.id);
     let index = 0;
-    for (let i=0;i<children.length;i++) {
+    next: for (let i=0;i<children.length;i++) {
       const child = children[i];
+      // A line of the component that the page does not have is hidden. The ground of one that only the page has is missing.
+      if (child.name!=='line ground') while (expected[index]?.ground) index++;
       let box = expected[index];
+      if (child.name==='line ground' && child.type==='FRAME' && !box?.ground || child.type==='TEXT' && child.visible===false && !bound(child)) {
+        matched.set(child,{ x:child.x,y:child.y,w:child.width,h:child.height,hidden:true });
+        continue;
+      }
       const left = children.length-i;
       while (box?.picture && expected.length-index > left) box = expected[++index];
       if (child.type==='TEXT' && !child.text && (box?.t!=='text' || box.text || expected.length-index < left)) {
@@ -507,6 +524,19 @@ export function instanceBoxes(graph, instance, boxes, measure) {
           index += parts;
           continue;
         }
+        // A new drawing takes the lines of the page. An older one can still hold those of the component.
+        const bare = t => t.replace(/\s/g,''), all = bare(run.map(b=>b.text).join('')), held = [];
+        for (let seen='',n=child; seen!==all && n?.type==='TEXT' && n.text && !bound(n) && all.startsWith(seen+bare(n.text)); n=children[i+held.length]) {
+          seen += bare(n.text);
+          held.push(n);
+          if (seen!==all) continue;
+          const lines = otherLines(run,held.length);
+          if (!lines || !placing && held.some((n,j)=>n.text!==lines[j]?.text)) break;
+          held.forEach((n,j)=>matched.set(n,lines[j] ?? { x:n.x,y:n.y,w:n.width,h:n.height,hidden:true }));
+          i += held.length-1;
+          index += parts;
+          continue next;
+        }
         // Different line breaks can leave a stored run with a different number of
         // layers. Keep their positions only if the words still match in order.
         const wanted = run.map(b=>b.text).join(' ');
@@ -536,7 +566,7 @@ export function instanceBoxes(graph, instance, boxes, measure) {
         if (problem) return problem;
       }
     }
-    const missing = expected.slice(index).find(box=>!box.picture);
+    const missing = expected.slice(index).find(box=>!box.picture && !box.ground);
     if (missing) return `The layer "${parent.name}" is missing a captured child "${missing.text ?? missing.t}".`;
   }
   const problem = boxes && pair(instance,boxes);

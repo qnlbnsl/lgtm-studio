@@ -14,6 +14,7 @@ const files = new Map([
   ['/dialogs', ['samples/dialogs.html', 'text/html; charset=utf-8']],
   ['/layers', ['samples/layers.html', 'text/html; charset=utf-8']],
   ['/framed', ['samples/framed.html', 'text/html; charset=utf-8']],
+  ['/edges', ['samples/edges.html', 'text/html; charset=utf-8']],
   ['/instances', ['samples/instances.html', 'text/html; charset=utf-8']],
   ['/fonts/inter.woff2', ['../../third_party/inter/InterVariable-latin.woff2', 'font/woff2']],
   ['/fonts/mono.woff2', ['../../third_party/jetbrains-mono/JetBrainsMono-latin.woff2', 'font/woff2']],
@@ -87,6 +88,13 @@ export const samples = [
   { component: 'veiled', state: 'default', masters: { button: { selector: '#one .btn', route: '/layers', defaults: [{ property: 'Label', value: 'Save' }] }, dialog: { selector: '#dialog-one .box', route: '/layers' } },
     script: { route: '/layers#page', instances: [{ key: 'button', selector: '.btn.first', overrides: [{ property: 'Label', value: 'Open' }] }, { key: 'dialog', selector: '.veil .box' },
       { key: 'inner', selector: '.box .btn', overrides: [{ property: 'Label', value: 'Delete' }] }, { key: 'button', selector: '.far .btn', overrides: [{ property: 'Label', value: 'Load more' }] }] } },
+  // Words with a ground on several lines, and cards whose parts touch the round corners.
+  ...['words-two', 'words-three', 'words-padded', 'words-cut', 'words-cloned', 'card-shut', 'card-thick', 'card-faint', 'card-faint-thick', 'card-open', 'card-open-thick', 'card-fit']
+    .map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/edges' } })),
+  ...['tips-placed', 'tips-single'].map(id => ({ component: id, state: 'default', masters: { tip: { selector: '#tip-one section', route: '/edges' } },
+    script: { selector: '#' + id, route: '/edges', instances: [{ key: 'tip', selector: `#${id} section` }] } })),
+  ...[['cards-placed', 'card-shut'], ['cards-faint', 'card-faint-thick']].map(([id, one]) => ({ component: id, state: 'default', masters: { card: { selector: `#${one} section`, route: '/edges', defaults: [{ property: 'Title', value: 'Beds' }] } },
+    script: { selector: '#' + id, route: '/edges', instances: [{ key: 'card', selector: `#${id} section`, overrides: [{ property: 'Title', value: 'Tools' }] }] } })),
   { component: 'buttons', state: 'hovered', script: { selector: '#buttons', route: '/native', hover: '#buttons :first-child' } },
   { component: 'native-page', state: 'default', script: { route: '/native' } },
   { component: 'floating-page', state: 'default', script: { route: '/floating' } },

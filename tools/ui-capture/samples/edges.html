@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>The ground of words on several lines, and what a card holds at its round corners</title>
+<style>
+  @font-face { font-family: Inter; src: url(/fonts/inter.woff2) format("woff2"); font-weight: 100 900; }
+  @font-face { font-family: Mono; src: url(/fonts/mono.woff2) format("woff2"); font-weight: 100 800; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/20px Inter; color: #1d2433; background: #fff; }
+  body > * { width: 300px; margin: 16px; }
+  p { margin: 0; }
+  code { font: 12px Mono; background: #dbe3ee; overflow-wrap: anywhere; }
+  .padded code { padding: 1px 6px; border-radius: 5px; }
+  .cloned code { padding: 1px 6px; border: 1px solid #5b6475; border-radius: 5px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .cut code { padding: 1px 6px; border: 1px solid #5b6475; border-radius: 5px; }
+  .tip { padding: 10px; background: #f4f6fa; }
+  .pair { width: 560px; }
+  .page { padding: 12px; background: #f6f8fb; } .wide { width: 380px; }
+  .card { width: 240px; border: 1px solid #6f7a8c; border-radius: 8px; background: #fff; }
+  .card header { padding: 8px 12px; background: #f0f3f7; border-bottom: 1px solid #b9c1cf; }
+  .card p { padding: 8px 12px; } .card footer { padding: 6px 12px; background: #f0f3f7; }
+  .shut { overflow: hidden; } .thick { border-width: 2px; }
+  .faint { border-color: rgba(29, 36, 51, 0.4); }
+  .fit header { border-radius: 7px 7px 0 0; }
+  .wide .card { width: 340px; }
+</style>
+<body>
+<div id="words-two"><p>Copy <code>gardens/north/tomatoes/2031-spring-plan</code></p></div>
+<div id="words-three" style="width: 200px"><p>Copy <code>gardens/north/tomatoes/2031-spring-plan-with-notes</code> first</p></div>
+<div id="words-padded" class="padded"><p>Copy the list <code>gardens/north/tomatoes/2031-spring-plan-with-notes</code> first</p></div>
+<div id="words-cut" class="cut"><p>Copy the list <code>gardens/north/tomatoes/2031-spring-plan-with-notes</code> first</p></div>
+<div id="words-cloned" class="cloned" style="line-height: 26px"><p>Copy the list <code>gardens/north/tomatoes/2031-spring-plan-with-notes</code> first</p></div>
+<div id="tip-one" class="padded"><section class="tip">Copy <code>gardens/north/tomatoes/2031-spring-plan-with-some-notes</code></section></div>
+<div id="tips-placed" class="padded pair"><section class="tip" style="width: 350px">Copy <code>gardens/north/tomatoes/2031-spring-plan-with-some-notes</code></section></div>
+<div id="tips-single" class="padded pair"><section class="tip" style="width: 540px">Copy <code>gardens/north/tomatoes/2031-spring-plan-with-some-notes</code></section></div>
+<div id="card-shut" class="page"><section class="card shut"><header>Beds</header><p>Four are free.</p><footer>Today</footer></section></div>
+<div id="card-thick" class="page"><section class="card shut thick"><header>Beds</header><p>Four are free.</p><footer>Today</footer></section></div>
+<div id="card-faint" class="page"><section class="card shut faint"><header>Beds</header><p>Four are free.</p><footer>Today</footer></section></div>
+<div id="card-faint-thick" class="page"><section class="card shut faint thick"><header>Beds</header><p>Four are free.</p><footer>Today</footer></section></div>
+<div id="card-open" class="page"><section class="card"><header>Beds</header><p>Four are free.</p></section></div>
+<div id="card-open-thick" class="page"><section class="card thick faint"><header>Beds</header><p>Four are free.</p></section></div>
+<div id="card-fit" class="page"><section class="card shut fit"><header>Beds</header><p>Four are free.</p></section></div>
+<div id="cards-placed" class="page wide"><section class="card shut"><header>Tools</header><p>Four are free.</p><footer>Today</footer></section></div>
+<div id="cards-faint" class="page wide"><section class="card shut faint thick"><header>Tools</header><p>Four are free.</p><footer>Today</footer></section></div>
+</body>
+</html>

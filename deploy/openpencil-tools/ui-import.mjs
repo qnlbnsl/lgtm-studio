@@ -79,7 +79,7 @@ function ownPicture(graph, figma, node, own) {
 // Apply the measured bounds after automatic layout. The file stores the
 // positions as instance geometry and the sizes as explicit overrides.
 function placeBoxes(graph, figma, instance, boxes, measure) {
-  const { matched, problem } = instanceBoxes(graph,instance,boxes);
+  const { matched, problem } = instanceBoxes(graph,instance,boxes,undefined,true);
   if (problem) return; // The placement check reports the incompatible layer.
   const assignments = {...instance.componentPropertyAssignments};
   for (const [node,box] of matched) {
@@ -92,6 +92,12 @@ function placeBoxes(graph, figma, instance, boxes, measure) {
     const fields = { width:box.w, height:box.h, ...ownPicture(graph,figma,node,box.own) };
     if (graph.getNode(node.parentId).layoutMode!=='NONE') fields.layoutPositioning = 'ABSOLUTE';
     if (node.layoutMode!=='NONE') fields.primaryAxisSizing = fields.counterAxisSizing = 'FIXED';
+    if (box.ground) {
+      // The first and the last line have other corners and borders than those between them.
+      const { radius:[tl,tr,br,bl],w } = box.ground;
+      Object.assign(fields,{ independentCorners:true,topLeftRadius:tl,topRightRadius:tr,bottomRightRadius:br,bottomLeftRadius:bl });
+      if (w) Object.assign(fields,{ independentStrokeWeights:true,borderTopWeight:w.t,borderRightWeight:w.r,borderBottomWeight:w.b,borderLeftWeight:w.l });
+    }
     if (node.type==='TEXT') {
       const right = box.align==='end' || box.align==='right';
       fields.textAutoResize = 'NONE';

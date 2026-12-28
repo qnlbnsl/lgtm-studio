@@ -1012,6 +1012,7 @@
         // A page can hide the triangle of a component, or show one that the component does not have.
         if (n.t === 'svg' && n.name === 'marker') box.picture = box.mark = true;
         if (n.letters || n.unseen) box.picture = true;
+        if (n.name === 'line ground') box.ground = { radius: n.radius ?? [0, 0, 0, 0], w: n.border?.w ?? null };
         if (n.children?.length) box.children = boxes(n.children, n.ax, n.ay);
         return box;
       });
@@ -1363,6 +1364,19 @@
       if (p.radius && p.bg && ['t', 'r', 'b', 'l'].every((k) => p.border.w[k] && !p.broken?.[k] && p.colors[0][k]?.length === 7)) p.under = ['t', 'r', 'b', 'l'].map((k) => p.border.w[k] / 2);
       p.border = null;
     }
+    // The browser paints the box of words on several lines once for each line. Only the first of them has the start of the
+    // border and its corners, and only the last has the end, unless the style repeats them. A placed component can have
+    // another number of lines, so its measures have the box of a single line too.
+    const strips = cs.display === 'inline' && !p.rasterBg && !p.colors && (p.bg || p.border || p.shadow) ? [...el.getClientRects()].filter((b) => b.width && b.height) : [];
+    if (strips.length > (ctx.measuring ? 0 : 1)) {
+      kids.unshift(...strips.map((b, i) => {
+        const { bg, shadow, radius, border } = paintOf(el, cs, b), whole = cs.webkitBoxDecorationBreak === 'clone', ends = [whole || !i, whole || i === strips.length - 1], [left, right] = cs.direction === 'rtl' ? ends.reverse() : ends;
+        const w = border && { ...border.w, l: left ? border.w.l : 0, r: right ? border.w.r : 0 };
+        return { t: 'frame', name: 'line ground', ...abs(b), children: [], absolute: true, bg, raster: null, shadow, radius: radius && [left, right, right, left].map((on, k) => on ? radius[k] : 0),
+          border: border && { ...border, w }, opacity: 1, clip: !!shadow, layout: null, ...(!natural(el) && { scaled: [0, 0, ...transformed(el)] }) };
+      }));
+      if (strips.length > 1) p.bg = p.border = p.shadow = p.radius = null;
+    }
     if (cs.display === 'list-item') kids.push(...marker(el, cs, r));
     const keep = visual || clips || isFlex && kids.length > 1 || tag === 'BUTTON' || tag === 'INPUT' || el === ctx.root || el.hasAttribute('data-name');
     const paintOrder = () => { if (kids.some((k) => k.paint)) { const order = new Map(kids.map((k, i) => [k, i])); kids.sort((a, b) => ((a.paint || 0) - (b.paint || 0)) || order.get(a) - order.get(b)); } };
@@ -1435,7 +1449,29 @@
     // border. So the border is a layer above the content when some of that reaches it. A placed component does not
     // need the layer in its measures.
     if (clips && f.border && !list && !embedded && !native) {
-      const { w } = f.border, over = (x, y, n) => x < f.ax + w.l - 0.01 || y < f.ay + w.t - 0.01 || x + n.w > f.ax + f.w - w.r + 0.01 || y + n.h > f.ay + f.h - w.b + 0.01;
+      const { w } = f.border, beyond = (x, y, n) => x < f.ax + w.l - 0.01 || y < f.ay + w.t - 0.01 || x + n.w > f.ax + f.w - w.r + 0.01 || y + n.h > f.ay + f.h - w.b + 0.01;
+      // The corner of a part can lie outside of the round inner edge too. One that starts at that edge gets the same round
+      // corner, which is what the browser leaves of it. Any other one reaches the border.
+      const paints = (n) => n.bg || n.gradients || n.border || n.raster || n.shadow || n.filled || /^(image|svg|instance)$/.test(n.t), corner = (n, i) => (n.radius ?? n.look?.radius)?.[i] ?? 0;
+      const turns = (f.radius ?? []).map((q, i) => ({ i, q, h: i === 1 || i === 2 ? 'r' : 'l', v: i > 1 ? 'b' : 't' })).filter((c) => c.q > w[c.h] && c.q > w[c.v]);
+      const from = (c, x, y, n) => [c.h === 'r' ? f.ax + f.w - x - n.w : x - f.ax, c.v === 'b' ? f.ay + f.h - y - n.h : y - f.ay];
+      const fit = (n) => {
+        for (const c of turns) {
+          const [x, y] = from(c, n.ax, n.ay, n), q = R(c.q - w[c.h]);
+          if (Math.abs(x - w[c.h]) > 0.01 || Math.abs(y - w[c.v]) > 0.01 || w[c.h] !== w[c.v] || corner(n, c.i) >= q || !paints(n) && !n.clip) continue;
+          if (n.shadow || n.border?.w[c.h] && n.border.w[c.v] || !(/^(frame|image)$/.test(n.t) || n.t === 'instance' && n.look?.ground)) continue;
+          const own = n.t === 'instance' ? n.look : n;
+          own.radius = [0, 1, 2, 3].map((i) => i === c.i ? q : corner(n, i));
+        }
+        if (!n.clip) n.children?.forEach(fit);
+      };
+      if (!ctx.measuring) kids.forEach(fit);
+      const round = (x, y, n) => turns.some((c) => [0, 1, 2, 3, 4].some((step) => {
+        const [dx, dy] = from(c, x, y, n), own = corner(n, c.i), turn = step * Math.PI / 8;
+        const u = c.q - dx - own * (1 - Math.cos(turn)), v = c.q - dy - own * (1 - Math.sin(turn));
+        return u > 0 && v > 0 && Math.hypot(u / (c.q - w[c.h]), v / (c.q - w[c.v])) > 1.01;
+      }));
+      const over = (x, y, n) => beyond(x, y, n) || turns.length && paints(n) && round(x, y, n);
       // The parts of a placed component have their places in it.
       const inside = (x, y, n) => over(x + n.x, y + n.y, n) || (n.children || []).some((c) => inside(x + n.x, y + n.y, c));
       const reaches = (n) => over(n.ax, n.ay, n) || !n.clip && (n.children || []).some(reaches) || (n.boxes || []).some((b) => inside(n.ax, n.ay, b));

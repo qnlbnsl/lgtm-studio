@@ -146,6 +146,29 @@ test('Only a bound property joins the text pieces beside a link',async()=>{
   assert.equal(pair().matched.get(code),frame);
 });
 
+test('A placed code text takes the lines of the page, with a ground for each that the component has',async()=>{
+  const {instanceBoxes}=await import('./ui-spec.mjs');
+  const {graph,add}=drawing();
+  const copy=add('i','page','INSTANCE','Path');
+  const grounds=['a','b'].map(id=>add(id,'i','FRAME','line ground'));
+  const words=[add('c','i','TEXT','First',{text:'beds/no',visible:true}),add('d','i','TEXT','Last',{text:'rth/list',visible:true})];
+  const boxes=(...lines)=>[...lines.map(()=>({...frame,ground:{radius:[0,0,0,0],w:null}})),
+    ...lines.map((text,i)=>({...frame,t:'text',text,align:'left',y:i*20,w:text.length*8,...(!i && {whole:{...frame,t:'text',text:lines.join('\n')},parts:lines.length})}))];
+  const place=(...lines)=>instanceBoxes(graph,copy,boxes(...lines),undefined,true), check=(...lines)=>instanceBoxes(graph,copy,boxes(...lines));
+  assert.deepEqual([...place('beds/north','/list').matched.values()].map(b=>b.text),[undefined,undefined,'beds/north','/list']);
+  // Fewer lines hide the layers that are left over, and more lines share the last text.
+  assert.deepEqual([...place('beds/north/list').matched].filter(([,b])=>b.hidden).map(([n])=>n),[grounds[1],words[1]]);
+  const { matched }=place('beds/','north/','list');
+  assert.deepEqual([matched.get(words[1]).text,matched.get(words[1]).h],['north/\nlist',40]);
+  assert.equal(matched.size,4);
+  // A saved drawing with other lines or other words is not one of the page.
+  assert.match(check('beds/north','/list').problem,/does not match/);
+  assert.match(place('beds/north','/lists').problem,/does not match/);
+  words[0].text='beds/north/list';
+  words[1].visible=false;
+  assert.equal(check('beds/north/list').problem,undefined);
+});
+
 test('Only the browser line breaks may change an assigned text',async()=>{
   const {wrappedText}=await import('./ui-spec.mjs');
   const box={wrapped:'Something\nelse'};
