@@ -443,7 +443,7 @@
       trunc,
       t: 'text', name: text.length > 24 ? text.slice(0, 24) + '…' : text, text,
       ax: left + scrollX, ay: lineTop + scrollY, w: trunc ? tw : right - left, h: lh * lines.length, lines: lines.length,
-      ...face(families[0], cs.fontWeight), families, size, italic: cs.fontStyle === 'italic',
+      ...face(families[0], cs.fontWeight), families, size, ...(scale !== 1 && { scale }), italic: cs.fontStyle === 'italic',
       lh: P(lh), ls: R((cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing) * scale) + lsAdd),
       color: color(cs.webkitTextFillColor) || '#00000000', align: cs.textAlign === 'start' ? 'left' : cs.textAlign,
       ...decoration(el, cs, size, scale), features: features(cs),
@@ -959,15 +959,18 @@
     return false;
   }
 
-  // The browser puts the box of a scaled element on a whole pixel before it scales it, and its measures do not say so.
+  // The browser rounds the origin before it scales a box or paints its contents separately.
+  // The positions it reports still include the fraction.
   function walk(el, ctx) {
     const nodes = walkOne(el, ctx);
-    if (el.nodeType !== 1 || natural(el) || !natural(el.parentElement)) return nodes;
-    const cs = getComputedStyle(el), r = el.getBoundingClientRect(), [m, x, y] = transformOf(cs);
+    if (el.nodeType !== 1 || !nodes.length || !natural(el.parentElement)) return nodes;
+    const cs = getComputedStyle(el), unscaled = natural(el);
+    if (unscaled && cs.contentVisibility !== 'auto' && !/paint|strict|content/.test(cs.contain)) return nodes;
+    const r = el.getBoundingClientRect(), [m, x, y] = transformOf(cs);
     if (m.b || m.c || cs.rotate !== 'none' || cs.translate !== 'none') return nodes;
     const [ox, oy] = cs.transformOrigin.split(' ').map(parseFloat), off = (v) => P(Math.round(v) - v), scale = transformed(el);
     const dx = off(r.left + scrollX - m.e * x - ox * (1 - m.a * x)), dy = off(r.top + scrollY - m.f * y - oy * (1 - m.d * y));
-    (function move(list) { for (const n of list) { n.ax += dx; n.ay += dy; if (n.scaled) n.scaled = [dx, dy, ...(n.scaled[2] === scale[0] && n.scaled[3] === scale[1] ? [n.ax - r.left - scrollX - dx, n.ay - r.top - scrollY - dy, ...scale] : [])]; if (n.whole) { n.whole.ax += dx; n.whole.ay += dy; } move(n.children || []); } })(nodes);
+    (function move(list) { for (const n of list) { n.ax += dx; n.ay += dy; if (n.scaled && !unscaled) n.scaled = [dx, dy, ...(n.scaled[2] === scale[0] && n.scaled[3] === scale[1] ? [n.ax - r.left - scrollX - dx, n.ay - r.top - scrollY - dy, ...scale] : [])]; if (n.whole) { n.whole.ax += dx; n.whole.ay += dy; } move(n.children || []); } })(nodes);
     return nodes;
   }
   // Paint order: a positioned box paints above the boxes of its non-positioned siblings, and z-index orders the rest.
@@ -1112,8 +1115,10 @@
       const [shown, pictures] = instanceTexts(el, inst, ctx);
       const boxes = instanceBoxes(el, inst);
       // The page can give the box round corners or a shadow of its own. The drawing compares them with those of the component.
-      const p = paintOf(el, cs, r), look = { radius: p.radius, shadow: p.shadow, ground: !p.rasterBg && /^#[0-9a-f]{6}$/i.test(p.bg || '') ? p.bg : null };
-      return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, boxes, look, ...shown, ...abs(r), absolute: abspos }, ...pictures];
+      // The look is as the page shows it. The editor scales the whole component, including its own corners and shadows.
+      const p = paintOf(el, cs, r), scale = scaleOf(el), look = { radius: p.radius, shadow: p.shadow, ground: !p.rasterBg && /^#[0-9a-f]{6}$/i.test(p.bg || '') ? p.bg : null };
+      return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, boxes, look,
+        ...(scale !== 1 && { scale }), ...(!natural(el) && { scaled: [0, 0, ...transformed(el)] }), ...shown, ...abs(r), absolute: abspos }, ...pictures];
     }
     if (tag === 'IMG') {
       let src = null;
@@ -1121,7 +1126,8 @@
       return [{ t: 'image', name: el.alt || 'image', ...abs(r), src, fit: cs.objectFit }];
     }
     // The browser paints these controls itself, so no style says how they look. A picture is the true shape.
-    if (svg || tag === 'INPUT' && ['checkbox', 'radio', 'range', 'color', 'file', 'date', 'time', 'month', 'week', 'datetime-local'].includes(el.type) && cs.appearance !== 'none' || tag === 'PROGRESS' || tag === 'METER') {
+    // A file input still has a browser-painted button with appearance set to none.
+    if (svg || tag === 'INPUT' && (el.type === 'file' || ['checkbox', 'radio', 'range', 'color', 'date', 'time', 'month', 'week', 'datetime-local'].includes(el.type) && cs.appearance !== 'none') || tag === 'PROGRESS' || tag === 'METER') {
       const f = { t: 'frame', name: svg ? el.getAttribute('aria-label') || 'icon' : nameOf(el), ...abs(r), children: [], absolute: abspos, bg: null, raster: 'uic' + (++counter), substitute: true, shadow: null, radius: null, border: null, opacity: 1, clip: false, layout: null };
       mark(el, 'data-uic', f.raster);
       mark(el, 'data-uic-icon', '1');
@@ -1270,6 +1276,17 @@
       bg: p.bg, raster: null, shadow: p.shadow, radius: p.radius, border: p.border, opacity: opacity < 1 ? R(opacity) : 1, clip: clips && !open,
       layout: null,
     };
+    // A sharp inner shadow starts inside the border. The editor starts it at the outer edge.
+    const inset = f.border && /^inset 0 0 0 ([\d.]+) (\S+)$/.exec(f.shadow);
+    if (inset) {
+      const edge = f.border.w.t, width = Number(inset[1]);
+      if (width > 0 && Object.values(f.border.w).every(v => v === edge) && 2 * edge < Math.min(f.w, f.h)) {
+        const band = around(r, f, -edge - width, width, inset[2], 'inner shadow');
+        band.radius = band.radius?.map(v => Math.max(0, v)) ?? null;
+        kids.unshift(band);
+        f.shadow = null;
+      }
+    }
     // The arrow of a list that the browser paints itself has no style either, and its picture holds the box too.
     const list = tag === 'SELECT' && cs.appearance !== 'none';
     if (list) f.border = f.radius = f.bg = null;

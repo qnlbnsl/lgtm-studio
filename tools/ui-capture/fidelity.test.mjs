@@ -464,3 +464,29 @@ test('an icon containing text keeps its letters as a picture', async () => {
   await matchesBrowser(item);
   assert.ok(item.capture.spec.picture.pictures.some(p => p.name === 'icon' && p.share > 0));
 });
+
+test('a scaled placement shrinks the label, mark and border together', async () => {
+  const item = await detail('half-action', 'button', '#full-action');
+  await matchesBrowser(item);
+  assert.ok(item.capture.spec.picture.scaled.some(box => box[6] === 0.500013));
+});
+
+test('a file input without the usual appearance still shows its button', async () => {
+  const item = await detail('file-box');
+  await matchesBrowser(item);
+  assert.ok(item.capture.spec.children[0].image);
+});
+
+for (const id of ['short-line', 'long-line']) test(`a scaled single line keeps its fractional width (${id})`, async () => {
+  const item = await detail(id);
+  const [result] = await draw([item], { jobs: 1 });
+  assert.equal(result.placement, true, result.problem ?? result.error);
+});
+
+test('a sharp inner shadow leaves the border around a mark', async () => {
+  await matchesBrowser(await detail('spot'));
+});
+
+test('a centred label and its placed button keep the same baseline', async () => {
+  await matchesBrowser(await detail('center-labels', 'button', '#option'));
+});

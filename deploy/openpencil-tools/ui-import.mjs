@@ -9,6 +9,7 @@ import { parseColor } from '@open-pencil/scene-graph/color';
 import { ellipticalGradientTransform, linearGradientTransformFromAxes } from '@open-pencil/scene-graph/gradient';
 import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@open-pencil/scene-graph';
 import { parseCSSShadows } from '@open-pencil/scene-graph/css';
+import { rescaleNodeTree } from '@open-pencil/scene-graph/scaling';
 import { setInstanceOverride } from '@open-pencil/scene-graph/instances/overrides';
 import { checkedRoots, backdropProblem, fitTextBox, flowSource, importedRoot, instanceBoxes, instances, markForeignText, pictureNote, placementProblem, ownLooks, renderSpec, replaceTree, snapshot, TreeProblem, wrappedText } from './ui-spec.mjs';
 import { renderLayer } from './ui-render.mjs';
@@ -97,7 +98,7 @@ function placeBoxes(graph, instance, boxes, measure) {
       fields.maxLines = box.trunc ? 1 : null;
       if (!box.trunc && text) {
         const { width } = measure({ ...node, ...fields });
-        const fit = fitTextBox(box,box.align,Math.max(Math.ceil(box.w),width));
+        const fit = fitTextBox(box,box.align,Math.max(Math.ceil(box.w),width),instance.componentScale);
         x = fit.x;
         fields.width = fit.w;
       }
@@ -142,7 +143,7 @@ async function edit(graph,job,begin) {
       }
     }
     job.Capture.spec = ownLooks(graph,job.Capture.spec,masters,parseCSSShadows);
-    const { jsx,images,gradients,measurements } = renderSpec(job,masters);
+    const { jsx,images,gradients,measurements,root:tree } = renderSpec(job,masters);
     const before = new Set(graph.getPages(true).flatMap(page=>page.childIds));
     const figma = new FigmaAPI(graph);
     // Measure only newly authored text with the captured fonts. Existing
@@ -162,15 +163,18 @@ async function edit(graph,job,begin) {
     const fresh = graph.getNode(result.id);
     if (!fresh || before.has(fresh.id) || graph.getNode(fresh.parentId)?.type!=='CANVAS' ||
         fresh.name!==job.Name + ' [' + job.Key.slice(0,12) + ']') throw Error('Missing new frame.');
-    const labels = [], copies = [], markers = new Map();
-    function collect(n,placed) {
+    const labels = [], copies = [], markers = new Map(), scaledWidths = new Map();
+    function collect(n,placed,s) {
       // A component inside a placed one has no measurements of its own.
       if (n.type==='INSTANCE' && !placed) copies.push(n);
-      if (n.type==='TEXT') labels.push(n.id);
+      if (n.type==='TEXT') {
+        labels.push(n.id);
+        if (s?.t==='text' && s.scale) scaledWidths.set(n.id,s.w);
+      }
       if (images.length || gradients.length) markers.set(n.name,n.id);
-      for (const child of graph.getChildren(n.id)) collect(child,placed || n.type==='INSTANCE');
+      for (const [i,child] of graph.getChildren(n.id).entries()) collect(child,placed || n.type==='INSTANCE',s?.children?.[i]);
     }
-    collect(fresh,false);
+    collect(fresh,false,tree);
     for (const item of images) {
       const layer = figma.getNodeById(markers.get(item.marker));
       if (!layer) throw Error('Missing image.');
@@ -194,16 +198,24 @@ async function edit(graph,job,begin) {
         if (fit.w>node.width) graph.updateNode(label,{x:fit.x,width:fit.w});
       }
       sizeAutoResizingText(graph,label);
-      // Rounding the longest line up can add a whole pixel to a scaled caption.
-      // A free text box can keep its measured width without moving a neighbour.
-      if (node.textAutoResize==='WIDTH_AND_HEIGHT' && node.text.includes('\n') && graph.getNode(node.parentId).layoutMode==='NONE') {
-        graph.updateNode(label,{width:measure(node).pageWidth});
+      // The browser measures at the original font size before scaling. Measuring
+      // at the smaller size loses a fraction of a pixel on every letter.
+      if (node.textAutoResize==='WIDTH_AND_HEIGHT' && graph.getNode(node.parentId).layoutMode==='NONE') {
+        const width = scaledWidths.get(label) ?? (node.text.includes('\n') ? measure(node).pageWidth : null);
+        if (width!=null) graph.updateNode(label,{width});
       }
     }
     flushPendingLayout(graph);
-    for (const [i,{ boxes,bare }] of measurements.entries()) {
-      if (bare) graph.updateNode(copies[i].id,{ effects:copies[i].effects.map(e => ({ ...e,visible:false })) });
-      if (boxes) placeBoxes(graph,copies[i],boxes,measure);
+    for (const [i,{ boxes,bare,scale }] of measurements.entries()) {
+      const copy = copies[i];
+      if (bare) graph.updateNode(copy.id,{ effects:copy.effects.map(e => ({ ...e,visible:false })) });
+      if (scale && scale!==1) {
+        // The outer box already has the page size. Scale the contents before placing them.
+        const { width,height } = copy;
+        rescaleNodeTree(graph,copy.id,scale);
+        graph.updateNode(copy.id,{width,height});
+      }
+      if (boxes) placeBoxes(graph,copy,boxes,measure);
     }
     const old = graph.getNode(id);
     const siblings = graph.getChildren(fresh.parentId).filter(n => n.id!==fresh.id);

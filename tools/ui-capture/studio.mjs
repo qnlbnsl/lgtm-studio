@@ -218,12 +218,20 @@ async function machineFonts(browser, wanted) {
 // The boxes that the page shows larger or smaller. Their edges stay between two pixels, and the renderer needs to know it.
 function scaledBoxes(spec, { x = 0, y = 0 }) {
   const all = [];
-  (function visit(n, x, y) {
+  (function visit(n, x, y, placed) {
     x += n.x; y += n.y;
     // The last four numbers say where the scaled part starts and how large it is shown along each axis.
-    if (n.scaled) all.push([x, y, n.w, n.h, ...(n.scaled.length > 3 ? [x - n.scaled[2], y - n.scaled[3], n.scaled[4], n.scaled[5]] : [])].map(v => Math.round(v * 1e4) / 1e4));
+    const part = n.scaled && (n.scaled.length > 3 ? [x - n.scaled[2], y - n.scaled[3], n.scaled[4], n.scaled[5]] : []);
+    // The editor scales the entire instance. Keep its exact scale to recover the original font size.
+    if (n.t === 'instance') placed = part;
+    if (placed || part) {
+      const box = [x, y, n.w, n.h, ...(placed || part)];
+      all.push(placed ? box : box.map(v => Math.round(v * 1e4) / 1e4));
+    }
     delete n.scaled;
-    for (const child of n.children || []) visit(child, x, y);
+    for (const child of n.children || (placed && n.boxes) || []) {
+      if (!placed || child.t === 'frame') visit(child, x, y, placed);
+    }
   })(spec, x, y);
   return all;
 }
