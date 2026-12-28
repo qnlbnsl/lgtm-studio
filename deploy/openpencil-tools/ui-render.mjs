@@ -33,10 +33,12 @@ function snap(graph, renderer, node, at, painted, { fonts, scaled } = {}) {
       graph.updateNode(layer.id, { text, x: start, y: top - painted.y, height });
     });
   } else if (boxes.has(node.type) && !node.rotation) {
-    // A saved edge is a little off its step of 1/64 pixel, which matters at half a pixel. A box that the page
+    // A saved edge is a little off its step of 1/64 pixel, which matters at half a pixel. No other edge moves to a
+    // step, so a box in a wrong place stays wrong. A box that the page
     // shows larger or smaller keeps its edges between two pixels, as in the browser.
     const free = scaled?.some(box => [x, y, node.width, node.height].every((v, i) => Math.abs(v - box[i]) < 0.01));
-    const whole = v => free ? v : Math.round(Math.round(v * 64) / 64), left = whole(x), top = whole(y);
+    const step = v => Math.abs(v - Math.round(v * 64) / 64) < 0.002 ? Math.round(v * 64) / 64 : v;
+    const whole = v => free ? v : Math.round(step(v)), left = whole(x), top = whole(y);
     const width = whole(x + node.width) - left, height = whole(y + node.height) - top;
     const children = graph.getChildren(node.id), kept = children.map(n => ({ x: n.x, y: n.y }));
     graph.updateNode(node.id, { x: left - painted.x, y: top - painted.y, width: Math.max(width, node.width ? 1 : 0), height: Math.max(height, node.height ? 1 : 0) });
