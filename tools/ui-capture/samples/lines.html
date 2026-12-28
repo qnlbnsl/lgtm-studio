@@ -79,13 +79,20 @@
   <input type="checkbox" style="opacity:0;outline:2px solid #1c7a46"> <input type="checkbox" style="opacity:.5;outline:2px solid #1c7a46">
   <div style="width:90px;height:20px;margin-top:10px;visibility:hidden;outline:2px solid #1c7a46"><b style="visibility:visible">Shown</b></div></div>
 <div id="late-text"></div>
+<div id="late-count" style="font:500 12px Inter"></div>
 <div id="chip-one" style="padding:4px"><span class="chip">Draft</span></div>
 <div id="dash-placed" style="width:170px"><span class="chip">Waiting</span> <span class="chip">Off</span></div>
 <script>
   // A program that puts its texts on the page, each from parts, just after the capture has stopped the page.
+  // The other list has a count already, and the program changes it then.
+  const count = document.createElement('p');
+  count.append('Open', ' · ', '4', ' of ', '12');
+  document.getElementById('late-count').append(count);
+  const [, , left] = count.childNodes;
   new MutationObserver((changes, watch) => {
     watch.disconnect();
     setTimeout(() => {
+      left.data = '7';
       for (const parts of [['Screens', ' / ', 'No flows'], ['Files', ' · ', 'No', ' of ', '12', ' limits'], ['Fill', ' ', 'the', ' ', 'whole', ' ', 'list']]) {
         const p = document.createElement('p');
         p.append(...parts);

@@ -888,6 +888,14 @@
     return { t: 'svg', name: 'border', ax: left, ay: top, w: W, h: H, absolute: true, edges: w, ...(clear && { gradients: paints }), markup: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${shapes}</svg>` };
   }
 
+  // The texts that were joined, each with its first part, what that part had, and the other parts.
+  const parts = [];
+  function split() {
+    for (const { first, own, rest, whole } of parts.splice(0)) {
+      if (first.data === whole) first.data = own;
+      first.after(...rest);
+    }
+  }
   // Every change to the page, so that restore() can take it back.
   const undo = [];
   function mark(el, name, value) {
@@ -1466,15 +1474,28 @@
       this.join();
     },
     /** A program that puts a text together from parts leaves a node for each part, and the browser starts each part on a
-     *  step of its own. The drawing holds one text, so the picture shows one as well. */
-    join() { document.body.normalize(); },
+     *  step of its own. The drawing holds one text, so the picture shows one as well. The program can still change a
+     *  part that is off the page then, so the parts come back before they are joined again. */
+    join() {
+      split();
+      const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), groups = [];
+      while (texts.nextNode()) {
+        const n = texts.currentNode;
+        if (n.previousSibling?.nodeType === 3) groups.at(-1).push(n); else groups.push([n]);
+      }
+      for (const [first, ...rest] of groups) if (rest.length) {
+        const own = first.data;
+        for (const n of rest) { first.data += n.data; n.remove(); }
+        parts.push({ first, own, rest, whole: first.data });
+      }
+    },
     /** Say that an element is an instance of a component; screens captured later place the instance. */
     markInstance(el, of, variant, text, locator) { instances.set(el, { of, variant, text, locator }); mark(el, 'data-uic-instance', of); },
     clearInstances() { instances.clear(); },
     ascents,
-    /** Takes back what the capture changed on the page. Text that a program put in parts stays joined. */
+    /** Takes back what the capture changed on the page. */
     changes: () => undo.length,
-    restore(to = 0) { while (undo.length > to) undo.pop()(); },
+    restore(to = 0) { while (undo.length > to) undo.pop()(); if (!to) split(); },
     /** What an element and everything visible in it paints, with shadows, outlines and overflow, in the window. */
     ink(root) {
       // A box of ::before or ::after has no measures of its own, so it is an element while this looks.

@@ -339,6 +339,8 @@ test('the page is as before after a capture', async () => {
   try {
     const page = await browser.newPage(), html = () => page.evaluate(() => document.documentElement.outerHTML);
     await page.setContent('<style>b::before{content:"new ";color:#b3261e}</style><b id="a" style="color:#1d2433">order <input type="checkbox"></b><i>beside</i>');
+    const texts = () => page.evaluate(() => [...document.querySelector('i').childNodes].map(n => n.data));
+    await page.evaluate(() => document.querySelector('i').append(' the', ' order'));
     await page.evaluate(readFileSync(new URL('lib/capture.js', import.meta.url), 'utf8'));
     const before = await html();
     const during = await page.evaluate(() => {
@@ -352,6 +354,7 @@ test('the page is as before after a capture', async () => {
     });
     assert.match(during, /uic-pseudo/);
     assert.equal(await html(), before);
+    assert.deepEqual(await texts(), ['beside', ' the', ' order']);
   } finally { await browser.close(); }
 });
 
@@ -367,6 +370,11 @@ async function matchesBrowser(item) {
   assert.equal(row.placement, true, row.problem ?? row.error);
   assert.deepEqual(row.regions.map(r => r.element), []);
 }
+
+test('a count that changes after its text was joined shows the new number', async () => {
+  const { capture } = await captureSample({ script: { selector: '#late-count', route: '/lines' } });
+  assert.match(JSON.stringify(capture.spec), /Open · 7 of 12/);
+});
 
 test('a row keeps the overlap of its children', async () => {
   const item = await detail('pair');
