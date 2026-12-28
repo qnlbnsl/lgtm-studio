@@ -51,10 +51,10 @@ func newUIFixture(t *testing.T) *uiFixture {
 	}
 	f := newScriptedImport(t)
 	// Share one bundled face with Chromium so neither renderer needs a network font.
-	font := f.editor(nil, nil, `import {readdirSync,readFileSync} from "node:fs";
- const dir="/src/packages/core/assets/";
- const file=readdirSync(dir).find(f=>/\.(ttf|woff2)$/i.test(f));
- await new Promise((done,failed)=>process.stdout.write(readFileSync(dir+file),e=>e?failed(e):done()))`)
+	// The order of a folder differs from one build of the image to the next, so the face has a name.
+	font := f.editor(nil, nil, `import {readFileSync} from "node:fs";
+ const file="/src/packages/core/assets/InterVariable.ttf";
+ await new Promise((done,failed)=>process.stdout.write(readFileSync(file),e=>e?failed(e):done()))`)
 	restAWrite(t, f.checkout, "face", font)
 	sprintNineCommit(t, f.checkout, "Add the shared font")
 	return f
