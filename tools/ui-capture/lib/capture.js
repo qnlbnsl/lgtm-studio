@@ -1031,16 +1031,27 @@
     return found;
   }
   // The borders of a part of a table, and the places of its edges.
-  const ranks = ['table-cell', 'table-row', 'table-group', 'table'];
+  const ranks = ['table-cell', 'table-row', 'table-group', 'table-column', 'table-column-group', 'table'];
   function edges(cs, p, r) {
     const all = (value) => Object.fromEntries([['t', 'Top'], ['r', 'Right'], ['b', 'Bottom'], ['l', 'Left']].map(([k, side]) => [k, value(k, side)]));
     return { cs, at: { t: r.top, r: r.right, b: r.bottom, l: r.left }, w: all((k) => p.border?.w[k] ?? 0), style: all((k, side) => cs['border' + side + 'Style']),
-      color: all((k, side) => color(cs['border' + side + 'Color'])), rank: ranks.indexOf(cs.display.replace(/^inline-|(row|header|footer)-(?=group)/, '')) };
+      color: all((k, side) => color(cs['border' + side + 'Color'])), rank: ranks.indexOf(cs.display.replace(/^inline-|(row|header|footer)-(?=group)/, '')), column: cs.display.startsWith('table-column') };
   }
   // The place of the rows. Half of the border of a table lies outside of them.
   function grid(el, r) {
     const all = [...el.children].filter((n) => /^table-(row|(row|header|footer)-group)$/.test(getComputedStyle(n).display)).map((n) => n.getBoundingClientRect()).filter((b) => b.height);
     return all.length ? { top: Math.min(...all.map((b) => b.top)), right: Math.max(...all.map((b) => b.right)), bottom: Math.max(...all.map((b) => b.bottom)), left: Math.min(...all.map((b) => b.left)) } : r;
+  }
+  function columns(el) {
+    return [...el.querySelectorAll(':scope > colgroup, :scope > col, :scope > colgroup > col')].map((n) => { const cs = getComputedStyle(n), r = n.getBoundingClientRect(); return edges(cs, paintOf(n, cs, r), r); });
+  }
+  // How far a positioned part of a table is away from its own place in it.
+  function away(el, cs, r) {
+    if (cs.position === 'static') return [0, 0];
+    const box = (n) => n && getComputedStyle(n).position === 'static' && n.getBoundingClientRect(), outer = el.parentElement.getBoundingClientRect(), before = el.previousElementSibling, next = box(el.nextElementSibling);
+    if (cs.display === 'table-cell') return [before || cs.direction === 'rtl' ? 0 : r.left - outer.left, r.top - outer.top];
+    if (cs.display === 'table-row' && !before) return [0, r.top - outer.top];
+    return [0, next ? r.bottom - next.top : box(before) ? r.top - box(before).bottom : 0];
   }
   // The lines of a table without what two of its parts both have. The rule is the one of the browser: a hidden border
   // removes the line, then the wider one stays, then the stronger style, then the smaller part, and then the first.
@@ -1081,7 +1092,8 @@
     if (cs.display === 'none' || cs.visibility === 'hidden' && !el.firstElementChild || skipped(el, cs)) return [];
     const r = el.getBoundingClientRect();
     if (cs.display !== 'contents' && (r.width === 0 && r.height === 0) && !el.firstElementChild) return [];
-    if (cs.display !== 'contents' && !intersects(r, ctx.clip)) return [];
+    // A cell of several rows or one that stays in view can be seen while its row is not.
+    if (cs.display !== 'contents' && !intersects(r, ctx.clip) && !(/^(TR|THEAD|TBODY|TFOOT)$/.test(tag) && [...el.querySelectorAll('td, th')].some((n) => intersects(n.getBoundingClientRect(), ctx.clip)))) return [];
     const svg = tag === 'svg' || tag === 'SVG';
     if (svg) {
       const icon = svgSpec(el, cs);
@@ -1140,11 +1152,12 @@
     const kids = [];
     if (!ctx.top || layered(cs)) ctx = { ...ctx, top: { kids, clip: ctx.top?.clip ?? ctx.clip } };
     const table = /^(inline-)?table$/.test(cs.display);
-    if (table) ctx = { ...ctx, lines: [], cells: [], parts: cs.borderCollapse === 'collapse' ? [edges(cs, p, grid(el, r))] : [], level: 0, together: false };
+    if (table) ctx = { ...ctx, lines: [], cells: [], parts: cs.borderCollapse === 'collapse' ? [edges(cs, p, grid(el, r)), ...columns(el)] : [], level: 0, together: false, moved: [0, 0] };
     else if (ctx.lines && cs.display.startsWith('table-')) {
-      if (/^table-(row|(row|header|footer)-group)$/.test(cs.display)) ctx = { ...ctx, parts: [...ctx.parts, edges(cs, p, r)] };
+      const [x, y] = away(el, cs, r), moved = [ctx.moved[0] + x, ctx.moved[1] + y], own = { top: r.top - moved[1], right: r.right - moved[0], bottom: r.bottom - moved[1], left: r.left - moved[0] };
+      ctx = { ...ctx, moved, ...(/^table-(row|(row|header|footer)-group)$/.test(cs.display) && { parts: [...ctx.parts, edges(cs, p, own)] }) };
       if (!ctx.together) ctx = { ...ctx, level: level(cs) || ctx.level, together: layered(cs) };
-      if (cs.display === 'table-cell' && ctx.level > 0) ctx.cells.push({ ax: r.left + scrollX, ay: r.top + scrollY, w: r.width, h: r.height, level: ctx.level });
+      if (cs.display === 'table-cell' && ctx.level > 0 && !moved.some((v) => Math.abs(v) > 0.3)) ctx.cells.push({ ax: r.left + scrollX, ay: r.top + scrollY, w: r.width, h: r.height, level: ctx.level });
     }
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') kids.push(...formText(el, cs));
     else {
@@ -1195,17 +1208,21 @@
     // Two cells share a collapsed border. The browser draws it across the edge between them, half in each,
     // and above the colour of both. So the lines are layers of the table, after its cells. The colour of a cell
     // stops at its lines, so the lines of a positioned cell lie on it, and those of the other cells go under it.
-    // The row, its group and the table can have a border too, which each cell at their edge brings along.
-    if (cs.borderCollapse === 'collapse' && (table || cs.display.startsWith('table-'))) {
+    // The row, its group, the column and the table can have a border too, which each cell at their edge brings along.
+    // The lines of a cell that is moved, such as a header that stays in view, remain at its own place under it.
+    if (cs.borderCollapse === 'collapse' && (table || cs.display.startsWith('table-') && cs.display !== 'table-caption')) {
       if (cs.display === 'table-cell') {
-        const at = { t: r.top, r: r.right, b: r.bottom, l: r.left }, ax = r.left + scrollX, ay = r.top + scrollY;
+        const [x, y] = ctx.moved ?? [0, 0], at = { t: r.top - y, r: r.right - x, b: r.bottom - y, l: r.left - x }, ax = at.l + scrollX, ay = at.t + scrollY;
         // A cell of several rows ends with the last of them.
         const last = el.rowSpan > 1 && [...el.closest('table')?.rows ?? []].find((n) => !n.contains(el) && Math.abs(n.getBoundingClientRect().bottom - r.bottom) < 0.3);
         const end = last && ((ls, lr) => edges(ls, paintOf(last, ls, lr), lr))(getComputedStyle(last), last.getBoundingClientRect());
-        for (const part of [...(ctx.parts ?? []), ...(end ? [end] : []), edges(cs, p, r)]) for (const [k, side] of Object.entries({ t: 'Top', b: 'Bottom', l: 'Left', r: 'Right' })) {
+        for (const part of [...(ctx.parts ?? []), ...(end ? [end] : []), edges(cs, p, { top: at.t, right: at.r, bottom: at.b, left: at.l })]) for (const [k, side] of Object.entries({ t: 'Top', b: 'Bottom', l: 'Left', r: 'Right' })) {
           const w = part.w[k], style = part.style[k], hidden = style === 'hidden', ink = part.color[k], dash = p.border && part.cs === cs ? p.broken[k] : /^(dashed|dotted)$/.exec(style)?.[0];
           if (!w && !hidden || Math.abs(at[k] - part.at[k]) > 0.3) continue;
-          const box = { t: [ax, ay - w / 2, r.width, w], b: [ax, ay + r.height - w / 2, r.width, w], l: [ax - w / 2, ay, w, r.height], r: [ax + r.width - w / 2, ay, w, r.height] }[k];
+          // A cell of several columns has the border of each of them along its part of the edge.
+          const from = part.column ? Math.max(at.l, part.at.l) : at.l, long = part.column ? Math.min(at.r, part.at.r) - from : r.width;
+          if (long < 1) continue;
+          const box = { t: [from + scrollX, ay - w / 2, long, w], b: [from + scrollX, ay + r.height - w / 2, long, w], l: [ax - w / 2, ay, w, r.height], r: [ax + r.width - w / 2, ay, w, r.height] }[k];
           const line = { t: 'frame', name: 'border ' + side.toLowerCase(), ax: box[0], ay: box[1], w: box[2], h: box[3], children: [], absolute: true,
             bg: dash ? null : ink, raster: null, shadow: null, radius: null, opacity: 1, clip: false, layout: null,
             border: dash && ink ? { w: { t: 0, r: 0, b: 0, l: 0, [k]: w }, color: ink, dash } : null };
@@ -1297,7 +1314,7 @@
       const inside = (x, y, n) => over(x + n.x, y + n.y, n) || (n.children || []).some((c) => inside(x + n.x, y + n.y, c));
       const reaches = (n) => over(n.ax, n.ay, n) || !n.clip && (n.children || []).some(reaches) || (n.boxes || []).some((b) => inside(n.ax, n.ay, b));
       if (ctx.measuring || kids.some(reaches)) {
-        kids.push({ t: 'frame', name: 'border', ...abs(r), children: [], absolute: true, bg: null, raster: null, shadow: null, radius: f.radius, border: f.border, opacity: 1, clip: false, layout: null, ...(ctx.measuring && { unseen: true }) });
+        kids.push({ t: 'frame', name: 'border', paint: 1e9, ...abs(r), children: [], absolute: true, bg: null, raster: null, shadow: null, radius: f.radius, border: f.border, opacity: 1, clip: false, layout: null, ...(ctx.measuring && { unseen: true }) });
         f.border = null;
         f.edged = true;
       }
@@ -1329,6 +1346,13 @@
         f.shadow = f.border = null;
       }
     }
+    // The browser draws the ring of a box above what the box holds, but below the positioned parts in it. The layer of
+    // the border is at the top only for the drawing, so a ring on it stays above it.
+    let under = kids.length;
+    while (under && kids[under - 1].paint > 0) under--;
+    const above = kids.slice(under), line = above.some((k) => k.paint === 1e9) ? Math.max(...['Top', 'Right', 'Bottom', 'Left'].map((side) => parseFloat(cs['border' + side + 'Width']) || 0)) * scaleOf(el) : 0;
+    const inner = (n) => n.ax >= f.ax + line - 0.01 && n.ay >= f.ay + line - 0.01 && n.ax + n.w <= f.ax + f.w - line + 0.01 && n.ay + n.h <= f.ay + f.h - line + 0.01;
+    if (ring.length && above.some((k) => k.paint < 1e9) && (!f.clip && !line || ring.every(inner))) { kids.splice(under, 0, ...ring); return [f]; }
     // The box keeps its rings, so a component stays one layer. One that cuts its content cannot.
     if (f.clip) return [f, ...ring];
     kids.push(...ring);
