@@ -63,10 +63,10 @@ export const samples = [
   // The hint of the component is longer than its field, and one of the placed ones is not.
   { component: 'hints-placed', state: 'default', masters: { ask: { selector: '#hint-one label', route: '/lines', defaults: [{ property: 'Label', value: 'Search' }, { property: 'Value', value: 'Find a list by its name or by its day' }] } },
     script: { selector: '#hints-placed', route: '/lines', instances: [['Path', 'Find a file'], ['Room', 'Find a room by its number or its floor']].map(([label, value], i) => ({ key: 'ask', selector: `#hints-placed label:nth-child(${i + 1})`, overrides: [{ property: 'Label', value: label }, { property: 'Value', value }] })) } },
-  // The arrow of a list is a part of its background, and the placed lists are narrower than the component.
+  // The arrow of a list is a part of its background, and the placed lists are narrower or wider than the component.
   { component: 'fields-placed', state: 'default', masters: { pick: { selector: '#field-one label', route: '/lines', defaults: [{ property: 'Label', value: 'Size' }, { property: 'Value', value: 'Small' }] },
     alone: { selector: '#pick-one select', route: '/lines', defaults: [{ property: 'Value', value: 'Flat' }] } },
-    script: { selector: '#fields-placed', route: '/lines', instances: [{ key: 'alone', selector: '#fields-placed .alone', overrides: [{ property: 'Value', value: 'Round' }] }, ...[['Colour', 'Green'], ['Paper', 'Thick']].map(([label, value], i) => ({ key: 'pick', selector: `#fields-placed label:nth-child(${i + 1})`, overrides: [{ property: 'Label', value: label }, { property: 'Value', value }] }))] } },
+    script: { selector: '#fields-placed', route: '/lines', instances: [{ key: 'alone', selector: '#fields-placed .alone', overrides: [{ property: 'Value', value: 'Round' }] }, ...[['Colour', 'Green'], ['Paper', 'Thick'], ['Cover', 'Plain']].map(([label, value], i) => ({ key: 'pick', selector: `#fields-placed label:nth-child(${i + 1})`, overrides: [{ property: 'Label', value: label }, { property: 'Value', value }] }))] } },
   // The line of a placed tab lies half on the border of the row that cuts it.
   { component: 'cut-placed', state: 'default', masters: { tab: { selector: '#tab-one a', route: '/parts', defaults: [{ property: 'Label', value: 'Design' }] } },
     script: { selector: '#cut-placed', route: '/parts', instances: [{ key: 'tab', selector: '#cut-placed a', overrides: [{ property: 'Label', value: 'Files' }] }] } },
