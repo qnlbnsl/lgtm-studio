@@ -31,13 +31,16 @@
   .squeezed { width: 200px; height: 24px; border-bottom: 4px solid #b3261e; background: #dbe3d8; transform: scaleX(0.25); transform-origin: 0 0; }
   fieldset { width: 260px; margin: 0; border: 0; background: linear-gradient(90deg, #dbe3d8, #b9c1cf) #fff; }
   .filled { color: transparent; -webkit-text-fill-color: #1d2433; }
+  .rows { border-collapse: collapse; background: #fff; }
+  .rows td { padding: 6px 12px; border-bottom: 1px solid #778673; }
+  .rows .open td { background: #edf1e9; }
   .pad { width: max-content; padding: 14px; background: #edf1e9; }
   #lines { width: max-content; padding: 12px; background: #f7f9f5; }
 </style>
 <div id="lines"><svg width="220" height="100" viewBox="0 0 220 100" fill="none" stroke="#778673"><defs>
     <marker id="tip" markerUnits="userSpaceOnUse" viewBox="0 0 9 8" markerWidth="13.5" markerHeight="12" refX="8.5" refY="4" orient="auto"><path d="M0 0L9 4L0 8z" fill="context-stroke" stroke="none"/></marker>
     <marker id="both" viewBox="0 0 10 10" markerWidth="5" markerHeight="5" refX="5" refY="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b3261e" stroke="none"/></marker></defs>
-    <path d="M10 20C80 20 80 60 150 60" stroke-width="2" marker-end="url(#tip)"/><path d="M20 80H190" stroke-width="2" marker-start="url(#both)" marker-end="url(#both)"/></svg>
+    <path d="M10 20C80 20 80 60 150 60" stroke-width="2" marker-end="url(#tip)"/><path d="M170 20H205" style="color:#2457d6" stroke="currentColor" stroke-width="2" marker-end="url(#tip)"/><path d="M20 80H190" stroke-width="2" marker-start="url(#both)" marker-end="url(#both)"/></svg>
   <svg width="80" height="40" viewBox="0 0 80 40"><defs><marker id="none"><path d="M0 0h1v1z"/></marker></defs></svg></div>
 <div id="map" class="stage"><div class="bar">Tools above the map</div><div class="view"><div class="world"><div>
   <div class="card" style="left:20px;top:60px"><b>Website</b><p>The pages that a visitor opens in the browser.</p></div>
@@ -50,6 +53,7 @@
 <div id="avatar-one" class="pad"><span class="avatar">A<i></i></span></div>
 <div id="avatar-placed" class="pad"><div class="holder"><span class="avatar">M<i></i></span></div></div>
 <div id="squeezed" class="pad"><div class="squeezed"></div></div>
+<div id="rows" class="pad"><table class="rows"><tr><td>First</td><td>12</td></tr><tr class="open"><td colspan="2">Details of the first</td></tr><tr><td>Second</td><td>3</td></tr></table></div>
 <div id="tinted" class="pad"><fieldset><legend>Rules</legend><span class="filled">Words with a fill of their own</span></fieldset></div>
 <template><div class="app"><div class="side">Files</div><div class="main"><div class="scroll"><p>A long page</p><span class="btn first">Open</span><div class="far"><span class="btn">Load more</span></div>
   <div class="veil"><div class="box"><p>Delete this file?</p><span class="btn">Delete</span></div></div></div></div></div></template>

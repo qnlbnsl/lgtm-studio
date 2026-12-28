@@ -604,6 +604,16 @@
     const points = [[x, y], [x + u, y + v], [x - v, y + u]].map(([a, b]) => { const p = m.transformPoint({ x: a, y: b }); return [P(p.x), P(p.y)]; });
     return { linear, points, stops: stops.map((s) => { const c = getComputedStyle(s); return { at: P(s.offset.baseVal), color: color(c.stopColor) ?? '#00000000', opacity: +c.stopOpacity }; }) };
   }
+  // The colour that a mark takes from its line. When the line has the colour of its text, the browser gives the mark the
+  // colour of the text around the mark instead, and this is then empty.
+  function own(shape, s, name) {
+    const paint = s[name], style = shape.getAttribute('style');
+    if (paint !== s.color) return paint;
+    try {
+      shape.style.setProperty('color', paint === 'rgb(1, 2, 3)' ? '#000' : 'rgb(1, 2, 3)', 'important');
+      return s[name] === paint ? paint : undefined;
+    } finally { style === null ? shape.removeAttribute('style') : shape.setAttribute('style', style); }
+  }
   // The marks at the start and at the end of a line, such as an arrow: the shapes of each, and the matrix that puts them there.
   function arrows(shape, s) {
     const all = shape.getTotalLength?.();
@@ -625,7 +635,7 @@
       const s = getComputedStyle(src);
       for (const a of ['stroke', 'fill']) {
         // The painted colour may come from the style sheet, and an attribute may name the text colour.
-        const paint = /^context-/.test(s[a]) && line ? line[s[a] === 'context-fill' ? 'fill' : 'stroke'] : s[a];
+        const paint = /^context-/.test(s[a]) && line ? line[s[a] === 'context-fill' ? 'fill' : 'stroke'] ?? s.color : s[a];
         if (paint && !paint.startsWith('url')) dst.setAttribute(a, paint === 'none' ? 'none' : color(paint) || 'none');
         // The design tool reads one colour here. It is the number of a gradient, which then takes its place.
         const gradient = src.getTotalLength && paint?.startsWith('url') && gradientOf(src, paint, el, scale);
@@ -643,7 +653,7 @@
       const lines = dashes(src, s);
       if (lines !== null) cut.push([dst, lines]);
       if (src.tagName !== 'marker') for (const head of arrows(src, s)) {
-        head.parts.forEach((part) => resolve(part.src, part.dst, s));
+        head.parts.forEach((part) => resolve(part.src, part.dst, { fill: own(src, s, 'fill'), stroke: own(src, s, 'stroke') }));
         heads.push([dst, head]);
       }
       [...src.children].forEach((c, i) => dst.children[i] && resolve(c, dst.children[i], line));
@@ -989,6 +999,8 @@
     // Children.
     const kids = [];
     if (!ctx.top || layered(cs)) ctx = { ...ctx, top: { kids, clip: ctx.top?.clip ?? ctx.clip } };
+    const table = /^(inline-)?table$/.test(cs.display);
+    if (table) ctx = { ...ctx, lines: [] };
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') kids.push(...formText(el, cs));
     else {
       let run = [];
@@ -1033,16 +1045,18 @@
       kids.push({ t: 'frame', name: 'pseudo' + pe, ax: r.left + scrollX + bl + left + tx, ay: r.top + scrollY + bt + top + ty, w: pw, h: ph, children: [], absolute: true,
         bg: pp.bg, shadow: pp.shadow, radius: pp.radius, border: pp.border, opacity: +ps.opacity, clip: false, layout: null, raster: null });
     }
-    // Two cells share a collapsed border. The browser draws it across the edge between them, half in each.
+    // Two cells share a collapsed border. The browser draws it across the edge between them, half in each,
+    // and above the colour of both. So the lines are layers of the table, after its cells.
     if (cs.display === 'table-cell' && cs.borderCollapse === 'collapse' && p.border) {
       const { w } = p.border, ax = r.left + scrollX, ay = r.top + scrollY;
       for (const [side, k, box] of [['Top', 't', [ax, ay - w.t / 2, r.width, w.t]], ['Bottom', 'b', [ax, ay + r.height - w.b / 2, r.width, w.b]],
         ['Left', 'l', [ax - w.l / 2, ay, w.l, r.height]], ['Right', 'r', [ax + r.width - w.r / 2, ay, w.r, r.height]]]) {
-        if (w[k]) kids.push({ t: 'frame', name: 'border ' + side.toLowerCase(), ax: box[0], ay: box[1], w: box[2], h: box[3], children: [], absolute: true,
+        if (w[k]) (ctx.lines ?? kids).push({ t: 'frame', name: 'border ' + side.toLowerCase(), ax: box[0], ay: box[1], w: box[2], h: box[3], children: [], absolute: true,
           bg: color(cs['border' + side + 'Color']), raster: null, shadow: null, radius: null, border: null, opacity: 1, clip: false, layout: null });
       }
       p.border = null;
     }
+    if (table) kids.push(...ctx.lines);
     const native = p.border && !p.rasterBg && nativeButton(el, cs);
     // The browser starts the box of a group of fields at the middle of its title, and leaves the border out behind it.
     const legend = tag === 'FIELDSET' && [...el.children].find((n) => { const s = n.tagName === 'LEGEND' && getComputedStyle(n); return s && s.display !== 'none' && s.float === 'none' && !/^(absolute|fixed)$/.test(s.position); });
