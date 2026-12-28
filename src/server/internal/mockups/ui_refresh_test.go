@@ -449,13 +449,11 @@ func checkUndrawnRoute(t *testing.T, ctx context.Context, tx *store.Tx, declare 
 	record(route("/past", "Ready"))
 	refuse("first", "drawn", route("/past"))
 
-	// Even without agreed screens, the replacement must preserve the state name.
+	// A shared state name alone does not prove that two routes show the same page.
 	alias := &link.UiScreen{Route: "/alias", SourcePath: "web/other.ts", States: []string{"Default"}}
-	other = &link.UiScreen{Route: "/other", SourcePath: "web/other.ts", States: []string{"Ready"}}
+	other = &link.UiScreen{Route: "/other", SourcePath: "web/other.ts", States: []string{"Default"}}
 	record(alias, other)
 	alias.States = nil
-	refuse("first", "Default", alias)
-	other.States = []string{"Default"}
-	record(other)
-	record(alias, other)
+	refuse("first", "agreed screen", alias)
+	refuse("first", "agreed screen", alias, other)
 }

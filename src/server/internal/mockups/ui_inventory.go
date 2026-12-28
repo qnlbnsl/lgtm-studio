@@ -453,7 +453,7 @@ func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller,
 }
 
 // A route must retain the state name and the agreed name it shows for each screen.
-// A state with no screen IDs still needs a matching state on the other route.
+// A state without a screen identifier has no provable replacement.
 type uiRouteState struct {
 	state   string
 	screens map[string]string
@@ -478,6 +478,10 @@ func routeState(state, screens string, agreed []string) uiRouteState {
 func (s uiRouteState) missingFrom(other uiRouteState) string {
 	if other.state != s.state {
 		return fmt.Sprintf("state %q", s.state)
+	}
+	// A state name such as "ready" says nothing about the page that shows it.
+	if len(s.screens) == 0 {
+		return "the same agreed screen, which this entry does not name,"
 	}
 	for id, name := range s.screens {
 		if other.screens[id] == "" {
