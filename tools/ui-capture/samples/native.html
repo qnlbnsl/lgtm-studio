@@ -13,6 +13,7 @@
   .spinner { width: 9px; height: 9px; border: 2px solid rgba(36, 87, 214, 0.3); border-top-color: #2457d6; border-radius: 50%; }
   .accent { width: 90px; padding: 8px; border: 1px solid #b9c1cf; border-left: 4px solid #2457d6; border-radius: 6px; }
   .log { display: grid; grid-template-columns: 90px 60px auto; gap: 4px 10px; font: 13px/1.55 ui-monospace, monospace; }
+  summary { list-style: none; }
   .log strong { text-transform: uppercase; color: #b3261e; }
 </style>
 <div id="frames" class="frames"><b>Before</b><br>
@@ -36,6 +37,8 @@
 <div id="machine"><h3 style="margin:0;font-size:16px">Studio could not reach the office</h3><p style="margin:4px 0">Check the first office: AVATAR, To, “fi” and 1234567890…</p><em>In italic letters</em></div>
 <div id="log" class="log"><span>09:00:00.120</span><strong>warn</strong><span>GET /health 204 · 1.2ms</span><span>09:00:00.240</span><strong>error</strong><span style="white-space:pre">connect refused
     at Socket.afterConnect [as oncomplete] (node:net:1611:16) → ok</span></div>
+<div id="folded" style="width:260px"><details><summary>Closed</summary>Plain words <p>Hidden words</p><button>Hidden</button></details><p style="margin:0">Below the closed one</p>
+  <details open><summary>Open</summary>Shown words <p style="margin:0">and more of them</p></details><p style="margin:0">Below the open one</p></div>
 <script>
   const c = document.querySelector('canvas').getContext('2d');
   c.fillStyle = '#d5e0f8'; c.fillRect(0, 0, 120, 60); c.fillStyle = '#2457d6';

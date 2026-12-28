@@ -845,13 +845,19 @@
     }
   }
 
+  // What the browser leaves out although it has a box: the content of a closed <details>, and of an element with
+  // `content-visibility: hidden`. An element without a box of its own cannot say it, and its children do. The
+  // text that stands directly in such an element is asked for separately.
+  const skipped = (el, cs) => cs.display !== 'contents' && !el.checkVisibility();
+  const mute = (el, cs) => cs.contentVisibility === 'hidden' || el.tagName === 'DETAILS' && !el.open;
+
   function walk(el, ctx) {
     // Returns an array of specs: a flattened element returns its children's specs.
     if (el.nodeType !== 1) return [];
     const tag = el.tagName;
     if (['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'HEAD'].includes(tag)) return [];
     const cs = getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden' && !el.firstElementChild) return [];
+    if (cs.display === 'none' || cs.visibility === 'hidden' && !el.firstElementChild || skipped(el, cs)) return [];
     const r = el.getBoundingClientRect();
     if (cs.display !== 'contents' && (r.width === 0 && r.height === 0) && !el.firstElementChild) return [];
     if (cs.display !== 'contents' && !intersects(r, ctx.clip)) return [];
@@ -901,7 +907,7 @@
       let run = [];
       const flush = () => { if (run.length) kids.push(...textNodes(run, el, cs, ctx).map((n) => icon && n.t === 'text' ? { ...n, icon } : n)); run = []; };
       for (const n of el.childNodes) {
-        if (n.nodeType === 3) run.push(n);
+        if (n.nodeType === 3) { if (!mute(el, cs)) run.push(n); }
         else if (n.nodeType === 1) {
           flush();
           // Paint order: a positioned box paints above the boxes of its non-positioned siblings, and z-index orders the rest.
@@ -1207,7 +1213,7 @@
       // Nothing left of or above the page is ever shown.
       (function visit(el, clip) {
         const cs = getComputedStyle(el), r = el.getBoundingClientRect();
-        if (cs.display === 'none' || +cs.opacity === 0) return;
+        if (cs.display === 'none' || +cs.opacity === 0 || skipped(el, cs)) return;
         if (cs.visibility === 'visible' && cs.display !== 'contents') {
           const p = paintOf(el, cs, r), wide = (x, y, by) => add({ left: r.left + x - by, top: r.top + y - by, right: r.right + x + by, bottom: r.bottom + y + by }, clip);
           if (p.bg || p.rasterBg || p.border || /^(IMG|svg|INPUT|TEXTAREA|SELECT|PROGRESS|METER|CANVAS|VIDEO)$/.test(el.tagName)) wide(0, 0, 0);
@@ -1216,7 +1222,7 @@
             if (Number.isFinite(x)) wide(x, y, blur + spread);
           }
           if (outline(el, cs, r).length) wide(0, 0, parseFloat(cs.outlineWidth) + (parseFloat(cs.outlineOffset) || 0));
-          for (const n of el.childNodes) if (n.nodeType === 3 && n.data.trim()) {
+          for (const n of el.childNodes) if (n.nodeType === 3 && n.data.trim() && !mute(el, cs)) {
             const range = document.createRange();
             range.selectNodeContents(n);
             for (const line of range.getClientRects()) add(line, clip);

@@ -35,7 +35,7 @@ export const samples = [
   { component: 'signs-placed', state: 'default', masters: { sign: label('sign-only', '🚀').script, word: label('word-only', 'Open').script },
     script: { selector: '#signs-placed', route: '/text', instances: [['sign', 1, '🚀'], ['sign', 2, '🎉'], ['word', 3, '🚀 up'], ['word', 4, 'Shut']]
       .map(([key, nth, value]) => ({ key, selector: `#signs-placed > :nth-child(${nth})`, overrides: [{ property: 'Label', value }] })) } },
-  ...['frames', 'frame-only', 'buttons', 'raised', 'fields-native', 'canvas', 'spinner', 'waves', 'machine', 'log'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/native' } })),
+  ...['frames', 'frame-only', 'buttons', 'raised', 'fields-native', 'canvas', 'spinner', 'waves', 'machine', 'log', 'folded'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/native' } })),
   { component: 'buttons', state: 'hovered', script: { selector: '#buttons', route: '/native', hover: '#buttons :first-child' } },
   { component: 'native-page', state: 'default', script: { route: '/native' } },
   { component: 'page', state: 'default', script: {} },
