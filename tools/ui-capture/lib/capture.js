@@ -713,7 +713,7 @@
         const m = parent.inverse().multiply(child);
         const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
         group.setAttribute('transform', `matrix(${m.a} ${m.b} ${m.c} ${m.d} ${m.e} ${m.f})`);
-        group.append(...dst.childNodes);
+        if (getComputedStyle(src).display !== 'none') group.append(...dst.childNodes);
         dst.replaceWith(group);
       }
     };
