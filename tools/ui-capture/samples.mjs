@@ -21,7 +21,7 @@ export const samples = [
   { component: 'button', state: 'focused', script: { selector: '#button', focus: '#button' } },
   { component: 'composer', state: 'focused', script: { selector: '#composer', focus: '#composer textarea' } },
   { component: 'native', state: 'default', script: { selector: '#native', route: '/#native' } },
-  ...['white-card', 'gradient', 'over', 'search', 'long', 'panel', 'translucent', 'spill', 'corner', 'date', 'progress'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/plain' } })),
+  ...['white-card', 'gradient', 'over', 'search', 'long', 'panel', 'translucent', 'spill', 'corner', 'badges', 'date', 'progress'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/plain' } })),
   { component: 'search', state: 'focused', script: { selector: '#search', route: '/plain', focus: '#search input' } },
   { component: 'body', state: 'default', script: { selector: 'body', route: '/plain#tinted' } },
   ...['numbers', 'numbers-plain', 'numbers-bold', 'letters', 'roman', 'padded', 'right-to-left', 'no-numbers', 'own-numbers', 'counted', 'counted-roman', 'counted-spoken', 'unmarked-spoken', 'signs-marks', 'words-wide', 'digits', 'code-line', 'code-middle', 'code-block', 'code-tabs', 'words-tabs', 'entry', 'editor']
