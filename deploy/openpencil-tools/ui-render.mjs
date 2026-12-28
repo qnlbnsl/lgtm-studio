@@ -3,6 +3,7 @@
 // and the letters blur. Here the picture is the browser's: the same pixels around the same box.
 import { headlessRenderer, initCanvasKit } from '@open-pencil/core/io/formats/raster';
 import { hasItalic } from './ui-fonts.mjs';
+import { roundPrimitive } from './ui-spec.mjs';
 import { applyGradientFill } from '../core/dist/canvas/fills.js';
 import { vectorStrokePaths } from '../core/dist/canvas/strokes/dispatch.js';
 import { shapeText } from '../core/dist/canvas/text/shape.js';
@@ -22,10 +23,11 @@ function snap(graph, renderer, node, at, painted, fonts) {
     const lines = node.styleRuns.length ? [node.text] : node.text.split('\n');
     const height = node.lineHeight?.unit === 'PIXELS' ? node.lineHeight.value : node.lineHeight ?? node.height / lines.length;
     const { id, ...like } = node;
-    // The design tool puts half of the letter spacing before the first letter, and the browser none.
+    // Right alignment already takes the leading half of the letter spacing out of the line.
+    const leading = node.textAlignHorizontal === 'RIGHT' ? 0 : (node.letterSpacing?.value ?? node.letterSpacing ?? 0) / 2;
     // A browser counts places in steps of 1/64 pixel. A saved number is a little off such a step, and
     // the letter would then go to another quarter of a pixel.
-    const start = Math.round(x * 64) / 64 - painted.x - (node.letterSpacing?.value ?? node.letterSpacing ?? 0) / 2;
+    const start = Math.round(x * 64) / 64 - painted.x - leading;
     lines.forEach((text, i) => {
       const layer = i ? graph.createNode('TEXT', node.parentId, { ...like, childIds: [] }) : node;
       const { top, baseline } = row(renderer, node, y + i * height, height, fonts);
@@ -205,6 +207,8 @@ function lines(ck, renderer) {
     own.call(this, canvas, { ...node, strokes: [], strokeGeometry: [] }, graph);
     const paint = new ck.Paint();
     paint.setAntiAlias(true);
+    // At less than a pixel, Skia gives a cubic curve different edges from a native oval or corner.
+    const primitive = paths.length === 1 && node.strokes.every(s => s.weight < 1) && roundPrimitive(node.vectorNetwork);
     paint.setStyle(ck.PaintStyle.Stroke);
     for (const s of node.strokes) if (s.visible) {
       paint.setColor(ck.Color4f(s.color.r, s.color.g, s.color.b, s.opacity));
@@ -214,7 +218,9 @@ function lines(ck, renderer) {
       paint.setStrokeMiter(node.strokeMiterLimit);
       paint.setStrokeCap(ck.StrokeCap[{ ROUND: 'Round', SQUARE: 'Square' }[s.cap ?? node.strokeCap] ?? 'Butt']);
       paint.setStrokeJoin(ck.StrokeJoin[{ ROUND: 'Round', BEVEL: 'Bevel' }[s.join ?? node.strokeJoin] ?? 'Miter']);
-      for (const path of paths) canvas.drawPath(path, paint);
+      if (primitive?.oval) canvas.drawOval(paths[0].getBounds(), paint);
+      else if (primitive) canvas.drawRRect(ck.RRectXY(paths[0].getBounds(), primitive.rx, primitive.ry), paint);
+      else for (const path of paths) canvas.drawPath(path, paint);
     }
     paint.delete();
   };

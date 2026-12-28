@@ -520,7 +520,7 @@
             const cx = k * rx * q / ry, cy = -k * ry * p / rx, mx = cos * cx - sin * cy + (x + u) / 2, my = sin * cx + cos * cy + (y + v) / 2;
             let from = Math.atan2((q - cy) / ry, (p - cx) / rx), all = Math.atan2((-q - cy) / ry, (-p - cx) / rx) - from;
             if (sweep && all < 0) all += 2 * Math.PI; else if (!sweep && all > 0) all -= 2 * Math.PI;
-            const pieces = Math.ceil(Math.abs(all) / (2 * Math.PI / 3) - 1e-4), step = all / pieces, t = 4 / 3 * Math.tan(step / 4);
+            const pieces = Math.max(1, Math.ceil(Math.abs(all) / (2 * Math.PI / 3) - 1e-7)), step = all / pieces, t = 4 / 3 * Math.tan(step / 4);
             const at = (a, b) => [mx + cos * rx * a - sin * ry * b, my + sin * rx * a + cos * ry * b].map(P).join(' ');
             for (let i = 0; i < pieces; i++) {
               const a = from + i * step, b = a + step;

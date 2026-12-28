@@ -323,6 +323,34 @@ function borderProblem(graph,n,s) {
   return drawn.length===wanted.length && wanted.every((colour,i) => same(drawn[i],colour)) ? '' : ' has a side that is missing or has another colour.';
 }
 
+// The icon importer turns ovals and rounded rectangles into cubic curves.
+// Recognise only its closed loops, including the handles of every quarter turn.
+export function roundPrimitive({ vertices, segments }) {
+  const count = vertices.length, oval = count === 4;
+  if ((!oval && count !== 8) || segments.length !== count) return;
+  const xs = vertices.map(v => v.x), ys = vertices.map(v => v.y);
+  const l = Math.min(...xs), r = Math.max(...xs), t = Math.min(...ys), b = Math.max(...ys);
+  const rx = oval ? (r-l)/2 : xs[0]-l, ry = oval ? (b-t)/2 : ys[2]-t;
+  if (rx <= 0 || ry <= 0 || rx*2 > r-l+0.01 || ry*2 > b-t+0.01) return;
+  const points = oval ? [[l,t+ry],[l+rx,b],[r,t+ry],[l+rx,t]] :
+    [[l+rx,t],[r-rx,t],[r,t+ry],[r,b-ry],[r-rx,b],[l+rx,b],[l,b-ry],[l,t+ry]];
+  // The importer rounds coordinates and handle lengths separately to hundredths of a pixel.
+  const near = (a,b) => Math.abs(a-b) <= 0.011;
+  const handle = (point,x,y) => (x ? near(point.x,x) : point.x===0) && (y ? near(point.y,y) : point.y===0);
+  const quarter = 4/3 * Math.tan(Math.PI/8);
+  for (const [i,s] of segments.entries()) {
+    const j = (i+1)%count;
+    if (s.start !== i || s.end !== j || !near(xs[i],points[i][0]) || !near(ys[i],points[i][1])) return;
+    const dx = (xs[j]-xs[i])*quarter, dy = (ys[j]-ys[i])*quarter;
+    if (!oval && i%2 === 0) {
+      if (!handle(s.tangentStart,0,0) || !handle(s.tangentEnd,0,0)) return;
+    } else if (oval ? i%2 === 0 : i%4 === 3) {
+      if (!handle(s.tangentStart,0,dy) || !handle(s.tangentEnd,-dx,0)) return;
+    } else if (!handle(s.tangentStart,dx,0) || !handle(s.tangentEnd,0,-dy)) return;
+  }
+  return { oval, rx, ry };
+}
+
 // Says which parts of the drawing are only pictures, and how much of the visible area they supply.
 export function pictureNote(job) {
   const all = job.Capture.spec.picture?.pictures ?? [];

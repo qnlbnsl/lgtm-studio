@@ -34,3 +34,29 @@ section code { font:inherit; background:#eef2f7; }
 <section id="message">Read <a href="#">the guide</a> for a detailed example of how to run the command in <code>preview</code> mode.</section>
 <div id="spoken-story" style="width:180px"><section style="width:auto">Four words that wrap <button>Send<span class="spoken">Send the message</span></button></section></div>
 <section id="spoken-message">Four words that wrap <button>Send<span class="spoken">Send the message</span></button></section>
+<style>
+.pair { display:flex; width:35px; }
+.pair span { width:22px; height:22px; background:#246; border-radius:50%; }
+.pair span + span { margin-left:-9px; background:#582; }
+.strip { width:120px; overflow:hidden; border-bottom:1px solid #ddd; }
+.strip a { display:block; position:relative; width:80px; height:30px; }
+.strip a::after { content:""; position:absolute; bottom:-1px; left:3px; right:3px; height:2px; background:#246; }
+.key { display:block; font:400 12px/20px Inter; width:80px; }
+#shortcuts .key, #medium { font-weight:500; }
+#columns { width:240px; font:500 11px/16px Inter; letter-spacing:.22px; text-align:right; }
+#columns div { margin-right:8.25px; }
+#columns div + div { margin-right:26.5px; }
+#symbols { display:grid; grid-template-columns:repeat(3,24px); align-items:center; height:24px; width:72px; }
+</style>
+<div class="pair" id="pair"><span></span><span></span></div>
+<div class="strip" id="strip"><a></a></div>
+<div class="strip" id="other-strip"><a></a></div>
+<div id="shortcuts" style="width:100px"><span class="key">Alt + P</span></div>
+<span class="key" id="regular">Alt + P</span>
+<span class="key" id="medium">Alt + P</span>
+<div id="columns"><div>Quantity available</div><div>Delivery window</div></div>
+<div id="symbols">
+  <svg style="margin-left:2px" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#17202c" stroke-width="1.75" stroke-linecap="round"><path d="M7 3.34a10 10 0 1 1 0 17.32"/></svg>
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#17202c" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"><rect x="5" y="4" width="7" height="7" rx="1"/></svg>
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#17202c" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"><circle cx="12" cy="10" r="3"/></svg>
+</div>

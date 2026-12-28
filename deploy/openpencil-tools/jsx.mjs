@@ -56,6 +56,8 @@ export function exactLayout(n) {
   const [width, height] = row ? [n.w, n.h] : [n.h, n.w];
   const { t, r, b, l: left } = l.pad, [start, end, top, bottom] = row ? [left, r, t, b] : [t, b, left, r];
   const total = kids.reduce((sum, c) => sum + size(c)[0], 0), free = width - start - end - total;
+  // The editor never gives space-between a negative gap. Keep the measured overlap.
+  if (l.justify === 'between' && free < 0 && kids.length > 1) return false;
   const gap = l.justify === 'between' ? kids.length > 1 ? free / (kids.length - 1) : 0 : l.gap;
   let at = start + { center: (free - gap * (kids.length - 1)) / 2, end: free - gap * (kids.length - 1) }[l.justify] || start;
   return kids.every(c => {

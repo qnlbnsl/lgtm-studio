@@ -321,3 +321,47 @@ test('the page is as before after a capture', async () => {
     assert.equal(await html(), before);
   } finally { await browser.close(); }
 });
+
+function detail(id, selector, master) {
+  const script = { route: '/instances', selector: '#' + id };
+  if (selector) script.instances = [{ key: 'part', selector: '#' + id + ' ' + selector }];
+  return captureSample({ component: id, state: 'default', script,
+    masters: master && { part: { route: script.route, selector: master } } });
+}
+
+async function matchesBrowser(item) {
+  const [row] = await replay([item], { jobs: 1 });
+  assert.equal(row.placement, true, row.problem ?? row.error);
+  assert.deepEqual(row.regions.map(r => r.element), []);
+}
+
+test('a row keeps the overlap of its children', async () => {
+  const item = await detail('pair');
+  assert.equal(item.capture.spec.children[1].x, 13);
+  await matchesBrowser(item);
+});
+
+test('a clipped strip keeps its border over a placed underline', async () => {
+  const item = await detail('strip', 'a', '#other-strip a');
+  assert.equal(item.capture.spec.children[0].boxes[0].h, 2);
+  await matchesBrowser(item);
+});
+
+test('a placed shortcut keeps the weight of its master', async () => {
+  const items = await Promise.all(['medium', 'regular'].map(id => detail('shortcuts', '.key', '#' + id)));
+  const [same, lighter] = await replay(items, { jobs: 2 });
+  assert.equal(same.pass, true, same.problem ?? same.error);
+  assert.equal(lighter.placement, true, lighter.problem ?? lighter.error);
+  assert.ok(lighter.regions.length);
+});
+
+test('right-aligned headings keep their letter spacing', async () => {
+  await matchesBrowser(await detail('columns'));
+});
+
+test('small icons keep a long arc, a rounded rectangle and a circle', async () => {
+  const item = await detail('symbols');
+  // The arc is just over two thirds of a turn, so the browser uses three curves.
+  assert.equal(item.capture.spec.children[0].markup.match(/C/g).length, 3);
+  await matchesBrowser(item);
+});
