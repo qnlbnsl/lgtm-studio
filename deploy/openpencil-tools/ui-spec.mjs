@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { exactLayout, textBox, toJsx } from './jsx.mjs';
+import { blurred, exactLayout, textBox, toJsx } from './jsx.mjs';
 
 const property = name => typeof name === 'string' && name.trim() && /^[^\p{Cc}]{1,48}$/u.test(name);
 
@@ -44,19 +44,27 @@ function textProperty(master, name) {
   if (matches.length === 1 && matches[0].type === 'TEXT') return matches[0];
 }
 
-// A page can show a component with other round corners, or with a shadow that the component does not have. Only such a
-// difference becomes a value of the placed one, so that every other change of the component still reaches it.
-export function ownLooks(graph, spec, masters) {
-  const { look, radius: _, ...rest } = spec, master = look && masters.get(spec.of);
+// A page can show a component with other round corners or with other shadows. Only such a difference becomes a value of
+// the placed one, so that every other change of the component still reaches it. What the component holds can reach over
+// its edge, so other shadows get a layer of their own below the placed one. `parse` reads a list of shadows.
+export function ownLooks(graph, spec, masters, parse) {
+  const { look, ...rest } = spec, master = look && masters.get(spec.of), layers = [];
   if (master) {
-    const shown = list => list.some(v => v.visible);
+    const shown = list => list.some(v => v.visible), inside = graph.getChildren(master.id);
     const corners = master.independentCorners ? [master.topLeftRadius, master.topRightRadius, master.bottomRightRadius, master.bottomLeftRadius] : Array(4).fill(master.cornerRadius);
     const radius = look.radius ?? [0,0,0,0];
-    if ((shown(master.fills) || shown(master.strokes)) && radius.some((v,i) => Math.abs(v - corners[i]) > 0.1)) Object.assign(rest,{ radius });
-    // The component may have its shadow in a layer of its own.
-    if (look.shadow && !master.effects.length && !graph.getChildren(master.id).some(n => ['shadow','ring'].includes(n.name))) Object.assign(rest,{ shadow:look.shadow, clip:true });
+    if ((shown(master.fills) || shown(master.strokes) || master.clipsContent) && radius.some((v,i) => Math.abs(v - corners[i]) > 0.1)) rest.radius = radius;
+    // The component can have its shadows in a layer too, or its rings as lines.
+    const has = (inside.find(n => n.name==='shadow') ?? master).effects, wanted = parse(look.shadow ? blurred(look.shadow) : ''), near = (a,b) => Math.abs(a - b) < 0.05;
+    const same = has.length===wanted.length && has.every((e,i) => { const w = wanted[i]; return e.type===w.type && near(e.radius,w.radius) && near(e.spread,w.spread) &&
+      near(e.offset.x,w.offset.x) && near(e.offset.y,w.offset.y) && ['r','g','b','a'].every(k => near(e.color[k],w.color[k])); });
+    if (!same && !inside.some(n => ['shadow','ring'].includes(n.name)) && (look.ground || !look.shadow)) {
+      rest.bare = has.length > 0;
+      if (look.shadow) layers.push({ t:'frame',name:'shadow',x:spec.x,y:spec.y,w:spec.w,h:spec.h,children:[],absolute:true,bg:look.ground,raster:null,shadow:look.shadow,radius:look.radius,border:null,opacity:1,clip:true,layout:null });
+    }
   }
-  return { ...(master ? rest : spec), ...(spec.children && { children:spec.children.map(n => ownLooks(graph,n,masters)) }) };
+  const own = { ...(master ? rest : spec), ...(spec.children && { children:spec.children.flatMap(n => ownLooks(graph,n,masters,parse)) }) };
+  return layers.length ? [...layers,own] : own;
 }
 
 export function renderSpec(job, masters) {
@@ -131,7 +139,7 @@ export function renderSpec(job, masters) {
       for (const [k,v] of Object.entries(n.shown || {})) valid(Object.hasOwn(n.text,k) && typeof v === 'string', 'shows a text that the list of the page does not have');
       placements.push(n.of);
       if (n.boxes) validateBoxes(n.boxes,depth+1);
-      measurements.push(n.boxes);
+      measurements.push({ boxes:n.boxes, bare:n.bare });
       // Use the current file's IDs, even for properties whose names a JavaScript
       // object validator would discard (for example, constructor).
       n.text = Object.fromEntries(values.map(([name,value]) => {
@@ -422,6 +430,11 @@ export function instanceBoxes(graph, instance, boxes, measure) {
         matched.set(child,{x:child.x,y:child.y,w:0,h:child.height});
         continue;
       }
+      // The page hides the triangle that the component has.
+      if (child.name==='marker' && child.type==='FRAME' && !box?.mark && (!box || box.t==='text' || expected.length-index < left)) {
+        matched.set(child,{ x:child.x,y:child.y,w:child.width,h:child.height,hidden:true });
+        continue;
+      }
       if (!box || (box.t==='text' ? 'TEXT' : 'FRAME')!==child.type) {
         return `The layer "${child.name}" in "${parent.name}" has no matching browser box.`;
       }
@@ -571,6 +584,7 @@ export function placementProblem(graph,root,job,measure) {
         }
         const b = layer.type==='TEXT' ? checkedText(layer,bounds,bounds,true) : bounds;
         if (typeof b==='string') return b;
+        if (bounds.hidden && layer.visible) return `The layer "${layer.name}" in "${n.name}" is hidden in the browser.`;
         if (!near(layer.x,b.x) || !near(layer.y,b.y) || !near(layer.width,b.w) || !near(layer.height,b.h)) {
           const rect = (...values) => values.map(round).join(', ');
           return `The layer "${layer.name}" in "${n.name}" has box ${rect(layer.x,layer.y,layer.width,layer.height)} instead of ${rect(b.x,b.y,b.w,b.h)}.`;
@@ -578,10 +592,17 @@ export function placementProblem(graph,root,job,measure) {
       }
       return '';
     }
-    const children = graph.getChildren(n.id);
+    let children = graph.getChildren(n.id);
     if (s.t==='svg') return !children.length ? name + ' has no drawing.' : s.edges ? borderProblem(graph,n,s).replace(/^(?=.)/,name) : '';
     if (s.unloaded) return name + ' holds a page that did not load, so its content is missing.';
     const wanted = s.children || [];
+    // The capture does not name the layer that holds the shadows which only the page gives a placed component.
+    let at = 0;
+    children = children.filter((child,i) => {
+      const own = child.name==='shadow' && wanted[at]?.look?.shadow && children[i+1]?.type==='INSTANCE';
+      if (!own) at++;
+      return !own;
+    });
     if (children.length!==wanted.length) return name + ' has ' + children.length + ' layers instead of ' + wanted.length + '.';
     const flow = exactLayout(s);
     for (const [i,child] of children.entries()) {

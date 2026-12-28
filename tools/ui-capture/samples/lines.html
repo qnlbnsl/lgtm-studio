@@ -17,6 +17,11 @@
   .bell { position: relative; width: 40px; margin: 6px 0; font-weight: 700; } .bell .badge { position: absolute; left: 21px; top: -4px; line-height: 14px; box-shadow: 0 0 0 2px #f7f9f5; }
   #in-row header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; } #in-row button { display: flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid #b9c1cf; border-radius: 5px; background: #fff; font: 500 13px Inter; color: #15231b; } #in-row i { width: 7px; height: 7px; background: #5b6475; }
   #triangles { width: 260px; } #triangles details { margin-bottom: 3px; }
+  .no-mark::marker { font-size: 0; } .fold { width: 180px; }
+  .person { position: relative; display: inline-grid; place-items: center; width: 40px; height: 40px; margin: 4px; border-radius: 50%; background: #dbe3d8; font: 600 13px/18px Inter; } .person i { position: absolute; right: 0; bottom: 0; width: 12px; height: 12px; border-radius: 50%; background: #1c7a46; }
+  .soft { width: 140px; margin: 10px 0; padding: 8px 12px; border-radius: 8px; background: #fff; box-shadow: 0 4px 12px rgba(0,0,0,.25); }
+  .photo { display: inline-block; width: 40px; height: 40px; overflow: hidden; } .photo img { display: block; width: 40px; height: 40px; }
+  .tall { padding: 4px 12px; border: 1px solid #b9c1cf; border-radius: 5px; background: #fff; font: 500 13px/16px Inter; color: #15231b; }
   #late-text { font: 500 12px Inter; font-feature-settings: 'tnum'; color: #15231b; } #late-text p { margin: 0 0 4px; }
   .chip { display: inline-block; padding: 3px 10px; border: 1px dashed #5b6475; border-radius: 99px; }
 </style>
@@ -48,7 +53,20 @@
   <details style="padding-left:6.4px"><summary>Look up the names</summary></details><details><summary style="list-style:none">Without one</summary></details>
   <details><summary style="padding:4px 12px;border:1px solid #b9c1cf;font-size:15px;color:#2457d6">In a box</summary></details><details open><summary><div>On a line of its own</div></summary></details>
   <details><summary style="text-align:center">In the middle</summary></details><details style="direction:rtl"><summary>From the right</summary></details>
-  <details open style="padding-left:20px"><summary style="list-style-position:outside">Before the words</summary></details><details><summary style="display:flex">In a flex box</summary></details></div>
+  <details open style="padding-left:20px"><summary style="list-style-position:outside">Before the words</summary></details><details><summary style="display:flex">In a flex box</summary></details>
+  <details><summary class="no-mark">A mark without a size</summary></details></div>
+<div id="triangles-small"><div style="transform:scale(.5);transform-origin:0 0;width:300px;height:110px;margin-bottom:-50px"><details style="padding-left:20px"><summary>Closed and small</summary></details>
+  <details open><summary style="font-size:20px">Open and small</summary></details><details style="direction:rtl;line-height:20px"><summary>From the right</summary></details></div></div>
+<div id="fold-one"><details class="fold"><summary>More</summary></details></div>
+<div id="folds"><details class="fold"><summary style="list-style:none">Without a mark</summary></details><details class="fold"><summary>With a mark</summary></details></div>
+<div id="person-one" style="padding:4px"><span class="person">AB<i></i></span></div>
+<div id="card-one" style="padding:16px"><section class="soft">Plan</section></div>
+<div id="photo-one"><span class="photo"><img alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Cpath fill='%232457d6' d='M0 0h40v20H0z'/%3E%3Cpath fill='%23fbe7bd' d='M0 20h40v20H0z'/%3E%3C/svg%3E"></span></div>
+<div id="tall-one"><button class="tall">Save</button></div>
+<div id="page-looks" style="padding:16px"><p style="display:flex;gap:8px;margin:0"><span class="person" style="box-shadow:0 0 0 3px #2457d6">CD<i></i></span><span class="person">EF<i></i></span></p>
+  <section class="soft" style="box-shadow:0 0 0 2px #2457d6,0 4px 12px rgba(0,0,0,.25)">Chosen</section><section class="soft">Other</section><section class="soft" style="box-shadow:none">Flat</section>
+  <span class="photo" style="border-radius:50%"><img alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Cpath fill='%232457d6' d='M0 0h40v20H0z'/%3E%3Cpath fill='%23fbe7bd' d='M0 20h40v20H0z'/%3E%3C/svg%3E"></span>
+  <button class="tall" style="line-height:32px">Save all</button></div>
 <div id="in-row"><header style="width:313px"><i style="width:37.4px"></i><button><i></i><span>Until late</span></button></header>
   <header style="width:305px"><i style="width:24.4px"></i><button><i></i><span>Hold it still</span></button></header>
   <header style="width:304px"><i style="width:28.4px"></i><button><i></i><span>Run action</span></button></header>

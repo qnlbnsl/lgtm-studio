@@ -91,6 +91,25 @@ test('Placement checks the expanded text even when the assignment is right',asyn
   assert.match(problem(),/Other.*New.*missing/);
 });
 
+test('A later check accepts the ring that the page gives a placed component, and a triangle only if it is hidden',async()=>{
+  const {placementProblem}=await import('./ui-spec.mjs');
+  const {graph,add}=drawing();
+  const box={x:0,y:0,width:100,height:20,visible:true,opacity:1,fills:[]};
+  const root=add('root','page','FRAME','Screen',box);
+  add('master','page','COMPONENT','Fold',{});
+  const ring=add('r','root','FRAME','shadow',box);
+  add('i','root','INSTANCE','Fold',{...box,componentId:'master'});
+  const mark=add('m','i','FRAME','marker',{...box,visible:false});
+  const instance={...frame,t:'instance',of:'k',text:{},boxes:[],look:{shadow:'0 0 0 2 #2457d6'}};
+  const problem=()=>placementProblem(graph,root,{Kind:'screen',Masters:{k:'master'},Capture:{spec:{...frame,children:[instance]}}});
+  assert.equal(problem(),'');
+  mark.visible=true;
+  assert.match(problem(),/marker.*hidden in the browser/);
+  mark.visible=false;
+  ring.name='Other';
+  assert.match(problem(),/2 layers instead of 1/);
+});
+
 test('Only a bound property joins the text pieces beside a link',async()=>{
   const {instanceBoxes}=await import('./ui-spec.mjs');
   const {graph,add}=drawing();

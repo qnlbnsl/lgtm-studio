@@ -42,9 +42,18 @@ export const samples = [
       .map(([key, nth, value]) => ({ key, selector: `#signs-placed > :nth-child(${nth})`, overrides: [{ property: 'Label', value }] })) } },
   ...['frames', 'frame-only', 'buttons', 'raised', 'fields-native', 'canvas', 'spinner', 'waves', 'machine', 'log', 'folded'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/native' } })),
   ...['hidden-parts', 'scaled', 'zoomed', 'legends', 'arrows', 'cut', 'usage', 'times', 'rings'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/parts' } })),
-  ...['dashes', 'dots', 'dash-list', 'dash-focus', 'dash-table', 'accent-list', 'after-bold', 'triangles', 'in-row', 'spaced', 'late-text'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/lines' } })),
+  ...['dashes', 'dots', 'dash-list', 'dash-focus', 'dash-table', 'accent-list', 'after-bold', 'triangles', 'triangles-small', 'in-row', 'spaced', 'late-text'].map(id => ({ component: id, state: 'default', script: { selector: '#' + id, route: '/lines' } })),
   { component: 'dash-placed', state: 'default', masters: { chip: { selector: '#chip-one span', route: '/lines', defaults: [{ property: 'Label', value: 'Draft' }] } },
     script: { selector: '#dash-placed', route: '/lines', instances: [['Waiting', 1], ['Off', 2]].map(([value, nth]) => ({ key: 'chip', selector: `#dash-placed span:nth-child(${nth})`, overrides: [{ property: 'Label', value }] })) } },
+  // The page hides the triangle of one placed part.
+  { component: 'folds', state: 'default', masters: { fold: { selector: '#fold-one details', route: '/lines', defaults: [{ property: 'Label', value: 'More' }] } },
+    script: { selector: '#folds', route: '/lines', instances: [['Without a mark', 1], ['With a mark', 2]].map(([value, nth]) => ({ key: 'fold', selector: `#folds details:nth-child(${nth})`, overrides: [{ property: 'Label', value }] })) } },
+  // The page gives placed components a ring, other corners, another shadow and higher lines. A part of one reaches over its round edge.
+  { component: 'page-looks', state: 'default', masters: { person: { selector: '#person-one span', route: '/lines', defaults: [{ property: 'Name', value: 'AB' }] }, soft: { selector: '#card-one section', route: '/lines', defaults: [{ property: 'Label', value: 'Plan' }] },
+    photo: { selector: '#photo-one span', route: '/lines' }, tall: { selector: '#tall-one button', route: '/lines', defaults: [{ property: 'Label', value: 'Save' }] } },
+    script: { selector: '#page-looks', route: '/lines', instances: [...['CD', 'EF'].map((value, i) => ({ key: 'person', selector: `#page-looks .person:nth-child(${i + 1})`, overrides: [{ property: 'Name', value }] })),
+      ...['Chosen', 'Other', 'Flat'].map((value, i) => ({ key: 'soft', selector: `#page-looks > section:nth-child(${i + 2})`, overrides: [{ property: 'Label', value }] })),
+      { key: 'photo', selector: '#page-looks > .photo' }, { key: 'tall', selector: '#page-looks > button', overrides: [{ property: 'Label', value: 'Save all' }] }] } },
   // The page gives placed badges a ring and other corners than the component has.
   { component: 'own-look', state: 'default', masters: { badge: { selector: '#own-look-one b', route: '/lines', defaults: [{ property: 'Label', value: '3' }] } },
     script: { selector: '#own-look', route: '/lines', instances: [['7', 'p b'], ['12', '> b:nth-child(2)'], ['8', '> b:nth-child(3)']].map(([value, at]) => ({ key: 'badge', selector: '#own-look ' + at, overrides: [{ property: 'Label', value }] })) } },
