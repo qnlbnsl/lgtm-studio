@@ -28,7 +28,9 @@ const faults = [
   ['an icon is missing', 'button-main', 'default', s => drop(s, layer(s, 'icon')), true],
   ['a status dot is missing', 'face', 'default', s => drop(s, layer(s, 'i')), true],
   ['the line of a pseudo-element is missing', 'tab', 'default', s => drop(s, layer(s, 'pseudo::after')), true],
-  ['a focus ring is missing', 'composer', 'focused', s => drop(s, layer(s, 'ring')), true],
+  ['a focus ring is missing', 'composer', 'focused', s => { s.shadow = null; }],
+  ['a badge has no ring', 'badges', 'default', s => { layer(s, 'b').shadow = null; }],
+  ['a translucent ring is twice as strong', 'rings', 'default', s => { layer(s, 'div.cut').shadow = '0 0 0 4 #000000bf'; }],
   ['a label is missing', 'toast', 'default', s => drop(s, all(s).filter(n => n.t === 'text').at(-1)), true],
   ['text moved by two pixels', 'button', 'default', s => { text(s, 'Save').x += 2; }, true],
   ['text moved down by two pixels', 'card', 'default', s => { text(s, 'Three').y += 2; }, true],
@@ -69,6 +71,9 @@ const faults = [
   // What the browser, a script or another document paints.
   ['a page inside the page is empty', 'frames', 'default', s => { delete layer(s, 'The new design').image; }],
   ['the border around a page inside the page is missing', 'frames', 'default', s => { for (const n of all(s)) if (n.edges) n.markup = n.markup.replace(/fill="[^"]+"/g, 'fill="none"'); }, true],
+  ['a small copy of a page has the corners of the large one', 'zoomed', 'default', s => { layer(s, 'div.small').radius = [40, 40, 40, 40]; }],
+  ['a transparent time is black', 'times', 'default', s => { text(s, '08:55').color = '#000000'; }, true],
+  ['a cut table has no border', 'cut', 'default', s => drop(s, layer(s, 'border')), true],
   ['a canvas is empty', 'canvas', 'default', s => { delete layer(s, 'Usage').image; }],
   ['a button has the thick black border of its style', 'buttons', 'default', s => { Object.assign(layer(s, 'button'), { border: { w: { t: 2, r: 2, b: 2, l: 2 }, color: '#000000' }, radius: null }); }],
   ['a raised border has one colour', 'raised', 'default', s => { for (const n of all(s)) if (n.edges) n.markup = n.markup.replace(/fill="[^"]+"/g, 'fill="#5b6475"'); }, true],
@@ -108,6 +113,19 @@ test('a placed component may hold a label that only a screen reader says, and wr
     script: { route: '/instances', selector: '#spoken-story', instances: [{ key: 'message', selector: '#spoken-story section' }] } });
   const [result] = await replay([item], { jobs: 1 });
   assert.equal(result.placement, true, result.problem ?? result.error);
+});
+
+test('the corners of a box with a picture and a border have the pixels of the browser', async () => {
+  const item = await captureSample(samples.find(s => s.component === 'arrows')), [{ renders }] = await draw([item], { jobs: 1 });
+  const browser = decode(Buffer.from(item.capture.browser, 'base64')), design = decode(Buffer.from(renders[0], 'base64'));
+  const { picture, children } = item.capture.spec;
+  for (const box of children.filter(n => n.image)) {
+    const [left, right] = [box.x, box.x + box.w].map(v => Math.round(v + picture.x)), [top, bottom] = [box.y, box.y + box.h].map(v => Math.round(v + picture.y));
+    for (const x of [left, right - 6]) for (const y of [top, bottom - 6]) for (let v = y; v < y + 6; v++) for (let u = x; u < x + 6; u++) {
+      const at = (v * browser.w + u) * 4, off = Math.max(...[0, 1, 2].map(c => Math.abs(browser.data[at + c] - design.data[at + c])));
+      assert.ok(off <= 12, `The pixel ${u},${v} is ${off} steps of colour off.`);
+    }
+  }
 });
 
 test('a linked control follows its longer, shorter, empty and wrapped labels', async () => {

@@ -16,7 +16,7 @@ const boxes = new Set(['FRAME', 'COMPONENT', 'INSTANCE', 'RECTANGLE']);
 // baseline on one. A design tool keeps fractions and blurs the edges instead. The layers get the
 // browser's positions here, in the copy that is drawn; the document and its placement check keep
 // the fractions. No edge moves by more than half a pixel.
-function snap(graph, renderer, node, at, painted, fonts) {
+function snap(graph, renderer, node, at, painted, { fonts, scaled } = {}) {
   const x = at.x + node.x, y = at.y + node.y;
   if (node.type === 'TEXT') {
     // Every line gets its own pixel row, so the lines of a paragraph are placed one by one.
@@ -35,11 +35,16 @@ function snap(graph, renderer, node, at, painted, fonts) {
       graph.updateNode(layer.id, { text, x: start, y: top - painted.y, height });
     });
   } else if (boxes.has(node.type) && !node.rotation) {
-    const left = Math.round(x), top = Math.round(y);
-    const width = Math.round(x + node.width) - left, height = Math.round(y + node.height) - top;
+    // A saved edge is a little off its step of 1/64 pixel, which matters at half a pixel. No other edge moves to a
+    // step, so a box in a wrong place stays wrong. A box that the page
+    // shows larger or smaller keeps its edges between two pixels, as in the browser.
+    const free = scaled?.some(box => [x, y, node.width, node.height].every((v, i) => Math.abs(v - box[i]) < 0.01));
+    const step = v => Math.abs(v - Math.round(v * 64) / 64) < 0.002 ? Math.round(v * 64) / 64 : v;
+    const whole = v => free ? v : Math.round(step(v)), left = whole(x), top = whole(y);
+    const width = whole(x + node.width) - left, height = whole(y + node.height) - top;
     const children = graph.getChildren(node.id), kept = children.map(n => ({ x: n.x, y: n.y }));
     graph.updateNode(node.id, { x: left - painted.x, y: top - painted.y, width: Math.max(width, node.width ? 1 : 0), height: Math.max(height, node.height ? 1 : 0) });
-    children.forEach((child, i) => { child.x = kept[i].x; child.y = kept[i].y; snap(graph, renderer, child, { x, y }, { x: left, y: top }, fonts); });
+    children.forEach((child, i) => { child.x = kept[i].x; child.y = kept[i].y; snap(graph, renderer, child, { x, y }, { x: left, y: top }, { fonts, scaled }); });
   }
 }
 
@@ -238,7 +243,7 @@ function corners(ck, renderer) {
     const [s, more] = node.strokes.filter(v => v.visible), radii = ['topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius'];
     const round = node.independentCorners ? radii.some(k => node[k]) : node.cornerRadius > 0, fills = node.fills.filter(v => v.visible);
     if (!boxes.has(node.type) || !round || !s || more || s.align !== 'INSIDE' || s.dashPattern?.length || node.independentStrokeWeights ||
-        (s.type && s.type !== 'SOLID') || fills.some(v => v.type !== 'SOLID')) return own.call(this, canvas, node, graph);
+        (s.type && s.type !== 'SOLID') || fills.some(v => !/^(SOLID|IMAGE)$/.test(v.type))) return own.call(this, canvas, node, graph);
     // The box without its border, whose edge lies `inset` pixels further in.
     const box = inset => ({ ...node, strokes: [], strokeGeometry: [], width: Math.max(0, node.width - 2 * inset), height: Math.max(0, node.height - 2 * inset),
       ...Object.fromEntries(['cornerRadius', ...radii].map(k => [k, Math.max(0, node[k] - inset)])) });
@@ -247,9 +252,17 @@ function corners(ck, renderer) {
     paint.setColor(ck.Color4f(s.color.r, s.color.g, s.color.b, alpha));
     canvas.save();
     if (alpha === 1 || !fills.length) {
-      canvas.translate(s.weight / 2, s.weight / 2);
-      own.call(this, canvas, box(s.weight / 2), graph);
-      canvas.translate(-s.weight / 2, -s.weight / 2);
+      if (fills.some(v => v.type === 'IMAGE')) {
+        // A picture keeps its size, so it is cut there instead.
+        canvas.save();
+        canvas.clipRRect(this.makeRRectWithSpread(node, -s.weight / 2), ck.ClipOp.Intersect, true);
+        own.call(this, canvas, { ...box(0), independentCorners: false, cornerRadius: 0 }, graph);
+        canvas.restore();
+      } else {
+        canvas.translate(s.weight / 2, s.weight / 2);
+        own.call(this, canvas, box(s.weight / 2), graph);
+        canvas.translate(-s.weight / 2, -s.weight / 2);
+      }
       paint.setStyle(ck.PaintStyle.Stroke);
       paint.setStrokeWidth(s.weight);
       canvas.drawRRect(this.makeRRectWithSpread(node, -s.weight / 2), paint);
@@ -288,7 +301,7 @@ export async function renderLayer(graph, root, picture) {
   const width = picture?.w ?? Math.max(1, Math.ceil(root.width - 0.001)), height = picture?.h ?? Math.max(1, Math.ceil(root.height - 0.001));
   graph.updateNode(page, { childIds: [root.id] });
   graph.updateNode(root.id, { x, y });
-  snap(graph, renderer, root, { x: 0, y: 0 }, { x: 0, y: 0 }, picture?.fonts);
+  snap(graph, renderer, root, { x: 0, y: 0 }, { x: 0, y: 0 }, picture);
   const pixels = ck.Malloc(Uint8Array, width * height * 4);
   const surface = ck.MakeRasterDirectSurface({ width, height, alphaType: ck.AlphaType.Premul,
     colorType: ck.ColorType.RGBA_8888, colorSpace: ck.ColorSpace.SRGB }, pixels, width * 4);

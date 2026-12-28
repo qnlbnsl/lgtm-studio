@@ -32,7 +32,8 @@
     return '#' + hex2(r) + hex2(g) + hex2(b) + (a < 0.999 ? hex2(a * 255) : '');
   }
 
-  function shadows(css) {
+  // `k` is how much larger or smaller than the style the browser shows the element.
+  function shadows(css, k = 1) {
     if (!css || css === 'none') return null;
     const parts = []; let depth = 0, cur = '';
     for (const ch of css) {
@@ -47,7 +48,7 @@
       const c = color(col && col[0]);
       if (!c) return null;
       const [x, y, blur = 0, spread = 0] = nums;
-      return `${inset ? 'inset ' : ''}${R(x)} ${R(y)} ${R(blur)} ${R(spread)} ${c}`;
+      return `${inset ? 'inset ' : ''}${[x, y, blur, spread].map((v) => R(v * k)).join(' ')} ${c}`;
     }).filter(Boolean);
     return out.length ? out.join(', ') : null;
   }
@@ -361,7 +362,7 @@
   function instanceTexts(el, inst, ctx) {
     const shown = {}, pictures = [];
     for (const n of [el, ...el.querySelectorAll('*')]) {
-      if (n.closest('svg') || !n.checkVisibility()) continue;
+      if (n.closest('svg') || !Element.prototype.checkVisibility.call(n)) continue;
       const cs = getComputedStyle(n), control = /^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName), own = [...n.childNodes].filter((c) => c.nodeType === 3);
       const runs = own.reduce((all, c) => { if (all.at(-1)?.at(-1) === c.previousSibling && c.previousSibling) all.at(-1).push(c); else all.push([c]); return all; }, []);
       const typed = control && !/^(checkbox|radio|range|file|hidden|button|submit|password)$/.test(n.type) && (n.tagName === 'SELECT' ? n.selectedOptions[0]?.textContent : n.value || n.placeholder);
@@ -435,7 +436,7 @@
       ax: left + scrollX, ay: lineTop + scrollY, w: trunc ? tw : right - left, h: lh * lines.length, lines: lines.length,
       ...face(families[0], cs.fontWeight), families, size, italic: cs.fontStyle === 'italic',
       lh: P(lh), ls: R((cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing)) + lsAdd),
-      color: color(cs.color) || '#000000', align: cs.textAlign === 'start' ? 'left' : cs.textAlign,
+      color: color(cs.color) || '#00000000', align: cs.textAlign === 'start' ? 'left' : cs.textAlign,
       ...decoration(el, cs, size), features: features(cs),
     }];
   }
@@ -729,6 +730,21 @@
     document.body.append(like);
     try { const s = getComputedStyle(like); return ['backgroundColor', 'borderTopColor', 'borderTopStyle', 'borderTopWidth', 'borderTopLeftRadius'].every((name) => s[name] === cs[name]); } finally { like.remove(); }
   }
+  // How much larger or smaller than its style says the browser shows an element, on a page that scales a part of itself.
+  let scales = new WeakMap();
+  function transformOf(cs) {
+    const [x = 1, y = x] = cs.scale === 'none' ? [] : cs.scale.split(' ').map(Number);
+    return [new DOMMatrixReadOnly(cs.transform === 'none' ? '' : cs.transform), x, y];
+  }
+  function transformed(el) {
+    if (!el) return 1;
+    if (scales.has(el)) return scales.get(el);
+    const [m, x, y] = transformOf(getComputedStyle(el));
+    const k = Math.sqrt(Math.abs((m.a * m.d - m.b * m.c) * x * y)) * transformed(el.parentElement);
+    scales.set(el, k);
+    return k;
+  }
+  const scaleOf = (el) => transformed(el) * (el.currentCSSZoom ?? 1);
   function paintOf(el, cs, r) {
     const bg = color(cs.backgroundColor);
     const bi = cs.backgroundImage !== 'none';
@@ -756,22 +772,24 @@
     }
     const hasB = bw.t || bw.r || bw.b || bw.l;
     const bcol = bc.t || bc.r || bc.b || bc.l, shown = ['t', 'r', 'b', 'l'].filter((k) => bw[k]).map((k) => bc[k]);
-    const radius = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map((c) => Math.min(parseFloat(cs['border' + c + 'Radius']) || 0, Math.min(r.width, r.height) / 2));
+    const k = scaleOf(el), short = Math.min(r.width, r.height);
+    const radius = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map((c) => cs['border' + c + 'Radius']).map((v) => Math.min((parseFloat(v) || 0) * (/^[\d.]+%/.test(v) ? short / 100 : k), short / 2));
+    if (k !== 1) for (const side in bw) bw[side] = R(bw[side] * k);
     return {
-      bg, rasterBg: bi, shadow: shadows(cs.boxShadow), radius: radius.some((v) => v) ? radius.map(R) : plain ? [1, 1, 1, 1] : null,
+      bg, rasterBg: bi, shadow: shadows(cs.boxShadow, k), radius: radius.some((v) => v) ? radius.map(R) : plain ? [1, 1, 1, 1] : null,
       border: hasB ? { w: bw, color: (bw.t && bc.t) || (bw.r && bc.r) || (bw.b && bc.b) || (bw.l && bc.l) || bcol } : null,
       colors: !plain && ['t', 'r', 'b', 'l'].some((k) => bw[k] && (bc[k] !== shown[0] || inner[k] !== shown[0])) ? [bc, inner] : null,
     };
   }
   // A border whose sides have several colours, as one shape for each run of sides of the same colour. The browser
-  // cuts two sides apart on the line from the outer corner to the inner one.
-  function sides(r, { border: { w }, radius, colors: [outer, inner] }) {
+  // cuts two sides apart on the line from the outer corner to the inner one. `gap` is a part of the upper side without a border.
+  function sides(r, { border: { w }, radius, colors: [outer, inner] }, gap = null) {
     const left = Math.round(r.left + scrollX), top = Math.round(r.top + scrollY), W = Math.round(r.right + scrollX) - left, H = Math.round(r.bottom + scrollY) - top;
-    if (['t', 'r', 'b', 'l'].every((k) => !w[k] || outer[k] === inner[k])) return [ring(left, top, W, H, w, radius, outer)];
-    const half = { t: Math.ceil(w.t / 2), r: Math.floor(w.r / 2), b: Math.floor(w.b / 2), l: Math.ceil(w.l / 2) }, rest = Object.fromEntries(Object.keys(w).map((k) => [k, w[k] - half[k]]));
-    return [ring(left, top, W, H, half, radius, outer), ring(left + half.l, top + half.t, W - half.l - half.r, H - half.t - half.b, rest, radius?.map((v) => Math.max(0, v - half.t)), inner)];
+    if (['t', 'r', 'b', 'l'].every((k) => !w[k] || outer[k] === inner[k])) return [ring(left, top, W, H, w, radius, outer, gap)];
+    const half = { t: Math.min(w.t, Math.ceil(w.t / 2)), r: Math.floor(w.r / 2), b: Math.floor(w.b / 2), l: Math.min(w.l, Math.ceil(w.l / 2)) }, rest = Object.fromEntries(Object.keys(w).map((k) => [k, w[k] - half[k]]));
+    return [ring(left, top, W, H, half, radius, outer, gap), ring(left + half.l, top + half.t, W - half.l - half.r, H - half.t - half.b, rest, radius?.map((v) => Math.max(0, v - half.t)), inner, gap)];
   }
-  function ring(left, top, W, H, w, radius, colors) {
+  function ring(left, top, W, H, w, radius, colors, gap) {
     const corners = [[0, 0, 1, 1, w.l, w.t], [W, 0, -1, 1, w.r, w.t], [W, H, -1, -1, w.r, w.b], [0, H, 1, -1, w.l, w.b]].map(([x, y, sx, sy, wx, wy], i) => {
       const q = radius?.[i] ?? 0, round = q > wx && q > wy, at = (a, b) => [P(x + sx * a), P(y + sy * b)];
       // Where the line of the cut meets a corner that starts `a` and `b` further in.
@@ -794,10 +812,15 @@
       // Along the outer edge from corner to corner, and back along the inner one. The sides 0 and 2 lie flat.
       const corner = (n, edge) => corners[n % 4][edge], touch = (n, side, edge) => corner(n, edge)[side % 2 ? 'up' : 'flat'];
       const arc = (n, edge, turn, to) => `A${corner(n, edge).arc.join(' ')} 0 0 ${turn} ${to.join(' ')}`;
-      let d = `M${corner(i, 'outer').cut.join(' ')}`, back = `L${corner(end, 'inner').cut.join(' ')}`;
-      for (let k = i; k < end; k++) d += arc(k, 'outer', 1, touch(k, k, 'outer')) + `L${touch(k + 1, k, 'outer').join(' ')}`;
-      for (let k = end - 1; k >= i; k--) back += arc(k + 1, 'inner', 0, touch(k + 1, k, 'inner')) + `L${touch(k, k, 'inner').join(' ')}`;
-      d += arc(end, 'outer', 1, corner(end, 'outer').cut) + back + arc(i, 'inner', 0, corner(i, 'inner').cut) + 'Z';
+      // The sides from `i` to `end` as one shape. It can start where a gap in its first side ends, and end where one begins.
+      const run = (i, end, after, before) => {
+        let d = `M${(after ? [after, 0] : corner(i, 'outer').cut).join(' ')}`, back = before ? `L${before} 0L${before} ${w.t}` : arc(end, 'outer', 1, corner(end, 'outer').cut) + `L${corner(end, 'inner').cut.join(' ')}`;
+        for (let k = i; k < end; k++) d += (k === i && after ? '' : arc(k, 'outer', 1, touch(k, k, 'outer'))) + (k === end - 1 && before ? '' : `L${touch(k + 1, k, 'outer').join(' ')}`);
+        for (let k = end - 1; k >= i; k--) back += (k === end - 1 && before ? '' : arc(k + 1, 'inner', 0, touch(k + 1, k, 'inner'))) + `L${(k === i && after ? [after, w.t] : touch(k, k, 'inner')).join(' ')}`;
+        return d + back + (after ? '' : arc(i, 'inner', 0, corner(i, 'inner').cut)) + 'Z';
+      };
+      const upper = gap && [i, i + 1, i + 2, i + 3].find((k) => k % 4 === 0 && k < end), [from, to] = gap ? [Math.max(gap[0] - left, corners[0].outer.flat[0]), Math.min(gap[1] - left, corners[1].outer.flat[0])] : [];
+      const d = !(upper >= 0 && to > from) ? run(i, end) : end - i === 4 ? run(upper, upper + 5, to, from) : run(i, upper + 1, 0, from) + run(upper, end, to, 0);
       if (paint[i % 4] && clear) paints.push({ color: paint[i % 4] });
       if (paint[i % 4]) shapes += `<path d="${curves(d)}" fill="${clear ? '#' + paints.length.toString(16).padStart(6, '0') : paint[i % 4]}"/>`;
       i = end;
@@ -847,13 +870,38 @@
     }
   }
 
+  // What the browser leaves out although it has a box: the content of a closed <details>, and of an element with
+  // `content-visibility: hidden`. An element without a box of its own cannot say it, and its children do. A form
+  // can have a field with the name of the method, so the method comes from the class.
+  const skipped = (el, cs) => cs.display !== 'contents' && !Element.prototype.checkVisibility.call(el);
+  // Whether the browser leaves out the text that stands directly in an element. The style has no effect on a part
+  // of a line and on most parts of a table. A title without a box of its own stays outside of what is closed.
+  function mute(el, cs) {
+    for (let a = el, from = null, s = cs; a; from = a, a = a.parentElement, s = a && getComputedStyle(a)) {
+      if (a.tagName === 'DETAILS' && !(from && from === a.querySelector(':scope > summary')) && getComputedStyle(a, '::details-content').contentVisibility === 'hidden') return true;
+      if (s.display !== 'contents') return s.contentVisibility === 'hidden' && !/^(inline|(inline-)?table(-(row|header|footer|column).*)?|ruby.*)$/.test(s.display);
+    }
+    return false;
+  }
+
+  // The browser puts the box of a scaled element on a whole pixel before it scales it, and its measures do not say so.
   function walk(el, ctx) {
+    const nodes = walkOne(el, ctx);
+    if (el.nodeType !== 1 || Math.abs(transformed(el) - 1) < 1e-6 || transformed(el.parentElement) !== 1) return nodes;
+    const cs = getComputedStyle(el), r = el.getBoundingClientRect(), [m, x, y] = transformOf(cs);
+    if (m.b || m.c || cs.rotate !== 'none' || cs.translate !== 'none') return nodes;
+    const [ox, oy] = cs.transformOrigin.split(' ').map(parseFloat), off = (v) => P(Math.round(v) - v);
+    const dx = off(r.left + scrollX - m.e * x - ox * (1 - m.a * x)), dy = off(r.top + scrollY - m.f * y - oy * (1 - m.d * y));
+    (function move(list) { for (const n of list) { n.ax += dx; n.ay += dy; if (n.scaled) n.scaled = [dx, dy]; if (n.whole) { n.whole.ax += dx; n.whole.ay += dy; } move(n.children || []); } })(nodes);
+    return nodes;
+  }
+  function walkOne(el, ctx) {
     // Returns an array of specs: a flattened element returns its children's specs.
     if (el.nodeType !== 1) return [];
     const tag = el.tagName;
     if (['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT', 'TEMPLATE', 'HEAD'].includes(tag)) return [];
     const cs = getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden' && !el.firstElementChild) return [];
+    if (cs.display === 'none' || cs.visibility === 'hidden' && !el.firstElementChild || skipped(el, cs)) return [];
     const r = el.getBoundingClientRect();
     if (cs.display !== 'contents' && (r.width === 0 && r.height === 0) && !el.firstElementChild) return [];
     if (cs.display !== 'contents' && !intersects(r, ctx.clip)) return [];
@@ -905,7 +953,7 @@
       let run = [];
       const flush = () => { if (run.length) kids.push(...textNodes(run, el, cs, ctx).map((n) => icon && n.t === 'text' ? { ...n, icon } : n)); run = []; };
       for (const n of el.childNodes) {
-        if (n.nodeType === 3) run.push(n);
+        if (n.nodeType === 3) { if (!mute(el, cs)) run.push(n); }
         else if (n.nodeType === 1) {
           flush();
           // Paint order: a positioned box paints above the boxes of its non-positioned siblings, and z-index orders the rest.
@@ -948,16 +996,25 @@
       p.border = null;
     }
     const native = p.border && !p.rasterBg && nativeButton(el, cs);
-    const edged = p.border && p.colors && !native;
-    if (edged) { kids.unshift(...sides(r, p)); p.border = null; }
+    // The browser starts the box of a group of fields at the middle of its title, and leaves the border out behind it.
+    const legend = tag === 'FIELDSET' && [...el.children].find((n) => { const s = n.tagName === 'LEGEND' && getComputedStyle(n); return s && s.display !== 'none' && s.float === 'none' && !/^(absolute|fixed)$/.test(s.position); });
+    const edged = p.border && (p.colors || legend) && !native;
+    if (legend && (p.bg || p.border || p.shadow)) {
+      const l = legend.getBoundingClientRect(), down = Math.max(0, (l.height - (p.border?.w.t ?? 0)) / 2), one = p.border && { t: p.border.color, r: p.border.color, b: p.border.color, l: p.border.color };
+      const box = { left: r.left, right: r.right, top: r.top + down, bottom: r.bottom, width: r.width, height: r.height - down };
+      if (p.border) kids.unshift(...sides(box, { ...p, colors: p.colors ?? [one, one] }, [Math.round(l.left + scrollX), Math.round(l.right + scrollX)]));
+      if (p.bg || p.shadow) kids.unshift({ t: 'frame', name: 'ground', ...abs(box), children: [], absolute: true, bg: p.bg, raster: null, shadow: p.shadow, radius: p.radius, border: null, opacity: 1, clip: false, layout: null });
+      p.bg = p.shadow = p.border = p.radius = null;
+    } else if (edged) { kids.unshift(...sides(r, p)); p.border = null; }
     if (cs.display === 'list-item') kids.push(...marker(el, cs, r));
     const keep = visual || clips || isFlex && kids.length > 1 || tag === 'BUTTON' || tag === 'INPUT' || el === ctx.root || el.hasAttribute('data-name');
     const paintOrder = () => { if (kids.some((k) => k.paint)) { const order = new Map(kids.map((k, i) => [k, i])); kids.sort((a, b) => ((a.paint || 0) - (b.paint || 0)) || order.get(a) - order.get(b)); } };
     if (!isFlex) paintOrder();
     // A ring without blur is a line around the box. The first shadow in the list is on top.
     const rings = (p.shadow || '').split(', ').filter((s) => /^0 0 0 [\d.]+ [#r]/.test(s)).reverse().map((s) => around(r, p, 0, +s.split(' ')[3], s.split(' ')[4], 'ring'));
+    const whole = p.shadow, focus = outline(el, cs, r);
     if (rings.length) p.shadow = p.shadow.split(', ').filter((s) => !/^0 0 0 [\d.]+ [#r]/.test(s)).join(', ') || null;
-    const ring = [...rings, ...outline(el, cs, r)];
+    let ring = [...rings, ...focus];
     if (!keep) {
       kids.push(...ring);
       for (const k of kids) if (abspos && !k.absolute && k.t !== 'text') k.absolute = k.absolute; // keep flags as they are
@@ -977,6 +1034,8 @@
     }
     // A picture of the box must not hold the border that its own layers draw.
     if (edged) f.edged = true;
+    // The browser does not move the edges of a scaled box to whole pixels.
+    if (Math.abs(transformed(el) - 1) > 1e-6) f.scaled = [0, 0];
     if (unloaded) f.unloaded = true;
     if (embedded || unloaded) f.name = el.getAttribute('aria-label') || el.title || f.name;
     if (p.rasterBg || list || embedded) {
@@ -997,8 +1056,31 @@
       const layout = fitLayout(f, kids, cs);
       if (layout) f.layout = layout; else paintOrder();
     }
+    // The browser cuts what a box holds at the inner edge of its border, and the design tool at the outer edge, over the
+    // border. So the border is a layer above the content when some of that reaches it. A placed component does not
+    // need the layer in its measures.
+    if (clips && f.border && !list && !embedded && !native) {
+      const { w } = f.border, over = (x, y, n) => x < f.ax + w.l - 0.01 || y < f.ay + w.t - 0.01 || x + n.w > f.ax + f.w - w.r + 0.01 || y + n.h > f.ay + f.h - w.b + 0.01;
+      // The parts of a placed component have their places in it.
+      const inside = (x, y, n) => over(x + n.x, y + n.y, n) || (n.children || []).some((c) => inside(x + n.x, y + n.y, c));
+      const reaches = (n) => over(n.ax, n.ay, n) || !n.clip && (n.children || []).some(reaches) || (n.boxes || []).some((b) => inside(n.ax, n.ay, b));
+      if (ctx.measuring || kids.some(reaches)) {
+        kids.push({ t: 'frame', name: 'border', ...abs(r), children: [], absolute: true, bg: null, raster: null, shadow: null, radius: f.radius, border: f.border, opacity: 1, clip: false, layout: null, ...(ctx.measuring && { unseen: true }) });
+        f.border = null;
+        f.edged = true;
+      }
+    }
     // Absolutely positioned children of the browser stay absolute in the design too.
     for (const k of kids) if (!k.absolute) k.absolute = !f.layout;
+    // Between an opaque box and a line around it, the page would show at the round corners. The browser paints such a
+    // ring below the box, and so does the design tool with a shadow of a box that cuts what it holds. A box that holds
+    // something at its corners keeps the line. A placed component can have either, so its measures need no line.
+    if (rings.length && !focus.length && !p.rasterBg && !f.raster && !f.native && /^#[0-9a-f]{6}$/i.test(f.bg || '')) {
+      const room = Math.max(0, ...(f.radius || [])) * 0.3, inner = (n) => (n.children || []).every(inner) && !n.shadow &&
+        [n.ax - f.ax, n.ay - f.ay, f.ax + f.w - n.ax - n.w, f.ay + f.h - n.ay - n.h].every((v) => v >= (n.t === 'text' ? -0.01 : room - 0.01));
+      if (ctx.measuring) ring = ring.map((n) => ({ ...n, unseen: true }));
+      else if (f.clip || kids.every(inner)) { f.shadow = whole; f.clip = true; ring = []; }
+    }
     // The design tool makes a shadow wider or narrower only when the box cuts what it holds.
     if (!f.clip && /(^|, )(inset )?\S+ \S+ \S+ (?!0 )\S+ [#r]/.test(f.shadow || '')) {
       const inside = (n) => n.ax >= f.ax - 0.01 && n.ay >= f.ay - 0.01 && n.ax + n.w <= f.ax + f.w + 0.01 && n.ay + n.h <= f.ay + f.h + 0.01 && !(n.shadow && !/inset/.test(n.shadow)) && (n.children || []).every(inside);
@@ -1016,9 +1098,9 @@
 
   // The outline of a focused element: a ring around the box that takes no room in the layout.
   function outline(el, cs, r) {
-    const w = parseFloat(cs.outlineWidth), c = cs.outlineStyle !== 'none' && color(cs.outlineColor);
+    const k = scaleOf(el), w = R(parseFloat(cs.outlineWidth) * k), c = cs.outlineStyle !== 'none' && color(cs.outlineColor);
     if (cs.outlineStyle === 'none' || !(w > 0) || !c) return [];
-    const off = Math.max(-Math.min(r.width, r.height) / 2, parseFloat(cs.outlineOffset) || 0);
+    const off = Math.max(-Math.min(r.width, r.height) / 2, (parseFloat(cs.outlineOffset) || 0) * k);
     const p = paintOf(el, cs, r);
     // The browser's own ring around a button that it paints itself lies on the border and is two pixels wide, with a
     // white line around it on a light page.
@@ -1198,6 +1280,7 @@
     ink(root) {
       // A box of ::before or ::after has no measures of its own, so it is an element while this looks.
       const before = undo.length;
+      scales = new WeakMap();
       realise(root, true);
       try { return this.inkOf(root); } finally { this.restore(before); }
     },
@@ -1211,7 +1294,7 @@
       // Nothing left of or above the page is ever shown.
       (function visit(el, clip) {
         const cs = getComputedStyle(el), r = el.getBoundingClientRect();
-        if (cs.display === 'none' || +cs.opacity === 0) return;
+        if (cs.display === 'none' || +cs.opacity === 0 || skipped(el, cs)) return;
         if (cs.visibility === 'visible' && cs.display !== 'contents') {
           const p = paintOf(el, cs, r), wide = (x, y, by) => add({ left: r.left + x - by, top: r.top + y - by, right: r.right + x + by, bottom: r.bottom + y + by }, clip);
           if (p.bg || p.rasterBg || p.border || /^(IMG|svg|INPUT|TEXTAREA|SELECT|PROGRESS|METER|CANVAS|VIDEO)$/.test(el.tagName)) wide(0, 0, 0);
@@ -1219,8 +1302,8 @@
             const [x, y, blur, spread] = s.split(' ').map(parseFloat);
             if (Number.isFinite(x)) wide(x, y, blur + spread);
           }
-          if (outline(el, cs, r).length) wide(0, 0, parseFloat(cs.outlineWidth) + (parseFloat(cs.outlineOffset) || 0));
-          for (const n of el.childNodes) if (n.nodeType === 3 && n.data.trim()) {
+          if (outline(el, cs, r).length) wide(0, 0, (parseFloat(cs.outlineWidth) + (parseFloat(cs.outlineOffset) || 0)) * scaleOf(el));
+          for (const n of el.childNodes) if (n.nodeType === 3 && n.data.trim() && !mute(el, cs)) {
             const range = document.createRange();
             range.selectNodeContents(n);
             for (const line of range.getClientRects()) add(line, clip);
@@ -1237,7 +1320,7 @@
     },
     /** Capture an element as one node tree. The root is placed at 0,0. */
     node(el, opts = {}) {
-      numbers = new WeakMap();
+      numbers = new WeakMap(); scales = new WeakMap();
       if (opts.viewport) {
         const W = Math.max(innerWidth, document.documentElement.scrollWidth);
         const H = Math.max(innerHeight, document.documentElement.scrollHeight);
