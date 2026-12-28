@@ -83,6 +83,11 @@ function placeBoxes(graph, instance, boxes, measure) {
           if (ref.field==='TEXT' && Object.hasOwn(assignments,ref.propertyId)) assignments[ref.propertyId] = text;
         }
       }
+      // A page can give the one line of a text another height, and the letters stand in its middle.
+      const line = node.lineHeight?.value ?? node.lineHeight;
+      if (line>0 && Math.abs(node.height-line)<1 && !text.includes('\n') && Math.abs(box.h-line)>0.1 && box.h<1.7*line) {
+        fields.lineHeight = typeof node.lineHeight==='number' ? box.h : { ...node.lineHeight,value:box.h };
+      }
       fields.textTruncation = box.trunc ? 'ENDING' : 'DISABLED';
       fields.maxLines = box.trunc ? 1 : null;
       if (!box.trunc && text) {
