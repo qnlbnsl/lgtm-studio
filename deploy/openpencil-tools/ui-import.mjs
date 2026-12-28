@@ -208,8 +208,9 @@ async function edit(graph,job,begin) {
       sizeAutoResizingText(graph,label);
     }
     flushPendingLayout(graph);
-    for (const [i,{ boxes,bare }] of measurements.entries()) {
-      if (bare) graph.updateNode(copies[i].id,{ effects:copies[i].effects.map(e => ({ ...e,visible:false })) });
+    for (const [i,{ boxes,bare,inner }] of measurements.entries()) {
+      if (inner) graph.updateNode(copies[i].id,{ effects:inner });
+      else if (bare) graph.updateNode(copies[i].id,{ effects:copies[i].effects.map(e => ({ ...e,visible:false })) });
       if (boxes) placeBoxes(graph,figma,copies[i],boxes,measure);
     }
     const old = graph.getNode(id);

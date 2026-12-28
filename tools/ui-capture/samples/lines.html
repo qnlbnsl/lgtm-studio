@@ -26,6 +26,7 @@
   .pick { display: grid; gap: 4px; margin-bottom: 8px; font: 500 12px Inter; } .pick i { height: 6px; background: linear-gradient(90deg, #2457d6, #fbe7bd); }
   .alone { width: 100%; } .pick select, .alone { appearance: none; height: 28px; padding: 0 26px 0 10px; border: 1px solid #778673; border-radius: 5px; font: 13px Inter; color: #15231b; background: linear-gradient(45deg, transparent 50%, #55645a 50%) calc(100% - 13px) 50% / 4px 4px no-repeat, linear-gradient(135deg, #55645a 50%, transparent 50%) calc(100% - 9px) 50% / 4px 4px no-repeat, #fff; }
   .ask { display: grid; gap: 4px; margin-bottom: 8px; font: 500 12px Inter; } .ask input, .ask select { appearance: none; box-sizing: border-box; width: 100%; height: 28px; padding: 0 20px 0 10px; border: 1px solid #778673; border-radius: 5px; background: #fff; font: 13px Inter; color: #15231b; }
+  .press { height: 30px; padding: 0 12px; border: 1px solid #5b6475; border-radius: 6px; background: #fff; font: 500 13px Inter; color: #15231b; }
   .chip { display: inline-block; padding: 3px 10px; border: 1px dashed #5b6475; border-radius: 99px; }
 </style>
 <div id="dashes" class="dashes"><p></p><p style="border-width:2px"></p><p style="border-width:4px"></p><p style="border-width:3px;width:78px"></p>
@@ -51,7 +52,7 @@
   <p>Open <i>a new</i> file, <b>then</b>
   call it off <code>title</code> if it is ill</p></div>
 <div id="own-look-one" style="padding:4px"><b class="badge">3</b></div>
-<div id="own-look"><p class="bell">Bell <b class="badge">7</b></p><b class="badge" style="border-radius:3px">12</b> <b class="badge">8</b></div>
+<div id="own-look"><p class="bell">Bell <b class="badge">7</b></p><b class="badge" style="border-radius:3px">12</b> <b class="badge">8</b> <b class="badge" style="box-shadow:inset 0 0 0 2px #7a4b00">9</b></div>
 <div id="triangles"><details><summary>Closed</summary>Hidden words</details><details open><summary>Open</summary>Shown words</details>
   <details style="padding-left:6.4px"><summary>Look up the names</summary></details><details><summary style="list-style:none">Without one</summary></details>
   <details><summary style="padding:4px 12px;border:1px solid #b9c1cf;font-size:15px;color:#2457d6">In a box</summary></details><details open><summary><div>On a line of its own</div></summary></details>
@@ -92,6 +93,9 @@
 <div id="hints-placed" style="width:230px"><label class="ask">Path<input placeholder="Find a file"></label><label class="ask">Room<input placeholder="Find a room by its number or its floor"></label></div>
 <div id="shut-panel" style="width:220px"><p style="margin:0;font:500 12px Inter">Beside it</p><div style="transform:scaleY(0);height:30px;border:1px solid #b9c1cf;background:#dbe3d8"><details><summary>In a shut panel</summary></details></div>
   <div style="scale:0;height:20px;background:#dbe3d8"><details><summary>In another one</summary></details></div></div>
+<div id="press-one" style="padding:4px"><button class="press">Save</button></div>
+<div id="press-placed" style="width:320px;padding:8px"><button class="press" style="box-shadow:inset 0 0 0 2px #1c7a46">Inner</button> <button class="press" style="box-shadow:inset 0 0 0 2px #1c7a46,0 0 0 3px #fbe7bd">Both</button>
+  <button class="press" style="box-shadow:0 2px 4px #5b6475">Outer</button> <button class="press" style="box-shadow:inset 0 2px 3px #5b6475">Soft</button></div>
 <div id="late-text"></div>
 <div id="late-count" style="font:500 12px Inter"></div>
 <div id="chip-one" style="padding:4px"><span class="chip">Draft</span></div>

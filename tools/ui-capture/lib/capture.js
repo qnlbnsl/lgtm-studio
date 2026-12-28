@@ -1293,7 +1293,7 @@
       const inside = (n) => within(n) && placed(n, within) && (n.children || []).every(inside), within = (n) => n.ax >= f.ax - 0.01 && n.ay >= f.ay - 0.01 && n.ax + n.w <= f.ax + f.w + 0.01 && n.ay + n.h <= f.ay + f.h + 0.01 && !(n.shadow && !/inset/.test(n.shadow));
       if (!ring.length && kids.every(inside)) f.clip = true;
       else if (/^#[0-9a-f]{6}$/i.test(f.bg || '')) {
-        kids.unshift({ ...f, name: 'shadow', children: [], absolute: true, border: null, layout: null, opacity: 1, clip: true });
+        kids.unshift({ ...f, name: 'shadow', children: [], absolute: true, border: null, layout: null, opacity: 1, clip: true, ...(ctx.measuring && { unseen: true }) });
         f.shadow = null;
       }
     }

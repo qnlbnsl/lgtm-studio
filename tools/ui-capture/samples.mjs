@@ -56,7 +56,10 @@ export const samples = [
       { key: 'photo', selector: '#page-looks > .photo' }, { key: 'tall', selector: '#page-looks > button', overrides: [{ property: 'Label', value: 'Save all' }] }] } },
   // The page gives placed badges a ring and other corners than the component has.
   { component: 'own-look', state: 'default', masters: { badge: { selector: '#own-look-one b', route: '/lines', defaults: [{ property: 'Label', value: '3' }] } },
-    script: { selector: '#own-look', route: '/lines', instances: [['7', 'p b'], ['12', '> b:nth-child(2)'], ['8', '> b:nth-child(3)']].map(([value, at]) => ({ key: 'badge', selector: '#own-look ' + at, overrides: [{ property: 'Label', value }] })) } },
+    script: { selector: '#own-look', route: '/lines', instances: [['7', 'p b'], ['12', '> b:nth-child(2)'], ['8', '> b:nth-child(3)'], ['9', '> b:nth-child(4)']].map(([value, at]) => ({ key: 'badge', selector: '#own-look ' + at, overrides: [{ property: 'Label', value }] })) } },
+  // The page gives placed buttons a ring or a shadow inside, outside or in both places.
+  { component: 'press-placed', state: 'default', masters: { press: { selector: '#press-one button', route: '/lines', defaults: [{ property: 'Label', value: 'Save' }] } },
+    script: { selector: '#press-placed', route: '/lines', instances: ['Inner', 'Both', 'Outer', 'Soft'].map((value, i) => ({ key: 'press', selector: `#press-placed button:nth-child(${i + 1})`, overrides: [{ property: 'Label', value }] })) } },
   // The hint of the component is longer than its field, and one of the placed ones is not.
   { component: 'hints-placed', state: 'default', masters: { ask: { selector: '#hint-one label', route: '/lines', defaults: [{ property: 'Label', value: 'Search' }, { property: 'Value', value: 'Find a list by its name or by its day' }] } },
     script: { selector: '#hints-placed', route: '/lines', instances: [['Path', 'Find a file'], ['Room', 'Find a room by its number or its floor']].map(([label, value], i) => ({ key: 'ask', selector: `#hints-placed label:nth-child(${i + 1})`, overrides: [{ property: 'Label', value: label }, { property: 'Value', value }] })) } },
