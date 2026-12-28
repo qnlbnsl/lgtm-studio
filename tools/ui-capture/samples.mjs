@@ -28,7 +28,7 @@ export const samples = [
   ...[['long', 'short'], ['short', 'long']].map(([master, copy]) => ({ component: copy + '-copy', state: 'default',
     masters: { story: { selector: '#' + master + '-copy article', route: '/details', defaults: [{ property: 'Text', value: stories[master] }] } },
     script: { selector: '#' + copy + '-copy', route: '/details', instances: [{ key: 'story', selector: '#' + copy + '-copy article', overrides: [{ property: 'Text', value: stories[copy] }] }] } })),
-  ...['diagonal', 'circular'].map(id => ({ component: id + '-copy', state: 'default',
+  ...['diagonal', 'circular', 'scaled-save', 'wash'].map(id => ({ component: id + '-copy', state: 'default',
     masters: { save: { selector: '#' + id, route: '/details' } },
     script: { selector: '#' + id + '-copy', route: '/details', instances: [{ key: 'save', selector: '#' + id + '-copy .save' }] } })),
   { component: 'nested-copy', state: 'default', masters: { panel: { selector: '#nested', route: '/details' } },

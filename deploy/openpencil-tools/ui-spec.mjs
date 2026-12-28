@@ -91,6 +91,7 @@ export function renderSpec(job, masters) {
       g.points.every(p => Array.isArray(p) && p.length === 2) && g.stops.every(s => typeof s.color === 'string') &&
       [g.opacity,...g.points.flat(),...g.stops.flatMap(s => [s.at,s.opacity])].every(v => Number.isFinite(v) && Math.abs(v) <= 1e6), 'has a gradient that cannot be drawn');
     if (n.t!=='svg') valid(['frame','instance'].includes(n.t) && !n.image && !n.own && n.w > 0 && n.h > 0 &&
+      (n.bg == null || typeof n.bg === 'string') &&
       n.gradients.every(g => g.color == null && typeof g.linear === 'boolean' &&
         g.stops.length >= 2 && g.stops.every((s,i) => s.at >= 0 && s.at <= 1 && (!i || s.at > g.stops[i-1].at))),
       'has a background gradient that cannot be drawn');
@@ -558,11 +559,11 @@ export function instanceBoxes(graph, instance, boxes, measure) {
         index += parts;
         continue;
       }
-      // If only the copy overflows, draw its mark in the bound text. For fixed
-      // text the picture comparison still sees the missing mark.
+      // Appending the mark would move centred or right-aligned lines.
+      // Leave the missing mark to the picture comparison in those cases.
       const mark = expected[index+1];
       if (box.t==='text' && mark?.ellipsis && !ellipsis(children[i+1])) {
-        if (bound(child)) box = { ...box,text:box.text+'…',w:Math.max(box.w,mark.x+mark.w-box.x) };
+        if (bound(child) && box.align==='left') box = { ...box,text:box.text+'…',w:Math.max(box.w,mark.x+mark.w-box.x) };
         index++;
       }
       index++;
@@ -574,6 +575,11 @@ export function instanceBoxes(graph, instance, boxes, measure) {
     }
     const missing = expected.slice(index).find(box=>!box.picture);
     if (missing) return `The layer "${parent.name}" is missing a captured child "${missing.text ?? missing.t}".`;
+  }
+  // Scaling, zoom or a border can turn the copy's background into a picture.
+  // An editable gradient on the component has no frame around that picture.
+  if (boxes?.length===1 && boxes[0].t==='frame' && boxes[0].picturedRoot===true && instance.fills.some(f=>f.type.startsWith('GRADIENT_'))) {
+    boxes = boxes[0].children ?? [];
   }
   const problem = boxes && pair(instance,boxes);
   return { matched, problem };

@@ -1091,7 +1091,7 @@
     function boxes(nodes, left, top) {
       return nodes.filter(n => !n.blank || values.has(plain(n.value))).map(n => {
         const box = { t: n.t, x: P(n.ax - left), y: P(n.ay - top), w: n.w, h: n.h, ...((n.bg || n.filled) && { filled: true }), ...pictureOf(n) };
-        if (n.t === 'frame' && n.gradients) box.gradients = n.gradients;
+        if (n.t === 'frame' && n.gradients) Object.assign(box, { gradients: n.gradients, bg: n.bg });
         if (n.t === 'text') {
           box.text = n.text;
           if (n.name === 'ellipsis' && n.text === '…') box.ellipsis = true;
@@ -1117,7 +1117,9 @@
       const root = nodes.length === 1 ? nodes[0] : { ...abs(el.getBoundingClientRect()), children: nodes };
       // A component that is a picture itself is a frame that holds the picture.
       const children = root.raster || nodes.length === 1 && root.t !== 'frame' ? [root] : root.children || [];
-      return { boxes: boxes(children, root.ax, root.ay), ...(root.t === 'frame' && root.gradients && { gradients: root.gradients }) };
+      const measured = boxes(children, root.ax, root.ay);
+      if (root.raster && root.t === 'frame') measured[0].picturedRoot = true;
+      return { boxes: measured, ...(root.t === 'frame' && root.gradients && { gradients: root.gradients, bg: root.bg }) };
     } finally {
       values = saved;
       window.uiCapture.restore(before);

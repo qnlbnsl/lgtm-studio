@@ -42,10 +42,15 @@ function gradientPaint(paint,found,{x=0,y=0,width,height}) {
 }
 
 // A diagonal or a circle has different axes when a copy changes aspect ratio.
-// Keep the solid colour under the paints and replace any inherited gradients.
-function backgroundFills(node,box) {
-  const paints = box.gradients.map(g=>gradientPaint({visible:true,blendMode:'NORMAL'},g,{width:box.w,height:box.h}));
-  return [...node.fills.filter(f=>!f.type.startsWith('GRADIENT_')),...paints];
+// A translucent gradient also shows the copy's own background colour.
+function backgroundFills(box) {
+  const paint = {visible:true,blendMode:'NORMAL'};
+  const fills = box.gradients.map(g=>gradientPaint(paint,g,{width:box.w,height:box.h}));
+  if (box.bg) {
+    const c = parseColor(box.bg);
+    fills.unshift({...paint,type:'SOLID',color:{...c,a:1},opacity:c.a});
+  }
+  return fills;
 }
 
 async function prepareCheck(graph,job) {
@@ -101,7 +106,7 @@ function placeBoxes(graph, figma, instance, boxes, measure) {
       continue;
     }
     const fields = { width:box.w, height:box.h, ...ownPicture(graph,figma,node,box.own) };
-    if (box.gradients) fields.fills = backgroundFills(node,box);
+    if (box.gradients) fields.fills = backgroundFills(box);
     if (graph.getNode(node.parentId).layoutMode!=='NONE') fields.layoutPositioning = 'ABSOLUTE';
     if (node.layoutMode!=='NONE') fields.primaryAxisSizing = fields.counterAxisSizing = 'FIXED';
     if (node.type==='TEXT') {
@@ -196,7 +201,7 @@ async function edit(graph,job,begin) {
         labels.push(n.id);
         if (s?.t==='text' && s.scale) scaledWidths.set(n.id,s.w);
       }
-      if (s?.gradients && s.t!=='svg') graph.updateNode(n.id,{fills:backgroundFills(n,s)});
+      if (s?.gradients && s.t!=='svg') graph.updateNode(n.id,{fills:backgroundFills(s)});
       if (images.length || gradients.length) markers.set(n.name,n.id);
       for (const [i,child] of graph.getChildren(n.id).entries()) collect(child,placed || n.type==='INSTANCE',s?.children?.[i]);
     }

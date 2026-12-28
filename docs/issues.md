@@ -7488,6 +7488,7 @@ Found on 2026-12-27 in the reviews of the capture tool. State: open. Priority: P
 - Since 2026-12-28, the capture keeps the visible lines of a single clamped text run and draws its ellipsis.
   A clamped element that contains a `<span>`, `<b>` or `<br>` can still lose the ellipsis.
   The ellipsis can also appear on the wrong side of right-to-left text.
+- If redrawing a component adds or removes its ellipsis, pages that already contain a copy fail the placement check until they are captured again.
 - A page that adds to the first of two neighbouring texts during the capture shows the addition behind the second one.
 - A placed search field that has the focus only on the page lacks the mark that empties it.
 

@@ -110,6 +110,19 @@ test('A later check accepts the ring that the page gives a placed component, and
   assert.match(problem(),/2 layers instead of 1/);
 });
 
+test('Only a pictured root on a gradient copy can omit the picture frame',async()=>{
+  const {instanceBoxes}=await import('./ui-spec.mjs');
+  const {graph,add}=drawing();
+  const copy=add('i','page','INSTANCE','Button',{fills:[{type:'GRADIENT_LINEAR'}]});
+  const label=add('a','i','TEXT','Save',{text:'Save'});
+  const text={...frame,t:'text',text:'Save'};
+  const wrapper={...frame,children:[text],picturedRoot:true};
+  assert.equal(instanceBoxes(graph,copy,[wrapper]).matched.get(label),text);
+  assert.match(instanceBoxes(graph,copy,[{...wrapper,picturedRoot:false}]).problem,/no matching browser box/);
+  copy.fills=[{type:'SOLID'}];
+  assert.match(instanceBoxes(graph,copy,[wrapper]).problem,/no matching browser box/);
+});
+
 test('Only the generated ellipsis may disappear between a label and a footer',async()=>{
   const {instanceBoxes}=await import('./ui-spec.mjs');
   const {graph,add}=drawing();
@@ -118,7 +131,7 @@ test('Only the generated ellipsis may disappear between a label and a footer',as
   const mark=add('b','i','TEXT','ellipsis',{text:'…'});
   const footer=add('c','i','TEXT','Footer',{text:'More'});
   const line=text=>({...frame,t:'text',text});
-  const title=line('Title'), more=line('More'), dots={...line('…'),ellipsis:true,x:100,w:10};
+  const title={...line('Title'),align:'left'}, more=line('More'), dots={...line('…'),ellipsis:true,x:100,w:10};
   const shorter=instanceBoxes(graph,copy,[title,more]);
   assert.equal(shorter.matched.get(mark).hidden,true);
   assert.equal(shorter.matched.get(footer),more);
@@ -127,6 +140,12 @@ test('Only the generated ellipsis may disappear between a label and a footer',as
   const longer=instanceBoxes(graph,copy,[title,dots,more]);
   assert.deepEqual(longer.matched.get(label),{...title,text:'Title…',w:110});
   assert.equal(longer.matched.get(footer),more);
+  for (const align of ['center','right','end']) {
+    const aligned={...title,align};
+    const placed=instanceBoxes(graph,copy,[aligned,dots,more]);
+    assert.deepEqual(placed.matched.get(label),aligned);
+    assert.equal(placed.matched.get(footer),more);
+  }
   assert.match(instanceBoxes(graph,copy,[title,line('…'),more]).problem,/Footer/);
 });
 
