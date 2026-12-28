@@ -45,9 +45,15 @@ export function renderSpec(job, masters) {
   let count = 0;
   function validateBoxes(boxes,depth) {
     valid(Array.isArray(boxes) && depth < 96);
-    for (const b of boxes) {
+    for (const [i,b] of boxes.entries()) {
       valid(++count<=12000 && ['frame','image','svg','text'].includes(b.t));
       valid([b.x,b.y,b.w,b.h].every(v=>Number.isFinite(v) && Math.abs(v)<=1e6) && b.w>=0 && b.h>=0);
+      if (b.text != null) valid(b.t==='text' && typeof b.text==='string');
+      if (b.whole) {
+        valid(b.t==='text' && b.whole.t==='text' && Number.isInteger(b.parts) && b.parts>0 && i+b.parts<=boxes.length);
+        for (let j=1;j<b.parts;j++) valid(boxes[i+j].t==='text' && !boxes[i+j].whole);
+        validateBoxes([b.whole],depth+1);
+      }
       if (b.wrapped != null) valid(b.t==='text' && typeof b.wrapped==='string');
       if (b.children) validateBoxes(b.children,depth+1);
     }
@@ -329,19 +335,44 @@ export function pictureNote(job) {
 // text run takes no width. Picture characters may be separate overlays.
 export function instanceBoxes(graph, instance, boxes) {
   const matched = new Map();
+  const bound = node => node.componentPropertyReferences?.some(ref=>ref.field==='TEXT');
   function pair(parent, expected) {
     const children = graph.getChildren(parent.id);
     let index = 0;
-    for (const [i,child] of children.entries()) {
+    for (let i=0;i<children.length;i++) {
+      const child = children[i];
       let box = expected[index];
       const left = children.length-i;
       while (box?.picture && expected.length-index > left) box = expected[++index];
-      if (child.type==='TEXT' && !child.text && (box?.t!=='text' || expected.length-index < left)) {
+      if (child.type==='TEXT' && !child.text && (box?.t!=='text' || box.text || expected.length-index < left)) {
         matched.set(child,{x:child.x,y:child.y,w:0,h:child.height});
         continue;
       }
       if (!box || (box.t==='text' ? 'TEXT' : 'FRAME')!==child.type) {
         return `The layer "${child.name}" in "${parent.name}" has no matching browser box.`;
+      }
+      const parts = box.whole ? box.parts : 1;
+      if (bound(child)) {
+        index += parts-1;
+        box = box.whole ?? box;
+      } else if (box.text!=null && (child.text!==box.text || parts>1)) {
+        const run = expected.slice(index,index+parts);
+        if (run.every((b,j)=>children[i+j]?.text===b.text && !bound(children[i+j]))) {
+          run.forEach((b,j)=>matched.set(children[i+j],b));
+          i += parts-1;
+          index += parts;
+          continue;
+        }
+        // Different line breaks can leave a stored run with a different number of
+        // layers. Keep their positions only if the words still match in order.
+        const wanted = run.map(b=>b.text).join(' ');
+        let drawn = child.text;
+        while (wanted.startsWith(drawn+' ') && children[i+1]?.type==='TEXT' && !bound(children[i+1])) {
+          drawn += ' '+children[++i].text;
+        }
+        if (drawn!==wanted) return `The layer "${child.name}" in "${parent.name}" does not match the browser text ${JSON.stringify(wanted)}.`;
+        index += parts;
+        continue;
       }
       index++;
       matched.set(child,box);
@@ -350,7 +381,8 @@ export function instanceBoxes(graph, instance, boxes) {
         if (problem) return problem;
       }
     }
-    if (expected.slice(index).some(box=>!box.picture)) return `The layer "${parent.name}" is missing a captured child.`;
+    const missing = expected.slice(index).find(box=>!box.picture);
+    if (missing) return `The layer "${parent.name}" is missing a captured child "${missing.text ?? missing.t}".`;
   }
   const problem = boxes && pair(instance,boxes);
   return { matched, problem };

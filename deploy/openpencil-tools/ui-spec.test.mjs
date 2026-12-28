@@ -91,6 +91,38 @@ test('Placement checks the expanded text even when the assignment is right',asyn
   assert.match(problem(),/Other.*New.*missing/);
 });
 
+test('Only a bound property joins the text pieces beside a link',async()=>{
+  const {instanceBoxes}=await import('./ui-spec.mjs');
+  const {graph,add}=drawing();
+  const copy=add('i','page','INSTANCE','Paragraph');
+  const first=add('a','i','TEXT','First line',{text:'Read the'});
+  const last=add('b','i','TEXT','Last line',{text:'guide'});
+  const code=add('c','i','FRAME','Code');
+  const line=text=>({...frame,t:'text',text});
+  const whole=line('Read the\nguide');
+  const boxes=[{...line('Read the'),whole,parts:2},line('guide'),frame];
+  const pair=()=>instanceBoxes(graph,copy,boxes);
+  assert.deepEqual([...pair().matched.keys()],[first,last,code]);
+  assert.equal(pair().matched.get(last),boxes[1]);
+  copy.childIds=['b','a','c'];
+  assert.match(pair().problem,/Last line/);
+  copy.childIds=['a','c'];
+  assert.match(pair().problem,/guide/);
+  copy.childIds=['a','b','b','c'];
+  assert.match(pair().problem,/Last line/);
+  // A different line break keeps the stored pieces, and the code still gets its box.
+  copy.childIds=['a','b','c'];
+  first.text='Read';
+  last.text='the guide';
+  assert.equal(pair().problem,undefined);
+  assert.deepEqual([...pair().matched.keys()],[code]);
+  copy.childIds=['a','c'];
+  first.text='Read the guide';
+  first.componentPropertyReferences=[{field:'TEXT',propertyId:'1:2'}];
+  assert.equal(pair().matched.get(first),whole);
+  assert.equal(pair().matched.get(code),frame);
+});
+
 test('Only the browser line breaks may change an assigned text',async()=>{
   const {wrappedText}=await import('./ui-spec.mjs');
   const box={wrapped:'Something\nelse'};

@@ -7414,3 +7414,15 @@ Three other meanings of the word stay as they are: the import of skills, setting
 What must hold: no screen uses both words for the same action, and the new texts are shown to the owner before they go live.
 Every deployment mode behaves in the same way.
 Where: `src/client/ui/src/texts/en.json`, and the import texts below `src/server/internal`.
+
+## 2763. A placed paragraph can fail when a line wraps beside a link
+
+Found during an import on 2026-12-27. The fix applies to new page captures.
+The runner joined lines that the shared component kept as separate text layers.
+The placement check then refused a drawing that matched the browser.
+The runner now measures each piece.
+The editor uses the whole box for a text property.
+When the same words wrap differently, the stored pieces keep their positions for the picture comparison.
+The placement check still reports a missing, extra or reordered piece.
+Every deployment mode behaves in the same way.
+The change is in `tools/ui-capture/lib/capture.js` and `deploy/openpencil-tools/ui-spec.mjs`.
