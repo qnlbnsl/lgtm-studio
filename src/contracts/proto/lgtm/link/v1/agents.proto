@@ -831,6 +831,21 @@ message RepositoryFile {
   optional string text = 5;
 }
 
+// AgentStartInstalling reports that a start waits for the installation of a development tool.
+// The runner sends it before each installation, and once with an empty tool when no installation runs
+// any more. The server measures the time limit of the start again from every report, and gives an
+// installation its own time limit.
+message AgentStartInstalling {
+  // The identifier of the agent.
+  string agent_id = 1;
+  // The identifier of the StartAgent command.
+  string start_id = 2;
+  // The runner run that prepares the start.
+  string run_id = 3;
+  // The name of the tool that installs, at most 64 bytes. Empty when the start no longer waits.
+  string tool = 4;
+}
+
 // AgentStartFailed confirms cleanup of a start that never succeeded.
 // Before launch, durably refuse later use of the start and exclude concurrent spawn before
 // reporting. During startup failure, also cancel or join the spawn and verify that the guard
@@ -1162,6 +1177,9 @@ enum AgentReportReason {
   // A structured provider account block with the same cleanup requirement.
   // Send this value only when Welcome.model_attempt_refusals is true.
   AGENT_REPORT_REASON_ACCOUNT_BLOCKED = 22;
+  // The harness did not start or died during the account check of a start. It says nothing about
+  // the account.
+  AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED = 23;
 }
 
 // PermissionLevel is the server's resolved permission choice for the harness.

@@ -607,3 +607,15 @@ A newer repository record takes precedence.
 A temporary read failure keeps the result pending.
 A permanent refusal or a missing commit ends the automatic attempt for that result.
 The next delivery can still arrive as a squash.
+
+### Tool installations and the account check
+
+On 2026-12-29, an amendment to link revision 9 added field 65 of `Event`, `agent_start_installing`.
+A runner sends an `AgentStartInstalling` before it installs a development tool for a start.
+It sends the report once more with an empty `tool` when the start no longer waits.
+The server counts the time limit of the start from the last report, and gives an installation ten more minutes.
+Field 103 of `Agent`, `installing_tool`, gives the website the name of the tool while the start waits.
+The same amendment added the reason `AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED` and its website value `AGENT_FAILURE_REASON_ACCOUNT_CHECK_DIED`.
+The reason says that the harness did not start or died during the account check, and it says nothing about the account.
+The website contract stays at revision 4.
+The rules are the same in every deployment mode.

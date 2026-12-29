@@ -182,3 +182,12 @@ func TestSessionUnreadableAccount(t *testing.T) {
 		t.Fatalf("Missing sign-in guidance: %s %s", problem, prevention)
 	}
 }
+
+// A harness that died during the account check is a process fault and not a sign-in fault.
+func TestSessionDiedAccountCheck(t *testing.T) {
+	problem, prevention := preventionFor("account_check_died")
+	want, advice := preventionFor("process_ended")
+	if problem != want || prevention != advice {
+		t.Fatalf("Missing guidance for a process: %s %s", problem, prevention)
+	}
+}

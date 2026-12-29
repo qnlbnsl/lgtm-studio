@@ -321,6 +321,8 @@ const (
 	AgentFailureReason_AGENT_FAILURE_REASON_MODEL_UNAVAILABLE AgentFailureReason = 180
 	// Two account readings returned no identity before launch.
 	AgentFailureReason_AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE AgentFailureReason = 181
+	// The harness did not start or died during the account check. It says nothing about the account.
+	AgentFailureReason_AGENT_FAILURE_REASON_ACCOUNT_CHECK_DIED AgentFailureReason = 182
 )
 
 // Enum value maps for AgentFailureReason.
@@ -355,6 +357,7 @@ var (
 		26:  "AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED",
 		180: "AGENT_FAILURE_REASON_MODEL_UNAVAILABLE",
 		181: "AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE",
+		182: "AGENT_FAILURE_REASON_ACCOUNT_CHECK_DIED",
 	}
 	AgentFailureReason_value = map[string]int32{
 		"AGENT_FAILURE_REASON_UNSPECIFIED":            0,
@@ -386,6 +389,7 @@ var (
 		"AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED":      26,
 		"AGENT_FAILURE_REASON_MODEL_UNAVAILABLE":      180,
 		"AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE":     181,
+		"AGENT_FAILURE_REASON_ACCOUNT_CHECK_DIED":     182,
 	}
 )
 
@@ -1449,9 +1453,12 @@ type Agent struct {
 	Finished bool `protobuf:"varint,281,opt,name=finished,proto3" json:"finished,omitempty"`
 	// Independent import reviews form a separate team in the project tree.
 	// The assignment sprint identifies the row across changes of reviewer.
-	ReviewTeamId  string `protobuf:"bytes,102,opt,name=review_team_id,json=reviewTeamId,proto3" json:"review_team_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ReviewTeamId string `protobuf:"bytes,102,opt,name=review_team_id,json=reviewTeamId,proto3" json:"review_team_id,omitempty"`
+	// The development tool that the machine installs before this agent starts. Present only while the
+	// agent is starting and the installation runs.
+	InstallingTool *string `protobuf:"bytes,103,opt,name=installing_tool,json=installingTool,proto3,oneof" json:"installing_tool,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Agent) Reset() {
@@ -1809,6 +1816,13 @@ func (x *Agent) GetFinished() bool {
 func (x *Agent) GetReviewTeamId() string {
 	if x != nil {
 		return x.ReviewTeamId
+	}
+	return ""
+}
+
+func (x *Agent) GetInstallingTool() string {
+	if x != nil && x.InstallingTool != nil {
+		return *x.InstallingTool
 	}
 	return ""
 }
@@ -4791,7 +4805,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"3\n" +
 	"\tAgentList\x12&\n" +
-	"\x06agents\x18\x01 \x03(\v2\x0e.lgtm.v1.AgentR\x06agents\"\x8e\x13\n" +
+	"\x06agents\x18\x01 \x03(\v2\x0e.lgtm.v1.AgentR\x06agents\"\xd0\x13\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -4846,7 +4860,8 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x10renewing_sign_in\x18e \x01(\bR\x0erenewingSignIn\x12\x17\n" +
 	"\x06paused\x18\x98\x02 \x01(\bR\x06paused\x12\x1b\n" +
 	"\bfinished\x18\x99\x02 \x01(\bR\bfinished\x12$\n" +
-	"\x0ereview_team_id\x18f \x01(\tR\freviewTeamIdB\v\n" +
+	"\x0ereview_team_id\x18f \x01(\tR\freviewTeamId\x12,\n" +
+	"\x0finstalling_tool\x18g \x01(\tH\x11R\x0einstallingTool\x88\x01\x01B\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x0e\n" +
@@ -4866,7 +4881,8 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x16_run_mode_change_causeB\x12\n" +
 	"\x10_terminal_dialogB\x13\n" +
 	"\x11_assignment_labelB\x17\n" +
-	"\x15_assignment_sprint_idJ\x04\b \x10!J\x04\b!\x10\"R\acontrolR\x10control_revision\"\xcb\x01\n" +
+	"\x15_assignment_sprint_idB\x12\n" +
+	"\x10_installing_toolJ\x04\b \x10!J\x04\b!\x10\"R\acontrolR\x10control_revision\"\xcb\x01\n" +
 	"\n" +
 	"AgentPause\x127\n" +
 	"\tpaused_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\bpausedAt\x12#\n" +
@@ -5112,7 +5128,8 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x13AGENT_STATE_WORKING\x10\x02\x12\x14\n" +
 	"\x10AGENT_STATE_IDLE\x10\x03\x12\x17\n" +
 	"\x13AGENT_STATE_STOPPED\x10\x04\x12\x16\n" +
-	"\x12AGENT_STATE_FAILED\x10\x05*\xe9\t\n" +
+	"\x12AGENT_STATE_FAILED\x10\x05*\x97\n" +
+	"\n" +
 	"\x12AgentFailureReason\x12$\n" +
 	" AGENT_FAILURE_REASON_UNSPECIFIED\x10\x00\x12(\n" +
 	"$AGENT_FAILURE_REASON_ADAPTER_MISSING\x10\x01\x12#\n" +
@@ -5143,7 +5160,8 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	")AGENT_FAILURE_REASON_START_REPORT_REFUSED\x10\x19\x12*\n" +
 	"&AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED\x10\x1a\x12+\n" +
 	"&AGENT_FAILURE_REASON_MODEL_UNAVAILABLE\x10\xb4\x01\x12,\n" +
-	"'AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE\x10\xb5\x01*f\n" +
+	"'AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE\x10\xb5\x01\x12,\n" +
+	"'AGENT_FAILURE_REASON_ACCOUNT_CHECK_DIED\x10\xb6\x01*f\n" +
 	"\x0eAttachmentKind\x12\x1f\n" +
 	"\x1bATTACHMENT_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15ATTACHMENT_KIND_IMAGE\x10\x01\x12\x18\n" +

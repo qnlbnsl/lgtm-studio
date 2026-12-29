@@ -5618,7 +5618,7 @@ type GetImportProgressResponse struct {
 	EmptyScreenSprintIds []string `protobuf:"bytes,9,rep,name=empty_screen_sprint_ids,json=emptyScreenSprintIds,proto3" json:"empty_screen_sprint_ids,omitempty"`
 	// The assignments of the selected interface. A sprint in this list never counts as separate work.
 	BuildWork []*ImportBuildWork `protobuf:"bytes,10,rep,name=build_work,json=buildWork,proto3" json:"build_work,omitempty"`
-	// One row for each approved deliverable, in the order of its number.
+	// One row for each approved deliverable, in the order of its sprint.
 	Reviews []*ImportReviewProgress `protobuf:"bytes,11,rep,name=reviews,proto3" json:"reviews,omitempty"`
 	// One of queued, running, blocked or done. Only a complete import is done.
 	Delivery string `protobuf:"bytes,12,opt,name=delivery,proto3" json:"delivery,omitempty"`

@@ -1755,6 +1755,50 @@ export declare type RepositoryFile = Message<"lgtm.link.v1.RepositoryFile"> & {
 export declare const RepositoryFileSchema: GenMessage<RepositoryFile>;
 
 /**
+ * AgentStartInstalling reports that a start waits for the installation of a development tool.
+ * The runner sends it before each installation, and once with an empty tool when no installation runs
+ * any more. The server measures the time limit of the start again from every report, and gives an
+ * installation its own time limit.
+ *
+ * @generated from message lgtm.link.v1.AgentStartInstalling
+ */
+export declare type AgentStartInstalling = Message<"lgtm.link.v1.AgentStartInstalling"> & {
+  /**
+   * The identifier of the agent.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The identifier of the StartAgent command.
+   *
+   * @generated from field: string start_id = 2;
+   */
+  startId: string;
+
+  /**
+   * The runner run that prepares the start.
+   *
+   * @generated from field: string run_id = 3;
+   */
+  runId: string;
+
+  /**
+   * The name of the tool that installs, at most 64 bytes. Empty when the start no longer waits.
+   *
+   * @generated from field: string tool = 4;
+   */
+  tool: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AgentStartInstalling.
+ * Use `create(AgentStartInstallingSchema)` to create a new message.
+ */
+export declare const AgentStartInstallingSchema: GenMessage<AgentStartInstalling>;
+
+/**
  * AgentStartFailed confirms cleanup of a start that never succeeded.
  * Before launch, durably refuse later use of the start and exclude concurrent spawn before
  * reporting. During startup failure, also cancel or join the spawn and verify that the guard
@@ -3108,6 +3152,14 @@ export enum AgentReportReason {
    * @generated from enum value: AGENT_REPORT_REASON_ACCOUNT_BLOCKED = 22;
    */
   ACCOUNT_BLOCKED = 22,
+
+  /**
+   * The harness did not start or died during the account check of a start. It says nothing about
+   * the account.
+   *
+   * @generated from enum value: AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED = 23;
+   */
+  ACCOUNT_CHECK_DIED = 23,
 }
 
 /**

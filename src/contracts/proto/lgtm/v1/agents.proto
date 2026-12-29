@@ -312,6 +312,9 @@ message Agent {
   // Independent import reviews form a separate team in the project tree.
   // The assignment sprint identifies the row across changes of reviewer.
   string review_team_id = 102;
+  // The development tool that the machine installs before this agent starts. Present only while the
+  // agent is starting and the installation runs.
+  optional string installing_tool = 103;
 }
 
 // AgentPause is a pause that stopped every agent of a project or of one team. No agent under it
@@ -474,6 +477,8 @@ enum AgentFailureReason {
   AGENT_FAILURE_REASON_MODEL_UNAVAILABLE = 180;
   // Two account readings returned no identity before launch.
   AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE = 181;
+  // The harness did not start or died during the account check. It says nothing about the account.
+  AGENT_FAILURE_REASON_ACCOUNT_CHECK_DIED = 182;
 }
 
 // WatchThreadRequest selects the thread of one agent.

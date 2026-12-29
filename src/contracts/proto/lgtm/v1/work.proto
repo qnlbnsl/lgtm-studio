@@ -917,7 +917,7 @@ message GetImportProgressResponse {
   repeated string empty_screen_sprint_ids = 9;
   // The assignments of the selected interface. A sprint in this list never counts as separate work.
   repeated ImportBuildWork build_work = 10;
-  // One row for each approved deliverable, in the order of its number.
+  // One row for each approved deliverable, in the order of its sprint.
   repeated ImportReviewProgress reviews = 11;
   // One of queued, running, blocked or done. Only a complete import is done.
   string delivery = 12;

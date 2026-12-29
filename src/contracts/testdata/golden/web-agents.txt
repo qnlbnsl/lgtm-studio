@@ -64,6 +64,7 @@ message lgtm.v1.Agent
   280 paused bool
   281 finished bool
   102 review_team_id string
+  103 installing_tool string optional
   reserved 32-32
   reserved 33-33
   reserved control
@@ -117,6 +118,7 @@ enum lgtm.v1.AgentFailureReason
   26 AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED
   180 AGENT_FAILURE_REASON_MODEL_UNAVAILABLE
   181 AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE
+  182 AGENT_FAILURE_REASON_ACCOUNT_CHECK_DIED
 message lgtm.v1.WatchThreadRequest
   1 agent_id string
 message lgtm.v1.WatchThreadResponse

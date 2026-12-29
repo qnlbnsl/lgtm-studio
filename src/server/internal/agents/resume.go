@@ -896,6 +896,7 @@ UPDATE agents SET state = 'starting', chat_idle_since=NULL, start_id = $2, run_i
     failure_reason = NULL, failure_before_start = false, holds_folder = true, lost_at = NULL,
     resume_mark = NULL, start_without_turn = $4, model_id = $5, effort_id = $6,
     created_at = clock_timestamp(), started_at = NULL, last_output_at = NULL,
+    start_installing_tool = NULL, start_installing_at = NULL,
     start_mode = $7, writer_fence = $8,
     terminal_id = $9, terminal_state = 0, terminal_run_id = NULL, writer_closed = false, `+clearTerminalDialog+`,
     handoff_replacement = $10, handoff_stop_id = NULL, handoff_closing = false,

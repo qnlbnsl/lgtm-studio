@@ -27,7 +27,7 @@ func TestRecovery(t *testing.T) {
 	slots := make(chan struct{}, 8)
 	for _, backend := range filingDatabases {
 		for _, scenario := range []string{
-			"blank", "repeated", "laterBlocked", "busyRefusal", "paused", "writer", "cancelled", "waiting", "usage", "unclaimed",
+			"blank", "diedCheck", "repeated", "laterBlocked", "busyRefusal", "paused", "writer", "cancelled", "waiting", "usage", "unclaimed",
 			"stopped", "reminder", "ownerStop", "ownerStopFree", "lead", "standalone", "teamDown", "pausedIdle",
 			"permission", "importReview", "heldReview", "reopened", "changed", "failedTurn", "pausedCrash",
 			"unstarted", "offline", "machinePaused", "unrelated", "unrelatedIdle", "recovered", "brief",
@@ -46,6 +46,7 @@ func TestRecovery(t *testing.T) {
 				team := f.agent(t, lead.id, levelAsk)
 				w := f.agent(t, team.id, levelReadOnly)
 				task, sprint := newID(t), newID(t)
+				governed := scenario == "blank" || scenario == "diedCheck"
 				exec := func(query string, args ...any) {
 					t.Helper()
 					f.write(t, func(ctx context.Context, tx *store.Tx) error { _, err := tx.Exec(ctx, query, args...); return err })
@@ -68,7 +69,7 @@ func TestRecovery(t *testing.T) {
 				}
 				exec("INSERT INTO harness_choices(id,machine_id,harness,present,result) VALUES($1,$2,'codex',true,$3)", newID(t), f.machine, data)
 				var policy *modelpolicy.Service
-				if scenario == "blank" {
+				if governed {
 					policy = reviewAssignment(t, f, w, task, sprint, exec)
 				}
 				var checks int
@@ -106,8 +107,12 @@ func TestRecovery(t *testing.T) {
 				}
 				s := restart()
 				fail := func(id, start string) {
+					failed := &linkv1.AgentStartFailed{AgentId: id, StartId: start, RunId: w.run, Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER, ErrorMessage: agentreports.IdentityUnreadable}
+					if scenario == "diedCheck" {
+						failed.Reason, failed.ErrorMessage = linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED, ""
+					}
 					f.write(t, func(ctx context.Context, tx *store.Tx) error {
-						return s.ApplyAgentStartFailed(ctx, tx, f.machine, &linkv1.AgentStartFailed{AgentId: id, StartId: start, RunId: w.run, Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER, ErrorMessage: agentreports.IdentityUnreadable})
+						return s.ApplyAgentStartFailed(ctx, tx, f.machine, failed)
 					})
 					f.commands.commands = slices.DeleteFunc(f.commands.commands, func(c *linkv1.Command) bool { return c.GetDescribeHarness() != nil })
 				}
@@ -120,8 +125,20 @@ func TestRecovery(t *testing.T) {
 					exec("UPDATE sprints SET phase_id='done' WHERE id=$1", sprint)
 				}
 				fail(w.id, w.start)
-				if scenario == "blank" && checks != 1 {
+				if scenario == "blank" && checks != 1 || scenario == "diedCheck" && checks != 0 {
 					t.Fatalf("Queued %d sign-in checks", checks)
+				}
+				if governed {
+					f.write(t, func(ctx context.Context, tx *store.Tx) error {
+						var state string
+						if err := tx.QueryRow(ctx, "SELECT state FROM model_policy_assignments WHERE agent_id=$1 AND start_id=$2", w.id, w.start).Scan(&state); err != nil {
+							return err
+						}
+						if state != "cancelled" {
+							t.Fatalf("The start did no work, and its assignment is %s", state)
+						}
+						return nil
+					})
 				}
 				now := time.Now()
 				openStalls := func() int {
@@ -454,7 +471,7 @@ func TestRecovery(t *testing.T) {
 						t.Fatal("Silent import failure")
 					}
 					return
-				case "blank", "repeated", "laterBlocked", "standalone":
+				case "blank", "diedCheck", "repeated", "laterBlocked", "standalone":
 					if len(starts()) != 1 {
 						t.Fatalf("Expected one replacement, got %v", f.commands.commands)
 					}
@@ -473,10 +490,10 @@ func TestRecovery(t *testing.T) {
 					})
 					cmd := starts()[0]
 					a := cmd.GetStartAgent()
-					if (scenario == "blank" && a.Harness != "claude") || int32(a.PermissionLevel) != int32(levelReadOnly) || a.GetGoal() != "Review the parser." || cmd.Id == w.start {
+					if (governed && a.Harness != "claude") || int32(a.PermissionLevel) != int32(levelReadOnly) || a.GetGoal() != "Review the parser." || cmd.Id == w.start {
 						t.Fatalf("Changed the review: %v", a)
 					}
-					if scenario == "blank" {
+					if governed {
 						f.write(t, func(ctx context.Context, tx *store.Tx) error {
 							if ok, err := s.CheckCommandModel(ctx, tx, f.machine, cmd); err != nil || !ok {
 								t.Fatalf("Replacement failed validation: %v", err)

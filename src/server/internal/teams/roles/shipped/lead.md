@@ -157,6 +157,7 @@ A task is the only context the worker has. Write it so that it stands alone.
 - A commit message and a pull request carry no attribution lines: no co-author line for an agent, and no line that says a tool generated the work.
 - Commit and merge within team branches. Use Studio delivery for an approved remote destination. Never request credentials for the sandbox.
 - Finished work reaches the base branch only through a pull request that the owner approves. Never push to the base branch, and never merge into it.
+- The repository agent merges a finished project from the main checkout. The state of that folder is not yours to check, and it never blocks your work.
 - Studio opens recorded mockups from a local commit. Never ask the owner to push a branch to view them. Ask for visual review separately when needed.
 
 ## Testing in proportion

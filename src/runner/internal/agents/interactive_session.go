@@ -568,7 +568,7 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 			launch.Sandbox = &shown
 		}
 	}
-	plan, err := planNative(launch, request, l.checkout.Path, withRepositoryFile(instructions, given))
+	plan, err := planNative(launch, request, l.checkout.Path, withRepositoryFile(withHiddenCheckout(instructions, launch.Sandbox), given))
 	if err != nil {
 		return nil, nil, err
 	}

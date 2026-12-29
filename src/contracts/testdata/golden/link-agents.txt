@@ -238,6 +238,7 @@ enum lgtm.link.v1.AgentReportReason
   20 AGENT_REPORT_REASON_START_REPORT_REFUSED
   21 AGENT_REPORT_REASON_QUOTA_EXHAUSTED
   22 AGENT_REPORT_REASON_ACCOUNT_BLOCKED
+  23 AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED
 enum lgtm.link.v1.PermissionLevel
   0 PERMISSION_LEVEL_UNSPECIFIED
   1 PERMISSION_LEVEL_READ_ONLY
@@ -267,6 +268,11 @@ enum lgtm.link.v1.AgentRunMode
 message lgtm.link.v1.CloseWhenIdle
   1 agent_id string
   2 start_id string
+message lgtm.link.v1.AgentStartInstalling
+  1 agent_id string
+  2 start_id string
+  3 run_id string
+  4 tool string
 message lgtm.link.v1.AgentIdleClose
   1 agent_id string
   2 start_id string

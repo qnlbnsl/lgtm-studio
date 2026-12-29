@@ -2564,7 +2564,7 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
   buildWork: ImportBuildWork[];
 
   /**
-   * One row for each approved deliverable, in the order of its number.
+   * One row for each approved deliverable, in the order of its sprint.
    *
    * @generated from field: repeated lgtm.v1.ImportReviewProgress reviews = 11;
    */
