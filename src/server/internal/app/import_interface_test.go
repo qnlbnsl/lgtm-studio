@@ -247,6 +247,17 @@ func (i *wholeImport) review(sprint, team string, screens []string) {
 	}
 	i.write("UPDATE import_browser_waits SET waiting=0 WHERE sprint_id=$1", sprint)
 	i.read("SELECT goal FROM sprints WHERE id=$1", []any{sprint}, &goal)
+	// The answer starts the next turn of an idle lead, and a tool works only during a turn.
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var turn uint64
+		i.read("SELECT coalesce(active_turn,0) FROM agents WHERE id=$1", []any{i.lead.GetStartAgent().AgentId}, &turn)
+		if turn != 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			i.t.Fatal("The answer of the owner started no turn of the lead.")
+		}
+	}
 	request := &linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_REVIEWER, ReviewedSubjectId: team, UserModelGrantId: &grant,
 		WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, ComplexityReason: "It has one drawing.", Task: strings.Repeat("x", 32768)}
 	// A refusal must leave the same grant available for the shorter advice.
