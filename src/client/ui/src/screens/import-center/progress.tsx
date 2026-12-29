@@ -30,10 +30,11 @@ export function ProgressStep({ s, project, blockedSprints }: StepProps & { block
   const input = progressInputOf(s, project, useServerProgress(s, project));
   const { groups, overall, loading, decision } = buildProgress(input, blockedSprints);
   const group = (id: GroupId) => { const g = groups.find((x) => x.id === id); return g && <Group id={id} items={g.items} />; };
+  const button = deliverablesReady(project) && <ReviewDeliverables project={project} />;
   return <section class="ic-progress" aria-label={t('import_center.progress.title')}>
-    {loading ? <p class="ip-empty">{t('import_center.progress.loading')}</p>
+    {loading ? <div class="ip-card"><header class="pl-head"><span class="muted">{t('import_center.progress.loading')}</span>{button}</header></div>
       : !decision && groups.length === 0 && !input.reviews?.length ? <p class="ip-empty">{t('import_center.progress.empty')}</p> : null}
-    {!loading && <Plan s={s} project={project} input={input} overall={overall} button={deliverablesReady(project) && <ReviewDeliverables project={project} />} />}
+    {!loading && <Plan s={s} project={project} input={input} overall={overall} button={button} />}
     {group('needs')}
     {group('unresolved')}
     {group('left')}

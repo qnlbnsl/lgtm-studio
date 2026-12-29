@@ -143,16 +143,19 @@ function RunsView({ s, runs, ready, base, route, empty }: { s: State; runs: Test
   // A link can name a run that is older than the listed ones. It opens that run, and never another one in its place.
   const missing = ready && rid && !runs.some((r) => r.id === rid) ? rid : '';
   const [older, setOlder] = useState<TestRun>();
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    setError('');
     const scope = missing ? captureSession() : null;
     if (!scope) return undefined;
     let gone = false;
-    void tests.getTestRun(scope, missing).then(({ run }) => { if (!gone) setOlder(run); }, () => {});
+    void tests.getTestRun(scope, missing).then(({ run }) => { if (!gone) setOlder(run); }, (e) => { if (!gone && scope.isCurrent()) setError(reason(e)); });
     return () => { gone = true; };
-  }, [missing]);
+  }, [missing, attempt]);
   const sel = missing ? older?.id === missing ? older : undefined : runs.find((r) => r.id === rid) ?? runs[0];
   const show = (id: string) => { const q = new URLSearchParams(route.query); q.set('run', id); swap(`${base}?${q}`); };
-  if (!runs.length && !sel) return <p class="muted ts-none" data-empty aria-busy={!ready}>{ready ? empty : ''}</p>;
+  if (!runs.length && !sel && !error) return <p class="muted ts-none" data-empty aria-busy={!ready}>{ready ? empty : ''}</p>;
   return <div class="wf-actions ts-runs">
     <ul class="wf-runlist" aria-label={tx('workflow.runs.runs')}>
       {runs.map((run) => { const tone = tests.tone(run.state); const at = timeOf(run);
@@ -172,7 +175,10 @@ function RunsView({ s, runs, ready, base, route, empty }: { s: State; runs: Test
         </li>; })}
     </ul>
     {sel ? <RunDetail key={sel.id + ':' + sel.state} s={s} run={sel} /> : <section class="wf-rundetail" aria-label={tx('workflow.run_detail.run')}>
-      <header class="wf-runhead"><span class="muted">{tx('workflow.run_detail.no_run_selected')}</span></header>
+      <header class="wf-runhead">{error ? <>
+        <span class="error-text" role="alert">{error}</span>
+        <button type="button" class="btn sm" onClick={() => setAttempt(attempt + 1)}>{tx('tests.runs.retry')}</button>
+      </> : <span class="muted">{tx('workflow.run_detail.no_run_selected')}</span>}</header>
     </section>}
   </div>;
 }
@@ -635,7 +641,7 @@ export function useTestBellEntries(s: State): TestBellEntries {
   let proposals = 0; let failed = 0;
   for (const row of rows) {
     const repo = s.repos.find((r) => r.id === row.repositoryId)?.name ?? s.projects.find((p) => p.id === row.projectId)?.name ?? tx('tests.bell.a_repository');
-    const testsPage = row.repositoryId ? `/r/${row.repositoryId}/tests` : `/p/${row.projectId}/actions`;
+    const testsPage = row.repositoryId ? `/r/${row.repositoryId}/tests` : `/p/${row.projectId}/actions?view=tests`;
     const { entry } = row;
     if (entry.case === 'proposal') {
       proposals++;
@@ -646,7 +652,7 @@ export function useTestBellEntries(s: State): TestBellEntries {
       failed++;
       const run = entry.value;
       entries.push({ id: 'test-run:' + run.id, label: tx('tests.bell.failed_run', { outcome: tests.runWord(run.state), repo }),
-        hint: commitOf(run), onSelect: () => go(run.projectId ? `/p/${run.projectId}/actions?run=${run.id}` : `${testsPage}?run=${run.id}`) });
+        hint: commitOf(run), onSelect: () => go(run.projectId || !row.repositoryId ? `/p/${run.projectId || row.projectId}/actions?view=tests&run=${run.id}` : `${testsPage}?run=${run.id}`) });
     }
   }
   return { entries, proposals, failed };

@@ -320,6 +320,21 @@ linkTest('F the links of an earlier failure open its two test runs', async ({ pa
   await expect(page).toHaveURL(/\/r\/lgtm\/tests\?run=run-base/);
   await expect(commit).toHaveText('5e2d90b1c4a7'.slice(0, 7), { useInnerText: true });
 });
+linkTest('F an older run that does not load shows its error and loads again', async ({ page, studio }) => {
+  let refused = true;
+  studio.server.answer(TestService.method.getTestRun, ({ runId }) => {
+    if (refused) throw new ConnectError('The run could not be read.', Code.Unavailable);
+    return { run: run(runId, 'a91c3f0de77b', 90, CONSOLE) };
+  });
+  await openStudio(page, studio);
+  await goTo(page, `/p/${CONSOLE}/actions?view=tests&run=run-task`);
+  const detail = page.locator('.wf-rundetail');
+  await expect(detail.getByRole('alert')).toContainText('The run could not be read.');
+  await expect(page.getByText('No run selected.')).toHaveCount(0);
+  refused = false;
+  await detail.getByRole('button', { name: 'Retry' }).click();
+  await expect(detail.locator('.commit')).toHaveText('a91c3f0');
+});
 
 // ---- the import ----------------------------------------------------------------------------------
 type Progress = MessageInitShape<typeof GetImportProgressResponseSchema>;

@@ -403,6 +403,17 @@ testingTest('the bell holds a proposal and a failed run of the owner, and each e
   rig.bell.attempts.at(-1)!.send({ change: { case: 'removedId', value: PROPOSAL } });
   await expect(page.getByRole('button', { name: /1 failed test run/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /test proposal/ })).toHaveCount(0);
+
+  // A run of a project opens in the tests of that project, also when the project has no repository.
+  for (const repositoryId of [REPO, '']) {
+    await sendBell(rig, { change: { case: 'all', value: { entries: [
+      { repositoryId, projectId: repositoryId ? '' : PROJECT, entry: { case: 'failedRun', value: { ...failedRun, repositoryId, agentId: undefined, id: OWNER_RUN } } },
+    ] } } });
+    await page.getByRole('button', { name: /1 failed test run/ }).click();
+    await page.getByRole('menuitem', { name: /^Failed · full run/ }).click();
+    await expect.poll(() => new URL(page.url()).hash).toBe(`#/p/${PROJECT}/actions?view=tests&run=${OWNER_RUN}`);
+    await page.goBack();
+  }
 });
 
 testingTest('repository test proposals stay in Tests during an import', async ({ page, rig }) => {

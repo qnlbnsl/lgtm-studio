@@ -79,19 +79,15 @@ it('counts only assigned results, keeps failed parts actionable and follows revi
   ] } as Project;
   const show = () => render(h(DiscoverStep, { s, project, settled: false, skipped: false, next: () => {},
     nextStep: project.importDiscoverySettled ? 'products' : undefined }), root);
-  const review = () => root.querySelector<HTMLButtonElement>('.dc-next button')!;
+  // The button stands there only while the deliverables can be read.
+  const review = () => root.querySelector<HTMLButtonElement>('.dc-next .ic-review');
   const tests = project.importDiscovery![1]!;
   show();
   expect(root.textContent).toContain('1 of 2 done');
   expect(root.querySelectorAll('[role=progressbar]')).toHaveLength(1);
   expect(root.querySelector('[data-part=products]')?.textContent).toContain('Report ready');
   expect(root.querySelector('[data-part=tests] a')?.getAttribute('href')).toBe('#/p/p/conversation/worker');
-  expect(review().textContent).toBe('Review deliverables');
-  expect(review().getAttribute('aria-disabled')).toBe('true');
-  expect(root.querySelector('[role=tooltip]')?.textContent).toBe('Scan in progress.');
-  const before = location.hash;
-  review().click();
-  expect(location.hash).toBe(before);
+  expect(root.querySelectorAll('.dc-next button')).toHaveLength(0);
   tests.state = 'failed';
   tests.detail = 'The explorer stopped.';
   show();
@@ -102,16 +98,15 @@ it('counts only assigned results, keeps failed parts actionable and follows revi
   project.importDiscoverySettled = true;
   show();
   expect(root.textContent).toContain('2 of 2 done');
-  expect(root.querySelector('[role=tooltip]')?.textContent).toBe('Deliverables not ready.');
+  expect(review()).toBeNull();
   expect(root.querySelector('.dc-next .primary')?.textContent).toBe('Choose products');
   project.importScopeReady = true;
   show();
-  expect(root.querySelector('.dc-next .primary')).toBe(review());
-  expect(review().hasAttribute('aria-disabled')).toBe(false);
-  expect(root.querySelector('[role=tooltip]')).toBeNull();
+  expect(review()?.textContent).toBe('Review deliverables');
+  expect([...root.querySelectorAll('.dc-next .primary')]).toEqual([review()]);
   project.importScopeReady = false;
   show();
-  expect(review().getAttribute('aria-disabled')).toBe('true');
+  expect(review()).toBeNull();
   expect(root.querySelector('.dc-next .primary')?.textContent).toBe('Choose products');
 });
 
@@ -122,13 +117,12 @@ it('only navigates from the Import step for a ready project', () => {
   const show = () => render(h(ProgressStep, { s, project, next: () => {}, blockedSprints: [] }), root);
   const before = location.hash;
   show();
-  const review = root.querySelector<HTMLButtonElement>('.ip-scope button')!;
-  expect(review.getAttribute('aria-disabled')).toBe('true');
-  expect(root.querySelector('[role=tooltip]')?.textContent).toBe('Deliverables not ready.');
+  const review = () => root.querySelector<HTMLButtonElement>('.ic-review');
+  expect(review()).toBeNull();
   project.importScopeReady = true;
   show();
   try {
-    review.click();
+    review()!.click();
     expect(location.hash).toBe('#/p/p/deliverables');
   } finally {
     location.hash = before;
@@ -136,9 +130,7 @@ it('only navigates from the Import step for a ready project', () => {
   project.importScopeReady = false;
   project.importDiscovery = [{ part: 'architecture', state: 'working', workerId: '', detail: '', jobId: 'retry' }];
   show();
-  expect(root.querySelector('[role=tooltip]')?.textContent).toBe('Scan in progress.');
-  review.click();
-  expect(location.hash).toBe(before);
+  expect(review()).toBeNull();
 });
 
 it('measures descriptions while the assigned job has finished reading files', async () => {
