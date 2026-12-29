@@ -4,7 +4,7 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { Icon, cx, href, update, clock, useMedia, useQuery } from '../lib';
-import { ROLES, importActive, importRetries, agentsOfProject, leadOf, teamsOf, teamName, agentLabel, answerableRequests, routeForRequest, agentWaitWord } from '../data';
+import { ROLES, importActive, importRetries, agentsOfProject, leadOf, teamsOf, teamName, agentLabel, answerableRequests, routeForRequest, agentWaitWord, sprintDeliverable } from '../data';
 import { Avatar, Resizer, Menu } from '../ui';
 import { ProjectAcceptance } from './acceptance';
 import { GoalText, RequirementText, WordingDiff, amendmentOf, proposalSummary } from './requirement-text';
@@ -14,7 +14,6 @@ import { openThreadView } from '../server/agent-thread';
 import { captureSession, projectRecord } from '../server/sync';
 import { approvalWaits } from './import-center/waits';
 import { DeliverableTag } from './import-center/plan';
-import { sprintDeliverable } from '../project-run';
 import * as work from '../server/work-records';
 import type { WireStatement } from '../server/work-records';
 import { workerStateWord } from '../server/agent-records';
@@ -273,8 +272,8 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
       </section>}
       {importRetries(s, project).map(sp => {
         const finding = work.wireSprint(sp.id)?.outputs.slice().reverse().find(o => o.phaseId === 'verify')?.text;
-        return <section key={sp.id} class="mc-proposals" aria-label={tx('mission.result_revision.review_paused_for_name', { name: sprintDeliverable(sp).title })}>
-          <div class="mc-decide"><DeliverableTag d={sprintDeliverable(sp)} /><h3 class="mc-label">{tx('chat.real_agent_thread.review_paused')}</h3></div>
+        return <section key={sp.id} class="mc-proposals" aria-label={tx('mission.result_revision.review_paused_for_name', { name: sprintDeliverable(s, sp).title })}>
+          <div class="mc-decide"><DeliverableTag d={sprintDeliverable(s, sp)} /><h3 class="mc-label">{tx('chat.real_agent_thread.review_paused')}</h3></div>
           <p>{tx('mission.result_revision.the_team_needs_another_attempt_your')}</p>
           {finding && <details><summary>{tx('mission.result_revision.reviewer_findings')}</summary><p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{finding}</p></details>}
           <button type="button" class="btn sm" disabled={work.workBusy('sprint:' + sp.id)}

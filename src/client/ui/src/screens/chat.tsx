@@ -1,4 +1,4 @@
-import { sprintDeliverable, statementDeliverable, teamHold } from '../project-run';
+import { statementDeliverable, teamHold } from '../project-run';
 import { DeliverableTag } from './import-center/plan';
 import { VoiceButton, voiceLevelFor } from './lead-voice';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -8,7 +8,7 @@ import { RunMode } from '@lgtm/api/harness_settings';
 // The Chat tab: one agent's thread at full size, with what it is working on beside it.
 import { Icon, cx, dayLabel, href, useNow } from '../lib';
 import {
-  agentOf, projectOf, teamOf, teamName, machineOf, pendingProposals, importRetries, proposalRoute, resultRoute, openRequests, taskPath, agentWaitWord, agentTerminalPlace,
+  agentOf, projectOf, teamOf, teamName, machineOf, pendingProposals, sprintDeliverable, importRetries, proposalRoute, resultRoute, openRequests, taskPath, agentWaitWord, agentTerminalPlace,
 } from '../data';
 import { toolKindLabel } from '../tool-output';
 import { pendingTool, turnActivity } from '../turn-activity';
@@ -409,7 +409,7 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
     {!readOnly && !hideComposer && retry && importProject &&
       <section class="chat-decision" aria-label={tx('chat.real_agent_thread.import_review_paused')} aria-live="polite">
-        <div class="row"><DeliverableTag d={sprintDeliverable(retry)} /><strong class="grow">{tx('chat.real_agent_thread.review_paused')}</strong>
+        <div class="row"><DeliverableTag d={sprintDeliverable(s, retry)} /><strong class="grow">{tx('chat.real_agent_thread.review_paused')}</strong>
           <a class="btn sm" href={href(resultRoute(importProject.id))}>{tx('chat.real_agent_thread.details')}</a></div>
         {tx('chat.real_agent_thread.allow_one_more_fix_and_review')}
       </section>}

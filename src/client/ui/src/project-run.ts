@@ -2,15 +2,11 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import type { StalledWork } from '@lgtm/api/projects';
 import { projectStage, deliverableOf } from './server/work-records';
-import type { Agent, Deliverable, Id, Ms, Project, Sprint, State, Team } from './types';
+import type { Agent, Deliverable, Id, Ms, Project, State, Team } from './types';
 
 /** The deliverable that a statement of the end result names, for a reference in the chat or an approval. */
 export const statementDeliverable = (project: Id, statement: number): Deliverable | undefined =>
   deliverableOf(projectStage(project)?.endResult?.statements.find((x) => x.number === statement));
-
-/** The deliverable that a sprint of an import builds. It keeps its title when the sprint gets another name. */
-export const sprintDeliverable = (sp: Sprint): Deliverable =>
-  deliverableOf(projectStage(sp.project)?.endResult?.statements.find((x) => x.deliverableNumber === sp.number)) ?? { number: sp.number, title: sp.name };
 
 export interface Hold { until: string; to: string; reason: string; since: Ms }
 

@@ -2,7 +2,6 @@ import { ImportStatus } from '@lgtm/api/projects';
 import type { ServerRequest } from './server/requests';
 import { desktopSite } from './desktop';
 import { agentsOfProject } from './worker-history';
-import { sprintDeliverable } from './project-run';
 import { t as tx } from './texts';
 // The records of the page, and the functions that read them.
 // Agents have no personal names: an agent is known by its role and its team.
@@ -255,7 +254,7 @@ export function ownerDecisions(s: State, project?: Id): Request[] {
   const requests = answerableRequests(s, project ? { project } : {});
   const retries = s.projects.flatMap(p => project && p.id !== project ? [] : importRetries(s, p).map((sp): Request => ({
     id: `retry:${sp.id}`, project: p.id, agent: p.lead, kind: 'approval', status: 'open', sprint: sp.id,
-    title: `Retry review of ${deliverableText(sprintDeliverable(sp))}?`, importRetry: true, createdAt: 0,
+    title: `Retry review of ${deliverableText(sprintDeliverable(s, sp))}?`, importRetry: true, createdAt: 0,
   })));
   const proposals = s.projects.flatMap(p => project && p.id !== project ? [] : pendingProposals(s, p).map((number): Request => ({
     id: `proposal:${p.id}:${number}`, project: p.id, agent: p.lead, kind: 'approval', status: 'open',
@@ -265,9 +264,12 @@ export function ownerDecisions(s: State, project?: Id): Request[] {
 }
 /** The number and the short title of the deliverable that a statement names, in the words of the approval. */
 const deliverableLabel = (s: State, project: Id, statement: number): string | undefined => {
-  const d = s.pendingProposals?.get(project)?.deliverables[statement];
+  const d = s.deliverables?.get(project)?.[statement];
   return d && deliverableText(d);
 };
+/** The deliverable that a sprint of an import builds. It keeps its title when the sprint gets another name. */
+export const sprintDeliverable = (s: State, sp: Sprint): Deliverable =>
+  Object.values(s.deliverables?.get(sp.project) ?? {}).find((d) => d.number === sp.number) ?? { number: sp.number, title: sp.name };
 const deliverableText = (d: Deliverable): string => `${d.number} · ${d.title}`;
 // ---- moving a sprint between lanes ---------------------------------------------
 export const requestsOfSprint = (s: State, sid: Id): ServerRequest[] => { const ids = new Set<Id | undefined>(tasksOfSprint(s, sid).map((t) => t.id)); return s.requests.filter((r) => r.status === 'open' && (r.sprint === sid || ids.has(r.task))); };

@@ -333,7 +333,9 @@ export interface State {
   inspecting: Record<Id, string>; toasts: Toast[]; dialog: DialogState | null;
   settings: Settings; ui: UiState; harnessCatalog: Record<string, Harness>;
   // Only the numbers needed for navigation, with the phase of their project. The end result owns the wording and decisions.
-  pendingProposals?: Map<Id, { phaseId: string; numbers: number[]; deliverables: Record<number, Deliverable> }>;
+  pendingProposals?: Map<Id, { phaseId: string; numbers: number[] }>;
+  /** The deliverables of each import, by the number of the statement that names them. */
+  deliverables?: Map<Id, Record<number, Deliverable>>;
   // The records.
   session: Session; conn: Connection;
   server: ServerState; joining: JoiningRunner[];
