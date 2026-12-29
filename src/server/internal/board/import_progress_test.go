@@ -324,7 +324,7 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 	})
 }
 
-const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture bytea,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean,inventory_project text DEFAULT 'p1',checked_digest bytea,route text DEFAULT '/',screen_ids text DEFAULT '',state text DEFAULT 'Ready',agreed_states text DEFAULT '',component_name text DEFAULT '',inventory_team text DEFAULT '',source_commit text DEFAULT 'start');`
+const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture bytea,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean,inventory_project text DEFAULT 'p1',checked_digest bytea,valid_digest bytea,route text DEFAULT '/',screen_ids text DEFAULT '',state text DEFAULT 'Ready',agreed_states text DEFAULT '',component_name text DEFAULT '',inventory_team text DEFAULT '',source_commit text DEFAULT 'start');`
 
 func TestProgressSkipPreviews(t *testing.T) {
 	t.Parallel()
@@ -612,18 +612,18 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 		}
 		gap("empty", true)
 		for i, cell := range []string{"web", "lib"} {
-			if _, err := tx.Exec(ctx, `INSERT INTO ui_items VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,'p1',$2,'/','','Ready','','','','')`, cell, digest); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO ui_items VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,'p1',$2,$2,'/','','Ready','','','','')`, cell, digest); err != nil {
 				return err
 			}
 			gap("selected coverage", i == 0)
 		}
-		for _, change := range []string{"UPDATE ui_items SET design_path='other.fig'", "UPDATE ui_items SET design_path='design.fig',inventory_project='prior'", "UPDATE ui_items SET inventory_project='p1',checked_digest=NULL"} {
+		for _, change := range []string{"UPDATE ui_items SET design_path='other.fig'", "UPDATE ui_items SET design_path='design.fig',inventory_project='prior'", "UPDATE ui_items SET inventory_project='p1',valid_digest=NULL"} {
 			if _, err := tx.Exec(ctx, change); err != nil {
 				return err
 			}
 			gap(change, true)
 		}
-		if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked_digest=$1", digest); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET valid_digest=$1", digest); err != nil {
 			return err
 		}
 		gap("verified", false)
@@ -676,7 +676,7 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 				}
 			}
 		}
-		if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked_digest=$1", latest); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET valid_digest=$1", latest); err != nil {
 			return err
 		}
 		out.Reset()
@@ -684,9 +684,9 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 			return err
 		}
 		if out.ScreensVerified.Count != 1 {
-			t.Fatal("recheck missing", &out)
+			t.Fatal("carried check missing", &out)
 		}
-		gap("rechecked", false)
+		gap("carried to the registered drawing", false)
 		return nil
 	})
 }

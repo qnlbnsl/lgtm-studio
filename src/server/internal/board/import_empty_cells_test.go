@@ -66,8 +66,8 @@ func beginInterfaceImport(t *testing.T, ctx context.Context, tx *store.Tx, f *fi
 	if _, err := tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',1,$1,$2,'design.fig')", registered, digest); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest)
- VALUES('r1','web','home','web/router.ts','design.fig','1:2','snapshot',$1,true,true,true,true,$1)`, digest); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest,valid_digest)
+ VALUES('r1','web','home','web/router.ts','design.fig','1:2','snapshot',$1,true,true,true,true,$1,$1)`, digest); err != nil {
 		t.Fatal(err)
 	}
 	b := f.board
@@ -236,7 +236,7 @@ func testTeamsFinishBeforeTheDrawingIsRegistered(t *testing.T, f *fixture) {
 		exec("DELETE FROM design_file_revisions")
 		register("web.fig", digest)
 		register("lib.fig", digest)
-		exec("UPDATE ui_items SET checked=false,checked_digest=NULL,inventory_team='builder-1'")
+		exec("UPDATE ui_items SET route='',component_name='Home',checked=false,checked_digest=NULL,valid_digest=NULL,inventory_team='builder-1'")
 		for i, cell := range []string{"web", "lib"} {
 			scope, err := importscope.EncodeScope(&link.StatementScope{Cells: []*link.StatementCell{{Component: cell, Part: web.ImportPart_IMPORT_PART_INTERFACE}}})
 			if err != nil {
@@ -361,9 +361,18 @@ func testTeamsFinishBeforeTheDrawingIsRegistered(t *testing.T, f *fixture) {
 		}
 		b.UIListPending = nil
 		tellsLead("needs a registered drawing")
+		if strings.Contains(f.told[before-1], "check_ui_item") {
+			t.Fatal("asked for checks before registration")
+		}
 		register("design.fig", digest)
-		tellsLead("undrawn states or checks from a different drawing")
-		exec(`UPDATE ui_items SET design_path='design.fig',node_id='1:2',snapshot='snapshot',capture=$1,checked=true,placement_ok=true,interaction_ok=true,visual_ok=true,checked_digest=$1`, digest)
+		tellsLead("states without a valid passing check")
+		exec(`UPDATE ui_items SET design_path='design.fig',node_id='1:2',snapshot='snapshot',capture=$1,checked=true,placement_ok=true,interaction_ok=true,visual_ok=true,checked_digest=$1,valid_digest=$1`, digest)
+		// A failed master blocks delivery by itself. The page still has its pass.
+		exec("UPDATE ui_items SET visual_ok=false WHERE item_key='home'")
+		if gap, err := uiDeliveryGap(ctx, tx, "p1"); err != nil || !strings.Contains(gap, "home ") || strings.Contains(gap, "badge ") {
+			t.Fatal("the lead should check only the failed master", gap, err)
+		}
+		exec("UPDATE ui_items SET visual_ok=true WHERE item_key='home'")
 		if err := b.ContinueImport(ctx, tx, lead); err != nil {
 			return err
 		}

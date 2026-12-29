@@ -163,7 +163,7 @@ Score each distinct issue once by observed impact. Use findings like {"id":"assi
 	if found || len(empty) > 0 {
 		text := interfaceText(states) + emptyText(empty)
 		if found {
-			r.Brief += interfaceSummary(states, text) + " A later edit can invalidate a check of a state or its master. A captured state without a current check is no finding against this team, because the Import lead checks every state on the final drawing."
+			r.Brief += interfaceSummary(states, text) + " A later edit can invalidate a check of a state or its master. A captured state without a current check is no finding against this team. The Import lead checks only the states that still lack a valid pass on the registered drawing."
 		}
 		if len(r.Brief)+len(text)+len(direction)+len(history)+2 <= reviewBriefBytes {
 			r.Brief += "\n" + text

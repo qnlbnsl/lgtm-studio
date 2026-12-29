@@ -46,7 +46,10 @@ It also compares links and the full contents of the masters used by the group.
 The runner compares the pictures in up to two processes.
 The server matches each pair of pictures against the last saved comparison for that state.
 The pictures, the specification, the kind and the comparison code must all match for reuse.
-The Import lead still checks the finished file.
+Starting another check clears the earlier pass of that state.
+The pages that use an unchanged component keep their checks even if the component fails its new check.
+The component must pass before a new page check or delivery.
+The Import lead registers the finished file and checks only the states that still lack a valid pass on that revision.
 Studio always renders the saved layers and checks their placement and interactions.
 The tools `capture_ui_page`, `add_ui_flow` and `check_ui_item` all use that same file.
 A capture uses the Import lead's preview or an authorized team preview that is still running.

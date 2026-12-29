@@ -196,6 +196,44 @@ func TestUILists(t *testing.T) {
 			if got := submit(uiLead, "mixed"); peer.writes != 8 || !strings.Contains(got, `"passed_count":2`) {
 				t.Fatal("page did not follow master", got)
 			}
+			// Adding the page carried the master. Checking the master again
+			// must leave the page alone, even if the new check fails.
+			current := sha256.Sum256(peer.doc)
+			checks := func(master, screen bool) {
+				t.Helper()
+				var m, s bool
+				err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+					return tx.QueryRow(ctx, `SELECT
+ EXISTS(SELECT 1 FROM ui_items WHERE item_key=$1 AND checked AND visual_ok AND valid_digest=$3),
+ EXISTS(SELECT 1 FROM ui_items WHERE item_key=$2 AND checked AND visual_ok AND valid_digest=$3)`, a[0], page, current[:]).Scan(&m, &s)
+				})
+				if err != nil || m != master || s != screen {
+					t.Fatalf("master and screen passes: got %t %t, want %t %t: %v", m, s, master, screen, err)
+				}
+			}
+			checks(true, true)
+			recheck := fmt.Sprintf(`{"list_id":"master","states":[{"key":%q}]}`, a[0])
+			call(uiLead, 920, &pb.CallToolRequest{Tool: &pb.CallToolRequest_Openpencil{Openpencil: &pb.OpenPencilRequest{Operation: "call", Tool: "check_ui_item", ArgumentsJson: recheck}}})
+			step()
+			checks(true, true)
+			check := func(n int, key string) *pb.CallToolResponse {
+				return call(uiLead, n, &pb.CallToolRequest{Tool: &pb.CallToolRequest_CheckUiItem{CheckUiItem: &pb.CheckUiItemRequest{Key: key}}})
+			}
+			peer.refusal = "The preview did not start."
+			if r := check(921, a[0]); r.GetRefusal() == nil {
+				t.Fatal(r)
+			}
+			peer.refusal = ""
+			checks(false, true)
+			peer.missing = true
+			if r := check(922, a[0]); r.GetCheckUiItem() == nil || r.GetCheckUiItem().VisualOk {
+				t.Fatal(r)
+			}
+			peer.missing = false
+			checks(false, true)
+			if r := check(923, page); !strings.Contains(r.GetRefusal().GetSentence(), "master and a fresh instance") {
+				t.Fatal("page check accepted a failed master", r)
+			}
 			// Model a crash at the checkpoint, after the check and its
 			// evidence committed. The next worker must only fold the results.
 			peer.comparator = strings.Repeat("a", 64)
@@ -577,6 +615,11 @@ func TestUIListDuringFlowSave(t *testing.T) {
 				}
 				if checked {
 					t.Error("stored a stale verdict")
+				}
+				saved := sha256.Sum256(peer.doc)
+				var carried bool
+				if err := tx.QueryRow(ctx, "SELECT checked AND checked_digest=$2 AND valid_digest=$3 FROM ui_items WHERE item_key=$1", pages[1].Key, rendered[:], saved[:]).Scan(&carried); err != nil || !carried {
+					t.Fatal("removing the link lost the destination's check", err)
 				}
 				return nil
 			}); err != nil {

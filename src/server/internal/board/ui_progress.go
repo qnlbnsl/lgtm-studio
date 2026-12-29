@@ -42,7 +42,7 @@ func uiMeasures(ctx context.Context, q querier, project string, extras *web.Impo
 			owners[cell.Component] = true
 		}
 	}
-	rows, err := q.Query(ctx, `SELECT i.cell,i.item_key,i.source_path,i.route,i.design_path,i.checked_digest,i.node_id<>'' AND i.snapshot<>'' AND i.capture IS NOT NULL,
+	rows, err := q.Query(ctx, `SELECT i.cell,i.item_key,i.source_path,i.route,i.design_path,i.valid_digest,i.node_id<>'' AND i.snapshot<>'' AND i.capture IS NOT NULL,
  i.checked AND i.placement_ok AND i.interaction_ok AND i.visual_ok FROM ui_items i JOIN projects p ON p.repository_id=i.repository_id
  WHERE p.id=$1 AND i.inventory_project=p.id ORDER BY i.cell,i.item_key`, project)
 	if err != nil {
@@ -52,16 +52,16 @@ func uiMeasures(ctx context.Context, q querier, project string, extras *web.Impo
 	var screens, components uiCounts
 	for rows.Next() {
 		var owner, key, source, route, file string
-		var checked []byte
+		var validDigest []byte
 		var drawn, passed bool
-		if err := rows.Scan(&owner, &key, &source, &route, &file, &checked, &drawn, &passed); err != nil {
+		if err := rows.Scan(&owner, &key, &source, &route, &file, &validDigest, &drawn, &passed); err != nil {
 			return err
 		}
 		if !owners[owner] || source != "" && progressComponent(extras, kind, path.Dir(source)) != owner {
 			continue
 		}
 		if final {
-			passed = passed && requiredFile != "" && bytes.Equal(checked, digest)
+			passed = passed && requiredFile != "" && bytes.Equal(validDigest, digest)
 		}
 		drawn = drawn && file != "" && (requiredFile == "" || file == requiredFile)
 		part := &web.ImportProgressPart{Component: owner, Capability: kind, Directory: owner}
@@ -183,7 +183,7 @@ func uiDeliveryGap(ctx context.Context, q querier, project string) (string, erro
 		return "", err
 	}
 	items = slices.DeleteFunc(items, func(i interfaceItem) bool {
-		return i.drawn && i.checked && i.passedOnce && file != "" && i.file == file && bytes.Equal(i.digest, digest)
+		return i.drawn && i.checked && i.passedOnce && file != "" && i.file == file && bytes.Equal(i.validDigest, digest)
 	})
 	if len(items) == 0 {
 		return "", nil
@@ -199,14 +199,13 @@ const maxNamedChecks = 16 << 10
 // the Import lead can check the states of every team after their sprints ended, and check_ui_item needs
 // the exact key. The revision makes a repeated gap on a later drawing a new message.
 func finalDrawingGap(file string, revision uint32, items []interfaceItem) string {
-	var out strings.Builder
 	if file == "" {
-		out.WriteString("The selected interface needs a registered drawing. Commit the shared drawing and register it with record_design. ")
-	} else {
-		fmt.Fprintf(&out, "Revision %d of the registered drawing %s", revision, file)
-		out.WriteString(" has undrawn states or checks from a different drawing. If the shared drawing changed since, commit it and register it again with record_design. ")
+		return "The selected interface needs a registered drawing. Commit the shared drawing and register it with record_design. Studio will name any states that still need a check."
 	}
-	out.WriteString("Then start a preview of your own with start_import_preview and run check_ui_item with its preview_id, a new list_id and states with key only, in the order below. Send up to 128 states at once and wait for the completion notice. Capture a state without a drawing first. Do not start a team for this. ")
+	var out strings.Builder
+	fmt.Fprintf(&out, "Revision %d of the registered drawing %s has states without a valid passing check. ", revision, file)
+	out.WriteString("If the shared drawing changed or you registered a different drawing, commit and register the current one with record_design first. Use the updated list. ")
+	out.WriteString("For the current revision, start a preview of your own with start_import_preview and run check_ui_item with its preview_id, a new list_id and states with key only, in the order below. Send up to 128 states at once and wait for the completion notice. Capture a state without a drawing first. Do not start a team for this. ")
 	fmt.Fprintf(&out, "%d states:", len(items))
 	for n, item := range items {
 		line := " " + item.key + " " + item.label()
