@@ -450,6 +450,10 @@ func (s *Service) ImportAssets(ctx context.Context, tx *store.Tx, repo, machine,
 	if err != nil {
 		return publicError(err)
 	}
-	_, err = saveMocks(ctx, tx, c, req, objects)
-	return err
+	saved, err := saveMocks(ctx, tx, c, req, objects)
+	if err != nil {
+		return err
+	}
+	// A setup is committed only after its reviews and the owner's delivery, so its screens are done.
+	return approveMocks(ctx, tx, c.target, saved.Revision)
 }

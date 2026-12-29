@@ -138,7 +138,7 @@ function RepositoryPage({ s, r, route, shell: Shell }: { s: State; r: Repo; rout
   const designNav = (drawn = 0) => <nav class="wf-nav mk-nav" aria-label={t('repo.repo_view.design_views')} ref={row}>
     {pages.map(([id, label]) => <a key={id} class="wf-tab" aria-current={page === id ? 'page' : undefined} href={href(`/r/${r.id}/design${id === 'screens' ? '' : '/' + id}`)}>{label}{id === 'screens' && drawn > 0 && <span class="count">{drawn}</span>}</a>)}
   </nav>;
-  const start = useStartState(s, r, tab === 'center' || terminal ? 'center' : tab === 'settings' && p3 === 'import' ? 'setup' : 'other');
+  const start = useStartState(s, r, tab === 'center' || terminal ? 'center' : tab === 'settings' && p3 === 'import' ? 'setup' : 'other', tab);
   const center = <RepoCenter s={s} repo={r} start={start} />;
   const tabLinks = <Tabs tabs={repoTabs} current={tab} base={`/r/${r.id}/`} />;
 

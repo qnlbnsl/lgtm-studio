@@ -4577,4 +4577,11 @@ The screens appear only after the setup is in the opened folder and the owner ch
 A second case is related: when the base branch changed a source of the drawing after the import started, a restore leaves out the drawing.
 What must hold: the owner can see the result of a finished import from the repository, whatever the delivery was.
 Every deployment mode behaves in the same way.
-Where: `src/server/internal/checkouts/import.go` and `src/runner/internal/checkout/import_memory.go`.
+Fixed on 2026-12-29: Studio applies a committed setup by itself, so no choice of "Use saved setup" is needed.
+It does so when a folder is added or cloned, when a delivery reaches the folder, and when a page of the repository opens.
+It waits for an unfinished import and for a working repository agent, and it applies an unchanged setup only once.
+The applied screens are approved, and a complete import no longer counts as a project that changes them.
+The approval of an Action trigger still belongs to the owner.
+Still open: a finished import whose branch never reaches the opened folder does not show its screens there.
+Still open: the drawing is left out when one of its sources changed after the import started.
+Where: `src/server/internal/checkouts/setups.go` and `src/runner/internal/checkout/import_memory.go`.

@@ -119,8 +119,11 @@ function useCheckout(s: State, repo: Repo) {
 
 export type StartState = ReturnType<typeof useStartState>;
 
-/** The repository page owns both reads. Only a new or restorable checkout needs a full inventory in the center. */
-export function useStartState(s: State, repo: Repo, page: 'center' | 'setup' | 'other') {
+/**
+ * The repository page owns both reads. Only a new or restorable checkout needs a full inventory in the center.
+ * Every page reads the setup when it opens, because that read is what applies a committed setup.
+ */
+export function useStartState(s: State, repo: Repo, page: 'center' | 'setup' | 'other', tab: string = page) {
   const checkout = useCheckout(s, repo);
   const { agent, folder } = checkout;
   const real = filesOffered();
@@ -132,13 +135,17 @@ export function useStartState(s: State, repo: Repo, page: 'center' | 'setup' | '
   const last = previous.current;
   const turns = last.turns + Number(last.folder === folder?.id && last.busy && !busy);
   useLayoutEffect(() => { previous.current = { folder: folder?.id, busy, turns }; }, [folder?.id, busy, turns]);
-  const revision = JSON.stringify([epochs.get(repo.id), folder?.id, turns, imports]);
+  const revision = JSON.stringify([epochs.get(repo.id), folder?.id, turns, imports, repo.records]);
   // Once requested, the full read (including a failure) stays authoritative across tabs for this checkout.
   const fullFor = useRef('');
-  const expanded = page === 'setup' || !!folder && fullFor.current === folder.id;
-  const quick = useInventory(real && !expanded && (page === 'center' || !agent) ? folder?.id ?? '' : '', true, revision);
-  const initial = startView(quick);
-  const needsFull = expanded || (page === 'center' && (initial.kind === 'new' || initial.kind === 'restore' || initial.kind === 'resume'));
+  // Coming from another page, the last quick answer already says whether the center needs the full read.
+  const unfinished = useRef('');
+  const expanded = page === 'setup' || !!folder && (fullFor.current === folder.id || page === 'center' && unfinished.current === folder.id);
+  const quick = useInventory(real && !expanded ? folder?.id ?? '' : '', true, JSON.stringify([revision, tab]));
+  const initial = startView(useDisplayedInventory(quick));
+  const incomplete = initial.kind === 'new' || initial.kind === 'restore' || initial.kind === 'resume';
+  const needsFull = expanded || page === 'center' && incomplete;
+  useLayoutEffect(() => { unfinished.current = incomplete && folder ? folder.id : ''; }, [incomplete, folder?.id]);
   useLayoutEffect(() => { fullFor.current = needsFull && folder ? folder.id : ''; }, [needsFull, folder?.id]);
   const full = useInventory(needsFull ? folder?.id ?? '' : '', false, revision);
   const scan = { ...useDisplayedInventory(needsFull ? full : quick), refresh: () => rescan(repo.id) };

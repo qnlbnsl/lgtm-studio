@@ -280,13 +280,7 @@ func (s *Service) ApproveDesign(ctx context.Context, req *connect.Request[webv1.
 		if err != nil || m.approved != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `
-UPDATE mockup_revisions SET approved_at = transaction_timestamp() WHERE scope = $1 AND revision = $2`, t.key(), m.number); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `
-UPDATE mockup_screens SET status = $3 WHERE scope = $1 AND revision = $2`,
-			t.key(), m.number, webv1.MockStatus_MOCK_STATUS_APPROVED); err != nil {
+		if err := approveMocks(ctx, tx, t, m.number); err != nil {
 			return err
 		}
 		message, err := moveToPlan(ctx, tx, project)

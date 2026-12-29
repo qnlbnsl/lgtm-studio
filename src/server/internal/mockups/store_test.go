@@ -16,7 +16,15 @@ import (
 
 func TestStoredMockupRevisionsAndRepositoryUses(t *testing.T) {
 	t.Parallel()
-	db := migrated.NewStore(t, "mockup_check", agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations())
+	checkRevisionsAndUses(t, migrated.NewStore(t, "mockup_check", agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()))
+}
+
+func TestSQLiteStoredMockupRevisionsAndRepositoryUses(t *testing.T) {
+	t.Parallel()
+	checkRevisionsAndUses(t, migrated.OpenSQLite(t, agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()))
+}
+
+func checkRevisionsAndUses(t *testing.T, db *store.Store) {
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, "INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ('repo', 'Repo', 'main', true)"); err != nil {
 			return err
@@ -79,6 +87,25 @@ func TestStoredMockupRevisionsAndRepositoryUses(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	// An unfinished import still changes its screens. A finished one does not.
+	for _, status := range []webv1.ImportStatus{webv1.ImportStatus_IMPORT_STATUS_PARTIAL, webv1.ImportStatus_IMPORT_STATUS_COMPLETE} {
+		if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE projects SET kind='import',merge_target='main',branch='import',import_request_id='request',import_status=$1 WHERE id='project'", int32(status))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+			main, err := readMocks(ctx, tx, repository)
+			if err == nil && (len(main.GetUses()) == 0) != (status == webv1.ImportStatus_IMPORT_STATUS_COMPLETE) {
+				t.Errorf("the uses of an import with status %v are %v", status, main.GetUses())
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// A new change needs its own design approval, even when its first record repeats an earlier design.

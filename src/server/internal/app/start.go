@@ -1115,6 +1115,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// .lgtm folder of its main checkout through its machine's service stream.
 	workflowService := workflow.NewWorkflows(workflows, machineCalls, machinecalls.NewReceipts(s), sessions, follower, st.life)
 	checkoutService.SetImportDefinitions(workflowService.ReadImport)
+	st.workers.Go(func() { checkoutService.RunSetups(st.life, follower, report, checkouts.SetupRetry) })
 	// The owner's terminals run on the machines through their service streams. Stage 2, part 9,
 	// sprint C.
 	terminalService := terminals.New(s, machineCalls, follower, sessions, st.life, terminals.Limits{Idle: seams.Limits.TerminalIdle})

@@ -982,7 +982,8 @@ message ImportLeadChoice {
   optional string sign_in_id = 4;
 }
 
-// Empty action scans. All changes including start_import require an owner request key.
+// Empty action scans, and applies a committed setup that Studio did not apply yet. All other changes
+// including start_import require an owner request key.
 message RepositorySetupRequest {
   // The reviewed list for import or save_triggers, or one pair to approve or withdraw.
   repeated StudioActionTrigger action_triggers = 130;
@@ -1038,6 +1039,9 @@ message RepositorySetupResponse {
   // The harnesses that can lead the import on this machine, best first by the planning order. One
   // whose only obstacle is its sign-in there is included. Present for a scan that can start an import.
   repeated string import_lead_harnesses = 132;
+  // Why Studio could not apply the committed setup of this checkout by itself. The next read tries
+  // again. Empty when nothing failed.
+  string setup_problem = 133;
 }
 
 // A product may occupy only one folder inside a scanner group.
