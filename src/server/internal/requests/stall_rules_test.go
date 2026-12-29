@@ -14,6 +14,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // builder is an agent of the team that has the task and is idle or ended.
@@ -338,7 +339,7 @@ func (f *stallFixture) queueStart(t *testing.T, lead, work string) {
 	f.exec(t, `INSERT INTO workflow_runs(id,project_id,number,workflow_id,workflow_scope,workflow_repository_id,workflow_version,workflow_sha256,state,started_at,root_run_id)
  VALUES('run',$1,1,'one','global','',1,$2,'open',$3,'run')`, f.project, make([]byte, 32), f.now)
 	f.exec(t, `INSERT INTO workflow_queued_starts(id,run_id,machine_id,lead_agent_id,place,work,request,state,reason,queued_at)
- VALUES('start','run',$1,$2,'builder',$3,$4,'waiting','The machine has no free place.',$5)`, f.machine, lead, work, []byte{}, f.now)
+ VALUES('start','run',$1,$2,'builder',$3,$4,'waiting',$6,$5)`, f.machine, lead, work, []byte{}, f.now, workflow.MachineFull)
 }
 
 // The action of an old notice acts only on what the notice showed, and changes nothing otherwise.

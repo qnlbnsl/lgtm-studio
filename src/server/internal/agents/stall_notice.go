@@ -248,18 +248,20 @@ func (w longWait) item() stallItem {
 
 // longWaits finds the reviews that wait for the browser, and the agents with work that ended with their
 // folder or whose machine, or the machine of their run, can be away. An idle lead needs its machine only in an
-// import, which goes on by itself. Of an import, it also finds the decisions of the owner and the publication.
+// import, which goes on by itself. Nobody needs a machine while the owner has the next step, or after a person
+// stopped the agent or the lead of the project. Of an import, it also finds the decisions of the owner and the publication.
 var longWaits = `
 SELECT p.id, p.lead_agent_id, '', 6, s.name, s.id, '', '', false, '', '', 0, CAST(NULL AS timestamptz) FROM import_browser_waits w JOIN sprints s ON s.id = w.sprint_id JOIN projects p ON p.id = s.project_id
 WHERE w.waiting > 0 AND s.phase_id = 'verify' AND NOT ` + pausedSprint + ` AND ` + goesOn + `
 UNION ALL
 SELECT p.id, p.lead_agent_id, m.id, 7, coalesce(NULLIF(m.name, ''), m.host_name), '', '', '', false, '', '', 0, NULL
 FROM (SELECT a.project_id, a.machine_id FROM agents a JOIN projects p ON p.id = a.project_id
-    WHERE (a.state IN ('starting', 'working') OR a.resume_mark IS NOT NULL OR ` + hasWork + ` OR a.id = p.lead_agent_id AND p.import_request_id IS NOT NULL) AND NOT ` + projects.PausedAgent("a") + `
+    WHERE (a.state IN ('starting', 'working') OR a.resume_mark IS NOT NULL OR ` + hasWork + ` OR a.id = p.lead_agent_id AND p.import_request_id IS NOT NULL) AND NOT coalesce(a.owner_stopped_start = a.start_id, false) AND NOT ` + projects.PausedAgent("a") + `
     UNION SELECT a.project_id, r.machine_id FROM action_runs r JOIN agents a ON a.id = r.starter_agent_id WHERE r.ended_at IS NULL AND NOT ` + projects.PausedAgent("a") + `
     UNION SELECT a.project_id, j.machine_id FROM test_jobs j JOIN test_runs r ON r.id = j.run_id JOIN agents a ON a.id = r.agent_id
     WHERE r.finished_at IS NULL AND j.state IN ('queued', 'sent') AND NOT ` + projects.PausedAgent("a") + `) needs
-JOIN projects p ON p.id = needs.project_id JOIN machines m ON m.id = needs.machine_id WHERE ` + goesOn + `
+JOIN projects p ON p.id = needs.project_id JOIN machines m ON m.id = needs.machine_id WHERE NOT ` + ownerStep + `
+    AND NOT EXISTS (SELECT 1 FROM agents l WHERE l.id = p.lead_agent_id AND l.owner_stopped_start = l.start_id) AND ` + goesOn + `
 UNION ALL
 SELECT p.id, p.lead_agent_id, a.machine_id, 8, a.name, coalesce(held.sprint_id, (SELECT i.sprint_id FROM import_reviews i JOIN sprints s ON s.id = i.sprint_id WHERE i.worker_id = a.id AND s.phase_id = 'verify' ORDER BY i.sprint_id LIMIT 1), ''),
     a.id, coalesce(held.id, ''), a.state = 'stopped', '', '', 0, NULL FROM agents a JOIN projects p ON p.id = a.project_id
@@ -283,6 +285,16 @@ SELECT p.id, p.lead_agent_id, CASE WHEN m.delivery_phase IN ('open', 'merge') TH
 FROM projects p JOIN project_stages ps ON ps.project_id = p.id JOIN agents l ON l.id = p.lead_agent_id LEFT JOIN project_merges m ON m.project_id = p.id
 WHERE p.import_request_id IS NOT NULL AND ps.phase_id = 'publishing' AND ` + goesOn
 
+// ownerStep holds while only the owner can continue an import: with Extras, the approval of the deliverables, a
+// rejected deliverable, or the delivery.
+const ownerStep = `(p.import_request_id IS NOT NULL AND EXISTS (SELECT 1 FROM project_stages ps WHERE ps.project_id = p.id AND (ps.phase_id = 'delivery'
+    OR ps.phase_id = 'import' AND (NOT ps.end_result_agreed OR EXISTS (SELECT 1 FROM sprints s WHERE s.project_id = p.id AND s.phase_id = 'paused')
+        AND NOT EXISTS (SELECT 1 FROM sprints s WHERE s.project_id = p.id AND s.phase_id NOT IN ('paused', 'done')))
+    OR ps.phase_id = 'define' AND NOT ps.end_result_agreed AND (p.import_scope_ready OR p.import_extras = ''
+        AND EXISTS (SELECT 1 FROM import_discovery d WHERE d.project_id = p.id AND d.part = 'architecture' AND (d.waived OR d.state IN ('mapped', 'reused')))
+        AND (EXISTS (SELECT 1 FROM import_discovery d WHERE d.project_id = p.id AND d.single_product)
+            OR EXISTS (SELECT 1 FROM import_choices c JOIN requests r ON r.id = c.request_id WHERE c.project_id = p.id AND c.kind = 'products' AND r.outcome = 7))))))`
+
 // pausedSprint holds while a pause covers the sprint s of the project p.
 const pausedSprint = `EXISTS (SELECT 1 FROM project_pauses u WHERE u.project_id = p.id
     AND (u.team_id = '' OR EXISTS (SELECT 1 FROM teams tm WHERE tm.id = u.team_id AND s.id = ANY(tm.sprint_ids))))`
@@ -301,7 +313,7 @@ func (s *Service) watchProjects(ctx context.Context, now time.Time) error {
 	var ended []endedWait
 	var found []longWait
 	known := map[string]savedWait{}
-	listed := map[string]bool{}
+	listed := map[string]string{} // The texts of the notices.
 	var orphans []string
 	changed := map[string]stallState{}
 	if err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
@@ -339,16 +351,21 @@ ORDER BY ww.sprint_id, ww.task_id`)
 			return w.Machine != "" && slices.Contains(away, w.Machine) != (w.Kind == webv1.StalledWorkKind_STALLED_WORK_KIND_MACHINE)
 		})
 		var decided []string
+		owners := map[string]bool{}
 		for _, w := range found {
 			if w.Phase == "handover" {
 				if open, err := board.PreviewDecisionOpen(ctx, tx, w.Project); err != nil {
 					return err
 				} else if !open {
 					decided = append(decided, w.key())
+				} else {
+					owners[w.Project] = true
 				}
 			}
 		}
-		found = slices.DeleteFunc(found, func(w longWait) bool { return slices.Contains(decided, w.key()) })
+		found = slices.DeleteFunc(found, func(w longWait) bool {
+			return slices.Contains(decided, w.key()) || w.Kind == webv1.StalledWorkKind_STALLED_WORK_KIND_MACHINE && owners[w.Project]
+		})
 		if rows, err = tx.Query(ctx, `SELECT w.wait_key, w.since, w.stall_id, w.progress, p.id IS NULL OR p.deleted OR p.archived
 FROM project_long_waits w LEFT JOIN projects p ON p.id = w.project_id`); err != nil {
 			return err
@@ -361,7 +378,7 @@ FROM project_long_waits w LEFT JOIN projects p ON p.id = w.project_id`); err != 
 			known[w.Key] = w
 		}
 		if rows, err = tx.Query(ctx, `SELECT w.work_key, `+recovered+` AND (p.deleted OR p.archived OR NOT EXISTS (SELECT 1 FROM work_recoveries r JOIN machines m ON m.id = r.machine_id WHERE r.work_key = w.work_key)), `+recovered+`,
-    w.cause, w.action, coalesce(w.agent_id, ''), coalesce(w.action_agent_id, ''), w.revision, w.way
+    w.cause, w.action, coalesce(w.agent_id, ''), coalesce(w.action_agent_id, ''), w.revision, w.way, w.body
 FROM stalled_work w JOIN projects p ON p.id = w.project_id ORDER BY w.work_key`); err != nil {
 			return err
 		}
@@ -369,10 +386,11 @@ FROM stalled_work w JOIN projects p ON p.id = w.project_id ORDER BY w.work_key`)
 			Key          string
 			Orphan, Work bool
 			stallState
+			Body string
 		}
 		items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[item])
 		for _, i := range items {
-			listed[i.Key] = true
+			listed[i.Key] = i.Body
 			if i.Work && !i.Orphan {
 				open, err := stallOpen(ctx, tx, i.Key)
 				if err != nil {
@@ -412,6 +430,7 @@ FROM stalled_work w JOIN projects p ON p.id = w.project_id ORDER BY w.work_key`)
 	for _, w := range found {
 		key := w.key()
 		last := known[key]
+		body, told := listed[key]
 		delete(known, key)
 		switch {
 		case last.Since == nil:
@@ -422,7 +441,10 @@ FROM stalled_work w JOIN projects p ON p.id = w.project_id ORDER BY w.work_key`)
 				}
 				return s.listLongWait(ctx, tx, w, last, now)
 			})
-		case !listed[key] && !now.Before(last.Since.Add(ownerNoticeWait)):
+		case told && w.Phase != "" && body != w.Reason:
+			// The delivery was refused again, or failed for another reason.
+			write(key, func(ctx context.Context, tx *store.Tx) error { return s.listLongWait(ctx, tx, w, last, now) })
+		case !told && !now.Before(last.Since.Add(ownerNoticeWait)):
 			write(key, func(ctx context.Context, tx *store.Tx) error {
 				if from, err := s.noticeFrom(ctx, tx, w.Lead, now); err != nil || from.After(now) {
 					return err
@@ -444,7 +466,7 @@ FROM stalled_work w JOIN projects p ON p.id = w.project_id ORDER BY w.work_key`)
 				if _, err := tx.Exec(ctx, "UPDATE project_long_waits SET since = NULL WHERE wait_key = $1", key); err != nil {
 					return err
 				}
-				if id, folder := strings.CutPrefix(key, "folder/"); folder && listed[key] {
+				if id, folder := strings.CutPrefix(key, "folder/"); folder && listed[key] != "" {
 					if err := s.listReleased(ctx, tx, id, now); err != nil {
 						return err
 					}
