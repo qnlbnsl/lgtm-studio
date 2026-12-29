@@ -21,6 +21,10 @@ func (p *Part) finishMutations(ctx context.Context, tx *store.Tx, runID, class, 
 		return nil
 	}
 
+	return p.startMutationProof(ctx, tx, runID)
+}
+
+func (p *Part) startMutationProof(ctx context.Context, tx *store.Tx, runID string) error {
 	var tree, repository, text string
 	var known, current bool
 	var selected testdefinition.Selection

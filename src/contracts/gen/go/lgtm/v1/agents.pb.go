@@ -1446,7 +1446,10 @@ type Agent struct {
 	// that is still stopping has `stopping` instead. ResumeAgent refuses every agent under a pause.
 	Paused bool `protobuf:"varint,280,opt,name=paused,proto3" json:"paused,omitempty"`
 	// True when Studio stopped the agent because its work was done. Its state is AGENT_STATE_STOPPED.
-	Finished      bool `protobuf:"varint,281,opt,name=finished,proto3" json:"finished,omitempty"`
+	Finished bool `protobuf:"varint,281,opt,name=finished,proto3" json:"finished,omitempty"`
+	// Independent import reviews form a separate team in the project tree.
+	// The assignment sprint identifies the row across changes of reviewer.
+	ReviewTeamId  string `protobuf:"bytes,102,opt,name=review_team_id,json=reviewTeamId,proto3" json:"review_team_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1801,6 +1804,13 @@ func (x *Agent) GetFinished() bool {
 		return x.Finished
 	}
 	return false
+}
+
+func (x *Agent) GetReviewTeamId() string {
+	if x != nil {
+		return x.ReviewTeamId
+	}
+	return ""
 }
 
 // AgentPause is a pause that stopped every agent of a project or of one team. No agent under it
@@ -4781,7 +4791,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"3\n" +
 	"\tAgentList\x12&\n" +
-	"\x06agents\x18\x01 \x03(\v2\x0e.lgtm.v1.AgentR\x06agents\"\xe8\x12\n" +
+	"\x06agents\x18\x01 \x03(\v2\x0e.lgtm.v1.AgentR\x06agents\"\x8e\x13\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -4835,7 +4845,8 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\rhighest_level\x18d \x01(\x0e2\x18.lgtm.v1.PermissionLevelR\fhighestLevel\x12(\n" +
 	"\x10renewing_sign_in\x18e \x01(\bR\x0erenewingSignIn\x12\x17\n" +
 	"\x06paused\x18\x98\x02 \x01(\bR\x06paused\x12\x1b\n" +
-	"\bfinished\x18\x99\x02 \x01(\bR\bfinishedB\v\n" +
+	"\bfinished\x18\x99\x02 \x01(\bR\bfinished\x12$\n" +
+	"\x0ereview_team_id\x18f \x01(\tR\freviewTeamIdB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x0e\n" +

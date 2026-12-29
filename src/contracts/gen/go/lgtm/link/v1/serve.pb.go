@@ -2609,7 +2609,9 @@ type CallError struct {
 	Detail string `protobuf:"bytes,2,opt,name=detail,proto3" json:"detail,omitempty"`
 	// The name of a file that the runner left beside the target of a refused write. It holds an edit that
 	// another program saved during the write. Empty otherwise.
-	KeptFile      string `protobuf:"bytes,200,opt,name=kept_file,json=keptFile,proto3" json:"kept_file,omitempty"`
+	KeptFile string `protobuf:"bytes,200,opt,name=kept_file,json=keptFile,proto3" json:"kept_file,omitempty"`
+	// The repository-relative file the agent must restore or correct for a preview.
+	PreviewPath   string `protobuf:"bytes,201,opt,name=preview_path,json=previewPath,proto3" json:"preview_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2661,6 +2663,13 @@ func (x *CallError) GetDetail() string {
 func (x *CallError) GetKeptFile() string {
 	if x != nil {
 		return x.KeptFile
+	}
+	return ""
+}
+
+func (x *CallError) GetPreviewPath() string {
+	if x != nil {
+		return x.PreviewPath
 	}
 	return ""
 }
@@ -7129,9 +7138,11 @@ type ResolveObjects struct {
 	// The commit.
 	Commit string `protobuf:"bytes,1,opt,name=commit,proto3" json:"commit,omitempty"`
 	// The paths, at most 600.
-	Paths         []string `protobuf:"bytes,2,rep,name=paths,proto3" json:"paths,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Paths []string `protobuf:"bytes,2,rep,name=paths,proto3" json:"paths,omitempty"`
+	// For a preview page, return a digest of the page and its local dependencies.
+	PreviewDependencies bool `protobuf:"varint,3,opt,name=preview_dependencies,json=previewDependencies,proto3" json:"preview_dependencies,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *ResolveObjects) Reset() {
@@ -7176,6 +7187,13 @@ func (x *ResolveObjects) GetPaths() []string {
 		return x.Paths
 	}
 	return nil
+}
+
+func (x *ResolveObjects) GetPreviewDependencies() bool {
+	if x != nil {
+		return x.PreviewDependencies
+	}
+	return false
 }
 
 // ResolvedObjects holds the objects of the paths in the same order, empty for a missing path.
@@ -8009,8 +8027,10 @@ type RepositoryScan struct {
 	ImportSnapshot bool `protobuf:"varint,2,opt,name=import_snapshot,json=importSnapshot,proto3" json:"import_snapshot,omitempty"`
 	// Refuse the scan as changed when the checkout's branch does not contain this commit.
 	ContainsCommit string `protobuf:"bytes,283,opt,name=contains_commit,json=containsCommit,proto3" json:"contains_commit,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Read only the saved setup at this exact local commit, without switching branches.
+	SetupCommit   string `protobuf:"bytes,284,opt,name=setup_commit,json=setupCommit,proto3" json:"setup_commit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RepositoryScan) Reset() {
@@ -8074,6 +8094,13 @@ func (x *RepositoryScan) GetImportSnapshot() bool {
 func (x *RepositoryScan) GetContainsCommit() string {
 	if x != nil {
 		return x.ContainsCommit
+	}
+	return ""
+}
+
+func (x *RepositoryScan) GetSetupCommit() string {
+	if x != nil {
+		return x.SetupCommit
 	}
 	return ""
 }
@@ -8756,11 +8783,12 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x0eterminal_image\x181 \x01(\v2 .lgtm.link.v1.TerminalImageReplyH\x00R\rterminalImage\x12J\n" +
 	"\rterminal_view\x182 \x01(\v2#.lgtm.v1.ReportTerminalViewResponseH\x00R\fterminalView\x12I\n" +
 	"\farchitecture\x18< \x01(\v2#.lgtm.link.v1.ArchitectureCallReplyH\x00R\farchitectureB\b\n" +
-	"\x06resultJ\x04\b\"\x10#R\bstat_map\"r\n" +
+	"\x06resultJ\x04\b\"\x10#R\bstat_map\"\x96\x01\n" +
 	"\tCallError\x12/\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1b.lgtm.link.v1.CallErrorKindR\x04kind\x12\x16\n" +
 	"\x06detail\x18\x02 \x01(\tR\x06detail\x12\x1c\n" +
-	"\tkept_file\x18\xc8\x01 \x01(\tR\bkeptFile\"P\n" +
+	"\tkept_file\x18\xc8\x01 \x01(\tR\bkeptFile\x12\"\n" +
+	"\fpreview_path\x18\xc9\x01 \x01(\tR\vpreviewPath\"P\n" +
 	"\tCallBytes\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x04R\x06offset\x12\x12\n" +
@@ -9092,10 +9120,11 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\n" +
 	"HttpHeader\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\">\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"q\n" +
 	"\x0eResolveObjects\x12\x16\n" +
 	"\x06commit\x18\x01 \x01(\tR\x06commit\x12\x14\n" +
-	"\x05paths\x18\x02 \x03(\tR\x05paths\"+\n" +
+	"\x05paths\x18\x02 \x03(\tR\x05paths\x121\n" +
+	"\x14preview_dependencies\x18\x03 \x01(\bR\x13previewDependencies\"+\n" +
 	"\x0fResolvedObjects\x12\x18\n" +
 	"\aobjects\x18\x01 \x03(\tR\aobjects\"F\n" +
 	"\bStatFile\x12\x12\n" +
@@ -9144,14 +9173,15 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\rtemplate_kind\x18\x02 \x01(\tR\ftemplateKind\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\"&\n" +
 	"\x10AddonFolderReply\x12\x12\n" +
-	"\x04size\x18\x01 \x01(\x04R\x04size\"\xd2\x01\n" +
+	"\x04size\x18\x01 \x01(\x04R\x04size\"\xf6\x01\n" +
 	"\x0eRepositoryScan\x12&\n" +
 	"\x0etrigger_branch\x18\x82\x01 \x01(\tR\rtriggerBranch\x12&\n" +
 	"\x0etrigger_commit\x18\x83\x01 \x01(\tR\rtriggerCommit\x12\x1d\n" +
 	"\n" +
 	"setup_only\x18\x01 \x01(\bR\tsetupOnly\x12'\n" +
 	"\x0fimport_snapshot\x18\x02 \x01(\bR\x0eimportSnapshot\x12(\n" +
-	"\x0fcontains_commit\x18\x9b\x02 \x01(\tR\x0econtainsCommit\"\xa8\x05\n" +
+	"\x0fcontains_commit\x18\x9b\x02 \x01(\tR\x0econtainsCommit\x12\"\n" +
+	"\fsetup_commit\x18\x9c\x02 \x01(\tR\vsetupCommit\"\xa8\x05\n" +
 	"\vCommitSetup\x12F\n" +
 	"\x0faction_triggers\x18\x82\x01 \x03(\v2\x1c.lgtm.v1.StudioActionTriggerR\x0eactionTriggers\x12&\n" +
 	"\x0etrigger_branch\x18\x83\x01 \x01(\tR\rtriggerBranch\x12\x12\n" +

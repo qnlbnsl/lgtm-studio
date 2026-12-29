@@ -491,16 +491,12 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		switch {
 		case request.GetTaskId() != "":
 			// The current board claim owns the display title across reassignments.
-		case verification.Sprint != "" || request.GetSprintId() != "":
+		case verification.Sprint != "":
+			sprint = verification.Sprint
+		case request.GetSprintId() != "":
 			sprint = request.GetSprintId()
-			if verification.Sprint != "" {
-				sprint = verification.Sprint
-			}
 			if err := tx.QueryRow(ctx, "SELECT name FROM sprints WHERE id=$1", sprint).Scan(&assignment); err != nil {
 				return nil, err
-			}
-			if verification.Sprint != "" {
-				assignment = "Review " + assignment
 			}
 		default:
 			line, _, _ := strings.Cut(request.GetTask(), "\n")
@@ -539,6 +535,9 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			InLeadCheckout:    verification.Sprint != "" || request.GetInLeadCheckout(),
 			Review:            review,
 		}
+		if verification.Sprint != "" {
+			start.AssignmentLabel = verification.Label
+		}
 		if start.Role == webv1.AgentRole_AGENT_ROLE_BUILDER && start.TaskID != "" && !start.InLeadCheckout {
 			var err error
 			if start.StartPoint, start.StartPointAgent, err = lastCommit(ctx, tx, start.TaskID); err != nil {
@@ -547,7 +546,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		}
 		if start.UserModelGrantID != "" {
 			if verification.Sprint != "" {
-				start.ReviewWork, _, err = board.ImportReviewWork(ctx, tx, leadID, start.ReviewedSubjectID)
+				start.ReviewWork = verification.Work
 			} else {
 				start.ReviewWork, err = board.ReviewWork(ctx, tx, start.TaskID)
 			}

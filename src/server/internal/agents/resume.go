@@ -574,6 +574,9 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 				return 0, errResumeSessionChanged
 			}
 			start.WorktreeStartPoint = proto.String(req.reviewStartPoint)
+			if err := s.saveWorkerStartPoint(ctx, tx, start); err != nil {
+				return 0, err
+			}
 		}
 		// A resume carries the project's read-only folders as they are now. Stage 2, part 12, rule 51d.
 		if start.ReadOnlyFolders, err = projects.ReadOnlyFolders(ctx, tx, lead.projectID); err != nil {

@@ -19,6 +19,7 @@ import (
 )
 
 type uiFlowCall struct {
+	progress drawingCall
 	uiPart
 	ctx       context.Context
 	role      string
@@ -196,6 +197,8 @@ func (s *Service) queueFlow(ctx context.Context, calls ...*uiFlowCall) error {
 		}
 		p.ctx, p.done = ctx, make(chan struct{})
 		key := uiFile{machine: p.plan.owner.machine, checkout: p.plan.owner.checkout, path: p.plan.Path}
+		p.progress = drawingCall{project: p.c.projectID, team: p.c.agent, agent: p.c.agent, tool: "add_ui_flow", key: p.req.GetAddUiFlow().GetScreenKey()}
+		s.drawing = append(s.drawing, &p.progress)
 		q := s.joinUI(key)
 		q.flows = append(q.flows, p)
 		if q.users == 1 {
@@ -229,6 +232,9 @@ func (s *Service) startFlows(key uiFile, q *uiQueue) {
 	n := min(len(q.flows), captureLimit)
 	calls := q.flows[:n:n]
 	q.flows = q.flows[n:]
+	for _, p := range calls {
+		p.progress.running = true
+	}
 	go func() {
 		ctx := context.WithoutCancel(calls[0].ctx)
 		err := s.flowTurn(ctx, calls)
@@ -239,6 +245,9 @@ func (s *Service) startFlows(key uiFile, q *uiQueue) {
 					p.err = e
 				}
 			}
+		}
+		for _, p := range calls {
+			s.endDrawing(&p.progress, p.reply.GetAddUiFlow() != nil)
 		}
 		s.releaseUI(key, n, true)
 		for _, p := range calls {

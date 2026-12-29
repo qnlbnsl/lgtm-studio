@@ -15,18 +15,21 @@ func checkParent(path string, info os.FileInfo, uid uint32) error {
 	trustedOwner := owner == uid || owner == 0
 	safeMode := info.Mode().Perm()&0o022 == 0 ||
 		(owner == 0 && info.Mode()&os.ModeSticky != 0)
-	if !info.IsDir() || !trustedOwner || !safeMode {
+	if !info.IsDir() {
 		return fmt.Errorf("%w: %s", ErrParentUnsafe, path)
+	}
+	if !trustedOwner || !safeMode {
+		return &RefusedFolder{Path: path, Permissions: info.Mode().Perm(), Reason: ErrParentUnsafe, Foreign: !trustedOwner}
 	}
 	return nil
 }
 
 func checkState(dir string, info os.FileInfo, uid uint32) error {
 	if info.Mode().Perm()&0o077 != 0 {
-		return fmt.Errorf("%w: %s", ErrFolderExposed, dir)
+		return &RefusedFolder{Path: dir, Permissions: info.Mode().Perm(), Reason: ErrFolderExposed}
 	}
 	if info.Sys().(*syscall.Stat_t).Uid != uid {
-		return fmt.Errorf("%w: %s", ErrFolderNotOwned, dir)
+		return &RefusedFolder{Path: dir, Permissions: info.Mode().Perm(), Reason: ErrFolderNotOwned, Foreign: true}
 	}
 
 	return nil

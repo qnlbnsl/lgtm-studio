@@ -82,6 +82,33 @@ exit 2
   assert.doesNotMatch(progress.join(' '), /private-fixture-value/);
 });
 
+test('the Compose desktop names the folder that its runner refuses', async t => {
+  t.mock.method(console, 'error', () => {});
+  const dir = await mkdtemp(join(tmpdir(), 'studio refused '));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, 'single-node.sh'), `[ "\${3:-}" = enroll ] || exit 0
+echo '{"level":"ERROR","msg":"join_failed","code":"folder_refused","folder":"/home/someone","permissions":"775","foreign":false}' >&2
+exit 1
+`);
+  await writeFile(join(dir, 'website.crt'), '');
+  await assert.rejects(startSingleNode(dir, dir, new AbortController().signal, () => {}, process.env, () => {},
+    async () => ({ body: { product: PRODUCT, contract: WEB_CONTRACT } })), /refused the folder “\/home\/someone”\. Its permissions are 775/);
+
+  // An enrolled runner is asked before its start, whose output goes nowhere.
+  await mkdir(join(dir, 'runner'));
+  await writeFile(join(dir, 'runner/identity.json'), '{"machineId":"local"}');
+  await mkdir(join(dir, 'bin'));
+  await writeFile(join(dir, 'bin/lgtm-runner'), `#!/bin/sh
+[ "$1" = check-folder ] || { touch "${dir}/started"; exit 1; }
+echo '{"level":"ERROR","msg":"runner_start_failed","code":"folder_refused","folder":"'"$LGTM_RUNNER_STATE_DIR"'","permissions":"750","foreign":false}' >&2
+exit 1
+`, { mode: 0o700 });
+  await assert.rejects(startSingleNode(dir, dir, new AbortController().signal, () => {}, process.env, () => {},
+    async () => ({ body: { product: PRODUCT, contract: WEB_CONTRACT } })),
+  { message: `The local runner refused the folder “${join(dir, 'runner')}”. Its permissions are 750, so other users can open it. Remove their access, then retry.` });
+  await assert.rejects(readFile(join(dir, 'started')), { code: 'ENOENT' });
+});
+
 test('an unexpected local runner exit reports the same status to the desktop and the logger', async t => {
   const log = t.mock.method(console, 'error', () => {});
   const dir = await mkdtemp(join(tmpdir(), 'studio runner '));
@@ -111,7 +138,7 @@ fi
 `);
   await writeFile(join(dir, 'website.crt'), '');
   await writeFile(join(dir, 'website.password'), 'fixture');
-  await writeFile(join(dir, 'bin/lgtm-runner'), '#!/bin/sh\nexec sleep 30\n', { mode: 0o700 });
+  await writeFile(join(dir, 'bin/lgtm-runner'), '#!/bin/sh\n[ "$1" = run ] || exit 0\nexec sleep 30\n', { mode: 0o700 });
   let answer, asked;
   const abort = new AbortController();
   t.after(() => abort.abort());

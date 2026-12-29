@@ -44,7 +44,7 @@ func testImportBaselineIsPrivateAndPinned(t *testing.T, f *fixture) {
 		if err := KeepPriorSettings(ctx, tx, f.project); err != nil {
 			return err
 		}
-		source := &link.TestSource{TreeId: head, Commit: &head, Definition: &definition}
+		source := &link.TestSource{TreeId: head, Commit: &head, Definition: &definition, BaseCommit: strings.Repeat("f", 40)}
 		req := &link.RunTestsRequest{Source: source, Suites: []string{"unit"}, Scope: link.TestScope_TEST_SCOPE_ALL}
 		run := func() (*link.RunTestsResult, error) {
 			return f.part.RunTests(ctx, tx, f.agentMachine, f.agent, f.start, req)
@@ -139,6 +139,27 @@ VALUES ($1,$2,$3,'Builder','claude',3,'idle',$4,$5,1,false,1,1,1,'builder',$6,'R
 		}
 		if pending, err := PendingBaseline(ctx, tx, f.project); err != nil || !pending {
 			t.Fatal("unavailable runner not deferred", err)
+		}
+		// A completed baseline reports failures to the owner without requiring
+		// a second, unapproved run or a repair during import.
+		if tag, err := tx.Exec(ctx, "UPDATE test_runs SET state='running',finished_at=NULL WHERE id=$1 AND base_commit=''", result.RunId); err != nil || tag.RowsAffected() != 1 {
+			t.Fatal("import inherited a worktree comparison", err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE test_legs SET state='failed',items=1 WHERE run_id=$1", result.RunId); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO test_results(run_id,suite_key,os,item,job_id,machine_id,outcome,duration_ms,budget_ms)
+		 SELECT run_id,suite_key,os,'pkg TestExisting','job',$2,2,1,1000 FROM test_legs WHERE run_id=$1`, result.RunId, f.agentMachine); err != nil {
+			return err
+		}
+		if err := f.part.finishRunIfDone(ctx, tx, result.RunId); err != nil {
+			return err
+		}
+		if pending, err := PendingBaseline(ctx, tx, f.project); err != nil || pending {
+			t.Fatal("completed failures held the import", err)
+		}
+		if msg, err := CheckImportSettings(ctx, tx, f.project, &definition, nil); err != nil || msg != "" {
+			t.Fatal(msg, err)
 		}
 		if err := PromoteImport(ctx, tx, f.project); err != nil {
 			return err

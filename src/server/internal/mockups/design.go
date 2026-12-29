@@ -152,11 +152,11 @@ func (s *Service) recordDesign(ctx context.Context, tx *store.Tx, work designWor
 			return nil, err
 		}
 	}
-	return saveDesign(ctx, tx, c, req, *digest)
+	return saveDesign(ctx, tx, c, req, *digest, false)
 }
 
 // The caller has locked the repository and validated the committed paths.
-func saveDesign(ctx context.Context, tx *store.Tx, c caller, req *linkv1.RecordDesignRequest, digest []byte) (*linkv1.RecordDesignResult, error) {
+func saveDesign(ctx context.Context, tx *store.Tx, c caller, req *linkv1.RecordDesignRequest, digest []byte, outdated bool) (*linkv1.RecordDesignResult, error) {
 	t := c.target
 	data, err := proto.Marshal(req)
 	if err != nil {
@@ -164,9 +164,9 @@ func saveDesign(ctx context.Context, tx *store.Tx, c caller, req *linkv1.RecordD
 	}
 	result := new(linkv1.RecordDesignResult)
 	err = tx.QueryRow(ctx, `
-INSERT INTO design_file_revisions (repository_id, revision, agent_id, machine_id, checkout_path, record,content_digest,design_path)
-SELECT $1, coalesce(max(revision), 0) + 1, $2, $3, $4, $5,$6,$7 FROM design_file_revisions WHERE repository_id = $1
-RETURNING revision`, t.repositoryID, c.agent, c.machine, c.checkout, data, digest, req.File).Scan(&result.Revision)
+INSERT INTO design_file_revisions (repository_id, revision, agent_id, machine_id, checkout_path, record,content_digest,design_path,outdated)
+SELECT $1, coalesce(max(revision), 0) + 1, $2, $3, $4, $5,$6,$7,$8 FROM design_file_revisions WHERE repository_id = $1
+RETURNING revision`, t.repositoryID, c.agent, c.machine, c.checkout, data, digest, req.File, outdated).Scan(&result.Revision)
 	if err != nil {
 		return nil, err
 	}
@@ -174,20 +174,27 @@ RETURNING revision`, t.repositoryID, c.agent, c.machine, c.checkout, data, diges
 }
 
 type designRevision struct {
-	number uint64
+	outdated bool
+	kept     bool
+	number   uint64
 	place
 	record *linkv1.RecordDesignRequest
 }
 
 func selectStoredDesign(ctx context.Context, q querier, repository string) (designRevision, error) {
 	var revision designRevision
+	var kept string
 	var data []byte
 	err := q.QueryRow(ctx, `
-SELECT revision, machine_id, checkout_path, agent_id, record FROM design_file_revisions WHERE repository_id = $1
-ORDER BY revision DESC LIMIT 1`, repository).Scan(&revision.number, &revision.machine, &revision.checkout, &revision.agent, &data)
+SELECT revision, machine_id, checkout_path, agent_id, record,outdated,
+ coalesce((SELECT v.commit_id FROM verified_import_results v JOIN repository_imports i ON i.repository_id=v.repository_id
+ WHERE v.repository_id=$1 AND v.applied AND i.commit_id='' AND i.setup_design=design_file_revisions.revision),'')
+ FROM design_file_revisions WHERE repository_id = $1
+ORDER BY revision DESC LIMIT 1`, repository).Scan(&revision.number, &revision.machine, &revision.checkout, &revision.agent, &data, &revision.outdated, &kept)
 	if err == nil {
 		revision.record = new(linkv1.RecordDesignRequest)
 		err = proto.Unmarshal(data, revision.record)
+		revision.kept = kept != "" && revision.record.Commit == kept
 	}
 	return revision, err
 }
@@ -234,7 +241,11 @@ func readDesign(ctx context.Context, q querier, t target) (designSnapshot, error
 		return view, err
 	}
 	view.file = designFile(revision.record)
+	view.file.Outdated = revision.outdated
 	view.recorded = revision.place
+	if revision.kept {
+		return view, nil
+	}
 	view.main, err = repositoryAgent(ctx, q, t.repositoryID)
 	if err == nil && view.main.checkout != "" {
 		return view, nil

@@ -12,9 +12,15 @@ export interface SprintInput {
   counts?: { done: number; total: number };
 }
 export interface RequestInput { id: string; title: string; route: string; conversation?: boolean; who: string; sprintName?: string; sprintId?: string }
-export interface DiscoveryInput { part: string; state: string; detail: string; route: string }
+export interface DiscoveryInput { waived?: boolean; part: string; state: string; detail: string; route: string }
 export interface LeftOutInput { kind: string; label: string; answer: string; component?: boolean; asYouGo?: boolean }
 export interface MeasureInput { count: number; total: number; totalKnown: boolean }
+export interface Review {
+  sprintId: string; number: number; title: string; teamId: string; reviewerId: string; state: string;
+}
+export interface DrawingWork {
+  teamId: string; agentId: string; tool: string; key: string; state: string; done: number; total: number;
+}
 export interface ProgressInput extends Scope {
   discovery: DiscoveryInput[]; sprints: SprintInput[]; requests: RequestInput[];
   agentsWorking: number; loaded: boolean;
@@ -35,11 +41,16 @@ export interface ProgressItem {
 }
 export interface ProgressGroup { id: GroupId; items: ProgressItem[] }
 export interface Overall {
+  /** Work alone includes automatic checks. The import percentage also counts each review and delivery. */
+  workPct?: number; checksDone: number; checksTotal?: number; reviewsDone: number; reviewsTotal: number;
   pct?: number; done: number; total: number; deliverablesDone: number; deliverables: number; agents: number;
   basis: 'tasks' | 'estimated' | 'selected' | 'mixed' | 'empty';
 }
 export interface MeasureRow { id: MeasureId; count: number; /** The count is of finished tasks, because they say more than the recorded pages. */ tasks?: true; total?: number; pct?: number; suite?: string; asset?: Asset }
-export interface ProgressModel { decision?: Decision; groups: ProgressGroup[]; overall: Overall | null; loading: boolean }
+export interface ProgressModel {
+  decision?: Decision; groups: ProgressGroup[]; overall: Overall | null; loading: boolean;
+  reviews: readonly Review[]; delivery: string; drawing: readonly DrawingWork[];
+}
 
 const OK = new Set(['reported', 'reused', 'mapped']);
 const BAD = new Set(['failed', 'interrupted', 'blocked']);
@@ -51,7 +62,7 @@ const percent = (done: number, total: number) => done === total ? 100 : done > 1
 // share of the two decides the first step, so a page that is recorded later never lowers it.
 function interfaceSteps(measures: Measures, tasks?: MeasureInput) {
   const rows: MeasureRow[] = [];
-  let checked = 0, progress = 0;
+  let checked = 0, progress = 0, stepCount = 0, stepsDone = 0;
   let total: number | undefined = 0;
   for (const asset of ['components', 'screens'] as const) {
     const recorded = measures[`${asset}_recorded`], verified = measures[`${asset}_verified`];
@@ -71,11 +82,14 @@ function interfaceSteps(measures: Measures, tasks?: MeasureInput) {
       row('recorded', recorded.count);
     }
     row('verified', verified.count);
+    stepCount += verified.total * steps.length;
     checked += verified.count;
-    progress += steps.reduce((n, x) => n + x, 0) / steps.length;
+    const earned = steps.reduce((n, x) => n + x, 0);
+    stepsDone += earned;
+    progress += earned / steps.length;
     total = total === undefined || !verified.totalKnown ? undefined : total + verified.total;
   }
-  return rows.length ? { rows, checked, progress, total } : undefined;
+  return rows.length ? { rows, checked, progress, total, stepCount, stepsDone } : undefined;
 }
 
 // The assets of a row that no earlier row counts already.
@@ -88,7 +102,7 @@ function own(measures: Measures, repeated: Measures) {
   return rest;
 }
 
-function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
+function deliverable(row: Work, requests: RequestInput[], steps: ReturnType<typeof interfaceSteps>): ProgressItem {
   const finished = row.phaseId === 'done';
   const blocked = ['paused', 'blocked'].includes(row.phaseId) || requests.length > 0;
   const item: ProgressItem = {
@@ -103,7 +117,6 @@ function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
       item.estimate = undefined;
       return item;
     }
-    const steps = row.kind === 'interface' ? interfaceSteps(row.measures ?? {}, row.buildTasks) : undefined;
     item.measures = steps?.rows ?? [];
     if (steps) {
       item.primary = 'interface';
@@ -165,8 +178,10 @@ function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
   return item;
 }
 
-function summary(items: (ProgressItem & { own?: ReturnType<typeof interfaceSteps> })[], agents: number): Overall | null {
-  if (!items.length) return null;
+function summary(items: (ProgressItem & { own?: ReturnType<typeof interfaceSteps>; settledTests?: boolean })[], input: ProgressInput,
+  reviews: readonly Review[], delivery: string, drawing: readonly DrawingWork[]): Overall | null {
+  if (!items.length && !reviews.length) return null;
+  const reviewsDone = reviews.filter(r => r.state === 'done').length;
   // Each component displays its full inventory. Only the first assignment
   // contributes a shared screen to the overall counts and elapsed estimate.
   const counted = items.map(item => {
@@ -177,21 +192,43 @@ function summary(items: (ProgressItem & { own?: ReturnType<typeof interfaceSteps
     return { ...item, done, progress, total, estimate };
   }).filter(x => x.total);
   const done = counted.reduce((n,x) => n + x.done!, 0);
-  const progress = counted.reduce((n,x) => n + x.progress!, 0);
   const total = counted.reduce((n,x) => n + x.total!, 0);
   const estimated = counted.length > 0 && counted.every(x => x.estimate);
   const hasCapability = items.some(x => x.capability);
   const basis = estimated ? 'estimated' : !hasCapability ? 'tasks' : items.every(x => x.capability) ? 'selected' : 'mixed';
-  const result: Overall = { basis, done, total, agents, deliverables: items.length, deliverablesDone: items.filter(x => x.state === 'done').length };
+  const visual = items.filter(item => item.capability === 'interface');
+  const result: Overall = {
+    basis, done, total, agents: input.agentsWorking, reviewsDone, reviewsTotal: reviews.length,
+    checksDone: visual.reduce((n, x) => n + (x.own?.checked ?? 0), 0),
+    checksTotal: visual.every(x => x.own?.total !== undefined) ? visual.reduce((n, x) => n + x.own!.total!, 0) : undefined,
+    deliverables: items.length, deliverablesDone: items.filter(x => x.state === 'done').length,
+  };
   if (items.every(x => x.total === 0)) result.basis = 'empty';
-  if (!total || items.some(x => x.capability && (x.total === undefined || x.reason === 'stale' && x.done === x.total))) return result;
+  // Configuration has no test denominator. A finished shared run may
+  // likewise have no per-file index. Delivery confirms those settled rows
+  // without making up a count of tests.
+  if (items.some(x => x.capability && (x.total === undefined && !x.settledTests || x.reason === 'stale' && x.done === x.total))) return result;
+  if (!total && !reviews.length && !(delivery === 'done' && items.some(x => x.settledTests))) return result;
+  // A built page, its capture and its automatic check each contribute one step.
+  // A task or a test contributes one. Keep the relative elapsed estimates
+  // within that work, without assigning invented minute estimates to reviews.
+  const steps = counted.reduce((n, x) => n + (x.own?.stepCount ?? x.total!), 0);
+  const stepsDone = counted.reduce((n, x) => n + (x.own?.stepsDone ?? x.progress!), 0);
+  let share = steps ? stepsDone / steps : 0;
   if (estimated) {
     // The midpoint weights work by estimated elapsed minutes. It does not
     // predict a finish time for concurrent assignments.
     const weight = (x: ProgressItem) => (x.estimate!.low + x.estimate!.high) / 2;
-    result.pct = percent(counted.reduce((n,x) => n + weight(x) * (x.progress! / x.total!), 0),
-      counted.reduce((n,x) => n + weight(x), 0));
-  } else result.pct = percent(progress, total);
+    const minutes = counted.reduce((n,x) => n + weight(x), 0);
+    if (minutes > 0) share = counted.reduce((n,x) => n + weight(x) * (x.progress! / x.total!), 0) / minutes;
+  }
+  if (total) result.workPct = percent(share, 1);
+  const complete = delivery === 'done' && reviewsDone === reviews.length && !input.requests.length &&
+    drawing.every(x => x.state === 'finished') && items.every(x => x.state === 'done') &&
+    input.sprints.every(s => s.phaseId === 'done' && reviews.some(r => r.sprintId === s.id)) &&
+    input.discovery.every(d => d.waived || OK.has(d.state) || d.state === 'partial') && stepsDone === steps && done === total;
+  const earned = share * steps + reviewsDone + Number(delivery === 'done');
+  result.pct = complete ? 100 : Math.min(99, percent(earned, steps + reviews.length + 1));
   return result;
 }
 
@@ -199,7 +236,7 @@ export function buildProgress(input: ProgressInput, blockedSprints: readonly str
   const needs: ProgressItem[] = [], running: ProgressItem[] = [], unresolved: ProgressItem[] = [], done: ProgressItem[] = [];
   for (const d of input.discovery) {
     const base = { id: 'part:' + d.part, title: d.part, part: d.part, discoveryState: d.state, detail: d.detail, route: d.route || undefined };
-    if (OK.has(d.state)) done.push({ ...base, state: 'done' });
+    if (d.waived || OK.has(d.state)) done.push({ ...base, state: 'done' });
     else if (d.state === 'partial') unresolved.push({ ...base, state: 'unresolved' });
     else if (BAD.has(d.state)) needs.push({ ...base, state: 'blocked' });
     else running.push({ ...base, state: d.state === 'working' ? 'found' : 'queued' });
@@ -210,10 +247,23 @@ export function buildProgress(input: ProgressInput, blockedSprints: readonly str
   const items = input.loaded ? rows.map(row => {
     const asks = input.requests.filter(r => row.phaseId !== 'done' && r.sprintId && row.sprintIds?.includes(r.sprintId) && !attached.has(r.id));
     asks.forEach(r => attached.add(r.id));
-    const item = deliverable(row, asks);
+    const steps = row.kind === 'interface' ? interfaceSteps(row.measures ?? {}, row.buildTasks) : undefined;
+    const item = deliverable(row, asks, steps);
     if (row.kind === 'interface' && item.state !== 'done' && row.sprintIds?.some(id => blockedSprints.includes(id))) item.state = 'blocked';
     (item.state === 'done' ? done : item.state === 'blocked' ? needs : item.state === 'unresolved' ? unresolved : running).push(item);
-    return { ...item, own: row.repeated && interfaceSteps(own(row.measures ?? {}, row.repeated), row.buildTasks) };
+    // Keep package rows free of suite-wide percentages. Count a shared
+    // execution once, on the first owner, in the overall summary only.
+    const settledTests = item.state === 'done' && (row.testingStage === 'configure' ||
+      !!row.sharedSuites && (row.runState === 'passed' || row.runState === 'failed'));
+    if (row.sharedSuites && row.testingStage === 'baseline' && !item.reason) {
+      const runs = [row.measures?.tests_run, row.sharedRuns].filter((m): m is MeasureInput => !!m);
+      if (runs.every(m => m.totalKnown)) {
+        const done = runs.reduce((n, m) => n + m.count, 0);
+        const total = runs.reduce((n, m) => n + m.total, 0);
+        return { ...item, settledTests, done, progress: done, total };
+      }
+    }
+    return { ...item, settledTests, own: row.repeated ? interfaceSteps(own(row.measures ?? {}, row.repeated), row.buildTasks) : steps };
   }) : [];
   // Decisions for finished work, or with no matching assignment, remain actionable.
   for (const r of input.requests) {
@@ -223,5 +273,7 @@ export function buildProgress(input: ProgressInput, blockedSprints: readonly str
   const groups: ProgressGroup[] = ([['needs', needs], ['running', running], ['unresolved', unresolved], ['done', done], ['left', left]] as const)
     .filter(([, group]) => group.length).map(([id, group]) => ({ id, items: group }));
   const executable = items.filter(x => x.reason !== 'unmapped' && x.reason !== 'documentation' && x.reason !== 'documented' && x.reason !== 'deferred');
-  return { ...(input.decision && { decision: input.decision }), groups, overall: summary(executable, input.agentsWorking), loading: !input.loaded };
+  const { reviews = [], drawing = [], delivery = 'queued' } = input;
+  const overall = input.loaded ? summary(executable, input, reviews, delivery, drawing) : null;
+  return { ...(input.decision && { decision: input.decision }), groups, reviews, delivery, drawing, overall, loading: !input.loaded };
 }

@@ -73,7 +73,8 @@ Use only the Studio message board for agent communication. For a question, use `
 
 - A visible outcome needs a few end-to-end checks, and new code needs its unit tests. Nothing more is required.
 - Each new test fails before the change and passes after it, once.
-- For ordinary projects only. Run tests with `run_tests`. Use `changed` for an affected check and `all` for the whole suite. Read the result with `read_test_run`. When the workflow has tests on, complete a build task with the commit whose tree has a passing run.
+- For ordinary projects only. Run tests with `run_tests`. Use `changed` for an affected check and `all` for the whole suite. Read the result with `read_test_run`. When the workflow has tests on, test the exact tree of the commit you submit.
+- Studio checks named failures against the same suite on the merge base and operating system. Read the comparison with `read_test_run`. Wait for a pending comparison. If a scoped run omits tests, use `all` for the required suites. You can fix some old failures. Every remaining failure must also have failed on the base. A skipped test must also have been skipped there. A new failure, a missing test, an incomplete run or an unnamed failure still blocks completion. Report both runs in your summary.
 - No repeat loops, and no reruns of a whole suite to chase a timing failure. Write such a failure down and move on.
 
 ## When you fix a finding

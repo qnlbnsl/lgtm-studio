@@ -36,10 +36,14 @@ func pendingImportAction(ctx context.Context, q querier, project string) (text, 
 	if err != nil {
 		return "", "", err
 	}
-	if phase == "queued" && !blocked {
-		return fmt.Sprintf("Deliverable %d is queued. Call start_worker with role team_lead and sprint_id %s. Use the approved goal for this sprint. Keep completed deliverables intact.", number, id), id, nil
+	title, err := importTitle(ctx, q, project, number)
+	if err != nil {
+		return "", "", err
 	}
-	return fmt.Sprintf("Deliverable %d is in %s (sprint_id %s). Wait for this deliverable before delivery.", number, phase, id), "", nil
+	if phase == "queued" && !blocked {
+		return fmt.Sprintf("Deliverable %d. %s is queued. Call start_worker with role team_lead and sprint_id %s. Use the approved goal for this sprint. Keep completed deliverables intact.", number, title, id), id, nil
+	}
+	return fmt.Sprintf("Deliverable %d. %s is in %s (sprint_id %s). Wait for this deliverable before delivery.", number, title, phase, id), "", nil
 }
 
 // ContinueImport runs after a successful lead turn. A cancelled, paused or
@@ -166,6 +170,13 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 		next = "Start a replacement team for sprint_id " + id + ". Resolve any blocker and have it submit its evidence with move_sprint to verify."
 	default:
 		return nil
+	}
+	if id != "" {
+		title, err := importTitle(ctx, tx, p.ID, number)
+		if err != nil {
+			return err
+		}
+		next = fmt.Sprintf("Deliverable %d. %s. %s", number, title, next)
 	}
 	message := fmt.Sprintf("Continue the approved import. %s Reuse prior decisions and permissions. Ask only if genuinely blocked. [Import step %d.%d]", next, number, revision)
 	var sent bool

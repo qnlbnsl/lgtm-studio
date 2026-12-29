@@ -43,7 +43,8 @@ type importBranch struct {
 	setups    int
 	bases     []string
 	// holds is the base that the branch contains. Every other base refuses the scan.
-	holds string
+	holds   string
+	missing string
 }
 
 func (b *importBranch) Call(_ context.Context, _ string, req machinecalls.Request) (machinecalls.Result, error) {
@@ -53,6 +54,8 @@ func (b *importBranch) Call(_ context.Context, _ string, req machinecalls.Reques
 		reply.Result = &link.CallReply_Error{Error: &link.CallError{Kind: link.CallErrorKind_CALL_ERROR_KIND_CHANGED}}
 	case req.Call.GetRepositoryScan() != nil:
 		reply.Result = &link.CallReply_RepositoryScan{RepositoryScan: b.inventory}
+	case req.Call.GetResolveObjects().GetPreviewDependencies() && b.missing != "":
+		reply.Result = &link.CallReply_Error{Error: &link.CallError{Kind: link.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, PreviewPath: b.missing}}
 	case req.Call.GetResolveObjects() != nil:
 		objects := make([]string, len(req.Call.GetResolveObjects().Paths))
 		for i := range objects {
@@ -129,7 +132,16 @@ INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text) VALUE
 		if _, err := tx.Exec(ctx, "UPDATE project_stages SET phase_id='delivery'"); err != nil {
 			return err
 		}
+		branch.missing = "mockups/app.js"
+		if head, why, err := s.CheckImport(ctx, tx, "import", true); err != nil || head != "" || !strings.Contains(why, branch.missing) || branch.setups != 1 {
+			t.Fatalf("broken import reached delivery: %s %s %v", head, why, err)
+		}
+		branch.missing = ""
 		second := deliver()
+		var pin string
+		if err := tx.QueryRow(ctx, "SELECT commit_id FROM verified_import_results WHERE project_id='import'").Scan(&pin); err != nil || pin != second {
+			t.Fatal("wrong result commit", pin, err)
+		}
 		if second == first || branch.setups != 2 || len(branch.inventory.Screens) != 1 {
 			t.Fatal("the second delivery kept the setup of the first", first, second, branch.setups)
 		}

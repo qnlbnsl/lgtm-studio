@@ -270,7 +270,13 @@ func TestPortableImportKeepsFreshAssets(t *testing.T) {
 			if err := json.Unmarshal(inv.AssetIndex, &index); err != nil {
 				t.Fatal(err)
 			}
-			if path == "design/model.fig" || path == "design/source.md" {
+			if path == "design/source.md" {
+				if inv.Design != "design/model.fig" || !index.Outdated || !slices.Equal(inv.Screens, files[:2]) {
+					t.Fatal(inv)
+				}
+				return
+			}
+			if path == "design/model.fig" {
 				if inv.Design != "" || index.Design != nil || !slices.Equal(inv.Screens, files[:2]) || len(index.Mockups.GetScreens()) != 2 {
 					t.Fatalf("changed design hid unchanged screens: %v", inv)
 				}

@@ -26,6 +26,7 @@ func testImportStatus(t *testing.T, f *fixture) {
  UPDATE agents SET start_id='start';
  ALTER TABLE agents ADD COLUMN session_id text DEFAULT 'old';
  CREATE TABLE import_local_delivery(project_id text,base_commit text,delivered_commit text);
+ CREATE TABLE verified_import_results(project_id text,commit_id text);
  CREATE TABLE import_github_delivery(project_id text,base_commit text,verified_commit text,previous_basic text);
  CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text,delivery_phase text DEFAULT '',delivery_error text DEFAULT '',delivery_next timestamptz);
  ALTER TABLE import_options ADD COLUMN previous_source text;
@@ -248,7 +249,43 @@ func testImportStatus(t *testing.T, f *fixture) {
 		if _, err := tx.Exec(ctx, "UPDATE project_merges SET published_head='current',github_merge_commit='merged'"); err != nil {
 			return err
 		}
-		return finish(web.ImportStatus_IMPORT_STATUS_COMPLETE)
+		if end, err := inspectImportEnd(ctx, tx, "p1"); err != nil || end.status != web.ImportStatus_IMPORT_STATUS_COMPLETE {
+			t.Fatal(end, err)
+		}
+		// A failed pull request leaves the accepted result on its verified branch.
+		if _, err := tx.Exec(ctx, `UPDATE project_merges SET state='failed',github_merge_commit='';
+        UPDATE project_stages SET phase_id='delivery';
+        UPDATE import_options SET refresh_base='';
+        INSERT INTO verified_import_results VALUES('p1','current')`); err != nil {
+			return err
+		}
+		if _, _, err := FinishImport(ctx, tx, "m1", call); err == nil || !strings.Contains(err.Error(), "owner") {
+			t.Fatal("the lead ended the import without delivery", err)
+		}
+		owner()
+		if err := finish(web.ImportStatus_IMPORT_STATUS_PARTIAL); err != nil {
+			return err
+		}
+		saved, err := archivedImport(ctx, tx, lead)
+		if err != nil || saved == nil || saved.status != web.ImportStatus_IMPORT_STATUS_PARTIAL || !saved.session.GetRemaining().GetDelivery() {
+			t.Fatal("delivery was not left open", saved, err)
+		}
+		if err := reopen(); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO project_outputs(project_id,number,phase_id,text,by_owner) VALUES('p1',1,'import','Verified setup commit current',false)`); err != nil {
+			return err
+		}
+		published := false
+		f.board.SetImportDelivery(func(context.Context, *store.Tx, string, bool) (string, string, error) { return "current", "", nil }, func(context.Context, *store.Tx, string, string) error { published = true; return nil })
+		stage, found, err := readStage(ctx, tx, "p1")
+		if err != nil || !found || stage.PhaseID != "delivery" {
+			t.Fatal("lost the delivery stage", err)
+		}
+		if err := f.board.checkDelivery(ctx, tx, project{ID: "p1", RepositoryID: "r1"}, stage, "publishing", &output{byOwner: true}); err != nil || !published {
+			t.Fatal("cannot retry publication", err)
+		}
+		return nil
 	})
 }
 

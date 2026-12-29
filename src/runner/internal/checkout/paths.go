@@ -52,14 +52,15 @@ type Error struct {
 	Kind   linkv1.CallErrorKind
 	Detail string
 	// Kept names a file beside the target that holds an edit of another program.
-	Kept string
+	Kept        string
+	PreviewPath string
 }
 
 func (e *Error) Error() string { return e.Detail }
 
 // CallError returns the contract's form of the refusal.
 func (e *Error) CallError() *linkv1.CallError {
-	return &linkv1.CallError{Kind: e.Kind, Detail: e.Detail, KeptFile: e.Kept}
+	return &linkv1.CallError{Kind: e.Kind, Detail: e.Detail, KeptFile: e.Kept, PreviewPath: e.PreviewPath}
 }
 
 func refuse(kind linkv1.CallErrorKind, detail string) *Error {

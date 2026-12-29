@@ -23,6 +23,92 @@ type checkResult struct {
 
 const partialBrowserReview = "Continue the remaining browser checks."
 
+// A standalone last line always goes straight to the verdict decoder.
+// For a verdict after prose, only fences span lines.
+func verdictLine(answer string) string {
+	answer = strings.TrimSpace(answer)
+	start := strings.LastIndexByte(answer, '\n') + 1
+	line := strings.TrimSpace(answer[start:])
+	if !strings.HasSuffix(line, "}") {
+		return ""
+	}
+	// Walk back from the closing brace, ignoring braces in JSON strings.
+	// Earlier examples and path parameters can contain their own braces.
+	depth, quoted := 0, false
+	i := len(line) - 1
+	for ; i >= 0; i-- {
+		if line[i] == '"' {
+			j := i - 1
+			for j >= 0 && line[j] == '\\' {
+				j--
+			}
+			if (i-j)%2 == 1 {
+				quoted = !quoted
+			}
+		}
+		if quoted {
+			continue
+		}
+		switch line[i] {
+		case '}':
+			depth++
+		case '{':
+			depth--
+		}
+		if depth == 0 {
+			break
+		}
+	}
+	if i < 0 {
+		return ""
+	}
+	if i == 0 {
+		return line
+	}
+	var fence string
+	for text := range strings.SplitSeq(answer[:start]+line[:i], "\n") {
+		text = strings.TrimSpace(text)
+		if fence != "" {
+			if strings.HasPrefix(text, fence) && strings.Trim(text, fence[:1]) == "" {
+				fence = ""
+			}
+		} else if strings.HasPrefix(text, "~~~") || strings.HasPrefix(text, "```") {
+			fence = text[:len(text)-len(strings.TrimLeft(text, text[:1]))]
+		}
+	}
+	if fence != "" {
+		return ""
+	}
+	var quote, prev rune
+	for _, r := range line[:i] {
+		if quote != 0 {
+			if r == quote && prev != '\\' {
+				quote = 0
+			}
+		} else {
+			switch r {
+			case '`', '"':
+				quote = r
+			case '\'':
+				if prev == 0 || prev == ' ' || prev == ':' {
+					quote = r
+				}
+			case '“':
+				quote = '”'
+			case '‘':
+				quote = '’'
+			case '«':
+				quote = '»'
+			}
+		}
+		prev = r
+	}
+	if quote != 0 {
+		return ""
+	}
+	return line[i:]
+}
+
 func parseImportVerdict(checks []*acceptance.Check, answer string, findings *[]*linkv1.Finding) (pass bool, reason string, malformed bool) {
 	var verdict struct {
 		Pass        *bool             `json:"pass"`
@@ -31,8 +117,7 @@ func parseImportVerdict(checks []*acceptance.Check, answer string, findings *[]*
 		Unavailable string            `json:"unavailable"`
 		Findings    []json.RawMessage `json:"findings"`
 	}
-	answer = strings.TrimSpace(answer)
-	d := json.NewDecoder(strings.NewReader(answer[strings.LastIndexByte(answer, '\n')+1:]))
+	d := json.NewDecoder(strings.NewReader(verdictLine(answer)))
 	d.DisallowUnknownFields()
 	if d.Decode(&verdict) != nil || d.Decode(new(any)) != io.EOF || verdict.Pass == nil || verdict.Findings == nil || len(verdict.Findings) > 64 {
 		return false, "The reviewer did not submit the assigned checklist. Retry the review using the required verdict.", true

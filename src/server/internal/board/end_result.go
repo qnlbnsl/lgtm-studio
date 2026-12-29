@@ -369,6 +369,15 @@ SELECT number FROM end_result_statements WHERE project_id = $1 AND NOT removed O
 	for i, number := range numbers {
 		result.Numbers[i] = uint32(number)
 	}
+	deliverables, err := ImportDeliverables(ctx, tx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	for _, number := range result.Numbers {
+		if d := deliverables[number]; d != nil {
+			result.Deliverables = append(result.Deliverables, d)
+		}
+	}
 	return result, nil
 }
 
@@ -453,8 +462,8 @@ func checkEndResultWrite(req *linkv1.WriteEndResultRequest) error {
 }
 
 // changeStatement gives a statement a new text and its exclusion mark in a revision. A changed
-// text keeps the earlier one with the revision it belonged to, and only the newest 16 earlier
-// wordings stay. Sprint C's decision about a stuck statement changes a statement this way too.
+// text keeps the newest 16 earlier wordings. Imports also retain the original
+// wording as the permanent source of a later addition's title. Sprint C's decision about a stuck statement changes a statement this way too.
 func changeStatement(ctx context.Context, tx *store.Tx, projectID string, old statementRow, text string, exclusion bool, revision int) error {
 	if text == old.Text {
 		_, err := tx.Exec(ctx, "UPDATE end_result_statements SET exclusion = $3 WHERE project_id = $1 AND number = $2",
@@ -467,7 +476,10 @@ ON CONFLICT (project_id, number, revision) DO NOTHING`, projectID, old.Number, o
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-DELETE FROM end_result_wordings WHERE project_id = $1 AND number = $2 AND revision NOT IN (
+DELETE FROM end_result_wordings WHERE project_id = $1 AND number = $2
+ AND (NOT EXISTS (SELECT 1 FROM projects WHERE id=$1 AND import_request_id IS NOT NULL)
+      OR revision <> (SELECT min(revision) FROM end_result_wordings WHERE project_id=$1 AND number=$2))
+ AND revision NOT IN (
     SELECT revision FROM end_result_wordings WHERE project_id = $1 AND number = $2 ORDER BY revision DESC LIMIT $3)`,
 		projectID, old.Number, maxEarlierWordings); err != nil {
 		return err
@@ -815,6 +827,15 @@ FROM end_result_statements WHERE project_id = $1 ORDER BY number`, projectID)
 	})
 	if err != nil || len(result.Statements) == 0 {
 		return result, err
+	}
+	deliverables, err := ImportDeliverables(ctx, q, projectID)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range result.Statements {
+		if d := deliverables[s.Number]; d != nil {
+			s.DeliverableNumber, s.DeliverableTitle = d.Number, d.Title
+		}
 	}
 	if len(scopes) > 0 {
 		choice, err := importscope.ReadChoice(ctx, q, projectID)

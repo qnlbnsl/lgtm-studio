@@ -233,10 +233,19 @@ func (i *wholeImport) review(sprint, team string, screens []string) {
 	i.t.Helper()
 	question := i.call(&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_AskOwner{AskOwner: &linkv1.AskOwnerRequest{Question: "May the author's vendor review the interface?",
 		SameVendorReview: true, ReviewedSubjectId: team, WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM}}}).GetAskOwner().GetRequestId()
+	// The browser becomes unavailable after the question. The owner can
+	// still grant this review, and the same grant works after recovery.
+	i.write(`INSERT INTO import_browser_waits(sprint_id,submission,attempts,waiting)
+ SELECT sprint_id,max(number),1,1 FROM sprint_outputs WHERE sprint_id=$1 AND phase_id='collect' GROUP BY sprint_id
+ ON CONFLICT (sprint_id) DO UPDATE SET submission=excluded.submission,waiting=1`, sprint)
 	_, err := i.requests.AnswerRequest(i.t.Context(), projectRequest(&webv1.AnswerRequestRequest{RequestId: question, Answer: &webv1.AnswerRequestRequest_Accept{Accept: true}}, i.key()))
 	sqliteCheck(i.t, err)
 	var grant, goal string
-	i.read("SELECT max(id) FROM model_policy_grants", nil, &grant)
+	i.read("SELECT coalesce(max(id),'') FROM model_policy_grants WHERE consumed_resolution_id IS NULL", nil, &grant)
+	if grant == "" {
+		i.t.Fatal("a browser wait discarded the owner's approval")
+	}
+	i.write("UPDATE import_browser_waits SET waiting=0 WHERE sprint_id=$1", sprint)
 	i.read("SELECT goal FROM sprints WHERE id=$1", []any{sprint}, &goal)
 	request := &linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_REVIEWER, ReviewedSubjectId: team, UserModelGrantId: &grant,
 		WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, ComplexityReason: "It has one drawing.", Task: strings.Repeat("x", 32768)}
@@ -248,6 +257,19 @@ func (i *wholeImport) review(sprint, team string, screens []string) {
 	request.Task = "Open the preview without clicks first."
 	start := i.worker(request, nil)
 	message := start.GetStartAgent().GetGoal()
+	progress, err := i.work.GetImportProgress(i.t.Context(), projectRequest(&webv1.GetImportProgressRequest{ProjectId: i.project}, i.key()))
+	sqliteCheck(i.t, err)
+	n := slices.IndexFunc(progress.Msg.Reviews, func(r *webv1.ImportReviewProgress) bool { return r.SprintId == sprint })
+	if n < 0 {
+		i.t.Fatal("missing review", sprint)
+	}
+	r := progress.Msg.Reviews[n]
+	var label, sprintID string
+	var statement uint32
+	i.read("SELECT a.assignment_label,q.sprint_id,q.statement FROM agents a JOIN requests q ON q.id=$1 WHERE a.id=$2", []any{question, start.GetStartAgent().AgentId}, &label, &sprintID, &statement)
+	if label != fmt.Sprintf("%d. %s", r.Number, r.Title) || sprintID != sprint || statement != r.Number || r.ReviewerId != start.GetStartAgent().AgentId || r.TeamId != team || r.State != "running" || progress.Msg.Delivery != "queued" {
+		i.t.Fatal(label, sprintID, statement, r, progress.Msg.Delivery)
+	}
 	if !strings.Contains(message, "Required checks, assigned by Studio:") || strings.Count(message, request.Task) != 1 {
 		i.t.Fatal("The reviewer must receive Studio's checks and the lead's advice once.")
 	}

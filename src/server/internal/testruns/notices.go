@@ -26,8 +26,8 @@ const outputExcerpt = 2 << 10
 // RunPending reports whether a run started by this agent still owes it a result.
 func RunPending(ctx context.Context, tx *store.Tx, agentIDs []string) (bool, error) {
 	var pending bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM test_runs
- WHERE agent_id=ANY($1) AND (finished_at IS NULL OR notice_pending))`, agentIDs).Scan(&pending)
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM test_runs r
+ WHERE agent_id=ANY($1) AND (finished_at IS NULL OR notice_pending OR `+pendingComparison+`))`, agentIDs).Scan(&pending)
 	return pending, err
 }
 
@@ -62,8 +62,9 @@ ORDER BY finished_at, id LIMIT 100`, time.Now().Add(-2*time.Second))
 			if _, err := p.registry.Lock(ctx, tx, notice.MachineID); err != nil && !errors.Is(err, machines.ErrNoMachine) {
 				return err
 			} else if err == nil {
-				var still bool
-				if err := tx.QueryRow(ctx, `SELECT notice_pending FROM test_runs WHERE id = $1 FOR UPDATE`, notice.ID).Scan(&still); err != nil || !still {
+				var still, limited bool
+				var problem string
+				if err := tx.QueryRow(ctx, `SELECT notice_pending,comparison_limited,comparison_problem FROM test_runs WHERE id = $1 FOR UPDATE`, notice.ID).Scan(&still, &limited, &problem); err != nil || !still {
 					return err
 				}
 				text, err := runAccount(ctx, tx, notice.ID, true)
@@ -72,6 +73,18 @@ ORDER BY finished_at, id LIMIT 100`, time.Now().Add(-2*time.Second))
 				}
 				if err := p.notice(ctx, tx, notice.MachineID, notice.AgentID, text); err != nil {
 					return err
+				}
+				if limited {
+					var lead string
+					if err := tx.QueryRow(ctx, `SELECT coalesce(a.started_by_agent_id,p.lead_agent_id,'')
+ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, notice.AgentID).Scan(&lead); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+						return err
+					}
+					if lead != "" && lead != notice.AgentID {
+						if err := p.notice(ctx, tx, notice.MachineID, lead, "Test run "+notice.ID+": "+problem); err != nil {
+							return err
+						}
+					}
 				}
 			}
 			_, err := tx.Exec(ctx, `UPDATE test_runs SET notice_pending = false WHERE id = $1`, notice.ID)
@@ -102,6 +115,9 @@ func runAccount(ctx context.Context, q machines.Querier, runID string, notice bo
 		fmt.Fprintf(&b, "Test run %s is %s.\n", run.GetId(), stateWord(run.GetState().String(), "TEST_RUN_STATE_"))
 	}
 	if run.GetItemsFailed() > 0 && run.GetFinishedAt() != nil {
+		if err := writeComparison(ctx, q, &b, runID); err != nil {
+			return "", err
+		}
 		fmt.Fprintf(&b, "For all recorded failures and their saved output, call read_test_run with run_id %s%s0 and follow each next page.\n", runID, failurePageMarker)
 	}
 	fmt.Fprintf(&b, "Items: %d, done %d, failed %d. Test time %d ms.", run.GetItems(), run.GetItemsDone(), run.GetItemsFailed(), run.GetTestMilliseconds())
@@ -226,4 +242,40 @@ func failurePage(ctx context.Context, q machines.Querier, runID string, offset i
 	}
 	b.WriteString("\nEnd of recorded failures.\n")
 	return b.String(), nil
+}
+
+// Give the builder the base identifiers even while the comparison is pending.
+func writeComparison(ctx context.Context, q machines.Querier, b *strings.Builder, id string) error {
+	var problem string
+	if err := q.QueryRow(ctx, "SELECT comparison_problem FROM test_runs WHERE id=$1", id).Scan(&problem); err != nil {
+		return err
+	}
+	rows, err := q.Query(ctx, `SELECT c.suite_key,r.base_commit,b.id,b.state,r.accepted_failures<>'[]'
+ FROM test_run_comparisons c JOIN test_runs r ON r.id=c.run_id JOIN test_runs b ON b.id=c.base_run_id
+ WHERE r.id=$1 ORDER BY c.suite_key`, id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var accepted, any, pending bool
+	for rows.Next() {
+		var key, base, run, state string
+		if err := rows.Scan(&key, &base, &run, &state, &accepted); err != nil {
+			return err
+		}
+		fmt.Fprintf(b, "Base comparison for %s at %s uses run %s (%s).\n", key, base, run, strings.ReplaceAll(state, "_", " "))
+		any = true
+		pending = pending || state == runQueued || state == runRunning
+	}
+	switch {
+	case accepted:
+		b.WriteString("Studio verified that every current failure also failed on the base. The other completion checks still apply.\n")
+	case problem != "":
+		b.WriteString(problem + "\n")
+	case pending:
+		b.WriteString("The comparison is pending. Studio is checking the failures below against the base. Wait for the result before finishing.\n")
+	case any:
+		b.WriteString("Studio could not verify the failures because the run was incomplete or included unsupported results.\n")
+	}
+	return rows.Err()
 }

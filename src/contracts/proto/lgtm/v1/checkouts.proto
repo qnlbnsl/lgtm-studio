@@ -927,6 +927,8 @@ message RepositoryInventory {
   repeated StudioActionTrigger action_triggers = 130;
   repeated StudioWorkflow studio_workflows = 131;
   string setup_object = 132;
+  // Digest of stale asset paths, empty when all recorded assets match.
+  string stale_assets = 133;
   string head = 1;
   string branch = 2;
   GitUpstream upstream = 3;

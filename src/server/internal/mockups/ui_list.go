@@ -273,7 +273,10 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 	l.recoverResults()
 	if start == l.done() && l.done() < len(l.input.States) {
 		work, cancel := s.watchUIStop(ctx, l.machine, l.agent, l.start)
-		err = s.groupTurn(work, &l)
+		call := &drawingCall{project: l.project, list: l.id, running: true}
+		s.beginDrawing(call)
+		err = s.groupTurn(context.WithValue(work, drawingContext{}, call), &l)
+		s.endDrawing(call, false)
 		cancel()
 		if errors.Is(context.Cause(work), errUIStopping) {
 			err = errUIStopping

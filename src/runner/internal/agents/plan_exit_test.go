@@ -27,7 +27,7 @@ func planSessionParams(t *testing.T, directory string, withheld ...any) acpField
 	}
 	if len(withheld) != 0 {
 		options := params["_meta"].(map[string]any)["claudeCode"].(map[string]any)["options"].(map[string]any)
-		options["disallowedTools"] = withheld
+		options["disallowedTools"] = append([]any{"Agent", "Task", "Workflow", "TeamCreate", "SendMessage"}, withheld...)
 	}
 	return params
 }

@@ -210,6 +210,11 @@ WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &import
 			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A named suite is not in the approved test definition.")
 		}
 	}
+	base := source.GetBaseCommit()
+	if importing || projectKind != "work" || (!source.GetWithChanges() && base == source.GetCommit()) {
+		// Import authorizes only the owner's baseline. Its failures are observations.
+		base = ""
+	}
 	var project *string
 	if projectKind == "work" || projectKind == "import" {
 		project = &projectID
@@ -217,12 +222,12 @@ WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &import
 	_, err = tx.Exec(ctx, `
 INSERT INTO test_runs (id, repository_id, project_id, agent_id, agent_machine_id, class, scope, commit, tree_id,
     with_changes, source_bytes, source_sha256, definition, definition_sha256, definition_differs,
-    changed_paths_known, changed_paths, state, used_preset)
-VALUES ($1, $2, $3, $4, $5, 'check', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'queued', $17)`,
+    changed_paths_known, changed_paths, state, used_preset, base_commit)
+VALUES ($1, $2, $3, $4, $5, 'check', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'queued', $17, $18)`,
 		runID, repositoryID, project, agentID, machineID, int32(scope), source.Commit, source.GetTreeId(),
 		source.GetWithChanges(), size, digest, effective.Text, effective.SHA256, differs,
 		source.GetChangedPathsKnown(),
-		changedPathsForRun(source), usedPreset)
+		changedPathsForRun(source), usedPreset, base)
 	if err != nil {
 		return nil, err
 	}
@@ -512,6 +517,11 @@ WHERE id = $1`, runID, outcome, bell); err != nil {
 	if err := p.finishMutations(ctx, tx, runID, class, outcome); err != nil {
 		return err
 	}
+	if class != "mutation" {
+		if err := p.compareCompletedRun(ctx, tx, runID, repositoryID, outcome); err != nil {
+			return err
+		}
+	}
 	if class == "full" {
 		if err := recordFullOutcome(ctx, tx, runID, repositoryID, outcome); err != nil {
 			return err
@@ -533,6 +543,11 @@ UPDATE test_runs SET bell = false WHERE repository_id = $1 AND bell
 			if err := tx.RecordOnce(store.ChangeRef{Topic: bellTopic, Key: id, Change: store.Removed}); err != nil {
 				return err
 			}
+		}
+	}
+	if bell {
+		if err := tx.QueryRow(ctx, "SELECT bell FROM test_runs WHERE id=$1", runID).Scan(&bell); err != nil {
+			return err
 		}
 	}
 	if bell {

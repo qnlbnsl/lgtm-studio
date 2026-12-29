@@ -64,6 +64,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 				InstructionsSha256:     bytes.Clone(start.InstructionsSha256),
 				WorktreeBranch:         copyOptionalString(start.WorktreeBranch),
 				WorktreeStartPoint:     copyOptionalString(start.WorktreeStartPoint),
+				TestBaseBranch:         start.TestBaseBranch,
 				SharedClaimAgentId:     copyOptionalString(start.SharedClaimAgentId),
 				OpeningTurn:            start.OpeningTurn,
 				AccountId:              copyOptionalString(start.AccountId),
@@ -341,6 +342,7 @@ func validStartAgent(start *linkv1.StartAgent) bool {
 		(start.WorktreeBranch == nil || validWorktreeBranch(*start.WorktreeBranch)) &&
 		// A start point is a commit or a local branch, and a commit's hexadecimal name passes the
 		// rules of a branch name too.
+		(start.TestBaseBranch == "" || validWorktreeBranch(start.TestBaseBranch)) &&
 		(start.WorktreeStartPoint == nil || validWorktreeBranch(*start.WorktreeStartPoint)) &&
 		start.ToolSet >= linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED &&
 		(start.ToolSet <= linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT || start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE || start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_STARTER) &&

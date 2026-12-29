@@ -1146,7 +1146,7 @@ func testToolDefinitions(str func(string) map[string]any,
 		{"run_tests", object("Run the tests of your repository on LGTM Studio's testing machines, never on your own. "+
 			"Without commit, the run tests your checkout as it is now, with its uncommitted changes. The call returns "+
 			"the run's identifier and its suites at once; when the run ends, its outcome, its failed tests and its "+
-			"slowest tests reach you in a message. read_test_run reads the whole run.", map[string]any{
+			"slowest tests reach you in a message. read_test_run reads the whole run. For named failures Studio checks the same suite on the merge base with the delivery branch automatically.", map[string]any{
 			"scope": map[string]any{"type": "string", "enum": []string{"changed", "all"}, "description": "changed " +
 				"runs the tests that your changes can affect, and all runs every test within the named suites. Absent for changed."},
 			"suites": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 32},
@@ -1402,7 +1402,7 @@ func mockupToolDefinitions(str func(string) map[string]any,
 			"The call returns the revision.", map[string]any{
 			"commit":       commit,
 			"file":         str("The path of the OpenPencil file in the commit."),
-			"source_paths": list(128, str("A repository-relative path at this commit."), "Supporting files and directories such as the design contract, token stylesheet, flows document and briefs directory. Omit trailing slashes."),
+			"source_paths": list(128, str("A repository-relative path at this commit."), "Inputs to the drawing, such as the design contract, token stylesheet and briefs directory. Omit navigation and review guides and trailing slashes."),
 			"flows":        list(64, flow, "The screens and states of the design flows."),
 			"components":   list(128, designComponent, "The components and variants of the design."),
 			"values":       list(512, designValue, "The design values beside the website's values."),
@@ -1447,20 +1447,24 @@ func (r *Runner) personalFileCopy(folder, agent, callID, path string, response *
 // toolScope is what the tool server of a start offers: the tools that the server pinned to the
 // agent's assignment, and the marks that change what a tool's description says.
 type toolScope struct {
-	toolSet        linkv1.AgentToolSet
-	tools          []string
-	repositoryChat bool
-	importLead     bool
-	teamLead       bool
+	testBaseBranch     string
+	worktreeStartPoint string
+	toolSet            linkv1.AgentToolSet
+	tools              []string
+	repositoryChat     bool
+	importLead         bool
+	teamLead           bool
 }
 
 func startToolScope(start *linkv1.StartAgent) toolScope {
 	return toolScope{
-		toolSet:        start.GetToolSet(),
-		tools:          start.GetTools(),
-		importLead:     start.GetImportLead() && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
-		teamLead:       start.GetTeamLead() && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
-		repositoryChat: start.GetChatId() != "" && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY,
+		toolSet:            start.GetToolSet(),
+		testBaseBranch:     start.GetTestBaseBranch(),
+		worktreeStartPoint: start.GetWorktreeStartPoint(),
+		tools:              start.GetTools(),
+		importLead:         start.GetImportLead() && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
+		teamLead:           start.GetTeamLead() && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
+		repositoryChat:     start.GetChatId() != "" && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY,
 	}
 }
 
@@ -1699,7 +1703,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 				"The states of the tasks to list. Absent for every state."),
 		})},
 		{"read_task", object("Read a whole task with its brief, files, dependencies, checks, its last outcome and summary, "+
-			"its commit, the note of its last handoff, and its holder. Supply scope_after to read only the project's "+
+			"its commit, accepted_test_failures with both runs, the note of its last handoff, and its holder. Supply scope_after to read only the project's "+
 			"current scope, including pending proposals and owner decisions.", map[string]any{
 			"task_id": task,
 			"scope_after": map[string]any{"type": "integer", "minimum": 0, "description": "Use 0 for the first scope page. " +
@@ -1712,7 +1716,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 		{"finish_task", object("Finish the task that you hold, with a summary, the commit that holds the work and the changed files. "+
 			"complete ends it, or sends it to review when the workflow or its changed tests need one. blocked keeps it with you for your "+
 			"lead to decide, and handoff returns it to the queue with your summary as the note for its next holder. "+
-			"A review task also takes a verdict, a grade and flags. Returns the task's new state.", map[string]any{
+			"Studio must verify that every current failure or skip also occurred on the merge base for that test and operating system. A review task also takes a verdict, a grade and flags. Returns the task's new state.", map[string]any{
 			"task_id": task,
 			"outcome": words("The outcome.", "complete", "blocked", "handoff"),
 			"summary": text(20480, "What you did, what is left, and how it was checked. A review that passes needs one line for each check of its brief, "+
