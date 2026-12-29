@@ -43,7 +43,7 @@ INSERT INTO agents VALUES
  ('next-lead','p1','m1','Next lead','builder','lead-1','claude','sonnet','medium','working'),
  ('next-builder','p1','m1','Next builder','builder','next-lead','claude','sonnet','medium','idle'),
  ('replacement','p1','m1','Replacement','builder','next-lead','claude','sonnet','medium','idle'),
- ('reviewer-1','p1','m1','Reviewer','reviewer','next-lead','codex','gpt','high','idle');`)
+ ('reviewer-1','p1','m1','Reviewer','reviewer','next-lead','codex','gpt','high','idle');`+progressItems)
 		if err != nil {
 			return err
 		}

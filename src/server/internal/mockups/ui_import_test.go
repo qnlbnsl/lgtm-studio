@@ -169,6 +169,18 @@ func checkUIRetirement(t *testing.T, db *store.Store) {
 			}
 			return strings.Join(keys, " ")
 		}
+		// A changed capture invalidates the dependent page even if the
+		// editor preserved the master's drawing byte for byte.
+		master := &uiJob{Key: "master", Kind: "component", Path: "d.fig", Capture: uiCapture{State: []byte(`["changed"]`)}}
+		if _, err := saveUIDrawing(ctx, tx, "r", master, uiDrawing{Node: "1:2", Preserved: true}); err != nil {
+			return err
+		}
+		if got := checked(); got != "click target unrelated" {
+			t.Fatal("after the master was recaptured:", got)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked=true"); err != nil {
+			return err
+		}
 		if err := saveUIItems(ctx, tx, "r", "p", "web", "", "commit", nil, []*link.UiItem{{SourcePath: "web/kit.ts", Name: "Legacy"}}); err != nil {
 			return err
 		}
@@ -395,7 +407,7 @@ func TestUICheckValidity(t *testing.T) {
 					t.Fatalf("retained %d checks without proof %v", n, err)
 				}
 				// A preserved drawing still gets a fresh browser capture.
-				if err := clearUIChecks(ctx, tx, "r", []string{"click"}, false, []byte("same")); err != nil {
+				if err := clearUIChecks(ctx, tx, "r", []string{"click"}, []byte("same")); err != nil {
 					return err
 				}
 				target := &uiJob{Path: "d.fig", Key: "target", Kind: "screen", Capture: uiCapture{State: []byte(`["changed"]`)}}
@@ -412,7 +424,7 @@ func TestUICheckValidity(t *testing.T) {
 						return err
 					}
 				}
-				if err := clearUIChecks(ctx, tx, "r", []string{"stale"}, false, []byte("same")); err != nil {
+				if err := clearUIChecks(ctx, tx, "r", []string{"stale"}, []byte("same")); err != nil {
 					return err
 				}
 				if err := invalidateDependents(ctx, tx, "r", "first", "last"); err != nil {

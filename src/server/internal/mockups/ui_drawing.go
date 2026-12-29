@@ -743,7 +743,7 @@ func singleUIJob(ctx context.Context, work uiWork) (*pb.CallToolResponse, error)
 
 func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.CallToolRequest, schedule deferUI) (*pb.CallToolResponse, error) {
 	job, err := uiPlan(ctx, tx, c, role, req)
-	if e := beginUICheck(ctx, tx, c, req, job, err); e != nil {
+	if e := beginUICheck(ctx, tx, c, req, err); e != nil {
 		return nil, e
 	}
 	if err != nil {
@@ -1256,23 +1256,19 @@ func carryUIChecks(ctx context.Context, tx *store.Tx, repo string, j *uiJob, bas
 	return err
 }
 
-func beginUICheck(ctx context.Context, tx *store.Tx, c caller, req *pb.CallToolRequest, job *uiJob, err error) error {
+func beginUICheck(ctx context.Context, tx *store.Tx, c caller, req *pb.CallToolRequest, err error) error {
 	check := req.GetCheckUiItem()
 	if check == nil || check.Offset != 0 || err != nil && err != errUIMaster {
 		return nil
 	}
-	return clearUIChecks(ctx, tx, c.repositoryID, []string{check.Key}, job != nil && job.Kind == "component", nil)
+	return clearUIChecks(ctx, tx, c.repositoryID, []string{check.Key}, nil)
 }
 
-func clearUIChecks(ctx context.Context, tx *store.Tx, repo string, keys []string, components bool, base []byte) error {
+func clearUIChecks(ctx context.Context, tx *store.Tx, repo string, keys []string, base []byte) error {
 	if len(keys) == 0 {
 		return nil
 	}
-	if components {
-		if e := invalidateDependents(ctx, tx, repo, keys...); e != nil {
-			return e
-		}
-	}
+	// A new check changes no master or capture. Only the states being checked lose their pass.
 	// A refusal or lost browser after this point cannot leave an earlier pass.
 	// A list supplies its rendering digest before it releases the file.
 	_, e := tx.Exec(ctx, "UPDATE ui_items SET checked=false,checked_digest=$3,valid_digest=$3 WHERE repository_id=$1 AND item_key=ANY($2::text[])", repo, keys, base)

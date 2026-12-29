@@ -379,7 +379,7 @@ func sprintInterfaceGap(ctx context.Context, q querier, project, sprint string, 
 		return "", err
 	}
 	// The team that declared a route declares its states too. Before a declaration, and after its team
-	// was replaced, the inventory decides.
+	// was deleted, the inventory decides.
 	mine := func(id string, sprints []int) bool {
 		held := false
 		for _, item := range items {
@@ -500,11 +500,11 @@ type interfaceItem struct {
 	// screens are the agreed screens of the route, and agreed the agreed states that this state shows
 	// under another name.
 	screens, agreed []string
-	// passedOnce tells that the last check since the capture passed. checked tells that the drawing did
-	// not change after that check.
+	// passedOnce records the last result since capture. checked tells whether it still
+	// applies to this state, including across saves that proved the state unchanged.
 	drawn, checked, passedOnce bool
 	file                       string
-	digest                     []byte
+	validDigest                []byte
 }
 
 // label names the state for an agent.
@@ -521,7 +521,7 @@ func (i interfaceItem) label() string {
 func interfaceItems(ctx context.Context, q querier, project string, extras *web.ImportExtras) ([]interfaceItem, error) {
 	const kind = web.ImportPart_IMPORT_PART_INTERFACE
 	rows, err := q.Query(ctx, `SELECT i.item_key,i.cell,i.source_path,i.inventory_team,i.component_name,i.route,i.state,i.screen_ids,i.agreed_states,
- i.node_id<>'' AND i.snapshot<>'' AND i.capture IS NOT NULL,i.checked,i.placement_ok AND i.interaction_ok AND i.visual_ok,i.design_path,i.checked_digest
+ i.node_id<>'' AND i.snapshot<>'' AND i.capture IS NOT NULL,i.checked,i.placement_ok AND i.interaction_ok AND i.visual_ok,i.design_path,i.valid_digest
  FROM ui_items i JOIN projects p ON p.repository_id=i.repository_id
  WHERE p.id=$1 AND i.inventory_project=p.id ORDER BY CASE WHEN i.route='' THEN 0 ELSE 1 END,i.cell,i.component_name,i.route,i.state`, project)
 	if err != nil {
@@ -532,7 +532,7 @@ func interfaceItems(ctx context.Context, q querier, project string, extras *web.
 	for rows.Next() {
 		var i interfaceItem
 		var source, component, route, state, screens, agreed string
-		if err := rows.Scan(&i.key, &i.cell, &source, &i.team, &component, &route, &state, &screens, &agreed, &i.drawn, &i.checked, &i.passedOnce, &i.file, &i.digest); err != nil {
+		if err := rows.Scan(&i.key, &i.cell, &source, &i.team, &component, &route, &state, &screens, &agreed, &i.drawn, &i.checked, &i.passedOnce, &i.file, &i.validDigest); err != nil {
 			return nil, err
 		}
 		if !importInterfaceOwner(extras, i.cell) || source != "" && progressComponent(extras, kind, path.Dir(source)) != i.cell {

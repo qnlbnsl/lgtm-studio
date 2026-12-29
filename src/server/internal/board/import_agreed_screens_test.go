@@ -68,8 +68,8 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 		}
 		add := func(i int) {
 			t.Helper()
-			if _, err := tx.Exec(ctx, `INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest,route,screen_ids,inventory_team)
- VALUES('r1','web',$1,'web/router.ts','design.fig',$1,'snapshot',$2,true,true,true,true,$2,$3,$1,'screens')`, ids[i], digest, "/"+ids[i]); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest,valid_digest,route,screen_ids,inventory_team)
+ VALUES('r1','web',$1,'web/router.ts','design.fig',$1,'snapshot',$2,true,true,true,true,$2,$2,$3,$1,'screens')`, ids[i], digest, "/"+ids[i]); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -127,6 +127,28 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 		if _, err := tx.Exec(ctx, "UPDATE ui_items SET capture=checked_digest WHERE item_key='page-7'"); err != nil {
 			return err
 		}
+		// Adding page-7 carried the other pages from an earlier drawing.
+		previous := make([]byte, 32)
+		previous[0] = 1
+		exec("UPDATE ui_items SET checked_digest=$1 WHERE item_key<>'page-7'", previous)
+		// A registration of the earlier file cannot use the carried checks.
+		exec("UPDATE design_file_revisions SET content_digest=$1", previous)
+		if gap, err := uiDeliveryGap(ctx, tx, "p1"); err != nil || !strings.Contains(gap, "page-6 ") {
+			t.Fatal("accepted the rendered file after a later save", gap, err)
+		}
+		if left := finish(web.ImportStatus_IMPORT_STATUS_PARTIAL); len(left.Cells) != 1 {
+			t.Fatal("wrong registration", left)
+		}
+		exec("UPDATE design_file_revisions SET content_digest=$1", digest)
+		// Even an exact rendering is insufficient if the proof was lost.
+		exec("UPDATE ui_items SET valid_digest=NULL WHERE item_key='page-7'")
+		if gap, err := uiDeliveryGap(ctx, tx, "p1"); err != nil || !strings.Contains(gap, "page-7 ") || strings.Contains(gap, "page-6 ") {
+			t.Fatal("only the broken chain needs another check", gap, err)
+		}
+		if left := finish(web.ImportStatus_IMPORT_STATUS_PARTIAL); len(left.Cells) != 1 {
+			t.Fatal("broken chain", left)
+		}
+		exec("UPDATE ui_items SET valid_digest=$1 WHERE item_key='page-7'", digest)
 		// The right address already shows page-7. The wrong address blocks the
 		// final check only while it belongs to this import's inventory.
 		exec(`INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,checked,placement_ok,interaction_ok,visual_ok,route,screen_ids)
@@ -186,8 +208,8 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 		lacks("only the default state", "page-0/Empty", "page-0/Loaded list")
 		addState := func(state, agreed string, checked bool) {
 			t.Helper()
-			exec(`INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest,route,screen_ids,state,agreed_states,inventory_team)
- VALUES('r1','web',$1,'web/router.ts','design.fig',$1,'snapshot',$2,$3,true,true,true,$2,'/page-0','page-0',$4,$5,'screens')`, "page-0-"+state, digest, checked, state, agreed)
+			exec(`INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest,valid_digest,route,screen_ids,state,agreed_states,inventory_team)
+ VALUES('r1','web',$1,'web/router.ts','design.fig',$1,'snapshot',$2,$3,true,true,true,$2,$2,'/page-0','page-0',$4,$5,'screens')`, "page-0-"+state, digest, checked, state, agreed)
 		}
 		addState("empty", "", true)
 		lacks("one of two states", "page-0/Loaded list")
@@ -241,8 +263,8 @@ func testImportComparesAgreedScreens(t *testing.T, f *fixture) {
 		}
 		addAdmin := func(route, screens string) {
 			t.Helper()
-			exec(`INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest,route,screen_ids,inventory_team)
- VALUES('r1','admin',$1,'admin/router.ts','design.fig',$1,'snapshot',$2,true,true,true,true,$2,$3,$4,'screens')`, "admin"+route, digest, route, screens)
+			exec(`INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok,checked_digest,valid_digest,route,screen_ids,inventory_team)
+ VALUES('r1','admin',$1,'admin/router.ts','design.fig',$1,'snapshot',$2,true,true,true,true,$2,$2,$3,$4,'screens')`, "admin"+route, digest, route, screens)
 		}
 		agree(2, "console")
 		addAdmin("/console", "console")

@@ -63,11 +63,11 @@ func (s *Service) readDesignRecord(ctx context.Context, q querier, work designWo
 			revision, record = uint64(saved.number), saved.record
 		}
 	case "interface":
-		text, err := board.ReviewedInterface(ctx, q, t.projectID, c.agent)
+		text, results, err := board.ReviewedInterface(ctx, q, t.projectID, c.agent)
 		if err != nil {
 			return nil, err
 		}
-		return recordReply(textPage(req, 0, []byte(text)))
+		return recordReply(textPage(req, 0, []byte(text), results...))
 	default:
 		return toolRefusal(errInvalid)
 	}
@@ -112,27 +112,38 @@ func recordPage(req *linkv1.ReadDesignRecordRequest, revision uint64, record pro
 	return textPage(req, revision, compact.Bytes())
 }
 
-// textPage cuts one page out of a text. The cursor holds the digest of the whole text.
-func textPage(req *linkv1.ReadDesignRecordRequest, revision uint64, data []byte) (*linkv1.ReadDesignRecordResult, error) {
+// textPage cuts one page out of a text and the live lines after it. The cursor holds the digest of the
+// text alone, because a line can change between two pages. Behind the text it counts whole lines.
+func textPage(req *linkv1.ReadDesignRecordRequest, revision uint64, data []byte, live ...string) (*linkv1.ReadDesignRecordResult, error) {
 	result := &linkv1.ReadDesignRecordResult{Revision: revision}
 	key := fmt.Sprintf("%s:%d:%x", req.Kind, revision, sha256.Sum256(data))
-	start := 0
+	start, last := 0, len(data)+len(live)
 	if cursor := req.GetCursor(); cursor != "" {
 		n, token, _ := strings.Cut(cursor, ":")
 		var err error
 		start, err = strconv.Atoi(n)
-		if err != nil || token != key || start <= 0 || start >= len(data) || !utf8.RuneStart(data[start]) {
+		if err != nil || token != key || start <= 0 || start >= last || start < len(data) && !utf8.RuneStart(data[start]) {
 			return nil, errInvalid
 		}
 	}
-	end := min(start+recordPageBytes, len(data))
-	if end < len(data) {
-		for !utf8.RuneStart(data[end]) {
-			end--
+	next := start
+	if start < len(data) {
+		next = min(start+recordPageBytes, len(data))
+		for next < len(data) && !utf8.RuneStart(data[next]) {
+			next--
 		}
-		result.NextCursor = proto.String(strconv.Itoa(end) + ":" + key)
+		result.Fragment = string(data[start:next])
 	}
-	result.Fragment = string(data[start:end])
+	for ; next >= len(data) && next < last; next++ {
+		line := live[next-len(data)]
+		if result.Fragment != "" && len(result.Fragment)+len(line) > recordPageBytes {
+			break
+		}
+		result.Fragment += line
+	}
+	if next < last {
+		result.NextCursor = proto.String(strconv.Itoa(next) + ":" + key)
+	}
 	return result, nil
 }
 

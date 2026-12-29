@@ -769,9 +769,9 @@ export function placingRoots(graph, jobs) {
 }
 
 // This guards Studio's own round trip, not an arbitrary editor change.
-// The server requires the exact input digest, clears the edited items and
-// click dependencies, and still requires renders of the registered file
-// for delivery. Keep the expensive full proof for masters used in this edit.
+// The server requires the exact input digest and clears the edited items and
+// click dependencies. Delivery accepts the checks that this proof carries to
+// the registered file, so it must never call a changed root unchanged. Keep the expensive full proof for masters used in this edit.
 export function checkedRoots(graph, jobs = []) {
   const detailed = new Set(jobs.flatMap(j=>[j.Node,...Object.values(j.Masters)]));
   const roots = new Map(), frames = [];

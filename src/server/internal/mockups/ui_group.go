@@ -344,7 +344,7 @@ func (s *Service) beginGroupCheck(ctx context.Context, l *uiList, parts []uiPart
 			}
 			keys = append(keys, p.job.Key)
 		}
-		return clearUIChecks(ctx, tx, parts[0].c.repositoryID, keys, parts[0].job.Kind == "component", base)
+		return clearUIChecks(ctx, tx, parts[0].c.repositoryID, keys, base)
 	})
 }
 
