@@ -23,6 +23,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -931,9 +932,25 @@ func holdsClaim(ctx context.Context, q querier, agentID string) (bool, error) {
 var errHoldsTask = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_ALREADY_HELD_BY_CALLER,
 	"The worker already holds a claimed task. A worker holds one task at a time.")
 
+// ErrTaskPaused lets the caller retry the same assignment without a permanent refusal.
+var ErrTaskPaused = &Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_HELD, Sentence: projects.ErrPaused.Error(), Passes: true}
+
 // hold gives a task to a worker and records the claim or the assignment with the worker's
 // harness, model and effort.
 func (b *Board) hold(ctx context.Context, tx *store.Tx, task taskRow, worker Agent, kind webv1.TaskEventKind, byLead *Agent) error {
+	// The project lock orders claims and transfers with a pause. An old
+	// holder waiting for a resume keeps its task until its writer returns.
+	if _, err := tx.Exec(ctx, "SELECT id FROM projects WHERE id=$1 FOR SHARE", task.ProjectID); err != nil {
+		return err
+	}
+	var waiting bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agents a WHERE a.id IN ($1,$2)
+ AND (a.resume_mark IS NOT NULL OR `+projects.PauseCovers("a")+`))`, worker.ID, deref(task.Holder)).Scan(&waiting); err != nil {
+		return err
+	}
+	if waiting {
+		return ErrTaskPaused
+	}
 	// The task must still be as the checks read it. Another worker may have taken it since.
 	tag, err := tx.Exec(ctx, `
 UPDATE tasks SET state = 'claimed', holder_agent_id = $2

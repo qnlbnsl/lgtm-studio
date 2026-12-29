@@ -65,6 +65,20 @@ func (s *Service) SettleCommand(ctx context.Context, tx *store.Tx, settlement li
 }
 
 func (s *Service) applySettlement(ctx context.Context, tx *store.Tx, machineID string, target settlementTarget, outcome link.SettlementOutcome, cutoff bool) error {
+	if target.kind != link.CommandCancelTurn && promptNotDelivered(outcome) {
+		if paused, err := PauseStopping(ctx, tx, machineID, target.agentID, target.startID); err != nil {
+			return err
+		} else if paused {
+			// The pending stop will settle the writer. Leave an unread prompt or
+			// steer for its successor, and retain the assignment of a paused start.
+			if target.kind == link.CommandPrompt || target.kind == link.CommandSteer {
+				return nil
+			}
+			if target.kind == link.CommandStartAgent {
+				outcome = link.OutcomeExpired
+			}
+		}
+	}
 	if target.kind == link.CommandSteer {
 		return s.settleSteer(ctx, tx, machineID, target, outcome, cutoff)
 	}

@@ -338,6 +338,13 @@ func TestFinishedTeam(t *testing.T) {
 				}
 				return err
 			})
+			if done {
+				f.exec(t, "UPDATE tasks SET state='claimed',holder_agent_id=$1 WHERE id='build'", team.agent)
+				f.write(t, func(ctx context.Context, tx *store.Tx) error { return board.WorkerChanged(ctx, tx, team.agent, false) })
+				if f.shown(t, team.agent).Finished {
+					t.Fatal("A reopened task left the team finished.")
+				}
+			}
 			f.exec(t, "DELETE FROM teams WHERE id=$1", team.agent)
 			f.exec(t, "UPDATE model_policy_assignments SET state='completed' WHERE agent_id=$1", team.agent)
 		}

@@ -273,14 +273,13 @@ func (p *Part) tryStart(ctx context.Context, tx *store.Tx, service *agents.Servi
 	if err != nil || !still {
 		return "", false, err
 	}
-	if w.First() {
-		// The lead of a paused project keeps its place in the queue.
-		if paused, err := projects.LeadPaused(ctx, tx, w.LeadID); err != nil {
-			return "", false, err
-		} else if paused {
-			reason := projects.ErrPaused.Error()
-			return reason, true, p.workflows.KeepWaiting(ctx, tx, w, reason)
-		}
+	// Keep every request in order, including workers and workflow steps. Recheck
+	// the caller's authority only when the pause ends.
+	if paused, err := projects.LeadPaused(ctx, tx, w.LeadID); err != nil {
+		return "", false, err
+	} else if paused {
+		reason := projects.ErrPaused.Error()
+		return reason, true, p.workflows.KeepWaiting(ctx, tx, w, reason)
 	}
 	var agentID, name string
 	err = tx.Savepoint(ctx, func(child *store.Tx) error {

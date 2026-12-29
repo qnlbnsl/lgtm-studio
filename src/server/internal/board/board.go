@@ -313,11 +313,17 @@ func recordSprint(tx *store.Tx, p project, sprintID string) error {
 // counts its tasks.
 func recordTask(ctx context.Context, tx *store.Tx, taskID string) error {
 	var projectID, sprintID, repositoryID string
+	var open bool
 	err := tx.QueryRow(ctx, `
-SELECT t.project_id, t.sprint_id, s.repository_id FROM tasks t JOIN sprints s ON s.id = t.sprint_id
-WHERE t.id = $1`, taskID).Scan(&projectID, &sprintID, &repositoryID)
+SELECT t.project_id, t.sprint_id, s.repository_id, t.state NOT IN ('done','dropped') FROM tasks t JOIN sprints s ON s.id = t.sprint_id
+WHERE t.id = $1`, taskID).Scan(&projectID, &sprintID, &repositoryID, &open)
 	if err != nil {
 		return err
+	}
+	if open {
+		if err := reopenSprintTeam(ctx, tx, sprintID); err != nil {
+			return err
+		}
 	}
 	if err := tx.RecordOnce(store.ChangeRef{Topic: topicTasks, Scope: projectID, Key: taskID, Change: store.Saved}); err != nil {
 		return err

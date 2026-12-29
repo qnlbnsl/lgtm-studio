@@ -397,7 +397,7 @@ SELECT a.id, a.active_turn, a.role, a.started_by_agent_id, coalesce(p.kind = 're
 FROM agents a
 LEFT JOIN projects p ON p.id = a.project_id AND p.machine_id = a.machine_id
 LEFT JOIN agent_stalls st ON st.agent_id = a.id AND st.turn = a.active_turn
-WHERE a.machine_id = $1 AND a.state = 'working' AND a.active_turn IS NOT NULL AND a.chat_id IS NULL
+WHERE a.machine_id = $1 AND NOT `+pausePending("a")+` AND a.state = 'working' AND a.active_turn IS NOT NULL AND a.chat_id IS NULL
     AND NOT (`+terminalDialogExemption+`)
 ORDER BY a.id`, machine.ID)
 	if err != nil {
@@ -608,7 +608,7 @@ JOIN LATERAL (
     SELECT ev.number, ev.at FROM task_events ev WHERE ev.task_id = t.id AND ev.kind IN ($4, $5)
     ORDER BY ev.number DESC LIMIT 1
 ) e ON true
-WHERE a.machine_id = $1 AND t.state = 'claimed' AND a.started_by_agent_id IS NOT NULL
+WHERE a.machine_id = $1 AND NOT `+pausePending("a")+` AND t.state = 'claimed' AND a.started_by_agent_id IS NOT NULL
     AND a.state IN ('starting', 'working', 'idle')
     AND e.at <= $2::timestamptz - $3::bigint * interval '1 microsecond'
     AND (a.last_output_at IS NULL OR a.last_output_at < e.at)
@@ -673,7 +673,7 @@ func (s *Service) watchUsageLimits(ctx context.Context, tx *store.Tx, machine ma
 	rows, err := tx.Query(ctx, `
 SELECT a.id, a.last_turn, coalesce(w.tries, 0), w.turn = a.last_turn
 FROM agents a LEFT JOIN agent_usage_waits w ON w.agent_id = a.id
-WHERE a.machine_id = $1 AND a.state = 'idle' AND `+usageLimitedTurn+`
+WHERE a.machine_id = $1 AND NOT `+pausePending("a")+` AND a.state = 'idle' AND `+usageLimitedTurn+`
     AND (SELECT max(i.began_at) FROM thread_items i WHERE i.agent_id = a.id AND i.turn = a.last_turn
         AND i.kind = 'note' AND i.note_kind = 3) <= $2::timestamptz - $3::bigint * interval '1 microsecond'
 ORDER BY a.id`, machine.ID, checkedAt, rules.usageWait.Microseconds())
@@ -851,15 +851,42 @@ INSERT INTO agent_crash_restarts (agent_id, failed_start_id, at, resumed_start_i
 	})
 }
 
-// protectImportTeam keeps the team of a submitted deliverable, and a team whose work waits on purpose.
+// protectImportTeam keeps the team until the import sprint ends, and any team whose work waits on purpose.
 const protectImportTeam = `    AND NOT EXISTS (SELECT FROM work_waits ww WHERE ww.sprint_id = ANY(tm.sprint_ids))
     AND NOT EXISTS (SELECT FROM sprints sp JOIN projects project ON project.id=sp.project_id
-        WHERE sp.id=ANY(tm.sprint_ids) AND sp.project_id=tm.project_id AND sp.phase_id IN ('verify','collect')
+        WHERE sp.id=ANY(tm.sprint_ids) AND sp.project_id=tm.project_id AND sp.phase_id <> 'done'
         AND project.import_request_id IS NOT NULL AND NOT project.deleted AND NOT project.archived)
 `
 
+// teamWorkClosed is shared by the idle watch and the finished status of a team.
+const teamWorkClosed = protectImportTeam + `
+    AND NOT EXISTS (SELECT 1 FROM agents w WHERE w.started_by_agent_id = tm.id AND (w.state NOT IN ('idle', 'stopped', 'failed') OR w.resume_mark IS NOT NULL))
+    AND NOT EXISTS (SELECT 1 FROM workflow_queued_starts q WHERE q.lead_agent_id=tm.id AND q.state='waiting')
+    AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.sprint_id = ANY (tm.sprint_ids) AND t.state NOT IN ('done', 'dropped'))
+    AND NOT EXISTS (SELECT 1 FROM agents m WHERE (m.id = tm.id OR m.started_by_agent_id = tm.id) AND m.state = 'idle' AND (
+        m.handoff_mode IS NOT NULL OR m.sign_in_renewal IS NOT NULL OR EXISTS (SELECT 1 FROM agent_waiting_messages q WHERE q.agent_id = m.id)
+        OR EXISTS (SELECT 1 FROM agent_waiting_notices n WHERE n.lead_id = m.id)))
+`
+
+const noOpenTeamPost = ` AND NOT EXISTS (SELECT 1 FROM posts p JOIN agents a ON a.id=p.author_agent_id
+     WHERE (a.id=tm.id OR a.started_by_agent_id=tm.id) AND p.status=2 AND NOT p.purged)`
+
+// A team waiting on an answer or an asynchronous job still has open work.
+func (s *Service) teamWaits(ctx context.Context, tx *store.Tx, ids []string) (bool, error) {
+	waits, err := s.waitsOf(ctx, tx, ids, ids)
+	if err != nil {
+		return false, err
+	}
+	for _, id := range ids {
+		if len(waits[id]) > 0 {
+			return true, nil
+		}
+	}
+	return s.recoveryRunsPending(ctx, tx, ids)
+}
+
 // watchIdleTeams closes each team of the machine whose lead and living workers have all been idle
-// for the idle time, whose sprints have no queued or claimed task, and none of whose idle agents
+// for the idle time, whose sprints have no open task, and none of whose idle agents
 // has a message or a notice that waits, for example for its account's reset (issue 134): its
 // agents stop, workers first, and its branch stays. The project lead hears of it. A team lead's start is closed once.
 func (s *Service) watchIdleTeams(ctx context.Context, tx *store.Tx, machine machines.Machine, checkedAt time.Time, rules stallRules) error {
@@ -868,21 +895,15 @@ func (s *Service) watchIdleTeams(ctx context.Context, tx *store.Tx, machine mach
 	}
 	eligible := `
 FROM teams tm JOIN agents l ON l.id = tm.id
-WHERE l.machine_id = $1 AND NOT tm.deleted AND l.state = 'idle' AND l.started_by_agent_id IS NOT NULL
+WHERE l.machine_id = $1 AND NOT ` + pausePending("l") + ` AND NOT tm.deleted AND l.state = 'idle' AND l.started_by_agent_id IS NOT NULL
     AND l.start_id IS NOT NULL
-` + protectImportTeam + `    AND NOT EXISTS (SELECT FROM team_idle_closes c WHERE c.team_lead_id = tm.id AND c.start_id = l.start_id)
-    AND NOT EXISTS (SELECT FROM agents w WHERE w.started_by_agent_id = tm.id AND w.state NOT IN ('idle', 'stopped', 'failed'))
-    AND NOT EXISTS (SELECT FROM tasks t WHERE t.sprint_id = ANY (tm.sprint_ids) AND t.state IN ('queued', 'claimed'))
-    AND NOT EXISTS (SELECT FROM agents m WHERE (m.id = tm.id OR m.started_by_agent_id = tm.id) AND m.state = 'idle' AND (
-        EXISTS (SELECT FROM agent_waiting_messages q WHERE q.agent_id = m.id AND NOT q.dispatched)
-        OR EXISTS (SELECT FROM agent_waiting_notices n WHERE n.lead_id = m.id)))
+` + teamWorkClosed + `    AND NOT EXISTS (SELECT FROM team_idle_closes c WHERE c.team_lead_id = tm.id AND c.start_id = l.start_id)
     AND (SELECT max(GREATEST(m.started_at, m.last_output_at,
             (SELECT max(coalesce(i.turn_opened_at, i.began_at)) FROM thread_items i WHERE i.agent_id = m.id)))
         FROM agents m WHERE (m.id = tm.id OR m.started_by_agent_id = tm.id) AND m.state = 'idle')
         <= $2::timestamptz - $3::bigint * interval '1 microsecond'`
 	if s.WorkerBoard != nil {
-		eligible += ` AND NOT EXISTS (SELECT 1 FROM posts p JOIN agents a ON a.id=p.author_agent_id
-     WHERE (a.id=tm.id OR a.started_by_agent_id=tm.id) AND p.status=2 AND NOT p.purged)`
+		eligible += noOpenTeamPost
 	}
 	rows, err := tx.Query(ctx, `
 SELECT tm.id, l.start_id, l.started_by_agent_id, ARRAY(
@@ -934,13 +955,18 @@ SELECT tm.id, l.start_id, l.started_by_agent_id, ARRAY(
 		if err != nil {
 			return err
 		}
+		members := append(workers, idleAgent{ID: team.LeadID, MachineID: machine.ID})
+		ids := make([]string, 0, len(members))
+		for _, member := range members {
+			ids = append(ids, member.ID)
+		}
 		// A queued drawing list can outlive the turn that submitted it.
-		if pending, err := s.recoveryRunsPending(ctx, tx, []string{team.LeadID}); err != nil || pending {
+		if pending, err := s.teamWaits(ctx, tx, ids); err != nil || pending {
 			return err
 		}
 		// Each agent files the closing report that it owes and stops after that turn. The lead comes
 		// last, so that the team stays idle for the next sweep while a worker cannot be asked yet.
-		for _, agent := range append(workers, idleAgent{ID: team.LeadID, MachineID: machine.ID}) {
+		for _, agent := range members {
 			if waits = tx.Changes() >= sweepChanges; waits {
 				break
 			}

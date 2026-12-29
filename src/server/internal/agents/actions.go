@@ -413,10 +413,12 @@ func (s *Service) requestStop(ctx context.Context, tx *store.Tx, machine machine
 	if err != nil {
 		return err
 	}
+	// A pending retirement must still stop, even if the runner would refuse
+	// it. Keep that stop permanent when the pause takes over.
 	owner := actionOwner
 	if lead.finished {
 		owner = stopOwnerFinished
-	} else if lead.paused {
+	} else if lead.paused && !intent.mayRefuse() {
 		owner = stopOwnerPaused
 	}
 	takesOver := intent != nil && intent.ownerRequestedBy != nil && stopRank(&owner) > stopRank(intent.ownerRequestedBy)
@@ -549,7 +551,14 @@ func (s *Service) writeAgentAction(ctx context.Context, header http.Header, proc
 				return nil, err
 			}
 			if !held {
-				return nil, errActionOffline
+				if procedure != lgtmv1connect.AgentServiceSendMessageProcedure {
+					return nil, errActionOffline
+				}
+				if waits, err := matchesPause(ctx, tx, agentID, pauseContinuation("a")); err != nil {
+					return nil, err
+				} else if !waits {
+					return nil, errActionOffline
+				}
 			}
 		}
 		if err := apply(ctx, tx, machine, lead); err != nil {

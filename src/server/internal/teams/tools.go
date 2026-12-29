@@ -24,6 +24,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/reviews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
@@ -233,6 +234,9 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 			Kind: refusal.Kind, Sentence: sentence,
 		}}}, nil
 	}
+	if errors.Is(err, board.ErrTaskPaused) {
+		return nil, connect.NewError(connect.CodeUnavailable, projects.ErrPaused)
+	}
 	var boardRefusal *board.Refusal
 	if errors.As(err, &boardRefusal) {
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
@@ -297,6 +301,23 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			return nil, err
 		}
 		if stopping {
+			// A worker request can cross the pause stop on the wire. Queue it
+			// under the same workflow authority as a request for a full place.
+			if p.workflows != nil && (req.GetStartWorker() != nil || req.GetClaimTask() != nil || req.GetAssignTask() != nil) {
+				if paused, err := agents.PauseStopping(ctx, tx, machineID, leadID, req.GetStartId()); err != nil {
+					return nil, err
+				} else if paused {
+					// Transient errors leave no refusal receipt for a retry.
+					if req.GetStartWorker() == nil {
+						return nil, board.ErrTaskPaused
+					}
+					caller, start, err := p.placeStart(ctx, tx, leadID, req.GetStartWorker())
+					if err != nil {
+						return nil, err
+					}
+					return nil, &agents.NoPlace{RunID: caller.RunID, Agent: start.GetAgent(), Alone: true, Reason: projects.ErrPaused.Error()}
+				}
+			}
 			return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, Sentence: "This agent is stopping. No further tool call is accepted."}
 		}
 	}

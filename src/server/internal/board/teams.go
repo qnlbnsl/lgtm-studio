@@ -450,6 +450,33 @@ FROM sprints s LEFT JOIN projects p ON p.id = s.project_id WHERE s.id = ANY($1)`
 	return rows.Err()
 }
 
+// reopenSprintTeam invalidates completion when work returns to the team's sprint.
+func reopenSprintTeam(ctx context.Context, tx *store.Tx, sprint string) error {
+	return reopenTeam(ctx, tx, "SELECT id FROM teams WHERE NOT deleted AND $1=ANY(sprint_ids)", sprint)
+}
+
+// ReopenMemberTeam also covers a new turn of a worker that remained idle when its lead stopped.
+func ReopenMemberTeam(ctx context.Context, tx *store.Tx, member string) error {
+	return reopenTeam(ctx, tx, "SELECT started_by_agent_id FROM agents WHERE id=$1", member)
+}
+
+// Publish both watches when a team gets another task or a member resumes.
+func reopenTeam(ctx context.Context, tx *store.Tx, selectLead, key string) error {
+	var project, lead string
+	err := tx.QueryRow(ctx, `UPDATE agents SET finished_start=NULL WHERE id=(`+selectLead+`)
+        AND role='team_lead' AND finished_start IS NOT NULL RETURNING project_id,id`, key).Scan(&project, &lead)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err = recordTeam(tx, project, lead); err != nil {
+		return err
+	}
+	return tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: lead, Change: store.Saved})
+}
+
 // recordTeam records a change of a team for WatchTeams.
 func recordTeam(tx *store.Tx, projectID, teamID string) error {
 	return tx.RecordOnce(store.ChangeRef{Topic: topicTeams, Scope: projectID, Key: teamID, Change: store.Saved})
