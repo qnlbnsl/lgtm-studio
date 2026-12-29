@@ -65,13 +65,17 @@ func (repo repository) requireBase(ctx context.Context, from remote, c *link.Imp
 	return nil
 }
 
-// publishes recognizes a commit of this import whose publication the server did not learn of.
+// publishes recognizes a commit of this import whose publication the server did not learn of. Its
+// parents are the base, the last publication, or the delivered import of an earlier project.
 func (repo repository) publishes(ctx context.Context, id string, c *link.ImportCommit) bool {
 	published, err := repo.readCommit(ctx, id)
 	verified, verifiedErr := repo.readCommit(ctx, c.VerifiedCommit)
 	return err == nil && verifiedErr == nil && published.tree == verified.tree && len(published.parents) > 0 &&
 		strings.TrimSpace(string(published.message)) == c.Title &&
-		!slices.ContainsFunc(published.parents, func(parent string) bool { return parent != c.BaseCommit && parent != c.PublishedCommit })
+		!slices.ContainsFunc(published.parents, func(parent string) bool {
+			return parent != c.BaseCommit && parent != c.PublishedCommit &&
+				!checkout.MergedImportTip(parent, c.BaseCommit, func(args ...string) (string, error) { return repo.output(ctx, args...) })
+		})
 }
 
 // publishCommitOf puts the tree of the verified commit into one commit on top of the remote branch,

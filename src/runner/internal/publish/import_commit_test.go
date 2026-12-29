@@ -314,9 +314,15 @@ func TestNextImportRecognizesTheLastOne(t *testing.T) {
 					host := newImportHost(t, f.remote)
 					publish := func(name, last string) string {
 						t.Helper()
-						result, err := f.publish(f.setup(name), last)
+						tip := f.setup(name)
+						result, err := f.publish(tip, last)
 						if err != nil {
 							t.Fatalf("The import %s is refused: %v", name, err)
+						}
+						// The runner can stop after the push and before the server hears of it.
+						again, err := f.publish(tip, last)
+						if err != nil || again.GetRemoteCommit() != result.GetRemoteCommit() {
+							t.Fatalf("The repeated publication of %s gave %v, %v.", name, again, err)
 						}
 						return result.GetRemoteCommit()
 					}
