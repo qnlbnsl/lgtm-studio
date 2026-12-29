@@ -1,6 +1,8 @@
 [Unit]
 Description=LGTM Studio stack @LGTM_STACK_NAME@
 StartLimitIntervalSec=0
+# It starts a container again after Docker gave up on it.
+Wants=@LGTM_STACK_NAME@-recover.service
 
 # deploy/stack-service.sh fills in the names marked with at signs.
 [Service]

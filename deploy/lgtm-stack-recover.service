@@ -1,0 +1,20 @@
+[Unit]
+Description=LGTM Studio stack @LGTM_STACK_NAME@, start of containers that Docker gave up on
+StartLimitIntervalSec=0
+# This is a service of its own, because the end of a process of the stack's service takes the
+# stack down. It starts after the stack, and it stops before the stack does.
+PartOf=@LGTM_STACK_NAME@.service
+After=@LGTM_STACK_NAME@.service
+
+[Service]
+Type=exec
+Environment=COMPOSE_PROJECT_NAME=@LGTM_STACK_NAME@
+Environment=LGTM_IMAGE_TAG=@LGTM_STACK_NAME@
+Environment=LGTM_STACK_STATE_DIR=@LGTM_STACK_STATE_DIR@
+Environment=COMPOSE_ENV_FILES=@LGTM_STACK_SETTINGS@
+Environment=PATH=@LGTM_STACK_PATH@
+UnsetEnvironment=COMPOSE_FILE COMPOSE_PROFILES LGTM_WEB_ADDRESS
+ExecStart=@LGTM_STACK_REPO@/deploy/stack-recover.sh
+# A lack of memory can end this script too.
+Restart=always
+RestartSec=15
