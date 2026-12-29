@@ -1,0 +1,129 @@
+package board
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"google.golang.org/protobuf/proto"
+)
+
+// The original inventory and the team's submission must survive even when the
+// summary of Studio's checks would leave too little room for the review history.
+func TestImportReviewKeepsLargeSubmission(t *testing.T) {
+	t.Parallel()
+	t.Run("SQLite", func(t *testing.T) { testLargeSubmission(t, personalWorkflow(t)) })
+	t.Run("PostgreSQL", func(t *testing.T) { testLargeSubmission(t, newFixture(t)) })
+}
+
+func testLargeSubmission(t *testing.T, f *fixture) {
+	pad := func(text string, size int) string {
+		return text + strings.Repeat("x", size-len(text))
+	}
+	goal := pad("- [screens:66] Retain the complete screen inventory. ", 1600)
+	var ids []string
+	var record linkv1.RecordMocksRequest
+	for i := range 66 {
+		id := fmt.Sprintf("page-%059d", i)
+		ids = append(ids, id)
+		record.Screens = append(record.Screens, &linkv1.MockScreenRecord{Id: id, Path: id + ".html"})
+	}
+	raw, err := proto.Marshal(&record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory := pad("Screens: "+strings.Join(ids, ",")+"\nScreen path: * = apps/web\nScreen path: #1,#66 = packages/button kit\nRetain loaded and empty states. ", 7500)
+	submission := pad("Checked the retained pages. ", 3000)
+
+	f.write("review a large submission with 1,006 declared states", func(ctx context.Context, tx *store.Tx) error {
+		exec := func(sql string, args ...any) {
+			t.Helper()
+			if _, err := tx.Exec(ctx, sql, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		exec(`CREATE TABLE agent_waiting_notices(lead_id text);
+ CREATE TABLE requests(project_id text,open boolean);
+ CREATE TABLE mockup_revisions(scope text,revision bigint,record bytea);
+ ALTER TABLE agents ADD COLUMN branch text;
+ ALTER TABLE agents ADD COLUMN holds_folder boolean DEFAULT false;
+ ALTER TABLE agents ADD COLUMN resume_mark text;
+ ALTER TABLE projects ADD COLUMN import_deliverables text;
+ ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
+ UPDATE projects SET import_request_id='import',import_deliverables='["Record workspace pages"]' WHERE id='p1';
+ DELETE FROM project_stages WHERE project_id='p1';
+ UPDATE agents SET role='team_lead' WHERE id='builder-1'`)
+		exec("INSERT INTO mockup_revisions VALUES ('project:p1',1,$1)", raw)
+		b := f.board
+		if _, err := b.EnterFirstPhase(ctx, tx, "p1"); err != nil {
+			return err
+		}
+		exec(`UPDATE projects SET import_extras='{"cells":[
+ {"component":"apps/web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"},
+ {"component":"packages/button kit","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"}]}' WHERE id='p1'`)
+		req := &linkv1.WriteEndResultRequest{
+			Statements: []*linkv1.StatementSpec{{Number: proto.Uint32(1), Text: goal}},
+		}
+		for i := range 10 {
+			text := pad(fmt.Sprintf("Exclude archived version %d. ", i), 520)
+			req.Statements = append(req.Statements, &linkv1.StatementSpec{Text: text, Exclusion: true})
+		}
+		draft, err := b.WriteEndResult(ctx, tx, lead, req)
+		if err != nil {
+			return err
+		}
+		if err := b.AgreeEndResult(ctx, tx, "p1", draft.Revision); err != nil {
+			return err
+		}
+		var sprint string
+		if err := tx.QueryRow(ctx, "SELECT id FROM sprints WHERE project_id='p1' AND goal=$1", goal).Scan(&sprint); err != nil {
+			return err
+		}
+		if err := b.StartTeam(ctx, tx, lead, builder1, sprint, ""); err != nil {
+			return err
+		}
+		advanceImport(t, b, ctx, tx, sprint, "decompose", inventory)
+		advanceImport(t, b, ctx, tx, sprint, "execute", pad("Solo: only one worker is available. ", 2500))
+		advanceImport(t, b, ctx, tx, sprint, "collect", pad("Integrated the existing record. ", 2500))
+		advanceImport(t, b, ctx, tx, sprint, "verify", submission)
+
+		// The Import lead declared six states per route. The team added 610 components.
+		exec(progressItems + "INSERT INTO import_options(project_id,setup_policy) VALUES('p1','manual')")
+		start, refreshed := strings.Repeat("a", 40), strings.Repeat("b", 40)
+		exec("UPDATE projects SET import_start_commit=$1 WHERE id='p1'", start)
+		for i, id := range ids {
+			commit := start
+			if i%2 == 0 {
+				commit = refreshed
+			}
+			for _, state := range []string{"Loading", "Ready", "Empty", "Errored", "Read only", "Offline after a change"} {
+				exec(`INSERT INTO ui_items(item_key,repository_id,cell,source_path,route,state,source_commit,screen_ids)
+ VALUES($1 || $2,'r1','apps/web','apps/web/src/routes/index.tsx',$1,$2,$3,$4)`, "/workspace/"+id, state, commit, id)
+			}
+		}
+		for i := range 610 {
+			exec(`INSERT INTO ui_items(item_key,repository_id,inventory_team,cell,source_path,component_name,route,state,source_commit)
+ VALUES($1,'r1',$2,'apps/web','apps/web/src/kit.tsx',$1,'','Default',$3)`, fmt.Sprintf("part-%d", i), builder1, start)
+		}
+		exec(`UPDATE ui_items SET node_id='1:2',snapshot='saved',capture=$1,checked=true,valid_digest=$1,
+ placement_ok=true,interaction_ok=true,visual_ok=true`, make([]byte, 32))
+
+		review, err := PrepareImportReview(ctx, tx, lead, builder1)
+		if err != nil {
+			t.Fatalf("the reviewer could not start: %v", err)
+		}
+		if len(review.Brief) > reviewBriefBytes {
+			t.Fatalf("the review brief has %d bytes", len(review.Brief))
+		}
+		if !strings.Contains(review.Brief, inventory) || !strings.Contains(review.Brief, submission) {
+			t.Error("the brief lost part of the inventory or submission")
+		}
+		if !strings.Contains(review.Brief, "1006 states") || !strings.Contains(review.Brief, "read_design_record kind interface") {
+			t.Error("the brief does not tell the reviewer how to read all 1,006 states")
+		}
+		return nil
+	})
+}
