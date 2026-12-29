@@ -454,6 +454,9 @@ message lgtm.v1.StalledWork
   7 agent_id string optional
   8 runner_id string optional
   9 since google.protobuf.Timestamp
+  10 cause lgtm.v1.StalledWorkCause
+  11 action lgtm.v1.StalledWorkAction
+  12 action_agent_id string optional
 message lgtm.v1.WorkWait
   1 sprint_id string
   2 task_id string optional

@@ -1820,7 +1820,15 @@ type AgentPause struct {
 	// When the pause began.
 	PausedAt *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=paused_at,json=pausedAt,proto3" json:"paused_at,omitempty"`
 	// The lead that paused its team. Absent when a person paused.
-	ByAgentId     *string `protobuf:"bytes,2,opt,name=by_agent_id,json=byAgentId,proto3,oneof" json:"by_agent_id,omitempty"`
+	ByAgentId *string `protobuf:"bytes,2,opt,name=by_agent_id,json=byAgentId,proto3,oneof" json:"by_agent_id,omitempty"`
+	// How many agents the pause stops, and its end starts again. A pause of the whole project leaves out the
+	// agents of a team that has its own pause.
+	Agents uint32 `protobuf:"varint,3,opt,name=agents,proto3" json:"agents,omitempty"`
+	// How many of them have stopped.
+	Stopped uint32 `protobuf:"varint,4,opt,name=stopped,proto3" json:"stopped,omitempty"`
+	// The machines of the agents that have not stopped yet, ordered by identifier. A stop waits for a
+	// machine that is not connected, which its Runner shows.
+	RunnerIds     []string `protobuf:"bytes,5,rep,name=runner_ids,json=runnerIds,proto3" json:"runner_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1867,6 +1875,27 @@ func (x *AgentPause) GetByAgentId() string {
 		return *x.ByAgentId
 	}
 	return ""
+}
+
+func (x *AgentPause) GetAgents() uint32 {
+	if x != nil {
+		return x.Agents
+	}
+	return 0
+}
+
+func (x *AgentPause) GetStopped() uint32 {
+	if x != nil {
+		return x.Stopped
+	}
+	return 0
+}
+
+func (x *AgentPause) GetRunnerIds() []string {
+	if x != nil {
+		return x.RunnerIds
+	}
+	return nil
 }
 
 // AgentHandoff is the last requested handoff of an agent.
@@ -4837,11 +4866,15 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x16_run_mode_change_causeB\x12\n" +
 	"\x10_terminal_dialogB\x13\n" +
 	"\x11_assignment_labelB\x17\n" +
-	"\x15_assignment_sprint_idJ\x04\b \x10!J\x04\b!\x10\"R\acontrolR\x10control_revision\"z\n" +
+	"\x15_assignment_sprint_idJ\x04\b \x10!J\x04\b!\x10\"R\acontrolR\x10control_revision\"\xcb\x01\n" +
 	"\n" +
 	"AgentPause\x127\n" +
 	"\tpaused_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\bpausedAt\x12#\n" +
-	"\vby_agent_id\x18\x02 \x01(\tH\x00R\tbyAgentId\x88\x01\x01B\x0e\n" +
+	"\vby_agent_id\x18\x02 \x01(\tH\x00R\tbyAgentId\x88\x01\x01\x12\x16\n" +
+	"\x06agents\x18\x03 \x01(\rR\x06agents\x12\x18\n" +
+	"\astopped\x18\x04 \x01(\rR\astopped\x12\x1d\n" +
+	"\n" +
+	"runner_ids\x18\x05 \x03(\tR\trunnerIdsB\x0e\n" +
 	"\f_by_agent_id\"Z\n" +
 	"\fAgentHandoff\x12\x1d\n" +
 	"\n" +
