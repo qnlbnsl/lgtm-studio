@@ -414,7 +414,7 @@ FROM stalled_work w JOIN projects p ON p.id = w.project_id ORDER BY w.work_key`)
 		last := known[key]
 		delete(known, key)
 		switch {
-		case last.Since == nil || w.owners() && !listed[key]:
+		case last.Since == nil:
 			write(key, func(ctx context.Context, tx *store.Tx) error {
 				_, err := tx.Exec(ctx, "INSERT INTO project_long_waits (project_id, wait_key, since) VALUES ($1, $2, $3) ON CONFLICT (project_id, wait_key) DO UPDATE SET since = excluded.since", w.Project, key, now)
 				if err != nil || !w.owners() {
