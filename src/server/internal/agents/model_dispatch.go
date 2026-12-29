@@ -15,6 +15,24 @@ import (
 
 // CheckCommandModel runs under the outbox's machine lock immediately before transport.
 func (s *Service) CheckCommandModel(ctx context.Context, tx *store.Tx, machine string, command *linkv1.Command) (bool, error) {
+	// A command can wait in the outbox across a pause or a reconnect. The
+	// machine lock orders the last check with the pause and the ensuing stop.
+	var recipient string
+	switch {
+	case command.GetStartAgent() != nil:
+		recipient = command.GetStartAgent().GetAgentId()
+	case command.GetPrompt() != nil:
+		recipient = command.GetPrompt().GetAgentId()
+	case command.GetSteer() != nil:
+		recipient = command.GetSteer().GetAgentId()
+	case command.GetCompact() != nil:
+		recipient = command.GetCompact().GetAgentId()
+	}
+	if recipient != "" {
+		if waits, err := awaitingPause(ctx, tx, recipient); err != nil || waits {
+			return false, err
+		}
+	}
 	if s.modelPolicy == nil && s.WorkerBoard == nil && s.Closings == nil {
 		return true, nil
 	}

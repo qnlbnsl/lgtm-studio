@@ -618,6 +618,11 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 	if err := recordSprint(tx, p, sprint.ID); err != nil {
 		return err
 	}
+	if phase.GetId() != "done" {
+		if err := reopenSprintTeam(ctx, tx, sprint.ID); err != nil {
+			return err
+		}
+	}
 	handoff := func(to, text string) error {
 		return b.importHandoff(ctx, tx, p, sprint.ID, phase.GetId(), out.actor, to, text)
 	}

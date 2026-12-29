@@ -259,7 +259,7 @@ func (s *Service) sweepMachine(ctx context.Context, machineID string, now *time.
 		}
 		rows, err := tx.Query(ctx, `
 SELECT id, start_id, coalesce(start_installing_tool, '') FROM agents
-WHERE machine_id = $1 AND `+overdueStart("$2::timestamptz")+`
+WHERE machine_id = $1 AND NOT `+pausePending("agents")+` AND `+overdueStart("$2::timestamptz")+`
 ORDER BY id`, machineID, checkedAt)
 		if err != nil {
 			return err
@@ -278,7 +278,7 @@ ORDER BY id`, machineID, checkedAt)
 			return err
 		}
 		if s.modelPolicy != nil {
-			rows, err := tx.Query(ctx, `SELECT DISTINCT a.id,a.machine_id,a.start_id,a.state FROM agents a JOIN model_policy_assignments p ON p.agent_id=a.id AND p.start_id=a.start_id WHERE a.machine_id=$1 AND p.state='blocked' AND a.state NOT IN ('failed','stopped') ORDER BY a.id`, machineID)
+			rows, err := tx.Query(ctx, `SELECT DISTINCT a.id,a.machine_id,a.start_id,a.state FROM agents a JOIN model_policy_assignments p ON p.agent_id=a.id AND p.start_id=a.start_id WHERE a.machine_id=$1 AND NOT `+pausePending("a")+` AND p.state='blocked' AND a.state NOT IN ('failed','stopped') ORDER BY a.id`, machineID)
 			if err != nil {
 				return err
 			}
@@ -465,6 +465,7 @@ SELECT n.id, n.lead_id, coalesce(n.worker_id, ''), n.origin, n.text, coalesce(n.
     WHERE a.id = n.lead_id AND a.run_id IS DISTINCT FROM m.admitted_run_id)
 FROM agent_waiting_notices n
 WHERE n.machine_id = $1 AND ($2 = '' OR n.lead_id = $2)
+ AND NOT EXISTS(SELECT 1 FROM agents a WHERE a.id=n.lead_id AND `+pausePending("a")+`)
 ORDER BY n.id`, machineID, leadID)
 	if err != nil {
 		return false, err

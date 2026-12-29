@@ -680,8 +680,12 @@ an agent has stopped and nudges it back, or tells its lead.
   Studio refuses a wait for work that needs the waiting work first, also through dependencies.
 - **Pause and resume of a project** (built on the server, 2026-12-29).
   One action stops every agent of the project at once, also in the middle of a tool call.
-  The end of the pause starts exactly those agents again, with their conversations.
-  An agent that a person stopped before the pause stays stopped.
+  The end of the pause starts each agent that the pause stopped once its machine and a place are available.
+  The agent keeps its conversation, folder, task, questions and drawing list.
+  Messages and requests for workers wait through the pause.
+  An agent that stopped earlier stays stopped.
+  A team with a working member or open work cannot be finished.
+  Reopening work clears the team's finished status.
   A lead can pause its own teams.
   A paused project or team reports no stall.
   The rules are the same in every deployment mode.

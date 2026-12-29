@@ -590,12 +590,6 @@ func (s *Service) applyLeadRelease(ctx context.Context, tx *store.Tx, machineID,
 	if err := s.projects.ReleaseLeadFolder(ctx, tx, agentID, firstCommit); err != nil {
 		return err
 	}
-	if err := projects.RemoveFolderHold(ctx, tx, agentID, startID); err != nil {
-		return err
-	}
-	if err := recordLeadFolderNeighbours(ctx, tx, agentID); err != nil {
-		return err
-	}
 	if intent != nil {
 		if err := s.deleteStopIntent(ctx, tx, machineID, agentID, startID); err != nil {
 			return err
@@ -611,6 +605,22 @@ func (s *Service) applyLeadRelease(ctx context.Context, tx *store.Tx, machineID,
 				return err
 			}
 			removedSignIn = !found
+		}
+	}
+	// The process has released its checkout, but the conversation keeps
+	// the exact folder reservation until it resumes or ends permanently.
+	keep := intent.paused() && !removedSignIn && (!startFailed || endsPaused(reason))
+	if keep && lead.final() {
+		if err := tx.QueryRow(ctx, "SELECT resume_mark IS NOT NULL AND failure_reason='paused' FROM agents WHERE id=$1", agentID).Scan(&keep); err != nil {
+			return err
+		}
+	}
+	if !keep {
+		if err := projects.RemoveFolderHold(ctx, tx, agentID, startID); err != nil {
+			return err
+		}
+		if err := recordLeadFolderNeighbours(ctx, tx, agentID); err != nil {
+			return err
 		}
 	}
 	// A start that the new secret of its sign-in ended starts again on its saved conversation
@@ -682,7 +692,7 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 	}
 	// An idle task worker with no remaining work has nothing to restart.
 	// Finish normally instead of reporting an unavailable model.
-	if lead.state == "idle" && resumesByItself(reason) && s.modelPolicy != nil && s.WorkerBoard != nil {
+	if lead.state == "idle" && reason != pausedReason && resumesByItself(reason) && s.modelPolicy != nil && s.WorkerBoard != nil {
 		var finished bool
 		if err := tx.QueryRow(ctx, `SELECT
     EXISTS (SELECT FROM model_policy_assignments WHERE agent_id=$1 AND start_id=$2 AND task_id<>'')
@@ -773,7 +783,7 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 		}
 	}
 	if state == "stopped" && s.WorkerBoard != nil {
-		if _, err := tx.Exec(ctx, "UPDATE agents SET finished_start = CASE WHEN "+workDone+" THEN start_id END WHERE id = $1", agentID); err != nil {
+		if err := s.markFinished(ctx, tx, agentID); err != nil {
 			return err
 		}
 	}
@@ -897,14 +907,38 @@ WHERE id = $1`, agentID, state, reason, beforeStart, held, marked)
 	return recordLeadReference(tx, refresh, "agents", "", agentID)
 }
 
+// markFinished checks a stopped agent's work before publishing either watch.
+func (s *Service) markFinished(ctx context.Context, tx *store.Tx, agentID string) error {
+	var team bool
+	err := tx.QueryRow(ctx, `UPDATE agents SET finished_start = CASE WHEN `+workDone+` THEN start_id END
+        WHERE id=$1 RETURNING role='team_lead' AND finished_start IS NOT NULL`, agentID).Scan(&team)
+	if err != nil || !team {
+		return err
+	}
+	// The board cannot see an outstanding question or a drawing still in progress.
+	rows, err := tx.Query(ctx, "SELECT id FROM agents WHERE id=$1 OR started_by_agent_id=$1", agentID)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	if waits, err := s.teamWaits(ctx, tx, ids); err != nil || !waits {
+		return err
+	}
+	_, err = tx.Exec(ctx, "UPDATE agents SET finished_start=NULL WHERE id=$1", agentID)
+	return err
+}
+
 // workDone is the SQL condition that an agent, a row of the table agents, that stops has done its work: a
 // team lead whose sprints are done or wait only for their review, and a worker that filed a result
 // or handed in its report and holds no task. An agent that a person stopped is stopped.
 const workDone = `agents.owner_stopped_start IS DISTINCT FROM agents.start_id AND CASE
     WHEN agents.role = 'team_lead' THEN EXISTS (SELECT 1 FROM teams tm WHERE tm.id = agents.id AND cardinality(tm.sprint_ids) > 0
-        AND NOT EXISTS (SELECT 1 FROM sprints s WHERE s.id = ANY (tm.sprint_ids) AND s.phase_id <> 'done' AND (
-            NOT EXISTS (SELECT 1 FROM tasks t WHERE t.sprint_id = s.id AND t.state = 'done')
-            OR EXISTS (SELECT 1 FROM tasks t WHERE t.sprint_id = s.id AND t.state NOT IN ('done', 'dropped')))))
+        ` + teamWorkClosed + noOpenTeamPost + `
+        AND NOT EXISTS (SELECT 1 FROM sprints s WHERE s.id = ANY (tm.sprint_ids) AND s.phase_id <> 'done'
+            AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.sprint_id = s.id AND t.state = 'done')))
     WHEN agents.role = 'explorer' THEN EXISTS (SELECT 1 FROM import_discovery d WHERE d.worker_id = agents.id AND d.state = 'reported')
     WHEN agents.role IN ('builder', 'test_writer', 'reviewer') THEN NOT EXISTS (SELECT 1 FROM tasks t WHERE t.holder_agent_id = agents.id)
         AND (EXISTS (SELECT 1 FROM worker_retirements r WHERE r.agent_id = agents.id)

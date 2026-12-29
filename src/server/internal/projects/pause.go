@@ -21,8 +21,13 @@ import (
 // PausedAgent is the SQL condition that a pause covers the agent with this alias: the pause of its
 // project, or the pause of the team that it leads or works in. An archived project has no pause.
 func PausedAgent(agent string) string {
-	return strings.ReplaceAll(`EXISTS (SELECT 1 FROM project_pauses pause JOIN projects paused ON paused.id = pause.project_id
-    WHERE pause.project_id = @.project_id AND NOT paused.archived AND NOT paused.deleted
+	return "(EXISTS (SELECT 1 FROM projects paused WHERE paused.id=" + agent + ".project_id AND NOT paused.archived AND NOT paused.deleted) AND " + PauseCovers(agent) + ")"
+}
+
+// PauseCovers checks the project and team pauses within an active project.
+func PauseCovers(agent string) string {
+	return strings.ReplaceAll(`EXISTS (SELECT 1 FROM project_pauses pause
+    WHERE pause.project_id = @.project_id
         AND (pause.team_id = '' OR pause.team_id = @.id OR pause.team_id = @.started_by_agent_id AND @.role <> 'team_lead'))`, "@", agent)
 }
 
@@ -245,13 +250,13 @@ func (s *Service) changePause(ctx context.Context, header http.Header, procedure
 	return nil
 }
 
-// LeadPaused reports whether a pause covers the agent. The project's lock makes the answer hold until the
-// write ends.
+// LeadPaused keeps queued starts waiting through a pause and the subsequent automatic resume.
+// The project's lock makes the answer hold until the write ends.
 func LeadPaused(ctx context.Context, tx *store.Tx, agentID string) (bool, error) {
 	var paused bool
 	if _, err := tx.Exec(ctx, "SELECT p.id FROM projects p JOIN agents a ON a.project_id = p.id WHERE a.id = $1 FOR SHARE OF p", agentID); err != nil {
 		return false, err
 	}
-	err := tx.QueryRow(ctx, "SELECT "+PausedAgent("a")+" FROM agents a WHERE a.id = $1", agentID).Scan(&paused)
+	err := tx.QueryRow(ctx, "SELECT a.resume_mark IS NOT NULL OR "+PausedAgent("a")+" FROM agents a WHERE a.id = $1", agentID).Scan(&paused)
 	return paused, err
 }

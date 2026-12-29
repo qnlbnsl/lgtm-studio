@@ -545,6 +545,15 @@ func lostLinkNotice(lost []string) string {
 	return prefix + strings.Join(lost, ", ") + "."
 }
 
+// A late capture must not commit its intents or receipts to a successor's list.
+func (l *uiList) setStaged(ctx context.Context, tx *store.Tx, count int) error {
+	tag, err := tx.Exec(ctx, "UPDATE ui_lists SET staged=$2 WHERE id=$1 AND start_id=$3 AND call_id=$4 AND status='queued'", l.id, count, l.start, l.call)
+	if err == nil && tag.RowsAffected() != 1 {
+		return errListStopped
+	}
+	return err
+}
+
 // Each item has an intent and receipt. All receipts, item records and the
 // single conditional file replacement share the same commit boundary.
 func (s *Service) saveGroup(ctx context.Context, l *uiList, parts []uiPart, base, updated []byte, unchanged []string, recovered bool) error {
@@ -572,8 +581,7 @@ func (s *Service) saveGroup(ctx context.Context, l *uiList, parts []uiPart, base
 					return e
 				}
 			}
-			_, e := tx.Exec(ctx, "UPDATE ui_lists SET staged=$2 WHERE id=$1", l.id, len(parts))
-			return e
+			return l.setStaged(ctx, tx, len(parts))
 		}); err != nil {
 			return err
 		}
@@ -621,7 +629,7 @@ func (s *Service) saveGroup(ctx context.Context, l *uiList, parts []uiPart, base
 				return e
 			}
 		}
-		if _, e = tx.Exec(ctx, "UPDATE ui_lists SET staged=0 WHERE id=$1", l.id); e != nil {
+		if e = l.setStaged(ctx, tx, 0); e != nil {
 			return e
 		}
 		if recovered {
@@ -668,8 +676,7 @@ func (s *Service) recoverGroup(ctx context.Context, l *uiList) error {
 	parts := make([]uiPart, l.staged)
 	abandon := func() error {
 		return s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-			_, e := tx.Exec(ctx, "UPDATE ui_lists SET staged=0 WHERE id=$1", l.id)
-			return e
+			return l.setStaged(ctx, tx, 0)
 		})
 	}
 	for i := range parts {
