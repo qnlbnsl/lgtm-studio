@@ -32593,6 +32593,21 @@ Where: `src/server/internal/teams/roles/shipped/import-lead.md`.
 
 Triage (2026-12-28): closed. The instructions, the tool texts and the refusals name the button or the saved Extras.
 
+## 2775. A lead cannot give a task back to a builder whose assignment Studio cannot verify
+
+Priority: P2. Area: teams and board.
+Found on 2026-12-28 during an import. State: closed, repaired on 2026-12-29.
+A builder was idle and its changes were preserved, and its lead sent the task back for a small correction.
+Studio refused the task because it could not verify the assignment, and it refused a message with `stale_binding`.
+The refusal also told the lead not to replace the builder, so the lead asked the owner.
+The owner allowed a new builder for this task.
+What must hold: an idle builder can take a correction, or the refusal says that a new builder may take the task.
+Every deployment mode behaves in the same way.
+Where: the refusals in `src/server/internal/teams/tools.go`.
+An idle builder now takes the correction of a task that it holds.
+When Studio cannot prove the assignment, the lead can start a new builder from the last delivered commit without a question to the owner.
+A replacement first takes a model of the vendor that delivered the earlier work, so that the other vendor can review it.
+
 ## 2781. A change in text length can move the footer of a placed component
 
 Found and fixed on 2026-12-28 during a review of the capture tool. State: closed.
@@ -32672,6 +32687,45 @@ Claude Code runs the calls of a tool that changes something one after another, s
 One call can now hold the links of up to 32 pages, and all of them go into the drawing with one opening.
 Each page gets its own answer, and one wrong page does not refuse the others.
 A real Claude Code sent several pages in one call during the review.
+
+## 2800. A new check of an unchanged component withdrew the checks of all its pages
+
+Priority: P1. Area: import.
+Found on 2026-12-28 during a real import. State: closed, repaired on 2026-12-28.
+A check of a shared component withdrew the valid checks of every page that uses it, although nothing in the drawing had changed.
+Each small change of the final drawing also asked for a new check of all states.
+A check now stays valid while the editor proves that the page, its components and the targets of its links are unchanged.
+
+## 2801. The states of an interface stayed with the team that a new team had replaced
+
+Priority: P1. Area: import.
+Found on 2026-12-28 during a real import. State: closed, repaired on 2026-12-28.
+The sprint moved to the new team, and its declared states did not.
+Reviewers of the new team therefore saw no component, no page and no state.
+The states now move together with the sprint.
+
+## 2802. A reviewer of an interface could not read the check results of Studio
+
+Priority: P1. Area: import.
+Found on 2026-12-28 during a real import. State: closed, repaired on 2026-12-28.
+Only a lead could read whether a state had passed its check, so the reviews ended without a verdict.
+The tool `read_design_record` now gives a reviewer every declared state of the deliverable with its result.
+
+## 2803. The review browser did not wait for the page that a click opened
+
+Priority: P1. Area: import.
+Found on 2026-12-28 by a review of a real import. State: closed, repaired on 2026-12-28.
+The review browser stopped 0.2 seconds after a click, while the next saved page was still loading, so the reviewer saw an empty page.
+It now follows the navigation of the frame and waits up to 10 seconds until the page is visible.
+
+## 2804. A builder with a second task became errored after a restart
+
+Priority: P1. Area: agents.
+Found on 2026-12-29 after an update during a real import. State: closed, repaired on 2026-12-29.
+A restart asked for the first task of the builder, which was finished, and not for the task that it held.
+Studio then reported that the saved model assignment was no longer available, and the finished work of the second task had to be done again.
+A restart now uses the last assignment, also when the task is blocked.
+A builder without remaining work stops normally.
 
 ## How to read the state lines
 

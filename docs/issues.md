@@ -8,7 +8,7 @@ No entry is ever deleted.
 ## How this file is kept
 
 A new entry takes the next number after the highest number in this file and in `issues-closed.md` together.
-The highest number in use on 2026-12-28 was 2799.
+The highest number in use on 2026-12-29 was 2808.
 The entries are in number order.
 An entry stays in this file while it is open, while it waits for the owner, or while its fix is not verified.
 An entry is moved to `issues-closed.md` in a cleanup pass, after its text says where it was fixed.
@@ -59,7 +59,7 @@ There is no such entry.
 - 2741, teams and board: A stall is shown to the owner as a question, again and again.
 - 2756, import: A paused import and finished work are reported as stalled or stopped.
 
-### P2: 107 entries
+### P2: 108 entries
 
 - Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699, 2784.
 - Architecture: 2615.
@@ -70,22 +70,22 @@ There is no such entry.
 - Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774.
 - Installation: 1646, 2089, 2687, 2688.
 - Models: 2141, 2698.
-- Previews: 2497, 2665, 2705, 2726.
+- Previews: 2497, 2665, 2705, 2726, 2805.
 - Repositories: 1623, 2046, 2582, 2727.
 - Review: 2499, 2571.
 - Runner: 1671, 2111, 2131, 2373, 2743.
 - Server: 2044.
 - Sign in: 1670, 1811, 2068, 2081, 2082, 2154, 2156, 2162, 2173, 2549, 2598, 2614, 2707.
-- Teams and board: 2075, 2565, 2610, 2704, 2745, 2773, 2775, 2797.
+- Teams and board: 2075, 2565, 2610, 2704, 2745, 2773, 2797, 2806.
 - Tests and actions: 2032, 2127, 2287, 2562, 2573, 2576, 2578.
 - Usage: 2076, 2538.
 - Voice: 2381, 2471.
 - Website: 1902, 1923, 2526, 2592, 2796.
 - Workflows: 1956, 1957, 1966.
 
-### P3: 221 entries
+### P3: 223 entries
 
-- Agents: 942, 1899, 1929, 1938, 1939, 1940, 1941, 1942, 1953, 1970, 1971, 1972, 1973, 1985, 1986, 1987, 1989, 1996, 1997, 1998, 2008, 2011, 2012, 2013, 2014, 2024, 2025, 2029, 2051, 2057, 2059, 2060, 2061, 2064, 2584, 2616, 2645, 2689, 2691, 2728.
+- Agents: 942, 1899, 1929, 1938, 1939, 1940, 1941, 1942, 1953, 1970, 1971, 1972, 1973, 1985, 1986, 1987, 1989, 1996, 1997, 1998, 2008, 2011, 2012, 2013, 2014, 2024, 2025, 2029, 2051, 2057, 2059, 2060, 2061, 2064, 2584, 2616, 2645, 2689, 2691, 2728, 2808.
 - Architecture: 2306, 2307, 2308, 2309, 2311, 2411, 2415, 2425, 2427, 2435, 2611, 2764.
 - Chat: 1916, 1962, 2015, 2035, 2036, 2588.
 - Contract: 2003, 2073, 2079, 2080.
@@ -93,7 +93,7 @@ There is no such entry.
 - Desktop: 2281, 2282, 2544, 2595.
 - Documents: 1632, 2093.
 - Git: 1173, 1685, 1976, 1981.
-- Import: 2722, 2736, 2737, 2738, 2740, 2744, 2746, 2750, 2790, 2793, 2794, 2795, 2799.
+- Import: 2722, 2736, 2737, 2738, 2740, 2744, 2746, 2750, 2790, 2793, 2794, 2795, 2799, 2807.
 - Installation: 320, 1653, 1925, 1926, 1927, 1946, 1947, 2039, 2040, 2042, 2063, 2086, 2087, 2106, 2110, 2587, 2739.
 - Models: 516, 2107, 2142, 2229, 2545, 2589.
 - Previews: 1978, 2303, 2585.
@@ -3897,6 +3897,9 @@ Where: `src/server/internal/agents/workers.go`, in the function `importBuilds`.
 Priority: P1. Area: teams and board. It waits for the owner.
 Found on 2026-12-27 while Studio imported its own repository. State: open. The owner corrects this inside Studio after the import.
 The owner decided on 2026-12-28 that a stall is not a question, and that several stalls never appear as several questions in a chat.
+Since 2026-12-29 a project has at most one stall notice, and Studio sends it only after 30 minutes in which nothing in the project moved.
+The same stall is announced once, and a lead that repeats a step gets at most three reminders.
+The notice is still a request with the look of a question, so points 1 to 3, 5 and 8 of the list below and the standard actions are open.
 
 ### What happened
 
@@ -4107,6 +4110,8 @@ The lead told its teams to save their work and to wait.
 Studio does not know this pause, because it exists only in the messages of the agents.
 It therefore reports the waiting reviews of the paused teams as stalled, and it asks the owner about them.
 A team whose deliverable is finished is shown as stopped (issue 2749).
+Since 2026-12-29 a team with finished tasks is no longer woken, and a quiet project gets one notice at most.
+A pause as a state of Studio is still missing.
 What must hold: work counts as stalled only when it should move and does not.
 Paused work is shown as paused, and it causes no notice.
 Finished work is shown as finished, and it causes no notice.
@@ -4239,18 +4244,6 @@ Each team must start its preview again and send its list again.
 What must hold: Studio brings the previews of a running import back after a restart, and it repeats a capture that the restart ended.
 Every deployment mode behaves in the same way.
 Where: `src/server/internal/mockups/`, and the previews in `src/runner/internal/previews/`.
-
-## 2775. A lead cannot give a task back to a builder whose assignment Studio cannot verify
-
-Priority: P2. Area: teams and board.
-Found on 2026-12-28 during an import. State: open.
-A builder was idle and its changes were preserved, and its lead sent the task back for a small correction.
-Studio refused the task because it could not verify the assignment, and it refused a message with `stale_binding`.
-The refusal also told the lead not to replace the builder, so the lead asked the owner.
-The owner allowed a new builder for this task.
-What must hold: an idle builder can take a correction, or the refusal says that a new builder may take the task.
-Every deployment mode behaves in the same way.
-Where: the refusals in `src/server/internal/teams/tools.go`.
 
 ## 2776. An agent cannot look at the drawing of a state that passed its check
 
@@ -4439,3 +4432,50 @@ In each case a repeated call is safe, and it answers for the saved pages from th
 What must hold: the answer always names each page that is saved.
 Every deployment mode behaves in the same way.
 Where: `src/server/internal/mockups/ui_flow.go`.
+
+## 2805. A link that starts with a slash opens nothing in a saved page
+
+Priority: P2. Area: previews.
+Found on 2026-12-28 during a real import. State: open.
+Studio serves a saved page below an address with a key.
+A link such as `/details.html` leaves out this key, and the page does not open.
+The agents are told to use relative links, and a team tests one saved link before it captures all pages.
+What must hold: a link opens the saved page however the page writes it, or `record_mocks` names the links that cannot work.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/display/listener.go` and the frame of a saved page in `src/server/internal/mockups/`.
+
+## 2806. Three interruptions can stop an import without a notice
+
+Priority: P2. Area: teams and board.
+Found on 2026-12-29 by a review. State: open.
+The review browser can stay away for good.
+An agent that errored can keep its folder for good.
+The sweep skips a machine whose runner stays offline.
+In each case the project waits, and nobody is told.
+What must hold: the owner is told once when such a wait lasts longer than 30 minutes, and Studio takes no folder away.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/agents/stall_watch.go` and `recovery.go`.
+
+## 2807. Small gaps remain in the checks and reviews of an import
+
+Priority: P3. Area: import.
+Found on 2026-12-28 and 2026-12-29 by reviews. State: open.
+A page check is refused, and not tried again, when another list checks its component at the same moment.
+The text that names the missing states is sent only once for the same gap.
+Five confirmed picture defects can hide the reason of a failed link, while the state still counts as failed.
+A difference of one pixel that all four measures report counts as a defect, and only an override after three changed rounds ends it.
+A task that both vendors worked on needs a third vendor or the owner for its review.
+What must hold: each case ends without a person, or its text says what a lead can do.
+Every deployment mode behaves in the same way.
+Where: `src/server/internal/mockups/ui_drawing.go`, `src/server/internal/board/import_results.go` and `src/server/internal/modelpolicy/review.go`.
+
+## 2808. The search for stalled work is expensive when many tasks stall at once
+
+Priority: P3. Area: agents.
+Found on 2026-12-29 by a review. State: open.
+One sweep over 198 stalled tasks took between 3,594 and 4,782 queries in a test.
+A project that moves takes about 30.
+A builder that worked between two starts that errored can also miss a later reminder of its lead, because both reminders use the same key.
+What must hold: the cost of a sweep does not grow by many queries for each task.
+Every deployment mode behaves in the same way.
+Where: `superviseWork` in `src/server/internal/agents/recovery.go`.
