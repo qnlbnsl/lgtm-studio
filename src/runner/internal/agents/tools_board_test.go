@@ -19,7 +19,7 @@ import (
 // The tools of a set, in the order of the tool server's list (item s1-loop-A-C1).
 var (
 	wantLeadToolsBeforeMockups = []string{"start_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
-		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
+		"plan_sprint", "update_sprint", "move_sprint", "wait_for_work", "pause_team", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
 		"start_review_round", "close_review_round", "run_tests", "read_test_run", "submit_session_report", "save_handoff", "ask_owner", "request_personal_file"}
 	wantLeadTools   = slices.Concat([]string{"read_promoted_chat", "repair_checkout"}, wantLeadToolsBeforeMockups, []string{"record_mocks", "read_design_record", "reply_on_mockup", "openpencil", "run_action", "read_action_run", "browser_tab"})
@@ -370,7 +370,7 @@ func TestRepositoryChatToolSet(t *testing.T) {
 		want := true
 		switch name {
 		case "start_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
-			"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
+			"plan_sprint", "update_sprint", "move_sprint", "wait_for_work", "pause_team", "add_tasks", "update_task", "assign_task",
 			"write_end_result", "move_project", "start_review_round", "close_review_round":
 			want = false
 		}

@@ -198,7 +198,7 @@ func mergeAll(ctx context.Context, q Querier, _ time.Time) ([]candidate, error) 
 
 const agentSelect = `SELECT a.id, a.name, coalesce(a.failure_reason, ''), coalesce(a.start_id, ''), a.created_at, a.project_id,
     coalesce(p.kind, ''), coalesce(p.repository_id, ''), a.harness
-FROM agents a LEFT JOIN projects p ON p.id = a.project_id WHERE a.state = 'failed' `
+FROM agents a LEFT JOIN projects p ON p.id = a.project_id WHERE a.state = 'failed' AND a.failure_reason <> 'paused' `
 
 func scanAgent(row pgx.CollectableRow) (candidate, error) {
 	var id, name, reason, startID, harness string

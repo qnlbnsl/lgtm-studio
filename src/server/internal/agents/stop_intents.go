@@ -65,24 +65,47 @@ func stopRequestTime(ctx context.Context, tx *store.Tx) (time.Time, error) {
 	return at, err
 }
 
-// putStopIntent preserves the original intent and lets the first owner request attribute it. The stop of a
-// finished agent gives way to any other request, and its command to one that the runner cannot refuse.
+// stopRank orders the requests for a stop. The stop of a finished agent gives way to a pause, and a
+// pause to the request of anybody else.
+func stopRank(owner *string) int {
+	switch {
+	case owner == nil:
+		return 0
+	case *owner == stopOwnerFinished:
+		return 1
+	case *owner == stopOwnerPaused:
+		return 2
+	default:
+		return 3
+	}
+}
+
+// putStopIntent preserves the original intent unless the new request ranks above it. The command of a
+// stop that the runner may refuse then gives way to one that it cannot refuse. The caller holds the
+// machine's lock.
 func (s *Service) putStopIntent(ctx context.Context, tx *store.Tx, machineID, agentID, startID string, unknownStart bool, owner *string, requestedAt time.Time) error {
 	earlier, err := readStopIntent(ctx, tx, machineID, agentID, startID)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `
+	if earlier == nil {
+		_, err = tx.Exec(ctx, `
 INSERT INTO agent_stop_intents (
     machine_id, agent_id, start_id, unknown_start, owner_requested_by, requested_at
-) VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (machine_id, agent_id, start_id) DO UPDATE
-SET owner_requested_by = EXCLUDED.owner_requested_by, requested_at = EXCLUDED.requested_at
-WHERE agent_stop_intents.owner_requested_by IS NULL AND EXCLUDED.owner_requested_by IS NOT NULL
-    OR agent_stop_intents.owner_requested_by = $7 AND EXCLUDED.owner_requested_by <> $7`,
-		machineID, agentID, startID, unknownStart, owner, requestedAt, stopOwnerFinished)
-	if err != nil || !earlier.mayRefuse() || owner == nil || *owner == stopOwnerFinished || earlier.commandID == nil {
+) VALUES ($1, $2, $3, $4, $5, $6)`,
+			machineID, agentID, startID, unknownStart, owner, requestedAt)
 		return err
+	}
+	if stopRank(owner) <= stopRank(earlier.ownerRequestedBy) {
+		return nil
+	}
+	if _, err = tx.Exec(ctx, `
+UPDATE agent_stop_intents SET owner_requested_by = $4, requested_at = $5
+WHERE machine_id = $1 AND agent_id = $2 AND start_id = $3`, machineID, agentID, startID, owner, requestedAt); err != nil {
+		return err
+	}
+	if !earlier.mayRefuse() || earlier.commandID == nil {
+		return nil
 	}
 	return s.commands.ReplaceCommand(ctx, tx, machineID, *earlier.commandID, false)
 }

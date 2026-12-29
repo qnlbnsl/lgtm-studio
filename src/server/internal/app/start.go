@@ -566,6 +566,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	workflows := workflow.NewService(s)
 	agentService.Workflows = workflows
 	tools.SetWorkflows(workflows)
+	agentService.StartForLead = func(ctx context.Context, tx *store.Tx, machineID, leadID string, request *linkv1.StartWorkerRequest) (string, error) {
+		return tools.StartForLead(ctx, tx, agentService, machineID, leadID, request)
+	}
 	tools.SetFirstStart(projectService.LaunchFirst)
 	workflows.Revoked = agentService.StopRevoked
 	workflows.ApplySuggestion = settings.ApplySuggestion

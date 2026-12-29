@@ -442,7 +442,8 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		*linkv1.CallToolRequest_ListTasks, *linkv1.CallToolRequest_ReadTask, *linkv1.CallToolRequest_ClaimTask,
 		*linkv1.CallToolRequest_Post, *linkv1.CallToolRequest_ReadPosts,
 		*linkv1.CallToolRequest_WriteEndResult, *linkv1.CallToolRequest_MoveProject,
-		*linkv1.CallToolRequest_StartReviewRound, *linkv1.CallToolRequest_CloseReviewRound:
+		*linkv1.CallToolRequest_StartReviewRound, *linkv1.CallToolRequest_CloseReviewRound,
+		*linkv1.CallToolRequest_WaitForWork, *linkv1.CallToolRequest_PauseTeam:
 		// The tools of the board. The server refuses a tool of another set than the start's.
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_StartProject:

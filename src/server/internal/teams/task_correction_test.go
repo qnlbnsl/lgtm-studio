@@ -117,6 +117,7 @@ ALTER TABLE projects ADD COLUMN import_start_commit text;
 ALTER TABLE projects ADD COLUMN import_checked_commit text;
 ALTER TABLE projects ADD COLUMN import_extras text;
 ALTER TABLE projects ADD COLUMN import_extras_inventory text;
+CREATE TABLE project_pauses(project_id text,team_id text,paused_at timestamptz,by_agent_id text);
 CREATE TABLE import_discovery(project_id text,part text,detail text);
 CREATE TABLE import_options(project_id text,setup_policy text, refresh_base text)`)
 	if err := f.db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {

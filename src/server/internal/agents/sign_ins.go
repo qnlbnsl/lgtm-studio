@@ -721,6 +721,10 @@ func (s *Service) finishRenewal(ctx context.Context, tx *store.Tx, machineID, ag
 // again (issue 2577). An agent without a saved conversation, or one whose check or new start is
 // refused, stays stopped with a note, and the owner resumes it.
 func (s *Service) startRenewed(ctx context.Context, tx *store.Tx, machineID, agentID string, lastTurn int64, mayCheck bool) error {
+	// The end of a pause starts it.
+	if paused, err := agentPaused(ctx, tx, agentID); err != nil || paused {
+		return err
+	}
 	var session *string
 	if err := tx.QueryRow(ctx, "SELECT session_id FROM agents WHERE id = $1", agentID).Scan(&session); err != nil {
 		return err

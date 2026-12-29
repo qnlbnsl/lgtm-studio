@@ -53,6 +53,9 @@ type Limits struct {
 
 // Service owns lead, thread, and harness choice records.
 type Service struct {
+	// StartForLead starts a worker for a lead that did not ask for it, by the rules of its start_worker. It
+	// returns why the start waits, or nothing.
+	StartForLead        func(ctx context.Context, tx *store.Tx, machineID, leadID string, request *linkv1.StartWorkerRequest) (waits string, err error)
 	FinishPendingImport func(context.Context, *store.Tx, string) error
 	CancelImportMap     func(context.Context, *store.Tx, string) error
 	modelPolicy         *modelpolicy.Service

@@ -382,7 +382,7 @@ func TestImportBriefsCarryTheLimits(t *testing.T) {
 	t.Parallel()
 	bothStores(t, func(t *testing.T, f *fixture) {
 		approvalFixture(t, f)
-		f.exec("ALTER TABLE agents ADD COLUMN branch text; ALTER TABLE agents ADD COLUMN holds_folder boolean DEFAULT false; ALTER TABLE agents ADD COLUMN resume_mark text; ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false")
+		f.exec("ALTER TABLE agents ADD COLUMN branch text; ALTER TABLE agents ADD COLUMN holds_folder boolean DEFAULT false; ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false")
 		f.confirmScope(&link.WriteEndResultRequest{Statements: []*link.StatementSpec{guide("Install the missing packages and run `e2e`."), site(siteStatement)}})
 		f.write("read the briefs", func(ctx context.Context, tx *store.Tx) error {
 			var sprint string

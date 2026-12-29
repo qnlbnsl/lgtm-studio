@@ -198,6 +198,18 @@ func (*createProjectAgentsDouble) BindLeadStart(ctx context.Context, tx *store.T
 	return err
 }
 
+func (*createProjectAgentsDouble) PauseAgents(_ context.Context, _ *store.Tx, _, _ string, record func() error) error {
+	return record()
+}
+
+func (*createProjectAgentsDouble) ActOnStall(context.Context, store.Request, *webv1.ActOnStalledWorkRequest) (*webv1.ActOnStalledWorkResponse, error) {
+	return &webv1.ActOnStalledWorkResponse{}, nil
+}
+
+func (*createProjectAgentsDouble) ResumePausedAgents(_ context.Context, _ *store.Tx, _, _ string, clear func() error) error {
+	return clear()
+}
+
 // StopProjectAgents records the stop in the supplied transaction, so a refused write undoes it.
 func (*createProjectAgentsDouble) StopProjectAgents(ctx context.Context, tx *store.Tx, projectID string) error {
 	_, err := tx.Exec(ctx, "INSERT INTO project_test_stops (project_id) VALUES ($1)", projectID)

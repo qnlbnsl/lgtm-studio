@@ -76,6 +76,9 @@ func listProjects(ctx context.Context, tx *store.ReadTx) ([]*webv1.Project, erro
 		if err := attachModelRevision(ctx, tx, p); err != nil {
 			return nil, err
 		}
+		if err := attachPauseAndStall(ctx, tx, p); err != nil {
+			return nil, err
+		}
 		if p.Run, err = workflow.ProjectRun(ctx, tx, p.Id); err != nil {
 			return nil, err
 		}
@@ -94,6 +97,9 @@ func loadProject(ctx context.Context, tx *store.ReadTx, id string) (*webv1.Proje
 	}
 	if err == nil {
 		err = attachDiscovery(ctx, tx, project)
+	}
+	if err == nil {
+		err = attachPauseAndStall(ctx, tx, project)
 	}
 	if err == nil {
 		project.Run, err = workflow.ProjectRun(ctx, tx, id)

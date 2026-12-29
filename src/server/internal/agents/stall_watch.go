@@ -12,6 +12,7 @@ import (
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -193,7 +194,7 @@ SELECT a.machine_id FROM agents a WHERE ($1::timestamptz IS NULL OR true) AND ` 
 	args := []any{now}
 	if s.WorkerBoard != nil {
 		arms = append(arms, "\nSELECT a.machine_id"+unfiledWork)
-		if s.requests.AskOwner != nil {
+		if s.requests.Supervised {
 			arms = append(arms, "\nSELECT DISTINCT machine_id FROM work_recoveries", "\nSELECT DISTINCT machine_id FROM ("+recoveryWork+") candidates")
 		}
 	}
@@ -270,7 +271,7 @@ func crashCandidates(at string, enabled bool) string {
 		condition += " OR " + recentCrash(at)
 	}
 	return `a.state = 'failed' AND a.failure_reason = 'process_ended' AND NOT a.holds_folder
-    AND a.resume_mark IS NULL AND ` + undecidedStart + " AND (" + condition + ")"
+    AND a.resume_mark IS NULL AND NOT ` + projects.PausedAgent("a") + ` AND ` + undecidedStart + " AND (" + condition + ")"
 }
 
 // keepCrashMessages runs before the report clears the active turn. Only a
@@ -629,12 +630,16 @@ ORDER BY t.id`, machineID, checkedAt, rules.assigned.Microseconds(),
 		return err
 	}
 	return sweepEach(ctx, tx, "assigned work", tasks, func(t unstarted) string { return t.TaskID }, func(tx *store.Tx, task unstarted) error {
-		if s.WorkerBoard != nil && s.requests.AskOwner != nil {
+		if s.WorkerBoard != nil && s.requests.Supervised {
 			var sprint string
 			if err := tx.QueryRow(ctx, "SELECT sprint_id FROM tasks WHERE id=$1", task.TaskID).Scan(&sprint); err != nil {
 				return err
 			}
-			if wait, err := s.recoveryWait(ctx, tx, stalledWork{Sprint: sprint, Task: task.TaskID, Worker: task.HolderID}, checkedAt); err != nil || wait {
+			work := stalledWork{Kind: "task", Sprint: sprint, Task: task.TaskID, Worker: task.HolderID}
+			if waits, err := s.waitsOnPurpose(ctx, tx, work, checkedAt); err != nil || waits {
+				return err
+			}
+			if wait, err := s.recoveryWait(ctx, tx, work, checkedAt); err != nil || wait {
 				return err
 			}
 		}
@@ -754,7 +759,7 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 	}
 	gateClosed := false
 	return sweepEach(ctx, tx, "crashed program", agents, func(a crashed) string { return a.ID }, func(tx *store.Tx, agent crashed) error {
-		if s.WorkerBoard != nil && s.requests.AskOwner != nil {
+		if s.WorkerBoard != nil && s.requests.Supervised {
 			// Recovery alone owns an unstarted claim. Crash recovery may
 			// continue a saved session only if that work can still run.
 			var sprint, task string
@@ -846,7 +851,9 @@ INSERT INTO agent_crash_restarts (agent_id, failed_start_id, at, resumed_start_i
 	})
 }
 
-const protectImportTeam = `    AND NOT EXISTS (SELECT FROM sprints sp JOIN projects project ON project.id=sp.project_id
+// protectImportTeam keeps the team of a submitted deliverable, and a team whose work waits on purpose.
+const protectImportTeam = `    AND NOT EXISTS (SELECT FROM work_waits ww WHERE ww.sprint_id = ANY(tm.sprint_ids))
+    AND NOT EXISTS (SELECT FROM sprints sp JOIN projects project ON project.id=sp.project_id
         WHERE sp.id=ANY(tm.sprint_ids) AND sp.project_id=tm.project_id AND sp.phase_id IN ('verify','collect')
         AND project.import_request_id IS NOT NULL AND NOT project.deleted AND NOT project.archived)
 `

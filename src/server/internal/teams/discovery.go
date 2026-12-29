@@ -12,6 +12,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
@@ -359,7 +360,7 @@ func SettleDiscovery(ctx context.Context, db *store.Store) error {
 	var resting []rest
 	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		rows, err := tx.Query(ctx, `SELECT a.id,a.state FROM projects p JOIN project_stages s ON s.project_id=p.id JOIN agents a ON a.id=p.lead_agent_id
- WHERE p.kind='import' AND s.phase_id='define' AND NOT p.deleted AND NOT p.archived AND a.state IN ('idle','failed','stopped') AND a.sign_in_renewal IS NULL
+ WHERE p.kind='import' AND s.phase_id='define' AND NOT p.deleted AND NOT p.archived AND a.state IN ('idle','failed','stopped') AND a.sign_in_renewal IS NULL AND NOT `+projects.PausedAgent("a")+`
  AND EXISTS(SELECT 1 FROM import_discovery d WHERE d.project_id=p.id AND d.part<>'architecture' AND d.state='pending')
  AND NOT EXISTS(SELECT 1 FROM thread_items i WHERE i.agent_id=a.id AND i.turn=a.last_turn AND i.kind='note' AND i.note_kind IN ($1,$2))`,
 			int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_NO_USAGE_LEFT), int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_SIGNED_OUT))

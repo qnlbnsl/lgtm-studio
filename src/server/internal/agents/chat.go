@@ -163,6 +163,11 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 		if err != nil {
 			return "", err
 		}
+		if paused, err := startsPaused(ctx, tx, agent.ProjectId, *c.parent, false); err != nil {
+			return "", err
+		} else if paused {
+			return "", projects.ErrPaused
+		}
 		agent.PermissionLevel, err = passedLevel(ctx, tx, *c.parent)
 		if err != nil {
 			return "", err

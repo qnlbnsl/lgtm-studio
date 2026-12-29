@@ -32,7 +32,7 @@ func PrepareImportReview(ctx context.Context, tx *store.Tx, lead, subject string
 	var busy bool
 	err := tx.QueryRow(ctx, `
  SELECT s.id,s.project_id,s.goal,o.number,o.text,coalesce(s.repair_reviewer_id,''),EXISTS(SELECT 1 FROM import_reviews r JOIN agents a ON a.id=r.worker_id
- WHERE r.sprint_id=s.id AND a.state NOT IN ('stopped','failed'))
+ WHERE r.sprint_id=s.id AND (a.state NOT IN ('stopped','failed') OR a.resume_mark IS NOT NULL))
  FROM projects p JOIN teams t ON t.project_id=p.id
  JOIN sprints s ON s.project_id=p.id AND s.id=ANY(t.sprint_ids)
  JOIN sprint_outputs o ON o.sprint_id=s.id AND o.number=(SELECT max(number) FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='collect')

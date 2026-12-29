@@ -36,7 +36,7 @@ func testImportTakeover(t *testing.T, endedBeforeReview bool) {
 ALTER TABLE projects ADD COLUMN import_deliverables text, ADD COLUMN archived boolean DEFAULT false;
 UPDATE projects SET import_request_id='import',import_deliverables='["Record the entry point"]' WHERE id='p1';
 DELETE FROM project_stages WHERE project_id='p1';
-ALTER TABLE agents ADD COLUMN branch text, ADD COLUMN holds_folder boolean DEFAULT false, ADD COLUMN resume_mark text;
+ALTER TABLE agents ADD COLUMN branch text, ADD COLUMN holds_folder boolean DEFAULT false;
 UPDATE agents SET role='team_lead' WHERE id='builder-1';
 UPDATE agents SET started_by_agent_id='builder-1', branch='previous-work',state='working' WHERE id='builder-2';
 INSERT INTO agents VALUES
