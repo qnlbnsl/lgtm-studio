@@ -1,4 +1,121 @@
 {
+  "stall.label": "Stalled work",
+  "stall.since": "Stalled since {time}",
+  "stall.count_since": {
+    "one": "{count} stalled since {time}",
+    "other": "{count} stalled since {time}"
+  },
+  "stall.word": "Stalled",
+  "stall.bell": {
+    "one": "{project} · {count} stalled",
+    "other": "{project} · {count} stalled"
+  },
+  "stall.bell_count": {
+    "one": "{count} project stalled",
+    "other": "{count} projects stalled"
+  },
+  "stall.show": "Show the stalled work",
+  "stall.hide": "Hide the stalled work",
+  "stall.cause.agent_stopped": "{agent} stopped without a result",
+  "stall.cause.no_result": "{agent} filed no result",
+  "stall.cause.no_reviewer": "No reviewer",
+  "stall.cause.lead_idle": "{agent} is idle",
+  "stall.cause.folder_held": "{agent} errored and holds its folder",
+  "stall.cause.browser_offline": "Review browser offline on {machine}",
+  "stall.cause.runner_offline": "{machine} is offline",
+  "stall.action.agent_stopped": "Start new agent",
+  "stall.action.no_reviewer": "Start reviewer",
+  "stall.action.lead_idle": "Wake {agent}",
+  "stall.action.folder_held": "Resume {agent}",
+  "stall.action.machines": "Open Machines",
+  "stall.action.wait": "Let it wait",
+  "stall.action.wait_all": "Let all wait",
+  "pause.label": "Pause",
+  "pause.project": "Pause project",
+  "pause.import": "Pause import",
+  "pause.pausing": "Pausing",
+  "pause.since": "Paused since {time}",
+  "pause.word": "Paused",
+  "pause.agent": "{name} is paused",
+  "pause.stopped": {
+    "one": "{count} agent stopped",
+    "other": "{count} agents stopped"
+  },
+  "pause.stopped_of": {
+    "one": "{stopped} of {count} agent stopped",
+    "other": "{stopped} of {count} agents stopped"
+  },
+  "pause.offline": "{machine} is offline",
+  "pause.resume": {
+    "one": "Resume {count} agent",
+    "other": "Resume {count} agents"
+  },
+  "team_run.finished": "Finished",
+  "team_run.on_hold": "On hold",
+  "team_run.until": "until {work} is done",
+  "team_run.since": "since {time}",
+  "team_run.state": "State",
+  "reviews.team": "Reviews",
+  "reviews.state.queued": "Queued",
+  "reviews.state.running": "Reviewing",
+  "reviews.state.accepted": "Accepted",
+  "reviews.state.rejected": "Rejected",
+  "reviews.round": "Round {round}",
+  "kept.title": "Failed before this change",
+  "kept.line": {
+    "one": "{count} test failed before this change",
+    "other": "{count} tests failed before this change"
+  },
+  "kept.base": "Base commit",
+  "kept.base_run": "Run on the base commit",
+  "kept.run": "Run of this task",
+  "import_plan.of_steps": "of all four steps",
+  "import_plan.step.built": "Built",
+  "import_plan.step.checked": "Checked automatically",
+  "import_plan.step.reviewed": "Reviewed",
+  "import_plan.step.delivered": "Delivered",
+  "import_plan.count": "<b>{done}</b> of {total} {unit}",
+  "import_plan.short": "<b>{done}</b>/{total}",
+  "import_plan.unit.screens": {
+    "one": "screen",
+    "other": "screens"
+  },
+  "import_plan.unit.components": {
+    "one": "component state",
+    "other": "component states"
+  },
+  "import_plan.unit.tests": {
+    "one": "test",
+    "other": "tests"
+  },
+  "import_plan.unit.documents": {
+    "one": "document",
+    "other": "documents"
+  },
+  "import_plan.unit.deliverables": {
+    "one": "deliverable",
+    "other": "deliverables"
+  },
+  "import_plan.running": "Running now",
+  "import_plan.next": "Next",
+  "import_plan.last": "Finished last",
+  "import_plan.unit.states": {
+    "one": "state",
+    "other": "states"
+  },
+  "import_plan.waiting": {
+    "one": "{count} waiting",
+    "other": "{count} waiting"
+  },
+  "import_plan.drawing": "Drawing",
+  "import_plan.drawing_waits": "Waiting for the drawing",
+  "import_plan.drawing_now": "In the drawing now",
+  "import_plan.drawing_last": "Last in the drawing",
+  "import_plan.deliverable": "Deliverable",
+  "import_plan.more": {
+    "one": "{count} more",
+    "other": "{count} more"
+  },
   "creation.title": "Create a new repository",
   "creation.import": "Import an existing repository",
   "creation.clean": "Start clean",
@@ -1046,6 +1163,7 @@
   "import_center.status.complete": "Import complete",
   "import_center.status.partial": "Partial import",
   "import_center.status.stopped": "Import stopped",
+  "import_center.status.paused": "Import paused",
   "import_center.status.waits": "Import waits",
   "import_center.stopped.by_owner": "The import lead was stopped on {machine}.",
   "import_center.stopped.stopping": "The import lead is stopping on {machine}.",

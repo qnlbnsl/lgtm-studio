@@ -331,6 +331,8 @@ export interface State {
   gitUi: GitUi;
   notifications: Notification[];
   usage: UsageState;
+  /** Stalled work, pauses, reviews and progress, by the project. */
+  runs?: Record<Id, import('./project-run').ProjectRun>;
  
 }
 

@@ -10,6 +10,10 @@ import { ReviewDeliverables } from './review-deliverables';
 import { buildProgress, type Asset, type MeasureRow, type Overall, type ProgressItem, type ProgressGroup, type Step } from './progress-model';
 import { progressInputOf } from './progress-input';
 import { useServerProgress } from './progress-server';
+import { runOf } from '../../project-run';
+import { resultRoute } from '../../data';
+import { parseRoute } from '../../lib';
+import { PlanByDeliverable, PlanByTime } from './plan';
 import '../../css/import-progress.css';
 
 const GROUP_ICON = { needs: 'triangle-alert', running: 'loader-circle', unresolved: 'circle-alert', done: 'circle-check', left: 'circle-dot' } as const;
@@ -19,7 +23,7 @@ const b = (c: unknown) => <b>{c as string}</b>;
 /** The rest of the work goes on while one part waits, so a measured import keeps its percentage and marks the wait. */
 export function ImportPercentage({ s, project, waits }: Pick<StepProps, 's' | 'project'> & { waits?: string }) {
   const input = progressInputOf(s, project, useServerProgress(s, project));
-  const pct = buildProgress(input).overall?.pct;
+  const pct = runOf(s, project.id).plan?.pct ?? buildProgress(input).overall?.pct;
   if (!waits) return <>{pct === undefined ? t('import_center.status.active') : pct + '%'}</>;
   if (pct === undefined) return <span title={waits}>{t('chats.waiting')}</span>;
   return <span class="ip-waits" title={waits}><span role="img" aria-label={waits}><Icon name={GROUP_ICON.needs} size={12} /></span>{pct}%</span>;
@@ -29,6 +33,17 @@ export function ProgressStep({ s, project, blockedSprints }: StepProps & { block
   const input = progressInputOf(s, project, useServerProgress(s, project));
   const { groups, overall, loading, decision } = buildProgress(input, blockedSprints);
   const extras = groups.flatMap(group => group.items).filter(item => item.capability && item.component);
+  const plan = runOf(s, project.id).plan;
+  if (plan) {
+    const button = <ReviewDeliverables project={project} />;
+    // Two layouts until the owner has chosen one.
+    const second = parseRoute().query.get('plan') === '2';
+    const kept = groups.filter((g) => g.id === 'needs' || g.id === 'left');
+    return <section class="ic-progress plan" aria-label={t('import_center.progress.title')}>
+      {second ? <PlanByDeliverable plan={plan} button={button} to={resultRoute(project.id)} /> : <PlanByTime plan={plan} button={button} />}
+      {kept.map((g) => <Group key={g.id} g={g} />)}
+    </section>;
+  }
   return <section class="ic-progress" aria-label={t('import_center.progress.title')}>
     {overall && <OverallCard o={overall} extras={extras} />}
     <div class="ip-scope">

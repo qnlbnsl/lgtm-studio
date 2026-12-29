@@ -1,3 +1,6 @@
+import { PauseButton, ProjectNotices, teamWord } from './screens/project-notices';
+import { pausedAgent, runOf } from './project-run';
+import { ReviewMark } from './screens/import-center/plan';
 import { activityLabel, projectActivity, type Activity } from './project-activity';
 import { pageHost } from './server/address';
 import { ChatScope, ChatState } from '@lgtm/api/chats';
@@ -21,7 +24,7 @@ import { holdSideSlot, setSideSlot } from './side-slot';
 import {
   emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, ownerDecisions, pendingProposals, agentStatus, projectStatus,
   KIND_LABEL, requestLabel, routeForRequest, routeForAgent, byId, selectHarnessCatalog, MAIN, isMain,
-  agentTerminalPlace, stageWord,
+  agentTerminalPlace, stageWord, resultRoute,
 } from './data';
 import * as act from './actions';
 import { Avatar, Menu, DialogHost, Toasts, Resizer, Tabs, Kbd, Empty, NotConnected, PAGE_NAMES, installRowTips, type TabItem } from './ui';
@@ -120,6 +123,7 @@ function workerTreeState(s: State, worker: ReturnType<typeof projectWorkers>[num
   const waiting = answerableRequests(s, { agent: worker.id }).length;
   // A worker whose program waits at a dialog shows as the roster shows it (issue 1931).
   const dialog = worker.dialog !== undefined && worker.state !== 'stopped' && worker.state !== 'failed';
+  if (pausedAgent(s, worker)) return { state: tx('pause.word'), tone: null };
   return waiting ? { state: tx('permissions.tree.count_requests', { count: waiting }), tone: 'warn' }
     : dialog ? { state: KIND_LABEL.question, tone: 'warn' }
     : { state: waitingWord(worker) ?? workerStateWord(worker), tone: worker.state === 'failed' ? 'error' : null };
@@ -246,20 +250,26 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
           // with its lead and the lead's workers under it, and the project lead's workers stay beside the lead.
           const teams = teamsOf(s, p.id).filter((t) => t.lead !== p.lead);
           const inTeamRow = new Set(teams.map((t) => t.id));
+          const run = runOf(s, p.id); const stalled = !!run.stalls?.length;
+          // The reviewers of an import are a team of their own, with one row for each reviewed deliverable.
+          const reviews = run.reviews ?? []; const reviewing = new Set(reviews.map((r) => r.agent)); const rk2 = 'reviews:' + p.id;
           return <div key={p.id}>
-            <TreeRow activity={activity.projects.get(p.id)} kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} {...mainLink} current={projectSelected} label={p.name} icon={null} state={importing ? <ImportTreeState s={s} project={p} /> : ps.n ? ps.n : <span class="faint">{stageWord(p.stage)}</span>} tone={(importing ? importWaits(s, p) : ps.n) ? 'warn' : null} action={<button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={pinned.includes(p.id) ? tx('app.project_tree.unpin_label', { name: p.name }) : tx('app.project_tree.pin_label', { name: p.name })} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
+            <TreeRow activity={activity.projects.get(p.id)} kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} {...mainLink} current={projectSelected} label={p.name} icon={null} state={run.pause ? <span class="tree-mark"><Icon name="pause" size={11} />{tx('pause.word')}</span>
+              : stalled ? <span class="tree-mark" title={tx('stall.word')}><Icon name="triangle-alert" size={12} />{ps.n || tx('stall.word')}</span>
+              : importing ? <ImportTreeState s={s} project={p} /> : ps.n ? ps.n : <span class="faint">{stageWord(p.stage)}</span>} tone={!run.pause && (stalled || (importing ? importWaits(s, p) : ps.n)) ? 'warn' : null} action={<button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={pinned.includes(p.id) ? tx('app.project_tree.unpin_label', { name: p.name }) : tx('app.project_tree.pin_label', { name: p.name })} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
                 <Icon name={pinned.includes(p.id) ? 'pin-off' : 'pin'} size={13} />
               </button>} />
             {popen && <div class="tree-children" style="--guide:27px">
-              <TreeRow kind="agent" depth={2} {...(importing ? { to: `/p/${p.id}/conversation/${lead.id}` } : mainLink)} current={active === lead.id} icon={<Avatar agent={lead} s={s} size="sm" />} label={leadLabel} title={leadLabel + ' · ' + agentRunsLine(s, lead)} state={ls.tone ? ls.word.replace('Waiting on ', '') : null} tone={ls.tone} />
-              {projectWorkers(s, p).filter((worker) => !inTeamRow.has(worker.team ?? '')).map((worker) => <ServerWorkerRow key={worker.id} s={s} worker={worker} depth={2}
+              <TreeRow kind="agent" depth={2} {...(importing ? { to: `/p/${p.id}/conversation/${lead.id}` } : mainLink)} current={active === lead.id} icon={<Avatar agent={lead} s={s} size="sm" />} label={leadLabel} title={leadLabel + ' · ' + agentRunsLine(s, lead)} state={run.pause ? pausedAgent(s, lead) ? tx('pause.word') : null : ls.tone ? ls.word.replace('Waiting on ', '') : null} tone={run.pause ? null : ls.tone} />
+              {projectWorkers(s, p).filter((worker) => !inTeamRow.has(worker.team ?? '') && !reviewing.has(worker.id)).map((worker) => <ServerWorkerRow key={worker.id} s={s} worker={worker} depth={2}
                 current={inProject && route.parts[2] === 'conversation' && route.parts[3] === worker.id} />)}
               {teams.map((t) => {
                 const owner = t.lead ? agentOf(s, t.lead) : agentsOfTeam(s, t.id).find((a) => a.role === 'team-lead');
                 const link = owner?.role === 'team-lead' && owner.project === p.id ? leadLink(owner.id) : undefined;
-                const tk = 'team:' + t.id; const topen = s.expanded[tk] ?? false; const tn = answerableRequests(s, { team: t.id }).length;
+                const team = run.teams?.[t.id]; const tk = 'team:' + t.id; const topen = s.expanded[tk] ?? false; const tn = answerableRequests(s, { team: t.id }).length;
                 return <div key={t.id}>
-                  <TreeRow activity={activity.teams.get(t.id)} kind="team" depth={2} open={topen} onToggle={() => act.toggleExpanded(tk)} {...(link || { to: `/p/${p.id}/team/${t.id}` })} current={link ? !topen && active === owner?.id : inProject && route.parts[2] === 'team' && route.parts[3] === t.id} icon={<Icon name="users" size={13} class="faint" />} label={teamName(t)} state={!topen && tn ? tn : null} tone="warn" />
+                  <TreeRow activity={activity.teams.get(t.id)} kind="team" depth={2} open={topen} onToggle={() => act.toggleExpanded(tk)} {...(link || { to: `/p/${p.id}/team/${t.id}` })} current={link ? !topen && active === owner?.id : inProject && route.parts[2] === 'team' && route.parts[3] === t.id} icon={<Icon name="users" size={13} class="faint" />} label={teamName(t)} title={team?.hold ? teamName(t) + ' · ' + tx('team_run.on_hold') + ' ' + tx('team_run.until', { work: team.hold.until }) : undefined}
+                    state={!topen && tn ? tn : team?.finished ? <span class="tree-mark"><Icon name="check" size={11} class="success-text" />{teamWord(team)}</span> : teamWord(team)} tone={!topen && tn ? 'warn' : null} />
                   {topen && <div class="tree-children" style="--guide:41px">
                     {agentsOfTeam(s, t.id).map((a) => {
                     const agentLink = a.role === 'team-lead' ? leadLink(a.id) : undefined;
@@ -269,6 +279,17 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
                   </div>}
                 </div>;
               })}
+              {reviews.length > 0 && <div>
+                <TreeRow kind="team" depth={2} open={s.expanded[rk2] ?? false} onToggle={() => act.toggleExpanded(rk2)} to={resultRoute(p.id)} current={false}
+                  icon={<Icon name="eye" size={13} class="faint" />} label={tx('reviews.team')} />
+                {s.expanded[rk2] && <div class="tree-children" style="--guide:41px">
+                  {[...reviews].sort((a, b) => a.deliverable.number - b.deliverable.number).map((r) => { const a = agentOf(s, r.agent);
+                    return <TreeRow key={r.deliverable.number} kind="agent review" depth={3} to={a ? routeForAgent(s, a) : resultRoute(p.id)} current={active === r.agent}
+                      icon={<span class="tree-num num">{r.deliverable.number}</span>} label={r.deliverable.title}
+                      title={[r.deliverable.number + ' ' + r.deliverable.title, a?.name, r.round > 1 && tx('reviews.round', { round: r.round })].filter(Boolean).join(' · ')}
+                      state={<ReviewMark state={r.state} paused={!!run.pause && !!a && pausedAgent(s, a)} />} tone={r.state === 'rejected' ? 'warn' : null} />; })}
+                </div>}
+              </div>}
             </div>}
           </div>;
         })}
@@ -519,9 +540,15 @@ function Bell({ s }: { s: State }) {
   });
   const waits = [...requestWaits, ...dialogWaits].sort((x, y) => x.at - y.at).map((w) => w.entry);
   const shownWaits = [...requestWaits.slice(0, 6), ...dialogWaits].sort((x, y) => x.at - y.at).map((w) => w.entry);
-  const count = lost.length + waits.length + failed.length + usage.length + reviews.entries.length + testBell.entries.length + repositoryFiles.length + signIns.length;
+  // One entry for each project with stalled work, however many pieces it has.
+  const stalls = s.projects.filter((p) => !p.archived && !runOf(s, p.id).pause && runOf(s, p.id).stalls?.length).map((p) => {
+    const list = runOf(s, p.id).stalls!;
+    return { id: 'stall:' + p.id, label: tx('stall.bell', { count: list.length, project: p.name }), hint: ago(Math.min(...list.map((x) => x.since)), now), onSelect: () => go('/p/' + p.id) };
+  });
+  const count = stalls.length + lost.length + waits.length + failed.length + usage.length + reviews.entries.length + testBell.entries.length + repositoryFiles.length + signIns.length;
   const openLabel = waits.length ? tx('app.bell.count_open_requests', { count: waits.length }) : tx('app.bell.no_open_requests');
   const label = [
+    stalls.length && tx('stall.bell_count', { count: stalls.length }),
     lost.length && tx('app.bell.agents_lost_in_count_projects', { count: lost.length }),
     failed.length && tx('app.bell.count_errored_requests', { count: failed.length }),
     usage.length && tx('usage.live.bell_accounts_near_limit', { count: usage.length }),
@@ -537,6 +564,7 @@ function Bell({ s }: { s: State }) {
     trigger={<><Icon name="bell" size={16} />{count > 0 && <span class={cx('count', lost.length || failed.length || signIns.length ? 'error' : 'warn')}>{count}</span>}</>}
     items={[
       ...lost,
+      ...stalls,
       ...signIns.map(({ id, label, hint, onSelect }) => ({ id, label, hint, onSelect })),
       ...failed,
       ...usage,
@@ -598,6 +626,7 @@ function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project
       && project.importDiscovery?.some(part => part.part === 'architecture' && (part.state === 'mapped' || part.state === 'reused'))
       && importNavigation(s, project, route.parts[3]).shown === 'products'
       && <span class="badge success"><Icon name="circle-check" size={12} />{tx('import_center.discover.complete')}</span>}
+    {project && !isMain(project) && <PauseButton s={s} project={project} />}
     <Bell s={s} />
     <Slot name="topbar.connection" s={s} route={route} fallback={<Live s={s} />} />
   </header>;
@@ -634,8 +663,8 @@ const realView = (tab: string, rest: string[], project: Project) => {
 const REAL_TABS = ['end-result', 'center', 'board', 'questions', 'status', 'message-board', 'agents', 'actions', 'design', 'files', 'git', 'settings'];
 
 // `column` takes the place of the agent's conversation, such as the start of a repository agent that does not exist yet.
-function RealProjectShell({ s, lead, column, label, route, home, tabrow, flush, list = false, children }: {
-  s: State; lead?: Agent | undefined; column?: ComponentChildren; label?: string; route: Route; home: boolean; tabrow: ComponentChildren; flush: boolean;
+function RealProjectShell({ s, lead, column, label, route, home, tabrow, notice, flush, list = false, children }: {
+  s: State; lead?: Agent | undefined; column?: ComponentChildren; label?: string; route: Route; home: boolean; tabrow: ComponentChildren; notice?: ComponentChildren; flush: boolean;
   list?: boolean; children: ComponentChildren;
 }) {
   const scope = server.captureSession();
@@ -687,6 +716,7 @@ function RealProjectShell({ s, lead, column, label, route, home, tabrow, flush, 
   }, [resizable]);
   return <div ref={root} class={cx('mc', narrow && 'narrow', narrow && browser && talk && 'browser-split')}>
     {tabrow}
+    {notice}
     <div ref={cols} class={cx('mc-cols', !both && 'solo')} style={resizable && s.prefs.talkWidth ? { '--talk-w': s.prefs.talkWidth + 'px' } : undefined}>
       {talk && <section ref={talkEl} class="mc-talk" aria-label={viewSide ? viewSide.label : label ?? lead?.name}>
         {viewSide ? <div key={viewSide.id} class="mc-side-slot" ref={setSideSlot} />
@@ -754,7 +784,7 @@ function ImportWorkspace({ s, project, path, tabs, navigation, children }: {
         <Tabs tabs={tabs} current="center" base={`/p/${project.id}/`} />
         <ImportSteps navigation={navigation} />
       </nav>
-    }>{children}</ProjectShell>
+    } notice={<ProjectNotices s={s} project={project} />}>{children}</ProjectShell>
   </div></div>;
 }
 
@@ -875,6 +905,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
         </a>}
         <Tabs tabs={tabs} current={tab === 'chats' ? tab : null} base={`/p/${project.id}/`} />
       </nav>
+      <ProjectNotices s={s} project={project} />
       <div class="view-body" style="overflow:hidden;display:flex;flex-direction:column">
         {withServerTerm(tab === 'chats'
           ? <ChatsPage key={project.id} s={s} lead={lead} parent={{ scope: ChatScope.PROJECT, projectId: project.id }} project={project} route={route} />
@@ -943,7 +974,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     const talkTo = serverAgentDetails || (side && side.role === 'team-lead' ? side : lead);
     const column = serverAgentDetails && <ChatTab s={s} project={project} agentId={serverAgentDetails.id} route={route} />;
     return <div class="workspace"><div class="view">
-      <RealProjectShell s={s} lead={talkTo} column={column} route={route} home={home} flush={fill || serverTerm} list={!!realPage && (tab === 'message-board' || tab === 'questions') || serverCode} tabrow={<nav class="tabrow"
+      <RealProjectShell s={s} notice={<ProjectNotices s={s} project={project} />} lead={talkTo} column={column} route={route} home={home} flush={fill || serverTerm} list={!!realPage && (tab === 'message-board' || tab === 'questions') || serverCode} tabrow={<nav class="tabrow"
         aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
         <TalkToggle s={s} home={home} locked={false} {...(importing && { who: tx('import_center.lead') })} {...(talkTo.id !== lead.id && { who: talkTo.name, short: talkTo.name })} />
         {!importing && !serverAgentDetails && <TalkPick s={s} project={project} current={talkTo} />}

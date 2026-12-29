@@ -1,3 +1,5 @@
+import { pausedAgent, runOf } from '../project-run';
+import { DeliverableTag } from './import-center/plan';
 import { VoiceButton, voiceLevelFor } from './lead-voice';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
@@ -312,15 +314,19 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
   const statements = importProject && proposal !== undefined ? projectStage(importProject.id)?.endResult?.statements : undefined;
   const pending = statements?.find(x => x.number === proposal && x.pending);
   const summary = pending && statements ? proposalSummary(pending, amendmentOf(pending, statements)) : undefined;
+  const run = runOf(s, agent.project);
+  const tag = pending && run.deliverables?.[pending.number];
+  const paused = pausedAgent(s, agent);
+  const hold = agent.role === 'team-lead' && agent.team ? run.teams?.[agent.team]?.hold : undefined;
   const awaitingDecision = (retry || proposal !== undefined) && !wait && !working && !starting && !actions.sending && !stopping && !disconnected && record?.state === AgentState.IDLE;
-  const word = awaitingDecision ? tx('chats.waiting') : disconnected ? tx('terminal.terminal_tab.disconnected')
+  const word = paused ? tx('pause.word') : hold && !working ? tx('team_run.on_hold') + ' ' + tx('team_run.until', { work: hold.until }) : awaitingDecision ? tx('chats.waiting') : disconnected ? tx('terminal.terminal_tab.disconnected')
     : stopping ? progress
     : starting ? tx('mission.state_word.starting')
     : actions.sending ? tx('messages.roster.sending')
     : request && request.kind === 'question' ? tx('chats.waiting')
     : progress ?? stateWord(record, agent);
   const unconfirmed = tool !== undefined && record?.state === AgentState.IDLE;
-  const composerState = { ...s, agents: s.agents.map((a) => a.id === agent.id ? shown : a) };
+  const composerState = { ...s, agents: s.agents.map((a) => a.id === agent.id ? paused ? agent : shown : a) };
   const retained = retainedAgent(scope, agent.id)?.agent;
   useSignIns(retained?.signInId ? scope : null);
   const interactive = retained?.runMode === RunMode.INTERACTIVE;
@@ -409,7 +415,8 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
     {!readOnly && !hideComposer && summary && pending && importProject &&
       <section class="chat-decision" aria-label={tx('chat.real_agent_thread.proposal_pending', { pending: pending.number })} aria-live="polite">
         <div class="row">
-          <strong class="grow">{tx('chat.real_agent_thread.proposal_pending_2', { pending: pending.number }) + ' '}{tx('chats.waiting')}</strong>
+          {tag ? <><DeliverableTag d={tag} /><strong class="grow">{tx('chats.waiting')}</strong></>
+            : <strong class="grow">{tx('chat.real_agent_thread.proposal_pending_2', { pending: pending.number }) + ' '}{tx('chats.waiting')}</strong>}
           {proposals.length > 1 && <button type="button" class="btn sm" onClick={() => selectProposal(proposals[(index + 1) % proposals.length])}>
             {tx('chat.real_agent_thread.next_index_proposals', { index: index + 1, proposals: proposals.length })}
           </button>}

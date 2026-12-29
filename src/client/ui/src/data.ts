@@ -257,10 +257,15 @@ export function ownerDecisions(s: State, project?: Id): Request[] {
   })));
   const proposals = s.projects.flatMap(p => project && p.id !== project ? [] : pendingProposals(s, p).map((number): Request => ({
     id: `proposal:${p.id}:${number}`, project: p.id, agent: p.lead, kind: 'approval', status: 'open',
-    title: `Review proposal ${number}`, proposalNumber: number, createdAt: 0,
+    title: deliverableLabel(s, p.id, number) ?? `Review proposal ${number}`, proposalNumber: number, createdAt: 0,
   })));
   return [...retries, ...proposals, ...requests];
 }
+/** The number and the short title of the deliverable that a statement names, in the words of the approval. */
+const deliverableLabel = (s: State, project: Id, statement: number): string | undefined => {
+  const d = s.runs?.[project]?.deliverables?.[statement];
+  return d && `${d.number} · ${d.title}`;
+};
 // ---- moving a sprint between lanes ---------------------------------------------
 export const requestsOfSprint = (s: State, sid: Id): ServerRequest[] => { const ids = new Set<Id | undefined>(tasksOfSprint(s, sid).map((t) => t.id)); return s.requests.filter((r) => r.status === 'open' && (r.sprint === sid || ids.has(r.task))); };
 
