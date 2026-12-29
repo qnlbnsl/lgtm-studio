@@ -238,7 +238,7 @@ func readReviewedInterface(ctx context.Context, q querier, project, sprint strin
 		fmt.Fprintf(&problems, "\nand %d more states that did not pass.", failed-maxResultProblems)
 	}
 	out.problems = problems.String()
-	out.summary += fmt.Sprintf(" Studio compared each captured frame with the drawing and followed its prototype links. Of these states %d are drawn, %d have a check of the current drawing, %d passed, %d have open picture differences and %d have link problems. read_design_record kind interface returns the result of each state with its stored reason after the declaration. This record is the evidence for matching frames and prototype links, so you need no other tool for them. A later edit can invalidate a check of a state or its master. A captured state without a current check is no finding against this team, because the Import lead checks every state on the final drawing.",
+	out.summary += fmt.Sprintf(" Studio compared each captured frame with the drawing and followed its prototype links. Of these states %d are drawn, %d have a check of the current drawing, %d passed, %d have open picture differences and %d have link problems. read_design_record kind interface returns the result of each state with its stored reason after the declaration. This record is the evidence for matching frames and prototype links, so you need no other tool for them. A later edit can invalidate a check of a state or its master. A captured state without a current check is no finding against this team. The Import lead checks only the states that still lack a valid pass on the registered drawing.",
 		drawn, checked, passed, open, links)
 	return out, nil
 }
