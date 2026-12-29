@@ -536,3 +536,19 @@ Each entry in `links` names one unique `layer_name` on the page or one placed co
 The server saves each screen’s entire list together and returns the source and destination nodes in request order.
 The website contract stays at revision 4.
 The rules are the same in every deployment mode.
+
+### Import progress and deliverable numbers
+
+On 2026-12-29, field 5 of `WriteEndResultResult` gave the import lead the number and short title of each deliverable.
+Fields 13 and 14 of `Statement` give the website the same pair for chat references and approvals.
+An amendment names the original deliverable and keeps its own statement number for the decision.
+A request to use the same vendor for an import review names the submitted sprint and its statement.
+
+Fields 11 to 13 of `GetImportProgressResponse` separate independent reviews, delivery and drawing work from automatic checks.
+A review has one row per sprint, even when another reviewer must take over.
+Field 102 of `Agent` groups these rows in the review team.
+The agent that started the reviewer still controls its work.
+The drawing list names the team, the current state or page, and the number processed.
+A finished entry shows the most recent completion.
+Only a complete import finishes the delivery step.
+These rules apply in every deployment mode.

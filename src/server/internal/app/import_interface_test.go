@@ -248,6 +248,19 @@ func (i *wholeImport) review(sprint, team string, screens []string) {
 	request.Task = "Open the preview without clicks first."
 	start := i.worker(request, nil)
 	message := start.GetStartAgent().GetGoal()
+	progress, err := i.work.GetImportProgress(i.t.Context(), projectRequest(&webv1.GetImportProgressRequest{ProjectId: i.project}, i.key()))
+	sqliteCheck(i.t, err)
+	n := slices.IndexFunc(progress.Msg.Reviews, func(r *webv1.ImportReviewProgress) bool { return r.SprintId == sprint })
+	if n < 0 {
+		i.t.Fatal("missing review", sprint)
+	}
+	r := progress.Msg.Reviews[n]
+	var label, sprintID string
+	var statement uint32
+	i.read("SELECT a.assignment_label,q.sprint_id,q.statement FROM agents a JOIN requests q ON q.id=$1 WHERE a.id=$2", []any{question, start.GetStartAgent().AgentId}, &label, &sprintID, &statement)
+	if label != fmt.Sprintf("%d. %s", r.Number, r.Title) || sprintID != sprint || statement != r.Number || r.ReviewerId != start.GetStartAgent().AgentId || r.TeamId != team || r.State != "running" || progress.Msg.Delivery != "queued" {
+		i.t.Fatal(label, sprintID, statement, r, progress.Msg.Delivery)
+	}
 	if !strings.Contains(message, "Required checks, assigned by Studio:") || strings.Count(message, request.Task) != 1 {
 		i.t.Fatal("The reviewer must receive Studio's checks and the lead's advice once.")
 	}

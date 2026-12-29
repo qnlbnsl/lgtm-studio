@@ -21,6 +21,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/attachments"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/checkouts"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -238,11 +239,12 @@ WHERE t.id = $1`, id, agentID).Scan(&sprint, &number, &title, &state, &holder)
 func statementReferenceLine(ctx context.Context, q machines.Querier, agentID string, number uint32) (string, error) {
 	var text string
 	var exclusion, removed, pending, dropped bool
+	var project string
 	err := q.QueryRow(ctx, `
-SELECT st.text, st.exclusion, st.removed, st.pending, st.dropped_by_owner
+SELECT st.text, st.exclusion, st.removed, st.pending, st.dropped_by_owner,st.project_id
 FROM end_result_statements st
 JOIN agents a ON a.id = $2 AND a.project_id = st.project_id
-WHERE st.number = $1`, int32(number), agentID).Scan(&text, &exclusion, &removed, &pending, &dropped)
+WHERE st.number = $1`, int32(number), agentID).Scan(&text, &exclusion, &removed, &pending, &dropped, &project)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", errReferenceUnknown
 	}
@@ -250,6 +252,13 @@ WHERE st.number = $1`, int32(number), agentID).Scan(&text, &exclusion, &removed,
 		return "", err
 	}
 	line := "\n- Statement " + strconv.FormatUint(uint64(number), 10)
+	items, err := board.ImportDeliverables(ctx, q, project)
+	if err != nil {
+		return "", err
+	}
+	if d := items[number]; d != nil {
+		line += ", deliverable " + strconv.Itoa(int(d.Number)) + ". " + d.Title
+	}
 	switch {
 	case removed:
 		line += ", removed"

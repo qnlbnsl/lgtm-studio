@@ -1,7 +1,7 @@
 // Match the scan and saved Extras cells by their repository path. A display
 // name alone is ambiguous when two packages have the same last directory.
 import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
-import type { LeftOutInput, MeasureId, MeasureInput, SprintInput } from './progress-model';
+import type { DrawingWork, Review, LeftOutInput, MeasureId, MeasureInput, SprintInput } from './progress-model';
 
 export type Capability = 'interface' | 'tests';
 export interface Cell { kind: Capability; component: string; timing: Timing }
@@ -18,6 +18,7 @@ export interface Part {
 export interface BuildWork { sprintId: string; component: string; tasks?: MeasureInput }
 export interface Decision { suites: readonly string[] }
 export interface Scope {
+  reviews?: readonly Review[]; delivery?: string; drawing?: readonly DrawingWork[];
   decision?: Decision;
   emptyScreenSprintIds?: readonly string[];
   parts: readonly Part[]; buildWork?: readonly BuildWork[]; estimates: Estimate[]; cells: Cell[]; leftOut: LeftOutInput[];

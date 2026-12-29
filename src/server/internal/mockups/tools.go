@@ -287,7 +287,22 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		}
 		return decideUI(ctx, tx, caller.repositoryID, caller.projectID, extras, tool.DecideUiRegion)
 	case *linkv1.CallToolRequest_CheckUiItem, *linkv1.CallToolRequest_CaptureUiPage:
-		return s.prepareUI(ctx, tx, caller, role, req, singleUIJob)
+		team, err := uiTeam(ctx, tx, caller, role)
+		if err != nil {
+			return nil, err
+		}
+		return s.prepareUI(ctx, tx, caller, role, req, func(ctx context.Context, work uiWork) (*linkv1.CallToolResponse, error) {
+			return singleUIJob(ctx, func(ctx context.Context) (*linkv1.CallToolResponse, error) {
+				call := &drawingCall{project: caller.projectID, agent: caller.agent, team: team, tool: "check_ui_item", key: req.GetCheckUiItem().GetKey(), running: true}
+				if capture := req.GetCaptureUiPage(); capture != nil {
+					call.tool, call.key = "capture_ui_page", capture.GetKey()
+				}
+				s.beginDrawing(call)
+				reply, err := work(context.WithValue(ctx, drawingContext{}, call))
+				s.endDrawing(call, err == nil && reply != nil && reply.GetRefusal() == nil)
+				return reply, err
+			})
+		})
 	case *linkv1.CallToolRequest_RecordUiInventory:
 		return s.recordUIInventory(ctx, tx, work, tool.RecordUiInventory)
 	case *linkv1.CallToolRequest_ReadDesignRecord:
