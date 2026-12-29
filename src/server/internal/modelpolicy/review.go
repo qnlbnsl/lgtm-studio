@@ -60,8 +60,9 @@ func (s *Service) ReviewContext(ctx context.Context, q Querier, req *md.Request,
 	return s.collectReviewEvidence(ctx, q, req, rows)
 }
 
-// Only a submission or a saved commit contributes to an import build. Match
-// the finish to the assignment in force then, even across a process restart.
+// Only work that can reach the task contributes to an import build: a submission or a commit that the
+// runner verified, a shared checkout, or a branch that another agent went on with. Every earlier
+// process of a contributor worked in the same checkout, so it counts as well, also on another model.
 // If the board trimmed that part of the history, retain the possible author.
 func importContributors(ctx context.Context, q Querier, project string) (string, error) {
 	var importing bool
@@ -71,8 +72,9 @@ func importContributors(ctx context.Context, q Querier, project string) (string,
 	return ` AND (t.kind NOT IN (1,4) OR EXISTS (
  SELECT FROM task_events e WHERE e.task_id=a.task_id AND e.agent_id=a.agent_id
  AND e.kind=5 AND (e.outcome=1 OR e.commit IS NOT NULL) AND e.at>=a.created_at
- AND NOT EXISTS (SELECT FROM model_policy_assignments b WHERE b.task_id=a.task_id AND b.agent_id=a.agent_id
- AND (b.created_at,b.id)>(a.created_at,a.id) AND b.created_at<=e.at)
+ ) OR EXISTS (
+ SELECT FROM agents w WHERE w.id=a.agent_id AND (w.branch IS NULL OR EXISTS (
+  SELECT FROM agents n WHERE n.id<>w.id AND n.project_id=w.project_id AND n.branch=w.branch))
  ) OR (SELECT min(number)>1 AND min(at)>=a.created_at FROM task_events WHERE task_id=a.task_id))`, nil
 }
 
@@ -98,11 +100,11 @@ func (s *Service) importBuilderVendor(ctx context.Context, q Querier, project, t
 	return s.modelVendor(selection.Observations[len(selection.Observations)-1].GetSelection().GetCanonicalModel()), nil
 }
 
-// Only a later contributor can replace a blocked author. The replacement
-// must pass the same process checks as every other contributor.
+// Only a later contributor can replace a blocked author, or an earlier process of the same agent. The
+// replacement must pass the same process checks as every other contributor.
 const reviewEvidence = `SELECT a.agent_id,a.start_id,
- CASE WHEN a.state='blocked' AND EXISTS (
-   SELECT 1 FROM contributors newer WHERE newer.task_id=a.task_id
+ CASE WHEN EXISTS (
+   SELECT 1 FROM contributors newer WHERE newer.task_id=a.task_id AND (a.state='blocked' OR newer.agent_id=a.agent_id AND newer.start_id<>a.start_id)
    AND newer.state IN ('active','completed') AND (newer.created_at,newer.id)>(a.created_at,a.id)
  ) THEN 'replaced' ELSE a.state END, a.author
  FROM contributors a ORDER BY a.agent_id,a.start_id LIMIT 257`
@@ -205,11 +207,16 @@ func (s *Service) collectReviewEvidence(ctx context.Context, q Querier, req *md.
 			if err != nil {
 				return err
 			}
-			if len(selection.GetObservations()) == 0 {
-				return &UnverifiedAuthor{AgentID: e.agent}
+			// A process that never reported its model can only have run the requested one.
+			models := []string{selection.GetRequested().GetSelection().GetCanonicalModel()}
+			if len(selection.GetObservations()) > 0 {
+				models = nil
+				for _, o := range selection.Observations {
+					models = append(models, o.GetSelection().GetCanonicalModel())
+				}
 			}
-			for _, o := range selection.Observations {
-				vendor := s.modelVendor(o.GetSelection().GetCanonicalModel())
+			for _, model := range models {
+				vendor := s.modelVendor(model)
 				if vendor == "" {
 					return &UnverifiedAuthor{AgentID: e.agent}
 				}

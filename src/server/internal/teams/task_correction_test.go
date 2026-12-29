@@ -58,6 +58,13 @@ func (w *correctionWorkers) StartWorker(ctx context.Context, tx *store.Tx, machi
 	if _, err = tx.Exec(ctx, `UPDATE agents SET state='starting',start_id=id,model_id=$2,effort_id=$3,sign_in_id=$4,harness=$5 WHERE id=$1`, worker.ID, res.Selection.ModelId, res.Selection.EffortId, res.Placement.SignInId, res.Selection.Harness); err != nil {
 		return worker, err
 	}
+	branch := req.Branch
+	if branch == nil && !req.InLeadCheckout {
+		branch = proto.String("lgtm/" + worker.ID)
+	}
+	if _, err = tx.Exec(ctx, "UPDATE agents SET branch=$2 WHERE id=$1", worker.ID, branch); err != nil {
+		return worker, err
+	}
 	return worker, w.policy.Observe(ctx, tx, worker.ID, worker.ID, &v1.ModelObservedSelection{ResolutionId: res.Id, Selection: res.Selection, Placement: res.Placement})
 }
 
@@ -68,6 +75,7 @@ func TestTaskCorrection(t *testing.T) {
 			"return", "failed", "stopped", "blocked", "committed",
 			"replace", "reclassified", "unavailable", "quota", "forbidden",
 			"owner", "initial", "newly_available", "observed", "unknown",
+			"unnamed", "shared", "old_branch", "restarted",
 		} {
 			t.Run(db+"/"+outcome, func(t *testing.T) {
 				workers := &correctionWorkers{reviewWorkers: reviewWorkers{fakeWorkers: &fakeWorkers{}}}
@@ -164,7 +172,7 @@ CREATE TABLE import_options(project_id text,setup_policy text, refresh_base text
 		Kind: linkv1.TaskKind_TASK_KIND_BUILD, Title: "Icon", Brief: "Show the icon.", DoneWhen: "The icon is visible.", Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, WorkArea: v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, ComplexityReason: "One small change.",
 	}}}).GetAddTasks().Tasks[0].TaskId
 	exec("UPDATE projects SET import_request_id='import'")
-	start := &linkv1.StartWorkerRequest{TaskId: &task, Role: linkv1.WorkerRole_WORKER_ROLE_BUILDER}
+	start := &linkv1.StartWorkerRequest{TaskId: &task, Role: linkv1.WorkerRole_WORKER_ROLE_BUILDER, InLeadCheckout: outcome == "shared"}
 	builder := must(lead, start).GetStartWorker()
 	exec("UPDATE agents SET state='working' WHERE id=$1", builder.WorkerId)
 	commit := strings.Repeat("d", 40)
@@ -173,9 +181,9 @@ CREATE TABLE import_options(project_id text,setup_policy text, refresh_base text
 		t.Helper()
 		wantBuilder, authors, wantReviewer := "anthropic", "anthropic", "openai"
 		switch outcome {
-		case "failed", "stopped", "blocked", "observed":
+		case "failed", "stopped", "blocked", "observed", "unnamed":
 			wantBuilder, authors, wantReviewer = "openai", "openai", "anthropic"
-		case "quota", "forbidden", "owner", "unavailable":
+		case "quota", "forbidden", "owner", "unavailable", "shared", "old_branch", "restarted":
 			wantBuilder, authors, wantReviewer = "openai", "anthropic,openai", ""
 		case "unknown":
 			wantBuilder = "openai"
@@ -215,14 +223,44 @@ CREATE TABLE import_options(project_id text,setup_policy text, refresh_base text
 		}
 	}
 	switch outcome {
-	case "failed", "stopped", "blocked", "committed":
+	case "restarted":
+		// The same builder went on in its checkout with a model of the other vendor.
+		author.SignedIn, reviewer.SignedIn = false, true
+		next := &linkv1.StartWorkerResult{WorkerId: builder.WorkerId}
+		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			r, err := workers.policy.TaskRequest(ctx, tx, task)
+			if err != nil {
+				return err
+			}
+			r.AssignmentID, r.LaunchID = "second", "second"
+			res, err := workers.policy.ResolveInTx(ctx, tx, r)
+			if err != nil {
+				return err
+			}
+			next.ModelResolution = res
+			if err = workers.policy.BindAssignment(ctx, tx, builder.WorkerId, "second", res); err != nil {
+				return err
+			}
+			if _, err = tx.Exec(ctx, `UPDATE agents SET start_id='second',model_id=$2,effort_id=$3,sign_in_id=$4,harness=$5 WHERE id=$1`, builder.WorkerId, res.Selection.ModelId, res.Selection.EffortId, res.Placement.SignInId, res.Selection.Harness); err != nil {
+				return err
+			}
+			return workers.policy.Observe(ctx, tx, builder.WorkerId, "second", &v1.ModelObservedSelection{ResolutionId: res.Id, Selection: res.Selection, Placement: res.Placement})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		author.SignedIn = true
+		checkReplacement(next)
+		return
+	case "failed", "stopped", "blocked", "committed", "unnamed", "shared", "old_branch":
 		ended := "stopped"
 		if outcome == "failed" {
 			ended = "failed"
 		}
-		if outcome == "blocked" || outcome == "committed" {
+		if outcome == "blocked" || outcome == "committed" || outcome == "unnamed" {
 			finish := &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_BLOCKED, Summary: "Waiting for a file."}
-			if outcome == "committed" {
+			if outcome == "unnamed" {
+				finish.HeadCommit = &commit
+			} else if outcome == "committed" {
 				finish.Commit, finish.HeadCommit = &commit, &commit
 			} else {
 				// A commit named in a dirty checkout has no runner confirmation.
@@ -239,7 +277,16 @@ CREATE TABLE import_options(project_id text,setup_policy text, refresh_base text
 		}
 		exec("UPDATE agents SET state=$1 WHERE id=$2", ended, builder.WorkerId)
 		reviewer.SignedIn = true
+		// These cases replace the builder with the other vendor.
+		author.QuotaExhausted = outcome == "unnamed" || outcome == "shared" || outcome == "old_branch"
+		if outcome == "old_branch" {
+			start.Branch = proto.String("lgtm/" + builder.WorkerId)
+		}
 		next := must(lead, start).GetStartWorker()
+		author.QuotaExhausted = false
+		if first := workers.starts[len(workers.starts)-1].Task; strings.Contains(first, "Inspect the previous holder's branch lgtm/") != (outcome == "committed") {
+			t.Errorf("Wrong branch to reuse: %q", first)
+		}
 		last := workers.starts[len(workers.starts)-1]
 		if outcome == "committed" {
 			if last.StartPoint != commit || last.StartPointAgent != builder.WorkerId {
@@ -337,6 +384,10 @@ CREATE TABLE import_options(project_id text,setup_policy text, refresh_base text
 			saved := &v1.AgentModelSelection{Requested: builder.ModelResolution, ModelDiscrepancy: true}
 			if outcome == "observed" {
 				saved.Observations = []*v1.ModelObservedSelection{{ResolutionId: builder.ModelResolution.Id, Selection: reader.ModelResolution.Selection}}
+			} else {
+				unknown := proto.CloneOf(reader.ModelResolution.Selection)
+				unknown.CanonicalModel = "unknown"
+				saved.Observations = []*v1.ModelObservedSelection{{ResolutionId: builder.ModelResolution.Id, Selection: unknown}}
 			}
 			data, err := proto.Marshal(saved)
 			if err != nil {

@@ -699,13 +699,15 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 	}
 }
 
-// lastCommit returns the clean head that the runner observed at the last finish of an import task, and
-// the agent whose machine has it. A replacement of the task's builder starts there. Both are empty when
-// the last finish left uncommitted changes, and outside an import.
+// lastCommit returns the newest commit that a builder of an import task delivered and the runner
+// verified, and the agent whose machine has it. A replacement of the task's builder starts there. A
+// commit counts only with its author, so a head that a blocked builder did not name is none. Both are
+// empty without such a commit, and outside an import.
 func lastCommit(ctx context.Context, tx *store.Tx, task string) (commit, agent string, err error) {
-	err = tx.QueryRow(ctx, `SELECT t.head_commit,e.agent_id FROM tasks t
+	err = tx.QueryRow(ctx, `SELECT coalesce(e.commit,t.head_commit),e.agent_id FROM tasks t
 JOIN projects p ON p.id=t.project_id JOIN task_events e ON e.task_id=t.id
-WHERE t.id=$1 AND p.import_request_id IS NOT NULL AND t.head_commit IS NOT NULL AND e.kind=$2
+WHERE t.id=$1 AND p.import_request_id IS NOT NULL AND e.kind=$2 AND (e.commit IS NOT NULL OR
+    e.outcome=1 AND t.head_commit IS NOT NULL AND e.number=(SELECT max(number) FROM task_events WHERE task_id=t.id AND kind=$2))
 ORDER BY e.number DESC LIMIT 1`, task, int32(webv1.TaskEventKind_TASK_EVENT_KIND_FINISHED)).Scan(&commit, &agent)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", nil
