@@ -62,11 +62,16 @@ unit_state() {
 
 # stop_units ends the recovery and then the stack, also when the stack's service only waits for its
 # next automatic start, which would otherwise come in the middle of an offline operation.
-# It leaves the state of the stack's service before the stop in unit_before.
+# It leaves the state of the stack's service before the stop in unit_before. It also arms the start
+# at the exit of this script, so a failure below does not cancel a start for good. A caller that
+# must not start the stack again sets resume_unit to 0.
 stop_units() {
     unit_before=$(unit_state "$unit")
     [[ ! -e $recover_unit_file ]] || manage_unit stop "$recover_unit"
     [[ ! -e $unit_file ]] || manage_unit stop "$unit"
+    case $unit_before in
+        active | activating | reloading) resume_unit=1 ;;
+    esac
     # systemd runs ExecStop only after a start that succeeded.
     if [[ $unit_before == activating ]]; then
         stack_compose --profile website-port down
@@ -369,9 +374,6 @@ require_stopped() {
 # Stop the unit for the length of a backup or a restore. The exit trap starts it again.
 pause_unit() {
     stop_units
-    case $unit_before in
-        active | activating | reloading) resume_unit=1 ;;
-    esac
     require_stopped
 }
 
@@ -547,6 +549,7 @@ cmd_update() {
     build_images
     if runner_active; then runner_ran=1; fi
     stop_units
+    resume_unit=0
     if [[ $unit_before == inactive || $unit_before == failed ]] && [[ $plan == replace ]]; then
         # Retry an interrupted ExecStop before the offline backup.
         stack_compose --profile website-port down
@@ -612,6 +615,7 @@ cmd_remove() {
     remove_backup_timer
     if [[ -e $unit_file ]]; then
         stop_units
+        resume_unit=0
         manage_unit disable "$unit"
         rm -f -- "$unit_file" "$recover_unit_file" || fail "The unit file $unit_file could not be removed."
         manage_unit daemon-reload

@@ -74,11 +74,14 @@ case $args in
         [[ -z ${FAIL_INSPECT:-} ]] || exit 1
         if [[ -f $FAKE_STATE/old-network ]]; then echo '0123456789abcdef lgtm-s10-proof_data'; fi ;;
     *' network inspect '*) printf '[{"Subnet":"%s.0/24"}]\n' '10.211.31' ;;
-    *' --profile website-port down ') echo down >>"$FAKE_LOG"; rm -f "$FAKE_STATE/old-network" ;;
+    *' --profile website-port down ') echo down >>"$FAKE_LOG"
+        [[ -z ${FAIL_DOWN:-} ]] || exit 1
+        rm -f "$FAKE_STATE/old-network" ;;
     *' port web 8080 '*) printf '127.0.0.1:18790\n' ;;
     *' port web 8443 '*) printf '127.0.0.1:18791\n' ;;
     *' image inspect '*) printf 'sha256:0\n' ;;
-    *' --entrypoint '*) printf 'archive\n'; echo offline >>"$FAKE_LOG" ;;
+    *' --entrypoint '*) [[ -z ${FAIL_OFFLINE:-} ]] || exit 1
+        printf 'archive\n'; echo offline >>"$FAKE_LOG" ;;
     *' ps '*) ;;
 esac
 exit 0
@@ -193,6 +196,24 @@ offline_operations_cancel_a_pending_start() {
     # A stack that was stopped before a backup stays stopped.
     installed_stack && rm -f -- "$FAKE_STATE/active-lgtm-s10-proof.service" && stack backup || return 1
     grep -q '^offline$' "$FAKE_LOG" && ! grep -q '^systemctl start ' "$FAKE_LOG"
+}
+
+# Docker can be away while the service waits for its next start. The cancelled start comes back then.
+# A restore that has begun to change the data never starts the stack.
+a_failed_operation_keeps_the_pending_start() {
+    local command archive=$work/saved
+    mkdir -p -- "$archive" "$work/files/pgdata" && : >"$work/files/pgdata/PG_VERSION" &&
+        tar -czf "$archive/postgres.tar.gz" -C "$work/files" . && cp -- "$archive/postgres.tar.gz" "$archive/state.tar.gz" &&
+        printf '{"version":1}\n' >"$archive/backup.json" || return 1
+    for command in backup "restore $archive" 'update --no-runner'; do
+        installed_stack && printf 'activating\n' >"$FAKE_STATE/active-lgtm-s10-proof.service" || return 1
+        FAIL_DOWN=1 stack $command && return 1
+        (($(log_line '^down$') < $(log_line '^systemctl start lgtm-s10-proof\.service$'))) &&
+            ! grep -q '^offline$' "$FAKE_LOG" || return 1
+    done
+    installed_stack && printf 'activating\n' >"$FAKE_STATE/active-lgtm-s10-proof.service" || return 1
+    FAIL_OFFLINE=1 stack restore "$archive" && return 1
+    grep -q '^down$' "$FAKE_LOG" && ! grep -q '^systemctl start ' "$FAKE_LOG"
 }
 
 # The two services of a stack cannot be the service of another stack with a valid name.
@@ -443,6 +464,7 @@ fi
 check service_checks_networks_before_restart_or_update
 check install_and_remove_cover_the_recovery_service
 check offline_operations_cancel_a_pending_start
+check a_failed_operation_keeps_the_pending_start
 check no_stack_shares_a_unit_with_another
 check update_updates_the_runner_after_the_stack
 check update_leaves_a_managed_runner_to_its_server
