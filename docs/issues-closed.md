@@ -32646,6 +32646,24 @@ Found on 2026-12-28 during an import. State: closed, repaired on 2026-12-28.
 A list that hangs out of its field got the shadow of the field too, a positioned part stayed below a later box, and an icon ignored its inner space.
 Pages are repaired, and issues 2780 and 2785 hold what remains.
 
+## 2791. Saving links held up the capture lists of all teams
+
+Priority: P2. Area: import.
+Found on 2026-12-28 during a real import. State: closed, repaired on 2026-12-28.
+Each call that saved links opened the whole drawing, and each save made a running capture list compare its pages again.
+No list finished for more than fifteen minutes while several teams saved links.
+Waiting saves for the same drawing now go into it together, and each call keeps its own answer.
+Ten saves on a drawing of five megabytes took 73 seconds instead of 617.
+A list keeps its results when a save does not touch its pages, and lists and saves take turns.
+
+## 2792. The Import step showed no checked page until the final drawing was registered
+
+Priority: P2. Area: import.
+Found by the owner on 2026-12-28 during an import. State: closed, repaired on 2026-12-28.
+The column Checked showed 0 while most components and screens had passed their check.
+During the work, the column now counts each check that is valid for the current drawing.
+Finishing the import and the final delivery still need the check of the registered drawing.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

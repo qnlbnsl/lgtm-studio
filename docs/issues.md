@@ -8,7 +8,7 @@ No entry is ever deleted.
 ## How this file is kept
 
 A new entry takes the next number after the highest number in this file and in `issues-closed.md` together.
-The highest number in use on 2026-12-28 was 2792.
+The highest number in use on 2026-12-28 was 2795.
 The entries are in number order.
 An entry stays in this file while it is open, while it waits for the owner, or while its fix is not verified.
 An entry is moved to `issues-closed.md` in a cleanup pass, after its text says where it was fixed.
@@ -59,7 +59,7 @@ There is no such entry.
 - 2741, teams and board: A stall is shown to the owner as a question, again and again.
 - 2756, import: A paused import and finished work are reported as stalled or stopped.
 
-### P2: 107 entries
+### P2: 105 entries
 
 - Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699, 2784.
 - Architecture: 2615.
@@ -67,7 +67,7 @@ There is no such entry.
 - Design: 2662, 2759, 2768.
 - Desktop: 2541.
 - Git: 2052, 2091.
-- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774, 2791, 2792.
+- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774.
 - Installation: 1646, 2089, 2687, 2688.
 - Models: 2141, 2698.
 - Previews: 2497, 2665, 2705, 2726.
@@ -83,7 +83,7 @@ There is no such entry.
 - Website: 1902, 1923, 2526, 2592.
 - Workflows: 1956, 1957, 1966.
 
-### P3: 217 entries
+### P3: 220 entries
 
 - Agents: 942, 1899, 1929, 1938, 1939, 1940, 1941, 1942, 1953, 1970, 1971, 1972, 1973, 1985, 1986, 1987, 1989, 1996, 1997, 1998, 2008, 2011, 2012, 2013, 2014, 2024, 2025, 2029, 2051, 2057, 2059, 2060, 2061, 2064, 2584, 2616, 2645, 2689, 2691, 2728.
 - Architecture: 2306, 2307, 2308, 2309, 2311, 2411, 2415, 2425, 2427, 2435, 2611, 2764.
@@ -93,7 +93,7 @@ There is no such entry.
 - Desktop: 2281, 2282, 2544, 2595.
 - Documents: 1632, 2093.
 - Git: 1173, 1685, 1976, 1981.
-- Import: 2722, 2736, 2737, 2738, 2740, 2744, 2746, 2750, 2790.
+- Import: 2722, 2736, 2737, 2738, 2740, 2744, 2746, 2750, 2790, 2793, 2794, 2795.
 - Installation: 320, 1653, 1925, 1926, 1927, 1946, 1947, 2039, 2040, 2042, 2063, 2086, 2087, 2106, 2110, 2587, 2739.
 - Models: 516, 2107, 2142, 2229, 2545, 2589.
 - Previews: 1978, 2303, 2585.
@@ -4364,30 +4364,35 @@ What must hold: one unusual page does not change the check of the others.
 Every deployment mode behaves in the same way.
 Where: `src/server/internal/mockups/ui_links.go`.
 
-## 2791. Saving links holds up the capture lists of all teams
+## 2793. A link save that is sent again during its save can answer with an error
 
-Priority: P2. Area: import.
-Found on 2026-12-28 during a real import. State: open.
-Each call that saves links opens the whole drawing, which takes about one minute for a drawing of five megabytes.
-A capture list draws its pages and then compares them with the drawing.
-A link that is saved in between changes the drawing, so the list gives up its turn and compares again later.
-Only after two such interruptions does a list keep the drawing until it is finished.
-With several teams that saved links at the same time, no list finished for more than fifteen minutes, and single calls waited up to seventeen minutes.
-No work is lost.
-What must hold: saving links does not make a list compare a page again that the links do not touch.
-Waiting saves of links for the same drawing go into it together, with one opening of the file.
+Priority: P3. Area: import.
+Found on 2026-12-28 by the review of the repair of issue 2791. State: open.
+The connection of a waiting call can break, and the runner then sends the call again.
+When the server notices the broken connection only while the editor works, the second copy answers "The preview could not be inspected".
+Nothing is saved in this case, and the agent must send the links again.
+What must hold: the living copy of the call takes over, is saved once and gets its normal answer.
 Every deployment mode behaves in the same way.
-Where: `src/server/internal/mockups/ui_group.go`, `src/server/internal/mockups/ui_check.go` and `src/server/internal/mockups/ui_drawing.go`.
+Where: `flowTurn` in `src/server/internal/mockups/ui_flow.go`.
 
-## 2792. The Import step shows no checked page until the final drawing is registered
+## 2794. A long list with pages that hang can hold the drawing for more than ten minutes
 
-Priority: P2. Area: import.
-Found by the owner on 2026-12-28 during an import. State: open.
-The column Checked showed 0 of 572 components and 0 of 434 screens, while 570 components and 283 screens had passed their check.
-The count accepts only a check of exactly the drawing file that is registered.
-The Import lead registers the drawing once at the beginning and again at the end, and every capture in between changes the file.
-The percentage therefore stays at two thirds during the whole work and jumps at the end.
-What must hold: during the work, the column counts each check that is valid for the current drawing.
-The final delivery still needs the check of the registered file.
+Priority: P3. Area: import.
+Found on 2026-12-28 by the review of the repair of issue 2791, by reading. State: open.
+A capture list keeps the drawing from its first finished comparison until the end of its turn.
+Each call to the browser ends after 50 seconds, but a list of 64 pages with many hanging pages adds these waits together.
+Waiting saves of links can then pass the limit of ten minutes that the runner sets for a call.
+What must hold: a turn of a list gives the drawing back after a fixed time.
 Every deployment mode behaves in the same way.
-Where: `uiMeasures` in `src/server/internal/board/ui_progress.go`.
+Where: `checkGroup` in `src/server/internal/mockups/ui_group.go`.
+
+## 2795. The row for screens and design can show Done before the final drawing is registered
+
+Priority: P3. Area: import.
+Found on 2026-12-28 by the review of the repair of issue 2792. State: open.
+The Import step now counts every valid check, so a row without its own sprint can reach its full count before the last registration.
+The website then shows "Done" for this row, although the import still needs the registered drawing.
+The import itself does not finish early.
+What must hold: the row shows "Done" only when nothing is left to do for it.
+Every deployment mode behaves in the same way.
+Where: `progress-model.ts` of the Import step in `src/client/ui/`.
