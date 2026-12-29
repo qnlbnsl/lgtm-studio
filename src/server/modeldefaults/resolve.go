@@ -83,6 +83,8 @@ type Request struct {
 	// It receives all hard checks and never falls through to a different choice.
 	ExactChoice *Rung
 	GrantID     string
+	// PreferredBuilderVendor keeps a replacement on the vendor that delivered the work.
+	PreferredBuilderVendor string `json:",omitempty"`
 }
 
 type Source struct {
@@ -536,6 +538,9 @@ func (l *List) resolve(req Request, pairCheck func(Selection) bool) (Result, err
 		slot.Ladder = Ladder{}
 		levels = append(levels, level{ladder: seed, source: Source{Kind: "shipped", ID: l.ListVersion, Group: &slot}})
 	}
+	// Try the previous contributor's vendor across automatic defaults first.
+	// Exact grants and owner-edited orders always keep their precedence.
+	prefer := req.Key.Kind == Builder && req.PreferredBuilderVendor != "" && req.ExactChoice == nil
 	anyRungs := false
 	for _, level := range levels {
 		var rejected []Rejection
@@ -565,6 +570,11 @@ func (l *List) resolve(req Request, pairCheck func(Selection) bool) (Result, err
 			if reason := l.hardCheck(req, r); reason != "" {
 				record(r, i+1, Placement{}, reason)
 				continue
+			}
+			if prefer && level.ladder.Origin == "initial_fill" {
+				if _, m := l.metadata(r); m.Vendor != req.PreferredBuilderVendor {
+					continue
+				}
 			}
 			placements := 0
 			for _, p := range orderedPlacements(req) {
@@ -604,6 +614,11 @@ func (l *List) resolve(req Request, pairCheck func(Selection) bool) (Result, err
 		if level.saved {
 			result.Fallbacks = append(result.Fallbacks, Fallback{Source: level.source, Rejections: rejected})
 		}
+	}
+	if prefer {
+		// No eligible match. Preserve the usual order and refusal reasons.
+		req.PreferredBuilderVendor = ""
+		return l.resolve(req, pairCheck)
 	}
 	result.Failure = "no_configured_rungs"
 	if anyRungs {

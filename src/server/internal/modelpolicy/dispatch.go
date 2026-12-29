@@ -62,11 +62,15 @@ func (s *Service) ValidateLaunch(ctx context.Context, tx *store.Tx, machine, sta
 	if err = s.checkAssignmentPair(ctx, tx, r); err != nil {
 		return err
 	}
-	if err = s.checkTaskBinding(ctx, tx, r, agent, "claimed"); err != nil {
-		return err
-	}
 	var original ResolveRequest
 	if err = json.Unmarshal(request, &original); err != nil {
+		return err
+	}
+	states := []string{"claimed"}
+	if original.ResumeBlocked {
+		states = append(states, "blocked")
+	}
+	if err = s.checkTaskBinding(ctx, tx, r, agent, states...); err != nil {
 		return err
 	}
 	if err := s.validateExact(ctx, tx, original, r); err != nil {
