@@ -41,6 +41,11 @@ func TestSQLiteSharedScreenProgress(t *testing.T) {
 	testImportInventory(t, personalWorkflow(t), "shared")
 }
 
+func TestSQLiteImportReviewProgress(t *testing.T) {
+	t.Parallel()
+	testImportInventory(t, personalWorkflow(t), "progress")
+}
+
 type frameReview struct{ ImportRound }
 
 func (r *frameReview) RecordImportRound(_ context.Context, _ *store.Tx, round ImportRound) (string, error) {
@@ -506,7 +511,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 					t.Fatal("screen evidence did not follow the submission", &progress)
 				}
 			}
-			original := r.Submission
+			original, scope := r.Submission, r.Scope
 			for i, target := range []string{"screen:home", "screen:settings"} {
 				if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", `{"pass":false,"checks":[],"findings":[],"incomplete":true}`); err != nil {
 					return err
@@ -516,10 +521,15 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 				if err != nil || r.Previous != "reviewer-2" || r.Submission != original || !strings.Contains(r.Brief, fmt.Sprintf("(%d remaining)", 2-i)) {
 					t.Fatal("lost reviewer or progress", r.Previous, err)
 				}
+				advice := "Open the preview for " + target
+				message, err := r.FirstMessage(advice)
+				if err != nil || !strings.HasPrefix(message, r.Brief) || !strings.Contains(message, advice) || r.Scope != scope {
+					t.Fatal("The retry must keep the submission scope and append the current advice.", err)
+				}
 				if err := r.Bind(ctx, tx, "reviewer-2"); err != nil {
 					return err
 				}
-				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2','x','a','changed')`, id, r.Submission, r.Scope[:], target); err != nil {
+				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte("a")); err != nil {
 					return err
 				}
 				assertProgress(uint32(i+1), false)

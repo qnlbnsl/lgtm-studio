@@ -459,7 +459,10 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 				return nil, err
 			}
 			if verification.Sprint != "" {
-				task = verification.Brief
+				task, err = verification.FirstMessage(request.GetTask())
+				if err != nil {
+					return nil, err
+				}
 			}
 		}
 		permission := webv1.PermissionLevel(request.GetPermissionLevel())

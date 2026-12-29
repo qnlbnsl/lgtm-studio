@@ -816,7 +816,8 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			map[string]any{"worker_id": str("Optional direct worker ID. Omit to repair your own checkout.")})},
 		{"start_worker", object("Start a worker on your machine, in a worktree of your repository on a branch of its own, "+
 			"or in your checkout beside you. Give task_id for a board task: Studio supplies its brief and classification, and any task text follows the brief. "+
-			"For work outside the board give task, work_area, complexity and complexity_reason. For a team lead give sprint_id and no task; only a project lead starts one. "+
+			"For work outside the board give task, work_area, complexity and complexity_reason. For an import deliverable reviewer, task is optional advice on using the tools. "+
+			"For a team lead give sprint_id and no task; only a project lead starts one. "+
 			"Returns its identifier, its name, the branch of its worktree, and the harness, "+
 			"model, effort and model resolution it starts with. Studio resolves the saved task classification or the "+
 			"explicit ad hoc classification. Omit harness, model_id, effort_id and fallback_harnesses for the saved assignment policy. "+
@@ -830,8 +831,7 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"discovery_part": map[string]any{"type": "string", "enum": []string{"products", "dependencies", "interface", "tests"},
 				"description": "Required for role explorer during import Define. Use read_only, in_lead_checkout, read_only_boundary and read_only_scouting. Omit on other roles."},
 			"sprint_id": str("The sprint of a team lead, in a workflow with sprints. Absent for another role."),
-			"task": map[string]any{"type": "string", "maxLength": 32768, "description": "The worker's task. It is the worker's first message. " +
-				"With task_id it may be empty. When it is not empty, it follows the task's brief."},
+			"task":      map[string]any{"type": "string", "maxLength": 32768, "description": "The worker's first message. With task_id or for an import deliverable review, optional text follows Studio's brief."},
 			"task_id": str("A task of the board that the worker holds from its start. Its first message is the task's brief. " +
 				"Absent for a worker without a task."),
 			"harness": str("Omit. Studio chooses the harness."),

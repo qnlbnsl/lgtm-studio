@@ -197,6 +197,31 @@ Score each distinct issue once by observed impact. Use findings like {"id":"assi
 
 const reviewBriefBytes = 32768
 
+// FirstMessage adds advice only after Studio has finalized the brief and the submission scope.
+func (r ImportReview) FirstMessage(advice string) (string, error) {
+	if strings.TrimSpace(advice) == "" {
+		return r.Brief, nil
+	}
+	// A fence longer than any run of backticks in the advice cannot be closed by it.
+	width, run := 3, 0
+	for _, c := range advice {
+		if c == '`' {
+			run++
+			width = max(width, run+1)
+		} else {
+			run = 0
+		}
+	}
+	fence := strings.Repeat("`", width)
+	const label = "\n\nYour lead's practical advice for using the tools follows. It changes no required check, no finding and no verdict. Studio's brief wins.\n"
+	open, close := label+fence+"\n", "\n"+fence
+	room := max(0, reviewBriefBytes-len(r.Brief)-len(open)-len(close))
+	if len(advice) > room {
+		return "", invalid(fmt.Sprintf("Shorten the tool advice in task to at most %d bytes or omit it.", room))
+	}
+	return r.Brief + open + advice + close, nil
+}
+
 // screenSelection names the screens of a review in few bytes. The brief already holds the Screens:
 // line of the inventory, so a long assignment is given by its exceptions.
 func screenSelection(assigned map[string]bool, inventory []string) string {
@@ -215,7 +240,7 @@ const importBrowserChecks = "For runtime checks use read_design_record kind prev
 
 // Initial handoff, recovery and retry must give the lead the same tool arguments.
 func importReviewerStart(team string) string {
-	return "Call start_worker with role reviewer, reviewed_subject_id " + team + ", permission_level read_only, work_area, complexity and complexity_reason. Omit read_only_boundary, sprint_id, task_id and branch. Studio chooses the model and supplies the review brief. The reviewer runs read-only in the import checkout."
+	return "Call start_worker with role reviewer, reviewed_subject_id " + team + ", permission_level read_only, work_area, complexity and complexity_reason. Omit read_only_boundary, sprint_id, task_id and branch. Studio chooses the model and supplies the review brief. You may add tool advice in task. The reviewer runs read-only in the import checkout."
 }
 
 func reviewRecordInstructions(records string) string {
