@@ -151,7 +151,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.');`)
 		}
 		defer res.Body.Close()
 		body, err := io.ReadAll(res.Body)
-		if err != nil || string(body) != files[req.Path] {
+		if err != nil || !strings.HasPrefix(string(body), files[req.Path]) {
 			t.Fatalf("state page %q, %v", body, err)
 		}
 	}

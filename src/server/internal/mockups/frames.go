@@ -119,21 +119,21 @@ func (s *Service) OpenMockFrame(ctx context.Context, req *connect.Request[webv1.
 	}
 	handler, suffix := s.previewPage(entry, m, false)
 	// The mockup's sandbox gives its page no origin, so its relative assets carry the key in their path.
-	frame, err := s.openFrame(ctx, t, handler, true)
+	frame, err := s.openPage(ctx, t, handler, m.place, m.record.Commit, entry, suffix)
 	if err != nil {
 		return nil, err
 	}
-	frame.Url += suffix
 	return connect.NewResponse(&webv1.OpenMockFrameResponse{Frame: frame}), nil
 }
 
-// Only an inspection keeps the files. It always reads the page itself from the
-// machine, which checks the access again before any kept file is used.
+// The files of the page are read once and kept. An inspection always reads the
+// page itself from the machine, which checks the access again before any kept
+// file is used.
 func (s *Service) previewPage(entry string, m mockRevision, inspection bool) (http.Handler, string) {
 	return mockPage(entry, func(ctx context.Context, name string) ([]byte, error) {
-		read := s.readCommitted
-		if inspection && name != entry {
-			read = s.readSaved
+		read := s.readSaved
+		if inspection && name == entry {
+			read = s.readCommitted
 		}
 		// A runner reconnect can interrupt a file transfer. Retry only this
 		// immutable asset once, never the browser actions or a working file.
@@ -150,11 +150,29 @@ func (s *Service) previewPage(entry string, m mockRevision, inspection bool) (ht
 	})
 }
 
-func (s *Service) openFrame(ctx context.Context, t target, handler http.Handler, keyInPath bool) (*webv1.MockupFrame, error) {
+// openPage opens a frame of a recorded page. The pages of one folder at one
+// commit share an address, so the browser fetches the files that they share
+// once. The address names the page's file.
+func (s *Service) openPage(ctx context.Context, t target, handler http.Handler, p place, commit, entry, suffix string) (*webv1.MockupFrame, error) {
+	spec := display.Spec{Handler: handler, KeyInPath: true}
+	if fullCommit(commit) {
+		spec.Share = strings.Join([]string{t.key(), p.machine, p.checkout, commit, path.Dir(entry)}, "\x00")
+		// The browser asks for the page as soon as it has the address, so its read starts now.
+		go func(ctx context.Context) { _, _ = s.readSaved(ctx, p, commit, entry) }(context.WithoutCancel(ctx))
+	}
+	frame, err := s.openFrame(ctx, t, spec)
+	if err == nil {
+		frame.Url += suffix + url.PathEscape(path.Base(entry))
+	}
+	return frame, err
+}
+
+func (s *Service) openFrame(ctx context.Context, t target, spec display.Spec) (*webv1.MockupFrame, error) {
 	if s.options.Display == nil {
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has no display ports."))
 	}
-	f, err := s.options.Display.Open(ctx, display.Spec{Kind: display.KindPage, Owner: frameOwner + t.key(), Handler: handler, KeyInPath: keyInPath})
+	spec.Kind, spec.Owner = display.KindPage, frameOwner+t.key()
+	f, err := s.options.Display.Open(ctx, spec)
 	if err != nil {
 		return nil, publicError(err)
 	}
@@ -280,7 +298,7 @@ func (s *Service) OpenDesignEditor(ctx context.Context, req *connect.Request[web
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("OpenPencil opens .fig and .pen files."))
 	}
 	handler := display.EditorPage(upstream, filePath, s.editorFile(t, file))
-	frame, err := s.openFrame(ctx, t, handler, false)
+	frame, err := s.openFrame(ctx, t, display.Spec{Handler: handler})
 	if err != nil {
 		return nil, err
 	}

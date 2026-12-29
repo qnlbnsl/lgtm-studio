@@ -91,9 +91,11 @@ async function discover(target, ses, signal) {
  */
 export async function openServer(address, { session, dialog, macMedia, root, currentWindow, signal }) {
   const target = new URL(address);
-  const ses = session.fromPartition('persist:studio-server-' + siteHash(address), { cache: false });
+  const ses = session.fromPartition('persist:studio-server-' + siteHash(address));
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(12000)]);
   await discover(target, ses, timeout);
+  // The files of recorded pages stay in the cache while the site is open, and no longer.
+  await ses.clearCache();
   let loopback, url = target;
   if (root || needsLoopback(target)) {
     loopback = openLoopback(target, { root });

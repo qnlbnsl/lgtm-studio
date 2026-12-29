@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"connectrpc.com/connect"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -104,6 +105,52 @@ func (m *fileMachine) Call(_ context.Context, _ string, r machinecalls.Request) 
 	return machinecalls.Result{Data: body, Reply: &linkv1.CallReply{Result: &linkv1.CallReply_ReadFile{ReadFile: &linkv1.FileInfo{Size: uint64(len(body))}}}}, nil
 }
 
+// slowMachine answers once the test lets it, and counts the reads.
+type slowMachine struct {
+	reads  atomic.Int32
+	answer chan struct{}
+}
+
+func (m *slowMachine) Call(ctx context.Context, _ string, _ machinecalls.Request) (machinecalls.Result, error) {
+	m.reads.Add(1)
+	select {
+	case <-m.answer:
+	case <-ctx.Done():
+		return machinecalls.Result{}, ctx.Err()
+	}
+	return machinecalls.Result{Data: []byte("file"), Reply: &linkv1.CallReply{Result: &linkv1.CallReply_ReadFile{ReadFile: &linkv1.FileInfo{Size: 4}}}}, nil
+}
+
+// Several requests wait for one read, and it goes on when the first of them leaves.
+func TestParallelRequestsReadAPageFileOnce(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		m := &slowMachine{answer: make(chan struct{})}
+		s := New(Options{Machines: m})
+		frame, _ := s.previewPage("site/page.html", mockRevision{place: place{machine: "one", checkout: "/checkout"}, record: &linkv1.RecordMocksRequest{Commit: strings.Repeat("a", 40)}}, false)
+		leaving, leave := context.WithCancel(t.Context())
+		get := func(ctx context.Context) chan string {
+			done := make(chan string, 1)
+			go func() {
+				w := httptest.NewRecorder()
+				frame.ServeHTTP(w, httptest.NewRequestWithContext(ctx, "GET", "/app.js", nil))
+				done <- w.Body.String()
+			}()
+			synctest.Wait()
+			return done
+		}
+		first, second, third := get(leaving), get(t.Context()), get(t.Context())
+		leave()
+		<-first
+		close(m.answer)
+		if a, b := <-second, <-third; a != "file" || b != "file" || m.reads.Load() != 1 {
+			t.Fatal(a, b, m.reads.Load())
+		}
+		s.saved.drop()
+		synctest.Wait()
+	})
+}
+
 func TestSavedPageFilesAreReadOnce(t *testing.T) {
 	t.Parallel()
 	m := &fileMachine{reads: map[string]int{}}
@@ -128,8 +175,16 @@ func TestSavedPageFilesAreReadOnce(t *testing.T) {
 	if m.reads["asite/page.html"] != 2 || m.reads["asite/app.js"] != 1 || m.reads["bsite/app.js"] != 1 {
 		t.Fatal(m.reads)
 	}
-	if get(a, "app.js", false); m.reads["asite/app.js"] != 2 {
-		t.Fatal("the owner's frame used a kept file", m.reads)
+	// The owner's frame uses the kept files, also for the page, because opening it checked the access.
+	for range 2 {
+		for _, name := range []string{"", "app.js"} {
+			if code, body := get(a, name, false); code != 200 || body != a {
+				t.Fatal(name, code, body)
+			}
+		}
+	}
+	if m.reads["asite/page.html"] != 3 || m.reads["asite/app.js"] != 1 {
+		t.Fatal("the owner's frame read a kept file again", m.reads)
 	}
 	m.gone = true
 	if code, _ := get(a, "", true); code != 404 {

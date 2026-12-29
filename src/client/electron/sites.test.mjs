@@ -10,10 +10,11 @@ import { PERSONAL, openServer, runnerFolder, savedChoice, serverAddress } from '
 const secure = 'https://studio.example.org/';
 
 function fixture({ server = secure, discovery = {}, ...options } = {}) {
-  const calls = { fetches: 0, cleared: 0 };
+  const calls = { fetches: 0, cleared: 0, emptied: 0 };
   const ses = {
     setPermissionCheckHandler(handler) { this.check = handler; }, setPermissionRequestHandler() {},
     async clearData() { calls.cleared++; },
+    async clearCache() { calls.emptied++; },
     webRequest: { onBeforeSendHeaders(handler) { ses.headers = handler; },
       onBeforeRequest(_filter, handler) { ses.redirect = url => new Promise(answer => handler({ url }, answer)); } },
     async fetch(url, options) {
@@ -25,7 +26,7 @@ function fixture({ server = secure, discovery = {}, ...options } = {}) {
     },
   };
   let win;
-  const open = () => openServer(server, { session: { fromPartition(name, { cache }) { calls.partition = name; assert.equal(cache, false); return ses; } },
+  const open = () => openServer(server, { session: { fromPartition(name, { cache } = { cache: true }) { calls.partition = name; calls.cache = cache; return ses; } },
     currentWindow: () => win, signal: new AbortController().signal, ...options });
   return { open, ses, calls, show: value => { win = value; } };
 }
@@ -62,6 +63,13 @@ test('each server keeps a session of its own, and leaving it clears that session
   assert.equal(f.calls.cleared, 0);
   await site.close();
   assert.equal(f.calls.cleared, 1);
+});
+
+test('the files of recorded pages stay in the cache of a server\'s session, which starts empty', async () => {
+  const f = fixture();
+  await f.open();
+  assert.equal(f.calls.cache, true);
+  assert.equal(f.calls.emptied, 1);
 });
 
 test('the packaged interface opens a secure server from loopback and forwards only its own cookie', async t => {

@@ -19,6 +19,9 @@ const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project
 const display = 'https://127.0.0.1:18443';
 // The recorded pages are at a path of the server.
 const pages = '/frames/' + 'k'.repeat(52) + '/';
+// A page of the server says when it has drawn something.
+const recordedPage = '<h1>Recorded frame</h1><button onclick="this.textContent=42">Try</button>' +
+  '<script>parent.postMessage("lgtm-frame-painted", "*")</script>';
 const projectDesign = '/p/' + project.id + '/design';
 const repositoryDesign = '/r/' + repository.id + '/design';
 const exact = { exact: true };
@@ -177,7 +180,7 @@ const check = test.extend<{ services: string[]; importing: boolean; site: { orig
       try {
         await page.route('**/*', (route) => {
           const url = new URL(route.request().url());
-          if (url.origin === display || url.origin === server.origin && url.pathname.startsWith(pages)) return route.fulfill({ contentType: 'text/html', body: '<h1>Recorded frame</h1><button onclick="this.textContent=42">Try</button>' });
+          if (url.origin === display || url.origin === server.origin && url.pathname.startsWith(pages)) return route.fulfill({ contentType: 'text/html', body: recordedPage });
           return url.origin === server.origin || url.origin === web.origin ? route.continue() : route.abort();
         });
         await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
@@ -414,6 +417,33 @@ check('the repository shows projects changing a screen and the recorded design f
   await expect(editor).toHaveAttribute('src', display + '/editor');
   await expect(editor).toHaveAttribute('sandbox', /allow-same-origin/);
   expect(site.peer.callsOf('openDesignEditor')[0]?.body).toMatchObject({ repositoryId: repository.id, projectId: '' });
+});
+
+check('the place of a screen shows Loading until its page has loaded, also after a change of state', async ({ page, site }) => {
+  const held: (() => void)[] = [];
+  await page.route(site.server + pages + '**', async (route) => {
+    await new Promise<void>((done) => { held.push(done); });
+    await route.fulfill({ contentType: 'text/html', body: '<h1>Slow page</h1>' });
+  });
+  await page.goto(site.origin + '/#' + projectDesign + '/screen/inbox');
+  const stage = page.locator('.mk-frame');
+  const loading = stage.getByRole('status').filter({ hasText: 'Loading' });
+  const heading = page.frameLocator('iframe[title="Inbox preview"]').getByRole('heading');
+  for (const state of ['', 'Empty']) {
+    if (state) await page.getByRole('combobox', { name: 'State', ...exact }).selectOption(state);
+    await expect.poll(() => held.length).toBe(1);
+    await expect(loading).toBeVisible();
+    // The text keeps its size when the screen is drawn small.
+    expect((await loading.evaluate((el) => parseFloat(getComputedStyle(el).fontSize) * el.getBoundingClientRect().width / (el as HTMLElement).offsetWidth))).toBeGreaterThan(11);
+    held.pop()!();
+    // The page has finished loading, but it has drawn nothing yet.
+    await expect(heading).toHaveCount(1);
+    await page.waitForTimeout(200);
+    await expect(loading).toBeVisible();
+    await heading.evaluate(() => parent.postMessage('lgtm-frame-painted', '*'));
+    await expect(loading).toHaveCount(0);
+    await expect(heading).toBeVisible();
+  }
 });
 
 check('the repository lists the recorded components with their previews', async ({ page, site }) => {

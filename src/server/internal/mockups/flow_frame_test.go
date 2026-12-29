@@ -87,7 +87,7 @@ VALUES ('repo', 1, 'lead', 'flow-machine', '/checkout', $1)`, data)
 	}
 	defer res.Body.Close()
 	body, err := io.ReadAll(res.Body)
-	if err != nil || res.StatusCode != http.StatusOK || string(body) != "<h1>Recorded empty inbox</h1>" {
+	if err != nil || res.StatusCode != http.StatusOK || !strings.HasPrefix(string(body), "<h1>Recorded empty inbox</h1>") {
 		t.Fatalf("The frame returned %d with %q and %v.", res.StatusCode, body, err)
 	}
 	if policy := res.Header.Get("Content-Security-Policy"); !strings.Contains(policy, "sandbox allow-scripts allow-popups") {
@@ -129,6 +129,10 @@ func TestMockupFrameOutlivesTeamWorktree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	again, err := svc.OpenMockFrame(ctx, connect.NewRequest(&webv1.OpenMockFrameRequest{ProjectId: "project", ScreenId: "inbox"}))
+	if err != nil || again.Msg.GetFrame().GetUrl() != reply.Msg.GetFrame().GetUrl() || !strings.HasSuffix(again.Msg.GetFrame().GetUrl(), "/empty.html") {
+		t.Fatalf("The second frame of the folder is %v with %v.", again.Msg.GetFrame(), err)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+reply.Msg.GetFrame().GetUrl(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +143,7 @@ func TestMockupFrameOutlivesTeamWorktree(t *testing.T) {
 	}
 	defer res.Body.Close()
 	body, err := io.ReadAll(res.Body)
-	if err != nil || res.StatusCode != http.StatusOK || string(body) != "<h1>Recorded empty inbox</h1>" {
+	if err != nil || res.StatusCode != http.StatusOK || !strings.HasPrefix(string(body), "<h1>Recorded empty inbox</h1>") {
 		t.Fatalf("preview after cleanup: %d %v", res.StatusCode, err)
 	}
 }

@@ -8,7 +8,9 @@ package display
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base32"
 	"errors"
 	"mime"
@@ -112,6 +114,11 @@ type Spec struct {
 	// frame is served by Pages at /frames/<key>/ and takes no display port. A frame of the review
 	// browser is the exception: it is at /lgtm-frame/<key>/ on a display port.
 	KeyInPath bool
+	// Share names the folder of a recorded page at its commit. The frames of one session with the
+	// same Share have the same address, one after the other and side by side, so the browser fetches
+	// each of the folder's files once. The address answers while one of them is open. Empty means an
+	// address of its own.
+	Share string
 }
 
 // Frame is an open frame as the website receives it.
@@ -128,6 +135,8 @@ type Frame struct {
 // Listener holds the open frames and their ports.
 type Listener struct {
 	options Options
+	// shareSecret makes the keys of shared addresses, so that nobody can guess one.
+	shareSecret []byte
 
 	mu     sync.Mutex
 	frames map[string]*frame
@@ -188,7 +197,9 @@ func New(options Options) *Listener {
 	if len(options.Ports) > MaxFrames {
 		options.Ports = options.Ports[:MaxFrames]
 	}
-	return &Listener{options: options, frames: make(map[string]*frame), busy: make(map[int]bool)}
+	secret := make([]byte, keyBytes)
+	_, _ = rand.Read(secret) // It never fails: the runtime ends the program instead.
+	return &Listener{options: options, shareSecret: secret, frames: make(map[string]*frame), busy: make(map[int]bool)}
 }
 
 // Open gives a new frame a free display port and returns its address.
@@ -243,6 +254,12 @@ func (l *Listener) open(ctx context.Context, spec Spec, verifier auth.Verifier) 
 	raw := make([]byte, keyBytes)
 	if _, err := rand.Read(raw); err != nil {
 		return Frame{}, err
+	}
+	if onPages && spec.Share != "" {
+		mac := hmac.New(sha256.New, l.shareSecret)
+		mac.Write(verifier[:])
+		mac.Write([]byte(spec.Share))
+		raw = mac.Sum(nil)
 	}
 	f := &frame{
 		id: id, key: strings.ToLower(keyEncoding.EncodeToString(raw)), owner: spec.Owner, kind: spec.Kind, ownTab: spec.OwnTab,
@@ -640,6 +657,13 @@ const mockPagePolicy = "default-src 'none'; script-src 'self' 'unsafe-inline'; s
 	"img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; " +
 	"frame-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'; webrtc 'block'; " + pageSandbox
 
+// paintedScript tells the website that a page has drawn something. The website cannot look into the
+// page, and a page can finish loading long before it draws. It removes itself, and a page in a tab of
+// its own has nobody to tell.
+const paintedScript = `<script>document.currentScript.remove();if(parent!==window)new PerformanceObserver((list,observer)=>{` +
+	`if(list.getEntriesByName("first-contentful-paint").length){observer.disconnect();parent.postMessage("lgtm-frame-painted","*")}` +
+	`}).observe({type:"paint",buffered:true})</script>`
+
 // CommitPage serves an entry page and its assets from one folder at a fixed commit. Read returns
 // the contents of a file inside that commit.
 func CommitPage(entry string, read func(context.Context, string) ([]byte, error)) http.Handler {
@@ -668,23 +692,32 @@ func CommitPage(entry string, read func(context.Context, string) ([]byte, error)
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
+		header := w.Header()
 		media := mime.TypeByExtension(path.Ext(name))
 		if media == "" {
 			media = http.DetectContentType(data)
 		}
-		w.Header().Set("Content-Type", media)
+		header.Set("Content-Type", media)
 		// Sandboxed modules, stylesheets and fonts are fetched from an
 		// opaque origin. A proxy can replace the Origin of a request, so the
 		// answer does not depend on it. The key in the address is the pass,
 		// and a wildcard never carries credentials.
+		// A file of a commit never changes. The browser keeps the files beside a
+		// page, and asks for the page itself, so a released address stays closed.
 		if ext := path.Ext(name); ext != ".html" && ext != ".htm" {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
+			header.Set("Access-Control-Allow-Origin", "*")
+			header.Set("Cache-Control", "private, max-age=3600, immutable")
+		} else {
+			header.Set("Cache-Control", "no-store")
+			if r.Context().Value(onPagesKey{}) != nil {
+				data = append(data[:len(data):len(data)], paintedScript...)
+			}
 		}
-		w.Header().Set("Content-Security-Policy", mockPagePolicy)
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+		header.Set("Content-Security-Policy", mockPagePolicy)
+		header.Set("X-Content-Type-Options", "nosniff")
+		header.Set("Referrer-Policy", "no-referrer")
+		data = compress(r, header, media, data)
+		header.Set("Content-Length", strconv.Itoa(len(data)))
 		if r.Method == http.MethodGet {
 			_, _ = w.Write(data)
 		}

@@ -69,25 +69,39 @@ func (l *Listener) Pages(next http.Handler) http.Handler {
 		w.Header().Set("Content-Security-Policy", pageSandbox)
 		w.Header().Set("Cache-Control", "no-store")
 		key, _ := takePathKey(r, pagesPrefix)
-		f, now := l.page(key), l.options.Now()
-		if f == nil || f.isEnded() || f.expired(now) {
+		now := l.options.Now()
+		f := l.page(key, now)
+		if f == nil {
 			http.NotFound(w, r)
 			return
 		}
-		// The end of the frame ends its running requests, as the end of a display port does.
+		// The end of the last frame at the address ends its running requests, as the end of a display
+		// port does.
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
-		defer context.AfterFunc(f.life, cancel)()
-		l.pass(w, r.WithContext(ctx), f, now, nil)
+		go func() {
+			for open := f; open != nil; open = l.page(key, l.options.Now()) {
+				select {
+				case <-open.life.Done():
+				case <-ctx.Done():
+					return
+				}
+			}
+			cancel()
+		}()
+		l.pass(w, r.WithContext(context.WithValue(ctx, onPagesKey{}, true)), f, now, nil)
 	})
 }
 
-// page returns the open frame of Pages with a key, or nil.
-func (l *Listener) page(key string) *frame {
+// onPagesKey marks a request that Pages serves.
+type onPagesKey struct{}
+
+// page returns an open frame of Pages with a key, or nil.
+func (l *Listener) page(key string, now time.Time) *frame {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, f := range l.frames {
-		if f.onPages && sameKey(key, f.key) {
+		if f.onPages && sameKey(key, f.key) && !f.isEnded() && !f.expired(now) {
 			return f
 		}
 	}

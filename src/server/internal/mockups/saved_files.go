@@ -3,8 +3,11 @@ package mockups
 import (
 	"container/list"
 	"context"
+	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 )
 
 const (
@@ -13,6 +16,7 @@ const (
 	savedFileLimit  = 8 << 20
 	savedFileEntry  = 1 << 10 // The cost of the key and the list, also for an empty file.
 	savedFilesIdle  = 10 * time.Minute
+	savedReadTime   = 2 * time.Minute
 )
 
 type savedFileKey struct{ machine, checkout, commit, name string }
@@ -22,15 +26,17 @@ type savedFile struct {
 	data []byte
 }
 
-// savedFiles keeps the files of recorded pages, so that a review does not
-// fetch the same files from the machine for every page it opens. A file of a
-// full commit never changes. Callers must not write to the data.
+// savedFiles keeps the files of recorded pages, so that a review and the owner
+// do not fetch the same files from the machine for every page they open. A file
+// of a full commit never changes. Callers must not write to the data.
 type savedFiles struct {
 	mu    sync.Mutex
 	files map[savedFileKey]*list.Element
 	order list.List
 	bytes int
 	clear *time.Timer
+	// reads lets the requests for one file that arrive together wait for one read.
+	reads singleflight.Group
 }
 
 func (f savedFile) cost() int { return len(f.data) + savedFileEntry }
@@ -75,7 +81,7 @@ func (c *savedFiles) put(key savedFileKey, data []byte) {
 	}
 }
 
-// drop frees the memory after the last review.
+// drop frees the memory after the last page.
 func (c *savedFiles) drop() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -90,9 +96,29 @@ func (s *Service) readSaved(ctx context.Context, p place, commit, name string) (
 	if data, ok := s.saved.get(key); ok {
 		return data, nil
 	}
-	data, err := s.readCommitted(ctx, p, commit, name)
-	if err == nil && (len(commit) == 40 || len(commit) == 64) {
-		s.saved.put(key, data)
+	if !fullCommit(commit) {
+		return s.readCommitted(ctx, p, commit, name)
 	}
-	return data, err
+	// The read goes on when the request that started it ends, because others wait for it.
+	read := s.saved.reads.DoChan(strings.Join([]string{p.machine, p.checkout, commit, name}, "\x00"), func() (any, error) {
+		if data, ok := s.saved.get(key); ok {
+			return data, nil
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), savedReadTime)
+		defer cancel()
+		data, err := s.readCommitted(ctx, p, commit, name)
+		if err == nil {
+			s.saved.put(key, data)
+		}
+		return data, err
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case result := <-read:
+		data, _ := result.Val.([]byte)
+		return data, result.Err
+	}
 }
+
+func fullCommit(commit string) bool { return len(commit) == 40 || len(commit) == 64 }

@@ -93,6 +93,10 @@ func TestASandboxedPageIsServedByTheServersOwnListener(t *testing.T) {
 	at := func(relative string) string { return base.ResolveReference(&url.URL{Path: relative}).String() }
 	for relative, want := range map[string]string{"": files["mock/index.html"], "style.css": files["mock/style.css"], "img/logo.png": files["mock/img/logo.png"]} {
 		res, body := send(t, server, http.MethodGet, at(relative), nil)
+		if relative == "" {
+			// The website shows the frame once the page has drawn something.
+			want += paintedScript
+		}
 		if res.StatusCode != http.StatusOK || body != want {
 			t.Errorf("The asset %q answered %d with %q.", relative, res.StatusCode, body)
 		}
