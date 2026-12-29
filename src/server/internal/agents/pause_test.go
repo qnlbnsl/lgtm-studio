@@ -146,6 +146,14 @@ func TestProjectPause(t *testing.T) {
 			}
 			return nil
 		})
+		var continued []string
+		f.service.AfterPause = func(_ context.Context, _ *store.Tx, agentID, from, to string) error {
+			if from != map[string]string{lead.agent: lead.start, builder.agent: builder.start}[agentID] || to == from {
+				t.Errorf("The start %q continues %q of the agent %s.", to, from, agentID)
+			}
+			continued = append(continued, agentID)
+			return nil
+		}
 		f.pause(t, "")
 		f.pause(t, "")
 		same(t, "The pause stopped", f.stopped(t), person, lead.agent, builder.agent)
@@ -196,6 +204,7 @@ func TestProjectPause(t *testing.T) {
 		f.resume(t, "")
 		f.resume(t, "")
 		same(t, "The end of the pause started", f.resumed(t), lead.agent, builder.agent)
+		same(t, "The end of the pause handed over the work of", continued, lead.agent, builder.agent)
 		if a := f.shown(t, person); a.State != v1.AgentState_AGENT_STATE_STOPPED {
 			t.Fatalf("The end of the pause started the agent that a person stopped: %v", a)
 		}

@@ -33,6 +33,13 @@ func heldByPause(agent string) string {
 	return "((" + agent + ".resume_mark IS NOT NULL OR " + agent + ".sign_in_renewal = 'stopping') AND " + projects.PausedAgent(agent) + ")"
 }
 
+// ContinuesAfterPause is the SQL condition that the work of the agent with this alias waits: a pause covers
+// the agent, or the pause ended and the agent has not started again yet.
+func ContinuesAfterPause(agent string) string {
+	return "(" + projects.PausedAgent(agent) + " OR " + agent + ".state = 'starting' OR " + agent + ".failure_reason = '" + pausedReason + "' AND " + agent + ".resume_mark IS NOT NULL" +
+		" OR EXISTS (SELECT 1 FROM agent_stop_intents stop WHERE stop.machine_id = " + agent + ".machine_id AND stop.agent_id = " + agent + ".id AND stop.start_id = " + agent + ".start_id AND stop.owner_requested_by = '" + stopOwnerPaused + "'))"
+}
+
 // PauseAgents stops every agent that the pause of the project, or of one team, covers. The caller has
 // not stored the pause yet, so record stores it. It runs after the machines and before the project's
 // lock is released, which every start of an agent shares.

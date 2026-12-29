@@ -925,6 +925,11 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 	if err := s.noteAtStep(ctx, tx, agentID, ""); err != nil {
 		return 0, err
 	}
+	if lead.failureReason == pausedReason && s.AfterPause != nil {
+		if err := s.AfterPause(ctx, tx, agentID, savedStart, startID); err != nil {
+			return 0, err
+		}
+	}
 	if withoutTurn {
 		// The messages that wait stay, and they move with their files to the new start. Issue 134,
 		// review round 1.

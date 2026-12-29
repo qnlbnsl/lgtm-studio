@@ -212,6 +212,15 @@ func uiDetails(ctx context.Context, tx *store.Tx, c caller, role, team, tool str
 	return &pb.CallToolResponse{Result: &pb.CallToolResponse_CaptureUiPage{CaptureUiPage: &pb.CaptureUiPageResult{NodeId: item.NodeId, DesignPath: path, Instances: capture.Instances, PreservedEdit: capture.Preserved, Recreated: capture.Recreated, UsedFallback: capture.Fallback}}}, nil
 }
 
+// uiListHeld is the SQL condition that a pause holds the list l of an agent. The list stays in the queue.
+var uiListHeld = "EXISTS (SELECT 1 FROM agents a WHERE a.id=l.agent_id AND a.start_id=l.start_id AND " + agents.ContinuesAfterPause("a") + ")"
+
+// ContinueUILists hands the queued lists of an agent that a pause stopped to the start that continues it.
+func ContinueUILists(ctx context.Context, tx *store.Tx, agent, from, to string) error {
+	_, err := tx.Exec(ctx, "UPDATE ui_lists SET start_id=$3 WHERE agent_id=$1 AND start_id=$2 AND status='queued'", agent, from, to)
+	return err
+}
+
 // RunUILists has one consumer, like the test-run sweep. Never hold a
 // transaction or an agent's call open between states.
 func (s *Service) RunUILists(ctx context.Context) {
@@ -236,7 +245,7 @@ func (s *Service) RunUILists(ctx context.Context) {
 func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 	var l uiList
 	err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		err := l.scan(tx.QueryRow(ctx, "SELECT "+listColumns+` FROM ui_lists l WHERE status='queued' AND ready_at<=clock_timestamp()
+		err := l.scan(tx.QueryRow(ctx, "SELECT "+listColumns+` FROM ui_lists l WHERE status='queued' AND ready_at<=clock_timestamp() AND NOT `+uiListHeld+`
  ORDER BY (staged>0) DESC,(SELECT max(t.last_turn) FROM ui_lists t WHERE t.team_id=l.team_id),last_turn,ready_at,id LIMIT 1`))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -289,7 +298,7 @@ func (s *Service) StepUILists(ctx context.Context) (bool, error) {
 	delay := time.Duration(0)
 	switch {
 	case errors.Is(err, errListStopped), errors.Is(err, errUIStopping):
-		l.status = "stopped"
+		// advanceList tells the end of the agent from a pause, which only holds the list.
 	case errors.Is(err, errUIRecheck):
 		// Leave the first unfinished state at the cursor. Yield this turn
 		// without spending a retry or delaying the next one.
@@ -334,7 +343,13 @@ func (s *Service) advanceList(ctx context.Context, l *uiList, delay time.Duratio
 		if _, owner, e := l.current(ctx, tx); e != nil {
 			return e
 		} else if owner == "" {
-			l.status = "stopped"
+			var held bool
+			if e := tx.QueryRow(ctx, "SELECT "+uiListHeld+" FROM ui_lists l WHERE id=$1", l.id).Scan(&held); e != nil {
+				return e
+			}
+			if !held {
+				l.status = "stopped"
+			}
 		}
 		tag, e := tx.Exec(ctx, `UPDATE ui_lists SET progress=$2,status=$3,call_id=$4,ready_at=$5,staged=CASE WHEN call_id=$4 AND $3='queued' THEN staged ELSE 0 END,last_turn=(SELECT max(last_turn)+1 FROM ui_lists)
  WHERE id=$1 AND status='queued' AND call_id=$6`, l.id, progress, l.status, next, ready, l.call)

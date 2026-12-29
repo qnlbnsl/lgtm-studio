@@ -95,6 +95,8 @@ type Service struct {
 	// Workflows holds the assignments of the agents. Each start gets the prompt, the tools and the
 	// place in a run from it. Without it a start carries the shipped text of its role and no tools.
 	Workflows *workflow.Service
+	// AfterPause hands the waiting work of an agent that a pause stopped to the start that continues it.
+	AfterPause func(ctx context.Context, tx *store.Tx, agentID, from, to string) error
 	// roles composes the role instructions of each start. Without it a start carries none.
 	roles *roles.Library
 	// accountUsage reads an account's usage for a worker's start. Without it nothing is excluded.
