@@ -2,6 +2,7 @@
 // project and of a real one, the Chat screen and the side panel. The callers map their items into
 // rows, and the component draws the rows in one of two approved layouts. The layout `column` is the
 // lead's column, and the layout `page` is the Chat screen and the side panel.
+import { statementDeliverable } from './project-run';
 import { Fragment, type ComponentChildren, type RefObject, type VNode } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { agentLabel, agentOf, byId, isMain, openRequests, placePath, projectOf, resultRoute, taskPath, threadRouteForRequest } from './data';
@@ -512,9 +513,10 @@ function ReferenceTags({ refs }: { refs: MessageRefs }) {
       if (r.kind === 'file') return <FileReferenceTag key={i} project={refs.project} agentId={r.checkoutAgentId} path={r.path} />;
       if (r.kind === 'statement') {
         const text = statements?.find((x) => x.number === r.number)?.text;
+        const d = statementDeliverable(refs.project, r.number);
         return <a key={i} class="tag" href={href(resultRoute(refs.project))} title={text}
           onClick={(e) => { e.preventDefault(); openStatement(refs.project, r.number); }}>
-          {tx('board.composer.statement', { number: r.number })}
+          {d ? `${d.number} · ${d.title}` : tx('board.composer.statement', { number: r.number })}
         </a>;
       }
       const task = s.tasks.find((x) => x.id === r.taskId && x.project === refs.project);

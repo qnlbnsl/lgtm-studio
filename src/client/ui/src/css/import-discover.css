@@ -39,6 +39,7 @@
 .dc-part .dc-refused { color: var(--color-error); }
 .dc-tools { display: flex; flex-wrap: wrap; gap: 4px; }
 .dc-next { position: sticky; bottom: 0; background: var(--color-surface); border-top: 1px solid var(--color-line); margin-top: auto; padding: 14px 16px; display: grid; gap: 8px; }
+.dc-next:empty { display: none; }
 .dc-product { display: flex; align-items: center; gap: 8px; padding: 2px 0; overflow-wrap: anywhere; }
 .dc-error { position: absolute; bottom: 8px; left: 12px; padding: 8px; background: var(--color-surface); color: var(--color-error); }
 .dc-title { min-width: 0; overflow-wrap: anywhere; }

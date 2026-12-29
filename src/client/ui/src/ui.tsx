@@ -1303,6 +1303,10 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
   </>;
 
   // A stopped or failed real lead keeps its message box: Resume sends the box's text, or no message when it is blank.
+  // Resume belongs to the whole project while it is paused, so the box holds no action of its own.
+  if (a.paused) return <div class={cx('composer-wrap', center && 'center')}>
+    <div class="composer-state"><Icon name="pause" class="muted" /><div class="txt"><b>{tx('pause.agent', { name: a.name })}</b></div></div>
+  </div>;
   if ((a.state === 'failed' || a.state === 'stopped')) {
     const failed = a.state === 'failed';
     // The harness can refuse the account although the failure only says that Studio could not verify it.

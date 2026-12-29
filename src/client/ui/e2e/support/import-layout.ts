@@ -1,10 +1,10 @@
 import { expect, type Page, type TestInfo } from '@playwright/test';
 
 const regions = {
-  discover: ['.dc-map', '.dc-panel', '.dc-head', '.dc-found', '.dc-product:first-of-type .dc-tag', '.dc-parts', '.dc-next button'],
+  discover: ['.dc-map', '.dc-panel', '.dc-head', '.dc-found', '.dc-product:first-of-type .dc-tag', '.dc-parts'],
   products: ['.icp-left', '.icp-map', '.topbar .badge.success', '.icp-cards', '.icp-foot', '.icp-foot .primary'],
   extras: ['.ex-main', '.ex-side', '.ex-done', '.ex-table thead', '.ex-options', '.ex-foot', '.ex-actions .primary'],
-  import: ['.mc-talk .mc-box', '.ic-body', '.mc-cols', '.mc-talk .mc-thread', '.mc-dock', '.ip-overall', '[data-group="needs"] .ip-head', '[data-group="running"] .ip-head'],
+  import: ['.mc-talk .mc-box', '.ic-body', '.mc-cols', '.mc-talk .mc-thread', '.mc-dock', '.pl-card', '.pl-blocks .ip-head', '[data-group="needs"] .ip-head'],
 };
 
 // Check the actual viewport image as well as the layout. A blank pane can have the right dimensions.

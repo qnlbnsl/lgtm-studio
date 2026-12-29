@@ -294,6 +294,7 @@ notificationsTest('the events and the quiet hours are saved on the server', asyn
   await expect(main.getByRole('switch', { name: 'Question from an agent', ...exact })).toHaveAttribute('aria-checked', 'true');
   await expect(main.getByRole('switch', { name: 'Account attention', ...exact })).toHaveAttribute('aria-checked', 'true');
   await expect(main.getByRole('switch', { name: 'Board post awaiting reply', ...exact })).toHaveAttribute('aria-checked', 'false');
+  await expect(main.getByRole('switch', { name: 'Project stalled', ...exact })).toBeVisible();
   await sprint.click();
   await expect(sprint).toHaveAttribute('aria-checked', 'true');
   expect((notifySaved(site.server).at(-1)!.settings as { events: number[] }).events).toContain(NotifyEvent.SPRINT_DONE);

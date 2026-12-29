@@ -184,8 +184,7 @@ fixture('skips, cancellations and gaps use the project snapshot after old reques
       await review.click();
       await expect(page).toHaveURL(base + id + '/deliverables');
     } else {
-      await expect(review).toBeDisabled();
-      await expect(review).toHaveAccessibleDescription('Deliverables not ready.');
+      await expect(review).toHaveCount(0);
     }
   }
   for (const id of ['cancelled', 'gap', 'interrupted']) {
@@ -266,7 +265,6 @@ fixture('the live board follows the assignment through publication and a newer m
       await page.emulateMedia({ colorScheme });
       await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
       await expect(progress).toBeInViewport({ ratio: 0.99 });
-      await expect(page.locator('.dc-next button')).toBeInViewport({ ratio: 0.99 });
       expect(await progress.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     }
   }
