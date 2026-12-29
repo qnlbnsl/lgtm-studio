@@ -79,7 +79,7 @@ func newSetupFixture(t *testing.T, db *store.Store) *setupFixture {
 		`CREATE TABLE repositories(id text PRIMARY KEY,name text,main_branch text,remote text,scratch boolean DEFAULT false,removed boolean DEFAULT false)`,
 		`CREATE TABLE repository_folders(id text PRIMARY KEY,repository_id text,machine_id text,resolved_path text)`,
 		`CREATE TABLE projects(id text PRIMARY KEY,kind text,repository_id text,folder_id text,machine_id text,merge_target text,lead_agent_id text,
- import_status int,import_request_id text,archived boolean DEFAULT false,deleted boolean DEFAULT false,
+ import_status int,import_session bytea,import_request_id text,archived boolean DEFAULT false,deleted boolean DEFAULT false,
  branch text,import_start_commit text,import_extras_inventory text)`,
 		`CREATE TABLE project_merges(project_id text PRIMARY KEY,state text)`,
 		`CREATE TABLE repository_imports(repository_id text PRIMARY KEY REFERENCES repositories(id),state text,folder_id text,commit_id text NOT NULL DEFAULT '',` + appliedColumns + `)`,
@@ -910,4 +910,84 @@ func TestBranchResultScannedOnce(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestBranchResultWithOnlyDeliveryLeft(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, f *setupFixture) {
+		f.finished()
+		f.exec("INSERT INTO verified_import_results VALUES('r','import',$1,false)", setupLater)
+		f.exec("INSERT INTO import_options VALUES('import',$1)", setupHead)
+		f.edit(func(inv *web.RepositoryInventory) {
+			*inv = web.RepositoryInventory{Head: setupHead, Branch: "main", SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}
+		})
+		save := func(left *link.ImportRemainder) {
+			data, err := proto.Marshal(&link.ImportSession{Archived: true, Remaining: left, Report: "The work was reviewed."})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.exec("UPDATE projects SET import_status=3,import_session=$1 WHERE id='import'", data)
+		}
+		folders := func() []setupFolder {
+			got, err := f.files.setupFolders(t.Context(), store.FeedRow{ChangeRef: store.ChangeRef{Topic: "projects", Key: "import"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got
+		}
+		scan, count := f.machines.answer, 0
+		f.machines.answer = func(call machineCall) (machinecalls.Result, error) {
+			if call.req.Call.GetRepositoryScan().GetSetupCommit() == "" {
+				return scan(call)
+			}
+			count++
+			inv := &web.RepositoryInventory{Head: setupLater, Source: setupHead, SetupObject: setupEdited, Summary: "Shop", Screens: []string{"shop.html"}, SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID}
+			return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_RepositoryScan{RepositoryScan: inv}}}, nil
+		}
+		for _, left := range []*link.ImportRemainder{{}, {Delivery: true, Architecture: true}, {Delivery: true, MissingScreenCount: 1}, {Delivery: true, Cells: []*web.ImportExtraChoice{{Component: "web"}}}, {Delivery: true, Revision: setupHead}} {
+			save(left)
+			f.read("f")
+			if count != 0 || len(folders()) != 0 {
+				t.Fatal("unfinished work was published", left)
+			}
+		}
+		save(&link.ImportRemainder{Delivery: true})
+		got := folders()
+		if len(got) != 1 || got[0].id != "f" {
+			t.Fatal("no background scan", got)
+		}
+		f.files.setupMustWait(t.Context(), got[0])
+		f.wantApplied("/shop b")
+		if out := f.read("f"); out.ResumableImportProjectId != "import" || out.Commit != "" || out.SetupProblem != "" || count != 1 || f.text("SELECT CAST(import_status AS text) FROM projects") != "3" {
+			t.Fatal(count, out)
+		}
+	})
+}
+
+func TestUnreadableBranchResultRetries(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, f *setupFixture) {
+		f.finished()
+		f.exec("INSERT INTO verified_import_results VALUES('r','import',$1,false)", setupLater)
+		f.exec("INSERT INTO import_options VALUES('import',$1)", setupHead)
+		f.edit(func(inv *web.RepositoryInventory) {
+			*inv = web.RepositoryInventory{Head: setupHead, Branch: "main", SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}
+		})
+		scan, count := f.machines.answer, 0
+		f.machines.answer = func(call machineCall) (machinecalls.Result, error) {
+			if call.req.Call.GetRepositoryScan().GetSetupCommit() == "" {
+				return scan(call)
+			}
+			count++
+			inv := &web.RepositoryInventory{Head: setupLater, Invalid: true, SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_UNREADABLE}
+			if count > 1 {
+				inv = &web.RepositoryInventory{Head: setupLater, Source: setupHead, SetupObject: setupEdited, Summary: "Shop", Screens: []string{"shop.html"}, SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID}
+			}
+			return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_RepositoryScan{RepositoryScan: inv}}}, nil
+		}
+		f.read("f")
+		f.wantApplied()
+		f.read("f")
+		f.wantApplied("/shop b")
+	})
 }

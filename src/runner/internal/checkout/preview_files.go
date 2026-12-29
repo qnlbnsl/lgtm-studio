@@ -70,14 +70,27 @@ func previewError(name string) error {
 	return &Error{Kind: link.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, Detail: "A local preview file is missing.", PreviewPath: name}
 }
 
+func outsidePreview(name string) error {
+	return &Error{Kind: link.CallErrorKind_CALL_ERROR_KIND_OUTSIDE, Detail: "The preview cannot serve this reference.", PreviewPath: name}
+}
+
+type previewRef struct {
+	name string
+	// A bare stylesheet import may name a package. Only a committed file
+	// beside the stylesheet makes it a local dependency.
+	bare    bool
+	outside bool
+}
+
 // Read regular blobs from the selected tree only. Batch each level of the graph
 // so that recording a large set of pages does not start one process per file.
 func (c *Checkout) previewFiles(ctx context.Context, head string, paths []string, objects map[string]string) (previewFiles, error) {
 	type resource struct {
-		name  string
+		previewRef
 		frame importpaths.PreviewFrame
 	}
 	files := previewFiles{}
+	bareImports := map[string][]string{}
 	seen := map[resource]bool{}
 	var next []resource
 	enqueue := func(r resource) {
@@ -88,7 +101,7 @@ func (c *Checkout) previewFiles(ctx context.Context, head string, paths []string
 	}
 	for _, p := range paths {
 		if screenName(p) {
-			enqueue(resource{p, importpaths.FrameFor(p)})
+			enqueue(resource{previewRef{name: p}, importpaths.FrameFor(p)})
 		}
 	}
 	// References to directories are optional. Bind the index page when
@@ -134,6 +147,9 @@ func (c *Checkout) previewFiles(ctx context.Context, head string, paths []string
 		var names []resource
 		for _, r := range level {
 			p := r.name
+			if r.bare && blobs[p] == "" {
+				continue
+			}
 			if dirs[p] {
 				p = alias[p]
 				if p == "" {
@@ -147,6 +163,9 @@ func (c *Checkout) previewFiles(ctx context.Context, head string, paths []string
 					continue
 				}
 				return nil, previewError(p)
+			}
+			if r.outside {
+				return nil, outsidePreview(p)
 			}
 			objects[p] = blobs[p]
 			switch strings.ToLower(path.Ext(p)) {
@@ -179,15 +198,25 @@ func (c *Checkout) previewFiles(ctx context.Context, head string, paths []string
 				return nil, err
 			}
 			data = rest[n+1:]
-			if len(refs) > 0 {
-				files[p] = append(files[p], refs...)
-			}
 			for _, dep := range refs {
-				edges -= len(dep) + 3
+				if dep.bare {
+					bareImports[dep.name] = append(bareImports[dep.name], p)
+				} else {
+					files[p] = append(files[p], dep.name)
+				}
+				edges -= len(dep.name) + 3
 				enqueue(resource{dep, r.frame})
 				if len(seen) > importlimits.Paths || edges < 0 {
 					return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, "The local preview references exceed the setup limit.")
 				}
+			}
+		}
+	}
+	for name, parents := range bareImports {
+		// A recorded source directory can already have an object of its own.
+		if _, folder := alias[name]; !folder && objects[name] != "" {
+			for _, parent := range parents {
+				files[parent] = append(files[parent], name)
 			}
 		}
 	}
@@ -213,34 +242,42 @@ func (c *Checkout) previewFiles(ctx context.Context, head string, paths []string
 
 // The frame disallows base URLs. Resolve local references relative to the
 // containing file, dropping query strings and fragments before the Git lookup.
-func previewReferences(frame importpaths.PreviewFrame, file string, data []byte) ([]string, error) {
-	refs := map[string]bool{}
+func previewReferences(frame importpaths.PreviewFrame, file string, data []byte) ([]previewRef, error) {
+	refs := map[string]previewRef{}
 	var problem error
-	add := func(raw string) {
+	reference := func(raw string, imported bool) {
 		raw = strings.TrimSpace(raw)
 		if raw == "" || strings.HasPrefix(raw, "//") || strings.HasPrefix(raw, "data:") || problem != nil {
 			return
 		}
 		u, err := url.Parse(raw)
-		if err != nil || u.IsAbs() || u.Host != "" || u.Path == "" || strings.Contains(u.Path, "{{") || strings.Contains(u.Path, "${") {
+		if err != nil || u.IsAbs() || u.Host != "" || u.Path == "" || strings.ContainsAny(u.Path, "{}") {
 			return
 		}
 		name, served := frame.Resolve(file, u.Path)
-		if !served || (name != "." && !assetName(name)) || name == setupPath {
+		if name == ".." || strings.HasPrefix(name, "../") {
+			// Keep the original reference for the agent. Never pass it to Git.
+			problem = outsidePreview(u.Path)
+			return
+		}
+		if (name != "." && !assetName(name)) || name == setupPath {
 			if ext := path.Ext(name); ext != "" && ext != "." {
-				if !assetName(name) {
-					name = file
-				}
-				problem = previewError(name)
+				problem = outsidePreview(u.Path)
 			}
 			return
+		}
+		bare := imported && !path.IsAbs(u.Path) && !strings.HasPrefix(u.Path, "./") && !strings.HasPrefix(u.Path, "../")
+		if prior, ok := refs[name]; ok {
+			bare = bare && prior.bare
+			served = served && !prior.outside
 		}
 		if len(refs) >= importlimits.Paths {
 			problem = refuse(link.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, "The local preview references exceed the setup limit.")
 			return
 		}
-		refs[name] = true
+		refs[name] = previewRef{name: name, bare: bare, outside: !served}
 	}
+	add := func(raw string) { reference(raw, false) }
 	script := func(src []byte) {
 		tree, err := js.Parse(parse.NewInputBytes(src[:len(src):len(src)]), js.Options{})
 		if err != nil {
@@ -253,7 +290,7 @@ func previewReferences(frame importpaths.PreviewFrame, file string, data []byte)
 	case ".js", ".mjs", ".cjs":
 		script(data)
 	case ".css":
-		styleReferences(data, add)
+		styleReferences(data, reference)
 	default:
 		tokens := html.NewTokenizer(bytes.NewReader(data))
 		var inline string
@@ -263,7 +300,7 @@ func previewReferences(frame importpaths.PreviewFrame, file string, data []byte)
 				case "script":
 					script(tokens.Text())
 				case "style":
-					styleReferences(tokens.Text(), add)
+					styleReferences(tokens.Text(), reference)
 				}
 				continue
 			}
@@ -276,7 +313,7 @@ func previewReferences(frame importpaths.PreviewFrame, file string, data []byte)
 			for _, attr := range tag.Attr {
 				attrs[attr.Key] = attr.Val
 			}
-			styleReferences([]byte(attrs["style"]), add)
+			styleReferences([]byte(attrs["style"]), reference)
 			switch tag.Data {
 			case "script":
 				add(attrs["src"])
@@ -318,10 +355,14 @@ func previewReferences(frame importpaths.PreviewFrame, file string, data []byte)
 			}
 		}
 	}
-	return slices.Sorted(maps.Keys(refs)), problem
+	result := make([]previewRef, 0, len(refs))
+	for _, name := range slices.Sorted(maps.Keys(refs)) {
+		result = append(result, refs[name])
+	}
+	return result, problem
 }
 
-func styleReferences(data []byte, add func(string)) {
+func styleReferences(data []byte, add func(string, bool)) {
 	if len(data) == 0 {
 		return
 	}
@@ -336,10 +377,10 @@ func styleReferences(data []byte, add func(string)) {
 			continue
 		case css.URLToken:
 			value := strings.TrimSpace(strings.TrimSuffix(string(b[4:]), ")"))
-			add(strings.Trim(value, "'\""))
+			add(strings.Trim(value, "'\""), imported)
 		case css.StringToken:
 			if imported {
-				add(strings.Trim(string(b), "\"'"))
+				add(strings.Trim(string(b), "\"'"), true)
 			}
 		}
 		imported = kind == css.AtKeywordToken && strings.EqualFold(string(b), "@import")

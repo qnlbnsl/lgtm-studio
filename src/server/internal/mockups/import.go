@@ -276,7 +276,7 @@ func (s *Service) checkImportObjects(ctx context.Context, p place, before, after
 	}
 	for _, name := range paths {
 		if current[name] != recorded[name] {
-			return &previewProblem{fmt.Sprintf("The recorded file %q or a local dependency changed. Check it and record the current version before delivery.", name)}
+			return &previewProblem{detail: fmt.Sprintf("The recorded file %q or a local dependency changed. Check it and record the current version before delivery.", name)}
 		}
 	}
 	return nil

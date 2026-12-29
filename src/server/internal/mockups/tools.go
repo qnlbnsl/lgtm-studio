@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -149,19 +150,35 @@ func screenFingerprint(screen *linkv1.MockScreenRecord, objects map[string]strin
 	return hash.Sum(nil)
 }
 
-type previewProblem struct{ detail string }
+type previewProblem struct {
+	detail  string
+	outside bool
+}
 
 func (p *previewProblem) Error() string { return p.detail }
 
 func previewFailure(failure *linkv1.CallError) *previewProblem {
 	name := failure.GetPreviewPath()
-	if !validPath(name) || len(name) > 240 {
+	if name == "" || len(name) > 240 || !utf8.ValidString(name) || strings.ContainsAny(name, "\x00\\\n\r\t") {
+		return nil
+	}
+	if failure.Kind == linkv1.CallErrorKind_CALL_ERROR_KIND_OUTSIDE {
+		// This is a quoted reference for the agent, never a path to open.
+		if clean := path.Clean(name); clean == ".." || strings.HasPrefix(clean, "../") {
+			return &previewProblem{outside: true, detail: fmt.Sprintf("The preview reference %q leaves the repository. Point it to a file in the preview folder.", name)}
+		}
+		if validPath(name) {
+			return &previewProblem{outside: true, detail: fmt.Sprintf("The file %q is outside the folders served by the preview. Move it into the preview folder or correct the reference.", name)}
+		}
+		return nil
+	}
+	if !validPath(name) {
 		return nil
 	}
 	if failure.Kind == linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND {
-		return &previewProblem{fmt.Sprintf("Commit the missing local preview file %q or correct its reference.", name)}
+		return &previewProblem{detail: fmt.Sprintf("Commit the missing local preview file %q or correct its reference.", name)}
 	}
-	return &previewProblem{fmt.Sprintf("Check the local references in %q. Studio could not read them.", name)}
+	return &previewProblem{detail: fmt.Sprintf("Check the local references in %q. Studio could not read them.", name)}
 }
 
 func (s *Service) resolveObjects(ctx context.Context, checkout place, commit string, paths []string) (map[string]string, error) {
@@ -233,8 +250,10 @@ func toolRefusal(err error) (*linkv1.CallToolResponse, error) {
 		kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_MOCK_COMMENT
 	case errPencilChanged, errDrawingCopy, errDesignUnread, errInvalid, errPartSize, errRecordSize, errNoCheckout, errMachineReply, errDesignCheckout, errDesignProject, errPreviewOptions, errLiveSelection, errSavedSelection, errPreviewOnly:
 	default:
-		if _, ok := err.(*previewProblem); ok {
-			kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOCK_PATH_MISSING
+		if problem, ok := err.(*previewProblem); ok {
+			if !problem.outside {
+				kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOCK_PATH_MISSING
+			}
 		} else if !errors.Is(err, errDrawingMissing) {
 			return nil, publicError(err)
 		}

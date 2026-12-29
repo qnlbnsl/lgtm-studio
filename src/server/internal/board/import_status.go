@@ -131,17 +131,6 @@ func inspectImportEnd(ctx context.Context, tx *store.Tx, id string) (importEnd, 
 	if phase == "publishing" {
 		return end, invalid("Studio is still publishing the import. The delivery result is pending.")
 	}
-	// A verified branch is itself a delivery of the reviewed work. A failed
-	// publication or local merge does not undo that verification.
-	if !delivered && agreed && verified && (phase == "delivery" || phase == "handover") {
-		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM verified_import_results v
- JOIN import_options o ON o.project_id=v.project_id
- WHERE v.project_id=$1 AND o.refresh_base='' AND v.commit_id<>''
- AND NOT EXISTS(SELECT 1 FROM import_github_delivery d WHERE d.project_id=v.project_id AND d.verified_commit<>v.commit_id))`, id).Scan(&delivered)
-		if err != nil {
-			return end, err
-		}
-	}
 	extras, err := importscope.DecodeExtras(raw)
 	if err != nil {
 		return end, err

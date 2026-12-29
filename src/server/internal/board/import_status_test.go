@@ -259,7 +259,33 @@ func testImportStatus(t *testing.T, f *fixture) {
         INSERT INTO verified_import_results VALUES('p1','current')`); err != nil {
 			return err
 		}
-		return finish(web.ImportStatus_IMPORT_STATUS_COMPLETE)
+		if _, _, err := FinishImport(ctx, tx, "m1", call); err == nil || !strings.Contains(err.Error(), "owner") {
+			t.Fatal("the lead ended the import without delivery", err)
+		}
+		owner()
+		if err := finish(web.ImportStatus_IMPORT_STATUS_PARTIAL); err != nil {
+			return err
+		}
+		saved, err := archivedImport(ctx, tx, lead)
+		if err != nil || saved == nil || saved.status != web.ImportStatus_IMPORT_STATUS_PARTIAL || !saved.session.GetRemaining().GetDelivery() {
+			t.Fatal("delivery was not left open", saved, err)
+		}
+		if err := reopen(); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO project_outputs(project_id,number,phase_id,text,by_owner) VALUES('p1',1,'import','Verified setup commit current',false)`); err != nil {
+			return err
+		}
+		published := false
+		f.board.SetImportDelivery(func(context.Context, *store.Tx, string, bool) (string, string, error) { return "current", "", nil }, func(context.Context, *store.Tx, string, string) error { published = true; return nil })
+		stage, found, err := readStage(ctx, tx, "p1")
+		if err != nil || !found || stage.PhaseID != "delivery" {
+			t.Fatal("lost the delivery stage", err)
+		}
+		if err := f.board.checkDelivery(ctx, tx, project{ID: "p1", RepositoryID: "r1"}, stage, "publishing", &output{byOwner: true}); err != nil || !published {
+			t.Fatal("cannot retry publication", err)
+		}
+		return nil
 	})
 }
 
