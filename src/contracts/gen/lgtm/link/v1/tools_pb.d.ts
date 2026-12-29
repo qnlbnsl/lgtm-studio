@@ -3775,7 +3775,7 @@ export declare type FinishTaskRequest = Message<"lgtm.link.v1.FinishTaskRequest"
   uncommittedChanges: boolean;
 
   /**
-   * The worktree's recorded starting commit, supplied only by the runner.
+   * The merge base with the delivery branch, supplied only by the runner.
    *
    * @generated from field: string base_commit = 152;
    */
@@ -4371,16 +4371,22 @@ export declare const WriteEndResultResultSchema: GenMessage<WriteEndResultResult
  */
 export declare type ImportDeliverable = Message<"lgtm.link.v1.ImportDeliverable"> & {
   /**
+   * The number of its statement in the end result.
+   *
    * @generated from field: uint32 statement = 1;
    */
   statement: number;
 
   /**
+   * The number of the deliverable that a person sees.
+   *
    * @generated from field: uint32 number = 2;
    */
   number: number;
 
   /**
+   * The short title that stays the same for the whole import.
+   *
    * @generated from field: string title = 3;
    */
   title: string;

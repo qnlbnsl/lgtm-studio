@@ -129,7 +129,7 @@ message TestSource {
   // Zero-based positions in changed_paths that Git reports as deleted, in
   // increasing order. An absent entry gives no evidence of deletion.
   repeated uint32 deleted_path_indices = 8;
-  // Worktree starting commit or the merge base for a project run.
+  // Merge base of the tested commit and the delivery branch.
   string base_commit = 9;
 }
 

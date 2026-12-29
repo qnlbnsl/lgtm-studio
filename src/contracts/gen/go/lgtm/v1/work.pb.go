@@ -2890,15 +2890,21 @@ func (x *Task) GetAcceptedTestFailures() []*AcceptedTestFailure {
 	return nil
 }
 
-// AcceptedTestFailure groups the identical failures on one operating system.
+// AcceptedTestFailure groups the failures also present on the base on one operating system.
 type AcceptedTestFailure struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SuiteKey      string                 `protobuf:"bytes,1,opt,name=suite_key,json=suiteKey,proto3" json:"suite_key,omitempty"`
-	Os            string                 `protobuf:"bytes,2,opt,name=os,proto3" json:"os,omitempty"`
-	Tests         []string               `protobuf:"bytes,3,rep,name=tests,proto3" json:"tests,omitempty"`
-	BaseCommit    string                 `protobuf:"bytes,4,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
-	BaseRunId     string                 `protobuf:"bytes,5,opt,name=base_run_id,json=baseRunId,proto3" json:"base_run_id,omitempty"`
-	RunId         string                 `protobuf:"bytes,6,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The key of the suite that ran.
+	SuiteKey string `protobuf:"bytes,1,opt,name=suite_key,json=suiteKey,proto3" json:"suite_key,omitempty"`
+	// The operating system of both runs.
+	Os string `protobuf:"bytes,2,opt,name=os,proto3" json:"os,omitempty"`
+	// The names of the tests that failed in both runs.
+	Tests []string `protobuf:"bytes,3,rep,name=tests,proto3" json:"tests,omitempty"`
+	// The commit before the change of the task.
+	BaseCommit string `protobuf:"bytes,4,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
+	// The run of the suite on the base commit.
+	BaseRunId string `protobuf:"bytes,5,opt,name=base_run_id,json=baseRunId,proto3" json:"base_run_id,omitempty"`
+	// The run of the suite on the work of the task.
+	RunId         string `protobuf:"bytes,6,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5400,10 +5406,13 @@ func (x *ImportBuildWork) GetTasks() *ImportMeasure {
 
 // ImportReviewProgress keeps one row per approved deliverable across reviewer attempts.
 type ImportReviewProgress struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	SprintId string                 `protobuf:"bytes,1,opt,name=sprint_id,json=sprintId,proto3" json:"sprint_id,omitempty"`
-	Number   uint32                 `protobuf:"varint,2,opt,name=number,proto3" json:"number,omitempty"`
-	Title    string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The sprint that builds the deliverable.
+	SprintId string `protobuf:"bytes,1,opt,name=sprint_id,json=sprintId,proto3" json:"sprint_id,omitempty"`
+	// The number of the deliverable that a person sees.
+	Number uint32 `protobuf:"varint,2,opt,name=number,proto3" json:"number,omitempty"`
+	// The short title that stays the same for the whole import.
+	Title string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
 	// The team that submitted the work.
 	TeamId string `protobuf:"bytes,4,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
 	// The latest independent reviewer, even after the review ended.
@@ -5488,13 +5497,18 @@ func (x *ImportReviewProgress) GetState() string {
 
 // ImportDrawingWork describes one list of states or one page of links.
 type ImportDrawingWork struct {
-	state   protoimpl.MessageState `protogen:"open.v1"`
-	TeamId  string                 `protobuf:"bytes,1,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
-	AgentId string                 `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
-	Tool    string                 `protobuf:"bytes,3,opt,name=tool,proto3" json:"tool,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The team that asked for the list.
+	TeamId string `protobuf:"bytes,1,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
+	// The agent that asked for the list.
+	AgentId string `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	// The name of the tool that the list runs.
+	Tool string `protobuf:"bytes,3,opt,name=tool,proto3" json:"tool,omitempty"`
 	// The current state or page, or the last one completed.
-	Key   string `protobuf:"bytes,4,opt,name=key,proto3" json:"key,omitempty"`
-	Done  uint32 `protobuf:"varint,5,opt,name=done,proto3" json:"done,omitempty"`
+	Key string `protobuf:"bytes,4,opt,name=key,proto3" json:"key,omitempty"`
+	// How many entries of the list are finished.
+	Done uint32 `protobuf:"varint,5,opt,name=done,proto3" json:"done,omitempty"`
+	// How many entries the list has.
 	Total uint32 `protobuf:"varint,6,opt,name=total,proto3" json:"total,omitempty"`
 	// One of queued, running or finished. Only the last completion is included.
 	State         string `protobuf:"bytes,7,opt,name=state,proto3" json:"state,omitempty"`
@@ -5603,10 +5617,12 @@ type GetImportProgressResponse struct {
 	// These assignments have no screens to verify. Their board status stands on its own.
 	EmptyScreenSprintIds []string `protobuf:"bytes,9,rep,name=empty_screen_sprint_ids,json=emptyScreenSprintIds,proto3" json:"empty_screen_sprint_ids,omitempty"`
 	// The assignments of the selected interface. A sprint in this list never counts as separate work.
-	BuildWork []*ImportBuildWork      `protobuf:"bytes,10,rep,name=build_work,json=buildWork,proto3" json:"build_work,omitempty"`
-	Reviews   []*ImportReviewProgress `protobuf:"bytes,11,rep,name=reviews,proto3" json:"reviews,omitempty"`
+	BuildWork []*ImportBuildWork `protobuf:"bytes,10,rep,name=build_work,json=buildWork,proto3" json:"build_work,omitempty"`
+	// One row for each approved deliverable, in the order of its number.
+	Reviews []*ImportReviewProgress `protobuf:"bytes,11,rep,name=reviews,proto3" json:"reviews,omitempty"`
 	// One of queued, running, blocked or done. Only a complete import is done.
-	Delivery      string               `protobuf:"bytes,12,opt,name=delivery,proto3" json:"delivery,omitempty"`
+	Delivery string `protobuf:"bytes,12,opt,name=delivery,proto3" json:"delivery,omitempty"`
+	// The lists that run or wait in the drawing, and the last finished one.
 	Drawing       []*ImportDrawingWork `protobuf:"bytes,13,rep,name=drawing,proto3" json:"drawing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7938,9 +7954,10 @@ type Statement struct {
 	// The identity used in chat and approvals. An amendment keeps its own decision
 	// number but names the original deliverable here.
 	DeliverableNumber uint32 `protobuf:"varint,13,opt,name=deliverable_number,json=deliverableNumber,proto3" json:"deliverable_number,omitempty"`
-	DeliverableTitle  string `protobuf:"bytes,14,opt,name=deliverable_title,json=deliverableTitle,proto3" json:"deliverable_title,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// The short title of that deliverable.
+	DeliverableTitle string `protobuf:"bytes,14,opt,name=deliverable_title,json=deliverableTitle,proto3" json:"deliverable_title,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Statement) Reset() {

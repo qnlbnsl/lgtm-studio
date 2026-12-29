@@ -49,6 +49,7 @@ message lgtm.link.v1.StartAgent
   97 recover_import_branch bool
   98 import_refresh_commit string
   100 tools string repeated
+  101 test_base_branch string
   reserved 10-10
   reserved offers_tools
 message lgtm.link.v1.Prompt
