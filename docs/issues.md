@@ -8,7 +8,7 @@ No entry is ever deleted.
 ## How this file is kept
 
 A new entry takes the next number after the highest number in this file and in `issues-closed.md` together.
-The highest number in use on 2026-12-29 was 2808.
+The highest number in use on 2026-12-29 was 2809.
 The entries are in number order.
 An entry stays in this file while it is open, while it waits for the owner, or while its fix is not verified.
 An entry is moved to `issues-closed.md` in a cleanup pass, after its text says where it was fixed.
@@ -59,7 +59,7 @@ There is no such entry.
 - 2741, teams and board: A stall is shown to the owner as a question, again and again.
 - 2756, import: A paused import and finished work are reported as stalled or stopped.
 
-### P2: 108 entries
+### P2: 109 entries
 
 - Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699, 2784.
 - Architecture: 2615.
@@ -67,7 +67,7 @@ There is no such entry.
 - Design: 2662, 2759, 2768.
 - Desktop: 2541.
 - Git: 2052, 2091.
-- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774.
+- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774, 2809.
 - Installation: 1646, 2089, 2687, 2688.
 - Models: 2141, 2698.
 - Previews: 2497, 2665, 2705, 2726, 2805.
@@ -109,7 +109,7 @@ There is no such entry.
 - Website: 1630, 1715, 1921, 1930, 2004, 2005, 2006, 2132, 2350, 2762, 2779.
 - Workflows: 1958, 1959, 2537, 2546, 2586, 2603.
 
-### Waits for the owner: 36 entries
+### Waits for the owner: 37 entries
 
 - 1173, P3: A finished task is not tied to a tested branch head.
 - 1632, P3: Three points of the Go design are open.
@@ -147,6 +147,7 @@ There is no such entry.
 - 2756, P1: A paused import and finished work are reported as stalled or stopped.
 - 2762, P3: The screens call the first setup of a repository importing, and it should be initializing.
 - 2779, P3: The description of a setup download leaves out OpenCode.
+- 2809, P2: An import shows 100% while its deliverables are still under review.
 
 ## Entries
 
@@ -4479,3 +4480,18 @@ A builder that worked between two starts that errored can also miss a later remi
 What must hold: the cost of a sweep does not grow by many queries for each task.
 Every deployment mode behaves in the same way.
 Where: `superviseWork` in `src/server/internal/agents/recovery.go`.
+
+## 2809. An import shows 100% while its deliverables are still under review
+
+Priority: P2. Area: import. It waits for the owner.
+Found by the owner on 2026-12-29 during an import. State: open. It needs a picture first.
+The percentage counts three steps of each component state and screen: Built, Captured and Checked.
+Checked means that the drawing passed the automatic comparison with the running page.
+The independent review of each deliverable and the delivery of the import are not counted.
+The import therefore showed 100% while four of five deliverables were under review, and a review can still ask for repairs.
+The count of verified deliverables is hidden when the import has a selection in Extras, so nothing on the card shows the rest.
+What must hold: 100% means that nothing is left to do, and a person sees that a review runs and how many deliverables it accepted.
+The words on the screen keep the automatic check and the independent review apart.
+The new state and its wording need a picture that the owner approves, together with 2747.
+Every deployment mode behaves in the same way.
+Where: `interfaceSteps` and `summary` in `src/client/ui/src/screens/import-center/progress-model.ts`, and `OverallCard` in `progress.tsx` beside it.
