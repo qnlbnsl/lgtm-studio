@@ -298,6 +298,8 @@ var webProcedures = map[string]bool{
 	// The pause of a project or of one team, 2026-12-29.
 	lgtmv1connect.ProjectServicePauseProjectProcedure:  true,
 	lgtmv1connect.ProjectServiceResumeProjectProcedure: true,
+	// The action on a piece of work of a stall notice, 2026-12-29.
+	lgtmv1connect.ProjectServiceActOnStalledWorkProcedure: true,
 	// The folder scan and the folder tree of the guided first run of 2026-12-07.
 	lgtmv1connect.ProjectServiceScanFoldersProcedure: true,
 	lgtmv1connect.ProjectServiceListFoldersProcedure: true,
@@ -760,6 +762,8 @@ func NewHandler(options Options) http.Handler {
 			// The pause of a project or of one team, 2026-12-29.
 			lgtmv1connect.ProjectServicePauseProjectProcedure,
 			lgtmv1connect.ProjectServiceResumeProjectProcedure,
+			// The action on a piece of work of a stall notice, 2026-12-29.
+			lgtmv1connect.ProjectServiceActOnStalledWorkProcedure,
 			// The guided first run of 2026-12-07: the folder scan and the folder tree.
 			lgtmv1connect.ProjectServiceScanFoldersProcedure,
 			lgtmv1connect.ProjectServiceListFoldersProcedure)

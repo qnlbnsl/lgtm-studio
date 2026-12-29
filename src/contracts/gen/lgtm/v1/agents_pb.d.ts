@@ -474,6 +474,29 @@ export declare type AgentPause = Message<"lgtm.v1.AgentPause"> & {
    * @generated from field: optional string by_agent_id = 2;
    */
   byAgentId?: string | undefined;
+
+  /**
+   * How many agents the pause stops, and its end starts again. A pause of the whole project leaves out the
+   * agents of a team that has its own pause.
+   *
+   * @generated from field: uint32 agents = 3;
+   */
+  agents: number;
+
+  /**
+   * How many of them have stopped.
+   *
+   * @generated from field: uint32 stopped = 4;
+   */
+  stopped: number;
+
+  /**
+   * The machines of the agents that have not stopped yet, ordered by identifier. A stop waits for a
+   * machine that is not connected, which its Runner shows.
+   *
+   * @generated from field: repeated string runner_ids = 5;
+   */
+  runnerIds: string[];
 };
 
 /**

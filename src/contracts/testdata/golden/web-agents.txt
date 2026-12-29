@@ -389,6 +389,9 @@ message lgtm.v1.RequestHandoffResponse
 message lgtm.v1.AgentPause
   1 paused_at google.protobuf.Timestamp
   2 by_agent_id string optional
+  3 agents uint32
+  4 stopped uint32
+  5 runner_ids string repeated
 connect AgentServiceWatchAgentsProcedure /lgtm.v1.AgentService/WatchAgents
 connect AgentServiceWatchThreadProcedure /lgtm.v1.AgentService/WatchThread
 connect AgentServiceWatchHarnessChoicesProcedure /lgtm.v1.AgentService/WatchHarnessChoices

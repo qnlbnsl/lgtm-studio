@@ -979,14 +979,14 @@ export declare type StalledWork = Message<"lgtm.v1.StalledWork"> & {
   sprintId?: string | undefined;
 
   /**
-   * The agent that the work waits for. Absent when no agent has the work.
+   * The agent that the cause concerns. Absent when no agent has the work.
    *
    * @generated from field: optional string agent_id = 7;
    */
   agentId?: string | undefined;
 
   /**
-   * The machine that the project waits for. Present only for STALLED_WORK_KIND_MACHINE.
+   * The machine that the cause concerns. Present only for STALLED_WORK_CAUSE_MACHINE_OFFLINE.
    *
    * @generated from field: optional string runner_id = 8;
    */
@@ -998,6 +998,27 @@ export declare type StalledWork = Message<"lgtm.v1.StalledWork"> & {
    * @generated from field: google.protobuf.Timestamp since = 9;
    */
   since?: Timestamp | undefined;
+
+  /**
+   * Why the work stands still now.
+   *
+   * @generated from field: lgtm.v1.StalledWorkCause cause = 10;
+   */
+  cause: StalledWorkCause;
+
+  /**
+   * The one thing that a person can do now. The server offers only an action that can work.
+   *
+   * @generated from field: lgtm.v1.StalledWorkAction action = 11;
+   */
+  action: StalledWorkAction;
+
+  /**
+   * The lead that the action wakes, or the agent that it resumes. Absent for every other action.
+   *
+   * @generated from field: optional string action_agent_id = 12;
+   */
+  actionAgentId?: string | undefined;
 };
 
 /**
@@ -1156,6 +1177,67 @@ export declare type ResumeProjectResponse = Message<"lgtm.v1.ResumeProjectRespon
  * Use `create(ResumeProjectResponseSchema)` to create a new message.
  */
 export declare const ResumeProjectResponseSchema: GenMessage<ResumeProjectResponse>;
+
+/**
+ * ActOnStalledWorkRequest names the piece of work and the action that the person saw.
+ *
+ * @generated from message lgtm.v1.ActOnStalledWorkRequest
+ */
+export declare type ActOnStalledWorkRequest = Message<"lgtm.v1.ActOnStalledWorkRequest"> & {
+  /**
+   * The identifier of the project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * ProjectStall.id.
+   *
+   * @generated from field: string stall_id = 2;
+   */
+  stallId: string;
+
+  /**
+   * StalledWork.id.
+   *
+   * @generated from field: string work_id = 3;
+   */
+  workId: string;
+
+  /**
+   * StalledWork.action. Another action than the work has now is refused.
+   *
+   * @generated from field: lgtm.v1.StalledWorkAction action = 4;
+   */
+  action: StalledWorkAction;
+};
+
+/**
+ * Describes the message lgtm.v1.ActOnStalledWorkRequest.
+ * Use `create(ActOnStalledWorkRequestSchema)` to create a new message.
+ */
+export declare const ActOnStalledWorkRequestSchema: GenMessage<ActOnStalledWorkRequest>;
+
+/**
+ * ActOnStalledWorkResponse confirms the action.
+ *
+ * @generated from message lgtm.v1.ActOnStalledWorkResponse
+ */
+export declare type ActOnStalledWorkResponse = Message<"lgtm.v1.ActOnStalledWorkResponse"> & {
+  /**
+   * Why the start of the agent waits. The server starts it as soon as it can. Absent when it did not wait.
+   *
+   * @generated from field: optional string waits_because = 1;
+   */
+  waitsBecause?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.ActOnStalledWorkResponse.
+ * Use `create(ActOnStalledWorkResponseSchema)` to create a new message.
+ */
+export declare const ActOnStalledWorkResponseSchema: GenMessage<ActOnStalledWorkResponse>;
 
 /**
  * ProjectRun says where a project is whose workflow has steps and no phases.
@@ -3280,6 +3362,152 @@ export enum PlanGoalState {
 export declare const PlanGoalStateSchema: GenEnum<PlanGoalState>;
 
 /**
+ * StalledWorkCause says why a piece of work stands still.
+ *
+ * @generated from enum lgtm.v1.StalledWorkCause
+ */
+export enum StalledWorkCause {
+  /**
+   * @generated from enum value: STALLED_WORK_CAUSE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Another cause, which only StalledWork.text explains.
+   *
+   * @generated from enum value: STALLED_WORK_CAUSE_OTHER = 1;
+   */
+  OTHER = 1,
+
+  /**
+   * The review has no reviewer.
+   *
+   * @generated from enum value: STALLED_WORK_CAUSE_NO_REVIEWER = 2;
+   */
+  NO_REVIEWER = 2,
+
+  /**
+   * The agent stopped without a result.
+   *
+   * @generated from enum value: STALLED_WORK_CAUSE_AGENT_STOPPED = 3;
+   */
+  AGENT_STOPPED = 3,
+
+  /**
+   * The agent is idle and filed no result.
+   *
+   * @generated from enum value: STALLED_WORK_CAUSE_AGENT_NO_RESULT = 4;
+   */
+  AGENT_NO_RESULT = 4,
+
+  /**
+   * The lead is idle and its work is unfinished.
+   *
+   * @generated from enum value: STALLED_WORK_CAUSE_LEAD_IDLE = 5;
+   */
+  LEAD_IDLE = 5,
+
+  /**
+   * The agent errored, or could not start.
+   *
+   * @generated from enum value: STALLED_WORK_CAUSE_AGENT_ERRORED = 6;
+   */
+  AGENT_ERRORED = 6,
+
+  /**
+   * The agent errored and still holds its folder.
+   *
+   * @generated from enum value: STALLED_WORK_CAUSE_AGENT_HOLDS_FOLDER = 7;
+   */
+  AGENT_HOLDS_FOLDER = 7,
+
+  /**
+   * The review browser of the server does not answer. It belongs to no machine.
+   *
+   * @generated from enum value: STALLED_WORK_CAUSE_REVIEW_BROWSER_OFFLINE = 8;
+   */
+  REVIEW_BROWSER_OFFLINE = 8,
+
+  /**
+   * The machine is offline.
+   *
+   * @generated from enum value: STALLED_WORK_CAUSE_MACHINE_OFFLINE = 9;
+   */
+  MACHINE_OFFLINE = 9,
+
+  /**
+   * The agent works on a turn and has written nothing for a long time.
+   *
+   * @generated from enum value: STALLED_WORK_CAUSE_AGENT_SILENT = 10;
+   */
+  AGENT_SILENT = 10,
+}
+
+/**
+ * Describes the enum lgtm.v1.StalledWorkCause.
+ */
+export declare const StalledWorkCauseSchema: GenEnum<StalledWorkCause>;
+
+/**
+ * StalledWorkAction is what a person can do about a piece of stalled work.
+ *
+ * @generated from enum lgtm.v1.StalledWorkAction
+ */
+export enum StalledWorkAction {
+  /**
+   * @generated from enum value: STALLED_WORK_ACTION_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Nothing that helps now.
+   *
+   * @generated from enum value: STALLED_WORK_ACTION_NONE = 1;
+   */
+  NONE = 1,
+
+  /**
+   * Start a reviewer for the review.
+   *
+   * @generated from enum value: STALLED_WORK_ACTION_START_REVIEWER = 2;
+   */
+  START_REVIEWER = 2,
+
+  /**
+   * Start a new agent on the task of the agent that ended.
+   *
+   * @generated from enum value: STALLED_WORK_ACTION_START_AGENT = 3;
+   */
+  START_AGENT = 3,
+
+  /**
+   * Wake the lead action_agent_id with the work that stands still.
+   *
+   * @generated from enum value: STALLED_WORK_ACTION_WAKE_LEAD = 4;
+   */
+  WAKE_LEAD = 4,
+
+  /**
+   * Resume the agent action_agent_id with its conversation.
+   *
+   * @generated from enum value: STALLED_WORK_ACTION_RESUME_AGENT = 5;
+   */
+  RESUME_AGENT = 5,
+
+  /**
+   * Open the machine runner_id. The website does this alone, and ActOnStalledWork refuses it.
+   *
+   * @generated from enum value: STALLED_WORK_ACTION_OPEN_MACHINES = 6;
+   */
+  OPEN_MACHINES = 6,
+}
+
+/**
+ * Describes the enum lgtm.v1.StalledWorkAction.
+ */
+export declare const StalledWorkActionSchema: GenEnum<StalledWorkAction>;
+
+/**
  * StalledWorkKind says what is stalled.
  *
  * @generated from enum lgtm.v1.StalledWorkKind
@@ -4201,6 +4429,20 @@ export declare const ProjectService: GenService<{
     methodKind: "unary";
     input: typeof ResumeProjectRequestSchema;
     output: typeof ResumeProjectResponseSchema;
+  },
+  /**
+   * ActOnStalledWork requires Lgtm-Request-Key. It carries out the action of one piece of work of a
+   * stall notice, for the lead of that work and with the lead's limits, permissions, choice of a model and
+   * independence of a review. The work leaves the notice. It returns `failed_precondition` with the
+   * reason when the action cannot be carried out, also when the work moved in the meantime, and then
+   * nothing changed. An unknown project returns `not_found`.
+   *
+   * @generated from rpc lgtm.v1.ProjectService.ActOnStalledWork
+   */
+  actOnStalledWork: {
+    methodKind: "unary";
+    input: typeof ActOnStalledWorkRequestSchema;
+    output: typeof ActOnStalledWorkResponseSchema;
   },
   /**
    * Lists recoverable conversations for this repository and saved account.

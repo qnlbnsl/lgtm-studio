@@ -14,6 +14,7 @@ rpc lgtm.v1.ProjectService.DeclineMerge lgtm.v1.DeclineMergeRequest lgtm.v1.Decl
 rpc lgtm.v1.ProjectService.ReadBaseBranch lgtm.v1.ReadBaseBranchRequest lgtm.v1.ReadBaseBranchResponse
 rpc lgtm.v1.ProjectService.PauseProject lgtm.v1.PauseProjectRequest lgtm.v1.PauseProjectResponse
 rpc lgtm.v1.ProjectService.ResumeProject lgtm.v1.ResumeProjectRequest lgtm.v1.ResumeProjectResponse
+rpc lgtm.v1.ProjectService.ActOnStalledWork lgtm.v1.ActOnStalledWorkRequest lgtm.v1.ActOnStalledWorkResponse
 message lgtm.v1.WatchRepositoriesRequest
 message lgtm.v1.WatchRepositoriesResponse
   1 all lgtm.v1.RepositoryList oneof=change
@@ -454,6 +455,9 @@ message lgtm.v1.StalledWork
   7 agent_id string optional
   8 runner_id string optional
   9 since google.protobuf.Timestamp
+  10 cause lgtm.v1.StalledWorkCause
+  11 action lgtm.v1.StalledWorkAction
+  12 action_agent_id string optional
 message lgtm.v1.WorkWait
   1 sprint_id string
   2 task_id string optional
@@ -471,6 +475,13 @@ message lgtm.v1.ResumeProjectRequest
   1 project_id string
   2 team_id string optional
 message lgtm.v1.ResumeProjectResponse
+message lgtm.v1.ActOnStalledWorkRequest
+  1 project_id string
+  2 stall_id string
+  3 work_id string
+  4 action lgtm.v1.StalledWorkAction
+message lgtm.v1.ActOnStalledWorkResponse
+  1 waits_because string optional
 enum lgtm.v1.StalledWorkKind
   0 STALLED_WORK_KIND_UNSPECIFIED
   1 STALLED_WORK_KIND_TASK
@@ -481,3 +492,23 @@ enum lgtm.v1.StalledWorkKind
   6 STALLED_WORK_KIND_REVIEW_BROWSER
   7 STALLED_WORK_KIND_MACHINE
   8 STALLED_WORK_KIND_HELD_FOLDER
+enum lgtm.v1.StalledWorkCause
+  0 STALLED_WORK_CAUSE_UNSPECIFIED
+  1 STALLED_WORK_CAUSE_OTHER
+  2 STALLED_WORK_CAUSE_NO_REVIEWER
+  3 STALLED_WORK_CAUSE_AGENT_STOPPED
+  4 STALLED_WORK_CAUSE_AGENT_NO_RESULT
+  5 STALLED_WORK_CAUSE_LEAD_IDLE
+  6 STALLED_WORK_CAUSE_AGENT_ERRORED
+  7 STALLED_WORK_CAUSE_AGENT_HOLDS_FOLDER
+  8 STALLED_WORK_CAUSE_REVIEW_BROWSER_OFFLINE
+  9 STALLED_WORK_CAUSE_MACHINE_OFFLINE
+  10 STALLED_WORK_CAUSE_AGENT_SILENT
+enum lgtm.v1.StalledWorkAction
+  0 STALLED_WORK_ACTION_UNSPECIFIED
+  1 STALLED_WORK_ACTION_NONE
+  2 STALLED_WORK_ACTION_START_REVIEWER
+  3 STALLED_WORK_ACTION_START_AGENT
+  4 STALLED_WORK_ACTION_WAKE_LEAD
+  5 STALLED_WORK_ACTION_RESUME_AGENT
+  6 STALLED_WORK_ACTION_OPEN_MACHINES
