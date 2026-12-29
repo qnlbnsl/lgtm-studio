@@ -4,7 +4,7 @@
 // and what this import leaves out stand around them. A part that the server does not offer is left out.
 import type { StepProps } from './index';
 import { t } from '../../texts';
-import { resultRoute } from '../../data';
+import { ownerDecisions, resultRoute } from '../../data';
 import { Icon, href } from '../../lib';
 import { projectRecord } from '../../server/sync';
 import { ReviewDeliverables } from './review-deliverables';
@@ -29,7 +29,10 @@ export function ImportPercentage({ s, project, waits }: Pick<StepProps, 's' | 'p
 }
 
 export function ProgressStep({ s, project, blockedSprints }: StepProps & { blockedSprints: string[] }) {
-  const input = progressInputOf(s, project, useServerProgress(s, project));
+  const all = progressInputOf(s, project, useServerProgress(s, project));
+  // The plan and its button already show the approval and the delivery.
+  const step = ownerDecisions(s, project.id).find((r) => r.importStep)?.id;
+  const input = { ...all, requests: all.requests.filter((r) => r.id !== step) };
   const { groups, overall, loading, decision } = buildProgress(input, blockedSprints);
   // A refused delivery needs the owner like every other blocked row. The page of the deliverables holds the choice.
   const blocked: ProgressItem[] = !loading && input.delivery === 'blocked' ? [{ id: 'delivery', state: 'blocked', title: t('import_plan.deliver', { count: input.reviews?.length || input.sprints.length }),

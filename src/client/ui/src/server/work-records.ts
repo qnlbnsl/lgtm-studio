@@ -737,8 +737,8 @@ function openEveryStage(scope: SessionScope): () => void {
       applyChange(created.stages, frame.change, (x) => x.stages);
       // The shell follows this same feed for owner decisions. Only a project list needs
       // the additional workflow lookups for phase names.
-      if (frame.change.case === 'all') { s.pendingProposals = undefined; s.deliverables = undefined; }
-      if (frame.change.case === 'removedId') { s.pendingProposals?.delete(frame.change.value); s.deliverables?.delete(frame.change.value); }
+      if (frame.change.case === 'all') { s.pendingProposals = undefined; s.deliverables = undefined; s.stages = undefined; }
+      if (frame.change.case === 'removedId') { s.pendingProposals?.delete(frame.change.value); s.deliverables?.delete(frame.change.value); s.stages?.delete(frame.change.value); }
       const changed = frame.change.case === 'saved' ? [frame.change.value]
         : frame.change.case === 'all' ? frame.change.value.stages : [];
       for (const stage of changed) projectDecisions(s, stage);
@@ -799,6 +799,7 @@ function projectDecisions(s: State, stage: ProjectStage): void {
   const statements = stage.endResult?.statements ?? [];
   const waiting = statements.filter(x => x.pending && !x.removed && !x.droppedByOwner);
   (s.deliverables ??= new Map()).set(stage.id, Object.fromEntries(statements.flatMap(x => { const d = deliverableOf(x); return d ? [[x.number, d]] : []; })));
+  (s.stages ??= new Map()).set(stage.id, { phaseId: stage.phaseId, unagreed: !!stage.endResult?.revision && !stage.endResult.agreed });
   if (waiting.length) pending.set(stage.id, { phaseId: stage.phaseId, numbers: waiting.map(x => x.number).sort((a, b) => a - b) });
   else pending.delete(stage.id);
 }

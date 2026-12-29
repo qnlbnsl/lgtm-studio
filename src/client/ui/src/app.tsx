@@ -23,7 +23,7 @@ import {
 } from './lib';
 import { holdSideSlot, setSideSlot } from './side-slot';
 import {
-  emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, ownerDecisions, pendingProposals, agentStatus, projectStatus,
+  emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, ownerDecisions, isDecision, pendingProposals, agentStatus, projectStatus,
   KIND_LABEL, requestLabel, routeForRequest, routeForAgent, byId, selectHarnessCatalog, MAIN, isMain,
   agentTerminalPlace, stageWord, resultRoute,
 } from './data';
@@ -540,9 +540,9 @@ function Bell({ s }: { s: State }) {
   // first. It opens the agent's terminal in the place that shows it. An agent with an open request shows by the request
   // (issue 1931). The requests keep their cap and Home lists the rest; every dialog stays selectable here, because Home
   // has no row for it.
-  const requestWaits = open.map((r) => ({ at: r.createdAt, entry: { id: `open:${r.id}`, label: <><span class={cx('kind', r.kind)} style="margin-right:6px">{KIND_LABEL[r.kind]}</span>{requestLabel(r)}</>, sub: (r.proposalNumber !== undefined || r.importRetry) ? projectOf(s, r.project)?.name : <span class={now - r.createdAt >= HOUR ? 'warn-text' : ''}>{ago(r.createdAt, now)}</span>, onSelect: () => go(routeForRequest(s, r)) } }))
+  const requestWaits = open.map((r) => ({ at: r.createdAt, entry: { id: `open:${r.id}`, label: <><span class={cx('kind', r.kind)} style="margin-right:6px">{KIND_LABEL[r.kind]}</span>{requestLabel(r)}</>, sub: isDecision(r) ? projectOf(s, r.project)?.name : <span class={now - r.createdAt >= HOUR ? 'warn-text' : ''}>{ago(r.createdAt, now)}</span>, onSelect: () => go(routeForRequest(s, r)) } }))
     .sort((x, y) => x.at - y.at);
-  const dialogWaits = s.agents.filter((a) => a.dialog !== undefined && a.state !== 'stopped' && a.state !== 'failed' && !open.some((r) => r.proposalNumber === undefined && !r.importRetry && r.agent === a.id)).map((a) => {
+  const dialogWaits = s.agents.filter((a) => a.dialog !== undefined && a.state !== 'stopped' && a.state !== 'failed' && !open.some((r) => !isDecision(r) && r.agent === a.id)).map((a) => {
     const at = a.dialogSince ?? now;
     const place: TerminalPlace = agentTerminalPlace(s, a);
     return { at, entry: { id: `dialog:${a.id}`, label: <><span class="kind question" style="margin-right:6px">{KIND_LABEL.question}</span>{a.name}: {a.dialog!.split('\n').map((line) => line.trim()).filter(Boolean).join(' · ')}</>,

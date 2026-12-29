@@ -9,7 +9,7 @@ import { createContext, type ComponentChildren } from 'preact';
 import { useState, useContext, useEffect } from 'preact/hooks';
 import { Icon, cx, href, ago, useNow, update, store, DAY } from '../lib';
 import {
-  KIND_LABEL, byId, repoOf, agentOf, agentLabel, ownerDecisions, pendingProposals, importRetries, proposalRoute, resultRoute, machineOf,
+  KIND_LABEL, byId, repoOf, agentOf, agentLabel, ownerDecisions, isDecision, importStep, pendingProposals, importRetries, proposalRoute, resultRoute, machineOf,
   roleLabel, requestLabel, routeForAgent, routeForRequest, leadOf, agentWaitWord,
 } from '../data';
 import * as act from '../actions';
@@ -721,7 +721,8 @@ function RealNeeds({ s, r, now, project }: { s: State; r: Repo; now: number; pro
   const merges = projects.flatMap((p) => {
     const merge = projectRecord(p.id)?.merge;
     // A merge into the base branch of a removed repository cannot be approved or declined.
-    return merge && declinable(merge) && byId(s.repos, r.id) ? [{ p, merge }] : [];
+    // The owner chooses the delivery of an import on the page of its deliverables, and the requests below name it.
+    return merge && declinable(merge) && importStep(s, p) !== 'delivery' && byId(s.repos, r.id) ? [{ p, merge }] : [];
   });
   // The repository's own project is no project of the list, and the requests of its agents wait here too.
   const own = project ? undefined : repositoryAgentOf(s, r.id)?.project;
@@ -747,7 +748,7 @@ function RealNeeds({ s, r, now, project }: { s: State; r: Repo; now: number; pro
           <span class="who truncate">{project ? agentLabel(s, agentOf(s, q.agent), { withTeam: true }) : byId(s.projects, q.project)?.name ?? agentOf(s, q.agent)?.name}</span>
           <span class="what"><WorkLabel title={requestLabel(q)} /></span>
           <span class="kind">{q.kind === 'question' && q.statement !== undefined ? t('mission.question.statement', { statement: q.statement }) : KIND_LABEL[q.kind] || q.kind}</span>
-          <span class="age num">{(q.proposalNumber !== undefined || q.importRetry) ? t('chats.waiting') : ago(q.createdAt, now)}</span>
+          <span class="age num">{isDecision(q) ? t('chats.waiting') : ago(q.createdAt, now)}</span>
         </a>
       </li>)}
     </ul>}
