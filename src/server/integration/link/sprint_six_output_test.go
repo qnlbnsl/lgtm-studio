@@ -25,6 +25,7 @@ import (
 // its first page after 28 seconds, most of them spent by 1,298 tool calls crossing the link.
 func TestSprintSixOutput(t *testing.T) {
 	t.Parallel()
+	t.Run("HelperRecord", parallel(testHelperRecord))
 	t.Run("LongToolOutput", parallel(testSprintSixLongToolOutput))
 	t.Run("OlderPages", parallel(testSprintSixOlderPages))
 	t.Run("FolderReplaced", parallel(testSprintSixFolderReplaced))
@@ -251,5 +252,29 @@ func testSprintSixFolderReplaced(t *testing.T) {
 		return strings.Contains(item.GetText(), "answer after the replacement")
 	}) {
 		t.Fatal("The thread shows output of the turn whose folder was replaced.")
+	}
+}
+
+func testHelperRecord(t *testing.T) {
+	f := newSprintSixFixture(t, lifecycleOptions{})
+	configureGovernedLead(t, f, false)
+	f.plan = func(_ int, id string, _ *linkv1.StartAgent) sprintSixConfig {
+		config := f.standIn(id)
+		config.Turns = [][]sprintSixAction{{{Tool: &sprintSixTool{ID: "child", Name: "Agent", Kind: "think", Title: "Search"}}, {Text: "continued"}}}
+		return config
+	}
+	lead, start, _ := f.createLead(t, "Check the helper record")
+	f.waitThread(t, lead, "the reply after the helper", func(items []*webv1.ThreadItem) bool {
+		return sprintSixItem(items, sprintSixAgentText(1, "continued")) != nil
+	})
+	f.idle(t, lead)
+	f.requireOpened(t, start, "session/new", "")
+	items := f.thread(t, lead)
+	if sprintSixItem(items, func(item *webv1.ThreadItem) bool { return item.GetTool().GetTitle() == "Built-in helper started" }) == nil {
+		t.Error("missing helper start record")
+	}
+	item := sprintSixItem(items, func(item *webv1.ThreadItem) bool { return item.GetTool().GetTitle() == "Built-in helper request" })
+	if item == nil || item.GetTool().GetStatus() != webv1.ToolStatus_TOOL_STATUS_COMPLETED {
+		t.Fatal("the agent thread lost the completed helper call")
 	}
 }

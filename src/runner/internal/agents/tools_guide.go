@@ -31,6 +31,11 @@ func (s toolScope) guide(server string) string {
 	var text strings.Builder
 	text.WriteString(toolGuideTitle + "\n\nThe MCP server `" + server + "` offers these tools and no other. " +
 		"If your program loads tools on demand, load a tool by its name before you call it.\n\n## Required steps\n\n")
+	if slices.Contains(names, "start_worker") {
+		text.WriteString("- For help, use Studio's `start_worker` tool. Built-in helpers are disabled.\n")
+	} else {
+		text.WriteString("- For help, ask for assistance in your report to Studio. Built-in helpers are disabled.\n")
+	}
 	if slices.Contains(names, "finish_task") {
 		text.WriteString("- You may use the listed Studio tools, including `finish_task`, at Read only and in plan mode. " +
 			"Filing updates Studio records and leaves the checkout unchanged.\n" +

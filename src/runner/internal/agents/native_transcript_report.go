@@ -199,6 +199,7 @@ func (s *nativeSession) transcriptTool(turn *nativeTurn, block nativeContent) {
 		title, input = nativePlanText, nil
 	}
 	details := nativeToolDetails(sender.ctx, kind, input)
+	details.helper = slices.Contains(claudeHelperTools(), block.Name)
 	if s.l.promotion != nil && kind == "edit" {
 		s.l.promotion.observe(sender.ctx, toolFrame{id: block.ID, kind: kind, start: true}, promotionFrame{input: input})
 	}

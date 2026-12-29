@@ -60,7 +60,7 @@ func TestNativeHooksCallTheRunnerProgram(t *testing.T) {
 	if err := json.Unmarshal([]byte(args[slices.Index(args, "--settings")+1]), &settings); err != nil {
 		t.Fatal(err)
 	}
-	if len(settings.Hooks) != 8 {
+	if len(settings.Hooks) != 9 {
 		t.Fatalf("the program has the hooks %v", settings.Hooks)
 	}
 	for event, entries := range settings.Hooks {

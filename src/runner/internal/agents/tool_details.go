@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -100,10 +101,11 @@ func toolKindOf(kind string) linkv1.ToolKind {
 
 // toolDetails are the details of one tool frame that its revision carries.
 type toolDetails struct {
-	kind    linkv1.ToolKind
-	path    string
-	query   string
-	command string
+	helper, helperStarted bool
+	kind                  linkv1.ToolKind
+	path                  string
+	query                 string
+	command               string
 	// text says that the frame carries output, so the call needs a preview.
 	text, omitted bool
 }
@@ -129,6 +131,7 @@ func (d *toolDetails) place(kind linkv1.ToolKind) string {
 
 // toolFrame collects the details of the tool frame being decoded.
 type toolFrame struct {
+	helper, helperStarted     bool
 	seen                      bool
 	id, status, kind          string
 	location, input, diffPath string
@@ -151,7 +154,7 @@ func (f *toolFrame) details() *toolDetails {
 	if !f.seen {
 		return nil
 	}
-	details := &toolDetails{kind: toolKindOf(f.kind), query: f.query, command: f.command, omitted: f.omitted}
+	details := &toolDetails{helper: f.helper, helperStarted: f.helperStarted, kind: toolKindOf(f.kind), query: f.query, command: f.command, omitted: f.omitted}
 	for _, path := range []string{f.diffPath, f.location, f.input} {
 		if path != "" {
 			details.path = path
@@ -287,6 +290,17 @@ func (d *acpDecoder) toolDetail(key string, depth int) (bool, error) {
 func (d *acpDecoder) toolMeta(frame *toolFrame, sink *outputSink, depth int) error {
 	d.skipRecording = true
 	err := acpReadFields(d, depth, func(key string) (bool, error) {
+		if key == "claudeCode" {
+			return true, acpReadFields(d, depth+1, func(field string) (bool, error) {
+				if field != "toolName" {
+					return false, nil
+				}
+				var name string
+				err := d.toolString(&name, toolNameRead, depth+2)
+				frame.helper = slices.Contains(claudeHelperTools(), name)
+				return true, err
+			})
+		}
 		if key == "is_mcp_tool_call" {
 			// The only JSON value that begins with t is true.
 			next, err := d.peek()
@@ -370,6 +384,21 @@ func (d *acpDecoder) toolStringCut(value *string, cut *bool, limit, depth int) e
 func (d *acpDecoder) toolInput(frame *toolFrame, depth int) error {
 	return acpReadFields(d, depth, func(key string) (bool, error) {
 		switch key {
+		case "receiverThreadIds":
+			if next, err := d.peek(); err != nil || next != '[' {
+				return false, err
+			}
+			return true, acpReadArray(d, func() error {
+				var child string
+				err := d.toolString(&child, 256, depth+2)
+				frame.helperStarted = frame.helperStarted || child != ""
+				return err
+			})
+		case "activityKind":
+			var activity string
+			err := d.toolString(&activity, toolNameRead, depth+1)
+			frame.helperStarted = activity == "started"
+			return true, err
 		case "command", "cmd":
 			return true, d.toolCommand(&frame.command, depth+1)
 		case "file_path", "filePath", "path", "Path", "notebook_path":
@@ -512,6 +541,19 @@ func (d *acpDecoder) toolRawOutput(text *toolText, depth int) error {
 	case '{':
 		return acpReadFields(d, depth, func(key string) (bool, error) {
 			switch key {
+			case "metadata":
+				var parent, child string
+				err := acpReadFields(d, depth+1, func(field string) (bool, error) {
+					switch field {
+					case "parentSessionId":
+						return true, d.toolString(&parent, 256, depth+2)
+					case "sessionId":
+						return true, d.toolString(&child, 256, depth+2)
+					}
+					return false, nil
+				})
+				text.sink.frame.helperStarted = parent != "" && parent == d.sessionID && child != "" && child != parent
+				return true, err
 			case "stdout", "stderr", "output", "text":
 				return true, text.stringField(depth + 1)
 			}

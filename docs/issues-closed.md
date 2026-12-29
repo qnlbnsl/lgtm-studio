@@ -32735,6 +32735,17 @@ On wide screens, the Files and Git tabs of a repository hid their file lists.
 `RepositoryPage` omitted the `list` setting, so `RealProjectShell` applied the `no-list` class that hides both lists.
 `RepositoryPage` in `src/client/ui/src/screens/repo.tsx` now enables the list for Files and Git, as a project does.
 
+## 2815. The Files and Git pages of a repository hide their file list on a wide screen
+
+Priority: P2. Area: website.
+Found on 2026-12-28 by the import of this repository. State: closed, repaired on 2026-12-29 with issue 2825, which describes the same fault.
+The shell around a page hides the list of the page unless its caller sets `list`.
+A project sets it for its Files and Git pages, and a repository never sets it.
+The styles for a wide window then hide the file list and the list of changes, so a person cannot choose a file there.
+What must hold: the Files and Git pages of a repository show the same lists as those of a project.
+Every deployment mode behaves in the same way.
+Where: `RepositoryPage` in `src/client/ui/src/screens/repo.tsx`, `RealProjectShell` in `app.tsx`, and `.mc-pane.no-list` in `css/mission.css`.
+
 ## How to read the state lines
 
 Every numbered entry carries a line that starts with "State:" or "Status:".

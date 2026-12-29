@@ -133,7 +133,8 @@ func TestCodexToolsSessionOptions(t *testing.T) {
 			config = rest
 		}
 	}
-	wantConfig := `{"mcp_servers":{"lgtm":{"args":["tools","/state/runner/tools.sock"],"command":"/opt/lgtm-runner",` +
+	wantConfig := `{"agents":{"enabled":false},"features":{"multi_agent":false,"multi_agent_v2":false,"multi_agent_v2_dynamic_tools":false},` +
+		`"mcp_servers":{"lgtm":{"args":["tools","/state/runner/tools.sock"],"command":"/opt/lgtm-runner",` +
 		`"env":{"LGTM_TOOLS_TICKET":"` + ticket + `"},"tool_timeout_sec":720}},"notify":[],"project_doc_max_bytes":0}`
 	if config != wantConfig {
 		t.Fatalf("the Codex adapter's configuration is %s, want %s", config, wantConfig)

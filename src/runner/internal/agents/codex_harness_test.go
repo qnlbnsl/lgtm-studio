@@ -151,7 +151,7 @@ func TestCodexGuardEnvironment(t *testing.T) {
 		t.Fatal("the guard refused the Codex environment")
 	}
 	for _, want := range []string{"HOME=/home/owner", "PATH=/usr/bin", "CODEX_PATH=/cache/codex", "NO_BROWSER=1",
-		`CODEX_CONFIG={"notify":[],"project_doc_max_bytes":0}`} {
+		`CODEX_CONFIG={"agents":{"enabled":false},"features":{"multi_agent":false,"multi_agent_v2":false,"multi_agent_v2_dynamic_tools":false},"notify":[],"project_doc_max_bytes":0}`} {
 		if !slices.Contains(env, want) {
 			t.Fatalf("the Codex environment lacks %q", strings.SplitN(want, "=", 2)[0])
 		}

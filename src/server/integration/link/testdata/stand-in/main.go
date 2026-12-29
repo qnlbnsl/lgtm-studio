@@ -157,6 +157,7 @@ type callRecord struct {
 
 // tool is one tool call in the shape of the pinned adapter for a client without a terminal.
 type tool struct {
+	Name  string `json:"name,omitempty"`
 	ID    string `json:"id"`
 	Kind  string `json:"kind"`
 	Title string `json:"title"`
@@ -778,6 +779,9 @@ func (s *standIn) tool(session string, call tool) error {
 	}
 	start := object{{"sessionUpdate", "tool_call"}, {"toolCallId", call.ID}, {"title", call.Title},
 		{"kind", call.Kind}, {"status", "in_progress"}}
+	if call.Name != "" {
+		start = append(start, field{"_meta", object{{"claudeCode", object{{"toolName", call.Name}}}}})
+	}
 	switch {
 	case call.Command != "":
 		start = append(start, field{"rawInput", object{{"command", call.Command}}})
@@ -787,6 +791,12 @@ func (s *standIn) tool(session string, call tool) error {
 	}
 	if err := s.update(session, start); err != nil {
 		return err
+	}
+	if call.Name == "Agent" {
+		if err := s.write(object{{"jsonrpc", "2.0"}, {"method", "_claude/sdkMessage"}, {"params", object{
+			{"sessionId", session}, {"message", object{{"type", "system"}, {"subtype", "task_started"}, {"task_type", "local_agent"}, {"subagent_type", "Explore"}, {"tool_use_id", call.ID}}}}}}); err != nil {
+			return err
+		}
 	}
 	status := call.Status
 	if status == "" {

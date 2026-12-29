@@ -168,6 +168,36 @@ These parts are limits of the present implementation, not rules of the product:
 - A step cannot start the import or the workflow of the starter files. Both are bound to what Studio itself gives to a project.
 - A workflow has at least one agent of its own, also when all of its steps start other workflows.
 
+## How an agent gets help
+
+On 2026-12-24, Studio restricted delegation to its own tools in all four [deployment modes](modes.md).
+An agent with permission to use `start_worker` requests a worker through Studio.
+The workflow decides which agents it can start.
+Each worker gets its own assignment, model selection and permissions.
+The server can then apply the limits below and keep communication on the board.
+
+The runner applies the following rules when it opens or resumes a session.
+
+| Harness | How the runner blocks built-in helpers |
+| --- | --- |
+| Claude Code 2.1.355 | The adapter and the interactive terminal deny `Agent`, its alias `Task`, `Workflow`, `TeamCreate` and `SendMessage`. The runner removes `context: fork` from the installed copy of a managed skill so that it runs in the current conversation. Three unusual spellings still pass, as [issue 2678](issues.md) describes. The saved skill stays unchanged. |
+| Codex 0.172.0 | The adapter disables agents, both versions of the built-in delegation tools and dynamic delegation tools. |
+| OpenCode 1.19.6 | The runner denies `task` and sets the maximum depth of nested agents to zero. |
+
+Only Claude Code supports Studio's interactive terminal among these three harnesses.
+The restrictions leave the assignment's shell permissions in place.
+They cover built-in delegation within the managed session.
+They cannot prevent arbitrary programs launched through an unrestricted shell from communicating.
+
+The agent's thread records a **Built-in helper request** with its tool result.
+A request alone does not prove a helper ran.
+When the harness reports a child, the thread records **Built-in helper started**.
+A **Built-in workflow started** record means Claude Code reported a workflow.
+It may omit the individual helper starts.
+The agent continues working.
+This record gives the helper no Studio permissions or reservation.
+A helper that the harness never reports can escape detection.
+
 ## Limits and waiting starts
 
 A workflow can set the number of agents of a run and of each of its places.
