@@ -707,7 +707,7 @@ func TestImportQuestionNotification(t *testing.T) {
 	f.turnOn([]lgtmv1.NotifyEvent{approval, merge, lgtmv1.NotifyEvent_NOTIFY_EVENT_SPRINT_DONE}, nil)
 	changed := []store.ChangeRef{{Topic: "projects", Key: "project", Change: store.Saved}}
 	f.exec(changed, `UPDATE projects SET import_request_id = 'import', import_scope_ready = true, import_status = 1;
-INSERT INTO project_stages (project_id, repository_id, phase_id, workflow_sha256, end_result_agreed) VALUES ('project', 'repository', 'define', '\x00', false)`)
+INSERT INTO project_stages (project_id, repository_id, phase_id, workflow_sha256, end_result_agreed) VALUES ('project', 'repository', 'define', decode(repeat('00', 32), 'hex'), false)`)
 	list := f.waitFor("The approval", inState(approval, lgtmv1.DeliveryState_DELIVERY_STATE_SENT))
 	if n := find(list, approval); n.GetTitle() != "The deliverables of Phone app wait for your approval." || n.GetRoute() != "/p/project/deliverables" {
 		t.Fatalf("The approval is %v.", n)
