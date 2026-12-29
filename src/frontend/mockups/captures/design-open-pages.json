@@ -1,0 +1,1919 @@
+{
+ "capture_size": "1280x800",
+ "place_format": "x,y widthxheight in page pixels",
+ "totals": {
+  "pages": 111,
+  "passed": 63,
+  "known_limits": 48,
+  "faults": 0,
+  "marked_spots": 220,
+  "distinct_differences": {
+   "false_positive": 154,
+   "defect": 0,
+   "undecided": 0
+  }
+ },
+ "known_limits_rule": "Small picture differences are accepted as known limits since 2026-12-28. They are text, complete lines, icons and dots that sit one pixel off, slightly different shading at the edges of letters, icons and lines, tiny differences in rounded corners, and slightly softer previews. The verdicts are recorded in Studio since 2026-12-29, one for each evidence hash. Each spot names its verdict here. The owner also accepted two barely visible gaps on 2026-12-29: the ends of two pale map lines and a faint shadow at a page edge.",
+ "known_limits": [
+  {
+   "item": "design-screen",
+   "state": "default",
+   "key": "5328851f31e09c8eafcfa1f5f21224bc61edc55eea3fdff42010ea24bd704581",
+   "spots": [
+    {
+     "at": "744,296 496x288",
+     "element": "div.mk-frame.flat",
+     "evidence_hash": "698077ad70bc32bc5822d7acca3b9efd8fbd3eb57ed5be7ea9968367bec016a4",
+     "difference": "The preview picture is slightly softer, and the edge line of the preview frame is one pixel narrower or fainter.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-screen",
+   "state": "compared",
+   "key": "ff053fe794180b46a74cfd2642de16ed6ee4c74ac655fb989dd08665ec48749d",
+   "spots": [
+    {
+     "at": "744,296 496x288",
+     "element": "div.mk-frame.flat",
+     "evidence_hash": "698077ad70bc32bc5822d7acca3b9efd8fbd3eb57ed5be7ea9968367bec016a4",
+     "difference": "The preview picture is slightly softer, and the edge line of the preview frame is one pixel narrower or fainter.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-screen",
+   "state": "repository",
+   "key": "b45ef5f191f6c90dd37fad3502e6ba601e50e32594af44c24b7bf487c5680262",
+   "spots": [
+    {
+     "at": "744,296 496x288",
+     "element": "div.mk-frame.flat",
+     "evidence_hash": "698077ad70bc32bc5822d7acca3b9efd8fbd3eb57ed5be7ea9968367bec016a4",
+     "difference": "The preview picture is slightly softer, and the edge line of the preview frame is one pixel narrower or fainter.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-screen",
+   "state": "comment-refused",
+   "key": "ac175fd623908ac85a6ed6676fc13746474b1b5a90858197b3a3767bcfccdf9c",
+   "spots": [
+    {
+     "at": "744,296 496x288",
+     "element": "div.mk-frame.flat",
+     "evidence_hash": "698077ad70bc32bc5822d7acca3b9efd8fbd3eb57ed5be7ea9968367bec016a4",
+     "difference": "The preview picture is slightly softer, and the edge line of the preview frame is one pixel narrower or fainter.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-screen",
+   "state": "named-state",
+   "key": "2e3271dbee2546da0f8565098a6094f64bfc9290eed6e77b08def391265d073f",
+   "spots": [
+    {
+     "at": "744,296 496x288",
+     "element": "div.mk-frame.flat",
+     "evidence_hash": "9eeebc7a05e29b72d01987026907a32b5baa7ce20b5e8b5c740f2ade9f5929d9",
+     "difference": "The preview picture is slightly softer, and its frame line is slightly fainter.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-screen",
+   "state": "phone",
+   "key": "4bfe1ed5bc4cabf34d6614dde3ddf748f6d211397980fcb3ede8b741435e7a98",
+   "spots": [
+    {
+     "at": "768,328 80x16",
+     "element": "div.mk-frame.flat",
+     "evidence_hash": "1a2bd28edd55261804416cce59f5fd8e554fdfac93daf74f9047452e90c19307",
+     "difference": "The preview text is slightly softer.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "768,576 8x56",
+     "element": "div.mk-frame.flat",
+     "evidence_hash": "2650d8fa98cb3d9cc38980e04191f2201324cd85e84b3179d3f53e763c141aab",
+     "difference": "The left edge of a card in the preview is slightly softer.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "784,584 72x24",
+     "element": "div.mk-frame.flat",
+     "evidence_hash": "3dcec9664e21d800a5a4b7a644ee68b14422d0fb62196997c2c0a95fb0ca0837",
+     "difference": "The preview text is slightly softer.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "768,352 112x24",
+     "element": "div.mk-frame.flat",
+     "evidence_hash": "439238e409c1b9153a4acb86fb60015cecceb3ab02a7085d257b5674d7d675fb",
+     "difference": "The preview text is slightly softer.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "768,384 160x48",
+     "element": "div.mk-frame.flat",
+     "evidence_hash": "7089a39f0482f1384a188f4b608e1966cabe1f2d507ce4dc88f5ad548a6bb574",
+     "difference": "The preview text and button lines are slightly softer.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "744,688 240x32",
+     "element": "div.mk-frame.flat",
+     "evidence_hash": "8921dd93349d7ec9f33f0f5435f4b9e01d489006e02f0ae1564b280ed26098eb",
+     "difference": "The dark border of the phone frame is complete. Only the shading at its edges differs slightly.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "760,256 216x40",
+     "element": "div.mk-frame.flat",
+     "evidence_hash": "8fe33913591d01e4df2c254a35a230a2acc818a3386b67a4ea5825cb95bafd4a",
+     "difference": "The header letters are slightly softer. The dark border is complete, and only the shading at its edges differs slightly.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "768,440 176x104",
+     "element": "div.mk-frame.flat",
+     "evidence_hash": "ba62f2610646ed0e73e675dd95da318cd42ec087eca1e8d0739bdb3a8f140efa",
+     "difference": "The preview text and lines are slightly softer.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "784,616 112x16",
+     "element": "div.mk-frame.flat",
+     "evidence_hash": "bd5fed502671ccc8dd109d9947ec352dd8c50ea844e7d1abf852b132423a5418",
+     "difference": "The preview text is slightly softer.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "864,592 8x8",
+     "element": "div.mk-frame.flat",
+     "evidence_hash": "d07271aebbd25c42d12e41125bf9677a329ff1c4d5bc15e76cb810f7490a2aff",
+     "difference": "The preview text is slightly softer.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-screen",
+   "state": "editor",
+   "key": "eff8aebc70d0bd8fee2d5afff49a60bb3e0788405620302affa8fcb6cfa95c12",
+   "spots": [
+    {
+     "at": "1088,264 8x16",
+     "element": "div.mk-frame.flat",
+     "evidence_hash": "6eca88ef589d5539c2b2c391a03cba06da2239173f627d051ac26f3ba047abc2",
+     "difference": "The dark header behind the open editor differs by at most 2 of 255 colour steps.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1096,296 144x288",
+     "element": "div.mk-frame.flat",
+     "evidence_hash": "87401798bedeb7f0e7d670293a758091d39b458255cd2343cd460bf45f1a5f85",
+     "difference": "The edge line of the preview frame is one pixel narrower or fainter.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-screen",
+   "state": "frame-error",
+   "key": "d96a3793cd3ff60720180668a68cfdafaf243c79c02c2cf930cbbaf3869b5a7e",
+   "spots": [
+    {
+     "at": "840,256 16x8",
+     "element": "Retry \"Retry\"",
+     "evidence_hash": "15a2e3bbc7e1c0824059a7645679e48539816b34f2e11e671830cf692eeb2381",
+     "difference": "The edges of the letters in \"Retry\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-changes",
+   "state": "compared",
+   "key": "d0ea08c6db1e87e12e3e456a62abe11dcb38ef966039c7e0f2a94c3172eb1cab",
+   "spots": [
+    {
+     "at": "1016,464 16x8",
+     "element": "div.mk-thumb",
+     "evidence_hash": "32cce7a3a92c15259dbf675de88650b50ed0b09df3596ffffee91eef2545cda7",
+     "difference": "The thin edge line of a thumbnail is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "952,352 24x120",
+     "element": "div.mk-frame.desktop",
+     "evidence_hash": "371383db2c3cc73869b6c6b5e528d945548871b89b85532e2cdb56170b15368a",
+     "difference": "The thin edge line of the preview frame is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1208,464 16x8",
+     "element": "div.mk-thumb",
+     "evidence_hash": "a1bb016c30dac2f0e8343624e121f6ce5c93510525273f28298b79ccbd1fb9bb",
+     "difference": "The thin edge line of a thumbnail is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "760,464 16x8",
+     "element": "div.mk-thumb",
+     "evidence_hash": "cf7fc27fdda3e87c8ba85ec77fbea221802f2a1c7ec1fd2a5ee92d6ef025567e",
+     "difference": "The thin edge line of a thumbnail is shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-file",
+   "state": "flows",
+   "key": "8498fe5f976c9793f397a7792a20b9418ab8b0c81b8fc7b73fed22065bbfbdd4",
+   "spots": [
+    {
+     "at": "1040,312 224x184",
+     "element": "Collection / Empty \"Collection / Empty\"",
+     "evidence_hash": "0c2f61bd740ad9fb9a5ca04c97e1d4b2878fefaa46ca892647b1cdaf782ca71a",
+     "difference": "The edge line and the shadow of the card \"Collection / Empty\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "728,312 304x184",
+     "element": "Collection / Reading \"Collection / Reading\"",
+     "evidence_hash": "22ce4d2ca4cec244bab8a87e1d00a9a839633426b4cbe98aa1b48e3bfb8f99af",
+     "difference": "The edge line and the shadow of the card \"Collection / Reading\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-file",
+   "state": "flow-open",
+   "key": "aef914f18d1950f404a9c7ec0d13adcb7373c26b741ce10c0622052a6d09fd3b",
+   "spots": [
+    {
+     "at": "1272,328 8x304",
+     "element": "div.dz-canvas",
+     "evidence_hash": "49540da976032080bbf066b64fe6250f381e8ddd43f71771326eadacc6fa84a6",
+     "difference": "The browser shows the start of a very faint shadow at the right edge of the canvas. It is at most 4 of 255 colour steps. The drawing does not show it. The owner accepted this difference on 2026-12-29.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-file",
+   "state": "warnings",
+   "key": "42a943a2083ea3af4e7ffb5cee5ebf89597c1a64c422b3f7579bf202f53ed7f7",
+   "spots": [
+    {
+     "at": "728,352 304x192",
+     "element": "Collection / Reading \"Collection / Reading\"",
+     "evidence_hash": "631102a2fe03dc1b126fe1eaa8646be79f33c8d954c6af65d170d1c1486a4343",
+     "difference": "The edge line and the shadow of the card \"Collection / Reading\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1040,360 224x184",
+     "element": "Collection / Empty \"Collection / Empty\"",
+     "evidence_hash": "ca4743b0d1a288ba5513fc5a834452287670ce6639929279d055cafd82c7c925",
+     "difference": "The edge line and the shadow of the card \"Collection / Empty\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-file",
+   "state": "editor",
+   "key": "d3d30cc30a4e941d44f522b5196d6c6d74ae813d3d74b40cbaa931f222a2384a",
+   "spots": [
+    {
+     "at": "1120,488 144x8",
+     "element": "button.dz-frame",
+     "evidence_hash": "978c01f909c67c8995f56a736b56194fc8957482003a047b43fd36dddbe103eb",
+     "difference": "The lower edge line of a card behind the open editor is shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-previews",
+   "state": "tablet",
+   "key": "ff3e1b5e00388a95590de131b1bd2158afcf1577185686f66c66e90d95b34d40",
+   "spots": [
+    {
+     "at": "792,776 8x8",
+     "element": "div.bw-device",
+     "evidence_hash": "5b1df251e95db376d9adb4cc6a7568c487dc654d117ca9282f72d93c5baba0cb",
+     "difference": "The rounded corner line of the device frame is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1184,776 8x8",
+     "element": "div.bw-device",
+     "evidence_hash": "e21360836180ae0e28c756ade4a50253d568adf9e3c6711fa487a24c2e664957",
+     "difference": "The rounded corner line of the device frame is shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-previews",
+   "state": "phone",
+   "key": "7cae89fee35551db338126e47c64402b93b312c3200949dc3a5d2609f948a27c",
+   "spots": [
+    {
+     "at": "856,776 16x8",
+     "element": "div.bw-device",
+     "evidence_hash": "21e51a9aab2157873b397e59bd155377b261f5ccebc74ce40551fa9185d49d15",
+     "difference": "The rounded corner line of the device frame is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1112,776 16x8",
+     "element": "div.bw-device",
+     "evidence_hash": "f6d52f5a63dd31090a3054bd5ff50f3af1a91e4d9f62ac761d6b62211df98c1a",
+     "difference": "The rounded corner line of the device frame is shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-map",
+   "state": "complete",
+   "key": "7df9b108af805c81fbdce84291e4b9138f0bfbe29fad3247deadf3754600cb04",
+   "spots": [
+    {
+     "at": "928,376 16x24",
+     "element": "div.archb-frame",
+     "evidence_hash": "04977ba983a5e893bc692792279ed54d4053d360ecfa3dd21ece4f212598a850",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1088,416 8x8",
+     "element": "icon",
+     "evidence_hash": "39a853eb7500e0146bb710a1818a951a64aa37698bd3bd6ff20383565e09b3b1",
+     "difference": "The edges of an icon line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "928,440 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "45f5fefabc390ac4a835a04c1dc7cc93a71ede470a718e542390abe67ca7a34a",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1112,400 8x8",
+     "element": "icon",
+     "evidence_hash": "5fb0849a2032ff2dc837038fecd8080e49da820ec7bee3b4050d10cc9998bd83",
+     "difference": "The edges of an icon line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,480 32x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "9493a0ba94c2182ceddd20464e0eadefd2194ab7ef119d2afb58fb20e51e9312",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "752,536 16x32",
+     "element": "button.archb-card-main",
+     "evidence_hash": "9d81fdd4ae11a4d0321b9cd95d5e0c0b54bd9d0cfd0366f84f1c8b9cfef5655a",
+     "difference": "The edge of a card and its icon is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,544 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "9fcc09c522438c0846e60e42c44b3e8734746ba549d86c8a13a0f3fb31c91c77",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,592 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "d1d078ffd4686b7b4046bfad9a27e50b2ceb6e3e95e78cf17af89452c71bcf74",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-map",
+   "state": "stale",
+   "key": "db56044ddcd82b9154058e186b7a8be99eb81b0b6ed10062c95d1ea11aa8360a",
+   "spots": [
+    {
+     "at": "928,376 16x24",
+     "element": "div.archb-frame",
+     "evidence_hash": "04977ba983a5e893bc692792279ed54d4053d360ecfa3dd21ece4f212598a850",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1088,416 8x8",
+     "element": "icon",
+     "evidence_hash": "39a853eb7500e0146bb710a1818a951a64aa37698bd3bd6ff20383565e09b3b1",
+     "difference": "The edges of an icon line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "928,440 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "45f5fefabc390ac4a835a04c1dc7cc93a71ede470a718e542390abe67ca7a34a",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1112,400 8x8",
+     "element": "icon",
+     "evidence_hash": "5fb0849a2032ff2dc837038fecd8080e49da820ec7bee3b4050d10cc9998bd83",
+     "difference": "The edges of an icon line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,480 32x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "9493a0ba94c2182ceddd20464e0eadefd2194ab7ef119d2afb58fb20e51e9312",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "752,536 16x32",
+     "element": "button.archb-card-main",
+     "evidence_hash": "9d81fdd4ae11a4d0321b9cd95d5e0c0b54bd9d0cfd0366f84f1c8b9cfef5655a",
+     "difference": "The edge of a card and its icon is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,544 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "9fcc09c522438c0846e60e42c44b3e8734746ba549d86c8a13a0f3fb31c91c77",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,592 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "d1d078ffd4686b7b4046bfad9a27e50b2ceb6e3e95e78cf17af89452c71bcf74",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-map",
+   "state": "offline",
+   "key": "00d75c935662d7ebdaba7bf1ea91ff733cbe354738e36f56be52a9e049cdaaa9",
+   "spots": [
+    {
+     "at": "928,376 16x24",
+     "element": "div.archb-frame",
+     "evidence_hash": "04977ba983a5e893bc692792279ed54d4053d360ecfa3dd21ece4f212598a850",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1088,416 8x8",
+     "element": "icon",
+     "evidence_hash": "39a853eb7500e0146bb710a1818a951a64aa37698bd3bd6ff20383565e09b3b1",
+     "difference": "The edges of an icon line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "928,440 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "45f5fefabc390ac4a835a04c1dc7cc93a71ede470a718e542390abe67ca7a34a",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1112,400 8x8",
+     "element": "icon",
+     "evidence_hash": "5fb0849a2032ff2dc837038fecd8080e49da820ec7bee3b4050d10cc9998bd83",
+     "difference": "The edges of an icon line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,480 32x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "9493a0ba94c2182ceddd20464e0eadefd2194ab7ef119d2afb58fb20e51e9312",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "752,536 16x32",
+     "element": "button.archb-card-main",
+     "evidence_hash": "9d81fdd4ae11a4d0321b9cd95d5e0c0b54bd9d0cfd0366f84f1c8b9cfef5655a",
+     "difference": "The edge of a card and its icon is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,544 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "9fcc09c522438c0846e60e42c44b3e8734746ba549d86c8a13a0f3fb31c91c77",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,592 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "d1d078ffd4686b7b4046bfad9a27e50b2ceb6e3e95e78cf17af89452c71bcf74",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-map",
+   "state": "conversation",
+   "key": "7c63cb93ae207e86bedd4050e1e20e6bcc3cee826f05bcdcf6256a19f8bf9596",
+   "spots": [
+    {
+     "at": "928,376 16x24",
+     "element": "div.archb-frame",
+     "evidence_hash": "04977ba983a5e893bc692792279ed54d4053d360ecfa3dd21ece4f212598a850",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1088,416 8x8",
+     "element": "icon",
+     "evidence_hash": "39a853eb7500e0146bb710a1818a951a64aa37698bd3bd6ff20383565e09b3b1",
+     "difference": "The edges of an icon line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "928,440 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "45f5fefabc390ac4a835a04c1dc7cc93a71ede470a718e542390abe67ca7a34a",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1112,400 8x8",
+     "element": "icon",
+     "evidence_hash": "5fb0849a2032ff2dc837038fecd8080e49da820ec7bee3b4050d10cc9998bd83",
+     "difference": "The edges of an icon line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,480 32x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "9493a0ba94c2182ceddd20464e0eadefd2194ab7ef119d2afb58fb20e51e9312",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "752,536 16x32",
+     "element": "button.archb-card-main",
+     "evidence_hash": "9d81fdd4ae11a4d0321b9cd95d5e0c0b54bd9d0cfd0366f84f1c8b9cfef5655a",
+     "difference": "The edge of a card and its icon is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,544 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "9fcc09c522438c0846e60e42c44b3e8734746ba549d86c8a13a0f3fb31c91c77",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,592 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "d1d078ffd4686b7b4046bfad9a27e50b2ceb6e3e95e78cf17af89452c71bcf74",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-map",
+   "state": "incomplete",
+   "key": "a5c32d940cd1d113012c22bca7d7aef8b49b12e042ce21958bf16af5f97b84e5",
+   "spots": [
+    {
+     "at": "848,176 232x16",
+     "element": "Map available · Descript… \"Map available · Descript\"",
+     "evidence_hash": "039030f05e122928d85f0bad8468ce0b40490096ee4bf2be244df486361532de",
+     "difference": "The edges of the letters and the icon are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1112,416 8x8",
+     "element": "icon",
+     "evidence_hash": "190d6510df38865da29dc9b6318a79edb2ad18630f8070d5ee7dab175544df7d",
+     "difference": "The edges of an icon line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,496 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "4a9257f86eca678b13f1e0b45bdc7f1680df1618d94ceae3f10bb3805ae4faec",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "928,456 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "7d1b8b738dcec978a132dd18106ad4eefa0e1c603caae985c615c2dff4fa6b18",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,608 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "908eda8c82cb06c41e01c4646eb691e7ba3043499e8a4d96f0c4a04dff4895cb",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "752,552 16x32",
+     "element": "button.archb-card-main",
+     "evidence_hash": "9d81fdd4ae11a4d0321b9cd95d5e0c0b54bd9d0cfd0366f84f1c8b9cfef5655a",
+     "difference": "The edge of a card and its icon is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,560 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "a671aeae1b60b4dd492ed32b7b92b5991ab1fc4c2b783293bdde409a8fc65404",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1088,432 8x8",
+     "element": "icon",
+     "evidence_hash": "b5349fe2de7254065efb78046cd176bdb40f0f2789e49f750bc49d69823e139b",
+     "difference": "The edges of an icon line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "928,392 16x16",
+     "element": "div.archb-frame",
+     "evidence_hash": "c4798b64a91df14dd08eb9e6c6cdf9a27e1d2aebabeb861513676de9d22d1038",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-map",
+   "state": "refreshing",
+   "key": "d1ca659662d86c8f6b48068657eebfbdab87033b129823b04ce6a092434468b3",
+   "spots": [
+    {
+     "at": "752,440 8x8",
+     "element": "div.archb-frame",
+     "evidence_hash": "32e0b3412896990ea40f3beacf851a8d4cbb59a78c6f4196a8550529b333ac98",
+     "difference": "A thin edge line is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "928,392 16x24",
+     "element": "div.archb-frame",
+     "evidence_hash": "45411f0a6490f269385cb8264b073cdeeee5315dbc4cde1299787cb37150f553",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1088,432 8x8",
+     "element": "icon",
+     "evidence_hash": "55a2b88237a0b24080a71cf76f5451d5b1e09f3046f7e87f8f033a77efe8a541",
+     "difference": "The edges of an icon line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1104,424 16x8",
+     "element": "icon",
+     "evidence_hash": "55ec41281aeabecbc9602b315613051ad94e6e34118e67854f45a1d89624544e",
+     "difference": "The edges of an icon line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,496 16x40",
+     "element": "div.archb-frame",
+     "evidence_hash": "7b5aaa284ab721bd3627cd884f811dff9612dfb56739263c07872bbc910f60aa",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "904,520 8x16",
+     "element": "div.archb-frame",
+     "evidence_hash": "978d2447152183a7c26d14f3946feb890b0ef292094169288f7e44a241cc675f",
+     "difference": "The edges of the lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,568 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "b067efd5e907635bf0b298293c26f1712eb60bbb0738cc70299a8d1b0e965af0",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "752,552 16x32",
+     "element": "button.archb-card-main",
+     "evidence_hash": "b12c3848c211151c3111e0b690675f2f88affda2ca53928a6ea82007fc189f03",
+     "difference": "The edge of a card and its icon is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,616 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "c91532b6846f5b9ee32ac8cf1aa7d96554ab186b9ecbe44342ffeeb964a7e409",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "928,456 16x40",
+     "element": "div.archb-frame",
+     "evidence_hash": "d6c8ad6b758aef33f76caa90069fbfd5d9447f1b9beed88b353403279cd5fc4f",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-map",
+   "state": "item",
+   "key": "92f38ce6f93fc71815b12eda15326784af7622f00a6cf05ffd4d3dcbc7926300",
+   "spots": [
+    {
+     "at": "800,352 16x16",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "9f4951aa1758e47af1ae11ebae2b158a381c09e4ca9d7423784fbd4e31d37954",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "832,360 8x8",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "f7b88ebd7cef99eaad1044668f1ed0bea6254f5e710a8a1bb876f6b7a45fbec0",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-map",
+   "state": "connection",
+   "key": "b6441928394a430b6b37e6595e086ee90bd8392640f808832cf35d9ca99494ac",
+   "spots": [
+    {
+     "at": "760,512 8x8",
+     "element": "section.archb",
+     "evidence_hash": "5be4a6f7bb6c506aafd289d6185aeb95e34ce792601a8730f7d960739bdecabd",
+     "difference": "A thin edge line is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1000,392 8x16",
+     "element": "icon",
+     "evidence_hash": "8ddfe15ca12e36ab9cd0971800c8c171d9c76eb6ffb984f768b920de27282664",
+     "difference": "The edges of an icon line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "800,352 16x16",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "9f4951aa1758e47af1ae11ebae2b158a381c09e4ca9d7423784fbd4e31d37954",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1000,608 8x8",
+     "element": "icon",
+     "evidence_hash": "c5ba708b8fbaa863ed0ebb953f2413e54df33dad9bf9ce6b801dce21c4c5530e",
+     "difference": "The edges of an icon line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "832,360 8x8",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "f7b88ebd7cef99eaad1044668f1ed0bea6254f5e710a8a1bb876f6b7a45fbec0",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-map",
+   "state": "item-menu",
+   "key": "c2a75625f1f5b9458cd65c98cec4b6725653ed923d834a35517cd26acbe17c22",
+   "spots": [
+    {
+     "at": "1088,416 8x8",
+     "element": "icon",
+     "evidence_hash": "39a853eb7500e0146bb710a1818a951a64aa37698bd3bd6ff20383565e09b3b1",
+     "difference": "The edges of an icon line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1112,400 8x8",
+     "element": "icon",
+     "evidence_hash": "5fb0849a2032ff2dc837038fecd8080e49da820ec7bee3b4050d10cc9998bd83",
+     "difference": "The edges of an icon line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "752,536 16x32",
+     "element": "button.archb-card-main",
+     "evidence_hash": "d8eed015593e31729b5ca00b32174051e956cfcc13e297c87f53de69148765fd",
+     "difference": "The edge of a card and its icon is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,592 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "fd0a3c0199c50e2627e7de796de1a1276d7ce620fa657470a8e80de6e228ec70",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-map",
+   "state": "search",
+   "key": "762179a8fc51fdf4f0777af47d22c07a23a20e6119fb138809254d53293600ac",
+   "spots": [
+    {
+     "at": "1104,416 8x8",
+     "element": "icon",
+     "evidence_hash": "4098809f2d07e970a74ec042b27ef9c39fc882861e5077cbba053f02fb58f88a",
+     "difference": "The shading differs by at most 2 of 255 colour steps.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1128,488 24x32",
+     "element": "icon",
+     "evidence_hash": "4eef35f33eb6c5bade1954673bf00aecc36f252a6142ab581d73e997a5759380",
+     "difference": "The search icon and the round edge of its mark sit less than one pixel off or are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1128,528 32x40",
+     "element": "icon",
+     "evidence_hash": "52758196d3a1b04a2af92f5461677e28a896a8f1aa09c18648aebde4ee16c63a",
+     "difference": "The search icon and the round edge of its mark sit less than one pixel off or are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1112,400 8x8",
+     "element": "icon",
+     "evidence_hash": "aee27b4f1ae2be082933a844f487d63dac4fc74d295f20f9cb21d2bfe657607f",
+     "difference": "The edges of an icon line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "776,344 80x24",
+     "element": "Import rules \"Import rules\"",
+     "evidence_hash": "aef0ae552147226f475de343aebcecc6c8a3024cc30cc5191476ebd142e402e8",
+     "difference": "The text \"Import rules\" sits one pixel lower.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "784,584 168x16",
+     "element": "Dockside / Stored state \"Dockside / Stored state\"",
+     "evidence_hash": "b0db84ace059043fae5e38bc998e42d4c4b31974821a916182d180148d7af80a",
+     "difference": "The text \"Dockside / Stored state\" sits one pixel lower.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "776,520 112x32",
+     "element": "Import list screen \"Import list screen\"",
+     "evidence_hash": "e1e4c135b51cfcc88d0725a150e368963774bb69ff2c98765c925b2c04fafb20",
+     "difference": "The text \"Import list screen\" sits one pixel lower.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1128,456 24x24",
+     "element": "icon",
+     "evidence_hash": "e9613835764385dffede3835cdeeac6bc13fc37cc91baab33d18239fa51fc301",
+     "difference": "The search icon and the round edge of its mark sit less than one pixel off or are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-map",
+   "state": "filters",
+   "key": "d1011cf3a99d9d25c5cd0e7238c50834d1d5324f8149dcc0c4746c080de9afa6",
+   "spots": [
+    {
+     "at": "752,536 16x32",
+     "element": "button.archb-card-main",
+     "evidence_hash": "9d81fdd4ae11a4d0321b9cd95d5e0c0b54bd9d0cfd0366f84f1c8b9cfef5655a",
+     "difference": "The edge of a card and its icon is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1112,400 8x8",
+     "element": "icon",
+     "evidence_hash": "bc340046e922ab72c6e0c5f08b8b83303e3b07bafaac9addef1296766e693dfb",
+     "difference": "The edges of an icon line are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-map",
+   "state": "tour",
+   "key": "aac458487d463af963946b9f9f3b5a4b859214056ce0e494dc2f7684c17cc451",
+   "spots": [
+    {
+     "at": "904,496 16x24",
+     "element": "div.archb-frame",
+     "evidence_hash": "235141b968ee418b6ee7df94a6fd37371d6d428d2f3ef208ed7e7b95f84138ae",
+     "difference": "The faded lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "744,520 40x40",
+     "element": "3·4 \"3·4\"",
+     "evidence_hash": "4acfc00b1f149d54fd0f0fcf986d8c4f6fdd909579a01405fa4080ab4e58a7fd",
+     "difference": "The round edge of a numbered mark is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "928,448 8x8",
+     "element": "div.archb-frame",
+     "evidence_hash": "57b51a88d100e6fde413e2820af7d3d6d27faf338c46affccb0203bd3b7a3dff",
+     "difference": "The edges of the faded arrowheads are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "904,456 16x16",
+     "element": "div.archb-frame",
+     "evidence_hash": "5ca6610c166fdc25763040082446aa8796d0bd2738d2d6f9098b1440866fd1ac",
+     "difference": "The faded lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "928,376 24x64",
+     "element": "button.archb-card-main",
+     "evidence_hash": "6cd65b4a2b0dc99d065c287bb9ba8cd5d498d7be3c4ed315acb42d31746fa288",
+     "difference": "The arrowheads and the round edge of the mark \"6\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1056,592 16x16",
+     "element": "Stop 1 of 6 \"Stop 1 of 6\"",
+     "evidence_hash": "960a3c19979f4a6a8d658ded04ab4e7f2b614b4960b78366ce939c3224221e85",
+     "difference": "The edges of the letters in \"Stop 1 of 6\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1128,552 8x8",
+     "element": "icon",
+     "evidence_hash": "a61232e58b74a6857b9e3c4fb136bd6f56f5d256e8c39108fd58e188aa08f1d4",
+     "difference": "The edges of an icon line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,480 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "e18cb6dca6a86d846ec0acf8de72135f1a91d820516704026de7d416ceed3ff5",
+     "difference": "The edges of the faded arrowheads are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-map",
+   "state": "flow",
+   "key": "8d38b7ff9250edc81bf65a280f5c9723030995b1be0b7383ccc5a6974f9a8bb1",
+   "spots": [
+    {
+     "at": "1024,464 8x8",
+     "element": "span.archb-mark",
+     "evidence_hash": "11c217427625bc532baf05581091c66cdf792f6e5cc25f0958cfffc8a4e0d25a",
+     "difference": "The round edge of a numbered mark is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1008,528 24x16",
+     "element": "7 \"7\"",
+     "evidence_hash": "5dd3c2c2d3170eb6bb74d7f71c7c102359aa7140d14f03ea5579d21bdf3b2fa7",
+     "difference": "The number \"7\" sits one pixel lower in its mark.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "800,392 24x24",
+     "element": "span.archb-mark",
+     "evidence_hash": "6ee3562faad4d066a4f38978d9dfabe73b5ba21c9e44e04330434fd21a27fdd5",
+     "difference": "The round edge of a numbered mark is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1008,464 8x16",
+     "element": "span.archb-mark",
+     "evidence_hash": "8d74fbde7ac5735501f0152c5846fa355c91fd355e9b52d15d9d8cbae2fdea6a",
+     "difference": "The round edge of a numbered mark is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "808,336 16x8",
+     "element": "2 \"2\"",
+     "evidence_hash": "b97a87f47dfcf88c875b3a077c3390db37002c0041af762a6d760d4c32494286",
+     "difference": "The round edge of a numbered mark is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "800,464 24x24",
+     "element": "span.archb-mark",
+     "evidence_hash": "bfc5415a9a253a3238006bffce1558d71bb12fb73423472f3c869649335a8d06",
+     "difference": "The round edge of a numbered mark is shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-map",
+   "state": "answer",
+   "key": "595a6bd6cbe7c3da8b33b7b212533462c3398f47267b0c298487a19136364f23",
+   "spots": [
+    {
+     "at": "1224,528 24x24",
+     "element": "13 \"13\"",
+     "evidence_hash": "241bb1f82a3e749dbb7b8de8a9e84db7094415ec07d20012a60f4bdc8cf35453",
+     "difference": "The round edge of a numbered mark is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "752,528 32x24",
+     "element": "10 \"10\"",
+     "evidence_hash": "500819d09433a7552e5f003ed89f7d67df42db8cd48308062a3d2d456c8e898e",
+     "difference": "The round edge of a numbered mark is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "832,360 8x8",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "7256768915434ddb7108e71554d66a8a2829d88dd3ed763864ad0eb542e86dbd",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "984,504 32x24",
+     "element": "11 \"11\"",
+     "evidence_hash": "7c5b8159d18a0197bad07fdc847aa1d646f3b8b62fbf9a7edfc8eb72bb8012c8",
+     "difference": "The round edge of a numbered mark is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "984,376 8x8",
+     "element": "span.archb-mark",
+     "evidence_hash": "8f7e1f3c8c12cad82daffce36905e057bc943085b18905ed23786aa04c9362d5",
+     "difference": "The round edge of a numbered mark is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1216,376 8x8",
+     "element": "span.archb-mark",
+     "evidence_hash": "be5074f12cd9f9ae29a5adab9d6e97d19290e8cf733dbd58a571136cf0657d0c",
+     "difference": "The round edge of a numbered mark is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "800,360 16x8",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "bf8d479f5e1e1073e44433bc2f826afddd8272c481cdf26bf57dc540bb97c159",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1224,472 8x8",
+     "element": "button.archb-card-main",
+     "evidence_hash": "c32ba7d194b7aa260b4bd4e8b21c51f9b48c4e436acda8fda616128894e254bd",
+     "difference": "The edge line is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1224,448 16x16",
+     "element": "12 \"12\"",
+     "evidence_hash": "fff11a125af17da27dbdfe6f789ef83cd02cdb969a4caeb2ef1b639a46308428",
+     "difference": "The round edge of a numbered mark is shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-map",
+   "state": "export-page",
+   "key": "df82d3b63341b8d0931eda04d8077d7bf90747e58f6f37cba0dcf755ebdb0391",
+   "spots": [
+    {
+     "at": "880,480 32x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "32d3f5aa8637eff2fc6b5bea926c60faac88ebbebbae62abf497ae813e8cda2b",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,592 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "8afa67d3f2850e2d1f33857bb1065fc6446706393d7fc725acf53b9e37ab0925",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "928,376 16x16",
+     "element": "div.archb-frame",
+     "evidence_hash": "d0ed45dc5b7b6c72b1c8182b0fda3f477cb0a8894ef9ef37b5a807d3dc5f43b6",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "928,440 16x24",
+     "element": "div.archb-frame",
+     "evidence_hash": "edb4511f8f159df016ae99e08d52634f1481c849478183aee497471d5c4d12c3",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,544 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "f4d087541fa33a492e7f8d64db867c610888fa1cc8e5623f9743b5508e4c8640",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-map",
+   "state": "export-json",
+   "key": "6242cc1587e8aac5169c9febe641dd86e157847562f8bbfa4f817c3725ebc85b",
+   "spots": [
+    {
+     "at": "880,480 32x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "12ffa8293c3a75be75a2237b113e83032178c340a4df5f9d9c7b72bb917e0281",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,544 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "304ac243f7f0f45afcdbc787d0dec19feeaf7c1caa93679b5e13f085b1623f99",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "880,592 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "8afa67d3f2850e2d1f33857bb1065fc6446706393d7fc725acf53b9e37ab0925",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "928,376 16x16",
+     "element": "div.archb-frame",
+     "evidence_hash": "d0ed45dc5b7b6c72b1c8182b0fda3f477cb0a8894ef9ef37b5a807d3dc5f43b6",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "752,536 16x16",
+     "element": "button.archb-card-main",
+     "evidence_hash": "e0412b0c24ce72171193f92ec3e8738a101ade7c62ac21a8e16aedcc46137903",
+     "difference": "The edge of a card and its icon is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "928,440 16x24",
+     "element": "div.archb-frame",
+     "evidence_hash": "edb4511f8f159df016ae99e08d52634f1481c849478183aee497471d5c4d12c3",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-lists",
+   "state": "flows",
+   "key": "8fa0fff566a55e8c8f07080fedc8869c34e095c92c5b774fa8d58e26de27ca3a",
+   "spots": [
+    {
+     "at": "1000,512 8x8",
+     "element": "section.archb",
+     "evidence_hash": "5be4a6f7bb6c506aafd289d6185aeb95e34ce792601a8730f7d960739bdecabd",
+     "difference": "A thin edge line is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1040,352 16x16",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "9f4951aa1758e47af1ae11ebae2b158a381c09e4ca9d7423784fbd4e31d37954",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1072,360 8x8",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "f7b88ebd7cef99eaad1044668f1ed0bea6254f5e710a8a1bb876f6b7a45fbec0",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-lists",
+   "state": "screens",
+   "key": "0b58ca82d7807067509ba8fbe74e5d25323062a9d7cb3cddc899ee7d70d665fe",
+   "spots": [
+    {
+     "at": "1000,512 8x8",
+     "element": "section.archb",
+     "evidence_hash": "5be4a6f7bb6c506aafd289d6185aeb95e34ce792601a8730f7d960739bdecabd",
+     "difference": "A thin edge line is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1040,352 16x16",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "9f4951aa1758e47af1ae11ebae2b158a381c09e4ca9d7423784fbd4e31d37954",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1072,360 8x8",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "f7b88ebd7cef99eaad1044668f1ed0bea6254f5e710a8a1bb876f6b7a45fbec0",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-lists",
+   "state": "entries",
+   "key": "49b1338dcdd58662f59445a65ad6bccc947a15ea969054c9ae9740ae8939f0a6",
+   "spots": [
+    {
+     "at": "1000,512 8x8",
+     "element": "section.archb",
+     "evidence_hash": "5be4a6f7bb6c506aafd289d6185aeb95e34ce792601a8730f7d960739bdecabd",
+     "difference": "A thin edge line is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1040,352 16x16",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "9f4951aa1758e47af1ae11ebae2b158a381c09e4ca9d7423784fbd4e31d37954",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1072,360 8x8",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "f7b88ebd7cef99eaad1044668f1ed0bea6254f5e710a8a1bb876f6b7a45fbec0",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-lists",
+   "state": "changes",
+   "key": "9792a7e2fe2d0323c6ee06a4f615ab54f4985e4448150848842fabb7861427d6",
+   "spots": [
+    {
+     "at": "1000,512 8x8",
+     "element": "section.archb",
+     "evidence_hash": "5be4a6f7bb6c506aafd289d6185aeb95e34ce792601a8730f7d960739bdecabd",
+     "difference": "A thin edge line is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1040,352 16x16",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "9f4951aa1758e47af1ae11ebae2b158a381c09e4ca9d7423784fbd4e31d37954",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1072,360 8x8",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "f7b88ebd7cef99eaad1044668f1ed0bea6254f5e710a8a1bb876f6b7a45fbec0",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-lists",
+   "state": "findings",
+   "key": "7b7477793286488b9e350b2d8e8886223ba624c8fd7347175e6d88fbfd021cfd",
+   "spots": [
+    {
+     "at": "1000,512 8x8",
+     "element": "section.archb",
+     "evidence_hash": "5be4a6f7bb6c506aafd289d6185aeb95e34ce792601a8730f7d960739bdecabd",
+     "difference": "A thin edge line is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1040,352 16x16",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "9f4951aa1758e47af1ae11ebae2b158a381c09e4ca9d7423784fbd4e31d37954",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1072,360 8x8",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "f7b88ebd7cef99eaad1044668f1ed0bea6254f5e710a8a1bb876f6b7a45fbec0",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-lists",
+   "state": "coverage",
+   "key": "f3965a6fd27cee55ad022aed291388d3af98bf334944d5c2ca04309dab52994e",
+   "spots": [
+    {
+     "at": "1000,512 8x8",
+     "element": "section.archb",
+     "evidence_hash": "5be4a6f7bb6c506aafd289d6185aeb95e34ce792601a8730f7d960739bdecabd",
+     "difference": "A thin edge line is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1040,352 16x16",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "9f4951aa1758e47af1ae11ebae2b158a381c09e4ca9d7423784fbd4e31d37954",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1072,360 8x8",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "f7b88ebd7cef99eaad1044668f1ed0bea6254f5e710a8a1bb876f6b7a45fbec0",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-lists",
+   "state": "history",
+   "key": "54d0aa8ae26b7937e9faab271ecb854f90659347ff8ce60585dca8bcc403d4b5",
+   "spots": [
+    {
+     "at": "1000,512 8x8",
+     "element": "section.archb",
+     "evidence_hash": "5be4a6f7bb6c506aafd289d6185aeb95e34ce792601a8730f7d960739bdecabd",
+     "difference": "A thin edge line is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1040,352 16x16",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "9f4951aa1758e47af1ae11ebae2b158a381c09e4ca9d7423784fbd4e31d37954",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1072,360 8x8",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "f7b88ebd7cef99eaad1044668f1ed0bea6254f5e710a8a1bb876f6b7a45fbec0",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-lists",
+   "state": "corrections",
+   "key": "cf998e335a83a02ac6b2d6acffeef94f595ee543e86a51e7c174f1fe1da7a7f2",
+   "spots": [
+    {
+     "at": "1000,512 8x8",
+     "element": "section.archb",
+     "evidence_hash": "5be4a6f7bb6c506aafd289d6185aeb95e34ce792601a8730f7d960739bdecabd",
+     "difference": "A thin edge line is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1040,352 16x16",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "9f4951aa1758e47af1ae11ebae2b158a381c09e4ca9d7423784fbd4e31d37954",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1072,360 8x8",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "f7b88ebd7cef99eaad1044668f1ed0bea6254f5e710a8a1bb876f6b7a45fbec0",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-plan",
+   "state": "blueprint",
+   "key": "a91daaf2beca611daa7d4529efdbe66356d85e2f70163dfbb8322c01c9df0882",
+   "spots": [
+    {
+     "at": "800,480 16x24",
+     "element": "Planned \"Planned\"",
+     "evidence_hash": "43fb57e01e754099d178082876cc1d5247b14902c0da6e14b591a42819732c49",
+     "difference": "The dashed outline of the \"Planned\" label is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1208,528 40x40",
+     "element": "div.archb-frame",
+     "evidence_hash": "4af380a696006b7445c1fe6d7642741ea83d787dba69a6f0f63b7634b899aea5",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1048,488 16x16",
+     "element": "span.archb-card-planned",
+     "evidence_hash": "4c70d4ad54ca48b37149e74cdd502d3b3b9e360d01d22204fac180eb3f67113c",
+     "difference": "The dashed outline of the \"Planned\" label is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1240,504 8x8",
+     "element": "icon",
+     "evidence_hash": "530e0bc0b23b6c008dea9f92c4daf418dbaa6bd894465d954110b5b8ee94b5eb",
+     "difference": "The edges of a dashed line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "824,488 32x16",
+     "element": "Planned \"Planned\"",
+     "evidence_hash": "5600aa0a092038001972c919fda00d505b2dd3b2523fc526f4890f9986aa0f9c",
+     "difference": "The dashed outline of the \"Planned\" label is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1080,576 24x16",
+     "element": "Planned \"Planned\"",
+     "evidence_hash": "5cfa586490a3a7485f275290986a2dc223c487845b86d778b413a1574b524633",
+     "difference": "The dashed outline of the \"Planned\" label is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1096,488 8x8",
+     "element": "span.archb-card-planned",
+     "evidence_hash": "62f25d32860035a357f2fa29d4262853ca0923da592486b6a70ca96470343c90",
+     "difference": "The dashed outline of the \"Planned\" label is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "864,408 16x16",
+     "element": "MEADOW SHOP \"MEADOW SHOP\"",
+     "evidence_hash": "7f93f0e3644e6d073ef7427c587c1dc856a1c44e6d5d3b7efdbfa10d8ce5ae5d",
+     "difference": "The edges of the letters in \"MEADOW SHOP\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1232,488 8x8",
+     "element": "icon",
+     "evidence_hash": "9e4b1408b7412f5d2f7cfa76bc1780cd7fc78cd9ea65f1cd52f7a130ef5a17de",
+     "difference": "The edges of a dashed line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "808,408 8x16",
+     "element": "MEADOW SHOP \"MEADOW SHOP\"",
+     "evidence_hash": "befa5d8f65d61b90a678d8473404e8473f08869965af05e91f0e6a68d5a14b3c",
+     "difference": "The edges of the letters in \"MEADOW SHOP\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "840,408 16x16",
+     "element": "MEADOW SHOP \"MEADOW SHOP\"",
+     "evidence_hash": "e27fa91620cbe68906c0cec978529ededa098d52b0375d284c7ae118d7ba3ee9",
+     "difference": "The edges of the letters in \"MEADOW SHOP\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1048,568 24x24",
+     "element": "Planned \"Planned\"",
+     "evidence_hash": "f600e2ba51ab105eb34f2802de6a390ce49461cc700e30799ac55a8725d1cff1",
+     "difference": "The dashed outline of the \"Planned\" label is shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-plan",
+   "state": "change-form",
+   "key": "09f6f52605c38107e0d76817581735f4133a0cfc1be4a96ffb0c148db18b9ea6",
+   "spots": [
+    {
+     "at": "912,744 72x24",
+     "element": "Planned \"Planned\"",
+     "evidence_hash": "3475457f0dca91b51854adf621ad04d09b58fcccde8e99bb8231920e3148007b",
+     "difference": "The text \"Planned\" sits one pixel too high in its outline.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1088,744 56x24",
+     "element": "Planned \"Planned\"",
+     "evidence_hash": "51cea9f98e8c709a6c31f17b853c2f25965b89cafd536dd86afb4843d937f86e",
+     "difference": "The text \"Planned\" sits one pixel too high in its outline.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "776,744 56x24",
+     "element": "Planned \"Planned\"",
+     "evidence_hash": "f93fb94acb9d44c160bc4884b82291ee20a200d36971194b925b2ca3bdf683db",
+     "difference": "The text \"Planned\" sits one pixel too high in its outline.",
+     "verdict": "false_positive"
+    }
+   ],
+   "note": "The first check after the capture reported a different page state or link. The second check, without a new capture, accepted the state, the links and the placements. The cause is not proven. The form fields of this page load late."
+  },
+  {
+   "item": "design-architecture-plan",
+   "state": "review-form",
+   "key": "f332acd2fe79a371788bf89dacbfb5559791af8e34c440c53ee71cdc7563877e",
+   "spots": [
+    {
+     "at": "1080,688 24x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "3825854d2b1f01d0e55517749ed60133dd64e9d764a07956f3911f94dfd7b261",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "920,704 8x8",
+     "element": "div.archb-frame",
+     "evidence_hash": "4d502f038f759f37f097a1a2410394945cd3be34f56575d666be0e80f12874b3",
+     "difference": "The edges of an arrowhead are shaded slightly differently. It sits less than one pixel off.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "904,704 8x8",
+     "element": "div.archb-frame",
+     "evidence_hash": "a54310a923c3702b4fdca0304365bf92a2401eba67a7e00671137ae5c4f9d4aa",
+     "difference": "The edges of a dashed line are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-plan",
+   "state": "review",
+   "key": "45a289489ba3eafd4199aa35b1e84d64ce6cf0c74812e823af15c02e46918baa",
+   "spots": [
+    {
+     "at": "832,624 24x8",
+     "element": "Planned \"Planned\"",
+     "evidence_hash": "0fd26d4299dd98b07c4d9b2df7599ea3cde2150efc037dfcac5751240d125199",
+     "difference": "The dashed outline of the \"Planned\" label is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1048,704 24x16",
+     "element": "Planned \"Planned\"",
+     "evidence_hash": "11653627abc7a884aedf4ffc2018787e243050cf4cbefb8e2e1556971c4fab47",
+     "difference": "The dashed outline and the letters of the \"Planned\" label are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1232,672 8x8",
+     "element": "icon",
+     "evidence_hash": "19701e29cd6cddf81d68309e579017284739cc9a465a7733b0cd92bc3c958728",
+     "difference": "The edges of a dashed line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1080,704 24x16",
+     "element": "Planned \"Planned\"",
+     "evidence_hash": "2b5ee275aec30cf4ea643c4a8a15133adcf10ebbce770b2fd71ee000cb42ed3c",
+     "difference": "The dashed outline and the letters of the \"Planned\" label are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1240,640 8x24",
+     "element": "icon",
+     "evidence_hash": "43bf4c45cf04c9e3454fec4cf9d41409b0aad647f32b5239551e7e7e11f485c4",
+     "difference": "The edges of a dashed line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1232,616 8x16",
+     "element": "icon",
+     "evidence_hash": "4b90822688e35e5ca72c42337b54d37e1bc70d8803d32d09a20187c1f181d808",
+     "difference": "The edges of a dashed line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1000,608 24x8",
+     "element": "div.archb-frame",
+     "evidence_hash": "56ebd6aba39596ee30d3e157270881267dba1b4d6af204b247ddb03164bbea95",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "760,536 8x8",
+     "element": "div.archb-frame",
+     "evidence_hash": "af0378b9f681165ff1b85827ec60ac25394dff695e2727ddea4efdda827b6d60",
+     "difference": "The rounded corner line of a frame is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "800,616 24x16",
+     "element": "Planned \"Planned\"",
+     "evidence_hash": "d2a7e0bdfb81884416a61a5ceffff37d963c24b11400f4865f14bddf95a00d31",
+     "difference": "The dashed outline and the letters of the \"Planned\" label are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "984,608 8x8",
+     "element": "div.archb-frame",
+     "evidence_hash": "f0b41a11628c8b5b84a03ca033488031337cc30ed09b37f361ec4828b9d371b0",
+     "difference": "The edges of a line are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-plan",
+   "state": "combined",
+   "key": "66bece9d0c742c1b416334b8b95fa1bafda29a0d9ee02fa8662beeb4a7da28fa",
+   "spots": [
+    {
+     "at": "912,432 32x40",
+     "element": "div.archb-frame",
+     "evidence_hash": "0e31b3f3aa72863b6cf551304b287e8011bd536d60854359ba9f5206b6dc339a",
+     "difference": "The edges of the arrowhead, the lines and the icon dots are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1088,376 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "1b2e74e2cdb374656422e0559cd91afcdbdf8d263f54681dc9d5a7cd86d1d46e",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "920,648 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "636002e668fb55d52ab82b8fa39c14096e59721f11990f1625af04900caf72fd",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "920,320 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "85c86aab1267165438ead94ce6388b1f09e4634861f034977b652d88f54da83b",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "920,376 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "8df0deedec0b7e6687a5979005d3d60673bf8db78a5f10234192e8fc1a6b7586",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1088,496 16x40",
+     "element": "div.archb-frame",
+     "evidence_hash": "9330815965944f72db8d584ebba5bfaaee6d88d37b8488ce8055d824b6f3f34e",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "920,584 24x32",
+     "element": "button.archb-card-main",
+     "evidence_hash": "df516710ca4010ae32d5f3758b356872ffa8b76f5157284b4797fac2e5ec5471",
+     "difference": "The edges of an arrowhead and an icon are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-plan",
+   "state": "combined-flow",
+   "key": "c622b8ae246736c39e9d01bd03a0b54a37456a59c8d4132d12c844bbe476f996",
+   "spots": [
+    {
+     "at": "1088,376 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "1b2e74e2cdb374656422e0559cd91afcdbdf8d263f54681dc9d5a7cd86d1d46e",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "912,376 40x80",
+     "element": "button.archb-card-main",
+     "evidence_hash": "2644ec190972d7293da5c7d022d17a3f2a5261257220952330115bd6368c41dc",
+     "difference": "The icons, the arrowheads and the round edge of the mark are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "920,320 16x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "85c86aab1267165438ead94ce6388b1f09e4634861f034977b652d88f54da83b",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1088,496 16x40",
+     "element": "div.archb-frame",
+     "evidence_hash": "9330815965944f72db8d584ebba5bfaaee6d88d37b8488ce8055d824b6f3f34e",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-plan",
+   "state": "focus",
+   "key": "f7905c14c6b5296ee01a1dbd573da584f7ad0bbb6e2e440e4f6817ab3d0ad529",
+   "spots": [
+    {
+     "at": "1080,576 24x8",
+     "element": "Planned \"Planned\"",
+     "evidence_hash": "214549d35ee289492329ea17bd3d086fb3ce4a547e73e3bf476331582f4ed1db",
+     "difference": "The dashed outline of the \"Planned\" label is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1232,480 16x24",
+     "element": "icon",
+     "evidence_hash": "2c2aaf1e3f7ea23a72189252f89c1729ae44803ea1d351dfc860e57bcc4f6da8",
+     "difference": "The edges of a dashed line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1048,488 16x16",
+     "element": "span.archb-card-planned",
+     "evidence_hash": "831f96061e56221dbf416872102745327a6c13e5f2bfc06a851df658150d990d",
+     "difference": "The dashed outline of the \"Planned\" label is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1096,488 8x8",
+     "element": "span.archb-card-planned",
+     "evidence_hash": "85facc4a21422c78c78c76c4017c613733de77f06a52b20a30fd90f12358d18c",
+     "difference": "The dashed outline of the \"Planned\" label is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "808,408 8x8",
+     "element": "MEADOW SHOP \"MEADOW SHOP\"",
+     "evidence_hash": "91b967f234a69951b33809eeba004907ec6c20d64569034ce8fe54bd3e66951f",
+     "difference": "The edges of the letters in \"MEADOW SHOP\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1208,544 32x24",
+     "element": "div.archb-frame",
+     "evidence_hash": "a6807cb2a9f28e9cc5c863927a05f840ec2fb4769f1de857efd7c9ed53902cb5",
+     "difference": "The edges of the arrowheads or lines are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1048,568 24x16",
+     "element": "Planned \"Planned\"",
+     "evidence_hash": "b80854e594f9475cbb31ebe52730be35ad5adfc0fcc82fb154aa3b873eae3df6",
+     "difference": "The dashed outline of the \"Planned\" label is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "840,408 40x8",
+     "element": "MEADOW SHOP \"MEADOW SHOP\"",
+     "evidence_hash": "c69d5b11b888eb1531bc7eef6686878c3c2cda56be3de7bc2d70181a91341b99",
+     "difference": "The edges of the letters in \"MEADOW SHOP\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1240,512 8x24",
+     "element": "icon",
+     "evidence_hash": "dcaa5e88fe54e6f7414800c36a23870dc025798b58d47c9e5bff94734d321ff1",
+     "difference": "The edges of a dashed line are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "800,480 56x16",
+     "element": "Planned \"Planned\"",
+     "evidence_hash": "ea90579f9a3486dc6179842ac7ce32d314c7134acdf0349c48809de18e81fd0d",
+     "difference": "The dashed outline of the \"Planned\" label is shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-plan",
+   "state": "earlier",
+   "key": "3a417ab352a3be53698d6bc04960de5b302fab4ae4f68abc5135c05ed1c6b108",
+   "spots": [
+    {
+     "at": "1000,512 8x8",
+     "element": "section.archb",
+     "evidence_hash": "5be4a6f7bb6c506aafd289d6185aeb95e34ce792601a8730f7d960739bdecabd",
+     "difference": "A thin edge line is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1040,352 16x16",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "9f4951aa1758e47af1ae11ebae2b158a381c09e4ca9d7423784fbd4e31d37954",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1072,360 8x8",
+     "element": "DOCKSIDE \"DOCKSIDE\"",
+     "evidence_hash": "f7b88ebd7cef99eaad1044668f1ed0bea6254f5e710a8a1bb876f6b7a45fbec0",
+     "difference": "The edges of the letters in \"DOCKSIDE\" are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  },
+  {
+   "item": "design-architecture-plan",
+   "state": "finding",
+   "key": "e6615b2645a1c1f4d9add349fc71a584b9f8d9156d30b7d2c5465ffa1ac4737a",
+   "spots": [
+    {
+     "at": "960,456 16x72",
+     "element": "button.archb-card-main",
+     "evidence_hash": "12a4a538d38323466d806236c6c8d7f9ea1c28017985a92237e1cdf94541ae80",
+     "difference": "The edge of a card and its icon is shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1152,464 16x24",
+     "element": "icon",
+     "evidence_hash": "1a7a6ff8bae7d78872838637e49bf20a0a9a772f183f316b302561834cda3739",
+     "difference": "The edges of the faded arrowheads are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1128,504 16x8",
+     "element": "icon",
+     "evidence_hash": "2b1c4a1e5c635ed58e8ad413e8ba152009e9ed0fc035f995d638fe4a103bca51",
+     "difference": "Short pieces of two faint diagonal connection lines, about four pixels high, are missing in the drawing. In the browser both lines continue down to the upright lines between them. The owner accepted this difference on 2026-12-29.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "864,504 8x32",
+     "element": "div.archb-frame",
+     "evidence_hash": "49777d043dc3d7f0f2406aa566dd5f183f3e13e3c87159febd1fec94a635ea44",
+     "difference": "The edges of the faded arrowheads are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1000,520 8x8",
+     "element": "div.archb-frame",
+     "evidence_hash": "dc16a5fe07ce15dcd4e375ed1ee5d2a3dc0c9a474757af81023a1b7229de5bba",
+     "difference": "The edges of a faded arrowhead are shaded slightly differently.",
+     "verdict": "false_positive"
+    },
+    {
+     "at": "1000,464 8x16",
+     "element": "div.archb-frame",
+     "evidence_hash": "e989afcba29d1ad153100770678cee5f8733b9ff512c1620446ca4239963cd15",
+     "difference": "The edges of a faded arrowhead are shaded slightly differently.",
+     "verdict": "false_positive"
+    }
+   ]
+  }
+ ],
+ "faults": [],
+ "limits": [
+  {
+   "item": "design-architecture-map",
+   "state": "item",
+   "reason": "The parts below the 800 pixel capture area are not in the drawing. One requested instance is missing there."
+  },
+  {
+   "item": "design-architecture-lists",
+   "state": "findings",
+   "reason": "The parts below the 800 pixel capture area are not in the drawing. One requested instance is missing there."
+  },
+  {
+   "item": "design-architecture-lists",
+   "state": "coverage",
+   "reason": "The parts below the 800 pixel capture area are not in the drawing. 4 requested instances are missing there."
+  },
+  {
+   "item": "design-architecture-plan",
+   "state": "review-stale",
+   "reason": "The drawing holds 11 of 12 requested instances. The picture check passed. The missing one is probably below the 800 pixel capture area; this was not confirmed in the live page."
+  }
+ ]
+}

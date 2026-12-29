@@ -1,0 +1,2647 @@
+{
+ "totals": {
+  "pages": 68,
+  "links": 404,
+  "links_passed": 404,
+  "links_removed": 2,
+  "pages_passed": 39,
+  "pages_known_limit": 29
+ },
+ "check": "The check list t15-links-all-1 covers every page with links on 2026-12-28. No page reports a wrong click or a wrong state. A page with the result \"known limit\" fails only for picture spots that design-open-pages.json lists. \"checked_by_address_only\" names links whose destination was compared by its address only.",
+ "pages": [
+  {
+   "page": "design-architecture-lists changes",
+   "key": "9792a7e2fe2d0323c6ee06a4f615ab54f4985e4448150848842fabb7861427d6",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "a.wf-tab",
+     "node": "382334258:15841",
+     "destination": "design-architecture-map complete"
+    }
+   ]
+  },
+  {
+   "page": "design-architecture-lists corrections",
+   "key": "cf998e335a83a02ac6b2d6acffeef94f595ee543e86a51e7c174f1fe1da7a7f2",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "a.wf-tab",
+     "node": "1035716900:1875",
+     "destination": "design-architecture-map complete"
+    }
+   ]
+  },
+  {
+   "page": "design-architecture-lists coverage",
+   "key": "f3965a6fd27cee55ad022aed291388d3af98bf334944d5c2ca04309dab52994e",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "a.wf-tab",
+     "node": "1035716900:645",
+     "destination": "design-architecture-map complete"
+    }
+   ]
+  },
+  {
+   "page": "design-architecture-lists entries",
+   "key": "49b1338dcdd58662f59445a65ad6bccc947a15ea969054c9ae9740ae8939f0a6",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "a.wf-tab",
+     "node": "382334258:15194",
+     "destination": "design-architecture-map complete"
+    }
+   ]
+  },
+  {
+   "page": "design-architecture-lists findings",
+   "key": "7b7477793286488b9e350b2d8e8886223ba624c8fd7347175e6d88fbfd021cfd",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "a.wf-tab",
+     "node": "1035716900:46",
+     "destination": "design-architecture-map complete"
+    }
+   ]
+  },
+  {
+   "page": "design-architecture-lists flows",
+   "key": "8fa0fff566a55e8c8f07080fedc8869c34e095c92c5b774fa8d58e26de27ca3a",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "a.wf-tab",
+     "node": "382334258:13900",
+     "destination": "design-architecture-map complete"
+    }
+   ]
+  },
+  {
+   "page": "design-architecture-lists history",
+   "key": "54d0aa8ae26b7937e9faab271ecb854f90659347ff8ce60585dca8bcc403d4b5",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "a.wf-tab",
+     "node": "1035716900:1305",
+     "destination": "design-architecture-map complete"
+    }
+   ]
+  },
+  {
+   "page": "design-architecture-lists screens",
+   "key": "0b58ca82d7807067509ba8fbe74e5d25323062a9d7cb3cddc899ee7d70d665fe",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "a.wf-tab",
+     "node": "382334258:14502",
+     "destination": "design-architecture-map complete"
+    }
+   ]
+  },
+  {
+   "page": "design-architecture-map answer",
+   "key": "595a6bd6cbe7c3da8b33b7b212533462c3398f47267b0c298487a19136364f23",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "a.wf-tab",
+     "node": "382334258:11849",
+     "destination": "design-architecture-map complete"
+    }
+   ]
+  },
+  {
+   "page": "design-architecture-map connection",
+   "key": "b6441928394a430b6b37e6595e086ee90bd8392640f808832cf35d9ca99494ac",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "a.wf-tab",
+     "node": "382334258:6479",
+     "destination": "design-architecture-map complete"
+    }
+   ]
+  },
+  {
+   "page": "design-architecture-map conversation",
+   "key": "7c63cb93ae207e86bedd4050e1e20e6bcc3cee826f05bcdcf6256a19f8bf9596",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "a.wf-tab",
+     "node": "382334258:9654",
+     "destination": "design-architecture-map complete"
+    }
+   ]
+  },
+  {
+   "page": "design-architecture-map flow",
+   "key": "8d38b7ff9250edc81bf65a280f5c9723030995b1be0b7383ccc5a6974f9a8bb1",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "a.wf-tab",
+     "node": "382334258:11205",
+     "destination": "design-architecture-map complete"
+    }
+   ]
+  },
+  {
+   "page": "design-architecture-map item",
+   "key": "92f38ce6f93fc71815b12eda15326784af7622f00a6cf05ffd4d3dcbc7926300",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "a.wf-tab",
+     "node": "382334258:5852",
+     "destination": "design-architecture-map complete"
+    }
+   ]
+  },
+  {
+   "page": "design-architecture-map tour",
+   "key": "aac458487d463af963946b9f9f3b5a4b859214056ce0e494dc2f7684c17cc451",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "a.wf-tab",
+     "node": "1719998824:46",
+     "destination": "design-architecture-map complete"
+    }
+   ]
+  },
+  {
+   "page": "design-architecture-plan earlier",
+   "key": "3a417ab352a3be53698d6bc04960de5b302fab4ae4f68abc5135c05ed1c6b108",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "a.wf-tab",
+     "node": "2141702457:2440",
+     "destination": "design-architecture-map complete"
+    }
+   ]
+  },
+  {
+   "page": "design-architecture-plan finding",
+   "key": "e6615b2645a1c1f4d9add349fc71a584b9f8d9156d30b7d2c5465ffa1ac4737a",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "a.wf-tab",
+     "node": "2141702457:1271",
+     "destination": "design-architecture-map complete"
+    }
+   ]
+  },
+  {
+   "page": "design-browser failed",
+   "key": "10215cb2c8c3b37dbc0cdcc8a4664fde91f11778434f92f4816f8f2bb0e3c0da",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Design file",
+     "node": "1643087868:6538",
+     "destination": "design-file flows"
+    },
+    {
+     "source": "Previews",
+     "node": "1643087868:6542",
+     "destination": "design-previews running"
+    }
+   ]
+  },
+  {
+   "page": "design-browser inspecting",
+   "key": "91f49902e4b2e21c3886bf55a0b28b0311c3e3b684ee55fb2d70b777dcc7f9ed",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Design file",
+     "node": "1643087868:7153",
+     "destination": "design-file flows"
+    },
+    {
+     "source": "Previews",
+     "node": "1643087868:7157",
+     "destination": "design-previews running"
+    }
+   ]
+  },
+  {
+   "page": "design-browser invalid",
+   "key": "d27e0a3cab6caa12e8dbc31ad21cd218a9c69a5c652808f1523a2d6392184d75",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Design file",
+     "node": "1643087868:6228",
+     "destination": "design-file flows"
+    },
+    {
+     "source": "Previews",
+     "node": "1643087868:6232",
+     "destination": "design-previews running"
+    }
+   ]
+  },
+  {
+   "page": "design-browser page",
+   "key": "4966c2aa06132e106ef23751ce6729d079274513a85c01c1e86fe11210183d2a",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Design file",
+     "node": "1643087868:5621",
+     "destination": "design-file flows"
+    },
+    {
+     "source": "Previews",
+     "node": "1643087868:5625",
+     "destination": "design-previews running"
+    }
+   ]
+  },
+  {
+   "page": "design-browser page-loading",
+   "key": "072ca86c9e89e3e64a40803c44c933bcd9247ac5f94e749c7f956771012713a0",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Design file",
+     "node": "1643087868:5926",
+     "destination": "design-file flows"
+    },
+    {
+     "source": "Previews",
+     "node": "1643087868:5930",
+     "destination": "design-previews running"
+    }
+   ]
+  },
+  {
+   "page": "design-browser phone",
+   "key": "5f7dd7c2c478720a21520305f64e65a36e4b57b29b93a88346a8c88d8400dee9",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Design file",
+     "node": "1643087868:6848",
+     "destination": "design-file flows"
+    },
+    {
+     "source": "Previews",
+     "node": "1643087868:6852",
+     "destination": "design-previews running"
+    }
+   ]
+  },
+  {
+   "page": "design-browser picking",
+   "key": "b9967ffb47c0a8d1440c7cd2cdedf10207441ebd4ba21ed5e722828600051268",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Design file",
+     "node": "1643087868:7478",
+     "destination": "design-file flows"
+    },
+    {
+     "source": "Previews",
+     "node": "1643087868:7482",
+     "destination": "design-previews running"
+    }
+   ]
+  },
+  {
+   "page": "design-browser shared",
+   "key": "9ca33f3622864e0bc7f55507044a843b3af4b1a3e6688e63c8fa757549d629c1",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Design file",
+     "node": "1643087868:7783",
+     "destination": "design-file flows"
+    },
+    {
+     "source": "Previews",
+     "node": "1643087868:7787",
+     "destination": "design-previews running"
+    }
+   ]
+  },
+  {
+   "page": "design-browser start",
+   "key": "63ceb68575df1bd958ecdc7a4f3a662a380841fb47e3d7f3aa305b1d4cbae16e",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Design file",
+     "node": "1643087868:5311",
+     "destination": "design-file flows"
+    },
+    {
+     "source": "Previews",
+     "node": "1643087868:5315",
+     "destination": "design-previews running"
+    }
+   ]
+  },
+  {
+   "page": "design-changes compared",
+   "key": "d0ea08c6db1e87e12e3e456a62abe11dcb38ef966039c7e0f2a94c3172eb1cab",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "shared tab",
+     "node": "2072277770:34",
+     "destination": "project-board board"
+    },
+    {
+     "source": "shared tab",
+     "node": "2072277770:43",
+     "destination": "project-message-board channel"
+    },
+    {
+     "source": "shared tab",
+     "node": "2072277770:45",
+     "destination": "shared-actions runs"
+    },
+    {
+     "source": "shared tab",
+     "node": "2072277770:47",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "shared tab",
+     "node": "2072277770:50",
+     "destination": "project-agents roster"
+    },
+    {
+     "source": "shared tab",
+     "node": "2072277770:52",
+     "destination": "shared-files tree"
+    },
+    {
+     "source": "shared tab",
+     "node": "2072277770:54",
+     "destination": "shared-git changes"
+    },
+    {
+     "source": "shared tab",
+     "node": "2072277770:56",
+     "destination": "project-settings-general default"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1031759101:25",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "1031759101:35",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "1031759101:39",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "a.wf-tab 1",
+     "node": "1031759101:65",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "a.wf-tab 3",
+     "node": "1031759101:73",
+     "destination": "design-components list"
+    },
+    {
+     "source": "a.wf-tab 4",
+     "node": "1031759101:77",
+     "destination": "design-data all-fields"
+    }
+   ]
+  },
+  {
+   "page": "design-changes empty",
+   "key": "1821170c2eaf52aaf8fce9916545b39a388ef830d452f3b479de82b061dece55",
+   "result": "passed",
+   "links": [
+    {
+     "source": "shared tab",
+     "node": "1394799519:947",
+     "destination": "project-board board"
+    },
+    {
+     "source": "shared tab",
+     "node": "1394799519:956",
+     "destination": "project-message-board channel"
+    },
+    {
+     "source": "shared tab",
+     "node": "1394799519:958",
+     "destination": "shared-actions runs"
+    },
+    {
+     "source": "shared tab",
+     "node": "1394799519:960",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "shared tab",
+     "node": "1394799519:963",
+     "destination": "project-agents roster"
+    },
+    {
+     "source": "shared tab",
+     "node": "1394799519:965",
+     "destination": "shared-files tree"
+    },
+    {
+     "source": "shared tab",
+     "node": "1394799519:967",
+     "destination": "shared-git changes"
+    },
+    {
+     "source": "shared tab",
+     "node": "1394799519:969",
+     "destination": "project-settings-general default"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1394799519:938",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "1394799519:949",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "1394799519:953",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "Screens",
+     "node": "1394799519:986",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "Components",
+     "node": "1394799519:989",
+     "destination": "design-components list"
+    },
+    {
+     "source": "Data",
+     "node": "1394799519:990",
+     "destination": "design-data all-fields"
+    }
+   ]
+  },
+  {
+   "page": "design-changes list",
+   "key": "c32eff166c8a48253e001b35549396098c21640a957375dcec54f6027eee01cd",
+   "result": "passed",
+   "links": [
+    {
+     "source": "tab board",
+     "node": "1198141243:7564",
+     "destination": "project-board"
+    },
+    {
+     "source": "tab message-board",
+     "node": "1198141243:7573",
+     "destination": "project-message-board"
+    },
+    {
+     "source": "tab actions",
+     "node": "1198141243:7575",
+     "destination": "shared-actions"
+    },
+    {
+     "source": "tab design",
+     "node": "1198141243:7577",
+     "destination": "design-screens"
+    },
+    {
+     "source": "tab agents",
+     "node": "1198141243:7580",
+     "destination": "project-agents"
+    },
+    {
+     "source": "tab files",
+     "node": "1198141243:7582",
+     "destination": "shared-files-tree"
+    },
+    {
+     "source": "tab git",
+     "node": "1198141243:7584",
+     "destination": "shared-git"
+    },
+    {
+     "source": "tab settings",
+     "node": "1198141243:7586",
+     "destination": "project-settings-general"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1198141243:7555",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "1198141243:7566",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "1198141243:7570",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "a.wf-tab 1",
+     "node": "1198141243:7603",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "a.wf-tab 3",
+     "node": "1198141243:7611",
+     "destination": "design-components list"
+    },
+    {
+     "source": "a.wf-tab 4",
+     "node": "1198141243:7615",
+     "destination": "design-data all-fields"
+    },
+    {
+     "source": "Collection",
+     "node": "1198141243:7649",
+     "destination": "design-screen default"
+    },
+    {
+     "source": "a.nav-item 1",
+     "node": "1095840750:282",
+     "destination": "global-home default"
+    },
+    {
+     "source": "a.nav-item 2",
+     "node": "1095840750:368",
+     "destination": "global-machines default"
+    },
+    {
+     "source": "a.nav-item 3",
+     "node": "1095840750:378",
+     "destination": "settings-addons default"
+    },
+    {
+     "source": "a.nav-item 4",
+     "node": "1095840750:387",
+     "destination": "global-usage default"
+    },
+    {
+     "source": "a.nav-item 5",
+     "node": "1095840750:394",
+     "destination": "global-workflows default"
+    }
+   ],
+   "checked_by_address_only": [
+    "Collection"
+   ]
+  },
+  {
+   "page": "design-components demo",
+   "key": "49ad54a42d3fa951a9f5b6a78d6979b1e3a75285088a8475e2ae4f0e5746a66c",
+   "result": "passed",
+   "links": [
+    {
+     "source": "shared tab",
+     "node": "1643087868:459",
+     "destination": "project-board board"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:468",
+     "destination": "project-message-board channel"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:470",
+     "destination": "shared-actions runs"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:472",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:475",
+     "destination": "project-agents roster"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:477",
+     "destination": "shared-files tree"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:479",
+     "destination": "shared-git changes"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:481",
+     "destination": "project-settings-general default"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "54623662:25",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "54623662:35",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "54623662:39",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "a.wf-tab 1",
+     "node": "54623662:65",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "a.wf-tab 2",
+     "node": "54623662:69",
+     "destination": "design-changes list"
+    },
+    {
+     "source": "a.wf-tab 3",
+     "node": "54623662:73",
+     "destination": "design-components list"
+    },
+    {
+     "source": "a.wf-tab 4",
+     "node": "54623662:77",
+     "destination": "design-data all-fields"
+    },
+    {
+     "source": "Collection 2",
+     "node": "1643087868:553",
+     "destination": "design-screen default"
+    }
+   ]
+  },
+  {
+   "page": "design-components empty",
+   "key": "2a6f06892286a4369fb31333508383f02c3d978fd693b14eabc8da01d089b5ca",
+   "result": "passed",
+   "links": [
+    {
+     "source": "shared tab",
+     "node": "1643087868:886",
+     "destination": "project-board board"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:895",
+     "destination": "project-message-board channel"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:897",
+     "destination": "shared-actions runs"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:899",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:902",
+     "destination": "project-agents roster"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:904",
+     "destination": "shared-files tree"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:906",
+     "destination": "shared-git changes"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:908",
+     "destination": "project-settings-general default"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1643087868:877",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "1643087868:888",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "1643087868:892",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "Changes",
+     "node": "1643087868:926",
+     "destination": "design-changes list"
+    },
+    {
+     "source": "Data",
+     "node": "1643087868:929",
+     "destination": "design-data all-fields"
+    },
+    {
+     "source": "Screens 1",
+     "node": "1643087868:925",
+     "destination": "design-screens list"
+    }
+   ]
+  },
+  {
+   "page": "design-components list",
+   "key": "224083e7b4f15bf81caf9103ee93ef4980bf59285bd088212e55491ee841994e",
+   "result": "passed",
+   "links": [
+    {
+     "source": "tab board",
+     "node": "1643087868:34",
+     "destination": "project-board"
+    },
+    {
+     "source": "tab message-board",
+     "node": "1643087868:43",
+     "destination": "project-message-board"
+    },
+    {
+     "source": "tab actions",
+     "node": "1643087868:45",
+     "destination": "shared-actions"
+    },
+    {
+     "source": "tab design",
+     "node": "1643087868:47",
+     "destination": "design-screens"
+    },
+    {
+     "source": "tab agents",
+     "node": "1643087868:50",
+     "destination": "project-agents"
+    },
+    {
+     "source": "tab files",
+     "node": "1643087868:52",
+     "destination": "shared-files-tree"
+    },
+    {
+     "source": "tab git",
+     "node": "1643087868:54",
+     "destination": "shared-git"
+    },
+    {
+     "source": "tab settings",
+     "node": "1643087868:56",
+     "destination": "project-settings-general"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1643087868:25",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "1643087868:36",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "1643087868:40",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "a.wf-tab 1",
+     "node": "1643087868:73",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "a.wf-tab 2",
+     "node": "1643087868:77",
+     "destination": "design-changes list"
+    },
+    {
+     "source": "a.wf-tab 4",
+     "node": "1643087868:85",
+     "destination": "design-data all-fields"
+    },
+    {
+     "source": "Collection",
+     "node": "1643087868:126",
+     "destination": "design-screen default"
+    },
+    {
+     "source": "a.nav-item 1",
+     "node": "1643087868:281",
+     "destination": "global-home default"
+    },
+    {
+     "source": "a.nav-item 2",
+     "node": "1643087868:366",
+     "destination": "global-machines default"
+    },
+    {
+     "source": "a.nav-item 3",
+     "node": "1643087868:376",
+     "destination": "settings-addons default"
+    },
+    {
+     "source": "a.nav-item 4",
+     "node": "1643087868:385",
+     "destination": "global-usage default"
+    },
+    {
+     "source": "a.nav-item 5",
+     "node": "1643087868:392",
+     "destination": "global-workflows default"
+    }
+   ]
+  },
+  {
+   "page": "design-data all-fields",
+   "key": "04b78f6c7f7775d68c2d1253923366e3451ea56e017faa7793f8e6f59f0b4998",
+   "result": "passed",
+   "links": [
+    {
+     "source": "tab board",
+     "node": "1643087868:1280",
+     "destination": "project-board"
+    },
+    {
+     "source": "tab message-board",
+     "node": "1643087868:1289",
+     "destination": "project-message-board"
+    },
+    {
+     "source": "tab actions",
+     "node": "1643087868:1291",
+     "destination": "shared-actions"
+    },
+    {
+     "source": "tab design",
+     "node": "1643087868:1293",
+     "destination": "design-screens"
+    },
+    {
+     "source": "tab agents",
+     "node": "1643087868:1296",
+     "destination": "project-agents"
+    },
+    {
+     "source": "tab files",
+     "node": "1643087868:1298",
+     "destination": "shared-files-tree"
+    },
+    {
+     "source": "tab git",
+     "node": "1643087868:1300",
+     "destination": "shared-git"
+    },
+    {
+     "source": "tab settings",
+     "node": "1643087868:1302",
+     "destination": "project-settings-general"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1643087868:1271",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "1643087868:1282",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "1643087868:1286",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "a.wf-tab 1",
+     "node": "1643087868:1319",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "a.wf-tab 2",
+     "node": "1643087868:1323",
+     "destination": "design-changes list"
+    },
+    {
+     "source": "a.wf-tab 3",
+     "node": "1643087868:1327",
+     "destination": "design-components list"
+    },
+    {
+     "source": "a.nav-item 1",
+     "node": "1643087868:1566",
+     "destination": "global-home default"
+    },
+    {
+     "source": "a.nav-item 2",
+     "node": "1643087868:1651",
+     "destination": "global-machines default"
+    },
+    {
+     "source": "a.nav-item 3",
+     "node": "1643087868:1661",
+     "destination": "settings-addons default"
+    },
+    {
+     "source": "a.nav-item 4",
+     "node": "1643087868:1670",
+     "destination": "global-usage default"
+    },
+    {
+     "source": "a.nav-item 5",
+     "node": "1643087868:1677",
+     "destination": "global-workflows default"
+    }
+   ]
+  },
+  {
+   "page": "design-data differs",
+   "key": "2c88e73f204612be1834c118115c74463d95ce79606bf697b4870b78ff770351",
+   "result": "passed",
+   "links": [
+    {
+     "source": "shared tab",
+     "node": "1643087868:1744",
+     "destination": "project-board board"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:1753",
+     "destination": "project-message-board channel"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:1755",
+     "destination": "shared-actions runs"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:1757",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:1760",
+     "destination": "project-agents roster"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:1762",
+     "destination": "shared-files tree"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:1764",
+     "destination": "shared-git changes"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:1766",
+     "destination": "project-settings-general default"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "641210513:25",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "641210513:35",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "641210513:39",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "a.wf-tab 1",
+     "node": "641210513:65",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "a.wf-tab 2",
+     "node": "641210513:69",
+     "destination": "design-changes list"
+    },
+    {
+     "source": "a.wf-tab 3",
+     "node": "641210513:73",
+     "destination": "design-components list"
+    },
+    {
+     "source": "a.wf-tab 4",
+     "node": "641210513:77",
+     "destination": "design-data all-fields"
+    }
+   ]
+  },
+  {
+   "page": "design-data empty",
+   "key": "a1c759fc5945af202b146ca011e29e300b1c55326456b679364ad948a30ce32c",
+   "result": "passed",
+   "links": [
+    {
+     "source": "shared tab",
+     "node": "1643087868:2172",
+     "destination": "project-board board"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:2181",
+     "destination": "project-message-board channel"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:2183",
+     "destination": "shared-actions runs"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:2185",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:2188",
+     "destination": "project-agents roster"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:2190",
+     "destination": "shared-files tree"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:2192",
+     "destination": "shared-git changes"
+    },
+    {
+     "source": "shared tab",
+     "node": "1643087868:2194",
+     "destination": "project-settings-general default"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1643087868:2163",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "1643087868:2174",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "1643087868:2178",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "Screens",
+     "node": "1643087868:2211",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "Changes",
+     "node": "1643087868:2212",
+     "destination": "design-changes list"
+    },
+    {
+     "source": "Components",
+     "node": "1643087868:2213",
+     "destination": "design-components list"
+    }
+   ]
+  },
+  {
+   "page": "design-file components",
+   "key": "135abf87f06f15448363b2a20ec138b6731c60455a0df15c66ecbaa19014202e",
+   "result": "passed",
+   "links": [
+    {
+     "source": "a.wf-tab",
+     "node": "1643087868:3208",
+     "destination": "design-file flows"
+    },
+    {
+     "source": "Previews",
+     "node": "1643087868:3211",
+     "destination": "design-previews running"
+    }
+   ]
+  },
+  {
+   "page": "design-file error",
+   "key": "e66ab519984299789e7589b05715d01ab46b8c8d5499c14dab7999acc3f4e1bd",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Previews",
+     "node": "1643087868:5029",
+     "destination": "design-previews running"
+    }
+   ]
+  },
+  {
+   "page": "design-file flow-open",
+   "key": "aef914f18d1950f404a9c7ec0d13adcb7373c26b741ce10c0622052a6d09fd3b",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "Previews",
+     "node": "1643087868:2909",
+     "destination": "design-previews running"
+    }
+   ]
+  },
+  {
+   "page": "design-file flows",
+   "key": "8498fe5f976c9793f397a7792a20b9418ab8b0c81b8fc7b73fed22065bbfbdd4",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "Previews",
+     "node": "1643087868:2601",
+     "destination": "design-previews running"
+    }
+   ]
+  },
+  {
+   "page": "design-file loading",
+   "key": "87e680ea9dcd3a7b7688418816b1df9e2bb348487cb0508e52a00d82e56ffa3d",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Previews",
+     "node": "1643087868:4761",
+     "destination": "design-previews running"
+    }
+   ]
+  },
+  {
+   "page": "design-file no-file",
+   "key": "39884c7a23999f8ec1a6800345304ab54bb96ba41719839f5065d14cb3e68647",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Previews",
+     "node": "1643087868:3845",
+     "destination": "design-previews running"
+    }
+   ]
+  },
+  {
+   "page": "design-file palette",
+   "key": "9cb83681df7a1d1e07d0c1087f559424b2aba7d2e63a971b8990f36a30864ce9",
+   "result": "passed",
+   "links": [
+    {
+     "source": "a.wf-tab",
+     "node": "1643087868:3530",
+     "destination": "design-file flows"
+    },
+    {
+     "source": "Previews",
+     "node": "1643087868:3533",
+     "destination": "design-previews running"
+    }
+   ]
+  },
+  {
+   "page": "design-file warnings",
+   "key": "42a943a2083ea3af4e7ffb5cee5ebf89597c1a64c422b3f7579bf202f53ed7f7",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "Previews",
+     "node": "1643087868:4129",
+     "destination": "design-previews running"
+    }
+   ]
+  },
+  {
+   "page": "design-previews empty",
+   "key": "d62a6695097d500a340e0e29dbd81274f35f58d49ef28c9d341c6db5047968c7",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Design file",
+     "node": "1043425067:50",
+     "destination": "design-file flows"
+    }
+   ]
+  },
+  {
+   "page": "design-previews error",
+   "key": "674837b46b86f8ce6f0cc252682e3d0cf0141bb7312fc6342b739a442eb40971",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Design file",
+     "node": "1043425067:526",
+     "destination": "design-file flows"
+    }
+   ]
+  },
+  {
+   "page": "design-previews failed",
+   "key": "7e69fea7a871fe08438e392cb8c77f06d83d5130fb2d05b058f67432991e99a3",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Design file",
+     "node": "1643087868:9389",
+     "destination": "design-file flows"
+    }
+   ]
+  },
+  {
+   "page": "design-previews loading",
+   "key": "cb24f677042ea87eff2020483cc95509e7b7eb7562538a86ab2fe157b3fa0c93",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Design file",
+     "node": "1043425067:291",
+     "destination": "design-file flows"
+    }
+   ]
+  },
+  {
+   "page": "design-previews phone",
+   "key": "7cae89fee35551db338126e47c64402b93b312c3200949dc3a5d2609f948a27c",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "Design file",
+     "node": "1643087868:8621",
+     "destination": "design-file flows"
+    }
+   ]
+  },
+  {
+   "page": "design-previews running",
+   "key": "3d8391b7dab851fdc295ae05b4c95a0b995ef929b1561c5c03b1802477e1c945",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Design file",
+     "node": "1643087868:8090",
+     "destination": "design-file flows"
+    }
+   ]
+  },
+  {
+   "page": "design-previews shared-site",
+   "key": "8a8cb67f41e825847edcc9ff559c572ac8d8e60519c4c27f539e2daa2a339c59",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Design file",
+     "node": "79603562:50",
+     "destination": "design-file flows"
+    }
+   ]
+  },
+  {
+   "page": "design-previews starting",
+   "key": "81e8274f4281bf70420e62a228099c9dd647444332c192f86dab16e167790b4d",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Design file",
+     "node": "1643087868:8888",
+     "destination": "design-file flows"
+    }
+   ]
+  },
+  {
+   "page": "design-previews stopped",
+   "key": "3cfac881acf34eaf8d19eba128b588051e36bf36d4ae6b1eaf4ca51a15957183",
+   "result": "passed",
+   "links": [
+    {
+     "source": "Design file",
+     "node": "1643087868:9138",
+     "destination": "design-file flows"
+    }
+   ]
+  },
+  {
+   "page": "design-previews tablet",
+   "key": "ff3e1b5e00388a95590de131b1bd2158afcf1577185686f66c66e90d95b34d40",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "Design file",
+     "node": "1643087868:8354",
+     "destination": "design-file flows"
+    }
+   ]
+  },
+  {
+   "page": "design-screen comment-refused",
+   "key": "ac175fd623908ac85a6ed6676fc13746474b1b5a90858197b3a3767bcfccdf9c",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "shared tab",
+     "node": "1198141243:7121",
+     "destination": "project-board board"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:7130",
+     "destination": "project-message-board channel"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:7132",
+     "destination": "shared-actions runs"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:7134",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:7137",
+     "destination": "project-agents roster"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:7139",
+     "destination": "shared-files tree"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:7141",
+     "destination": "shared-git changes"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:7143",
+     "destination": "project-settings-general default"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1198141243:7112",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "1198141243:7123",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "1198141243:7127",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "a.wf-tab 1",
+     "node": "1198141243:7160",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "a.wf-tab 2",
+     "node": "1198141243:7164",
+     "destination": "design-changes list"
+    },
+    {
+     "source": "a.wf-tab 3",
+     "node": "1198141243:7168",
+     "destination": "design-components list"
+    },
+    {
+     "source": "a.wf-tab 4",
+     "node": "1198141243:7172",
+     "destination": "design-data all-fields"
+    }
+   ]
+  },
+  {
+   "page": "design-screen compared",
+   "key": "ff053fe794180b46a74cfd2642de16ed6ee4c74ac655fb989dd08665ec48749d",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "shared tab",
+     "node": "1198141243:5081",
+     "destination": "project-board board"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:5090",
+     "destination": "project-message-board channel"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:5092",
+     "destination": "shared-actions runs"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:5094",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:5097",
+     "destination": "project-agents roster"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:5099",
+     "destination": "shared-files tree"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:5101",
+     "destination": "shared-git changes"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:5103",
+     "destination": "project-settings-general default"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1198141243:5072",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "1198141243:5083",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "1198141243:5087",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "a.wf-tab 1",
+     "node": "1198141243:5120",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "a.wf-tab 2",
+     "node": "1198141243:5124",
+     "destination": "design-changes list"
+    },
+    {
+     "source": "a.wf-tab 3",
+     "node": "1198141243:5128",
+     "destination": "design-components list"
+    },
+    {
+     "source": "a.wf-tab 4",
+     "node": "1198141243:5132",
+     "destination": "design-data all-fields"
+    }
+   ]
+  },
+  {
+   "page": "design-screen default",
+   "key": "5328851f31e09c8eafcfa1f5f21224bc61edc55eea3fdff42010ea24bd704581",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "tab board",
+     "node": "1198141243:3752",
+     "destination": "project-board"
+    },
+    {
+     "source": "tab message-board",
+     "node": "1198141243:3761",
+     "destination": "project-message-board"
+    },
+    {
+     "source": "tab actions",
+     "node": "1198141243:3763",
+     "destination": "shared-actions"
+    },
+    {
+     "source": "tab design",
+     "node": "1198141243:3765",
+     "destination": "design-screens"
+    },
+    {
+     "source": "tab agents",
+     "node": "1198141243:3768",
+     "destination": "project-agents"
+    },
+    {
+     "source": "tab files",
+     "node": "1198141243:3770",
+     "destination": "shared-files-tree"
+    },
+    {
+     "source": "tab git",
+     "node": "1198141243:3772",
+     "destination": "shared-git"
+    },
+    {
+     "source": "tab settings",
+     "node": "1198141243:3774",
+     "destination": "project-settings-general"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1198141243:3743",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "1198141243:3754",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "1198141243:3758",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "a.wf-tab 1",
+     "node": "1198141243:3791",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "a.wf-tab 2",
+     "node": "1198141243:3795",
+     "destination": "design-changes list"
+    },
+    {
+     "source": "a.wf-tab 3",
+     "node": "1198141243:3799",
+     "destination": "design-components list"
+    },
+    {
+     "source": "a.wf-tab 4",
+     "node": "1198141243:3803",
+     "destination": "design-data all-fields"
+    },
+    {
+     "source": "a.nav-item 1",
+     "node": "1198141243:4017",
+     "destination": "global-home default"
+    },
+    {
+     "source": "a.nav-item 2",
+     "node": "1198141243:4102",
+     "destination": "global-machines default"
+    },
+    {
+     "source": "a.nav-item 3",
+     "node": "1198141243:4112",
+     "destination": "settings-addons default"
+    },
+    {
+     "source": "a.nav-item 4",
+     "node": "1198141243:4121",
+     "destination": "global-usage default"
+    },
+    {
+     "source": "a.nav-item 5",
+     "node": "1198141243:4128",
+     "destination": "global-workflows default"
+    }
+   ]
+  },
+  {
+   "page": "design-screen frame-error",
+   "key": "d96a3793cd3ff60720180668a68cfdafaf243c79c02c2cf930cbbaf3869b5a7e",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "shared tab",
+     "node": "1719998824:807",
+     "destination": "project-board board"
+    },
+    {
+     "source": "shared tab",
+     "node": "1719998824:816",
+     "destination": "project-message-board channel"
+    },
+    {
+     "source": "shared tab",
+     "node": "1719998824:818",
+     "destination": "shared-actions runs"
+    },
+    {
+     "source": "shared tab",
+     "node": "1719998824:820",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "shared tab",
+     "node": "1719998824:823",
+     "destination": "project-agents roster"
+    },
+    {
+     "source": "shared tab",
+     "node": "1719998824:825",
+     "destination": "shared-files tree"
+    },
+    {
+     "source": "shared tab",
+     "node": "1719998824:827",
+     "destination": "shared-git changes"
+    },
+    {
+     "source": "shared tab",
+     "node": "1719998824:829",
+     "destination": "project-settings-general default"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1719998824:798",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "1719998824:809",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "1719998824:813",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "a.wf-tab 1",
+     "node": "1719998824:846",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "a.wf-tab 2",
+     "node": "1719998824:850",
+     "destination": "design-changes list"
+    },
+    {
+     "source": "a.wf-tab 3",
+     "node": "1719998824:854",
+     "destination": "design-components list"
+    },
+    {
+     "source": "a.wf-tab 4",
+     "node": "1719998824:858",
+     "destination": "design-data all-fields"
+    }
+   ]
+  },
+  {
+   "page": "design-screen named-state",
+   "key": "2e3271dbee2546da0f8565098a6094f64bfc9290eed6e77b08def391265d073f",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "shared tab",
+     "node": "1198141243:4195",
+     "destination": "project-board board"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:4204",
+     "destination": "project-message-board channel"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:4206",
+     "destination": "shared-actions runs"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:4208",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:4211",
+     "destination": "project-agents roster"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:4213",
+     "destination": "shared-files tree"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:4215",
+     "destination": "shared-git changes"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:4217",
+     "destination": "project-settings-general default"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1198141243:4186",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "1198141243:4197",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "1198141243:4201",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "a.wf-tab 1",
+     "node": "1198141243:4234",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "a.wf-tab 2",
+     "node": "1198141243:4238",
+     "destination": "design-changes list"
+    },
+    {
+     "source": "a.wf-tab 3",
+     "node": "1198141243:4242",
+     "destination": "design-components list"
+    },
+    {
+     "source": "a.wf-tab 4",
+     "node": "1198141243:4246",
+     "destination": "design-data all-fields"
+    }
+   ]
+  },
+  {
+   "page": "design-screen not-found",
+   "key": "a819c1eed2128fd58628c4cf5698c28ba73a8a612cf170970077ca48a2502caf",
+   "result": "passed",
+   "links": [
+    {
+     "source": "shared tab",
+     "node": "1198141243:5524",
+     "destination": "project-board board"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:5533",
+     "destination": "project-message-board channel"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:5535",
+     "destination": "shared-actions runs"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:5537",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:5540",
+     "destination": "project-agents roster"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:5542",
+     "destination": "shared-files tree"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:5544",
+     "destination": "shared-git changes"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:5546",
+     "destination": "project-settings-general default"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1198141243:5515",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "1198141243:5526",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "1198141243:5530",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "a.wf-tab 1",
+     "node": "1198141243:5565",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "a.wf-tab 2",
+     "node": "1198141243:5569",
+     "destination": "design-changes list"
+    },
+    {
+     "source": "a.wf-tab 3",
+     "node": "1198141243:5573",
+     "destination": "design-components list"
+    },
+    {
+     "source": "a.wf-tab 4",
+     "node": "1198141243:5577",
+     "destination": "design-data all-fields"
+    },
+    {
+     "source": "Screens 1",
+     "node": "1198141243:5563",
+     "destination": "design-screens list"
+    }
+   ]
+  },
+  {
+   "page": "design-screen phone",
+   "key": "4bfe1ed5bc4cabf34d6614dde3ddf748f6d211397980fcb3ede8b741435e7a98",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "shared tab",
+     "node": "1198141243:4638",
+     "destination": "project-board board"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:4647",
+     "destination": "project-message-board channel"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:4649",
+     "destination": "shared-actions runs"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:4651",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:4654",
+     "destination": "project-agents roster"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:4656",
+     "destination": "shared-files tree"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:4658",
+     "destination": "shared-git changes"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:4660",
+     "destination": "project-settings-general default"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1198141243:4629",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "1198141243:4640",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "1198141243:4644",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "a.wf-tab 1",
+     "node": "1198141243:4677",
+     "destination": "design-screens list"
+    },
+    {
+     "source": "a.wf-tab 2",
+     "node": "1198141243:4681",
+     "destination": "design-changes list"
+    },
+    {
+     "source": "a.wf-tab 3",
+     "node": "1198141243:4685",
+     "destination": "design-components list"
+    },
+    {
+     "source": "a.wf-tab 4",
+     "node": "1198141243:4689",
+     "destination": "design-data all-fields"
+    }
+   ]
+  },
+  {
+   "page": "design-screen repository",
+   "key": "b45ef5f191f6c90dd37fad3502e6ba601e50e32594af44c24b7bf487c5680262",
+   "result": "known limit",
+   "links": [
+    {
+     "source": "shared tab",
+     "node": "1198141243:5897",
+     "destination": "repo-board board"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1198141243:5888",
+     "destination": "repo-center widgets"
+    }
+   ]
+  },
+  {
+   "page": "design-screens approved",
+   "key": "0d43ee7c0a14ab525d4a57972f1ba043b3eea40620c2f587b924934d540b971f",
+   "result": "passed",
+   "links": [
+    {
+     "source": "shared tab",
+     "node": "1198141243:429",
+     "destination": "project-board board"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:438",
+     "destination": "project-message-board channel"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:440",
+     "destination": "shared-actions runs"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:445",
+     "destination": "project-agents roster"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:447",
+     "destination": "shared-files tree"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:449",
+     "destination": "shared-git changes"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:451",
+     "destination": "project-settings-general default"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1198141243:420",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "1198141243:431",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "1198141243:435",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "a.wf-tab 2",
+     "node": "1198141243:472",
+     "destination": "design-changes list"
+    },
+    {
+     "source": "a.wf-tab 3",
+     "node": "1198141243:476",
+     "destination": "design-components list"
+    },
+    {
+     "source": "a.wf-tab 4",
+     "node": "1198141243:480",
+     "destination": "design-data all-fields"
+    },
+    {
+     "source": "Collection",
+     "node": "1198141243:515",
+     "destination": "design-screen default"
+    }
+   ],
+   "checked_by_address_only": [
+    "Collection"
+   ]
+  },
+  {
+   "page": "design-screens empty",
+   "key": "e8ae55d62a8cce7a866a6c7ad54bca627c0f45e558ad8401f33a0c6e04aaf6a4",
+   "result": "passed",
+   "links": [
+    {
+     "source": "shared tab",
+     "node": "1198141243:34",
+     "destination": "project-board board"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:43",
+     "destination": "project-message-board channel"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:45",
+     "destination": "shared-actions runs"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:50",
+     "destination": "project-agents roster"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:52",
+     "destination": "shared-files tree"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:54",
+     "destination": "shared-git changes"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:56",
+     "destination": "project-settings-general default"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1198141243:25",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "1198141243:36",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "1198141243:40",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "Changes",
+     "node": "1198141243:75",
+     "destination": "design-changes list"
+    },
+    {
+     "source": "Components",
+     "node": "1198141243:76",
+     "destination": "design-components list"
+    },
+    {
+     "source": "Data",
+     "node": "1198141243:77",
+     "destination": "design-data all-fields"
+    }
+   ]
+  },
+  {
+   "page": "design-screens error",
+   "key": "d6f7e0d7cf666ab36737adc2efa34122c59c9100a5e4ac2eeef7d51f20b710cc",
+   "result": "passed",
+   "links": [
+    {
+     "source": "shared tab",
+     "node": "1198141243:2744",
+     "destination": "project-board board"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:2753",
+     "destination": "project-message-board channel"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:2755",
+     "destination": "shared-actions runs"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:2760",
+     "destination": "project-agents roster"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:2762",
+     "destination": "shared-files tree"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:2764",
+     "destination": "shared-git changes"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:2766",
+     "destination": "project-settings-general default"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1198141243:2735",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "1198141243:2746",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "1198141243:2750",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "Changes",
+     "node": "1198141243:2786",
+     "destination": "design-changes list"
+    },
+    {
+     "source": "Components",
+     "node": "1198141243:2787",
+     "destination": "design-components list"
+    },
+    {
+     "source": "Data",
+     "node": "1198141243:2788",
+     "destination": "design-data all-fields"
+    }
+   ]
+  },
+  {
+   "page": "design-screens list",
+   "key": "775de390ecc435fa4c821363332208b6b4e7264db9db91ba52ae3fc1d01597a0",
+   "result": "passed",
+   "links": [
+    {
+     "source": "tab board",
+     "node": "425154443:304",
+     "destination": "project-board"
+    },
+    {
+     "source": "tab message-board",
+     "node": "425154443:313",
+     "destination": "project-message-board"
+    },
+    {
+     "source": "tab actions",
+     "node": "425154443:315",
+     "destination": "shared-actions"
+    },
+    {
+     "source": "tab agents",
+     "node": "425154443:320",
+     "destination": "project-agents"
+    },
+    {
+     "source": "tab files",
+     "node": "425154443:322",
+     "destination": "shared-files-tree"
+    },
+    {
+     "source": "tab git",
+     "node": "425154443:324",
+     "destination": "shared-git"
+    },
+    {
+     "source": "tab settings",
+     "node": "425154443:326",
+     "destination": "project-settings-general"
+    },
+    {
+     "source": "a.wf-tab 2",
+     "node": "152171665:69",
+     "destination": "design-changes list"
+    },
+    {
+     "source": "a.wf-tab 3",
+     "node": "152171665:73",
+     "destination": "design-components list"
+    },
+    {
+     "source": "a.wf-tab 4",
+     "node": "152171665:77",
+     "destination": "design-data all-fields"
+    },
+    {
+     "source": "Collection",
+     "node": "152171665:128",
+     "destination": "design-screen default"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "152171665:25",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "152171665:35",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "152171665:39",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "a.nav-item 1",
+     "node": "152171665:331",
+     "destination": "global-home default"
+    },
+    {
+     "source": "a.nav-item 2",
+     "node": "152171665:417",
+     "destination": "global-machines default"
+    },
+    {
+     "source": "a.nav-item 3",
+     "node": "152171665:427",
+     "destination": "settings-addons default"
+    },
+    {
+     "source": "a.nav-item 4",
+     "node": "152171665:436",
+     "destination": "global-usage default"
+    },
+    {
+     "source": "a.nav-item 5",
+     "node": "152171665:443",
+     "destination": "global-workflows default"
+    }
+   ],
+   "checked_by_address_only": [
+    "Collection"
+   ]
+  },
+  {
+   "page": "design-screens loading",
+   "key": "f806f2f5adf9720427985af3c3648241c3f5905ef5d55c1aeeb9386a2e67383a",
+   "result": "passed",
+   "links": [
+    {
+     "source": "shared tab",
+     "node": "1198141243:2377",
+     "destination": "project-board board"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:2386",
+     "destination": "project-message-board channel"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:2388",
+     "destination": "shared-actions runs"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:2393",
+     "destination": "project-agents roster"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:2395",
+     "destination": "shared-files tree"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:2397",
+     "destination": "shared-git changes"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:2399",
+     "destination": "project-settings-general default"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1198141243:2368",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "1198141243:2379",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "1198141243:2383",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "Changes",
+     "node": "1198141243:2419",
+     "destination": "design-changes list"
+    },
+    {
+     "source": "Components",
+     "node": "1198141243:2420",
+     "destination": "design-components list"
+    },
+    {
+     "source": "Data",
+     "node": "1198141243:2421",
+     "destination": "design-data all-fields"
+    }
+   ]
+  },
+  {
+   "page": "design-screens repository",
+   "key": "15f00d4da153692e9e2611d76c274e8f4d4fc43cc0976362f2c911e73de83f3a",
+   "result": "passed",
+   "links": [
+    {
+     "source": "tab board",
+     "node": "1198141243:3105",
+     "destination": "repo-board"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1198141243:3096",
+     "destination": "repo-center widgets"
+    },
+    {
+     "source": "Agent console",
+     "node": "1198141243:3151",
+     "destination": "design-screen default"
+    }
+   ],
+   "checked_by_address_only": [
+    "Agent console"
+   ]
+  },
+  {
+   "page": "design-screens repository-flow",
+   "key": "beac5740ea9de4d6ca52128d19c57bbf02ea6fa5608e9998b8c90333ed0bae94",
+   "result": "passed",
+   "links": [
+    {
+     "source": "shared tab",
+     "node": "1198141243:3425",
+     "destination": "repo-board board"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1198141243:3416",
+     "destination": "repo-center widgets"
+    }
+   ]
+  },
+  {
+   "page": "design-screens thumbnail",
+   "key": "c8c85493298c6b61035da6d28bd9ebe6fea95b1928fbb52a11f32397fe0edd20",
+   "result": "passed",
+   "links": [
+    {
+     "source": "shared tab",
+     "node": "1198141243:910",
+     "destination": "project-board board"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:919",
+     "destination": "project-message-board channel"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:921",
+     "destination": "shared-actions runs"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:926",
+     "destination": "project-agents roster"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:928",
+     "destination": "shared-files tree"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:930",
+     "destination": "shared-git changes"
+    },
+    {
+     "source": "shared tab",
+     "node": "1198141243:932",
+     "destination": "project-settings-general default"
+    },
+    {
+     "source": "a.tab.short",
+     "node": "1198141243:901",
+     "destination": "project-center active"
+    },
+    {
+     "source": "a.tab 1",
+     "node": "1198141243:912",
+     "destination": "project-questions open"
+    },
+    {
+     "source": "a.tab 2",
+     "node": "1198141243:916",
+     "destination": "project-status overview"
+    },
+    {
+     "source": "a.wf-tab 2",
+     "node": "1198141243:953",
+     "destination": "design-changes list"
+    },
+    {
+     "source": "a.wf-tab 3",
+     "node": "1198141243:957",
+     "destination": "design-components list"
+    },
+    {
+     "source": "a.wf-tab 4",
+     "node": "1198141243:961",
+     "destination": "design-data all-fields"
+    },
+    {
+     "source": "Collection",
+     "node": "1198141243:994",
+     "destination": "design-screen default"
+    }
+   ],
+   "checked_by_address_only": [
+    "Collection"
+   ]
+  }
+ ],
+ "removed": [
+  {
+   "page": "design-components empty",
+   "source": "Screens 2",
+   "reason": "It is a table heading and not a tab. The tab Screens is linked instead."
+  },
+  {
+   "page": "design-screen not-found",
+   "source": "Screens 2",
+   "reason": "It was the text inside the tab. The tab itself and the link in the page are linked instead."
+  }
+ ],
+ "missing": [
+  {
+   "what": "All links",
+   "pages": [
+    "design-screens request-changes",
+    "design-screens approve",
+    "design-screen editor",
+    "design-file editor"
+   ],
+   "reason": "An open dialog covers the page, so its tabs cannot be clicked."
+  },
+  {
+   "what": "The tabs of the repository pages (Command center, Board, Files, Git, Settings)",
+   "pages": [
+    "design-architecture start",
+    "design-architecture runner-offline",
+    "design-architecture loading",
+    "design-architecture error",
+    "design-architecture running",
+    "design-architecture failed",
+    "design-architecture cancelled",
+    "design-architecture new-blueprint",
+    "design-architecture-map complete",
+    "design-architecture-map incomplete",
+    "design-architecture-map stale",
+    "design-architecture-map offline",
+    "design-architecture-map refreshing",
+    "design-architecture-map item",
+    "design-architecture-map connection",
+    "design-architecture-map item-menu",
+    "design-architecture-map search",
+    "design-architecture-map filters",
+    "design-architecture-map conversation",
+    "design-architecture-map tour",
+    "design-architecture-map flow",
+    "design-architecture-map answer",
+    "design-architecture-map export-page",
+    "design-architecture-map export-json",
+    "design-architecture-lists flows",
+    "design-architecture-lists screens",
+    "design-architecture-lists entries",
+    "design-architecture-lists changes",
+    "design-architecture-lists findings",
+    "design-architecture-lists coverage",
+    "design-architecture-lists history",
+    "design-architecture-lists corrections",
+    "design-architecture-plan blueprint",
+    "design-architecture-plan change-form",
+    "design-architecture-plan review-form",
+    "design-architecture-plan review",
+    "design-architecture-plan review-stale",
+    "design-architecture-plan combined",
+    "design-architecture-plan combined-flow",
+    "design-architecture-plan finding",
+    "design-architecture-plan focus",
+    "design-architecture-plan earlier",
+    "design-file flows",
+    "design-file flow-open",
+    "design-file components",
+    "design-file palette",
+    "design-file no-file",
+    "design-file warnings",
+    "design-file editor",
+    "design-file loading",
+    "design-file error",
+    "design-browser start",
+    "design-browser page",
+    "design-browser page-loading",
+    "design-browser invalid",
+    "design-browser failed",
+    "design-browser phone",
+    "design-browser inspecting",
+    "design-browser picking",
+    "design-browser shared",
+    "design-previews running",
+    "design-previews tablet",
+    "design-previews phone",
+    "design-previews starting",
+    "design-previews stopped",
+    "design-previews failed",
+    "design-previews shared-site",
+    "design-previews empty",
+    "design-previews loading",
+    "design-previews error"
+   ],
+   "reason": "No sample page exists for the destinations of these repositories."
+  },
+  {
+   "what": "Tabs Files, Git and Settings",
+   "pages": [
+    "design-screens repository",
+    "design-screens repository-flow",
+    "design-screen repository"
+   ],
+   "reason": "No sample page exists for these destinations of the lgtm repository."
+  },
+  {
+   "what": "The tab Design file of the console and lgtm pages",
+   "pages": [
+    "all pages of design-screens, design-screen, design-changes, design-components and design-data"
+   ],
+   "reason": "No sample page exists for the design file of these projects."
+  },
+  {
+   "what": "The sidebar",
+   "pages": [
+    "every state except the first one of design-screens, design-screen, design-changes, design-components and design-data, and except design-screens empty, design-screen not-found and design-components demo"
+   ],
+   "reason": "One state of each screen shows these links."
+  }
+ ]
+}

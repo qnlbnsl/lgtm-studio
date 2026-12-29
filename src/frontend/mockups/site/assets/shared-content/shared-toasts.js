@@ -1,0 +1,1 @@
+import{t as e}from"./chunk-content-demo.js";import{Toasts as t}from"../shared/product/ui.js";e(`shared-toasts`,t);

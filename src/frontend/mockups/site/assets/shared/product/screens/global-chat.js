@@ -1,0 +1,1 @@
+export{Wl as GlobalChat,Gl as StudioSetup}from"../../chunks/website.js";

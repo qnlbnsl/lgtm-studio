@@ -1,0 +1,2141 @@
+[
+  {
+    "component": "shared-menu",
+    "control": "icon button: plus",
+    "reason": "The side-label control inherits font-size 11 instead of 13 px and font-weight 600 instead of 400.",
+    "places": [
+      {
+        "selector": ".side-label button[aria-haspopup=\"menu\"]",
+        "states": [
+          "settings-debug/default",
+          "settings-debug/records",
+          "settings-debug/waiting",
+          "settings-debug/denied",
+          "settings-debug/failed",
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery",
+          "global-notifications/loading",
+          "global-usage/default",
+          "global-usage/no-accounts",
+          "global-usage/loading",
+          "global-usage/error",
+          "global-usage/limit-reached",
+          "global-usage/finding",
+          "settings-appearance/default",
+          "settings-defaults/default",
+          "settings-defaults/loading",
+          "settings-remote/default",
+          "settings-remote/edited",
+          "settings-remote/invalid",
+          "settings-remote/apply-failed",
+          "settings-stall-watch/default",
+          "settings-stall-watch/off",
+          "settings-workflow/default",
+          "settings-workflow/error",
+          "settings-git/default",
+          "settings-about/default",
+          "settings-about/update",
+          "settings-about/checking",
+          "settings-about/error",
+          "settings-addons/default",
+          "settings-addons/loading",
+          "settings-addons/load-error",
+          "settings-addons/no-match",
+          "settings-addons/not-offered",
+          "settings-addons/panel",
+          "settings-addons/approval",
+          "settings-addons/source-dialog",
+          "settings-connections/default",
+          "settings-connections/empty",
+          "settings-connections/error",
+          "settings-connections/refused",
+          "settings-connections/connect-dialog",
+          "settings-backup/default",
+          "settings-backup/review",
+          "settings-backup/changed",
+          "settings-backup/invalid-file",
+          "settings-chrome/default",
+          "settings-chrome/connected",
+          "settings-chrome/error",
+          "settings-chrome/remote"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-menu",
+    "control": "icon button: plus",
+    "reason": "Dusk has no published shared-input or shared-icon-button master; the new masters are Field only.",
+    "places": [
+      {
+        "selector": ".side-label button[aria-haspopup=\"menu\"]",
+        "states": [
+          "settings-appearance/dusk"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-menu",
+    "control": "bell",
+    "reason": "The bell includes a count with padding 4 instead of 5 px, height 16 instead of 18 px, and a ring of 2 px. Neither the bell nor its count can be placed.",
+    "places": [
+      {
+        "selector": ".topbar .bell",
+        "states": [
+          "settings-debug/default",
+          "settings-debug/records",
+          "settings-debug/waiting",
+          "settings-debug/denied",
+          "settings-debug/failed",
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery",
+          "global-notifications/loading",
+          "global-usage/default",
+          "global-usage/no-accounts",
+          "global-usage/loading",
+          "global-usage/error",
+          "global-usage/limit-reached",
+          "global-usage/finding",
+          "settings-appearance/default",
+          "settings-appearance/dusk",
+          "settings-defaults/default",
+          "settings-defaults/loading",
+          "settings-remote/default",
+          "settings-remote/edited",
+          "settings-remote/invalid",
+          "settings-remote/apply-failed",
+          "settings-stall-watch/default",
+          "settings-stall-watch/off",
+          "settings-workflow/default",
+          "settings-workflow/error",
+          "settings-git/default",
+          "settings-about/default",
+          "settings-about/update",
+          "settings-about/checking",
+          "settings-about/error",
+          "settings-addons/default",
+          "settings-addons/loading",
+          "settings-addons/load-error",
+          "settings-addons/no-match",
+          "settings-addons/not-offered",
+          "settings-addons/panel",
+          "settings-addons/approval",
+          "settings-addons/source-dialog",
+          "settings-connections/default",
+          "settings-connections/empty",
+          "settings-connections/error",
+          "settings-connections/refused",
+          "settings-connections/connect-dialog",
+          "settings-backup/default",
+          "settings-backup/review",
+          "settings-backup/changed",
+          "settings-backup/invalid-file",
+          "settings-chrome/default",
+          "settings-chrome/connected",
+          "settings-chrome/error",
+          "settings-chrome/remote"
+        ],
+        "text": "2; tone: warn"
+      }
+    ]
+  },
+  {
+    "component": "shared-menu",
+    "control": "connection label",
+    "reason": "The trigger has an icon or status children; the closed menu master is a plain text button.",
+    "places": [
+      {
+        "selector": ".topbar .live",
+        "states": [
+          "settings-debug/default",
+          "settings-debug/records",
+          "settings-debug/waiting",
+          "settings-debug/denied",
+          "settings-debug/failed",
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery",
+          "global-notifications/loading",
+          "global-usage/default",
+          "global-usage/no-accounts",
+          "global-usage/loading",
+          "global-usage/error",
+          "global-usage/limit-reached",
+          "global-usage/finding",
+          "settings-appearance/default",
+          "settings-appearance/dusk",
+          "settings-defaults/default",
+          "settings-defaults/loading",
+          "settings-remote/default",
+          "settings-remote/edited",
+          "settings-remote/invalid",
+          "settings-remote/apply-failed",
+          "settings-stall-watch/default",
+          "settings-stall-watch/off",
+          "settings-workflow/default",
+          "settings-workflow/error",
+          "settings-git/default",
+          "settings-about/default",
+          "settings-about/update",
+          "settings-about/checking",
+          "settings-about/error",
+          "settings-addons/default",
+          "settings-addons/loading",
+          "settings-addons/load-error",
+          "settings-addons/no-match",
+          "settings-addons/not-offered",
+          "settings-addons/panel",
+          "settings-addons/approval",
+          "settings-addons/source-dialog",
+          "settings-connections/default",
+          "settings-connections/empty",
+          "settings-connections/error",
+          "settings-connections/refused",
+          "settings-connections/connect-dialog",
+          "settings-backup/default",
+          "settings-backup/review",
+          "settings-backup/changed",
+          "settings-backup/invalid-file",
+          "settings-chrome/default",
+          "settings-chrome/connected",
+          "settings-chrome/error",
+          "settings-chrome/remote"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-field",
+    "control": "bare inputs",
+    "reason": "This is a native select with option children and a dropdown indicator, not an input.",
+    "places": [
+      {
+        "selector": ".diagnostic-filters > label:nth-of-type(1) > .select",
+        "states": [
+          "settings-debug/default",
+          "settings-debug/records",
+          "settings-debug/waiting",
+          "settings-debug/denied",
+          "settings-debug/failed"
+        ],
+        "text": "Server"
+      },
+      {
+        "selector": ".diagnostic-filters > label:nth-of-type(2) > .select",
+        "states": [
+          "settings-debug/default",
+          "settings-debug/records",
+          "settings-debug/waiting",
+          "settings-debug/denied",
+          "settings-debug/failed"
+        ],
+        "text": "Last 5 minutes"
+      },
+      {
+        "selector": "#smtp-tls",
+        "states": [
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery"
+        ],
+        "text": "TLS from connection (usually 465)"
+      },
+      {
+        "selector": "#appearance-interface-font",
+        "states": [
+          "settings-appearance/default"
+        ],
+        "text": "Inter, comes with Studio"
+      }
+    ]
+  },
+  {
+    "component": "shared-field",
+    "control": "bare inputs",
+    "reason": "The time input includes native time segments and a picker icon absent from the plain input master.",
+    "places": [
+      {
+        "selector": "#q-from",
+        "states": [
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery"
+        ],
+        "text": "22:00"
+      },
+      {
+        "selector": "#q-to",
+        "states": [
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery"
+        ],
+        "text": "07:00"
+      }
+    ]
+  },
+  {
+    "component": "shared-field",
+    "control": "bare inputs",
+    "reason": "Dusk has no published shared-input or shared-icon-button master; the new masters are Field only.",
+    "places": [
+      {
+        "selector": "#appearance-interface-font",
+        "states": [
+          "settings-appearance/dusk"
+        ],
+        "text": "Inter, comes with Studio"
+      },
+      {
+        "selector": "#appearance-terminal-font",
+        "states": [
+          "settings-appearance/dusk"
+        ],
+        "text": "JetBrains Mono"
+      },
+      {
+        "selector": "#appearance-terminal-size",
+        "states": [
+          "settings-appearance/dusk"
+        ],
+        "text": "13"
+      },
+      {
+        "selector": ".svc-preview .input",
+        "states": [
+          "settings-appearance/dusk"
+        ],
+        "text": "Or type another answer"
+      }
+    ]
+  },
+  {
+    "component": "shared-field",
+    "control": "bare inputs",
+    "reason": "The disabled input uses mono typography; the disabled master uses the interface font.",
+    "places": [
+      {
+        "selector": "#df-workspace",
+        "states": [
+          "settings-defaults/loading"
+        ],
+        "text": ""
+      }
+    ]
+  },
+  {
+    "component": "shared-field",
+    "control": "bare inputs",
+    "reason": "The invalid input has an error border absent from the published mono input master.",
+    "places": [
+      {
+        "selector": "#ra-port",
+        "states": [
+          "settings-remote/invalid"
+        ],
+        "text": "80"
+      }
+    ]
+  },
+  {
+    "component": "shared-field",
+    "control": "bare inputs",
+    "reason": "The search input has side padding 28 instead of 10 px; loading is also disabled.",
+    "places": [
+      {
+        "selector": ".addons-search input",
+        "states": [
+          "settings-addons/default",
+          "settings-addons/loading",
+          "settings-addons/load-error",
+          "settings-addons/not-offered",
+          "settings-addons/panel",
+          "settings-addons/approval",
+          "settings-addons/source-dialog"
+        ],
+        "text": "Search add-ons"
+      },
+      {
+        "selector": ".addons-search input",
+        "states": [
+          "settings-addons/no-match"
+        ],
+        "text": "No sample matches"
+      }
+    ]
+  },
+  {
+    "component": "shared-field",
+    "control": "bare inputs",
+    "reason": "The source-folder input is disabled and mono; the disabled master uses the interface font.",
+    "places": [
+      {
+        "selector": "#addon-source-folder",
+        "states": [
+          "start-setup-addons/source-dialog"
+        ],
+        "text": "/path/to/add-on"
+      }
+    ]
+  },
+  {
+    "component": "shared-section",
+    "control": "section",
+    "reason": "The section children differ from the sample master.",
+    "places": [
+      {
+        "selector": ".svc-side > .svc-section:nth-child(1)",
+        "states": [
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery",
+          "global-notifications/loading"
+        ]
+      },
+      {
+        "selector": ".svc-side > .svc-section:nth-child(3)",
+        "states": [
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery",
+          "global-notifications/loading"
+        ]
+      },
+      {
+        "selector": ".svc-side > .svc-section:nth-child(4)",
+        "states": [
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery"
+        ]
+      },
+      {
+        "selector": ".svc-main > .svc-section",
+        "states": [
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery",
+          "global-notifications/loading"
+        ]
+      },
+      {
+        "selector": ".svc-side > .svc-section:nth-child(2)",
+        "states": [
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery",
+          "global-notifications/loading"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "icon button: eye",
+    "reason": "The eye icon has no shared-icon-button state.",
+    "places": [
+      {
+        "selector": ".svc-form .btn.icon",
+        "states": [
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "disabled primary button",
+    "reason": "The disabled primary combination has no published master.",
+    "places": [
+      {
+        "selector": ".svc-form[aria-label=\"ntfy delivery\"] button[type=\"submit\"]",
+        "states": [
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery"
+        ]
+      },
+      {
+        "selector": ".svc-form[aria-label=\"Quiet hours\"] button[type=\"submit\"]",
+        "states": [
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery"
+        ]
+      },
+      {
+        "selector": ".svc-form[aria-label=\"Email delivery\"] button[type=\"submit\"]",
+        "states": [
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery"
+        ]
+      },
+      {
+        "selector": ".svc-save .btn.primary",
+        "states": [
+          "settings-remote/default",
+          "settings-remote/invalid",
+          "settings-remote/apply-failed"
+        ]
+      },
+      {
+        "selector": ".dialog-foot .btn:last-child",
+        "states": [
+          "settings-addons/source-dialog",
+          "start-setup-addons/source-dialog"
+        ]
+      },
+      {
+        "selector": ".portable-backup .svc-card .primary",
+        "states": [
+          "settings-backup/changed"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "button with icon: send",
+    "reason": "The button has an icon or an unpublished disabled primary combination.",
+    "places": [
+      {
+        "selector": ".svc-form[aria-label=\"ntfy delivery\"] .btn:not(.primary):not(.ghost):not(.icon)",
+        "states": [
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery"
+        ]
+      },
+      {
+        "selector": ".svc-form[aria-label=\"Email delivery\"] .btn:not(.primary)",
+        "states": [
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-empty",
+    "control": ".svc-main .empty",
+    "reason": "The empty-state icon or children differ from the sample master.",
+    "places": [
+      {
+        "selector": ".svc-main .empty",
+        "states": [
+          "global-notifications/empty"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-segmented",
+    "control": "segmented control",
+    "reason": "The choices, icons, root class or initial selection differ from the two-choice first-selected master.",
+    "places": [
+      {
+        "selector": ".usg .page-head .seg",
+        "states": [
+          "global-usage/default",
+          "global-usage/no-accounts",
+          "global-usage/loading",
+          "global-usage/error",
+          "global-usage/limit-reached",
+          "global-usage/finding"
+        ]
+      },
+      {
+        "selector": "#usg-where .seg",
+        "states": [
+          "global-usage/default",
+          "global-usage/no-accounts",
+          "global-usage/loading",
+          "global-usage/error",
+          "global-usage/limit-reached",
+          "global-usage/finding"
+        ]
+      },
+      {
+        "selector": ".usg-rail-for .seg",
+        "states": [
+          "global-usage/default",
+          "global-usage/loading",
+          "global-usage/error",
+          "global-usage/limit-reached",
+          "global-usage/finding"
+        ]
+      },
+      {
+        "selector": ".svc-pane .svc-rows > .svc-row:nth-child(1) .seg",
+        "states": [
+          "settings-appearance/default",
+          "settings-appearance/dusk"
+        ]
+      },
+      {
+        "selector": ".addons-toolbar > .seg",
+        "states": [
+          "settings-addons/default",
+          "settings-addons/loading",
+          "settings-addons/load-error",
+          "settings-addons/no-match",
+          "settings-addons/not-offered",
+          "settings-addons/panel",
+          "settings-addons/approval",
+          "settings-addons/source-dialog"
+        ]
+      },
+      {
+        "selector": ".ad-kinds",
+        "states": [
+          "start-setup-addons/default",
+          "start-setup-addons/no-match",
+          "start-setup-addons/approval-dialog",
+          "start-setup-addons/source-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "button with icon: arrow-up",
+    "reason": "The icon, children or button class combination differ from the master.",
+    "places": [
+      {
+        "selector": ".usg-cause .btn",
+        "states": [
+          "global-usage/default",
+          "global-usage/loading",
+          "global-usage/error",
+          "global-usage/limit-reached",
+          "global-usage/finding"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "button with icon: rotate-ccw",
+    "reason": "The button includes an icon that the text master does not contain.",
+    "places": [
+      {
+        "selector": ".svc-pane .btn:not(.sm)",
+        "states": [
+          "settings-about/default",
+          "settings-about/update",
+          "settings-about/checking",
+          "settings-about/error"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "button with icon: folder",
+    "reason": "The icon, children or button class combination differ from the master.",
+    "places": [
+      {
+        "selector": ".addons-head-actions > button:nth-child(2)",
+        "states": [
+          "settings-addons/default",
+          "settings-addons/loading",
+          "settings-addons/load-error",
+          "settings-addons/no-match",
+          "settings-addons/not-offered",
+          "settings-addons/panel",
+          "settings-addons/approval",
+          "settings-addons/source-dialog"
+        ]
+      },
+      {
+        "selector": ".gs-agents-foot .btn",
+        "states": [
+          "start-setup-addons/default",
+          "start-setup-addons/no-match",
+          "start-setup-addons/approval-dialog",
+          "start-setup-addons/source-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-menu",
+    "control": "button with icon: file-code",
+    "reason": "The trigger has an icon or status children; the closed menu master is a plain text button.",
+    "places": [
+      {
+        "selector": ".addons-head-actions > button:first-child",
+        "states": [
+          "settings-addons/default",
+          "settings-addons/loading",
+          "settings-addons/load-error",
+          "settings-addons/no-match",
+          "settings-addons/not-offered",
+          "settings-addons/panel",
+          "settings-addons/approval",
+          "settings-addons/source-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "icon button: filter",
+    "reason": "The heading button inherits font-size 11 instead of 13 px and font-weight 500 instead of 400.",
+    "places": [
+      {
+        "selector": ".addons-kind-heading > button",
+        "states": [
+          "settings-addons/default",
+          "settings-addons/loading",
+          "settings-addons/load-error",
+          "settings-addons/no-match",
+          "settings-addons/not-offered",
+          "settings-addons/panel",
+          "settings-addons/approval",
+          "settings-addons/source-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "icon button: filter",
+    "reason": "The side-label control inherits font-size 11 instead of 13 px and font-weight 600 instead of 400.",
+    "places": [
+      {
+        "selector": ".side-label .icon-btn[aria-label=\"Only projects needing you\"]",
+        "states": [
+          "settings-debug/default",
+          "settings-debug/records",
+          "settings-debug/waiting",
+          "settings-debug/denied",
+          "settings-debug/failed",
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery",
+          "global-notifications/loading",
+          "global-usage/default",
+          "global-usage/no-accounts",
+          "global-usage/loading",
+          "global-usage/error",
+          "global-usage/limit-reached",
+          "global-usage/finding",
+          "settings-appearance/default",
+          "settings-defaults/default",
+          "settings-defaults/loading",
+          "settings-remote/default",
+          "settings-remote/edited",
+          "settings-remote/invalid",
+          "settings-remote/apply-failed",
+          "settings-stall-watch/default",
+          "settings-stall-watch/off",
+          "settings-workflow/default",
+          "settings-workflow/error",
+          "settings-git/default",
+          "settings-about/default",
+          "settings-about/update",
+          "settings-about/checking",
+          "settings-about/error",
+          "settings-addons/default",
+          "settings-addons/loading",
+          "settings-addons/load-error",
+          "settings-addons/no-match",
+          "settings-addons/not-offered",
+          "settings-addons/panel",
+          "settings-addons/approval",
+          "settings-addons/source-dialog",
+          "settings-connections/default",
+          "settings-connections/empty",
+          "settings-connections/error",
+          "settings-connections/refused",
+          "settings-connections/connect-dialog",
+          "settings-backup/default",
+          "settings-backup/review",
+          "settings-backup/changed",
+          "settings-backup/invalid-file",
+          "settings-chrome/default",
+          "settings-chrome/connected",
+          "settings-chrome/error",
+          "settings-chrome/remote"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "icon button: filter",
+    "reason": "Dusk has no published shared-input or shared-icon-button master; the new masters are Field only.",
+    "places": [
+      {
+        "selector": ".side-label .icon-btn[aria-label=\"Only projects needing you\"]",
+        "states": [
+          "settings-appearance/dusk"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "button with icon: plus",
+    "reason": "The icon, children or button class combination differ from the master.",
+    "places": [
+      {
+        "selector": ".addons-row-action > .btn[aria-label=\"Add GPT Live\"]",
+        "states": [
+          "settings-addons/default",
+          "settings-addons/panel",
+          "settings-addons/approval",
+          "settings-addons/source-dialog"
+        ]
+      },
+      {
+        "selector": ".addons-row-action > .btn[aria-label=\"Add Sample status\"]",
+        "states": [
+          "settings-addons/default",
+          "settings-addons/panel",
+          "settings-addons/approval",
+          "settings-addons/source-dialog"
+        ]
+      },
+      {
+        "selector": ".ad-cards .btn",
+        "states": [
+          "start-setup-addons/default",
+          "start-setup-addons/source-dialog",
+          "start-setup-addons/approval-dialog"
+        ]
+      },
+      {
+        "selector": ".cn-head .btn",
+        "states": [
+          "settings-connections/default",
+          "settings-connections/empty",
+          "settings-connections/refused",
+          "settings-connections/connect-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-dialog",
+    "control": "dialog",
+    "reason": "The dialog children and structure differ from the sample master.",
+    "places": [
+      {
+        "selector": ".dialog",
+        "states": [
+          "settings-addons/source-dialog",
+          "start-setup-addons/approval-dialog",
+          "start-setup-addons/source-dialog",
+          "settings-connections/connect-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "button with icon: arrow-left",
+    "reason": "The button includes an arrow-left icon.",
+    "places": [
+      {
+        "selector": ".gs-foot .btn:nth-of-type(1)",
+        "states": [
+          "start-setup-addons/default",
+          "start-setup-addons/loading",
+          "start-setup-addons/no-match",
+          "start-setup-addons/not-offered",
+          "start-setup-addons/approval-dialog",
+          "start-setup-addons/source-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "button with icon: download",
+    "reason": "The icon, children or button class combination differ from the master.",
+    "places": [
+      {
+        "selector": ".portable-backup > section:first-child > .btn",
+        "states": [
+          "settings-backup/default",
+          "settings-backup/review",
+          "settings-backup/changed",
+          "settings-backup/invalid-file"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "icon button: panel-left",
+    "reason": "Dusk has no published shared-input or shared-icon-button master; the new masters are Field only.",
+    "places": [
+      {
+        "selector": ".side-head .icon-btn[aria-label=\"Fold the sidebar\"]",
+        "states": [
+          "settings-appearance/dusk"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "icon button: table-2",
+    "reason": "The side-label control inherits font-size 11 instead of 13 px and font-weight 600 instead of 400.",
+    "places": [
+      {
+        "selector": ".side-label .icon-btn[aria-label=\"All projects\"]",
+        "states": [
+          "settings-debug/default",
+          "settings-debug/records",
+          "settings-debug/waiting",
+          "settings-debug/denied",
+          "settings-debug/failed",
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery",
+          "global-notifications/loading",
+          "global-usage/default",
+          "global-usage/no-accounts",
+          "global-usage/loading",
+          "global-usage/error",
+          "global-usage/limit-reached",
+          "global-usage/finding",
+          "settings-appearance/default",
+          "settings-defaults/default",
+          "settings-defaults/loading",
+          "settings-remote/default",
+          "settings-remote/edited",
+          "settings-remote/invalid",
+          "settings-remote/apply-failed",
+          "settings-stall-watch/default",
+          "settings-stall-watch/off",
+          "settings-workflow/default",
+          "settings-workflow/error",
+          "settings-git/default",
+          "settings-about/default",
+          "settings-about/update",
+          "settings-about/checking",
+          "settings-about/error",
+          "settings-addons/default",
+          "settings-addons/loading",
+          "settings-addons/load-error",
+          "settings-addons/no-match",
+          "settings-addons/not-offered",
+          "settings-addons/panel",
+          "settings-addons/approval",
+          "settings-addons/source-dialog",
+          "settings-connections/default",
+          "settings-connections/empty",
+          "settings-connections/error",
+          "settings-connections/refused",
+          "settings-connections/connect-dialog",
+          "settings-backup/default",
+          "settings-backup/review",
+          "settings-backup/changed",
+          "settings-backup/invalid-file",
+          "settings-chrome/default",
+          "settings-chrome/connected",
+          "settings-chrome/error",
+          "settings-chrome/remote"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "icon button: table-2",
+    "reason": "Dusk has no published shared-input or shared-icon-button master; the new masters are Field only.",
+    "places": [
+      {
+        "selector": ".side-label .icon-btn[aria-label=\"All projects\"]",
+        "states": [
+          "settings-appearance/dusk"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "icon button: settings",
+    "reason": "Dusk has no published shared-input or shared-icon-button master; the new masters are Field only.",
+    "places": [
+      {
+        "selector": ".side-foot .icon-btn[aria-label=\"Settings\"]",
+        "states": [
+          "settings-appearance/dusk"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "icon button: log-out",
+    "reason": "Dusk has no published shared-input or shared-icon-button master; the new masters are Field only.",
+    "places": [
+      {
+        "selector": ".side-foot .icon-btn[aria-label=\"Log out\"]",
+        "states": [
+          "settings-appearance/dusk"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "button with icon: shield-check",
+    "reason": "The small primary button includes a shield-check icon absent from the text master.",
+    "places": [
+      {
+        "selector": ".usg-rail .row .btn.sm.primary",
+        "states": [
+          "global-usage/default",
+          "global-usage/loading",
+          "global-usage/error",
+          "global-usage/limit-reached",
+          "global-usage/finding"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "muted setup rail button",
+    "reason": "The setup rail overrides the text colour, alignment and padding of the small ghost master.",
+    "places": [
+      {
+        "selector": ".gs-rail-foot .btn",
+        "states": [
+          "start-setup-addons/default",
+          "start-setup-addons/loading",
+          "start-setup-addons/no-match",
+          "start-setup-addons/not-offered",
+          "start-setup-addons/approval-dialog",
+          "start-setup-addons/source-dialog"
+        ],
+        "text": "Skip setup"
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "disabled small button",
+    "reason": "The disabled small combination has no published master.",
+    "places": [
+      {
+        "selector": ".ad-row .btn",
+        "states": [
+          "start-setup-addons/approval-dialog"
+        ],
+        "text": "Turn on"
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "button with icon: check",
+    "reason": "The small ghost button includes a check icon absent from the text master.",
+    "places": [
+      {
+        "selector": ".svc-notifications .svc-main .btn.sm.ghost",
+        "states": [
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery",
+          "global-notifications/loading"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "setup footer button",
+    "reason": "The footer changes radius to 8px and horizontal padding to 14px, as well as height; this is more than a size trial.",
+    "places": [
+      {
+        "selector": ".gs-foot .btn:nth-of-type(2)",
+        "states": [
+          "start-setup-addons/default",
+          "start-setup-addons/loading",
+          "start-setup-addons/no-match",
+          "start-setup-addons/not-offered",
+          "start-setup-addons/approval-dialog",
+          "start-setup-addons/source-dialog"
+        ],
+        "text": "Skip for now"
+      },
+      {
+        "selector": ".gs-foot .primary",
+        "states": [
+          "start-setup-addons/default",
+          "start-setup-addons/loading",
+          "start-setup-addons/no-match",
+          "start-setup-addons/not-offered",
+          "start-setup-addons/approval-dialog",
+          "start-setup-addons/source-dialog"
+        ],
+        "text": "Continue"
+      }
+    ]
+  },
+  {
+    "component": "shared-count",
+    "control": "bell count",
+    "reason": "The bell count has padding 4 instead of 5 px, height 16 instead of 18 px, and a ring of 2 px. Neither the bell nor its count can be placed.",
+    "places": [
+      {
+        "selector": ".topbar .bell .count",
+        "states": [
+          "settings-appearance/default",
+          "settings-appearance/dusk",
+          "settings-debug/default",
+          "settings-debug/records",
+          "settings-debug/waiting",
+          "settings-debug/denied",
+          "settings-debug/failed",
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery",
+          "global-notifications/loading",
+          "global-usage/default",
+          "global-usage/no-accounts",
+          "global-usage/loading",
+          "global-usage/error",
+          "global-usage/limit-reached",
+          "global-usage/finding",
+          "settings-defaults/default",
+          "settings-defaults/loading",
+          "settings-remote/default",
+          "settings-remote/edited",
+          "settings-remote/invalid",
+          "settings-remote/apply-failed",
+          "settings-stall-watch/default",
+          "settings-stall-watch/off",
+          "settings-workflow/default",
+          "settings-workflow/error",
+          "settings-git/default",
+          "settings-about/default",
+          "settings-about/update",
+          "settings-about/checking",
+          "settings-about/error",
+          "settings-addons/default",
+          "settings-addons/loading",
+          "settings-addons/load-error",
+          "settings-addons/no-match",
+          "settings-addons/not-offered",
+          "settings-addons/panel",
+          "settings-addons/approval",
+          "settings-addons/source-dialog",
+          "settings-connections/default",
+          "settings-connections/empty",
+          "settings-connections/error",
+          "settings-connections/refused",
+          "settings-connections/connect-dialog",
+          "settings-backup/default",
+          "settings-backup/review",
+          "settings-backup/changed",
+          "settings-backup/invalid-file",
+          "settings-chrome/default",
+          "settings-chrome/connected",
+          "settings-chrome/error",
+          "settings-chrome/remote"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-checkbox",
+    "control": "bare checkboxes",
+    "reason": "The bare native checkbox and its label do not use the .check wrapper and label layer of the master.",
+    "places": [
+      {
+        "selector": ".diagnostics input[type=checkbox]",
+        "states": [
+          "settings-debug/default",
+          "settings-debug/records",
+          "settings-debug/waiting",
+          "settings-debug/denied",
+          "settings-debug/failed"
+        ]
+      },
+      {
+        "selector": ".external-chrome input[type=checkbox]",
+        "states": [
+          "settings-chrome/default",
+          "settings-chrome/connected",
+          "settings-chrome/error"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-input",
+    "control": "unmatched placement",
+    "reason": "The diagnostic label passes font-weight 600 to the input instead of the master weight 400.",
+    "places": [
+      {
+        "selector": ".diagnostic-filters > label:nth-of-type(3) > .input",
+        "states": [
+          "settings-debug/default",
+          "settings-debug/records",
+          "settings-debug/waiting",
+          "settings-debug/denied",
+          "settings-debug/failed"
+        ]
+      },
+      {
+        "selector": ".diagnostic-filters > label:nth-of-type(4) > .input",
+        "states": [
+          "settings-debug/default",
+          "settings-debug/records",
+          "settings-debug/waiting",
+          "settings-debug/denied",
+          "settings-debug/failed"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-input",
+    "control": "unmatched placement",
+    "reason": "The connected input is disabled and mono; the disabled master uses the interface font.",
+    "places": [
+      {
+        "selector": ".external-chrome .input",
+        "states": [
+          "settings-chrome/connected"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-kbd",
+    "control": "sidebar keyboard labels",
+    "reason": "The sidebar label inherits font-weight 500 from .nav-item; the master has font-weight 400. base.css:49 sets no weight.",
+    "places": [
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-appearance/default"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-appearance/default"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-appearance/dusk"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-appearance/dusk"
+        ],
+        "text": "Ctrl `"
+      }
+    ]
+  },
+  {
+    "component": "shared-kbd",
+    "control": "sidebar keyboard labels",
+    "reason": "The sidebar label inherits font-weight 500 from .nav-item; the master has font-weight 400. base.css:49 sets no weight.",
+    "places": [
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-debug/default"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-debug/default"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-debug/records"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-debug/records"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-debug/waiting"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-debug/waiting"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-debug/denied"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-debug/denied"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-debug/failed"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-debug/failed"
+        ],
+        "text": "Ctrl `"
+      }
+    ]
+  },
+  {
+    "component": "shared-kbd",
+    "control": "sidebar keyboard labels",
+    "reason": "The sidebar label inherits font-weight 500 from .nav-item; the master has font-weight 400. base.css:49 sets no weight.",
+    "places": [
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "global-notifications/default"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "global-notifications/default"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "global-notifications/empty"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "global-notifications/empty"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "global-notifications/failed-delivery"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "global-notifications/failed-delivery"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "global-notifications/loading"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "global-notifications/loading"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "global-usage/default"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "global-usage/default"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "global-usage/no-accounts"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "global-usage/no-accounts"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "global-usage/loading"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "global-usage/loading"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "global-usage/error"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "global-usage/error"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "global-usage/limit-reached"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "global-usage/limit-reached"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "global-usage/finding"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "global-usage/finding"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-defaults/default"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-defaults/default"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-defaults/loading"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-defaults/loading"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-remote/default"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-remote/default"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-remote/edited"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-remote/edited"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-remote/invalid"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-remote/invalid"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-remote/apply-failed"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-remote/apply-failed"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-stall-watch/default"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-stall-watch/default"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-stall-watch/off"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-stall-watch/off"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-workflow/default"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-workflow/default"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-workflow/error"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-workflow/error"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-git/default"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-git/default"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-about/default"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-about/default"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-about/update"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-about/update"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-about/checking"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-about/checking"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-about/error"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-about/error"
+        ],
+        "text": "Ctrl `"
+      }
+    ]
+  },
+  {
+    "component": "shared-kbd",
+    "control": "sidebar keyboard labels",
+    "reason": "The sidebar label inherits font-weight 500 from .nav-item; the master has font-weight 400. base.css:49 sets no weight.",
+    "places": [
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-addons/default"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-addons/default"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-addons/loading"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-addons/loading"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-addons/load-error"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-addons/load-error"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-addons/no-match"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-addons/no-match"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-addons/not-offered"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-addons/not-offered"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-addons/panel"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-addons/panel"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-addons/approval"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-addons/approval"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-addons/source-dialog"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-addons/source-dialog"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-connections/default"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-connections/default"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-connections/empty"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-connections/empty"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-connections/error"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-connections/error"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-connections/refused"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-connections/refused"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-connections/connect-dialog"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-connections/connect-dialog"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-backup/default"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-backup/default"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-backup/review"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-backup/review"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-backup/changed"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-backup/changed"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-backup/invalid-file"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-backup/invalid-file"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-chrome/default"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-chrome/default"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-chrome/connected"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-chrome/connected"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-chrome/error"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-chrome/error"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-chrome/remote"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-chrome/remote"
+        ],
+        "text": "Ctrl `"
+      }
+    ]
+  },
+  {
+    "component": "shared-icon-button",
+    "control": "unmatched placement",
+    "reason": "The usage-chip icon button inherits font-size 12 instead of the master 13 px.",
+    "places": [
+      {
+        "selector": ".usg-chip .icon-btn",
+        "states": [
+          "global-usage/finding"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-icon-button",
+    "control": "current Settings gear",
+    "reason": "The current sidebar Settings gear has aria-current=page: background rgb(240, 244, 238) and color rgb(21, 35, 27), instead of the master transparent fill and muted rgb(85, 100, 90). app.tsx marks settings and notifications routes current; base.css:86 applies the raised fill and text color.",
+    "places": [
+      {
+        "selector": ".side-foot .icon-btn[aria-label=\"Settings\"]",
+        "states": [
+          "settings-appearance/default",
+          "settings-debug/default",
+          "settings-debug/records",
+          "settings-debug/waiting",
+          "settings-debug/denied",
+          "settings-debug/failed",
+          "global-notifications/default",
+          "global-notifications/empty",
+          "global-notifications/failed-delivery",
+          "global-notifications/loading",
+          "settings-defaults/default",
+          "settings-defaults/loading",
+          "settings-remote/default",
+          "settings-remote/edited",
+          "settings-remote/invalid",
+          "settings-remote/apply-failed",
+          "settings-stall-watch/default",
+          "settings-stall-watch/off",
+          "settings-workflow/default",
+          "settings-workflow/error",
+          "settings-git/default",
+          "settings-about/default",
+          "settings-about/update",
+          "settings-about/checking",
+          "settings-about/error",
+          "settings-addons/default",
+          "settings-addons/loading",
+          "settings-addons/load-error",
+          "settings-addons/no-match",
+          "settings-addons/not-offered",
+          "settings-addons/panel",
+          "settings-addons/approval",
+          "settings-addons/source-dialog",
+          "settings-connections/default",
+          "settings-connections/empty",
+          "settings-connections/error",
+          "settings-connections/refused",
+          "settings-connections/connect-dialog",
+          "settings-backup/default",
+          "settings-backup/review",
+          "settings-backup/changed",
+          "settings-backup/invalid-file",
+          "settings-chrome/default",
+          "settings-chrome/connected",
+          "settings-chrome/error",
+          "settings-chrome/remote"
+        ]
+      },
+      {
+        "selector": ".side-foot a[aria-label=Settings]",
+        "states": [
+          "settings-models/default",
+          "settings-models/loading",
+          "settings-models/error",
+          "settings-models/changed-elsewhere",
+          "settings-models/compare-dialog",
+          "settings-models/reset-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-input",
+    "control": "focused add-on source input",
+    "reason": "The automatically focused add-on Git input has a solid 2 px focus outline; the shared-input placeholder master is unfocused.",
+    "places": [
+      {
+        "selector": "#addons-source-git",
+        "states": [
+          "settings-addons/source-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-input",
+    "control": "native file input",
+    "reason": "The visible native input[type=file] contains the browser file chooser button and filename display; there is no file-input master.",
+    "places": [
+      {
+        "selector": "#setup-file",
+        "states": [
+          "settings-backup/default",
+          "settings-backup/review",
+          "settings-backup/changed",
+          "settings-backup/invalid-file"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-input",
+    "control": "focused setup add-on search",
+    "reason": "The automatically focused search input has a visible focus ring; the shared-input value master is unfocused. The no-match fixture types into this input and keeps its focus.",
+    "places": [
+      {
+        "selector": ".gs-search",
+        "states": [
+          "start-setup-addons/no-match"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-icon-button",
+    "control": "focused dialog Close button",
+    "reason": "The automatically focused dialog Close button has a solid 2 px focus outline; the shared-icon-button x master is unfocused.",
+    "places": [
+      {
+        "selector": ".dialog-head > .icon-btn",
+        "states": [
+          "start-setup-addons/approval-dialog",
+          "settings-connections/connect-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-input",
+    "control": "focused setup add-on source input",
+    "reason": "The dialog automatically focuses the source-link input and shows its focus ring; the shared-input mono-placeholder master is unfocused.",
+    "places": [
+      {
+        "selector": "#addon-source-link",
+        "states": [
+          "start-setup-addons/source-dialog"
+        ]
+      }
+    ]
+  }
+]

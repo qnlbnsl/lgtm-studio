@@ -1,0 +1,352 @@
+[
+  {
+    "id": "start-welcome",
+    "name": "Welcome",
+    "source_path": "src/client/ui/src/screens/setup.tsx",
+    "states": [
+      {
+        "name": "default",
+        "route": "/start-welcome.html#/home",
+        "instances": [],
+        "links": [
+          {
+            "selector": ".gs-card:last-child .btn",
+            "target": "start-connect"
+          },
+          {
+            "selector": ".gs-card .btn.primary",
+            "target": "start-sign-in"
+          }
+        ],
+        "clicks": [
+          ".gs-card:first-child > b"
+        ]
+      },
+      {
+        "name": "starting",
+        "route": "/start-welcome-starting.html#/home",
+        "instances": [],
+        "standIn": true,
+        "clicks": [
+          ".gs-card:has(.btn.primary:disabled) > b"
+        ]
+      },
+      {
+        "name": "error",
+        "route": "/start-welcome-error.html#/home",
+        "instances": [],
+        "standIn": true,
+        "clicks": [
+          ".gs-hint.err[role=alert]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "start-connect",
+    "name": "Connect",
+    "source_path": "src/client/ui/src/screens/connect.tsx",
+    "states": [
+      {
+        "name": "default",
+        "route": "/start-connect.html#/home",
+        "focus": "#server-address",
+        "instances": [],
+        "links": [
+          {
+            "selector": ".auth-form button[type=submit]",
+            "target": "start-sign-in",
+            "typing": [
+              {
+                "selector": "#server-address",
+                "value": "/"
+              }
+            ]
+          }
+        ],
+        "clicks": []
+      },
+      {
+        "name": "connecting",
+        "route": "/start-connect-connecting.html#/home",
+        "instances": [],
+        "clicks": [
+          ".auth-card:has(button:disabled .auth-spin) h1"
+        ]
+      },
+      {
+        "name": "error",
+        "route": "/start-connect-error.html#/home",
+        "focus": "#server-address[aria-invalid=\"true\"]:not(:disabled)",
+        "instances": [],
+        "clicks": []
+      },
+      {
+        "name": "desktop",
+        "route": "/start-connect-desktop.html#/home",
+        "focus": "#server-address[aria-invalid=\"true\"]:not(:disabled)",
+        "instances": [],
+        "standIn": true,
+        "clicks": []
+      },
+      {
+        "name": "fixed-error",
+        "route": "/start-connect-fixed-error.html#/home",
+        "instances": [],
+        "standIn": true,
+        "clicks": [
+          ".auth-form .callout.error[role=alert] > span"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "start-sign-in",
+    "name": "Login",
+    "source_path": "src/client/ui/src/screens/auth.tsx",
+    "states": [
+      {
+        "name": "default",
+        "route": "/start-sign-in.html#/home",
+        "instances": [
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".auth-conn .dot"
+          }
+        ],
+        "links": [
+          {
+            "selector": ".auth-form button[type=submit]",
+            "target": "global-home",
+            "typing": [
+              {
+                "selector": "#login-password",
+                "value": "sample-password"
+              }
+            ]
+          },
+          {
+            "selector": ".auth-foot button.link",
+            "target": "start-connect"
+          }
+        ]
+      },
+      {
+        "name": "busy",
+        "route": "/start-sign-in-busy.html#/home",
+        "instances": [
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".auth-conn .dot"
+          }
+        ],
+        "clicks": [
+          ".auth-card:has(button:disabled .auth-spin) h1"
+        ]
+      },
+      {
+        "name": "rejected",
+        "route": "/start-sign-in-rejected.html#/home",
+        "instances": [
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".auth:has(#login-note.error) .auth-conn .dot"
+          }
+        ],
+        "clicks": []
+      },
+      {
+        "name": "expired",
+        "route": "/start-sign-in-expired.html#/home",
+        "instances": [
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".auth:has(.callout.info[role=status]) .auth-conn .dot"
+          }
+        ],
+        "clicks": []
+      },
+      {
+        "name": "unavailable",
+        "route": "/start-sign-in-unavailable.html#/home",
+        "instances": [
+          {
+            "component": "shared-status-dot",
+            "state": "failed-field",
+            "selector": ".auth:has(.callout.error) .auth-conn .dot"
+          }
+        ],
+        "clicks": []
+      },
+      {
+        "name": "caps-lock",
+        "route": "/start-sign-in-caps-lock.html#/home",
+        "instances": [
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".auth:has(#login-note .warn-text) .auth-conn .dot"
+          }
+        ],
+        "clicks": []
+      },
+      {
+        "name": "sign-out-unconfirmed",
+        "route": "/start-sign-in-sign-out-unconfirmed.html#/home",
+        "instances": [
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".auth:has(.callout.error) .auth-conn .dot"
+          }
+        ],
+        "clicks": []
+      }
+    ]
+  },
+  {
+    "id": "start-loading",
+    "name": "Loading",
+    "source_path": "src/client/ui/src/app.tsx",
+    "states": [
+      {
+        "name": "default",
+        "route": "/start-loading.html#/home",
+        "instances": [
+          {
+            "component": "shared-empty",
+            "state": "default-field",
+            "selector": ".auth .empty",
+            "overrides": [
+              {
+                "property": "title",
+                "value": "Loading\u2026"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "records-failed",
+        "route": "/start-loading-records-failed.html#/home",
+        "instances": [],
+        "clicks": [
+          ".auth-card[role=status] .empty > strong"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "global-not-found",
+    "name": "Not found",
+    "source_path": "src/client/ui/src/app.tsx",
+    "states": [
+      {
+        "name": "default",
+        "route": "/global-not-found.html#/sample-missing",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "settings-field",
+            "selector": ".side-foot a[aria-label=Settings]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot button[aria-label=\"Log out\"]"
+          }
+        ],
+        "links": [
+          {
+            "selector": ".empty a[href=\"#/home\"]",
+            "target": "global-home"
+          }
+        ],
+        "clicks": [
+          ".view-body .empty > strong"
+        ]
+      },
+      {
+        "name": "project",
+        "route": "/global-not-found-project.html#/p/sample-missing",
+        "instances": [
+          {
+            "component": "shared-count",
+            "state": "warn-field",
+            "selector": ".side-top a[href=\"#/home\"] .count",
+            "overrides": [
+              {
+                "property": "count",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-field",
+            "selector": ".topbar .dot"
+          },
+          {
+            "component": "shared-status-dot",
+            "state": "working-pulse-field",
+            "selector": ".tree-row.repo:has(a[href=\"#/r/lgtm\"]) > .dot"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "panel-left-field",
+            "selector": ".side-head .icon-btn"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "settings-field",
+            "selector": ".side-foot a[aria-label=Settings]"
+          },
+          {
+            "component": "shared-icon-button",
+            "state": "log-out-field",
+            "selector": ".side-foot button[aria-label=\"Log out\"]"
+          }
+        ],
+        "links": [
+          {
+            "selector": ".empty a[href=\"#/home\"]",
+            "target": "global-home"
+          }
+        ],
+        "clicks": [
+          ".view-body .empty > strong"
+        ]
+      }
+    ]
+  }
+]

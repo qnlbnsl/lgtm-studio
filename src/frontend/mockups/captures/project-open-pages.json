@@ -1,0 +1,968 @@
+{
+ "about": "Picture differences of the repository and project screens. The evidence was read again on 2026-12-29, after the last check of all pages, and every identifier is current. Verdicts are recorded in Studio since 2026-12-29. A place is x,y widthxheight in pixels of the page, which is 1280 x 800. The paired pictures of all places were compared enlarged and pixel by pixel.",
+ "totals": {
+  "pages": 162,
+  "passed": 130,
+  "known_limits": 32,
+  "capture_waiting": 0
+ },
+ "known_limits": {
+  "rule": "On 2026-12-28 the owner accepted small picture differences: text one pixel too high or low, slightly different shading at the edges of letters, icons and lines, and slightly softer previews. The owner widened the rule on the same day. It also covers complete lines, icons and dots one pixel off, tiny differences in rounded corners, and the missing border pixels of repo-tests-run-detail.",
+  "verdicts": {
+   "about": "Distinct identifiers by verdict. One identifier can stand on several pages and needs one decision.",
+   "false_positive": 42,
+   "defect": 0,
+   "undecided": 0
+  },
+  "pages": [
+   {
+    "page": "shared-files-tree",
+    "screen": "shared-files",
+    "state": "tree",
+    "key": "f4415b7a6799ad4de4a1436f328b17b64cb7f70875fdf9fd6d108165cb1ff43c",
+    "places": [
+     {
+      "at": "992,192 8x8",
+      "element": "icon",
+      "evidence": "59ffbfc05f9135d9397dcd4b1ec9960ba8afef4df401b6714a04e4baa736f5c6",
+      "reason": "The icon is complete, with the same size and colour. It lies about half a pixel beside its place, so the edges of its lines are shaded differently.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-end-result-loading",
+    "screen": "project-end-result",
+    "state": "loading",
+    "key": "c198009bd0aede3b439e3d727c4f0daf7a88088490eef22758c3f4d8ebc12f6d",
+    "places": [
+     {
+      "at": "1208,304 56x16",
+      "element": "span.truncate.warn-text",
+      "evidence": "b387df1205913fed198c25ccc23b7a64dc52b68c70f3c4e7611b21e753c04cb6",
+      "reason": "The text is complete, with the same words and colour. It sits exactly one pixel lower in the drawing.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-finished-unresolved",
+    "screen": "project-finished",
+    "state": "unresolved",
+    "key": "8d50a2d5ee4d6a34069a8252c3634110a640a867f8899e087b22dab84a8d7925",
+    "places": [
+     {
+      "at": "728,504 8x16",
+      "element": "marker",
+      "evidence": "d3041e50c3a30c44f6d1512adee68d091d54187176680bf98855b027d9250bf0",
+      "reason": "The dot of the list item is complete, with the same colour. It sits exactly one pixel lower in the drawing.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-settings-general-code-dialog",
+    "screen": "project-settings-general",
+    "state": "code-dialog",
+    "key": "575f94a49e944bb261de5fa546870278a8ccd3cec96db8c5cb9bc723c9500b8f",
+    "places": [
+     {
+      "at": "336,272 48x16",
+      "element": "button.link.mono",
+      "evidence": "51d14af598ab86adc5ba8168d47c1f2081be6cd620a07fbda4e54470d861ae42",
+      "reason": "The letters are complete, with the same words and colour. Their edges are shaded slightly differently.",
+      "verdict": "false_positive"
+     },
+     {
+      "at": "336,448 16x16",
+      "element": "button.link.mono",
+      "evidence": "5f5a7d75cdc852fbba970f2caef4f061f769db7a13b89972aa33ae0072ebc742",
+      "reason": "The letters are complete, with the same words and colour. Their edges are shaded slightly differently.",
+      "verdict": "false_positive"
+     },
+     {
+      "at": "360,448 8x16",
+      "element": "button.link.mono",
+      "evidence": "6cbd30ac184f52f0e0fa6ed67298bb45354e6b11441d09c6ae1060244dd1a26d",
+      "reason": "The letters are complete, with the same words and colour. Their edges are shaded slightly differently.",
+      "verdict": "false_positive"
+     },
+     {
+      "at": "336,624 32x16",
+      "element": "button.link.mono",
+      "evidence": "d422fd9a53e9f6f3af7fc0c12af7b1e2115829b2dbf25ea36adf56875f5c6f89",
+      "reason": "The letters are complete, with the same words and colour. Their edges are shaded slightly differently.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "shared-actions-log",
+    "screen": "shared-actions",
+    "state": "log",
+    "key": "e843c51dd693d48588df6d38afbae64df824669359b22361bedded1ff3e10a30",
+    "places": [
+     {
+      "at": "976,552 8x8",
+      "element": "icon",
+      "evidence": "33da2ec2d93160e9c18ed4e3c53c162c9b121cb8353d9058d3e196d3cc7f073e",
+      "reason": "The icon is complete, with the same size and colour. It lies about half a pixel beside its place, so the edges of its lines are shaded differently.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "shared-actions-run-failed",
+    "screen": "shared-actions",
+    "state": "run-failed",
+    "key": "2d2a276f82a6514724c83b80149054c03e000ce4021e7d16147fb214c6413735",
+    "places": [
+     {
+      "at": "976,536 8x8",
+      "element": "icon",
+      "evidence": "5ad29d25c57d09bc9520a5e96625cbdb80d1615e663ca4da3baf7873694d19dc",
+      "reason": "The icon is complete, with the same size and colour. It lies about half a pixel beside its place, so the edges of its lines are shaded differently.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "repo-tests-run-detail",
+    "screen": "repo-tests",
+    "state": "run-detail",
+    "key": "544b0fbd94103362c2909c1cbc117ccb0bb8d81c521217b9de015dd907e3a153",
+    "places": [
+     {
+      "at": "1256,240 8x8",
+      "element": "ul.wf-runlist",
+      "evidence": "7808be40636f170b4b4d04c79ab3fab777f854e6b30d11ae39ec80b1a91527df",
+      "reason": "Part of the thin curved border at the upper right corner of the run list is missing. About four pixels have the colour of the background. The owner accepted exactly this difference on 2026-12-28 and confirmed it on 2026-12-29.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-import-discover",
+    "screen": "project-import-discover",
+    "state": "running",
+    "key": "ef8607df05a8101d8833defe7a3116d012e3b25303686908fefc40aa007d9d08",
+    "places": [
+     {
+      "at": "424,576 8x8",
+      "element": "services/api/main.go",
+      "evidence": "0cb803732fbf90cf9a6f501d58dd5660b57f61587fbbabb61b01bf71d535bfc9",
+      "reason": "The letters are complete, with the same words and colour. Their edges are shaded slightly differently.",
+      "verdict": "false_positive"
+     },
+     {
+      "at": "352,448 120x16",
+      "element": "apps/web/main.ts",
+      "evidence": "26a81fa14c8637fa0791e37dc02739e36561fcc624e531dcdbb8213274b8a2ec",
+      "reason": "The text is complete, with the same words and colour. It sits exactly one pixel lower in the drawing.",
+      "verdict": "false_positive"
+     },
+     {
+      "at": "648,576 24x16",
+      "element": "span.archb-card-kind",
+      "evidence": "4e1ba42f53795e09f1d6393c1b369b3816518b2a8c631c898780eb045393563e",
+      "reason": "The text is complete, with the same words and colour. It sits exactly one pixel lower in the drawing.",
+      "verdict": "false_positive"
+     },
+     {
+      "at": "648,472 24x16",
+      "element": "span.archb-card-kind",
+      "evidence": "a8625b87143c641f550c3047e8777d800d5edc97fdfda7f8503d31b7f560cbb7",
+      "reason": "The text is complete, with the same words and colour. It sits exactly one pixel lower in the drawing.",
+      "verdict": "false_positive"
+     },
+     {
+      "at": "352,552 144x16",
+      "element": "span.archb-card-label",
+      "evidence": "aa33add31b262cf70aad151af128f0de9a9bf31a24ee17e5c0ec3d1a64b4e0e4",
+      "reason": "The text is complete, with the same words and colour. It sits exactly one pixel lower in the drawing.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-import-discover-lead-stopped",
+    "screen": "project-import-discover",
+    "state": "lead-stopped",
+    "key": "8b6f097d357b2a1aedb54fa444be1e44222f791818df3ac8c60dee97a9dd0961",
+    "places": [
+     {
+      "at": "856,432 16x16",
+      "element": "SAMPLE-CONSOLE",
+      "evidence": "14fea40ec61eeea469106dcfa711f55f0b73e11f9e63d638c09fadbd3236983d",
+      "reason": "The letters are complete, with the same words and colour. Their edges are shaded slightly differently.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-import-products",
+    "screen": "project-import-products",
+    "state": "choose",
+    "key": "2b3773dcef90fa5ddc2f1d7d25e9dda2b29fffffc4d394e444cbde2ffa196639",
+    "places": [
+     {
+      "at": "784,392 16x16",
+      "element": "icon",
+      "evidence": "075f776343c24c71d19d348f8b4bb39815513037a4e48c8753d4a0692bf40b72",
+      "reason": "The icon is complete, with the same size and colour. It lies about half a pixel beside its place, so the edges of its lines are shaded differently.",
+      "verdict": "false_positive"
+     },
+     {
+      "at": "768,496 8x8",
+      "element": "section.archb",
+      "evidence": "0a600f8b79d27beecb55effb2443cfcab6e68a3e95b6d94d13e5368a224ddd8c",
+      "reason": "The place belongs to a map that is saved as a picture. Its edge is shaded slightly differently.",
+      "verdict": "false_positive"
+     },
+     {
+      "at": "888,368 32x8",
+      "element": "SAMPLE-CONSOLE",
+      "evidence": "191f66decfbad8ea951eea897b1538e0078c8fd8205d959ac5fbcf2658e0c92d",
+      "reason": "The letters are complete, with the same words and colour. Their edges are shaded slightly differently.",
+      "verdict": "false_positive"
+     },
+     {
+      "at": "768,384 8x8",
+      "element": "section.archb",
+      "evidence": "1fda1a39c4af2e913ed7b8c086d2541b75fa8259eef05138864be880f72ef1ac",
+      "reason": "The place belongs to a map that is saved as a picture. Its edge is shaded slightly differently.",
+      "verdict": "false_positive"
+     },
+     {
+      "at": "768,408 8x8",
+      "element": "section.archb",
+      "evidence": "4f83f84046b26944cf5b4319210dd08ed4c3be50ae4a279e935f1692ad35003b",
+      "reason": "The place belongs to a map that is saved as a picture. Its edge is shaded slightly differently.",
+      "verdict": "false_positive"
+     },
+     {
+      "at": "1008,392 16x16",
+      "element": "icon",
+      "evidence": "a13fe5bbec8ed0b7d35709ec5ebe20305aae93b259d0c7cee7a76056f419fd92",
+      "reason": "The icon is complete, with the same size and colour. Its lines are shaded slightly differently at the edges.",
+      "verdict": "false_positive"
+     },
+     {
+      "at": "768,368 8x8",
+      "element": "section.archb",
+      "evidence": "d5c96813043ee64f0a8ef4729efa2730d22c4c401c6ce85d3e717aef16c1d7ee",
+      "reason": "The place belongs to a map that is saved as a picture. Its edge is shaded slightly differently.",
+      "verdict": "false_positive"
+     },
+     {
+      "at": "784,480 16x16",
+      "element": "icon",
+      "evidence": "f9015f9eb8a62e0de2aeec1cad46c6dd7b3ceef8219d299be321aa2517d3a09d",
+      "reason": "The icon is complete, with the same size and colour. It lies about half a pixel beside its place, so the edges of its lines are shaded differently.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-import-extras-settled",
+    "screen": "project-import-extras",
+    "state": "settled",
+    "key": "22d42a44c1e7acfa77877328c28d509eb7bc8bf399d7ce832805ac4569341bad",
+    "places": [
+     {
+      "at": "504,664 8x8",
+      "element": "icon",
+      "evidence": "49bd66e2be3543f73e40eccaa0eb2a868dffdd58cadb6d6f1595d598bfa6aa2f",
+      "reason": "The icon is complete, with the same size and colour. Its lines are shaded slightly differently at the edges.",
+      "verdict": "false_positive"
+     },
+     {
+      "at": "504,392 8x16",
+      "element": "icon",
+      "evidence": "a49bf4a5c928c309a421d09668b60dafd2dda1096767398f225286e2fd358b42",
+      "reason": "The icon is complete, with the same size and colour. Its lines are shaded slightly differently at the edges.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-import-extras-preview-refused",
+    "screen": "project-import-extras",
+    "state": "preview-refused",
+    "key": "7f34b96ac7b0ced652da3c97690f47ed680bd41a7e4b615899792081d7eebb4c",
+    "places": [
+     {
+      "at": "504,776 8x8",
+      "element": "icon",
+      "evidence": "92b652a845e42cc88b4b70584281330fd1156b2bff0b25721b7b41d25dad2838",
+      "reason": "The icon is complete, with the same size and colour. Its lines are shaded slightly differently at the edges.",
+      "verdict": "false_positive"
+     },
+     {
+      "at": "504,512 8x8",
+      "element": "icon",
+      "evidence": "9be3615a0d85f1668fe05c45c215180d87de40778cbbc4594f69a2d81f68045e",
+      "reason": "The icon is complete, with the same size and colour. Its lines are shaded slightly differently at the edges.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-import-progress",
+    "screen": "project-import-progress",
+    "state": "running",
+    "key": "596ee2c3f479351e073c4db4710eb1610abd8bbe8b3be4a673fb1a1e6356cf73",
+    "places": [
+     {
+      "at": "720,304 8x16",
+      "element": "icon",
+      "evidence": "ca6c706b35cc5b9148008cce1df979fbe502bfe45850acabd0451df1ecd07404",
+      "reason": "The icon is complete, with the same size and colour. Its lines are shaded slightly differently at the edges.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-import-progress-waiting-owner",
+    "screen": "project-import-progress",
+    "state": "waiting-owner",
+    "key": "dd28aaedd8d84c62e569990d3a0ee699e132844f18bb7cbb9a1d1a2525abf2c1",
+    "places": [
+     {
+      "at": "296,608 400x8",
+      "element": "req-sample-import-question",
+      "evidence": "3f359c1c4ea243278ad007f0b35fa74f3f9049f344373b3a8b54cd6a7234ff27",
+      "reason": "The bottom line of the card is complete, in place and has the same width. Only the lower of its two pixel rows is slightly darker: rgb(201, 212, 201) in the drawing and rgb(219, 227, 216) in the browser. This is a shading difference at the edge of a line, which the owner's rule of 2026-12-28 accepts.",
+      "verdict": "false_positive"
+     },
+     {
+      "at": "720,432 8x16",
+      "element": "icon",
+      "evidence": "570d76f9a29820d4369bc2b9a8d344ae9832af8a9327742be866c4402231ed83",
+      "reason": "The icon is complete, with the same size and colour. Its lines are shaded slightly differently at the edges.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-import-progress-ending",
+    "screen": "project-import-progress",
+    "state": "ending",
+    "key": "40adf1970ecc3ba432d92ae232e7d1480f5e7b19cd0672f985bc7daa2f78b701",
+    "places": [
+     {
+      "at": "720,304 8x16",
+      "element": "icon",
+      "evidence": "ca6c706b35cc5b9148008cce1df979fbe502bfe45850acabd0451df1ecd07404",
+      "reason": "The icon is complete, with the same size and colour. Its lines are shaded slightly differently at the edges.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-import-progress-partial",
+    "screen": "project-import-progress",
+    "state": "partial",
+    "key": "6e21309975f4e872a7b94e1e3501a6798013fad7e500d6ed14be4085982cbc82",
+    "places": [
+     {
+      "at": "720,304 8x8",
+      "element": "icon",
+      "evidence": "cca18733f4154a407254dbefa4709a5e274ef32f672d454457b448447235c3a9",
+      "reason": "The icon is complete, with the same size and colour. Its lines are shaded slightly differently at the edges.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-import-progress-preview-failure",
+    "screen": "project-import-progress",
+    "state": "preview-failure",
+    "key": "adc1cd7f1b2da8355376bd7c4bd225db85baebbf6ec2780d6bb0a7c908db9b42",
+    "places": [
+     {
+      "at": "720,672 8x16",
+      "element": "icon",
+      "evidence": "b9eb7d067e42924536ef2a06f3411a336bea237729dbf28ccb4c0ab0268e1d04",
+      "reason": "The icon is complete, with the same size and colour. Its lines are shaded slightly differently at the edges.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-lead-chat",
+    "screen": "project-lead-chat",
+    "state": "conversation",
+    "key": "85d4656975a4d789d304036ab5b518226ab814dde0c3ef6092b66a773d3784da",
+    "places": [
+     {
+      "at": "424,328 16x16",
+      "element": "icon",
+      "evidence": "4a61cbb17f00da1f652882dc37fabde8eabc3a4d50a3b23fd2df28d6c3ac197a",
+      "reason": "The icon is complete, with the same size and colour. Its lines are shaded slightly differently at the edges.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-lead-chat-open-question",
+    "screen": "project-lead-chat",
+    "state": "open-question",
+    "key": "09be57e8946f1e4afa83e4cfca0242950a0530ccf07d7f53d85dc8b4fa64b552",
+    "places": [
+     {
+      "at": "424,320 16x16",
+      "element": "icon",
+      "evidence": "4a61cbb17f00da1f652882dc37fabde8eabc3a4d50a3b23fd2df28d6c3ac197a",
+      "reason": "The icon is complete, with the same size and colour. Its lines are shaded slightly differently at the edges.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-lead-chat-permission-request",
+    "screen": "project-lead-chat",
+    "state": "permission-request",
+    "key": "b4ce6dbd75eea0e3c4db7046bb7cbbe1633fcd29673ba5914ef7db59bde1c251",
+    "places": [
+     {
+      "at": "424,288 16x16",
+      "element": "icon",
+      "evidence": "4de71408bf9a3aea481f200c10f43a1f6d1626d28fd921d98831e7d62718d72d",
+      "reason": "The icon is complete, with the same size and colour. Its lines are shaded slightly differently at the edges.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-lead-chat-machine-offline",
+    "screen": "project-lead-chat",
+    "state": "machine-offline",
+    "key": "bdd9828172467eec9c3045cd8c69fab30b83743efb9abe6cf8f623dd3ea7ee90",
+    "places": [
+     {
+      "at": "424,320 16x16",
+      "element": "icon",
+      "evidence": "4a61cbb17f00da1f652882dc37fabde8eabc3a4d50a3b23fd2df28d6c3ac197a",
+      "reason": "The icon is complete, with the same size and colour. Its lines are shaded slightly differently at the edges.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-message-board",
+    "screen": "project-message-board",
+    "state": "channel",
+    "key": "8c599733f53f4443759e2a46cef3e8ade6b027a4d34aef88fa5c9ef5acc07eaa",
+    "places": [
+     {
+      "at": "800,760 8x16",
+      "element": "icon",
+      "evidence": "6edd77d4d9b6d56943f37e47b682a7c59ad57d314a3f9ccecc98974d55990e79",
+      "reason": "The icon is complete, with the same size and colour. Its lines are shaded slightly differently at the edges.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-message-board-thread",
+    "screen": "project-message-board",
+    "state": "thread",
+    "key": "3e368fb309cfe96e1e259a5925121c09703230e403f43ca9c32173859b4e7772",
+    "places": [
+     {
+      "at": "800,760 8x16",
+      "element": "icon",
+      "evidence": "6edd77d4d9b6d56943f37e47b682a7c59ad57d314a3f9ccecc98974d55990e79",
+      "reason": "The icon is complete, with the same size and colour. Its lines are shaded slightly differently at the edges.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-message-board-no-posts",
+    "screen": "project-message-board",
+    "state": "no-posts",
+    "key": "e0a896f6a520e0b85b2c65a4ccf7b4f81800a2b118845f508b4388f0bd35b48d",
+    "places": [
+     {
+      "at": "800,760 8x16",
+      "element": "icon",
+      "evidence": "6edd77d4d9b6d56943f37e47b682a7c59ad57d314a3f9ccecc98974d55990e79",
+      "reason": "The icon is complete, with the same size and colour. Its lines are shaded slightly differently at the edges.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-message-board-no-match",
+    "screen": "project-message-board",
+    "state": "no-match",
+    "key": "ac4889a4cdb1efd0df887849a388e55e695d7620d4b4c17a954c5568e63280b2",
+    "places": [
+     {
+      "at": "800,760 8x16",
+      "element": "icon",
+      "evidence": "6edd77d4d9b6d56943f37e47b682a7c59ad57d314a3f9ccecc98974d55990e79",
+      "reason": "The icon is complete, with the same size and colour. Its lines are shaded slightly differently at the edges.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-questions-permission-request",
+    "screen": "project-questions",
+    "state": "permission-request",
+    "key": "954a6d93c997f2058fb283a02d4a988cd5c392383dfd7efd0544d76bb44307a4",
+    "places": [
+     {
+      "at": "680,688 8x8",
+      "element": "icon",
+      "evidence": "6e0596a7387929f093844cca6de7464dcbfca5774776e637abb6aa45f171a5e3",
+      "reason": "The icon is complete, with the same size and colour. It lies about half a pixel beside its place, so the edges of its lines are shaded differently.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-questions-answered",
+    "screen": "project-questions",
+    "state": "answered",
+    "key": "961594fc2dd913207ffba85c050732aed2d4407df4ea63e473619897e751e1c4",
+    "places": [
+     {
+      "at": "680,688 8x8",
+      "element": "icon",
+      "evidence": "6e0596a7387929f093844cca6de7464dcbfca5774776e637abb6aa45f171a5e3",
+      "reason": "The icon is complete, with the same size and colour. It lies about half a pixel beside its place, so the edges of its lines are shaded differently.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-questions-cancelled",
+    "screen": "project-questions",
+    "state": "cancelled",
+    "key": "bb9389643b23d6c28d50f44890fa3da0d48fc54d5d02fa4e19de60ef0b5f43fc",
+    "places": [
+     {
+      "at": "680,688 8x8",
+      "element": "icon",
+      "evidence": "6e0596a7387929f093844cca6de7464dcbfca5774776e637abb6aa45f171a5e3",
+      "reason": "The icon is complete, with the same size and colour. It lies about half a pixel beside its place, so the edges of its lines are shaded differently.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-sprint",
+    "screen": "project-sprint",
+    "state": "tasks",
+    "key": "45f91bdca40f90b2c5b6817932081984ef57c98ac66cda489d96aef6d4cb1e58",
+    "places": [
+     {
+      "at": "720,448 544x16",
+      "element": "border bottom",
+      "evidence": "48de79c3fc7e7b1e7acd4f52aa13a07b0ef4213ee8818360eef17d3d1a954e5a",
+      "reason": "The thin line below the row is complete, with the same colour. It sits exactly one pixel lower in the drawing.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-sprint-add-task",
+    "screen": "project-sprint",
+    "state": "add-task",
+    "key": "1cddf943e2e158f532f4a58555119bfc89a60e29f4d3d014343ee402241a39e4",
+    "places": [
+     {
+      "at": "712,616 552x8",
+      "element": "border bottom",
+      "evidence": "62caaafb436ba8334672aa751d21282e30ff4a2e175c71149203a942988909a7",
+      "reason": "The thin line below the row is complete, with the same colour. It sits exactly one pixel lower in the drawing.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-task-done",
+    "screen": "project-task",
+    "state": "done",
+    "key": "f83b3edd9f880f6392120d47a5a4a8815e67f5746579c935de85d9e3bd13564e",
+    "places": [
+     {
+      "at": "720,328 8x8",
+      "element": "icon",
+      "evidence": "ca46ecf8426d129641e352321a6114fcc9509d9d21dfc3cbd0dabfebf152fec9",
+      "reason": "The check mark has the same shape and colour. It sits exactly one pixel lower in the drawing.",
+      "verdict": "false_positive"
+     }
+    ]
+   },
+   {
+    "page": "project-agents",
+    "screen": "project-agents",
+    "state": "roster",
+    "key": "611afba076af594b5680c4c6655c7336120917e413456b2188cb1eec5749560b",
+    "places": [
+     {
+      "at": "720,336 8x8",
+      "element": "ul",
+      "evidence": "5397226c56de82dbf971d14798608b23d6a143b6579806201989bcabfb0bf333",
+      "reason": "The amber edge has the same colour and place. Its corner is less rounded in the drawing.",
+      "verdict": "false_positive"
+     },
+     {
+      "at": "720,488 8x8",
+      "element": "ul",
+      "evidence": "f1582a1af85e9b58b4a4fcf2d38678f6c9b81acfaf1377467a41e65f94659bd6",
+      "reason": "The amber edge has the same colour and place. Its corner is less rounded in the drawing.",
+      "verdict": "false_positive"
+     }
+    ]
+   }
+  ]
+ },
+ "limits": [
+  "The drawing holds the first 800 pixels of each page. Content that a page shows only after scrolling is not in the drawing, and it was not measured page by page.",
+  "No check region showed missing dots after two or more cut lines. The reviewers read the drawing as data and could not see it, so this fault can still exist at a place that passed.",
+  "The count of passed pages comes from the checks. A later capture of the shared drawing takes the checks back."
+ ],
+ "pictures": {
+  "about": "Layers that are saved as pictures, with their share of the visible area. All of them are form controls, the ring of the context meter, the time line of the roadmap, the architecture map or a decorative edge. They fail no page. The details of project-settings-agents end with 'and 2 more'; the names of these two were not shown.",
+  "groups": [
+   {
+    "layers": "3 x input 0%, span.context-ring 0%",
+    "pages": [
+     "shared-files",
+     "shared-files-tree",
+     "shared-files-unsaved",
+     "shared-files-commit-dialog",
+     "shared-files-new-entry-dialog",
+     "shared-files-archive-dialog",
+     "shared-files-no-file-open",
+     "shared-files-offline",
+     "shared-files-reading",
+     "shared-git",
+     "shared-git-split",
+     "shared-git-history",
+     "shared-git-conflict",
+     "shared-git-clean",
+     "shared-git-no-commits",
+     "shared-git-no-worktrees",
+     "shared-git-offline",
+     "shared-git-error",
+     "shared-git-reading",
+     "shared-git-merge-review-dialog",
+     "shared-terminal",
+     "shared-terminal-ended",
+     "shared-terminal-offline",
+     "project-board-table",
+     "project-sprint",
+     "project-sprint-acceptance",
+     "project-sprint-plan",
+     "project-sprint-no-tasks",
+     "project-sprint-not-found",
+     "project-task",
+     "project-task-review",
+     "project-task-done",
+     "project-teams",
+     "project-teams-empty",
+     "project-team",
+     "project-team-not-found",
+     "project-agents",
+     "project-message-board",
+     "project-message-board-thread",
+     "project-message-board-open-posts",
+     "project-message-board-no-posts",
+     "project-message-board-no-match",
+     "project-message-board-loading",
+     "shared-chats",
+     "shared-chats-empty",
+     "shared-chats-loading",
+     "shared-chats-error",
+     "project-end-result-agreed",
+     "project-end-result-loading",
+     "project-end-result-empty",
+     "project-status",
+     "project-status-loading",
+     "project-review",
+     "project-review-stuck",
+     "project-review-empty",
+     "project-review-loading",
+     "shared-actions",
+     "shared-actions-approval",
+     "shared-actions-empty",
+     "shared-actions-error",
+     "shared-actions-log",
+     "shared-actions-run-failed",
+     "shared-actions-withdraw-dialog"
+    ]
+   },
+   {
+    "layers": "input 0%",
+    "pages": [
+     "shared-terminal-where-dialog"
+    ]
+   },
+   {
+    "layers": "3 x input 0%, pseudo::after 2%, pseudo::before 2%, span.context-ring 0%",
+    "pages": [
+     "project-board",
+     "project-board-empty"
+    ]
+   },
+   {
+    "layers": "3 x input 0%, div.rm-names 12%, div.rm-time 1%, span.context-ring 0%",
+    "pages": [
+     "project-board-roadmap"
+    ]
+   },
+   {
+    "layers": "2 x input 0%, span.context-ring 0%",
+    "pages": [
+     "project-board-archived",
+     "project-lead-chat-open-question",
+     "project-lead-chat-loading",
+     "project-lead-chat-machine-offline",
+     "project-import-progress-waiting-owner",
+     "project-agents-empty"
+    ]
+   },
+   {
+    "layers": "5 x input 0%, span.context-ring 0%",
+    "pages": [
+     "project-sprint-requests",
+     "project-questions",
+     "project-end-result-proposal"
+    ]
+   },
+   {
+    "layers": "2 x select.input 0%, 3 x input 0%, span.context-ring 0%",
+    "pages": [
+     "project-sprint-add-task"
+    ]
+   },
+   {
+    "layers": "span.context-ring 0%",
+    "pages": [
+     "project-agent",
+     "project-agent-no-task",
+     "project-lead-chat",
+     "project-lead-chat-permission-request",
+     "project-lead-chat-empty",
+     "project-questions-permission-request",
+     "project-questions-answered",
+     "project-questions-cancelled",
+     "project-questions-empty",
+     "shared-chats-conversation",
+     "project-end-result",
+     "project-finished",
+     "project-finished-unresolved",
+     "project-import-progress",
+     "project-import-progress-ending",
+     "project-import-progress-end-dialog",
+     "project-import-progress-complete",
+     "project-import-progress-partial",
+     "project-import-progress-needs-refresh",
+     "project-import-progress-preview-failure",
+     "project-import-progress-loading",
+     "project-import-progress-empty",
+     "project-deliverables",
+     "project-deliverables-approved",
+     "project-deliverables-retry-decision",
+     "repo-tests",
+     "shared-actions-triggers-dialog",
+     "repo-board-table",
+     "repo-tests-empty",
+     "repo-tests-proposals-budgets",
+     "repo-tests-reading",
+     "repo-tests-run-detail"
+    ]
+   },
+   {
+    "layers": "none",
+    "pages": [
+     "shared-chats-new-chat",
+     "project-import-products-closed",
+     "project-import-extras",
+     "project-import-extras-cell-panel",
+     "project-import-extras-reading",
+     "project-import-extras-failed",
+     "project-settings-general-code-dialog",
+     "repo-not-set-up-unknown-repository"
+    ]
+   },
+   {
+    "layers": "3 x input 0%, pseudo::before 0%, span.context-ring 0%",
+    "pages": [
+     "project-center",
+     "project-center-waiting",
+     "project-center-no-widgets",
+     "project-center-merge-waiting",
+     "project-center-loading"
+    ]
+   },
+   {
+    "layers": "div.archb-scroll 20%",
+    "pages": [
+     "project-import-discover"
+    ]
+   },
+   {
+    "layers": "div.archb-scroll 22%",
+    "pages": [
+     "project-import-discover-part-needs-decision",
+     "project-import-discover-incomplete",
+     "project-import-discover-done"
+    ]
+   },
+   {
+    "layers": "div.archb-scroll 8%, span.context-ring 0%",
+    "pages": [
+     "project-import-discover-lead-stopped"
+    ]
+   },
+   {
+    "layers": "2 x input.icp-input 0%, div.archb-scroll 26%",
+    "pages": [
+     "project-import-products"
+    ]
+   },
+   {
+    "layers": "4 x i 0%",
+    "pages": [
+     "project-import-extras-settled",
+     "project-import-extras-preview-refused"
+    ]
+   },
+   {
+    "layers": "pseudo::before 0%, span.context-ring 0%",
+    "pages": [
+     "repo-center",
+     "repo-center-no-widgets",
+     "repo-center-reading",
+     "repo-center-scan-failed"
+    ]
+   },
+   {
+    "layers": "pseudo::after 2%, pseudo::before 2%, span.context-ring 0%",
+    "pages": [
+     "repo-board",
+     "repo-board-empty"
+    ]
+   },
+   {
+    "layers": "P0-7-machine 1%, P0-7-project 1%, input 0%, span.context-ring 0%",
+    "pages": [
+     "repo-settings-models"
+    ]
+   },
+   {
+    "layers": "2 x select.select 1%, span.context-ring 0%",
+    "pages": [
+     "repo-settings-agent-files",
+     "repo-settings-agent-files-empty"
+    ]
+   },
+   {
+    "layers": "select.select 1%, span.context-ring 0%",
+    "pages": [
+     "repo-setup",
+     "repo-setup-error",
+     "repo-setup-reading"
+    ]
+   },
+   {
+    "layers": "3 x input 0%, dispatch-input-1 1%, dispatch-input-2 1%, span.context-ring 0%",
+    "pages": [
+     "shared-actions-run-dialog"
+    ]
+   },
+   {
+    "layers": "3 x input 0%, ps-machine 1%, span.context-ring 0%",
+    "pages": [
+     "project-settings-general"
+    ]
+   },
+   {
+    "layers": "ps-machine 0%, span.context-ring 0%",
+    "pages": [
+     "project-settings-general-delete-dialog"
+    ]
+   },
+   {
+    "layers": "2 x select.select 1%, input 0%, ps-lead-level 1%, ps-permission-leadMayPlan 1%, ps-permission-leadMayStart 1%, ps-sub 1%, span.context-ring 0%, and 2 more",
+    "pages": [
+     "project-settings-agents"
+    ]
+   },
+   {
+    "layers": "4 x input 0%, P0-8-machine 1%, span.context-ring 0%",
+    "pages": [
+     "project-settings-models"
+    ]
+   },
+   {
+    "layers": "3 x input 0%, select.input 0%, span.context-ring 0%, wf-check-action 1%, wf-full-run-action 1%",
+    "pages": [
+     "project-settings-workflow"
+    ]
+   },
+   {
+    "layers": "2 x select.select 1%, 4 x input 0%, span.context-ring 0%",
+    "pages": [
+     "project-settings-previews"
+    ]
+   },
+   {
+    "layers": "4 x input 0%, select.select 1%, span.context-ring 0%",
+    "pages": [
+     "project-settings-previews-empty"
+    ]
+   },
+   {
+    "layers": "2 x select.select 1%, 3 x input 0%, span.context-ring 0%",
+    "pages": [
+     "project-settings-agent-files",
+     "project-settings-agent-files-empty"
+    ]
+   },
+   {
+    "layers": "div.rm-names 13%, div.rm-time 1%, span.context-ring 0%",
+    "pages": [
+     "repo-board-roadmap"
+    ]
+   },
+   {
+    "layers": "pseudo::before 0%",
+    "pages": [
+     "repo-center-finish-setup",
+     "repo-center-importing",
+     "repo-center-no-agent",
+     "repo-center-start-import"
+    ]
+   },
+   {
+    "layers": "5 x select.select 0%, pseudo::before 0%, span.context-ring 0%",
+    "pages": [
+     "repo-center-pull-request-dialog"
+    ]
+   },
+   {
+    "layers": "select.select 0%",
+    "pages": [
+     "repo-not-set-up",
+     "repo-not-set-up-failed",
+     "repo-not-set-up-setting-up"
+    ]
+   },
+   {
+    "layers": "select.select 0%, span.context-ring 0%",
+    "pages": [
+     "repo-setup-remove-dialog"
+    ]
+   }
+  ]
+ }
+}

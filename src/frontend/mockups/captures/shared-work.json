@@ -1,0 +1,4276 @@
+[
+  {
+    "id": "shared-question-form",
+    "name": "QuestionForm",
+    "source_path": "src/client/ui/src/ui.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/thread.tsx",
+      "src/client/ui/src/screens/questions.tsx"
+    ],
+    "demo_click": "[data-state=\"full\"] label:first-of-type input[type=\"radio\"]",
+    "states": [
+      {
+        "name": "full-field",
+        "route": "/shared-question-form.html?theme=light#/home",
+        "selector": "[data-state=\"full\"] > form",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "answer1",
+            "value": "Beside the project"
+          },
+          {
+            "property": "note1",
+            "value": "· Keep the project visible."
+          },
+          {
+            "property": "answer2",
+            "value": "In its own page"
+          },
+          {
+            "property": "note2",
+            "value": "· Use the full width."
+          },
+          {
+            "property": "value",
+            "value": "Your own answer"
+          },
+          {
+            "property": "submit",
+            "value": "Send answer"
+          }
+        ]
+      },
+      {
+        "name": "full-dusk",
+        "route": "/shared-question-form.html?theme=dark#/home",
+        "selector": "[data-state=\"full\"] > form",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "answer1",
+            "value": "Beside the project"
+          },
+          {
+            "property": "note1",
+            "value": "· Keep the project visible."
+          },
+          {
+            "property": "answer2",
+            "value": "In its own page"
+          },
+          {
+            "property": "note2",
+            "value": "· Use the full width."
+          },
+          {
+            "property": "value",
+            "value": "Your own answer"
+          },
+          {
+            "property": "submit",
+            "value": "Send answer"
+          }
+        ]
+      },
+      {
+        "name": "compact-field",
+        "route": "/shared-question-form.html?theme=light#/home",
+        "selector": "[data-state=\"compact\"] > form",
+        "defaults": [
+          {
+            "property": "answer1",
+            "value": "Beside the project"
+          },
+          {
+            "property": "note1",
+            "value": "· Keep the project visible."
+          },
+          {
+            "property": "answer2",
+            "value": "In its own page"
+          },
+          {
+            "property": "note2",
+            "value": "· Use the full width."
+          },
+          {
+            "property": "value",
+            "value": "Your own answer"
+          },
+          {
+            "property": "submit",
+            "value": "Send answer"
+          }
+        ]
+      },
+      {
+        "name": "compact-dusk",
+        "route": "/shared-question-form.html?theme=dark#/home",
+        "selector": "[data-state=\"compact\"] > form",
+        "defaults": [
+          {
+            "property": "answer1",
+            "value": "Beside the project"
+          },
+          {
+            "property": "note1",
+            "value": "· Keep the project visible."
+          },
+          {
+            "property": "answer2",
+            "value": "In its own page"
+          },
+          {
+            "property": "note2",
+            "value": "· Use the full width."
+          },
+          {
+            "property": "value",
+            "value": "Your own answer"
+          },
+          {
+            "property": "submit",
+            "value": "Send answer"
+          }
+        ]
+      },
+      {
+        "name": "multiple-field",
+        "route": "/shared-question-form.html?theme=light#/home",
+        "selector": "[data-state=\"multiple\"] > form",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "answer1",
+            "value": "Beside the project"
+          },
+          {
+            "property": "note1",
+            "value": "· Keep the project visible."
+          },
+          {
+            "property": "answer2",
+            "value": "In its own page"
+          },
+          {
+            "property": "note2",
+            "value": "· Use the full width."
+          },
+          {
+            "property": "value",
+            "value": "Your own answer"
+          },
+          {
+            "property": "submit",
+            "value": "Send answer"
+          }
+        ]
+      },
+      {
+        "name": "multiple-dusk",
+        "route": "/shared-question-form.html?theme=dark#/home",
+        "selector": "[data-state=\"multiple\"] > form",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "answer1",
+            "value": "Beside the project"
+          },
+          {
+            "property": "note1",
+            "value": "· Keep the project visible."
+          },
+          {
+            "property": "answer2",
+            "value": "In its own page"
+          },
+          {
+            "property": "note2",
+            "value": "· Use the full width."
+          },
+          {
+            "property": "value",
+            "value": "Your own answer"
+          },
+          {
+            "property": "submit",
+            "value": "Send answer"
+          }
+        ]
+      },
+      {
+        "name": "recommended-field",
+        "route": "/shared-question-form.html?theme=light#/home",
+        "selector": "[data-state=\"recommended\"] > form",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "answer1",
+            "value": "Beside the project"
+          },
+          {
+            "property": "recommendation",
+            "value": "Recommended"
+          },
+          {
+            "property": "note1",
+            "value": "· Keep the project visible."
+          },
+          {
+            "property": "answer2",
+            "value": "In its own page"
+          },
+          {
+            "property": "note2",
+            "value": "· Use the full width."
+          },
+          {
+            "property": "value",
+            "value": "Your own answer"
+          },
+          {
+            "property": "submit",
+            "value": "Send answer"
+          }
+        ]
+      },
+      {
+        "name": "recommended-dusk",
+        "route": "/shared-question-form.html?theme=dark#/home",
+        "selector": "[data-state=\"recommended\"] > form",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "answer1",
+            "value": "Beside the project"
+          },
+          {
+            "property": "recommendation",
+            "value": "Recommended"
+          },
+          {
+            "property": "note1",
+            "value": "· Keep the project visible."
+          },
+          {
+            "property": "answer2",
+            "value": "In its own page"
+          },
+          {
+            "property": "note2",
+            "value": "· Use the full width."
+          },
+          {
+            "property": "value",
+            "value": "Your own answer"
+          },
+          {
+            "property": "submit",
+            "value": "Send answer"
+          }
+        ]
+      },
+      {
+        "name": "products-field",
+        "route": "/shared-question-form.html?theme=light#/home",
+        "selector": "[data-state=\"products\"] > form",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "answer1",
+            "value": "Beside the project"
+          },
+          {
+            "property": "note1",
+            "value": "· Keep the project visible."
+          },
+          {
+            "property": "answer2",
+            "value": "In its own page"
+          },
+          {
+            "property": "note2",
+            "value": "· Use the full width."
+          },
+          {
+            "property": "value",
+            "value": "Your own answer"
+          },
+          {
+            "property": "submit",
+            "value": "Send answer"
+          },
+          {
+            "property": "none",
+            "value": "None of these"
+          }
+        ]
+      },
+      {
+        "name": "products-dusk",
+        "route": "/shared-question-form.html?theme=dark#/home",
+        "selector": "[data-state=\"products\"] > form",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "answer1",
+            "value": "Beside the project"
+          },
+          {
+            "property": "note1",
+            "value": "· Keep the project visible."
+          },
+          {
+            "property": "answer2",
+            "value": "In its own page"
+          },
+          {
+            "property": "note2",
+            "value": "· Use the full width."
+          },
+          {
+            "property": "value",
+            "value": "Your own answer"
+          },
+          {
+            "property": "submit",
+            "value": "Send answer"
+          },
+          {
+            "property": "none",
+            "value": "None of these"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shared-brief-card",
+    "name": "BriefCard",
+    "source_path": "src/client/ui/src/ui.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/thread.tsx"
+    ],
+    "demo_click": "[data-state=\"open\"] button[aria-expanded]",
+    "states": [
+      {
+        "name": "open-field",
+        "route": "/shared-brief-card.html?theme=light#/home",
+        "selector": "[data-state=\"open\"] > section.req",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "time",
+            "value": "1 min"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "answer1",
+            "value": "Beside the project"
+          },
+          {
+            "property": "recommendation",
+            "value": "Recommended"
+          },
+          {
+            "property": "note1",
+            "value": "· Keep the project visible."
+          },
+          {
+            "property": "answer2",
+            "value": "In its own page"
+          },
+          {
+            "property": "note2",
+            "value": "· Use the full width."
+          },
+          {
+            "property": "value",
+            "value": "Your own answer"
+          },
+          {
+            "property": "submit",
+            "value": "Send answer"
+          },
+          {
+            "property": "details",
+            "value": "Details"
+          }
+        ]
+      },
+      {
+        "name": "open-dusk",
+        "route": "/shared-brief-card.html?theme=dark#/home",
+        "selector": "[data-state=\"open\"] > section.req",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "time",
+            "value": "1 min"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "answer1",
+            "value": "Beside the project"
+          },
+          {
+            "property": "recommendation",
+            "value": "Recommended"
+          },
+          {
+            "property": "note1",
+            "value": "· Keep the project visible."
+          },
+          {
+            "property": "answer2",
+            "value": "In its own page"
+          },
+          {
+            "property": "note2",
+            "value": "· Use the full width."
+          },
+          {
+            "property": "value",
+            "value": "Your own answer"
+          },
+          {
+            "property": "submit",
+            "value": "Send answer"
+          },
+          {
+            "property": "details",
+            "value": "Details"
+          }
+        ]
+      },
+      {
+        "name": "answered-field",
+        "route": "/shared-brief-card.html?theme=light#/home",
+        "selector": "[data-state=\"answered\"] > section.req",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "time",
+            "value": "08:59"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "feedback",
+            "value": "Answer submitted. Delivery to the agent is unconfirmed."
+          },
+          {
+            "property": "answeredLabel",
+            "value": "Answered at"
+          },
+          {
+            "property": "answeredTime",
+            "value": "08:59"
+          },
+          {
+            "property": "outcome",
+            "value": "Accepted"
+          },
+          {
+            "property": "answer",
+            "value": "Beside the project"
+          },
+          {
+            "property": "details",
+            "value": "Details"
+          }
+        ]
+      },
+      {
+        "name": "answered-dusk",
+        "route": "/shared-brief-card.html?theme=dark#/home",
+        "selector": "[data-state=\"answered\"] > section.req",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "time",
+            "value": "08:59"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "feedback",
+            "value": "Answer submitted. Delivery to the agent is unconfirmed."
+          },
+          {
+            "property": "answeredLabel",
+            "value": "Answered at"
+          },
+          {
+            "property": "answeredTime",
+            "value": "08:59"
+          },
+          {
+            "property": "outcome",
+            "value": "Accepted"
+          },
+          {
+            "property": "answer",
+            "value": "Beside the project"
+          },
+          {
+            "property": "details",
+            "value": "Details"
+          }
+        ]
+      },
+      {
+        "name": "cancelled-field",
+        "route": "/shared-brief-card.html?theme=light#/home",
+        "selector": "[data-state=\"cancelled\"] > section.req",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "time",
+            "value": "08:59"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "answeredLabel",
+            "value": "Answered at"
+          },
+          {
+            "property": "answeredTime",
+            "value": "08:59"
+          },
+          {
+            "property": "outcome",
+            "value": "Cancelled"
+          },
+          {
+            "property": "details",
+            "value": "Details"
+          }
+        ]
+      },
+      {
+        "name": "cancelled-dusk",
+        "route": "/shared-brief-card.html?theme=dark#/home",
+        "selector": "[data-state=\"cancelled\"] > section.req",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "time",
+            "value": "08:59"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "answeredLabel",
+            "value": "Answered at"
+          },
+          {
+            "property": "answeredTime",
+            "value": "08:59"
+          },
+          {
+            "property": "outcome",
+            "value": "Cancelled"
+          },
+          {
+            "property": "details",
+            "value": "Details"
+          }
+        ]
+      },
+      {
+        "name": "expanded-open-field",
+        "route": "/shared-brief-card.html?theme=light#/home",
+        "selector": "[data-state=\"open\"] > section.req",
+        "clicks": [
+          "[data-state=\"open\"] button[aria-expanded]"
+        ],
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "time",
+            "value": "1 min"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "answer1",
+            "value": "Beside the project"
+          },
+          {
+            "property": "recommendation",
+            "value": "Recommended"
+          },
+          {
+            "property": "note1",
+            "value": "· Keep the project visible."
+          },
+          {
+            "property": "answer2",
+            "value": "In its own page"
+          },
+          {
+            "property": "note2",
+            "value": "· Use the full width."
+          },
+          {
+            "property": "value",
+            "value": "Your own answer"
+          },
+          {
+            "property": "submit",
+            "value": "Send answer"
+          },
+          {
+            "property": "rationaleLabel",
+            "value": "RATIONALE"
+          },
+          {
+            "property": "rationale",
+            "value": "The sample project stays visible while the thread is read."
+          },
+          {
+            "property": "referencesLabel",
+            "value": "REFERENCES"
+          },
+          {
+            "property": "referenceNumber1",
+            "value": "[1]"
+          },
+          {
+            "property": "reference1",
+            "value": "src/sample/thread.tsx"
+          },
+          {
+            "property": "referenceNumber2",
+            "value": "[2]"
+          },
+          {
+            "property": "reference2",
+            "value": "sample/layout-notes.md"
+          },
+          {
+            "property": "details",
+            "value": "Hide details"
+          }
+        ]
+      },
+      {
+        "name": "expanded-open-dusk",
+        "route": "/shared-brief-card.html?theme=dark#/home",
+        "selector": "[data-state=\"open\"] > section.req",
+        "clicks": [
+          "[data-state=\"open\"] button[aria-expanded]"
+        ],
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "time",
+            "value": "1 min"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "answer1",
+            "value": "Beside the project"
+          },
+          {
+            "property": "recommendation",
+            "value": "Recommended"
+          },
+          {
+            "property": "note1",
+            "value": "· Keep the project visible."
+          },
+          {
+            "property": "answer2",
+            "value": "In its own page"
+          },
+          {
+            "property": "note2",
+            "value": "· Use the full width."
+          },
+          {
+            "property": "value",
+            "value": "Your own answer"
+          },
+          {
+            "property": "submit",
+            "value": "Send answer"
+          },
+          {
+            "property": "rationaleLabel",
+            "value": "RATIONALE"
+          },
+          {
+            "property": "rationale",
+            "value": "The sample project stays visible while the thread is read."
+          },
+          {
+            "property": "referencesLabel",
+            "value": "REFERENCES"
+          },
+          {
+            "property": "referenceNumber1",
+            "value": "[1]"
+          },
+          {
+            "property": "reference1",
+            "value": "src/sample/thread.tsx"
+          },
+          {
+            "property": "referenceNumber2",
+            "value": "[2]"
+          },
+          {
+            "property": "reference2",
+            "value": "sample/layout-notes.md"
+          },
+          {
+            "property": "details",
+            "value": "Hide details"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shared-merge-facts",
+    "name": "MergeFacts",
+    "source_path": "src/client/ui/src/ui.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/screens/git.tsx"
+    ],
+    "demo_click": "#evidence",
+    "states": [
+      {
+        "name": "clean-field",
+        "route": "/shared-merge-facts.html?theme=light#/home",
+        "selector": "[data-state=\"clean\"] > dl",
+        "defaults": [
+          {
+            "property": "testsLabel",
+            "value": "Tests"
+          },
+          {
+            "property": "tests",
+            "value": "Passed"
+          },
+          {
+            "property": "testsNote",
+            "value": "Sample checks"
+          },
+          {
+            "property": "reviewLabel",
+            "value": "Review"
+          },
+          {
+            "property": "review",
+            "value": "Clean"
+          },
+          {
+            "property": "reviewNote",
+            "value": "Sample review"
+          },
+          {
+            "property": "changesLabel",
+            "value": "Changes"
+          },
+          {
+            "property": "changes",
+            "value": "2 commits · 3 files"
+          },
+          {
+            "property": "added",
+            "value": "+42"
+          },
+          {
+            "property": "removed",
+            "value": "−8"
+          },
+          {
+            "property": "target",
+            "value": "Into main"
+          },
+          {
+            "property": "conflicts",
+            "value": "No conflicts"
+          },
+          {
+            "property": "source",
+            "value": "demo/layout"
+          }
+        ]
+      },
+      {
+        "name": "clean-dusk",
+        "route": "/shared-merge-facts.html?theme=dark#/home",
+        "selector": "[data-state=\"clean\"] > dl",
+        "defaults": [
+          {
+            "property": "testsLabel",
+            "value": "Tests"
+          },
+          {
+            "property": "tests",
+            "value": "Passed"
+          },
+          {
+            "property": "testsNote",
+            "value": "Sample checks"
+          },
+          {
+            "property": "reviewLabel",
+            "value": "Review"
+          },
+          {
+            "property": "review",
+            "value": "Clean"
+          },
+          {
+            "property": "reviewNote",
+            "value": "Sample review"
+          },
+          {
+            "property": "changesLabel",
+            "value": "Changes"
+          },
+          {
+            "property": "changes",
+            "value": "2 commits · 3 files"
+          },
+          {
+            "property": "added",
+            "value": "+42"
+          },
+          {
+            "property": "removed",
+            "value": "−8"
+          },
+          {
+            "property": "target",
+            "value": "Into main"
+          },
+          {
+            "property": "conflicts",
+            "value": "No conflicts"
+          },
+          {
+            "property": "source",
+            "value": "demo/layout"
+          }
+        ]
+      },
+      {
+        "name": "conflicts-field",
+        "route": "/shared-merge-facts.html?theme=light#/home",
+        "selector": "[data-state=\"conflicts\"] > dl",
+        "defaults": [
+          {
+            "property": "testsLabel",
+            "value": "Tests"
+          },
+          {
+            "property": "tests",
+            "value": "Not run"
+          },
+          {
+            "property": "testsNote",
+            "value": "Sample checks"
+          },
+          {
+            "property": "reviewLabel",
+            "value": "Review"
+          },
+          {
+            "property": "review",
+            "value": "Not finished"
+          },
+          {
+            "property": "reviewNote",
+            "value": "Sample review"
+          },
+          {
+            "property": "changesLabel",
+            "value": "Changes"
+          },
+          {
+            "property": "changes",
+            "value": "2 commits · 3 files"
+          },
+          {
+            "property": "added",
+            "value": "+42"
+          },
+          {
+            "property": "removed",
+            "value": "−8"
+          },
+          {
+            "property": "target",
+            "value": "Into main"
+          },
+          {
+            "property": "conflicts",
+            "value": "2 conflicts"
+          },
+          {
+            "property": "source",
+            "value": "demo/layout"
+          }
+        ]
+      },
+      {
+        "name": "conflicts-dusk",
+        "route": "/shared-merge-facts.html?theme=dark#/home",
+        "selector": "[data-state=\"conflicts\"] > dl",
+        "defaults": [
+          {
+            "property": "testsLabel",
+            "value": "Tests"
+          },
+          {
+            "property": "tests",
+            "value": "Not run"
+          },
+          {
+            "property": "testsNote",
+            "value": "Sample checks"
+          },
+          {
+            "property": "reviewLabel",
+            "value": "Review"
+          },
+          {
+            "property": "review",
+            "value": "Not finished"
+          },
+          {
+            "property": "reviewNote",
+            "value": "Sample review"
+          },
+          {
+            "property": "changesLabel",
+            "value": "Changes"
+          },
+          {
+            "property": "changes",
+            "value": "2 commits · 3 files"
+          },
+          {
+            "property": "added",
+            "value": "+42"
+          },
+          {
+            "property": "removed",
+            "value": "−8"
+          },
+          {
+            "property": "target",
+            "value": "Into main"
+          },
+          {
+            "property": "conflicts",
+            "value": "2 conflicts"
+          },
+          {
+            "property": "source",
+            "value": "demo/layout"
+          }
+        ]
+      },
+      {
+        "name": "unchecked-field",
+        "route": "/shared-merge-facts.html?theme=light#/home",
+        "selector": "[data-state=\"unchecked\"] > dl",
+        "defaults": [
+          {
+            "property": "testsLabel",
+            "value": "Tests"
+          },
+          {
+            "property": "tests",
+            "value": "Not run"
+          },
+          {
+            "property": "testsNote",
+            "value": "Sample checks"
+          },
+          {
+            "property": "reviewLabel",
+            "value": "Review"
+          },
+          {
+            "property": "review",
+            "value": "Not finished"
+          },
+          {
+            "property": "reviewNote",
+            "value": "Sample review"
+          },
+          {
+            "property": "changesLabel",
+            "value": "Changes"
+          },
+          {
+            "property": "changes",
+            "value": "2 commits · 3 files"
+          },
+          {
+            "property": "added",
+            "value": "+42"
+          },
+          {
+            "property": "removed",
+            "value": "−8"
+          },
+          {
+            "property": "target",
+            "value": "Into main"
+          },
+          {
+            "property": "conflicts",
+            "value": "Not checked"
+          },
+          {
+            "property": "source",
+            "value": "demo/layout"
+          }
+        ]
+      },
+      {
+        "name": "unchecked-dusk",
+        "route": "/shared-merge-facts.html?theme=dark#/home",
+        "selector": "[data-state=\"unchecked\"] > dl",
+        "defaults": [
+          {
+            "property": "testsLabel",
+            "value": "Tests"
+          },
+          {
+            "property": "tests",
+            "value": "Not run"
+          },
+          {
+            "property": "testsNote",
+            "value": "Sample checks"
+          },
+          {
+            "property": "reviewLabel",
+            "value": "Review"
+          },
+          {
+            "property": "review",
+            "value": "Not finished"
+          },
+          {
+            "property": "reviewNote",
+            "value": "Sample review"
+          },
+          {
+            "property": "changesLabel",
+            "value": "Changes"
+          },
+          {
+            "property": "changes",
+            "value": "2 commits · 3 files"
+          },
+          {
+            "property": "added",
+            "value": "+42"
+          },
+          {
+            "property": "removed",
+            "value": "−8"
+          },
+          {
+            "property": "target",
+            "value": "Into main"
+          },
+          {
+            "property": "conflicts",
+            "value": "Not checked"
+          },
+          {
+            "property": "source",
+            "value": "demo/layout"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shared-context-meter",
+    "name": "ContextMeter",
+    "source_path": "src/client/ui/src/ui.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/screens/chat.tsx"
+    ],
+    "demo_click": "[data-state=\"normal\"] > button",
+    "states": [
+      {
+        "name": "pending-field",
+        "route": "/shared-context-meter.html?theme=light#/home",
+        "selector": "[data-state=\"pending\"] > button",
+        "defaults": [
+          {
+            "property": "label",
+            "value": "Context"
+          },
+          {
+            "property": "count",
+            "value": "—"
+          }
+        ]
+      },
+      {
+        "name": "pending-dusk",
+        "route": "/shared-context-meter.html?theme=dark#/home",
+        "selector": "[data-state=\"pending\"] > button",
+        "defaults": [
+          {
+            "property": "label",
+            "value": "Context"
+          },
+          {
+            "property": "count",
+            "value": "—"
+          }
+        ]
+      },
+      {
+        "name": "normal-field",
+        "route": "/shared-context-meter.html?theme=light#/home",
+        "selector": "[data-state=\"normal\"] > button",
+        "defaults": [
+          {
+            "property": "label",
+            "value": "Context"
+          },
+          {
+            "property": "usage",
+            "value": "32K / 100K ·"
+          },
+          {
+            "property": "count",
+            "value": "32%"
+          }
+        ]
+      },
+      {
+        "name": "normal-dusk",
+        "route": "/shared-context-meter.html?theme=dark#/home",
+        "selector": "[data-state=\"normal\"] > button",
+        "defaults": [
+          {
+            "property": "label",
+            "value": "Context"
+          },
+          {
+            "property": "usage",
+            "value": "32K / 100K ·"
+          },
+          {
+            "property": "count",
+            "value": "32%"
+          }
+        ]
+      },
+      {
+        "name": "warning-field",
+        "route": "/shared-context-meter.html?theme=light#/home",
+        "selector": "[data-state=\"warning\"] > button",
+        "defaults": [
+          {
+            "property": "label",
+            "value": "Context"
+          },
+          {
+            "property": "usage",
+            "value": "92K / 100K ·"
+          },
+          {
+            "property": "count",
+            "value": "92%"
+          }
+        ]
+      },
+      {
+        "name": "warning-dusk",
+        "route": "/shared-context-meter.html?theme=dark#/home",
+        "selector": "[data-state=\"warning\"] > button",
+        "defaults": [
+          {
+            "property": "label",
+            "value": "Context"
+          },
+          {
+            "property": "usage",
+            "value": "92K / 100K ·"
+          },
+          {
+            "property": "count",
+            "value": "92%"
+          }
+        ]
+      },
+      {
+        "name": "target-field",
+        "route": "/shared-context-meter.html?theme=light#/home",
+        "selector": "[data-state=\"target\"] > button",
+        "defaults": [
+          {
+            "property": "label",
+            "value": "Context"
+          },
+          {
+            "property": "usage",
+            "value": "65K / 80K ·"
+          },
+          {
+            "property": "count",
+            "value": "81%"
+          }
+        ]
+      },
+      {
+        "name": "target-dusk",
+        "route": "/shared-context-meter.html?theme=dark#/home",
+        "selector": "[data-state=\"target\"] > button",
+        "defaults": [
+          {
+            "property": "label",
+            "value": "Context"
+          },
+          {
+            "property": "usage",
+            "value": "65K / 80K ·"
+          },
+          {
+            "property": "count",
+            "value": "81%"
+          }
+        ]
+      },
+      {
+        "name": "expanded-normal-field",
+        "route": "/shared-context-meter.html?theme=light#/home",
+        "selector": "[data-state=\"normal\"] .dialog",
+        "clicks": [
+          "[data-state=\"normal\"] > button"
+        ],
+        "defaults": [
+          {
+            "property": "agent",
+            "value": "Sample lead"
+          },
+          {
+            "property": "title",
+            "value": "Context usage"
+          },
+          {
+            "property": "usage",
+            "value": "32,000 / 100,000 tokens · 32%"
+          },
+          {
+            "property": "remaining",
+            "value": "68,000 tokens left in the model window"
+          },
+          {
+            "property": "window",
+            "value": "32% of model window · 100,000 tokens"
+          },
+          {
+            "property": "note",
+            "value": "The harness manages automatic compaction."
+          },
+          {
+            "property": "close",
+            "value": "Close"
+          }
+        ]
+      },
+      {
+        "name": "expanded-normal-dusk",
+        "route": "/shared-context-meter.html?theme=dark#/home",
+        "selector": "[data-state=\"normal\"] .dialog",
+        "clicks": [
+          "[data-state=\"normal\"] > button"
+        ],
+        "defaults": [
+          {
+            "property": "agent",
+            "value": "Sample lead"
+          },
+          {
+            "property": "title",
+            "value": "Context usage"
+          },
+          {
+            "property": "usage",
+            "value": "32,000 / 100,000 tokens · 32%"
+          },
+          {
+            "property": "remaining",
+            "value": "68,000 tokens left in the model window"
+          },
+          {
+            "property": "window",
+            "value": "32% of model window · 100,000 tokens"
+          },
+          {
+            "property": "note",
+            "value": "The harness manages automatic compaction."
+          },
+          {
+            "property": "close",
+            "value": "Close"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shared-workflow-stepper",
+    "name": "WorkflowStepper",
+    "source_path": "src/client/ui/src/screens/workflows/stepper.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/screens/service.tsx",
+      "src/client/ui/src/screens/import-center/extras-parts.tsx",
+      "src/client/ui/src/screens/workflows/loop-settings.tsx"
+    ],
+    "demo_click": "[data-state=\"normal\"] button:last-of-type",
+    "states": [
+      {
+        "name": "normal-field",
+        "route": "/shared-workflow-stepper.html?theme=light#/home",
+        "selector": "[data-state=\"normal\"] > div",
+        "defaults": [
+          {
+            "property": "count",
+            "value": "3"
+          },
+          {
+            "property": "label",
+            "value": "builders"
+          }
+        ]
+      },
+      {
+        "name": "normal-dusk",
+        "route": "/shared-workflow-stepper.html?theme=dark#/home",
+        "selector": "[data-state=\"normal\"] > div",
+        "defaults": [
+          {
+            "property": "count",
+            "value": "3"
+          },
+          {
+            "property": "label",
+            "value": "builders"
+          }
+        ]
+      },
+      {
+        "name": "minimum-field",
+        "route": "/shared-workflow-stepper.html?theme=light#/home",
+        "selector": "[data-state=\"minimum\"] > div",
+        "defaults": [
+          {
+            "property": "count",
+            "value": "1"
+          },
+          {
+            "property": "label",
+            "value": "builders"
+          }
+        ]
+      },
+      {
+        "name": "minimum-dusk",
+        "route": "/shared-workflow-stepper.html?theme=dark#/home",
+        "selector": "[data-state=\"minimum\"] > div",
+        "defaults": [
+          {
+            "property": "count",
+            "value": "1"
+          },
+          {
+            "property": "label",
+            "value": "builders"
+          }
+        ]
+      },
+      {
+        "name": "maximum-field",
+        "route": "/shared-workflow-stepper.html?theme=light#/home",
+        "selector": "[data-state=\"maximum\"] > div",
+        "defaults": [
+          {
+            "property": "count",
+            "value": "5"
+          },
+          {
+            "property": "label",
+            "value": "builders"
+          }
+        ]
+      },
+      {
+        "name": "maximum-dusk",
+        "route": "/shared-workflow-stepper.html?theme=dark#/home",
+        "selector": "[data-state=\"maximum\"] > div",
+        "defaults": [
+          {
+            "property": "count",
+            "value": "5"
+          },
+          {
+            "property": "label",
+            "value": "builders"
+          }
+        ]
+      },
+      {
+        "name": "unset-field",
+        "route": "/shared-workflow-stepper.html?theme=light#/home",
+        "selector": "[data-state=\"unset\"] > div",
+        "defaults": [
+          {
+            "property": "count",
+            "value": "—"
+          },
+          {
+            "property": "label",
+            "value": "builders"
+          }
+        ]
+      },
+      {
+        "name": "unset-dusk",
+        "route": "/shared-workflow-stepper.html?theme=dark#/home",
+        "selector": "[data-state=\"unset\"] > div",
+        "defaults": [
+          {
+            "property": "count",
+            "value": "—"
+          },
+          {
+            "property": "label",
+            "value": "builders"
+          }
+        ]
+      },
+      {
+        "name": "disabled-field",
+        "route": "/shared-workflow-stepper.html?theme=light#/home",
+        "selector": "[data-state=\"disabled\"] > div",
+        "defaults": [
+          {
+            "property": "count",
+            "value": "3"
+          },
+          {
+            "property": "label",
+            "value": "builders"
+          }
+        ]
+      },
+      {
+        "name": "disabled-dusk",
+        "route": "/shared-workflow-stepper.html?theme=dark#/home",
+        "selector": "[data-state=\"disabled\"] > div",
+        "defaults": [
+          {
+            "property": "count",
+            "value": "3"
+          },
+          {
+            "property": "label",
+            "value": "builders"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shared-approval-roles",
+    "name": "ApprovalRoles",
+    "source_path": "src/client/ui/src/screens/tests.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/screens/add-runner.tsx",
+      "src/client/ui/src/screens/service.tsx",
+      "src/client/ui/src/screens/computers.tsx"
+    ],
+    "demo_click": "[data-state=\"enabled\"] button[aria-label=\"Agents\"]",
+    "states": [
+      {
+        "name": "enabled-field",
+        "route": "/shared-approval-roles.html?theme=light#/home",
+        "selector": "[data-state=\"enabled\"] > span",
+        "defaults": [
+          {
+            "property": "agents",
+            "value": "Agents"
+          },
+          {
+            "property": "tests",
+            "value": "Tests"
+          },
+          {
+            "property": "preview",
+            "value": "Preview"
+          }
+        ]
+      },
+      {
+        "name": "enabled-dusk",
+        "route": "/shared-approval-roles.html?theme=dark#/home",
+        "selector": "[data-state=\"enabled\"] > span",
+        "defaults": [
+          {
+            "property": "agents",
+            "value": "Agents"
+          },
+          {
+            "property": "tests",
+            "value": "Tests"
+          },
+          {
+            "property": "preview",
+            "value": "Preview"
+          }
+        ]
+      },
+      {
+        "name": "off-field",
+        "route": "/shared-approval-roles.html?theme=light#/home",
+        "selector": "[data-state=\"off\"] > span",
+        "defaults": [
+          {
+            "property": "agents",
+            "value": "Agents"
+          },
+          {
+            "property": "tests",
+            "value": "Tests"
+          },
+          {
+            "property": "preview",
+            "value": "Preview"
+          }
+        ]
+      },
+      {
+        "name": "off-dusk",
+        "route": "/shared-approval-roles.html?theme=dark#/home",
+        "selector": "[data-state=\"off\"] > span",
+        "defaults": [
+          {
+            "property": "agents",
+            "value": "Agents"
+          },
+          {
+            "property": "tests",
+            "value": "Tests"
+          },
+          {
+            "property": "preview",
+            "value": "Preview"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shared-main-branch",
+    "name": "MainBranch",
+    "source_path": "src/client/ui/src/screens/main-branch.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/screens/service.tsx",
+      "src/client/ui/src/screens/center.tsx"
+    ],
+    "demo_click": "[data-state=\"current\"] button",
+    "states": [
+      {
+        "name": "current-field",
+        "route": "/shared-main-branch.html?theme=light#/home",
+        "selector": "[data-state=\"current\"] > span",
+        "defaults": [
+          {
+            "property": "value",
+            "value": "master"
+          },
+          {
+            "property": "edit",
+            "value": "Change the main branch"
+          }
+        ]
+      },
+      {
+        "name": "current-dusk",
+        "route": "/shared-main-branch.html?theme=dark#/home",
+        "selector": "[data-state=\"current\"] > span",
+        "defaults": [
+          {
+            "property": "value",
+            "value": "master"
+          },
+          {
+            "property": "edit",
+            "value": "Change the main branch"
+          }
+        ]
+      },
+      {
+        "name": "editing-field",
+        "route": "/shared-main-branch.html?theme=light#/home",
+        "selector": "[data-state=\"current\"] > span",
+        "clicks": [
+          "[data-state=\"current\"] button"
+        ],
+        "defaults": [
+          {
+            "property": "value",
+            "value": "master"
+          },
+          {
+            "property": "save",
+            "value": "Make master the main branch"
+          },
+          {
+            "property": "cancel",
+            "value": "Cancel"
+          }
+        ]
+      },
+      {
+        "name": "editing-dusk",
+        "route": "/shared-main-branch.html?theme=dark#/home",
+        "selector": "[data-state=\"current\"] > span",
+        "clicks": [
+          "[data-state=\"current\"] button"
+        ],
+        "defaults": [
+          {
+            "property": "value",
+            "value": "master"
+          },
+          {
+            "property": "save",
+            "value": "Make master the main branch"
+          },
+          {
+            "property": "cancel",
+            "value": "Cancel"
+          }
+        ]
+      },
+      {
+        "name": "disabled-field",
+        "route": "/shared-main-branch.html?theme=light#/home",
+        "selector": "[data-state=\"disabled\"] > span",
+        "defaults": [
+          {
+            "property": "value",
+            "value": "master"
+          },
+          {
+            "property": "edit",
+            "value": "Change the main branch"
+          }
+        ]
+      },
+      {
+        "name": "disabled-dusk",
+        "route": "/shared-main-branch.html?theme=dark#/home",
+        "selector": "[data-state=\"disabled\"] > span",
+        "defaults": [
+          {
+            "property": "value",
+            "value": "master"
+          },
+          {
+            "property": "edit",
+            "value": "Change the main branch"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shared-studio-triggers",
+    "name": "StudioTriggers",
+    "source_path": "src/client/ui/src/screens/studio-triggers.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/screens/workflow.tsx",
+      "src/client/ui/src/screens/start-import.tsx",
+      "src/client/ui/src/screens/repository-import.tsx"
+    ],
+    "demo_click": "[data-state=\"staged\"] button:last-of-type",
+    "states": [
+      {
+        "name": "staged-field",
+        "route": "/shared-studio-triggers.html?theme=light#/home",
+        "selector": "[data-state=\"staged\"] > fieldset",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Studio triggers"
+          },
+          {
+            "property": "revision",
+            "value": "main · abcdef123456"
+          },
+          {
+            "property": "add",
+            "value": "Add trigger"
+          }
+        ]
+      },
+      {
+        "name": "staged-dusk",
+        "route": "/shared-studio-triggers.html?theme=dark#/home",
+        "selector": "[data-state=\"staged\"] > fieldset",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Studio triggers"
+          },
+          {
+            "property": "revision",
+            "value": "main · abcdef123456"
+          },
+          {
+            "property": "add",
+            "value": "Add trigger"
+          }
+        ]
+      },
+      {
+        "name": "disabled-field",
+        "route": "/shared-studio-triggers.html?theme=light#/home",
+        "selector": "[data-state=\"disabled\"] > fieldset",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Studio triggers"
+          },
+          {
+            "property": "revision",
+            "value": "main · abcdef123456"
+          },
+          {
+            "property": "add",
+            "value": "Add trigger"
+          }
+        ]
+      },
+      {
+        "name": "disabled-dusk",
+        "route": "/shared-studio-triggers.html?theme=dark#/home",
+        "selector": "[data-state=\"disabled\"] > fieldset",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Studio triggers"
+          },
+          {
+            "property": "revision",
+            "value": "main · abcdef123456"
+          },
+          {
+            "property": "add",
+            "value": "Add trigger"
+          }
+        ]
+      },
+      {
+        "name": "missing-field",
+        "route": "/shared-studio-triggers.html?theme=light#/home",
+        "selector": "[data-state=\"missing\"] > fieldset",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Studio triggers"
+          },
+          {
+            "property": "revision",
+            "value": "main · abcdef123456"
+          },
+          {
+            "property": "event1",
+            "value": "Task completed"
+          },
+          {
+            "property": "workflow1",
+            "value": "missing.json"
+          },
+          {
+            "property": "remove1",
+            "value": "Remove"
+          },
+          {
+            "property": "status1",
+            "value": "Missing or renamed workflow"
+          },
+          {
+            "property": "add",
+            "value": "Add trigger"
+          }
+        ]
+      },
+      {
+        "name": "missing-dusk",
+        "route": "/shared-studio-triggers.html?theme=dark#/home",
+        "selector": "[data-state=\"missing\"] > fieldset",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Studio triggers"
+          },
+          {
+            "property": "revision",
+            "value": "main · abcdef123456"
+          },
+          {
+            "property": "event1",
+            "value": "Task completed"
+          },
+          {
+            "property": "workflow1",
+            "value": "missing.json"
+          },
+          {
+            "property": "remove1",
+            "value": "Remove"
+          },
+          {
+            "property": "status1",
+            "value": "Missing or renamed workflow"
+          },
+          {
+            "property": "add",
+            "value": "Add trigger"
+          }
+        ]
+      },
+      {
+        "name": "empty-field",
+        "route": "/shared-studio-triggers.html?theme=light#/home",
+        "selector": "[data-state=\"empty\"] > p",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "No workflows or Studio triggers at this revision"
+          }
+        ]
+      },
+      {
+        "name": "empty-dusk",
+        "route": "/shared-studio-triggers.html?theme=dark#/home",
+        "selector": "[data-state=\"empty\"] > p",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "No workflows or Studio triggers at this revision"
+          }
+        ]
+      },
+      {
+        "name": "approve-field",
+        "route": "/shared-studio-triggers.html?theme=light#/home",
+        "selector": "[data-state=\"approve\"] > fieldset",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Studio triggers"
+          },
+          {
+            "property": "revision",
+            "value": "main · abcdef123456"
+          },
+          {
+            "property": "event1",
+            "value": "Task completed"
+          },
+          {
+            "property": "workflow1",
+            "value": ".lgtm/workflows/sample.json"
+          },
+          {
+            "property": "remove1",
+            "value": "Remove"
+          },
+          {
+            "property": "status1",
+            "value": "In ac tiv e"
+          },
+          {
+            "property": "approve1",
+            "value": "Approve trigger"
+          },
+          {
+            "property": "add",
+            "value": "Add trigger"
+          }
+        ]
+      },
+      {
+        "name": "approve-dusk",
+        "route": "/shared-studio-triggers.html?theme=dark#/home",
+        "selector": "[data-state=\"approve\"] > fieldset",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Studio triggers"
+          },
+          {
+            "property": "revision",
+            "value": "main · abcdef123456"
+          },
+          {
+            "property": "event1",
+            "value": "Task completed"
+          },
+          {
+            "property": "workflow1",
+            "value": ".lgtm/workflows/sample.json"
+          },
+          {
+            "property": "remove1",
+            "value": "Remove"
+          },
+          {
+            "property": "status1",
+            "value": "In ac tiv e"
+          },
+          {
+            "property": "approve1",
+            "value": "Approve trigger"
+          },
+          {
+            "property": "add",
+            "value": "Add trigger"
+          }
+        ]
+      },
+      {
+        "name": "locked-field",
+        "route": "/shared-studio-triggers.html?theme=light#/home",
+        "selector": "[data-state=\"locked\"] > fieldset",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Studio triggers"
+          },
+          {
+            "property": "revision",
+            "value": "main · abcdef123456"
+          },
+          {
+            "property": "locked",
+            "value": "Editing requires a clean main branch"
+          },
+          {
+            "property": "event1",
+            "value": "Task completed"
+          },
+          {
+            "property": "workflow1",
+            "value": ".lgtm/workflows/sample.json"
+          },
+          {
+            "property": "remove1",
+            "value": "Remove"
+          },
+          {
+            "property": "status1",
+            "value": "In ac tiv e"
+          },
+          {
+            "property": "approve1",
+            "value": "Approve trigger"
+          },
+          {
+            "property": "add",
+            "value": "Add trigger"
+          }
+        ]
+      },
+      {
+        "name": "locked-dusk",
+        "route": "/shared-studio-triggers.html?theme=dark#/home",
+        "selector": "[data-state=\"locked\"] > fieldset",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Studio triggers"
+          },
+          {
+            "property": "revision",
+            "value": "main · abcdef123456"
+          },
+          {
+            "property": "locked",
+            "value": "Editing requires a clean main branch"
+          },
+          {
+            "property": "event1",
+            "value": "Task completed"
+          },
+          {
+            "property": "workflow1",
+            "value": ".lgtm/workflows/sample.json"
+          },
+          {
+            "property": "remove1",
+            "value": "Remove"
+          },
+          {
+            "property": "status1",
+            "value": "In ac tiv e"
+          },
+          {
+            "property": "approve1",
+            "value": "Approve trigger"
+          },
+          {
+            "property": "add",
+            "value": "Add trigger"
+          }
+        ]
+      },
+      {
+        "name": "withdraw-field",
+        "route": "/shared-studio-triggers.html?theme=light#/home",
+        "selector": "[data-state=\"withdraw\"] > div",
+        "defaults": [
+          {
+            "property": "approvedEvent",
+            "value": "Task completed"
+          },
+          {
+            "property": "approvedWorkflow",
+            "value": ".lgtm/workflows/sample.json"
+          },
+          {
+            "property": "approval",
+            "value": "Approved at abcdef123456"
+          },
+          {
+            "property": "withdraw",
+            "value": "Withdraw trigger"
+          },
+          {
+            "property": "title",
+            "value": "Studio triggers"
+          },
+          {
+            "property": "revision",
+            "value": "main · abcdef123456"
+          },
+          {
+            "property": "event1",
+            "value": "Task completed"
+          },
+          {
+            "property": "workflow1",
+            "value": ".lgtm/workflows/sample.json"
+          },
+          {
+            "property": "remove1",
+            "value": "Remove"
+          },
+          {
+            "property": "add",
+            "value": "Add trigger"
+          }
+        ]
+      },
+      {
+        "name": "withdraw-dusk",
+        "route": "/shared-studio-triggers.html?theme=dark#/home",
+        "selector": "[data-state=\"withdraw\"] > div",
+        "defaults": [
+          {
+            "property": "approvedEvent",
+            "value": "Task completed"
+          },
+          {
+            "property": "approvedWorkflow",
+            "value": ".lgtm/workflows/sample.json"
+          },
+          {
+            "property": "approval",
+            "value": "Approved at abcdef123456"
+          },
+          {
+            "property": "withdraw",
+            "value": "Withdraw trigger"
+          },
+          {
+            "property": "title",
+            "value": "Studio triggers"
+          },
+          {
+            "property": "revision",
+            "value": "main · abcdef123456"
+          },
+          {
+            "property": "event1",
+            "value": "Task completed"
+          },
+          {
+            "property": "workflow1",
+            "value": ".lgtm/workflows/sample.json"
+          },
+          {
+            "property": "remove1",
+            "value": "Remove"
+          },
+          {
+            "property": "add",
+            "value": "Add trigger"
+          }
+        ]
+      },
+      {
+        "name": "save-field",
+        "route": "/shared-studio-triggers.html?theme=light#/home",
+        "selector": "[data-state=\"save\"] > fieldset",
+        "clicks": [
+          "[data-state=\"save\"] button"
+        ],
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Studio triggers"
+          },
+          {
+            "property": "revision",
+            "value": "main · abcdef123456"
+          },
+          {
+            "property": "event1",
+            "value": "Task completed"
+          },
+          {
+            "property": "workflow1",
+            "value": ".lgtm/workflows/sample.json"
+          },
+          {
+            "property": "remove1",
+            "value": "Remove"
+          },
+          {
+            "property": "add",
+            "value": "Add trigger"
+          },
+          {
+            "property": "diffLabel",
+            "value": ".lgtm/studio.json · actionTriggers"
+          },
+          {
+            "property": "diff",
+            "value": "+ {\"event\":\"studio:task_completed\",\"workflow\":\".lgtm/workflows/sample.json\"}"
+          },
+          {
+            "property": "save",
+            "value": "Commit triggers locally"
+          }
+        ]
+      },
+      {
+        "name": "save-dusk",
+        "route": "/shared-studio-triggers.html?theme=dark#/home",
+        "selector": "[data-state=\"save\"] > fieldset",
+        "clicks": [
+          "[data-state=\"save\"] button"
+        ],
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Studio triggers"
+          },
+          {
+            "property": "revision",
+            "value": "main · abcdef123456"
+          },
+          {
+            "property": "event1",
+            "value": "Task completed"
+          },
+          {
+            "property": "workflow1",
+            "value": ".lgtm/workflows/sample.json"
+          },
+          {
+            "property": "remove1",
+            "value": "Remove"
+          },
+          {
+            "property": "add",
+            "value": "Add trigger"
+          },
+          {
+            "property": "diffLabel",
+            "value": ".lgtm/studio.json · actionTriggers"
+          },
+          {
+            "property": "diff",
+            "value": "+ {\"event\":\"studio:task_completed\",\"workflow\":\".lgtm/workflows/sample.json\"}"
+          },
+          {
+            "property": "save",
+            "value": "Commit triggers locally"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shared-work-label",
+    "name": "WorkLabel",
+    "source_path": "src/client/ui/src/work-label.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/ui.tsx",
+      "src/client/ui/src/screens/workflow.tsx",
+      "src/client/ui/src/screens/center.tsx",
+      "src/client/ui/src/screens/questions.tsx",
+      "src/client/ui/src/screens/acceptance.tsx",
+      "src/client/ui/src/screens/project.tsx",
+      "src/client/ui/src/screens/messages.tsx"
+    ],
+    "demo_click": "#rename-work",
+    "states": [
+      {
+        "name": "linked-field",
+        "route": "/shared-work-label.html?theme=light#/home",
+        "selector": "[data-state=\"linked\"] > a",
+        "defaults": [
+          {
+            "property": "label",
+            "value": "S01-2"
+          },
+          {
+            "property": "title",
+            "value": "Build the sample thread"
+          }
+        ]
+      },
+      {
+        "name": "linked-dusk",
+        "route": "/shared-work-label.html?theme=dark#/home",
+        "selector": "[data-state=\"linked\"] > a",
+        "defaults": [
+          {
+            "property": "label",
+            "value": "S01-2"
+          },
+          {
+            "property": "title",
+            "value": "Build the sample thread"
+          }
+        ]
+      },
+      {
+        "name": "numbered-field",
+        "route": "/shared-work-label.html?theme=light#/home",
+        "selector": "[data-state=\"numbered\"] > span",
+        "defaults": [
+          {
+            "property": "label",
+            "value": "S01-2"
+          },
+          {
+            "property": "title",
+            "value": "Build the sample thread"
+          }
+        ]
+      },
+      {
+        "name": "numbered-dusk",
+        "route": "/shared-work-label.html?theme=dark#/home",
+        "selector": "[data-state=\"numbered\"] > span",
+        "defaults": [
+          {
+            "property": "label",
+            "value": "S01-2"
+          },
+          {
+            "property": "title",
+            "value": "Build the sample thread"
+          }
+        ]
+      },
+      {
+        "name": "plain-field",
+        "route": "/shared-work-label.html?theme=light#/home",
+        "selector": "[data-state=\"plain\"] > span",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Build the sample thread"
+          }
+        ]
+      },
+      {
+        "name": "plain-dusk",
+        "route": "/shared-work-label.html?theme=dark#/home",
+        "selector": "[data-state=\"plain\"] > span",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Build the sample thread"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shared-assignment-label",
+    "name": "AssignmentLabel",
+    "source_path": "src/client/ui/src/work-label.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/screens/center.tsx",
+      "src/client/ui/src/screens/project.tsx",
+      "src/client/ui/src/screens/messages.tsx"
+    ],
+    "demo_click": "#assignment",
+    "states": [
+      {
+        "name": "assigned-field",
+        "route": "/shared-assignment-label.html?theme=light#/home",
+        "selector": "[data-state=\"assigned\"] > a",
+        "defaults": [
+          {
+            "property": "label",
+            "value": "S01-2"
+          },
+          {
+            "property": "title",
+            "value": "Build the sample thread"
+          }
+        ]
+      },
+      {
+        "name": "assigned-dusk",
+        "route": "/shared-assignment-label.html?theme=dark#/home",
+        "selector": "[data-state=\"assigned\"] > a",
+        "defaults": [
+          {
+            "property": "label",
+            "value": "S01-2"
+          },
+          {
+            "property": "title",
+            "value": "Build the sample thread"
+          }
+        ]
+      },
+      {
+        "name": "fallback-field",
+        "route": "/shared-assignment-label.html?theme=light#/home",
+        "selector": "[data-state=\"fallback\"] > a",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Review the sample plan"
+          }
+        ]
+      },
+      {
+        "name": "fallback-dusk",
+        "route": "/shared-assignment-label.html?theme=dark#/home",
+        "selector": "[data-state=\"fallback\"] > a",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Review the sample plan"
+          }
+        ]
+      },
+      {
+        "name": "empty-field",
+        "route": "/shared-assignment-label.html?theme=light#/home",
+        "selector": "[data-state=\"empty\"] > span",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "—"
+          }
+        ]
+      },
+      {
+        "name": "empty-dusk",
+        "route": "/shared-assignment-label.html?theme=dark#/home",
+        "selector": "[data-state=\"empty\"] > span",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "—"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shared-standing-notice",
+    "name": "StandingNotice",
+    "source_path": "src/client/ui/src/sign-in-notice.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/dialogs.tsx",
+      "src/client/ui/src/screens/global-chat.tsx",
+      "src/client/ui/src/screens/architecture/account.tsx",
+      "src/client/ui/src/screens/start-import.tsx",
+      "src/client/ui/src/screens/repo.tsx",
+      "src/client/ui/src/screens/import-lead.tsx"
+    ],
+    "demo_click": "[data-state=\"off\"] button",
+    "states": [
+      {
+        "name": "refused-field",
+        "route": "/shared-standing-notice.html?theme=light#/home",
+        "selector": "[data-state=\"refused\"] > div",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "Codex sign-in refused"
+          },
+          {
+            "property": "check",
+            "value": "Check again"
+          },
+          {
+            "property": "signIn",
+            "value": "Sign in"
+          }
+        ]
+      },
+      {
+        "name": "refused-dusk",
+        "route": "/shared-standing-notice.html?theme=dark#/home",
+        "selector": "[data-state=\"refused\"] > div",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "Codex sign-in refused"
+          },
+          {
+            "property": "check",
+            "value": "Check again"
+          },
+          {
+            "property": "signIn",
+            "value": "Sign in"
+          }
+        ]
+      },
+      {
+        "name": "signed-out-field",
+        "route": "/shared-standing-notice.html?theme=light#/home",
+        "selector": "[data-state=\"signed-out\"] > div",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "Codex is signed out."
+          },
+          {
+            "property": "signIn",
+            "value": "Sign in"
+          }
+        ]
+      },
+      {
+        "name": "signed-out-dusk",
+        "route": "/shared-standing-notice.html?theme=dark#/home",
+        "selector": "[data-state=\"signed-out\"] > div",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "Codex is signed out."
+          },
+          {
+            "property": "signIn",
+            "value": "Sign in"
+          }
+        ]
+      },
+      {
+        "name": "off-field",
+        "route": "/shared-standing-notice.html?theme=light#/home",
+        "selector": "[data-state=\"off\"] > div",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "The sign-in Sample off is turned off."
+          },
+          {
+            "property": "turnOn",
+            "value": "Turn on"
+          }
+        ]
+      },
+      {
+        "name": "off-dusk",
+        "route": "/shared-standing-notice.html?theme=dark#/home",
+        "selector": "[data-state=\"off\"] > div",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "The sign-in Sample off is turned off."
+          },
+          {
+            "property": "turnOn",
+            "value": "Turn on"
+          }
+        ]
+      },
+      {
+        "name": "never-field",
+        "route": "/shared-standing-notice.html?theme=light#/home",
+        "selector": "[data-state=\"never\"] > div",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "Codex was never signed in."
+          },
+          {
+            "property": "signIn",
+            "value": "Sign in"
+          }
+        ]
+      },
+      {
+        "name": "never-dusk",
+        "route": "/shared-standing-notice.html?theme=dark#/home",
+        "selector": "[data-state=\"never\"] > div",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "Codex was never signed in."
+          },
+          {
+            "property": "signIn",
+            "value": "Sign in"
+          }
+        ]
+      },
+      {
+        "name": "machine-only-field",
+        "route": "/shared-standing-notice.html?theme=light#/home",
+        "selector": "[data-state=\"machine-only\"] > div",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "Codex is signed in on Workstation for its own use. Studio has no sign-in for it there."
+          },
+          {
+            "property": "signIn",
+            "value": "Sign in"
+          }
+        ]
+      },
+      {
+        "name": "machine-only-dusk",
+        "route": "/shared-standing-notice.html?theme=dark#/home",
+        "selector": "[data-state=\"machine-only\"] > div",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "Codex is signed in on Workstation for its own use. Studio has no sign-in for it there."
+          },
+          {
+            "property": "signIn",
+            "value": "Sign in"
+          }
+        ]
+      },
+      {
+        "name": "errored-field",
+        "route": "/shared-standing-notice.html?theme=light#/home",
+        "selector": "[data-state=\"errored\"] > div",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "Codex sign-in check errored on Workstation. The runner could not prepare the harness runtime."
+          },
+          {
+            "property": "check",
+            "value": "Check again"
+          }
+        ]
+      },
+      {
+        "name": "errored-dusk",
+        "route": "/shared-standing-notice.html?theme=dark#/home",
+        "selector": "[data-state=\"errored\"] > div",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "Codex sign-in check errored on Workstation. The runner could not prepare the harness runtime."
+          },
+          {
+            "property": "check",
+            "value": "Check again"
+          }
+        ]
+      },
+      {
+        "name": "checking-field",
+        "route": "/shared-standing-notice.html?theme=light#/home",
+        "selector": "[data-state=\"checking\"] > div",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "Checking Codex sign-in…"
+          }
+        ]
+      },
+      {
+        "name": "checking-dusk",
+        "route": "/shared-standing-notice.html?theme=dark#/home",
+        "selector": "[data-state=\"checking\"] > div",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "Checking Codex sign-in…"
+          }
+        ]
+      },
+      {
+        "name": "unknown-field",
+        "route": "/shared-standing-notice.html?theme=light#/home",
+        "selector": "[data-state=\"unknown\"] > div",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "Codex sign-in status is unknown. Pending checks."
+          },
+          {
+            "property": "check",
+            "value": "Check again"
+          }
+        ]
+      },
+      {
+        "name": "unknown-dusk",
+        "route": "/shared-standing-notice.html?theme=dark#/home",
+        "selector": "[data-state=\"unknown\"] > div",
+        "defaults": [
+          {
+            "property": "text",
+            "value": "Codex sign-in status is unknown. Pending checks."
+          },
+          {
+            "property": "check",
+            "value": "Check again"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shared-request-card",
+    "name": "ServerRequestCard",
+    "source_path": "src/client/ui/src/thread.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/screens/project.tsx",
+      "src/client/ui/src/screens/home/attention.tsx"
+    ],
+    "demo_click": "[data-state=\"question\"] label:first-of-type input[type=\"radio\"]",
+    "states": [
+      {
+        "name": "question-field",
+        "route": "/shared-request-card.html?theme=light#/home",
+        "selector": "[data-state=\"question\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "time",
+            "value": "1 min"
+          },
+          {
+            "property": "agent",
+            "value": "Project lead"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "answer1",
+            "value": "Beside the project"
+          },
+          {
+            "property": "note1",
+            "value": "· Keep the project visible."
+          },
+          {
+            "property": "answer2",
+            "value": "In its own page"
+          },
+          {
+            "property": "note2",
+            "value": "· Use the full width."
+          },
+          {
+            "property": "value",
+            "value": "Your own answer"
+          },
+          {
+            "property": "submit",
+            "value": "Send answer"
+          }
+        ]
+      },
+      {
+        "name": "question-dusk",
+        "route": "/shared-request-card.html?theme=dark#/home",
+        "selector": "[data-state=\"question\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "time",
+            "value": "1 min"
+          },
+          {
+            "property": "agent",
+            "value": "Project lead"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "answer1",
+            "value": "Beside the project"
+          },
+          {
+            "property": "note1",
+            "value": "· Keep the project visible."
+          },
+          {
+            "property": "answer2",
+            "value": "In its own page"
+          },
+          {
+            "property": "note2",
+            "value": "· Use the full width."
+          },
+          {
+            "property": "value",
+            "value": "Your own answer"
+          },
+          {
+            "property": "submit",
+            "value": "Send answer"
+          }
+        ]
+      },
+      {
+        "name": "answered-field",
+        "route": "/shared-request-card.html?theme=light#/home",
+        "selector": "[data-state=\"answered\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "time",
+            "value": "08:59"
+          },
+          {
+            "property": "agent",
+            "value": "Project lead"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "outcome",
+            "value": "Answered: Beside the project"
+          },
+          {
+            "property": "feedback",
+            "value": "Answer submitted."
+          }
+        ]
+      },
+      {
+        "name": "answered-dusk",
+        "route": "/shared-request-card.html?theme=dark#/home",
+        "selector": "[data-state=\"answered\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "time",
+            "value": "08:59"
+          },
+          {
+            "property": "agent",
+            "value": "Project lead"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "outcome",
+            "value": "Answered: Beside the project"
+          },
+          {
+            "property": "feedback",
+            "value": "Answer submitted."
+          }
+        ]
+      },
+      {
+        "name": "cancelled-field",
+        "route": "/shared-request-card.html?theme=light#/home",
+        "selector": "[data-state=\"cancelled\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "time",
+            "value": "08:59"
+          },
+          {
+            "property": "agent",
+            "value": "Project lead"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "outcome",
+            "value": "The agent withdrew the request."
+          }
+        ]
+      },
+      {
+        "name": "cancelled-dusk",
+        "route": "/shared-request-card.html?theme=dark#/home",
+        "selector": "[data-state=\"cancelled\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Layout"
+          },
+          {
+            "property": "time",
+            "value": "08:59"
+          },
+          {
+            "property": "agent",
+            "value": "Project lead"
+          },
+          {
+            "property": "question",
+            "value": "Where should the sample thread open?"
+          },
+          {
+            "property": "outcome",
+            "value": "The agent withdrew the request."
+          }
+        ]
+      },
+      {
+        "name": "permission-field",
+        "route": "/shared-request-card.html?theme=light#/home",
+        "selector": "[data-state=\"permission\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Read the sample working tree"
+          },
+          {
+            "property": "time",
+            "value": "1 min"
+          },
+          {
+            "property": "agent",
+            "value": "Project lead"
+          },
+          {
+            "property": "action",
+            "value": "Run a command"
+          },
+          {
+            "property": "commandLabel",
+            "value": "COMMAND"
+          },
+          {
+            "property": "folderLabel",
+            "value": "FOLDER"
+          },
+          {
+            "property": "allow",
+            "value": "Allow"
+          },
+          {
+            "property": "deny",
+            "value": "Deny"
+          },
+          {
+            "property": "command",
+            "value": "git status"
+          },
+          {
+            "property": "folder",
+            "value": "/sample/work"
+          }
+        ]
+      },
+      {
+        "name": "permission-dusk",
+        "route": "/shared-request-card.html?theme=dark#/home",
+        "selector": "[data-state=\"permission\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Read the sample working tree"
+          },
+          {
+            "property": "time",
+            "value": "1 min"
+          },
+          {
+            "property": "agent",
+            "value": "Project lead"
+          },
+          {
+            "property": "action",
+            "value": "Run a command"
+          },
+          {
+            "property": "commandLabel",
+            "value": "COMMAND"
+          },
+          {
+            "property": "folderLabel",
+            "value": "FOLDER"
+          },
+          {
+            "property": "allow",
+            "value": "Allow"
+          },
+          {
+            "property": "deny",
+            "value": "Deny"
+          },
+          {
+            "property": "command",
+            "value": "git status"
+          },
+          {
+            "property": "folder",
+            "value": "/sample/work"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shared-thread-view",
+    "name": "ThreadView",
+    "source_path": "src/client/ui/src/thread.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/screens/start-import.tsx",
+      "src/client/ui/src/screens/chat.tsx"
+    ],
+    "demo_click": "[data-state=\"page\"] summary",
+    "states": [
+      {
+        "name": "page-field",
+        "route": "/shared-thread-view.html?theme=light#/home",
+        "selector": "[data-state=\"page\"] > div",
+        "defaults": [
+          {
+            "property": "day",
+            "value": "TODAY"
+          },
+          {
+            "property": "question",
+            "value": "Show the sample result."
+          },
+          {
+            "property": "steps",
+            "value": "Steps of Plan"
+          },
+          {
+            "property": "agent",
+            "value": "Sample lead"
+          },
+          {
+            "property": "answer",
+            "value": "The sample is ready."
+          },
+          {
+            "property": "tool",
+            "value": "Read sample"
+          },
+          {
+            "property": "checkpoint",
+            "value": "Sample checkpoint"
+          },
+          {
+            "property": "workingAgent",
+            "value": "Sample lead"
+          }
+        ]
+      },
+      {
+        "name": "page-dusk",
+        "route": "/shared-thread-view.html?theme=dark#/home",
+        "selector": "[data-state=\"page\"] > div",
+        "defaults": [
+          {
+            "property": "day",
+            "value": "TODAY"
+          },
+          {
+            "property": "question",
+            "value": "Show the sample result."
+          },
+          {
+            "property": "steps",
+            "value": "Steps of Plan"
+          },
+          {
+            "property": "agent",
+            "value": "Sample lead"
+          },
+          {
+            "property": "answer",
+            "value": "The sample is ready."
+          },
+          {
+            "property": "tool",
+            "value": "Read sample"
+          },
+          {
+            "property": "checkpoint",
+            "value": "Sample checkpoint"
+          },
+          {
+            "property": "workingAgent",
+            "value": "Sample lead"
+          }
+        ]
+      },
+      {
+        "name": "column-field",
+        "route": "/shared-thread-view.html?theme=light#/home",
+        "selector": "[data-state=\"column\"] > div",
+        "defaults": [
+          {
+            "property": "day",
+            "value": "TODAY"
+          },
+          {
+            "property": "question",
+            "value": "Show the sample result."
+          },
+          {
+            "property": "steps",
+            "value": "Steps of Plan"
+          },
+          {
+            "property": "agent",
+            "value": "Sample lead"
+          },
+          {
+            "property": "answer",
+            "value": "The sample is ready."
+          },
+          {
+            "property": "tool",
+            "value": "Read sample"
+          },
+          {
+            "property": "checkpoint",
+            "value": "Sample checkpoint"
+          },
+          {
+            "property": "working",
+            "value": "Preparing sample"
+          }
+        ]
+      },
+      {
+        "name": "column-dusk",
+        "route": "/shared-thread-view.html?theme=dark#/home",
+        "selector": "[data-state=\"column\"] > div",
+        "defaults": [
+          {
+            "property": "day",
+            "value": "TODAY"
+          },
+          {
+            "property": "question",
+            "value": "Show the sample result."
+          },
+          {
+            "property": "steps",
+            "value": "Steps of Plan"
+          },
+          {
+            "property": "agent",
+            "value": "Sample lead"
+          },
+          {
+            "property": "answer",
+            "value": "The sample is ready."
+          },
+          {
+            "property": "tool",
+            "value": "Read sample"
+          },
+          {
+            "property": "checkpoint",
+            "value": "Sample checkpoint"
+          },
+          {
+            "property": "working",
+            "value": "Preparing sample"
+          }
+        ]
+      },
+      {
+        "name": "empty-field",
+        "route": "/shared-thread-view.html?theme=light#/home",
+        "selector": "[data-state=\"empty\"] > div",
+        "defaults": [
+          {
+            "property": "empty",
+            "value": "No sample messages"
+          }
+        ]
+      },
+      {
+        "name": "empty-dusk",
+        "route": "/shared-thread-view.html?theme=dark#/home",
+        "selector": "[data-state=\"empty\"] > div",
+        "defaults": [
+          {
+            "property": "empty",
+            "value": "No sample messages"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shared-composer",
+    "name": "Composer",
+    "source_path": "src/client/ui/src/ui.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/screens/chat.tsx"
+    ],
+    "demo_click": "[data-state=\"stopped\"] .composer-state button",
+    "states": [
+      {
+        "name": "normal-field",
+        "route": "/shared-composer.html?theme=light#/home",
+        "selector": "[data-state=\"normal\"] .composer-wrap",
+        "defaults": [
+          {
+            "property": "value",
+            "value": "A sample message for this conversation."
+          },
+          {
+            "property": "account",
+            "value": "No account"
+          },
+          {
+            "property": "model",
+            "value": "sonnet"
+          },
+          {
+            "property": "context",
+            "value": "Context"
+          },
+          {
+            "property": "label",
+            "value": "Message"
+          }
+        ]
+      },
+      {
+        "name": "normal-dusk",
+        "route": "/shared-composer.html?theme=dark#/home",
+        "selector": "[data-state=\"normal\"] .composer-wrap",
+        "defaults": [
+          {
+            "property": "value",
+            "value": "A sample message for this conversation."
+          },
+          {
+            "property": "account",
+            "value": "No account"
+          },
+          {
+            "property": "model",
+            "value": "sonnet"
+          },
+          {
+            "property": "context",
+            "value": "Context"
+          },
+          {
+            "property": "label",
+            "value": "Message"
+          }
+        ]
+      },
+      {
+        "name": "center-field",
+        "route": "/shared-composer.html?theme=light#/home",
+        "selector": "[data-state=\"center\"] .composer-wrap",
+        "defaults": [
+          {
+            "property": "value",
+            "value": "A sample message for this conversation."
+          },
+          {
+            "property": "account",
+            "value": "No account"
+          },
+          {
+            "property": "model",
+            "value": "sonnet"
+          },
+          {
+            "property": "context",
+            "value": "Context"
+          },
+          {
+            "property": "label",
+            "value": "Message"
+          }
+        ]
+      },
+      {
+        "name": "center-dusk",
+        "route": "/shared-composer.html?theme=dark#/home",
+        "selector": "[data-state=\"center\"] .composer-wrap",
+        "defaults": [
+          {
+            "property": "value",
+            "value": "A sample message for this conversation."
+          },
+          {
+            "property": "account",
+            "value": "No account"
+          },
+          {
+            "property": "model",
+            "value": "sonnet"
+          },
+          {
+            "property": "context",
+            "value": "Context"
+          },
+          {
+            "property": "label",
+            "value": "Message"
+          }
+        ]
+      },
+      {
+        "name": "stopped-field",
+        "route": "/shared-composer.html?theme=light#/home",
+        "selector": "[data-state=\"stopped\"] .composer-wrap",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample stopped is stopped."
+          },
+          {
+            "property": "text",
+            "value": "Resume continues from its last turn."
+          },
+          {
+            "property": "resume",
+            "value": "Resume"
+          },
+          {
+            "property": "value",
+            "value": "A sample message for this conversation."
+          },
+          {
+            "property": "account",
+            "value": "No account"
+          },
+          {
+            "property": "model",
+            "value": "sonnet"
+          },
+          {
+            "property": "label",
+            "value": "Message"
+          }
+        ]
+      },
+      {
+        "name": "stopped-dusk",
+        "route": "/shared-composer.html?theme=dark#/home",
+        "selector": "[data-state=\"stopped\"] .composer-wrap",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample stopped is stopped."
+          },
+          {
+            "property": "text",
+            "value": "Resume continues from its last turn."
+          },
+          {
+            "property": "resume",
+            "value": "Resume"
+          },
+          {
+            "property": "value",
+            "value": "A sample message for this conversation."
+          },
+          {
+            "property": "account",
+            "value": "No account"
+          },
+          {
+            "property": "model",
+            "value": "sonnet"
+          },
+          {
+            "property": "label",
+            "value": "Message"
+          }
+        ]
+      },
+      {
+        "name": "failed-field",
+        "route": "/shared-composer.html?theme=light#/home",
+        "selector": "[data-state=\"failed\"] .composer-wrap",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample failed errored while starting."
+          },
+          {
+            "property": "text",
+            "value": "The agent did not start in time."
+          },
+          {
+            "property": "resume",
+            "value": "Resume"
+          },
+          {
+            "property": "value",
+            "value": "A sample message for this conversation."
+          },
+          {
+            "property": "account",
+            "value": "No account"
+          },
+          {
+            "property": "model",
+            "value": "sonnet"
+          },
+          {
+            "property": "label",
+            "value": "Message"
+          }
+        ]
+      },
+      {
+        "name": "failed-dusk",
+        "route": "/shared-composer.html?theme=dark#/home",
+        "selector": "[data-state=\"failed\"] .composer-wrap",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample failed errored while starting."
+          },
+          {
+            "property": "text",
+            "value": "The agent did not start in time."
+          },
+          {
+            "property": "resume",
+            "value": "Resume"
+          },
+          {
+            "property": "value",
+            "value": "A sample message for this conversation."
+          },
+          {
+            "property": "account",
+            "value": "No account"
+          },
+          {
+            "property": "model",
+            "value": "sonnet"
+          },
+          {
+            "property": "label",
+            "value": "Message"
+          }
+        ]
+      },
+      {
+        "name": "working-field",
+        "route": "/shared-composer.html?theme=light#/home",
+        "selector": "[data-state=\"working\"] .composer-wrap",
+        "defaults": [
+          {
+            "property": "value",
+            "value": "A sample message for this conversation."
+          },
+          {
+            "property": "account",
+            "value": "No account"
+          },
+          {
+            "property": "model",
+            "value": "sonnet"
+          },
+          {
+            "property": "sendNow",
+            "value": "Send now"
+          },
+          {
+            "property": "context",
+            "value": "Context"
+          },
+          {
+            "property": "label",
+            "value": "Message"
+          }
+        ]
+      },
+      {
+        "name": "working-dusk",
+        "route": "/shared-composer.html?theme=dark#/home",
+        "selector": "[data-state=\"working\"] .composer-wrap",
+        "defaults": [
+          {
+            "property": "value",
+            "value": "A sample message for this conversation."
+          },
+          {
+            "property": "account",
+            "value": "No account"
+          },
+          {
+            "property": "model",
+            "value": "sonnet"
+          },
+          {
+            "property": "sendNow",
+            "value": "Send now"
+          },
+          {
+            "property": "context",
+            "value": "Context"
+          },
+          {
+            "property": "label",
+            "value": "Message"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shared-chat-conversation",
+    "name": "ChatConversation",
+    "source_path": "src/client/ui/src/screens/scoped-chat.tsx",
+    "standIn": false,
+    "used_by": [
+      "src/client/ui/src/skills-chat.tsx",
+      "src/client/ui/src/screens/create-repository.tsx",
+      "src/client/ui/src/screens/pull-requests.tsx",
+      "src/client/ui/src/screens/models/team-review.tsx",
+      "src/client/ui/src/screens/architecture/ask.tsx",
+      "src/client/ui/src/screens/global-chat.tsx"
+    ],
+    "demo_click": "[data-state=\"full\"] .chat-controls button",
+    "states": [
+      {
+        "name": "full-field",
+        "route": "/shared-chat-conversation.html?theme=light#/home",
+        "selector": "[data-state=\"full\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample repository conversation"
+          },
+          {
+            "property": "agent",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "configuration",
+            "value": "Claude Code · Sonnet · High · Automatic review"
+          },
+          {
+            "property": "contextLabel",
+            "value": "Context"
+          },
+          {
+            "property": "contextCount",
+            "value": "—"
+          },
+          {
+            "property": "status",
+            "value": "Idle"
+          },
+          {
+            "property": "value",
+            "value": "Message"
+          },
+          {
+            "property": "account",
+            "value": "No account"
+          },
+          {
+            "property": "model",
+            "value": "sonnet"
+          },
+          {
+            "property": "context",
+            "value": "Context"
+          },
+          {
+            "property": "label",
+            "value": "Message"
+          },
+          {
+            "property": "day",
+            "value": "TODAY"
+          },
+          {
+            "property": "speaker",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "time",
+            "value": "08:50"
+          },
+          {
+            "property": "text",
+            "value": "The plan is ready for you."
+          }
+        ]
+      },
+      {
+        "name": "full-dusk",
+        "route": "/shared-chat-conversation.html?theme=dark#/home",
+        "selector": "[data-state=\"full\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample repository conversation"
+          },
+          {
+            "property": "agent",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "configuration",
+            "value": "Claude Code · Sonnet · High · Automatic review"
+          },
+          {
+            "property": "contextLabel",
+            "value": "Context"
+          },
+          {
+            "property": "contextCount",
+            "value": "—"
+          },
+          {
+            "property": "status",
+            "value": "Idle"
+          },
+          {
+            "property": "value",
+            "value": "Message"
+          },
+          {
+            "property": "account",
+            "value": "No account"
+          },
+          {
+            "property": "model",
+            "value": "sonnet"
+          },
+          {
+            "property": "context",
+            "value": "Context"
+          },
+          {
+            "property": "label",
+            "value": "Message"
+          },
+          {
+            "property": "day",
+            "value": "TODAY"
+          },
+          {
+            "property": "speaker",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "time",
+            "value": "08:50"
+          },
+          {
+            "property": "text",
+            "value": "The plan is ready for you."
+          }
+        ]
+      },
+      {
+        "name": "compact-field",
+        "route": "/shared-chat-conversation.html?theme=light#/home",
+        "selector": "[data-state=\"compact\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample repository conversation"
+          },
+          {
+            "property": "agent",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "configuration",
+            "value": "Claude Code · Sonnet · High · Automatic review"
+          },
+          {
+            "property": "contextLabel",
+            "value": "Context"
+          },
+          {
+            "property": "contextCount",
+            "value": "—"
+          },
+          {
+            "property": "status",
+            "value": "Idle"
+          },
+          {
+            "property": "value",
+            "value": "Message"
+          },
+          {
+            "property": "account",
+            "value": "No account"
+          },
+          {
+            "property": "model",
+            "value": "sonnet"
+          },
+          {
+            "property": "context",
+            "value": "Context"
+          },
+          {
+            "property": "label",
+            "value": "Message"
+          },
+          {
+            "property": "day",
+            "value": "TODAY"
+          },
+          {
+            "property": "speaker",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "time",
+            "value": "08:50"
+          },
+          {
+            "property": "text",
+            "value": "The plan is ready for you."
+          }
+        ]
+      },
+      {
+        "name": "compact-dusk",
+        "route": "/shared-chat-conversation.html?theme=dark#/home",
+        "selector": "[data-state=\"compact\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample repository conversation"
+          },
+          {
+            "property": "agent",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "configuration",
+            "value": "Claude Code · Sonnet · High · Automatic review"
+          },
+          {
+            "property": "contextLabel",
+            "value": "Context"
+          },
+          {
+            "property": "contextCount",
+            "value": "—"
+          },
+          {
+            "property": "status",
+            "value": "Idle"
+          },
+          {
+            "property": "value",
+            "value": "Message"
+          },
+          {
+            "property": "account",
+            "value": "No account"
+          },
+          {
+            "property": "model",
+            "value": "sonnet"
+          },
+          {
+            "property": "context",
+            "value": "Context"
+          },
+          {
+            "property": "label",
+            "value": "Message"
+          },
+          {
+            "property": "day",
+            "value": "TODAY"
+          },
+          {
+            "property": "speaker",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "time",
+            "value": "08:50"
+          },
+          {
+            "property": "text",
+            "value": "The plan is ready for you."
+          }
+        ]
+      },
+      {
+        "name": "promoting-field",
+        "route": "/shared-chat-conversation.html?theme=light#/home",
+        "selector": "[data-state=\"promoting\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample repository conversation"
+          },
+          {
+            "property": "promotion",
+            "value": "Creating project…"
+          },
+          {
+            "property": "agent",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "configuration",
+            "value": "Claude Code · Sonnet · High · Automatic review"
+          },
+          {
+            "property": "contextLabel",
+            "value": "Context"
+          },
+          {
+            "property": "contextCount",
+            "value": "—"
+          },
+          {
+            "property": "status",
+            "value": "Idle"
+          },
+          {
+            "property": "day",
+            "value": "TODAY"
+          },
+          {
+            "property": "speaker",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "time",
+            "value": "08:50"
+          },
+          {
+            "property": "text",
+            "value": "The plan is ready for you."
+          }
+        ]
+      },
+      {
+        "name": "promoting-dusk",
+        "route": "/shared-chat-conversation.html?theme=dark#/home",
+        "selector": "[data-state=\"promoting\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample repository conversation"
+          },
+          {
+            "property": "promotion",
+            "value": "Creating project…"
+          },
+          {
+            "property": "agent",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "configuration",
+            "value": "Claude Code · Sonnet · High · Automatic review"
+          },
+          {
+            "property": "contextLabel",
+            "value": "Context"
+          },
+          {
+            "property": "contextCount",
+            "value": "—"
+          },
+          {
+            "property": "status",
+            "value": "Idle"
+          },
+          {
+            "property": "day",
+            "value": "TODAY"
+          },
+          {
+            "property": "speaker",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "time",
+            "value": "08:50"
+          },
+          {
+            "property": "text",
+            "value": "The plan is ready for you."
+          }
+        ]
+      },
+      {
+        "name": "without-composer-field",
+        "route": "/shared-chat-conversation.html?theme=light#/home",
+        "selector": "[data-state=\"without-composer\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample repository conversation"
+          },
+          {
+            "property": "agent",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "configuration",
+            "value": "Claude Code · Sonnet · High · Automatic review"
+          },
+          {
+            "property": "contextLabel",
+            "value": "Context"
+          },
+          {
+            "property": "contextCount",
+            "value": "—"
+          },
+          {
+            "property": "status",
+            "value": "Idle"
+          },
+          {
+            "property": "day",
+            "value": "TODAY"
+          },
+          {
+            "property": "speaker",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "time",
+            "value": "08:50"
+          },
+          {
+            "property": "text",
+            "value": "The plan is ready for you."
+          }
+        ]
+      },
+      {
+        "name": "without-composer-dusk",
+        "route": "/shared-chat-conversation.html?theme=dark#/home",
+        "selector": "[data-state=\"without-composer\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample repository conversation"
+          },
+          {
+            "property": "agent",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "configuration",
+            "value": "Claude Code · Sonnet · High · Automatic review"
+          },
+          {
+            "property": "contextLabel",
+            "value": "Context"
+          },
+          {
+            "property": "contextCount",
+            "value": "—"
+          },
+          {
+            "property": "status",
+            "value": "Idle"
+          },
+          {
+            "property": "day",
+            "value": "TODAY"
+          },
+          {
+            "property": "speaker",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "time",
+            "value": "08:50"
+          },
+          {
+            "property": "text",
+            "value": "The plan is ready for you."
+          }
+        ]
+      },
+      {
+        "name": "closed-field",
+        "route": "/shared-chat-conversation.html?theme=light#/home",
+        "selector": "[data-state=\"closed\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample repository conversation"
+          },
+          {
+            "property": "agent",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "configuration",
+            "value": "Claude Code · Sonnet · High · Automatic review"
+          },
+          {
+            "property": "contextLabel",
+            "value": "Context"
+          },
+          {
+            "property": "contextCount",
+            "value": "—"
+          },
+          {
+            "property": "status",
+            "value": "Stopped"
+          },
+          {
+            "property": "resumeTitle",
+            "value": "Sample conversation is stopped."
+          },
+          {
+            "property": "resumeNote",
+            "value": "Resume continues from its last turn."
+          },
+          {
+            "property": "resume",
+            "value": "Resume"
+          },
+          {
+            "property": "value",
+            "value": "Message"
+          },
+          {
+            "property": "account",
+            "value": "No account"
+          },
+          {
+            "property": "model",
+            "value": "sonnet"
+          },
+          {
+            "property": "day",
+            "value": "TODAY"
+          },
+          {
+            "property": "speaker",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "time",
+            "value": "08:50"
+          },
+          {
+            "property": "text",
+            "value": "The plan is ready for you."
+          }
+        ]
+      },
+      {
+        "name": "closed-dusk",
+        "route": "/shared-chat-conversation.html?theme=dark#/home",
+        "selector": "[data-state=\"closed\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample repository conversation"
+          },
+          {
+            "property": "agent",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "configuration",
+            "value": "Claude Code · Sonnet · High · Automatic review"
+          },
+          {
+            "property": "contextLabel",
+            "value": "Context"
+          },
+          {
+            "property": "contextCount",
+            "value": "—"
+          },
+          {
+            "property": "status",
+            "value": "Stopped"
+          },
+          {
+            "property": "resumeTitle",
+            "value": "Sample conversation is stopped."
+          },
+          {
+            "property": "resumeNote",
+            "value": "Resume continues from its last turn."
+          },
+          {
+            "property": "resume",
+            "value": "Resume"
+          },
+          {
+            "property": "value",
+            "value": "Message"
+          },
+          {
+            "property": "account",
+            "value": "No account"
+          },
+          {
+            "property": "model",
+            "value": "sonnet"
+          },
+          {
+            "property": "day",
+            "value": "TODAY"
+          },
+          {
+            "property": "speaker",
+            "value": "Sample conversation"
+          },
+          {
+            "property": "time",
+            "value": "08:50"
+          },
+          {
+            "property": "text",
+            "value": "The plan is ready for you."
+          }
+        ]
+      },
+      {
+        "name": "loading-field",
+        "route": "/shared-chat-conversation.html?theme=light#/home",
+        "selector": "[data-state=\"loading\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample repository conversation"
+          },
+          {
+            "property": "loading",
+            "value": "Loading thread…"
+          },
+          {
+            "property": "retry",
+            "value": "Retry"
+          }
+        ]
+      },
+      {
+        "name": "loading-dusk",
+        "route": "/shared-chat-conversation.html?theme=dark#/home",
+        "selector": "[data-state=\"loading\"] > section",
+        "defaults": [
+          {
+            "property": "title",
+            "value": "Sample repository conversation"
+          },
+          {
+            "property": "loading",
+            "value": "Loading thread…"
+          },
+          {
+            "property": "retry",
+            "value": "Retry"
+          }
+        ]
+      }
+    ]
+  }
+]
