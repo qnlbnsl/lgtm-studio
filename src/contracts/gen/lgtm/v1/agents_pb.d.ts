@@ -430,6 +430,22 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: bool renewing_sign_in = 101;
    */
   renewingSignIn: boolean;
+
+  /**
+   * True when a pause of the project or of the team stopped the agent. Its state is
+   * AGENT_STATE_STOPPED, and the end of the pause starts it again with its conversation. An agent
+   * that is still stopping has `stopping` instead. ResumeAgent refuses every agent under a pause.
+   *
+   * @generated from field: bool paused = 280;
+   */
+  paused: boolean;
+
+  /**
+   * True when Studio stopped the agent because its work was done. Its state is AGENT_STATE_STOPPED.
+   *
+   * @generated from field: bool finished = 281;
+   */
+  finished: boolean;
 };
 
 /**
@@ -437,6 +453,34 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
  * Use `create(AgentSchema)` to create a new message.
  */
 export declare const AgentSchema: GenMessage<Agent>;
+
+/**
+ * AgentPause is a pause that stopped every agent of a project or of one team. No agent under it
+ * starts until it ends.
+ *
+ * @generated from message lgtm.v1.AgentPause
+ */
+export declare type AgentPause = Message<"lgtm.v1.AgentPause"> & {
+  /**
+   * When the pause began.
+   *
+   * @generated from field: google.protobuf.Timestamp paused_at = 1;
+   */
+  pausedAt?: Timestamp | undefined;
+
+  /**
+   * The lead that paused its team. Absent when a person paused.
+   *
+   * @generated from field: optional string by_agent_id = 2;
+   */
+  byAgentId?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.AgentPause.
+ * Use `create(AgentPauseSchema)` to create a new message.
+ */
+export declare const AgentPauseSchema: GenMessage<AgentPause>;
 
 /**
  * AgentHandoff is the last requested handoff of an agent.

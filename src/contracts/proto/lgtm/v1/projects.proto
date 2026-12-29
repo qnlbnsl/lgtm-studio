@@ -318,6 +318,19 @@ service ProjectService {
   // Stage 2, part 9.
   rpc SetProjectSettings(SetProjectSettingsRequest) returns (SetProjectSettingsResponse);
 
+  // PauseProject requires Lgtm-Request-Key. It stops every agent of a project, or of one team of it,
+  // at once, also in the middle of a tool call, and no agent of them starts until ResumeProject. A
+  // stop waits for a machine that is not connected. Every task, checkout and conversation stays. A
+  // second call changes nothing. An unknown project or team returns `not_found`, and an archived
+  // project returns `failed_precondition`.
+  rpc PauseProject(PauseProjectRequest) returns (PauseProjectResponse);
+
+  // ResumeProject requires Lgtm-Request-Key. It ends the pause of a project or of one team of it, and
+  // starts exactly the agents that the pause stopped, with their conversations. An agent on a machine
+  // that is not connected starts when the machine is back. A second call changes nothing. An unknown
+  // project or team returns `not_found`.
+  rpc ResumeProject(ResumeProjectRequest) returns (ResumeProjectResponse);
+
   // Lists recoverable conversations for this repository and saved account.
   rpc ListSessionBackups(ListSessionBackupsRequest) returns (ListSessionBackupsResponse);
 }
@@ -629,7 +642,112 @@ message Project {
   ProjectRun run = 102;
   // True while the owner has ended the current import and the lead owes a report.
   bool import_end_requested = 276;
+  // The pause of the whole project. Absent while the project is not paused.
+  AgentPause pause = 280;
+  // The one stall notice of the project, whose list of work changes in place. Absent while nothing
+  // is stalled and while the project is paused. A notice is not a request and takes no answer.
+  ProjectStall stall = 281;
+  // The work that waits on purpose, as a lead recorded it, oldest first.
+  repeated WorkWait waits = 282;
 }
+
+// ProjectStall is the stall notice of a project. Studio announces it once, after 30 minutes in which
+// nothing in the project moved.
+message ProjectStall {
+  // The identifier of the notice. A new stall after real progress has a new one.
+  string id = 1;
+  // When the notice was announced.
+  google.protobuf.Timestamp announced_at = 2;
+  // The stalled pieces of work, oldest first. At least one.
+  repeated StalledWork work = 3;
+}
+
+// StalledWork is one piece of work that should move and does not.
+message StalledWork {
+  // The identifier of the piece of work, unique in the notice and the same while it is stalled.
+  string id = 1;
+  // What is stalled.
+  StalledWorkKind kind = 2;
+  // The title of the task or of the sprint, or the name of the project, the agent or the machine.
+  string title = 3;
+  // Why the work is stalled and what Studio tried, in full sentences.
+  string text = 4;
+  // The task. Absent when the work is no task.
+  optional string task_id = 5;
+  // The sprint. Absent when the work belongs to none.
+  optional string sprint_id = 6;
+  // The agent that the work waits for. Absent when no agent has the work.
+  optional string agent_id = 7;
+  // The machine that the project waits for. Present only for STALLED_WORK_KIND_MACHINE.
+  optional string runner_id = 8;
+  // When this piece of work joined the notice.
+  google.protobuf.Timestamp since = 9;
+}
+
+// StalledWorkKind says what is stalled.
+enum StalledWorkKind {
+  STALLED_WORK_KIND_UNSPECIFIED = 0;
+  // A task without a result, or a review task without a reviewer.
+  STALLED_WORK_KIND_TASK = 1;
+  // A sprint that is unfinished while its lead is idle or ended.
+  STALLED_WORK_KIND_SPRINT = 2;
+  // A submitted sprint without a reviewer.
+  STALLED_WORK_KIND_REVIEW = 3;
+  // A project that is unfinished while its lead is idle.
+  STALLED_WORK_KIND_PROJECT = 4;
+  // An agent that could not start.
+  STALLED_WORK_KIND_START = 5;
+  // A submitted sprint whose review waits for the review browser.
+  STALLED_WORK_KIND_REVIEW_BROWSER = 6;
+  // A machine of the project whose runner is not connected.
+  STALLED_WORK_KIND_MACHINE = 7;
+  // An agent that ended and still holds its folder. Studio takes no folder away.
+  STALLED_WORK_KIND_HELD_FOLDER = 8;
+}
+
+// WorkWait says that a task or a sprint waits on purpose. Nobody is woken for it while the awaited
+// work moves, and it ends by itself when the awaited work is done.
+message WorkWait {
+  // The sprint that waits, or the sprint of the task that waits.
+  string sprint_id = 1;
+  // The task that waits. Absent when the whole sprint or its review waits.
+  optional string task_id = 2;
+  // Why it waits, at most 1,024 bytes.
+  string reason = 3;
+  // The awaited sprint, or the sprint of the awaited task.
+  string for_sprint_id = 4;
+  // The awaited task. Absent when it waits for the whole sprint.
+  optional string for_task_id = 5;
+  // The lead that recorded the wait.
+  string by_agent_id = 6;
+  // When the wait began.
+  google.protobuf.Timestamp since = 7;
+}
+
+// PauseProjectRequest names what to pause.
+message PauseProjectRequest {
+  // The identifier of the project.
+  string project_id = 1;
+  // One team of the project. Absent for every agent of the project.
+  optional string team_id = 2;
+}
+
+// PauseProjectResponse holds the pause.
+message PauseProjectResponse {
+  // The pause, as Project.pause or Team.pause has it.
+  AgentPause pause = 1;
+}
+
+// ResumeProjectRequest names the pause to end.
+message ResumeProjectRequest {
+  // The identifier of the project.
+  string project_id = 1;
+  // One team of the project. Absent for the pause of the whole project.
+  optional string team_id = 2;
+}
+
+// ResumeProjectResponse is the empty receipt of a resume.
+message ResumeProjectResponse {}
 
 // ProjectRun says where a project is whose workflow has steps and no phases.
 message ProjectRun {

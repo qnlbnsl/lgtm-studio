@@ -108,6 +108,8 @@ message lgtm.link.v1.CallToolRequest
   100 return_result lgtm.link.v1.ReturnResultRequest oneof=tool
   101 decide_step lgtm.link.v1.DecideStepRequest oneof=tool
   102 submit_discovery_report lgtm.link.v1.SubmitDiscoveryReportRequest oneof=tool
+  110 wait_for_work lgtm.link.v1.WaitForWorkRequest oneof=tool
+  111 pause_team lgtm.link.v1.PauseTeamRequest oneof=tool
   70 architecture lgtm.link.v1.ArchitectureToolRequest oneof=tool
   140 closing_request_id string
   141 turn uint64
@@ -180,6 +182,8 @@ message lgtm.link.v1.CallToolResponse
   100 return_result lgtm.link.v1.ReturnResultResult oneof=result
   101 decide_step lgtm.link.v1.DecideStepResult oneof=result
   102 submit_discovery_report lgtm.link.v1.SubmitDiscoveryReportResult oneof=result
+  110 wait_for_work lgtm.link.v1.WaitForWorkResult oneof=result
+  111 pause_team lgtm.link.v1.PauseTeamResult oneof=result
   70 architecture lgtm.link.v1.ArchitectureToolResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
   reserved 45-45
@@ -290,6 +294,8 @@ message lgtm.link.v1.ReadWorkerResult
   20 active_tool lgtm.link.v1.ToolKind
   21 active_tool_status lgtm.link.v1.ToolStatus
   22 discovery_report string
+  110 paused bool
+  111 finished bool
   reserved 8-8
   reserved wait
 message lgtm.link.v1.StopWorkerRequest
@@ -313,6 +319,8 @@ message lgtm.link.v1.WorkerSummary
   4 state lgtm.link.v1.WorkerState
   6 requests lgtm.link.v1.WorkerWait repeated
   7 requests_left_out uint32
+  110 paused bool
+  111 finished bool
   reserved 5-5
   reserved wait
 message lgtm.link.v1.WorkerWait
@@ -604,3 +612,16 @@ message lgtm.link.v1.ProposeStarterResult
 message lgtm.link.v1.SubmitDiscoveryReportRequest
   1 report string
 message lgtm.link.v1.SubmitDiscoveryReportResult
+message lgtm.link.v1.WaitForWorkRequest
+  1 task_id string optional
+  2 sprint_id string optional
+  3 reason string
+  4 for_task_id string optional
+  5 for_sprint_id string optional
+  6 end bool
+message lgtm.link.v1.WaitForWorkResult
+message lgtm.link.v1.PauseTeamRequest
+  1 worker_id string optional
+  2 resume bool
+message lgtm.link.v1.PauseTeamResult
+  1 teams string repeated

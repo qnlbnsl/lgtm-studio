@@ -624,6 +624,22 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "submitDiscoveryReport";
   } | {
     /**
+     * Record that a task or a sprint waits on purpose, or end that wait. A lead.
+     *
+     * @generated from field: lgtm.link.v1.WaitForWorkRequest wait_for_work = 110;
+     */
+    value: WaitForWorkRequest;
+    case: "waitForWork";
+  } | {
+    /**
+     * Pause or resume a team of the caller. A project lead.
+     *
+     * @generated from field: lgtm.link.v1.PauseTeamRequest pause_team = 111;
+     */
+    value: PauseTeamRequest;
+    case: "pauseTeam";
+  } | {
+    /**
      * Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
      * dedicated Architecture agent of a repository.
      *
@@ -1196,6 +1212,22 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: SubmitDiscoveryReportResult;
     case: "submitDiscoveryReport";
+  } | {
+    /**
+     * The wait is recorded or ended.
+     *
+     * @generated from field: lgtm.link.v1.WaitForWorkResult wait_for_work = 110;
+     */
+    value: WaitForWorkResult;
+    case: "waitForWork";
+  } | {
+    /**
+     * The teams that the call paused or resumed.
+     *
+     * @generated from field: lgtm.link.v1.PauseTeamResult pause_team = 111;
+     */
+    value: PauseTeamResult;
+    case: "pauseTeam";
   } | {
     /**
      * What the Architecture tool answered.
@@ -2019,6 +2051,20 @@ export declare type ReadWorkerResult = Message<"lgtm.link.v1.ReadWorkerResult"> 
    * @generated from field: string discovery_report = 22;
    */
   discoveryReport: string;
+
+  /**
+   * True when a pause stopped the worker. It continues when the pause ends.
+   *
+   * @generated from field: bool paused = 110;
+   */
+  paused: boolean;
+
+  /**
+   * True when the worker stopped because its work was done.
+   *
+   * @generated from field: bool finished = 111;
+   */
+  finished: boolean;
 };
 
 /**
@@ -2222,6 +2268,20 @@ export declare type WorkerSummary = Message<"lgtm.link.v1.WorkerSummary"> & {
    * @generated from field: uint32 requests_left_out = 7;
    */
   requestsLeftOut: number;
+
+  /**
+   * True when a pause stopped the worker. It continues when the pause ends.
+   *
+   * @generated from field: bool paused = 110;
+   */
+  paused: boolean;
+
+  /**
+   * True when the worker stopped because its work was done.
+   *
+   * @generated from field: bool finished = 111;
+   */
+  finished: boolean;
 };
 
 /**
@@ -8239,6 +8299,125 @@ export declare type SubmitDiscoveryReportResult = Message<"lgtm.link.v1.SubmitDi
  * Use `create(SubmitDiscoveryReportResultSchema)` to create a new message.
  */
 export declare const SubmitDiscoveryReportResultSchema: GenMessage<SubmitDiscoveryReportResult>;
+
+/**
+ * WaitForWorkRequest records that a task or a sprint of the caller waits on purpose for another task
+ * or sprint of the same project. The server wakes nobody for it while the awaited work moves, and ends
+ * the wait when the awaited work is done. A second call for the same work replaces the wait.
+ *
+ * @generated from message lgtm.link.v1.WaitForWorkRequest
+ */
+export declare type WaitForWorkRequest = Message<"lgtm.link.v1.WaitForWorkRequest"> & {
+  /**
+   * The task that waits. Exactly one of task_id and sprint_id is present.
+   *
+   * @generated from field: optional string task_id = 1;
+   */
+  taskId?: string | undefined;
+
+  /**
+   * The sprint that waits, also when only its review waits.
+   *
+   * @generated from field: optional string sprint_id = 2;
+   */
+  sprintId?: string | undefined;
+
+  /**
+   * Why it waits, 1 to 1,024 bytes. Empty when end is true.
+   *
+   * @generated from field: string reason = 3;
+   */
+  reason: string;
+
+  /**
+   * The awaited task. Exactly one of for_task_id and for_sprint_id is present, unless end is true.
+   *
+   * @generated from field: optional string for_task_id = 4;
+   */
+  forTaskId?: string | undefined;
+
+  /**
+   * The awaited sprint.
+   *
+   * @generated from field: optional string for_sprint_id = 5;
+   */
+  forSprintId?: string | undefined;
+
+  /**
+   * True to end the wait of the work instead.
+   *
+   * @generated from field: bool end = 6;
+   */
+  end: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.WaitForWorkRequest.
+ * Use `create(WaitForWorkRequestSchema)` to create a new message.
+ */
+export declare const WaitForWorkRequestSchema: GenMessage<WaitForWorkRequest>;
+
+/**
+ * WaitForWorkResult confirms the change.
+ *
+ * @generated from message lgtm.link.v1.WaitForWorkResult
+ */
+export declare type WaitForWorkResult = Message<"lgtm.link.v1.WaitForWorkResult"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.WaitForWorkResult.
+ * Use `create(WaitForWorkResultSchema)` to create a new message.
+ */
+export declare const WaitForWorkResultSchema: GenMessage<WaitForWorkResult>;
+
+/**
+ * PauseTeamRequest stops every agent of a team at once, also in the middle of a tool call, or starts
+ * the agents again that the pause stopped, with their conversations.
+ *
+ * @generated from message lgtm.link.v1.PauseTeamRequest
+ */
+export declare type PauseTeamRequest = Message<"lgtm.link.v1.PauseTeamRequest"> & {
+  /**
+   * The team lead's worker_id. Absent for every team of the caller.
+   *
+   * @generated from field: optional string worker_id = 1;
+   */
+  workerId?: string | undefined;
+
+  /**
+   * True to end the pause.
+   *
+   * @generated from field: bool resume = 2;
+   */
+  resume: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.PauseTeamRequest.
+ * Use `create(PauseTeamRequestSchema)` to create a new message.
+ */
+export declare const PauseTeamRequestSchema: GenMessage<PauseTeamRequest>;
+
+/**
+ * PauseTeamResult names the teams.
+ *
+ * @generated from message lgtm.link.v1.PauseTeamResult
+ */
+export declare type PauseTeamResult = Message<"lgtm.link.v1.PauseTeamResult"> & {
+  /**
+   * The names of the teams, at most 256.
+   *
+   * @generated from field: repeated string teams = 1;
+   */
+  teams: string[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.PauseTeamResult.
+ * Use `create(PauseTeamResultSchema)` to create a new message.
+ */
+export declare const PauseTeamResultSchema: GenMessage<PauseTeamResult>;
 
 /**
  * DecideStepRequest decides about the results of the steps before the caller's step.

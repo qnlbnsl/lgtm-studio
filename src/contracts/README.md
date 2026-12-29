@@ -536,3 +536,14 @@ Each entry in `links` names one unique `layer_name` on the page or one placed co
 The server saves each screen’s entire list together and returns the source and destination nodes in request order.
 The website contract stays at revision 4.
 The rules are the same in every deployment mode.
+
+On 2026-12-29, an amendment to link revision 9 added two tool calls for the leads.
+Field 110 of the tool calls, `wait_for_work`, records that a task or a sprint waits on purpose for other work of the project, or ends that wait.
+Field 111, `pause_team`, stops every agent of a team of the caller at once, or starts again exactly the agents that the pause stopped.
+Fields 110 and 111 of `WorkerSummary` and of `ReadWorkerResult`, `paused` and `finished`, tell a lead why a stopped worker stopped.
+On the website contract, `PauseProject` and `ResumeProject` do the same for a project or for one team of it.
+`Project.pause`, `Team.pause` and `Agent.paused` show a pause, and `Team.finished` and `Agent.finished` show work that is done.
+`Project.stall` is the one stall notice of a project, and `Project.waits` lists the waits.
+A stall notice is not a request, so it takes no answer.
+The website contract stays at revision 4.
+The rules are the same in every deployment mode.

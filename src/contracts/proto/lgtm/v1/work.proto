@@ -5,6 +5,7 @@ syntax = "proto3";
 package lgtm.v1;
 
 import "google/protobuf/timestamp.proto";
+import "lgtm/v1/agents.proto";
 import "lgtm/v1/checkouts.proto";
 import "lgtm/v1/common.proto";
 
@@ -1227,6 +1228,11 @@ message Team {
   // posts only to its lead or a paired worker. The owner reads every channel all the same. A new
   // team takes ServiceSettings.need_to_know. Stage 2, part 9, sprint I.
   bool need_to_know = 9;
+  // The pause of this team alone. Absent while there is none, also while the whole project is paused.
+  AgentPause pause = 280;
+  // True when the team finished its work and Studio stopped its lead for that. It is false again once
+  // the lead works again.
+  bool finished = 281;
 }
 
 // SetTeamNeedToKnowRequest turns a team's need-to-know on or off. Stage 2, part 9, sprint I.

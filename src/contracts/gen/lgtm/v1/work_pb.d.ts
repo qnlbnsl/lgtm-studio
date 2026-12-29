@@ -12,6 +12,7 @@ import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { ModelCapability, ModelContinuationBinding, ModelResolution, ModelWakeOutcome, ModelWorkArea } from "./model_defaults_pb.js";
 import type { ImportPart } from "./checkouts_pb.js";
 import type { TestRunState } from "./tests_pb.js";
+import type { AgentPause } from "./agents_pb.js";
 
 /**
  * Describes the file lgtm/v1/work.proto.
@@ -3316,6 +3317,21 @@ export declare type Team = Message<"lgtm.v1.Team"> & {
    * @generated from field: bool need_to_know = 9;
    */
   needToKnow: boolean;
+
+  /**
+   * The pause of this team alone. Absent while there is none, also while the whole project is paused.
+   *
+   * @generated from field: lgtm.v1.AgentPause pause = 280;
+   */
+  pause?: AgentPause | undefined;
+
+  /**
+   * True when the team finished its work and Studio stopped its lead for that. It is false again once
+   * the lead works again.
+   *
+   * @generated from field: bool finished = 281;
+   */
+  finished: boolean;
 };
 
 /**
