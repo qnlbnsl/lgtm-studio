@@ -68,6 +68,23 @@ func (s *Service) resumeRequest(ctx context.Context, q machines.Querier, machine
 		if err != nil {
 			return r, err
 		}
+		// The selection identifies the process. Its first task may have
+		// finished before the lead assigned another to the same start.
+		if !first && selection.Requested.Selection != nil {
+			var task string
+			err = q.QueryRow(ctx, `SELECT active.task_id FROM agents a
+JOIN model_policy_assignments active ON active.agent_id=a.id AND active.start_id=a.start_id
+JOIN model_policy_assignments original ON original.agent_id=a.id AND original.start_id=a.start_id
+WHERE a.id=$1 AND original.id=$2 AND original.resolution_id=$3 AND active.state='active'`,
+				agent, selection.Requested.AssignmentId, selection.Requested.Id).Scan(&task)
+			if err != nil && err != pgx.ErrNoRows {
+				return r, err
+			}
+			if task == "" && r.TaskID != "" {
+				return r, modelpolicy.ErrAssignment
+			}
+			r.TaskID = task
+		}
 		if r.TaskID != "" {
 			r, err = s.modelPolicy.ResumeTaskRequest(ctx, q, agent, r.TaskID)
 			if err != nil {
@@ -115,6 +132,9 @@ func (s *Service) resumeRequest(ctx context.Context, q machines.Querier, machine
 // explains an order without a model itself, and gets the resolution without a selection.
 func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine, agent, project string, mode v1.RunMode, targetSignIn string, selection *v1.AgentModelSelection, first bool) (*v1.ModelResolution, error) {
 	if err := modelpolicy.CheckRunner(ctx, tx, machine, false); err != nil {
+		return nil, err
+	}
+	if err := modelpolicy.Lock(ctx, tx); err != nil {
 		return nil, err
 	}
 	r, err := s.resumeRequest(ctx, tx, machine, agent, mode, selection, first)

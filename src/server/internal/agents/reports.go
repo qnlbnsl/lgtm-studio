@@ -643,6 +643,20 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 	case startFailed || lead.activeTurn != nil:
 		note = webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED
 	}
+	// An idle task worker with no remaining work has nothing to restart.
+	// Finish normally instead of reporting an unavailable model.
+	if lead.state == "idle" && resumesByItself(reason) && s.modelPolicy != nil && s.WorkerBoard != nil {
+		var finished bool
+		if err := tx.QueryRow(ctx, `SELECT
+    EXISTS (SELECT FROM model_policy_assignments WHERE agent_id=$1 AND start_id=$2 AND task_id<>'')
+    AND NOT EXISTS (SELECT FROM tasks WHERE holder_agent_id=$1 AND state IN ('claimed','blocked'))
+    AND NOT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id=$1)`, agentID, startID).Scan(&finished); err != nil {
+			return err
+		}
+		if finished {
+			state, reason = "stopped", ""
+		}
+	}
 	if note != webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED {
 		message = ""
 	}

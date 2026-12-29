@@ -28,6 +28,8 @@ type ResolveRequest struct {
 	// OwnerSignIn is the account that the owner picked for the agent. It stays when a resume resolves the
 	// request again, and it is empty when Studio chose the account of TargetSignIn.
 	OwnerSignIn string `json:",omitempty"`
+	// Only a restart of an already blocked holder can dispatch while blocked.
+	ResumeBlocked bool `json:",omitempty"`
 }
 
 // ResolveInTx persists one immutable selection or refusal and its fallback attention history.

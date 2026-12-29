@@ -1,0 +1,276 @@
+package teams_test
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
+	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
+	"google.golang.org/protobuf/proto"
+)
+
+// Keep the real assignment and observation checks while standing in for the runner.
+type correctionWorkers struct {
+	reviewWorkers
+	policy  *modelpolicy.Service
+	service agents.Service
+}
+
+func (w *correctionWorkers) DeliverAssignment(ctx context.Context, tx *store.Tx, machine, lead, worker, task, text string) (agents.DeliveredMessage, error) {
+	return w.service.DeliverAssignment(ctx, tx, machine, lead, worker, task, text)
+}
+
+func (w *correctionWorkers) StartWorker(ctx context.Context, tx *store.Tx, machine string, req agents.WorkerStart) (agents.StartedWorker, error) {
+	worker, err := w.reviewWorkers.StartWorker(ctx, tx, machine, req)
+	if err != nil {
+		return worker, err
+	}
+	r, err := w.policy.TaskRequest(ctx, tx, req.TaskID)
+	if err != nil {
+		return worker, err
+	}
+	r.AssignmentID, r.LaunchID = worker.ID, worker.ID
+	res, err := w.policy.ResolveInTx(ctx, tx, r)
+	if err != nil {
+		return worker, err
+	}
+	worker.Resolution = res
+	if res.Selection == nil {
+		return worker, fmt.Errorf("no initial selection: %v", res)
+	}
+	if err = w.policy.BindAssignment(ctx, tx, worker.ID, worker.ID, res); err != nil {
+		return worker, err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE agents SET state='starting',start_id=id,model_id=$2,effort_id=$3,sign_in_id=$4,harness=$5 WHERE id=$1`, worker.ID, res.Selection.ModelId, res.Selection.EffortId, res.Placement.SignInId, res.Selection.Harness); err != nil {
+		return worker, err
+	}
+	return worker, w.policy.Observe(ctx, tx, worker.ID, worker.ID, &v1.ModelObservedSelection{ResolutionId: res.Id, Selection: res.Selection, Placement: res.Placement})
+}
+
+func TestTaskCorrection(t *testing.T) {
+	t.Parallel()
+	for _, db := range []string{"PostgreSQL", "SQLite"} {
+		for _, outcome := range []string{"return", "replace"} {
+			t.Run(db+"/"+outcome, func(t *testing.T) {
+				workers := &correctionWorkers{reviewWorkers: reviewWorkers{fakeWorkers: &fakeWorkers{}}}
+				var f toolsFixture
+				if db == "SQLite" {
+					f = boardToolsFixtureOn(t, migrated.OpenSQLite(t), workers.fakeWorkers)
+				} else {
+					f = newBoardToolsFixture(t, workers.fakeWorkers)
+				}
+				testTaskCorrection(t, f, workers, outcome)
+			})
+		}
+	}
+}
+
+func testTaskCorrection(t *testing.T, f toolsFixture, workers *correctionWorkers, outcome string) {
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		workflowtest.Exec(t, f.db, sql, args...)
+	}
+	exec(`CREATE TABLE repositories(id text PRIMARY KEY);
+INSERT INTO repositories VALUES ('r1');
+INSERT INTO agents(id,project_id,machine_id,name,role,started_by_agent_id,harness,state)
+SELECT 'team','p1',machine_id,'Team lead','team_lead',id,harness,'working' FROM agents WHERE role='lead';
+CREATE TABLE repository_folders(id text,machine_id text,resolved_path text);
+ALTER TABLE projects ADD COLUMN folder_id text;
+ALTER TABLE agents ADD COLUMN checkout_folder_id text;
+ALTER TABLE agents ADD COLUMN failure_reason text;
+ALTER TABLE agents ADD COLUMN worktree_path text;
+ALTER TABLE thread_items ADD COLUMN post_id text;
+ALTER TABLE agents ADD COLUMN branch text;
+ALTER TABLE agents ADD COLUMN start_id text;
+ALTER TABLE agents ADD COLUMN sign_in_id text;
+ALTER TABLE agents ADD COLUMN sign_in_revision bigint DEFAULT 1;
+ALTER TABLE agents ADD COLUMN start_mode integer DEFAULT 1;
+ALTER TABLE agents ADD COLUMN holds_folder boolean DEFAULT false;
+ALTER TABLE agents ADD COLUMN resume_mark text;
+ALTER TABLE projects ADD COLUMN import_start_commit text;
+ALTER TABLE projects ADD COLUMN import_checked_commit text;
+ALTER TABLE projects ADD COLUMN import_extras text;
+ALTER TABLE projects ADD COLUMN import_extras_inventory text;
+CREATE TABLE import_discovery(project_id text,part text,detail text);
+CREATE TABLE import_options(project_id text,setup_policy text, refresh_base text)`)
+	if err := f.db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), roles.Migrations(), board.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	placement := func(account, harness, model string) md.Placement {
+		return md.Placement{MachineID: testMachine, SignInID: account, CredentialRevision: 1, Harness: harness, RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true,
+			Models: []md.AdvertisedModel{{ModelID: model, Canonical: model, Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}}}
+	}
+	author := placement("original", "claude", "claude-sonnet-5-5")
+	reviewer := placement("independent", "codex", "gpt-6.1-sol")
+	reviewer.SignedIn = false
+	options := modelpolicy.Options{Store: f.db, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
+		return modelpolicy.Inventory{Revision: "snapshot", Placements: []md.Placement{author, reviewer}}, nil
+	}}
+	workers.policy = modelpolicy.New(options)
+	work := board.New(f.db, nil, workflow.NewService(f.db))
+	work.SetModelPolicy(workers.policy)
+	workers.service.WorkerBoard = work
+	work.SetWake(func(ctx context.Context, tx *store.Tx, _, agent, _, post, text string) (bool, error) {
+		workers.messages = append(workers.messages, text)
+		_, err := tx.Exec(ctx, "INSERT INTO thread_items(agent_id,post_id,number,turn) VALUES($1,$2,$3,$3)", agent, post, len(workers.messages))
+		return err == nil, err
+	})
+	f.part = teams.NewWithWorkers(workers)
+	f.part.SetBoard(work)
+	calls := 0
+	call := func(agent string, tool any) *linkv1.CallToolResponse {
+		t.Helper()
+		calls++
+		res, err := f.call(t, teamCall(agent, fmt.Sprint(calls), tool))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	must := func(agent string, tool any) *linkv1.CallToolResponse {
+		t.Helper()
+		res := call(agent, tool)
+		if res.GetRefusal() != nil {
+			t.Fatalf("%T: %s", tool, res.GetRefusal().Sentence)
+		}
+		return res
+	}
+	sprint := must(testLead, &linkv1.PlanSprintRequest{Name: "Entry point", Goal: "Show the sample."}).GetPlanSprint()
+	const lead = "team"
+	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		return work.StartTeam(ctx, tx, testLead, lead, sprint.SprintId, "Sample")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	task := must(lead, &linkv1.AddTasksRequest{SprintId: sprint.SprintId, Tasks: []*linkv1.TaskSpec{{
+		Kind: linkv1.TaskKind_TASK_KIND_BUILD, Title: "Icon", Brief: "Show the icon.", DoneWhen: "The icon is visible.", Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, WorkArea: v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, ComplexityReason: "One small change.",
+	}}}).GetAddTasks().Tasks[0].TaskId
+	exec("UPDATE projects SET import_request_id='import'")
+	start := &linkv1.StartWorkerRequest{TaskId: &task, Role: linkv1.WorkerRole_WORKER_ROLE_BUILDER}
+	builder := must(lead, start).GetStartWorker()
+	exec("UPDATE agents SET state='working' WHERE id=$1", builder.WorkerId)
+	commit := strings.Repeat("d", 40)
+	must(builder.WorkerId, &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Added the icon.", Commit: &commit, HeadCommit: &commit, TreeId: proto.String(strings.Repeat("c", 40))})
+	exec("UPDATE agents SET state='idle' WHERE id=$1", builder.WorkerId)
+	review := must(lead, &linkv1.ListTasksRequest{}).GetListTasks().Tasks[1].TaskId
+	reviewer.SignedIn = true
+	reader := must(lead, &linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_REVIEWER, TaskId: &review}).GetStartWorker()
+	exec("UPDATE agents SET state='working' WHERE id=$1", reader.WorkerId)
+
+	// The author's account is unavailable when the verdict tries to wake it.
+	author.SignedIn = false
+	must(reader.WorkerId, &linkv1.FinishTaskRequest{TaskId: review, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Fix the icon size.", Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES, Grade: proto.Uint32(4)})
+	if got := must(lead, &linkv1.ReadTaskRequest{TaskId: task}).GetReadTask().Task; got.State != linkv1.TaskState_TASK_STATE_BLOCKED || got.GetHolderAgentId() != builder.WorkerId {
+		t.Fatal(got)
+	}
+	// Restoring the account alone cannot authorize a message.
+	author.SignedIn = true
+	post := &linkv1.PostRequest{ToAgentIds: []string{builder.WorkerId}, Kind: linkv1.PostKind_POST_KIND_REQUEST, Text: "Fix the icon size.", ActionRequired: true}
+	if got := must(lead, post).GetPost().WakeOutcomes[0].Refusal; got != v1.ModelRejectionCode_MODEL_REJECTION_CODE_STALE_BINDING {
+		t.Fatal(got)
+	}
+	assign := &linkv1.AssignTaskRequest{TaskId: task, WorkerId: builder.WorkerId}
+	if call(testLead, assign).GetRefusal() == nil || call(testLead, post).GetRefusal() == nil {
+		t.Fatal("Another team reached the builder.")
+	}
+	// Reload the policy from storage, with no in-memory launch state.
+	workers.policy = modelpolicy.New(options)
+	work.SetModelPolicy(workers.policy)
+	must(lead, &linkv1.UpdateTaskRequest{TaskId: task, Brief: proto.String("Fix the icon size.")})
+	// A new start would now prefer the other model. The author can only
+	// continue on its own verified process.
+	if outcome == "replace" {
+		exec("UPDATE agents SET start_id='different' WHERE id=$1", builder.WorkerId)
+		reason := call(lead, assign).GetRefusal().GetSentence()
+		post.Text = "Check the icon size again."
+		if got := must(lead, post).GetPost().WakeOutcomes[0].Refusal; got != v1.ModelRejectionCode_MODEL_REJECTION_CODE_STALE_BINDING {
+			t.Fatal(got)
+		}
+		for _, want := range []string{"new builder", "last commit", "start_worker", "task_id", "stop_worker", "without asking the owner"} {
+			if !strings.Contains(reason, want) {
+				t.Errorf("Missing %q in %q", want, reason)
+			}
+		}
+		noSecondWriter := func() {
+			t.Helper()
+			if r := call(lead, start); r.GetRefusal().GetKind() != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_HELD {
+				t.Fatalf("Second writer: %v", r)
+			}
+		}
+		noSecondWriter()
+		stopCall := toolCall(testStart, "stop", &linkv1.StopWorkerRequest{WorkerId: builder.WorkerId})
+		stopCall.AgentId = lead
+		stop, err := f.call(t, stopCall)
+		if err != nil || stop.GetStopWorker() == nil {
+			t.Fatalf("Unable to stop: %v %v", stop, err)
+		}
+		exec("UPDATE agents SET state='stopped',holds_folder=true WHERE id=$1", builder.WorkerId)
+		noSecondWriter()
+		exec("UPDATE agents SET holds_folder=false,resume_mark='with_turn' WHERE id=$1", builder.WorkerId)
+		noSecondWriter()
+		exec("UPDATE agents SET resume_mark=NULL WHERE id=$1", builder.WorkerId)
+		replacement := must(lead, start).GetStartWorker()
+		last := workers.starts[len(workers.starts)-1]
+		if last.StartPoint != commit || last.StartPointAgent != builder.WorkerId || last.TaskID != task || len(workers.messages) != 0 {
+			t.Fatalf("Replacement got task %s at %s from %s with %d prior messages.", last.TaskID, last.StartPoint, last.StartPointAgent, len(workers.messages))
+		}
+		noSecondWriter()
+		if got := must(lead, &linkv1.ReadTaskRequest{TaskId: task}).GetReadTask().Task; got.GetHolderAgentId() != replacement.WorkerId {
+			t.Fatal(got)
+		}
+		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			r, err := workers.policy.TaskRequest(ctx, tx, review)
+			if err == nil && strings.Join(r.Request.AuthorVendors, ",") != "anthropic,openai" {
+				t.Fatalf("Lost the review authors: %v", r.Request.AuthorVendors)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	got := must(lead, assign).GetAssignTask()
+	if !proto.Equal(got.ModelResolution, builder.ModelResolution) || len(workers.messages) != 1 || !strings.Contains(workers.messages[0], commit) {
+		t.Fatalf("Lost the original assignment or submission: %v", got)
+	}
+
+	post.Text = "Check the icon size on the sample."
+	if outcome := must(lead, post).GetPost().WakeOutcomes[0]; outcome.GetValidation().GetBinding().GetAssignmentId() != builder.ModelResolution.AssignmentId {
+		t.Fatal(outcome)
+	}
+	pause := func(outcome linkv1.TaskOutcome, summary string) {
+		t.Helper()
+		exec("UPDATE agents SET state='working' WHERE id=$1", builder.WorkerId)
+		must(builder.WorkerId, &linkv1.FinishTaskRequest{TaskId: task, Outcome: outcome, Summary: summary})
+		exec("UPDATE agents SET state='idle' WHERE id=$1", builder.WorkerId)
+	}
+	pause(linkv1.TaskOutcome_TASK_OUTCOME_BLOCKED, "Waiting for the sample.")
+	if got := must(lead, assign).GetAssignTask(); !proto.Equal(got.ModelResolution, builder.ModelResolution) {
+		t.Fatal(got)
+	}
+	pause(linkv1.TaskOutcome_TASK_OUTCOME_HANDOFF, "Return to the queue.")
+	reviewer.SignedIn = false
+	if got := must(lead, assign).GetAssignTask(); got.ModelResolution.AssignmentId == builder.ModelResolution.AssignmentId {
+		t.Fatal("A released claim reused the old assignment.")
+	}
+	// Changing the task's scope withdraws authority, even for the same process.
+	pause(linkv1.TaskOutcome_TASK_OUTCOME_BLOCKED, "The scope changed.")
+	must(lead, &linkv1.UpdateTaskRequest{TaskId: task, ComplexityReason: "Now two components."})
+	post.Text = "Check the second component."
+	if call(lead, assign).GetRefusal() == nil || must(lead, post).GetPost().WakeOutcomes[0].Refusal != v1.ModelRejectionCode_MODEL_REJECTION_CODE_STALE_BINDING {
+		t.Fatal("An invalidated assignment accepted a correction or message.")
+	}
+}

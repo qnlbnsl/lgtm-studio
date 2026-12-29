@@ -194,7 +194,14 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 	if modelpolicy.Refusal(err) {
 		sentence := err.Error()
 		if req.GetAssignTask() != nil && errors.Is(err, modelpolicy.ErrAssignment) {
-			sentence = "The worker's assignment could not be verified. Use read_worker to check its state and current assignment. Do not stop or replace a live worker because of this refusal."
+			sentence = "The worker's assignment could not be verified. Check read_task and read_worker."
+			worker, err := board.ReadAgent(ctx, tx, req.GetAssignTask().GetWorkerId())
+			if err != nil {
+				return nil, err
+			}
+			if worker.Role == "builder" {
+				sentence += " A new builder may take over from the last commit without asking the owner. If the idle builder still holds this task, call stop_worker and wait for it to release the checkout. Call start_worker with the same task_id and omit branch to get a new branch."
+			}
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: sentence}}}, nil
 	}
@@ -519,6 +526,17 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			Branch:            request.Branch,
 			InLeadCheckout:    verification.Sprint != "" || request.GetInLeadCheckout(),
 			Review:            review,
+		}
+		if start.Role == webv1.AgentRole_AGENT_ROLE_BUILDER && start.TaskID != "" && !start.InLeadCheckout {
+			// The runner observed the clean head at the last finish. Start a
+			// replacement on the machine that has that commit.
+			err := tx.QueryRow(ctx, `SELECT t.head_commit,e.agent_id FROM tasks t
+JOIN projects p ON p.id=t.project_id JOIN task_events e ON e.task_id=t.id
+WHERE t.id=$1 AND p.import_request_id IS NOT NULL AND t.head_commit IS NOT NULL AND e.kind=$2
+ORDER BY e.number DESC LIMIT 1`, start.TaskID, int32(webv1.TaskEventKind_TASK_EVENT_KIND_FINISHED)).Scan(&start.StartPoint, &start.StartPointAgent)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return nil, err
+			}
 		}
 		if start.UserModelGrantID != "" {
 			if verification.Sprint != "" {
