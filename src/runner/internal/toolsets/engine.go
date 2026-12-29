@@ -14,12 +14,14 @@ import (
 	"time"
 
 	"github.com/gofrs/flock"
+
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentreports"
 )
 
 const (
 	DisableVariable = "LGTM_RUNNER_INSTALL_TOOLS"
 	byteLimit       = 2 * 1024 * 1024 * 1024
-	installTimeout  = 10 * time.Minute
+	installTimeout  = agentreports.ToolInstallLimit
 )
 
 // Disabled applies the runner's install switch. Cached tools are still usable.
@@ -121,7 +123,10 @@ func newest[T any](items []T, getVersion func(T) string, r request) (T, bool) {
 	return best, v != ""
 }
 
-var errNoRelease = errors.New("the source has no matching release for this machine")
+var (
+	errNoRelease = errors.New("the source has no matching release for this machine")
+	errTooSlow   = fmt.Errorf("the installation did not finish within %d minutes", int(installTimeout.Minutes()))
+)
 
 type Engine struct {
 	Root string
@@ -132,8 +137,19 @@ type Engine struct {
 }
 
 // Install resolves the newest matching release and publishes it after a successful probe.
-// PATH contains only previously selected dependencies, such as Node for pnpm.
+// PATH contains only previously selected dependencies, such as Node for pnpm. An installation that
+// hangs ends at installTimeout, whatever step it reached.
 func (e Engine) Install(ctx context.Context, name, exact string, matches func(string) bool, path []string) error {
+	limited, cancel := context.WithTimeout(ctx, installTimeout)
+	defer cancel()
+	err := e.install(limited, name, exact, matches, path)
+	if err != nil && ctx.Err() == nil && limited.Err() != nil {
+		return errTooSlow
+	}
+	return err
+}
+
+func (e Engine) install(ctx context.Context, name, exact string, matches func(string) bool, path []string) error {
 	if exact != "" && !stableVersion(exact) {
 		return errNoRelease
 	}
@@ -145,8 +161,6 @@ func (e Engine) Install(ctx context.Context, name, exact string, matches func(st
 	if p.os != "linux" && p.os != "darwin" || p.arch != "arm64" && (p.os != "linux" || p.arch != "amd64") {
 		return errors.New("automatic installation is unavailable on this operating system and processor")
 	}
-	ctx, cancel := context.WithTimeout(ctx, installTimeout)
-	defer cancel()
 	f := fetcher{ctx: ctx, client: e.client, redirect: e.redirect}
 	if f.client == nil {
 		f.client = http.DefaultClient

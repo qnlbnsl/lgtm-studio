@@ -536,3 +536,13 @@ Each entry in `links` names one unique `layer_name` on the page or one placed co
 The server saves each screen’s entire list together and returns the source and destination nodes in request order.
 The website contract stays at revision 4.
 The rules are the same in every deployment mode.
+
+On 2026-12-29, an amendment to link revision 9 added field 65 of `Event`, `agent_start_installing`.
+A runner sends an `AgentStartInstalling` before it installs a development tool for a start.
+It sends the report once more with an empty `tool` when the start no longer waits.
+The server counts the time limit of the start from the last report, and gives an installation ten more minutes.
+Field 102 of `Agent`, `installing_tool`, gives the website the name of the tool while the start waits.
+The same amendment added the reason `AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED` and its website value `AGENT_FAILURE_REASON_ACCOUNT_CHECK_DIED`.
+The reason says that the harness did not start or died during the account check, and it says nothing about the account.
+The website contract stays at revision 4.
+The rules are the same in every deployment mode.

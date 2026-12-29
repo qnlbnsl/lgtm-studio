@@ -74,6 +74,8 @@ const (
 	ReportHarnessDescribed ReportKind = "harness_described"
 	ReportRepositoryMade   ReportKind = "repository_made"
 	ReportHarnessesFound   ReportKind = "harnesses_found"
+	// ReportAgentStartInstalling says that a start waits for a development tool, or no longer waits.
+	ReportAgentStartInstalling ReportKind = "agent_start_installing"
 	// ReportHarnessInstallOutput carries the output of an explicit installation.
 	ReportHarnessInstallOutput ReportKind = "harness_install_output"
 	// ReportAccountUsageObserved is a reading of an account's limits. Stage 1, part 4.

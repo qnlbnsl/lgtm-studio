@@ -303,6 +303,9 @@ message Agent {
   // True while the agent is stopped only because its sign-in got a new secret. The server starts it
   // again without the owner once the machine has checked that secret.
   bool renewing_sign_in = 101;
+  // The development tool that the machine installs before this agent starts. Present only while the
+  // agent is starting and the installation runs.
+  optional string installing_tool = 102;
 }
 
 // AgentHandoff is the last requested handoff of an agent.
@@ -448,6 +451,8 @@ enum AgentFailureReason {
   AGENT_FAILURE_REASON_MODEL_UNAVAILABLE = 180;
   // Two account readings returned no identity before launch.
   AGENT_FAILURE_REASON_ACCOUNT_UNREADABLE = 181;
+  // The harness did not start or died during the account check. It says nothing about the account.
+  AGENT_FAILURE_REASON_ACCOUNT_CHECK_DIED = 182;
 }
 
 // WatchThreadRequest selects the thread of one agent.

@@ -59,6 +59,23 @@ WHERE machine_id = $1 AND id = $2 AND start_id = $3`, machineID, agentID, startI
 	return &lead, nil
 }
 
+// ApplyAgentStartInstalling saves the development tool that a start waits for, or the end of the wait.
+// The time limit of the start counts from this report (sweep.go).
+func (s *Service) ApplyAgentStartInstalling(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentStartInstalling) error {
+	if !validLeadReportIDs(report.GetAgentId(), report.GetStartId(), report.GetRunId()) ||
+		report.GetTool() != "" && !validLeadReportText(report.GetTool(), 64) {
+		return nil
+	}
+	updated, err := tx.Exec(ctx, `
+UPDATE agents SET start_installing_tool = NULLIF($4, ''), start_installing_at = clock_timestamp()
+WHERE id = $1 AND machine_id = $2 AND start_id = $3 AND state = 'starting' AND run_id IS NULL AND holds_folder`,
+		report.AgentId, machineID, report.StartId, report.GetTool())
+	if err != nil || updated.RowsAffected() == 0 {
+		return err
+	}
+	return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", report.AgentId)
+}
+
 // ApplyAgentStarted binds the producer once, inside the machine-locked report write. The same
 // interactive producer reports a new session when the owner clears the conversation.
 func (s *Service) ApplyAgentStarted(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentStarted) error {
@@ -905,6 +922,9 @@ func startFailureReason(reason linkv1.AgentReportReason) string {
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED:
 		// The identity check found another account.
 		return "account_changed"
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED:
+		// The harness did not start or died during the identity check, which found no account.
+		return "account_check_died"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED:
 		// The machine restarted before the start finished. The agent resumes by itself.
 		return "machine_restarted"

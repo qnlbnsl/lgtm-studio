@@ -3,12 +3,14 @@ package agents
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentreports"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
@@ -93,8 +95,7 @@ func (s *Service) sweep(ctx context.Context, now *time.Time) error {
 		}
 		rows, err := tx.Query(ctx, `
 SELECT machine_id FROM agents
-WHERE state = 'starting' AND start_id IS NOT NULL AND holds_folder
-    AND created_at <= COALESCE($1::timestamptz, statement_timestamp()) - interval '8 minutes'
+WHERE `+overdueStart("COALESCE($1::timestamptz, statement_timestamp())")+`
 UNION
 SELECT machine_id FROM agent_stop_intents
 UNION
@@ -152,6 +153,25 @@ ORDER BY machine_id`, now)
 	}
 	return result
 }
+
+// startLimit is the time of a start on its machine, from its creation or from its last report of an
+// installation. A start that waits for the installation of a tool has the time of the installation as well,
+// because the runner ends the installation itself with its own reason.
+const startLimit = 8 * time.Minute
+
+// overdueStart holds for a starting agent whose start did not finish in time at the moment of the SQL
+// expression at.
+func overdueStart(at string) string {
+	before := func(limit time.Duration) string {
+		return fmt.Sprintf("%s - interval '%d minutes'", at, int(limit.Minutes()))
+	}
+	return `state = 'starting' AND start_id IS NOT NULL AND holds_folder
+    AND (start_installing_tool IS NULL AND coalesce(start_installing_at, created_at) <= ` + before(startLimit) + `
+        OR start_installing_at <= ` + before(startLimit+agentreports.ToolInstallLimit) + `)`
+}
+
+// lateStart is a start past its time limit, with the tool that it still installs.
+type lateStart struct{ AgentID, StartID, Installing string }
 
 type stopTarget struct {
 	AgentID string
@@ -232,19 +252,22 @@ func (s *Service) sweepMachine(ctx context.Context, machineID string, now *time.
 			checkedAt = *now
 		}
 		rows, err := tx.Query(ctx, `
-SELECT id, start_id FROM agents
-WHERE machine_id = $1 AND state = 'starting' AND start_id IS NOT NULL AND holds_folder
-    AND created_at <= $2::timestamptz - interval '8 minutes'
+SELECT id, start_id, coalesce(start_installing_tool, '') FROM agents
+WHERE machine_id = $1 AND `+overdueStart("$2::timestamptz")+`
 ORDER BY id`, machineID, checkedAt)
 		if err != nil {
 			return err
 		}
-		overdue, err := pgx.CollectRows(rows, pgx.RowToStructByPos[stopTarget])
+		overdue, err := pgx.CollectRows(rows, pgx.RowToStructByPos[lateStart])
 		if err != nil {
 			return err
 		}
-		if err := sweepEach(ctx, tx, "start deadline", overdue, stopTarget.id, func(tx *store.Tx, lead stopTarget) error {
-			return s.failHeldLead(ctx, tx, machineID, lead.AgentID, lead.StartID, "start_timed_out", true, true, 1)
+		if err := sweepEach(ctx, tx, "start deadline", overdue, func(l lateStart) string { return l.AgentID }, func(tx *store.Tx, lead lateStart) error {
+			message := ""
+			if lead.Installing != "" {
+				message = "The installation of the development tool " + lead.Installing + " did not finish in time."
+			}
+			return s.failHeldLead(ctx, tx, machineID, lead.AgentID, lead.StartID, "start_timed_out", true, true, 1, message)
 		}); err != nil {
 			return err
 		}
