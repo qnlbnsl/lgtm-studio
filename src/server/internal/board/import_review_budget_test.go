@@ -118,6 +118,11 @@ func testLargeSubmission(t *testing.T, f *fixture) {
 		if len(review.Brief) > reviewBriefBytes {
 			t.Fatalf("the review brief has %d bytes", len(review.Brief))
 		}
+		for _, rule := range []string{"Reviewers cannot decide regions", "known limits", "broken links", "both themes"} {
+			if !strings.Contains(review.Brief, rule) {
+				t.Errorf("The review brief omits %q", rule)
+			}
+		}
 		if !strings.Contains(review.Brief, inventory) || !strings.Contains(review.Brief, submission) {
 			t.Error("the brief lost part of the inventory or submission")
 		}

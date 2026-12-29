@@ -117,6 +117,25 @@ func TestImportBrowserInstructions(t *testing.T) {
 			}
 		}
 		isLead := role == webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD || role == webv1.AgentRole_AGENT_ROLE_TEAM_LEAD
+		var rules []string
+		if isLead || role == webv1.AgentRole_AGENT_ROLE_REVIEWER {
+			rules = append(rules, "one pixel higher or lower", "edges of letters, icons and lines", "softer previews",
+				"complete lines, icons and dots", "corners", "wrong text", "colour", "position", "broken links")
+		}
+		if isLead {
+			rules = append(rules, "decide_ui_region", "evidence hash with a reason", "false_positive", "without recapturing or asking the owner",
+				"before handoff", "two linked pages", "second page is visible", "both themes", "once with `record_design`")
+		} else if role == webv1.AgentRole_AGENT_ROLE_REVIEWER {
+			rules = append(rules, "Reviewers cannot decide regions")
+		}
+		if role == webv1.AgentRole_AGENT_ROLE_TEAM_LEAD || role == webv1.AgentRole_AGENT_ROLE_BUILDER {
+			rules = append(rules, "same folder", "without a leading slash")
+		}
+		for _, rule := range rules {
+			if !strings.Contains(got.Text, rule) {
+				t.Errorf("%v lacks %q", role, rule)
+			}
+		}
 		if strings.Contains(got.Text, "start_import_preview") != isLead {
 			t.Errorf("%v should receive preview launch instructions only as a lead", role)
 		}

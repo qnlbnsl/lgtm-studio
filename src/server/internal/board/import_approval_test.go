@@ -393,6 +393,17 @@ func TestImportBriefsCarryTheLimits(t *testing.T) {
 			if err != nil {
 				return err
 			}
+			opening, err := importOpening(ctx, tx, stageRow{ProjectID: "p1", PhaseID: "import"}, "")
+			if err != nil {
+				return err
+			}
+			for role, text := range map[string]string{"team lead": team, "import lead": opening} {
+				for _, rule := range []string{"two linked pages", "second page is visible", "false_positive", "before handoff", "both themes"} {
+					if !strings.Contains(text, rule) {
+						t.Errorf("The %s lacks %q", role, rule)
+					}
+				}
+			}
 			// The brief of a task, of its reviewer and of the import reviewer use the same text.
 			shared, err := importPreviewInstructions(ctx, tx, "p1")
 			if err != nil {

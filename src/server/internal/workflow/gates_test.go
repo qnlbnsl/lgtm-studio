@@ -212,8 +212,14 @@ func TestImportStepsDescribeCurrentDeliveryAndBaseline(t *testing.T) {
 			t.Fatal(message)
 		}
 	}
+	execute := workflow.Phase(w, "execute").Steps
+	before, _, ok := strings.Cut(execute, "Divide the screen captures")
+	if !ok || !strings.Contains(before, "record_mocks") || !strings.Contains(before, "read_design_record kind preview") ||
+		!strings.Contains(before, "screen_id") || !strings.Contains(before, "clicks") || !strings.Contains(before, "second page is visible") {
+		t.Error("The preview host team must test a saved link before distributing captures.")
+	}
 	steps := workflow.Phase(w, "import").Steps
-	for _, tool := range []string{"record_ui_inventory", "capture_ui_page", "add_ui_flow", "check_ui_item", "decide_ui_region", "record_design", "move_project", "finish_import"} {
+	for _, tool := range []string{"record_ui_inventory", "capture_ui_page", "add_ui_flow", "check_ui_item", "decide_ui_region", "both themes", "record_design", "move_project", "finish_import"} {
 		_, rest, found := strings.Cut(steps, tool)
 		if !found {
 			t.Fatalf("Import omits %s or places it out of order", tool)
