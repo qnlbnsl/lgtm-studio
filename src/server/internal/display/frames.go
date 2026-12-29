@@ -674,12 +674,11 @@ func CommitPage(entry string, read func(context.Context, string) ([]byte, error)
 		}
 		w.Header().Set("Content-Type", media)
 		// Sandboxed modules, stylesheets and fonts are fetched from an
-		// opaque origin. Keep the frame keyed and omit credentials.
+		// opaque origin. A proxy can replace the Origin of a request, so the
+		// answer does not depend on it. The key in the address is the pass,
+		// and a wildcard never carries credentials.
 		if ext := path.Ext(name); ext != ".html" && ext != ".htm" {
-			w.Header().Add("Vary", "Origin")
-			if r.Header.Get("Origin") == "null" {
-				w.Header().Set("Access-Control-Allow-Origin", "null")
-			}
+			w.Header().Set("Access-Control-Allow-Origin", "*")
 		}
 		w.Header().Set("Content-Security-Policy", mockPagePolicy)
 		w.Header().Set("X-Content-Type-Options", "nosniff")

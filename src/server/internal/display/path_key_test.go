@@ -105,9 +105,13 @@ func TestASandboxedPageIsServedByTheServersOwnListener(t *testing.T) {
 			}
 		}
 	}
-	res, _ := send(t, server, http.MethodGet, at("style.css"), http.Header{"Origin": {"null"}})
-	if got := res.Header.Get("Access-Control-Allow-Origin"); got != "null" {
-		t.Errorf("The sandboxed page's own asset allows the origin %q.", got)
+	// A browser asks for a module, a stylesheet and a font of the page with the origin null. A proxy
+	// in front of the server can replace it, and the answer must still open the asset for the page.
+	for _, origin := range []string{"null", "https://127.0.0.1:8791"} {
+		res, _ := send(t, server, http.MethodGet, at("style.css"), http.Header{"Origin": {origin}})
+		if got := res.Header.Get("Access-Control-Allow-Origin"); got != "*" || res.Header.Get("Access-Control-Allow-Credentials") != "" {
+			t.Errorf("With the origin %q the page's own asset allows the origin %q.", origin, got)
+		}
 	}
 	for _, refused := range []string{"/frames", "/frames/", "/frames//", "/frames/wrong-key/", "/frames/wrong-key/style.css",
 		"/frames/" + strings.Repeat("a", 52) + "/", frame.URL + "missing.css", frame.URL + "../secret.txt", frame.URL + "%2e%2e/secret.txt", frame.URL + ".git/config"} {

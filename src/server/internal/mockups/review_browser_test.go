@@ -39,7 +39,7 @@ func TestBundlePreviewAssets(t *testing.T) {
 			if got != tc.want || (got == "") != (w.Code == 404) {
 				t.Errorf("%s: %d %q", tc.src, w.Code, got)
 			}
-			if got != "" && (w.Header().Get("Access-Control-Allow-Origin") != "null" || w.Header().Get("Access-Control-Allow-Credentials") != "" || !strings.Contains(w.Header().Get("Content-Security-Policy"), "form-action 'none'") || strings.Contains(w.Header().Get("Content-Security-Policy"), "allow-same-origin")) {
+			if got != "" && (w.Header().Get("Access-Control-Allow-Origin") != "*" || w.Header().Get("Access-Control-Allow-Credentials") != "" || !strings.Contains(w.Header().Get("Content-Security-Policy"), "form-action 'none'") || strings.Contains(w.Header().Get("Content-Security-Policy"), "allow-same-origin")) {
 				t.Error("asset lost origin isolation")
 			}
 		}
