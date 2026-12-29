@@ -4,15 +4,19 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 
 	"google.golang.org/protobuf/proto"
@@ -26,11 +30,18 @@ type stallFixture struct {
 	sprint, task string
 	now          time.Time
 	pending      []string // agents that wait for a queued list
+	hung         []string // agents whose turn does not end
+	writing      []string // agents that write output all the time
 }
 
 func newStallFixture(t *testing.T, backend string) *stallFixture {
 	t.Helper()
-	f := &stallFixture{fixture: fixtureOnStore(t, filingStore(t, backend), nil), sprint: newID(t), task: newID(t), now: time.Now()}
+	return newStallFixtureOn(t, filingStore(t, backend))
+}
+
+func newStallFixtureOn(t *testing.T, db *store.Store) *stallFixture {
+	t.Helper()
+	f := &stallFixture{fixture: fixtureOnStore(t, db, nil), sprint: newID(t), task: newID(t), now: time.Now()}
 	f.lead = f.agent(t, "", levelAsk)
 	f.team = f.agent(t, f.lead.id, levelAsk)
 	facts, _ := proto.Marshal(&linkv1.Facts{AgentLimit: 8})
@@ -72,18 +83,32 @@ func (f *stallFixture) work(t *testing.T, id string) {
 	f.exec(t, "UPDATE agents SET state='working',active_turn=last_turn WHERE id=$1", id)
 }
 
+// move lets an agent work and write for one sweep.
+func (f *stallFixture) move(t *testing.T, id string, at time.Duration) {
+	t.Helper()
+	f.work(t, id)
+	f.exec(t, "UPDATE agents SET last_output_at=$2 WHERE id=$1", id, f.now.Add(at))
+	f.sweep(t, at)
+	f.idle(t)
+}
+
 func (f *stallFixture) idle(t *testing.T) {
 	t.Helper()
-	f.exec(t, "UPDATE agents SET state='idle',active_turn=NULL WHERE project_id=$1", f.project)
+	f.exec(t, "UPDATE agents SET state='idle',active_turn=NULL WHERE project_id=$1 AND state='working' AND NOT id=ANY($2)", f.project, append([]string{}, f.hung...))
 }
 
 // sweep runs one sweep in a new service, as after a restart of the server.
 func (f *stallFixture) sweep(t *testing.T, at time.Duration) {
 	t.Helper()
+	for _, id := range f.writing {
+		f.exec(t, "UPDATE agents SET last_output_at=$2 WHERE id=$1", id, f.now.Add(at))
+	}
 	b := board.New(f.db, f.registry, nil)
 	s := agents.NewService(f.db, nil, f.registry, filingCommands{f.commands}, projects.NewService(f.db, nil, f.registry, nil, nil, t.Context()), nil, t.Context())
 	s.WorkerBoard = b
-	s.SetStallHooks(agents.StallHooks{PendingRuns: []agents.RunPending{testruns.RunPending, func(_ context.Context, _ *store.Tx, ids []string) (bool, error) {
+	s.SetStallHooks(agents.StallHooks{Watch: func(context.Context, machines.Querier) (*webv1.StallWatch, error) {
+		return &webv1.StallWatch{On: true, WorkerMinutes: 10, LeadMinutes: 20}, nil
+	}, PendingRuns: []agents.RunPending{testruns.RunPending, func(_ context.Context, _ *store.Tx, ids []string) (bool, error) {
 		return slices.ContainsFunc(f.pending, func(id string) bool { return slices.Contains(ids, id) }), nil
 	}}})
 	b.SetWake(s.WakeAgent)
@@ -100,6 +125,46 @@ func (f *stallFixture) quiet(t *testing.T, from, to time.Duration) {
 		f.sweep(t, at)
 		f.idle(t)
 	}
+}
+
+// toolCall leaves a tool call of the active turn open.
+func (f *stallFixture) toolCall(t *testing.T, id string, began time.Duration) {
+	t.Helper()
+	f.exec(t, "INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,tool_title,tool_status,tool_revision) VALUES($1,2,1,$2,2,'tools','Run the tests',2,1)", id, f.now.Add(began))
+}
+
+// hang starts an agent whose turn gives no output and does not end.
+func (f *stallFixture) hang(t *testing.T, id string) {
+	t.Helper()
+	f.work(t, id)
+	f.hung = append(f.hung, id)
+}
+
+// defining turns the project into an import whose discovery is settled and whose lead
+// still has to write the definition.
+func (f *stallFixture) defining(t *testing.T) {
+	t.Helper()
+	f.importing(t)
+	f.exec(t, "UPDATE project_stages SET phase_id='define',end_result_agreed=false WHERE project_id=$1", f.project)
+	f.exec(t, "UPDATE projects SET import_start_commit='abc' WHERE id=$1", f.project)
+	f.exec(t, "INSERT INTO import_discovery(project_id,part,state) VALUES($1,'architecture','mapped'),($1,'products','reported')", f.project)
+	f.exec(t, "DELETE FROM tasks WHERE id=$1", f.task)
+	f.exec(t, "DELETE FROM teams WHERE id=$1", f.team.id)
+	f.exec(t, "DELETE FROM sprints WHERE id=$1", f.sprint)
+}
+
+// text returns the text of the only open notice.
+func (f *stallFixture) text(t *testing.T) string {
+	t.Helper()
+	q := new(linkv1.QuestionAsked)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		var body []byte
+		if err := tx.QueryRow(ctx, "SELECT body FROM requests WHERE project_id=$1 AND open", f.project).Scan(&body); err != nil {
+			return err
+		}
+		return proto.Unmarshal(body, q)
+	})
+	return q.Questions[0].Text
 }
 
 // notices counts the stall notices that the owner ever got, and those that are open.
@@ -121,7 +186,7 @@ func (f *stallFixture) notices(t *testing.T) (all, open int) {
 			if err := proto.Unmarshal(body, q); err != nil {
 				return err
 			}
-			if strings.Contains(q.Questions[0].Text, " is stalled. ") {
+			if text := q.Questions[0].Text; strings.Contains(text, " is stalled. ") || strings.Contains(text, " has written nothing for ") {
 				all++
 				if isOpen {
 					open++
@@ -150,12 +215,76 @@ func (f *stallFixture) wakes(id string) (texts []string) {
 	return texts
 }
 
+type queryCounter struct{ n atomic.Int64 }
+
+func (c *queryCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	c.n.Add(1)
+	return ctx
+}
+func (*queryCounter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// The work that waits for the owner's notice shares one look at its project.
+func TestStallSweepCost(t *testing.T) {
+	config := migrated.NewDatabase(t, "stallcost", filingParts()...)
+	var queries queryCounter
+	config.ConnConfig.Tracer = &queries
+	db, err := store.Open(t.Context(), config, store.ConnectionPolicy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	f := newStallFixtureOn(t, db)
+	const claims = 198
+	for i := range claims {
+		w := f.agent(t, f.team.id, levelAsk)
+		f.exec(t, "UPDATE agents SET state='stopped',active_turn=NULL WHERE id=$1", w.id)
+		f.exec(t, `INSERT INTO tasks(id,project_id,sprint_id,number,title,brief,kind,files,depends_on,done_when,complexity,state,holder_agent_id,added_by_owner,last_event_number)
+ VALUES($1,$2,$3,$4,'Write part','Write it.',1,$6,$6,'',1,'claimed',$5,false,0)`, newID(t), f.project, f.sprint, i+2, w.id, []string{})
+	}
+	f.sweep(t, 0)
+	// The leads heard of every claim.
+	f.exec(t, "UPDATE work_recoveries SET step=3,due_at=$1", f.now.Add(10*time.Minute))
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		var n int
+		err := tx.QueryRow(ctx, "SELECT count(*) FROM work_recoveries WHERE step=3 AND work_key LIKE 'task/%'").Scan(&n)
+		if err == nil && n != claims {
+			t.Fatalf("%d of %d claims wait for the owner's notice", n, claims)
+		}
+		return err
+	})
+	other := f.agent(t, f.lead.id, levelAsk)
+	f.writing = []string{other.id}
+	for i, hold := range []string{"while the project moves", "while the project is quiet"} {
+		f.sweep(t, time.Duration(11+2*i)*time.Minute)
+		before := queries.n.Load()
+		f.sweep(t, time.Duration(12+2*i)*time.Minute)
+		if n := queries.n.Load() - before; n > claims {
+			t.Errorf("One sweep %s took %d queries for %d stalled claims", hold, n, claims)
+		} else {
+			t.Logf("One sweep %s took %d queries", hold, n)
+		}
+		f.writing = nil
+		f.exec(t, "UPDATE agents SET state='idle',active_turn=NULL WHERE id=$1", other.id)
+	}
+	f.quiet(t, 15*time.Minute, 50*time.Minute)
+	f.want(t, 1, 1, "Many stalls of one project")
+}
+
 func TestStallNotice(t *testing.T) {
 	slots := make(chan struct{}, 8)
 	// Each hold keeps the project moving, or leaves it with a question, until the returned function ends it.
 	holds := map[string]func(*testing.T, *stallFixture) func(){
 		"working": func(t *testing.T, f *stallFixture) func() {
 			other := f.agent(t, f.lead.id, levelAsk)
+			f.writing = []string{other.id}
+			return func() {
+				f.exec(t, "UPDATE agents SET state='idle',active_turn=NULL WHERE id=$1", other.id)
+				f.writing = nil
+			}
+		},
+		"toolCall": func(t *testing.T, f *stallFixture) func() {
+			other := f.agent(t, f.lead.id, levelAsk)
+			f.toolCall(t, other.id, 90*time.Minute)
 			return func() { f.exec(t, "UPDATE agents SET state='idle',active_turn=NULL WHERE id=$1", other.id) }
 		},
 		"starting": func(t *testing.T, f *stallFixture) func() {
@@ -233,9 +362,7 @@ func TestStallNotice(t *testing.T) {
 			// A lead works for some sweeps and becomes idle again.
 			for i := range 4 {
 				at := time.Duration(i+1) * time.Hour
-				f.work(t, f.team.id)
-				f.sweep(t, at)
-				f.idle(t)
+				f.move(t, f.team.id, at)
 				f.quiet(t, at+time.Minute, at+40*time.Minute)
 				f.want(t, 1, 1, "After a short movement")
 			}
@@ -281,9 +408,7 @@ func TestStallNotice(t *testing.T) {
 			for i := range 4 {
 				at := time.Duration(i) * 20 * time.Minute
 				f.quiet(t, at, at+18*time.Minute)
-				f.work(t, f.team.id)
-				f.sweep(t, at+19*time.Minute)
-				f.idle(t)
+				f.move(t, f.team.id, at+19*time.Minute)
 			}
 			f.want(t, 0, 0, "Before a quiet half hour")
 			f.quiet(t, 2*time.Hour, 3*time.Hour)
@@ -300,9 +425,7 @@ func TestStallNotice(t *testing.T) {
 			for i := range 5 {
 				at := time.Duration(i) * 20 * time.Minute
 				f.quiet(t, at, at+18*time.Minute)
-				f.work(t, f.lead.id)
-				f.sweep(t, at+19*time.Minute)
-				f.idle(t)
+				f.move(t, f.lead.id, at+19*time.Minute)
 			}
 			wakes := f.wakes(f.lead.id)
 			if len(wakes) != 3 || !strings.Contains(wakes[0], f.sprint) || !strings.Contains(wakes[0], "inventory") {
@@ -322,6 +445,120 @@ func TestStallNotice(t *testing.T) {
 			f.want(t, 1, 1, "A verified import that nobody delivers")
 		}},
 	)
+	scenarios = append(scenarios,
+		scenario{"hungWorker", func(t *testing.T, f *stallFixture) {
+			other := f.agent(t, f.lead.id, levelAsk)
+			f.hang(t, other.id)
+			f.quiet(t, 0, 40*time.Minute)
+			f.want(t, 0, 0, "Before the time of the leads passed")
+			f.quiet(t, 41*time.Minute, time.Hour)
+			f.want(t, 1, 1, "A stall beside a worker that hangs")
+		}},
+		scenario{"hungWorkerWrites", func(t *testing.T, f *stallFixture) {
+			other := f.agent(t, f.lead.id, levelAsk)
+			f.hang(t, other.id)
+			f.quiet(t, 0, 15*time.Minute)
+			f.writing = []string{other.id}
+			f.quiet(t, 16*time.Minute, 2*time.Hour)
+			f.want(t, 0, 0, "After fresh output")
+			f.writing = nil
+			f.quiet(t, 2*time.Hour, 2*time.Hour+29*time.Minute)
+			f.want(t, 0, 0, "Half an hour after the last output")
+			f.quiet(t, 2*time.Hour+30*time.Minute, 3*time.Hour+5*time.Minute)
+			f.want(t, 1, 1, "The same turn hangs again")
+		}},
+		scenario{"hungToolCall", func(t *testing.T, f *stallFixture) {
+			other := f.agent(t, f.lead.id, levelAsk)
+			f.hang(t, other.id)
+			f.toolCall(t, other.id, 0)
+			f.quiet(t, 0, 4*time.Hour)
+			f.want(t, 0, 0, "While the call can still run")
+			f.quiet(t, 4*time.Hour+time.Minute, 5*time.Hour)
+			f.want(t, 1, 1, "A call that never ends")
+		}},
+		scenario{"betweenSweeps", func(t *testing.T, f *stallFixture) {
+			f.quiet(t, 0, 32*time.Minute)
+			// A whole turn ran after this sweep and before the next one.
+			f.exec(t, "UPDATE agents SET last_output_at=$2 WHERE id=$1", f.team.id, f.now.Add(32*time.Minute+30*time.Second))
+			f.quiet(t, 33*time.Minute, time.Hour+2*time.Minute)
+			f.want(t, 0, 0, "Less than half an hour after output")
+			f.quiet(t, time.Hour+3*time.Minute, time.Hour+4*time.Minute)
+			f.want(t, 1, 1, "Half an hour after output")
+		}},
+		scenario{"hungLead", func(t *testing.T, f *stallFixture) {
+			f.hang(t, f.lead.id)
+			f.quiet(t, 0, 30*time.Minute)
+			f.want(t, 0, 0, "Before the time of the leads passed")
+			f.quiet(t, 31*time.Minute, 90*time.Minute)
+			f.want(t, 1, 1, "A stall that a hung project lead cannot solve")
+			if len(f.wakes(f.lead.id)) != 0 || !strings.Contains(f.text(t), "found the project lead unavailable") {
+				t.Fatalf("Notice: %q, wakes: %v", f.text(t), f.commands.commands)
+			}
+		}},
+		scenario{"importHungLead", func(t *testing.T, f *stallFixture) {
+			f.importing(t)
+			f.exec(t, "DELETE FROM tasks WHERE id=$1", f.task)
+			f.exec(t, "UPDATE sprints SET phase_id='inventory' WHERE id=$1", f.sprint)
+			f.hang(t, f.lead.id)
+			f.quiet(t, 0, 49*time.Minute)
+			f.want(t, 0, 0, "Before the silence and the half hour passed")
+			f.quiet(t, 50*time.Minute, 5*time.Hour)
+			f.want(t, 1, 1, "An import whose lead hangs")
+			if !strings.Contains(f.text(t), " has written nothing for 5") || f.commands.count() != 0 {
+				t.Fatalf("Notice: %q, wakes: %v", f.text(t), f.commands.commands)
+			}
+		}},
+		scenario{"stalledVerification", func(t *testing.T, f *stallFixture) {
+			f.importing(t)
+			f.exec(t, "UPDATE tasks SET state='done' WHERE id=$1", f.task)
+			f.exec(t, "UPDATE sprints SET phase_id='verify' WHERE id=$1", f.sprint)
+			f.exec(t, "INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner,at) VALUES($1,1,'collect','Evidence.',false,$2)", f.sprint, f.now)
+			f.exec(t, "INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner,at) VALUES($1,2,'verify',$2,false,$3)", f.sprint, board.IncompleteReview+"Verification stalled. The page did not load.", f.now)
+			f.quiet(t, 0, 25*time.Minute)
+			f.want(t, 0, 0, "Before the time of the leads passed")
+			f.move(t, f.lead.id, 26*time.Minute)
+			f.quiet(t, 27*time.Minute, 3*time.Hour)
+			if len(f.wakes(f.lead.id)) != 1 || len(f.wakes(f.team.id)) != 0 {
+				t.Fatalf("Wakes for a stalled verification: %v", f.commands.commands)
+			}
+			f.want(t, 1, 1, "A stalled verification that the lead ignores")
+		}},
+		scenario{"define", func(t *testing.T, f *stallFixture) {
+			f.defining(t)
+			f.quiet(t, 0, 25*time.Minute)
+			f.want(t, 0, 0, "Before the time of the lead passed")
+			f.move(t, f.lead.id, 26*time.Minute)
+			f.quiet(t, 27*time.Minute, 3*time.Hour)
+			if wakes := f.wakes(f.lead.id); len(wakes) != 1 || !strings.Contains(wakes[0], "complete the definition") {
+				t.Fatalf("Reminders in Define: %q", wakes)
+			}
+			f.want(t, 1, 1, "A definition that its lead left")
+		}},
+	)
+	for _, state := range []string{"question", "answeredProducts", "finalDraft", "map", "mapErrored"} {
+		scenarios = append(scenarios, scenario{"defineWaits/" + state, func(t *testing.T, f *stallFixture) {
+			f.defining(t)
+			switch state {
+			case "question":
+				if _, err := f.askOwner(t, f.lead, &linkv1.AskOwnerRequest{Question: "Which input?"}); err != nil {
+					t.Fatal(err)
+				}
+			case "answeredProducts":
+				f.exec(t, "UPDATE import_discovery SET single_product=true WHERE project_id=$1 AND part='products'", f.project)
+			case "finalDraft":
+				f.exec(t, "UPDATE projects SET import_scope_ready=true,import_extras='{}' WHERE id=$1", f.project)
+			case "map":
+				f.exec(t, "UPDATE import_discovery SET state='working' WHERE project_id=$1 AND part='architecture'", f.project)
+			case "mapErrored":
+				f.exec(t, "UPDATE import_discovery SET state='errored' WHERE project_id=$1 AND part='architecture'", f.project)
+			}
+			f.quiet(t, 0, 2*time.Hour)
+			f.want(t, 0, 0, "A definition that waits for its owner or the map")
+			if f.commands.count() != 0 {
+				t.Fatalf("Studio woke an agent: %v", f.commands.commands)
+			}
+		}})
+	}
 	for _, state := range []string{"paused", "delivered", "draft", "ended", "question", "heldReview"} {
 		scenarios = append(scenarios, scenario{"importWaits/" + state, func(t *testing.T, f *stallFixture) {
 			f.importing(t)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"strconv"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -13,29 +12,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
-
-// stallNotice is the notice of a worker that is working and has stored no output for the stall's
-// time. The Agents part's stall watch notices the stall, once in each turn.
-func stallNotice(who string, stall time.Duration) string {
-	return who + " has written nothing for " + stallSpan(stall) + "."
-}
-
-// stallSpan writes the stall's time in whole minutes, or in seconds when it is shorter than a
-// minute or not a whole number of minutes.
-func stallSpan(stall time.Duration) string {
-	if stall >= time.Minute && stall%time.Minute == 0 {
-		minutes := int64(stall / time.Minute)
-		if minutes == 1 {
-			return "1 minute"
-		}
-		return strconv.FormatInt(minutes, 10) + " minutes"
-	}
-	seconds := max(int64(stall/time.Second), 1)
-	if seconds == 1 {
-		return "1 second"
-	}
-	return strconv.FormatInt(seconds, 10) + " seconds"
-}
 
 // StallWatched stores the notice of one event of the stall watch for the lead that hears of it. It
 // runs in the sweep's write, which holds the lock of the machine. Stage 2, part 9, sprint D.
@@ -98,12 +74,12 @@ SELECT s.number, t.number, t.title FROM tasks t JOIN sprints s ON s.id = t.sprin
 func stallEventText(event agents.StallEvent, who string, task board.TaskRef, team string) string {
 	switch event.Kind {
 	case agents.StallLeadSilent:
-		return stallNotice(who, event.Silence)
+		return agents.StallNotice(who, event.Silence)
 	case agents.StallAssignedNotStarted:
 		if task.Label == "" {
 			return ""
 		}
-		return who + " has not started on task " + task.Label + ", " + task.Title + ", " + stallSpan(event.Silence) +
+		return who + " has not started on task " + task.Label + ", " + task.Title + ", " + agents.StallSpan(event.Silence) +
 			" after it got it."
 	case agents.StallReplaced:
 		text := who + " stalled " + strconv.Itoa(event.Stalls) + " times in a row, so LGTM Studio stopped it"
@@ -115,7 +91,7 @@ func stallEventText(event agents.StallEvent, who string, task board.TaskRef, tea
 		if team == "" {
 			team = "The team of " + who
 		}
-		return team + " was idle for " + stallSpan(event.Silence) + " with no queued or claimed task, so LGTM Studio " +
+		return team + " was idle for " + agents.StallSpan(event.Silence) + " with no queued or claimed task, so LGTM Studio " +
 			"stopped its agents. Its branch stays."
 	default:
 		return ""

@@ -54,9 +54,13 @@ func filingBackends(t *testing.T, run func(*testing.T, *store.Store)) {
 
 var filingDatabases = []string{"PostgreSQL", "SQLite"}
 
+func filingParts() []store.Migrations {
+	return []store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations(), agents.Migrations(), Migrations(), board.Migrations(), testruns.Migrations(), actions.Migrations(), modelpolicy.Migrations(), signins.Migrations(), settings.Migrations(), harnesssettings.Migrations(), usage.Migrations()}
+}
+
 func filingStore(t *testing.T, backend string) *store.Store {
 	t.Helper()
-	parts := []store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), workflow.Migrations(), agents.Migrations(), Migrations(), board.Migrations(), testruns.Migrations(), actions.Migrations(), modelpolicy.Migrations(), signins.Migrations(), settings.Migrations(), harnesssettings.Migrations(), usage.Migrations()}
+	parts := filingParts()
 	if backend == "SQLite" {
 		return migrated.OpenSQLite(t, parts...)
 	}

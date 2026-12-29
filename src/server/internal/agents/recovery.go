@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -18,7 +19,7 @@ import (
 // The task, review, sprint and standalone start arms have disjoint responsibilities.
 // The import arm stands for an import whose lead is idle. superviseWork uses it only
 // when no other arm names work of that import.
-const recoveryWork = `
+var recoveryWork = `
 SELECT coalesce(a.machine_id,p.machine_id) AS machine_id, s.id AS sprint,
  p.lead_agent_id AS project_lead, x.id AS task, x.title AS title,
  coalesce(a.id,'') AS worker, coalesce(e.number,0) AS revision,
@@ -56,19 +57,45 @@ SELECT a.machine_id,s.id,p.lead_agent_id,'',s.name,a.id,
  AND (EXISTS(SELECT 1 FROM tasks x WHERE x.sprint_id=s.id AND x.state='queued' AND x.kind<>3 AND ` + board.StartableTask + `)
  OR ((tm.id IS NOT NULL OR p.import_request_id IS NOT NULL)
  AND NOT EXISTS(SELECT 1 FROM tasks t WHERE t.sprint_id=s.id AND t.state NOT IN ('done','dropped'))))
- AND NOT EXISTS(SELECT 1 FROM agents child WHERE child.state IN ('starting','working')
+ AND NOT EXISTS(SELECT 1 FROM agents child WHERE ` + movingAgent("child") + `
  AND (child.started_by_agent_id=a.id OR (a.id=p.lead_agent_id AND child.project_id=p.id)))
  AND NOT EXISTS(SELECT 1 FROM sprints d WHERE d.id=ANY(s.depends_on) AND d.phase_id<>'done')
 UNION ALL
 SELECT a.machine_id,'',a.id,'',p.name,a.id,0,false,'import'
  FROM projects p JOIN agents a ON a.id=p.lead_agent_id JOIN project_stages ps ON ps.project_id=p.id
  WHERE p.import_request_id IS NOT NULL AND p.import_status=1 AND NOT p.import_end_requested AND NOT p.deleted AND NOT p.archived
- AND ps.phase_id='import' AND ps.end_result_agreed AND a.state='idle'
- AND NOT EXISTS(SELECT 1 FROM agents w WHERE w.project_id=p.id AND w.state IN ('starting','working'))
+ AND (a.state='idle' OR ` + silentTurn("a") + `)
+ AND (ps.phase_id='import' AND ps.end_result_agreed OR ` + leadDefines + `)
+ AND NOT EXISTS(SELECT 1 FROM agents w WHERE w.project_id=p.id AND ` + movingAgent("w") + `)
  AND NOT EXISTS(SELECT 1 FROM sprints s WHERE s.project_id=p.id AND s.phase_id='paused')
  AND NOT EXISTS(SELECT 1 FROM import_browser_waits b JOIN sprints s ON s.id=b.sprint_id WHERE s.project_id=p.id AND s.phase_id='verify' AND b.waiting>0)
 UNION ALL
 ` + unreadableStarts
+
+// leadDefines holds while an import's definition waits for its lead. The owner has the
+// next step once the final draft is confirmed, while the map has no result, and after
+// the products are known until Extras are saved.
+const leadDefines = `ps.phase_id='define' AND NOT ps.end_result_agreed AND p.import_start_commit IS NOT NULL AND NOT p.import_scope_ready
+ AND NOT EXISTS(SELECT 1 FROM import_discovery d WHERE d.project_id=p.id AND d.part='architecture' AND NOT d.waived AND d.state NOT IN ('mapped','reused'))
+ AND (p.import_extras<>'' OR NOT EXISTS(SELECT 1 FROM import_discovery d WHERE d.project_id=p.id AND d.single_product)
+ AND NOT EXISTS(SELECT 1 FROM import_choices c JOIN requests r ON r.id=c.request_id WHERE c.project_id=p.id AND c.kind='products' AND r.outcome=7))`
+
+// silentTurn holds for a working agent, by its alias, whose silence the stall watch
+// confirmed in this turn and that wrote nothing since. The watch confirms a turn once,
+// so later silence in it counts after the time of the leads. An open tool call can be
+// quiet for long and counts as work, but not for ever. $1 is the time of the sweep.
+func silentTurn(agent string) string {
+	const at = "COALESCE($1::timestamptz,statement_timestamp())"
+	return strings.ReplaceAll(`(@.state='working' AND @.terminal_state IS DISTINCT FROM 5
+ AND EXISTS(SELECT 1 FROM agent_stalls st WHERE st.agent_id=@.id AND st.turn=@.active_turn AND st.told_at IS NOT NULL
+ AND (@.last_output_at IS NULL OR @.last_output_at<=st.told_at OR @.last_output_at<=`+at+` - interval '30 minutes'))
+ AND NOT EXISTS(SELECT 1 FROM thread_items ti WHERE ti.agent_id=@.id AND ti.turn=@.active_turn AND ti.tool_status IN (1,2)
+ AND ti.began_at>`+at+` - interval '4 hours'))`, "@", agent)
+}
+
+func movingAgent(agent string) string {
+	return "(" + agent + ".state='starting' OR " + agent + ".state='working' AND NOT " + silentTurn(agent) + ")"
+}
 
 const unreadableStarts = `SELECT a.machine_id,'',p.lead_agent_id,'',a.name,a.id AS worker,0,false,'start'
  FROM agents a JOIN projects p ON p.id=a.project_id AND NOT p.deleted AND NOT p.archived
@@ -130,21 +157,59 @@ func (s *Service) superviseWork(ctx context.Context, tx *store.Tx, machine strin
 	for _, w := range work {
 		active[w.id()] = true
 	}
-	rows, err = tx.Query(ctx, "SELECT work_key FROM work_recoveries WHERE machine_id=$1", machine)
+	rows, err = tx.Query(ctx, "SELECT work_key,step,due_at,revision FROM work_recoveries WHERE machine_id=$1", machine)
 	if err != nil {
 		return err
 	}
-	keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	type saved struct {
+		Key      string
+		Step     int
+		Due      time.Time
+		Revision int
+	}
+	recoveries, err := pgx.CollectRows(rows, pgx.RowToStructByPos[saved])
 	if err != nil {
 		return err
 	}
-	for _, key := range keys {
-		if !active[key] {
-			if err := s.endRecovery(ctx, tx, key); err != nil {
+	steps := make(map[string]saved, len(recoveries))
+	for _, r := range recoveries {
+		steps[r.Key] = r
+		if !active[r.Key] {
+			if err := s.endRecovery(ctx, tx, r.Key); err != nil {
 				return err
 			}
 		}
 	}
+	// Work that only waits for the owner's notice needs one look at its project.
+	quiet, later := map[string]time.Time{}, map[time.Time][]string{}
+	var due []stalledWork
+	for _, w := range work {
+		r, ok := steps[w.id()]
+		if !ok || r.Step != askOwner || r.Revision != w.Revision {
+			due = append(due, w)
+			continue
+		}
+		from, read := quiet[w.ProjectLead]
+		if !read {
+			if from, err = s.noticeFrom(ctx, tx, w.ProjectLead, now); err != nil {
+				return err
+			}
+			quiet[w.ProjectLead] = from
+		}
+		if from.After(r.Due) {
+			later[from] = append(later[from], r.Key)
+			r.Due = from
+		}
+		if !now.Before(r.Due) {
+			due = append(due, w)
+		}
+	}
+	for from, keys := range later {
+		if _, err := tx.Exec(ctx, "UPDATE work_recoveries SET due_at=$2 WHERE work_key=ANY($1)", keys, from); err != nil {
+			return err
+		}
+	}
+	work = due
 	return sweepEach(ctx, tx, "work recovery", work, stalledWork.id, func(tx *store.Tx, w stalledWork) error {
 		return s.recoverWork(ctx, tx, w, now)
 	})
@@ -349,15 +414,35 @@ func (s *Service) recoveryAgentWaits(ctx context.Context, tx *store.Tx, workers,
 	return s.recoveryRunsPending(ctx, tx, ids)
 }
 
+// noticeFrom returns the earliest time of a notice to the owner: the time of the leads
+// after the last output or event of the project, or after this sweep while it moves.
+func (s *Service) noticeFrom(ctx context.Context, tx *store.Tx, lead string, now time.Time) (time.Time, error) {
+	if moves, err := s.projectMoves(ctx, tx, lead, now); err != nil || moves {
+		return now.Add(ownerNoticeWait), err
+	}
+	var last time.Time
+	err := tx.QueryRow(ctx, `SELECT x.at FROM (
+ SELECT a.last_output_at AS at FROM agents a JOIN projects p ON p.id=a.project_id WHERE p.lead_agent_id=$1
+ UNION ALL SELECT a.started_at FROM agents a JOIN projects p ON p.id=a.project_id WHERE p.lead_agent_id=$1
+ UNION ALL SELECT e.at FROM task_events e JOIN tasks t ON t.id=e.task_id JOIN projects p ON p.id=t.project_id WHERE p.lead_agent_id=$1
+ UNION ALL SELECT o.at FROM sprint_outputs o JOIN sprints s ON s.id=o.sprint_id JOIN projects p ON p.id=s.project_id WHERE p.lead_agent_id=$1
+ UNION ALL SELECT r.closed_at FROM requests r JOIN projects p ON p.id=r.project_id WHERE p.lead_agent_id=$1
+ ) x WHERE x.at IS NOT NULL ORDER BY x.at DESC LIMIT 1`, lead).Scan(&last)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	return last.Add(ownerNoticeWait), err
+}
+
 // projectMoves reports whether a project goes on without the owner, or already has the
 // owner's attention. An open stall notice counts too, so a project has one at a time.
 func (s *Service) projectMoves(ctx context.Context, tx *store.Tx, lead string, now time.Time) (bool, error) {
 	var moves bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agents a WHERE a.project_id=p.id AND (a.state IN ('starting','working') OR a.usage_hold_until>$2))
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agents a WHERE a.project_id=p.id AND (`+movingAgent("a")+` OR a.usage_hold_until>$1))
  OR EXISTS(SELECT 1 FROM requests r WHERE r.project_id=p.id AND r.open)
  OR EXISTS(SELECT 1 FROM posts b WHERE b.project_id=p.id AND b.to_owner AND b.status=2 AND NOT b.purged)
  OR EXISTS(SELECT 1 FROM review_series r WHERE r.project_id=p.id AND r.state IN (3,4))
- FROM projects p WHERE p.lead_agent_id=$1`, lead, now).Scan(&moves)
+ FROM projects p WHERE p.lead_agent_id=$2`, now, lead).Scan(&moves)
 	if err != nil || moves {
 		return moves, err
 	}
@@ -422,18 +507,19 @@ func (w stalledWork) progress(ctx context.Context, tx *store.Tx) (string, error)
  (SELECT count(*) FROM task_events e JOIN tasks t ON t.id=e.task_id WHERE t.sprint_id=$1 AND (e.kind=8 OR (e.kind=5 AND e.outcome=1))) FROM sprints WHERE id=$1`, w.Sprint).Scan(&phase, &outputs, &n)
 		phase = fmt.Sprintf("%s/%d", phase, outputs)
 	case "import":
-		var outputs int
-		err = tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM sprint_outputs o JOIN sprints s ON s.id=o.sprint_id WHERE s.project_id=p.id),
- (SELECT count(*) FROM sprints WHERE project_id=p.id AND phase_id='done'),
- (SELECT count(*) FROM task_events e JOIN tasks t ON t.id=e.task_id WHERE t.project_id=p.id AND (e.kind=8 OR (e.kind=5 AND e.outcome=1)))
- FROM projects p WHERE p.lead_agent_id=$1`, w.Worker).Scan(&outputs, &phase, &n)
-		phase = fmt.Sprintf("%s/%d", phase, outputs)
+		var outputs, defined int
+		err = tx.QueryRow(ctx, `SELECT ps.phase_id,ps.end_result_revision+(SELECT count(*) FROM import_discovery d WHERE d.project_id=p.id AND (d.waived OR d.state IN ('mapped','reused','reported')))
+ +(SELECT count(*) FROM requests r WHERE r.project_id=p.id AND r.outcome=7 AND NOT EXISTS(SELECT 1 FROM work_recoveries wr WHERE wr.request_id=r.id)),
+ (SELECT count(*) FROM sprint_outputs o JOIN sprints s ON s.id=o.sprint_id WHERE s.project_id=p.id),
+ (SELECT count(*) FROM sprints WHERE project_id=p.id AND phase_id='done')+(SELECT count(*) FROM task_events e JOIN tasks t ON t.id=e.task_id WHERE t.project_id=p.id AND (e.kind=8 OR (e.kind=5 AND e.outcome=1)))
+ FROM projects p JOIN project_stages ps ON ps.project_id=p.id WHERE p.lead_agent_id=$1`, w.Worker).Scan(&phase, &defined, &outputs, &n)
+		phase = fmt.Sprintf("%s/%d/%d", phase, defined, outputs)
 	case "start":
 		// Enqueuing a start records a usage binding even when the start fails.
 		// Only a process that actually ran can have recorded a turn.
 		err = tx.QueryRow(ctx, "SELECT count(*) FROM usage_turns WHERE agent_id=$1", w.Worker).Scan(&n)
 	case "review":
-		err = tx.QueryRow(ctx, "SELECT coalesce(max(number),0) FROM sprint_outputs WHERE sprint_id=$1 AND phase_id='collect'", w.Sprint).Scan(&n)
+		err = tx.QueryRow(ctx, "SELECT coalesce(max(number),0) FROM sprint_outputs WHERE sprint_id=$1", w.Sprint).Scan(&n)
 	}
 	return fmt.Sprintf("%s/%d", phase, n), err
 }
@@ -499,12 +585,13 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 	case r.Step == reported:
 		return nil
 	case r.Step == askOwner:
-		moves, err := s.projectMoves(ctx, tx, w.ProjectLead, now)
+		// Another notice of this sweep can have changed the state of the project.
+		from, err := s.noticeFrom(ctx, tx, w.ProjectLead, now)
 		if err != nil {
 			return err
 		}
-		if moves {
-			_, err := tx.Exec(ctx, "UPDATE work_recoveries SET due_at=$2 WHERE work_key=$1", key, now.Add(ownerNoticeWait))
+		if from.After(now) {
+			_, err := tx.Exec(ctx, "UPDATE work_recoveries SET due_at=$2 WHERE work_key=$1", key, from)
 			return err
 		}
 	}
@@ -539,16 +626,18 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 			return err
 		}
 	}
-	var reason, detail, state, start string
+	var reason, detail, state, start, name string
 	var replace bool
+	var since time.Time
 	if w.Worker != "" {
 		err := tx.QueryRow(ctx, `SELECT a.state,coalesce(a.failure_reason,''),coalesce(a.start_id,''),
  coalesce((SELECT i.note_subject FROM thread_items i WHERE i.agent_id=a.id AND i.turn=a.last_turn AND i.note_kind IN (5,14) ORDER BY i.number DESC LIMIT 1),''),
  a.failure_before_start AND a.run_id IS NULL AND a.session_id IS NULL AND a.last_output_at IS NULL
  AND a.last_answer_turn IS NULL AND NOT a.holds_folder AND a.start_id IS NOT NULL
- AND NOT EXISTS(SELECT 1 FROM thread_items i WHERE i.agent_id=a.id AND i.kind IN ('agent','tools'))
- FROM agents a WHERE a.id=$1 AND a.machine_id=$2 AND a.state IN ('failed','stopped','idle')
- FOR UPDATE SKIP LOCKED`, w.Worker, w.Machine).Scan(&state, &reason, &start, &detail, &replace)
+ AND NOT EXISTS(SELECT 1 FROM thread_items i WHERE i.agent_id=a.id AND i.kind IN ('agent','tools')),
+ a.name,coalesce(a.last_output_at,a.started_at,a.created_at)
+ FROM agents a WHERE a.id=$2 AND a.machine_id=$3 AND (a.state IN ('failed','stopped','idle') OR `+silentTurn("a")+`)
+ FOR UPDATE SKIP LOCKED`, now, w.Worker, w.Machine).Scan(&state, &reason, &start, &detail, &replace, &name, &since)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -568,9 +657,15 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 	if w.Kind == "lead" && w.Worker == w.ProjectLead {
 		team = w.ProjectLead
 	}
-	// A sprint without open tasks waits for its review or for the project lead.
+	// A sprint without open tasks waits for its review or for the project lead. The
+	// project lead hears of it once, and once of a definition that it left.
 	handedOver := w.Kind == "review"
-	if w.Kind == "lead" {
+	switch w.Kind {
+	case "import":
+		if err := tx.QueryRow(ctx, "SELECT ps.phase_id='define' FROM project_stages ps JOIN projects p ON p.id=ps.project_id WHERE p.lead_agent_id=$1", w.ProjectLead).Scan(&handedOver); err != nil {
+			return err
+		}
+	case "lead":
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE sprint_id=$1 AND state='done')
  AND NOT EXISTS(SELECT 1 FROM tasks WHERE sprint_id=$1 AND state NOT IN ('done','dropped'))`, w.Sprint).Scan(&handedOver); err != nil {
 			return err
@@ -631,10 +726,11 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 		target, unavailable, notified = team, teamUnavailable, teamNotified
 	}
 	var machine, status string
-	if err := tx.QueryRow(ctx, "SELECT machine_id,state FROM agents WHERE id=$1", target).Scan(&machine, &status); err != nil {
+	var silent bool
+	if err := tx.QueryRow(ctx, "SELECT a.machine_id,a.state,"+silentTurn("a")+" FROM agents a WHERE a.id=$2", now, target).Scan(&machine, &status, &silent); err != nil {
 		return err
 	}
-	if status == "working" || status == "starting" {
+	if status == "starting" || status == "working" && !silent {
 		return nil
 	}
 	if machine != w.Machine {
@@ -646,7 +742,14 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 			return err
 		}
 	}
-	text := w.description() + w.cause(reason, detail, state) + r.actions()
+	text := w.description() + w.cause(reason, detail, state)
+	if w.Kind == "import" {
+		text = fmt.Sprintf(idleProjectNotice, w.Title)
+		if state == "working" {
+			text = StallNotice(name, max(now.Sub(since).Truncate(time.Minute), time.Minute))
+		}
+	}
+	text += r.actions()
 	if r.Step == askOwner {
 		req := &linkv1.AskOwnerRequest{Question: text}
 		if w.Task != "" {
@@ -659,7 +762,7 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 		request = &result.RequestId
 		return save(reported)
 	}
-	if status == "failed" || status == "stopped" {
+	if status == "failed" || status == "stopped" || silent {
 		r.Tried |= unavailable
 	} else {
 		if w.Kind == "import" {
@@ -694,8 +797,6 @@ func (w stalledWork) cause(reason, detail, state string) string {
 		cause, _ = AnswerPreview(detail, 384)
 	case state == "idle" && w.Kind == "lead":
 		cause = "The lead is idle and the sprint is unfinished."
-	case state == "idle" && w.Kind == "import":
-		cause = "The lead is idle and the project is unfinished."
 	case state == "idle":
 		cause = "The agent did not file a result."
 	case state == "stopped":
@@ -739,14 +840,26 @@ func (w stalledWork) description() string {
 	if w.Task != "" {
 		return fmt.Sprintf("Task %s is stalled. ", w.Title)
 	}
-	if w.Kind == "import" {
-		return fmt.Sprintf("Project %s is stalled. ", w.Title)
-	}
 	return fmt.Sprintf("Sprint %s is stalled. ", w.Title)
 }
 
-// importLeft tells the lead of an idle import which deliverables are open.
+// idleProjectNotice is the whole notice about an idle import. The owner sees it.
+const idleProjectNotice = "Project %s is stalled. The lead is idle and the project is unfinished."
+
+// importLeft tells the lead of an idle import which deliverables are open, or what its
+// definition needs.
 func importLeft(ctx context.Context, tx *store.Tx, lead string) (string, error) {
+	var project, phase string
+	if err := tx.QueryRow(ctx, "SELECT p.id,ps.phase_id FROM projects p JOIN project_stages ps ON ps.project_id=p.id WHERE p.lead_agent_id=$1", lead).Scan(&project, &phase); err != nil {
+		return "", err
+	}
+	if phase == "define" {
+		d, err := importscope.ReadDiscovery(ctx, tx, project)
+		if err != nil || !d.Settled {
+			return " The import choices wait for the remaining discovery.", err
+		}
+		return " The discovery is settled. Review the recorded evidence, resolve the import choices and complete the definition.", nil
+	}
 	rows, err := tx.Query(ctx, `SELECT s.number,s.phase_id,s.id FROM sprints s JOIN projects p ON p.id=s.project_id
  WHERE p.lead_agent_id=$1 AND s.phase_id<>'done' ORDER BY s.number`, lead)
 	if err != nil {

@@ -149,7 +149,7 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, c agents.Work
 	reason := ""
 	switch c.Kind {
 	case agents.WorkerStalled:
-		reason = stallNotice(a.Name, n.stall.WorkerStall()) + again
+		reason = agents.StallNotice(a.Name, n.stall.WorkerStall()) + again
 	case agents.WorkerTurnEnded:
 		switch c.Outcome {
 		case linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED, linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT:
