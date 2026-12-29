@@ -63,7 +63,8 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 	f.write("split the import", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
  CREATE TABLE agent_waiting_notices(lead_id text);
- CREATE TABLE requests(project_id text,open boolean);
+ CREATE TABLE requests(id text,project_id text,open boolean);
+ CREATE TABLE work_recoveries(request_id text);
  ALTER TABLE projects ADD COLUMN import_deliverables text;
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
  UPDATE projects SET import_request_id='import',import_deliverables='["Record workspace pages"]' WHERE id='p1';

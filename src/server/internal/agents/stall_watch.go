@@ -64,8 +64,8 @@ type StallEvent struct {
 	Stalls int
 }
 
-// RunPending reports whether a worker is waiting for a run or its result message.
-type RunPending func(ctx context.Context, tx *store.Tx, agentID string) (bool, error)
+// RunPending reports whether one of the agents is waiting for a run or its result message.
+type RunPending func(ctx context.Context, tx *store.Tx, agentIDs []string) (bool, error)
 
 // StallHooks are the answers that the stall watch needs from other parts. The app wires them in,
 // so that this package imports neither the Settings part nor the Board part.

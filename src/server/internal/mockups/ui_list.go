@@ -21,9 +21,9 @@ import (
 
 // UIListPending keeps a waiting agent out of stall recovery and prevents
 // automatic delivery from asking for the same checks again.
-func UIListPending(ctx context.Context, tx *store.Tx, agent string) (bool, error) {
+func UIListPending(ctx context.Context, tx *store.Tx, agents []string) (bool, error) {
 	var waiting bool
-	err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM ui_lists WHERE agent_id=$1 AND status='queued')", agent).Scan(&waiting)
+	err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM ui_lists WHERE agent_id=ANY($1) AND status='queued')", agents).Scan(&waiting)
 	return waiting, err
 }
 

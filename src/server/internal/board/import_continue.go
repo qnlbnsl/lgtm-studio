@@ -43,7 +43,8 @@ func pendingImportAction(ctx context.Context, q querier, project string) (text, 
 }
 
 // ContinueImport runs after a successful lead turn. A cancelled, paused or
-// failed turn is never a signal to restart work. One reminder per unfinished
+// failed turn is never a signal to restart work. An open question of the project
+// stops it, and an open notice about a stall does not. One reminder per unfinished
 // step prevents a lead that cannot act from billing an endless loop of turns.
 func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) error {
 	var projectID string
@@ -51,7 +52,7 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
  JOIN agents a ON a.id=p.lead_agent_id
  WHERE p.lead_agent_id=$1 AND p.import_status=$2 AND p.import_request_id IS NOT NULL AND NOT p.archived AND NOT p.deleted
  AND ps.phase_id='import' AND ps.end_result_agreed AND a.state='idle'
- AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.project_id=p.id AND r.open)
+ AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.project_id=p.id AND r.open AND NOT EXISTS(SELECT 1 FROM work_recoveries n WHERE n.request_id=r.id))
  AND NOT EXISTS (SELECT 1 FROM posts WHERE project_id=p.id AND author_agent_id=a.id AND status=2 AND NOT purged)
  AND NOT EXISTS (SELECT 1 FROM agent_waiting_notices n WHERE n.lead_id=a.id)
  AND NOT EXISTS (SELECT 1 FROM agents w WHERE w.project_id=p.id AND w.state IN ('starting','working'))`, lead, int32(webv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&projectID)
@@ -64,7 +65,7 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 	// The list will send its own completion notice. Do not start another
 	// final pass between its submission and its first check.
 	if b.UIListPending != nil {
-		if waiting, e := b.UIListPending(ctx, tx, lead); e != nil || waiting {
+		if waiting, e := b.UIListPending(ctx, tx, []string{lead}); e != nil || waiting {
 			return e
 		}
 	}

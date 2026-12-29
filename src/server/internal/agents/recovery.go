@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +16,8 @@ import (
 )
 
 // The task, review, sprint and standalone start arms have disjoint responsibilities.
+// The import arm stands for an import whose lead is idle. superviseWork uses it only
+// when no other arm names work of that import.
 const recoveryWork = `
 SELECT coalesce(a.machine_id,p.machine_id) AS machine_id, s.id AS sprint,
  p.lead_agent_id AS project_lead, x.id AS task, x.title AS title,
@@ -57,6 +60,14 @@ SELECT a.machine_id,s.id,p.lead_agent_id,'',s.name,a.id,
  AND (child.started_by_agent_id=a.id OR (a.id=p.lead_agent_id AND child.project_id=p.id)))
  AND NOT EXISTS(SELECT 1 FROM sprints d WHERE d.id=ANY(s.depends_on) AND d.phase_id<>'done')
 UNION ALL
+SELECT a.machine_id,'',a.id,'',p.name,a.id,0,false,'import'
+ FROM projects p JOIN agents a ON a.id=p.lead_agent_id JOIN project_stages ps ON ps.project_id=p.id
+ WHERE p.import_request_id IS NOT NULL AND p.import_status=1 AND NOT p.import_end_requested AND NOT p.deleted AND NOT p.archived
+ AND ps.phase_id='import' AND ps.end_result_agreed AND a.state='idle'
+ AND NOT EXISTS(SELECT 1 FROM agents w WHERE w.project_id=p.id AND w.state IN ('starting','working'))
+ AND NOT EXISTS(SELECT 1 FROM sprints s WHERE s.project_id=p.id AND s.phase_id='paused')
+ AND NOT EXISTS(SELECT 1 FROM import_browser_waits b JOIN sprints s ON s.id=b.sprint_id WHERE s.project_id=p.id AND s.phase_id='verify' AND b.waiting>0)
+UNION ALL
 ` + unreadableStarts
 
 const unreadableStarts = `SELECT a.machine_id,'',p.lead_agent_id,'',a.name,a.id AS worker,0,false,'start'
@@ -86,7 +97,7 @@ type stalledWork struct {
 
 func (w stalledWork) id() string {
 	id := w.Task
-	if w.Kind == "start" {
+	if w.Kind == "start" || w.Kind == "import" {
 		id = w.Worker
 	}
 	if id == "" {
@@ -108,6 +119,13 @@ func (s *Service) superviseWork(ctx context.Context, tx *store.Tx, machine strin
 	if err != nil {
 		return err
 	}
+	named := map[string]bool{}
+	for _, w := range work {
+		if w.Kind != "import" {
+			named[w.ProjectLead] = true
+		}
+	}
+	work = slices.DeleteFunc(work, func(w stalledWork) bool { return w.Kind == "import" && named[w.ProjectLead] })
 	active := make(map[string]bool, len(work))
 	for _, w := range work {
 		active[w.id()] = true
@@ -132,7 +150,68 @@ func (s *Service) superviseWork(ctx context.Context, tx *store.Tx, machine strin
 	})
 }
 
+// endRecovery forgets the steps of work that moves again. A notice to the owner stays
+// until the work progresses or needs nobody any more, because a short movement must
+// neither hide a true stall nor announce it a second time.
 func (s *Service) endRecovery(ctx context.Context, tx *store.Tx, key string) error {
+	var told bool
+	err := tx.QueryRow(ctx, "SELECT request_id IS NOT NULL FROM work_recoveries WHERE work_key=$1 FOR UPDATE", key).Scan(&told)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if told {
+		if stands, err := s.noticeStands(ctx, tx, key); err != nil || stands {
+			return err
+		}
+	}
+	return s.withdrawRecovery(ctx, tx, key)
+}
+
+// noticeStands reports whether the announced work is still open without progress. Work
+// that a person paused or that ended loses its budget, so a later stall is a new one.
+func (s *Service) noticeStands(ctx context.Context, tx *store.Tx, key string) (bool, error) {
+	const running = ` AND NOT p.deleted AND NOT p.archived AND (p.import_request_id IS NULL OR (p.import_status=1 AND NOT p.import_end_requested)))`
+	kind, id, _ := strings.Cut(key, "/")
+	w := stalledWork{Kind: kind}
+	var query string
+	switch kind {
+	case "task":
+		w.Task = id
+		query = `SELECT EXISTS(SELECT 1 FROM tasks t JOIN sprints s ON s.id=t.sprint_id JOIN projects p ON p.id=s.project_id
+ WHERE t.id=$1 AND t.state NOT IN ('done','dropped') AND s.phase_id NOT IN ('paused','done')` + running
+	case "lead":
+		w.Sprint = id
+		query = `SELECT EXISTS(SELECT 1 FROM sprints s JOIN projects p ON p.id=s.project_id WHERE s.id=$1 AND s.phase_id NOT IN ('paused','done')` + running
+	case "review":
+		w.Sprint = id
+		query = `SELECT EXISTS(SELECT 1 FROM sprints s JOIN projects p ON p.id=s.project_id WHERE s.id=$1 AND s.phase_id='verify'` + running
+	case "import":
+		w.Worker = id
+		query = `SELECT EXISTS(SELECT 1 FROM projects p JOIN project_stages ps ON ps.project_id=p.id WHERE p.lead_agent_id=$1 AND ps.phase_id='import'` + running
+	case "start":
+		w.Worker = id
+		query = `SELECT EXISTS(SELECT 1 FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1 AND a.state IN ('starting','failed')` + running
+	}
+	var open, same bool
+	if err := tx.QueryRow(ctx, query, id).Scan(&open); err != nil {
+		return false, err
+	}
+	if !open {
+		_, err := tx.Exec(ctx, "DELETE FROM work_recovery_budgets WHERE work_id=$1", key)
+		return false, err
+	}
+	progress, err := w.progress(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM work_recovery_budgets WHERE work_id=$1 AND progress=$2)", key, progress).Scan(&same)
+	return same, err
+}
+
+func (s *Service) withdrawRecovery(ctx context.Context, tx *store.Tx, key string) error {
 	var request *string
 	err := tx.QueryRow(ctx, "DELETE FROM work_recoveries WHERE work_key=$1 RETURNING request_id", key).Scan(&request)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -172,8 +251,18 @@ func (s *Service) recoveryWait(ctx context.Context, tx *store.Tx, w stalledWork,
 	if err != nil {
 		return false, err
 	}
-	if sprint != "" {
-		if paused, err := board.ReviewOnHold(ctx, tx, sprint); err != nil || paused {
+	held := []string{sprint}
+	if w.Kind == "import" {
+		rows, err := tx.Query(ctx, "SELECT id FROM sprints WHERE project_id=$1 AND phase_id<>'done'", project)
+		if err != nil {
+			return false, err
+		}
+		if held, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+			return false, err
+		}
+	}
+	for _, id := range held {
+		if paused, err := board.ReviewOnHold(ctx, tx, id); err != nil || paused {
 			return paused, err
 		}
 	}
@@ -186,7 +275,7 @@ func (s *Service) recoveryWait(ctx context.Context, tx *store.Tx, w stalledWork,
 	}
 	// A lead can have several unrelated conversations while the worker
 	// can also be waiting at a terminal or a permission prompt.
-	leadOrStart := w.Kind == "lead" || w.Kind == "start"
+	leadOrStart := w.Kind == "lead" || w.Kind == "start" || w.Kind == "import"
 	var blocked bool
 	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM requests r WHERE r.open AND r.agent_id=ANY($1)
  AND (($6 AND r.kind='question' AND r.agent_id=$4) OR r.task_id=$2 OR (r.sprint_id=$3 AND (r.task_id IS NULL OR $2=''))
@@ -260,12 +349,33 @@ func (s *Service) recoveryAgentWaits(ctx context.Context, tx *store.Tx, workers,
 	return s.recoveryRunsPending(ctx, tx, ids)
 }
 
+// projectMoves reports whether a project goes on without the owner, or already has the
+// owner's attention. An open stall notice counts too, so a project has one at a time.
+func (s *Service) projectMoves(ctx context.Context, tx *store.Tx, lead string, now time.Time) (bool, error) {
+	var moves bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agents a WHERE a.project_id=p.id AND (a.state IN ('starting','working') OR a.usage_hold_until>$2))
+ OR EXISTS(SELECT 1 FROM requests r WHERE r.project_id=p.id AND r.open)
+ OR EXISTS(SELECT 1 FROM posts b WHERE b.project_id=p.id AND b.to_owner AND b.status=2 AND NOT b.purged)
+ OR EXISTS(SELECT 1 FROM review_series r WHERE r.project_id=p.id AND r.state IN (3,4))
+ FROM projects p WHERE p.lead_agent_id=$1`, lead, now).Scan(&moves)
+	if err != nil || moves {
+		return moves, err
+	}
+	rows, err := tx.Query(ctx, "SELECT a.id FROM agents a JOIN projects p ON p.id=a.project_id WHERE p.lead_agent_id=$1", lead)
+	if err != nil {
+		return false, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return false, err
+	}
+	return s.recoveryRunsPending(ctx, tx, ids)
+}
+
 func (s *Service) recoveryRunsPending(ctx context.Context, tx *store.Tx, ids []string) (bool, error) {
-	for _, id := range ids {
-		for _, pending := range s.stallHooks().PendingRuns {
-			if wait, err := pending(ctx, tx, id); err != nil || wait {
-				return wait, err
-			}
+	for _, pending := range s.stallHooks().PendingRuns {
+		if wait, err := pending(ctx, tx, ids); err != nil || wait {
+			return wait, err
 		}
 	}
 	return false, nil
@@ -298,6 +408,7 @@ type recovery struct {
 
 // A claim changes the recipient of a reminder. Only completing or reviewing work
 // earns another budget. A sprint also advances when its phase or outputs change.
+// The identifiers of the work are enough, so that a stored key can be checked too.
 func (w stalledWork) progress(ctx context.Context, tx *store.Tx) (string, error) {
 	var n int
 	var phase string
@@ -306,14 +417,23 @@ func (w stalledWork) progress(ctx context.Context, tx *store.Tx) (string, error)
 	case "task":
 		err = tx.QueryRow(ctx, "SELECT coalesce(max(number),0) FROM task_events WHERE task_id=$1 AND (kind=8 OR (kind=5 AND outcome=1))", w.Task).Scan(&n)
 	case "lead":
-		err = tx.QueryRow(ctx, `SELECT phase_id,(SELECT count(*) FROM task_events e JOIN tasks t ON t.id=e.task_id WHERE t.sprint_id=$1 AND (e.kind=8 OR (e.kind=5 AND e.outcome=1))) FROM sprints WHERE id=$1`, w.Sprint).Scan(&phase, &n)
-		phase = fmt.Sprintf("%s/%d", phase, w.Revision)
+		var outputs int
+		err = tx.QueryRow(ctx, `SELECT phase_id,(SELECT count(*) FROM sprint_outputs WHERE sprint_id=$1),
+ (SELECT count(*) FROM task_events e JOIN tasks t ON t.id=e.task_id WHERE t.sprint_id=$1 AND (e.kind=8 OR (e.kind=5 AND e.outcome=1))) FROM sprints WHERE id=$1`, w.Sprint).Scan(&phase, &outputs, &n)
+		phase = fmt.Sprintf("%s/%d", phase, outputs)
+	case "import":
+		var outputs int
+		err = tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM sprint_outputs o JOIN sprints s ON s.id=o.sprint_id WHERE s.project_id=p.id),
+ (SELECT count(*) FROM sprints WHERE project_id=p.id AND phase_id='done'),
+ (SELECT count(*) FROM task_events e JOIN tasks t ON t.id=e.task_id WHERE t.project_id=p.id AND (e.kind=8 OR (e.kind=5 AND e.outcome=1)))
+ FROM projects p WHERE p.lead_agent_id=$1`, w.Worker).Scan(&outputs, &phase, &n)
+		phase = fmt.Sprintf("%s/%d", phase, outputs)
 	case "start":
 		// Enqueuing a start records a usage binding even when the start fails.
 		// Only a process that actually ran can have recorded a turn.
 		err = tx.QueryRow(ctx, "SELECT count(*) FROM usage_turns WHERE agent_id=$1", w.Worker).Scan(&n)
 	case "review":
-		n = w.Revision
+		err = tx.QueryRow(ctx, "SELECT coalesce(max(number),0) FROM sprint_outputs WHERE sprint_id=$1 AND phase_id='collect'", w.Sprint).Scan(&n)
 	}
 	return fmt.Sprintf("%s/%d", phase, n), err
 }
@@ -330,7 +450,7 @@ func (s *Service) loadBudget(ctx context.Context, tx *store.Tx, w stalledWork, r
 		return err
 	}
 	if previous != progress {
-		if err := s.endRecovery(ctx, tx, w.id()); err != nil {
+		if err := s.withdrawRecovery(ctx, tx, w.id()); err != nil {
 			return err
 		}
 		*r = recovery{}
@@ -343,7 +463,12 @@ func (s *Service) loadBudget(ctx context.Context, tx *store.Tx, w stalledWork, r
 	return nil
 }
 
-const recoveryLimit = 3
+const (
+	recoveryLimit = 3
+	// ownerNoticeWait is the time that the leads have before the owner hears of a stall. The
+	// project must stand still for all of it.
+	ownerNoticeWait = 30 * time.Minute
+)
 
 func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, now time.Time) error {
 	key := w.id()
@@ -361,28 +486,34 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 		return s.endRecovery(ctx, tx, key)
 	}
 	var revision int
-	var open bool
-	err := tx.QueryRow(ctx, `SELECT step,due_at,revision,
- EXISTS(SELECT 1 FROM requests q WHERE q.id=wr.request_id AND q.open)
- FROM work_recoveries wr WHERE work_key=$1 FOR UPDATE`, key).Scan(&r.Step, &r.Due, &revision, &open)
+	var request *string
+	err := tx.QueryRow(ctx, "SELECT step,due_at,revision,request_id FROM work_recoveries WHERE work_key=$1 FOR UPDATE", key).Scan(&r.Step, &r.Due, &revision, &request)
 	fresh := errors.Is(err, pgx.ErrNoRows)
-	if !fresh {
-		if err != nil || (r.Step == reported && open && revision == w.Revision) {
+	switch {
+	case fresh:
+	case err != nil:
+		return err
+	case revision != w.Revision:
+		// A new claim can use what is left of the budget. The notice stays.
+		fresh, r.Step = true, tryReplacement
+	case r.Step == reported:
+		return nil
+	case r.Step == askOwner:
+		moves, err := s.projectMoves(ctx, tx, w.ProjectLead, now)
+		if err != nil {
 			return err
 		}
-		if revision != w.Revision || r.Step == reported {
-			if err := s.endRecovery(ctx, tx, key); err != nil {
-				return err
-			}
-			fresh = true
-			r.Step = tryReplacement
-			if r.Reported && (revision == w.Revision || r.Attempts >= recoveryLimit) {
-				// A closed question does not buy another wake for the same stall.
-				r.Step = askOwner
-			}
-		} else if now.Before(r.Due) {
-			return nil
+		if moves {
+			_, err := tx.Exec(ctx, "UPDATE work_recoveries SET due_at=$2 WHERE work_key=$1", key, now.Add(ownerNoticeWait))
+			return err
 		}
+	}
+	if fresh && r.Reported && r.Attempts >= recoveryLimit {
+		// The owner knows this stall, and nothing is left to try.
+		return nil
+	}
+	if !fresh && now.Before(r.Due) {
+		return nil
 	}
 
 	if w.Sprint != "" {
@@ -426,7 +557,8 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 		}
 	}
 	if fresh {
-		_, err = tx.Exec(ctx, `INSERT INTO work_recoveries(work_key,machine_id,step,due_at,revision) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, key, w.Machine, r.Step, now.Add(time.Minute), w.Revision)
+		_, err = tx.Exec(ctx, `INSERT INTO work_recoveries(work_key,machine_id,step,due_at,revision) VALUES($1,$2,$3,$4,$5)
+ ON CONFLICT(work_key) DO UPDATE SET step=excluded.step,due_at=excluded.due_at,revision=excluded.revision`, key, w.Machine, r.Step, now.Add(time.Minute), w.Revision)
 		return err
 	}
 	team, err := board.ActiveSprintLead(ctx, tx, w.Sprint)
@@ -436,12 +568,27 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 	if w.Kind == "lead" && w.Worker == w.ProjectLead {
 		team = w.ProjectLead
 	}
-	var request *string
-	save := func(next int) error {
-		if _, err := tx.Exec(ctx, "UPDATE work_recovery_budgets SET attempts=$2,tried=$3,reported=$4,reminder_revision=0 WHERE work_id=$1", w.id(), r.Attempts, r.Tried, next == reported); err != nil {
+	// A sprint without open tasks waits for its review or for the project lead.
+	handedOver := w.Kind == "review"
+	if w.Kind == "lead" {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE sprint_id=$1 AND state='done')
+ AND NOT EXISTS(SELECT 1 FROM tasks WHERE sprint_id=$1 AND state NOT IN ('done','dropped'))`, w.Sprint).Scan(&handedOver); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, "UPDATE work_recoveries SET step=$2,due_at=$3,request_id=$4,revision=$5 WHERE work_key=$1", key, next, now.Add(2*time.Minute), request, w.Revision)
+	}
+	save := func(next int) error {
+		wait := 2 * time.Minute
+		if next == askOwner {
+			if r.Reported {
+				next = reported
+			} else {
+				wait = ownerNoticeWait
+			}
+		}
+		if _, err := tx.Exec(ctx, "UPDATE work_recovery_budgets SET attempts=$2,tried=$3,reported=$4,reminder_revision=0 WHERE work_id=$1", w.id(), r.Attempts, r.Tried, r.Reported || next == reported); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "UPDATE work_recoveries SET step=$2,due_at=$3,request_id=$4,revision=$5 WHERE work_key=$1", key, next, now.Add(wait), request, w.Revision)
 		return err
 	}
 	if r.Step == tryReplacement {
@@ -449,7 +596,10 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 			// The reminder already spent this attempt.
 			r.Step = tellTeam
 		} else if r.Attempts >= recoveryLimit {
-			r.Step = askOwner
+			if r.Tried&(projectUnavailable|projectNotified) != 0 {
+				return save(askOwner)
+			}
+			r.Step = tellProject
 		} else {
 			r.Attempts++
 			r.Step = tellTeam
@@ -467,11 +617,14 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 			}
 		}
 	}
-	if r.Step == tellTeam && (team == "" || team == w.ProjectLead) {
-		if team == "" && w.Sprint != "" && w.Worker != w.ProjectLead {
+	if r.Step == tellTeam && (handedOver || team == "" || team == w.ProjectLead) {
+		if !handedOver && team == "" && w.Sprint != "" && w.Worker != w.ProjectLead {
 			r.Tried |= teamUnavailable
 		}
 		r.Step = tellProject
+	}
+	if r.Step == tellProject && handedOver && r.Tried&projectNotified != 0 {
+		return save(askOwner)
 	}
 	target, unavailable, notified := w.ProjectLead, projectUnavailable, projectNotified
 	if r.Step == tellTeam {
@@ -509,6 +662,13 @@ func (s *Service) recoverWork(ctx context.Context, tx *store.Tx, w stalledWork, 
 	if status == "failed" || status == "stopped" {
 		r.Tried |= unavailable
 	} else {
+		if w.Kind == "import" {
+			left, err := importLeft(ctx, tx, w.ProjectLead)
+			if err != nil {
+				return err
+			}
+			text += left
+		}
 		if w.Worker != "" && w.Worker != target {
 			err = s.WorkerBoard.WorkerEvent(ctx, tx, w.Worker, target, w.Task, "supervisor/"+w.eventKey()+"/"+target, text, linkv1.PostKind_POST_KIND_BLOCKED)
 		} else {
@@ -534,6 +694,8 @@ func (w stalledWork) cause(reason, detail, state string) string {
 		cause, _ = AnswerPreview(detail, 384)
 	case state == "idle" && w.Kind == "lead":
 		cause = "The lead is idle and the sprint is unfinished."
+	case state == "idle" && w.Kind == "import":
+		cause = "The lead is idle and the project is unfinished."
 	case state == "idle":
 		cause = "The agent did not file a result."
 	case state == "stopped":
@@ -577,7 +739,41 @@ func (w stalledWork) description() string {
 	if w.Task != "" {
 		return fmt.Sprintf("Task %s is stalled. ", w.Title)
 	}
+	if w.Kind == "import" {
+		return fmt.Sprintf("Project %s is stalled. ", w.Title)
+	}
 	return fmt.Sprintf("Sprint %s is stalled. ", w.Title)
+}
+
+// importLeft tells the lead of an idle import which deliverables are open.
+func importLeft(ctx context.Context, tx *store.Tx, lead string) (string, error) {
+	rows, err := tx.Query(ctx, `SELECT s.number,s.phase_id,s.id FROM sprints s JOIN projects p ON p.id=s.project_id
+ WHERE p.lead_agent_id=$1 AND s.phase_id<>'done' ORDER BY s.number`, lead)
+	if err != nil {
+		return "", err
+	}
+	type sprint struct {
+		Number    int
+		Phase, ID string
+	}
+	open, err := pgx.CollectRows(rows, pgx.RowToStructByPos[sprint])
+	if err != nil {
+		return "", err
+	}
+	if len(open) == 0 {
+		return " All deliverables are verified. Call move_project to delivery and resolve what it refuses.", nil
+	}
+	const shown = 20
+	var b strings.Builder
+	b.WriteString(" These deliverables are open:")
+	for _, s := range open[:min(len(open), shown)] {
+		fmt.Fprintf(&b, "\n- Deliverable %d is in %s (sprint_id %s).", s.Number, s.Phase, s.ID)
+	}
+	if len(open) > shown {
+		fmt.Fprintf(&b, "\nThere are %d more.", len(open)-shown)
+	}
+	b.WriteString("\nContinue the next one that can move. Ask the owner only if a decision is missing.")
+	return b.String(), nil
 }
 
 func retryableLaunch(reason string) bool {

@@ -83,7 +83,9 @@ func TestRecovery(t *testing.T) {
 						s.RegisterWorkerChanges(notices.WorkerChanged)
 					}
 					if scenario == "pendingRun" {
-						s.SetStallHooks(agents.StallHooks{PendingRuns: []agents.RunPending{func(_ context.Context, _ *store.Tx, id string) (bool, error) { return id == w.id, nil }}})
+						s.SetStallHooks(agents.StallHooks{PendingRuns: []agents.RunPending{func(_ context.Context, _ *store.Tx, ids []string) (bool, error) {
+							return slices.Contains(ids, w.id), nil
+						}}})
 					}
 					if scenario == "pausedCrash" {
 						s.SetStallHooks(agents.StallHooks{Watch: func(context.Context, machines.Querier) (*webv1.StallWatch, error) {
@@ -302,17 +304,12 @@ func TestRecovery(t *testing.T) {
 						t.Fatal("Expected an open recovery request")
 					}
 					exec("UPDATE requests SET open=false,outcome=$2,closed_at=now() WHERE project_id=$1 AND open", f.project, int32(outcome))
-					sweep(time.Hour)
-					if openRequests() != 0 {
-						t.Fatal("No delay after the request closed")
+					for i := range 10 {
+						sweep(time.Duration(i+2) * time.Hour)
+						sweep(time.Duration(i+2)*time.Hour + 40*time.Minute)
 					}
-					sweep(time.Hour + time.Minute)
-					if openRequests() != 1 {
-						t.Fatal("The continuing stall needs a new request after one minute")
-					}
-					sweep(10 * time.Hour)
-					if openRequests() != 1 || f.commands.count() != before {
-						t.Fatal("The open question should suppress further requests and wakes")
+					if openRequests() != 0 || f.commands.count() != before {
+						t.Fatal("The owner heard of the same stall twice")
 					}
 				}
 				if scenario != "idleCap" {
@@ -374,12 +371,9 @@ func TestRecovery(t *testing.T) {
 							exec("UPDATE agents SET state='idle',active_turn=NULL,last_answer_turn=last_turn,last_output_at=transaction_timestamp() WHERE id=$1", w.id)
 						}
 						sweep(at)
-						if scenario == "cap" && i == 4 && openRequests() != 0 {
-							t.Fatal("The previous revision kept its question")
-						}
 						sweep(at + time.Minute)
-						if (i == 3 || i > 3 && scenario != "leadCap") && openRequests() != 1 {
-							t.Fatalf("The owner did not have one open request at stall %d", i+1)
+						if openRequests() != 0 {
+							t.Fatalf("The owner was asked at stall %d while claims still changed", i+1)
 						}
 						if scenario == "leadCap" {
 							exec("UPDATE agents SET state='working',active_turn=last_turn WHERE id=$1", team.id)
@@ -387,8 +381,16 @@ func TestRecovery(t *testing.T) {
 						}
 
 					}
-					if f.commands.count() != 3 {
+					// Three attempts, and then the project lead before the owner.
+					if f.commands.count() != 4 {
 						t.Fatalf("Budget allowed %d wakes", f.commands.count())
+					}
+					idle()
+					for i := range 40 {
+						sweep(40*time.Minute + time.Duration(i)*time.Minute)
+					}
+					if openRequests() != 1 || f.commands.count() != 4 {
+						t.Fatal("The owner did not have one open request after the budget ended")
 					}
 					if scenario == "withdrawn" {
 						checkClosedRequest(webv1.RequestOutcome_REQUEST_OUTCOME_WITHDRAWN)
@@ -396,9 +398,9 @@ func TestRecovery(t *testing.T) {
 					if scenario == "cap" {
 						exec("INSERT INTO task_events(task_id,number,kind,agent_id,by_owner,outcome) VALUES($1,18,5,$2,false,1),($1,19,4,$2,false,NULL)", task, w.id)
 						exec("UPDATE tasks SET last_event_number=19 WHERE id=$1", task)
-						sweep(time.Hour)
-						sweep(time.Hour + time.Minute)
-						if f.commands.count() != 4 || openRequests() != 0 {
+						sweep(2 * time.Hour)
+						sweep(2*time.Hour + time.Minute)
+						if f.commands.count() != 5 || openRequests() != 0 {
 							t.Fatal("A filed result did not reset the budget")
 						}
 					}
@@ -459,7 +461,7 @@ func TestRecovery(t *testing.T) {
 					if len(starts()) == 1 {
 						fail(lead.id, starts()[0].Id)
 					}
-					for i := 2; i <= 10; i++ {
+					for i := 2; i <= 40; i++ {
 						sweep(time.Duration(i) * time.Minute)
 					}
 					if len(starts()) > 1 || openRequests() != 1 {
@@ -559,7 +561,7 @@ func TestRecovery(t *testing.T) {
 					}
 					exec("UPDATE agents SET state='idle',active_turn=NULL,last_answer_turn=last_turn WHERE id=$1", w.id)
 				}
-				for i := 2; i <= 20; i += 2 {
+				for i := 2; i <= 44; i += 2 {
 					sweep(time.Duration(i) * time.Minute)
 					if scenario == "teamDown" {
 						exec("UPDATE agents SET state='idle',active_turn=NULL WHERE id=$1", lead.id)
@@ -577,7 +579,8 @@ func TestRecovery(t *testing.T) {
 					}
 				}
 				wantTeam := 1
-				if scenario == "teamDown" {
+				if scenario == "teamDown" || scenario == "importReview" {
+					// The project lead starts the reviewer of an import.
 					wantTeam = 0
 				}
 				if teamCount != wantTeam || projectCount != 1 || len(starts()) > 1 || scenario == "changed" && len(starts()) != 0 {
