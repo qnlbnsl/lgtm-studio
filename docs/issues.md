@@ -8,7 +8,7 @@ No entry is ever deleted.
 ## How this file is kept
 
 A new entry takes the next number after the highest number in this file and in `issues-closed.md` together.
-The highest number in use on 2026-12-28 was 2796.
+The highest number in use on 2026-12-28 was 2797.
 The entries are in number order.
 An entry stays in this file while it is open, while it waits for the owner, or while its fix is not verified.
 An entry is moved to `issues-closed.md` in a cleanup pass, after its text says where it was fixed.
@@ -59,7 +59,7 @@ There is no such entry.
 - 2741, teams and board: A stall is shown to the owner as a question, again and again.
 - 2756, import: A paused import and finished work are reported as stalled or stopped.
 
-### P2: 106 entries
+### P2: 107 entries
 
 - Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699, 2784.
 - Architecture: 2615.
@@ -76,7 +76,7 @@ There is no such entry.
 - Runner: 1671, 2111, 2131, 2373, 2743.
 - Server: 2044.
 - Sign in: 1670, 1811, 2068, 2081, 2082, 2154, 2156, 2162, 2173, 2549, 2598, 2614, 2707.
-- Teams and board: 2075, 2565, 2610, 2704, 2745, 2773, 2775.
+- Teams and board: 2075, 2565, 2610, 2704, 2745, 2773, 2775, 2797.
 - Tests and actions: 2032, 2127, 2287, 2562, 2573, 2576, 2578.
 - Usage: 2076, 2538.
 - Voice: 2381, 2471.
@@ -4408,3 +4408,20 @@ The cause is not found yet.
 The code already gives the row a link to the lead, so the first step is to repeat the fault in a browser, on an open and on a folded team.
 Every deployment mode behaves in the same way.
 Where: `TreeRow` and `ProjectTree` in `src/client/ui/src/app.tsx`.
+
+## 2797. Nothing stops all agents of a project at once and starts them again
+
+Priority: P2. Area: teams and board.
+Found by the owner on 2026-12-28 before an update of Studio. State: open.
+The owner wanted to pause a project with three working teams.
+A message to the project lead does not stop the teams, because an agent reads a message only after its running tool calls have ended.
+Three teams waited for about fifty tool calls, so the pause would have taken about an hour.
+The lead has one tool to stop a team, and that tool ends the team without a way to resume it.
+The owner can stop each agent alone, in the menu with three dots of its chat, and few people look for it there.
+What must hold: one action stops every agent of a project at once, also in the middle of a tool call.
+A second action resumes exactly the agents that the first one stopped, with their conversations.
+A lead can use both actions for its own teams.
+A project that is stopped in this way does not report a stall.
+The owner sees a picture of new buttons before they are built.
+Every deployment mode behaves in the same way.
+Where: `StopAgent` and `ResumeAgent` in `src/contracts/proto/lgtm/v1/agents.proto`, and the chat menu in `src/client/ui/src/screens/chat.tsx`.
