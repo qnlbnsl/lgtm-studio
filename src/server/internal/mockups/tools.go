@@ -484,7 +484,16 @@ func (s *Service) ImportAssets(ctx context.Context, tx *store.Tx, repo, machine,
 		if _, err := resolveTarget(ctx, tx, c.target, true); err != nil {
 			return publicError(err)
 		}
-		if _, err := saveDesign(ctx, tx, c, d, nil, index.Outdated); err != nil {
+		// The import measures its verified interface against the content of the newest revision.
+		info, kind := s.statDesignFile(ctx, c.place, d.File, &d.Commit)
+		if info == nil && kind == linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER {
+			return publicError(errDesignUnread)
+		}
+		var digest []byte
+		if info.GetSize() > 0 && len(info.GetSha256()) == sha256.Size {
+			digest = info.Sha256
+		}
+		if _, err := saveDesign(ctx, tx, c, d, digest, index.Outdated); err != nil {
 			return publicError(err)
 		}
 	}

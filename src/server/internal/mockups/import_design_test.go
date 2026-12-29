@@ -1,7 +1,9 @@
 package mockups
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"net/http"
@@ -66,6 +68,7 @@ func checkImportedDesign(t *testing.T, db *store.Store) {
 		"type.css":      `:root {--font-body: "A; B", sans-serif}`,
 		"mock/434.html": "<p>State 434</p>",
 	}
+	drawing := sha256.Sum256([]byte("drawing"))
 	s := New(Options{Store: db, Display: listener, Machines: designMachineFunc(func(machine string, r machinecalls.Request) machinecalls.Result {
 		if machine != "machine" || r.Call.CheckoutPath != "/main" {
 			t.Errorf("wrong checkout %v", r.Call)
@@ -76,6 +79,12 @@ func checkImportedDesign(t *testing.T, db *store.Store) {
 				objects.Objects = append(objects.Objects, head)
 			}
 			return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_ResolveObjects{ResolveObjects: objects}}}
+		}
+		if stat := r.Call.GetStatFile(); stat != nil {
+			if stat.Path != d.File || stat.GetCommit() != head {
+				t.Errorf("unexpected stat %v", r.Call)
+			}
+			return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_StatFile{StatFile: &link.FileInfo{Size: 7, Sha256: drawing[:]}}}}
 		}
 		read := r.Call.GetReadFile()
 		data, ok := files[read.GetPath()]
@@ -166,6 +175,13 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.');`)
 		t.Fatal(err)
 	}
 	t.Run("applied setup", check)
+	// An import counts its verified interface only against the content of the newest revision.
+	var kept []byte
+	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		return tx.QueryRow(ctx, "SELECT content_digest FROM design_file_revisions WHERE repository_id='repo' ORDER BY revision DESC LIMIT 1").Scan(&kept)
+	}); err != nil || !bytes.Equal(kept, drawing[:]) {
+		t.Errorf("the applied drawing has the digest %x: %v", kept, err)
+	}
 	t.Run("unreadable stylesheet", func(t *testing.T) {
 		broken := New(Options{Store: db, Machines: designMachineFunc(func(string, machinecalls.Request) machinecalls.Result {
 			return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_Error{Error: &link.CallError{Kind: link.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND}}}}

@@ -93,6 +93,9 @@ func checkPortableComponentRestore(t *testing.T, db *store.Store) {
 					inv := &web.RepositoryInventory{Head: head, Summary: "Saved setup", SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID, Design: design.GetFile(), AssetIndex: index}
 					return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_RepositoryScan{RepositoryScan: inv}}}
 				}
+				if stat := req.Call.GetStatFile(); stat.GetPath() == "kit.fig" && stat.GetCommit() == head {
+					return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_StatFile{StatFile: &link.FileInfo{Size: 1, Sha256: make([]byte, 32)}}}}
+				}
 				lookup := req.Call.GetResolveObjects()
 				if lookup.GetCommit() != head {
 					t.Fatal("wrong revision", req.Call)
