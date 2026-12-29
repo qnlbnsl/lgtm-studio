@@ -34,6 +34,22 @@ The [issue tracker](../issues-closed.md#2126-a-sprint-could-skip-a-required-prod
 The repository still proposes changes to `.lgtm/tests.json` for [approval](../../src/server/internal/testruns/approved.go#L48).
 Approval of Actions workflow contents is a separate requirement.
 
+## When existing failures count toward completion
+
+On 2026-12-29, the owner allowed a task and the final project review to finish with verified existing failures.
+The rule is the same in every deployment mode.
+The runner supplies the starting commit of the task worktree.
+For a full project run, it supplies the common ancestor of the tested head and the target branch.
+Studio reuses a clean run of the same suite at that commit under the same test definition.
+If none exists, Studio starts one and shares it across tasks.
+The failing test names must match exactly on each operating system.
+A new failure, a vanished test or an incomplete run blocks completion.
+A command that reports only a suite exit status must pass.
+The task records the accepted names, the suite, the operating system, the base commit and both run identifiers.
+The original runs retain their failed state.
+The import baseline records existing failures without requiring repairs.
+Required GitHub checks still apply.
+
 ## The test index
 
 The index answers one question in two directions: which tests belong to which files.
@@ -41,7 +57,7 @@ The index answers one question in two directions: which tests belong to which fi
 | Direction | Today | With the index |
 | --- | --- | --- |
 | Which tests run for a change | A run requests changed or all suites, and the gate checks coverage | The server picks every entry of the index that a changed file matches |
-| Which runs satisfy a gate | The matching run must cover the required suites and operating systems | A passing run of exactly the entries that the change requires |
+| Which runs satisfy a gate | The matching run must cover the required suites and operating systems | One run of exactly the required entries with no unverified failures |
 | A changed file that no entry covers | An uncovered reported path fails the task check | The gate stops and names the file |
 
 ### What an entry holds

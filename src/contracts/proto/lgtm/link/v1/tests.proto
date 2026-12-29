@@ -129,6 +129,8 @@ message TestSource {
   // Zero-based positions in changed_paths that Git reports as deleted, in
   // increasing order. An absent entry gives no evidence of deletion.
   repeated uint32 deleted_path_indices = 8;
+  // Worktree starting commit or the merge base for a project run.
+  string base_commit = 9;
 }
 
 // TestScope is which tests a run runs.
@@ -237,6 +239,10 @@ message PackTestSource {
   // fails the check of FolderTarget, and reports TEST_JOB_FAULT_FOLDER_GONE,
   // TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY or TEST_JOB_FAULT_OTHER_REPOSITORY. Issues 1718 and 2033.
   FolderTarget folder_target = 5;
+  // Pack this exact commit instead of the branch head for a comparison run.
+  string commit = 6;
+  // For a project run, report the common ancestor with this target branch.
+  string merge_target = 7;
 }
 
 // TestsListed reports one page of the items of a suite.

@@ -54,7 +54,7 @@ func testEvidence(ctx context.Context, q querier, w *webv1.Workflow, sprintID st
 	// Finished tasks keep the admitted run. If its definition is stale, a
 	// repeat on that exact tree under the new definition can restore proof.
 	rows, err := q.Query(ctx, `
-SELECT t.id, t.project_id, t.number, t.kind, t.files, t.files_changed, coalesce(r.tree_id,'')
+SELECT t.id, t.project_id, t.number, t.kind, t.files, t.files_changed, coalesce(r.tree_id,''),coalesce(a.base_commit,'')
 FROM tasks t JOIN projects p ON p.id=t.project_id
 LEFT JOIN test_task_runs a ON a.task_id=t.id
 LEFT JOIN test_runs r ON r.id=a.run_id AND r.repository_id=p.repository_id
@@ -73,7 +73,7 @@ ORDER BY t.number`, sprintID, int32(linkv1.TaskKind_TASK_KIND_BUILD), int32(link
 		ID, Project    string
 		Number, Kind   int32
 		Files, Changed []string
-		Tree           string
+		Tree, Base     string
 	}
 	tasks, err := pgx.CollectRows(rows, pgx.RowToStructByPos[stale])
 	if err != nil {
@@ -84,7 +84,7 @@ ORDER BY t.number`, sprintID, int32(linkv1.TaskKind_TASK_KIND_BUILD), int32(link
 		testsFirst := task.Kind == linkv1.TaskKind_TASK_KIND_TESTS && w.GetSettings().GetTestsFirst()
 		var evidence *taskTestEvidence
 		if t.Tree != "" {
-			evidence, err = matchingTaskRun(ctx, q, task, &linkv1.FinishTaskRequest{TreeId: &t.Tree, FilesChanged: t.Changed}, testsFirst)
+			evidence, err = matchingTaskRun(ctx, q, task, &linkv1.FinishTaskRequest{TreeId: &t.Tree, BaseCommit: t.Base, FilesChanged: t.Changed}, testsFirst)
 			if err != nil {
 				return "", err
 			}

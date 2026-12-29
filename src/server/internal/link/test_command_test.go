@@ -52,3 +52,23 @@ func TestTestCommandsKeepEveryField(t *testing.T) {
 		}
 	}
 }
+
+func TestBasePackCommand(t *testing.T) {
+	t.Parallel()
+	base := strings.Repeat("c", 40)
+	pack := &linkv1.PackTestSource{RunId: "01890abc-0000-7000-8000-000000000001", ResolvedPath: "/checkout", Branch: "work", Commit: base}
+	command := &linkv1.Command{Action: &linkv1.Command_PackTestSource{PackTestSource: pack}}
+	for _, tc := range []struct {
+		commit, target string
+		valid          bool
+	}{{base, "", true}, {"", "main", true}, {base, "main", false}, {"branch", "", false}} {
+		pack.Commit, pack.MergeTarget = tc.commit, tc.target
+		_, clean, ok := testCommandAction(command)
+		if ok != tc.valid || (ok && !proto.Equal(clean, command)) {
+			t.Fatalf("pack %v gave %v, %t", pack, clean, ok)
+		}
+	}
+	if ValidTestSource(&linkv1.TestSource{TreeId: base, BaseCommit: "main"}) {
+		t.Fatal("accepted an unpinned base")
+	}
+}

@@ -541,6 +541,7 @@ var errFinishCheckout = errors.New("The runner could not read your checkout. Fin
 // Observe the worktree even if the agent left out both optional fields.
 // A keeper without Git forwards the request to the runner for this check.
 func observeFinish(ctx context.Context, folder string, finish *linkv1.FinishTaskRequest) error {
+	finish.BaseCommit = testsource.RecordedBase(ctx, folder, testsource.Options{Git: findWorktreeGit()})
 	finish.TreeId = finishTree(ctx, folder, finish.GetCommit())
 	finish.HeadCommit, finish.UncommittedChanges = finishHead(ctx, folder)
 	if folder == "" || finish.GetOutcome() != linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE ||

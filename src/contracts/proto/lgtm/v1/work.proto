@@ -375,6 +375,18 @@ message Task {
   ModelResolution model_resolution = 44;
   // The acceptance checks on the current task.
   repeated AcceptanceCheck acceptance = 45;
+  // Failures Studio verified on the task's base before accepting this run.
+  repeated AcceptedTestFailure accepted_test_failures = 46;
+}
+
+// AcceptedTestFailure groups the identical failures on one operating system.
+message AcceptedTestFailure {
+  string suite_key = 1;
+  string os = 2;
+  repeated string tests = 3;
+  string base_commit = 4;
+  string base_run_id = 5;
+  string run_id = 6;
 }
 
 // TaskEvent is one event in the history of a task.

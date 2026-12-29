@@ -11,6 +11,7 @@ import (
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -583,9 +584,11 @@ func TestBoardToolResults(t *testing.T) {
 				State: linkv1.TaskState_TASK_STATE_CLAIMED, HolderName: "Builder 1",
 				Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM},
 			SprintLabel: "1", Brief: "Write it.", Files: []string{"lex.go"},
-			DependsOn: []*linkv1.TaskRef{{TaskId: "t-0", Label: "1.0"}},
-			Outcome:   linkv1.TaskOutcome_TASK_OUTCOME_HANDOFF.Enum(), Summary: "Half.", HandoffNote: "Half."}}},
-			`{"brief":"Write it.","depends_on":[{"label":"1.0","task_id":"t-0"}],"done_when":"","files":["lex.go"],"handoff_note":"Half.",` +
+			AcceptedTestFailures: []*webv1.AcceptedTestFailure{{SuiteKey: "unit", Os: "linux", Tests: []string{"TestExisting"}, BaseCommit: "base", BaseRunId: "prior", RunId: "current"}},
+			DependsOn:            []*linkv1.TaskRef{{TaskId: "t-0", Label: "1.0"}},
+			Outcome:              linkv1.TaskOutcome_TASK_OUTCOME_HANDOFF.Enum(), Summary: "Half.", HandoffNote: "Half."}}},
+			`{"accepted_test_failures":[{"base_commit":"base","base_run_id":"prior","os":"linux","run_id":"current","suite_key":"unit","tests":["TestExisting"]}],` +
+				`"brief":"Write it.","depends_on":[{"label":"1.0","task_id":"t-0"}],"done_when":"","files":["lex.go"],"handoff_note":"Half.",` +
 				`"outcome":"handoff","sprint_label":"1","summary":"Half.","task":{"classification_revision":0,"complexity":"medium","complexity_reason":"","holder_ended":false,"holder_name":"Builder 1","kind":"build",` +
 				`"label":"1.1","paired_assignment_id":"","read_only_boundary":false,"required_capabilities":[],"reviewed_subject_id":"","sprint_id":"s-1","state":"claimed","task_id":"t-1","title":"Lexer","whole_flow_review":false,"work_area":"unspecified"}}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadTask{ReadTask: &linkv1.ReadTaskResult{

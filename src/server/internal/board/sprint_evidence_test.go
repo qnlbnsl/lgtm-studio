@@ -126,7 +126,7 @@ func TestSQLitePropertyDeletion(t *testing.T) {
 CREATE TABLE test_statement_properties (project_id text, sprint_id text, statement_number int, source_path text, source_sha256 text, admitted_at text, run_id text);
 CREATE TABLE end_result_statements (project_id text, number int, removed int, exclusion int);
 CREATE TABLE test_task_runs (task_id text, run_id text, admitted_at text);
-CREATE TABLE test_runs (id text, class text, state text, test_files text, selection text, logic_hashes text);
+CREATE TABLE test_runs (id text, class text, state text, accepted_failures text, test_files text, selection text, logic_hashes text);
 CREATE TABLE test_property_ledger (parent_id text, source_path text, source_sha256 blob, proof_state text, edit_state text);
 CREATE TABLE sprints(id text,project_id text,statements text);
 CREATE TABLE tasks(id text,project_id text,state text);
@@ -135,7 +135,7 @@ INSERT INTO tasks VALUES ('task','p','done');
 INSERT INTO test_statement_properties VALUES ('p','s',1,'dir/a.go','old','01','original');
 INSERT INTO end_result_statements VALUES ('p',1,false,false);
 INSERT INTO test_task_runs VALUES ('task','later','02');
-INSERT INTO test_runs VALUES ('later','check','passed','{"unit":{}}','{"Logic":["dir/a.go"]}','{}');`); err != nil {
+INSERT INTO test_runs VALUES ('later','check','passed','[]','{"unit":{}}','{"Logic":["dir/a.go"]}','{}');`); err != nil {
 			return err
 		}
 		for _, tc := range []struct {

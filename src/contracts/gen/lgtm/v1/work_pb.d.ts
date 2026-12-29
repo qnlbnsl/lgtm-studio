@@ -889,6 +889,13 @@ export declare type Task = Message<"lgtm.v1.Task"> & {
    * @generated from field: repeated lgtm.v1.AcceptanceCheck acceptance = 45;
    */
   acceptance: AcceptanceCheck[];
+
+  /**
+   * Failures Studio verified on the task's base before accepting this run.
+   *
+   * @generated from field: repeated lgtm.v1.AcceptedTestFailure accepted_test_failures = 46;
+   */
+  acceptedTestFailures: AcceptedTestFailure[];
 };
 
 /**
@@ -896,6 +903,49 @@ export declare type Task = Message<"lgtm.v1.Task"> & {
  * Use `create(TaskSchema)` to create a new message.
  */
 export declare const TaskSchema: GenMessage<Task>;
+
+/**
+ * AcceptedTestFailure groups the identical failures on one operating system.
+ *
+ * @generated from message lgtm.v1.AcceptedTestFailure
+ */
+export declare type AcceptedTestFailure = Message<"lgtm.v1.AcceptedTestFailure"> & {
+  /**
+   * @generated from field: string suite_key = 1;
+   */
+  suiteKey: string;
+
+  /**
+   * @generated from field: string os = 2;
+   */
+  os: string;
+
+  /**
+   * @generated from field: repeated string tests = 3;
+   */
+  tests: string[];
+
+  /**
+   * @generated from field: string base_commit = 4;
+   */
+  baseCommit: string;
+
+  /**
+   * @generated from field: string base_run_id = 5;
+   */
+  baseRunId: string;
+
+  /**
+   * @generated from field: string run_id = 6;
+   */
+  runId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.AcceptedTestFailure.
+ * Use `create(AcceptedTestFailureSchema)` to create a new message.
+ */
+export declare const AcceptedTestFailureSchema: GenMessage<AcceptedTestFailure>;
 
 /**
  * TaskEvent is one event in the history of a task.
