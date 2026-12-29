@@ -316,8 +316,13 @@ func openSessionWithSetup(ctx context.Context, process *guardProcess, directory 
 			select {
 			case <-s.done:
 				if err == error(acpSetupFailed) && s.readErr == io.EOF {
-					// The account check names a harness that died before it answered.
-					err = fmt.Errorf("%w: %w", errHarnessDied, acpSetupFailed)
+					if s.signedIn() {
+						// The account check names a harness that died before it answered.
+						err = fmt.Errorf("%w: %w", errHarnessDied, acpSetupFailed)
+					} else {
+						// The harness said that it is signed out before its output closed.
+						err = acpSignedOut
+					}
 				}
 			default:
 			}
@@ -584,7 +589,16 @@ func (s *acpSession) call(ctx context.Context, method string, params, result any
 		if err := s.setPending(pending); err != nil {
 			return err
 		}
-		return s.write(ctx, acpRequest{Version: "2.0", ID: pending.id, Method: method, Params: params})
+		err := s.write(ctx, acpRequest{Version: "2.0", ID: pending.id, Method: method, Params: params})
+		if err == error(acpSetupFailed) {
+			// The harness no longer reads. What it said before that is still on its way to the reader.
+			select {
+			case <-s.done:
+			case <-ctx.Done():
+			case <-time.After(time.Second):
+			}
+		}
+		return err
 	})
 	if err != nil {
 		return err

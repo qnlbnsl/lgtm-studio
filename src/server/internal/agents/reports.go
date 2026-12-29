@@ -60,7 +60,8 @@ WHERE machine_id = $1 AND id = $2 AND start_id = $3`, machineID, agentID, startI
 }
 
 // ApplyAgentStartInstalling saves the development tool that a start waits for, or the end of the wait.
-// The time limit of the start counts from this report (sweep.go).
+// The time limit of the start counts from this report (sweep.go). A repeated report changes nothing, so
+// that it cannot extend an installation.
 func (s *Service) ApplyAgentStartInstalling(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentStartInstalling) error {
 	if !validLeadReportIDs(report.GetAgentId(), report.GetStartId(), report.GetRunId()) ||
 		report.GetTool() != "" && !validLeadReportText(report.GetTool(), 64) {
@@ -68,7 +69,8 @@ func (s *Service) ApplyAgentStartInstalling(ctx context.Context, tx *store.Tx, m
 	}
 	updated, err := tx.Exec(ctx, `
 UPDATE agents SET start_installing_tool = NULLIF($4, ''), start_installing_at = clock_timestamp()
-WHERE id = $1 AND machine_id = $2 AND start_id = $3 AND state = 'starting' AND run_id IS NULL AND holds_folder`,
+WHERE id = $1 AND machine_id = $2 AND start_id = $3 AND state = 'starting' AND run_id IS NULL AND holds_folder
+    AND start_installing_tool IS DISTINCT FROM NULLIF($4, '')`,
 		report.AgentId, machineID, report.StartId, report.GetTool())
 	if err != nil || updated.RowsAffected() == 0 {
 		return err

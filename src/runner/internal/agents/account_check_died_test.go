@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentreports"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -76,6 +78,43 @@ while read -r line; do :; done`
 	}
 }
 
+// An answer that the harness is signed out stands when the second read ends without an answer.
+func TestSignedOutAnswerOutlivesADeadHarness(t *testing.T) {
+	t.Parallel()
+	build := buildACPFixture(t)
+	for _, tc := range []struct{ harness, answer string }{
+		{claudeHarness, `{"type":"control_response","response":{"subtype":"success","request_id":"lgtm-usage-1","response":{"account":{}}}}`},
+		{codexHarness, `{"id":1,"result":{}}` + "' '" + `{"id":2,"result":{"account":null}}`},
+	} {
+		t.Run(tc.harness, func(t *testing.T) {
+			t.Parallel()
+			root := claimTestRoot(t)
+			once := filepath.Join(claimTestRoot(t), "answered")
+			launch := adapterLaunch{Program: build.agent, Args: []string{"unused"}, Members: map[string][32]byte{build.agent: build.digest}}
+			usageCompanionThatRuns(t, &launch, "test ! -e '"+once+"' || exit 1\n: > '"+once+"'\nprintf '%s\\n' '"+tc.answer+"'\nwhile read -r line; do :; done")
+			if tc.harness == codexHarness {
+				for path := range launch.Members {
+					if path != build.agent {
+						launch.CodexOverride = path
+					}
+				}
+			}
+			reads := 0
+			r := &Runner{opts: Options{StateDir: root, HelperExecutable: build.helper, Env: []string{"HOME=" + root}, Filter: fixtureFilter(),
+				StartGuard: func(ctx context.Context, spec guardSpec) (*guardProcess, error) {
+					reads++
+					return startGuard(ctx, spec)
+				},
+				Launch: func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return launch, nil }}}
+			l := &lead{id: "signed-out-start"}
+			got := r.checkStartAccount(t.Context(), l, &linkv1.StartAgent{Harness: tc.harness, AccountId: proto.String("bound-account")})
+			if got != reasonOther || l.preparationRefusal != agentreports.IdentityUnreadable || reads != 2 {
+				t.Errorf("the check gave %v %q after %d reads", got, l.preparationRefusal, reads)
+			}
+		})
+	}
+}
+
 // The renewal of an expired profile opens a session first. A harness that dies there is named as well,
 // while an ordinary start keeps its own reason.
 func TestRenewalNamesAHarnessThatDied(t *testing.T) {
@@ -89,10 +128,23 @@ func TestRenewalNamesAHarnessThatDied(t *testing.T) {
 	if _, err := r.leadSignIn(t.Context(), l, request); err != nil {
 		t.Fatal(err)
 	}
-	launch := build.launch(t, root, "died.json", "fixture", acpScript{}.closeOutput())
-	r.opts.Launch = func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return launch, nil }
-	if got := r.checkStartAccount(t.Context(), l, request); got != linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED {
-		t.Errorf("the check gave %v", got)
+	status := func(state string) acpScript {
+		return acpScript{}.expect("initialize", nil).frame(acpFields{"method": "auth/status_update", "params": acpFields{"state": state}})
+	}
+	for name, tc := range map[string]struct {
+		script acpScript
+		reason linkv1.AgentReportReason
+	}{
+		"died":            {acpScript{}.closeOutput(), linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED},
+		"died, signed in": {status("authenticated").closeOutput(), linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED},
+		// What the harness said about its sign-in wins over its closed output.
+		"signed out": {status("unauthenticated").closeOutput(), linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT},
+	} {
+		launch := build.launch(t, root, strings.ReplaceAll(name, " ", "-")+".json", "fixture", tc.script)
+		r.opts.Launch = func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return launch, nil }
+		if got := r.checkStartAccount(t.Context(), l, request); got != tc.reason {
+			t.Errorf("%s: the check gave %v, want %v", name, got, tc.reason)
+		}
 	}
 	if reason := startupReason(fmt.Errorf("%w: %w", errHarnessDied, acpSetupFailed)); reason != reasonOther {
 		t.Errorf("an ordinary start is reported as %v", reason)

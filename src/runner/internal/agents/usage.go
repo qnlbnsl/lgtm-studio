@@ -615,9 +615,18 @@ func (r *Runner) checkStartAccount(ctx context.Context, l *lead, request *linkv1
 	}
 	var account usageAccount
 	if err == nil && bound {
+		silent := func(err error) bool {
+			return harnessDied(err) || errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil
+		}
 		account, err = d.readAccount(ctx, launch, false)
-		if err == nil && account.subject == "" || harnessDied(err) || errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-			account, err = d.readAccount(ctx, launch, false)
+		if err == nil && account.subject == "" || silent(err) {
+			// An answer that names no account, such as the one of a signed-out harness, stands when the
+			// second read gets no answer.
+			answered := err == nil && account.known
+			again, againErr := d.readAccount(ctx, launch, false)
+			if !answered || !silent(againErr) {
+				account, err = again, againErr
+			}
 		}
 	}
 	if harnessDied(err) {

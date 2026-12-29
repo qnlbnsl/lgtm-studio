@@ -83,6 +83,40 @@ func TestStartThatInstallsAToolDoesNotTimeOut(t *testing.T) {
 	})
 }
 
+// A repeated report of the same installation, or of its end, does not extend the time of the start.
+func TestRepeatedInstallationReportRenewsNothing(t *testing.T) {
+	t.Parallel()
+	for _, tool := range []string{"go", ""} {
+		t.Run("tool "+tool, func(t *testing.T) {
+			t.Parallel()
+			onBothDatabases(t, func(f *sweepFixture) {
+				agent := f.agents(1, f.machine, "starting")[0]
+				report := func(tool string) {
+					f.t.Helper()
+					f.apply(func(ctx context.Context, tx *store.Tx) error {
+						var start string
+						if err := tx.QueryRow(ctx, "SELECT start_id FROM agents WHERE id=$1", agent).Scan(&start); err != nil {
+							return err
+						}
+						return f.service.ApplyAgentStartInstalling(ctx, tx, f.machine, &linkv1.AgentStartInstalling{
+							AgentId: agent, StartId: start, RunId: recordsID(f.t), Tool: tool,
+						})
+					})
+				}
+				report("go")
+				if tool != "go" {
+					report(tool)
+				}
+				// The first report is older than every limit.
+				f.exec("UPDATE agents SET created_at=$2, start_installing_at=$2 WHERE id=$1", agent, time.Now().Add(-time.Hour))
+				report(tool)
+				f.sweep()
+				f.requireCount(1, "SELECT count(*) FROM agents WHERE id=$1 AND state='failed' AND failure_reason='start_timed_out'", agent)
+			})
+		})
+	}
+}
+
 // Without an installation, or after it, the usual limit of a start holds.
 func TestStartTimesOutAfterItsInstallation(t *testing.T) {
 	t.Parallel()
