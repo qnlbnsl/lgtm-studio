@@ -2796,8 +2796,17 @@ message DecideUiRegionResult {
   // The decision for this evidence.
   UiVerdict verdict = 2;
 }
-// Edit up to 384 clicks on one screen in a single drawing save.
+// Give either one screen and its links or a list of pages.
 message AddUiFlowRequest {
+  // The source screen inventory key.
+  string screen_key = 1;
+  // Name each source once.
+  repeated UiFlow links = 2;
+  // Send all screens together, up to 32 distinct screens.
+  repeated UiFlowPage pages = 3;
+}
+// Edit up to 384 clicks on one captured screen.
+message UiFlowPage {
   // The source screen inventory key.
   string screen_key = 1;
   // Name each source once.
@@ -2820,6 +2829,17 @@ message UiFlow {
 message AddUiFlowResult {
   // One result for each requested edit.
   repeated UiFlowNode links = 1;
+  // One result per page in request order when pages were supplied.
+  repeated UiFlowPageResult pages = 2;
+}
+// Each screen succeeds or fails independently.
+message UiFlowPageResult {
+  // The requested source screen.
+  string screen_key = 1;
+  // The saved links in request order.
+  repeated UiFlowNode links = 2;
+  // The single-screen refusal sentence when no links were saved.
+  string refusal = 3;
 }
 // The layer and its destination in the saved drawing.
 message UiFlowNode {

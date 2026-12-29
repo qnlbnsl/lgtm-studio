@@ -138,7 +138,7 @@ func TestUIFlowQueue(t *testing.T) {
 			}
 			s := restart()
 			type edit struct{ id, team, source, dest string }
-			batchWithClients := func(clients []context.Context, before func(), edits ...edit) []*pb.CallToolResponse {
+			batchWithClients := func(count int, clients []context.Context, before func(), edits ...edit) []*pb.CallToolResponse {
 				t.Helper()
 				key := uiFile{machine: "machine", checkout: "/import", path: "design/import-interface.fig"}
 				unlock, err := s.lockFile(ctx, key)
@@ -148,13 +148,20 @@ func TestUIFlowQueue(t *testing.T) {
 				done := make(chan error, len(edits))
 				for i, item := range edits {
 					req := &pb.CallToolRequest{AgentId: item.team, StartId: item.team + "-start", RunId: "run", CallId: item.id, Tool: &pb.CallToolRequest_AddUiFlow{AddUiFlow: &pb.AddUiFlowRequest{ScreenKey: item.team, Links: []*pb.UiFlow{{InstanceId: item.source, DestinationKey: item.dest}}}}}
+					if count > 1 {
+						f := req.GetAddUiFlow()
+						for j := range count {
+							f.Pages = append(f.Pages, &pb.UiFlowPage{ScreenKey: fmt.Sprint(item.team, j), Links: f.Links})
+						}
+						f.ScreenKey, f.Links = "", nil
+					}
 					var work uiWork
 					must(db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 						c, e := toolCaller(ctx, tx, "machine", item.team)
 						if e != nil {
 							return e
 						}
-						r, e := s.prepareUI(ctx, tx, c, "team_lead", req, func(_ context.Context, w uiWork) (*pb.CallToolResponse, error) { work = w; return nil, nil })
+						r, e := s.prepareFlows(ctx, tx, c, "team_lead", req, nil, func(_ context.Context, w uiWork) (*pb.CallToolResponse, error) { work = w; return nil, nil })
 						if work == nil {
 							t.Fatalf("planning failed: %v %v", r, e)
 						}
@@ -177,7 +184,7 @@ func TestUIFlowQueue(t *testing.T) {
 						s.uiMu.Lock()
 						n := s.uiQueues[key].users
 						s.uiMu.Unlock()
-						if n == i+2 {
+						if n == (i+1)*count+1 {
 							break
 						}
 						if time.Now().After(deadline) {
@@ -196,7 +203,7 @@ func TestUIFlowQueue(t *testing.T) {
 				return answers
 			}
 			batch := func(before func(), edits ...edit) []*pb.CallToolResponse {
-				return batchWithClients(nil, before, edits...)
+				return batchWithClients(1, nil, before, edits...)
 			}
 			a := edit{"a", "first", "button", "second"}
 			b := edit{"b", "second", "other", "first"}
@@ -277,7 +284,7 @@ func TestUIFlowQueue(t *testing.T) {
 			dead, disconnect := context.WithCancel(ctx)
 			defer disconnect()
 			resend := edit{"resent", "first", "button", "first"}
-			answers = batchWithClients([]context.Context{dead}, disconnect, resend, resend)
+			answers = batchWithClients(1, []context.Context{dead}, disconnect, resend, resend)
 			if answers[1].GetAddUiFlow() == nil || writes != 6 {
 				t.Fatal("live resend failed", answers, writes)
 			}
@@ -305,11 +312,39 @@ func TestUIFlowQueue(t *testing.T) {
 			}
 			during = drop
 			queued = append(queued, edit{"one", "first", "button", "first"}, edit{"two", "first", "button", "second"})
-			answers = batchWithClients(clients, nil, queued...)
+			answers = batchWithClients(1, clients, nil, queued...)
 			if answers[3].GetAddUiFlow() == nil || answers[4].GetAddUiFlow() == nil || writes != 7 || bytes.Contains(doc, []byte("dropped")) {
 				t.Fatal("lost surviving calls", answers, writes)
 			}
 			check("second", 17)
+
+			// Both teams submit twenty pages while the drawing is busy.
+			must(db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+				for _, team := range []string{"first", "second"} {
+					for i := range 20 {
+						if _, err := tx.Exec(ctx, `INSERT INTO ui_items(repository_id,item_key,cell,source_path,route,state,node_id,design_path,snapshot,capture,inventory_project,inventory_team,source_commit)
+ SELECT repository_id,$1,cell,source_path,route,state,$1,design_path,snapshot,capture,inventory_project,inventory_team,source_commit FROM ui_items WHERE item_key=$2`, fmt.Sprint(team, i), team); err != nil {
+							return err
+						}
+					}
+				}
+				return nil
+			}))
+			groups = nil
+			answers = batchWithClients(20, nil, nil, edit{"many1", "first", "left", "second"}, edit{"many2", "second", "right", "first"})
+			for _, answer := range answers {
+				if len(answer.GetAddUiFlow().GetPages()) != 20 {
+					t.Fatal(answer)
+				}
+				for _, page := range answer.GetAddUiFlow().Pages {
+					if len(page.Links) != 1 {
+						t.Fatal(page)
+					}
+				}
+			}
+			if len(groups) != 2 || len(groups[0]) != 32 || groups[0][19] != "left" || groups[0][20] != "right" || len(groups[1]) != 8 {
+				t.Fatal(groups)
+			}
 		})
 	}
 }

@@ -64,3 +64,18 @@ func ParseUIList(op *pb.OpenPencilRequest) (UIList, bool) {
 	}
 	return l, true
 }
+
+// UIFlowPagesProblem checks only the envelope. Link errors belong to each page.
+func UIFlowPagesProblem(flow *pb.AddUiFlowRequest) string {
+	if flow.ScreenKey != "" || len(flow.Links) != 0 || len(flow.Pages) < 1 || len(flow.Pages) > 32 {
+		return "Give either screen_key and links or pages with 1 to 32 screens."
+	}
+	seen := make(map[string]bool)
+	for _, page := range flow.Pages {
+		if seen[page.GetScreenKey()] {
+			return "Give each screen_key only once in pages."
+		}
+		seen[page.GetScreenKey()] = true
+	}
+	return ""
+}

@@ -197,3 +197,73 @@ func TestUIListDuringFlowStream(t *testing.T) {
 		})
 	}
 }
+
+func TestUIFlowPages(t *testing.T) {
+	for _, backend := range []string{"SQLite", "PostgreSQL"} {
+		t.Run(backend, func(t *testing.T) {
+			_, peer, call, exec := uiFixture(t, backend == "PostgreSQL")
+			keys := flowPages(t, peer, call, 30)
+			var jobs int
+			peer.onEdit = func() { jobs++ }
+			send := func(n int, f *pb.AddUiFlowRequest) *pb.CallToolResponse {
+				return call(uiLead, n, &pb.CallToolRequest{Tool: &pb.CallToolRequest_AddUiFlow{AddUiFlow: f}})
+			}
+			var pages []*pb.UiFlowPage
+			for i := range 30 {
+				pages = append(pages, &pb.UiFlowPage{ScreenKey: keys[fmt.Sprintf("/p%d", i)], Links: []*pb.UiFlow{{InstanceId: fmt.Sprintf("2:%d", i), DestinationKey: keys["/next"]}}})
+			}
+			req := &pb.AddUiFlowRequest{Pages: pages}
+			writes := peer.writes
+			first := send(2, req)
+			results := first.GetAddUiFlow().GetPages()
+			if len(results) != 30 || jobs != 1 || peer.writes != writes+1 {
+				t.Fatalf("30 pages, jobs %d writes %d: %v", jobs, peer.writes-writes, first)
+			}
+			for i, p := range results {
+				if p.ScreenKey != pages[i].ScreenKey || len(p.Links) != 1 || p.Links[0].SourceNodeId != pages[i].Links[0].InstanceId || p.Links[0].DestinationNodeId != "1:4" || p.Refusal != "" {
+					t.Fatal(i, p)
+				}
+			}
+			if again := send(2, req); !proto.Equal(first, again) || jobs != 1 || peer.writes != writes+1 {
+				t.Fatal("replayed", again)
+			}
+			bad := &pb.UiFlowPage{ScreenKey: keys["/"], Links: []*pb.UiFlow{{LayerName: "missing", Remove: true}}}
+			sentence := send(3, &pb.AddUiFlowRequest{ScreenKey: bad.ScreenKey, Links: bad.Links}).GetRefusal().GetSentence()
+			mixed := &pb.AddUiFlowRequest{Pages: []*pb.UiFlowPage{pages[0], bad, pages[1]}}
+			r := send(4, mixed)
+			got := r.GetAddUiFlow().GetPages()
+			if len(got) != 3 || !proto.Equal(got[0], results[0]) || got[1].ScreenKey != bad.ScreenKey || sentence == "" || got[1].Refusal != sentence || len(got[1].Links) != 0 || !proto.Equal(got[2], results[1]) || jobs != 2 {
+				t.Fatal("partial refusal", r)
+			}
+			peer.dropAfterSave = true
+			lost := send(5, mixed).GetAddUiFlow().GetPages()
+			if len(lost) != 3 || lost[0].Refusal == "" || lost[1].Refusal != sentence || lost[2].Refusal == "" {
+				t.Fatal("unconfirmed save reported as successful", lost)
+			}
+			peer.dropAfterSave, peer.offline = false, false
+			if again := send(5, mixed); !proto.Equal(r, again) || jobs != 3 || peer.writes != writes+3 {
+				t.Fatal("lost receipt", jobs, again)
+			}
+			tooMany := append([]*pb.UiFlowPage{}, pages...)
+			for i := range 3 {
+				tooMany = append(tooMany, &pb.UiFlowPage{ScreenKey: fmt.Sprint(i), Links: pages[0].Links})
+			}
+			for i, f := range []*pb.AddUiFlowRequest{{ScreenKey: keys["/"], Links: bad.Links, Pages: pages}, {Pages: []*pb.UiFlowPage{pages[0], pages[0]}}, {Pages: tooMany}} {
+				if r := send(10+i, f); r.GetRefusal().GetSentence() == "" || jobs != 3 {
+					t.Fatal("invalid batch", r)
+				}
+			}
+			// One long destination repeated many times can make the reply
+			// exceed the link limit even though the request fits easily.
+			exec("UPDATE ui_items SET node_id=$1 WHERE item_key=$2", strings.Repeat("1", 260), keys["/next"])
+			for _, page := range pages {
+				for i := range 9 {
+					page.Links = append(page.Links, &pb.UiFlow{InstanceId: fmt.Sprint("3:", i), DestinationKey: keys["/next"]})
+				}
+			}
+			if r := send(20, req); !strings.Contains(r.GetRefusal().GetSentence(), "64 KiB") || peer.writes != writes+3 {
+				t.Fatal("oversize reply", peer.writes, r.GetRefusal())
+			}
+		})
+	}
+}

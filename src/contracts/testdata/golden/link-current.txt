@@ -550,6 +550,10 @@ message lgtm.link.v1.DecideUiRegionResult
 message lgtm.link.v1.AddUiFlowRequest
   1 screen_key string
   2 links lgtm.link.v1.UiFlow repeated
+  3 pages lgtm.link.v1.UiFlowPage repeated
+message lgtm.link.v1.UiFlowPage
+  1 screen_key string
+  2 links lgtm.link.v1.UiFlow repeated
 message lgtm.link.v1.UiFlow
   1 instance_id string
   2 layer_name string
@@ -558,6 +562,11 @@ message lgtm.link.v1.UiFlow
   5 layer_number uint32
 message lgtm.link.v1.AddUiFlowResult
   1 links lgtm.link.v1.UiFlowNode repeated
+  2 pages lgtm.link.v1.UiFlowPageResult repeated
+message lgtm.link.v1.UiFlowPageResult
+  1 screen_key string
+  2 links lgtm.link.v1.UiFlowNode repeated
+  3 refusal string
 message lgtm.link.v1.UiFlowNode
   1 source_node_id string
   2 destination_node_id string

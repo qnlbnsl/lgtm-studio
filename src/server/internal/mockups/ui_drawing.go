@@ -752,13 +752,6 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 	if check := req.GetCheckUiItem(); check.GetOffset() > 0 {
 		return uiPage(ctx, tx, c.repositoryID, job.Key, check.Offset)
 	}
-	if job.Flow != nil {
-		return schedule(ctx, func(ctx context.Context) (*pb.CallToolResponse, error) {
-			ctx, cancel := s.watchUIStop(ctx, c.machine, c.agent, req.StartId)
-			defer cancel()
-			return s.queueFlow(ctx, &uiFlowCall{uiPart: uiPart{req: req, c: c, plan: job}, role: role})
-		})
-	}
 	// An unfinished save can already hold the capture of this call.
 	var unfinished bool
 	if err := tx.QueryRow(ctx, "SELECT pending_save IS NOT NULL FROM ui_items WHERE repository_id=$1 AND item_key=$2", c.repositoryID, job.Key).Scan(&unfinished); err != nil {

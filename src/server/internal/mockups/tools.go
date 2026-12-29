@@ -221,6 +221,22 @@ func toolRefusal(err error) (*linkv1.CallToolResponse, error) {
 	}}, nil
 }
 
+func checkImportWork(ctx context.Context, tx *store.Tx, caller caller, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+	if refusal, err := checkImportPreview(ctx, tx, caller, req); err != nil || refusal != nil {
+		return refusal, err
+	}
+	if caller.kind == "import" && (req.GetRecordDesign() != nil || req.GetRecordMocks() != nil || req.GetOpenpencil().GetBaseSha256() != "" || req.GetRecordUiInventory() != nil || req.GetDecideUiRegion() != nil || req.GetCaptureUiPage() != nil || req.GetAddUiFlow() != nil) {
+		allowed, err := projects.ImportWorkApproved(ctx, tx, caller.projectID, false)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			return previewUnavailable(uiUnapproved), nil
+		}
+	}
+	return nil, nil
+}
+
 // CallTool records artifacts of the caller's checkout in the link's write.
 func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	role, err := agents.CheckToolAgent(ctx, tx, machineID, req.GetAgentId())
@@ -238,28 +254,18 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 	if caller.kind == "repository" && role != "lead" {
 		return toolRefusal(errInvalid)
 	}
-	reply, err := s.dispatchTool(ctx, tx, caller, role, req)
-	if err == nil && caller.kind == "import" && req.GetAddUiFlow() != nil && reply.GetRefusal() != nil {
-		return s.retryRefusedFlow(ctx, tx, caller, req, reply)
-	}
-	return reply, err
-}
-
-func (s *Service) dispatchTool(ctx context.Context, tx *store.Tx, caller caller, role string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	if agentactions.UIListTool(req.GetOpenpencil()) != "" {
 		return s.uiListTool(ctx, tx, caller, role, req)
 	}
-	if refusal, err := checkImportPreview(ctx, tx, caller, req); err != nil || refusal != nil {
-		return refusal, err
+	refusal, err := checkImportWork(ctx, tx, caller, req)
+	if err != nil {
+		return nil, err
 	}
-	if caller.kind == "import" && (req.GetRecordDesign() != nil || req.GetRecordMocks() != nil || req.GetOpenpencil().GetBaseSha256() != "" || req.GetRecordUiInventory() != nil || req.GetDecideUiRegion() != nil || req.GetCaptureUiPage() != nil || req.GetAddUiFlow() != nil) {
-		allowed, err := projects.ImportWorkApproved(ctx, tx, caller.projectID, false)
-		if err != nil {
-			return nil, err
-		}
-		if !allowed {
-			return previewUnavailable(uiUnapproved), nil
-		}
+	if req.GetAddUiFlow() != nil {
+		return s.prepareFlows(ctx, tx, caller, role, req, refusal, singleUIJob)
+	}
+	if refusal != nil {
+		return refusal, nil
 	}
 	work := designWork{c: caller, role: role, start: req.StartId}
 	if req.GetOpenpencil() != nil || req.GetRecordDesign() != nil || req.GetReadDesignRecord().GetKind() == "verify_design" || req.GetRecordMocks() != nil || req.GetRecordUiInventory() != nil {
@@ -279,7 +285,7 @@ func (s *Service) dispatchTool(ctx context.Context, tx *store.Tx, caller caller,
 			return nil, err
 		}
 		return decideUI(ctx, tx, caller.repositoryID, caller.projectID, extras, tool.DecideUiRegion)
-	case *linkv1.CallToolRequest_CheckUiItem, *linkv1.CallToolRequest_CaptureUiPage, *linkv1.CallToolRequest_AddUiFlow:
+	case *linkv1.CallToolRequest_CheckUiItem, *linkv1.CallToolRequest_CaptureUiPage:
 		return s.prepareUI(ctx, tx, caller, role, req, singleUIJob)
 	case *linkv1.CallToolRequest_RecordUiInventory:
 		return s.recordUIInventory(ctx, tx, work, tool.RecordUiInventory)

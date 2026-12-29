@@ -324,7 +324,15 @@ func TestUIImportEndToEnd(t *testing.T) {
 		t.Fatal("a refused batch changed the drawing")
 	}
 	second := uiArgs{"layer_name": "duplicate", "layer_number": 2, "destination_key": d.receipt.Key}
-	lead.call("add_ui_flow", links(second))
+	pages := lead.call("add_ui_flow", uiArgs{"pages": []uiArgs{
+		links(second),
+		{"screen_key": d.receipt.Key, "links": []uiArgs{{"layer_name": "status", "destination_key": d.home.Key}}},
+	}}).GetAddUiFlow().GetPages()
+	if len(pages) != 2 || pages[0].ScreenKey != d.home.Key || len(pages[0].Links) != 1 || pages[0].Links[0].DestinationNodeId != d.receipt.NodeId ||
+		pages[1].ScreenKey != d.receipt.Key || len(pages[1].Links) != 1 || pages[1].Links[0].DestinationNodeId != d.home.NodeId {
+		t.Fatal("two-page save", pages)
+	}
+	lead.call("add_ui_flow", uiArgs{"screen_key": d.receipt.Key, "links": []uiArgs{{"layer_name": "status", "remove": true}}})
 	removeSecond := links(uiArgs{"layer_name": "duplicate", "layer_number": 2, "remove": true})
 	lead.call("add_ui_flow", removeSecond)
 	lead.call("add_ui_flow", removeSecond)

@@ -529,7 +529,10 @@ The server refuses the field when its records hold a screen or an interface comp
 The rules are the same in every deployment mode.
 
 On 2026-12-28, an amendment to link revision 9 changed `add_ui_flow` to save a list of clicks on one captured screen.
+The same revision also accepts `pages` instead of the top-level `screen_key` and `links`.
+Each of the 1 to 32 entries gives a distinct `screen_key` and its own `links`.
+The reply lists the pages in request order, each with its key and either the saved links or a refusal sentence.
 Each entry in `links` names one unique `layer_name` on the page or one placed component by `instance_id`.
-The server saves the entire list together and returns the source and destination nodes in request order.
+The server saves each screen’s entire list together and returns the source and destination nodes in request order.
 The website contract stays at revision 4.
 The rules are the same in every deployment mode.

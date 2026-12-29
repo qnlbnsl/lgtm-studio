@@ -105,12 +105,14 @@ The owner decided on 2026-12-20 that a program makes the copy of the rendered pr
    Components are drawn first, and screens are then built from instances.
    Each item is marked done in the database as it lands.
 5. **An agent adds the flows.**
-   In Personal and Connect modes, the lead sends `add_ui_flow` one `screen_key` and up to 384 entries in `links`.
+   In Personal and Connect modes, the lead sends all pages together in the `pages` list of one `add_ui_flow` call, up to 32 distinct screens.
+   Each page has a `screen_key` and up to 384 entries in `links`.
+   For one page the lead can also give these two fields directly.
    Each entry names a placed component by `instance_id` or a layer drawn directly on the page by its unique `layer_name`.
    The capture names an element by its `data-name`, its identifier or its tag with the first two classes, in that order.
    The drawing keeps those names, but it does not keep the page's full element tree.
    Each link gives the destination screen's `destination_key`, or sets `remove` to true to remove a click.
-   Studio refuses the whole list if a source is missing, ambiguous or repeated.
+   Studio refuses only the affected page if a source is missing, ambiguous or repeated.
    Each flow becomes a real prototype link in the design file, and Studio's database keeps the same links.
    The check clicks each source in the browser and compares the route and state with the recorded destination.
    If a redraw would lose a linked layer, Studio names the layer and keeps the previous drawing.

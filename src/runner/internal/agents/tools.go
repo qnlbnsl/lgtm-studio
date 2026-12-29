@@ -22,6 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/labels"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/terminal"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -282,6 +283,22 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 			return toolError("LGTM Studio's server refused the call.")
 		}
 		value = toolValue(result.Refusal.ProtoReflect())
+	case *linkv1.CallToolResponse_AddUiFlow:
+		fields := toolValue(result.AddUiFlow.ProtoReflect())
+		if len(result.AddUiFlow.Pages) == 0 {
+			delete(fields, "pages")
+		} else {
+			delete(fields, "links")
+			for _, item := range fields["pages"].([]any) {
+				page := item.(map[string]any)
+				if page["refusal"] == "" {
+					delete(page, "refusal")
+				} else {
+					delete(page, "links")
+				}
+			}
+		}
+		value = fields
 	case *linkv1.CallToolResponse_BrowserTab:
 		value = map[string]string{"result": result.BrowserTab.GetResult()}
 	case *linkv1.CallToolResponse_Architecture:
@@ -1311,6 +1328,23 @@ func mockupToolDefinitions(str func(string) map[string]any,
 		"design_value":  str("The value in the design."),
 		"website_value": str("The value on the website."),
 	}, "group", "name")
+	links := list(384, record(map[string]any{
+		"layer_name":      str("One exact layer name on this page, outside placed components. Use data-name, otherwise the element ID without #, otherwise the lower-case tag and its first two classes joined by dots. Text labels are cut at 24 characters."),
+		"layer_number":    map[string]any{"type": "integer", "minimum": 1, "description": "Required for a repeated layer_name. Count layers with that name from 1 in drawing order, outside placed components."},
+		"instance_id":     str("A placement node identifier from capture_ui_page. Removal also accepts an old placement after its master was recreated."),
+		"destination_key": uiKey,
+		"remove":          map[string]any{"type": "boolean", "description": "Remove this click from the drawing and inventory."},
+	}), "One edit per source, in result order.")
+	links["minItems"] = 1
+	pages := list(32, record(map[string]any{"screen_key": uiKey, "links": links}, "screen_key", "links"), "Send all pages in one call. Give each screen_key once.")
+	pages["minItems"] = 1
+	flowTool := object("The Import lead owns the shared interface drawing in the Import lead's checkout. Send all pages in one call using pages (up to 32 screens), or give screen_key and links for one screen. For each link give either layer_name or instance_id, and either destination_key or remove=true. Each page returns its screen_key and either links or a refusal. Keep the request below 64 KiB.", map[string]any{
+		"screen_key": uiKey, "links": links, "pages": pages,
+	})
+	flowSchema := flowTool["inputSchema"].(map[string]any)
+	flowSchema["if"] = map[string]any{"required": []string{"pages"}}
+	flowSchema["then"] = map[string]any{"maxProperties": 1}
+	flowSchema["else"] = map[string]any{"required": []string{"screen_key", "links"}}
 	return []toolSchema{
 		{"record_mocks", object("Record the complete mockup inventory from a local commit. For imports include each source_path and a separate interactive demo_path. Link every screen that uses the component in screen_ids. For [components:standalone] use the IDs from the Components: inventory. Send empty screens and screen_ids arrays for a library alone. For [components:linked] compose interactive pages with sample data. Studio verifies the paths and serves previews without a push. For As you go, link each original screen source_path to its screen_ids before assigning edits. The call returns the revision and the screens whose pages changed. "+
 			"One call holds at most 64 screens, 128 components, 256 fields and 60 KiB. For a larger record send the first part without add_to_record, then each further part with it. To remove an entry, record all parts again.", map[string]any{
@@ -1333,16 +1367,7 @@ func mockupToolDefinitions(str func(string) map[string]any,
 		{"capture_ui_page", object("Queue one list on the Import lead's shared drawing (default "+importpaths.DefaultDrawing+"). Team leads capture and check their declared components and pages. Builders only capture their task's pages on the team preview. Wait for one completion notice. Use detail_key for instance identifiers, preserved edits and recreated nodes. After a master is recreated remove obsolete links, recapture affected screens and restore flows.", uiList(true))},
 		{"check_ui_item", object("Queue a list of checks on the combined drawing. Keep previews running. Check masters and fresh instances before screens. The Import lead rechecks every state on the finished file. Wait for one completion notice. Use detail_key to inspect paired browser and drawing crops, scores and verdicts. The address_only field names links checked without comparing the sample data of the prepared destination. Follow next_offset.", uiList(false))},
 		{"decide_ui_region", object("Resolve one evidence hash across repeated placements. Explain defects before repair. A false positive is available only for disagreement. Override requires three changed fix rounds and a reason.", map[string]any{"evidence_hash": str("The hash from check_ui_item."), "verdict": words("The decision.", "defect", "false_positive", "override"), "reason": str("The difference or reason for accepting it.")}, "evidence_hash", "verdict", "reason")},
-		{"add_ui_flow", object("The Import lead owns the shared interface drawing in the Import lead's checkout. Save one screen's clicks together. For each link give either layer_name or instance_id, and either destination_key or remove=true. One invalid link refuses the list. Keep the request below 64 KiB.", map[string]any{
-			"screen_key": uiKey,
-			"links": list(384, record(map[string]any{
-				"layer_name":      str("One exact layer name on this page, outside placed components. Use data-name, otherwise the element ID without #, otherwise the lower-case tag and its first two classes joined by dots. Text labels are cut at 24 characters."),
-				"layer_number":    map[string]any{"type": "integer", "minimum": 1, "description": "Required for a repeated layer_name. Count layers with that name from 1 in drawing order, outside placed components."},
-				"instance_id":     str("A placement node identifier from capture_ui_page. Removal also accepts an old placement after its master was recreated."),
-				"destination_key": uiKey,
-				"remove":          map[string]any{"type": "boolean", "description": "Remove this click from the drawing and inventory."},
-			}), "One edit per source, in result order."),
-		}, "screen_key", "links")},
+		{"add_ui_flow", flowTool},
 		{"read_design_record", object("Read Studio's saved Design view data or mockup inventory for this checkout. "+
 			"Revision zero means there is no record. Follow every next_cursor and join the JSON fragments. "+
 			"Kind mockups gives the saved revision and commit. When a saved record is missing or stale, check the live worktree and settle the combined save with the import lead, "+
@@ -1896,6 +1921,21 @@ func boardToolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest
 		return nil, refusal
 	}
 	request.ProtoReflect().Set(field, tool)
+	if flow := request.GetAddUiFlow(); flow != nil {
+		if proto.Size(request) > 64<<10 {
+			return nil, ErrToolLinkLimit.Error()
+		}
+		if _, ok := arguments["pages"]; ok {
+			if len(arguments) != 1 {
+				return nil, "Give pages alone, without screen_key or links at the top level."
+			}
+			if why := agentactions.UIFlowPagesProblem(flow); why != "" {
+				return nil, why
+			}
+		} else if arguments["screen_key"] == nil || arguments["links"] == nil {
+			return nil, "Give either screen_key and links or pages."
+		}
+	}
 	return request, ""
 }
 

@@ -6,10 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -27,57 +29,198 @@ type uiFlowCall struct {
 	receipted bool
 }
 
+// The machine also sees the call ID on upload. Use a deterministic UUID
+// in a separate namespace from the runner's version 7 IDs.
+func flowPageRequest(req *pb.CallToolRequest, page *pb.UiFlowPage) *pb.CallToolRequest {
+	id := sha256.Sum256([]byte(req.CallId + "\x00" + page.GetScreenKey()))
+	id[6], id[8] = id[6]&0x0f|0x80, id[8]&0x3f|0x80
+	return &pb.CallToolRequest{AgentId: req.AgentId, StartId: req.StartId, RunId: req.RunId,
+		CallId: fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:16]),
+		Tool:   &pb.CallToolRequest_AddUiFlow{AddUiFlow: &pb.AddUiFlowRequest{ScreenKey: page.GetScreenKey(), Links: page.GetLinks()}},
+	}
+}
+
+// Plan each page as an ordinary single-screen call. Keep the order here,
+// including pages already answered before a lost reply.
+func (s *Service) prepareFlows(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.CallToolRequest, blocked *pb.CallToolResponse, schedule deferUI) (*pb.CallToolResponse, error) {
+	flow := req.GetAddUiFlow()
+	multi := len(flow.Pages) > 0
+	if multi {
+		if why := agentactions.UIFlowPagesProblem(flow); why != "" {
+			return pencilRefusal(errors.New(why))
+		}
+	}
+	calls := make([]*uiFlowCall, max(1, len(flow.Pages)))
+	for i := range calls {
+		p := &uiFlowCall{uiPart: uiPart{req: req, c: c}, role: role, refusal: blocked}
+		calls[i] = p
+		if multi {
+			p.req = flowPageRequest(req, flow.Pages[i])
+			if err := p.readReceipt(ctx, tx); err != nil {
+				return nil, err
+			}
+			if p.receipted {
+				continue
+			}
+		}
+		var err error
+		if p.refusal == nil {
+			p.plan, err = uiPlan(ctx, tx, c, role, p.req)
+			if err == nil {
+				continue
+			}
+			p.refusal, err = uiRefusal(err)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if c.kind == "import" {
+			p.plan, err = pendingFlow(ctx, tx, c, p.req)
+			if err != nil {
+				return nil, err
+			}
+			if p.plan != nil {
+				continue
+			}
+		}
+		if !multi {
+			return p.refusal, nil
+		}
+		p.reply = p.refusal
+		if err := saveFlowReceipt(ctx, tx, p.req, p.reply); err != nil {
+			return nil, err
+		}
+	}
+	if multi {
+		// Count the projected nodes before queueing any writes. Destination
+		// node IDs in the drawing can be longer than the keys on the wire.
+		if reply, err := flowPagesReply(calls, true); err != nil || reply.GetRefusal() != nil {
+			return reply, err
+		}
+	}
+	return schedule(ctx, func(ctx context.Context) (*pb.CallToolResponse, error) {
+		ctx, cancel := s.watchUIStop(ctx, c.machine, c.agent, req.StartId)
+		defer cancel()
+		if err := s.queueFlow(ctx, calls...); err != nil {
+			return nil, err
+		}
+		if !multi {
+			return calls[0].reply, calls[0].err
+		}
+		return flowPagesReply(calls, false)
+	})
+}
+
+// Before the save, use the capture's layer index. After the save, use
+// only the confirmed result, including any editor refusal.
+func flowPagesReply(calls []*uiFlowCall, estimate bool) (*pb.CallToolResponse, error) {
+	result := &pb.AddUiFlowResult{}
+	for _, p := range calls {
+		if p.err != nil {
+			return nil, p.err
+		}
+		page := &pb.UiFlowPageResult{ScreenKey: p.req.GetAddUiFlow().ScreenKey}
+		switch {
+		case p.reply != nil:
+			page.Links = p.reply.GetAddUiFlow().GetLinks()
+			page.Refusal = p.reply.GetRefusal().GetSentence()
+		case !estimate:
+			return pencilRefusal(errMachineReply)
+		case p.refusal != nil:
+			page.Refusal = p.refusal.GetRefusal().GetSentence()
+		default:
+			for _, edit := range p.plan.Flow.Links {
+				source := edit.InstanceId
+				if name := edit.LayerName; name != "" {
+					source = p.plan.Capture.Layers[name]
+					if ids := p.plan.Capture.Repeated[name]; edit.LayerNumber > 0 && int(edit.LayerNumber) <= len(ids) {
+						source = ids[edit.LayerNumber-1]
+					}
+					if source == "" {
+						// Older captures lack an index. Reserve two 32-bit node components.
+						source = "4294967295:4294967295"
+					}
+				}
+				page.Links = append(page.Links, &pb.UiFlowNode{SourceNodeId: source, DestinationNodeId: p.plan.Targets[edit.DestinationKey]})
+			}
+			single := &pb.CallToolResponse{Result: &pb.CallToolResponse_AddUiFlow{AddUiFlow: &pb.AddUiFlowResult{Links: page.Links}}}
+			if proto.Size(single) > flowReceiptLimit {
+				return pencilRefusal(errors.New("A page reply exceeds 60 KiB. Split its links into smaller calls."))
+			}
+		}
+		result.Pages = append(result.Pages, page)
+	}
+	reply := &pb.CallToolResponse{Result: &pb.CallToolResponse_AddUiFlow{AddUiFlow: result}}
+	if proto.Size(reply) > 64<<10 {
+		return pencilRefusal(errors.New("The link reply exceeds 64 KiB. Split the pages into smaller calls."))
+	}
+	return reply, nil
+}
+
 // A retry can arrive after the file was installed but before its receipt
 // committed. Even if planning now refuses it, check that exact request
 // under the drawing lock before recording the refusal. Never reapply it.
-func (s *Service) retryRefusedFlow(ctx context.Context, tx *store.Tx, c caller, req *pb.CallToolRequest, refusal *pb.CallToolResponse) (*pb.CallToolResponse, error) {
+func pendingFlow(ctx context.Context, tx *store.Tx, c caller, req *pb.CallToolRequest) (*uiJob, error) {
 	j := &uiJob{repo: c.repositoryID, Key: req.GetAddUiFlow().ScreenKey, Action: "flow"}
 	var data []byte
 	err := tx.QueryRow(ctx, `SELECT i.pending_save,i.design_path,a.machine_id,a.worktree_path,a.id
  FROM ui_items i JOIN projects p ON p.id=i.inventory_project JOIN agents a ON a.id=p.lead_agent_id AND a.project_id=p.id
  WHERE i.repository_id=$1 AND i.item_key=$2 AND i.inventory_project=$3 AND i.pending_save IS NOT NULL AND a.worktree_path<>''`, j.repo, j.Key, c.projectID).Scan(&data, &j.Path, &j.owner.machine, &j.owner.checkout, &j.owner.agent)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return refusal, nil
+		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	var intent uiSaveIntent
 	if json.Unmarshal(data, &intent) != nil || intent.Checkout != j.owner.checkout || !validPath(j.Path) {
-		return refusal, nil
+		return nil, nil
 	}
 	for _, f := range intent.Flows {
 		var saved pb.CallToolRequest
 		if proto.Unmarshal(f.Request, &saved) == nil && saved.AgentId == req.AgentId && saved.StartId == req.StartId && saved.CallId == req.CallId && proto.Equal(saved.GetAddUiFlow(), req.GetAddUiFlow()) {
-			return singleUIJob(ctx, func(ctx context.Context) (*pb.CallToolResponse, error) {
-				return s.queueFlow(ctx, &uiFlowCall{uiPart: uiPart{plan: j, c: c, req: req}, refusal: refusal})
-			})
+			return j, nil
 		}
 	}
-	return refusal, nil
+	return nil, nil
 }
 
-func (s *Service) queueFlow(ctx context.Context, p *uiFlowCall) (*pb.CallToolResponse, error) {
-	p.ctx, p.done = ctx, make(chan struct{})
-	key := uiFile{machine: p.plan.owner.machine, checkout: p.plan.owner.checkout, path: p.plan.Path}
+// Publish the entire call before starting any idle drawing. A round that
+// fills up leaves the remaining pages at the front of the same queue.
+func (s *Service) queueFlow(ctx context.Context, calls ...*uiFlowCall) error {
 	s.uiMu.Lock()
-	q := s.joinUI(key)
-	q.flows = append(q.flows, p)
-	if q.users == 1 {
-		s.startFlows(key, q)
+	var start []uiFile
+	for _, p := range calls {
+		if p.reply != nil {
+			continue
+		}
+		p.ctx, p.done = ctx, make(chan struct{})
+		key := uiFile{machine: p.plan.owner.machine, checkout: p.plan.owner.checkout, path: p.plan.Path}
+		q := s.joinUI(key)
+		q.flows = append(q.flows, p)
+		if q.users == 1 {
+			start = append(start, key)
+		}
+	}
+	for _, key := range start {
+		s.startFlows(key, s.uiQueues[key])
 	}
 	s.uiMu.Unlock()
-	select {
-	case <-p.done:
-		return p.reply, p.err
-	case <-ctx.Done():
-		if errors.Is(context.Cause(ctx), errUIStopping) {
+	for _, p := range calls {
+		if p.done == nil {
+			continue
+		}
+		select {
+		case <-p.done:
+		case <-ctx.Done():
+			if !errors.Is(context.Cause(ctx), errUIStopping) {
+				return ctx.Err()
+			}
 			// A stop can race a confirmed upload. Wait for its actual result.
 			<-p.done
-			return p.reply, p.err
 		}
-		return nil, ctx.Err()
 	}
+	return nil
 }
 
 // Take only callers already waiting at the handoff. No agent owns the
@@ -143,9 +286,7 @@ func (p *uiFlowCall) refuse(err error) {
 	p.reply, p.err = p.plan.saveRefusal(err)
 }
 
-// A previous turn may have completed a concurrent retry after Link's
-// receipt lookup. It may also have updated this screen's link snapshot.
-func (p *uiFlowCall) prepare(ctx context.Context, tx *store.Tx) error {
+func (p *uiFlowCall) readReceipt(ctx context.Context, tx *store.Tx) error {
 	var hash, data []byte
 	err := tx.QueryRow(ctx, "SELECT request_sha256,reply FROM tool_call_receipts WHERE agent_id=$1 AND start_id=$2 AND call_id=$3", p.req.AgentId, p.req.StartId, p.req.CallId).Scan(&hash, &data)
 	if err == nil {
@@ -157,7 +298,16 @@ func (p *uiFlowCall) prepare(ctx context.Context, tx *store.Tx) error {
 		}
 		return nil
 	}
-	if !errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	return err
+}
+
+// A previous turn may have completed a concurrent retry after Link's
+// receipt lookup. It may also have updated this screen's link snapshot.
+func (p *uiFlowCall) prepare(ctx context.Context, tx *store.Tx) error {
+	if err := p.readReceipt(ctx, tx); err != nil || p.receipted {
 		return err
 	}
 	if p.refusal != nil {
@@ -168,7 +318,7 @@ func (p *uiFlowCall) prepare(ctx context.Context, tx *store.Tx) error {
 		p.reply = p.recovered
 		return saveFlowReceipt(ctx, tx, p.req, p.reply)
 	}
-	if err = p.authorize(ctx, tx); err != nil {
+	if err := p.authorize(ctx, tx); err != nil {
 		p.refuse(err)
 		return nil
 	}
@@ -273,8 +423,10 @@ type uiSavedFlow struct {
 	Targets map[string]string
 }
 
+const flowReceiptLimit = 60 << 10
+
 func saveFlowReceipt(ctx context.Context, tx *store.Tx, req *pb.CallToolRequest, reply *pb.CallToolResponse) error {
-	if proto.Size(reply) > 60<<10 {
+	if proto.Size(reply) > flowReceiptLimit {
 		return errInvalid
 	}
 	hash, e := link.ToolRequestHash(req)

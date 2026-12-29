@@ -7750,7 +7750,7 @@ export declare type DecideUiRegionResult = Message<"lgtm.link.v1.DecideUiRegionR
 export declare const DecideUiRegionResultSchema: GenMessage<DecideUiRegionResult>;
 
 /**
- * Edit up to 384 clicks on one screen in a single drawing save.
+ * Give either one screen and its links or a list of pages.
  *
  * @generated from message lgtm.link.v1.AddUiFlowRequest
  */
@@ -7768,6 +7768,13 @@ export declare type AddUiFlowRequest = Message<"lgtm.link.v1.AddUiFlowRequest"> 
    * @generated from field: repeated lgtm.link.v1.UiFlow links = 2;
    */
   links: UiFlow[];
+
+  /**
+   * Send all screens together, up to 32 distinct screens.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiFlowPage pages = 3;
+   */
+  pages: UiFlowPage[];
 };
 
 /**
@@ -7775,6 +7782,33 @@ export declare type AddUiFlowRequest = Message<"lgtm.link.v1.AddUiFlowRequest"> 
  * Use `create(AddUiFlowRequestSchema)` to create a new message.
  */
 export declare const AddUiFlowRequestSchema: GenMessage<AddUiFlowRequest>;
+
+/**
+ * Edit up to 384 clicks on one captured screen.
+ *
+ * @generated from message lgtm.link.v1.UiFlowPage
+ */
+export declare type UiFlowPage = Message<"lgtm.link.v1.UiFlowPage"> & {
+  /**
+   * The source screen inventory key.
+   *
+   * @generated from field: string screen_key = 1;
+   */
+  screenKey: string;
+
+  /**
+   * Name each source once.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiFlow links = 2;
+   */
+  links: UiFlow[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiFlowPage.
+ * Use `create(UiFlowPageSchema)` to create a new message.
+ */
+export declare const UiFlowPageSchema: GenMessage<UiFlowPage>;
 
 /**
  * Name exactly one placement or one layer of the screen itself.
@@ -7836,6 +7870,13 @@ export declare type AddUiFlowResult = Message<"lgtm.link.v1.AddUiFlowResult"> & 
    * @generated from field: repeated lgtm.link.v1.UiFlowNode links = 1;
    */
   links: UiFlowNode[];
+
+  /**
+   * One result per page in request order when pages were supplied.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiFlowPageResult pages = 2;
+   */
+  pages: UiFlowPageResult[];
 };
 
 /**
@@ -7843,6 +7884,40 @@ export declare type AddUiFlowResult = Message<"lgtm.link.v1.AddUiFlowResult"> & 
  * Use `create(AddUiFlowResultSchema)` to create a new message.
  */
 export declare const AddUiFlowResultSchema: GenMessage<AddUiFlowResult>;
+
+/**
+ * Each screen succeeds or fails independently.
+ *
+ * @generated from message lgtm.link.v1.UiFlowPageResult
+ */
+export declare type UiFlowPageResult = Message<"lgtm.link.v1.UiFlowPageResult"> & {
+  /**
+   * The requested source screen.
+   *
+   * @generated from field: string screen_key = 1;
+   */
+  screenKey: string;
+
+  /**
+   * The saved links in request order.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiFlowNode links = 2;
+   */
+  links: UiFlowNode[];
+
+  /**
+   * The single-screen refusal sentence when no links were saved.
+   *
+   * @generated from field: string refusal = 3;
+   */
+  refusal: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiFlowPageResult.
+ * Use `create(UiFlowPageResultSchema)` to create a new message.
+ */
+export declare const UiFlowPageResultSchema: GenMessage<UiFlowPageResult>;
 
 /**
  * The layer and its destination in the saved drawing.
