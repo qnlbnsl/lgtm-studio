@@ -979,6 +979,7 @@ message lgtm.link.v1.TestSource
   6 definition string optional
   7 markers string repeated
   8 deleted_path_indices uint32 repeated
+  9 base_commit string
 message lgtm.link.v1.ListTests
   1 run_id string
   2 job_id string
@@ -1020,6 +1021,8 @@ message lgtm.link.v1.PackTestSource
   3 first_commit string optional
   4 branch string
   5 folder_target lgtm.link.v1.FolderTarget
+  6 commit string
+  7 merge_target string
 message lgtm.link.v1.TestsListed
   1 job_id string
   2 page uint32

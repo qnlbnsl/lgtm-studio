@@ -9622,10 +9622,13 @@ func (x *WriteEndResultResult) GetDeliverables() []*ImportDeliverable {
 
 // ImportDeliverable identifies the work a statement proposes or amends.
 type ImportDeliverable struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Statement     uint32                 `protobuf:"varint,1,opt,name=statement,proto3" json:"statement,omitempty"`
-	Number        uint32                 `protobuf:"varint,2,opt,name=number,proto3" json:"number,omitempty"`
-	Title         string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The number of its statement in the end result.
+	Statement uint32 `protobuf:"varint,1,opt,name=statement,proto3" json:"statement,omitempty"`
+	// The number of the deliverable that a person sees.
+	Number uint32 `protobuf:"varint,2,opt,name=number,proto3" json:"number,omitempty"`
+	// The short title that stays the same for the whole import.
+	Title         string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

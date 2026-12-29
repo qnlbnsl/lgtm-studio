@@ -63,6 +63,7 @@ message lgtm.v1.Agent
   101 renewing_sign_in bool
   280 paused bool
   281 finished bool
+  102 review_team_id string
   reserved 32-32
   reserved 33-33
   reserved control
