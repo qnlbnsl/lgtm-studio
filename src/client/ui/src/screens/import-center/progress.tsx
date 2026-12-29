@@ -23,7 +23,7 @@ export function ImportPercentage({ s, project, waits }: Pick<StepProps, 's' | 'p
   const pct = buildProgress(progressInputOf(s, project, useServerProgress(s, project))).overall?.pct;
   if (!waits) return <>{pct === undefined ? t('import_center.status.active') : pct + '%'}</>;
   if (pct === undefined) return <span title={waits}>{t('chats.waiting')}</span>;
-  return <span class="ip-waits" title={waits}><span role="img" aria-label={waits}><Icon name={GROUP_ICON.needs} size={12} /></span>{pct}%</span>;
+  return <span class="ip-waits" title={waits}><span role="img" aria-label={waits}><Icon name="circle-help" size={12} /></span>{pct}%</span>;
 }
 
 export function ProgressStep({ s, project, blockedSprints }: StepProps & { blockedSprints: string[] }) {

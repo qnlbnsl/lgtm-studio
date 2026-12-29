@@ -273,7 +273,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
       </section>}
       {importRetries(s, project).map(sp => {
         const finding = work.wireSprint(sp.id)?.outputs.slice().reverse().find(o => o.phaseId === 'verify')?.text;
-        return <section key={sp.id} class="mc-proposals" aria-label={tx('mission.result_revision.review_paused_for_name', { name: sp.name })}>
+        return <section key={sp.id} class="mc-proposals" aria-label={tx('mission.result_revision.review_paused_for_name', { name: sprintDeliverable(sp).title })}>
           <div class="mc-decide"><DeliverableTag d={sprintDeliverable(sp)} /><h3 class="mc-label">{tx('chat.real_agent_thread.review_paused')}</h3></div>
           <p>{tx('mission.result_revision.the_team_needs_another_attempt_your')}</p>
           {finding && <details><summary>{tx('mission.result_revision.reviewer_findings')}</summary><p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{finding}</p></details>}
@@ -287,7 +287,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
         <ol class="mc-sts">
           {proposals.map((x) => <ServerStatement statements={all} key={x.number} s={s} project={project} x={x} agreed={false} lead={lead} questions={questionsFor(x.number)}>
             <div class="mc-decide">{work.deliverableOf(x) && <DeliverableTag d={work.deliverableOf(x)!} />}
-            <div class="mc-decision" data-proposal={x.number} data-unanswered={choices[x.number] ? undefined : ""} role="radiogroup" aria-label={tx('board.end_result.decision', { number: x.number })}>
+            <div class="mc-decision" data-proposal={x.number} data-unanswered={choices[x.number] ? undefined : ""} role="radiogroup" aria-label={tx('board.end_result.decision', { number: work.deliverableOf(x)?.number ?? x.number })}>
               {(['accept', 'drop'] as const).map((choice) => <label key={choice}>
                 <input type="radio" name={'proposal-' + x.number} checked={choices[x.number] === choice} disabled={!loaded || busy}
                   onChange={() => setChoices((old) => ({ ...old, [x.number]: choice }))} />

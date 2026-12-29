@@ -137,6 +137,8 @@ export interface Agent {
   paused?: boolean;
   /** The team of the independent reviewers of an import, which has one row for each reviewed deliverable. */
   reviewTeamId?: Id;
+  /** Studio stopped the agent because its work was done. */
+  finished?: boolean;
   [more: string]: unknown;
 }
 

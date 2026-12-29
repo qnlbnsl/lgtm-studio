@@ -100,7 +100,8 @@ const stateWords: Record<string, string> = {
   failed: t('mission.state_word.failed'),
 };
 
-export function workerStateWord(worker: Pick<DisplayAgent, 'state'>): string {
+export function workerStateWord(worker: Pick<DisplayAgent, 'state' | 'finished'>): string {
+  if (worker.state === 'stopped' && worker.finished) return t('team_run.finished');
   return stateWords[worker.state] ?? t('server.agent_records.unknown');
 }
 
@@ -144,6 +145,7 @@ function displayAgent(agent: Agent, role: DisplayAgent['role']): DisplayAgent {
     ...(agent.lastOutputAt && { lastOutputAt: timestampMs(agent.lastOutputAt) }),
     ...(agent.renewingSignIn && { renewingSignIn: true }),
     ...(agent.paused && { paused: true }),
+    ...(agent.finished && { finished: true }),
     ...(agent.reviewTeamId && { reviewTeamId: agent.reviewTeamId }),
     ...(agent.terminalDialog !== undefined && agent.terminalDialogSince && { dialog: agent.terminalDialog, dialogSince: timestampMs(agent.terminalDialogSince) }),
     runnerId: agent.runnerId,

@@ -9,10 +9,13 @@ import { useState } from 'preact/hooks';
 import { Icon, clock, dayLabel, href, useNow } from '../lib';
 import { stalledSince, teamHold } from '../project-run';
 import { agentOf, agentsOfProject, taskPath } from '../data';
-import { actOnStalledWork, pauseProject, resumeProject, workBusy } from '../server/work-records';
+import { actOnStalledWork, pauseProject, resumeProject, stalledSubject, workBusy } from '../server/work-records';
 import { t } from '../texts';
 import type { Project, State, Team } from '../types';
 import '../css/project-notices.css';
+
+/** The rest of a double click can land on another action that took the place of the first one, so it does nothing. */
+const once = (run: () => unknown) => (e: MouseEvent) => { if (e.detail < 2) void run(); };
 
 const when = (ms: number, now: number) => dayLabel(ms, now) === t('lib.day_label.today') ? clock(ms) : dayLabel(ms, now) + ' ' + clock(ms);
 const machineName = (s: State, id: string | undefined) => s.machines.find((m) => m.id === id)?.name;
@@ -63,8 +66,10 @@ function Recover({ s, project, stall, x }: { s: State; project: Project; stall: 
   const text = x.action === Action.START_REVIEWER ? t('stall.action.start_reviewer') : x.action === Action.START_AGENT ? t('stall.action.start_agent')
     : x.action === Action.WAKE_LEAD && agent ? t('stall.action.wake', { agent }) : x.action === Action.RESUME_AGENT && agent ? t('stall.action.resume', { agent }) : undefined;
   if (!text) return <span />;
-  const busy = workBusy('stalled:' + x.id);
-  return <button type="button" class="btn sm" disabled={busy} aria-busy={busy} onClick={() => void actOnStalledWork(project.id, stall.id, x)}>{text}</button>;
+  const busy = workBusy(stalledSubject(stall.id, x.id));
+  // A press that began on one action ends with it, so other work that takes its place gets a button of its own.
+  return <button key={[project.id, stall.id, x.id, x.action, x.actionAgentId].join(' ')} type="button" class="btn sm" disabled={busy} aria-busy={busy}
+    onClick={once(() => actOnStalledWork(project.id, stall.id, x))}>{text}</button>;
 }
 
 function StallNotice({ s, project, stall }: { s: State; project: Project; stall: ProjectStall }) {
@@ -103,7 +108,7 @@ function PauseNotice({ s, project, pause }: { s: State; project: Project; pause:
     <b>{pausing || !pause.pausedAt ? t('pause.pausing') : t('pause.since', { time: when(timestampMs(pause.pausedAt), now) })}</b>
     {agents > 0 && <span class="muted">{pausing ? t('pause.stopped_of', { stopped, count: agents }) : t('pause.stopped', { count: agents })}</span>}
     {offline.map((m) => <span key={m.id} class="warn-text">{t('pause.offline', { machine: m.name })}</span>)}
-    <span class="pn-actions"><button type="button" class="btn sm primary" disabled={busy} aria-busy={busy} onClick={() => void resumeProject(project.id)}>
+    <span class="pn-actions"><button key={project.id} type="button" class="btn sm primary" disabled={busy} aria-busy={busy} onClick={once(() => resumeProject(project.id))}>
       <Icon name="play" size={12} />{agents ? t('pause.resume', { count: agents }) : t('pause.resume_project')}</button></span>
   </section>;
 }
@@ -112,15 +117,16 @@ function PauseNotice({ s, project, pause }: { s: State; project: Project; pause:
 export function ProjectNotices({ s, project }: { s: State; project: Project }) {
   if (project.archived) return null;
   if (project.pause) return <PauseNotice s={s} project={project} pause={project.pause} />;
-  return project.stall?.work.length ? <StallNotice key={project.stall.id} s={s} project={project} stall={project.stall} /> : null;
+  return project.stall?.work.length ? <StallNotice key={project.id + ' ' + project.stall.id} s={s} project={project} stall={project.stall} /> : null;
 }
 
-/** Pause for the whole project. It shows while an agent of the project runs and no pause is on. */
+/** Pause for the whole project. It shows while an agent or a chat of the project runs and no pause is on. */
 export function PauseButton({ s, project }: { s: State; project: Project }) {
   if (project.archived || project.pause) return null;
-  if (!agentsOfProject(s, project.id).some((a) => ['starting', 'working', 'idle'].includes(a.state))) return null;
+  const chats = [...s.chatAgents?.values() ?? []].filter((a) => a.project === project.id);
+  if (![...agentsOfProject(s, project.id), ...chats].some((a) => ['starting', 'working', 'idle'].includes(a.state))) return null;
   const busy = workBusy('pause:' + project.id);
-  return <button type="button" class="btn sm pn-pause" disabled={busy} aria-busy={busy} onClick={() => void pauseProject(project.id)}>
+  return <button key={project.id} type="button" class="btn sm pn-pause" disabled={busy} aria-busy={busy} onClick={once(() => pauseProject(project.id))}>
     <Icon name="pause" size={12} />{t(project.kind === 'import' ? 'pause.import' : 'pause.project')}</button>;
 }
 

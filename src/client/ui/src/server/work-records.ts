@@ -1106,9 +1106,12 @@ export function resumeProject(projectId: Id): Promise<boolean> {
     { procedure: 'ResumeProject', body: { projectId } }).then((reply) => !!reply);
 }
 
+/** A later notice can name the same work again, so the call belongs to the notice and the work together. */
+export const stalledSubject = (stallId: string, workId: string): string => `stalled:${stallId}:${workId}`;
+
 /** Carries out the action of one piece of stalled work, as the person saw it. A start that waits for a place says why. */
 export async function actOnStalledWork(projectId: Id, stallId: string, work: Pick<StalledWork, 'id' | 'action'>): Promise<void> {
-  const reply = await act('stalled:' + work.id, (_, scope, options, body) => scope.clients.projects.actOnStalledWork(body, options),
+  const reply = await act(stalledSubject(stallId, work.id), (_, scope, options, body) => scope.clients.projects.actOnStalledWork(body, options),
     { procedure: 'ActOnStalledWork', body: { projectId, stallId, workId: work.id, action: work.action } });
   if (reply?.waitsBecause) toast(reply.waitsBecause);
 }

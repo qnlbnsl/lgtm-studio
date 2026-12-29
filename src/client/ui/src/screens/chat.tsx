@@ -414,7 +414,7 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
         {tx('chat.real_agent_thread.allow_one_more_fix_and_review')}
       </section>}
     {!readOnly && !hideComposer && summary && pending && importProject &&
-      <section class="chat-decision" aria-label={tx('chat.real_agent_thread.proposal_pending', { pending: pending.number })} aria-live="polite">
+      <section class="chat-decision" aria-label={tx('chat.real_agent_thread.proposal_pending', { pending: tag?.number ?? pending.number })} aria-live="polite">
         <div class="row">
           {tag ? <><DeliverableTag d={tag} /><strong class="grow">{tx('chats.waiting')}</strong></>
             : <strong class="grow">{tx('chat.real_agent_thread.proposal_pending_2', { pending: pending.number }) + ' '}{tx('chats.waiting')}</strong>}

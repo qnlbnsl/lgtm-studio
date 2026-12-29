@@ -29,6 +29,9 @@ export function teamHold(s: State, project: Project, team: Team): Hold | undefin
   };
 }
 
+/** Every agent that the pause of the project covers has stopped. */
+export const fullyPaused = ({ pause }: Project): boolean => !!pause && pause.stopped >= pause.agents;
+
 export type ReviewState = 'queued' | 'running' | 'blocked' | 'done';
 export interface ReviewRow { sprint: Id; deliverable?: Deliverable; label: string; agent?: Agent; state?: ReviewState }
 

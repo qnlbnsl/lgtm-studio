@@ -673,14 +673,16 @@ function TaskEventLine({ s, e, commitLink, reviews }: { s: State; e: WireTask['h
   </span>;
 }
 /** The tests that failed on the base commit too, with both runs as the evidence. */
-function KeptFailuresList({ id, base, list, count, commit }: { id: Id; base: string; list: AcceptedTestFailure[]; count: number; commit: (hash: string) => string }) {
-  const run = (runId: string) => href(`${base}/actions?run=${encodeURIComponent(runId)}`);
+function KeptFailuresList({ id, project, list, count, commit }: { id: Id; project: Project; list: AcceptedTestFailure[]; count: number; commit: (hash: string) => string }) {
+  const run = `/p/${project.id}/actions?view=tests&run=`;
+  // The base commit belongs to no project, so its run stands in the Tests view of the repository.
+  const baseRun = project.repo ? `/r/${project.repo}/tests?run=` : run;
   return <section id={'kept-' + id} class="tk-kept" aria-label={tx('kept.title')}>
     <div class="section-head" style="margin-top:var(--gap-group)"><h2>{tx('kept.title')}</h2><span class="count">{count}</span></div>
     {list.map((k) => <div key={k.suiteKey + k.os} class="tk-kept-suite">
       <div class="tk-kept-head"><b>{k.suiteKey}</b><span class="muted">{k.os}</span>
         <span class="muted">{tx('kept.base')} {commit(k.baseCommit) ? <a class="link mono" href={commit(k.baseCommit)}>{k.baseCommit.slice(0, 12)}</a> : <span class="mono">{k.baseCommit.slice(0, 12)}</span>}</span>
-        <span class="tk-kept-runs"><a class="link" href={run(k.baseRunId)}>{tx('kept.base_run')}</a><a class="link" href={run(k.runId)}>{tx('kept.run')}</a></span></div>
+        <span class="tk-kept-runs"><a class="link" href={href(baseRun + encodeURIComponent(k.baseRunId))}>{tx('kept.base_run')}</a><a class="link" href={href(run + encodeURIComponent(k.runId))}>{tx('kept.run')}</a></span></div>
       <ul>{k.tests.map((name) => <li key={name} class="mono">{name}</li>)}</ul>
     </div>)}
   </section>;
@@ -756,7 +758,7 @@ function ServerTaskDoc({ s, project, t, onClose }: { s: State; project: Project;
         <dd>{list(w.filesChanged, changedKey)}</dd>
       </dl>
     </>}
-    {kept.length > 0 && <KeptFailuresList id={t.id} base={base} list={kept} count={keptCount} commit={(hash) => commitLink(hash, changedKey)} />}
+    {kept.length > 0 && <KeptFailuresList id={t.id} project={project} list={kept} count={keptCount} commit={(hash) => commitLink(hash, changedKey)} />}
     {w.handoffNote && <>
       <div class="section-head" style="margin-top:var(--gap-group)"><h2>{tx('board.task.handoff_note')}</h2></div>
       <p style="white-space:pre-wrap">{w.handoffNote}</p>

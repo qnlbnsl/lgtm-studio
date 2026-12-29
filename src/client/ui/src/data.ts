@@ -2,13 +2,15 @@ import { ImportStatus } from '@lgtm/api/projects';
 import type { ServerRequest } from './server/requests';
 import { desktopSite } from './desktop';
 import { agentsOfProject } from './worker-history';
+import { sprintDeliverable } from './project-run';
 import { t as tx } from './texts';
 // The records of the page, and the functions that read them.
 // Agents have no personal names: an agent is known by its role and its team.
 import { persist, store, parseRoute } from './lib';
 import { clampTerminalSize, fontDefaults, normalizeTerminalFontName } from './font-preferences';
 import type {
-  Agent, Harness, Id, Machine, Prefs, Project, Repo, Request, Sprint, State, Status, Task, Team, } from './types';
+  Agent, Harness, Id, Machine, Prefs, Project, Repo, Request, Sprint, State, Status, Task, Team, Deliverable,
+} from './types';
 
 /** The share of an agent's context window from which every place that shows it turns amber (issue 1551). */
 export const CONTEXT_WARN_PERCENT = 80;
@@ -253,7 +255,7 @@ export function ownerDecisions(s: State, project?: Id): Request[] {
   const requests = answerableRequests(s, project ? { project } : {});
   const retries = s.projects.flatMap(p => project && p.id !== project ? [] : importRetries(s, p).map((sp): Request => ({
     id: `retry:${sp.id}`, project: p.id, agent: p.lead, kind: 'approval', status: 'open', sprint: sp.id,
-    title: `Retry review of ${sp.number} · ${sp.name}?`, importRetry: true, createdAt: 0,
+    title: `Retry review of ${deliverableText(sprintDeliverable(sp))}?`, importRetry: true, createdAt: 0,
   })));
   const proposals = s.projects.flatMap(p => project && p.id !== project ? [] : pendingProposals(s, p).map((number): Request => ({
     id: `proposal:${p.id}:${number}`, project: p.id, agent: p.lead, kind: 'approval', status: 'open',
@@ -264,8 +266,9 @@ export function ownerDecisions(s: State, project?: Id): Request[] {
 /** The number and the short title of the deliverable that a statement names, in the words of the approval. */
 const deliverableLabel = (s: State, project: Id, statement: number): string | undefined => {
   const d = s.pendingProposals?.get(project)?.deliverables[statement];
-  return d && `${d.number} · ${d.title}`;
+  return d && deliverableText(d);
 };
+const deliverableText = (d: Deliverable): string => `${d.number} · ${d.title}`;
 // ---- moving a sprint between lanes ---------------------------------------------
 export const requestsOfSprint = (s: State, sid: Id): ServerRequest[] => { const ids = new Set<Id | undefined>(tasksOfSprint(s, sid).map((t) => t.id)); return s.requests.filter((r) => r.status === 'open' && (r.sprint === sid || ids.has(r.task))); };
 
@@ -290,6 +293,7 @@ export function agentStatus(s: State, a: Agent): Status {
   const needWord = need ? KIND_LABEL[need.kind] : null;
   if (a.crashed) return { dot: 'failed', word: a.activity || tx('data.agent_status.crashed'), tone: 'error' };
   if (a.state === 'failed') return { dot: 'failed', word: tx('data.agent_status.errored_start'), tone: 'error' };
+  if (a.state === 'stopped' && a.finished && !need) return { dot: 'stopped', word: tx('team_run.finished'), tone: null };
   if (a.state === 'stopped') return need ? { dot: 'stopped waiting', word: tx('data.agent_status.stopped_with_request', { request: String(needWord) }), tone: 'warn' } : { dot: 'stopped', word: tx('data.agent_status.stopped'), tone: null };
   if (need) return { dot: 'waiting', word: needWord!, tone: 'warn' };
   // A dialog of the program in the agent's terminal waits for the owner like a question (issue 1931).

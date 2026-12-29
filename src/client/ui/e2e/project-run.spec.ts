@@ -6,12 +6,14 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, PermissionLevel, ThreadItemKind } from '@lgtm/api/agents';
 import { ImportPart } from '@lgtm/api/checkouts';
 import { ImportExtraChoice_Timing as Timing, ImportStatus, ProjectService, StalledWorkAction as Action, StalledWorkCause as Cause, StalledWorkKind as Kind, type StalledWorkSchema } from '@lgtm/api/projects';
-import { TestRunState } from '@lgtm/api/tests';
+import { ActionService } from '@lgtm/api/actions';
+import { TestRunState, TestScope, TestService } from '@lgtm/api/tests';
 import { ImportProgressPart_TestingStage as TestingStage, ImportProgressPartSchema, SprintLane, TaskKind, TaskOutcome, TaskEventKind, TaskState, WorkService,
   type GetImportProgressResponseSchema } from '@lgtm/api/work';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { goTo, openStudio, studioTest, type StudioSite } from './support/studio/server';
 import { importWorkspace } from './support/studio/import-projects';
+import { workspace } from './support/studio/workspace';
 
 const folder = process.env.LGTM_PICTURES;
 // A call without an answer is not registered at all, so the calls of the notices start with an empty one.
@@ -145,6 +147,93 @@ test('A an action is in flight, is refused and succeeds', async ({ page, studio 
   await expect(page.locator('.pn')).toHaveCount(0);
 });
 
+/** The middle of a control, for a press that the test begins and ends itself. */
+async function middle(button: Locator) {
+  const box = (await button.boundingBox())!;
+  return [box.x + box.width / 2, box.y + box.height / 2] as const;
+}
+
+test('A a double click acts on one piece of stalled work', async ({ page, studio }) => {
+  consoleTeams(studio);
+  change(studio, CONSOLE, stall([five[0]!, five[1]!, five[2]!]));
+  await openConsole(page, studio, '/board');
+  const [x, y] = await middle(page.getByRole('button', { name: 'Start reviewer' }));
+  await page.mouse.click(x, y);
+  // The first work is gone before the second click of the pair, and the next work stands in its place.
+  change(studio, CONSOLE, stall([five[1]!, five[2]!]));
+  await expect(page.locator('.pn-list li')).toHaveCount(2);
+  expect((await middle(page.getByRole('button', { name: 'Start new agent' })))[1]).toBeCloseTo(y, 0);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  // A later single click acts again.
+  await page.getByRole('button', { name: 'Wake Build lead' }).click();
+  await expect.poll(() => studio.server.callsOf(ProjectService.method.actOnStalledWork).map((call) => (call.request as { workId: string }).workId)).toEqual(['w1', 'w3']);
+});
+
+test('A a press does nothing to the work that replaced its own', async ({ page, studio }) => {
+  consoleTeams(studio);
+  await openConsole(page, studio, '/board');
+  const first = page.getByRole('button', { name: 'Start reviewer' }), second = page.getByRole('button', { name: 'Start new agent' });
+  for (const by of ['mouse', 'space']) {
+    change(studio, CONSOLE, stall([five[0]!]));
+    await expect(first).toBeVisible();
+    if (by === 'mouse') { await page.mouse.move(...await middle(first)); await page.mouse.down(); }
+    else { await first.focus(); await page.keyboard.down(' '); }
+    change(studio, CONSOLE, stall([five[1]!]));
+    await expect(second).toBeVisible();
+    if (by === 'mouse') await page.mouse.up(); else await page.keyboard.up(' ');
+  }
+  await second.click();
+  await expect.poll(() => studio.server.callsOf(ProjectService.method.actOnStalledWork).map((call) => (call.request as { workId: string }).workId)).toEqual(['w2']);
+});
+
+test('A the same work in a later notice has a button of its own', async ({ page, studio }) => {
+  consoleTeams(studio);
+  change(studio, CONSOLE, stall([five[0]!]));
+  studio.server.answer(ProjectService.method.actOnStalledWork, () => new Promise(() => {}));
+  await openConsole(page, studio, '/board');
+  const button = page.getByRole('button', { name: 'Start reviewer' });
+  await button.click();
+  await expect(button).toBeDisabled();
+  change(studio, CONSOLE, stall([five[0]!], 's2'));
+  await expect(button).toBeEnabled();
+});
+
+test('B a press on Resume or Pause stays with its project', async ({ page, studio }) => {
+  const paused = (on: boolean) => { for (const id of [CONSOLE, 'rules']) change(studio, id, { pause: on ? { pausedAt: at(3), agents: 5, stopped: 5 } : undefined }); };
+  await openStudio(page, studio);
+  for (const [on, name, method] of [[true, 'Resume 5 agents', 'resumeProject'], [false, 'Pause project', 'pauseProject']] as const) {
+    paused(on);
+    await goTo(page, '/p/rules/board');
+    await expect(page.locator('.topbar')).toContainText('Standing permission rules');
+    await goTo(page, `/p/${CONSOLE}/board`);
+    await expect(page.locator('.topbar')).toContainText('Agent console');
+    const button = page.getByRole('button', { name });
+    await button.focus();
+    await page.keyboard.down(' ');
+    await page.goBack();
+    await expect(page.locator('.topbar')).toContainText('Standing permission rules');
+    await expect(button).toBeVisible();
+    await page.keyboard.up(' ');
+    await button.click();
+    await expect.poll(() => studio.server.callsOf(ProjectService.method[method]).map((call) => (call.request as { projectId: string }).projectId)).toEqual(['rules']);
+  }
+});
+
+test('B a project whose only working agent is its chat keeps Pause', async ({ page, studio }) => {
+  for (const { id, projectId } of studio.server.list<{ id: string; projectId: string }>(AgentService.method.watchAgents)) if (projectId === CONSOLE) studio.server.change(AgentService.method.watchAgents, id, { state: AgentState.STOPPED });
+  await openConsole(page, studio, '/board');
+  await expect(tree(page, 'Agent console')).toBeVisible();
+  const pause = page.getByRole('button', { name: 'Pause project' });
+  await expect(pause).toHaveCount(0);
+  agent(studio, 'chat-agent', 'rules', AgentRole.PROJECT_LEAD, 'Chat', AgentState.WORKING, { chatId: 'chat-1' });
+  agent(studio, 'chat-agent-2', CONSOLE, AgentRole.PROJECT_LEAD, 'Chat', AgentState.STOPPED, { chatId: 'chat-2' });
+  await expect.poll(() => page.evaluate(() => window.lgtm.store.state.chatAgents?.size)).toBe(2);
+  await expect(pause).toHaveCount(0);
+  studio.server.change(AgentService.method.watchAgents, 'chat-agent-2', { state: AgentState.WORKING });
+  await expect(pause).toBeVisible();
+});
+
 test('B the pause of a project and its end', async ({ page, studio }) => {
   consoleTeams(studio);
   studio.server.answer(ProjectService.method.pauseProject, () => { consoleTeams(studio, true); return { pause: { pausedAt: at(0), agents: 5, stopped: 0 } }; });
@@ -182,6 +271,8 @@ test('B a team on hold and a finished team say so', async ({ page, studio }) => 
   await shoot(page, 'B4-team-on-hold');
   await goTo(page, `/p/${CONSOLE}/team/console-nav`);
   await expect(page.locator('.pn-team')).toHaveText('Finished');
+  await expand(page, 'team:console-nav');
+  await expect(tree(page, 'Build lead').locator('.state')).toHaveText('Finished');
   await goTo(page, `/p/${CONSOLE}/team`);
   await expect(page.getByRole('table', { name: 'Teams' }).locator('tbody tr td:nth-child(2)')).toHaveText(['Working', 'Finished', 'On hold']);
   await shoot(page, 'B5-teams');
@@ -197,7 +288,7 @@ test('F the failures that a task was allowed to keep', async ({ page, studio }) 
   await openConsole(page, studio, '/sprint/sp2/tasks/t21');
   await expect(page.locator('.tk-kept')).toBeVisible();
   await expect(page.getByRole('link', { name: '2 tests failed before this change' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Run on the base commit' })).toHaveAttribute('href', /actions\?run=run-base/);
+  await expect(page.getByRole('link', { name: 'Run on the base commit' })).toHaveAttribute('href', /\/r\/lgtm\/tests\?run=run-base$/);
   await shoot(page, 'F1-task-with-earlier-failures');
   studio.server.change(WorkService.method.watchTasks, 't21', { acceptedTestFailures: [
     kept(Array.from({ length: 12 }, (_, i) => `integration/conversation/scroll-position.test.ts > a long conversation with attachments > keeps the position after the window was resized ${i + 1} times`)),
@@ -207,6 +298,27 @@ test('F the failures that a task was allowed to keep', async ({ page, studio }) 
   await shoot(page, 'F2-task-with-long-names');
   studio.server.change(WorkService.method.watchTasks, 't21', { acceptedTestFailures: [] });
   await expect(page.locator('.tk-kept')).toHaveCount(0);
+});
+
+const run = (id: string, commit: string, minutes: number, projectId?: string) => ({ id, repositoryId: 'lgtm', projectId, scope: TestScope.ALL, commit, treeId: 'f'.repeat(40),
+  state: TestRunState.FAILED, createdAt: at(minutes), finishedAt: at(minutes - 1), items: 4, itemsDone: 4, itemsFailed: 1, legs: [] });
+const linkTest = studioTest(() => workspace({ services: [TestService, ActionService] })
+  .answer(TestService.method.getTestRun, ({ runId }) => ({ run: run(runId, runId === 'run-task' ? 'a91c3f0de77b' : '5e2d90b1c4a7', 90, runId === 'run-task' ? CONSOLE : undefined) }))
+  .answer(ActionService.method.listActions, () => ({})).answer(TestService.method.getTestSettings, () => ({})));
+linkTest('F the links of an earlier failure open its two test runs', async ({ page, studio }) => {
+  // The run of the task is older than the listed ones, and the base run belongs to no project.
+  studio.server.set(TestService.method.watchTestRuns, [run('run-new', '111111111111', 2, CONSOLE), run('run-full', '222222222222', 5), run('run-base', '5e2d90b1c4a7', 90)]);
+  studio.server.change(WorkService.method.watchTasks, 't21', { state: TaskState.DONE, outcome: TaskOutcome.COMPLETE,
+    acceptedTestFailures: [{ suiteKey: 'web', os: 'linux', baseCommit: '5e2d90b1c4a7f3aa', baseRunId: 'run-base', runId: 'run-task', tests: ['clock.test.ts > shows the week number'] }] });
+  await openConsole(page, studio, '/sprint/sp2/tasks/t21');
+  const commit = page.locator('.wf-rundetail .commit');
+  await page.getByRole('link', { name: 'Run of this task' }).click();
+  await expect(page).toHaveURL(new RegExp(`/p/${CONSOLE}/actions`));
+  await expect(commit).toHaveText('a91c3f0de77b'.slice(0, 7), { useInnerText: true });
+  await page.goBack();
+  await page.getByRole('link', { name: 'Run on the base commit' }).click();
+  await expect(page).toHaveURL(/\/r\/lgtm\/tests\?run=run-base/);
+  await expect(commit).toHaveText('5e2d90b1c4a7'.slice(0, 7), { useInnerText: true });
 });
 
 // ---- the import ----------------------------------------------------------------------------------
@@ -299,6 +411,41 @@ test('C the import has a row for each deliverable', async ({ page, studio }) => 
   await shoot(page, 'C1-building');
 });
 
+test('C a paused import has no running work', async ({ page, studio }) => {
+  building(studio);
+  studio.server.change(WorkService.method.watchTasks, 'it' + (taskNumber - 3), { holderAgentId: 'website-lead' });
+  // While the agents still stop, only the work of those that stopped stands still.
+  studio.server.change(AgentService.method.watchAgents, 'website-lead', { state: AgentState.STOPPED, paused: true });
+  change(studio, IMPORT, { pause: { pausedAt: at(2), agents: 7, stopped: 1 } });
+  await openImport(page, studio);
+  const block = (name: string) => page.getByRole('region', { name, exact: true }).getByRole('listitem');
+  await expect(block('Running now')).toHaveText([/^Run the web suite/, /^Review Architecture map/]);
+  await expect(block('Next').first()).toHaveText('Build the settings screens2 · Website');
+  change(studio, IMPORT, { pause: { pausedAt: at(2), agents: 7, stopped: 7 } });
+  await expect(block('Running now')).toHaveCount(0);
+  await expect(block('In the drawing now')).toHaveCount(0);
+  await expect(row(page, 5)).toHaveText(['3/3 tasks', '—', 'Paused', '—']);
+  await page.getByRole('button', { name: '2 more' }).click();
+  await expect(block('Next')).toHaveText(['Build the settings screens2 · Website', 'Run the web suite4 · Tests', 'Review Architecture map5 · Reviews', 'Review Component library3 · Reviews', 'Build the last 8 screens2 · Website']);
+  await expect(page.locator('.ic-progress .ip-spin')).toHaveCount(0);
+  await shoot(page, 'C7-paused');
+});
+
+test('B a paused discovery is not a stopped one', async ({ page, studio }) => {
+  const id = 'importbilling';
+  await openStudio(page, studio);
+  await goTo(page, `/p/${id}/center/discover`);
+  await expect(page.getByRole('heading', { name: 'Mapping billing-api', exact: true })).toBeVisible();
+  studio.server.change(AgentService.method.watchAgents, id + '-lead', { state: AgentState.STOPPED, paused: true });
+  change(studio, id, { pause: { pausedAt: at(2), agents: 3, stopped: 3 } });
+  await expect(page.locator('.ic-status')).toHaveText('Import paused');
+  await expect(page.locator('.dc-head h2')).toHaveText('billing-api');
+  await expect(page.locator('.dc-parts li[data-state="working"]').first()).toContainText('Paused');
+  await expect(page.locator('.dc-parts .auth-spin')).toHaveCount(0);
+  await expect(page.getByText(/Discovery stopped/)).toHaveCount(0);
+  await shoot(page, 'B6-paused-discovery');
+});
+
 test('C the import under review shows a blocked review and shared screens', async ({ page, studio }) => {
   say(studio, ['agent', 'All deliverables are built. The review of the test suites waits for the review browser.']);
   importing(studio, { reviewers: [1, 2, 3, 4] });
@@ -376,6 +523,15 @@ test('D every approval names the number and the title of its deliverable', async
   await openImport(page, studio, '/deliverables');
   await expect(page.locator('.mc-decide .dl-tag')).toHaveText(['7Example pages', '2Website screens']);
   await expect(page.locator('.chat-decision .dl-tag')).toHaveText('7Example pages');
+  await expect(page.getByRole('radiogroup', { name: 'Proposal 2', exact: true })).toBeVisible();
+  await page.locator('.chat-decision').getByRole('button', { name: 'Next (1/2)' }).click();
+  await expect(page.getByRole('region', { name: 'Proposal 2', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Proposal 9', exact: true })).toHaveCount(0);
+  await page.locator('.chat-decision').getByRole('button', { name: 'Next (2/2)' }).click();
+  // A decision that waits is a question. The triangle stands only for a stall.
+  const wait = tree(page, 'Import lgtm-studio').locator('.ip-waits');
+  await expect(wait).toHaveText(/^\d\d%$/);
+  await expect(wait.locator('svg circle')).toHaveCount(1);
   await expect(page.getByText('2 · Website screens', exact).first()).toBeVisible();
   await page.locator('.bell').click();
   await expect(page.getByRole('menuitem', { name: /7 · Example pages/ })).toBeVisible();
@@ -390,6 +546,10 @@ test('D a paused review names its deliverable in the chat and on the page', asyn
   await openImport(page, studio, '/deliverables');
   await expect(page.locator('.chat-decision')).toContainText('2Website screensReview paused');
   await expect(page.locator('.mc-proposals .mc-decide')).toHaveText('2Website screensReview paused');
+  await expect(page.getByRole('region', { name: 'Review paused for Website screens', exact: true })).toBeVisible();
+  await goTo(page, '/home');
+  await expect(page.getByText('Retry review of 2 · Website screens?')).toBeVisible();
+  await goTo(page, `/p/${IMPORT}/deliverables`);
   await shoot(page, 'D2-review-paused');
 });
 

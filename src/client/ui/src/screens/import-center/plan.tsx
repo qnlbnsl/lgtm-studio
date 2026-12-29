@@ -8,7 +8,7 @@ import { useState } from 'preact/hooks';
 import { agentLabel, agentOf, resultRoute, taskPathById, teamName, teamOf } from '../../data';
 import { ago, clock, cx, href, Icon, useNow } from '../../lib';
 import { finishedAt, tasksOfProject, TaskEventKind, TaskState, type WireTask } from '../../server/work-records';
-import type { ReviewState } from '../../project-run';
+import { fullyPaused, type ReviewState } from '../../project-run';
 import { t } from '../../texts';
 import type { Agent, Deliverable, Id, Ms, Project, State } from '../../types';
 import { scopeWork } from './progress-scope';
@@ -24,7 +24,8 @@ const SHOWN = 3;
 
 /** One piece of work. `deliverable` is a number, because the row of its deliverable names it. */
 interface WorkRow { id: Id; title: string; team: string; deliverable?: number | undefined; since?: Ms | undefined; finished?: Ms | undefined; of?: { done: number; total: number } | undefined; to?: string | undefined }
-interface Work { running: WorkRow[]; next: WorkRow[]; last?: WorkRow | undefined; drawing: { now: WorkRow[]; waiting: WorkRow[]; last?: WorkRow | undefined } }
+/** `halted` holds the assignments whose reviewer is paused. */
+interface Work { halted: Set<Id>; running: WorkRow[]; next: WorkRow[]; last?: WorkRow | undefined; drawing: { now: WorkRow[]; waiting: WorkRow[]; last?: WorkRow | undefined } }
 
 /** The state of a review as a sign, so a row of the sidebar keeps its width for the name of the deliverable. */
 export function ReviewMark({ state, agent }: { state?: ReviewState | undefined; agent?: Agent | undefined }) {
@@ -69,9 +70,12 @@ function workOf(s: State, project: Project, input: ProgressInput, rows: PlanRow[
   };
   const task = (x: WireTask, times: Pick<WorkRow, 'since' | 'finished'> = {}): WorkRow =>
     ({ id: x.id, title: x.title, team: teamFor(x.sprintId), deliverable: order.get(x.sprintId) || undefined, to: taskPathById(project.id, x.id), ...times });
+  // Work of a paused agent does not run. It stands before the work that nobody began.
+  const still = fullyPaused(project);
+  const paused = (agent?: Id) => still || !!(agentOf(s, agent) as Agent | undefined)?.paused;
   const review = (r: PlanRow, since?: Ms): WorkRow => ({ id: 'review:' + r.sprintId, title: t('import_plan.review', { title: r.title }), team: t('reviews.team'), deliverable: r.number, since });
-  const reviewer = (sprint: Id) => (agentOf(s, input.reviews?.find(r => r.sprintId === sprint)?.reviewerId) as Agent | undefined)?.startedAt;
-  const parts = (states: string[]) => (project.importDiscovery ?? []).filter(d => !d.waived && states.includes(d.state)).map((d): WorkRow => ({
+  const reviewer = (sprint: Id) => agentOf(s, input.reviews?.find(r => r.sprintId === sprint)?.reviewerId) as Agent | undefined;
+  const parts = (state: string, halted?: boolean) => (project.importDiscovery ?? []).filter(d => !d.waived && d.state === state && (halted === undefined || paused(d.workerId) === halted)).map((d): WorkRow => ({
     id: 'part:' + d.part, title: t('import_plan.discover', { part: t(`import_center.progress.part.${d.part}` as 'import_center.progress.part.products') }),
     team: (agentOf(s, d.workerId) as Agent | undefined)?.name ?? '' }));
   const suites = scopeWork(input.sprints, input).rows.filter(x => x.kind === 'tests' && !x.sprintIds && x.runState === 'running')
@@ -79,14 +83,18 @@ function workOf(s: State, project: Project, input: ProgressInput, rows: PlanRow[
   const lead = agentLabel(s, agentOf(s, project.lead));
   const delivery: WorkRow = { id: 'delivery', title: t('import_plan.deliver', { count: rows.length }), team: lead };
   const finished = tasks.flatMap(x => { const at = finishedAt(x); return at ? [{ x, at }] : []; }).sort((x, y) => y.at - x.at)[0];
-  const drawing = (state: string) => (input.drawing ?? []).filter(x => x.state === state).map((x, i) => drawingRow(s, x, i));
+  const claimed = (halted: boolean) => tasks.filter(x => x.state === TaskState.CLAIMED && paused(x.holderAgentId) === halted);
+  const reviewing = (halted: boolean) => rows.filter(r => r.review === 'running' && paused(reviewer(r.sprintId)?.id) === halted);
+  const drawing = (state: string, halted?: boolean) => (input.drawing ?? []).filter(x => x.state === state && (halted === undefined || paused(x.agentId) === halted)).map((x, i) => drawingRow(s, x, i));
   return {
-    running: [...tasks.filter(x => x.state === TaskState.CLAIMED).map(x => task(x, { since: begun(x) })),
-      ...rows.filter(r => r.review === 'running').map(r => review(r, reviewer(r.sprintId))), ...suites, ...parts(['working']),
-      ...(input.delivery === 'running' ? [delivery] : [])],
-    next: [...rows.filter(r => r.submitted && r.review === 'queued').map(r => review(r)), ...tasks.filter(x => x.state === TaskState.QUEUED).map(x => task(x)), ...parts(['pending'])],
+    halted: new Set(reviewing(true).map(r => r.sprintId)),
+    running: [...claimed(false).map(x => task(x, { since: begun(x) })),
+      ...reviewing(false).map(r => review(r, reviewer(r.sprintId)?.startedAt)), ...(still ? [] : suites), ...parts('working', false),
+      ...(input.delivery === 'running' && !still ? [delivery] : [])],
+    next: [...claimed(true).map(x => task(x)), ...reviewing(true).map(r => review(r)), ...(still ? suites : []), ...parts('working', true),
+      ...(input.delivery === 'running' && still ? [delivery] : []), ...rows.filter(r => r.submitted && r.review === 'queued').map(r => review(r)), ...tasks.filter(x => x.state === TaskState.QUEUED).map(x => task(x)), ...parts('pending')],
     last: finished && task(finished.x, { finished: finished.at }),
-    drawing: { now: drawing('running'), waiting: drawing('queued'), last: drawing('finished')[0] },
+    drawing: { now: drawing('running', false), waiting: [...drawing('running', true), ...drawing('queued')], last: drawing('finished')[0] },
   };
 }
 
@@ -100,9 +108,10 @@ function Cell({ counts }: { counts: Count[] }) {
 }
 
 /** A review that was not asked for yet has no word. */
-function Review({ row }: { row: PlanRow }) {
+function Review({ row, paused }: { row: PlanRow; paused: boolean }) {
   const state = row.review as ReviewState;
   if (!REVIEW_ICON[state] || state === 'queued' && !row.submitted) return <span class="faint">—</span>;
+  if (paused) return <span class="pl-verdict queued"><Icon name="pause" size={12} />{t('pause.word')}</span>;
   return <span class={cx('pl-verdict', state)}><Icon name={REVIEW_ICON[state]} size={12} class={state === 'running' ? 'ip-spin' : undefined} />{t(`reviews.state.${state}`)}</span>;
 }
 
@@ -125,7 +134,7 @@ function Block({ title, list, icon, numbered = false }: { title: string; list: W
 /** The share of all four steps, a row for each deliverable, and the work and the drawing side by side. */
 export function Plan({ s, project, input, overall, button }: { s: State; project: Project; input: ProgressInput; overall: Overall | null; button: ComponentChildren }) {
   const rows = planRows(input.sprints, input);
-  const { running, next, last, drawing } = workOf(s, project, input, rows);
+  const { halted, running, next, last, drawing } = workOf(s, project, input, rows);
   const delivered = input.delivery === 'done';
   const left = running.length || next.length || last, right = drawing.now.length || drawing.waiting.length || drawing.last;
   return <>
@@ -139,7 +148,7 @@ export function Plan({ s, project, input, overall, button }: { s: State; project
         <thead><tr><th scope="col">{t('import_plan.deliverable')}</th>{STEPS.map(step => <th key={step} scope="col">{t(`import_plan.step.${step}`)}</th>)}</tr></thead>
         <tbody>{rows.map(r => <tr key={r.sprintId}>
           <th scope="row"><DeliverableTag d={r} to={resultRoute(project.id)} /></th>
-          <td><Cell counts={r.built} /></td><td><Cell counts={r.checked} /></td><td><Review row={r} /></td>
+          <td><Cell counts={r.built} /></td><td><Cell counts={r.checked} /></td><td><Review row={r} paused={halted.has(r.sprintId)} /></td>
           <td>{delivered ? <span role="img" aria-label={t('import_plan.step.delivered')}><Icon name="check" size={13} class="success-text" /></span> : <span class="faint">—</span>}</td>
         </tr>)}</tbody>
       </table></div>}
