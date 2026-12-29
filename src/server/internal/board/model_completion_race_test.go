@@ -130,7 +130,7 @@ func verifiedBuilderFixture(t *testing.T) (*fixture, *modelpolicy.Service, strin
 	})[0].TaskId
 	policy := boardBuilderPolicy(f)
 	f.write("Start the builder without a task", func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, "ALTER TABLE agents ADD COLUMN start_id text DEFAULT 'start'"); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE agents SET start_id='start'"); err != nil {
 			return err
 		}
 		r, err := policy.ResolveInTx(ctx, tx, modelpolicy.ResolveRequest{

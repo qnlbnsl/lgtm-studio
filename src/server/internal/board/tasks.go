@@ -3,6 +3,7 @@ package board
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -22,6 +23,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -106,7 +108,7 @@ func (t taskRow) label() string { return strconv.Itoa(t.SprintNumber) + "." + st
 const taskRowSelect = `
 SELECT t.id, t.project_id, t.sprint_id, s.number, s.name, t.number, t.title, t.brief, t.kind, t.files,
     t.depends_on, t.done_when, t.complexity, t.plan_section, t.state, t.holder_agent_id,
-    coalesce(a.name, ''), coalesce(a.state IN ('stopped', 'failed'), false),
+    coalesce(a.name, ''), coalesce(a.state IN ('stopped', 'failed') AND a.resume_mark IS NULL, false),
     t.outcome, t.summary, t.commit, t.handoff_note, t.tests_task_id, t.subject_task_id, t.work_area,t.complexity_reason,t.required_capabilities,t.classification_revision,t.paired_build_task_id,t.read_only_boundary,t.whole_flow_review,t.head_commit
 FROM tasks t JOIN sprints s ON s.id = t.sprint_id LEFT JOIN agents a ON a.id = t.holder_agent_id`
 
@@ -804,6 +806,11 @@ func readTaskResult(ctx context.Context, q querier, task taskRow) (*linkv1.ReadT
 		HandoffNote: task.HandoffNote,
 	}
 	if task.Outcome != nil {
+		evidence := &webv1.Task{}
+		if err := addTaskTestRuns(ctx, q, []string{task.ID}, map[string]*webv1.Task{task.ID: evidence}); err != nil {
+			return nil, err
+		}
+		result.AcceptedTestFailures = evidence.AcceptedTestFailures
 		outcome := linkv1.TaskOutcome(*task.Outcome)
 		result.Outcome = &outcome
 	}
@@ -925,9 +932,25 @@ func holdsClaim(ctx context.Context, q querier, agentID string) (bool, error) {
 var errHoldsTask = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_ALREADY_HELD_BY_CALLER,
 	"The worker already holds a claimed task. A worker holds one task at a time.")
 
+// ErrTaskPaused lets the caller retry the same assignment without a permanent refusal.
+var ErrTaskPaused = &Refusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_HELD, Sentence: projects.ErrPaused.Error(), Passes: true}
+
 // hold gives a task to a worker and records the claim or the assignment with the worker's
 // harness, model and effort.
 func (b *Board) hold(ctx context.Context, tx *store.Tx, task taskRow, worker Agent, kind webv1.TaskEventKind, byLead *Agent) error {
+	// The project lock orders claims and transfers with a pause. An old
+	// holder waiting for a resume keeps its task until its writer returns.
+	if _, err := tx.Exec(ctx, "SELECT id FROM projects WHERE id=$1 FOR SHARE", task.ProjectID); err != nil {
+		return err
+	}
+	var waiting bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agents a WHERE a.id IN ($1,$2)
+ AND (a.resume_mark IS NOT NULL OR `+projects.PauseCovers("a")+`))`, worker.ID, deref(task.Holder)).Scan(&waiting); err != nil {
+		return err
+	}
+	if waiting {
+		return ErrTaskPaused
+	}
 	// The task must still be as the checks read it. Another worker may have taken it since.
 	tag, err := tx.Exec(ctx, `
 UPDATE tasks SET state = 'claimed', holder_agent_id = $2
@@ -1588,10 +1611,12 @@ WHERE id = $1`, task.ID, state, holder, int32(req.GetOutcome()), req.GetSummary(
 	}
 	if tested != nil {
 		if _, err := tx.Exec(ctx, `
-INSERT INTO test_task_runs (task_id, run_id, test_ms, wall_ms) VALUES ($1, $2, $3, $4)
+INSERT INTO test_task_runs (task_id, run_id, test_ms, wall_ms, accepted_failures, base_commit)
+ SELECT $1,id,$3,$4,CASE WHEN $5 THEN accepted_failures ELSE '[]' END,$6 FROM test_runs WHERE id=$2
 ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
+    accepted_failures=EXCLUDED.accepted_failures,base_commit=EXCLUDED.base_commit,
     test_ms = EXCLUDED.test_ms, wall_ms = EXCLUDED.wall_ms, admitted_at = clock_timestamp()`,
-			task.ID, tested.RunID, tested.TestMS, tested.WallMS); err != nil {
+			task.ID, tested.RunID, tested.TestMS, tested.WallMS, len(tested.Accepted) > 0, req.GetBaseCommit()); err != nil {
 			return nil, err
 		}
 	}
@@ -1787,7 +1812,7 @@ func (b *Board) ownerAddTask(ctx context.Context, tx *store.Tx, sprintID string,
 const taskSelect = `
 SELECT t.id, t.project_id, t.sprint_id, t.number, s.number, t.title, t.brief, t.kind, t.files, t.depends_on,
     t.done_when, t.complexity, t.plan_section, t.state, t.holder_agent_id,
-    coalesce(a.state IN ('stopped', 'failed'), false), t.outcome, t.summary, t.commit, t.files_changed,
+    coalesce(a.state IN ('stopped', 'failed') AND a.resume_mark IS NULL, false), t.outcome, t.summary, t.commit, t.files_changed,
     t.handoff_note, t.added_by_owner, t.tests_task_id, t.subject_task_id,
     array(SELECT r.id FROM tasks r WHERE r.subject_task_id = t.id ORDER BY r.created_at, r.number),
     t.verdict, t.grade, t.flags, t.same_vendor, coalesce(a.harness, ''), coalesce(a.model_id, ''), t.series_id, t.round,
@@ -1895,17 +1920,20 @@ func addTaskTestRuns(ctx context.Context, q querier, ids []string, tasks map[str
 	if err != nil || !installed {
 		return err
 	}
-	rows, err := q.Query(ctx, `SELECT task_id, run_id FROM test_task_runs WHERE task_id = ANY($1)`, ids)
+	rows, err := q.Query(ctx, `SELECT task_id, run_id,accepted_failures FROM test_task_runs WHERE task_id = ANY($1)`, ids)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var taskID, runID string
-		if err := rows.Scan(&taskID, &runID); err != nil {
+		var taskID, runID, accepted string
+		if err := rows.Scan(&taskID, &runID, &accepted); err != nil {
 			return err
 		}
 		tasks[taskID].TestRunId = &runID
+		if err := json.Unmarshal([]byte(accepted), &tasks[taskID].AcceptedTestFailures); err != nil {
+			return err
+		}
 	}
 	return rows.Err()
 }

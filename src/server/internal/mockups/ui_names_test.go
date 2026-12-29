@@ -77,7 +77,7 @@ func TestSQLiteDrawingNamesSurviveRecapture(t *testing.T) {
 			return err
 		}
 		const drawing = "design/registered.fig"
-		if _, err := saveDesign(ctx, tx, c, &link.RecordDesignRequest{Commit: commit, File: drawing}, make([]byte, 32)); err != nil {
+		if _, err := saveDesign(ctx, tx, c, &link.RecordDesignRequest{Commit: commit, File: drawing}, make([]byte, 32), false); err != nil {
 			return err
 		}
 		const route = "/settings/profile?user=12345"

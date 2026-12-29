@@ -108,7 +108,7 @@ func TestProductPassRefusesPlaceholders(t *testing.T) {
 
 func testTaskReviewFindings(t *testing.T, f *fixture) {
 	f.write("add the builder", func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, "INSERT INTO agents VALUES ('builder-1', 'p1', 'm1', 'Builder 1', 'builder', 'lead-1', 'claude', 'opus', 'high', 'working')")
+		_, err := tx.Exec(ctx, "INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id, harness, model_id, effort_id, state) VALUES ('builder-1', 'p1', 'm1', 'Builder 1', 'builder', 'lead-1', 'claude', 'opus', 'high', 'working')")
 		return err
 	})
 	sprint := f.plan()

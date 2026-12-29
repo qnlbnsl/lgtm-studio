@@ -263,9 +263,16 @@ func (c *Checkout) ResolveObjects(ctx context.Context, request *linkv1.ResolveOb
 		}
 		entries[name] = fields[2]
 	}
+	var files previewFiles
+	if request.PreviewDependencies {
+		files, err = c.previewFiles(ctx, commit, paths, entries)
+		if err != nil {
+			return nil, err
+		}
+	}
 	objects := make([]string, len(paths))
 	for i, name := range paths {
-		objects[i] = entries[name]
+		objects[i] = files.fingerprint(name, entries)
 	}
 	return &linkv1.ResolvedObjects{Objects: objects}, nil
 }

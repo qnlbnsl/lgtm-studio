@@ -35,6 +35,19 @@ var (
 	ErrPlacedNotSynced = errors.New("state: file is in place but may not be synced")
 )
 
+// RefusedFolder names a folder that another account owns, can open or can change.
+type RefusedFolder struct {
+	Path string
+	// Permissions are the permission bits. They are zero on Windows, which has none.
+	Permissions os.FileMode
+	Reason      error
+	// Foreign says that the owner is the reason, and not the permissions.
+	Foreign bool
+}
+
+func (e *RefusedFolder) Error() string { return fmt.Sprintf("%v: %s", e.Reason, e.Path) }
+func (e *RefusedFolder) Unwrap() error { return e.Reason }
+
 // Paths names every path of the state folder.
 type Paths struct {
 	Dir, Lock, Settings, Key, Identity, Store, Repositories string

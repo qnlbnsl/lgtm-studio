@@ -118,6 +118,9 @@ WHERE p.repository_id = $1 AND p.kind = 'repository' AND NOT p.archived`, reposi
 		if err != nil {
 			return nil, err
 		}
+		if projectID != "" {
+			pack.MergeTarget = pack.Branch
+		}
 		pack.Branch = branch
 	}
 	pack.RunId, err = store.NewID()
@@ -128,8 +131,8 @@ WHERE p.repository_id = $1 AND p.kind = 'repository' AND NOT p.archived`, reposi
 INSERT INTO test_runs (id, repository_id, class, scope, tree_id, with_changes, source_bytes,
     source_sha256, definition, definition_sha256, definition_differs, state, packing_machine_id, requested_suites,
     full_branch, project_id)
-VALUES ($1, $2, 'full', 2, '', false, 0, '', $3, $4, false, 'queued', $5, $6, $7, nullif($8, ''))`,
-		pack.RunId, repositoryID, approved.Text, approved.SHA256, machineID, nonNil(suites), pack.Branch, projectID); err != nil {
+VALUES ($1, $2, 'full', 2, '', false, 0, $9, $3, $4, false, 'queued', $5, $6, $7, nullif($8, ''))`,
+		pack.RunId, repositoryID, approved.Text, approved.SHA256, machineID, nonNil(suites), pack.Branch, projectID, []byte{}); err != nil {
 		return nil, err
 	}
 	if _, err := p.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
@@ -160,15 +163,16 @@ SELECT FROM test_runs WHERE id = $1 AND packing_machine_id = $2 AND finished_at 
 func (p *Part) testSourcePacked(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 	packed := event.GetTestSourcePacked()
 	runID := packed.GetRunId()
-	var repositoryID, heldTree string
+	var repositoryID, heldTree, expectedCommit string
 	var heldBytes int64
 	var heldDigest []byte
 	var requested []string
 	var approved approvedDefinition
 	err := tx.QueryRow(ctx, `
-SELECT repository_id, requested_suites, tree_id, source_bytes, source_sha256, definition, definition_sha256 FROM test_runs
+SELECT repository_id, requested_suites, tree_id, source_bytes, source_sha256, definition, definition_sha256,
+ CASE WHEN comparison_suite <> '' THEN commit ELSE '' END FROM test_runs
 WHERE id = $1 AND packing_machine_id = $2 AND finished_at IS NULL FOR UPDATE`, runID, machineID).
-		Scan(&repositoryID, &requested, &heldTree, &heldBytes, &heldDigest, &approved.Text, &approved.SHA256)
+		Scan(&repositoryID, &requested, &heldTree, &heldBytes, &heldDigest, &approved.Text, &approved.SHA256, &expectedCommit)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -183,8 +187,8 @@ WHERE id = $1 AND packing_machine_id = $2 AND finished_at IS NULL FOR UPDATE`, r
 			return err
 		}
 	}
-	if !link.ValidTestSource(source) || source.GetCommit() == "" || source.GetWithChanges() {
-		return failPackingRun(ctx, tx, repositoryID, runID)
+	if !link.ValidTestSource(source) || source.GetCommit() == "" || source.GetWithChanges() || (expectedCommit != "" && source.GetCommit() != expectedCommit) {
+		return p.failPackingRun(ctx, tx, repositoryID, runID)
 	}
 	// The held source is the one that the server stores for the tree, by rule 19. When the server
 	// already held the tree, its bytes differ from this packing's, because git archive stamps the
@@ -203,29 +207,29 @@ WHERE id = $1 AND packing_machine_id = $2 AND finished_at IS NULL FOR UPDATE`, r
 		}
 	}
 	var differs bool
-	if source.Definition != nil {
+	if source.Definition != nil && expectedCommit == "" {
 		differs, err = proposeDefinition(ctx, tx, repositoryID, runID, source.GetDefinition(), approvedDigest)
 		if err != nil {
 			return err
 		}
 	}
 	if !found || differs {
-		return failPackingRun(ctx, tx, repositoryID, runID)
+		return p.failPackingRun(ctx, tx, repositoryID, runID)
 	}
 	definition, err := ParseDefinition(effective.Text)
 	if err != nil {
-		return failPackingRun(ctx, tx, repositoryID, runID)
+		return p.failPackingRun(ctx, tx, repositoryID, runID)
 	}
 	suites := definition.Suites
 	if len(requested) > 0 {
 		suites = slices.DeleteFunc(suites, func(suite Suite) bool { return !slices.Contains(requested, suite.Key) })
 		if len(suites) != len(requested) {
-			return failPackingRun(ctx, tx, repositoryID, runID)
+			return p.failPackingRun(ctx, tx, repositoryID, runID)
 		}
 	}
 	if _, err := tx.Exec(ctx, `
-UPDATE test_runs SET packing_machine_id = NULL, commit = $2, definition_differs = $3, definition = $4, definition_sha256 = $5, used_preset = $6
-WHERE id = $1`, runID, source.GetCommit(), differs, effective.Text, effective.SHA256, approved.Text == ""); err != nil {
+UPDATE test_runs SET packing_machine_id = NULL, commit = $2, definition_differs = $3, definition = $4, definition_sha256 = $5, used_preset = $6, base_commit = CASE WHEN project_id IS NOT NULL THEN $7 ELSE '' END
+WHERE id = $1`, runID, source.GetCommit(), differs, effective.Text, effective.SHA256, approved.Text == "", source.GetBaseCommit()); err != nil {
 		return err
 	}
 	if _, err := p.makeLegs(ctx, tx, runID, repositoryID, suites, nil); err != nil {
@@ -235,15 +239,23 @@ WHERE id = $1`, runID, source.GetCommit(), differs, effective.Text, effective.SH
 	return p.finishRunIfDone(ctx, tx, runID)
 }
 
-func failPackingRun(ctx context.Context, tx *store.Tx, repositoryID, runID string) error {
-	tag, err := tx.Exec(ctx, `
-UPDATE test_runs SET state = 'errored', bell = true, packing_machine_id = NULL,
+func (p *Part) failPackingRun(ctx context.Context, tx *store.Tx, repositoryID, runID string) error {
+	var bell bool
+	err := tx.QueryRow(ctx, `
+UPDATE test_runs SET state = 'errored', bell = comparison_suite='', packing_machine_id = NULL,
     started_at = coalesce(started_at, created_at), finished_at = clock_timestamp()
-WHERE id = $1 AND packing_machine_id IS NOT NULL AND finished_at IS NULL`, runID)
-	if err != nil || tag.RowsAffected() == 0 {
+WHERE id = $1 AND packing_machine_id IS NOT NULL AND finished_at IS NULL RETURNING bell`, runID).Scan(&bell)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	if err := tx.RecordOnce(store.ChangeRef{Topic: bellTopic, Key: runID, Change: store.Saved}); err != nil {
+	if bell {
+		if err := tx.RecordOnce(store.ChangeRef{Topic: bellTopic, Key: runID, Change: store.Saved}); err != nil {
+			return err
+		}
+	} else if err := p.compareCompletedRun(ctx, tx, runID, repositoryID, legErrored); err != nil {
 		return err
 	}
 	return recordRun(tx, repositoryID, runID)

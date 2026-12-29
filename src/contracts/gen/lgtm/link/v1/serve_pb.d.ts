@@ -969,6 +969,13 @@ export declare type CallError = Message<"lgtm.link.v1.CallError"> & {
    * @generated from field: string kept_file = 200;
    */
   keptFile: string;
+
+  /**
+   * The repository-relative file the agent must restore or correct for a preview.
+   *
+   * @generated from field: string preview_path = 201;
+   */
+  previewPath: string;
 };
 
 /**
@@ -3374,6 +3381,13 @@ export declare type ResolveObjects = Message<"lgtm.link.v1.ResolveObjects"> & {
    * @generated from field: repeated string paths = 2;
    */
   paths: string[];
+
+  /**
+   * For a preview page, return a digest of the page and its local dependencies.
+   *
+   * @generated from field: bool preview_dependencies = 3;
+   */
+  previewDependencies: boolean;
 };
 
 /**
@@ -3841,6 +3855,13 @@ export declare type RepositoryScan = Message<"lgtm.link.v1.RepositoryScan"> & {
    * @generated from field: string contains_commit = 283;
    */
   containsCommit: string;
+
+  /**
+   * Read only the saved setup at this exact local commit, without switching branches.
+   *
+   * @generated from field: string setup_commit = 284;
+   */
+  setupCommit: string;
 };
 
 /**

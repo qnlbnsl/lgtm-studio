@@ -209,7 +209,21 @@ func TestUIFlowQueue(t *testing.T) {
 			b := edit{"b", "second", "other", "first"}
 			c := edit{"c", "first", "button", "first"}
 			bad := edit{"bad", "first", "bad", "second"}
-			answers := batch(nil, a, b, bad, c)
+			checkProgress := func(want string, count int) {
+				t.Helper()
+				must(db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+					rows, err := s.DrawingProgress(ctx, tx, "import")
+					if err != nil {
+						return err
+					}
+					if len(rows) != count || rows[0].State != want || rows[0].Tool != "add_ui_flow" || rows[0].TeamId != "first" || rows[0].Key != "first" {
+						t.Fatal(rows)
+					}
+					return nil
+				}))
+			}
+			answers := batch(func() { checkProgress("queued", 4) }, a, b, bad, c)
+			checkProgress("finished", 1)
 			if fmt.Sprint(groups) != "[[button other bad button]]" || writes != 1 || reads != 1 || answers[2].GetRefusal() == nil {
 				t.Fatalf("groups %v, writes %d, reads %d, answers %v", groups, writes, reads, answers)
 			}

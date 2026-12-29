@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/checkout"
@@ -498,6 +499,8 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 			}
 			send(&linkv1.CallReply{Result: &linkv1.CallReply_RepositoryScan{RepositoryScan: x}})
 			return
+		} else if commit := kind.RepositoryScan.GetSetupCommit(); commit != "" {
+			scan = func(ctx context.Context) (*webv1.RepositoryInventory, error) { return opened.SetupAt(ctx, commit) }
 		} else if kind.RepositoryScan.GetSetupOnly() {
 			scan = opened.SetupInventory
 		} else if kind.RepositoryScan.GetImportSnapshot() {

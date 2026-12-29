@@ -18,7 +18,7 @@ export function progressInputOf(s: State, project: Project, server: Scope & { re
       who: agentLabel(s, byId(s.agents, r.agent)), ...(sprint && { sprintName: sprint.name, sprintId: sprint.id }) };
   });
   const discovery = (project.importDiscovery ?? []).map((d): DiscoveryInput => ({
-    part: d.part, state: d.state, detail: d.detail,
+    part: d.part, state: d.state, waived: d.waived, detail: d.detail,
     route: d.workerId ? `/p/${project.id}/conversation/${d.workerId}` : d.part === 'architecture' ? `/r/${project.repo}/design/architecture` : '',
   }));
   const sprints = sprintsOf(s, project.id).map((sp): SprintInput => {

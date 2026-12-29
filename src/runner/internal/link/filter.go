@@ -595,6 +595,10 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		}
 	case *linkv1.Event_AgentStarts, *linkv1.Event_MessageDelivered, *linkv1.Event_RequestClosed:
 		// Their strings are exact correlations. The final check refuses a match.
+	case *linkv1.Event_AgentStartInstalling:
+		if !validAgentStartInstalling(report.AgentStartInstalling) {
+			return nil, errInvalidReport
+		}
 	case *linkv1.Event_AgentIdleClose:
 		if !validAgentIdleClose(report.AgentIdleClose) {
 			return nil, errInvalidReport

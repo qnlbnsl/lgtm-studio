@@ -546,3 +546,89 @@ The runner checks the actor, path, base and proposed digests before saving and r
 When the server abandons a proposal before saving, call 53 releases it using the same identity checks.
 The runner also expires unanswered proposals if either side disconnects.
 A runner without the capability continues using the existing editor service.
+
+### Stalls, waits and pauses
+
+On 2026-12-29, an amendment to link revision 9 added two tool calls for the leads.
+Field 110 of the tool calls, `wait_for_work`, records that a task or a sprint waits on purpose for other work of the project, or ends that wait.
+Field 111, `pause_team`, stops every agent of a team of the caller at once, or starts again exactly the agents that the pause stopped.
+Fields 110 and 111 of `WorkerSummary` and of `ReadWorkerResult`, `paused` and `finished`, tell a lead why a stopped worker stopped.
+On the website contract, `PauseProject` and `ResumeProject` do the same for a project or for one team of it.
+`Project.pause`, `Team.pause` and `Agent.paused` show a pause, and `Team.finished` and `Agent.finished` show work that is done.
+`Project.stall` is the one stall notice of a project, and `Project.waits` lists the waits.
+A stall notice is not a request, so it takes no answer.
+Each piece of stalled work names its cause and the one action that a person can take, and `ActOnStalledWork` carries that action out.
+Work of the kind `DELIVERY`, and a review with the cause `OTHER`, waits for the owner in Deliverables.
+`StalledWork.revision` names the assignment and the starts that the notice shows.
+The call sends that revision back, and the server refuses work that was assigned, started, stopped or paused since then.
+`AgentPause` counts the agents of the pause and those that have stopped, and names the machines of the others.
+The website contract stays at revision 4.
+The rules are the same in every deployment mode.
+
+### Import progress and deliverable numbers
+
+On 2026-12-29, field 5 of `WriteEndResultResult` gave the import lead the number and short title of each deliverable.
+Fields 13 and 14 of `Statement` give the website the same pair for chat references and approvals.
+Editing the requirement or renaming the sprint leaves the deliverable title unchanged.
+An amendment names the original deliverable and keeps its own statement number for the decision.
+A request to use the same vendor for an import review names the submitted sprint and its statement.
+If one team submits several deliverables, the request and the reviewer select the lowest number in Verify.
+
+Fields 11 to 13 of `GetImportProgressResponse` separate independent reviews, delivery and drawing work from automatic checks.
+A review has one row per sprint, even when another reviewer must take over.
+Field 102 of `Agent` groups these rows in the review team.
+The agent that started the reviewer still controls its work.
+The drawing list names the team, the current state or page, and the number processed.
+A finished entry shows the most recent completion.
+Only a complete import finishes the delivery step.
+These rules apply in every deployment mode.
+
+### How the repository shows a finished import
+
+On 2026-12-29, link revision 9 gained three fields for import results.
+In every deployment mode, `ResolveObjects.preview_dependencies` includes local files in the digest of each preview page.
+The runner follows static references in pages, stylesheets and scripts without running the code.
+The setup records the dependencies and the Git object of each file.
+The runner resolves paths inside the same folders as the preview frame.
+A folder reference includes its index page when one exists.
+A clear reference to a missing or inaccessible local file blocks delivery.
+A bare stylesheet import counts as local only when the file exists relative to the stylesheet.
+An unresolved template, a package name or a script the parser cannot read does not block delivery.
+The agent receives the repository path in `CallError.preview_path`.
+A file outside the folders served by the preview gets a different refusal from a missing file.
+If the reference leaves the repository, the same field carries the reference for the agent to correct.
+
+The runner checks the same files when it reads the setup.
+A missing or changed file leaves only the affected previews out of the restored record.
+The server compares `RepositoryInventory.stale_assets` separately from the setup file so it also notices a repair.
+Only the original folder can refresh previews when the setup file is unchanged.
+That refresh leaves the saved setup commit, newer records and trigger approvals alone.
+Returning from a feature branch restores the previews that match again.
+The drawing depends on the design contract, tokens and other recorded inputs.
+The introduction and the navigation guide in the design folder describe how to review the product.
+Changes to those guides leave the drawing current.
+When a drawing input changes, the same drawing stays available with `DesignFile.outdated` set to true.
+The field `uncommitted` still describes changes to the drawing in the working folder.
+
+On 2026-12-29, Studio separated the display of a verified result from the delivery of an import.
+Only the owner can end an import with delivery still open.
+The import stays partial so the owner can retry delivery.
+Studio shows its verified result when delivery is the only remaining work.
+When a finished import stays on its branch, `RepositoryScan.setup_commit` reads the verified commit in the original repository.
+The server can then show the drawing and previews without switching branches or changing the working folder.
+A newer repository record takes precedence.
+A temporary read failure keeps the result pending.
+A permanent refusal or a missing commit ends the automatic attempt for that result.
+The next delivery can still arrive as a squash.
+
+### Tool installations and the account check
+
+On 2026-12-29, an amendment to link revision 9 added field 65 of `Event`, `agent_start_installing`.
+A runner sends an `AgentStartInstalling` before it installs a development tool for a start.
+It sends the report once more with an empty `tool` when the start no longer waits.
+The server counts the time limit of the start from the last report, and gives an installation ten more minutes.
+Field 103 of `Agent`, `installing_tool`, gives the website the name of the tool while the start waits.
+The same amendment added the reason `AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED` and its website value `AGENT_FAILURE_REASON_ACCOUNT_CHECK_DIED`.
+The reason says that the harness did not start or died during the account check, and it says nothing about the account.
+The website contract stays at revision 4.
+The rules are the same in every deployment mode.

@@ -265,6 +265,8 @@ If the new import also defers a screen, the team must capture it again before it
 **Unit 9. The progress view.**
 
 - Group the work into Needs you, Running, Done and Not in this import.
+  Since 2026-12-29, a table with one row for each deliverable replaces the groups Running and Done.
+  Its columns are Built, Checked automatically, Reviewed and Delivered.
 - Build the groups from the discovery parts and the open requests.
 - Pair each percentage with the work it measures, using the existing staging of test and mockup imports.
 

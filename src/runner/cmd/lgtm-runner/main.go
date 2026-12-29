@@ -111,6 +111,9 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 			// deploy/stack-service.sh compares it with the revision of the stack that it installs.
 			fmt.Fprintln(stdout, linkrevision.Current)
 			return 0
+		case "check-folder":
+			// The desktop asks before a start whose output it does not read.
+			return app.CheckFolder(opts)
 		case "run":
 			return app.Run(ctx, opts)
 		}

@@ -353,9 +353,8 @@ func TestSnapshotDistinguishesDeletionFromExportIgnore(t *testing.T) {
 	gitIn(t, dir, "add", "--all")
 	gitIn(t, dir, "commit", "-qm", "fixture")
 	opts := Options{TempDir: t.TempDir()}
-	if err := RecordBase(t.Context(), dir, gitIn(t, dir, "rev-parse", "HEAD"), opts); err != nil {
-		t.Fatal(err)
-	}
+	gitIn(t, dir, "branch", "target")
+	opts.BaseBranch = "target"
 	check := func(deleted []uint32, paths ...string) {
 		t.Helper()
 		source, err := Snapshot(t.Context(), dir, "", opts)
@@ -382,4 +381,47 @@ func TestSnapshotDistinguishesDeletionFromExportIgnore(t *testing.T) {
 	check(nil, "CHANGELOG.md", "logic.go")
 	gitIn(t, dir, "mv", "logic.go", "moved.go")
 	check([]uint32{1}, "CHANGELOG.md", "logic.go", "moved.go")
+}
+
+func TestTaskAndProjectMergeBase(t *testing.T) {
+	t.Parallel()
+	dir, base := newRepository(t)
+	ctx := t.Context()
+	opts := Options{BaseBranch: "target"}
+	gitIn(t, dir, "branch", "target", base)
+
+	writeFile(t, dir, "change", "new")
+	gitIn(t, dir, "add", "change")
+	gitIn(t, dir, "commit", "-m", "change")
+	head := gitIn(t, dir, "rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(dir, ".git", "lgtm-test-base"), []byte(head), 0600); err != nil {
+		t.Fatal(err)
+	}
+	source, err := Snapshot(ctx, dir, head, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Remove()
+	if source.Message().GetBaseCommit() != base {
+		t.Fatal("snapshot lost its starting commit")
+	}
+	if got := MergeBase(ctx, dir, head, "target", opts); got != base {
+		t.Fatalf("merge base %q", got)
+	}
+	gitIn(t, dir, "checkout", "target")
+	gitIn(t, dir, "commit", "--allow-empty", "-m", "new base")
+	newer := gitIn(t, dir, "rev-parse", "HEAD")
+	gitIn(t, dir, "checkout", "--detach", head)
+	gitIn(t, dir, "merge", "--no-edit", "target")
+	merged, err := Snapshot(ctx, dir, "", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer merged.Remove()
+	if merged.BaseCommit != newer || strings.Join(merged.ChangedPaths, ",") != "change" {
+		t.Fatalf("after merging target: %v", merged)
+	}
+	if got := MergeBase(ctx, dir, head, "missing", opts); got != "" {
+		t.Fatalf("missing branch gave %q", got)
+	}
 }

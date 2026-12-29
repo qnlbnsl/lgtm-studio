@@ -12,6 +12,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importlimits"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
 )
@@ -29,6 +30,11 @@ func TestImportWorkersAndCompleteness(t *testing.T) {
 func TestSQLiteImportTaskReviewsThroughVerification(t *testing.T) {
 	t.Parallel()
 	testImportInventory(t, personalWorkflow(t), "automatic")
+}
+
+func TestSQLiteReviewBrowserOutage(t *testing.T) {
+	t.Parallel()
+	testImportInventory(t, personalWorkflow(t), "outage")
 }
 
 func TestSQLiteUnavailableVerification(t *testing.T) {
@@ -74,7 +80,6 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 		_, err := tx.Exec(ctx, `
  CREATE TABLE agent_waiting_notices(lead_id text);
  CREATE TABLE requests(id text,project_id text,open boolean);
- CREATE TABLE work_recoveries(request_id text);
  ALTER TABLE projects ADD COLUMN import_deliverables text;
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
  UPDATE projects SET import_request_id='import',import_deliverables='["Record workspace pages"]' WHERE id='p1';
@@ -98,7 +103,6 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			if _, err := tx.Exec(ctx, `
  ALTER TABLE agents ADD COLUMN branch text;
  ALTER TABLE agents ADD COLUMN holds_folder boolean DEFAULT false;
- ALTER TABLE agents ADD COLUMN resume_mark text;
  UPDATE projects SET import_extras='{"cells":[
  {"component":"apps/web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"},
  {"component":"packages/buttons","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"}]}' WHERE id='p1'`); err != nil {
@@ -341,6 +345,15 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			}
 			return nil
 		}
+		checkPermission := func() {
+			t.Helper()
+			ask := &modelpolicy.ReviewAsk{Lead: lead, Project: "p1", Subject: builder1,
+				WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM}
+			work, err := b.askedWork(ctx, tx, ask)
+			if err != nil || work != r.Work || ask.Sprint != r.Sprint || ask.Label != r.Label {
+				t.Fatal("the outage changed the work covered by the owner's permission", err)
+			}
+		}
 		if scenario == "preview-failed" {
 			if err := failImportPreview(ctx, tx, id); err != nil {
 				return err
@@ -355,6 +368,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			if _, err = PrepareImportReview(ctx, tx, lead, builder1); err == nil || !strings.Contains(err.Error(), "preview command ended") {
 				t.Fatal("review restarted during outage", err)
 			}
+			checkPermission()
 			if _, err = tx.Exec(ctx, "UPDATE import_preview_launches SET failure_reason=0"); err != nil {
 				return err
 			}
@@ -582,6 +596,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			if _, err := PrepareImportReview(ctx, tx, lead, builder1); err == nil {
 				t.Fatal("started another reviewer during outage")
 			}
+			checkPermission()
 			return nil
 		}
 		if scenario == "browser" {

@@ -59,6 +59,8 @@ const (
 var (
 	// errUsageUnavailable says that a read found no usable answer. A description still succeeds.
 	errUsageUnavailable = errors.New("runner: the account usage could not be read")
+	// errHarnessDied says that the harness ended before it answered. It is no answer about the account.
+	errHarnessDied = errors.New("runner: the harness died before it answered")
 	// errUsageKey says that the machine's key of account identifiers could not be read or made.
 	errUsageKey = errors.New("runner: the account key is unusable")
 )
@@ -433,7 +435,7 @@ func (e *usageExchange) send(ctx context.Context, message any) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return errUsageUnavailable
+		return errHarnessDied
 	}
 	return nil
 }
@@ -445,7 +447,10 @@ func (e *usageExchange) receive(ctx context.Context) ([]byte, error) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, errUsageUnavailable
+		if errors.Is(err, errUsageUnavailable) {
+			return nil, err
+		}
+		return nil, errHarnessDied
 	}
 	return line, nil
 }
@@ -471,7 +476,8 @@ func usageLaunchFor(harness string, launch adapterLaunch) (adapterLaunch, bool) 
 
 // readAccount reads the active sign-in of the describer's harness, and its limits when withLimits
 // is set. An unavailable account finds nothing, so that a signed-in description still succeeds.
-// An adapter refusal or a process group that could not be proven gone is an error.
+// An adapter refusal or a process group that could not be proven gone is an error. The check of a start,
+// which sets no withLimits, also gets the error of a harness that gave no answer at all.
 func (d *describer) readAccount(ctx context.Context, launch adapterLaunch, withLimits bool) (usageAccount, error) {
 	usage, ok := usageLaunchFor(d.harness, launch)
 	if !ok {
@@ -486,6 +492,8 @@ func (d *describer) readAccount(ctx context.Context, launch adapterLaunch, withL
 		})
 		switch {
 		case errors.Is(err, errGuardUnproved), errors.Is(err, errGuardAdapter), errors.Is(err, acpSignedOut), signInDiagnostic(err) != "":
+			return usageAccount{}, err
+		case err != nil && !withLimits && !errors.Is(err, errUsageUnavailable):
 			return usageAccount{}, err
 		case err != nil:
 			return usageAccount{}, nil
@@ -528,6 +536,11 @@ func (d *describer) attachUsage(ctx context.Context, launch adapterLaunch, descr
 		}
 	}
 	return nil
+}
+
+// harnessDied reports whether an account check ended because its harness did not start or died.
+func harnessDied(err error) bool {
+	return errors.Is(err, errHarnessDied) || errors.Is(err, errGuardStart)
 }
 
 // checkStartAccount checks the account that the server bound a new start to, before the start's
@@ -602,10 +615,26 @@ func (r *Runner) checkStartAccount(ctx context.Context, l *lead, request *linkv1
 	}
 	var account usageAccount
 	if err == nil && bound {
-		account, err = d.readAccount(ctx, launch, false)
-		if err == nil && account.subject == "" {
-			account, err = d.readAccount(ctx, launch, false)
+		silent := func(err error) bool {
+			return harnessDied(err) || errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil
 		}
+		account, err = d.readAccount(ctx, launch, false)
+		if err == nil && account.subject == "" || silent(err) {
+			// An answer that names no account, such as the one of a signed-out harness, stands when the
+			// second read gets no answer.
+			answered := err == nil && account.known
+			again, againErr := d.readAccount(ctx, launch, false)
+			if !answered || !silent(againErr) {
+				account, err = again, againErr
+			}
+		}
+	}
+	if harnessDied(err) {
+		if r.opts.Logger != nil {
+			r.opts.Logger.WarnContext(ctx, "agent_account_check_died", "message", "The harness did not start or died during the account check.",
+				"agent", l.agent, "start", l.id, "harness", usageHarness(harness), "error", err)
+		}
+		return linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHECK_DIED
 	}
 	if errors.Is(err, errGuardAdapter) {
 		l.accountRefusal = guardAdapterRefusal(err)

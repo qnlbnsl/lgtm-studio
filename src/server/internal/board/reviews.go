@@ -169,7 +169,17 @@ func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary s
 		head.WriteString("Its commit: unknown.\n")
 	}
 	if tested != nil {
-		if tested.Failed {
+		if len(tested.Accepted) > 0 {
+			fmt.Fprintf(&head, "Studio verified the failures of run %s on the base. Read the subject with read_task for all comparisons. ", tested.RunID)
+			var details strings.Builder
+			for _, a := range tested.Accepted {
+				fmt.Fprintf(&details, "%s on %s failed on %s in run %s with %q. ", a.SuiteKey, a.Os, a.BaseCommit, a.BaseRunId, a.Tests)
+				if details.Len() > 2048 {
+					break
+				}
+			}
+			head.WriteString(cut(details.String(), 2048))
+		} else if tested.Failed {
 			fmt.Fprintf(&head, "Test run %s reported a failed test. Check that each new test failed on its assertion. ", tested.RunID)
 		} else {
 			fmt.Fprintf(&head, "Test run %s passed. ", tested.RunID)

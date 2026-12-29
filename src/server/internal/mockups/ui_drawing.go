@@ -649,7 +649,19 @@ type uiQueue struct {
 // Wait outside the link transaction. The changes, flow edits and checks of one
 // drawing share a queue. Owner saves still use the final digest comparison.
 func (s *Service) lockUI(ctx context.Context, job *uiJob) (func(), error) {
-	return s.lockFile(ctx, uiFile{machine: job.owner.machine, checkout: job.owner.checkout, path: job.Path})
+	call, _ := ctx.Value(drawingContext{}).(*drawingCall)
+	if call != nil {
+		s.uiMu.Lock()
+		call.running = false
+		s.uiMu.Unlock()
+	}
+	unlock, err := s.lockFile(ctx, uiFile{machine: job.owner.machine, checkout: job.owner.checkout, path: job.Path})
+	if call != nil && err == nil {
+		s.uiMu.Lock()
+		call.running = true
+		s.uiMu.Unlock()
+	}
+	return unlock, err
 }
 
 // The frame and agents serialize only the final upload. The owner can

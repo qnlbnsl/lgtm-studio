@@ -389,7 +389,7 @@ func TestUIImportEndToEnd(t *testing.T) {
 	empty := sprintNineCommit(t, lead.dir, "Empty the drawing")
 	// The zero-byte drawing fails on Link before the server saves a revision.
 	lead.invoke("record_design", uiArgs{"file": drawing, "commit": empty}, "The mockups name no design file.")
-	lead.refused("move_project", move, "Include the recorded design")
+	lead.refused("move_project", move, "Check it and record the current version before delivery.")
 	restAWrite(t, lead.dir, drawing, []byte("replaced"))
 	lead.register("Replace the checked drawing")
 	// The shown count keeps the checks, and the delivery refuses the drawing that they do not describe.

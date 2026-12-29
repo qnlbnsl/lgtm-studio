@@ -36,6 +36,14 @@ func TestSprintCToolRequests(t *testing.T) {
 		{"close_review_round", `{"series_id":"r-1","round":1}`,
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_CloseReviewRound{CloseReviewRound: &linkv1.CloseReviewRoundRequest{
 				SeriesId: "r-1", Round: 1}}}},
+		{"wait_for_work", `{"task_id":"t-4","reason":"It needs the parser.","for_sprint_id":"s-2","for_task_id":""}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_WaitForWork{WaitForWork: &linkv1.WaitForWorkRequest{
+				TaskId: proto.String("t-4"), Reason: "It needs the parser.", ForSprintId: proto.String("s-2")}}}},
+		{"wait_for_work", `{"sprint_id":"s-1","end":true}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_WaitForWork{WaitForWork: &linkv1.WaitForWorkRequest{SprintId: proto.String("s-1"), End: true}}}},
+		{"pause_team", `{}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_PauseTeam{PauseTeam: &linkv1.PauseTeamRequest{}}}},
+		{"pause_team", `{"worker_id":"a-2","resume":true}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_PauseTeam{PauseTeam: &linkv1.PauseTeamRequest{WorkerId: proto.String("a-2"), Resume: true}}}},
 		{"finish_task", `{"task_id":"t-4","outcome":"complete","summary":"Two faults.","verdict":"changes","grade":5,` +
 			`"findings":[{"statement":"E2","severity":"blocker","text":"Sign-in is not planned."},` +
 			`{"statement":"","severity":"minor","text":"A typo."},{"statement":"P12","risk_score":400,"text":"The lexer drops input."}]}`,

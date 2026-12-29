@@ -57,6 +57,9 @@ func (f *fixture) scheduled(t *testing.T, branch string) string {
 	if len(packed) != 1 || packed[0].GetPackTestSource().GetBranch() != branch {
 		t.Fatalf("expected one request for %q, got %v", branch, packed)
 	}
+	if branch == "work" && packed[0].GetPackTestSource().GetMergeTarget() != "main" {
+		t.Fatal("project run did not request the merge base")
+	}
 	return packed[0].GetPackTestSource().GetRunId()
 }
 

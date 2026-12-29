@@ -124,6 +124,7 @@ func importLimits(ctx context.Context, q querier, project string) (string, error
 func importOpening(ctx context.Context, q querier, stage stageRow, goal string) (string, error) {
 	var b strings.Builder
 	b.WriteString(importPathBrief)
+	b.WriteString("Use the deliverable number and short title together in chat and approval requests. Use the deliverables from write_end_result. An amendment keeps the original deliverable number. Never renumber a list.\n")
 	if stage.PhaseID == "define" {
 		b.WriteString(goal + "\nReuse the reports and choices below. Start only outstanding discovery assignments.\n")
 	}
@@ -232,7 +233,11 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 		return b.String(), err
 	}
 	b.WriteString("Continue the approved assignments. Check list_workers before starting another team or review. Keep completed work intact.\n")
-	sprints, err := q.Query(ctx, `SELECT s.number,s.id,s.name,s.phase_id,
+	items, err := ImportDeliverables(ctx, q, stage.ProjectID)
+	if err != nil {
+		return "", err
+	}
+	sprints, err := q.Query(ctx, `SELECT s.number,s.id,s.phase_id,
  coalesce((SELECT t.id FROM teams t WHERE t.project_id=s.project_id AND NOT t.deleted AND s.id=ANY(t.sprint_ids) LIMIT 1),''),
  EXISTS(SELECT 1 FROM sprints d WHERE d.id=ANY(s.depends_on) AND d.phase_id<>'done')
  FROM sprints s WHERE s.project_id=$1 AND s.phase_id<>'done' ORDER BY s.number`, stage.ProjectID)
@@ -242,12 +247,12 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 	defer sprints.Close()
 	for sprints.Next() {
 		var number int
-		var id, name, phase, team string
+		var id, phase, team string
 		var blocked bool
-		if err := sprints.Scan(&number, &id, &name, &phase, &team, &blocked); err != nil {
+		if err := sprints.Scan(&number, &id, &phase, &team, &blocked); err != nil {
 			return "", err
 		}
-		line := fmt.Sprintf("%d. %q (%s, sprint_id=%s)", number, name, phase, id)
+		line := fmt.Sprintf("%d. %q (%s, sprint_id=%s)", number, items[uint32(number)].GetTitle(), phase, id)
 		if blocked {
 			line += " Waiting for dependencies."
 		}

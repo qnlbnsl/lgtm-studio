@@ -2400,6 +2400,13 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
   setupObject: string;
 
   /**
+   * Digest of stale asset paths, empty when all recorded assets match.
+   *
+   * @generated from field: string stale_assets = 133;
+   */
+  staleAssets: string;
+
+  /**
    * @generated from field: string head = 1;
    */
   head: string;

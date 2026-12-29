@@ -389,6 +389,8 @@ message DesignFile {
   repeated string missing_font_families = 9;
   // Supporting files and directories at the recorded commit.
   repeated string source_paths = 10;
+  // A supporting source changed or disappeared while the drawing itself stayed intact.
+  bool outdated = 11;
 }
 
 // DesignFlow is one state of a screen in the design file.

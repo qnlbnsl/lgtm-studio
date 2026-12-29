@@ -131,10 +131,12 @@ const statusText = {
   [ImportStatus.NEEDS_REFRESH]: 'import_center.status.refresh',
 } as const;
 
-/** An import whose lead ended makes no progress before its delivery, so it does not read as in progress. */
+/** An import whose lead ended makes no progress, so it does not read as in progress. A lead that stopped has no work left
+ * from the delivery on, and a lead that errored shows in every phase. */
 const leadEnded = (s: State, project: Project) => discoveryStopped(s, project)
   && (!project.importStatus || project.importStatus === ImportStatus.IN_PROGRESS)
-  && !['delivery', 'publishing', 'handover'].includes(projectStage(project.id)?.phaseId ?? '');
+  && (s.agents.find(a => a.id === project.lead)?.state === 'failed'
+    || !['delivery', 'publishing', 'handover'].includes(projectStage(project.id)?.phaseId ?? ''));
 
 const waitText = { answer: 'import_center.status.answer', approval: 'import_center.status.approval', decision: 'import_center.status.decision' } as const;
 
@@ -212,6 +214,7 @@ export function ImportCenter({ s, project, navigation }: { s: State; project: Pr
   return <div class="ic" data-main>
     <div class="ic-header">
       {project.importEndRequested ? <div class="ic-status" role="status">{t('import_center.status.ending')}</div>
+        : project.pause ? <div class="ic-status" role="status">{t('import_center.status.paused')}</div>
         : leadEnded(s, project) ? <ImportStopped s={s} project={project} />
         : <ImportState s={s} project={project} />}
       {project.importStatus === ImportStatus.IN_PROGRESS && !project.archived &&

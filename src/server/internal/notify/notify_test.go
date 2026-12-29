@@ -359,7 +359,7 @@ func TestNotificationSettings(t *testing.T) {
 	ctx := t.Context()
 	first := f.settings()
 	want := []lgtmv1.NotifyEvent{lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION, lgtmv1.NotifyEvent_NOTIFY_EVENT_APPROVAL,
-		lgtmv1.NotifyEvent_NOTIFY_EVENT_MERGE, lgtmv1.NotifyEvent_NOTIFY_EVENT_AGENT_FAILED, lgtmv1.NotifyEvent_NOTIFY_EVENT_ACCOUNT_LIMIT}
+		lgtmv1.NotifyEvent_NOTIFY_EVENT_MERGE, lgtmv1.NotifyEvent_NOTIFY_EVENT_AGENT_FAILED, lgtmv1.NotifyEvent_NOTIFY_EVENT_ACCOUNT_LIMIT, lgtmv1.NotifyEvent_NOTIFY_EVENT_PROJECT_STALLED}
 	if first.GetRevision() != 1 || first.GetNtfy().GetEnabled() || first.GetNtfy().GetTokenSet() ||
 		len(first.GetEvents()) != len(want) || first.GetQuiet().GetOn() {
 		t.Fatalf("The settings of a new server are %v.", first)
@@ -669,5 +669,58 @@ func TestNtfyTokenGrant(t *testing.T) {
 	}
 	if err := client.WriteSecret(ctx, "notifications/other", []byte("x")); err == nil {
 		t.Fatal("A sibling of the token of ntfy was written.")
+	}
+}
+
+// A stall notice sends one notification, however often its work changes, and none while its project is paused.
+func TestProjectStallNotification(t *testing.T) {
+	t.Parallel()
+	const stalled = lgtmv1.NotifyEvent_NOTIFY_EVENT_PROJECT_STALLED
+	f := newFixture(t, "notify_stall", true)
+	f.turnOn([]lgtmv1.NotifyEvent{stalled, lgtmv1.NotifyEvent_NOTIFY_EVENT_AGENT_FAILED, lgtmv1.NotifyEvent_NOTIFY_EVENT_SPRINT_DONE}, nil)
+	changed := []store.ChangeRef{{Topic: "projects", Key: "project", Change: store.Saved}}
+	f.exec(changed, "INSERT INTO project_pauses (project_id, team_id, paused_at) VALUES ('project', '', now())")
+	f.exec(changed, "INSERT INTO project_stalls (project_id, id, announced_at) VALUES ('project', 'stall-1', now())")
+	f.failAgent("worker-1")
+	list := f.waitFor("The failure after the stall", func(list []*lgtmv1.Notification) bool {
+		return find(list, lgtmv1.NotifyEvent_NOTIFY_EVENT_AGENT_FAILED) != nil
+	})
+	if find(list, stalled) != nil {
+		t.Fatal("A paused project sent a notification of a stall.")
+	}
+	f.exec(changed, "DELETE FROM project_pauses")
+	f.waitFor("The stall", inState(stalled, lgtmv1.DeliveryState_DELIVERY_STATE_SENT))
+	f.exec(changed, "UPDATE project_stalls SET announced_at = now()")
+	f.finishSprint("sprint-1")
+	list = f.waitFor("The sprint after the stall", func(list []*lgtmv1.Notification) bool { return len(list) > 2 })
+	if n := find(list, stalled); len(list) != 3 || n.GetTitle() != "The project Phone app is stalled." || n.GetRoute() != "/p/project" {
+		t.Fatalf("The notifications are %v.", list)
+	}
+}
+
+// The approval of an import's deliverables and the first choice of its delivery ring once each. A refused
+// delivery is on the stall notice and rings no question.
+func TestImportQuestionNotification(t *testing.T) {
+	t.Parallel()
+	const approval, merge = lgtmv1.NotifyEvent_NOTIFY_EVENT_APPROVAL, lgtmv1.NotifyEvent_NOTIFY_EVENT_MERGE
+	f := newFixture(t, "notify_import", true)
+	f.turnOn([]lgtmv1.NotifyEvent{approval, merge, lgtmv1.NotifyEvent_NOTIFY_EVENT_SPRINT_DONE}, nil)
+	changed := []store.ChangeRef{{Topic: "projects", Key: "project", Change: store.Saved}}
+	f.exec(changed, `UPDATE projects SET import_request_id = 'import', import_scope_ready = true, import_status = 1;
+INSERT INTO project_stages (project_id, repository_id, phase_id, workflow_sha256, end_result_agreed) VALUES ('project', 'repository', 'define', decode(repeat('00', 32), 'hex'), false)`)
+	list := f.waitFor("The approval", inState(approval, lgtmv1.DeliveryState_DELIVERY_STATE_SENT))
+	if n := find(list, approval); n.GetTitle() != "The deliverables of Phone app wait for your approval." || n.GetRoute() != "/p/project/deliverables" {
+		t.Fatalf("The approval is %v.", n)
+	}
+	f.exec(changed, "UPDATE project_stages SET phase_id = 'delivery', end_result_agreed = true, delivery_problem = 'GitHub blocks it.'")
+	f.finishSprint("sprint-1")
+	list = f.waitFor("The sprint after the refusal", func(list []*lgtmv1.Notification) bool { return len(list) > 1 })
+	if find(list, merge) != nil {
+		t.Fatal("A refused delivery rang as a question.")
+	}
+	f.exec(changed, "UPDATE project_stages SET delivery_problem = ''")
+	list = f.waitFor("The choice", inState(merge, lgtmv1.DeliveryState_DELIVERY_STATE_SENT))
+	if n := find(list, merge); len(list) != 3 || n.GetTitle() != "The verified import of Phone app waits for your choice of the delivery." {
+		t.Fatalf("The notifications are %v.", list)
 	}
 }

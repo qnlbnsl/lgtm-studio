@@ -45,7 +45,8 @@ CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine
     folder_id text NOT NULL, deleted boolean NOT NULL DEFAULT false, import_request_id text, kind text);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
     role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL,
-    start_id text, active_turn bigint, failure_reason text, branch text, worktree_path text, last_answer_turn bigint, checkout_folder_id text);
+    start_id text, active_turn bigint, failure_reason text, branch text, worktree_path text, last_answer_turn bigint, checkout_folder_id text, resume_mark text, sign_in_renewal text, finished_start text);
+CREATE TABLE project_pauses(project_id text,team_id text,paused_at timestamptz,by_agent_id text);
 CREATE TABLE thread_items (agent_id text NOT NULL, number bigint NOT NULL, turn bigint NOT NULL, kind text NOT NULL,
     began_at timestamptz NOT NULL, text text NOT NULL DEFAULT '', PRIMARY KEY (agent_id, number));
 INSERT INTO repository_folders VALUES ('f1', 'm1', '/work/sample');

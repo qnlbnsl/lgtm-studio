@@ -3,7 +3,8 @@
 // Fields that only some records carry are optional.
 import type { DesktopComputer } from './desktop';
 import type { ServerRequest } from './server/requests';
-import type { ImportExtraChoice, ImportStatus } from '@lgtm/api/projects';
+import type { ImportExtraChoice, ImportStatus, ProjectStall, WorkWait } from '@lgtm/api/projects';
+import type { AgentPause } from '@lgtm/api/agents';
 import type { ComponentChildren } from 'preact';
 import type { FailedRunnerRequestKind } from '@lgtm/api/runners';
 import type { UsageState } from './screens/usage';
@@ -101,10 +102,17 @@ export interface Project {
   byStep?: boolean; runWord?: { word: string; tone: 'ok' | 'warn' | null };
   /** Project settings: the lead's permissions and the credit setting. */
   permissions?: Record<string, { setting?: string; granted?: boolean }>; removeCredits?: boolean;
+  /** The pause of the whole project. The server announces no stall while it is on. */
+  pause?: AgentPause; stall?: ProjectStall;
+  /** The sprints and tasks that a lead holds until other work is done. */
+  waits?: WorkWait[];
   [more: string]: unknown;
 }
 export interface Team {
-  id: Id; lead?: Id; project: Id; stage: Stage; area: string | null; branch: string; needToKnow?: boolean; name?: string; forSprint?: Id; sprintIds?: Id[]; [more: string]: unknown;
+  id: Id; lead?: Id; project: Id; stage: Stage; area: string | null; branch: string; needToKnow?: boolean; name?: string; forSprint?: Id; sprintIds?: Id[];
+  /** The lead has no work left. `pause` is a pause of this team alone. */
+  finished?: boolean; pause?: AgentPause;
+  [more: string]: unknown;
 }
 export type Role = 'project-lead' | 'team-lead' | 'builder' | 'reviewer' | 'tester' | 'test-writer' | 'designer' | 'planner' | string;
 export interface AgentFailure { reason: string; fix?: string; machine?: Id; subscription?: Id; [more: string]: unknown }
@@ -125,16 +133,24 @@ export interface Agent {
   dialog?: string; dialogSince?: Ms;
   /** The agent is stopped only until the machine has checked the new secret of its sign-in. */
   renewingSignIn?: boolean;
+  /** A pause stopped the agent, and its end starts it again. */
+  paused?: boolean;
+  /** The team of the independent reviewers of an import, which has one row for each reviewed deliverable. */
+  reviewTeamId?: Id;
+  /** Studio stopped the agent because its work was done. */
+  finished?: boolean;
   [more: string]: unknown;
 }
 
 // ---- the plan: epics, sprints and tasks --------------------------------------------
+/** A deliverable of an import keeps its number and its short title. */
+export interface Deliverable { number: number; title: string }
 export interface Epic { id: Id; project: Id; name: string }
 export interface SprintPlan { file: string; src: string; state: string; by: string }
 export interface SprintEvidence { tests?: string; review?: string; merged?: string }
 export interface Sprint {
   id: Id; epic: Id; priority: string; start: number; end: number; project: Id; label: string; name: string; goal: string;
-  phaseId?: string; phase: string; column: string; team: Id | null; dependsOn: Id[]; evidence?: SprintEvidence; plan?: SprintPlan;
+  number: number; phaseId?: string; phase: string; column: string; team: Id | null; dependsOn: Id[]; evidence?: SprintEvidence; plan?: SprintPlan;
   fix?: boolean; auto?: boolean;
   /** The numbers of the end result's statements that this sprint delivers. */
   statements?: number[];
@@ -165,6 +181,8 @@ export interface Request {
   /** Only on decision rows derived from the end result. Never sent as a request. */
   proposalNumber?: number;
   importRetry?: boolean;
+  /** The step of an import that waits for the owner on the page of its deliverables. */
+  importStep?: 'approval' | 'delivery';
   /** Which scope question of the Import lead this is: products, testing, design_source, coverage, environment or previews. */
   importChoice?: string;
   /** Selected sample options, independent of the displayed answer. */
@@ -318,6 +336,10 @@ export interface State {
   settings: Settings; ui: UiState; harnessCatalog: Record<string, Harness>;
   // Only the numbers needed for navigation, with the phase of their project. The end result owns the wording and decisions.
   pendingProposals?: Map<Id, { phaseId: string; numbers: number[] }>;
+  /** The deliverables of each import, by the number of the statement that names them. */
+  deliverables?: Map<Id, Record<number, Deliverable>>;
+  /** The phase of each project, and whether its end result is written and not agreed. */
+  stages?: Map<Id, { phaseId: string; unagreed: boolean }>;
   // The records.
   session: Session; conn: Connection;
   server: ServerState; joining: JoiningRunner[];
@@ -331,7 +353,6 @@ export interface State {
   gitUi: GitUi;
   notifications: Notification[];
   usage: UsageState;
- 
 }
 
 /** What agentStatus() and projectStatus() return: a dot, a short word, and a tone. */

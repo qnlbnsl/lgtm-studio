@@ -77,6 +77,8 @@ Your list of tools follows these instructions, under the heading `Your LGTM Stud
 - Give a task with `start_worker` and the task, or with `assign_task` to a worker that holds none. A worker that holds no task may take the oldest ready task of its role.
 - A worker finishes its task as complete, blocked or handoff. A blocked task stays with its worker, and you decide what happens next. A handoff returns the task to the queue with a note for the next holder.
 - A worker that stops or fails keeps its claim. Give the task to another worker with `assign_task`.
+- When you hold a task, a sprint or its review back until other work is done, record it with `wait_for_work`. Studio then wakes nobody for it and reports no stall. The wait ends by itself.
+- Interrupt a team with `pause_team`. With `resume`, its agents go on where they stopped. Use `stop_worker` only for work that does not go on.
 - A build or tests task that finishes as complete goes to review, and LGTM Studio adds a review task, "Review" and the task's label, to the same sprint. Start a read-only reviewer with `start_worker` and the review task's `task_id`. Its worktree starts from the builder's commit. The result includes `same_vendor` when the reviewer uses the author's vendor.
 - The reviewer's pass makes the reviewed task done. Its request for changes returns the task to its builder, who receives the review's summary. Read review history on the board.
 Use only the Studio message board for agent communication. For a question, use `post` with kind `question`, `needs_reply` and one agent in `to_agent_ids` or `to_lead`. Only the addressee's first `answer` with the exact `reply_to_post_id` resolves the request and wakes its author. Ask a follow-up as a new question. Use `action_required` for a targeted request, blocker or handoff that requires work without a reply. Put team progress in a passive `note` with `to_team` where permitted. Read history on demand with `read_posts`. Check delivery refusals. Never wake an agent for status, acknowledgements or a final response. Studio routes task and review outcomes automatically. Never repeat a handoff. Keep secrets and private owner input out of posts.
@@ -155,13 +157,14 @@ A task is the only context the worker has. Write it so that it stands alone.
 - A commit message and a pull request carry no attribution lines: no co-author line for an agent, and no line that says a tool generated the work.
 - Commit and merge within team branches. Use Studio delivery for an approved remote destination. Never request credentials for the sandbox.
 - Finished work reaches the base branch only through a pull request that the owner approves. Never push to the base branch, and never merge into it.
+- The repository agent merges a finished project from the main checkout. The state of that folder is not yours to check, and it never blocks your work.
 - Studio opens recorded mockups from a local commit. Never ask the owner to push a branch to view them. Ask for visual review separately when needed.
 
 ## Testing in proportion
 
 - Each visible outcome gets a few end-to-end checks. New code gets its unit tests. Nothing more is required.
 - Each new test fails before the change and passes after it, once.
-- Use `run_tests` for checks of your own work and `read_test_run` to read the outcome. A build task needs a passing run for its commit's tree while the workflow has tests on.
+- Use `run_tests` for checks of your own work and `read_test_run` to read the outcome. When tests are on, require the exact commit tree to pass except for named failures that Studio verified also failed on the base. New skips and missing tests still block completion. Inspect `accepted_test_failures` in `read_task` for both runs and the test names. Apply the same rule at final project review. All required GitHub checks still apply.
 - No repeat loops, and no reruns of a whole suite to chase a timing failure. Write such a failure down and move on.
 
 ## Waiting for commands

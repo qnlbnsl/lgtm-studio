@@ -342,6 +342,15 @@ SELECT role, state, project_id, harness, permission_level FROM agents WHERE id =
 		return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Reason: "The lead of this start has stopped."}
 	}
 
+	if paused, err := startsPaused(ctx, tx, lead.projectID, request.LeadID, teamLead); err != nil {
+		return StartedWorker{}, err
+	} else if paused {
+		if caller == nil {
+			return StartedWorker{}, projects.ErrPaused
+		}
+		return StartedWorker{}, &NoPlace{RunID: caller.RunID, Agent: request.Agent, Alone: true, Reason: projects.ErrPaused.Error()}
+	}
+
 	var projectMachine, projectFolder, repositoryID string
 	if err := tx.QueryRow(ctx, "SELECT machine_id FROM projects WHERE id = $1", lead.projectID).Scan(&projectMachine); err != nil {
 		return StartedWorker{}, err
@@ -872,6 +881,12 @@ ORDER BY created_at DESC, id DESC LIMIT 1`, lead.projectID, machineID, *from.bra
 	if start.GitIdentity, start.RemoveCredits, err = s.startGit(ctx, tx, lead.projectID); err != nil {
 		return StartedWorker{}, err
 	}
+	// The delivery branch belongs to the lead, even when a step starts
+	// from a different revision. A shared checkout delivers with its lead.
+	if err := tx.QueryRow(ctx, `SELECT CASE WHEN $2 THEN coalesce(l.branch,p.branch,'') ELSE coalesce(p.merge_target,'') END
+ FROM projects p JOIN agents l ON l.id=$3 WHERE p.id=$1`, lead.projectID, worker.Branch != nil, request.LeadID).Scan(&start.TestBaseBranch); err != nil {
+		return StartedWorker{}, err
+	}
 	if worker.Branch != nil {
 		start.WorktreeBranch = proto.String(*worker.Branch)
 		// A reviewer's new branch starts from the reviewed commit.
@@ -941,6 +956,9 @@ INSERT INTO agents (
 		workerID, lead.projectID, machineID, worker.Name, launch.Harness, modelID, effortID,
 		int32(permission), firstTurn, firstRevision, roleText, request.LeadID, request.Task, worker.Branch,
 		signInID, signInRevision, folderID, request.AssignmentLabel, request.AssignmentSprintID); err != nil {
+		return StartedWorker{}, err
+	}
+	if err := s.saveWorkerStartPoint(ctx, tx, start); err != nil {
 		return StartedWorker{}, err
 	}
 	// A new worker starts in the ACP mode, also under an interactive lead (rule 7 of the
@@ -1324,7 +1342,7 @@ func workerBranchHeld(ctx context.Context, q machines.Querier, folderID, branch,
 	err := q.QueryRow(ctx, `
 SELECT coalesce(max(w.id), '') FROM agents w JOIN projects p ON p.id = w.project_id
 WHERE coalesce(w.checkout_folder_id, p.folder_id) = $1 AND w.branch = $2 AND w.id <> $3
-    AND (w.state NOT IN ('failed', 'stopped') OR w.holds_folder)`, folderID, branch, except).Scan(&holder)
+    AND (w.state NOT IN ('failed', 'stopped') OR w.holds_folder OR w.resume_mark IS NOT NULL)`, folderID, branch, except).Scan(&holder)
 	return holder, err
 }
 
@@ -1570,6 +1588,9 @@ type Worker struct {
 	// the lead's worktree when the lead works in one, and the lead's folder otherwise. It is empty
 	// when the worktree was removed.
 	Folder string
+	// Paused is true for a worker that the end of a pause starts again, and Finished for one that stopped
+	// after its work was done.
+	Paused, Finished bool
 	// Wait is the oldest open request of a working worker that waits for an answer, or nil. Only
 	// the Service's ReadWorker and ListWorkers read it.
 	Wait *RequestWait
@@ -1590,12 +1611,14 @@ func (w Worker) Final() bool {
 	return w.State == webv1.AgentState_AGENT_STATE_STOPPED || w.State == webv1.AgentState_AGENT_STATE_FAILED
 }
 
-const workerSelect = `
+var workerSelect = `
 SELECT w.id, w.name, w.started_by_agent_id, w.machine_id, coalesce(w.start_id, ''), w.role, w.state,
        w.active_turn, w.failure_reason, w.branch,
        CASE WHEN w.branch IS NOT NULL THEN coalesce(w.worktree_path, '')
             WHEN l.branch IS NOT NULL THEN coalesce(l.worktree_path, '')
-            ELSE coalesce(f.resolved_path, '') END
+            ELSE coalesce(f.resolved_path, '') END,
+       w.state IN ('stopped', 'failed') AND coalesce(` + heldByPause("w") + `, false),
+       coalesce(w.state = 'stopped' AND w.finished_start = w.start_id, false)
 FROM agents w
 JOIN agents l ON l.id = w.started_by_agent_id AND w.role IN ('explorer', 'builder', 'test_writer', 'reviewer', 'team_lead')
 JOIN projects p ON p.id = w.project_id
@@ -1605,7 +1628,10 @@ func scanWorker(row pgx.Row) (Worker, error) {
 	var worker Worker
 	var role, state string
 	err := row.Scan(&worker.ID, &worker.Name, &worker.LeadID, &worker.MachineID, &worker.StartID, &role, &state,
-		&worker.ActiveTurn, &worker.FailureReason, &worker.Branch, &worker.Folder)
+		&worker.ActiveTurn, &worker.FailureReason, &worker.Branch, &worker.Folder, &worker.Paused, &worker.Finished)
+	if worker.Paused || worker.FailureReason != nil && *worker.FailureReason == pausedReason {
+		state, worker.FailureReason = "stopped", nil
+	}
 	worker.Role = agentRoles[role]
 	worker.State = webv1.AgentState(webv1.AgentState_value["AGENT_STATE_"+strings.ToUpper(state)])
 	return worker, err
@@ -1632,7 +1658,7 @@ func ListWorkers(ctx context.Context, q machines.Querier, leadID string) ([]Work
 func listWorkers(ctx context.Context, q machines.Querier, leadID string, withBoard bool) ([]Worker, error) {
 	// A stopped worker can still be responsible for a blocked task. Its
 	// lead needs that identifier until the task is assigned or released.
-	current := `w.role NOT IN ('builder','test_writer','reviewer') OR w.state NOT IN ('stopped','failed')`
+	current := `w.role NOT IN ('builder','test_writer','reviewer') OR w.state NOT IN ('stopped','failed') OR w.resume_mark IS NOT NULL`
 	if withBoard {
 		current += ` OR EXISTS (SELECT 1 FROM tasks t WHERE t.holder_agent_id=w.id)`
 	}
@@ -1734,6 +1760,18 @@ type resumedFolder struct {
 	beside []string
 }
 
+// The command payload is discarded after delivery. Keep the board worker's
+// starting point with its branch, including when a reviewer takes a new submission.
+func (s *Service) saveWorkerStartPoint(ctx context.Context, tx *store.Tx, start *linkv1.StartAgent) error {
+	if s.WorkerBoard == nil || start.GetWorktreeStartPoint() == "" {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO worker_start_points(agent_id,branch,start_point) VALUES($1,$2,$3)
+ ON CONFLICT(agent_id) DO UPDATE SET branch=excluded.branch,start_point=excluded.start_point`,
+		start.AgentId, start.GetWorktreeBranch(), start.GetWorktreeStartPoint())
+	return err
+}
+
 // resumeFolder reads the folder of an agent's resume and completes the start's place. An agent
 // with a branch, a worker or the lead of a work project, runs in its stored worktree, or makes it
 // again when the runner removed it; a lead's new worktree starts from the project's merge target.
@@ -1749,6 +1787,7 @@ func (s *Service) resumeFolder(ctx context.Context, tx *store.Tx, agentID, machi
 	if err := tx.QueryRow(ctx, `
 SELECT f.id, f.resolved_path, f.first_commit, f.root_commits, p.goal, coalesce(p.kind = 'repository', false), coalesce(p.import_start_commit, p.merge_target), p.import_request_id IS NOT NULL,
        a.project_id, a.role, a.started_by_agent_id, coalesce(a.chat_opening, a.task), a.branch, a.worktree_path, l.branch, l.worktree_path,
+       CASE WHEN a.branch IS NOT NULL AND a.role <> 'lead' THEN coalesce(l.branch,p.branch,'') ELSE coalesce(p.merge_target,'') END,
        p.import_start_commit IS NOT NULL AND a.id = p.lead_agent_id AND a.branch IS NOT NULL AND a.branch = p.branch
            AND (a.session_id IS NOT NULL OR a.started_at IS NOT NULL OR p.import_session IS NOT NULL)
 FROM agents a
@@ -1759,7 +1798,7 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
     (p.lead_agent_id=l.id AND l.machine_id=a.machine_id AND l.project_id=a.project_id
      AND NOT p.archived AND NOT p.deleted AND EXISTS (SELECT FROM repositories r WHERE r.id=p.repository_id AND NOT r.removed)))`, agentID, machineID).Scan(
 		&folder.id, &start.ResolvedPath, &start.FirstCommit, &roots, &folder.goal, &folder.repository, &startPoint, &start.ImportLead,
-		&projectID, &role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree, &recoverImport); err != nil {
+		&projectID, &role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree, &start.TestBaseBranch, &recoverImport); err != nil {
 		return resumedFolder{}, err
 	}
 	start.FolderTarget = foldertarget.Attached(folder.id, roots)
@@ -1793,6 +1832,11 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 		folder.goal = *task
 	}
 	if branch != nil {
+		if s.WorkerBoard != nil && role != "lead" {
+			if err := tx.QueryRow(ctx, `SELECT (SELECT start_point FROM worker_start_points WHERE agent_id=$1 AND branch=$2)`, agentID, *branch).Scan(&start.WorktreeStartPoint); err != nil {
+				return resumedFolder{}, err
+			}
+		}
 		if worktree != nil {
 			// Carry the original attachment separately. The runner may recover
 			// only this agent's own saved worktree on the recorded branch.
@@ -1954,6 +1998,11 @@ const (
 // wakes it without asking for one. After a minute without a sign of it, it no longer counts, so an agent
 // that waits for a person or for its account cannot hold up the others until the recovery asks the owner. One that stopped or failed never counts.
 func importFull(ctx context.Context, tx *store.Tx, projectID string) (bool, error) {
+	// The stage is common to all runners. Serialize the count with new
+	// starts and resumes without upgrading the project's shared pause lock.
+	if _, err := tx.Exec(ctx, "SELECT project_id FROM project_stages WHERE project_id=$1 FOR UPDATE", projectID); err != nil {
+		return false, err
+	}
 	extras, err := projects.ImportExtras(ctx, tx, projectID)
 	if err != nil || extras == nil {
 		return false, err

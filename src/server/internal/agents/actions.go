@@ -21,6 +21,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/attachments"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/checkouts"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -42,6 +43,8 @@ type actionLead struct {
 	keepCheckout bool
 	// finished marks a stop that nobody asked for. The runner may refuse it, so the owner can still type.
 	finished bool
+	// paused marks the stop of a pause. Any other request takes its place.
+	paused bool
 }
 
 // SendMessage stores the owner's message and its command in one keyed write. Send now gives a
@@ -238,11 +241,12 @@ WHERE t.id = $1`, id, agentID).Scan(&sprint, &number, &title, &state, &holder)
 func statementReferenceLine(ctx context.Context, q machines.Querier, agentID string, number uint32) (string, error) {
 	var text string
 	var exclusion, removed, pending, dropped bool
+	var project string
 	err := q.QueryRow(ctx, `
-SELECT st.text, st.exclusion, st.removed, st.pending, st.dropped_by_owner
+SELECT st.text, st.exclusion, st.removed, st.pending, st.dropped_by_owner,st.project_id
 FROM end_result_statements st
 JOIN agents a ON a.id = $2 AND a.project_id = st.project_id
-WHERE st.number = $1`, int32(number), agentID).Scan(&text, &exclusion, &removed, &pending, &dropped)
+WHERE st.number = $1`, int32(number), agentID).Scan(&text, &exclusion, &removed, &pending, &dropped, &project)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", errReferenceUnknown
 	}
@@ -250,6 +254,13 @@ WHERE st.number = $1`, int32(number), agentID).Scan(&text, &exclusion, &removed,
 		return "", err
 	}
 	line := "\n- Statement " + strconv.FormatUint(uint64(number), 10)
+	items, err := board.ImportDeliverables(ctx, q, project)
+	if err != nil {
+		return "", err
+	}
+	if d := items[number]; d != nil {
+		line += ", deliverable " + strconv.Itoa(int(d.Number)) + ". " + d.Title
+	}
 	switch {
 	case removed:
 		line += ", removed"
@@ -361,6 +372,9 @@ func (s *Service) stopAgent(ctx context.Context, tx *store.Tx, machine machines.
 		if waited, err := s.cancelWaitingRenewal(ctx, tx, lead.agentID, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED); err != nil || waited {
 			return err
 		}
+		if paused, err := s.stopPausedAgent(ctx, tx, lead.agentID); err != nil || paused {
+			return err
+		}
 		return errActionEnded
 	}
 	c, err := readModeState(ctx, tx, lead.agentID)
@@ -399,10 +413,15 @@ func (s *Service) requestStop(ctx context.Context, tx *store.Tx, machine machine
 	if err != nil {
 		return err
 	}
-	owner, takesOver := actionOwner, intent.mayRefuse() && !lead.finished
+	// A pending retirement must still stop, even if the runner would refuse
+	// it. Keep that stop permanent when the pause takes over.
+	owner := actionOwner
 	if lead.finished {
 		owner = stopOwnerFinished
+	} else if lead.paused && !intent.mayRefuse() {
+		owner = stopOwnerPaused
 	}
+	takesOver := intent != nil && intent.ownerRequestedBy != nil && stopRank(&owner) > stopRank(intent.ownerRequestedBy)
 	if intent != nil && intent.ownerRequestedBy != nil && intent.keepCheckout && !takesOver {
 		return nil
 	}
@@ -532,7 +551,14 @@ func (s *Service) writeAgentAction(ctx context.Context, header http.Header, proc
 				return nil, err
 			}
 			if !held {
-				return nil, errActionOffline
+				if procedure != lgtmv1connect.AgentServiceSendMessageProcedure {
+					return nil, errActionOffline
+				}
+				if waits, err := matchesPause(ctx, tx, agentID, pauseContinuation("a")); err != nil {
+					return nil, err
+				} else if !waits {
+					return nil, errActionOffline
+				}
 			}
 		}
 		if err := apply(ctx, tx, machine, lead); err != nil {
