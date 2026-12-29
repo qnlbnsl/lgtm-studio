@@ -83,6 +83,12 @@ func TestImportReviewBoundAndAmendment(t *testing.T) {
 					if err != nil {
 						return err
 					}
+					if r.Label != "1. Capture screens" || !strings.Contains(r.Brief, r.Label) {
+						t.Fatal(r.Label)
+					}
+					if scenario == "malformed" && i == 1 && r.Previous != builder2 {
+						t.Fatal("lost the reviewer on an incomplete submission")
+					}
 					if scenario == "malformed" && r.Submission != 4 {
 						t.Fatal("Retry replaced team evidence")
 					}
@@ -167,6 +173,9 @@ func TestImportReviewBoundAndAmendment(t *testing.T) {
 				}
 				if err = submit(); err == nil {
 					t.Fatal("Pending proposal released the review")
+				}
+				if d := draft.Deliverables[2]; d.Statement != 3 || d.Number != 1 || d.Title != "Capture screens" {
+					t.Fatal(d)
 				}
 				if err = b.agreeEndResult(ctx, tx, &webv1.AgreeEndResultRequest{ProjectId: "p1", Revision: draft.Revision, AcceptNumbers: []uint32{3}}); err != nil {
 					return err

@@ -23,6 +23,89 @@ type checkResult struct {
 
 const partialBrowserReview = "Continue the remaining browser checks."
 
+// A verdict is a single top-level object at the end of the final line.
+// Keep indentation and earlier lines until we have ruled out quoted examples.
+func verdictLine(answer string) string {
+	answer = strings.TrimRight(answer, " \t\r\n")
+	var fence, tag string
+	var blockquote bool
+	var quote rune
+	for answer != "" {
+		raw, rest, more := strings.Cut(answer, "\n")
+		answer = rest
+		text := strings.TrimLeft(raw, " ")
+		if !more && (len(raw)-len(text) >= 4 || strings.HasPrefix(text, "\t")) {
+			return ""
+		}
+		text = strings.TrimSpace(text)
+		if fence != "" {
+			if strings.HasPrefix(text, fence) && strings.Trim(text, fence[:1]) == "" {
+				fence = ""
+			}
+			continue
+		}
+		if strings.HasPrefix(text, "~~~") || strings.HasPrefix(text, "```") {
+			fence = text[:len(text)-len(strings.TrimLeft(text, text[:1]))]
+			continue
+		}
+		for _, name := range []string{"code", "pre", "blockquote"} {
+			if strings.Contains(text, "<"+name+">") {
+				tag = name
+			}
+			if tag == name && strings.Contains(text, "</"+name+">") {
+				tag = ""
+			}
+		}
+		if tag != "" {
+			continue
+		}
+		if text == "" {
+			blockquote = false
+		}
+		if strings.HasPrefix(text, ">") {
+			blockquote = true
+			continue
+		}
+		if blockquote {
+			continue
+		}
+		var prev rune
+		for i, r := range text {
+			if quote != 0 {
+				if r == quote && prev != '\\' {
+					quote = 0
+				}
+			} else {
+				switch r {
+				case '{':
+					// Only try the first unquoted object on the final line.
+					// The decoder must consume the entire remaining suffix.
+					if !more {
+						if i == 0 || strings.ContainsRune(" \t.!?:", prev) {
+							return text[i:]
+						}
+						return ""
+					}
+				case '`', '"':
+					quote = r
+				case '\'':
+					if prev == 0 || prev == ' ' || prev == ':' {
+						quote = r
+					}
+				case '“':
+					quote = '”'
+				case '‘':
+					quote = '’'
+				case '«':
+					quote = '»'
+				}
+			}
+			prev = r
+		}
+	}
+	return ""
+}
+
 func parseImportVerdict(checks []*acceptance.Check, answer string, findings *[]*linkv1.Finding) (pass bool, reason string, malformed bool) {
 	var verdict struct {
 		Pass        *bool             `json:"pass"`
@@ -31,8 +114,7 @@ func parseImportVerdict(checks []*acceptance.Check, answer string, findings *[]*
 		Unavailable string            `json:"unavailable"`
 		Findings    []json.RawMessage `json:"findings"`
 	}
-	answer = strings.TrimSpace(answer)
-	d := json.NewDecoder(strings.NewReader(answer[strings.LastIndexByte(answer, '\n')+1:]))
+	d := json.NewDecoder(strings.NewReader(verdictLine(answer)))
 	d.DisallowUnknownFields()
 	if d.Decode(&verdict) != nil || d.Decode(new(any)) != io.EOF || verdict.Pass == nil || verdict.Findings == nil || len(verdict.Findings) > 64 {
 		return false, "The reviewer did not submit the assigned checklist. Retry the review using the required verdict.", true

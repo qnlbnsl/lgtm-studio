@@ -842,6 +842,32 @@ message ImportBuildWork {
   ImportMeasure tasks = 3;
 }
 
+// ImportReviewProgress keeps one row per approved deliverable across reviewer attempts.
+message ImportReviewProgress {
+  string sprint_id = 1;
+  uint32 number = 2;
+  string title = 3;
+  // The team that submitted the work.
+  string team_id = 4;
+  // The latest independent reviewer, even after the review ended.
+  string reviewer_id = 5;
+  // One of queued, running, blocked or done.
+  string state = 6;
+}
+
+// ImportDrawingWork describes one list of states or one page of links.
+message ImportDrawingWork {
+  string team_id = 1;
+  string agent_id = 2;
+  string tool = 3;
+  // The current state or page, or the last one completed.
+  string key = 4;
+  uint32 done = 5;
+  uint32 total = 6;
+  // One of queued, running or finished. Only the last completion is included.
+  string state = 7;
+}
+
 // GetImportProgressResponse holds server-derived counts of an import project.
 message GetImportProgressResponse {
   // Screens recorded in the mockups, of the screens that the sprint inventories name.
@@ -864,6 +890,10 @@ message GetImportProgressResponse {
   repeated string empty_screen_sprint_ids = 9;
   // The assignments of the selected interface. A sprint in this list never counts as separate work.
   repeated ImportBuildWork build_work = 10;
+  repeated ImportReviewProgress reviews = 11;
+  // One of queued, running, blocked or done. Only a complete import is done.
+  string delivery = 12;
+  repeated ImportDrawingWork drawing = 13;
 }
 
 // EndImportRequest names the import and optionally confirms the current preview.
@@ -1342,6 +1372,10 @@ message Statement {
   bool dropped_by_owner = 11;
   // True when the import lead declared a cell that the saved Extras do not import now.
   bool outside_extras = 12;
+  // The identity used in chat and approvals. An amendment keeps its own decision
+  // number but names the original deliverable here.
+  uint32 deliverable_number = 13;
+  string deliverable_title = 14;
 }
 
 // EarlierWording is an earlier text of a statement.

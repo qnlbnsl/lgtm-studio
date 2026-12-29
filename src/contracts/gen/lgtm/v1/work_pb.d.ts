@@ -2308,6 +2308,107 @@ export declare type ImportBuildWork = Message<"lgtm.v1.ImportBuildWork"> & {
 export declare const ImportBuildWorkSchema: GenMessage<ImportBuildWork>;
 
 /**
+ * ImportReviewProgress keeps one row per approved deliverable across reviewer attempts.
+ *
+ * @generated from message lgtm.v1.ImportReviewProgress
+ */
+export declare type ImportReviewProgress = Message<"lgtm.v1.ImportReviewProgress"> & {
+  /**
+   * @generated from field: string sprint_id = 1;
+   */
+  sprintId: string;
+
+  /**
+   * @generated from field: uint32 number = 2;
+   */
+  number: number;
+
+  /**
+   * @generated from field: string title = 3;
+   */
+  title: string;
+
+  /**
+   * The team that submitted the work.
+   *
+   * @generated from field: string team_id = 4;
+   */
+  teamId: string;
+
+  /**
+   * The latest independent reviewer, even after the review ended.
+   *
+   * @generated from field: string reviewer_id = 5;
+   */
+  reviewerId: string;
+
+  /**
+   * One of queued, running, blocked or done.
+   *
+   * @generated from field: string state = 6;
+   */
+  state: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportReviewProgress.
+ * Use `create(ImportReviewProgressSchema)` to create a new message.
+ */
+export declare const ImportReviewProgressSchema: GenMessage<ImportReviewProgress>;
+
+/**
+ * ImportDrawingWork describes one list of states or one page of links.
+ *
+ * @generated from message lgtm.v1.ImportDrawingWork
+ */
+export declare type ImportDrawingWork = Message<"lgtm.v1.ImportDrawingWork"> & {
+  /**
+   * @generated from field: string team_id = 1;
+   */
+  teamId: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: string tool = 3;
+   */
+  tool: string;
+
+  /**
+   * The current state or page, or the last one completed.
+   *
+   * @generated from field: string key = 4;
+   */
+  key: string;
+
+  /**
+   * @generated from field: uint32 done = 5;
+   */
+  done: number;
+
+  /**
+   * @generated from field: uint32 total = 6;
+   */
+  total: number;
+
+  /**
+   * One of queued, running or finished. Only the last completion is included.
+   *
+   * @generated from field: string state = 7;
+   */
+  state: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportDrawingWork.
+ * Use `create(ImportDrawingWorkSchema)` to create a new message.
+ */
+export declare const ImportDrawingWorkSchema: GenMessage<ImportDrawingWork>;
+
+/**
  * GetImportProgressResponse holds server-derived counts of an import project.
  *
  * @generated from message lgtm.v1.GetImportProgressResponse
@@ -2382,6 +2483,23 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
    * @generated from field: repeated lgtm.v1.ImportBuildWork build_work = 10;
    */
   buildWork: ImportBuildWork[];
+
+  /**
+   * @generated from field: repeated lgtm.v1.ImportReviewProgress reviews = 11;
+   */
+  reviews: ImportReviewProgress[];
+
+  /**
+   * One of queued, running, blocked or done. Only a complete import is done.
+   *
+   * @generated from field: string delivery = 12;
+   */
+  delivery: string;
+
+  /**
+   * @generated from field: repeated lgtm.v1.ImportDrawingWork drawing = 13;
+   */
+  drawing: ImportDrawingWork[];
 };
 
 /**
@@ -3710,6 +3828,19 @@ export declare type Statement = Message<"lgtm.v1.Statement"> & {
    * @generated from field: bool outside_extras = 12;
    */
   outsideExtras: boolean;
+
+  /**
+   * The identity used in chat and approvals. An amendment keeps its own decision
+   * number but names the original deliverable here.
+   *
+   * @generated from field: uint32 deliverable_number = 13;
+   */
+  deliverableNumber: number;
+
+  /**
+   * @generated from field: string deliverable_title = 14;
+   */
+  deliverableTitle: string;
 };
 
 /**

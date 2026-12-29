@@ -22,7 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
-func importProposal(ctx context.Context, tx *store.Tx, projectID string) ([]string, error) {
+func importProposal(ctx context.Context, tx querier, projectID string) ([]string, error) {
 	var raw string
 	if err := tx.QueryRow(ctx, "SELECT import_deliverables FROM projects WHERE id=$1", projectID).Scan(&raw); err != nil {
 		return nil, err
@@ -615,4 +615,41 @@ func checkImportCapacity(items map[int]statementRow, budget inventoryBudget) err
 		return invalid(capacityProblem)
 	}
 	return nil
+}
+
+// ImportDeliverables indexes the same identities for chat, owner decisions
+// and the lead. Keep removed statements addressable by old chat references.
+// A proposed amendment has its own decision but targets the original sprint.
+func ImportDeliverables(ctx context.Context, q querier, project string) (map[uint32]*linkv1.ImportDeliverable, error) {
+	var importing bool
+	if err := q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1 AND import_request_id IS NOT NULL)", project).Scan(&importing); err != nil || !importing {
+		return nil, err
+	}
+	proposal, err := importProposal(ctx, q, project)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.Query(ctx, `SELECT e.number,e.text,coalesce(s.name,'') FROM end_result_statements e
+ LEFT JOIN sprints s ON s.project_id=e.project_id AND s.number=e.number
+ WHERE e.project_id=$1 AND (NOT e.exclusion OR e.dropped_by_owner) ORDER BY e.number`, project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := map[uint32]*linkv1.ImportDeliverable{}
+	for rows.Next() {
+		var n int
+		var text, name string
+		if err := rows.Scan(&n, &text, &name); err != nil {
+			return nil, err
+		}
+		target := n
+		if original := items[uint32(amendmentTarget(text))]; original != nil {
+			target, name = int(original.Number), original.Title
+		} else if name == "" {
+			name = importTaskTitle(proposal, n, text)
+		}
+		items[uint32(n)] = &linkv1.ImportDeliverable{Statement: uint32(n), Number: uint32(target), Title: name}
+	}
+	return items, rows.Err()
 }

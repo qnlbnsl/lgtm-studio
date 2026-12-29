@@ -175,7 +175,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					if _, err := b.MoveSprint(ctx, tx, "builder-1", &linkv1.MoveSprintRequest{SprintId: sprint, ToPhaseId: "verify", Output: "Local mockup commit"}); err != nil {
 						t.Fatal(err)
 					}
-					if len(f.told) != before+1 || !strings.HasPrefix(f.told[before], lead+": ") || !strings.Contains(f.told[before], importReviewerStart("builder-1")) {
+					if len(f.told) != before+1 || !strings.HasPrefix(f.told[before], lead+": ") || !strings.Contains(f.told[before], importReviewerStart("builder-1")) || !strings.Contains(f.told[before], "1. Capture the app") {
 						t.Fatal("missing review instructions on submission")
 					}
 					handoffs := len(f.told)
@@ -704,5 +704,33 @@ func TestManualImportBlocked(t *testing.T) {
 				return nil
 			})
 		})
+	}
+}
+
+func TestImportVerdictAtEndOfProse(t *testing.T) {
+	t.Parallel()
+	checks := acceptance.Checks("s", "- Open dialog.", "")
+	result := fmt.Sprintf(`{"checks":[{"id":"%s","evidence":"Observed {dialog} with a \"}\" button."}],"findings":[],"pass":true}`, checks[0].Id)
+	for _, prefix := range []string{
+		"", "Verified. ", "Verified.", "The `dialog` reads \"OK\". ",
+		"First sentence. Second sentence! ", "Example:\n```json\n{}\n```\nConfirmed. ",
+		"It’s open.\n", "I checked `{dialog}`. ", "Example: `" + result + "`. Verified. ",
+	} {
+		if pass, why, retry := reviewVerdict(checks, prefix+result+" \r\n"); !pass || retry {
+			t.Errorf("%q: %s", prefix, why)
+		}
+	}
+	for _, answer := range []string{
+		result + "\nMore", result + " later", "> " + result, "> Example: " + result,
+		"    " + result, "\t" + result, "\n~~~json\n" + result, "```json\n" + result,
+		"`" + result + "`", "Example: `value " + result, "He said “yes. " + result,
+		"Quote: \"" + result + "\"", "Quoted: '" + result, "The example follows.\n> quoted\n" + result,
+		"<code>" + result, "<pre>\n" + result, "<blockquote>\n" + result,
+		"He said “\n" + result, "Example: `\n" + result, "{\"nested\":" + result,
+		result + " " + result, "Verified. " + result + ".",
+	} {
+		if pass, _, retry := reviewVerdict(checks, answer); pass || !retry {
+			t.Errorf("accepted %q", answer)
+		}
 	}
 }

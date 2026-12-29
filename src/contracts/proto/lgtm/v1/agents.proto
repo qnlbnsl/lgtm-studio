@@ -303,6 +303,9 @@ message Agent {
   // True while the agent is stopped only because its sign-in got a new secret. The server starts it
   // again without the owner once the machine has checked that secret.
   bool renewing_sign_in = 101;
+  // Independent import reviews form a separate team in the project tree.
+  // The assignment sprint identifies the row across changes of reviewer.
+  string review_team_id = 102;
 }
 
 // AgentHandoff is the last requested handoff of an agent.

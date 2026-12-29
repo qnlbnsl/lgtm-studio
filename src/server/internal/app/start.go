@@ -1011,6 +1011,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	work.SetFixSprintMerge(checkoutService.MergeFixSprint)
 	mockupService.SetImportGit(gitChoice)
 	work.SetImportSettings(testruns.PromoteImport)
+	work.DrawingProgress = mockupService.DrawingProgress
 	work.SetImportDelivery(mockupService.CheckImport, projectService.PublishImport)
 	work.SetLocalImportDelivery(mockupService.DeliverLocal)
 	projectService.SetImportPublished(work.ImportPublished)

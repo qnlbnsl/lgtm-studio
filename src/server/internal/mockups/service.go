@@ -78,6 +78,8 @@ type Service struct {
 	options      Options
 	importGit    settings.GitReader
 	uiMu         sync.Mutex
+	drawing      []*drawingCall
+	lastDrawing  []drawingCall
 	uiQueues     map[uiFile]*uiQueue
 	browserSlots chan struct{}
 	editorSlots  chan struct{}

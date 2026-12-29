@@ -1506,6 +1506,15 @@ message WriteEndResultResult {
   // The proposals and the declared cells outside the saved Extras, one sentence for each, at most 16. The confirmed
   // scope of an import then waits for the owner.
   repeated string owner_decides = 4;
+  // Use these stable numbers and titles in messages about import approvals.
+  repeated ImportDeliverable deliverables = 5;
+}
+
+// ImportDeliverable identifies the work a statement proposes or amends.
+message ImportDeliverable {
+  uint32 statement = 1;
+  uint32 number = 2;
+  string title = 3;
 }
 
 // MoveProjectRequest moves the project between project phases by a move that the workflow gives
