@@ -6,9 +6,9 @@ import { StalledWorkAction as Action, StalledWorkCause as Cause, type ProjectSta
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import type { AgentPause } from '@lgtm/api/agents';
 import { useState } from 'preact/hooks';
-import { Icon, clock, dayLabel, href, useNow } from '../lib';
+import { Icon, clock, cx, dayLabel, href, useNow } from '../lib';
 import { stalledSince, teamHold } from '../project-run';
-import { agentOf, agentsOfProject, taskPath } from '../data';
+import { agentOf, agentsOfProject, resultRoute, taskPath } from '../data';
 import { actOnStalledWork, pauseProject, resumeProject, stalledSubject, workBusy } from '../server/work-records';
 import { t } from '../texts';
 import type { Project, State, Team } from '../types';
@@ -41,6 +41,8 @@ function placeOf(s: State, project: Project, x: StalledWork): string {
   const task = x.taskId ? s.tasks.find((y) => y.id === x.taskId) : undefined;
   if (task) return taskPath(task);
   if (x.taskId) return `/p/${project.id}/task/${x.taskId}`;
+  // Such work of an import waits for the owner: a refused delivery, or a review that paused after repeated rejection.
+  if (project.kind === 'import' && x.cause === Cause.OTHER && x.action === Action.NONE) return resultRoute(project.id);
   if (x.sprintId) return `/p/${project.id}/sprint/${x.sprintId}`;
   if (x.runnerId) return '/machines';
   return x.agentId ? `/p/${project.id}/conversation/${x.agentId}` : '/p/' + project.id;
@@ -50,12 +52,12 @@ function Work({ s, project, x }: { s: State; project: Project; x: StalledWork })
   const label = (x.taskId ? s.tasks.find((y) => y.id === x.taskId) : x.sprintId ? s.sprints.find((y) => y.id === x.sprintId) : undefined)?.label;
   const cause = causeOf(s, x);
   // A machine, an agent or a project is its own stalled work, and the cause already names it.
-  const named = !label && cause.startsWith(x.title + ' ');
+  const named = !label && cause !== x.text && cause.startsWith(x.title + ' ');
   return <>
     <a class="pn-work" href={href(placeOf(s, project, x))} title={x.text}>
       {label && <span class="tag">{label}</span>}<span class="truncate">{named ? cause : x.title}</span>
     </a>
-    {named ? <span /> : <span class="pn-cause" title={x.text}>{cause}</span>}
+    {named ? <span /> : <span class={cx('pn-cause', cause === x.text && 'said')} title={x.text}>{cause}</span>}
   </>;
 }
 

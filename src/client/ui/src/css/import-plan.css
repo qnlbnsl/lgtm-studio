@@ -26,6 +26,8 @@
 .pl-cell small { color: var(--color-muted); font-size: var(--text-xs); }
 .pl-cell svg, .pl-verdict.done svg { color: var(--color-success); stroke-width: 2.5; }
 .pl-verdict { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 5px; font-size: var(--text-sm); }
+/* Its column is as narrow as its heading, so the sign and the word keep one line. */
+.pl-table td:last-child .pl-verdict { flex-wrap: nowrap; }
 .pl-verdict.running svg { color: var(--color-primary); }
 .pl-verdict.blocked { color: var(--color-warn); }
 .pl-verdict.queued { color: var(--color-muted); }
