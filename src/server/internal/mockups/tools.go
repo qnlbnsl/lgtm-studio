@@ -13,6 +13,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentactions"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -456,4 +457,57 @@ func (s *Service) ImportAssets(ctx context.Context, tx *store.Tx, repo, machine,
 	}
 	// A setup is committed only after its reviews and the owner's delivery, so its screens are done.
 	return approveMocks(ctx, tx, c.target, saved.Revision)
+}
+
+// AdoptAssets names the revisions that ImportAssets recorded at a commit, and approves its mockups when
+// nothing newer replaced them. A revision is zero when the setup of the commit recorded none.
+func (s *Service) AdoptAssets(ctx context.Context, tx *store.Tx, repo, commit string) (design, mockups int64, err error) {
+	t := target{repositoryID: repo}
+	if _, err = resolveTarget(ctx, tx, t, true); err != nil {
+		return 0, 0, publicError(err)
+	}
+	// Only an applied setup records a revision without an agent.
+	design, err = appliedRevision(ctx, tx, `SELECT revision,record FROM design_file_revisions
+ WHERE repository_id=$1 AND agent_id='' ORDER BY revision DESC`, repo, commit, new(linkv1.RecordDesignRequest))
+	if err != nil {
+		return 0, 0, err
+	}
+	mockups, err = appliedRevision(ctx, tx, `SELECT revision,record FROM mockup_revisions
+ WHERE scope=$1 AND agent_id='' ORDER BY revision DESC`, t.key(), commit, new(linkv1.RecordMocksRequest))
+	if err != nil || mockups == 0 {
+		return design, 0, err
+	}
+	var newest int64
+	if err = tx.QueryRow(ctx, "SELECT max(revision) FROM mockup_revisions WHERE scope=$1", t.key()).Scan(&newest); err != nil || newest != mockups {
+		return design, mockups, err
+	}
+	if err = approveMocks(ctx, tx, t, uint32(mockups)); err != nil {
+		return 0, 0, err
+	}
+	return design, mockups, publishMocks(tx, t)
+}
+
+func appliedRevision(ctx context.Context, tx *store.Tx, query, key, commit string, record interface {
+	proto.Message
+	GetCommit() string
+}) (int64, error) {
+	rows, err := tx.Query(ctx, query, key)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var revision int64
+		var data []byte
+		if err := rows.Scan(&revision, &data); err != nil {
+			return 0, err
+		}
+		if err := proto.Unmarshal(data, record); err != nil {
+			return 0, err
+		}
+		if record.GetCommit() == commit {
+			return revision, nil
+		}
+	}
+	return 0, rows.Err()
 }

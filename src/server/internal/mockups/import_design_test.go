@@ -163,6 +163,51 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.');`)
 		t.Fatal(err)
 	}
 	t.Run("applied setup", check)
+	t.Run("unreadable stylesheet", func(t *testing.T) {
+		broken := New(Options{Store: db, Machines: designMachineFunc(func(string, machinecalls.Request) machinecalls.Result {
+			return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_Error{Error: &link.CallError{Kind: link.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND}}}}
+		})})
+		if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+			view, err := readDesign(ctx, tx, repo)
+			if err != nil {
+				return err
+			}
+			if file := broken.shownDesign(ctx, view); len(file.Flows) != 435 || len(file.Values) != 0 {
+				t.Errorf("got %d flows and values %v", len(file.Flows), file.Values)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("mockups of another commit", func(t *testing.T) {
+		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			project := c
+			project.projectID, project.checkout = "import", "/import"
+			later := proto.CloneOf(m)
+			later.Commit = strings.Repeat("b", 40)
+			if _, err := saveMocks(ctx, tx, project, later, nil); err != nil {
+				return err
+			}
+			saved, err := saveDesign(ctx, tx, c, d, nil)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "UPDATE import_design_checkouts SET revision=$1 WHERE project_id='import'", saved.Revision); err != nil {
+				return err
+			}
+			view, err := readDesign(ctx, tx, repo)
+			if err != nil {
+				return err
+			}
+			if len(view.file.Flows) != 0 || len(view.file.Components) != 54 {
+				t.Errorf("got %d flows and %d components", len(view.file.Flows), len(view.file.Components))
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("distinct default pages and authored values", func(t *testing.T) {
 		pages := partScreens(head, 0, 2)
 		pages.Screens[0].States = []*link.MockStateRecord{{Name: "Empty", Path: "mock/empty.html"}}

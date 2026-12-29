@@ -1,6 +1,7 @@
 package checkouts
 
 import (
+	"cmp"
 	"connectrpc.com/connect"
 	"context"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -26,7 +27,12 @@ func (s *Service) SetRegisterTests(register registerTests) { s.registerTests = r
 
 type importAssets func(context.Context, *store.Tx, string, string, string, string, string, []string, []byte) error
 
-func (s *Service) SetImportAssets(save importAssets) { s.importAssets = save }
+// adoptAssets names the drawing and the mockups that a setup of the commit recorded, or zero, and approves the mockups.
+type adoptAssets func(ctx context.Context, tx *store.Tx, repo, commit string) (design, mockups int64, err error)
+
+func (s *Service) SetImportAssets(save importAssets, adopt adoptAssets) {
+	s.importAssets, s.adoptAssets = save, adopt
+}
 
 // importDefinitions reads the agent profiles and the workflows of a repository at the commit of an import.
 // It answers how many wait for the owner, and the files that are not valid.
@@ -135,19 +141,19 @@ func (s *fileService) repositorySetup(ctx context.Context, req *connect.Request[
 		return connect.NewResponse(out), nil, nil
 	}
 	out.DirectImport = inv.IsolatedSetup && s.startImport != nil
-	var repo, source, remote, mainBranch, applied string
+	var repo, source, remote, mainBranch, applied, appliedCommit string
 	err = s.store.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
 		return q.QueryRow(ctx, `SELECT f.repository_id,coalesce(i.state,''),coalesce(i.commit_id,''),coalesce(i.folder_id,''),coalesce(u.body,''),coalesce(a.state,''),
  CASE WHEN ip.import_status=$5 OR ip.folder_id<>f.id OR ip.machine_id<>f.machine_id OR ip.merge_target<>$6 THEN CAST(ip.id AS text) ELSE '' END,
  CASE WHEN ip.import_status IN ($7,$8) AND ip.folder_id=f.id AND ip.machine_id=f.machine_id AND ip.merge_target=$6 THEN CAST(ip.id AS text) ELSE '' END,
- coalesce(r.remote,''),coalesce(r.main_branch,''),coalesce(i.setup_object,'')
+ coalesce(r.remote,''),coalesce(r.main_branch,''),coalesce(i.setup_object,''),coalesce(i.setup_commit,'')
  FROM repository_folders f JOIN repositories r ON r.id=f.repository_id AND NOT r.scratch LEFT JOIN repository_imports i ON i.repository_id=f.repository_id
  LEFT JOIN projects ip ON ip.repository_id=f.repository_id AND ip.import_request_id IS NOT NULL
  AND NOT ip.deleted AND NOT ip.archived AND ip.import_status IN ($5,$7,$8)
  LEFT JOIN chat_read_ups u ON u.repository_id=f.repository_id
  LEFT JOIN projects p ON p.id=$2 AND p.repository_id=f.repository_id
  LEFT JOIN agents a ON a.id=p.lead_agent_id
- WHERE f.id=$1 AND f.machine_id=$3 AND f.resolved_path=$4`, folder, c.projectID, c.machineID, c.path, int32(web.ImportStatus_IMPORT_STATUS_IN_PROGRESS), inv.Branch, int32(web.ImportStatus_IMPORT_STATUS_PARTIAL), int32(web.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH)).Scan(&repo, &out.State, &out.Commit, &source, &out.Summary, &out.AgentState, &out.ActiveImportProjectId, &out.ResumableImportProjectId, &remote, &mainBranch, &applied)
+ WHERE f.id=$1 AND f.machine_id=$3 AND f.resolved_path=$4`, folder, c.projectID, c.machineID, c.path, int32(web.ImportStatus_IMPORT_STATUS_IN_PROGRESS), inv.Branch, int32(web.ImportStatus_IMPORT_STATUS_PARTIAL), int32(web.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH)).Scan(&repo, &out.State, &out.Commit, &source, &out.Summary, &out.AgentState, &out.ActiveImportProjectId, &out.ResumableImportProjectId, &remote, &mainBranch, &applied, &appliedCommit)
 	})
 	if err != nil {
 		return nil, nil, publicerr.OrUnreachable(err)
@@ -168,11 +174,28 @@ func (s *fileService) repositorySetup(ctx context.Context, req *connect.Request[
 		importscope.SetupProblem(inv) == ""
 	if m.Action == "" {
 		var fresh *foundSetup
-		// Another folder that does not know which commit it follows is left to the owner.
-		if newSetup(inv, applied) && !(otherFolder && applied != "" && out.Commit == "") {
-			fresh = &foundSetup{waits: otherFolder && !portable || setupWaits(out)}
-			if otherFolder {
-				fresh.base = out.Commit
+		if newSetup(inv, applied) {
+			fresh = &foundSetup{repo: repo, base: appliedCommit, waits: otherFolder && !portable || setupWaits(out)}
+			if !fresh.waits {
+				var loses bool
+				err := s.store.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+					var err error
+					loses, err = setupLoses(ctx, q, repo, inv)
+					return err
+				})
+				if err != nil {
+					return nil, nil, publicerr.OrUnreachable(err)
+				}
+				// An earlier version, or a local delivery, recorded a commit without the object of its setup.
+				unnamed := applied == "" && out.Commit != ""
+				switch {
+				case !loses:
+					fresh.base = cmp.Or(appliedCommit, out.Commit)
+				case unnamed && !otherFolder && inv.Head == out.Commit:
+					fresh.adopt = true
+				default:
+					fresh, out.SavedSetupDiffers = nil, true
+				}
 			}
 		}
 		if err := s.triggerStatus(ctx, repo, folder, out); err != nil {
@@ -333,16 +356,42 @@ func (s *fileService) repositorySetup(ctx context.Context, req *connect.Request[
 		if tag.RowsAffected() != 1 {
 			return refuse(connect.CodeAborted, "The import changed. Refresh the checkout.")
 		}
+		var guide string
+		if apply != nil {
+			if err := holdRepository(ctx, tx, repo, c.machineID); err != nil {
+				return err
+			}
+			if loses, err := setupLoses(ctx, tx, repo, inv); err != nil {
+				return err
+			} else if loses {
+				return setupChanged()
+			}
+			if err := tx.QueryRow(ctx, "SELECT coalesce((SELECT body FROM chat_read_ups WHERE repository_id=$1),'')", repo).Scan(&guide); err != nil {
+				return err
+			}
+		}
 		// A standalone component library can be recorded only in the index.
 		if m.Action != "finish" && s.importAssets != nil && (out.Design != "" || len(out.Screens) > 0 || len(index) > 0) {
 			if err := s.importAssets(ctx, tx, repo, c.machineID, c.path, out.Commit, out.Design, out.Screens, index); err != nil {
 				return err
 			}
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO chat_read_ups(repository_id,body) VALUES($1,$2)
- ON CONFLICT(repository_id) DO UPDATE SET body=excluded.body`, repo, setupMemory(out.Summary, inv.RepositoryGuide))
+		memory := setupMemory(out.Summary, inv.RepositoryGuide)
+		tag, err = tx.Exec(ctx, `INSERT INTO chat_read_ups(repository_id,body) VALUES($1,$2)
+ ON CONFLICT(repository_id) DO UPDATE SET body=excluded.body WHERE NOT $3 OR chat_read_ups.body=$4`, repo, memory, apply != nil, guide)
 		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return setupChanged()
+		}
+		if m.Action != "finish" {
+			_, err := tx.Exec(ctx, `UPDATE repository_imports SET setup_commit=$2,setup_guide=$3,
+ setup_design=coalesce((SELECT max(revision) FROM design_file_revisions WHERE repository_id=$1),0),
+ setup_mockups=coalesce((SELECT max(revision) FROM mockup_revisions WHERE scope=$4),0) WHERE repository_id=$1`, repo, out.Commit, guideMark(memory), "repository:"+repo)
+			if err != nil {
+				return err
+			}
 		}
 		// An open page of the repository reads the setup again.
 		return tx.RecordOnce(store.ChangeRef{Topic: "repositories", Key: repo, Change: store.Saved})

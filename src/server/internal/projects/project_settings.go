@@ -806,7 +806,7 @@ func releaseImport(ctx context.Context, tx *store.Tx, id string) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `DELETE FROM repository_imports WHERE state='ready' AND commit_id=''
+	_, err = tx.Exec(ctx, `DELETE FROM repository_imports WHERE state='ready' AND commit_id='' AND setup_object=''
  AND repository_id=(SELECT repository_id FROM projects WHERE id=$1)
  AND NOT EXISTS(SELECT 1 FROM projects p WHERE p.repository_id=repository_imports.repository_id AND p.kind='import'
  AND ((NOT p.archived AND NOT p.deleted)

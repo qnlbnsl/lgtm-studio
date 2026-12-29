@@ -66,7 +66,7 @@ func TestImportOnSecondCheckout(t *testing.T) {
 			}
 			f.exec(`ALTER TABLE repositories ADD COLUMN remote text DEFAULT 'https://github.com/team/shop.git';
 ALTER TABLE projects ADD COLUMN import_request_id text, ADD COLUMN import_status integer DEFAULT 1, ADD COLUMN import_start_commit text, ADD COLUMN import_extras_inventory text;
-CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '', setup_object text NOT NULL DEFAULT '');
+CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '', ` + appliedColumns + `);` + strings.Join(recordTables, ";") + `;
 CREATE TABLE import_github_delivery (project_id text,repository text,base_commit text,base_branch text,previous_basic text);
 CREATE TABLE chat_read_ups (repository_id text PRIMARY KEY,body text);
 INSERT INTO repository_imports(repository_id,folder_id,state,commit_id) VALUES ('r1','f1','importing','old')`)
@@ -96,7 +96,7 @@ INSERT INTO repository_imports(repository_id,folder_id,state,commit_id) VALUES (
 					t.Fatal("restored assets from the wrong checkout")
 				}
 				return nil
-			})
+			}, nil)
 			m := &web.RepositorySetupRequest{Checkout: folderRef("f2"), Head: head, ExpectedBranch: proto.String("main"), Action: action}
 			if action == "start_import" {
 				m.ImportParts = []string{"interface"}
@@ -190,13 +190,13 @@ func TestSQLiteRestartImportFromRepository(t *testing.T) {
     CREATE TABLE repository_folders(id text,repository_id text,machine_id text,resolved_path text);
     CREATE TABLE projects(id text,kind text,repository_id text,folder_id text,machine_id text,merge_target text,lead_agent_id text,
         import_status int,import_request_id text,archived boolean,deleted boolean);
-    CREATE TABLE repository_imports(repository_id text,state text,folder_id text,commit_id text,setup_object text NOT NULL DEFAULT '');
+    CREATE TABLE repository_imports(repository_id text,state text,folder_id text,commit_id text,` + appliedColumns + `);
     CREATE TABLE agents(id text,state text);
     CREATE TABLE chat_read_ups(repository_id text,body text);
     INSERT INTO repositories VALUES('r','Shop','main','',false);
     INSERT INTO repository_folders VALUES('f','r','m','/shop');
     INSERT INTO projects VALUES('p','import','r','f','m','main','lead',3,'request',false,false);
-    INSERT INTO repository_imports VALUES('r','ready','f','','')`)
+    INSERT INTO repository_imports(repository_id,state,folder_id,commit_id) VALUES('r','ready','f','')`)
 	const file = ".github/workflows/ci.yml"
 	pair := &web.StudioActionTrigger{Event: "studio:task_completed", Workflow: file}
 	f.exec("INSERT INTO action_approvals VALUES('r',$1,$2)", file, strings.Repeat("a", 64))

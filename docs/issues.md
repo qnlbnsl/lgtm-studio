@@ -8,7 +8,7 @@ No entry is ever deleted.
 ## How this file is kept
 
 A new entry takes the next number after the highest number in this file and in `issues-closed.md` together.
-The highest number in use on 2026-12-29 was 2827.
+The highest number in use on 2026-12-29 was 2828.
 The numbers 2814 to 2824 belong to entries that the first import wrote on the base branch.
 The entries are in number order.
 An entry stays in this file while it is open, while it waits for the owner, or while its fix is not verified.
@@ -60,7 +60,7 @@ There is no such entry.
 - 2741, teams and board: A stall is shown to the owner as a question, again and again.
 - 2756, import: A paused import and finished work are reported as stalled or stopped.
 
-### P2: 114 entries
+### P2: 115 entries
 
 - Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699, 2784.
 - Architecture: 2615.
@@ -68,7 +68,7 @@ There is no such entry.
 - Design: 2662, 2759, 2768.
 - Desktop: 2541.
 - Git: 2052, 2091.
-- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774, 2809, 2810, 2811, 2812, 2813, 2827.
+- Import: 2337, 2501, 2527, 2594, 2597, 2613, 2640, 2643, 2644, 2646, 2647, 2648, 2706, 2710, 2742, 2747, 2751, 2755, 2774, 2809, 2810, 2811, 2812, 2813, 2827, 2828.
 - Installation: 1646, 2089, 2687, 2688.
 - Models: 2141, 2698.
 - Previews: 2497, 2665, 2705, 2726, 2805.
@@ -4571,8 +4571,20 @@ Every deployment mode behaves in the same way.
 Fixed on 2026-12-29: Studio applies a committed setup by itself, so no choice of "Use saved setup" is needed.
 It does so when a folder is added or cloned, when a delivery reaches the folder, and when a page of the repository opens.
 It waits for an unfinished import and for a working repository agent, and it applies an unchanged setup only once.
+It leaves the setup to the owner when the repository has a newer guide, drawing or mockup record, or when the checkout is not newer than the applied setup.
+The repository setup page then offers "Use saved setup".
 The applied screens are approved, and a complete import no longer counts as a project that changes them.
 The approval of an Action trigger still belongs to the owner.
 Still open: a finished import whose branch never reaches the opened folder does not show its screens there.
 Still open: the drawing is left out when one of its sources changed after the import started.
 Where: `src/server/internal/checkouts/setups.go` and `src/runner/internal/checkout/import_memory.go`.
+
+## 2828. A setup that Studio could not apply can still retire workflow proposals
+
+Priority: P2. Area: import.
+Found on 2026-12-29 by the review of the automatic setup. State: open.
+Studio reads the agent profiles and the workflows of the commit before it applies the setup of that commit.
+That read has its own write, which retires each proposed version that the commit does not hold.
+When the application of the setup then fails or is refused, the retired proposals stay retired.
+What must hold: a setup that is not applied leaves the workflow and profile proposals as they were.
+Where: `ProposeCommit` in `src/server/internal/workflow/definitions.go` and `repositorySetup` in `src/server/internal/checkouts/import.go`.

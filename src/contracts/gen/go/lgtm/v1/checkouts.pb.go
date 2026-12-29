@@ -6034,9 +6034,12 @@ type RepositorySetupResponse struct {
 	ImportLeadHarnesses []string `protobuf:"bytes,132,rep,name=import_lead_harnesses,json=importLeadHarnesses,proto3" json:"import_lead_harnesses,omitempty"`
 	// Why Studio could not apply the committed setup of this checkout by itself. The next read tries
 	// again. Empty when nothing failed.
-	SetupProblem  string `protobuf:"bytes,133,opt,name=setup_problem,json=setupProblem,proto3" json:"setup_problem,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SetupProblem string `protobuf:"bytes,133,opt,name=setup_problem,json=setupProblem,proto3" json:"setup_problem,omitempty"`
+	// The committed setup is not the applied one, and Studio left it to the owner, because the repository
+	// has newer records or because the checkout is not newer than the applied setup.
+	SavedSetupDiffers bool `protobuf:"varint,134,opt,name=saved_setup_differs,json=savedSetupDiffers,proto3" json:"saved_setup_differs,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *RepositorySetupResponse) Reset() {
@@ -6186,6 +6189,13 @@ func (x *RepositorySetupResponse) GetSetupProblem() string {
 		return x.SetupProblem
 	}
 	return ""
+}
+
+func (x *RepositorySetupResponse) GetSavedSetupDiffers() bool {
+	if x != nil {
+		return x.SavedSetupDiffers
+	}
+	return false
 }
 
 // A product may occupy only one folder inside a scanner group.
@@ -6681,7 +6691,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\fimport_parts\x18\x0f \x03(\tR\vimportParts\x127\n" +
 	"\x18resume_import_project_id\x18\x10 \x01(\tR\x15resumeImportProjectIdB\x12\n" +
 	"\x10_expected_branchJ\x04\b\n" +
-	"\x10\vJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fR\x15expected_basic_commitR\x11basic_destinationR\x15expected_basic_remote\"\xc8\x06\n" +
+	"\x10\vJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fR\x15expected_basic_commitR\x11basic_destinationR\x15expected_basic_remote\"\xf9\x06\n" +
 	"\x17RepositorySetupResponse\x12L\n" +
 	"\x11approved_triggers\x18\x82\x01 \x03(\v2\x1e.lgtm.v1.StudioTriggerApprovalR\x10approvedTriggers\x12$\n" +
 	"\rmain_checkout\x18\x83\x01 \x01(\bR\fmainCheckout\x12:\n" +
@@ -6701,7 +6711,8 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x14proposed_definitions\x18d \x01(\rR\x13proposedDefinitions\x12/\n" +
 	"\x13definition_problems\x18e \x03(\tR\x12definitionProblems\x123\n" +
 	"\x15import_lead_harnesses\x18\x84\x01 \x03(\tR\x13importLeadHarnesses\x12$\n" +
-	"\rsetup_problem\x18\x85\x01 \x01(\tR\fsetupProblemJ\x04\b\n" +
+	"\rsetup_problem\x18\x85\x01 \x01(\tR\fsetupProblem\x12/\n" +
+	"\x13saved_setup_differs\x18\x86\x01 \x01(\bR\x11savedSetupDiffersJ\x04\b\n" +
 	"\x10\vJ\x04\b\f\x10\x12R\n" +
 	"basic_baseR\fbasic_branchR\x11basic_publicationR\fbasic_remoteR\rbasic_problemR\x11basic_destination\"\xb9\x02\n" +
 	"\rImportSubpath\x12\x12\n" +

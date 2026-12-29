@@ -2818,6 +2818,14 @@ export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupRe
    * @generated from field: string setup_problem = 133;
    */
   setupProblem: string;
+
+  /**
+   * The committed setup is not the applied one, and Studio left it to the owner, because the repository
+   * has newer records or because the checkout is not newer than the applied setup.
+   *
+   * @generated from field: bool saved_setup_differs = 134;
+   */
+  savedSetupDiffers: boolean;
 };
 
 /**

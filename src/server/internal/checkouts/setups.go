@@ -2,7 +2,9 @@ package checkouts
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"time"
 
 	"connectrpc.com/connect"
@@ -10,6 +12,7 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -36,12 +39,15 @@ func newSetup(inv *web.RepositoryInventory, applied string) bool {
 	return inv.SetupObject != "" && inv.SetupObject != applied && inv.Summary != "" && importscope.SetupProblem(inv) == ""
 }
 
-// foundSetup is a committed setup that Studio did not apply yet.
+// foundSetup is a committed setup that Studio did not apply yet and can apply by itself.
 type foundSetup struct {
+	repo string
 	// waits is true while an import, a reviewed commit or the agent holds the repository.
 	waits bool
-	// base is the commit of the setup that another folder gave the repository. Only a folder that
-	// contains it is newer, so two folders never replace the setup of each other in turn.
+	// adopt is true when an earlier version applied the setup and did not record its object.
+	adopt bool
+	// base is the commit of the applied setup. Only a checkout that contains it is newer, so neither an
+	// older branch nor a second folder replaces the setup.
 	base string
 }
 
@@ -63,25 +69,111 @@ func (s *fileService) setup(ctx context.Context, req *connect.Request[web.Reposi
 	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), setupTime)
 	defer cancel()
 	inv := first.Msg.Inventory
-	applied, _, failure := s.repositorySetup(work, connect.NewRequest(&web.RepositorySetupRequest{
-		Checkout: req.Msg.Checkout, Action: "restore", Head: inv.Head, ExpectedBranch: &inv.Branch,
-	}), found)
-	if found.base != "" && connect.CodeOf(failure) == connect.CodeAborted {
-		// The folder is not newer than the applied setup, or another read was first.
-		return first, false, nil
+	var applied *connect.Response[web.RepositorySetupResponse]
+	var failure error
+	if found.adopt {
+		failure = s.adoptSetup(work, found.repo, req.Msg.Checkout.GetFolderId(), first.Msg)
+	} else {
+		applied, _, failure = s.repositorySetup(work, connect.NewRequest(&web.RepositorySetupRequest{
+			Checkout: req.Msg.Checkout, Action: "restore", Head: inv.Head, ExpectedBranch: &inv.Branch,
+		}), found)
 	}
 	again, found, err := s.repositorySetup(ctx, req, nil)
 	if err != nil {
 		return nil, false, err
 	}
 	switch {
-	case failure == nil:
+	case applied != nil:
 		again.Msg.ProposedDefinitions, again.Msg.DefinitionProblems = applied.Msg.ProposedDefinitions, applied.Msg.DefinitionProblems
-	case found != nil && !found.waits:
-		// Without a found setup, another read was first and its result is in the answer.
+	case failure == nil || found == nil || found.waits:
+		// Another read was first and its result is in the answer, or the setup has to wait.
+	case connect.CodeOf(failure) == connect.CodeAborted:
+		// The checkout is not newer than the applied setup, or the repository has something newer.
+		again.Msg.SavedSetupDiffers = true
+	default:
 		again.Msg.SetupProblem = publicSentence(failure)
 	}
 	return again, found != nil && agentBusy(again.Msg), nil
+}
+
+// setupLoses reports whether the repository has a guide, a drawing or mockups that neither the last
+// applied setup left nor the found setup holds. An import records its drawing before it delivers the
+// setup, so the source of the setup tells that drawing from a newer one.
+func setupLoses(ctx context.Context, q machines.Querier, repo string, inv *web.RepositoryInventory) (bool, error) {
+	var design, mockups, keptDesign, keptMockups int64
+	var guide *string
+	var keptGuide string
+	var delivered bool
+	err := q.QueryRow(ctx, `SELECT n.design,n.mockups,u.body,coalesce(i.setup_design,0),coalesce(i.setup_mockups,0),coalesce(i.setup_guide,''),
+ EXISTS(SELECT 1 FROM import_design_checkouts c JOIN projects p ON p.id=c.project_id JOIN import_options o ON o.project_id=p.id
+  WHERE p.repository_id=$1 AND c.revision=n.design AND o.verified_source<>'' AND o.verified_source=$3)
+ FROM (SELECT coalesce((SELECT max(revision) FROM design_file_revisions WHERE repository_id=$1),0) AS design,
+  coalesce((SELECT max(revision) FROM mockup_revisions WHERE scope=$2),0) AS mockups) n
+ LEFT JOIN repository_imports i ON i.repository_id=$1 LEFT JOIN chat_read_ups u ON u.repository_id=$1`,
+		repo, "repository:"+repo, inv.Source).Scan(&design, &mockups, &guide, &keptDesign, &keptMockups, &keptGuide, &delivered)
+	return design != 0 && design != keptDesign && !delivered || mockups != 0 && mockups != keptMockups ||
+		guide != nil && guideMark(*guide) != keptGuide && *guide != setupMemory(inv.Summary, inv.RepositoryGuide), err
+}
+
+func guideMark(guide string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(guide))) }
+
+// holdRepository refuses an automatic change of the setup while an agent or an import of the repository
+// works. It takes the machine locks of an agent start and of a resumed import, so neither begins before
+// the write ends. The row of the setup is locked first, as at the start of an import.
+func holdRepository(ctx context.Context, tx *store.Tx, repo, machine string) error {
+	if _, err := tx.Exec(ctx, `SELECT id FROM machines WHERE id=$2 OR id IN (SELECT a.machine_id FROM projects p JOIN agents a ON a.id=p.lead_agent_id
+ WHERE p.repository_id=$1 AND NOT p.archived AND NOT p.deleted AND (p.kind='repository' OR p.import_request_id IS NOT NULL)) ORDER BY id FOR NO KEY UPDATE`, repo, machine); err != nil {
+		return err
+	}
+	// The drawing and the mockups of the repository are written under this lock.
+	if _, err := tx.Exec(ctx, "SELECT id FROM repositories WHERE id=$1 FOR NO KEY UPDATE", repo); err != nil {
+		return err
+	}
+	var works bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects p LEFT JOIN agents a ON a.id=p.lead_agent_id
+ WHERE p.repository_id=$1 AND NOT p.archived AND NOT p.deleted AND (p.kind='repository' AND a.state IN ('starting','working','waiting')
+ OR p.import_request_id IS NOT NULL AND (p.import_status<>$2 OR a.state='starting')))`, repo, int32(web.ImportStatus_IMPORT_STATUS_COMPLETE)).Scan(&works); err != nil {
+		return err
+	}
+	if works {
+		return setupChanged()
+	}
+	return nil
+}
+
+// adoptSetup records the setup that an earlier version applied at the same commit. It approves the
+// mockups of that setup and records nothing new. A commit that only a delivery recorded has no drawing
+// and no mockups, and is left to the owner.
+func (s *fileService) adoptSetup(ctx context.Context, repo, folder string, out *web.RepositorySetupResponse) error {
+	inv := out.Inventory
+	return s.writeSetup(ctx, func(ctx context.Context, tx *store.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE repository_imports SET setup_object=$4,setup_commit=commit_id
+ WHERE repository_id=$1 AND folder_id=$2 AND commit_id=$3 AND state='ready' AND setup_object=''`, repo, folder, inv.Head, inv.SetupObject)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return setupChanged()
+		}
+		if err := holdRepository(ctx, tx, repo, out.MachineId); err != nil {
+			return err
+		}
+		var design, mockups int64
+		if s.adoptAssets != nil {
+			if design, mockups, err = s.adoptAssets(ctx, tx, repo, inv.Head); err != nil {
+				return err
+			}
+		}
+		if design == 0 && mockups == 0 && (inv.Design != "" || len(inv.Screens) > 0) {
+			return setupChanged()
+		}
+		// Only the guide of the setup counts as applied, so a guide that the owner wrote stays newer.
+		if _, err := tx.Exec(ctx, "UPDATE repository_imports SET setup_design=$2,setup_mockups=$3,setup_guide=$4 WHERE repository_id=$1",
+			repo, design, mockups, guideMark(setupMemory(inv.Summary, inv.RepositoryGuide))); err != nil {
+			return err
+		}
+		return tx.RecordOnce(store.ChangeRef{Topic: "repositories", Key: repo, Change: store.Saved})
+	})
 }
 
 func publicSentence(err error) string {

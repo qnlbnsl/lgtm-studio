@@ -573,6 +573,16 @@ it('applies a committed setup from any page and scans again when the server chan
   expect(root.querySelector('[role=alert]')).toBeNull();
 });
 
+it('offers the saved setup in Settings when Studio left it to the owner', async () => {
+  const commit = 'd'.repeat(40);
+  const inventory = { head: commit, branch: 'main', setupRead: RepositorySetupRead.VALID, summary: 'New guide' };
+  const page = repositoryPage(async () => create(RepositorySetupResponseSchema, { inventory, state: 'ready', commit, summary: 'Old guide', savedSetupDiffers: true }));
+  page.open('setup');
+  await vi.waitFor(() => expect([...root.querySelectorAll('button')].some(b => b.textContent === 'Use saved setup')).toBe(true));
+  page.open('center');
+  expect(page.state.view.kind).toBe('imported');
+});
+
 it('reads the setup when Design is the first page of a repository that has an agent', async () => {
   const scan = vi.fn(async () => create(RepositorySetupResponseSchema, { inventory: { head: 'a'.repeat(40) } }));
   vi.spyOn(records, 'repositoryAgentOf').mockReturnValue(repositoryAgent('agent', 'shop'));

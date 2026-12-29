@@ -286,11 +286,7 @@ func (s *Service) WatchDesignFile(ctx context.Context, req *connect.Request[webv
 			reply.Change = &webv1.WatchDesignFileResponse_RemovedId{RemovedId: message.RemovedKey}
 			return transport.Send(ctx, func() error { return stream.Send(reply) })
 		}
-		file := s.withFileStat(ctx, view)
-		var valueErr error
-		if needsDesignValues(file) {
-			file.Values, valueErr = s.designValues(ctx, view.recorded, file)
-		}
+		file := s.shownDesign(ctx, view)
 		if message.Snapshot != nil {
 			reply.Change = &webv1.WatchDesignFileResponse_All{All: &webv1.DesignFileList{Files: []*webv1.DesignFile{file}}}
 		} else {
@@ -298,10 +294,6 @@ func (s *Service) WatchDesignFile(ctx context.Context, req *connect.Request[webv
 		}
 		if err := transport.Send(ctx, func() error { return stream.Send(reply) }); err != nil {
 			return err
-		}
-		// Keep the recorded pages visible if the runner cannot read a stylesheet.
-		if valueErr != nil {
-			return publicError(valueErr)
 		}
 		if !req.Msg.GetInspectFonts() || !file.GetExists() {
 			return nil
@@ -326,6 +318,16 @@ func (s *Service) WatchDesignFile(ctx context.Context, req *connect.Request[webv
 		}()
 		return nil
 	})
+}
+
+// shownDesign adds what the page reads from the machine. A stylesheet that the machine cannot read
+// leaves out the values, so the recorded pages stay visible and the watch stays open.
+func (s *Service) shownDesign(ctx context.Context, view designSnapshot) *webv1.DesignFile {
+	file := s.withFileStat(ctx, view)
+	if needsDesignValues(file) {
+		file.Values, _ = s.designValues(ctx, view.recorded, file)
+	}
+	return file
 }
 
 func (s *Service) withFileStat(ctx context.Context, view designSnapshot) *webv1.DesignFile {

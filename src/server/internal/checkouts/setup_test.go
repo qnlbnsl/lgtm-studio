@@ -25,6 +25,21 @@ const (
 	setupEdited = "2222222222222222222222222222222222222222"
 )
 
+// The stand-ins of what a setup writes and of the imports that recorded it.
+const (
+	appliedColumns = `setup_object text NOT NULL DEFAULT '',setup_commit text NOT NULL DEFAULT '',setup_design bigint NOT NULL DEFAULT 0,
+ setup_mockups bigint NOT NULL DEFAULT 0,setup_guide text NOT NULL DEFAULT ''`
+	newDesign  = "INSERT INTO design_file_revisions SELECT 'r',coalesce(max(revision),0)+1 FROM design_file_revisions"
+	newMockups = "INSERT INTO mockup_revisions SELECT 'repository:r',coalesce(max(revision),0)+1 FROM mockup_revisions"
+)
+
+var recordTables = []string{
+	`CREATE TABLE design_file_revisions(repository_id text,revision bigint)`,
+	`CREATE TABLE mockup_revisions(scope text,revision bigint)`,
+	`CREATE TABLE import_options(project_id text,verified_source text)`,
+	`CREATE TABLE import_design_checkouts(project_id text,revision bigint)`,
+}
+
 // setupFixture is a repository whose folder f, on machine m, holds a committed setup.
 type setupFixture struct {
 	*fixture
@@ -32,6 +47,8 @@ type setupFixture struct {
 	folders  map[string]*web.RepositoryInventory
 	contains []string
 	applied  []string
+	// recorded is the commit of the drawing and the mockups that an earlier version applied.
+	recorded string
 	fail     error
 	// full, when present, hears of each full scan before its answer.
 	full func()
@@ -64,9 +81,12 @@ func newSetupFixture(t *testing.T, db *store.Store) *setupFixture {
 		`CREATE TABLE projects(id text PRIMARY KEY,kind text,repository_id text,folder_id text,machine_id text,merge_target text,lead_agent_id text,
  import_status int,import_request_id text,archived boolean DEFAULT false,deleted boolean DEFAULT false)`,
 		`CREATE TABLE project_merges(project_id text PRIMARY KEY,state text)`,
-		`CREATE TABLE repository_imports(repository_id text PRIMARY KEY,state text,folder_id text,commit_id text NOT NULL DEFAULT '',setup_object text NOT NULL DEFAULT '')`,
-		`CREATE TABLE agents(id text PRIMARY KEY,state text)`,
+		`CREATE TABLE repository_imports(repository_id text PRIMARY KEY,state text,folder_id text,commit_id text NOT NULL DEFAULT '',` + appliedColumns + `)`,
+		`CREATE TABLE agents(id text PRIMARY KEY,state text,machine_id text)`,
+		`CREATE TABLE machines(id text PRIMARY KEY)`,
+		`INSERT INTO machines VALUES('m'),('m2')`,
 		`CREATE TABLE chat_read_ups(repository_id text PRIMARY KEY,body text)`,
+		recordTables[0], recordTables[1], recordTables[2], recordTables[3],
 		`INSERT INTO repositories(id,name,main_branch,remote) VALUES('r','Shop','main','')`,
 		`INSERT INTO repository_folders VALUES('f','r','m','/shop')`,
 	} {
@@ -83,20 +103,30 @@ func newSetupFixture(t *testing.T, db *store.Store) *setupFixture {
 		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		if base := scan.ContainsCommit; base != "" && !slices.Contains(f.contains, base) {
+		if base := scan.ContainsCommit; base != "" && base != f.folders[call.req.Call.CheckoutPath].Head && !slices.Contains(f.contains, base) {
 			return refusal(link.CallErrorKind_CALL_ERROR_KIND_CHANGED, "The base is missing.")(call)
 		}
 		inv := proto.CloneOf(f.folders[call.req.Call.CheckoutPath])
 		return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_RepositoryScan{RepositoryScan: inv}}}, nil
 	}
-	f.files.SetImportAssets(func(_ context.Context, _ *store.Tx, _, _, path, head, _ string, _ []string, _ []byte) error {
+	f.files.SetImportAssets(func(ctx context.Context, tx *store.Tx, repo, _, path, head, _ string, _ []string, _ []byte) error {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		if f.fail != nil {
 			return f.fail
 		}
 		f.applied = append(f.applied, path+" "+head[:1])
+		for _, sql := range []string{newDesign, newMockups} {
+			if _, err := tx.Exec(ctx, sql); err != nil {
+				return err
+			}
+		}
 		return nil
+	}, func(_ context.Context, _ *store.Tx, _, commit string) (design, mockups int64, err error) {
+		if commit == f.recorded {
+			return 1, 1, nil
+		}
+		return 0, 0, nil
 	})
 	return f
 }
@@ -178,6 +208,7 @@ func TestSetupIsAppliedAfterAFinishedImport(t *testing.T) {
 			t.Fatal("an unchanged setup wrote to the database", feed, now)
 		}
 
+		f.contains = []string{setupHead}
 		f.edit(func(inv *web.RepositoryInventory) { inv.SetupObject, inv.Summary = setupEdited, "The new shop." })
 		if got := f.read("f"); got.Commit != setupLater || got.Summary != "The new shop." {
 			t.Fatal(got)
@@ -208,7 +239,7 @@ func TestSetupWaitsForTheImportAndTheAgent(t *testing.T) {
 	eachStore(t, func(t *testing.T, f *setupFixture) {
 		f.finished()
 		f.exec("INSERT INTO projects(id,kind,repository_id,folder_id,machine_id,lead_agent_id) VALUES('own','repository','r','f','m','agent')")
-		f.exec("INSERT INTO agents VALUES('agent','idle')")
+		f.exec("INSERT INTO agents VALUES('agent','idle','m')")
 		for _, wait := range []struct{ name, begin, end string }{
 			{"an active import", "UPDATE projects SET import_status=1 WHERE id='import'", "UPDATE projects SET import_status=2 WHERE id='import'"},
 			{"a partial import", "UPDATE projects SET import_status=3 WHERE id='import'", "UPDATE projects SET import_status=2 WHERE id='import'"},
@@ -319,7 +350,7 @@ func TestSetupIsAppliedWithoutAPage(t *testing.T) {
 		f.folders["/shop"] = &web.RepositoryInventory{Head: setupLater, Branch: "main", SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}
 		f.finished()
 		f.exec("INSERT INTO projects(id,kind,repository_id,folder_id,machine_id,lead_agent_id) VALUES('own','repository','r','f','m','agent')")
-		f.exec("INSERT INTO agents VALUES('agent','working')")
+		f.exec("INSERT INTO agents VALUES('agent','working','m')")
 		ctx, stop := context.WithCancel(t.Context())
 		follower, err := store.StartFollower(ctx, f.db, nil)
 		if err != nil {
@@ -359,5 +390,195 @@ func TestSetupIsAppliedWithoutAPage(t *testing.T) {
 			time.Sleep(5 * time.Millisecond)
 		}
 		f.wantApplied("/shop a")
+	})
+}
+
+// What changed after the last application is newer than the setup, so the owner decides.
+func TestSetupKeepsNewerRecords(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]string{
+		"guide":   "UPDATE chat_read_ups SET body='Written by hand.'",
+		"design":  newDesign,
+		"mockups": newMockups,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, f *setupFixture) {
+				f.read("f")
+				f.exec(change)
+				f.contains = []string{setupHead}
+				f.edit(func(inv *web.RepositoryInventory) {
+					inv.Head, inv.SetupObject, inv.Summary = setupLater, setupEdited, "The new shop."
+				})
+				feed, scans := f.text("SELECT CAST(count(*) AS text) FROM feed"), len(f.machines.took())
+				if got := f.read("f"); got.State != "ready" || got.Commit != setupHead || got.SetupProblem != "" || !got.SavedSetupDiffers {
+					t.Fatal(got)
+				}
+				f.wantApplied("/shop a")
+				if now := f.text("SELECT CAST(count(*) AS text) FROM feed"); now != feed || len(f.machines.took()) != scans+1 {
+					t.Fatal("a setup that was left to the owner wrote or scanned the sources")
+				}
+				if _, err := f.files.RepositorySetup(t.Context(), keyed(f.fixture, &web.RepositorySetupRequest{Checkout: folderRef("f"), Action: "restore", Head: setupLater})); err != nil {
+					t.Fatal(err)
+				}
+				f.wantApplied("/shop a", "/shop b")
+				if got := f.read("f"); got.Commit != setupLater || got.SavedSetupDiffers {
+					t.Fatal(got)
+				}
+			})
+		})
+	}
+}
+
+// An import records its drawing and its guide before it delivers the setup that holds both.
+func TestSetupOfASecondImportIsApplied(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, f *setupFixture) {
+		f.read("f")
+		f.exec(`INSERT INTO projects(id,kind,repository_id,folder_id,machine_id,merge_target,lead_agent_id,import_status,import_request_id)
+ VALUES('import','import','r','f','m','main','lead',$1,'request')`, int32(web.ImportStatus_IMPORT_STATUS_COMPLETE))
+		source := strings.Repeat("9", 40)
+		f.exec(newDesign)
+		f.exec("INSERT INTO import_design_checkouts VALUES('import',2)")
+		f.exec("INSERT INTO import_options VALUES('import',$1)", source)
+		f.exec("UPDATE chat_read_ups SET body='The guide.'")
+		f.contains = []string{setupHead}
+		f.edit(func(inv *web.RepositoryInventory) {
+			inv.Head, inv.SetupObject, inv.Source, inv.RepositoryGuide = setupLater, setupEdited, source, "The guide."
+		})
+		if got := f.read("f"); got.Commit != setupLater || got.SavedSetupDiffers {
+			t.Fatal(got)
+		}
+		f.wantApplied("/shop a", "/shop b")
+	})
+}
+
+func TestSetupOfAnOlderBranchIsNotApplied(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, f *setupFixture) {
+		f.edit(func(inv *web.RepositoryInventory) { inv.Head, inv.SetupObject = setupLater, setupEdited })
+		f.read("f")
+		// An import that ended without a delivery removes the commit, and the applied setup stays newer.
+		for range 2 {
+			f.edit(func(inv *web.RepositoryInventory) { inv.Head, inv.SetupObject = setupHead, setupFile })
+			if got := f.read("f"); got.SetupProblem != "" || !got.SavedSetupDiffers {
+				t.Fatal(got)
+			}
+			f.wantApplied("/shop b")
+			f.exec("UPDATE repository_imports SET commit_id=''")
+		}
+	})
+}
+
+// The agent or the import starts between the read of the page and the write.
+func TestSetupChecksTheAgentAndTheImportAgain(t *testing.T) {
+	t.Parallel()
+	for name, sql := range map[string][2]string{
+		"agent":  {"UPDATE agents SET state='working' WHERE id='agent'", "UPDATE agents SET state='idle' WHERE id='agent'"},
+		"import": {"UPDATE projects SET import_status=1 WHERE id='import'", "UPDATE projects SET import_status=2 WHERE id='import'"},
+		"lead":   {"UPDATE agents SET state='starting' WHERE id='lead'", "UPDATE agents SET state='stopped' WHERE id='lead'"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, f *setupFixture) {
+				f.finished()
+				f.exec("INSERT INTO projects(id,kind,repository_id,folder_id,machine_id,lead_agent_id) VALUES('own','repository','r','f','m','agent')")
+				f.exec("INSERT INTO agents VALUES('agent','idle','m'),('lead','stopped','m2')")
+				var start sync.WaitGroup
+				f.full = func() {
+					f.full = nil
+					locked := make(chan struct{})
+					start.Go(func() {
+						if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+							machine := "m"
+							if name != "agent" {
+								machine = "m2"
+							}
+							if _, err := tx.Exec(ctx, "SELECT id FROM machines WHERE id=$1 FOR NO KEY UPDATE", machine); err != nil {
+								return err
+							}
+							_, err := tx.Exec(ctx, sql[0])
+							close(locked)
+							time.Sleep(200 * time.Millisecond)
+							return err
+						}); err != nil {
+							t.Error(err)
+						}
+					})
+					<-locked
+				}
+				if got := f.read("f"); got.Commit != "" || got.SetupProblem != "" {
+					t.Error(got)
+				}
+				start.Wait()
+				f.wantApplied()
+				if n := f.text("SELECT CAST(count(*) AS text) FROM chat_read_ups"); n != "0" {
+					t.Fatal("the refused setup kept a guide")
+				}
+				f.exec(sql[1])
+				f.read("f")
+				f.wantApplied("/shop a")
+			})
+		})
+	}
+}
+
+// Before migration 48 Studio did not record which setup it applied.
+func TestSetupOfAnEarlierVersion(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, f *setupFixture) {
+		f.finished()
+		f.exec("UPDATE repository_imports SET commit_id=$1", setupHead)
+		f.exec("INSERT INTO chat_read_ups VALUES('r','Written by hand.')")
+		f.exec(newDesign)
+		f.exec(newMockups)
+		f.recorded = setupHead
+
+		f.edit(func(inv *web.RepositoryInventory) { inv.Head = setupLater })
+		if got := f.read("f"); !got.SavedSetupDiffers || f.text("SELECT setup_object FROM repository_imports") != "" {
+			t.Fatal("a setup of another commit was adopted", got)
+		}
+		f.edit(func(inv *web.RepositoryInventory) { inv.Head = setupHead })
+		if got := f.read("f"); got.State != "ready" || got.Commit != setupHead || got.SavedSetupDiffers || got.SetupProblem != "" {
+			t.Fatal(got)
+		}
+		f.wantApplied()
+		if got := f.text("SELECT body FROM chat_read_ups"); got != "Written by hand." {
+			t.Fatal(got)
+		}
+		if got := f.text("SELECT setup_object FROM repository_imports"); got != setupFile {
+			t.Fatal(got)
+		}
+
+		// The guide that the owner wrote before the update stays newer than every later setup.
+		f.contains = []string{setupHead}
+		f.edit(func(inv *web.RepositoryInventory) { inv.Head, inv.SetupObject = setupLater, setupEdited })
+		if got := f.read("f"); !got.SavedSetupDiffers {
+			t.Fatal(got)
+		}
+		f.wantApplied()
+	})
+}
+
+// A local delivery records the commit of a setup that was never applied. Records of another origin
+// leave it to the owner instead of marking it as applied.
+func TestDeliveredSetupIsNotAdopted(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, f *setupFixture) {
+		f.finished()
+		f.exec("UPDATE repository_imports SET commit_id=$1", setupHead)
+		f.exec("INSERT INTO chat_read_ups VALUES('r','Written by hand.')")
+		if got := f.read("f"); !got.SavedSetupDiffers || got.SetupProblem != "" || f.text("SELECT setup_object FROM repository_imports") != "" {
+			t.Fatal(got)
+		}
+		// Nothing is newer than the delivery. A commit that follows it does not hide its screens.
+		f.exec("UPDATE chat_read_ups SET body='The shop.'")
+		f.edit(func(inv *web.RepositoryInventory) { inv.Head = setupLater })
+		if got := f.read("f"); !got.SavedSetupDiffers {
+			t.Fatal("a branch without the delivery was applied", got)
+		}
+		f.contains = []string{setupHead}
+		f.read("f")
+		f.wantApplied("/shop b")
 	})
 }

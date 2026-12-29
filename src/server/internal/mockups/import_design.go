@@ -46,7 +46,8 @@ JOIN projects p ON p.id=i.project_id WHERE p.repository_id=$1 AND i.revision=$2`
 	if project == "" && mock.record.Commit != d.Commit {
 		return rev, nil
 	}
-	if len(d.Flows) == 0 {
+	// A flow opens its page from the commit of the drawing.
+	if len(d.Flows) == 0 && mock.record.Commit == d.Commit {
 		for _, screen := range mock.record.Screens {
 			if !slices.ContainsFunc(screen.States, func(state *link.MockStateRecord) bool { return state.Path == screen.Path }) {
 				d.Flows = append(d.Flows, &link.DesignFlowRecord{Screen: screen.Name, Path: screen.Path})

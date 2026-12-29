@@ -1042,6 +1042,9 @@ message RepositorySetupResponse {
   // Why Studio could not apply the committed setup of this checkout by itself. The next read tries
   // again. Empty when nothing failed.
   string setup_problem = 133;
+  // The committed setup is not the applied one, and Studio left it to the owner, because the repository
+  // has newer records or because the checkout is not newer than the applied setup.
+  bool saved_setup_differs = 134;
 }
 
 // A product may occupy only one folder inside a scanner group.

@@ -106,7 +106,7 @@ function ImportPanel({ s, client, scan: { scope, folder, data, error, loading, r
     <p role="alert">{entry.reason}</p>
     <button type="button" class="btn" disabled={disabled} onClick={refresh}>{t('repository_import.import_panel.retry_scan')}</button>
   </div>;
-  const ready = data.state === 'ready' && !!data.commit;
+  const ready = data.state === 'ready' && !!data.commit && !data.savedSetupDiffers;
   const committed = data.state === 'committed';
   const running = !!busyAgent;
   const apply = async (action: string) => {
