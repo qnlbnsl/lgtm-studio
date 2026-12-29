@@ -158,6 +158,20 @@ ON CONFLICT (project_id,part) DO UPDATE SET state='working',worker_id=excluded.w
 		return agents.WorkerChange{Kind: agents.WorkerTurnEnded, Outcome: outcome}
 	}
 
+	explorer("paused", "dependencies")
+	exec("INSERT INTO project_stages(project_id,repository_id,phase_id,workflow_sha256) VALUES ('project','repo','define',$1)", make([]byte, 32))
+	exec("INSERT INTO project_pauses(project_id,team_id,paused_at) VALUES ('project','',transaction_timestamp())")
+	exec("UPDATE agents SET state='failed',active_turn=NULL,holds_folder=false,resume_mark='with_turn',failure_reason='paused' WHERE id='paused'")
+	for range 2 {
+		if err := teams.SettleDiscovery(t.Context(), db); err != nil {
+			t.Fatal(err)
+		}
+		if state := read("SELECT state FROM import_discovery WHERE worker_id='paused'"); state != "working" {
+			t.Fatalf("Discovery during pause or offline resume: %s", state)
+		}
+		exec("DELETE FROM project_pauses")
+	}
+	exec("DELETE FROM project_stages")
 	explorer("unreadable", "unreadable")
 	end("unreadable", agents.WorkerChange{Kind: agents.WorkerEnded, State: "failed", FailureReason: "account_unreadable"})
 	posts("unreadable", "1")

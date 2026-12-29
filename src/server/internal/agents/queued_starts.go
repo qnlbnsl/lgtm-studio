@@ -118,6 +118,9 @@ func (s *Service) StopFinished(ctx context.Context, tx *store.Tx, agentID, runID
 	if err != nil || target.startID == nil {
 		return "", err
 	}
+	if waits, err := awaitingPause(ctx, tx, agentID); err != nil || waits {
+		return "", err
+	}
 	if still, err := workflow.Finished(ctx, tx, runID, machine.ID, agentID); err != nil || len(still) == 0 {
 		return "", err
 	}

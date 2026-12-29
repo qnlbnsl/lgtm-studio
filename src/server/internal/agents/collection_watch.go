@@ -92,6 +92,7 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness,
        -- The last requested handoff and its state.
        coalesce(h.request_id, ''), ` + handoffState + `,
        coalesce(a.state = 'stopped' AND a.sign_in_renewal = 'stopping', false),
+       ` + pausePending("a") + `,
        a.state IN ('stopped', 'failed') AND coalesce(` + heldByPause("a") + `, false),
        coalesce(a.state = 'stopped' AND a.finished_start = a.start_id, false),
        CASE WHEN pk.import_request_id IS NOT NULL AND a.role='reviewer'
@@ -238,7 +239,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	var failure *string
 	var beforeStart bool
 	var started, lastOutput, lost *time.Time
-	var opensNewSession, folderFree, repositoryProject, archived bool
+	var underPause, opensNewSession, folderFree, repositoryProject, archived bool
 	var modelSelection []byte
 	var machine machines.Machine
 	var contextUsed, contextWindow *int64
@@ -254,7 +255,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		&role, &agent.StartedByAgentId, &agent.Task, &agent.AssignmentLabel, &agent.AssignmentSprintId, &agent.Branch, &agent.WorktreePath, &lost,
 		&repositoryProject, &archived, &agent.RequestedLevel, &agent.TeamId,
 		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt, &agent.SignInId, &machine.Isolation, &agent.RunMode, &agent.RunModeChange, &agent.RunModeChangeCause, &writerFence, &machine.Harnesses,
-		&agent.TerminalDialog, &dialogSince, &agent.HasUsageHeldMessages, &modelSelection, &agent.ChatId, &readOnly, &handoff.RequestId, &handoff.State, &agent.RenewingSignIn, &agent.Paused, &agent.Finished, &agent.ReviewTeamId, &agent.InstallingTool)
+		&agent.TerminalDialog, &dialogSince, &agent.HasUsageHeldMessages, &modelSelection, &agent.ChatId, &readOnly, &handoff.RequestId, &handoff.State, &agent.RenewingSignIn, &underPause, &agent.Paused, &agent.Finished, &agent.ReviewTeamId, &agent.InstallingTool)
 	if err != nil {
 		return nil, err
 	}
@@ -298,7 +299,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		// loadAgentContinuation adds. While a connection exists, its start gate counts: the runner's
 		// inventory has arrived and no unknown start waits.
 		agent.ResumeOpensNewSession = opensNewSession
-		agent.CanResume = !agent.HoldsFolder && !agent.Paused && folderFree && !archived &&
+		agent.CanResume = !agent.HoldsFolder && !underPause && !agent.Paused && folderFree && !archived &&
 			(agent.RunMode != modeInteractive || harnesssettings.Support(agent.Harness, machine.Harnesses) == webv1.InteractiveSupport_INTERACTIVE_SUPPORT_AVAILABLE)
 	}
 	agent.State = webv1.AgentState(webv1.AgentState_value["AGENT_STATE_"+strings.ToUpper(state)])

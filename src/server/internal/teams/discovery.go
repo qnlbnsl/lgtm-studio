@@ -12,7 +12,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
@@ -294,7 +293,7 @@ func unstartedParts(ctx context.Context, q workflow.Querier, lead, lock string) 
  WHERE p.lead_agent_id=$1 AND p.kind='import' AND s.phase_id='define' AND NOT p.deleted AND NOT p.archived
  AND EXISTS(SELECT 1 FROM import_discovery WHERE project_id=p.id AND part<>'architecture' AND state='pending')
  AND NOT EXISTS(SELECT 1 FROM import_discovery WHERE project_id=p.id AND part<>'architecture' AND state='working')
- AND NOT EXISTS(SELECT 1 FROM agents WHERE id=$1 AND state IN ('starting','working'))
+ AND NOT EXISTS(SELECT 1 FROM agents a WHERE a.id=$1 AND (a.state='working' OR `+agents.ContinuesAfterPause("a")+`))
  AND NOT EXISTS(SELECT 1 FROM agent_waiting_notices WHERE lead_id=$1)`+lock, lead).Scan(&project)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
@@ -331,9 +330,9 @@ func blockUnstarted(ctx context.Context, tx *store.Tx, lead, reason string) erro
 // whose last turn ended at a usage limit or without its sign-in goes on with that turn later. It writes
 // only for an import that has such a part.
 func SettleDiscovery(ctx context.Context, db *store.Store) error {
-	const abandoned = ` FROM import_discovery d JOIN projects p ON p.id=d.project_id JOIN project_stages s ON s.project_id=p.id
+	abandoned := ` FROM import_discovery d JOIN projects p ON p.id=d.project_id JOIN project_stages s ON s.project_id=p.id
  WHERE d.part<>'architecture' AND d.state='working' AND p.kind='import' AND s.phase_id='define' AND NOT p.deleted AND NOT p.archived
- AND NOT EXISTS(SELECT 1 FROM agents a WHERE a.id=d.worker_id AND a.state IN ('starting','working'))`
+ AND NOT EXISTS(SELECT 1 FROM agents a WHERE a.id=d.worker_id AND (a.state='working' OR ` + agents.ContinuesAfterPause("a") + `))`
 	type rest struct{ Lead, State string }
 	var workers []string
 	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
@@ -360,7 +359,7 @@ func SettleDiscovery(ctx context.Context, db *store.Store) error {
 	var resting []rest
 	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		rows, err := tx.Query(ctx, `SELECT a.id,a.state FROM projects p JOIN project_stages s ON s.project_id=p.id JOIN agents a ON a.id=p.lead_agent_id
- WHERE p.kind='import' AND s.phase_id='define' AND NOT p.deleted AND NOT p.archived AND a.state IN ('idle','failed','stopped') AND a.sign_in_renewal IS NULL AND NOT `+projects.PausedAgent("a")+`
+ WHERE p.kind='import' AND s.phase_id='define' AND NOT p.deleted AND NOT p.archived AND a.state IN ('idle','failed','stopped') AND a.sign_in_renewal IS NULL AND NOT `+agents.ContinuesAfterPause("a")+`
  AND EXISTS(SELECT 1 FROM import_discovery d WHERE d.project_id=p.id AND d.part<>'architecture' AND d.state='pending')
  AND NOT EXISTS(SELECT 1 FROM thread_items i WHERE i.agent_id=a.id AND i.turn=a.last_turn AND i.kind='note' AND i.note_kind IN ($1,$2))`,
 			int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_NO_USAGE_LEFT), int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_SIGNED_OUT))

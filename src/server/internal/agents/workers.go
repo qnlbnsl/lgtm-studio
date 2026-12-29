@@ -1342,7 +1342,7 @@ func workerBranchHeld(ctx context.Context, q machines.Querier, folderID, branch,
 	err := q.QueryRow(ctx, `
 SELECT coalesce(max(w.id), '') FROM agents w JOIN projects p ON p.id = w.project_id
 WHERE coalesce(w.checkout_folder_id, p.folder_id) = $1 AND w.branch = $2 AND w.id <> $3
-    AND (w.state NOT IN ('failed', 'stopped') OR w.holds_folder)`, folderID, branch, except).Scan(&holder)
+    AND (w.state NOT IN ('failed', 'stopped') OR w.holds_folder OR w.resume_mark IS NOT NULL)`, folderID, branch, except).Scan(&holder)
 	return holder, err
 }
 
@@ -1998,6 +1998,11 @@ const (
 // wakes it without asking for one. After a minute without a sign of it, it no longer counts, so an agent
 // that waits for a person or for its account cannot hold up the others until the recovery asks the owner. One that stopped or failed never counts.
 func importFull(ctx context.Context, tx *store.Tx, projectID string) (bool, error) {
+	// The stage is common to all runners. Serialize the count with new
+	// starts and resumes without upgrading the project's shared pause lock.
+	if _, err := tx.Exec(ctx, "SELECT project_id FROM project_stages WHERE project_id=$1 FOR UPDATE", projectID); err != nil {
+		return false, err
+	}
 	extras, err := projects.ImportExtras(ctx, tx, projectID)
 	if err != nil || extras == nil {
 		return false, err

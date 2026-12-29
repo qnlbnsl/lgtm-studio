@@ -36,8 +36,28 @@ func heldByPause(agent string) string {
 // ContinuesAfterPause is the SQL condition that the work of the agent with this alias waits: a pause covers
 // the agent, or the pause ended and the agent has not started again yet.
 func ContinuesAfterPause(agent string) string {
-	return "(" + projects.PausedAgent(agent) + " OR " + agent + ".state = 'starting' OR " + agent + ".failure_reason = '" + pausedReason + "' AND " + agent + ".resume_mark IS NOT NULL" +
+	return "(" + agent + ".state = 'starting' OR " + pausePending(agent) + ")"
+}
+
+// pausePending covers the pause itself, its outstanding stop and a resume waiting for a place.
+func pausePending(agent string) string {
+	return "(" + projects.PausedAgent(agent) + " OR " + pauseContinuation(agent) + ")"
+}
+
+// pauseContinuation identifies only the agents the pause itself stops.
+func pauseContinuation(agent string) string {
+	return "(coalesce(" + agent + ".failure_reason = '" + pausedReason + "',false) AND " + agent + ".resume_mark IS NOT NULL" +
 		" OR EXISTS (SELECT 1 FROM agent_stop_intents stop WHERE stop.machine_id = " + agent + ".machine_id AND stop.agent_id = " + agent + ".id AND stop.start_id = " + agent + ".start_id AND stop.owner_requested_by = '" + stopOwnerPaused + "'))"
+}
+
+func awaitingPause(ctx context.Context, tx *store.Tx, id string) (bool, error) {
+	return matchesPause(ctx, tx, id, pausePending("a"))
+}
+
+func matchesPause(ctx context.Context, tx *store.Tx, id, condition string) (bool, error) {
+	var waits bool
+	err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM agents a WHERE a.id=$1 AND "+condition+")", id).Scan(&waits)
+	return waits, err
 }
 
 // PauseAgents stops every agent that the pause of the project, or of one team, covers. The caller has
@@ -297,6 +317,12 @@ func (i *stopIntent) paused() bool {
 	return i != nil && i.ownerRequestedBy != nil && *i.ownerRequestedBy == stopOwnerPaused
 }
 
+// PauseStopping distinguishes an outstanding pause from a permanent stop.
+func PauseStopping(ctx context.Context, tx *store.Tx, machine, agent, start string) (bool, error) {
+	i, err := readStopIntent(ctx, tx, machine, agent, start)
+	return i.paused(), err
+}
+
 // endsPaused reports whether a start that failed under the stop of a pause would have gone on without it.
 func endsPaused(reason string) bool {
 	switch reason {
@@ -310,12 +336,27 @@ func endsPaused(reason string) bool {
 func (s *Service) stopPausedAgent(ctx context.Context, tx *store.Tx, agentID string) (bool, error) {
 	var turn int64
 	var held bool
-	err := tx.QueryRow(ctx, "SELECT last_turn, holds_folder FROM agents a WHERE id = $1 AND resume_mark IS NOT NULL AND "+projects.PausedAgent("a"), agentID).Scan(&turn, &held)
+	err := tx.QueryRow(ctx, "SELECT last_turn, holds_folder FROM agents a WHERE id = $1 AND resume_mark IS NOT NULL AND "+pausePending("a"), agentID).Scan(&turn, &held)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
+	if !held {
+		if err := releasePauseHold(ctx, tx, agentID); err != nil {
+			return true, err
+		}
+	}
 	return true, s.finishLeadState(ctx, tx, agentID, "stopped", "", false, held, turn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED, "")
+}
+
+// releasePauseHold removes only the reservation of the stopped start. The
+// resume takes its new hold in this same write, or rolls the release back.
+func releasePauseHold(ctx context.Context, tx *store.Tx, agent string) error {
+	tag, err := tx.Exec(ctx, `DELETE FROM folder_holds WHERE agent_id=$1 AND start_id=(SELECT start_id FROM agents WHERE id=$1 AND NOT holds_folder AND failure_reason='paused')`, agent)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return recordLeadFolderNeighbours(ctx, tx, agent)
 }

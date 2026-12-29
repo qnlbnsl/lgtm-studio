@@ -276,6 +276,21 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	} else if paused {
 		return 0, projects.ErrPaused
 	}
+	if lead.failureReason == pausedReason {
+		if err := s.checkMachineCapacity(ctx, tx, machineID); err != nil {
+			return 0, err
+		}
+		if importWorker && pooledRole(role) {
+			if full, err := importFull(ctx, tx, lead.projectID); err != nil {
+				return 0, err
+			} else if full {
+				return 0, errChatCapacity
+			}
+		}
+		if err := releasePauseHold(ctx, tx, agentID); err != nil {
+			return 0, err
+		}
+	}
 	// A restart can arrive after the owner reopened Define or a worker
 	// released its task. Recheck the assignment before issuing a new start.
 	if importWorker && chatID == "" {
@@ -283,7 +298,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		if err != nil {
 			return 0, err
 		}
-		if allowed && (role == "builder" || role == "test_writer") {
+		if allowed && (role == "builder" || role == "test_writer") && !(lead.failureReason == pausedReason && req.automatic && req.withoutTurn) {
 			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tasks WHERE project_id=$1 AND holder_agent_id=$2)", lead.projectID, agentID).Scan(&allowed); err != nil {
 				return 0, err
 			}
@@ -804,6 +819,9 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 		if err := tx.QueryRow(ctx, "SELECT started_by_agent_id FROM agents WHERE id=$1", agentID).Scan(&parent); err != nil {
 			return 0, err
 		}
+		if err := board.ReopenMemberTeam(ctx, tx, agentID); err != nil {
+			return 0, err
+		}
 		_, label, _ := workerRole(agentRoles[role])
 		next, e := workerLabel(ctx, tx, lead.projectID, parent, role, label, name)
 		if e != nil {
@@ -992,7 +1010,7 @@ func (s *Service) startWaitingAgents(ctx context.Context, tx *store.Tx, machineI
 		return nil
 	}
 	rows, err := tx.Query(ctx, `
-SELECT id, resume_mark FROM agents WHERE machine_id = $1 AND resume_mark IS NOT NULL AND NOT holds_folder
+SELECT id, resume_mark, coalesce(failure_reason='paused',false) FROM agents WHERE machine_id = $1 AND resume_mark IS NOT NULL AND NOT holds_folder
     AND NOT `+projects.PausedAgent("agents")+`
 ORDER BY role <> 'lead', id`, machineID)
 	if err != nil {
@@ -1000,6 +1018,7 @@ ORDER BY role <> 'lead', id`, machineID)
 	}
 	type markedAgent struct {
 		ID, Mark string
+		Paused   bool
 	}
 	marked, err := pgx.CollectRows(rows, pgx.RowToStructByPos[markedAgent])
 	if err != nil {
@@ -1033,6 +1052,12 @@ ORDER BY role <> 'lead', id`, machineID)
 			if _, err := tx.Exec(ctx, "RELEASE SAVEPOINT automatic_resume"); err != nil {
 				return err
 			}
+		case agent.Paused && (errors.Is(err, errChatCapacity) || errors.Is(err, projects.ErrPaused)):
+			// The sweep retries marked agents when room opens, also after a restart.
+			if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT automatic_resume"); err != nil {
+				return err
+			}
+			continue
 		case errors.Is(err, errResumeNotReady):
 			// The start gate is closed for the whole machine, so every mark waits.
 			_, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT automatic_resume")
@@ -1111,6 +1136,9 @@ func automaticResumeRefused(err error) bool {
 func (s *Service) refuseAutomaticResume(ctx context.Context, tx *store.Tx, agentID string, refusal error) error {
 	var state, reason, machineID string
 	var lastTurn int64
+	if err := releasePauseHold(ctx, tx, agentID); err != nil {
+		return err
+	}
 	var restartReason *string
 	archived := errors.Is(refusal, errResumeArchived)
 	if errors.Is(refusal, selection.ErrLevelNotOffered) {

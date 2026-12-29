@@ -2,13 +2,18 @@ package teams_test
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 
+	"connectrpc.com/connect"
+
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow/workflowtest"
 )
@@ -47,7 +52,32 @@ VALUES ($1, 'p1', $2, 'Second', 'lead', 'claude', 'working')`, second, testMachi
 		if again := ask(testLead, "0190a000-0000-7000-8000-0000000000c3"); again != first {
 			t.Error("The same agent waits twice for one start.")
 		}
+		// A request and a queued retry both cross the lead's pause stop.
+		workflowtest.Exec(t, db, "ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false")
+		workflowtest.Exec(t, db, "INSERT INTO project_pauses(project_id,team_id,paused_at) VALUES ('p1','',transaction_timestamp())")
+		workflowtest.Exec(t, db, `CREATE TABLE agent_stop_intents(machine_id text, agent_id text, start_id text, owner_requested_by text,
+            requested_at timestamptz, unknown_start boolean, command_id text, keep_checkout boolean)`)
+		workflowtest.Exec(t, db, `INSERT INTO agent_stop_intents VALUES ($1,$2,$3,'paused',transaction_timestamp(),false,NULL,true)`, testMachine, testLead, testStart)
+		f.part.Stopping = agents.Stopping
+		if again := ask(testLead, "0190a000-0000-7000-8000-0000000000c4"); again != first {
+			t.Fatal("The request that arrived during the pause lost its place.")
+		}
+		workflowtest.Exec(t, db, `INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id, harness, state)
+VALUES ($1, 'p1', $2, 'Builder', 'builder', $3, 'claude', 'idle')`, testWorker, testMachine, testLead)
+		assignment := boardCall(testLead, "0190a000-0000-7000-8000-0000000000c5", &linkv1.AssignTaskRequest{TaskId: "build", WorkerId: testWorker})
+		if reply, err := f.call(t, assignment); connect.CodeOf(err) != connect.CodeUnavailable || !errors.Is(err, projects.ErrPaused) {
+			t.Fatalf("The paused assignment should wait for retry: %v %v", reply, err)
+		}
 		if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			waiting, err := workflow.Waiting(ctx, tx, "")
+			if err != nil {
+				return err
+			}
+
+			reason, alone, err := teams.TryWaitingStart(f.part, ctx, tx, nil, waiting[0])
+			if err != nil || !alone || reason != projects.ErrPaused.Error() {
+				t.Fatalf("Waiting start during pause: %v %v %v", reason, alone, err)
+			}
 			if err := flows.CancelAsked(ctx, tx, testLead); err != nil {
 				return err
 			}
