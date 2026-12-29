@@ -8,7 +8,7 @@ No entry is ever deleted.
 ## How this file is kept
 
 A new entry takes the next number after the highest number in this file and in `issues-closed.md` together.
-The highest number in use on 2026-12-28 was 2795.
+The highest number in use on 2026-12-28 was 2796.
 The entries are in number order.
 An entry stays in this file while it is open, while it waits for the owner, or while its fix is not verified.
 An entry is moved to `issues-closed.md` in a cleanup pass, after its text says where it was fixed.
@@ -59,7 +59,7 @@ There is no such entry.
 - 2741, teams and board: A stall is shown to the owner as a question, again and again.
 - 2756, import: A paused import and finished work are reported as stalled or stopped.
 
-### P2: 105 entries
+### P2: 106 entries
 
 - Agents: 1915, 1928, 1935, 2022, 2023, 2026, 2027, 2067, 2088, 2177, 2195, 2518, 2557, 2602, 2699, 2784.
 - Architecture: 2615.
@@ -80,7 +80,7 @@ There is no such entry.
 - Tests and actions: 2032, 2127, 2287, 2562, 2573, 2576, 2578.
 - Usage: 2076, 2538.
 - Voice: 2381, 2471.
-- Website: 1902, 1923, 2526, 2592.
+- Website: 1902, 1923, 2526, 2592, 2796.
 - Workflows: 1956, 1957, 1966.
 
 ### P3: 220 entries
@@ -4396,3 +4396,15 @@ The import itself does not finish early.
 What must hold: the row shows "Done" only when nothing is left to do for it.
 Every deployment mode behaves in the same way.
 Where: `progress-model.ts` of the Import step in `src/client/ui/`.
+
+## 2796. A click on a team in the side bar does not open its lead
+
+Priority: P2. Area: website.
+Found by the owner on 2026-12-28. State: open.
+A person has to click twice on a team in the side bar before the chat of its lead opens.
+What must hold: one click on a team opens the chat of its lead.
+The arrow beside the team still folds and unfolds its agents.
+The cause is not found yet.
+The code already gives the row a link to the lead, so the first step is to repeat the fault in a browser, on an open and on a folded team.
+Every deployment mode behaves in the same way.
+Where: `TreeRow` and `ProjectTree` in `src/client/ui/src/app.tsx`.
