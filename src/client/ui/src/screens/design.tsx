@@ -141,7 +141,8 @@ export function ServerDesignFrame({ place, page, flow, title, width = '100%', he
   const frame = useRef<HTMLIFrameElement>(null);
   const [arrived, setArrived] = useState(false);
   useEffect(() => {
-    if (!url || loaded) return;
+    // Listen before the frame exists, because a fast page reports its drawing before a later listener hears it.
+    if (loaded) return;
     const painted = (e: MessageEvent) => {
       if (e.source === frame.current?.contentWindow && e.data === 'lgtm-frame-painted') setLoaded(true);
     };
