@@ -1,0 +1,1 @@
+import{t as e}from"./chunk-preload-helper.js";import{prepare as t,website as n}from"../shared/runtime.js";t(`light`,`/machines`);var{startMachines:r}=await e(async()=>{let{startMachines:e}=await import(`./chunk-start-machines.js`);return{startMachines:e}},[],import.meta.url);await n(r(`start-late`));

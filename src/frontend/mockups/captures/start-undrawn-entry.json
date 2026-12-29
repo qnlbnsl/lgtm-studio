@@ -1,0 +1,1076 @@
+[
+  {
+    "component": "shared-button",
+    "control": "button",
+    "reason": "The disabled primary button includes a loader-circle and has no matching master.",
+    "places": [
+      {
+        "selector": ".gs-card .btn.primary",
+        "states": [
+          "start-welcome/starting"
+        ]
+      },
+      {
+        "selector": ".auth-form button[type=submit]",
+        "states": [
+          "start-connect/connecting"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-field",
+    "control": "bare input",
+    "reason": "The invalid input has an error border absent from the published mono input master.",
+    "places": [
+      {
+        "selector": "#gs-clone-name",
+        "states": [
+          "start-setup-repositories/name-error"
+        ],
+        "visible_text": ".."
+      }
+    ]
+  },
+  {
+    "component": "shared-field",
+    "control": "password field with visibility button",
+    "reason": "The field master includes a label and one control; this placement is a bare control or has additional structure or a mono variant.",
+    "places": [
+      {
+        "selector": "#login-password",
+        "states": [
+          "start-sign-in/default",
+          "start-sign-in/busy",
+          "start-sign-in/rejected",
+          "start-sign-in/expired",
+          "start-sign-in/unavailable",
+          "start-sign-in/caps-lock",
+          "start-sign-in/sign-out-unconfirmed"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "button",
+    "reason": "The button has the unpublished disabled primary combination, or a loader-circle or refresh-cw icon.",
+    "places": [
+      {
+        "selector": ".auth-form > button",
+        "states": [
+          "start-sign-in/default",
+          "start-sign-in/busy",
+          "start-sign-in/rejected",
+          "start-sign-in/expired",
+          "start-sign-in/unavailable",
+          "start-sign-in/sign-out-unconfirmed"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "icon button: eye",
+    "reason": "The eye icon has no shared-icon-button state.",
+    "places": [
+      {
+        "selector": ".auth-pass .icon-btn",
+        "states": [
+          "start-sign-in/default",
+          "start-sign-in/busy",
+          "start-sign-in/rejected",
+          "start-sign-in/expired",
+          "start-sign-in/unavailable",
+          "start-sign-in/caps-lock",
+          "start-sign-in/sign-out-unconfirmed"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-empty",
+    "control": "empty state",
+    "reason": "The icon or linked or error children differ from the empty master.",
+    "places": [
+      {
+        "selector": ".auth .empty",
+        "states": [
+          "start-loading/records-failed"
+        ]
+      },
+      {
+        "selector": ".view-body .empty",
+        "states": [
+          "global-not-found/default",
+          "global-not-found/project"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-menu",
+    "control": "bell",
+    "reason": "The bell includes a count with padding 4 instead of 5 px, height 16 instead of 18 px, and a ring of 2 px. Neither the bell nor its count can be placed.",
+    "places": [
+      {
+        "selector": ".topbar .bell",
+        "states": [
+          "global-not-found/default",
+          "global-not-found/project"
+        ],
+        "count": "2",
+        "tone": "warn"
+      }
+    ]
+  },
+  {
+    "component": "shared-menu",
+    "control": "connection trigger",
+    "reason": "The live trigger has a dot and a label.",
+    "places": [
+      {
+        "selector": ".live",
+        "states": [
+          "global-not-found/default",
+          "global-not-found/project",
+          "settings-models/default",
+          "settings-models/loading",
+          "settings-models/error",
+          "settings-models/changed-elsewhere",
+          "settings-models/compare-dialog",
+          "settings-models/reset-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "button",
+    "reason": "The Back button has an arrow-left beside its text.",
+    "places": [
+      {
+        "selector": ".gs-foot .ghost:first-child",
+        "states": [
+          "start-setup-agents/default",
+          "start-setup-agents/none-signed-in",
+          "start-setup-agents/registry-error",
+          "start-setup-agents/machine-approving",
+          "start-setup-agents/approval-failed",
+          "start-setup-agents/sign-in-dialog",
+          "start-setup-repositories/default",
+          "start-setup-repositories/github-signed-out",
+          "start-setup-repositories/github-code",
+          "start-setup-repositories/github-list",
+          "start-setup-repositories/github-failed",
+          "start-setup-repositories/link",
+          "start-setup-repositories/name-error",
+          "start-setup-done/default",
+          "start-setup-done/failed"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "button",
+    "reason": "The disabled small ghost button has a plus beside its text.",
+    "places": [
+      {
+        "selector": ".gs-agents-foot .btn",
+        "states": [
+          "start-setup-agents/default",
+          "start-setup-agents/none-signed-in",
+          "start-setup-agents/machine-approving",
+          "start-setup-agents/approval-failed",
+          "start-setup-agents/sign-in-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-dialog",
+    "control": "dialog",
+    "reason": "The dialog body and its children differ from the published master.",
+    "places": [
+      {
+        "selector": "[role=dialog]",
+        "states": [
+          "start-setup-agents/sign-in-dialog",
+          "settings-models/compare-dialog",
+          "settings-models/reset-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-segmented",
+    "control": "segmented control",
+    "reason": "The page has three choices with counts; the master has two text choices.",
+    "places": [
+      {
+        "selector": ".model-filters",
+        "states": [
+          "start-setup-models/default",
+          "start-setup-models/loading",
+          "start-setup-models/error",
+          "settings-models/default",
+          "settings-models/loading",
+          "settings-models/error",
+          "settings-models/changed-elsewhere",
+          "settings-models/compare-dialog",
+          "settings-models/reset-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-checkbox",
+    "control": "checkbox",
+    "reason": "The page uses the model-check label and styling, not the check label of the master.",
+    "places": [
+      {
+        "selector": ".model-matrix-options input[type=checkbox]",
+        "states": [
+          "start-setup-models/default",
+          "start-setup-models/loading",
+          "start-setup-models/error",
+          "settings-models/default",
+          "settings-models/loading",
+          "settings-models/error",
+          "settings-models/changed-elsewhere",
+          "settings-models/compare-dialog",
+          "settings-models/reset-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(1 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(2 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(3 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(4 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(5 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(6 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(7 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(8 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(9 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(10 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(11 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(12 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(13 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(14 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(15 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(16 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(17 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(18 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(19 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(20 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(21 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(22 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(23 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(24 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(25 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(26 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(27 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(28 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(29 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(30 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(31 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(32 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(33 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(34 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .model-comparison:nth-child(35 of .model-comparison) > label.model-check > input[type=checkbox]",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "button",
+    "reason": "The disabled ghost combination has no published master.",
+    "places": [
+      {
+        "selector": ".model-save-actions .ghost",
+        "states": [
+          "start-setup-models/default",
+          "start-setup-models/loading",
+          "start-setup-models/error",
+          "settings-models/default",
+          "settings-models/loading",
+          "settings-models/error",
+          "settings-models/compare-dialog",
+          "settings-models/reset-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "button",
+    "reason": "The disabled primary combination has no published master.",
+    "places": [
+      {
+        "selector": ".gs-foot .primary",
+        "states": [
+          "start-setup-repositories/default",
+          "start-setup-repositories/github-signed-out",
+          "start-setup-repositories/github-code",
+          "start-setup-repositories/github-list",
+          "start-setup-repositories/github-failed",
+          "start-setup-repositories/link",
+          "start-setup-repositories/name-error"
+        ]
+      },
+      {
+        "selector": ".model-save-actions .primary",
+        "states": [
+          "settings-models/default",
+          "settings-models/changed-elsewhere",
+          "settings-models/compare-dialog",
+          "settings-models/reset-dialog"
+        ]
+      },
+      {
+        "selector": "[role=dialog] .primary",
+        "states": [
+          "settings-models/compare-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "button",
+    "reason": "The button includes an icon beside its text, which the text-only master cannot override.",
+    "places": [
+      {
+        "selector": ".gs-pick-foot .btn",
+        "states": [
+          "start-setup-repositories/default"
+        ]
+      },
+      {
+        "selector": "#gs-panel-github .gs-pick-foot .btn:last-child",
+        "states": [
+          "start-setup-repositories/github-code"
+        ]
+      },
+      {
+        "selector": ".gs-access .btn",
+        "states": [
+          "start-setup-repositories/github-list"
+        ]
+      },
+      {
+        "selector": "#gs-panel-link .btn",
+        "states": [
+          "start-setup-repositories/link",
+          "start-setup-repositories/name-error"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "button",
+    "reason": "The disabled small combination has no published master.",
+    "places": [
+      {
+        "selector": ".model-filter-bar > .btn",
+        "states": [
+          "settings-models/loading",
+          "settings-models/error"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "icon button: table-2",
+    "reason": "The side-label control inherits font-size 11 instead of 13 px and font-weight 600 instead of 400.",
+    "places": [
+      {
+        "selector": ".side-label a[aria-label=\"All projects\"]",
+        "states": [
+          "global-not-found/default",
+          "global-not-found/project",
+          "settings-models/default",
+          "settings-models/loading",
+          "settings-models/error",
+          "settings-models/changed-elsewhere",
+          "settings-models/compare-dialog",
+          "settings-models/reset-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "icon button: filter",
+    "reason": "The side-label control inherits font-size 11 instead of 13 px and font-weight 600 instead of 400.",
+    "places": [
+      {
+        "selector": ".side-label button[aria-label=\"Only projects needing you\"]",
+        "states": [
+          "global-not-found/default",
+          "global-not-found/project",
+          "settings-models/default",
+          "settings-models/loading",
+          "settings-models/error",
+          "settings-models/changed-elsewhere",
+          "settings-models/compare-dialog",
+          "settings-models/reset-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "icon button: plus",
+    "reason": "The side-label control inherits font-size 11 instead of 13 px and font-weight 600 instead of 400.",
+    "places": [
+      {
+        "selector": ".side-label button[aria-label=\"Add a repository\"]",
+        "states": [
+          "global-not-found/default",
+          "global-not-found/project",
+          "settings-models/default",
+          "settings-models/loading",
+          "settings-models/error",
+          "settings-models/changed-elsewhere",
+          "settings-models/compare-dialog",
+          "settings-models/reset-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-field",
+    "control": "bare select",
+    "reason": "The sort select has no surrounding field label and cannot use the field master.",
+    "places": [
+      {
+        "selector": ".agent-filters select",
+        "visible_text": "Name",
+        "states": [
+          "start-setup-agents/default",
+          "start-setup-agents/none-signed-in",
+          "start-setup-agents/machine-approving",
+          "start-setup-agents/approval-failed",
+          "start-setup-agents/sign-in-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-segmented",
+    "control": "repository source tabs",
+    "reason": "The page has three choices with icons and tab semantics rather than two text choices.",
+    "places": [
+      {
+        "selector": ".gs-seg[role=tablist]",
+        "states": [
+          "start-setup-repositories/default",
+          "start-setup-repositories/github-signed-out",
+          "start-setup-repositories/github-code",
+          "start-setup-repositories/github-list",
+          "start-setup-repositories/github-failed",
+          "start-setup-repositories/link",
+          "start-setup-repositories/name-error"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "button",
+    "reason": "The Skip setup button has muted text colour and left alignment, unlike the published small ghost master.",
+    "places": [
+      {
+        "selector": ".gs-rail-foot .btn",
+        "states": [
+          "start-setup-agents/default",
+          "start-setup-agents/none-signed-in",
+          "start-setup-agents/registry-error",
+          "start-setup-agents/machine-approving",
+          "start-setup-agents/approval-failed",
+          "start-setup-agents/sign-in-dialog",
+          "start-setup-models/default",
+          "start-setup-models/loading",
+          "start-setup-models/error",
+          "start-setup-repositories/default",
+          "start-setup-repositories/github-signed-out",
+          "start-setup-repositories/github-code",
+          "start-setup-repositories/github-list",
+          "start-setup-repositories/github-failed",
+          "start-setup-repositories/link",
+          "start-setup-repositories/name-error",
+          "start-setup-done/default",
+          "start-setup-done/adding",
+          "start-setup-done/failed"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "button with plus and text",
+    "reason": "The plus beside the label is an unnamed child of a small button; the text-only master cannot preserve it.",
+    "places": [
+      {
+        "selector": ".gs-row:nth-child(1) .btn",
+        "states": [
+          "start-setup-agents/default",
+          "start-setup-agents/none-signed-in",
+          "start-setup-agents/machine-approving",
+          "start-setup-agents/approval-failed",
+          "start-setup-agents/sign-in-dialog"
+        ]
+      },
+      {
+        "selector": ".gs-row:nth-child(4) .btn",
+        "states": [
+          "start-setup-agents/default",
+          "start-setup-agents/none-signed-in",
+          "start-setup-agents/machine-approving",
+          "start-setup-agents/approval-failed",
+          "start-setup-agents/sign-in-dialog"
+        ]
+      },
+      {
+        "selector": ".gs-row:nth-child(5) .btn",
+        "states": [
+          "start-setup-agents/default",
+          "start-setup-agents/none-signed-in",
+          "start-setup-agents/machine-approving",
+          "start-setup-agents/approval-failed",
+          "start-setup-agents/sign-in-dialog"
+        ]
+      },
+      {
+        "selector": ".gs-row:nth-child(2) .btn",
+        "states": [
+          "start-setup-agents/default",
+          "start-setup-agents/sign-in-dialog",
+          "start-setup-agents/machine-approving",
+          "start-setup-agents/approval-failed"
+        ]
+      },
+      {
+        "selector": ".gs-row:nth-child(3) .btn",
+        "states": [
+          "start-setup-agents/default",
+          "start-setup-agents/sign-in-dialog",
+          "start-setup-agents/machine-approving",
+          "start-setup-agents/approval-failed"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-segmented",
+    "control": "GitHub account picker",
+    "reason": "The account picker has one radio choice and its own gs-seg flat styling, unlike the two-choice segmented master.",
+    "places": [
+      {
+        "selector": "#gs-panel-github .gs-seg.flat[role=radiogroup]",
+        "states": [
+          "start-setup-repositories/github-list"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "unmatched placement",
+    "reason": "The setup button has radius 8 instead of 5 px and side padding 14 instead of 10 px.",
+    "places": [
+      {
+        "selector": ".gs-card .btn.primary",
+        "states": [
+          "start-welcome/default",
+          "start-welcome/error"
+        ]
+      },
+      {
+        "selector": ".gs-card:last-child .btn",
+        "states": [
+          "start-welcome/default",
+          "start-welcome/starting",
+          "start-welcome/error"
+        ]
+      },
+      {
+        "selector": ".gs-card:nth-child(2) .btn",
+        "states": [
+          "start-welcome/default",
+          "start-welcome/starting",
+          "start-welcome/error"
+        ]
+      },
+      {
+        "selector": ".gs-foot .primary",
+        "states": [
+          "start-setup-agents/default",
+          "start-setup-agents/none-signed-in",
+          "start-setup-agents/registry-error",
+          "start-setup-agents/machine-approving",
+          "start-setup-agents/approval-failed",
+          "start-setup-agents/sign-in-dialog",
+          "start-setup-done/failed"
+        ]
+      },
+      {
+        "selector": ".gs-foot button:nth-of-type(2)",
+        "states": [
+          "start-setup-agents/none-signed-in",
+          "start-setup-agents/machine-approving",
+          "start-setup-agents/approval-failed",
+          "start-setup-repositories/default",
+          "start-setup-repositories/github-signed-out",
+          "start-setup-repositories/github-code",
+          "start-setup-repositories/github-list",
+          "start-setup-repositories/github-failed",
+          "start-setup-repositories/link",
+          "start-setup-repositories/name-error",
+          "start-setup-done/failed"
+        ]
+      },
+      {
+        "selector": ".gs-foot .ghost:last-child",
+        "states": [
+          "start-setup-done/default",
+          "start-setup-done/adding"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "unmatched placement",
+    "reason": "The large submit button has side padding 16 instead of 10 px.",
+    "places": [
+      {
+        "selector": ".auth-form button[type=submit]",
+        "states": [
+          "start-connect/default",
+          "start-connect/error",
+          "start-connect/desktop",
+          "start-connect/fixed-error"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-count",
+    "control": "unmatched placement",
+    "reason": "The bell count has padding 4 instead of 5 px, height 16 instead of 18 px, and a ring of 2 px. Neither the bell nor its count can be placed.",
+    "places": [
+      {
+        "selector": ".topbar .bell .count",
+        "states": [
+          "global-not-found/default",
+          "global-not-found/project"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "unmatched placement",
+    "reason": "The GitHub button has side padding 10 instead of 8 px.",
+    "places": [
+      {
+        "selector": "#gs-panel-github .gs-row .btn",
+        "states": [
+          "start-setup-repositories/github-signed-out",
+          "start-setup-repositories/github-failed"
+        ]
+      },
+      {
+        "selector": "#gs-panel-github .gs-pick-foot .btn:first-child",
+        "states": [
+          "start-setup-repositories/github-code"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-kbd",
+    "control": "sidebar keyboard labels",
+    "reason": "The sidebar label inherits font-weight 500 from .nav-item; the master has font-weight 400. base.css:49 sets no weight.",
+    "places": [
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "global-not-found/default"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "global-not-found/default"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "global-not-found/project"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "global-not-found/project"
+        ],
+        "text": "Ctrl `"
+      }
+    ]
+  },
+  {
+    "component": "shared-kbd",
+    "control": "sidebar keyboard labels",
+    "reason": "The sidebar label inherits font-weight 500 from .nav-item; the master has font-weight 400. base.css:49 sets no weight.",
+    "places": [
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-models/default"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-models/default"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-models/loading"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-models/loading"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-models/error"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-models/error"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-models/changed-elsewhere"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-models/changed-elsewhere"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-models/compare-dialog"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-models/compare-dialog"
+        ],
+        "text": "Ctrl `"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(2) kbd",
+        "states": [
+          "settings-models/reset-dialog"
+        ],
+        "text": "Ctrl K"
+      },
+      {
+        "selector": ".side-top .nav-item:nth-child(3) kbd",
+        "states": [
+          "settings-models/reset-dialog"
+        ],
+        "text": "Ctrl `"
+      }
+    ]
+  },
+  {
+    "component": "shared-input",
+    "control": "unmatched placement",
+    "reason": "Connecting is disabled with mono typography and auth-specific raised background. The published normal mono master does not cover this state.",
+    "places": [
+      {
+        "selector": "#server-address",
+        "states": [
+          "start-connect/connecting"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-button",
+    "control": "large submit button",
+    "reason": "The large submit button has side padding 16 instead of 10 px.",
+    "places": [
+      {
+        "selector": ".auth-form > button",
+        "states": [
+          "start-sign-in/caps-lock"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-input",
+    "control": "focused server input",
+    "reason": "The automatically focused server input has a focus ring and focus-colored border; base.css gives input:focus-visible a 3 px focus box shadow. The shared-input mono-placeholder master is unfocused.",
+    "places": [
+      {
+        "selector": "#server-address",
+        "states": [
+          "start-connect/default"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-icon-button",
+    "control": "focused dialog Close button",
+    "reason": "The automatically focused Close button has a solid 2 px focus outline in rgb(29, 104, 67); the unfocused shared-icon-button x master has no outline.",
+    "places": [
+      {
+        "selector": "[role=dialog] button[aria-label=Close]",
+        "states": [
+          "start-setup-agents/sign-in-dialog",
+          "settings-models/compare-dialog",
+          "settings-models/reset-dialog"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-input",
+    "control": "GitHub search input",
+    "reason": "The GitHub search input has padding-right 54 instead of the shared-input master 10 px; padding-left is 10 px in both. auth.css:241 reserves space for search status controls.",
+    "places": [
+      {
+        "selector": "#gs-panel-github input[type=search]",
+        "states": [
+          "start-setup-repositories/github-list"
+        ]
+      }
+    ]
+  },
+  {
+    "component": "shared-input",
+    "control": "focused invalid server input",
+    "reason": "The automatically focused, invalid server field keeps a visible focus ring. The border and ring use the error color in start-connect/error and the focus color in start-connect/desktop.",
+    "places": [
+      {
+        "selector": "#server-address",
+        "states": [
+          "start-connect/error",
+          "start-connect/desktop"
+        ]
+      }
+    ]
+  }
+]

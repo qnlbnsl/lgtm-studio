@@ -1,0 +1,1 @@
+export{n as renderPage}from"./architecture-page2.js";

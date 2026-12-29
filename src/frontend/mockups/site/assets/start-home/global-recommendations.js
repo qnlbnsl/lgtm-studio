@@ -1,0 +1,1 @@
+import{t as e}from"./chunk-preload-helper.js";import{prepare as t,website as n}from"../shared/runtime.js";t(`light`,`/home?view=recommendations`);var{startHome:r}=await e(async()=>{let{startHome:e}=await import(`./chunk-start-home.js`);return{startHome:e}},[],import.meta.url);await n(r(`global-recommendations`,`default`));

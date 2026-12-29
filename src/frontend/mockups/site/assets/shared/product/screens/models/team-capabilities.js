@@ -1,0 +1,1 @@
+export{Tf as capabilities,Ef as suggestedCapabilities}from"../../../chunks/website.js";

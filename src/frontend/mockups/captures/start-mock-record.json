@@ -1,0 +1,1299 @@
+{
+ "about": "Part of deliverable 3 for the mockup record. Not saved yet. Save it with record_mocks and add_to_record after the Import lead agrees the order. Save it from a commit that also holds the demo pages of the shared components, because they are not on the branch of this team. A component keeps the screens that are saved already.",
+ "screens": [
+  {
+   "id": "settings-debug",
+   "name": "Settings: diagnostics",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/settings-debug.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/settings-debug.html"
+    },
+    {
+     "name": "records",
+     "path": "src/frontend/mockups/site/settings-debug-records.html"
+    },
+    {
+     "name": "waiting",
+     "path": "src/frontend/mockups/site/settings-debug-waiting.html"
+    },
+    {
+     "name": "denied",
+     "path": "src/frontend/mockups/site/settings-debug-denied.html"
+    },
+    {
+     "name": "failed",
+     "path": "src/frontend/mockups/site/settings-debug-failed.html"
+    }
+   ]
+  },
+  {
+   "id": "start-welcome",
+   "name": "Start: welcome",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/start-welcome.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/start-welcome.html"
+    },
+    {
+     "name": "starting",
+     "path": "src/frontend/mockups/site/start-welcome-starting.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/start-welcome-error.html"
+    }
+   ]
+  },
+  {
+   "id": "start-connect",
+   "name": "Start: connect to a server",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/start-connect.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/start-connect.html"
+    },
+    {
+     "name": "connecting",
+     "path": "src/frontend/mockups/site/start-connect-connecting.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/start-connect-error.html"
+    },
+    {
+     "name": "desktop",
+     "path": "src/frontend/mockups/site/start-connect-desktop.html"
+    },
+    {
+     "name": "fixed-error",
+     "path": "src/frontend/mockups/site/start-connect-fixed-error.html"
+    }
+   ]
+  },
+  {
+   "id": "start-sign-in",
+   "name": "Start: sign in",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/start-sign-in.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/start-sign-in.html"
+    },
+    {
+     "name": "busy",
+     "path": "src/frontend/mockups/site/start-sign-in-busy.html"
+    },
+    {
+     "name": "rejected",
+     "path": "src/frontend/mockups/site/start-sign-in-rejected.html"
+    },
+    {
+     "name": "expired",
+     "path": "src/frontend/mockups/site/start-sign-in-expired.html"
+    },
+    {
+     "name": "unavailable",
+     "path": "src/frontend/mockups/site/start-sign-in-unavailable.html"
+    },
+    {
+     "name": "caps-lock",
+     "path": "src/frontend/mockups/site/start-sign-in-caps-lock.html"
+    },
+    {
+     "name": "sign-out-unconfirmed",
+     "path": "src/frontend/mockups/site/start-sign-in-sign-out-unconfirmed.html"
+    }
+   ]
+  },
+  {
+   "id": "start-loading",
+   "name": "Start: loading",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/start-loading.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/start-loading.html"
+    },
+    {
+     "name": "records-failed",
+     "path": "src/frontend/mockups/site/start-loading-records-failed.html"
+    }
+   ]
+  },
+  {
+   "id": "global-not-found",
+   "name": "Page not found",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/global-not-found.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/global-not-found.html"
+    },
+    {
+     "name": "project",
+     "path": "src/frontend/mockups/site/global-not-found-project.html"
+    }
+   ]
+  },
+  {
+   "id": "start-setup-agents",
+   "name": "First run: agents",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/start-setup-agents.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/start-setup-agents.html"
+    },
+    {
+     "name": "none-signed-in",
+     "path": "src/frontend/mockups/site/start-setup-agents-none-signed-in.html"
+    },
+    {
+     "name": "registry-error",
+     "path": "src/frontend/mockups/site/start-setup-agents-registry-error.html"
+    },
+    {
+     "name": "machine-approving",
+     "path": "src/frontend/mockups/site/start-setup-agents-machine-approving.html"
+    },
+    {
+     "name": "approval-failed",
+     "path": "src/frontend/mockups/site/start-setup-agents-approval-failed.html"
+    },
+    {
+     "name": "sign-in-dialog",
+     "path": "src/frontend/mockups/site/start-setup-agents-sign-in-dialog.html"
+    }
+   ]
+  },
+  {
+   "id": "start-setup-models",
+   "name": "First run: models",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/start-setup-models.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/start-setup-models.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/start-setup-models-loading.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/start-setup-models-error.html"
+    }
+   ]
+  },
+  {
+   "id": "start-setup-repositories",
+   "name": "First run: repositories",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/start-setup-repositories.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/start-setup-repositories.html"
+    },
+    {
+     "name": "github-signed-out",
+     "path": "src/frontend/mockups/site/start-setup-repositories-github-signed-out.html"
+    },
+    {
+     "name": "github-code",
+     "path": "src/frontend/mockups/site/start-setup-repositories-github-code.html"
+    },
+    {
+     "name": "github-list",
+     "path": "src/frontend/mockups/site/start-setup-repositories-github-list.html"
+    },
+    {
+     "name": "github-failed",
+     "path": "src/frontend/mockups/site/start-setup-repositories-github-failed.html"
+    },
+    {
+     "name": "link",
+     "path": "src/frontend/mockups/site/start-setup-repositories-link.html"
+    },
+    {
+     "name": "name-error",
+     "path": "src/frontend/mockups/site/start-setup-repositories-name-error.html"
+    }
+   ]
+  },
+  {
+   "id": "start-setup-done",
+   "name": "First run: done",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/start-setup-done.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/start-setup-done.html"
+    },
+    {
+     "name": "adding",
+     "path": "src/frontend/mockups/site/start-setup-done-adding.html"
+    },
+    {
+     "name": "failed",
+     "path": "src/frontend/mockups/site/start-setup-done-failed.html"
+    }
+   ]
+  },
+  {
+   "id": "settings-models",
+   "name": "Settings: models",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/settings-models.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/settings-models.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/settings-models-loading.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/settings-models-error.html"
+    },
+    {
+     "name": "changed-elsewhere",
+     "path": "src/frontend/mockups/site/settings-models-changed-elsewhere.html"
+    },
+    {
+     "name": "compare-dialog",
+     "path": "src/frontend/mockups/site/settings-models-compare-dialog.html"
+    },
+    {
+     "name": "reset-dialog",
+     "path": "src/frontend/mockups/site/settings-models-reset-dialog.html"
+    }
+   ]
+  },
+  {
+   "id": "global-home",
+   "name": "Home",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/global-home.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/global-home.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/global-home-empty.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/global-home-loading.html"
+    },
+    {
+     "name": "editing",
+     "path": "src/frontend/mockups/site/global-home-editing.html"
+    },
+    {
+     "name": "scope-dialog",
+     "path": "src/frontend/mockups/site/global-home-scope-dialog.html"
+    },
+    {
+     "name": "delete-dialog",
+     "path": "src/frontend/mockups/site/global-home-delete-dialog.html"
+    },
+    {
+     "name": "switcher",
+     "path": "src/frontend/mockups/site/global-home-switcher.html"
+    },
+    {
+     "name": "new-project",
+     "path": "src/frontend/mockups/site/global-home-new-project.html"
+    },
+    {
+     "name": "add-repository",
+     "path": "src/frontend/mockups/site/global-home-add-repository.html"
+    },
+    {
+     "name": "track-repository",
+     "path": "src/frontend/mockups/site/global-home-track-repository.html"
+    },
+    {
+     "name": "create-repository",
+     "path": "src/frontend/mockups/site/global-home-create-repository.html"
+    },
+    {
+     "name": "studio-chat",
+     "path": "src/frontend/mockups/site/global-home-studio-chat.html"
+    },
+    {
+     "name": "reconnecting",
+     "path": "src/frontend/mockups/site/global-home-reconnecting.html"
+    }
+   ]
+  },
+  {
+   "id": "global-recommendations",
+   "name": "Recommendations",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/global-recommendations.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/global-recommendations.html"
+    },
+    {
+     "name": "approved",
+     "path": "src/frontend/mockups/site/global-recommendations-approved.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/global-recommendations-empty.html"
+    },
+    {
+     "name": "off",
+     "path": "src/frontend/mockups/site/global-recommendations-off.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/global-recommendations-loading.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/global-recommendations-error.html"
+    },
+    {
+     "name": "evidence",
+     "path": "src/frontend/mockups/site/global-recommendations-evidence.html"
+    },
+    {
+     "name": "apply",
+     "path": "src/frontend/mockups/site/global-recommendations-apply.html"
+    }
+   ]
+  },
+  {
+   "id": "global-projects",
+   "name": "Projects",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/global-projects.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/global-projects.html"
+    },
+    {
+     "name": "open-requests",
+     "path": "src/frontend/mockups/site/global-projects-open-requests.html"
+    },
+    {
+     "name": "archived",
+     "path": "src/frontend/mockups/site/global-projects-archived.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/global-projects-empty.html"
+    },
+    {
+     "name": "archive-dialog",
+     "path": "src/frontend/mockups/site/global-projects-archive-dialog.html"
+    }
+   ]
+  },
+  {
+   "id": "settings-reports",
+   "name": "Settings: session reports",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/settings-reports.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/settings-reports.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/settings-reports-empty.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/settings-reports-error.html"
+    },
+    {
+     "name": "editor",
+     "path": "src/frontend/mockups/site/settings-reports-editor.html"
+    }
+   ]
+  },
+  {
+   "id": "global-machines",
+   "name": "Machines",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/global-machines.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/global-machines.html"
+    },
+    {
+     "name": "offline",
+     "path": "src/frontend/mockups/site/global-machines-offline.html"
+    },
+    {
+     "name": "waiting",
+     "path": "src/frontend/mockups/site/global-machines-waiting.html"
+    },
+    {
+     "name": "start-late",
+     "path": "src/frontend/mockups/site/global-machines-start-late.html"
+    },
+    {
+     "name": "computer-request",
+     "path": "src/frontend/mockups/site/global-machines-computer-request.html"
+    },
+    {
+     "name": "failed-request",
+     "path": "src/frontend/mockups/site/global-machines-failed-request.html"
+    },
+    {
+     "name": "details",
+     "path": "src/frontend/mockups/site/global-machines-details.html"
+    },
+    {
+     "name": "add-dialog",
+     "path": "src/frontend/mockups/site/global-machines-add-dialog.html"
+    },
+    {
+     "name": "rename-dialog",
+     "path": "src/frontend/mockups/site/global-machines-rename-dialog.html"
+    },
+    {
+     "name": "remove-dialog",
+     "path": "src/frontend/mockups/site/global-machines-remove-dialog.html"
+    }
+   ]
+  },
+  {
+   "id": "global-harnesses",
+   "name": "Harnesses",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/global-harnesses.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/global-harnesses.html"
+    },
+    {
+     "name": "registry-error",
+     "path": "src/frontend/mockups/site/global-harnesses-registry-error.html"
+    },
+    {
+     "name": "sign-in-add",
+     "path": "src/frontend/mockups/site/global-harnesses-sign-in-add.html"
+    },
+    {
+     "name": "machine-sign-in",
+     "path": "src/frontend/mockups/site/global-harnesses-machine-sign-in.html"
+    },
+    {
+     "name": "sign-in-remove",
+     "path": "src/frontend/mockups/site/global-harnesses-sign-in-remove.html"
+    },
+    {
+     "name": "install-dialog",
+     "path": "src/frontend/mockups/site/global-harnesses-install-dialog.html"
+    }
+   ]
+  },
+  {
+   "id": "global-workflows",
+   "name": "Workflows",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/global-workflows.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/global-workflows.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/global-workflows-loading.html"
+    },
+    {
+     "name": "no-match",
+     "path": "src/frontend/mockups/site/global-workflows-no-match.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/global-workflows-error.html"
+    },
+    {
+     "name": "new-dialog",
+     "path": "src/frontend/mockups/site/global-workflows-new-dialog.html"
+    }
+   ]
+  },
+  {
+   "id": "global-agent-profile",
+   "name": "Workflows: agent profile",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/global-agent-profile.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/global-agent-profile.html"
+    },
+    {
+     "name": "read-only",
+     "path": "src/frontend/mockups/site/global-agent-profile-read-only.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/global-agent-profile-error.html"
+    },
+    {
+     "name": "problems",
+     "path": "src/frontend/mockups/site/global-agent-profile-problems.html"
+    }
+   ]
+  },
+  {
+   "id": "global-workflow-editor",
+   "name": "Workflows: editor",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/global-workflow-editor.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/global-workflow-editor.html"
+    },
+    {
+     "name": "agents",
+     "path": "src/frontend/mockups/site/global-workflow-editor-agents.html"
+    },
+    {
+     "name": "steps",
+     "path": "src/frontend/mockups/site/global-workflow-editor-steps.html"
+    },
+    {
+     "name": "text",
+     "path": "src/frontend/mockups/site/global-workflow-editor-text.html"
+    },
+    {
+     "name": "history",
+     "path": "src/frontend/mockups/site/global-workflow-editor-history.html"
+    },
+    {
+     "name": "read-only",
+     "path": "src/frontend/mockups/site/global-workflow-editor-read-only.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/global-workflow-editor-loading.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/global-workflow-editor-error.html"
+    },
+    {
+     "name": "conflict",
+     "path": "src/frontend/mockups/site/global-workflow-editor-conflict.html"
+    },
+    {
+     "name": "step-picker",
+     "path": "src/frontend/mockups/site/global-workflow-editor-step-picker.html"
+    }
+   ]
+  },
+  {
+   "id": "global-agent-files",
+   "name": "Agent files",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/global-agent-files.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/global-agent-files.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/global-agent-files-loading.html"
+    },
+    {
+     "name": "history-dialog",
+     "path": "src/frontend/mockups/site/global-agent-files-history-dialog.html"
+    },
+    {
+     "name": "setup-dialog",
+     "path": "src/frontend/mockups/site/global-agent-files-setup-dialog.html"
+    },
+    {
+     "name": "import-problem",
+     "path": "src/frontend/mockups/site/global-agent-files-import-problem.html"
+    }
+   ]
+  },
+  {
+   "id": "global-notifications",
+   "name": "Notifications",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/global-notifications.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/global-notifications.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/global-notifications-empty.html"
+    },
+    {
+     "name": "failed-delivery",
+     "path": "src/frontend/mockups/site/global-notifications-failed-delivery.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/global-notifications-loading.html"
+    }
+   ]
+  },
+  {
+   "id": "global-usage",
+   "name": "Usage",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/global-usage.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/global-usage.html"
+    },
+    {
+     "name": "no-accounts",
+     "path": "src/frontend/mockups/site/global-usage-no-accounts.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/global-usage-loading.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/global-usage-error.html"
+    },
+    {
+     "name": "limit-reached",
+     "path": "src/frontend/mockups/site/global-usage-limit-reached.html"
+    },
+    {
+     "name": "finding",
+     "path": "src/frontend/mockups/site/global-usage-finding.html"
+    }
+   ]
+  },
+  {
+   "id": "settings-appearance",
+   "name": "Settings: appearance",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/settings-appearance.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/settings-appearance.html"
+    },
+    {
+     "name": "dusk",
+     "path": "src/frontend/mockups/site/settings-appearance-dusk.html"
+    }
+   ]
+  },
+  {
+   "id": "settings-defaults",
+   "name": "Settings: defaults",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/settings-defaults.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/settings-defaults.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/settings-defaults-loading.html"
+    }
+   ]
+  },
+  {
+   "id": "settings-remote",
+   "name": "Settings: remote access",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/settings-remote.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/settings-remote.html"
+    },
+    {
+     "name": "edited",
+     "path": "src/frontend/mockups/site/settings-remote-edited.html"
+    },
+    {
+     "name": "invalid",
+     "path": "src/frontend/mockups/site/settings-remote-invalid.html"
+    },
+    {
+     "name": "apply-failed",
+     "path": "src/frontend/mockups/site/settings-remote-apply-failed.html"
+    }
+   ]
+  },
+  {
+   "id": "settings-stall-watch",
+   "name": "Settings: stall watch",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/settings-stall-watch.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/settings-stall-watch.html"
+    },
+    {
+     "name": "off",
+     "path": "src/frontend/mockups/site/settings-stall-watch-off.html"
+    }
+   ]
+  },
+  {
+   "id": "settings-workflow",
+   "name": "Settings: workflow",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/settings-workflow.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/settings-workflow.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/settings-workflow-error.html"
+    }
+   ]
+  },
+  {
+   "id": "settings-git",
+   "name": "Settings: Git messages",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/settings-git.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/settings-git.html"
+    }
+   ]
+  },
+  {
+   "id": "settings-about",
+   "name": "Settings: about",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/settings-about.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/settings-about.html"
+    },
+    {
+     "name": "update",
+     "path": "src/frontend/mockups/site/settings-about-update.html"
+    },
+    {
+     "name": "checking",
+     "path": "src/frontend/mockups/site/settings-about-checking.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/settings-about-error.html"
+    }
+   ]
+  },
+  {
+   "id": "settings-addons",
+   "name": "Settings: add-ons",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/settings-addons.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/settings-addons.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/settings-addons-loading.html"
+    },
+    {
+     "name": "load-error",
+     "path": "src/frontend/mockups/site/settings-addons-load-error.html"
+    },
+    {
+     "name": "no-match",
+     "path": "src/frontend/mockups/site/settings-addons-no-match.html"
+    },
+    {
+     "name": "not-offered",
+     "path": "src/frontend/mockups/site/settings-addons-not-offered.html"
+    },
+    {
+     "name": "panel",
+     "path": "src/frontend/mockups/site/settings-addons-panel.html"
+    },
+    {
+     "name": "approval",
+     "path": "src/frontend/mockups/site/settings-addons-approval.html"
+    },
+    {
+     "name": "source-dialog",
+     "path": "src/frontend/mockups/site/settings-addons-source-dialog.html"
+    }
+   ]
+  },
+  {
+   "id": "start-setup-addons",
+   "name": "First run: add-ons",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/start-setup-addons.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/start-setup-addons.html"
+    },
+    {
+     "name": "loading",
+     "path": "src/frontend/mockups/site/start-setup-addons-loading.html"
+    },
+    {
+     "name": "no-match",
+     "path": "src/frontend/mockups/site/start-setup-addons-no-match.html"
+    },
+    {
+     "name": "not-offered",
+     "path": "src/frontend/mockups/site/start-setup-addons-not-offered.html"
+    },
+    {
+     "name": "approval-dialog",
+     "path": "src/frontend/mockups/site/start-setup-addons-approval-dialog.html"
+    },
+    {
+     "name": "source-dialog",
+     "path": "src/frontend/mockups/site/start-setup-addons-source-dialog.html"
+    }
+   ]
+  },
+  {
+   "id": "settings-connections",
+   "name": "Settings: connections",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/settings-connections.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/settings-connections.html"
+    },
+    {
+     "name": "empty",
+     "path": "src/frontend/mockups/site/settings-connections-empty.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/settings-connections-error.html"
+    },
+    {
+     "name": "refused",
+     "path": "src/frontend/mockups/site/settings-connections-refused.html"
+    },
+    {
+     "name": "connect-dialog",
+     "path": "src/frontend/mockups/site/settings-connections-connect-dialog.html"
+    }
+   ]
+  },
+  {
+   "id": "settings-backup",
+   "name": "Settings: portable backup",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/settings-backup.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/settings-backup.html"
+    },
+    {
+     "name": "review",
+     "path": "src/frontend/mockups/site/settings-backup-review.html"
+    },
+    {
+     "name": "changed",
+     "path": "src/frontend/mockups/site/settings-backup-changed.html"
+    },
+    {
+     "name": "invalid-file",
+     "path": "src/frontend/mockups/site/settings-backup-invalid-file.html"
+    }
+   ]
+  },
+  {
+   "id": "settings-chrome",
+   "name": "Settings: external Chrome",
+   "kind": "desktop",
+   "path": "src/frontend/mockups/site/settings-chrome.html",
+   "states": [
+    {
+     "name": "default",
+     "path": "src/frontend/mockups/site/settings-chrome.html"
+    },
+    {
+     "name": "connected",
+     "path": "src/frontend/mockups/site/settings-chrome-connected.html"
+    },
+    {
+     "name": "error",
+     "path": "src/frontend/mockups/site/settings-chrome-error.html"
+    },
+    {
+     "name": "remote",
+     "path": "src/frontend/mockups/site/settings-chrome-remote.html"
+    }
+   ]
+  }
+ ],
+ "components": [
+  {
+   "id": "shared-button",
+   "name": ".btn",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-button.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "settings-debug",
+    "start-setup-agents",
+    "start-setup-models",
+    "start-setup-done",
+    "settings-models",
+    "global-home",
+    "global-recommendations",
+    "global-projects",
+    "settings-reports",
+    "global-machines",
+    "global-harnesses",
+    "global-workflows",
+    "global-agent-profile",
+    "global-workflow-editor",
+    "global-agent-files",
+    "global-notifications",
+    "global-usage",
+    "settings-appearance",
+    "settings-remote",
+    "settings-about",
+    "settings-addons",
+    "start-setup-addons",
+    "settings-connections",
+    "settings-backup",
+    "settings-chrome"
+   ]
+  },
+  {
+   "id": "shared-segmented",
+   "name": ".seg",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-segmented.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "start-setup-models",
+    "settings-models",
+    "global-recommendations",
+    "global-workflow-editor",
+    "settings-appearance",
+    "settings-addons"
+   ]
+  },
+  {
+   "id": "shared-badge",
+   "name": ".badge",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-badge.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "global-harnesses",
+    "global-workflow-editor",
+    "global-agent-files",
+    "settings-workflow"
+   ]
+  },
+  {
+   "id": "shared-count",
+   "name": ".count",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-count.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "settings-debug",
+    "global-not-found",
+    "global-home",
+    "global-recommendations",
+    "global-projects",
+    "settings-reports",
+    "global-machines",
+    "global-harnesses",
+    "global-workflows",
+    "global-agent-profile",
+    "global-workflow-editor",
+    "global-agent-files",
+    "global-notifications",
+    "global-usage",
+    "settings-appearance",
+    "settings-defaults",
+    "settings-remote",
+    "settings-stall-watch",
+    "settings-workflow",
+    "settings-git",
+    "settings-about",
+    "settings-addons",
+    "settings-connections",
+    "settings-backup",
+    "settings-chrome"
+   ]
+  },
+  {
+   "id": "shared-tag",
+   "name": ".tag",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-tag.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "settings-appearance"
+   ]
+  },
+  {
+   "id": "shared-status-dot",
+   "name": ".dot",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-status-dot.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "settings-debug",
+    "start-sign-in",
+    "global-not-found",
+    "settings-models",
+    "global-home",
+    "global-recommendations",
+    "global-projects",
+    "settings-reports",
+    "global-machines",
+    "global-harnesses",
+    "global-workflows",
+    "global-agent-profile",
+    "global-workflow-editor",
+    "global-agent-files",
+    "global-notifications",
+    "global-usage",
+    "settings-appearance",
+    "settings-defaults",
+    "settings-remote",
+    "settings-stall-watch",
+    "settings-workflow",
+    "settings-git",
+    "settings-about",
+    "settings-addons",
+    "settings-connections",
+    "settings-backup",
+    "settings-chrome"
+   ]
+  },
+  {
+   "id": "shared-field",
+   "name": ".field",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-field.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "start-setup-agents",
+    "global-home",
+    "global-machines",
+    "global-harnesses",
+    "global-workflows",
+    "global-notifications"
+   ]
+  },
+  {
+   "id": "shared-checkbox",
+   "name": ".check",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-checkbox.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "global-home"
+   ]
+  },
+  {
+   "id": "shared-switch",
+   "name": "Switch",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-switch.html",
+   "source_path": "src/client/ui/src/screens/service.tsx",
+   "screen_ids": [
+    "global-machines",
+    "global-workflow-editor",
+    "global-notifications",
+    "settings-appearance",
+    "settings-defaults",
+    "settings-remote",
+    "settings-stall-watch",
+    "settings-workflow"
+   ]
+  },
+  {
+   "id": "shared-avatar",
+   "name": "Avatar",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-avatar.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "global-machines"
+   ]
+  },
+  {
+   "id": "shared-state-word",
+   "name": "StateWord",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-state-word.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "global-projects"
+   ]
+  },
+  {
+   "id": "shared-kbd",
+   "name": "Kbd",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-kbd.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "global-home"
+   ]
+  },
+  {
+   "id": "shared-tabs",
+   "name": "Tabs",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-tabs.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "global-home"
+   ]
+  },
+  {
+   "id": "shared-empty",
+   "name": "Empty",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-empty.html",
+   "source_path": "src/client/ui/src/ui.tsx",
+   "screen_ids": [
+    "start-loading",
+    "global-usage"
+   ]
+  },
+  {
+   "id": "shared-input",
+   "name": ".input",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-input.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "start-setup-agents",
+    "start-setup-repositories",
+    "global-home",
+    "settings-reports",
+    "global-machines",
+    "global-agent-profile",
+    "global-workflow-editor",
+    "global-agent-files",
+    "global-notifications",
+    "settings-appearance",
+    "settings-defaults",
+    "settings-remote",
+    "settings-stall-watch",
+    "settings-workflow",
+    "start-setup-addons",
+    "settings-connections",
+    "settings-chrome"
+   ]
+  },
+  {
+   "id": "shared-bell",
+   "name": "Bell",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-bell.html",
+   "source_path": "src/client/ui/src/app.tsx",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "settings-models",
+    "global-home",
+    "global-projects"
+   ]
+  },
+  {
+   "id": "shared-icon-button",
+   "name": ".icon-btn",
+   "real": true,
+   "demo_path": "src/frontend/mockups/site/shared-icon-button.html",
+   "source_path": "src/client/ui/src/css/base.css",
+   "note": "The demo repeats the product markup, because the source has no exported component.",
+   "screen_ids": [
+    "settings-debug",
+    "global-not-found",
+    "settings-models",
+    "global-home",
+    "global-recommendations",
+    "global-projects",
+    "settings-reports",
+    "global-machines",
+    "global-harnesses",
+    "global-workflows",
+    "global-agent-profile",
+    "global-workflow-editor",
+    "global-agent-files",
+    "global-notifications",
+    "global-usage",
+    "settings-appearance",
+    "settings-defaults",
+    "settings-remote",
+    "settings-stall-watch",
+    "settings-workflow",
+    "settings-git",
+    "settings-about",
+    "settings-addons",
+    "start-setup-addons",
+    "settings-connections",
+    "settings-backup",
+    "settings-chrome"
+   ]
+  }
+ ]
+}
